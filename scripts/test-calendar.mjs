@@ -284,7 +284,8 @@ if (existsSync(path('../dist/calendar/student/mcat/index.html'))) {
     const html = readFileSync(path('../dist/calendar/student/mcat/index.html'), 'utf8');
     const data = JSON.parse(html.match(/<script type="application\/json" id="cal-data">([\s\S]*?)<\/script>/)[1]).mcat;
     const pathsTs = readFileSync(path('../src/data/paths.ts'), 'utf8');
-    const mcatBlock = pathsTs.slice(pathsTs.indexOf("id: 'mcat'"), pathsTs.indexOf("id: 'major'"));
+    const mcatAt = pathsTs.indexOf("id: 'mcat'");
+    const mcatBlock = pathsTs.slice(mcatAt, pathsTs.indexOf("id: '", mcatAt + 1)); // up to the next path
     const order = [...mcatBlock.matchAll(/course: '([a-z-]+)'/g)].map((m) => m[1]);
     assert.deepEqual(data.steps.map((s) => s.s), order, 'the course order is the one in src/data/paths.ts');
     assert.ok(mcatBlock.includes('MCAT_SCOPE_NOTE') && data.scope.length > 40 && html.includes(data.scope.replace(/&/g, '&amp;')), 'the scope note is on the page word for word');

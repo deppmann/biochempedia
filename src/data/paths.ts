@@ -59,6 +59,28 @@ export const PATHS: LearningPath[] = [
     extras: [{ label: 'MCAT practice: passages with data, a diagnostic and topic practice', href: '/mcat/' }, { label: 'Play the Metabolism Arcade', href: '/play' }],
   },
   {
+    id: 'ap-biology',
+    label: 'Get ready for the AP Biology exam',
+    title: 'Preparing for the AP® Biology exam',
+    who: 'High school students taking AP Biology, or studying for the exam on their own',
+    blurb: 'The eight AP Biology units in exam order, at introductory college depth, with the statistics, graphs and experimental design the exam asks you to use, and practice questions at the end of every lesson.',
+    steps: [
+      { course: 'high-school-biology', why: 'Review first: the high school course underneath AP, for any unit that feels shaky.', optional: true },
+      { course: 'ap-biology', why: 'The eight AP units, with films, virtual labs and the science practices the exam tests.' },
+      { course: 'cell-biology', why: 'Done with AP? The college course is the next step up.', optional: true },
+    ],
+    notes: [
+      {
+        text: 'The official course description, exam information and AP Classroom practice come from the exam’s maker, College Board.',
+        links: [
+          { label: 'AP Students: AP Biology', href: 'https://apstudents.collegeboard.org/courses/ap-biology' },
+          { label: 'AP Central: AP Biology', href: 'https://apcentral.collegeboard.org/courses/ap-biology' },
+        ],
+      },
+      { text: 'AP® is a trademark registered by the College Board, which is not affiliated with, and does not endorse, this site.' },
+    ],
+  },
+  {
     id: 'major',
     label: 'Follow a biology major',
     title: 'Following a biology major',
@@ -118,6 +140,7 @@ export const PATHS: LearningPath[] = [
     steps: [
       { course: 'life-science', why: 'Grade 7: cells, ecosystems, heredity and change.' },
       { course: 'high-school-biology', why: 'High school: the full Virginia Biology course, BIO.1 to BIO.8.' },
+      { course: 'ap-biology', why: 'Taking AP Biology? The eight exam units, one step above Biology.', optional: true },
       { course: 'cell-biology', why: 'Ready for more? The college course, one step up the ladder.', optional: true },
     ],
   },
