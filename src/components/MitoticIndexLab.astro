@@ -1,0 +1,338 @@
+<figure class="mil-lab" data-mitotic-index-lab>
+  <figcaption class="mil-head">
+    <span>Mitotic Index and Pooled Chi-Square in Onion Root Tips</span>
+    <span class="mil-chip">⚙ original · interactive</span>
+  </figcaption>
+  <p class="mil-assumptions" data-assumptions>In this sketch: simulated counts (8 random fields of 50 cells per group, 400 cells each) from the dividing zone just behind an onion root cap, compared with pooled expected counts under the null hypothesis.</p>
+
+  <fieldset class="mil-treatments">
+    <legend>Treatment vs water control</legend>
+    <label class="mil-option"><input type="radio" value="spindle" checked data-treatment /> Spindle poison</label>
+    <label class="mil-option"><input type="radio" value="damage" data-treatment /> DNA-damaging chemical</label>
+    <label class="mil-option"><input type="radio" value="low" data-treatment /> Low-dose DNA damage</label>
+  </fieldset>
+  <div class="mil-actions">
+    <button class="mil-button" type="button" aria-pressed="false" data-phases>Mitotic phase counts (P, M, A, T): Off</button>
+    <button class="mil-button mil-resample" type="button" data-resample>Resample 8 fields</button>
+    <button class="mil-button" type="button" disabled data-reset>Reset to lesson counts</button>
+  </div>
+  <p class="mil-badge" data-badge>Simulated lesson counts</p>
+  <p class="mil-model" data-model hidden></p>
+
+  <section class="mil-panel" aria-label="Simulated mitotic indices">
+    <h3 class="mil-title">Read the mitotic index</h3>
+    <p class="mil-formula">Mitotic index = cells in mitosis / total cells counted</p>
+    <div class="mil-indices" data-indices></div>
+    <p class="mil-note" data-expected-marker></p>
+  </section>
+  <section class="mil-panel" aria-label="Simulated mitotic phase counts" data-phase-panel hidden>
+    <h3 class="mil-title">Read the phases, not just the total</h3>
+    <p class="mil-note">Stage share = phase cells / total mitotic cells. P = prophase; M = metaphase; A = anaphase; T = telophase.</p>
+    <div class="mil-stacks" data-stacks></div>
+    <div data-phase-table></div>
+    <p class="mil-note" data-phase-reading></p>
+  </section>
+
+  <p class="mil-status" role="status" aria-live="polite" aria-atomic="true" data-status>Lesson simulated counts: spindle poison has a mitotic index of 22.5% (90/400 cells) versus 10.5% (42/400 cells) in water controls; pooled χ² = 20.90 (df = 1, p &lt; 0.01), so reject the null hypothesis. Chi-square tests whether a gap is unlikely to be chance, not why—show mitotic phase counts to separate faster division from mitotic arrest.</p>
+
+  <section class="mil-calculation" aria-label="Five-step pooled chi-square test on simulated counts">
+    <h3 class="mil-title">Test the simulated counts · five steps</h3>
+    <div class="mil-step">
+      <h4 class="mil-step-title">1 · Null hypothesis</h4>
+      <p data-null></p>
+    </div>
+    <div class="mil-step">
+      <h4 class="mil-step-title">2 · Pool both groups for expected counts</h4>
+      <p>Under the null, both groups share one proportion.</p>
+      <div class="mil-pooling" data-pooling></div>
+      <div data-observed-table></div>
+      <p class="mil-note">Using control counts alone as expected values wrongly treats the control sample as error-free.</p>
+    </div>
+    <div class="mil-step">
+      <h4 class="mil-step-title">3 · Add all four boxes</h4>
+      <p class="mil-formula">χ² = Σ (o − e)² / e</p>
+      <p class="mil-note">o = observed count in cells, never a percentage; e = expected count under the null in cells. χ² is dimensionless (0 for an exact match).</p>
+      <div class="mil-terms" data-terms></div>
+      <p class="mil-formula" data-sum></p>
+    </div>
+    <div class="mil-step">
+      <h4 class="mil-step-title">4 · Degrees of freedom</h4>
+      <p class="mil-formula">df = distinct possible outcomes − 1 = 2 − 1 = 1</p>
+      <p class="mil-note">Two outcome categories: interphase and mitosis. Fixed group and category totals mean one box sets the other three.</p>
+    </div>
+    <div class="mil-step">
+      <h4 class="mil-step-title">5 · Compare with the critical values</h4>
+      <svg class="mil-svg mil-chi" viewBox="0 0 320 124" role="img" aria-label="Simulated chi-square compared with critical values at df = 1" data-chi></svg>
+      <p class="mil-note">At df = 1: 3.84 (p = 0.05) and 6.63 (p = 0.01). p is the probability of a gap this large or larger under the null.</p>
+      <p class="mil-verdict" data-verdict></p>
+      <p class="mil-note" data-resample-notice hidden>Simulated counts. The lesson’s counts and verdicts apply only to the lesson counts; resampled draws show how chance varies counts and chi-square.</p>
+      <p class="mil-note">Chi-square tests whether a gap is unlikely to be chance; it never explains why.</p>
+    </div>
+  </section>
+  <p class="mil-foot">Chi-square tests whether a gap in mitotic index is unlikely to be chance, never why—only phase counts and the checkpoint model separate faster division from mitotic arrest.</p>
+</figure>
+
+<script>
+  type Counts = [number, number, number, number, number];
+  type Treatment = "spindle" | "damage" | "low";
+  const controlLesson: Counts = [358, 19, 11, 3, 9];
+  const treatments: Record<Treatment, { name: string; statusName: string; counts: Counts }> = {
+    spindle: { name: "Spindle poison", statusName: "spindle poison", counts: [310, 23, 67, 0, 0] },
+    damage: { name: "DNA-damaging chemical", statusName: "DNA-damaging chemical", counts: [380, 13, 1, 4, 2] },
+    low: { name: "Low-dose DNA damage", statusName: "low-dose DNA damage", counts: [366, 16, 4, 4, 10] },
+  };
+  const phaseNames = ["Interphase", "Prophase", "Metaphase", "Anaphase", "Telophase"];
+  const phaseColors = ["#527491", "#0e7c86", "#9a6518", "#7653a0"];
+  const mitosis = (c: Counts) => c[1] + c[2] + c[3] + c[4];
+  const pct = (n: number) => (n / 4).toFixed(1);
+  const count = (n: number) => Number.isInteger(n) ? String(n) : n.toFixed(1);
+  const precise = (n: number) => String(Number(n.toFixed(4)));
+  const svg = (name: string, attrs: Record<string, string | number>, content?: string) => {
+    const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+    Object.entries(attrs).forEach(([key, value]) => element.setAttribute(key, String(value)));
+    if (content !== undefined) element.textContent = content;
+    return element;
+  };
+
+  document.querySelectorAll<HTMLElement>("[data-mitotic-index-lab]").forEach((root, instance) => {
+    const q = <T extends Element = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+    const radios = root.querySelectorAll<HTMLInputElement>("[data-treatment]");
+    // Separate native radio groups if a page embeds the component more than once.
+    radios.forEach(radio => { radio.name = `mil-treatment-${instance}`; });
+    let treatment: Treatment = "spindle";
+    let phases = false;
+    let resampled = false;
+    let draw = 0;
+    let control: Counts = [...controlLesson];
+    let treated: Counts = [...treatments.spindle.counts];
+    let seed = 224;
+    // Mulberry32 is a relative/simulated sampling rule, not the lesson’s unknown generator.
+    function random() {
+      seed = (seed + 0x6D2B79F5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    function sample(probabilities: Counts): Counts {
+      const result: Counts = [0, 0, 0, 0, 0];
+      for (let field = 0; field < 8; field++) {
+        for (let cell = 0; cell < 50; cell++) {
+          const pick = random() * 400;
+          let cumulative = 0;
+          for (let phase = 0; phase < 5; phase++) {
+            cumulative += probabilities[phase];
+            if (pick < cumulative) { result[phase]++; break; }
+          }
+        }
+      }
+      return result;
+    }
+
+    // These six strings write down every lesson-count status verbatim (spec §6A).
+    const lessonStatus: Record<Treatment, [string, string]> = {
+      spindle: [
+        "Lesson simulated counts: spindle poison has a mitotic index of 22.5% (90/400 cells) versus 10.5% (42/400 cells) in water controls; pooled χ² = 20.90 (df = 1, p < 0.01), so reject the null hypothesis. Chi-square tests whether a gap is unlikely to be chance, not why—show mitotic phase counts to separate faster division from mitotic arrest.",
+        "Lesson simulated counts: spindle poison raised the mitotic index to 22.5% (90/400 cells) versus 10.5% (42/400 cells) in water controls (pooled χ² = 20.90, df = 1, p < 0.01; reject the null hypothesis), but 67 of 90 mitotic cells sit in a metaphase-like state with zero in anaphase or telophase—cells are trapped at the spindle checkpoint, not dividing faster.",
+      ],
+      damage: [
+        "Lesson simulated counts: DNA-damaging chemical has a mitotic index of 5.0% (20/400 cells) versus 10.5% (42/400 cells) in water controls; pooled χ² = 8.46 (df = 1, p < 0.01), so reject the null hypothesis. Chi-square tests whether a gap is unlikely to be chance, not why—show mitotic phase counts to inspect which mitotic stages remain.",
+        "Lesson simulated counts: DNA-damaging chemical lowered the mitotic index to 5.0% (20/400 cells) versus 10.5% (42/400 cells) in water controls (pooled χ² = 8.46, df = 1, p < 0.01; reject the null hypothesis), while all four mitotic stages remained (13 prophase, 1 metaphase, 4 anaphase, 2 telophase), fitting the model’s prediction that DNA-damage checkpoints hold cells before mitosis.",
+      ],
+      low: [
+        "Lesson simulated counts: low-dose DNA damage has a mitotic index of 8.5% (34/400 cells) versus 10.5% (42/400 cells) in water controls; pooled χ² = 0.93 (df = 1, p > 0.05), so fail to reject the null hypothesis. Failing to reject means not enough evidence yet, not proof of zero effect.",
+        "Lesson simulated counts: low-dose DNA damage has a mitotic index of 8.5% (34/400 cells) versus 10.5% (42/400 cells) in water controls with all four mitotic stages present (16 prophase, 4 metaphase, 4 anaphase, 10 telophase); pooled χ² = 0.93 (df = 1, p > 0.05), so fail to reject the null hypothesis—the drop to 8.5% fits chance noise, and failing to reject means not enough evidence yet, not proof of zero effect.",
+      ],
+    };
+
+    function render() {
+      const active = treatments[treatment];
+      const cm = mitosis(control), tm = mitosis(treated);
+      const pi = control[0] + treated[0], pm = cm + tm;
+      const ei = pi / 2, em = pm / 2;
+      const observed = [control[0], cm, treated[0], tm];
+      const expected = [ei, em, ei, em];
+      const terms = observed.map((o, i) => (o - expected[i]) ** 2 / expected[i]);
+      const chi = terms.reduce((a, b) => a + b, 0);
+      // Compare unrounded χ²; round only the displayed readings.
+      const band = chi > 6.63 ? 1 : chi > 3.84 ? 2 : 3;
+      const pBand = band === 1 ? "p < 0.01" : band === 2 ? "p < 0.05" : "p > 0.05";
+      const verdict = band === 3 ? "Fail to reject the null hypothesis" : "Reject the null hypothesis";
+      const hedge = "Failing to reject means not enough evidence yet, not proof of zero effect.";
+      q("[data-assumptions]").textContent = resampled
+        ? `In this sketch: simulated resample (draw #${draw}, 8 random fields of 50 cells per group, 400 cells each) from the dividing zone just behind an onion root cap, compared with pooled expected counts under the null hypothesis. The lesson’s verdicts apply only to the lesson counts.`
+        : "In this sketch: simulated counts (8 random fields of 50 cells per group, 400 cells each) from the dividing zone just behind an onion root cap, compared with pooled expected counts under the null hypothesis.";
+      q("[data-badge]").textContent = resampled ? `Simulated resample (draw #${draw} · 8 random fields of 50 cells per group)` : "Simulated lesson counts";
+      q("[data-model]").hidden = !resampled;
+      q("[data-model]").textContent = `Sampling model (relative/simulated): independent cells; phase probabilities = lesson counts / 400 (Interphase, P, M, A, T). Control: ${controlLesson.join(", ")} / 400; ${active.name}: ${active.counts.join(", ")} / 400. Each resample draws a new simulated sample.`;
+      q<HTMLButtonElement>("[data-reset]").disabled = !resampled;
+      q("[data-resample-notice]").hidden = !resampled;
+      q("[data-phases]").setAttribute("aria-pressed", String(phases));
+      q("[data-phases]").textContent = `Mitotic phase counts (P, M, A, T): ${phases ? "On" : "Off"}`;
+      q("[data-phase-panel]").hidden = !phases;
+
+      const axisMax = Math.max(30, Math.ceil(Math.max(cm, tm) / 4 / 5) * 5);
+      const groups = [{ name: "Control (water)", counts: control, m: cm }, { name: active.name, counts: treated, m: tm }];
+      q("[data-indices]").innerHTML = groups.map((g, index) => `
+        <div class="mil-index">
+          <h4 class="mil-group">${g.name}</h4>
+          <p class="mil-arithmetic">${g.m} cells / 400 cells = <strong>${(g.m / 400).toFixed(3)} (${pct(g.m)}%)</strong></p>
+          <svg class="mil-svg" viewBox="0 0 300 54" role="img" aria-label="Simulated ${g.name} mitotic index ${pct(g.m)}%; pooled expected ${pct(em)}%">
+            <rect x="12" y="10" width="276" height="16" fill="#edf0f3" />
+            <rect x="12" y="10" width="${276 * (g.m / 4) / axisMax}" height="16" fill="${index === 0 ? "#527491" : "#0e7c86"}" />
+            <line x1="${12 + 276 * (em / 4) / axisMax}" x2="${12 + 276 * (em / 4) / axisMax}" y1="4" y2="31" stroke="#333b49" stroke-width="2" stroke-dasharray="3 2" />
+            <text x="12" y="47" text-anchor="start">0%</text>
+            <text x="150" y="47" text-anchor="middle">${axisMax / 2}%</text>
+            <text x="288" y="47" text-anchor="end">${axisMax}%</text>
+          </svg>
+          ${phases ? `<p class="mil-note">${g.counts.slice(1).join(" + ")} = ${g.m} mitotic cells</p>` : ""}
+        </div>`).join("");
+      q("[data-expected-marker]").textContent = `Dashed marker = pooled expected mitotic index in both groups: ${count(em)} cells / 400 cells = ${(em / 400).toFixed(3)} (${pct(em)}%). Axis: mitotic index (%).`;
+
+      if (phases) {
+        q("[data-stacks]").innerHTML = groups.map(g => `
+          <div><p class="mil-group">${g.name} · ${g.m} mitotic cells</p>
+            <div class="mil-stack" role="img" aria-label="Simulated mitotic phase counts: ${g.counts.slice(1).map((n, i) => `${phaseNames[i + 1]} ${n} of ${g.m}`).join(", ")}">
+              ${g.counts.slice(1).map((n, i) => `<span class="mil-segment" style="width:${g.m ? n / g.m * 100 : 0}%;background:${phaseColors[i]}"></span>`).join("")}
+            </div>
+            <p class="mil-phase-ratios">${g.counts.slice(1).map((n, i) => `<span class="mil-ratio"><span class="mil-swatch" style="background:${phaseColors[i]}"></span>${["P", "M", "A", "T"][i]}: ${n}/${g.m} cells${g.m === 0 ? " (undefined share)" : ""}</span>`).join("")}</p>
+          </div>`).join("");
+        const rows = [...phaseNames, "Total mitosis", "Total"];
+        const columns = groups.map(g => [...g.counts, g.m, 400]);
+        q("[data-phase-table]").innerHTML = `<table class="mil-table"><caption>Simulated phase counts (cells)</caption><thead><tr><th scope="col">Stage</th><th scope="col">Control (water)</th><th scope="col">${active.name}</th></tr></thead><tbody>${rows.map((label, i) => `<tr><th scope="row">${label}</th><td>${columns[0][i]}</td><td>${columns[1][i]}</td></tr>`).join("")}</tbody></table>`;
+        q("[data-phase-reading]").textContent = treatment === "spindle"
+          ? `${treated[2]} / ${tm} mitotic cells in metaphase (metaphase-like state); ${treated[3]} / ${tm} in anaphase; ${treated[4]} / ${tm} in telophase.${tm === 0 ? " No mitotic cells in this draw; phase shares are undefined." : ""}`
+          : "Total mitosis = prophase + metaphase + anaphase + telophase.";
+      }
+
+      // All resampled status families (§6B): three verdict bands × phase toggle × treatment.
+      // DNA-damage interpretation additionally requires rejection, a lower index and A/T > 0.
+      const clause = `pooled χ² = ${chi.toFixed(2)} (df = 1, ${pBand}${band === 2 ? "; exceeds 3.84 but not 6.63" : ""}), so ${verdict.toLowerCase()}${band === 2 ? " at p = 0.05" : ""}${band === 3 ? "; failing to reject means not enough evidence yet, not proof of zero effect" : ""}`;
+      const phaseDetail = phases && treatment !== "spindle" ? ` (${treated[1]} prophase, ${treated[2]} metaphase, ${treated[3]} anaphase, ${treated[4]} telophase)` : "";
+      let explanation: string;
+      if (treatment === "spindle") {
+        explanation = phases
+          ? tm > 0
+            ? `Phase counts show ${treated[2]} of ${tm} mitotic cells in a metaphase-like state with zero in anaphase or telophase, fitting arrest at the spindle checkpoint rather than faster division.`
+            : "No mitotic cells in this draw; compare this draw with the lesson counts using Reset."
+          : "Chi-square tests whether a gap is unlikely to be chance, not why—show mitotic phase counts to separate faster division from mitotic arrest.";
+      } else if (treatment === "damage") {
+        explanation = !phases ? "Chi-square tests whether a gap is unlikely to be chance, not why—show mitotic phase counts to inspect the mitotic stages."
+          : band !== 3 && tm < cm && treated[3] + treated[4] > 0
+            ? "This draw fits the model’s prediction that DNA-damage checkpoints hold cells before mitosis."
+            : "Compare this draw with the lesson counts using Reset.";
+      } else {
+        explanation = `Chi-square tests whether a gap is unlikely to be chance, ${phases ? "never" : "not"} why.`;
+      }
+      q("[data-status]").textContent = resampled
+        ? `Simulated resample (draw #${draw}; lesson verdicts apply only to lesson counts): ${active.statusName} has a mitotic index of ${pct(tm)}% (${tm}/400 cells) versus ${pct(cm)}% (${cm}/400 cells) in water controls${phaseDetail}; ${clause}. ${explanation}`
+        : lessonStatus[treatment][phases ? 1 : 0];
+
+      q("[data-null]").textContent = `The ${active.statusName} does not change the mitotic proportion; any difference is due to chance.`;
+      q("[data-pooling]").innerHTML = [["interphase", control[0], treated[0], pi, ei], ["mitosis", cm, tm, pm, em]].map(([label, c, t, pool, e]) => `
+        <div class="mil-pool"><strong>Pooled ${label}</strong><p>${c} + ${t} = ${pool} cells</p><p class="mil-formula">Proportion = ${pool}/800 = ${precise(Number(pool) / 800)}</p><p class="mil-formula">e = 400 × (${pool}/800) = ${pool}/2 = <strong>${count(Number(e))} cells per group</strong></p></div>`).join("");
+      q("[data-observed-table]").innerHTML = `<table class="mil-table"><caption>Simulated observed (o) / pooled expected (e), cells</caption><thead><tr><th scope="col">Group</th><th scope="col">Interphase<br />o / e</th><th scope="col">Mitosis<br />o / e</th><th scope="col">Total</th></tr></thead><tbody>${groups.map(g => `<tr><th scope="row">${g.name}</th><td>${g.counts[0]} / ${count(ei)}</td><td>${g.m} / ${count(em)}</td><td>400</td></tr>`).join("")}<tr><th scope="row">Pooled</th><td>${pi}</td><td>${pm}</td><td>800</td></tr></tbody></table>`;
+      q("[data-terms]").innerHTML = observed.map((o, i) => `<div class="mil-term"><strong>${i < 2 ? "Control" : "Treated"} · ${i % 2 === 0 ? "interphase" : "mitosis"}</strong><p class="mil-formula">(${o} − ${count(expected[i])})² / ${count(expected[i])}</p><p class="mil-formula">= ${precise((o - expected[i]) ** 2)}/${count(expected[i])} = ${terms[i].toFixed(3)}</p></div>`).join("");
+      q("[data-sum]").innerHTML = `χ² = ${terms.map((term, i) => `<span class="mil-sum-term">${i > 0 ? "+ " : ""}${term.toFixed(3)}</span>`).join(" ")} = <strong>${chi.toFixed(2)}</strong> (dimensionless; total uses unrounded terms)`;
+
+      const chiPlot = q<SVGSVGElement>("[data-chi]");
+      const chiMax = Math.max(25, Math.ceil(chi / 5) * 5);
+      const x = (n: number) => 16 + n / chiMax * 288;
+      chiPlot.replaceChildren();
+      chiPlot.append(svg("line", { x1: 16, x2: 304, y1: 45, y2: 45, stroke: "#7a818c" }));
+      [0, chiMax].forEach(n => {
+        chiPlot.append(svg("line", { x1: x(n), x2: x(n), y1: 41, y2: 49, stroke: "#7a818c" }));
+        chiPlot.append(svg("text", { x: x(n), y: 66, "text-anchor": n === 0 ? "start" : "end" }, String(n)));
+      });
+      [3.84, 6.63].forEach((n, i) => {
+        const labelY = i === 0 ? 113 : 89;
+        chiPlot.append(svg("line", { x1: x(n), x2: x(n), y1: 40, y2: labelY - 14, stroke: "#9a6518", "stroke-dasharray": "3 2" }));
+        chiPlot.append(svg("text", { x: Math.max(i === 0 ? 32 : 58, x(n)), y: labelY, "text-anchor": "middle" }, String(n)));
+      });
+      chiPlot.append(svg("line", { x1: x(chi), x2: x(chi), y1: 28, y2: 45, stroke: "#0e7c86", "stroke-width": 2 }));
+      chiPlot.append(svg("circle", { cx: x(chi), cy: 45, r: 4, fill: "#0e7c86" }));
+      chiPlot.append(svg("text", { x: Math.max(90, Math.min(230, x(chi))), y: 20, "text-anchor": "middle", "font-weight": 700 }, `Simulated χ² = ${chi.toFixed(2)}`));
+      chiPlot.setAttribute("aria-label", `Simulated χ² = ${chi.toFixed(2)}; critical values 3.84 and 6.63 at df = 1. Scale 0 to ${chiMax}, dimensionless.`);
+      const comparison = band === 1 ? `χ² = ${chi.toFixed(2)} > 6.63` : band === 2 ? `3.84 < χ² = ${chi.toFixed(2)} ≤ 6.63` : `χ² = ${chi.toFixed(2)} ≤ 3.84`;
+      q("[data-verdict]").textContent = `${comparison} → ${pBand} → ${verdict} at p = 0.05.${band === 3 ? ` ${hedge}` : ""}`;
+    }
+
+    function restore() {
+      resampled = false;
+      control = [...controlLesson];
+      treated = [...treatments[treatment].counts];
+      render();
+    }
+    radios.forEach(radio => radio.addEventListener("change", () => {
+      if (radio.checked) { treatment = radio.value as Treatment; restore(); }
+    }));
+    q("[data-phases]").addEventListener("click", () => { phases = !phases; render(); });
+    q("[data-reset]").addEventListener("click", restore);
+    q("[data-resample]").addEventListener("click", () => {
+      do {
+        control = sample(controlLesson);
+        treated = sample(treatments[treatment].counts);
+      } while (mitosis(control) + mitosis(treated) === 0 || control[0] + treated[0] === 0);
+      draw++;
+      resampled = true;
+      render();
+    });
+    render();
+  });
+</script>
+
+<style is:global>
+  .mil-lab { margin: var(--ddp-space-5) 0; padding: var(--ddp-space-4); border: 1px solid var(--ddp-color-line); border-radius: 10px; background: var(--ddp-color-surface, #fff); color: var(--ddp-color-ink-soft); font-size: var(--ddp-text-sm); line-height: 1.55; min-width: 0; }
+  .mil-lab *, .mil-lab *::before, .mil-lab *::after { box-sizing: border-box; }
+  .mil-lab [hidden] { display: none !important; }
+  .mil-lab p { margin: 0.4rem 0; font-size: var(--ddp-text-xs); }
+  .mil-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.4rem 1rem; font-weight: 600; color: var(--ddp-color-primary); }
+  .mil-chip { font: 400 var(--ddp-text-xs)/1.5 var(--ddp-font-mono); color: var(--ddp-color-muted); }
+  .mil-assumptions, .mil-model, .mil-note, .mil-foot { font-size: var(--ddp-text-xs); }
+  .mil-lab .mil-assumptions { margin: 0.7rem 0 1rem; }
+  .mil-treatments { display: flex; flex-wrap: wrap; gap: 0.5rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .mil-treatments legend { padding: 0; margin-bottom: 0.45rem; font-weight: 600; }
+  .mil-option { display: flex; align-items: center; gap: 0.4rem; padding: 0.5rem 0.65rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; cursor: pointer; font-size: var(--ddp-text-xs); }
+  .mil-option:has(input:checked) { border-color: var(--ddp-color-accent); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); }
+  .mil-option input { flex-shrink: 0; margin: 0; accent-color: var(--ddp-color-accent); }
+  .mil-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
+  .mil-button { font: inherit; font-size: var(--ddp-text-xs); line-height: 1.5; padding: 0.55rem 0.7rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; background: var(--ddp-color-bg); color: var(--ddp-color-primary); cursor: pointer; min-height: 42px; }
+  .mil-button:hover:enabled, .mil-button[aria-pressed="true"] { border-color: var(--ddp-color-accent); background: color-mix(in srgb, var(--ddp-color-accent) 10%, var(--ddp-color-bg)); }
+  .mil-resample { border-color: var(--ddp-color-accent); }
+  .mil-button:disabled { opacity: 0.5; cursor: default; }
+  .mil-button:focus-visible, .mil-option input:focus-visible { outline: 3px solid var(--ddp-color-accent); outline-offset: 3px; }
+  .mil-badge { display: inline-block; padding: 0.25rem 0.55rem; font: 500 var(--ddp-text-xs)/1.5 var(--ddp-font-mono); background: color-mix(in srgb, var(--ddp-color-secondary) 9%, transparent); border-radius: 4px; }
+  .mil-panel, .mil-calculation { margin-top: 1rem; }
+  .mil-lab .mil-title { font-family: var(--ddp-font-sans); font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin: 0 0 0.55rem; line-height: 1.5; }
+  .mil-indices, .mil-stacks, .mil-pooling, .mil-terms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+  .mil-index, .mil-pool, .mil-term { min-width: 0; padding: 0.65rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .mil-lab .mil-group { font: 600 var(--ddp-text-xs)/1.5 var(--ddp-font-sans); margin: 0 0 0.3rem; color: var(--ddp-color-primary); }
+  .mil-arithmetic, .mil-formula, .mil-term { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); overflow-wrap: anywhere; }
+  .mil-svg { display: block; width: 100%; height: auto; background: #fff; border-radius: 4px; }
+  .mil-svg text { fill: #333b49; font-family: var(--ddp-font-sans); font-size: 12px; }
+  .mil-stack { display: flex; height: 22px; background: #edf0f3; border-radius: 3px; overflow: hidden; }
+  .mil-segment { display: block; height: 100%; }
+  .mil-phase-ratios { display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; font-size: var(--ddp-text-xs); }
+  .mil-ratio { display: inline-flex; align-items: center; gap: 0.3rem; }
+  .mil-swatch { display: inline-block; width: 9px; height: 9px; flex-shrink: 0; }
+  .mil-lab .mil-table { display: table; width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0.75rem 0; font-size: var(--ddp-text-xs); line-height: 1.5; overflow: visible; }
+  .mil-table caption { text-align: left; margin-bottom: 0.4rem; color: var(--ddp-color-ink-soft); }
+  .mil-lab .mil-table th, .mil-lab .mil-table td { padding: 0.45rem 0.3rem; border-bottom: 1px solid var(--ddp-color-line); text-align: right; vertical-align: top; overflow-wrap: anywhere; }
+  .mil-lab .mil-table th:first-child { text-align: left; }
+  .mil-table th { font-weight: 600; color: var(--ddp-color-primary); }
+  .mil-lab .mil-status { margin: 1rem 0; padding: 0.75rem; background: color-mix(in srgb, var(--ddp-color-accent) 7%, transparent); border-left: 3px solid var(--ddp-color-accent); border-radius: 4px; font-size: var(--ddp-text-xs); }
+  .mil-step { border-top: 1px solid var(--ddp-color-line); padding: 0.85rem 0; }
+  .mil-lab .mil-step-title { font: 600 var(--ddp-text-sm)/1.5 var(--ddp-font-sans); color: var(--ddp-color-primary); margin: 0 0 0.4rem; }
+  .mil-pool { font-size: var(--ddp-text-xs); }
+  .mil-term strong { font-family: var(--ddp-font-sans); }
+  .mil-sum-term { display: inline-block; }
+  .mil-chi { max-width: 440px; margin: 0.5rem auto; border: 1px solid var(--ddp-color-line); }
+  .mil-verdict { font-weight: 600; color: var(--ddp-color-primary); }
+  .mil-lab .mil-foot { border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.6rem; margin-top: 0.9rem; }
+  @media (max-width: 600px) {
+    .mil-lab { padding: 0.8rem; }
+    .mil-indices, .mil-stacks, .mil-pooling, .mil-terms { grid-template-columns: minmax(0, 1fr); }
+    .mil-option { width: 100%; }
+    .mil-actions { align-items: stretch; }
+    .mil-actions .mil-button:first-child { width: 100%; }
+  }
+</style>

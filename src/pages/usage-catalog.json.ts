@@ -1,4 +1,4 @@
-import { getCollection } from 'astro:content';
+import { getCollection } from '../lib/content';
 import { COURSES } from '../data/courses';
 import { STAGES, stageOf } from '../data/stages';
 import { filmCatalog, filmKey } from '../lib/film-catalog';

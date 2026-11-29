@@ -6,6 +6,7 @@
  * biochemistry's own extras and appear only where their data names a unit.
  */
 import LessonIcon from './LessonIcon.astro';
+import CourseReuse from './CourseReuse.astro';
 import { unitsFor, type Course } from '../data/courses';
 import { wholeMinutes, minutesLabel } from '../lib/reading-time';
 import { unitReviewByUnit, unitReviewHref } from '../data/lesson-games';
@@ -50,7 +51,7 @@ const metaFor = (l: any) => {
 
 {units.map((u, ui) => (
   <section class="unit" data-unit-section={u.name}>
-    <h2 class="unit-h">Unit {ui + 1} · {u.name}</h2>
+    <h2 class="unit-h">{u.name.startsWith('Unit ') ? u.name : `Unit ${ui + 1} · ${u.name}`}</h2>
     {ARCADE_UNITS.has(u.name) && (
       <a class="unit-play" href="/play">
         <span class="unit-play-ico" aria-hidden="true">▶</span>
@@ -58,6 +59,7 @@ const metaFor = (l: any) => {
         <span class="unit-play-arrow" aria-hidden="true">→</span>
       </a>
     )}
+    <CourseReuse slugs={u.reuseSlugs} />
     <ul class="lesson-list">
       {u.entries.map(({ l, n }) => (
         <li>

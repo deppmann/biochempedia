@@ -9,7 +9,8 @@
  * line links, and what prints. noindex: it is a subset of the lesson, and search
  * should send people to the full page. No data-pagefind-body, so site search skips it too.
  */
-import { getCollection, render } from 'astro:content';
+import { render } from 'astro:content';
+import { getCollection } from '../../../lib/content';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { COURSES, courseOf, courseHref, courseSkimHref } from '../../../data/courses';
 import { skimOf, guidingIdeaOf, filmTakeawaysOf, wordsIn } from '../../../lib/skim';
@@ -43,7 +44,7 @@ const full = `/lessons/${lesson.slug}/`;
 const courseSkim = COURSES.some((c) => c.slug === course.slug) ? courseSkimHref(course.slug) : null;
 ---
 
-<BaseLayout title={`Skim: ${lesson.title} — STEMhop`} description={`The take-home messages of ${lesson.title}: section headings, figures and their captions.`} noindex>
+<BaseLayout courseSlug={course.slug} title={`Skim: ${lesson.title} — STEMhop`} description={`The take-home messages of ${lesson.title}: section headings, figures and their captions.`} noindex>
   <article class="skim wrap">
     <p class="eyebrow"><a href={courseHref(course.slug)}>{course.title}</a> · Skim version</p>
     <h1>{lesson.title}</h1>

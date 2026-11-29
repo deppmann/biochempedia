@@ -1,5 +1,5 @@
-import { getCollection } from 'astro:content';
-import { COURSES } from '../data/courses';
+import { getCollection } from '../lib/content';
+import { COURSES, orderLessons } from '../data/courses';
 
 /**
  * The curiosity router's catalog: one compact record per published lesson
@@ -35,9 +35,8 @@ export async function GET(): Promise<Response> {
   const courses: { s: string; t: string; level: string; mcat: boolean }[] = [];
   const records: [string, string, string, string][] = [];
   for (const course of COURSES) {
-    const mine = lessons
-      .filter((l) => l.data.course === course.slug)
-      .sort((a, b) => (a.data.order ?? 999) - (b.data.order ?? 999) || a.data.slug.localeCompare(b.data.slug));
+    const mine = orderLessons(course, lessons.filter((l) => l.data.course === course.slug)
+      .sort((a, b) => a.data.slug.localeCompare(b.data.slug)));
     if (!mine.length) continue;
     courses.push({ s: course.slug, t: course.title, level: LEVEL[course.tier] ?? course.tier, mcat: !!course.mcat });
     for (const l of mine) {

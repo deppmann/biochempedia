@@ -10,6 +10,8 @@ import { feedbackUrl } from '../lib/feedback';
 
 interface Props {
   title: string;
+  /** Course-specific footer notices, shared by lesson and course views. */
+  courseSlug?: string;
   description?: string;
   /** og:type — 'website' for hubs, 'article' for lessons. */
   ogType?: string;
@@ -27,6 +29,7 @@ interface Props {
   noAnalytics?: boolean;
 }
 const { title, description, ogType = 'website', jsonLd, noindex = false, alternates = [], ogImage: ogImageProp, extraMeta = [], noAnalytics = false } = Astro.props;
+const apFooter = Astro.props.courseSlug === 'ap-biology';
 const SITE_NAME = 'STEMhop';
 const DEFAULT_DESC =
   'Free lessons, films and simulations, starting with biology. Ages 5 to graduate school. No account needed, no ads.';
@@ -221,6 +224,7 @@ import { IDEAS_LINK } from '../data/site-flags';
         },
       ]}
     >
+      {apFooter && <p>AP® is a trademark registered by the College Board, which is not affiliated with, and does not endorse, this site.</p>}
       {/* Fine print, kept to what a reader needs: how the lessons are made (the detail is on About),
           where the structures come from, and the licences. 2026-11-09: cut from two long paragraphs. */}
       <p>

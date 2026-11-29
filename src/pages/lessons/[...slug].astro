@@ -1,6 +1,7 @@
 ---
 import { SITE_ORIGIN } from '../../lib/site-host.mjs';
-import { getCollection, render } from 'astro:content';
+import { render } from 'astro:content';
+import { getCollection } from '../../lib/content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import MolViewer from '../../components/MolViewer.astro';
 import PhetEmbed from '../../components/PhetEmbed.astro';
@@ -39,7 +40,7 @@ import LessonStories from '../../components/LessonStories.astro';
 import ActivityCard from '../../components/ActivityCard.astro';
 import type { Deck } from '../../lib/flashcards';
 import { feedbackUrl } from '../../lib/feedback';
-import { COURSES, courseOf, courseHref } from '../../data/courses';
+import { COURSES, courseOf, courseHref, orderLessons } from '../../data/courses';
 import { methodsFor, methodHref, filmLength } from '../../data/methods';
 import { LESSON_GAMES, gameHref, unitReviewFor, unitReviewHref } from '../../data/lesson-games';
 import { SETS as MCAT_SETS } from '../../lib/mcat';
@@ -69,10 +70,8 @@ const { entry } = Astro.props;
 // Lesson order within this lesson's own course, same sort and numbering as its course
 // page (the homepage, for biochemistry). Previous and next never cross into another
 // course. Drafts count only in `astro dev`, where they are the pages being previewed.
-const allLessons = (await getCollection('lessons', ({ data }) =>
-  data.course === entry.data.course && (import.meta.env.DEV || !data.draft))).sort(
-  (a, b) => (a.data.order ?? 99) - (b.data.order ?? 99),
-);
+const allLessons = orderLessons(courseOf(entry.data.course), await getCollection('lessons', ({ data }) =>
+  data.course === entry.data.course && (import.meta.env.DEV || !data.draft)));
 const hookFor = (l: (typeof allLessons)[number]) =>
   (l.data as { hook?: string }).hook ?? l.data.summary.split(/(?<=[.?!])\s+/)[0];
 const hook = hookFor(entry);
@@ -236,7 +235,7 @@ const videosLd = [
 ];
 ---
 
-<BaseLayout title={`${lesson.title} — STEMhop`} description={metaDescription(lesson.summary, lesson.hook)} ogType="article" jsonLd={[lessonLd, breadcrumbsLd, ...videosLd]}
+<BaseLayout courseSlug={course.slug} title={`${lesson.title} — STEMhop`} description={metaDescription(lesson.summary, lesson.hook)} ogType="article" jsonLd={[lessonLd, breadcrumbsLd, ...videosLd]}
   ogImage={ex?.poster ?? lesson.films[0]?.poster}
   alternates={[{ type: 'text/markdown', href: `/lessons/${lesson.slug}.md`, title: 'This lesson as plain Markdown' }]}>
   <article id="top" data-course-title={course.title} data-cards-lesson={deck ? lesson.slug : undefined}>

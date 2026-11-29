@@ -6,7 +6,7 @@
    practice-question counts. No model runs and nothing is fetched when someone visits.
 
    The words are in hop-words.mjs; this file only gathers facts. */
-import { getCollection } from 'astro:content';
+import { getCollection } from './content';
 import { COURSES, courseOf } from '../data/courses';
 import { stageOf } from '../data/stages';
 import { SETS as MCAT_SETS } from './mcat';
@@ -207,7 +207,7 @@ export function lessonHop(slug: string): Promise<LessonHop | undefined> {
     const downText = (d.explainLevels as { level: string; text: string }[] | undefined)?.find((x) => x.level === QUICK_DOWN[rank])?.text;
     // Switched off (RELABEL_NOT_SIMPLER in hop-words.mjs): nothing is scored and the wording is unchanged.
     const check = RELABEL_NOT_SIMPLER && downText ? simplerCheck(downText, me.body) : undefined;
-    const said = lessonSentence(await hops(slug), { slug, title: d.title, rank, courseTitle: course.title, explainLevels: d.explainLevels, authored, quickNotSimpler: check ? !check.simpler : false });
+    const said = lessonSentence(await hops(slug), { slug, title: d.title, rank, course: course.slug, courseTitle: course.title, explainLevels: d.explainLevels, authored, quickNotSimpler: check ? !check.simpler : false });
     const mine = said.ideas as Awaited<ReturnType<typeof hops>>;
     const ideas: LessonHop['ideas'] = [];
     const from: Record<string, string> = {};

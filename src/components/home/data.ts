@@ -1,8 +1,9 @@
 /* The front door's build-time data. Every number and every lesson name the homepage shows is
    counted or read here from the lessons, the catalog and the film library; nothing is typed.
-   Draft lessons never reach the page: every read below filters `!data.draft`. */
+   Production excludes drafts and hidden courses; astro dev includes drafts. */
 import { existsSync } from 'node:fs';
-import { getCollection, type CollectionEntry } from 'astro:content';
+import { type CollectionEntry } from 'astro:content';
+import { getCollection } from '../../lib/content';
 import { courseOf, unitsFor } from '../../data/courses';
 import { STAGES, stageOf } from '../../data/stages';
 import { courseCards } from '../../lib/catalog';
@@ -76,13 +77,13 @@ const SETTING: Record<string, string> = { indoors: 'indoors', outdoors: 'outdoor
 export async function homeData(now = new Date()) {
   const { cards, lessonCount } = await courseCards();
   const sum = (k: 'sims' | 'questions') => cards.reduce((n, c) => n + c[k], 0);
-  const liveLessons = await getCollection('lessons', ({ data }) => !data.draft);
+  const liveLessons = await getCollection('lessons', ({ data }) => import.meta.env.DEV || !data.draft);
   const live = new Map(liveLessons.map((l) => [l.data.slug, l]));
 
   /* The levels, each with its courses and the first lesson of its first course, in that course's
      unit order (the order its course page lists). */
   const firstLesson = (slug: string) => {
-    const first = unitsFor(courseOf(slug), liveLessons.filter((l) => l.data.course === slug))[0]?.entries[0]?.l;
+    const first = unitsFor(courseOf(slug), liveLessons.filter((l) => l.data.course === slug)).flatMap((u) => u.entries)[0]?.l;
     return first ? { slug: first.data.slug, title: first.data.title } : null;
   };
   const rows = STAGES.map((s) => ({ ...s, cards: cards.filter((k) => stageOf(k.c) === s.key) }))

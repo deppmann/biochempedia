@@ -1,4 +1,4 @@
-import { getCollection } from 'astro:content';
+import { getCollection } from '../lib/content';
 import { COURSES, unitsFor } from '../data/courses';
 import { methodsFor, methodHref } from '../data/methods';
 import { lessonMinutes } from '../lib/reading-time';

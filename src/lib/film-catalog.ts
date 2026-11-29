@@ -18,7 +18,7 @@
    serves them from R2 or the static assets (wrangler.jsonc), so no host is written here.
 
    Used by /films/ (the library page) and /films.json (the same list for programs). */
-import { getCollection } from 'astro:content';
+import { getCollection } from './content';
 import { COURSES, unitsFor } from '../data/courses';
 import { STAGES, stageOf } from '../data/stages';
 import { listedMethods, methodHref } from '../data/methods';

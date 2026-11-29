@@ -1,0 +1,242 @@
+<figure class="ccl" data-choice-chamber>
+  <figcaption class="ccl-head">Testing fruit fly behaviour in a choice chamber<span class="ccl-chip">⚙ original · interactive</span></figcaption>
+  <p class="ccl-scope">This simulated test stands in for the hands-on fruit fly behaviour investigation, supporting rather than replacing real lab work.</p>
+
+  <fieldset class="ccl-conditions">
+    <legend>Simulated condition</legend>
+    <label><input type="radio" value="light" checked /> Light cue (lesson)</label>
+    <label><input type="radio" value="bias" /> Tube bias (no light effect)</label>
+    <label><input type="radio" value="null" /> No light effect (null)</label>
+  </fieldset>
+  <p class="ccl-model" data-model></p>
+  <div class="ccl-actions">
+    <button class="ccl-btn" type="button" data-treatment>Run &amp; count treatment (lit vs shaded)</button>
+    <button class="ccl-btn" type="button" data-control>Run &amp; count control (both shaded)</button>
+    <button class="ccl-btn" type="button" data-resample>Resample</button>
+  </div>
+  <p class="ccl-sample" data-sample>Sample 1 — lesson simulated data</p>
+  <div class="ccl-design">
+    <p>Independent variable: light versus shade at the two ends.</p>
+    <p>Dependent variable: fly count at each end at the close of the trial.</p>
+    <p>Control: matching tube with both ends shaded (100 flies, same source, same time).</p>
+  </div>
+  <p class="ccl-assumptions">In this sketch: simulated choice-chamber counts; 100 fruit flies per run, released in the centre and counted once at the close of the trial; pooled chi-square test at df = 1 (cutoffs 3.84 at p = 0.05, 6.63 at p = 0.01); tube and fly dots not to scale.</p>
+  <svg class="ccl-svg" viewBox="0 0 320 292" role="img" aria-label="Simulated fruit fly counts in treatment and control choice-chamber tubes" data-tubes></svg>
+
+  <div class="ccl-table-wrap" role="region" aria-label="Simulated fly counts" tabindex="0">
+  <table class="ccl-table">
+    <caption>Simulated fly counts; o = observed, e = pooled expected (flies)</caption>
+    <thead><tr><th scope="col">Run</th><th scope="col">End A<br />(o / e)</th><th scope="col">End B<br />(o / e)</th><th scope="col">Total</th></tr></thead>
+    <tbody data-counts>
+      <tr><th scope="row">Treatment</th><td>—</td><td>—</td><td>—</td></tr>
+      <tr><th scope="row">Control</th><td>—</td><td>—</td><td>—</td></tr>
+      <tr><th scope="row">Pooled total</th><td>—</td><td>—</td><td>—</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="ccl-note">Simulated counts (100 flies per run, counted once; counting a fly twice makes counts non-independent).</p>
+
+  <div class="ccl-arithmetic">
+    <p><strong>1. Null hypothesis.</strong> Light has no effect; both runs share the same end-A and end-B proportions, and any gap is chance.</p>
+    <p><strong>2. Pooled expected counts.</strong> e = (pooled end count / 200) × 100 flies per run.</p>
+    <p class="ccl-math" data-pool>End A: —<br />End B: —</p>
+    <p><strong>3. Chi-square.</strong> χ² = Σ (o − e)² / e across all four boxes.</p>
+    <div class="ccl-boxes" data-boxes></div>
+    <p class="ccl-math" data-sums>Treatment subtotal: —<br />Control subtotal: —<br />Total χ²: — (dimensionless)</p>
+    <p><strong>4. Degrees of freedom.</strong> df = 2 − 1 = 1 (End A and End B).</p>
+    <p><strong>5. Compare with the critical value.</strong> At df = 1: 3.84 at p = 0.05; 6.63 at p = 0.01.</p>
+    <p class="ccl-decision" data-decision>χ² = —; record both runs to compare.</p>
+    <p class="ccl-note">χ² cutoff bar (dimensionless)</p>
+    <svg class="ccl-svg" viewBox="0 0 320 120" role="img" aria-label="Chi-square cutoff bar, waiting for both runs" data-cutoff></svg>
+  </div>
+  <p class="ccl-status" role="status" aria-live="polite" aria-atomic="true" data-status>In this sketch, 100 fruit flies wait in the centre of each choice-chamber tube (simulated data; light versus shade is the independent variable, and the single count at each end is the dependent variable). Run the treatment tube (end A lit, end B shaded) and the matching shaded control tube, counting each fly once.</p>
+  <p class="ccl-foot">In this simulated sketch (tube and fly dots not to scale), count each fly once, pair the treatment run with a matching both-ends-shaded control run to check for tube bias and set pooled expected counts, and remember that rejecting the null hypothesis by chi-square shows only that chance is a poor fit—it cannot separate taxis from kinesis or prove why light mattered.</p>
+</figure>
+
+<script>
+  type Condition = 'light' | 'bias' | 'null';
+  const BASE_SEED: Record<Condition, number> = { light: 0x43434C01, bias: 0x43434C41, null: 0x43434C82 };
+  const LABEL: Record<Condition, string> = { light: 'light cue', bias: 'tube bias, no light effect', null: 'no light effect' };
+  const WAIT: Record<Condition, string> = {
+    light: 'In this sketch, 100 fruit flies wait in the centre of each choice-chamber tube (simulated data; light versus shade is the independent variable, and the single count at each end is the dependent variable). Run the treatment tube (end A lit, end B shaded) and the matching shaded control tube, counting each fly once.',
+    bias: 'In this sketch, both tubes share a simulated end-A bias (such as tilt, airflow or scent) while light has no effect. Run the treatment tube (end A lit, end B shaded) and the matching shaded control tube, counting each fly once, because clustering in end A without light would show tube bias.',
+    null: 'In this sketch, light has no effect and both tubes share the same simulated end-A and end-B proportions, so any gap between runs is chance. Run the treatment tube (end A lit, end B shaded) and the matching shaded control tube, counting each fly once.',
+  };
+  function randomStream(seed: number) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function svgElement(tag: string, attrs: Record<string, string | number>, text = '') {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, String(value)));
+    node.textContent = text;
+    return node;
+  }
+  document.querySelectorAll<HTMLElement>('[data-choice-chamber]').forEach((root, instance) => {
+    const get = <T extends Element = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+    const treatmentButton = get<HTMLButtonElement>('[data-treatment]');
+    const controlButton = get<HTMLButtonElement>('[data-control]');
+    const tubes = get<SVGSVGElement>('[data-tubes]');
+    const bar = get<SVGSVGElement>('[data-cutoff]');
+    let condition: Condition = 'light', sampleIndex = 0;
+    let treatmentRecorded = false, controlRecorded = false;
+    let treatmentA = 70, controlA = 50;
+    const number = (n: number) => String(n);
+    const fixed = (n: number) => n.toFixed(2);
+    const term = (o: number, e: number) => e === 0 ? 0 : (o - e) ** 2 / e;
+
+    function drawCounts() {
+      if (condition === 'light' && sampleIndex === 0) { treatmentA = 70; controlA = 50; return; }
+      const random = randomStream(BASE_SEED[condition] + sampleIndex);
+      const pT = condition === 'null' ? 0.5 : 0.7;
+      const pC = condition === 'bias' ? 0.7 : 0.5;
+      treatmentA = 0; controlA = 0;
+      for (let i = 0; i < 100; i++) if (random() < pT) treatmentA++;
+      for (let i = 0; i < 100; i++) if (random() < pC) controlA++;
+    }
+    function drawTubes() {
+      tubes.replaceChildren();
+      const random = randomStream((BASE_SEED[condition] + sampleIndex) ^ 0x9E3779B9);
+      const text = (x: number, y: number, value: string, anchor = 'start') => tubes.appendChild(svgElement('text', { x, y, 'text-anchor': anchor, fill: '#34343d', 'font-size': 12 }, value));
+      [treatmentRecorded, controlRecorded].forEach((recorded, run) => {
+        const top = 12 + run * 144, y = top + 40, a = run === 0 ? treatmentA : controlA;
+        text(14, top + 4, run === 0 ? 'Treatment · simulated' : 'Control · simulated');
+        text(82, top + 27, `A · ${run === 0 ? 'lit' : 'shaded'}: ${recorded ? a : '—'}`, 'middle');
+        text(238, top + 27, `B · shaded: ${recorded ? 100 - a : '—'}`, 'middle');
+        tubes.appendChild(svgElement('rect', { x: 14, y, width: 292, height: 70, rx: 16, fill: '#f0f1f3' }));
+        if (run === 0) {
+          tubes.appendChild(svgElement('path', { d: `M160 ${y} H30 Q14 ${y} 14 ${y + 16} V${y + 54} Q14 ${y + 70} 30 ${y + 70} H160 Z`, fill: '#fff1cf' }));
+        }
+        tubes.appendChild(svgElement('rect', { x: 14, y, width: 292, height: 70, rx: 16, fill: 'none', stroke: '#858591', 'stroke-width': 1.2 }));
+        tubes.appendChild(svgElement('line', { x1: 160, y1: y + 1, x2: 160, y2: y + 69, stroke: '#858591', 'stroke-dasharray': '4 4' }));
+        // Separate jittered cells keep every dot inside its tube, with no overlaps.
+        for (let i = 0; i < 100; i++) {
+          const endA = i < a, cell = endA ? i : i - a;
+          const x = recorded ? (endA ? 25 : 172) + (cell % 10) * 12 + random() * 2 : 137 + (i % 10) * 5;
+          const cy = recorded ? y + 9 + Math.floor(cell / 10) * 5.5 + random() : y + 12 + Math.floor(i / 10) * 5;
+          tubes.appendChild(svgElement('circle', { cx: x, cy, r: 1.65, fill: '#34343d' }));
+        }
+        text(160, y + 88, recorded ? `${a} + ${100 - a} = 100 flies · counted once` : '100 flies · ready at centre', 'middle');
+      });
+      tubes.setAttribute('aria-label', `Simulated tubes: treatment ${treatmentRecorded ? `${treatmentA} in A, ${100 - treatmentA} in B` : '100 flies waiting at centre'}; control ${controlRecorded ? `${controlA} in A, ${100 - controlA} in B` : '100 flies waiting at centre'}.`);
+    }
+    function drawBar(chi: number | null) {
+      bar.replaceChildren();
+      const max = chi !== null && chi > 12 ? Math.ceil(chi / 2) * 2 : 12;
+      const x = (n: number) => 22 + n / max * 276;
+      const text = (px: number, y: number, value: string, anchor = 'middle') => bar.appendChild(svgElement('text', { x: px, y, 'text-anchor': anchor, fill: '#34343d', 'font-size': 12 }, value));
+      bar.appendChild(svgElement('rect', { x: 22, y: 39, width: 276, height: 12, rx: 6, fill: '#ececf0' }));
+      bar.appendChild(svgElement('line', { x1: x(6.63), y1: 36, x2: x(6.63), y2: 68, stroke: '#777783', 'stroke-dasharray': '3 3' }));
+      text(Math.min(220, x(6.63)), 82, '6.63 (p = 0.01)', 'start');
+      bar.appendChild(svgElement('line', { x1: x(3.84), y1: 36, x2: x(3.84), y2: 91, stroke: '#777783', 'stroke-dasharray': '3 3' }));
+      text(Math.max(67, Math.min(251, x(3.84))), 105, '3.84 (p = 0.05)', 'middle');
+      text(22, 65, '0'); text(298, 65, String(max));
+      if (chi !== null) {
+        bar.appendChild(svgElement('circle', { cx: x(chi), cy: 45, r: 5, fill: '#0e7c86' }));
+        text(Math.max(55, Math.min(265, x(chi))), 22, `χ² = ${fixed(chi)}`);
+      } else text(160, 22, 'χ² = —');
+      bar.setAttribute('aria-label', `Chi-square ${chi === null ? 'not yet calculated' : fixed(chi)}; cutoffs 3.84 at p = 0.05 and 6.63 at p = 0.01; axis 0 to ${max}.`);
+    }
+    function render() {
+      const complete = treatmentRecorded && controlRecorded;
+      const ta = treatmentA, tb = 100 - ta, ca = controlA, cb = 100 - ca;
+      const poolA = ta + ca, poolB = tb + cb, ea = poolA / 2, eb = poolB / 2;
+      const terms = [term(ta, ea), term(tb, eb), term(ca, ea), term(cb, eb)];
+      const chi = terms.reduce((sum, value) => sum + value, 0);
+      const lesson = condition === 'light' && sampleIndex === 0;
+      const eaText = number(ea), ebText = number(eb), chiText = fixed(chi);
+      treatmentButton.disabled = treatmentRecorded;
+      controlButton.disabled = controlRecorded;
+      get('[data-sample]').textContent = lesson ? 'Sample 1 — lesson simulated data' : `Simulated sample #${sampleIndex + 1}`;
+      get('[data-model]').textContent = `In this sketch, simulated draws use illustrative end-A probabilities (treatment ${condition === 'null' ? '0.50' : '0.70'}, control ${condition === 'bias' ? '0.70' : '0.50'}; chosen for this sketch, not measured)${lesson ? '; Sample 1 uses the lesson’s simulated counts (70:30 and 50:50).' : ', 100 draws per run.'} Values are relative, not real fly data.`;
+      const row = (label: string, recorded: boolean, a: number, b: number) => `<tr><th scope="row">${label}</th><td>${recorded ? `${a} / ${complete ? eaText : '—'}` : '—'}</td><td>${recorded ? `${b} / ${complete ? ebText : '—'}` : '—'}</td><td>${recorded ? 100 : '—'}</td></tr>`;
+      get('[data-counts]').innerHTML = row('Treatment', treatmentRecorded, ta, tb) + row('Control', controlRecorded, ca, cb) + `<tr><th scope="row">Pooled total</th><td>${complete ? `${poolA} (${eaText}%)` : '—'}</td><td>${complete ? `${poolB} (${ebText}%)` : '—'}</td><td>${complete ? 200 : '—'}</td></tr>`;
+      get('[data-pool]').innerHTML = complete
+        ? `End A: ${ta} + ${ca} = ${poolA} flies;<br />(${poolA} / 200) × 100% = ${eaText}%.<br />e_A = (${poolA} / 200) × 100 = ${eaText} flies.<br />End B: ${tb} + ${cb} = ${poolB} flies;<br />(${poolB} / 200) × 100% = ${ebText}%.<br />e_B = (${poolB} / 200) × 100 = ${ebText} flies.`
+        : 'End A: —<br />End B: —';
+      get('[data-boxes]').innerHTML = ['Treatment · A', 'Treatment · B', 'Control · A', 'Control · B'].map((label, i) => `<div class="ccl-box"><strong>${label}</strong><span>${complete ? `(${[ta, tb, ca, cb][i]} − ${i % 2 === 0 ? eaText : ebText})² / ${i % 2 === 0 ? eaText : ebText} = ${fixed(terms[i])}` : '—'}</span></div>`).join('');
+      get('[data-sums]').innerHTML = complete
+        ? `Treatment: ${fixed(terms[0])} + ${fixed(terms[1])} = ${fixed(terms[0] + terms[1])}<br />Control: ${fixed(terms[2])} + ${fixed(terms[3])} = ${fixed(terms[2] + terms[3])}<br />Total χ² = ${chiText} (dimensionless)<br />Subtotals and total use unrounded box terms, so shown sums can differ by 0.01.`
+        : 'Treatment subtotal: —<br />Control subtotal: —<br />Total χ²: — (dimensionless)';
+      const comparison = chi > 6.63 ? `${chiText} > 6.63, p < 0.01${lesson ? ' (p ≈ 0.004)' : ''}` : chi > 3.84 ? `${chiText} > 3.84, p < 0.05 (below 6.63)` : `${chiText} ≤ 3.84 (not past 3.84 at p = 0.05)`;
+      get('[data-decision]').textContent = complete ? `${comparison}: ${chi > 3.84 ? 'Reject' : 'Fail to reject'} the null hypothesis.` : 'χ² = —; record both runs to compare.';
+
+      // Status audit: S1–S3 wait, S4 treatment only, S5 control only,
+      // S6 lesson pair, S7 >6.63, S8 >3.84, S9 bias ≤3.84, S10 other ≤3.84.
+      let status = WAIT[condition];
+      if (treatmentRecorded && !controlRecorded) status = `Treatment run counted once in this sketch: ${ta} of 100 simulated flies ended at lit end A and ${tb} at shaded end B. Without a control run (both ends shaded), tube bias such as tilt, airflow or scent cannot be ruled out and pooled expected counts cannot be set; run the control tube next.`;
+      else if (controlRecorded && !treatmentRecorded) status = `Control run (both ends shaded) counted once in this sketch: ${ca} of 100 simulated flies ended in end A and ${cb} in end B, checking for tube bias without light. Run the treatment tube (end A lit, end B shaded) next so both runs can be pooled for chi-square.`;
+      else if (complete && lesson) status = 'Both runs counted once (lesson simulated data in this sketch): treatment 70:30, control 50:50, pooled expected 60 in end A and 40 in end B per 100-fly run, giving χ² = 8.33 at df = 1. Because 8.33 > 6.63, p < 0.01 (p ≈ 0.004, past the 3.84 cutoff at p = 0.05), reject the null hypothesis; chi-square shows only that chance is a poor fit and cannot separate taxis from kinesis or prove why light mattered.';
+      else if (complete) {
+        const prefix = condition === 'bias' && chi <= 3.84
+          ? `Simulated sample #${sampleIndex + 1} in this sketch (tube bias, no light effect; each fly counted once)`
+          : `Simulated sample #${sampleIndex + 1} in this sketch (${LABEL[condition]}, each fly counted once)`;
+        status = `${prefix}: treatment ${ta}:${tb}, control ${ca}:${cb}, pooled expected ${eaText} in end A and ${ebText} in end B per run, giving χ² = ${chiText} at df = 1. `;
+        if (chi > 6.63) status += `Because ${chiText} > 6.63 (p < 0.01, past the 3.84 cutoff at p = 0.05), reject the null hypothesis; chi-square shows only that chance is a poor fit and cannot separate taxis from kinesis or prove why light mattered.`;
+        else if (chi > 3.84) status += `Because ${chiText} > 3.84 at p = 0.05 (below the 6.63 cutoff at p = 0.01), reject the null hypothesis; chi-square shows only that chance is a poor fit and cannot separate taxis from kinesis or prove why light mattered.`;
+        else if (condition === 'bias') status += `Because ${chiText} is not past the 3.84 cutoff at p = 0.05, fail to reject the null hypothesis: both runs share similar end-A and end-B proportions here, and clustering in end A without light would show tube bias.`;
+        else status += `Because ${chiText} is not past the 3.84 cutoff at p = 0.05, fail to reject the null hypothesis; chance is not a poor fit for these counts under the null that both runs share the same end-A and end-B proportions.`;
+        if (chi > 3.84 && condition !== 'light') status += ' No light effect was built into this condition, so this is a chance result.';
+      }
+      get('[data-status]').textContent = status;
+      drawTubes(); drawBar(complete ? chi : null);
+    }
+    root.querySelectorAll<HTMLInputElement>('input[type="radio"]').forEach((radio) => {
+      radio.name = `ccl-condition-${instance}`;
+      radio.addEventListener('change', () => {
+        condition = radio.value as Condition; sampleIndex = 0;
+        treatmentRecorded = false; controlRecorded = false;
+        drawCounts(); render();
+      });
+    });
+    treatmentButton.addEventListener('click', () => { if (!treatmentRecorded) { treatmentRecorded = true; render(); } });
+    controlButton.addEventListener('click', () => { if (!controlRecorded) { controlRecorded = true; render(); } });
+    get('[data-resample]').addEventListener('click', () => {
+      sampleIndex++; drawCounts(); treatmentRecorded = true; controlRecorded = true; render();
+    });
+    render();
+  });
+</script>
+
+<style is:global>
+  .ccl { margin: var(--ddp-space-5) 0; padding: var(--ddp-space-3) var(--ddp-space-4); border: 1px solid var(--ddp-color-line); border-radius: 8px; background: var(--ddp-color-surface, #fff); color: var(--ddp-color-ink-soft); font-size: var(--ddp-text-xs); line-height: 1.55; width: 100%; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+  .ccl, .ccl *, .ccl *::before, .ccl *::after { box-sizing: border-box; }
+  .ccl * { min-width: 0; max-width: 100%; }
+  .prose-col .ccl p, .ccl p { margin: 0.65rem 0; font-size: var(--ddp-text-xs); }
+  .ccl-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-primary); }
+  .ccl-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .ccl-scope, .ccl-note, .ccl-assumptions { color: var(--ddp-color-ink-soft); }
+  .ccl-conditions { min-width: 0; margin: 0.8rem 0; padding: 0.55rem 0.7rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .ccl-conditions legend { padding: 0 0.3rem; font-weight: 600; }
+  .ccl-conditions label { display: flex; align-items: baseline; gap: 0.4rem; padding: 0.3rem 0; cursor: pointer; }
+  .ccl-conditions input { accent-color: var(--ddp-color-accent); flex: none; }
+  .ccl-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .ccl-btn { max-width: 100%; min-height: 44px; border: 1px solid var(--ddp-color-line); border-radius: 5px; padding: 0.55rem 0.7rem; font: inherit; line-height: 1.5; color: var(--ddp-color-primary); background: var(--ddp-color-surface); cursor: pointer; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .ccl-btn:hover:not(:disabled) { border-color: var(--ddp-color-accent); }
+  .ccl-btn:disabled { color: var(--ddp-color-muted); background: var(--ddp-color-surface); opacity: 1; cursor: default; }
+  .ccl-btn:focus-visible, .ccl-conditions input:focus-visible, .ccl-table-wrap:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 3px; }
+  .ccl-sample { font-weight: 600; color: var(--ddp-color-primary); }
+  .ccl-design { border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.65rem; }
+  .ccl-design p { margin: 0.3rem 0; }
+  .ccl-svg { display: block; width: 100%; max-width: min(100%, 500px); height: auto; margin: 0.7rem auto; border: 1px solid var(--ddp-color-line); border-radius: 6px; background: #fff; color: #34343d; color-scheme: light; font-family: var(--ddp-font-sans); }
+  .ccl-table-wrap { width: 100%; overflow-x: auto; }
+  .ccl .ccl-table { display: table; width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; font-size: inherit; font-variant-numeric: tabular-nums; }
+  .ccl-table caption { text-align: left; margin-bottom: 0.4rem; }
+  .ccl-table th, .ccl-table td { padding: 0.45rem 0.2rem; border-bottom: 1px solid var(--ddp-color-line); text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
+  .ccl-table th:first-child { width: 27%; text-align: left; }
+  .ccl-table th:last-child { width: 15%; }
+  .ccl-arithmetic { border-top: 1px solid var(--ddp-color-line); margin-top: 0.9rem; padding-top: 0.1rem; }
+  .ccl-math, .ccl-box span { font-family: var(--ddp-font-mono); font-size: inherit; overflow-wrap: anywhere; }
+  .ccl-boxes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+  .ccl-box { padding: 0.6rem; border: 1px solid var(--ddp-color-line); border-radius: 5px; }
+  .ccl-box strong, .ccl-box span { display: block; }
+  .ccl-decision { font-weight: 600; color: var(--ddp-color-primary); }
+  .ccl-status { padding: 0.7rem; border-radius: 6px; background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); color: var(--ddp-color-primary); }
+  .ccl-foot { border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.65rem; }
+  @media (max-width: 520px) { .ccl { padding: 0.8rem; } .ccl-boxes { grid-template-columns: 1fr; } }
+</style>

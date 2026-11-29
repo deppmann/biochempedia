@@ -1,7 +1,7 @@
 /* The site's catalog in a form AI agents can read: courses, units and lessons, with a one-line
    summary and two links per lesson (the page, and its plain Markdown copy, /lessons/<slug>.md,
    written after the build by scripts/agent-markdown.mjs). Feeds /catalog.json and /llms.txt. */
-import { getCollection } from 'astro:content';
+import { getCollection } from './content';
 import { COURSES, unitsFor, courseHref } from '../data/courses';
 import { wholeMinutes } from './reading-time';
 import REWRITTEN from '../data/recently-rewritten.json';
@@ -59,5 +59,5 @@ export async function agentCatalog(): Promise<AgentCourse[]> {
         })),
       })),
     };
-  }).filter((c) => c.units.length > 0);
+  }).filter((c) => c.units.some((u) => u.lessons.length > 0));
 }

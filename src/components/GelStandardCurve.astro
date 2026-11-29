@@ -1,0 +1,345 @@
+---
+// Fixed simulated ladder from ap-graphs-error-bars; fit distance on exact log10(size).
+const ladder = [
+  { size: 500, distance: 45.9 }, { size: 1000, distance: 39.9 },
+  { size: 2000, distance: 33.9 }, { size: 3000, distance: 30.8 },
+  { size: 5000, distance: 26.0 }, { size: 10000, distance: 19.3 },
+];
+const meanX = ladder.reduce((s, p) => s + Math.log10(p.size), 0) / 6;
+const meanD = ladder.reduce((s, p) => s + p.distance, 0) / 6;
+const slope = ladder.reduce((s, p) => s + (Math.log10(p.size) - meanX) * (p.distance - meanD), 0)
+  / ladder.reduce((s, p) => s + (Math.log10(p.size) - meanX) ** 2, 0);
+const intercept = meanD - slope * meanX;
+---
+
+<figure class="gsc-lab" data-gsc>
+  <figcaption class="gsc-head">Simulated DNA Standard Curve<span class="gsc-chip">⚙ original · interactive</span></figcaption>
+  <p class="gsc-scope">In this sketch (simulated): known DNA ladder from 500 to 10,000 bp (45.9 to 19.3 mm), smaller fragments move farther, and unknown sizes are read from one straight best-fit line over the working range; gel-running details are not tested on the AP® exam.</p>
+
+  <div class="gsc-controls">
+    <label class="gsc-slider">Unknown band distance (mm)
+      <input type="range" min="12" max="54" step="0.1" value="32" data-gsc-distance />
+    </label>
+    <label class="gsc-number">Distance (mm)
+      <input type="number" min="12" max="54" step="0.1" value="32.0" data-gsc-number />
+    </label>
+    <fieldset class="gsc-scale">
+      <legend>Size axis scale</legend>
+      <label><input type="radio" value="log" checked data-gsc-scale /> Log scale (base 10)</label>
+      <label><input type="radio" value="linear" data-gsc-scale /> Linear scale</label>
+    </fieldset>
+    <div class="gsc-sample">
+      <button class="gsc-button" type="button" data-gsc-resample>Resample unknown</button>
+      <span class="gsc-badge" data-gsc-badge hidden></span>
+    </div>
+  </div>
+
+  <div class="gsc-visuals">
+    <section class="gsc-panel">
+      <h3 class="gsc-title">Simulated gel lanes</h3>
+      <svg class="gsc-svg gsc-gel" viewBox="0 0 300 350" role="img" aria-label="Simulated known DNA ladder and unknown sample; drag the unknown bar or use the distance inputs." data-gsc-gel></svg>
+      <p class="gsc-note">Smaller fragments move farther ↓</p>
+    </section>
+    <section class="gsc-panel">
+      <h3 class="gsc-title">Standard curve</h3>
+      <svg class="gsc-svg" viewBox="0 0 320 290" role="img" aria-label="Simulated DNA standard curve with a base-10 log size axis" data-gsc-plot></svg>
+      <ul class="gsc-legend">
+        <li><span class="gsc-dot" aria-hidden="true"></span>Known DNA ladder (simulated)</li>
+        <li><span class="gsc-line" aria-hidden="true"></span><span data-gsc-fit-label>Best-fit line (500 to 10,000 bp)</span></li>
+        <li><span class="gsc-unknown" aria-hidden="true"></span>Unknown band</li>
+      </ul>
+      <p class="gsc-note">Working range: 19.3 to 45.9 mm (500 to 10,000 bp).<br />Shaded margins: Outside ladder.</p>
+    </section>
+  </div>
+
+  <div class="gsc-results">
+    <section class="gsc-reading">
+      <h3 class="gsc-title">Simulated reading (best-fit line)</h3>
+      <p class="gsc-distance" data-gsc-reading-distance>Distance: d = 32.0 mm</p>
+      <p data-gsc-flanks>Between 33.9 mm (2,000 bp) and 30.8 mm (3,000 bp)</p>
+      <div data-gsc-arithmetic>
+        <p class="gsc-formula">In this sketch (best-fit line): log₁₀(size) ≈ (100.775 − d) / 20.264</p>
+        <p class="gsc-formula" data-gsc-log>log₁₀(size) ≈ (100.775 − 32.0) / 20.264 ≈ 3.394</p>
+        <p class="gsc-answer" data-gsc-size>size = 10<sup>3.394</sup> ≈ 2,480 bp</p>
+        <p data-gsc-example>Matches the lesson’s 32.0 mm example: about 2,500 bp.</p>
+      </div>
+      <p data-gsc-refusal hidden>Outside the 500 to 10,000 bp ladder (19.3 to 45.9 mm). No size is read—never extrapolate past the measured range.</p>
+    </section>
+    <section class="gsc-reference">
+      <h3 class="gsc-title">Ladder: observed beside expected</h3>
+      <table class="gsc-table">
+        <thead><tr><th scope="col">Size<br />(bp)</th><th scope="col">log₁₀<br />(size)</th><th scope="col">Simulated distance<br />(mm)</th><th scope="col">Best-fit line<br />(mm)</th></tr></thead>
+        <tbody>{ladder.map((p, i) => <tr data-gsc-row={i} class={i === 2 || i === 3 ? 'gsc-flanking' : ''}>
+          <th scope="row">{p.size.toLocaleString('en-US')}</th><td>{Math.log10(p.size).toFixed(2)}</td><td>{p.distance.toFixed(1)}</td><td>{(intercept + slope * Math.log10(p.size)).toFixed(1)}</td>
+        </tr>)}</tbody>
+      </table>
+    </section>
+  </div>
+
+  <p class="gsc-status" role="status" aria-atomic="true" data-gsc-status>In this sketch (simulated): at 32.0 mm, the unknown band sits between 33.9 mm (2,000 bp) and 30.8 mm (3,000 bp), reading log₁₀(size) = 3.394, or 2,480 bp (about 2,500 bp) on the straight best-fit line.</p>
+  <p class="gsc-foot">Simulated: draw one straight best-fit line across 500 to 10,000 bp on a base-10 log size axis (never zigzag or extrapolate), because real gels give a straight line only over part of their range and this simulated exercise supports, and does not replace, hands-on lab time.</p>
+</figure>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-gsc]').forEach((root, instance) => {
+    const ladder = [
+      { size: 500, distance: 45.9 }, { size: 1000, distance: 39.9 },
+      { size: 2000, distance: 33.9 }, { size: 3000, distance: 30.8 },
+      { size: 5000, distance: 26.0 }, { size: 10000, distance: 19.3 },
+    ];
+    const meanX = ladder.reduce((s, p) => s + Math.log10(p.size), 0) / 6;
+    const meanD = ladder.reduce((s, p) => s + p.distance, 0) / 6;
+    const c = ladder.reduce((s, p) => s + (Math.log10(p.size) - meanX) * (p.distance - meanD), 0)
+      / ladder.reduce((s, p) => s + (Math.log10(p.size) - meanX) ** 2, 0);
+    const a = meanD - c * meanX;
+    const q = <T extends Element = HTMLElement>(name: string) => root.querySelector<T>(`[data-gsc-${name}]`)!;
+    const range = q<HTMLInputElement>('distance'), number = q<HTMLInputElement>('number');
+    const gel = q<SVGSVGElement>('gel'), plot = q<SVGSVGElement>('plot');
+    const radios = [...root.querySelectorAll<HTMLInputElement>('[data-gsc-scale]')];
+    radios.forEach(r => { r.name = `gsc-size-scale-${instance}`; });
+    const fmt = (v: number) => v.toLocaleString('en-US');
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+    const estimate = (d: number) => 10 ** ((a - d) / -c);
+    const INK = '#334155', TEAL = '#0e7c86', GOLD = '#946b13', GRID = '#d9dfe4';
+    let distance = 32, linear = false, seed = 202609, samples = 0, activeSample = 0;
+
+    function svgEl(name: string, attrs: Record<string, string | number>, text?: string) {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', name);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+      if (text !== undefined) el.textContent = text;
+      return el;
+    }
+    function label(svg: SVGSVGElement, x: number, y: number, text: string, anchor = 'start') {
+      svg.append(svgEl('text', { x, y, fill: INK, 'font-size': 11, 'text-anchor': anchor }, text));
+    }
+    function drawGel(highlights: number[]) {
+      gel.replaceChildren();
+      const gy = (d: number) => 78 + d / 55 * 240;
+      label(gel, 150, 16, 'Loading wells (0 mm)', 'middle');
+      label(gel, 143, 44, 'Known DNA', 'middle');
+      label(gel, 143, 59, 'ladder', 'middle');
+      label(gel, 239, 44, 'Unknown', 'middle');
+      label(gel, 239, 59, 'sample', 'middle');
+      for (const x of [116, 214]) {
+        gel.append(svgEl('rect', { x, y: 74, width: 54, height: 248, fill: '#f4f7f8', stroke: GRID }));
+        gel.append(svgEl('rect', { x: x + 6, y: 76, width: 42, height: 4, fill: INK }));
+      }
+      gel.append(svgEl('line', { x1: 34, x2: 34, y1: gy(0), y2: gy(55), stroke: INK }));
+      for (const d of [0, 10, 20, 30, 40, 50, 55]) {
+        label(gel, 27, gy(d) + 4, String(d), 'end');
+        gel.append(svgEl('line', { x1: 31, x2: 38, y1: gy(d), y2: gy(d), stroke: INK }));
+      }
+      ladder.forEach((p, i) => {
+        if (highlights.includes(i)) gel.append(svgEl('rect', { x: 44, y: gy(p.distance) - 8, width: 128, height: 16, rx: 3, fill: '#deeff0' }));
+        label(gel, 111, gy(p.distance) + 4, `${fmt(p.size)} bp`, 'end');
+        gel.append(svgEl('rect', { x: 122, y: gy(p.distance) - 2, width: 42, height: 4, fill: TEAL }));
+      });
+      gel.append(svgEl('line', { x1: 174, x2: 267, y1: gy(distance), y2: gy(distance), stroke: GOLD, 'stroke-dasharray': '3 3' }));
+      gel.append(svgEl('rect', { x: 220, y: gy(distance) - 2.5, width: 42, height: 5, fill: GOLD }));
+      // A larger transparent hit area follows the band; capture stays on the SVG while redrawing.
+      gel.append(svgEl('rect', { x: 213, y: gy(distance) - 12, width: 56, height: 24, fill: 'transparent', 'data-gsc-drag': '', class: 'gsc-drag' }));
+      label(gel, 150, 341, 'Distance (mm)', 'middle');
+    }
+    function drawPlot(valid: boolean) {
+      plot.replaceChildren();
+      const x = (d: number) => 52 + (d - 10) / 45 * 252;
+      const y = (s: number) => 234 - (linear ? s / 11000 : (Math.log10(s) - 2) / (Math.log10(20000) - 2)) * 198;
+      label(plot, 12, 17, linear ? 'Size (bp) — linear axis' : 'Size (bp) — base-10 log axis');
+      for (const [lo, hi] of [[10, 19.3], [45.9, 55]]) plot.append(svgEl('rect', { x: x(lo), y: 36, width: x(hi) - x(lo), height: 198, fill: '#f3eee2' }));
+      const ticks = linear ? [0, 2000, 4000, 6000, 8000, 10000] : [100, 500, 1000, 2000, 3000, 5000, 10000];
+      for (const t of ticks) {
+        plot.append(svgEl('line', { x1: 52, x2: 304, y1: y(t), y2: y(t), stroke: GRID, 'stroke-width': 0.7 }));
+        label(plot, 47, y(t) + 4, fmt(t), 'end');
+      }
+      plot.append(svgEl('path', { d: 'M52 36 V234 H304', fill: 'none', stroke: INK }));
+      for (let d = 10; d <= 55; d += 5) {
+        plot.append(svgEl('line', { x1: x(d), x2: x(d), y1: 234, y2: 239, stroke: INK }));
+        label(plot, x(d), 253, String(d), 'middle');
+      }
+      label(plot, 178, 276, 'Migration distance (mm) — linear axis', 'middle');
+      let path = '';
+      for (let i = 0; i <= 160; i++) {
+        const d = 19.3 + (45.9 - 19.3) * i / 160;
+        path += `${i ? 'L' : 'M'}${x(d).toFixed(3)},${y(estimate(d)).toFixed(3)} `;
+      }
+      plot.append(svgEl('path', { d: path, fill: 'none', stroke: TEAL, 'stroke-width': 2.2, 'data-gsc-fit': '' }));
+      ladder.forEach(p => plot.append(svgEl('circle', { cx: x(p.distance), cy: y(p.size), r: 3.6, fill: TEAL, stroke: '#fff', 'stroke-width': 1 })));
+      plot.append(svgEl('line', { x1: x(distance), x2: x(distance), y1: 36, y2: 234, stroke: GOLD, 'stroke-width': 1.4, 'stroke-dasharray': '4 3' }));
+      if (valid) {
+        plot.append(svgEl('line', { x1: 52, x2: x(distance), y1: y(estimate(distance)), y2: y(estimate(distance)), stroke: GOLD, 'stroke-dasharray': '4 3' }));
+        plot.append(svgEl('circle', { cx: x(distance), cy: y(estimate(distance)), r: 4.5, fill: GOLD, stroke: '#fff', 'stroke-width': 1, 'data-gsc-intersection': '' }));
+      }
+      plot.setAttribute('aria-label', `Simulated DNA standard curve; ${linear ? 'linear' : 'base-10 log'} size axis; unknown distance ${distance.toFixed(1)} mm${valid ? '' : ', outside the ladder'}.`);
+    }
+    function render(syncNumber = true) {
+      const d = distance.toFixed(1), valid = distance >= 19.3 && distance <= 45.9;
+      range.value = d;
+      if (syncNumber) number.value = d;
+      q('badge').hidden = !activeSample;
+      q('badge').textContent = activeSample ? `Simulated unknown #${activeSample}` : '';
+      q('fit-label').textContent = `Best-fit ${linear ? 'curve' : 'line'} (500 to 10,000 bp)`;
+      q('reading-distance').textContent = `Distance: d = ${d} mm`;
+      q('arithmetic').hidden = !valid;
+      q('refusal').hidden = valid;
+      q('flanks').hidden = !valid;
+      const exact = ladder.findIndex(p => Math.abs(p.distance - distance) < 0.00001);
+      const flank = valid && exact < 0 ? ladder.findIndex((p, i) => i < 5 && p.distance > distance && ladder[i + 1].distance < distance) : -1;
+      const highlights = valid ? exact >= 0 ? [exact] : [flank, flank + 1] : [];
+      root.querySelectorAll<HTMLElement>('[data-gsc-row]').forEach((row, i) => row.classList.toggle('gsc-flanking', highlights.includes(i)));
+      drawGel(highlights);
+      drawPlot(valid);
+      const prefix = `In this sketch (simulated${linear ? ', linear size axis' : ''}):`;
+      if (!valid) {
+        // No unknown log or size calculation is made outside the measured distance span.
+        q('log').textContent = '';
+        q('size').textContent = '';
+        q('flanks').textContent = '';
+        const region = distance < 19.3
+          ? `${d} mm is less than 19.3 mm (the 10,000 bp ladder band, nearest the well)`
+          : `${d} mm runs past the 500 bp ladder band (45.9 mm), since smaller fragments move farther,`;
+        q('status').textContent = `${prefix} ${region} and lies outside the 500 to 10,000 bp ladder. Never extrapolate—real gels give a straight line only over part of their range.`;
+        return;
+      }
+      const log = ((a - distance) / -c).toFixed(3);
+      const size = fmt(Math.round(estimate(distance) / 10) * 10);
+      const near = distance === 32 ? ' (about 2,500 bp)' : '';
+      const between = flank >= 0 ? `${ladder[flank].distance.toFixed(1)} mm (${fmt(ladder[flank].size)} bp) and ${ladder[flank + 1].distance.toFixed(1)} mm (${fmt(ladder[flank + 1].size)} bp)` : '';
+      const match = exact >= 0 ? fmt(ladder[exact].size) : '';
+      q('flanks').textContent = exact >= 0 ? `At the ${match} bp ladder band (${d} mm)` : `Between ${between}`;
+      q('log').textContent = `log₁₀(size) ≈ (100.775 − ${d}) / 20.264 ≈ ${log}`;
+      q('size').replaceChildren(document.createTextNode('size = 10'), Object.assign(document.createElement('sup'), { textContent: log }), document.createTextNode(` ≈ ${size} bp`));
+      q('example').hidden = distance !== 32;
+      const crowd = 'the 500 to 3,000 bp fragments crowd into a flat stretch near the bottom of a curve, making reading harder.';
+      let status: string;
+      // S7a/S7b and S8a/S8b: resampled distances stay within the measured span.
+      if (activeSample) {
+        const position = exact >= 0 ? `lined up with the ${match} bp ladder band` : `between ${between}`;
+        status = linear
+          ? `Simulated unknown #${activeSample} (in this sketch, linear size axis): at ${d} mm, ${position}, the best-fit curve reads ${size} bp${near} (log₁₀(size) = ${log}), while ${crowd}`
+          : `Simulated unknown #${activeSample} (in this sketch): at ${d} mm, ${position}, the straight best-fit line reads log₁₀(size) = ${log}, or ${size} bp${near}.`;
+      } else if (distance === 32) {
+        // S1/S2: the lesson’s worked example, on either axis scale.
+        status = linear
+          ? `${prefix} at 32.0 mm, the best-fit curve still reads ${size} bp${near} between ${between}, but ${crowd}`
+          : `${prefix} at 32.0 mm, the unknown band sits between ${between}, reading log₁₀(size) = ${log}, or ${size} bp${near} on the straight best-fit line.`;
+      } else if (exact >= 0) {
+        // S5/S6: alignment with a measured band need not fall on the fitted line.
+        status = linear
+          ? `${prefix} at ${d} mm, the unknown band lines up with the ${match} bp ladder band and the best-fit curve reads ${size} bp (log₁₀(size) = ${log}; the fitted curve, not the ladder band, gives the reading), while ${crowd}`
+          : `${prefix} at ${d} mm, the unknown band lines up with the ${match} bp ladder band; the one straight best-fit line across 500 to 10,000 bp reads log₁₀(size) = ${log}, or ${size} bp (the fitted line, not the ladder band, gives the reading).`;
+      } else {
+        // S3/S4: interpolation between the two highlighted ladder bands.
+        status = linear
+          ? `${prefix} at ${d} mm, the best-fit curve reads ${size} bp (log₁₀(size) = ${log}) between ${between}, while ${crowd}`
+          : `${prefix} at ${d} mm, the unknown band sits between ${between}, reading log₁₀(size) = ${log}, or ${size} bp on the straight best-fit line across 500 to 10,000 bp.`;
+      }
+      q('status').textContent = status;
+    }
+    function manual(v: number, syncNumber = true) {
+      distance = Math.round(clamp(v, 12, 54) * 10) / 10;
+      activeSample = 0;
+      render(syncNumber);
+    }
+    range.addEventListener('input', () => manual(range.valueAsNumber));
+    number.addEventListener('input', () => {
+      const v = number.valueAsNumber;
+      if (Number.isFinite(v) && v >= 12 && v <= 54) manual(v, false);
+    });
+    const commitNumber = () => manual(Number.isFinite(number.valueAsNumber) ? number.valueAsNumber : distance);
+    number.addEventListener('change', commitNumber);
+    number.addEventListener('blur', commitNumber);
+    radios.forEach(r => r.addEventListener('change', () => { linear = r.value === 'linear'; render(); }));
+    function uniform() {
+      seed = (seed + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    q<HTMLButtonElement>('resample').addEventListener('click', () => {
+      const u1 = uniform(), u2 = uniform(), u3 = uniform();
+      const logS = Math.log10(500) + u1 * (4 - Math.log10(500));
+      const simulatedSize = Math.round(10 ** logS / 10) * 10;
+      const modelDistance = 100 - 20 * Math.log10(simulatedSize);
+      const scatter = 0.5 * Math.sqrt(-2 * Math.log(Math.max(u2, 1e-12))) * Math.cos(2 * Math.PI * u3);
+      distance = Math.round(clamp(modelDistance + scatter, 19.3, 45.9) * 10) / 10;
+      activeSample = ++samples;
+      render();
+    });
+    let dragging: number | null = null;
+    function drag(event: PointerEvent) {
+      const matrix = gel.getScreenCTM();
+      if (!matrix) return;
+      const point = gel.createSVGPoint();
+      point.x = event.clientX; point.y = event.clientY;
+      manual((point.matrixTransform(matrix.inverse()).y - 78) / 240 * 55);
+    }
+    gel.addEventListener('pointerdown', event => {
+      if (!(event.target instanceof Element) || !event.target.hasAttribute('data-gsc-drag')) return;
+      event.preventDefault();
+      dragging = event.pointerId;
+      gel.setPointerCapture(event.pointerId);
+      drag(event);
+    });
+    gel.addEventListener('pointermove', event => { if (dragging === event.pointerId) drag(event); });
+    gel.addEventListener('pointerup', event => { if (dragging === event.pointerId) { dragging = null; gel.releasePointerCapture(event.pointerId); } });
+    gel.addEventListener('pointercancel', () => { dragging = null; });
+    gel.addEventListener('lostpointercapture', () => { dragging = null; });
+    render();
+  });
+</script>
+
+<style is:global>
+  .gsc-lab { margin: var(--ddp-space-6) 0; padding: var(--ddp-space-4); border: 1px solid var(--ddp-color-line); border-radius: var(--ddp-radius); background: var(--ddp-color-surface); box-shadow: var(--ddp-shadow); color: var(--ddp-color-ink-soft); font-size: var(--ddp-text-xs); line-height: 1.5; }
+  .gsc-lab *, .gsc-lab *::before, .gsc-lab *::after { box-sizing: border-box; }
+  .gsc-lab [hidden] { display: none !important; }
+  .gsc-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); }
+  .gsc-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .gsc-lab p { font-size: var(--ddp-text-xs); margin: 0 0 0.6rem; }
+  .gsc-lab .gsc-scope { margin: 0.6rem 0 1rem; }
+  .gsc-controls { display: grid; grid-template-columns: minmax(0, 1fr) 7.2rem; gap: 0.75rem 1rem; margin-bottom: 1rem; }
+  .gsc-slider, .gsc-number { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; }
+  .gsc-slider input { width: 100%; min-height: 2rem; margin: 0; accent-color: var(--ddp-color-accent); }
+  .gsc-number input { width: 100%; padding: 0.35rem; border: 1px solid var(--ddp-color-line); border-radius: 5px; background: var(--ddp-color-surface); color: var(--ddp-color-primary); font: inherit; font-family: var(--ddp-font-mono); }
+  .gsc-scale { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; padding: 0.4rem 0.65rem 0.6rem; min-width: 0; }
+  .gsc-scale legend { padding: 0 0.3rem; }
+  .gsc-scale label { display: flex; align-items: center; gap: 0.35rem; min-height: 1.6rem; }
+  .gsc-scale input { accent-color: var(--ddp-color-accent); }
+  .gsc-sample { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+  .gsc-button { border: 1px solid var(--ddp-color-accent); border-radius: 5px; background: var(--ddp-color-accent-soft); color: var(--ddp-color-primary); padding: 0.5rem 0.75rem; font: inherit; font-weight: 600; cursor: pointer; }
+  .gsc-badge { color: var(--ddp-color-primary); font-family: var(--ddp-font-mono); }
+  .gsc-lab input:focus-visible, .gsc-button:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 3px; }
+  .gsc-visuals { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 1rem; }
+  .gsc-panel, .gsc-reading, .gsc-reference { min-width: 0; }
+  .gsc-lab .gsc-title { font-size: var(--ddp-text-xs); font-family: var(--ddp-font-sans); font-weight: 700; color: var(--ddp-color-primary); margin: 0 0 0.5rem; }
+  .gsc-svg { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; font-family: var(--ddp-font-sans); }
+  .gsc-drag { cursor: ns-resize; touch-action: none; }
+  .gsc-lab .gsc-note { margin-top: 0.5rem; }
+  .gsc-legend { list-style: none; padding: 0; margin: 0.5rem 0; display: grid; gap: 0.25rem; }
+  .gsc-lab .gsc-legend li { font-size: var(--ddp-text-xs); display: flex; gap: 0.5rem; align-items: center; line-height: 1.4; }
+  .gsc-dot, .gsc-unknown { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: #0e7c86; }
+  .gsc-unknown { background: #946b13; }
+  .gsc-line { flex: 0 0 16px; width: 16px; border-top: 2px solid #0e7c86; }
+  .gsc-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin: 1rem 0; }
+  .gsc-reading { padding: 0.75rem; border-radius: 6px; background: var(--ddp-color-accent-soft); overflow-wrap: anywhere; }
+  .gsc-distance { font-weight: 700; color: var(--ddp-color-primary); }
+  .gsc-formula { font-family: var(--ddp-font-mono); line-height: 1.8; }
+  .gsc-answer { font-family: var(--ddp-font-mono); font-weight: 700; color: var(--ddp-color-primary); }
+  .gsc-lab .gsc-table { display: table; width: 100%; table-layout: fixed; border-collapse: collapse; overflow: visible; font-size: var(--ddp-text-xs); margin: 0; }
+  .gsc-table th, .gsc-table td { padding: 0.4rem 0.2rem; text-align: right; border-bottom: 1px solid var(--ddp-color-line); vertical-align: middle; overflow-wrap: normal; }
+  .gsc-table thead th { font-weight: 600; line-height: 1.4; }
+  .gsc-table th:first-child { text-align: left; width: 22%; }
+  .gsc-table th:nth-child(2) { width: 19%; }
+  .gsc-table tbody th { font-weight: 500; }
+  .gsc-flanking { background: var(--ddp-color-accent-soft); color: var(--ddp-color-primary); }
+  .gsc-lab .gsc-status { padding: 0.75rem; background: var(--ddp-color-accent-soft); color: var(--ddp-color-primary); border-radius: 6px; margin: 0; }
+  .gsc-lab .gsc-foot { margin: 1rem 0 0; padding-left: 0.6rem; border-left: 3px solid var(--ddp-color-secondary); }
+  @media (max-width: 640px) {
+    /* Let the card and its controls shrink below their intrinsic content widths. */
+    .gsc-lab { box-sizing: border-box; min-width: 0; max-width: 100%; padding: 0.75rem; overflow-wrap: anywhere; }
+    .gsc-lab > *, .gsc-controls > *, .gsc-head > *, .gsc-legend li > * { min-width: 0; max-width: 100%; }
+    .gsc-controls, .gsc-visuals { grid-template-columns: minmax(0, 1fr); }
+    .gsc-slider input, .gsc-number input { min-width: 0; max-width: 100%; }
+    .gsc-svg { min-width: 0; max-width: 100%; }
+    .gsc-table thead th { overflow-wrap: anywhere; }
+  }
+</style>

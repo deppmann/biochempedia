@@ -6,7 +6,7 @@
    Only lessons the helpers may be offered on get a file (src/lib/helper-lesson.mjs: not Biology
    Together, not grade 7 Life Science), so the Worker refuses the rest. */
 import type { APIRoute } from 'astro';
-import { getCollection } from 'astro:content';
+import { getCollection } from '../../lib/content';
 import { courseOf } from '../../data/courses';
 import { helperAllowed, levelLabel, parseCers } from '../../lib/helper-lesson.mjs';
 

@@ -1,0 +1,1304 @@
+---
+/**
+ * TranspirationLab — virtual transpiration investigation for the AP Biology lesson
+ * "Behaviour: Responding and Communicating" (section: "A physiological response:
+ * transpiration"). Compares raw water mass lost (Δm) against transpiration rate per
+ * unit leaf area (rate = Δm / (A × t)) across four environmental treatments (still air
+ * control, fan, bright light, humid plastic bag), with 3 simulated cuttings per group,
+ * a 1 cm² grid-paper leaf-area diagram, seeded resampling with 8% SD random noise,
+ * step-by-step arithmetic, and an AP 3.C experimental-procedure check.
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+const uid = 'tl-' + Math.random().toString(36).slice(2, 8);
+---
+
+<figure class="tl card" data-transpiration-lab>
+  <figcaption class="tl-head">
+    TranspirationLab: Comparing Water Loss per Unit Leaf Area
+    <span class="tl-chip">⚙ original · interactive</span>
+  </figcaption>
+
+  <p class="tl-assume">
+    In this sketch (simulated): 3 cuttings per treatment over 1.0 h; each rate = 0.0050 g cm⁻² h⁻¹ × treatment factor (1.0 still air, 2.0 fan, 1.6 bright light, 0.4 humid bag) with random noise (SD 8%, assumed Gaussian); each cutting is given its group’s mean leaf area, and the grid shapes are illustrative, not to scale.
+  </p>
+
+  <div class="tl-visuals">
+    <div class="tl-plotbox">
+      <svg
+        class="tl-svg"
+        viewBox="0 0 380 250"
+        role="img"
+        aria-label="Simulated four-treatment transpiration comparison chart showing group mean bars and three individual cuttings per treatment"
+        data-chart
+      ></svg>
+      <p class="tl-legend" data-legend>
+        <span class="tl-key"><span class="tl-swatch tl-swatch-focus"></span> focused mean</span>
+        <span class="tl-key"><span class="tl-swatch tl-swatch-other"></span> other groups</span>
+        <span class="tl-key"><span class="tl-swatch tl-swatch-dot"></span> simulated cutting (n = 3)</span>
+        <span class="tl-key" data-legend-exp hidden><span class="tl-swatch tl-swatch-exp"></span> model expected rate</span>
+      </p>
+    </div>
+
+    <div class="tl-gridbox">
+      <svg
+        class="tl-svg"
+        viewBox="0 0 280 214"
+        role="img"
+        aria-label="Simulated grid-paper leaf area diagram showing shaded 1 square centimetre squares for the focused treatment"
+        data-grid
+      ></svg>
+    </div>
+  </div>
+
+  <div class="tl-controls">
+    <fieldset class="tl-fieldset">
+      <legend>Treatment condition</legend>
+      <div class="tl-radios tl-radios-4">
+        <label class="tl-radio">
+          <input type="radio" name={`${uid}-cond`} value="still" checked data-cond />
+          <span>Still air (control)</span>
+        </label>
+        <label class="tl-radio">
+          <input type="radio" name={`${uid}-cond`} value="fan" data-cond />
+          <span>Fan (moving air)</span>
+        </label>
+        <label class="tl-radio">
+          <input type="radio" name={`${uid}-cond`} value="light" data-cond />
+          <span>Bright light</span>
+        </label>
+        <label class="tl-radio">
+          <input type="radio" name={`${uid}-cond`} value="bag" data-cond />
+          <span>Plastic bag (humid)</span>
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="tl-fieldset">
+      <legend>Comparison scale</legend>
+      <div class="tl-radios tl-radios-2">
+        <label class="tl-radio">
+          <input type="radio" name={`${uid}-scale`} value="raw" checked data-scale />
+          <span>Raw water lost, Δm (g)</span>
+        </label>
+        <label class="tl-radio">
+          <input type="radio" name={`${uid}-scale`} value="rate" data-scale />
+          <span>Rate per unit leaf area, Δm / (A × t) (g cm⁻² h⁻¹)</span>
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="tl-fieldset tl-sampling">
+      <legend>Simulated sample (8% SD random noise)</legend>
+      <div class="tl-samp-row">
+        <button type="button" class="tl-btn tl-btn-primary" data-resample>Resample</button>
+        <button type="button" class="tl-btn" data-reset hidden>Lesson dataset</button>
+        <span class="tl-trial-tag" data-trial-tag>Lesson dataset (seed 81)</span>
+      </div>
+    </fieldset>
+  </div>
+
+  <div class="tl-calc" aria-label="Step-by-step transpiration arithmetic">
+    <div class="tl-formula">
+      <strong class="tl-eq">rate = Δm / (A × t)</strong>
+      <span class="tl-eq-key">Δm: water mass lost (g) · A: total leaf area (cm²) · t: elapsed time (1.0 h) · rate in g cm⁻² h⁻¹ (grams per square centimetre per hour)</span>
+    </div>
+
+    <div class="tl-calc-head">
+      <span class="tl-calc-title" data-calc-title>Still air (control) — simulated cuttings (n = 3)</span>
+      <span class="tl-calc-meta" data-calc-meta>A = 60 cm² · t = 1.0 h</span>
+    </div>
+
+    <table class="tl-table">
+      <thead>
+        <tr>
+          <th scope="col">Cutting</th>
+          <th scope="col">Δm (g)</th>
+          <th scope="col">Rate calculation, Δm / (A × t)</th>
+        </tr>
+      </thead>
+      <tbody data-calc-body></tbody>
+    </table>
+    <p class="tl-calc-note" data-calc-note></p>
+  </div>
+
+  <dl class="tl-readout">
+    <div><dt>Mean water lost (Δm)</dt><dd data-r="mean-dm">0.283 g</dd></div>
+    <div><dt>Observed mean rate</dt><dd data-r="mean-rate">Switch to rate view</dd></div>
+    <div><dt>Model expected rate</dt><dd data-r="exp-rate">Switch to rate view</dd></div>
+    <div><dt>Ratio to still-air control</dt><dd data-r="ratio">Switch to rate view</dd></div>
+  </dl>
+
+  <fieldset class="tl-fieldset tl-proc">
+    <legend>Identify procedures (AP 3.C)</legend>
+    <div class="tl-proc-grid">
+      <div class="tl-proc-row">
+        <label class="tl-proc-label" for={`${uid}-iv`}>Independent variable</label>
+        <select class="tl-select" id={`${uid}-iv`} data-proc="iv">
+          <option value="">Choose…</option>
+          <option value="treatment">Treatment condition (still air, fan, bright light, humid bag)</option>
+          <option value="rate">Transpiration rate per unit leaf area (g cm⁻² h⁻¹)</option>
+          <option value="still">Still-air group (room-air baseline)</option>
+        </select>
+        <span class="tl-mark" data-mark="iv" aria-live="polite"></span>
+      </div>
+
+      <div class="tl-proc-row">
+        <label class="tl-proc-label" for={`${uid}-dv`}>Dependent variable</label>
+        <select class="tl-select" id={`${uid}-dv`} data-proc="dv">
+          <option value="">Choose…</option>
+          <option value="treatment">Treatment condition (still air, fan, bright light, humid bag)</option>
+          <option value="rate">Transpiration rate per unit leaf area (g cm⁻² h⁻¹)</option>
+          <option value="still">Still-air group (room-air baseline)</option>
+        </select>
+        <span class="tl-mark" data-mark="dv" aria-live="polite"></span>
+      </div>
+
+      <div class="tl-proc-row">
+        <label class="tl-proc-label" for={`${uid}-ctrl`}>Control</label>
+        <select class="tl-select" id={`${uid}-ctrl`} data-proc="ctrl">
+          <option value="">Choose…</option>
+          <option value="treatment">Treatment condition (still air, fan, bright light, humid bag)</option>
+          <option value="rate">Transpiration rate per unit leaf area (g cm⁻² h⁻¹)</option>
+          <option value="still">Still-air group (room-air baseline)</option>
+        </select>
+        <span class="tl-mark" data-mark="ctrl" aria-live="polite"></span>
+      </div>
+    </div>
+  </fieldset>
+
+  <p class="tl-why" data-why role="status"></p>
+
+  <p class="tl-foot">
+    All values in this sketch are simulated and support, rather than replace, bench work; always divide water mass lost by leaf area and elapsed time (rate = Δm / (A × t)) to compare cuttings of different sizes on one fair scale.
+  </p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const ACCENT = '#0e7c86';
+  const ACCENT_SOFT = '#96bfc4';
+  const ORANGE = '#e57200';
+  const INK = '#2d3142';
+  const INK_SOFT = '#4b4b55';
+  const MUTED = '#6b6b6b';
+  const FAINT = '#d6d8df';
+
+  const R0 = 0.005;
+  const SIGMA = 0.08;
+  const TIME_H = 1.0;
+  const BASE_SEED = 81;
+
+  type CondId = 'still' | 'fan' | 'light' | 'bag';
+  type ScaleId = 'raw' | 'rate';
+  type ProcRole = 'iv' | 'dv' | 'ctrl';
+
+  interface GroupDef {
+    id: CondId;
+    label: string;
+    lowerLabel: string;
+    line1: string;
+    line2: string;
+    area: number;
+    cols: number;
+    rows: number;
+    factor: number;
+    expectedRate: number;
+    trial0Dms: [number, number, number];
+  }
+
+  const GROUPS: GroupDef[] = [
+    {
+      id: 'still',
+      label: 'Still air (control)',
+      lowerLabel: 'still air (control)',
+      line1: 'Still air',
+      line2: '(control)',
+      area: 60,
+      cols: 10,
+      rows: 6,
+      factor: 1.0,
+      expectedRate: 0.005,
+      trial0Dms: [0.274, 0.298, 0.277],
+    },
+    {
+      id: 'fan',
+      label: 'Fan (moving air)',
+      lowerLabel: 'fan (moving air)',
+      line1: 'Fan',
+      line2: '(moving air)',
+      area: 30,
+      cols: 6,
+      rows: 5,
+      factor: 2.0,
+      expectedRate: 0.01,
+      trial0Dms: [0.291, 0.307, 0.287],
+    },
+    {
+      id: 'light',
+      label: 'Bright light',
+      lowerLabel: 'bright light',
+      line1: 'Bright',
+      line2: 'light',
+      area: 40,
+      cols: 8,
+      rows: 5,
+      factor: 1.6,
+      expectedRate: 0.008,
+      trial0Dms: [0.279, 0.333, 0.276],
+    },
+    {
+      id: 'bag',
+      label: 'Plastic bag (humid)',
+      lowerLabel: 'plastic bag (humid)',
+      line1: 'Plastic bag',
+      line2: '(humid)',
+      area: 50,
+      cols: 10,
+      rows: 5,
+      factor: 0.4,
+      expectedRate: 0.002,
+      trial0Dms: [0.09, 0.099, 0.108],
+    },
+  ];
+
+  const GROUP_BY_ID: Record<CondId, GroupDef> = {
+    still: GROUPS[0],
+    fan: GROUPS[1],
+    light: GROUPS[2],
+    bag: GROUPS[3],
+  };
+
+  const PROC_KEY: Record<ProcRole, string> = {
+    iv: 'treatment',
+    dv: 'rate',
+    ctrl: 'still',
+  };
+
+  function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
+    const node = document.createElementNS(NS, name);
+    for (const k in attrs) node.setAttribute(k, String(attrs[k]));
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function mulberry32(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  interface GroupStats {
+    id: CondId;
+    dms: [number, number, number];
+    rates: [number, number, number];
+    meanDm: number;
+    meanRate: number;
+    dispRate: number;
+  }
+
+  function buildTrial(trial: number): Record<CondId, GroupStats> {
+    const out = {} as Record<CondId, GroupStats>;
+    const next = trial === 0 ? null : mulberry32(BASE_SEED + trial);
+
+    for (const g of GROUPS) {
+      let dms: [number, number, number];
+      if (trial === 0 || !next) {
+        dms = [...g.trial0Dms] as [number, number, number];
+      } else {
+        const vals: number[] = [];
+        for (let i = 0; i < 3; i++) {
+          const u1 = Math.max(next(), 1e-12);
+          const u2 = next();
+          const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+          const rRaw = Math.max(0.0001, R0 * g.factor * (1 + SIGMA * z));
+          const dm = Math.round(rRaw * g.area * TIME_H * 1000) / 1000;
+          vals.push(dm);
+        }
+        dms = vals as [number, number, number];
+      }
+      const rates: [number, number, number] = [
+        dms[0] / (g.area * TIME_H),
+        dms[1] / (g.area * TIME_H),
+        dms[2] / (g.area * TIME_H),
+      ];
+      const meanDm = (dms[0] + dms[1] + dms[2]) / 3;
+      const meanRate = meanDm / (g.area * TIME_H);
+      const dispRate = Number(meanRate.toFixed(4));
+      out[g.id] = { id: g.id, dms, rates, meanDm, meanRate, dispRate };
+    }
+    return out;
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-transpiration-lab]').forEach((root) => {
+    const chartSvg = root.querySelector<SVGSVGElement>('[data-chart]');
+    const gridSvg = root.querySelector<SVGSVGElement>('[data-grid]');
+    const legendExp = root.querySelector<HTMLElement>('[data-legend-exp]');
+    const condInputs = Array.from(root.querySelectorAll<HTMLInputElement>('[data-cond]'));
+    const scaleInputs = Array.from(root.querySelectorAll<HTMLInputElement>('[data-scale]'));
+    const resampleBtn = root.querySelector<HTMLButtonElement>('[data-resample]');
+    const resetBtn = root.querySelector<HTMLButtonElement>('[data-reset]');
+    const trialTag = root.querySelector<HTMLElement>('[data-trial-tag]');
+    const calcTitle = root.querySelector<HTMLElement>('[data-calc-title]');
+    const calcMeta = root.querySelector<HTMLElement>('[data-calc-meta]');
+    const calcBody = root.querySelector<HTMLElement>('[data-calc-body]');
+    const calcNote = root.querySelector<HTMLElement>('[data-calc-note]');
+    const rMeanDm = root.querySelector<HTMLElement>('[data-r="mean-dm"]');
+    const rMeanRate = root.querySelector<HTMLElement>('[data-r="mean-rate"]');
+    const rExpRate = root.querySelector<HTMLElement>('[data-r="exp-rate"]');
+    const rRatio = root.querySelector<HTMLElement>('[data-r="ratio"]');
+    const procSelects: Record<ProcRole, HTMLSelectElement | null> = {
+      iv: root.querySelector<HTMLSelectElement>('[data-proc="iv"]'),
+      dv: root.querySelector<HTMLSelectElement>('[data-proc="dv"]'),
+      ctrl: root.querySelector<HTMLSelectElement>('[data-proc="ctrl"]'),
+    };
+    const procMarks: Record<ProcRole, HTMLElement | null> = {
+      iv: root.querySelector<HTMLElement>('[data-mark="iv"]'),
+      dv: root.querySelector<HTMLElement>('[data-mark="dv"]'),
+      ctrl: root.querySelector<HTMLElement>('[data-mark="ctrl"]'),
+    };
+    const whyEl = root.querySelector<HTMLElement>('[data-why]');
+
+    if (
+      !chartSvg ||
+      !gridSvg ||
+      !legendExp ||
+      !resampleBtn ||
+      !resetBtn ||
+      !trialTag ||
+      !calcTitle ||
+      !calcMeta ||
+      !calcBody ||
+      !calcNote ||
+      !rMeanDm ||
+      !rMeanRate ||
+      !rExpRate ||
+      !rRatio ||
+      !procSelects.iv ||
+      !procSelects.dv ||
+      !procSelects.ctrl ||
+      !procMarks.iv ||
+      !procMarks.dv ||
+      !procMarks.ctrl ||
+      !whyEl
+    ) {
+      return;
+    }
+
+    let condition: CondId = 'still';
+    let scale: ScaleId = 'raw';
+    let trial = 0;
+    let dataset = buildTrial(0);
+
+    function ratioToStill(id: CondId): number {
+      const stillDisp = Math.max(0.0001, dataset.still.dispRate);
+      return dataset[id].dispRate / stillDisp;
+    }
+
+    function drawChart() {
+      chartSvg!.replaceChildren();
+      const X0 = 58;
+      const X1 = 368;
+      const Y0 = 32;
+      const Y1 = 192;
+      const isRate = scale === 'rate';
+
+      const titleText = isRate
+        ? 'Rate, Δm / (A × t) (g cm⁻² h⁻¹) — simulated'
+        : 'Water lost, Δm (g) — simulated';
+      chartSvg!.appendChild(
+        el(
+          'text',
+          { x: 12, y: 16, 'text-anchor': 'start', 'font-size': 11.5, 'font-weight': 600, fill: INK },
+          titleText
+        )
+      );
+
+      let yMax: number;
+      let ticks: number[];
+      if (isRate) {
+        let maxVal = 0.0105;
+        for (const g of GROUPS) {
+          maxVal = Math.max(maxVal, g.expectedRate, ...dataset[g.id].rates);
+        }
+        yMax = maxVal <= 0.012 ? 0.012 : Math.ceil(maxVal / 0.004) * 0.004;
+        const step = 0.004;
+        ticks = [];
+        for (let v = 0; v <= yMax + 1e-9; v += step) ticks.push(Number(v.toFixed(4)));
+      } else {
+        let maxVal = 0.35;
+        for (const g of GROUPS) {
+          maxVal = Math.max(maxVal, ...dataset[g.id].dms);
+        }
+        yMax = maxVal <= 0.4 ? 0.4 : Math.ceil(maxVal * 10) / 10;
+        const step = 0.1;
+        ticks = [];
+        for (let i = 0; i <= Math.round(yMax / step); i++) ticks.push(Number((i * step).toFixed(2)));
+      }
+
+      const py = (v: number) => Y1 - (Math.min(Math.max(v, 0), yMax) / yMax) * (Y1 - Y0);
+
+      for (const v of ticks) {
+        const y = py(v);
+        if (v > 0) {
+          chartSvg!.appendChild(
+            el('line', {
+              x1: X0,
+              y1: y.toFixed(1),
+              x2: X1,
+              y2: y.toFixed(1),
+              stroke: FAINT,
+              'stroke-width': 0.8,
+              'stroke-dasharray': '3 3',
+            })
+          );
+        }
+        const label = v === 0 ? '0' : isRate ? v.toFixed(4) : v.toFixed(2);
+        chartSvg!.appendChild(
+          el(
+            'text',
+            { x: X0 - 6, y: (y + 4).toFixed(1), 'text-anchor': 'end', 'font-size': 11, fill: INK_SOFT },
+            label
+          )
+        );
+      }
+
+      chartSvg!.appendChild(el('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: INK_SOFT, 'stroke-width': 1 }));
+      chartSvg!.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: INK_SOFT, 'stroke-width': 1 }));
+
+      const slotW = (X1 - X0) / GROUPS.length;
+      const dotOffsets = [-9, 0, 9];
+
+      GROUPS.forEach((g, idx) => {
+        const st = dataset[g.id];
+        const cx = X0 + slotW * (idx + 0.5);
+        const focused = g.id === condition;
+        const meanVal = isRate ? st.meanRate : st.meanDm;
+        const cuttingVals = isRate ? st.rates : st.dms;
+
+        if (focused) {
+          chartSvg!.appendChild(
+            el('rect', {
+              x: (cx - 35).toFixed(1),
+              y: Y0 - 2,
+              width: 70,
+              height: Y1 - Y0 + 2,
+              rx: 4,
+              fill: '#edf7f7',
+              stroke: ACCENT,
+              'stroke-width': 1,
+              'stroke-opacity': 0.4,
+            })
+          );
+        }
+
+        const barTop = py(meanVal);
+        const barH = Math.max(1, Y1 - barTop);
+        chartSvg!.appendChild(
+          el('rect', {
+            x: (cx - 15).toFixed(1),
+            y: barTop.toFixed(1),
+            width: 30,
+            height: barH.toFixed(1),
+            rx: 2,
+            fill: focused ? ACCENT : ACCENT_SOFT,
+            'fill-opacity': focused ? 0.88 : 0.72,
+          })
+        );
+
+        if (isRate) {
+          const ey = py(g.expectedRate);
+          chartSvg!.appendChild(
+            el('line', {
+              x1: (cx - 19).toFixed(1),
+              y1: ey.toFixed(1),
+              x2: (cx + 19).toFixed(1),
+              y2: ey.toFixed(1),
+              stroke: ORANGE,
+              'stroke-width': 2,
+              'stroke-dasharray': '4 2',
+            })
+          );
+          const dx = cx + 22;
+          const dPath = `M ${dx.toFixed(1)} ${(ey - 4.5).toFixed(1)} L ${(dx + 4.5).toFixed(1)} ${ey.toFixed(1)} L ${dx.toFixed(1)} ${(ey + 4.5).toFixed(1)} L ${(dx - 4.5).toFixed(1)} ${ey.toFixed(1)} Z`;
+          chartSvg!.appendChild(
+            el('path', {
+              d: dPath,
+              fill: ORANGE,
+              stroke: '#ffffff',
+              'stroke-width': 1,
+            })
+          );
+        }
+
+        cuttingVals.forEach((v, j) => {
+          chartSvg!.appendChild(
+            el('circle', {
+              cx: (cx + dotOffsets[j]).toFixed(1),
+              cy: py(v).toFixed(1),
+              r: 3.5,
+              fill: '#ffffff',
+              stroke: focused ? INK : INK_SOFT,
+              'stroke-width': 1.8,
+            })
+          );
+        });
+
+        chartSvg!.appendChild(
+          el(
+            'text',
+            {
+              x: cx.toFixed(1),
+              y: Y1 + 16,
+              'text-anchor': 'middle',
+              'font-size': 11,
+              'font-weight': focused ? 700 : 500,
+              fill: focused ? ACCENT : INK,
+            },
+            g.line1
+          )
+        );
+        chartSvg!.appendChild(
+          el(
+            'text',
+            {
+              x: cx.toFixed(1),
+              y: Y1 + 30,
+              'text-anchor': 'middle',
+              'font-size': 10.5,
+              fill: INK_SOFT,
+            },
+            g.line2
+          )
+        );
+        chartSvg!.appendChild(
+          el(
+            'text',
+            {
+              x: cx.toFixed(1),
+              y: Y1 + 48,
+              'text-anchor': 'middle',
+              'font-size': 11,
+              'font-weight': focused ? 700 : 600,
+              fill: focused ? ACCENT : INK_SOFT,
+            },
+            isRate ? st.dispRate.toFixed(4) : `${st.meanDm.toFixed(3)} g`
+          )
+        );
+      });
+    }
+
+    function drawGrid() {
+      gridSvg!.replaceChildren();
+      const g = GROUP_BY_ID[condition];
+      const gx = 40;
+      const gy = 52;
+      const cell = 20;
+      const totalCols = 10;
+      const totalRows = 6;
+
+      gridSvg!.appendChild(
+        el(
+          'text',
+          { x: 12, y: 18, 'text-anchor': 'start', 'font-size': 12, 'font-weight': 700, fill: INK },
+          'Grid-paper leaf area (simulated)'
+        )
+      );
+      gridSvg!.appendChild(
+        el(
+          'text',
+          { x: 12, y: 35, 'text-anchor': 'start', 'font-size': 11.5, 'font-weight': 600, fill: ACCENT },
+          `${g.label}: A = ${g.area} cm²`
+        )
+      );
+
+      for (let r = 0; r < totalRows; r++) {
+        for (let c = 0; c < totalCols; c++) {
+          const shaded = c < g.cols && r < g.rows;
+          gridSvg!.appendChild(
+            el('rect', {
+              x: gx + c * cell,
+              y: gy + r * cell,
+              width: cell,
+              height: cell,
+              fill: shaded ? '#cde9e0' : '#ffffff',
+              stroke: shaded ? '#7cb9a8' : FAINT,
+              'stroke-width': 0.8,
+            })
+          );
+        }
+      }
+
+      gridSvg!.appendChild(
+        el('rect', {
+          x: gx,
+          y: gy,
+          width: totalCols * cell,
+          height: totalRows * cell,
+          fill: 'none',
+          stroke: '#8a8f9e',
+          'stroke-width': 1,
+        })
+      );
+
+      gridSvg!.appendChild(
+        el('rect', {
+          x: gx,
+          y: gy,
+          width: g.cols * cell,
+          height: g.rows * cell,
+          rx: 2,
+          fill: 'none',
+          stroke: ACCENT,
+          'stroke-width': 2.2,
+        })
+      );
+
+      const badgeCx = gx + (g.cols * cell) / 2;
+      const badgeCy = gy + (g.rows * cell) / 2;
+      gridSvg!.appendChild(
+        el('rect', {
+          x: (badgeCx - 34).toFixed(1),
+          y: (badgeCy - 11).toFixed(1),
+          width: 68,
+          height: 22,
+          rx: 4,
+          fill: '#ffffff',
+          'fill-opacity': 0.94,
+          stroke: ACCENT,
+          'stroke-width': 1,
+        })
+      );
+      gridSvg!.appendChild(
+        el(
+          'text',
+          {
+            x: badgeCx.toFixed(1),
+            y: (badgeCy + 4).toFixed(1),
+            'text-anchor': 'middle',
+            'font-size': 12,
+            'font-weight': 700,
+            fill: ACCENT,
+          },
+          `${g.area} cm²`
+        )
+      );
+
+      gridSvg!.appendChild(
+        el(
+          'text',
+          { x: 140, y: 190, 'text-anchor': 'middle', 'font-size': 11, fill: INK },
+          `1 square = 1 cm² · ${g.cols} × ${g.rows} = ${g.area} cm²`
+        )
+      );
+      gridSvg!.appendChild(
+        el(
+          'text',
+          { x: 140, y: 206, 'text-anchor': 'middle', 'font-size': 10.5, fill: MUTED },
+          'Elapsed time: t = 1.0 h (3 cuttings)'
+        )
+      );
+    }
+
+    function renderCalc() {
+      const g = GROUP_BY_ID[condition];
+      const st = dataset[condition];
+      const isRate = scale === 'rate';
+
+      calcTitle!.textContent = `${g.label} — simulated cuttings (n = 3)`;
+      calcMeta!.textContent = `A = ${g.area} cm² · t = 1.0 h`;
+
+      calcBody!.replaceChildren();
+      st.dms.forEach((dm, i) => {
+        const tr = document.createElement('tr');
+        const tdLabel = document.createElement('td');
+        tdLabel.textContent = `Cutting ${i + 1}`;
+
+        const tdDm = document.createElement('td');
+        tdDm.className = 'tl-mono';
+        tdDm.textContent = `${dm.toFixed(3)} g`;
+
+        const tdCalc = document.createElement('td');
+        tdCalc.className = 'tl-mono';
+        tdCalc.textContent = isRate
+          ? `${dm.toFixed(3)} g / (${g.area} cm² × 1.0 h) = ${st.rates[i].toFixed(4)} g cm⁻² h⁻¹`
+          : `${dm.toFixed(3)} g / (${g.area} cm² × 1.0 h) = ?`;
+
+        tr.append(tdLabel, tdDm, tdCalc);
+        calcBody!.appendChild(tr);
+      });
+
+      const meanRow = document.createElement('tr');
+      meanRow.className = 'tl-mean-row';
+      const tdMeanLabel = document.createElement('td');
+      tdMeanLabel.textContent = 'Group mean';
+
+      const tdMeanDm = document.createElement('td');
+      tdMeanDm.className = 'tl-mono';
+      tdMeanDm.textContent = `${st.meanDm.toFixed(3)} g`;
+
+      const tdMeanCalc = document.createElement('td');
+      tdMeanCalc.className = 'tl-mono';
+      tdMeanCalc.textContent = isRate
+        ? `${st.meanDm.toFixed(3)} g / (${g.area} cm² × 1.0 h) ≈ ${st.dispRate.toFixed(4)} g cm⁻² h⁻¹`
+        : `${st.meanDm.toFixed(3)} g / (${g.area} cm² × 1.0 h) = ?`;
+
+      meanRow.append(tdMeanLabel, tdMeanDm, tdMeanCalc);
+      calcBody!.appendChild(meanRow);
+
+      const sumStr = `(${st.dms[0].toFixed(3)} + ${st.dms[1].toFixed(3)} + ${st.dms[2].toFixed(3)}) / 3 = ${st.meanDm.toFixed(3)} g`;
+      if (trial === 0) {
+        calcNote!.textContent = isRate
+          ? `Mean Δm = ${sumStr}. Individual cutting values in trial 0 are simulated to match the lesson’s group means.`
+          : `Mean Δm = ${sumStr}. Switch Comparison scale to “Rate per unit leaf area” to compute each rate with units. Individual cutting values in trial 0 are simulated to match the lesson’s group means.`;
+      } else {
+        calcNote!.textContent = isRate
+          ? `Mean Δm = ${sumStr}. Simulated resample (trial ${trial}, seed ${BASE_SEED + trial}) with 8% SD random noise.`
+          : `Mean Δm = ${sumStr}. Switch Comparison scale to “Rate per unit leaf area” to compute each rate with units.`;
+      }
+
+      rMeanDm!.textContent = `${st.meanDm.toFixed(3)} g`;
+      if (isRate) {
+        const stillDisp = dataset.still.dispRate;
+        const ratio = ratioToStill(condition);
+        rMeanRate!.textContent = `${st.dispRate.toFixed(4)} g cm⁻² h⁻¹`;
+        rExpRate!.textContent = `0.0050 × ${g.factor.toFixed(1)} = ${g.expectedRate.toFixed(4)} g cm⁻² h⁻¹`;
+        rRatio!.textContent =
+          condition === 'still'
+            ? `${st.dispRate.toFixed(4)} / ${stillDisp.toFixed(4)} = 1.00× (baseline)`
+            : `${st.dispRate.toFixed(4)} / ${stillDisp.toFixed(4)} = ${ratio.toFixed(2)}×`;
+      } else {
+        rMeanRate!.textContent = 'Switch to rate view';
+        rExpRate!.textContent = 'Shown in rate view';
+        rRatio!.textContent = 'Shown in rate view';
+      }
+    }
+
+    function dataStatusText(): string {
+      const g = GROUP_BY_ID[condition];
+      const st = dataset[condition];
+      const seed = BASE_SEED + trial;
+
+      if (trial === 0) {
+        if (scale === 'raw') {
+          if (condition === 'still') {
+            return 'In this simulated set, still air (control) loses a mean of 0.283 g in 1.0 h across three 60 cm² cuttings—nearly identical to fan (0.295 g) and bright light (0.296 g) since still-air cuttings happen to have larger leaves; switch to Rate per unit leaf area to divide by leaf area and time.';
+          }
+          if (condition === 'fan') {
+            return 'In this simulated set, fan (moving air) loses a mean of 0.295 g in 1.0 h across three 30 cm² cuttings—nearly identical in raw mass to still air (0.283 g) even though its leaf area is half as large; switch to Rate per unit leaf area to put cuttings of different sizes on one fair scale.';
+          }
+          if (condition === 'light') {
+            return 'In this simulated set, bright light loses a mean of 0.296 g in 1.0 h across three 40 cm² cuttings—nearly identical in raw mass to still air (0.283 g) and fan (0.295 g); dividing by leaf area and time separates the treatments.';
+          }
+          return 'In this simulated set, plastic bag (humid) loses a mean of 0.099 g in 1.0 h across three 50 cm² cuttings, less raw mass than still air (0.283 g); switch to Rate per unit leaf area to express loss per square centimetre per hour.';
+        }
+        if (condition === 'still') {
+          return 'In this simulated set, still air (control) gives a mean rate of 0.0047 g cm⁻² h⁻¹ (expected 0.0050 g cm⁻² h⁻¹), serving as the room-air baseline with the same species and time.';
+        }
+        if (condition === 'fan') {
+          return 'In this simulated set, fan (moving air) gives a mean rate of 0.0098 g cm⁻² h⁻¹ (expected 0.0100 g cm⁻² h⁻¹), or 2.09 times the still-air control (0.0047 g cm⁻² h⁻¹); moving air clears humid air from the leaf surface, so evaporation speeds up.';
+        }
+        if (condition === 'light') {
+          return 'In this simulated set, bright light gives a mean rate of 0.0074 g cm⁻² h⁻¹ (expected 0.0080 g cm⁻² h⁻¹), or 1.57 times the still-air control (0.0047 g cm⁻² h⁻¹)—near 1.6 times the control after dividing by leaf area.';
+        }
+        return 'In this simulated set, plastic bag (humid) gives a mean rate of 0.0020 g cm⁻² h⁻¹ (expected 0.0020 g cm⁻² h⁻¹), or 0.43 times the still-air control (0.0047 g cm⁻² h⁻¹)—below half the control rate.';
+      }
+
+      const meanDmStr = st.meanDm.toFixed(3);
+      const meanRateStr = st.dispRate.toFixed(4);
+      const stillRateStr = dataset.still.dispRate.toFixed(4);
+      const ratioStr = ratioToStill(condition).toFixed(2);
+
+      if (scale === 'raw') {
+        return `In this simulated resample (trial ${trial}, seed ${seed}), ${g.lowerLabel} loses a mean of ${meanDmStr} g in 1.0 h across three ${g.area} cm² cuttings; random noise (SD 8%) shifts each cutting around the model mean, and dividing by leaf area and time separates the treatments.`;
+      }
+      if (condition === 'still') {
+        return `In this simulated resample (trial ${trial}, seed ${seed}), still air (control) gives a mean rate of ${meanRateStr} g cm⁻² h⁻¹ (expected 0.0050 g cm⁻² h⁻¹) with 8% random noise, serving as the room-air baseline with the same species and time.`;
+      }
+      if (condition === 'fan') {
+        return `In this simulated resample (trial ${trial}, seed ${seed}), fan (moving air) gives a mean rate of ${meanRateStr} g cm⁻² h⁻¹ (expected 0.0100 g cm⁻² h⁻¹), or ${ratioStr} times the still-air control (${stillRateStr} g cm⁻² h⁻¹); moving air clears humid air from the leaf surface, so evaporation speeds up.`;
+      }
+      if (condition === 'light') {
+        return `In this simulated resample (trial ${trial}, seed ${seed}), bright light gives a mean rate of ${meanRateStr} g cm⁻² h⁻¹ (expected 0.0080 g cm⁻² h⁻¹), or ${ratioStr} times the still-air control (${stillRateStr} g cm⁻² h⁻¹); the model uses a 1.6 treatment factor with 8% random noise.`;
+      }
+      return `In this simulated resample (trial ${trial}, seed ${seed}), plastic bag (humid) gives a mean rate of ${meanRateStr} g cm⁻² h⁻¹ (expected 0.0020 g cm⁻² h⁻¹), or ${ratioStr} times the still-air control (${stillRateStr} g cm⁻² h⁻¹); the model uses a 0.4 treatment factor with 8% random noise.`;
+    }
+
+    function updateProcMarks() {
+      (['iv', 'dv', 'ctrl'] as ProcRole[]).forEach((role) => {
+        const val = procSelects[role]!.value;
+        const mark = procMarks[role]!;
+        mark.classList.remove('tl-mark-ok', 'tl-mark-err');
+        if (!val) {
+          mark.textContent = '';
+        } else if (val === PROC_KEY[role]) {
+          mark.textContent = '✓ Matched';
+          mark.classList.add('tl-mark-ok');
+        } else {
+          mark.textContent = '× Try again';
+          mark.classList.add('tl-mark-err');
+        }
+      });
+    }
+
+    function procStatusText(role: ProcRole): string {
+      const val = procSelects[role]!.value;
+      if (!val) return dataStatusText();
+
+      const allMatched = (['iv', 'dv', 'ctrl'] as ProcRole[]).every(
+        (r) => procSelects[r]!.value === PROC_KEY[r]
+      );
+      if (allMatched) {
+        return 'All three procedures matched: the treatment condition is the independent variable (what is changed), transpiration rate per unit leaf area is the dependent variable (what is measured), and the still-air group is the control (room-air baseline with the same species and time).';
+      }
+      if (role === 'iv') {
+        return val === PROC_KEY.iv
+          ? 'Correct: the treatment condition (still air, fan, bright light or humid plastic bag) is the independent variable—what is changed across the four groups.'
+          : 'Check again: the independent variable is what is changed across the groups in the test.';
+      }
+      if (role === 'dv') {
+        return val === PROC_KEY.dv
+          ? 'Correct: transpiration rate per unit leaf area (g cm⁻² h⁻¹), found by dividing water mass lost by leaf area and time, is the dependent variable—what is measured.'
+          : 'Check again: the dependent variable is what is measured from the cuttings over the 1.0 h trial.';
+      }
+      return val === PROC_KEY.ctrl
+        ? 'Correct: the still-air group is the control, giving a room-air baseline with the same species and time to rule out competing causes.'
+        : 'Check again: a control is a condition that rules out competing causes by providing a baseline with the same species and time.';
+    }
+
+    function render(source: 'data' | ProcRole = 'data') {
+      legendExp!.hidden = scale !== 'rate';
+      resetBtn!.hidden = trial === 0;
+      trialTag!.textContent =
+        trial === 0
+          ? 'Lesson dataset (seed 81)'
+          : `Resample trial ${trial} (seed ${BASE_SEED + trial})`;
+
+      drawChart();
+      drawGrid();
+      renderCalc();
+      updateProcMarks();
+      whyEl!.textContent = source === 'data' ? dataStatusText() : procStatusText(source);
+    }
+
+    condInputs.forEach((inp) => {
+      inp.addEventListener('change', () => {
+        if (inp.checked) {
+          condition = inp.value as CondId;
+          render('data');
+        }
+      });
+    });
+
+    scaleInputs.forEach((inp) => {
+      inp.addEventListener('change', () => {
+        if (inp.checked) {
+          scale = inp.value as ScaleId;
+          render('data');
+        }
+      });
+    });
+
+    resampleBtn.addEventListener('click', () => {
+      trial += 1;
+      dataset = buildTrial(trial);
+      render('data');
+    });
+
+    resetBtn.addEventListener('click', () => {
+      trial = 0;
+      dataset = buildTrial(0);
+      render('data');
+    });
+
+    (['iv', 'dv', 'ctrl'] as ProcRole[]).forEach((role) => {
+      procSelects[role]!.addEventListener('change', () => render(role));
+    });
+
+    render('data');
+  });
+</script>
+
+<style is:global>
+  .tl {
+    padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4);
+    margin: var(--ddp-space-5) 0;
+  }
+  .tl-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.3rem;
+    font-weight: 600;
+    font-size: var(--ddp-text-sm);
+    color: var(--ddp-color-primary);
+    margin-bottom: var(--ddp-space-2);
+  }
+  .tl-chip {
+    font-family: var(--ddp-font-mono);
+    font-size: var(--ddp-text-xs);
+    font-weight: 400;
+    color: var(--ddp-color-muted);
+  }
+  .tl-assume {
+    margin: 0 0 var(--ddp-space-3);
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-muted);
+    line-height: 1.45;
+  }
+  .tl-visuals {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: var(--ddp-space-3);
+    align-items: start;
+  }
+  .tl-plotbox,
+  .tl-gridbox {
+    min-width: 0;
+  }
+  .tl-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: #fff;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 6px;
+  }
+  .tl-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.75rem;
+    margin: 0.35rem 0 0;
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-muted);
+  }
+  .tl-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .tl-swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    box-sizing: border-box;
+    flex-shrink: 0;
+  }
+  .tl-swatch-focus {
+    background: #0e7c86;
+    border-radius: 2px;
+  }
+  .tl-swatch-other {
+    background: #96bfc4;
+    border-radius: 2px;
+  }
+  .tl-swatch-dot {
+    background: #fff;
+    border: 2px solid #2d3142;
+    border-radius: 50%;
+  }
+  .tl-swatch-exp {
+    width: 9px;
+    height: 9px;
+    background: #e57200;
+    transform: rotate(45deg);
+  }
+  .tl-controls {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--ddp-space-2);
+    margin: var(--ddp-space-3) 0;
+  }
+  .tl-fieldset {
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 6px;
+    margin: 0;
+    padding: 0.45rem 0.65rem 0.6rem;
+    min-width: 0;
+  }
+  .tl-fieldset legend {
+    font-size: var(--ddp-text-xs);
+    font-weight: 600;
+    color: var(--ddp-color-muted);
+    padding: 0 0.3rem;
+  }
+  .tl-radios {
+    display: grid;
+    gap: 0.35rem 0.6rem;
+  }
+  .tl-radios-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .tl-radios-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tl-radio {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-ink-soft);
+    padding: 0.32rem 0.45rem;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 5px;
+    background: #fff;
+    cursor: pointer;
+    line-height: 1.3;
+  }
+  .tl-radio:has(input:checked) {
+    border-color: var(--ddp-color-accent);
+    background: color-mix(in srgb, var(--ddp-color-accent) 9%, #fff);
+    color: var(--ddp-color-primary);
+    font-weight: 600;
+  }
+  .tl-radio input {
+    accent-color: var(--ddp-color-accent);
+    margin: 0;
+    flex-shrink: 0;
+  }
+  .tl-radio:has(input:focus-visible) {
+    outline: 2px solid var(--ddp-color-accent);
+    outline-offset: 2px;
+  }
+  .tl-samp-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .tl-btn {
+    min-height: 36px;
+    padding: 0.3rem 0.85rem;
+    font: inherit;
+    font-size: var(--ddp-text-xs);
+    font-weight: 600;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--ddp-color-ink-soft);
+    cursor: pointer;
+  }
+  .tl-btn:hover {
+    border-color: var(--ddp-color-accent);
+    color: var(--ddp-color-primary);
+  }
+  .tl-btn:focus-visible {
+    outline: 2px solid var(--ddp-color-accent);
+    outline-offset: 2px;
+  }
+  .tl-btn-primary {
+    background: var(--ddp-color-accent);
+    border-color: var(--ddp-color-accent);
+    color: #fff;
+  }
+  .tl-btn-primary:hover {
+    background: #0b666f;
+    border-color: #0b666f;
+    color: #fff;
+  }
+  .tl-trial-tag {
+    font-family: var(--ddp-font-mono);
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-muted);
+  }
+  .tl-calc {
+    margin: var(--ddp-space-2) 0;
+    padding: var(--ddp-space-2) var(--ddp-space-3);
+    background: #fff;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 6px;
+  }
+  .tl-formula {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.65rem;
+    padding-bottom: 0.45rem;
+    margin-bottom: 0.45rem;
+    border-bottom: 1px solid var(--ddp-color-line);
+  }
+  .tl-eq {
+    font-family: var(--ddp-font-mono);
+    font-size: var(--ddp-text-sm);
+    color: var(--ddp-color-primary);
+  }
+  .tl-eq-key {
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-muted);
+    line-height: 1.4;
+  }
+  .tl-calc-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.2rem 0.6rem;
+    margin-bottom: 0.35rem;
+    font-size: var(--ddp-text-xs);
+  }
+  .tl-calc-title {
+    font-weight: 600;
+    color: var(--ddp-color-primary);
+  }
+  .tl-calc-meta {
+    font-family: var(--ddp-font-mono);
+    color: var(--ddp-color-accent);
+    font-weight: 600;
+  }
+  .tl-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-ink-soft);
+  }
+  .tl-table th,
+  .tl-table td {
+    text-align: left;
+    padding: 0.3rem 0.4rem;
+    border-bottom: 1px solid var(--ddp-color-line);
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .tl-table th {
+    color: var(--ddp-color-muted);
+    font-weight: 600;
+  }
+  .tl-mono {
+    font-family: var(--ddp-font-mono);
+  }
+  .tl-mean-row td {
+    font-weight: 700;
+    color: var(--ddp-color-primary);
+    background: color-mix(in srgb, var(--ddp-color-accent) 7%, #fff);
+    border-bottom: 0;
+  }
+  .tl-calc-note {
+    margin: 0.4rem 0 0;
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-muted);
+    line-height: 1.4;
+  }
+  .tl-readout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ddp-space-2);
+    margin: var(--ddp-space-2) 0;
+    padding: var(--ddp-space-2) var(--ddp-space-3);
+    background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent);
+    border-radius: 6px;
+  }
+  .tl-readout div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+  .tl-readout dt {
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-muted);
+  }
+  .tl-readout dd {
+    margin: 0;
+    font-family: var(--ddp-font-mono);
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-primary);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .tl-proc {
+    margin: var(--ddp-space-2) 0;
+  }
+  .tl-proc-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.45rem;
+  }
+  .tl-proc-row {
+    display: grid;
+    grid-template-columns: 9.5rem minmax(0, 1fr) 5.5rem;
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+  }
+  .tl-proc-label {
+    font-size: var(--ddp-text-xs);
+    font-weight: 600;
+    color: var(--ddp-color-ink-soft);
+  }
+  .tl-select {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    padding: 0.25rem 0.45rem;
+    font: inherit;
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-ink);
+    background: #fff;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 5px;
+  }
+  .tl-select:focus-visible {
+    outline: 2px solid var(--ddp-color-accent);
+    outline-offset: 2px;
+  }
+  .tl-mark {
+    font-size: var(--ddp-text-xs);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .tl-mark-ok {
+    color: var(--ddp-color-verified-ink, #1f6b45);
+  }
+  .tl-mark-err {
+    color: var(--ddp-color-caution-ink, #7f6315);
+  }
+  .tl-why {
+    margin: var(--ddp-space-2) 0 0;
+    padding: var(--ddp-space-2) var(--ddp-space-3);
+    background: color-mix(in srgb, var(--ddp-color-accent) 6%, transparent);
+    border-radius: 6px;
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-ink-soft);
+    line-height: 1.5;
+    min-height: 3.6em;
+  }
+  .tl-foot {
+    margin: var(--ddp-space-3) 0 0;
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-ink-soft);
+    border-left: 3px solid var(--ddp-color-secondary);
+    padding-left: 0.55rem;
+    line-height: 1.45;
+  }
+  @media (max-width: 680px) {
+    .tl-visuals {
+      grid-template-columns: 1fr;
+    }
+    .tl-radios-4 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tl-radios-2 {
+      grid-template-columns: 1fr;
+    }
+    .tl-proc-row {
+      grid-template-columns: 1fr;
+      gap: 0.2rem;
+    }
+  }
+  @media (max-width: 480px) {
+    .tl {
+      padding: var(--ddp-space-3);
+    }
+    .tl-readout {
+      grid-template-columns: 1fr;
+    }
+    .tl-table th,
+    .tl-table td {
+      padding: 0.25rem 0.28rem;
+      font-size: 0.72rem;
+    }
+  }
+</style>

@@ -12,12 +12,15 @@
    first and electives below. Every course has a page at /courses/<slug>/, and
    that page (and its homepage card) exists only once the course has at least one
    published lesson, so adding a course here changes nothing on the live site
-   until a lesson in it stops being a draft.
+   until a lesson in it stops being a draft. A hidden course and all its lessons
+   remain private even then; astro dev includes hidden courses and drafts.
    ============================================================================ */
 
 export interface Unit {
   name: string;
   slugs: string[];
+  /** Cross-course reading links; these lessons keep their original course and numbering. */
+  reuseSlugs?: string[];
 }
 
 export interface Course {
@@ -33,9 +36,15 @@ export interface Course {
   tier: 'families' | 'highschool' | 'foundation' | 'core' | 'elective' | 'advanced';
   /** True when the course covers material the MCAT tests; shown as a tag on the homepage card. */
   mcat?: boolean;
+  /** Hidden courses and their lessons appear only in astro dev. Flip this to publish. */
+  hidden?: boolean;
+  /** Use the unit slug sequence instead of frontmatter order (for a planned course). */
+  orderByUnits?: boolean;
+  /** Keep the framework visible while its lessons are being written. */
+  keepEmptyUnits?: boolean;
   /** Grades 7–12 courses only: the step the course sits on in the depth ladder
-   *  (1 Life Science, grade 7; 2 Biology). Defaults to 2. */
-  ladderStep?: 1 | 2;
+   *  (1 Life Science, grade 7; 2 Biology; 3 AP Biology). Defaults to 2. */
+  ladderStep?: 1 | 2 | 3;
   /** One line under the title on the course page and on the homepage card. */
   tagline: string;
   /** A short paragraph for the course page. */
@@ -47,7 +56,7 @@ export interface Course {
 
 /* Order is the suggested path: within each tier, courses appear in the order a student
    should take them (the homepage numbers the core courses). */
-export const COURSES: Course[] = [
+const COURSE_DEFINITIONS: Course[] = [
   {
     slug: 'biology-together',
     title: 'Biology Together',
@@ -126,6 +135,95 @@ export const COURSES: Course[] = [
       {
         name: 'Ecosystems',
         slugs: ['carrying-capacity', 'energy-in-ecosystems', 'matter-cycles', 'succession-in-virginia', 'chesapeake-under-pressure'],
+      },
+    ],
+  },
+  {
+    slug: 'ap-biology',
+    title: 'AP® Biology exam preparation',
+    tier: 'highschool',
+    ladderStep: 3,
+    hidden: false,
+    orderByUnits: true,
+    keepEmptyUnits: true,
+    mcat: false,
+    tagline: 'Eight AP Biology units, with quantitative problems and science practices where you need them.',
+    searchHint: 'Try “water potential”, “chi-square”, “chemiosmosis”…',
+    blurb:
+      'Prepare for the AP Biology exam with lessons at introductory college depth, linked readings from existing courses, and practice in experiments, graphs, statistics and scientific arguments. The eight units follow the AP framework, between high school Biology and the college core courses.',
+    // DESIGN.md §§4.1–4.2. AP codes identify the planned lessons; absent slugs render no links.
+    units: [
+      {
+        name: 'Unit 1 Chemistry of Life',
+        // S-1 precedes the unit content.
+        slugs: ['ap-designing-and-reading-an-experiment', // AP S-1
+          'ap-polymers-sugars-and-fats', // AP 1-A
+          'ap-nucleic-acids-and-proteins'], // AP 1-B
+        reuseSlugs: ['water-and-life'],
+      },
+      {
+        name: 'Unit 2 Cells',
+        slugs: ['ap-graphs-means-and-error-bars', // AP S-2: with Unit 2
+          'ap-membrane-structure-and-permeability', // AP 2-A
+          'ap-membrane-transport', // AP 2-B
+          'ap-water-potential-and-osmoregulation', // AP 2-C
+          'ap-compartments-and-endosymbiosis'], // AP 2-D
+        reuseSlugs: ['organelles-as-a-system', 'size-and-scaling'],
+      },
+      {
+        name: 'Unit 3 Cellular Energetics',
+        slugs: ['ap-enzymes-and-their-environment', // AP 3-A
+          'ap-energy-order-and-coupled-reactions', // AP 3-B
+          'ap-photosynthesis', // AP 3-C
+          'ap-respiration-glucose-to-carriers', // AP 3-D
+          'ap-etc-chemiosmosis-fermentation'], // AP 3-E (pilot)
+      },
+      {
+        name: 'Unit 4 Cell Communication and Cell Cycle',
+        slugs: ['ap-cell-signaling', // AP 4-A
+          'ap-pathway-responses-mutations-and-drugs', // AP 4-B
+          'ap-checkpoints-cyclins-and-cancer', // AP 4-C
+          'ap-writing-a-free-response'], // AP S-4: after Unit 4 content
+        reuseSlugs: ['homeostasis-in-action', 'tissues-and-homeostasis', 'cell-cycle-and-mitosis'],
+      },
+      {
+        name: 'Unit 5 Heredity',
+        slugs: ['ap-chi-square', // AP S-3 (pilot): before AP 5-A
+          'ap-linkage-sex-linkage-and-organelle-genes', // AP 5-A
+          'ap-environment-and-phenotype'], // AP 5-B
+        reuseSlugs: ['chromosomes-and-meiosis', 'chromosome-changes', 'probability-and-crosses',
+          'meiosis-and-variation', 'punnett-squares'],
+      },
+      {
+        name: 'Unit 6 Gene Expression and Regulation',
+        slugs: ['ap-dna-packing-and-replication', // AP 6-A
+          'ap-transcription-and-rna-processing', // AP 6-B
+          'ap-translation-code-and-retroviruses', // AP 6-C
+          'ap-operons', // AP 6-D
+          'ap-eukaryotic-regulation-and-cell-specialization', // AP 6-E
+          'ap-mutations-and-new-variation'], // AP 6-F
+        reuseSlugs: ['genetic-engineering', 'recombinant-dna-and-pcr'],
+      },
+      {
+        name: 'Unit 7 Natural Selection',
+        slugs: ['ap-artificial-selection', // AP 7-A
+          'ap-drift-gene-flow-and-diversity', // AP 7-B
+          'ap-hardy-weinberg', // AP 7-C
+          'ap-common-ancestry-and-continuing-evolution', // AP 7-D
+          'ap-speciation', // AP 7-E
+          'ap-origins-of-life'], // AP 7-F (pilot)
+        reuseSlugs: ['variation-and-survival', 'natural-selection-and-speciation',
+          'selection-in-ecological-context', 'evidence-for-evolution',
+          'reading-phylogenetic-trees', 'building-a-tree-of-life'],
+      },
+      {
+        name: 'Unit 8 Ecology',
+        slugs: ['ap-behavior-responses-and-communication', // AP 8-A
+          'ap-energy-budgets', // AP 8-B
+          'ap-population-growth', // AP 8-C (pilot)
+          'ap-communities-interactions-and-diversity', // AP 8-D
+          'ap-keystones-invaders-and-human-disruption'], // AP 8-E
+        reuseSlugs: ['matter-cycles', 'chesapeake-under-pressure'],
       },
     ],
   },
@@ -531,23 +629,41 @@ export const COURSES: Course[] = [
   },
 ];
 
+/** Central course gate, also used by the lesson collection reader. Unknown courses
+ * retain their existing fallback behavior. Safe to import from Node check scripts. */
+export function courseVisible(slug: string): boolean {
+  return !!import.meta.env?.DEV || !COURSE_DEFINITIONS.find((c) => c.slug === slug)?.hidden;
+}
+
+/** Every course list imports this already-filtered view, including browser data. */
+export const COURSES: Course[] = COURSE_DEFINITIONS.filter((c) => courseVisible(c.slug));
+
 /** The course a lesson belongs to. An unknown slug falls back to a bare course
  *  with no units, so its lessons still render and still show up under "New". */
 export function courseOf(slug: string): Course {
-  return COURSES.find((c) => c.slug === slug) ?? { slug, title: slug, tier: 'elective', tagline: '', blurb: '', units: [] };
+  return COURSE_DEFINITIONS.find((c) => c.slug === slug) ?? { slug, title: slug, tier: 'elective', tagline: '', blurb: '', units: [] };
+}
+
+/** Shared ordering for cards, map, skim and previous/next navigation. */
+export function orderLessons<T extends { data: { slug: string; order?: number } }>(course: Course, lessons: T[]) {
+  const ranks = new Map(course.units.flatMap((u) => u.slugs).map((slug, i) => [slug, i]));
+  return [...lessons].sort((a, b) => course.orderByUnits
+    ? (ranks.get(a.data.slug) ?? Infinity) - (ranks.get(b.data.slug) ?? Infinity)
+      || (a.data.order ?? 999) - (b.data.order ?? 999)
+    : (a.data.order ?? 999) - (b.data.order ?? 999));
 }
 
 /** Group a course's lessons into its units, in unit order, keeping each lesson's
  *  running number. Lessons the units do not name are collected under "New". */
 export function unitsFor<T extends { data: { slug: string; order?: number } }>(course: Course, lessons: T[]) {
-  const sorted = [...lessons].sort((a, b) => (a.data.order ?? 999) - (b.data.order ?? 999));
+  const sorted = orderLessons(course, lessons);
   const numbered = sorted.map((l, i) => ({ l, n: i + 1 }));
   const mapped = new Set(course.units.flatMap((u) => u.slugs));
   const units = course.units
-    .map((u) => ({ name: u.name, entries: numbered.filter(({ l }) => u.slugs.includes(l.data.slug)) }))
-    .filter((u) => u.entries.length > 0);
+    .map((u) => ({ name: u.name, reuseSlugs: u.reuseSlugs ?? [], entries: numbered.filter(({ l }) => u.slugs.includes(l.data.slug)) }))
+    .filter((u) => course.keepEmptyUnits || u.entries.length > 0);
   const unmapped = numbered.filter(({ l }) => !mapped.has(l.data.slug));
-  if (unmapped.length > 0) units.push({ name: 'New', entries: unmapped });
+  if (unmapped.length > 0) units.push({ name: 'New', reuseSlugs: [], entries: unmapped });
   return units;
 }
 

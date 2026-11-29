@@ -162,6 +162,9 @@ export function edgeLines(mask) {
    site-wide wording change; the list is production/short-versions-not-simpler.json. */
 export const RELABEL_NOT_SIMPLER = false;
 export const QUICK_DOWN = [null, null, 'grade7', 'highschool', 'highschool', 'highschool', 'college'];
+/** A course whose level sits above its stage's usual one: AP Biology is a high school course taught one
+ *  step above high school Biology, so its short simpler version is the high school one, not grade 7. */
+export const QUICK_DOWN_BY_COURSE = { 'ap-biology': 'highschool' };
 export const QUICK_UP = ['grade7', 'highschool', 'bio2', 'grad', 'grad', 'grad', null];
 export const QUICK_NAME = {
   eli5: ['The plainest version', 'plain-words'],
@@ -227,14 +230,14 @@ export function authoredLinks(slug, lessons) {
  *
  * @param {any[]} hops api.hops(slug): one entry per idea the lesson teaches, main idea first
  * @param {{ slug: string, title?: string, rank: number, courseTitle: string, explainLevels?: { level: string }[],
- *   authored?: { down: Near[], up: Near[] }, quickNotSimpler?: boolean }} lesson
+ *   authored?: { down: Near[], up: Near[] }, quickNotSimpler?: boolean, course?: string }} lesson
  *   quickNotSimpler: the short version does not read at least two grades easier than the lesson
  *   (simplerCheck in src/lib/readability.ts). It is then offered as a "Short version", never under "Simpler".
  */
 export function lessonSentence(hops, lesson) {
   const ideas = hops;
   const main = ideas[0];
-  const key = QUICK_DOWN[lesson.rank];
+  const key = QUICK_DOWN_BY_COURSE[lesson.course] ?? QUICK_DOWN[lesson.rank];
   const quickDown = key && (lesson.explainLevels ?? []).some((x) => x.level === key) ? key : undefined;
   const authored = lesson.authored ?? { down: [], up: [] };
   const more = ideas.some((h) => h.down || h.up) || authored.down.length || authored.up.length ? 'See every level' : 'See nearby ideas';
