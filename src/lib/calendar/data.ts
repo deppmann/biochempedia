@@ -5,7 +5,7 @@
    Biology Together activity blocks and safety notes, the MCAT path (paths.ts)
    and the passage sets. Nothing here is about a visitor.
    ============================================================================ */
-import { getCollection } from 'astro:content';
+import { getCollection } from '../content';
 import { COURSES, unitsFor } from '../../data/courses';
 import { STAGES, stageOf } from '../../data/stages';
 import { PATHS, MCAT_SCOPE_NOTE } from '../../data/paths';

@@ -1,0 +1,28 @@
+---
+import { getCollection } from '../lib/content';
+import { courseOf } from '../data/courses';
+
+interface Props { slugs: string[] }
+const { slugs } = Astro.props;
+const available = slugs.length ? await getCollection('lessons', ({ data }) =>
+  (import.meta.env.DEV || !data.draft) && slugs.includes(data.slug)) : [];
+const bySlug = new Map(available.map((l) => [l.data.slug, l.data]));
+const readings = slugs.flatMap((slug) => bySlug.has(slug) ? [bySlug.get(slug)!] : []);
+---
+{readings.length > 0 && (
+  <aside class="reuse" aria-label="Linked readings from other courses">
+    <p>Readings from other courses</p>
+    <ul>
+      {readings.map((l) => (
+        <li><a href={`/lessons/${l.slug}/`}>{l.title}</a> <span>· {courseOf(l.course).title}</span></li>
+      ))}
+    </ul>
+  </aside>
+)}
+<style>
+  .reuse { margin-block: var(--ddp-space-4); font-size: var(--ddp-text-sm); }
+  .reuse p { margin: 0; font-weight: 600; }
+  .reuse ul { margin-block: var(--ddp-space-2); padding-left: var(--ddp-space-5); }
+  .reuse li { margin-block: var(--ddp-space-2); }
+  .reuse span { color: var(--ddp-color-muted); }
+</style>

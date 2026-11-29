@@ -1,0 +1,863 @@
+---
+/**
+ * SordariaCrossoverMap — virtual lab for the AP Biology lesson
+ * "When Ratios Break: Linkage, Sex Linkage and Organelle Genes".
+ * Learners classify simulated eight-spore Sordaria asci from a cross of
+ * black-spore and tan-spore strains as 4:4 (no crossover) or crossover
+ * (2:2:2:2 or 2:4:2), watch live percent-crossover and map-unit arithmetic
+ * update beside expected values from the built-in 20-map-unit model (double
+ * crossovers ignored), compare one 40-ascus group against eight pooled groups
+ * (320 asci), and resample to see chance scatter. Self-contained vanilla-TS
+ * Astro island. Original.
+ */
+---
+
+<figure class="scm card" data-scm>
+  <figcaption class="scm-head">
+    <span>Mapping a spore-colour gene in <em>Sordaria</em></span>
+    <span class="scm-chip">⚙ original · interactive</span>
+  </figcaption>
+
+  <p class="scm-sub">Supports, and does not replace, hands-on lab time for "Cell Division: Mitosis and Meiosis".</p>
+  <p class="scm-assume">In this sketch: simulated cross of black-spore and tan-spore strains; 20 map units built in (40.0% expected crossover asci); double crossovers ignored; spore-dot layout not to scale.</p>
+
+  <div class="scm-topbar">
+    <fieldset class="scm-radios">
+      <legend>Sample view</legend>
+      <label class="scm-radio"><input type="radio" name="scm-view" value="single" checked data-view /> 1 group (40 asci)</label>
+      <label class="scm-radio"><input type="radio" name="scm-view" value="pooled" data-view /> Pooled (8 groups, 320 asci)</label>
+    </fieldset>
+    <div class="scm-meta">
+      <span class="scm-badge" data-sample-badge>Sample 1 — lesson simulated data</span>
+      <button type="button" class="scm-btn scm-btn-resample" data-resample>Resample</button>
+    </div>
+  </div>
+
+  <div class="scm-scorebar">
+    <fieldset class="scm-score-group">
+      <legend>Score highlighted ascus</legend>
+      <button type="button" class="scm-btn scm-btn-44" data-score="4:4">4:4 (no crossover)</button>
+      <button type="button" class="scm-btn scm-btn-cross" data-score="crossover">Crossover (2:2:2:2 or 2:4:2)</button>
+    </fieldset>
+    <button type="button" class="scm-btn scm-btn-rest" data-score-rest>Score rest of group</button>
+  </div>
+
+  <div data-panel-single>
+    <svg class="scm-svg" viewBox="0 0 340 278" role="img" aria-label="Zoomed highlighted eight-spore Sordaria ascus above a simulated field of 40 asci" data-svg-single></svg>
+    <p class="scm-legend" aria-hidden="true">
+      <span class="scm-key-item"><span class="scm-swatch scm-swatch-black"></span>black spore</span>
+      <span class="scm-key-item"><span class="scm-swatch scm-swatch-tan"></span>tan spore</span>
+      <span class="scm-key-item"><span class="scm-swatch scm-swatch-active"></span>highlighted</span>
+      <span class="scm-key-item"><span class="scm-swatch scm-swatch-44"></span>scored 4:4</span>
+      <span class="scm-key-item"><span class="scm-swatch scm-swatch-cross"></span>scored crossover</span>
+    </p>
+    <p class="scm-last" data-last-scored>Last scored ascus: — (pattern revealed once scored)</p>
+  </div>
+
+  <div data-panel-pooled hidden>
+    <svg class="scm-svg" viewBox="0 0 340 264" role="img" aria-label="Dot plot comparing map-unit estimates for eight simulated 40-ascus groups and their 320-ascus pooled estimate against the built-in 20.0 map units line" data-svg-pooled></svg>
+    <p class="scm-legend" aria-hidden="true">
+      <span class="scm-key-item"><span class="scm-swatch scm-swatch-group"></span>single group (40 asci)</span>
+      <span class="scm-key-item"><span class="scm-swatch scm-swatch-pool"></span>pooled (320 asci)</span>
+      <span class="scm-key-item"><span class="scm-swatch scm-swatch-ref"></span>built-in 20.0 map units</span>
+    </p>
+  </div>
+
+  <p class="scm-status" data-status role="status" aria-live="polite" aria-atomic="true">In this sketch, each ascus holds eight haploid spores in a row from a simulated cross of black-spore and tan-spore strains (20 map units built in, double crossovers ignored). Score each ascus as 4:4 (no crossover) or crossover (2:2:2:2 or 2:4:2), or select Score rest of group to score all 40 asci.</p>
+
+  <div class="scm-calc" data-calc-single>
+    <div class="scm-calc-row">
+      <span class="scm-calc-label">Percent crossover = (crossover asci / total asci) × 100</span>
+      <span class="scm-calc-val" data-ar-pct>—</span>
+    </div>
+    <div class="scm-calc-row">
+      <span class="scm-calc-label">Map distance = (crossover asci / total asci) × 100 / 2</span>
+      <span class="scm-calc-val" data-ar-mu>—</span>
+    </div>
+    <p class="scm-calc-exp">Built-in model expected (40 asci): (16 / 40) × 100 = 40.0%, and 40.0% / 2 = 20.0 map units.</p>
+  </div>
+
+  <div class="scm-calc" data-calc-pooled hidden>
+    <div class="scm-calc-row">
+      <span class="scm-calc-label">Single-group range (eight 40-ascus groups)</span>
+      <span class="scm-calc-val" data-ar-range>16.25 to 27.5 map units</span>
+    </div>
+    <div class="scm-calc-row">
+      <span class="scm-calc-label">Pooled percent crossover = (crossover asci / 320) × 100</span>
+      <span class="scm-calc-val" data-ar-pool-pct>(132 / 320) × 100 = 41.25%</span>
+    </div>
+    <div class="scm-calc-row">
+      <span class="scm-calc-label">Pooled map distance = (crossover asci / 320) × 100 / 2</span>
+      <span class="scm-calc-val" data-ar-pool-mu>41.25% / 2 ≈ 20.6 map units</span>
+    </div>
+    <p class="scm-calc-exp">Built-in model expected (320 asci): (128 / 320) × 100 = 40.0%, and 40.0% / 2 = 20.0 map units.</p>
+  </div>
+
+  <div data-table-single>
+    <table class="scm-table scm-table-single">
+      <caption>Group 1 simulated observed counts beside built-in model expected counts</caption>
+      <thead>
+        <tr>
+          <th scope="col">Reading</th>
+          <th scope="col">Observed</th>
+          <th scope="col">Expected</th>
+        </tr>
+      </thead>
+      <tbody data-rows-single></tbody>
+    </table>
+  </div>
+
+  <div data-table-pooled hidden>
+    <table class="scm-table scm-table-pooled">
+      <caption>Eight simulated 40-ascus groups and pooled total (320 asci)</caption>
+      <thead>
+        <tr>
+          <th scope="col">Group</th>
+          <th scope="col">4:4 asci</th>
+          <th scope="col">Crossover asci</th>
+          <th scope="col">Map units</th>
+        </tr>
+      </thead>
+      <tbody data-rows-pooled></tbody>
+    </table>
+  </div>
+
+  <p class="scm-foot">In this simulated sketch (double crossovers ignored; spore dots not to scale), halve the percentage of crossover asci to get gene-to-centromere map units—not for the extra mitosis, which only copies each meiotic product, but because each crossover involves only two of four chromatids so half the spores in a crossover ascus are recombinant.</p>
+</figure>
+
+<script>
+  const NS = "http://www.w3.org/2000/svg";
+  const BASE_SEED = 0x504D2001;
+  const N_GROUP = 40;
+  const N_GROUPS = 8;
+  const N_POOLED = N_GROUP * N_GROUPS;
+  const P_CROSS = 0.40;
+
+  type Kind = "4:4" | "crossover";
+  type Pattern = "4:4" | "2:2:2:2" | "2:4:2";
+  type ViewMode = "single" | "pooled";
+  type Mismatch = "none" | "expected_44" | "expected_crossover";
+
+  interface Ascus {
+    kind: Kind;
+    pattern: Pattern;
+    spores: string;
+    scored: boolean;
+  }
+
+  interface GroupSummary {
+    id: number;
+    nc: number;
+    cross: number;
+  }
+
+  interface FormattedNum {
+    text: string;
+    exact: boolean;
+    eq: "=" | "≈";
+  }
+
+  const LESSON_GROUPS: readonly [number, number][] = [
+    [18, 22],
+    [26, 14],
+    [22, 18],
+    [27, 13],
+    [22, 18],
+    [24, 16],
+    [25, 15],
+    [24, 16],
+  ];
+
+  const NON_CROSS_ROWS: readonly { pattern: Pattern; spores: string }[] = [
+    { pattern: "4:4", spores: "BBBBTTTT" },
+    { pattern: "4:4", spores: "TTTTBBBB" },
+  ];
+
+  const CROSS_ROWS: readonly { pattern: Pattern; spores: string }[] = [
+    { pattern: "2:2:2:2", spores: "BBTTBBTT" },
+    { pattern: "2:2:2:2", spores: "TTBBTTBB" },
+    { pattern: "2:4:2", spores: "BBTTTTBB" },
+    { pattern: "2:4:2", spores: "TTBBBBTT" },
+  ];
+
+  function mulberry32(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function buildSample(sampleIndex: number): { asci: Ascus[]; groups: GroupSummary[] } {
+    const rand = mulberry32((BASE_SEED + sampleIndex) >>> 0);
+    if (sampleIndex === 0) {
+      const asci: Ascus[] = [];
+      const [g1Nc, g1Cross] = LESSON_GROUPS[0];
+      for (let i = 0; i < g1Nc; i++) {
+        const pick = NON_CROSS_ROWS[rand() < 0.5 ? 0 : 1];
+        asci.push({ kind: "4:4", pattern: pick.pattern, spores: pick.spores, scored: false });
+      }
+      for (let i = 0; i < g1Cross; i++) {
+        const pick = CROSS_ROWS[Math.floor(rand() * CROSS_ROWS.length)];
+        asci.push({ kind: "crossover", pattern: pick.pattern, spores: pick.spores, scored: false });
+      }
+      for (let i = asci.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        const tmp = asci[i];
+        asci[i] = asci[j];
+        asci[j] = tmp;
+      }
+      const groups: GroupSummary[] = LESSON_GROUPS.map(([nc, cross], idx) => ({
+        id: idx + 1,
+        nc,
+        cross,
+      }));
+      return { asci, groups };
+    }
+
+    const asci: Ascus[] = [];
+    const groups: GroupSummary[] = [];
+    for (let g = 0; g < N_GROUPS; g++) {
+      let nc = 0;
+      let cross = 0;
+      for (let i = 0; i < N_GROUP; i++) {
+        const isCross = rand() < P_CROSS;
+        if (isCross) {
+          cross++;
+          const pick = CROSS_ROWS[Math.floor(rand() * CROSS_ROWS.length)];
+          if (g === 0) {
+            asci.push({ kind: "crossover", pattern: pick.pattern, spores: pick.spores, scored: false });
+          }
+        } else {
+          nc++;
+          const pick = NON_CROSS_ROWS[rand() < 0.5 ? 0 : 1];
+          if (g === 0) {
+            asci.push({ kind: "4:4", pattern: pick.pattern, spores: pick.spores, scored: false });
+          }
+        }
+      }
+      groups.push({ id: g + 1, nc, cross });
+    }
+    return { asci, groups };
+  }
+
+  function fmtPct(c: number, n: number): FormattedNum {
+    const val = (c * 100) / n;
+    if ((c * 1000) % n === 0) return { text: val.toFixed(1), exact: true, eq: "=" };
+    if ((c * 10000) % n === 0) return { text: val.toFixed(2), exact: true, eq: "=" };
+    return { text: val.toFixed(1), exact: false, eq: "≈" };
+  }
+
+  function fmtMu(c: number, n: number): FormattedNum {
+    const val = (c * 50) / n;
+    if ((c * 500) % n === 0) return { text: val.toFixed(1), exact: true, eq: "=" };
+    if ((c * 5000) % n === 0) return { text: val.toFixed(2), exact: true, eq: "=" };
+    return { text: val.toFixed(1), exact: false, eq: "≈" };
+  }
+
+  function svgEl(name: string, attrs: Record<string, string | number>, content?: string): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    if (content !== undefined) e.textContent = content;
+    return e;
+  }
+
+  document.querySelectorAll<HTMLElement>("[data-scm]").forEach((root, instanceIdx) => {
+    const q = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const viewRadios = Array.from(root.querySelectorAll<HTMLInputElement>("[data-view]"));
+    viewRadios.forEach((r) => { r.name = `scm-view-${instanceIdx}`; });
+
+    const btn44 = q<HTMLButtonElement>('[data-score="4:4"]');
+    const btnCross = q<HTMLButtonElement>('[data-score="crossover"]');
+    const btnRest = q<HTMLButtonElement>("[data-score-rest]");
+    const btnResample = q<HTMLButtonElement>("[data-resample]");
+
+    const sampleBadge = q("[data-sample-badge]");
+    const panelSingle = q("[data-panel-single]");
+    const panelPooled = q("[data-panel-pooled]");
+    const svgSingle = q<SVGSVGElement>("[data-svg-single]");
+    const svgPooled = q<SVGSVGElement>("[data-svg-pooled]");
+    const lastScoredEl = q("[data-last-scored]");
+    const statusEl = q("[data-status]");
+
+    const calcSingle = q("[data-calc-single]");
+    const calcPooled = q("[data-calc-pooled]");
+    const arPct = q("[data-ar-pct]");
+    const arMu = q("[data-ar-mu]");
+    const arRange = q("[data-ar-range]");
+    const arPoolPct = q("[data-ar-pool-pct]");
+    const arPoolMu = q("[data-ar-pool-mu]");
+
+    const tableSingle = q("[data-table-single]");
+    const tablePooled = q("[data-table-pooled]");
+    const rowsSingle = q("[data-rows-single]");
+    const rowsPooled = q("[data-rows-pooled]");
+
+    let view: ViewMode = "single";
+    let sampleIndex = 0;
+    let data = buildSample(0);
+    let scoredCount = 0;
+    let obsNc = 0;
+    let obsCross = 0;
+    let mismatch: Mismatch = "none";
+    let lastScoredKind: Kind | null = null;
+    let lastScoredInfo: { index: number; pattern: Pattern; kind: Kind; batch: boolean } | null = null;
+
+    function nextUnscoredIndex(): number {
+      return data.asci.findIndex((a) => !a.scored);
+    }
+
+    function drawSingleStage() {
+      svgSingle.replaceChildren();
+      const activeIdx = nextUnscoredIndex();
+      const INK = "#4b4b55";
+      const NAVY = "#1f2a44";
+      const ACCENT = "#0e7c86";
+      const ORANGE = "#c85a00";
+      const BLACK = "#1c1c21";
+      const TAN = "#d4a76a";
+      const TAN_EDGE = "#7a5828";
+
+      if (activeIdx >= 0) {
+        const ascus = data.asci[activeIdx];
+        const isWarn = mismatch !== "none";
+        svgSingle.appendChild(svgEl("text", {
+          x: 12, y: 20, "font-size": 11, "font-weight": 700, fill: NAVY,
+        }, `Highlighted ascus: #${activeIdx + 1} of ${N_GROUP}`));
+        svgSingle.appendChild(svgEl("text", {
+          x: 328, y: 20, "text-anchor": "end", "font-size": 11,
+          "font-weight": isWarn ? 700 : 400, fill: isWarn ? ORANGE : INK,
+        }, isWarn ? "re-check spore row" : "unscored"));
+
+        svgSingle.appendChild(svgEl("rect", {
+          x: 26, y: 29, width: 288, height: 36, rx: 18,
+          fill: isWarn ? "#fff4ec" : "#f7fbfc",
+          stroke: isWarn ? ORANGE : ACCENT,
+          "stroke-width": isWarn ? 2.4 : 2,
+        }));
+        for (let i = 0; i < 8; i++) {
+          const isBlack = ascus.spores[i] === "B";
+          svgSingle.appendChild(svgEl("circle", {
+            cx: 51 + i * 34,
+            cy: 47,
+            r: 9.5,
+            fill: isBlack ? BLACK : TAN,
+            stroke: isBlack ? BLACK : TAN_EDGE,
+            "stroke-width": isBlack ? 1 : 1.2,
+          }));
+        }
+        const sporeWords = ascus.spores.split("").map((s) => (s === "B" ? "black" : "tan")).join(", ");
+        svgSingle.setAttribute(
+          "aria-label",
+          `Highlighted ascus #${activeIdx + 1} of 40 with eight spores: ${sporeWords}. ${scoredCount} of 40 asci scored (${obsNc} as 4:4, ${obsCross} crossover).`
+        );
+      } else {
+        const mu = fmtMu(obsCross, N_GROUP);
+        svgSingle.appendChild(svgEl("text", {
+          x: 12, y: 20, "font-size": 11, "font-weight": 700, fill: NAVY,
+        }, "Group 1 complete: 40 of 40 asci scored"));
+        svgSingle.appendChild(svgEl("rect", {
+          x: 14, y: 29, width: 312, height: 36, rx: 8,
+          fill: "#f2f8f9", stroke: ACCENT, "stroke-width": 1.4,
+        }));
+        svgSingle.appendChild(svgEl("text", {
+          x: 170, y: 51, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: NAVY,
+        }, `${obsNc} as 4:4  ·  ${obsCross} crossover  ·  ${mu.text} map units`));
+        svgSingle.setAttribute(
+          "aria-label",
+          `All 40 simulated asci scored in Group 1: ${obsNc} as 4:4 and ${obsCross} crossover, giving ${mu.text} map units.`
+        );
+      }
+
+      svgSingle.appendChild(svgEl("line", {
+        x1: 12, y1: 72, x2: 328, y2: 72, stroke: "#e2dfd8", "stroke-width": 1,
+      }));
+      svgSingle.appendChild(svgEl("text", {
+        x: 12, y: 86, "font-size": 11, fill: INK,
+      }, `Group 1 field: 40 simulated asci (${scoredCount} scored)`));
+
+      const colW = 76;
+      const rowH = 15;
+      const gapX = 6;
+      const gapY = 3;
+      const x0 = 9;
+      const y0 = 94;
+
+      for (let idx = 0; idx < N_GROUP; idx++) {
+        const ascus = data.asci[idx];
+        const col = idx % 4;
+        const row = Math.floor(idx / 4);
+        const cx0 = x0 + col * (colW + gapX);
+        const cy0 = y0 + row * (rowH + gapY);
+        const isActive = idx === activeIdx;
+        const isWarn = isActive && mismatch !== "none";
+
+        let fill = "#ffffff";
+        let stroke = "#c9c9d2";
+        let sw = 1;
+        if (isWarn) {
+          fill = "#fff4ec";
+          stroke = ORANGE;
+          sw = 2.1;
+        } else if (isActive) {
+          fill = "#edf8f9";
+          stroke = ACCENT;
+          sw = 2;
+        } else if (ascus.scored && ascus.kind === "4:4") {
+          fill = "#eef3f8";
+          stroke = "#466a8c";
+          sw = 1.3;
+        } else if (ascus.scored && ascus.kind === "crossover") {
+          fill = "#fdf2e6";
+          stroke = ORANGE;
+          sw = 1.3;
+        }
+
+        svgSingle.appendChild(svgEl("rect", {
+          x: cx0, y: cy0, width: colW, height: rowH, rx: 7.5,
+          fill, stroke, "stroke-width": sw,
+        }));
+        for (let j = 0; j < 8; j++) {
+          const isBlack = ascus.spores[j] === "B";
+          svgSingle.appendChild(svgEl("circle", {
+            cx: (cx0 + 8.25 + j * 8.5).toFixed(2),
+            cy: (cy0 + rowH / 2).toFixed(2),
+            r: 3.1,
+            fill: isBlack ? BLACK : TAN,
+            stroke: isBlack ? BLACK : TAN_EDGE,
+            "stroke-width": isBlack ? 0.5 : 0.7,
+          }));
+        }
+      }
+    }
+
+    function drawPooledPlot() {
+      svgPooled.replaceChildren();
+      const INK = "#4b4b55";
+      const NAVY = "#1f2a44";
+      const ACCENT = "#0e7c86";
+      const ORANGE = "#e57200";
+      const FAINT = "#d8d6de";
+
+      const groupMus = data.groups.map((g) => (g.cross * 50) / N_GROUP);
+      const poolCross = data.groups.reduce((acc, g) => acc + g.cross, 0);
+      const poolMuVal = (poolCross * 50) / N_POOLED;
+      const poolMuFmt = fmtMu(poolCross, N_POOLED);
+      const maxVal = Math.max(...groupMus, poolMuVal);
+      const axisMax = maxVal > 40 ? 50 : 40;
+      const ticks = axisMax === 50 ? [0, 10, 20, 30, 40, 50] : [0, 10, 20, 30, 40];
+
+      const X0 = 64;
+      const X1 = 278;
+      const px = (v: number) => X0 + (Math.min(Math.max(v, 0), axisMax) / axisMax) * (X1 - X0);
+
+      svgPooled.appendChild(svgEl("text", {
+        x: 10, y: 18, "font-size": 11, "font-weight": 700, fill: NAVY,
+      }, "Simulated map distance by group"));
+      svgPooled.appendChild(svgEl("text", {
+        x: 332, y: 18, "text-anchor": "end", "font-size": 10.5, fill: INK,
+      }, "map units"));
+
+      // Dashed vertical reference line at 20.0 map units
+      const xRef = px(20);
+      svgPooled.appendChild(svgEl("line", {
+        x1: xRef.toFixed(1), y1: 38, x2: xRef.toFixed(1), y2: 222,
+        stroke: ACCENT, "stroke-width": 1.6, "stroke-dasharray": "4 3",
+      }));
+      svgPooled.appendChild(svgEl("text", {
+        x: xRef.toFixed(1), y: 33, "text-anchor": "middle",
+        "font-size": 10.5, "font-weight": 700, fill: ACCENT,
+      }, "built-in: 20.0"));
+
+      // Group rows 1..8
+      data.groups.forEach((g, i) => {
+        const y = 49 + i * 19;
+        const muVal = groupMus[i];
+        const muFmt = fmtMu(g.cross, N_GROUP);
+        svgPooled.appendChild(svgEl("line", {
+          x1: X0, y1: y, x2: X1, y2: y, stroke: "#eceaf0", "stroke-width": 1,
+        }));
+        svgPooled.appendChild(svgEl("text", {
+          x: 58, y: y + 4, "text-anchor": "end", "font-size": 11, fill: INK,
+        }, `Group ${g.id}`));
+        svgPooled.appendChild(svgEl("circle", {
+          cx: px(muVal).toFixed(1), cy: y, r: 4.6,
+          fill: ORANGE, stroke: "#ffffff", "stroke-width": 1,
+        }));
+        svgPooled.appendChild(svgEl("text", {
+          x: 332, y: y + 4, "text-anchor": "end", "font-size": 11, fill: INK,
+        }, muFmt.text));
+      });
+
+      // Divider above pooled row
+      svgPooled.appendChild(svgEl("line", {
+        x1: 12, y1: 195, x2: 332, y2: 195,
+        stroke: FAINT, "stroke-width": 1, "stroke-dasharray": "2 2",
+      }));
+
+      // Pooled row
+      const yPool = 208;
+      const xPool = px(poolMuVal);
+      svgPooled.appendChild(svgEl("line", {
+        x1: X0, y1: yPool, x2: X1, y2: yPool, stroke: "#e5eff0", "stroke-width": 1.2,
+      }));
+      svgPooled.appendChild(svgEl("text", {
+        x: 58, y: yPool + 4, "text-anchor": "end", "font-size": 11, "font-weight": 700, fill: NAVY,
+      }, "Pooled"));
+      svgPooled.appendChild(svgEl("path", {
+        d: `M ${xPool.toFixed(1)} ${yPool - 6} L ${(xPool + 6).toFixed(1)} ${yPool} L ${xPool.toFixed(1)} ${yPool + 6} L ${(xPool - 6).toFixed(1)} ${yPool} Z`,
+        fill: ACCENT, stroke: NAVY, "stroke-width": 1.1,
+      }));
+      svgPooled.appendChild(svgEl("text", {
+        x: 332, y: yPool + 4, "text-anchor": "end", "font-size": 11, "font-weight": 700, fill: ACCENT,
+      }, `${poolMuFmt.eq === "≈" ? "≈ " : ""}${poolMuFmt.text}`));
+
+      // X-axis
+      svgPooled.appendChild(svgEl("line", {
+        x1: X0, y1: 222, x2: X1, y2: 222, stroke: INK, "stroke-width": 1,
+      }));
+      for (const t of ticks) {
+        const xt = px(t);
+        svgPooled.appendChild(svgEl("line", {
+          x1: xt.toFixed(1), y1: 222, x2: xt.toFixed(1), y2: 226, stroke: INK, "stroke-width": 1,
+        }));
+        svgPooled.appendChild(svgEl("text", {
+          x: xt.toFixed(1), y: 238, "text-anchor": "middle", "font-size": 10.5, fill: INK,
+        }, String(t)));
+      }
+      svgPooled.appendChild(svgEl("text", {
+        x: ((X0 + X1) / 2).toFixed(1), y: 256, "text-anchor": "middle", "font-size": 11, fill: INK,
+      }, "estimated map distance (map units)"));
+
+      const minCross = Math.min(...data.groups.map((g) => g.cross));
+      const maxCross = Math.max(...data.groups.map((g) => g.cross));
+      svgPooled.setAttribute(
+        "aria-label",
+        `Dot plot of eight simulated 40-ascus groups ranging from ${fmtMu(minCross, N_GROUP).text} to ${fmtMu(maxCross, N_GROUP).text} map units, with a 320-ascus pooled estimate of ${poolMuFmt.eq} ${poolMuFmt.text} map units against the built-in 20.0 map units line.`
+      );
+    }
+
+    function updateStatus() {
+      const k = sampleIndex + 1;
+      if (view === "pooled") {
+        if (sampleIndex === 0) {
+          statusEl.textContent = "Pooled 8 simulated groups from the same cross in this sketch (320 asci total, double crossovers ignored): single 40-ascus groups range from 16.25 to 27.5 map units because 40 asci is a small sample, while pooling gives 132 crossover asci of 320 (41.25%), or 41.25% / 2 ≈ 20.6 map units—close to the 20 map units built into this simulation.";
+          return;
+        }
+        const cPool = data.groups.reduce((acc, g) => acc + g.cross, 0);
+        const pctPool = fmtPct(cPool, N_POOLED);
+        const muPool = fmtMu(cPool, N_POOLED);
+        const minCross = Math.min(...data.groups.map((g) => g.cross));
+        const maxCross = Math.max(...data.groups.map((g) => g.cross));
+        const minMu = fmtMu(minCross, N_GROUP).text;
+        const maxMu = fmtMu(maxCross, N_GROUP).text;
+        statusEl.textContent = `Pooled 8 simulated groups in this sketch (sample #${k}, 320 asci total, double crossovers ignored): single 40-ascus groups range from ${minMu} to ${maxMu} map units, while pooling gives ${cPool} crossover asci of 320 (${pctPool.eq} ${pctPool.text}%), or ${pctPool.text}% / 2 ${muPool.eq} ${muPool.text} map units, compared with the 20 map units built into this simulation.`;
+        return;
+      }
+
+      if (mismatch === "expected_44") {
+        statusEl.textContent = "Check that spore row again: four black beside four tan is a 4:4 pattern, showing no crossover between the gene and its centromere.";
+        return;
+      }
+      if (mismatch === "expected_crossover") {
+        const activeIdx = nextUnscoredIndex();
+        const pattern = activeIdx >= 0 ? data.asci[activeIdx].pattern : "2:2:2:2";
+        statusEl.textContent = `Check that spore row again: a ${pattern} row indicates a crossover between the gene and its centromere (double crossovers ignored).`;
+        return;
+      }
+
+      if (scoredCount === 0) {
+        statusEl.textContent = sampleIndex === 0
+          ? "In this sketch, each ascus holds eight haploid spores in a row from a simulated cross of black-spore and tan-spore strains (20 map units built in, double crossovers ignored). Score each ascus as 4:4 (no crossover) or crossover (2:2:2:2 or 2:4:2), or select Score rest of group to score all 40 asci."
+          : `New simulated sample (#${k}) drawn in this sketch with 20 map units built in (double crossovers ignored). Score each ascus as 4:4 (no crossover) or crossover (2:2:2:2 or 2:4:2), or select Score rest of group to complete all 40 asci.`;
+        return;
+      }
+
+      if (scoredCount < N_GROUP) {
+        const pct = fmtPct(obsCross, scoredCount);
+        const mu = fmtMu(obsCross, scoredCount);
+        if (lastScoredKind === "crossover") {
+          statusEl.textContent = `Scored ${scoredCount} of 40 simulated asci (${obsNc} as 4:4, ${obsCross} crossover; ${pct.eq === "≈" ? "≈ " : ""}${pct.text}% crossover, ${mu.eq === "≈" ? "≈ " : ""}${mu.text} map units, double crossovers ignored). Because half of the spores in a crossover ascus are recombinant, dividing the crossover percentage by 2 gives the map distance; keep scoring or select Score rest of group.`;
+        } else {
+          statusEl.textContent = `Scored ${scoredCount} of 40 simulated asci (${obsNc} as 4:4, ${obsCross} crossover; ${pct.eq === "≈" ? "≈ " : ""}${pct.text}% crossover, ${mu.eq === "≈" ? "≈ " : ""}${mu.text} map units, double crossovers ignored). Each crossover involves only two of four chromatids, so halving the crossover percentage gives map distance; keep scoring or select Score rest of group.`;
+        }
+        return;
+      }
+
+      if (sampleIndex === 0) {
+        statusEl.textContent = "All 40 simulated asci scored in this sketch (Group 1 from the lesson): 18 are 4:4 and 22 are crossover (55.0% crossover), giving 55.0% / 2 = 27.5 map units (double crossovers ignored). Forty asci is a small sample, so chance swings estimates widely around the 20 map units built into this simulation; switch to Pooled (8 groups, 320 asci) to see how pooling averages out noise.";
+      } else {
+        const pct = fmtPct(obsCross, N_GROUP);
+        const mu = fmtMu(obsCross, N_GROUP);
+        statusEl.textContent = `All 40 simulated asci scored in this sketch (sample #${k}): ${obsNc} are 4:4 and ${obsCross} are crossover (${pct.text}% crossover), giving ${pct.text}% / 2 = ${mu.text} map units (double crossovers ignored). Forty asci is a small sample, so chance swings estimates widely around the 20 map units built into this simulation; switch to Pooled (8 groups, 320 asci) or select Resample to compare.`;
+      }
+    }
+
+    function updateSingleReadouts() {
+      if (lastScoredInfo === null) {
+        lastScoredEl.textContent = "Last scored ascus: — (pattern revealed once scored)";
+      } else if (lastScoredInfo.batch) {
+        const cls = lastScoredInfo.kind === "4:4" ? "no crossover" : "crossover";
+        lastScoredEl.textContent = `All 40 asci scored — ascus #${lastScoredInfo.index + 1}: ${lastScoredInfo.pattern} (${cls})`;
+      } else {
+        const cls = lastScoredInfo.kind === "4:4" ? "no crossover" : "crossover";
+        lastScoredEl.textContent = `Last scored ascus (#${lastScoredInfo.index + 1}): ${lastScoredInfo.pattern} (${cls})`;
+      }
+
+      let pctDisplay = "—";
+      let muDisplay = "—";
+      if (scoredCount > 0) {
+        const pct = fmtPct(obsCross, scoredCount);
+        const mu = fmtMu(obsCross, scoredCount);
+        arPct.textContent = `(${obsCross} / ${scoredCount}) × 100 ${pct.eq} ${pct.text}%`;
+        arMu.textContent = `${pct.text}% / 2 ${mu.eq} ${mu.text} map units`;
+        pctDisplay = `${pct.eq === "≈" ? "≈ " : ""}${pct.text}%`;
+        muDisplay = `${mu.eq === "≈" ? "≈ " : ""}${mu.text} map units`;
+      } else {
+        arPct.textContent = "—";
+        arMu.textContent = "—";
+      }
+
+      rowsSingle.replaceChildren();
+      const singleTableData: [string, string, string][] = [
+        ["4:4 asci (no crossover)", `${obsNc} asci`, "24 asci"],
+        ["Crossover asci", `${obsCross} asci`, "16 asci"],
+        ["Total asci", `${scoredCount} asci`, "40 asci"],
+        ["Percent crossover", pctDisplay, "40.0%"],
+        ["Map distance", muDisplay, "20.0 map units"],
+      ];
+      singleTableData.forEach(([label, obs, exp]) => {
+        const tr = document.createElement("tr");
+        const th = document.createElement("th");
+        th.setAttribute("scope", "row");
+        th.textContent = label;
+        const tdObs = document.createElement("td");
+        tdObs.textContent = obs;
+        const tdExp = document.createElement("td");
+        tdExp.textContent = exp;
+        tr.append(th, tdObs, tdExp);
+        rowsSingle.appendChild(tr);
+      });
+    }
+
+    function updatePooledReadouts() {
+      const poolNc = data.groups.reduce((acc, g) => acc + g.nc, 0);
+      const poolCross = data.groups.reduce((acc, g) => acc + g.cross, 0);
+      const poolPct = fmtPct(poolCross, N_POOLED);
+      const poolMu = fmtMu(poolCross, N_POOLED);
+      const minCross = Math.min(...data.groups.map((g) => g.cross));
+      const maxCross = Math.max(...data.groups.map((g) => g.cross));
+      const minMu = fmtMu(minCross, N_GROUP);
+      const maxMu = fmtMu(maxCross, N_GROUP);
+
+      arRange.textContent = `${minMu.text} to ${maxMu.text} map units`;
+      arPoolPct.textContent = `(${poolCross} / 320) × 100 ${poolPct.eq} ${poolPct.text}%`;
+      arPoolMu.textContent = `${poolPct.text}% / 2 ${poolMu.eq} ${poolMu.text} map units`;
+
+      rowsPooled.replaceChildren();
+      data.groups.forEach((g) => {
+        const tr = document.createElement("tr");
+        const th = document.createElement("th");
+        th.setAttribute("scope", "row");
+        th.textContent = String(g.id);
+        const tdNc = document.createElement("td");
+        tdNc.textContent = String(g.nc);
+        const tdCross = document.createElement("td");
+        tdCross.textContent = String(g.cross);
+        const tdMu = document.createElement("td");
+        tdMu.textContent = fmtMu(g.cross, N_GROUP).text;
+        tr.append(th, tdNc, tdCross, tdMu);
+        rowsPooled.appendChild(tr);
+      });
+
+      const trPool = document.createElement("tr");
+      trPool.className = "scm-row-pooled";
+      const thPool = document.createElement("th");
+      thPool.setAttribute("scope", "row");
+      thPool.textContent = "Pooled (320)";
+      const tdPNc = document.createElement("td");
+      tdPNc.textContent = String(poolNc);
+      const tdPCross = document.createElement("td");
+      tdPCross.textContent = `${poolCross} (${poolPct.eq === "≈" ? "≈ " : ""}${poolPct.text}%)`;
+      const tdPMu = document.createElement("td");
+      tdPMu.textContent = `${poolMu.eq === "≈" ? "≈ " : ""}${poolMu.text}`;
+      trPool.append(thPool, tdPNc, tdPCross, tdPMu);
+      rowsPooled.appendChild(trPool);
+
+      const trExp = document.createElement("tr");
+      trExp.className = "scm-row-expected";
+      const thExp = document.createElement("th");
+      thExp.setAttribute("scope", "row");
+      thExp.textContent = "Expected (320)";
+      const tdENc = document.createElement("td");
+      tdENc.textContent = "192";
+      const tdECross = document.createElement("td");
+      tdECross.textContent = "128 (40.0%)";
+      const tdEMu = document.createElement("td");
+      tdEMu.textContent = "20.0";
+      trExp.append(thExp, tdENc, tdECross, tdEMu);
+      rowsPooled.appendChild(trExp);
+    }
+
+    function render() {
+      const canScore = view === "single" && scoredCount < N_GROUP;
+      btn44.disabled = !canScore;
+      btnCross.disabled = !canScore;
+      btnRest.disabled = !canScore;
+
+      sampleBadge.textContent = sampleIndex === 0
+        ? "Sample 1 — lesson simulated data"
+        : `Simulated sample #${sampleIndex + 1}`;
+
+      const isSingle = view === "single";
+      panelSingle.hidden = !isSingle;
+      calcSingle.hidden = !isSingle;
+      tableSingle.hidden = !isSingle;
+      panelPooled.hidden = isSingle;
+      calcPooled.hidden = isSingle;
+      tablePooled.hidden = isSingle;
+
+      if (isSingle) {
+        drawSingleStage();
+        updateSingleReadouts();
+      } else {
+        drawPooledPlot();
+        updatePooledReadouts();
+      }
+      updateStatus();
+    }
+
+    function scoreActive(choice: Kind) {
+      if (view !== "single" || scoredCount >= N_GROUP) return;
+      const idx = nextUnscoredIndex();
+      if (idx < 0) return;
+      const ascus = data.asci[idx];
+      if (ascus.kind !== choice) {
+        mismatch = ascus.kind === "4:4" ? "expected_44" : "expected_crossover";
+        render();
+        return;
+      }
+      ascus.scored = true;
+      scoredCount++;
+      if (ascus.kind === "4:4") obsNc++;
+      else obsCross++;
+      mismatch = "none";
+      lastScoredKind = ascus.kind;
+      lastScoredInfo = { index: idx, pattern: ascus.pattern, kind: ascus.kind, batch: false };
+      render();
+    }
+
+    function scoreRemaining() {
+      if (view !== "single" || scoredCount >= N_GROUP) return;
+      for (let i = 0; i < data.asci.length; i++) {
+        const ascus = data.asci[i];
+        if (!ascus.scored) {
+          ascus.scored = true;
+          scoredCount++;
+          if (ascus.kind === "4:4") obsNc++;
+          else obsCross++;
+          lastScoredKind = ascus.kind;
+          lastScoredInfo = { index: i, pattern: ascus.pattern, kind: ascus.kind, batch: true };
+        }
+      }
+      mismatch = "none";
+      render();
+    }
+
+    function resample() {
+      sampleIndex++;
+      data = buildSample(sampleIndex);
+      scoredCount = 0;
+      obsNc = 0;
+      obsCross = 0;
+      mismatch = "none";
+      lastScoredKind = null;
+      lastScoredInfo = null;
+      render();
+    }
+
+    btn44.addEventListener("click", () => scoreActive("4:4"));
+    btnCross.addEventListener("click", () => scoreActive("crossover"));
+    btnRest.addEventListener("click", scoreRemaining);
+    btnResample.addEventListener("click", resample);
+    viewRadios.forEach((radio) => {
+      radio.addEventListener("change", () => {
+        if (!radio.checked) return;
+        view = radio.value as ViewMode;
+        if (view === "pooled") mismatch = "none";
+        render();
+      });
+    });
+
+    render();
+  });
+</script>
+
+<style is:global>
+  .scm { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; min-width: 0; }
+  .scm *, .scm *::before, .scm *::after { box-sizing: border-box; }
+  .scm [hidden] { display: none !important; }
+  .scm-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 0.75rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-1); }
+  .scm-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .scm .scm-sub { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  .scm .scm-assume { margin: 0 0 var(--ddp-space-3); font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.45; }
+  .scm-topbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--ddp-space-2); margin-bottom: var(--ddp-space-2); }
+  .scm-radios, .scm-score-group { border: 1px solid var(--ddp-color-line); border-radius: 6px; margin: 0; padding: 0.35rem 0.6rem 0.5rem; display: flex; flex-wrap: wrap; gap: 0.45rem 0.9rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); min-width: 0; }
+  .scm-radios legend, .scm-score-group legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.25rem; }
+  .scm-radio { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 36px; cursor: pointer; }
+  .scm-radio input { margin: 0; accent-color: var(--ddp-color-accent); flex-shrink: 0; }
+  .scm-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ddp-space-2); }
+  .scm-badge { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); background: color-mix(in srgb, var(--ddp-color-secondary) 14%, transparent); padding: 0.25rem 0.55rem; border-radius: 5px; }
+  .scm-scorebar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--ddp-space-2); margin-bottom: var(--ddp-space-3); }
+  .scm-score-group { flex: 1 1 auto; }
+  .scm-btn { font: inherit; font-size: var(--ddp-text-xs); font-weight: 600; line-height: 1.3; min-height: 40px; padding: 0.4rem 0.7rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; background: #fff; color: var(--ddp-color-primary); cursor: pointer; }
+  .scm-btn:hover:enabled { border-color: var(--ddp-color-accent); background: color-mix(in srgb, var(--ddp-color-accent) 8%, #fff); }
+  .scm-btn-44 { border-color: #466a8c; color: #24405c; }
+  .scm-btn-cross { border-color: #c85a00; color: #8c3f00; }
+  .scm-btn-resample { border-color: var(--ddp-color-accent); color: var(--ddp-color-accent); }
+  .scm-btn:disabled { opacity: 0.45; cursor: default; }
+  .scm-btn:focus-visible, .scm-radio input:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  .scm-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .scm .scm-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem 0.85rem; margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.4; }
+  .scm-key-item { display: inline-flex; align-items: center; gap: 0.3rem; }
+  .scm-swatch { display: inline-block; width: 10px; height: 10px; flex-shrink: 0; }
+  .scm-swatch-black { background: #1c1c21; border-radius: 50%; }
+  .scm-swatch-tan { background: #d4a76a; border: 1px solid #7a5828; border-radius: 50%; }
+  .scm-swatch-active { background: #edf8f9; border: 2px solid #0e7c86; border-radius: 3px; }
+  .scm-swatch-44 { background: #eef3f8; border: 1.5px solid #466a8c; border-radius: 3px; }
+  .scm-swatch-cross { background: #fdf2e6; border: 1.5px solid #c85a00; border-radius: 3px; }
+  .scm-swatch-group { background: #e57200; border-radius: 50%; }
+  .scm-swatch-pool { background: #0e7c86; border: 1px solid #1f2a44; transform: rotate(45deg); width: 8px; height: 8px; }
+  .scm-swatch-ref { width: 14px; height: 0; border-top: 2px dashed #0e7c86; }
+  .scm .scm-last { margin: var(--ddp-space-1) 0 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); text-align: center; }
+  .scm .scm-status { margin: var(--ddp-space-3) 0 var(--ddp-space-2); padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-left: 3px solid var(--ddp-color-accent); border-radius: 6px; font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); line-height: 1.5; min-height: 4.5em; }
+  .scm-calc { margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 6%, transparent); border: 1px solid var(--ddp-color-line); border-radius: 6px; display: flex; flex-direction: column; gap: 0.35rem; }
+  .scm-calc-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.15rem 0.75rem; }
+  .scm-calc-label { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .scm-calc-val { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 700; color: var(--ddp-color-primary); overflow-wrap: anywhere; }
+  .scm .scm-calc-exp { margin: 0.15rem 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-top: 1px solid var(--ddp-color-line); padding-top: 0.35rem; }
+  .scm .scm-table { display: table; width: 100%; table-layout: fixed; border-collapse: collapse; margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); overflow: visible; }
+  .scm .scm-table caption { text-align: left; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding-bottom: 0.25rem; }
+  .scm .scm-table th, .scm .scm-table td { border-bottom: 1px solid var(--ddp-color-line); padding: 0.3rem 0.25rem; text-align: right; font-weight: 400; vertical-align: top; overflow-wrap: anywhere; }
+  .scm .scm-table th:first-child, .scm .scm-table td:first-child { text-align: left; }
+  .scm .scm-table thead th { color: var(--ddp-color-muted); font-weight: 600; }
+  .scm .scm-table-single th:nth-child(1), .scm .scm-table-single td:nth-child(1) { width: 42%; }
+  .scm .scm-table-single th:nth-child(2), .scm .scm-table-single td:nth-child(2) { width: 29%; }
+  .scm .scm-table-single th:nth-child(3), .scm .scm-table-single td:nth-child(3) { width: 29%; }
+  .scm .scm-table-pooled th:nth-child(1), .scm .scm-table-pooled td:nth-child(1) { width: 31%; }
+  .scm .scm-table-pooled th:nth-child(2), .scm .scm-table-pooled td:nth-child(2) { width: 17%; }
+  .scm .scm-table-pooled th:nth-child(3), .scm .scm-table-pooled td:nth-child(3) { width: 31%; }
+  .scm .scm-table-pooled th:nth-child(4), .scm .scm-table-pooled td:nth-child(4) { width: 21%; }
+  .scm .scm-row-pooled th, .scm .scm-row-pooled td { font-weight: 700; color: var(--ddp-color-primary); background: color-mix(in srgb, var(--ddp-color-accent) 7%, transparent); }
+  .scm .scm-row-expected th, .scm .scm-row-expected td { color: var(--ddp-color-muted); }
+  .scm .scm-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  @media (max-width: 520px) {
+    .scm { padding: var(--ddp-space-3); }
+    .scm-topbar, .scm-scorebar { flex-direction: column; align-items: stretch; }
+    .scm-meta { justify-content: space-between; }
+    .scm-score-group { flex-direction: column; }
+    .scm-btn-rest { width: 100%; }
+  }
+</style>

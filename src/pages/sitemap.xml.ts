@@ -1,6 +1,6 @@
 import type { APIContext } from 'astro';
 import { PATHS } from '../data/paths';
-import { getCollection } from 'astro:content';
+import { getCollection } from '../lib/content';
 import { METHODS, methodHref } from '../data/methods';
 import { methodCourses } from '../lib/method-courses';
 import { SETS as MCAT_SETS } from '../lib/mcat';

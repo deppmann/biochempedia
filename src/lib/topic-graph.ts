@@ -23,7 +23,7 @@
      import { hops, ladder, conceptsOf } from '../lib/topic-graph';
      const here = await hops(slug);            // per idea the lesson teaches: down, up, sideways
      const rungs = await ladder('osmosis');    // the whole ladder, joined */
-import { getCollection } from 'astro:content';
+import { getCollection } from './content';
 import { COURSES } from '../data/courses';
 import { STAGES, stageOf } from '../data/stages';
 import { filmCatalog, filmKey } from './film-catalog';

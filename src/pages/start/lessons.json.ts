@@ -9,7 +9,8 @@
    matcher (src/lib/syllabus-match.mjs) reads them in the browser. Static, built with the site;
    nothing about visitors. Entries may gain items at the end, never lose or reorder them. */
 import type { APIRoute } from 'astro';
-import { getCollection, render } from 'astro:content';
+import { render } from 'astro:content';
+import { getCollection } from '../../lib/content';
 import { courseOf } from '../../data/courses';
 import lessonLinks from '../../data/lesson-links.json';
 import { lessonTime } from '../../lib/lesson-time';

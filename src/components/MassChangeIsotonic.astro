@@ -1,0 +1,308 @@
+---
+// The first draw is the lesson table; later draws use its specified teaching model.
+const uid = `mci-${Math.random().toString(36).slice(2)}`;
+const baths = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8];
+---
+
+<figure class="mci-lab card" data-mci>
+  <figcaption class="mci-head">Mass-change osmosis lab<span class="mci-chip">⚙ original · interactive</span></figcaption>
+  <p class="mci-subtitle">Virtual lab; supports, and does not replace, hands-on lab time.</p>
+
+  <fieldset class="mci-field">
+    <legend>Inspect sucrose bath (M)</legend>
+    <div class="mci-baths">
+      {baths.map((c, j) => <label class="mci-choice">
+        <input type="radio" name={`${uid}-bath`} value={j} checked={j === 0} data-bath />
+        <span>{c.toFixed(1)} M{j === 0 && <small class="mci-control">(control)</small>}</span>
+      </label>)}
+    </div>
+  </fieldset>
+  <fieldset class="mci-field">
+    <legend>Zero-crossing method</legend>
+    <div class="mci-methods">
+      <label class="mci-choice"><input type="radio" name={`${uid}-method`} value="fit" checked data-method /><span>Best-fit line (all 8 means)</span></label>
+      <label class="mci-choice"><input type="radio" name={`${uid}-method`} value="near" data-method /><span>Two nearest means</span></label>
+    </div>
+  </fieldset>
+  <div class="mci-actions">
+    <button class="mci-btn mci-primary" type="button" data-resample>Resample</button>
+    <button class="mci-btn" type="button" data-lesson disabled>Lesson data</button>
+    <span class="mci-draw" data-draw>Draw 1 · lesson data (simulated)</span>
+  </div>
+
+  <svg class="mci-plot" viewBox="0 0 320 260" role="img" aria-label="Simulated mean percent mass change against sucrose molarity, with two-standard-error bars and an interpolated zero crossing." data-plot></svg>
+  <div class="mci-key">
+    <span class="mci-key-item"><i class="mci-mark mci-mean"></i>Observed simulated means ±2 × SE</span>
+    <span class="mci-key-item"><i class="mci-mark mci-fit"></i><span data-fit-label>Best-fit line</span></span>
+    <span class="mci-key-item"><i class="mci-mark mci-expected"></i>Expected model (Ψ = −6.62 bar, simulated)</span>
+    <span class="mci-key-item"><i class="mci-mark mci-selected"></i>Selected bath; outlined pair in two-mean mode</span>
+  </div>
+  <dl class="mci-readouts">
+    <div><dt>Observed simulated mean</dt><dd data-observed>+9.56%</dd></div>
+    <div><dt>Expected model mean (simulated)</dt><dd data-expected>+9.93%</dd></div>
+    <div><dt>Interpolated 0% crossing</dt><dd data-cross>0.27 M</dd></div>
+    <div><dt>Estimated total tissue Ψ</dt><dd data-tissue>−6.62 bar</dd></div>
+  </dl>
+  <p class="mci-status" role="status" aria-atomic="true" data-status>In this sketch, the simulated lesson data locate the zero crossing between 0.2 M and 0.3 M.</p>
+
+  <div class="mci-work">
+    <section class="mci-step">
+      <h3 class="mci-step-title">1 · Percent mass change</h3>
+      <p>Percent change = 100 × (final − start) ÷ start.</p>
+      <p class="mci-calc">Lesson example (separate from the table cores): 100 × (2.19 g − 2.00 g) ÷ 2.00 g = +9.5%.</p>
+      <p class="mci-calc" data-cores></p>
+      <p>Positive means net water entered; negative means net water left.</p>
+    </section>
+    <section class="mci-step">
+      <h3 class="mci-step-title">2 · Open-bath water potential</h3>
+      <p>Ψ = Ψ_P + Ψ_S; open-bath Ψ_P = 0 bar, so Ψ_bath = Ψ_S = −iCRT.</p>
+      <p class="mci-calc">T = °C + 273 = 22 + 273 = 295 K; i = 1.0; R = 0.0831 L·bar/mol·K.</p>
+      <p class="mci-calc" data-bath-calc></p>
+      <p class="mci-calc" data-expected-calc></p>
+    </section>
+    <section class="mci-step">
+      <h3 class="mci-step-title">3 · Mean and error bars · n = 5 cores</h3>
+      <p class="mci-calc">Mean (ȳ) = Σy ÷ n; sample SD = √[Σ(y − ȳ)² ÷ (n − 1)]; SE = SD ÷ √n.</p>
+      <p class="mci-calc" data-mean-calc></p>
+      <p class="mci-calc" data-squares-calc></p>
+      <p class="mci-calc" data-sd-calc></p>
+      <p class="mci-calc" data-se-calc></p>
+      <p class="mci-calc" data-error-calc></p>
+    </section>
+    <section class="mci-step">
+      <h3 class="mci-step-title">4 · Read between tested points</h3>
+      <p class="mci-calc">All-eight-means fit: y = a + bC; C_cross = −a ÷ b.</p>
+      <p class="mci-calc" data-fit-centres></p>
+      <p class="mci-calc">b = Σ(C − C̄)(ȳ − mean of means) ÷ Σ(C − C̄)².</p>
+      <p class="mci-calc" data-fit-slope></p>
+      <p class="mci-calc" data-fit-intercept></p>
+      <p class="mci-calc" data-fit-cross></p>
+      <div class="mci-near-work" data-near-work hidden>
+        <p class="mci-calc">Two nearest means: C_cross = C_low + (0 − y_low) ÷ (y_high − y_low) × (C_high − C_low).</p>
+        <p class="mci-calc" data-near-calc></p>
+      </div>
+    </section>
+    <section class="mci-step">
+      <h3 class="mci-step-title">5 · Calculate total tissue Ψ</h3>
+      <p>Round the interpolated molarity to two decimal places, then substitute into Ψ_tissue = Ψ_S (bath) = −iCRT.</p>
+      <p class="mci-calc" data-tissue-calc></p>
+      <p class="mci-calc" data-reference></p>
+      <p>At the 0% crossing, water still crosses both ways equally with zero net flow, and the crossing matches the tissue’s total Ψ (Ψ_P + Ψ_S), not its internal solute alone, because walled cells can still hold turgor.</p>
+    </section>
+  </div>
+
+  <p class="mci-assume">In this sketch: simulated data for cores from one white potato in open sucrose baths (Ψ_P = 0 bar) at 22 °C (T = 295 K), i = 1.0, R = 0.0831 L·bar/mol·K, five random cores per bath, dilute solutions at equal height; equal core size, bath volume, soaking time and blotting; a straight-line response with random scatter is a teaching simplification because real tissue curves bend as turgor shifts.</p>
+  <p class="mci-assume mci-calc">Resampling model (relative/simulated): Δ% = round to 0.1% [1.50 × (Ψ_bath − (−6.62)) + ε]; ε has normal scatter with SD 1.11%. Derived from the lesson table: response slope = −36.8135 ÷ −24.5145 ≈ 1.50 %/bar; pooled scatter = √(39.376 ÷ 32) ≈ 1.11%. Expected mean = 1.50 × (−24.5145C + 6.62)%. Seed 20260207; reproducible draws.</p>
+  <p class="mci-foot">At the interpolated 0% crossing, water still crosses both ways equally with zero net flow, so the open bath’s solute potential (Ψ_S = −iCRT) equals the tissue’s total water potential (Ψ_P + Ψ_S), not its internal solute alone.</p>
+</figure>
+
+<script>
+  const MCI_BATHS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8];
+  const MCI_LESSON = [
+    [9.5, 10.7, 9.6, 9.5, 8.5], [5.9, 7.9, 6.9, 7.8, 6.6],
+    [3.2, 2.9, 0.1, 3.9, 3.3], [-0.4, -3.6, -3.7, -2.4, -1.8],
+    [-4.3, -4.8, -4.0, -5.7, -4.3], [-7.9, -9.4, -5.9, -7.6, -6.7],
+    [-13.1, -13.2, -12.7, -12.3, -11.2], [-19.1, -20.2, -20.9, -20.3, -17.7]
+  ];
+  const mciFmt = (v: number, digits = 2, signed = false) => {
+    const rounded = Number(v.toFixed(digits));
+    return `${rounded < 0 ? '−' : signed && rounded > 0 ? '+' : ''}${Math.abs(rounded).toFixed(digits)}`;
+  };
+  const mciPsi = (c: number) => -1.0 * c * 0.0831 * 295;
+  const mciExpected = (c: number) => 1.50 * (mciPsi(c) + 6.62);
+  function mciStats(cores: number[]) {
+    // Integer tenths preserve exact zero means for the direct-reading branch.
+    const sum = cores.reduce((s, y) => s + Math.round(y * 10), 0) / 10;
+    const mean = sum / 5;
+    const ss = cores.reduce((s, y) => s + (y - mean) ** 2, 0);
+    const sd = Math.sqrt(ss / 4), se = sd / Math.sqrt(5);
+    return { sum, mean, ss, sd, se, twoSE: 2 * se };
+  }
+  document.querySelectorAll<HTMLElement>('[data-mci]').forEach((root) => {
+    const out = (key: string) => root.querySelector<HTMLElement>(`[data-${key}]`)!;
+    const write = (key: string, text: string) => { out(key).textContent = text; };
+    const plot = root.querySelector<SVGSVGElement>('[data-plot]')!;
+    const reset = root.querySelector<HTMLButtonElement>('[data-lesson]')!;
+    let data = MCI_LESSON.map(row => [...row]);
+    let selected = 0, method = 'fit', draw = 1, seed = 20260207;
+    // Mulberry32 with Box–Muller normal scatter, without an unseeded random path.
+    function random() {
+      seed = (seed + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    function normal() {
+      return Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+    }
+    function svg(name: string, attrs: Record<string, number | string>, content?: string) {
+      const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+      Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, String(v)));
+      if (content !== undefined) node.textContent = content;
+      plot.append(node);
+      return node;
+    }
+    function render() {
+      const stats = data.map(mciStats), s = stats[selected], c = MCI_BATHS[selected];
+      const xbar = MCI_BATHS.reduce((a, b) => a + b, 0) / 8;
+      const ybar = stats.reduce((a, b) => a + b.mean, 0) / 8;
+      const numerator = stats.reduce((sum, d, j) => sum + (MCI_BATHS[j] - xbar) * (d.mean - ybar), 0);
+      const denominator = MCI_BATHS.reduce((sum, x) => sum + (x - xbar) ** 2, 0);
+      const b = numerator / denominator, a = ybar - b * xbar;
+      const fit = b !== 0 ? -a / b : NaN;
+      const fitValid = Number.isFinite(fit) && fit >= 0 && fit <= 0.8;
+      const exact = stats.findIndex(d => d.mean === 0);
+      const low = stats.findIndex((d, j) => j < 7 && d.mean > 0 && stats[j + 1].mean < 0);
+      const near = exact >= 0 ? MCI_BATHS[exact] : low >= 0
+        ? MCI_BATHS[low] + (0 - stats[low].mean) / (stats[low + 1].mean - stats[low].mean) * (MCI_BATHS[low + 1] - MCI_BATHS[low]) : NaN;
+      const crossing = method === 'fit' ? fit : near;
+      const valid = method === 'fit' ? fitValid : Number.isFinite(near);
+      const roundedCross = Number(crossing.toFixed(2));
+      const fitRounded = Number(fit.toFixed(2));
+      const estimate = mciPsi(roundedCross), fitEstimate = mciPsi(fitRounded);
+
+      write('draw', draw === 1 ? 'Draw 1 · lesson data (simulated)' : `Draw ${draw} · simulated draw`);
+      reset.disabled = draw === 1;
+      write('observed', `${mciFmt(s.mean, 2, true)}%`);
+      write('expected', `${mciFmt(mciExpected(c), 2, true)}%`);
+      write('cross', valid ? `${mciFmt(crossing)} M` : 'No bracketed crossing');
+      write('tissue', valid ? `${mciFmt(estimate)} bar` : 'Not estimated');
+      write('cores', `${c.toFixed(1)} M · five simulated cores: ${data[selected].map(v => `${mciFmt(v, 1, true)}%`).join(', ')}.`);
+      write('bath-calc', `Ψ_bath = −(1.0)(${c.toFixed(1)})(0.0831)(295) = ${mciFmt(mciPsi(c), 5)} bar → ${mciFmt(mciPsi(c))} bar.`);
+      write('expected-calc', `Expected simulated mean = 1.50 × (${mciFmt(mciPsi(c), 5)} − (−6.62)) = ${mciFmt(mciExpected(c), 2, true)}%.`);
+      write('mean-calc', `Mean = [${data[selected].map(v => `(${mciFmt(v, 1)})`).join(' + ')}] ÷ 5 = ${mciFmt(s.sum, 1)} ÷ 5 = ${mciFmt(s.mean, 2, true)}%.`);
+      write('squares-calc', `Σ(y − ȳ)² = ${data[selected].map(v => `(${mciFmt(v - s.mean, 2, true)})²`).join(' + ')} = ${mciFmt(s.ss, 3)} %².`);
+      write('sd-calc', `SD = √(${mciFmt(s.ss, 3)} ÷ 4) = ${mciFmt(s.sd, 4)}% → ${mciFmt(s.sd)}%.`);
+      write('se-calc', `SE = ${mciFmt(s.sd, 4)} ÷ √5 = ${mciFmt(s.se, 4)}% → ${mciFmt(s.se)}%.`);
+      write('error-calc', `2 × SE = 2 × ${mciFmt(s.se, 4)} = ${mciFmt(s.twoSE)}%; bar: ${mciFmt(s.mean - s.twoSE, 2, true)}% to ${mciFmt(s.mean + s.twoSE, 2, true)}%.`);
+      write('fit-centres', `C̄ = ΣC ÷ 8 = ${mciFmt(xbar, 4)} M; mean of means = Σȳ ÷ 8 = ${mciFmt(ybar, 4)}%.`);
+      write('fit-slope', `b = ${mciFmt(numerator, 5)} ÷ ${mciFmt(denominator, 5)} = ${mciFmt(b, 4)} %/M.`);
+      write('fit-intercept', `a = ${mciFmt(ybar, 4)} − (${mciFmt(b, 4)}) × ${mciFmt(xbar, 4)} = ${mciFmt(a, 4, true)}%.`);
+      write('fit-cross', fitValid ? `At y = 0: C_cross = −(${mciFmt(a, 4)}) ÷ (${mciFmt(b, 4)}) = ${mciFmt(fit, 4)} M → ${mciFmt(fit)} M.` : 'The best-fit line has no 0% crossing within the tested range; no interpolation estimate.');
+      out('near-work').hidden = method !== 'near';
+      write('near-calc', exact >= 0 ? `The ${MCI_BATHS[exact].toFixed(1)} M bath mean is exactly 0.00%; read ${mciFmt(near)} M directly.` : low >= 0
+        ? `${MCI_BATHS[low].toFixed(1)} + (0 − (${mciFmt(stats[low].mean)})) ÷ (${mciFmt(stats[low + 1].mean)} − (${mciFmt(stats[low].mean)})) × (${MCI_BATHS[low + 1].toFixed(1)} − ${MCI_BATHS[low].toFixed(1)}) = ${mciFmt(near, 4)} M → ${mciFmt(near)} M.`
+        : 'No adjacent means bracket 0%; no two-mean interpolation estimate.');
+      write('tissue-calc', valid ? `Ψ_tissue = −(1.0)(${mciFmt(roundedCross)})(0.0831)(295) = ${mciFmt(estimate, 4)} bar → ${mciFmt(estimate)} bar.` : 'Without a bracketed 0% crossing, total tissue Ψ is not estimated by this method.');
+      write('reference', `${method === 'near' && fitValid ? `All-eight-means reference: ${mciFmt(fit)} M → ${mciFmt(fitEstimate)} bar. ` : ''}Expected model: Ψ_tissue = −6.62 bar (simulated).`);
+      write('fit-label', method === 'fit' ? 'Best-fit line' : 'Two nearest means');
+
+      // Status clauses cover every bath × method × draw, including a zero-mean draw.
+      const bath = c === 0 ? '0.0 M distilled water is the pure-water control (Ψ_S = 0.00 bar) and has' : `the ${c.toFixed(1)} M sucrose bath (Ψ_S = ${mciFmt(mciPsi(c))} bar) has`;
+      const barNote = draw === 1 && (selected === 2 || selected === 3) ? `; error bar stays ${selected === 2 ? 'above' : 'below'} 0%` : '';
+      // Scatter can reverse a sampled mean without reversing the model's Ψ gap.
+      // A sampled zero is a reading, not evidence that the model's net flow stopped.
+      const matchesModel = Math.sign(s.mean) === Math.sign(mciExpected(c));
+      const bathClause = matchesModel
+        ? `${bath} ${s.mean > 0 ? 'higher' : 'lower'} total Ψ than the potato cores, so net water ${s.mean > 0 ? 'entered' : 'left'} (mean ${mciFmt(s.mean, 2, true)}% ± ${mciFmt(s.twoSE)}%${barNote})`
+        : `the ${c.toFixed(1)} M sucrose bath (Ψ_S = ${mciFmt(mciPsi(c))} bar) has ${mciExpected(c) > 0 ? 'higher' : 'lower'} Ψ than the expected model tissue (−6.62 bar), so the model predicts net water ${mciExpected(c) > 0 ? 'entering' : 'leaving'}; random scatter gives ${s.mean === 0 ? 'zero net mass change' : 'the opposite sign'} in the observed simulated mean (${mciFmt(s.mean, 2, true)}% ± ${mciFmt(s.twoSE)}%)`;
+      let ending: string;
+      if (!valid) ending = 'the selected method has no bracketed 0% crossing in the tested range, so total tissue Ψ is not estimated.';
+      else if (method === 'fit') ending = draw === 1
+        ? `interpolating the straight best-fit line across all eight means gives 0% change at ${mciFmt(fit)} M and total tissue Ψ = ${mciFmt(estimate)} bar.`
+        : `scatter also shifts the straight best-fit line’s interpolated 0% crossing to ${mciFmt(fit)} M (estimated total tissue Ψ = ${mciFmt(estimate)} bar; expected model −6.62 bar).`;
+      else {
+        const reading = exact >= 0 ? `a mean of exactly 0.00% gives ${mciFmt(near)} M directly` : `joining only the two nearest means (${MCI_BATHS[low].toFixed(1)} M and ${MCI_BATHS[low + 1].toFixed(1)} M) interpolates 0% at ${mciFmt(near)} M`;
+        ending = draw === 1
+          ? `${reading} (Ψ_tissue = ${mciFmt(estimate)} bar), versus ${mciFmt(fit)} M (${mciFmt(fitEstimate)} bar) from the all-eight-means best-fit line.`
+          : `${reading} (estimated total tissue Ψ = ${mciFmt(estimate)} bar; expected model −6.62 bar).`;
+      }
+      write('status', `In this sketch (${draw === 1 ? 'lesson data' : `simulated draw ${draw}`}), ${bathClause}; ${ending}`);
+
+      plot.replaceChildren();
+      const px = (x: number) => 40 + x / 0.8 * 260;
+      const py = (y: number) => 220 - (y + 25) / 40 * 190;
+      const ink = '#414551', teal = '#0e7c86', orange = '#a94e00', gray = '#6e7480';
+      const line = (x1: number, y1: number, x2: number, y2: number, color: string, width = 1, dash = '') => svg('line', { x1, y1, x2, y2, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash });
+      const text = (x: number, y: number, value: string, anchor = 'middle') => svg('text', { x, y, fill: ink, 'font-size': 11.5, 'text-anchor': anchor, 'font-family': 'system-ui, sans-serif' }, value);
+      text(10, 16, 'Mean mass change (%)', 'start');
+      for (let y = -25; y <= 15; y += 5) {
+        line(40, py(y), 300, py(y), y === 0 ? gray : '#e7e8eb', y === 0 ? 1.3 : 0.7, y === 0 ? '4 3' : '');
+        text(34, py(y) + 4, mciFmt(y, 0), 'end');
+      }
+      line(40, 30, 40, 220, ink); line(40, 220, 300, 220, ink);
+      for (let j = 0; j <= 8; j++) {
+        const x = j / 10;
+        line(px(x), 220, px(x), 224, ink);
+        text(px(x), 238, x.toFixed(1));
+      }
+      text(170, 255, 'Sucrose molarity (M)');
+      line(px(0), py(mciExpected(0)), px(0.8), py(mciExpected(0.8)), gray, 3, '5 4');
+      if (method === 'fit') line(px(0), py(a), px(0.8), py(a + b * 0.8), teal, 1.8);
+      else if (exact < 0 && low >= 0) line(px(MCI_BATHS[low]), py(stats[low].mean), px(MCI_BATHS[low + 1]), py(stats[low + 1].mean), teal, 2.5);
+      stats.forEach((d, j) => {
+        const x = px(MCI_BATHS[j]);
+        const color = j === selected ? orange : ink;
+        const half = d.twoSE;
+        line(x, py(d.mean - half), x, py(d.mean + half), color, j === selected ? 2.5 : 1.3);
+        for (const y of [d.mean - half, d.mean + half]) line(x - 4, py(y), x + 4, py(y), color, 1.5);
+        if (method === 'near' && (j === exact || (exact < 0 && (j === low || j === low + 1)))) svg('circle', { cx: x, cy: py(d.mean), r: 7, fill: 'white', stroke: teal, 'stroke-width': 2 });
+        svg('circle', { cx: x, cy: py(d.mean), r: j === selected ? 4.5 : 3, fill: color });
+      });
+      if (valid) {
+        line(px(crossing), py(0) - 7, px(crossing), py(0) - 24, orange, 1);
+        svg('circle', { cx: px(crossing), cy: py(0), r: 4, fill: 'white', stroke: orange, 'stroke-width': 2 });
+        text(Math.max(67, Math.min(270, px(crossing))), py(0) - 30, `${mciFmt(crossing)} M`).setAttribute('fill', orange);
+      }
+    }
+    root.querySelectorAll<HTMLInputElement>('[data-bath]').forEach(input => input.addEventListener('change', () => { selected = Number(input.value); render(); }));
+    root.querySelectorAll<HTMLInputElement>('[data-method]').forEach(input => input.addEventListener('change', () => { method = input.value; render(); }));
+    out('resample').addEventListener('click', () => {
+      draw += 1;
+      data = MCI_BATHS.map(c => Array.from({ length: 5 }, () => Math.round((mciExpected(c) + 1.11 * normal()) * 10) / 10));
+      render();
+    });
+    reset.addEventListener('click', () => {
+      data = MCI_LESSON.map(row => [...row]); draw = 1; seed = 20260207; render();
+    });
+    render();
+  });
+</script>
+
+<style is:global>
+  .mci-lab { box-sizing: border-box; min-width: 0; margin: var(--ddp-space-6) 0; padding: var(--ddp-space-3) var(--ddp-space-4); border: 1px solid var(--ddp-color-line); border-radius: var(--ddp-radius); box-shadow: var(--ddp-shadow); background: var(--ddp-color-surface); color: var(--ddp-color-ink-soft); }
+  .mci-lab *, .mci-lab *::before, .mci-lab *::after { box-sizing: border-box; }
+  .mci-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.3rem 1rem; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-primary); }
+  .mci-chip { font: 400 var(--ddp-text-xs) var(--ddp-font-mono); color: var(--ddp-color-muted); }
+  .mci-lab .mci-subtitle { margin: 0.4rem 0 1rem; font-size: var(--ddp-text-xs); line-height: 1.5; }
+  .mci-field { min-width: 0; margin: 0 0 0.8rem; padding: 0; border: 0; }
+  .mci-field legend { padding: 0; margin: 0 0 0.4rem; font-size: var(--ddp-text-xs); font-weight: 600; color: var(--ddp-color-primary); }
+  .mci-baths { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.35rem; }
+  .mci-methods { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .mci-choice { display: flex; align-items: center; gap: 0.35rem; min-height: 44px; min-width: 0; padding: 0.4rem; border: 1px solid var(--ddp-color-line); border-radius: 5px; cursor: pointer; font-size: var(--ddp-text-xs); line-height: 1.4; }
+  .mci-choice:has(input:checked) { border-color: var(--ddp-color-accent); background: color-mix(in srgb, var(--ddp-color-accent) 9%, transparent); color: var(--ddp-color-primary); }
+  .mci-choice input { width: 13px; height: 13px; margin: 0; flex-shrink: 0; accent-color: var(--ddp-color-accent); }
+  .mci-control { display: block; font-size: inherit; }
+  .mci-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin: 0.8rem 0; }
+  .mci-btn { min-height: 44px; padding: 0.45rem 0.8rem; background: transparent; border: 1px solid var(--ddp-color-line); border-radius: 5px; font: inherit; font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); cursor: pointer; }
+  .mci-primary { background: var(--ddp-color-accent); color: #fff; border-color: var(--ddp-color-accent); font-weight: 600; }
+  .mci-btn:disabled { opacity: 0.55; cursor: default; }
+  .mci-btn:focus-visible, .mci-choice:has(input:focus-visible) { outline: 3px solid var(--ddp-color-accent); outline-offset: 3px; }
+  .mci-draw { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .mci-plot { display: block; width: 100%; height: auto; max-width: 560px; margin: 0 auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .mci-key { display: grid; gap: 0.25rem; margin: 0.7rem 0; font-size: var(--ddp-text-xs); line-height: 1.5; }
+  .mci-key-item { display: flex; align-items: baseline; gap: 0.5rem; }
+  .mci-mark { display: inline-block; flex: 0 0 18px; align-self: center; height: 0; border-top: 2px solid #414551; }
+  .mci-mean { flex-basis: 8px; height: 8px; margin: 0 5px; border-radius: 50%; background: #414551; }
+  .mci-fit { border-color: #0e7c86; }
+  .mci-expected { border-top: 3px dashed #6e7480; }
+  .mci-selected { border-color: #a94e00; }
+  .mci-readouts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; padding: 0.8rem; margin: 0.8rem 0; background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .mci-readouts dt { font-size: var(--ddp-text-xs); line-height: 1.5; }
+  .mci-readouts dd { margin: 0.25rem 0 0; font: 600 var(--ddp-text-sm) var(--ddp-font-mono); color: var(--ddp-color-primary); }
+  .mci-lab .mci-status { margin: 0.8rem 0; font-size: var(--ddp-text-xs); line-height: 1.65; color: var(--ddp-color-primary); }
+  .mci-work { display: grid; gap: 0.8rem; }
+  .mci-step { min-width: 0; border-top: 1px solid var(--ddp-color-line); padding-top: 0.6rem; }
+  .mci-lab .mci-step-title { margin: 0 0 0.4rem; font-family: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-primary); }
+  .mci-lab .mci-step p { margin: 0.35rem 0; font-size: var(--ddp-text-xs); line-height: 1.65; overflow-wrap: anywhere; }
+  .mci-calc { font-family: var(--ddp-font-mono); }
+  .mci-lab .mci-assume { margin: 1rem 0 0; font-size: var(--ddp-text-xs); line-height: 1.65; overflow-wrap: anywhere; }
+  .mci-lab .mci-foot { margin: 1rem 0 0; padding-left: 0.65rem; border-left: 3px solid var(--ddp-color-secondary); font-size: var(--ddp-text-xs); line-height: 1.65; }
+  .mci-near-work[hidden] { display: none; }
+  @media (max-width: 480px) {
+    .mci-lab { padding: 0.8rem; }
+    .mci-baths { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mci-choice { font-size: var(--ddp-text-xs); gap: 0.25rem; padding: 0.35rem; }
+    .mci-methods { display: grid; grid-template-columns: 1fr; }
+  }
+</style>

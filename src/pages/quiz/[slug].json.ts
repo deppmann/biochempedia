@@ -3,7 +3,8 @@
    browser, src/lib/progress.ts); it fetches the files for the lessons that have
    questions due. Each question carries the section that teaches it. */
 import type { APIRoute } from 'astro';
-import { getCollection, render } from 'astro:content';
+import { render } from 'astro:content';
+import { getCollection } from '../../lib/content';
 import { itemId } from '../../lib/progress';
 import { anchorsFor } from '../../lib/quiz-anchors';
 import { openItems } from '../../lib/open-items';

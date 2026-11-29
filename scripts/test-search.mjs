@@ -147,7 +147,9 @@ await expect('xylophone', (h) => (h.length === 0 ? null : 'a real word that is i
 await expect('glycolsis', (h) => (h.length === 0 ? null : 'a misspelling should not match lessons that share only its first two letters'));
 await expect('health departmnt', (h) => (h.length ? null : 'one misspelled word should still offer lessons with the other'));
 await expect('departmnt', first('sleep-or-travel'));
-await expect('apoptosys', first('cell-death'));
+// The AP cell-cycle lesson (2026-11-29) names apoptosis in its summary and objectives, so it can now
+// edge out Cell Death on this word; the check is that the misspelling still reaches Cell Death near the top.
+await expect('apoptosys', inTop('cell-death', 2));
 await expect('running', (h) => (h.length >= 5 ? null : 'a word with another ending ("run", "runs") should still match'));
 await expect('a', () => null);
 await expect('   ', (h) => (h.length === 0 ? null : 'blank query'));

@@ -1,5 +1,6 @@
-import { getCollection, render } from 'astro:content';
-import { COURSES, courseOf } from '../data/courses';
+import { render } from 'astro:content';
+import { getCollection } from '../lib/content';
+import { COURSES, courseOf, orderLessons } from '../data/courses';
 import lessonLinks from '../data/lesson-links.json';
 
 /**
@@ -19,9 +20,7 @@ export async function GET(): Promise<Response> {
   // (src/data/lesson-links.json, written offline). A low-weight field: see `w` in src/lib/lesson-search.ts.
   const phrases = lessonLinks.lessons as Record<string, { search?: string[] }>;
   for (const course of COURSES) {
-    const mine = lessons
-      .filter((l) => l.data.course === course.slug)
-      .sort((a, b) => (a.data.order ?? 999) - (b.data.order ?? 999));
+    const mine = orderLessons(course, lessons.filter((l) => l.data.course === course.slug));
     for (const [i, l] of mine.entries()) {
       const { headings } = await render(l);
       const d = l.data;

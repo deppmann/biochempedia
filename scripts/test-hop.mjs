@@ -42,7 +42,7 @@ function levelTwice(line) {
 
 const sentences = lessons.map((l) => {
   const authored = authoredLinks(l.slug, site.lessons);
-  const s = lessonSentence(api.hops(l.slug), { slug: l.slug, title: l.title, rank: l.rank, courseTitle: l.courseTitle, explainLevels: l.fm.explainLevels, authored });
+  const s = lessonSentence(api.hops(l.slug), { slug: l.slug, title: l.title, rank: l.rank, course: l.course, courseTitle: l.courseTitle, explainLevels: l.fm.explainLevels, authored });
   const lines = ['teaches', 'simpler', 'deeper', 'next'].filter((k) => s.lines[k]).map((k) => [k, s.lines[k], plain(s.lines[k])]);
   return { l, s, authored, lines, ideas: api.hops(l.slug).map((h) => h.id) };
 });
@@ -219,7 +219,7 @@ check('the short version offered in place exists in that lesson', () => {
 check('with the flag passed, a short version that is not easier to read is a "Short version", never "Simpler"; without it the wording is unchanged', () => {
   for (const x of sentences) assert.ok(!x.lines.some(([, , text]) => /Short version:/.test(text)), `${x.l.slug}: no relabel without the flag`);
   for (const x of sentences) {
-    const s = lessonSentence(api.hops(x.l.slug), { slug: x.l.slug, title: x.l.title, rank: x.l.rank, courseTitle: x.l.courseTitle, explainLevels: x.l.fm.explainLevels, authored: x.authored, quickNotSimpler: true });
+    const s = lessonSentence(api.hops(x.l.slug), { slug: x.l.slug, title: x.l.title, rank: x.l.rank, course: x.l.course, courseTitle: x.l.courseTitle, explainLevels: x.l.fm.explainLevels, authored: x.authored, quickNotSimpler: true });
     assert.ok(s.length <= SENTENCE_MAX, `${x.l.slug}: ${s.length} characters`);
     const segs = s.lines.simpler ?? [];
     const at = segs.findIndex((g) => g.quick);

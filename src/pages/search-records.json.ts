@@ -12,7 +12,7 @@
 import type { APIRoute } from 'astro';
 import { readFileSync } from 'node:fs';
 import { join, normalize } from 'node:path';
-import { getCollection } from 'astro:content';
+import { getCollection } from '../lib/content';
 import { filmCatalog, filmKey, kindBadge } from '../lib/film-catalog';
 import { METHODS, methodHref } from '../data/methods';
 import { COURSES, courseOf } from '../data/courses';

@@ -1,0 +1,959 @@
+---
+/**
+ * RespirometerLab — virtual respirometer lab for the AP Biology lesson
+ * "Respiration: From Glucose to Carriers" (ap-respiration-glucose-to-carriers).
+ * Tracks simulated gas-volume change in sealed vials (germinating seeds, dry seeds
+ * plus beads, glass beads only) across two constant-temperature baths (22 °C and
+ * 10 °C) over 0–20 min, with glass-beads drift subtraction, AP 4.A graphing,
+ * Rate = dY/dt arithmetic, 10 °C to 22 °C percent change, and a qualitative
+ * no-pad sketch. Deterministic model from lesson.mdx. Self-contained vanilla-TS
+ * Astro island. Original.
+ */
+---
+
+<figure class="rlab card" data-rlab>
+  <figcaption class="rlab-head">
+    <span>Respirometer virtual lab: germinating and dry seeds</span>
+    <span class="rlab-chip">⚙ original · interactive</span>
+  </figcaption>
+
+  <div class="rlab-panels">
+    <div class="rlab-panel">
+      <svg
+        class="rlab-svg"
+        viewBox="0 0 360 284"
+        role="img"
+        aria-label="Schematic respirometer water bath with sealed vials containing germinating seeds, dry seeds plus beads, and glass beads only, each joined to a graduated tube with a coloured drop moving toward the vial"
+        data-apparatus
+      ></svg>
+    </div>
+    <div class="rlab-panel">
+      <svg
+        class="rlab-svg"
+        viewBox="0 0 360 284"
+        role="img"
+        aria-label="Graph of mean raw drop reading or mean corrected oxygen uptake in millilitres against time in minutes from 0 to 20"
+        data-plot
+      ></svg>
+      <div class="rlab-key" data-key></div>
+    </div>
+  </div>
+
+  <div class="rlab-controls">
+    <label class="rlab-slabel">
+      <span class="rlab-shead">Time (min) <em data-out="time">20 min</em></span>
+      <input
+        type="range"
+        data-in="time"
+        min="0"
+        max="20"
+        step="5"
+        value="20"
+        aria-label="Time in minutes"
+      />
+      <span class="rlab-ticks" aria-hidden="true">
+        <span>0</span><span>5</span><span>10</span><span>15</span><span>20</span>
+      </span>
+    </label>
+
+    <fieldset class="rlab-group">
+      <legend>Water bath</legend>
+      <div class="rlab-radios">
+        <label class="rlab-radio"><input type="radio" name="rlab-bath" data-ctrl="bath" value="22" /><span>22 °C</span></label>
+        <label class="rlab-radio"><input type="radio" name="rlab-bath" data-ctrl="bath" value="10" /><span>10 °C</span></label>
+        <label class="rlab-radio"><input type="radio" name="rlab-bath" data-ctrl="bath" value="both" checked /><span>Both (22 °C &amp; 10 °C)</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="rlab-group">
+      <legend>Glass-beads correction</legend>
+      <div class="rlab-radios">
+        <label class="rlab-radio"><input type="radio" name="rlab-mode" data-ctrl="mode" value="raw" checked /><span>Raw readings</span></label>
+        <label class="rlab-radio"><input type="radio" name="rlab-mode" data-ctrl="mode" value="corr" /><span>Corrected (minus beads)</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="rlab-group">
+      <legend>CO₂-absorbing pad</legend>
+      <div class="rlab-radios">
+        <label class="rlab-radio"><input type="radio" name="rlab-pad" data-ctrl="pad" value="on" checked /><span>Pad in vial</span></label>
+        <label class="rlab-radio"><input type="radio" name="rlab-pad" data-ctrl="pad" value="off" /><span>No pad</span></label>
+      </div>
+    </fieldset>
+  </div>
+
+  <section class="rlab-calc" aria-label="Readings and rate calculations">
+    <div class="rlab-calc-head">
+      <strong data-calc-title>Readings &amp; arithmetic at 20 min</strong>
+      <span class="rlab-badge" data-badge>Simulated data (3 replicate vials per condition)</span>
+    </div>
+    <p class="rlab-formulas" data-formulas></p>
+    <div class="rlab-rows" data-rows></div>
+  </section>
+
+  <dl class="rlab-readout">
+    <div>
+      <dt>Percent change = ((new − old) ÷ old) × 100% <span class="rlab-sub">(germinating, 10 °C → 22 °C)</span></dt>
+      <dd data-r-pct></dd>
+    </div>
+    <div>
+      <dt>Germination-state comparison <span class="rlab-sub">(22 °C, 0–20 min)</span></dt>
+      <dd data-r-ratio></dd>
+    </div>
+  </dl>
+
+  <div class="rlab-table-box">
+    <table class="rlab-table">
+      <caption class="rlab-cap" data-table-cap>Simulated raw mean readings (mL), 3 replicate vials per condition</caption>
+      <thead>
+        <tr>
+          <th scope="col">Condition</th>
+          <th scope="col" data-th="0">0 min</th>
+          <th scope="col" data-th="5">5</th>
+          <th scope="col" data-th="10">10</th>
+          <th scope="col" data-th="15">15</th>
+          <th scope="col" data-th="20">20</th>
+        </tr>
+      </thead>
+      <tbody data-tbody></tbody>
+    </table>
+  </div>
+
+  <p class="rlab-why" data-why role="status"></p>
+
+  <p class="rlab-assume">
+    In this sketch (simulated data, 3 replicate vials per condition): constant-temperature baths at 22 °C and 10 °C; matched solid volume equalises starting air volume; for sugar, 1 CO₂ leaves per O₂ used (absorbed when pad is in vial); 0.002 mL/min physical drift per vial; four readings shifted by 0.01 mL to mimic measurement error; halving the rate from 22 °C to 10 °C is a model choice, not a law; No pad is a relative/simulated sketch of ‘hardly changes’, not a lesson data set. Supports, and does not replace, hands-on lab time.
+  </p>
+
+  <p class="rlab-foot">
+    In this sketch, absorb CO₂ so volume drop equals O₂ uptake for sugar, subtract the matched glass-beads vial to remove physical drift, and find respiration rate from the slope dY/dt of corrected O₂ uptake against time.
+  </p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#4b4b55';
+  const DARK = '#2c2c34';
+  const MUTED = '#64748b';
+  const FAINT = '#cbd5e1';
+
+  const TIMES = [0, 5, 10, 15, 20] as const;
+  type TimeVal = (typeof TIMES)[number];
+  type Temp = 22 | 10;
+  type Cond = 'germ' | 'dry' | 'beads';
+  type BathOpt = '22' | '10' | 'both';
+  type ModeOpt = 'raw' | 'corr';
+  type PadOpt = 'on' | 'off';
+
+  const DRIFT = 0.002; // mL/min physical drift per vial
+
+  const MODEL_RATE: Record<Cond, Record<Temp, number>> = {
+    germ: { 22: 0.04, 10: 0.02 },
+    dry: { 22: 0.004, 10: 0.002 },
+    beads: { 22: 0, 10: 0 },
+  };
+
+  // Four fixed measurement-error shifts (0.01 mL) reproducing the exact lesson tables.
+  const ERROR_SHIFT: Record<string, number> = {
+    'beads-22-5': 0.01,
+    'beads-22-15': 0.01,
+    'beads-10-15': -0.01,
+    'dry-10-5': 0.01,
+  };
+
+  const round2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
+  const f2 = (x: number) => x.toFixed(2);
+  const f3 = (x: number) => x.toFixed(3);
+
+  function rawVal(cond: Cond, temp: Temp, t: TimeVal, pad: PadOpt): number {
+    if (pad === 'off') return round2(DRIFT * t);
+    const shift = ERROR_SHIFT[`${cond}-${temp}-${t}`] ?? 0;
+    return round2((MODEL_RATE[cond][temp] + DRIFT) * t + shift);
+  }
+
+  function corrVal(cond: Exclude<Cond, 'beads'>, temp: Temp, t: TimeVal, pad: PadOpt): number {
+    return round2(rawVal(cond, temp, t, pad) - rawVal('beads', temp, t, pad));
+  }
+
+  type SeriesSpec = {
+    id: string;
+    cond: Cond;
+    temp: Temp;
+    rawLabel: string;
+    corrLabel: string;
+    shortRaw: string;
+    shortCorr: string;
+    color: string;
+    shape: 'circle' | 'square' | 'triangle' | 'diamond' | 'ocircle' | 'osquare';
+    dashed?: boolean;
+  };
+
+  const SERIES: SeriesSpec[] = [
+    {
+      id: 'germ-22',
+      cond: 'germ',
+      temp: 22,
+      rawLabel: 'Germinating (22 °C)',
+      corrLabel: 'Germinating (22 °C)',
+      shortRaw: 'Germ. 22 °C',
+      shortCorr: 'Germ. 22 °C',
+      color: '#0e7c86',
+      shape: 'circle',
+    },
+    {
+      id: 'germ-10',
+      cond: 'germ',
+      temp: 10,
+      rawLabel: 'Germinating (10 °C)',
+      corrLabel: 'Germinating (10 °C)',
+      shortRaw: 'Germ. 10 °C',
+      shortCorr: 'Germ. 10 °C',
+      color: '#2b6cb0',
+      shape: 'square',
+    },
+    {
+      id: 'dry-22',
+      cond: 'dry',
+      temp: 22,
+      rawLabel: 'Dry + beads (22 °C)',
+      corrLabel: 'Dry seeds (22 °C)',
+      shortRaw: 'Dry+B 22 °C',
+      shortCorr: 'Dry 22 °C',
+      color: '#d96b00',
+      shape: 'triangle',
+    },
+    {
+      id: 'dry-10',
+      cond: 'dry',
+      temp: 10,
+      rawLabel: 'Dry + beads (10 °C)',
+      corrLabel: 'Dry seeds (10 °C)',
+      shortRaw: 'Dry+B 10 °C',
+      shortCorr: 'Dry 10 °C',
+      color: '#7a5ea8',
+      shape: 'diamond',
+    },
+    {
+      id: 'beads-22',
+      cond: 'beads',
+      temp: 22,
+      rawLabel: 'Glass beads (22 °C)',
+      corrLabel: 'Glass beads (22 °C)',
+      shortRaw: 'Beads 22 °C',
+      shortCorr: 'Beads 22 °C',
+      color: '#5a5a66',
+      shape: 'ocircle',
+      dashed: true,
+    },
+    {
+      id: 'beads-10',
+      cond: 'beads',
+      temp: 10,
+      rawLabel: 'Glass beads (10 °C)',
+      corrLabel: 'Glass beads (10 °C)',
+      shortRaw: 'Beads 10 °C',
+      shortCorr: 'Beads 10 °C',
+      color: '#8a8a96',
+      shape: 'osquare',
+      dashed: true,
+    },
+  ];
+
+  function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function addMarker(parent: SVGElement, cx: number, cy: number, s: SeriesSpec, scale = 1) {
+    const r = 3.8 * scale;
+    if (s.shape === 'circle') {
+      parent.appendChild(el('circle', { cx, cy, r, fill: s.color, stroke: '#fff', 'stroke-width': 0.8 }));
+    } else if (s.shape === 'square') {
+      const d = 3.4 * scale;
+      parent.appendChild(el('rect', { x: cx - d, y: cy - d, width: d * 2, height: d * 2, fill: s.color, stroke: '#fff', 'stroke-width': 0.8 }));
+    } else if (s.shape === 'triangle') {
+      const h = 4.3 * scale;
+      const w = 4.2 * scale;
+      const pts = `${cx},${cy - h} ${cx - w},${cy + h * 0.78} ${cx + w},${cy + h * 0.78}`;
+      parent.appendChild(el('polygon', { points: pts, fill: s.color, stroke: '#fff', 'stroke-width': 0.8 }));
+    } else if (s.shape === 'diamond') {
+      const d = 4.4 * scale;
+      const pts = `${cx},${cy - d} ${cx + d},${cy} ${cx},${cy + d} ${cx - d},${cy}`;
+      parent.appendChild(el('polygon', { points: pts, fill: s.color, stroke: '#fff', 'stroke-width': 0.8 }));
+    } else if (s.shape === 'ocircle') {
+      parent.appendChild(el('circle', { cx, cy, r: 3.3 * scale, fill: '#fff', stroke: s.color, 'stroke-width': 1.6 }));
+    } else {
+      const d = 3 * scale;
+      parent.appendChild(el('rect', { x: cx - d, y: cy - d, width: d * 2, height: d * 2, fill: '#fff', stroke: s.color, 'stroke-width': 1.6 }));
+    }
+  }
+
+  function makeSwatch(s: SeriesSpec): SVGSVGElement {
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 18 12');
+    svg.setAttribute('width', '18');
+    svg.setAttribute('height', '12');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.classList.add('rlab-swatch');
+    const lineAttrs: Record<string, string | number> = {
+      x1: 1,
+      y1: 6,
+      x2: 17,
+      y2: 6,
+      stroke: s.color,
+      'stroke-width': s.dashed ? 1.4 : 1.8,
+    };
+    if (s.dashed) lineAttrs['stroke-dasharray'] = '3 2';
+    svg.appendChild(el('line', lineAttrs));
+    addMarker(svg, 9, 6, s, 0.82);
+    return svg;
+  }
+
+  function statusMessage(pad: PadOpt, t: TimeVal, bath: BathOpt, mode: ModeOpt): string {
+    if (pad === 'off') {
+      if (t === 0) {
+        return 'In this sketch at 0 min (no CO₂-absorbing pad, relative/simulated): all drops start at 0.00 mL; for sugar, one CO₂ leaves per O₂ used, so without the pad gas volume hardly changes as time advances.';
+      }
+      const dr = f2(round2(DRIFT * t));
+      if (mode === 'raw') {
+        return `In this sketch at ${t} min (no CO₂-absorbing pad, raw relative/simulated model): for sugar, one CO₂ replaces each O₂ used, so gas volume hardly changes and every vial moves only by physical drift (${dr} mL at 0.002 mL/min).`;
+      }
+      return `In this sketch at ${t} min (no CO₂-absorbing pad, corrected relative/simulated model): gas volume hardly changes because one CO₂ leaves per O₂ used for sugar, so subtracting physical drift leaves 0.00 mL net gas-volume change; the pad must absorb CO₂ to measure O₂ uptake.`;
+    }
+
+    if (t === 0) {
+      if (mode === 'raw') {
+        if (bath === '22') return 'In this sketch at 0 min (22 °C, raw simulated readings): all three vials start at 0.00 mL with equal solid volume; advance time to track each coloured drop.';
+        if (bath === '10') return 'In this sketch at 0 min (10 °C, raw simulated readings): all three vials start at 0.00 mL with equal solid volume; advance time to track each coloured drop.';
+        return 'In this sketch at 0 min (22 °C and 10 °C, raw simulated readings): all vials in both constant-temperature baths start at 0.00 mL; advance time to collect readings.';
+      }
+      if (bath === '22') return 'In this sketch at 0 min (22 °C, corrected simulated data): corrected O₂ uptake starts at 0.00 mL after subtracting the matched glass-beads vial; advance time to measure uptake and rate.';
+      if (bath === '10') return 'In this sketch at 0 min (10 °C, corrected simulated data): corrected O₂ uptake starts at 0.00 mL after subtracting the matched glass-beads vial; advance time to measure uptake and rate.';
+      return 'In this sketch at 0 min (22 °C and 10 °C, corrected simulated data): all four seed conditions start at 0.00 mL corrected O₂ uptake; advance time to plot uptake against time.';
+    }
+
+    if (t < 20) {
+      if (mode === 'raw') {
+        if (bath === '22') {
+          const b22 = f2(rawVal('beads', 22, t, 'on'));
+          return `In this sketch at ${t} min (22 °C, raw simulated readings): the glass-beads vial moved to ${b22} mL from physical drift (0.002 mL/min; a few readings also carry a 0.01 mL measurement-error shift); subtract the beads mean from each 22 °C seed vial.`;
+        }
+        if (bath === '10') {
+          const b10 = f2(rawVal('beads', 10, t, 'on'));
+          return `In this sketch at ${t} min (10 °C, raw simulated readings): the glass-beads vial moved to ${b10} mL from physical drift (0.002 mL/min; a few readings also carry a 0.01 mL measurement-error shift); subtract the beads mean from each 10 °C seed vial.`;
+        }
+        return `In this sketch at ${t} min (22 °C and 10 °C, raw simulated readings): raw drop movement mixes O₂ uptake with physical drift recorded by each matched glass-beads vial; switch to Corrected to subtract drift.`;
+      }
+      const g22 = f2(corrVal('germ', 22, t, 'on'));
+      const d22 = f2(corrVal('dry', 22, t, 'on'));
+      const g10 = f2(corrVal('germ', 10, t, 'on'));
+      const d10 = f2(corrVal('dry', 10, t, 'on'));
+      if (bath === '22') {
+        return `In this sketch at ${t} min (22 °C, corrected simulated data): after subtracting the matched glass-beads vial, germinating seeds took up ${g22} mL O₂ while dry dormant seeds took up ${d22} mL O₂; advance to 20 min for full-trial best-fit rates.`;
+      }
+      if (bath === '10') {
+        return `In this sketch at ${t} min (10 °C, corrected simulated data): after subtracting the matched glass-beads vial, germinating seeds took up ${g10} mL O₂ while dry dormant seeds took up ${d10} mL O₂; advance to 20 min for full-trial best-fit rates.`;
+      }
+      return `In this sketch at ${t} min (22 °C and 10 °C, corrected simulated data): germinating seeds at 22 °C (${g22} mL) lead germinating seeds at 10 °C (${g10} mL), while dry dormant seeds use little oxygen at either temperature; advance to 20 min for full-trial rates and percent change.`;
+    }
+
+    // t === 20, pad === 'on'
+    if (mode === 'raw') {
+      if (bath === '22') return 'In this sketch at 20 min (22 °C, raw simulated readings): germinating seeds read 0.84 mL, dry seeds plus beads read 0.12 mL, and the matched glass-beads vial drifted 0.04 mL; subtract the beads mean to remove physical drift.';
+      if (bath === '10') return 'In this sketch at 20 min (10 °C, raw simulated readings): germinating seeds read 0.44 mL, dry seeds plus beads read 0.08 mL, and the matched glass-beads vial drifted 0.04 mL; subtract the beads mean to remove physical drift.';
+      return 'In this sketch at 20 min (22 °C and 10 °C, raw simulated readings): both matched glass-beads vials drifted 0.04 mL over 20 min (0.002 mL/min); subtract the beads mean at each time and temperature before calculating rates.';
+    }
+    if (bath === '22') return 'In this sketch at 20 min (22 °C, corrected simulated data): germinating seeds took up 0.80 mL O₂ (0.040 mL O₂/min), ten times dry dormant seeds at 22 °C (0.08 mL O₂, 0.004 mL O₂/min).';
+    if (bath === '10') return 'In this sketch at 20 min (10 °C, corrected simulated data): germinating seeds took up 0.40 mL O₂ (0.020 mL O₂/min), while dry dormant seeds took up 0.04 mL O₂ (0.002 mL O₂/min).';
+    return 'In this sketch at 20 min (22 °C and 10 °C, corrected simulated data): germinating seeds took up 0.040 mL O₂/min at 22 °C and 0.020 mL O₂/min at 10 °C (+100%, a doubling set by the model, not a law), while dry dormant seeds used little (0.004 and 0.002 mL O₂/min).';
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-rlab]').forEach((root, idx) => {
+    // Ensure unique radio names if multiple instances exist on a page
+    if (idx > 0) {
+      root.querySelectorAll<HTMLInputElement>('input[type="radio"]').forEach((r) => {
+        r.name = `${r.name}-${idx}`;
+      });
+    }
+
+    const apparatus = root.querySelector<SVGSVGElement>('[data-apparatus]')!;
+    const plot = root.querySelector<SVGSVGElement>('[data-plot]')!;
+    const keyEl = root.querySelector<HTMLElement>('[data-key]')!;
+    const timeIn = root.querySelector<HTMLInputElement>('[data-in="time"]')!;
+    const timeOut = root.querySelector<HTMLElement>('[data-out="time"]')!;
+    const calcTitle = root.querySelector<HTMLElement>('[data-calc-title]')!;
+    const badgeEl = root.querySelector<HTMLElement>('[data-badge]')!;
+    const formulasEl = root.querySelector<HTMLElement>('[data-formulas]')!;
+    const rowsEl = root.querySelector<HTMLElement>('[data-rows]')!;
+    const rPct = root.querySelector<HTMLElement>('[data-r-pct]')!;
+    const rRatio = root.querySelector<HTMLElement>('[data-r-ratio]')!;
+    const tableCap = root.querySelector<HTMLElement>('[data-table-cap]')!;
+    const tbody = root.querySelector<HTMLElement>('[data-tbody]')!;
+    const whyEl = root.querySelector<HTMLElement>('[data-why]')!;
+
+    function getRadio<T extends string>(ctrl: string): T {
+      const checked = root.querySelector<HTMLInputElement>(`input[data-ctrl="${ctrl}"]:checked`);
+      return (checked ? checked.value : '') as T;
+    }
+
+    function activeTemps(bath: BathOpt): Temp[] {
+      if (bath === '22') return [22];
+      if (bath === '10') return [10];
+      return [22, 10];
+    }
+
+    function activeSeries(bath: BathOpt, mode: ModeOpt): SeriesSpec[] {
+      const temps = activeTemps(bath);
+      return SERIES.filter((s) => temps.includes(s.temp) && (mode === 'raw' || s.cond !== 'beads'));
+    }
+
+    /* ---------- Apparatus SVG (viewBox 0 0 360 284) ---------- */
+    function drawBath(temp: Temp, yTop: number, height: number, t: TimeVal, pad: PadOpt, single: boolean) {
+      const fillBg = temp === 22 ? '#f3f7fa' : '#eaf2f9';
+      apparatus.appendChild(el('rect', { x: 8, y: yTop, width: 344, height, rx: 6, fill: fillBg, stroke: '#c5d6e2', 'stroke-width': 1 }));
+
+      apparatus.appendChild(el('text', {
+        x: 14, y: yTop + 13, 'font-size': 9.5, 'font-weight': 700, fill: DARK,
+      }, `${temp} °C water bath (3 vials/cond.)`));
+
+      apparatus.appendChild(el('text', {
+        x: 346, y: yTop + 13, 'font-size': 9, 'text-anchor': 'end', fill: MUTED,
+      }, '← drop moves toward vial'));
+
+      const tubeL = 166; // 0.90 mL (nearest vial)
+      const tubeR = 288; // 0.00 mL (outer end)
+      const scaleY = yTop + (single ? 28 : 25);
+      const dropX = (val: number) => tubeR - (Math.min(Math.max(val, 0), 0.9) / 0.9) * (tubeR - tubeL);
+
+      const gridTop = scaleY + 3;
+      const gridBot = yTop + height - 6;
+      for (const tick of [0.9, 0.6, 0.3, 0.0]) {
+        const tx = dropX(tick);
+        apparatus.appendChild(el('line', {
+          x1: tx, y1: gridTop, x2: tx, y2: gridBot, stroke: '#cbd5e1', 'stroke-width': 0.8, 'stroke-dasharray': '2 2',
+        }));
+        apparatus.appendChild(el('text', {
+          x: tx, y: scaleY, 'font-size': 9, 'text-anchor': 'middle', fill: INK,
+        }, tick.toFixed(2)));
+      }
+      apparatus.appendChild(el('text', {
+        x: 306, y: scaleY, 'font-size': 9, 'text-anchor': 'start', fill: MUTED,
+      }, 'mL'));
+
+      const vials: { cond: Cond; label: string; color: string }[] = [
+        { cond: 'germ', label: 'Germinating', color: temp === 22 ? '#0e7c86' : '#2b6cb0' },
+        { cond: 'dry', label: 'Dry + beads', color: temp === 22 ? '#d96b00' : '#7a5ea8' },
+        { cond: 'beads', label: 'Glass beads', color: temp === 22 ? '#5a5a66' : '#8a8a96' },
+      ];
+
+      const rowCenters = single
+        ? [yTop + 52, yTop + 94, yTop + 136]
+        : [yTop + 42, yTop + 67, yTop + 92];
+      const vialH = single ? 22 : 18;
+      const halfH = vialH / 2;
+
+      vials.forEach((v, i) => {
+        const yc = rowCenters[i];
+        const val = rawVal(v.cond, temp, t, pad);
+        const dx = dropX(val);
+
+        // Row label
+        apparatus.appendChild(el('circle', { cx: 17, cy: yc, r: 3, fill: v.color }));
+        apparatus.appendChild(el('text', {
+          x: 24, y: yc + 3.2, 'font-size': 9.5, fill: DARK,
+        }, v.label));
+
+        // Sealed vial outline
+        apparatus.appendChild(el('rect', {
+          x: 98, y: yc - halfH, width: 58, height: vialH, rx: 4, fill: '#fff', stroke: INK, 'stroke-width': 1.1,
+        }));
+
+        // CO2-absorbing pad block
+        if (pad === 'on') {
+          apparatus.appendChild(el('rect', {
+            x: 101, y: yc - halfH + 2, width: 8, height: vialH - 4, rx: 1.5, fill: '#0e7c86',
+          }));
+        } else {
+          apparatus.appendChild(el('rect', {
+            x: 101, y: yc - halfH + 2, width: 8, height: vialH - 4, rx: 1.5, fill: '#fff', stroke: '#94a3b8', 'stroke-width': 0.9, 'stroke-dasharray': '2 1.5',
+          }));
+        }
+
+        // Dry cotton barrier
+        apparatus.appendChild(el('rect', {
+          x: 110, y: yc - halfH + 2, width: 5, height: vialH - 4, rx: 1, fill: '#e2e8f0', stroke: '#cbd5e1', 'stroke-width': 0.6,
+        }));
+
+        // Equal solid-volume zone (x = 118..150)
+        if (v.cond === 'germ') {
+          const pts: [number, number][] = [
+            [122, -3.5], [133, -3.5], [144, -3.5],
+            [122, 3.5], [133, 3.5], [144, 3.5],
+          ];
+          for (const [px, dy] of pts) {
+            apparatus.appendChild(el('circle', { cx: px, cy: yc + dy, r: 2.7, fill: '#2f855a', stroke: '#1f5c3d', 'stroke-width': 0.5 }));
+          }
+        } else if (v.cond === 'dry') {
+          const seeds: [number, number][] = [[121, -3.5], [129, -3.5], [121, 3.5], [129, 3.5]];
+          const beads: [number, number][] = [[137, -3.5], [145, -3.5], [137, 3.5], [145, 3.5]];
+          for (const [px, dy] of seeds) {
+            apparatus.appendChild(el('circle', { cx: px, cy: yc + dy, r: 2.1, fill: '#c08440', stroke: '#8a5a22', 'stroke-width': 0.5 }));
+          }
+          for (const [px, dy] of beads) {
+            apparatus.appendChild(el('circle', { cx: px, cy: yc + dy, r: 2.1, fill: '#cbd5e1', stroke: '#64748b', 'stroke-width': 0.6 }));
+          }
+        } else {
+          const beads: [number, number][] = [
+            [121, -3.5], [129, -3.5], [137, -3.5], [145, -3.5],
+            [121, 3.5], [129, 3.5], [137, 3.5], [145, 3.5],
+          ];
+          for (const [px, dy] of beads) {
+            apparatus.appendChild(el('circle', { cx: px, cy: yc + dy, r: 2.1, fill: '#cbd5e1', stroke: '#64748b', 'stroke-width': 0.6 }));
+          }
+        }
+
+        // Stopper
+        apparatus.appendChild(el('rect', {
+          x: 155, y: yc - 5.5, width: 6, height: 11, rx: 1, fill: INK,
+        }));
+
+        // Graduated tube
+        apparatus.appendChild(el('rect', {
+          x: 161, y: yc - 4, width: 132, height: 8, rx: 2, fill: '#fff', stroke: '#64748b', 'stroke-width': 1,
+        }));
+
+        // Travel trail from 0.00 mL toward vial
+        if (dx < tubeR) {
+          apparatus.appendChild(el('rect', {
+            x: dx, y: yc - 2.4, width: tubeR - dx, height: 4.8, fill: v.color, opacity: 0.22,
+          }));
+        }
+
+        // Coloured drop
+        apparatus.appendChild(el('rect', {
+          x: dx - 3.5, y: yc - 3.5, width: 7, height: 7, rx: 2.5, fill: v.color, stroke: '#fff', 'stroke-width': 0.7,
+        }));
+
+        // Numeric raw mean reading (mL)
+        apparatus.appendChild(el('text', {
+          x: 347, y: yc + 3.2, 'font-size': 9.5, 'text-anchor': 'end', 'font-weight': 700, fill: DARK, 'font-family': 'var(--ddp-font-mono), monospace',
+        }, `${f2(val)} mL`));
+      });
+    }
+
+    function drawApparatus(t: TimeVal, bath: BathOpt, pad: PadOpt) {
+      apparatus.replaceChildren();
+      const topLabel = pad === 'on'
+        ? 'Simulated raw mean (relative apparatus scale)'
+        : 'No-pad sketch (relative/simulated)';
+      apparatus.appendChild(el('text', { x: 8, y: 15, 'font-size': 9.5, 'font-weight': 600, fill: DARK }, topLabel));
+      apparatus.appendChild(el('text', { x: 352, y: 15, 'font-size': 9.5, 'text-anchor': 'end', 'font-weight': 700, fill: '#0e7c86' }, `t = ${t} min`));
+
+      if (bath === 'both') {
+        drawBath(22, 24, 112, t, pad, false);
+        drawBath(10, 144, 112, t, pad, false);
+      } else {
+        const temp: Temp = bath === '22' ? 22 : 10;
+        drawBath(temp, 24, 166, t, pad, true);
+
+        // Apparatus notes box in single-bath mode
+        apparatus.appendChild(el('rect', { x: 8, y: 198, width: 344, height: 58, rx: 6, fill: '#f8fafc', stroke: '#e2e8f0', 'stroke-width': 1 }));
+        apparatus.appendChild(el('text', { x: 16, y: 214, 'font-size': 9.5, 'font-weight': 700, fill: DARK }, 'Sealed vial & graduated tube setup (relative scale):'));
+        apparatus.appendChild(el('text', { x: 16, y: 230, 'font-size': 9, fill: INK }, pad === 'on'
+          ? '• CO₂-absorbing pad under dry cotton; equal solid volume.'
+          : '• No CO₂ pad under dry cotton; 1 CO₂ replaces 1 O₂ (sugar).'));
+        apparatus.appendChild(el('text', { x: 16, y: 246, 'font-size': 9, fill: INK }, '• Glass-beads vial records physical drift for subtraction.'));
+      }
+
+      // Bottom schematic key
+      const ly = 272;
+      if (pad === 'on') {
+        apparatus.appendChild(el('rect', { x: 10, y: ly - 6, width: 8, height: 8, rx: 1.5, fill: '#0e7c86' }));
+      } else {
+        apparatus.appendChild(el('rect', { x: 10, y: ly - 6, width: 8, height: 8, rx: 1.5, fill: '#fff', stroke: '#94a3b8', 'stroke-dasharray': '2 1.5' }));
+      }
+      apparatus.appendChild(el('text', { x: 21, y: ly + 1, 'font-size': 9, fill: INK }, pad === 'on' ? 'CO₂ pad' : 'no pad'));
+
+      apparatus.appendChild(el('rect', { x: 68, y: ly - 6, width: 6, height: 8, rx: 1, fill: '#e2e8f0', stroke: '#94a3b8', 'stroke-width': 0.7 }));
+      apparatus.appendChild(el('text', { x: 77, y: ly + 1, 'font-size': 9, fill: INK }, 'cotton'));
+
+      apparatus.appendChild(el('circle', { cx: 118, cy: ly - 2, r: 3, fill: '#2f855a' }));
+      apparatus.appendChild(el('text', { x: 124, y: ly + 1, 'font-size': 9, fill: INK }, 'germ. seeds'));
+
+      apparatus.appendChild(el('circle', { cx: 192, cy: ly - 2, r: 2.8, fill: '#c08440' }));
+      apparatus.appendChild(el('text', { x: 198, y: ly + 1, 'font-size': 9, fill: INK }, 'dry seeds'));
+
+      apparatus.appendChild(el('circle', { cx: 254, cy: ly - 2, r: 2.8, fill: '#cbd5e1', stroke: '#64748b', 'stroke-width': 0.7 }));
+      apparatus.appendChild(el('text', { x: 260, y: ly + 1, 'font-size': 9, fill: INK }, 'glass beads'));
+    }
+
+    /* ---------- Plot SVG (viewBox 0 0 360 284) ---------- */
+    function drawPlot(t: TimeVal, bath: BathOpt, mode: ModeOpt, pad: PadOpt) {
+      plot.replaceChildren();
+      const X0 = 56;
+      const X1 = 342;
+      const Y0 = 32;
+      const Y1 = 236;
+      const YMAX = 0.9;
+      const px = (tv: number) => X0 + (tv / 20) * (X1 - X0);
+      const py = (v: number) => Y1 - (Math.min(Math.max(v, 0), YMAX) / YMAX) * (Y1 - Y0);
+
+      // Header inside SVG
+      const titleText = pad === 'on'
+        ? 'Simulated data (3 replicate vials/cond.)'
+        : 'Sketch of ‘hardly changes’ (not lesson data)';
+      plot.appendChild(el('text', { x: 8, y: 15, 'font-size': 9.5, 'font-weight': 600, fill: DARK }, titleText));
+
+      const subText = pad === 'off'
+        ? 'relative/simulated'
+        : mode === 'corr' && t === 20
+          ? 'Best-fit lines (0–20 min)'
+          : mode === 'corr'
+            ? 'Corrected (minus beads)'
+            : 'Raw drop readings';
+      plot.appendChild(el('text', { x: 352, y: 15, 'font-size': 9, 'text-anchor': 'end', fill: MUTED }, subText));
+
+      // Gridlines & y-axis ticks (0.00 to 0.90 every 0.10)
+      for (let step = 0; step <= 9; step++) {
+        const v = step / 10;
+        const y = py(v);
+        if (step > 0) {
+          plot.appendChild(el('line', { x1: X0, y1: y, x2: X1, y2: y, stroke: FAINT, 'stroke-width': 0.7, 'stroke-dasharray': '2 3' }));
+        }
+        plot.appendChild(el('line', { x1: X0 - 3, y1: y, x2: X0, y2: y, stroke: INK, 'stroke-width': 1 }));
+        plot.appendChild(el('text', { x: X0 - 6, y: y + 3, 'font-size': 9, 'text-anchor': 'end', fill: INK }, v.toFixed(2)));
+      }
+
+      // Axes
+      plot.appendChild(el('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: INK, 'stroke-width': 1.2 }));
+      plot.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: INK, 'stroke-width': 1.2 }));
+
+      // x-axis ticks (0 to 20 every 5 min)
+      for (const tv of TIMES) {
+        const x = px(tv);
+        plot.appendChild(el('line', { x1: x, y1: Y1, x2: x, y2: Y1 + 4, stroke: INK, 'stroke-width': 1 }));
+        plot.appendChild(el('text', { x, y: Y1 + 15, 'font-size': 9.5, 'text-anchor': 'middle', fill: INK }, String(tv)));
+      }
+
+      // Axis titles
+      plot.appendChild(el('text', {
+        x: (X0 + X1) / 2, y: 272, 'font-size': 9.5, 'text-anchor': 'middle', 'font-weight': 600, fill: DARK,
+      }, 'Time (min)'));
+
+      const yAxisLabel = pad === 'off' ? (mode === 'corr' ? 'Mean corrected net gas-volume change (mL)' : 'Mean raw drop reading (mL)') : (mode === 'corr' ? 'Mean corrected O₂ uptake (mL)' : 'Mean raw drop reading (mL)');
+      const yLabEl = el('text', {
+        x: 0, y: 0, 'font-size': 9.5, 'text-anchor': 'middle', 'font-weight': 600, fill: DARK,
+        transform: `translate(14, ${(Y0 + Y1) / 2}) rotate(-90)`,
+      }, yAxisLabel);
+      plot.appendChild(yLabEl);
+
+      // Vertical cursor line at current time
+      plot.appendChild(el('line', {
+        x1: px(t), y1: Y0, x2: px(t), y2: Y1, stroke: '#94a3b8', 'stroke-width': 1, 'stroke-dasharray': '3 3',
+      }));
+
+      const plotted = activeSeries(bath, mode);
+      const visibleTimes = TIMES.filter((tv) => tv <= t);
+
+      // Draw lines first so markers sit cleanly on top
+      for (const s of plotted) {
+        if (mode === 'corr' && t === 20 && pad === 'on' && s.cond !== 'beads') {
+          // Straight best-fit line Y_fit(t) = rate * t over 0..20 min
+          const yEnd = MODEL_RATE[s.cond][s.temp] * 20;
+          plot.appendChild(el('line', {
+            x1: px(0), y1: py(0), x2: px(20), y2: py(yEnd),
+            stroke: s.color, 'stroke-width': 2.2,
+          }));
+        } else if (visibleTimes.length > 1) {
+          let d = '';
+          visibleTimes.forEach((tv, i) => {
+            const val = mode === 'corr' && s.cond !== 'beads'
+              ? corrVal(s.cond, s.temp, tv, pad)
+              : rawVal(s.cond, s.temp, tv, pad);
+            d += `${i === 0 ? 'M' : 'L'}${px(tv).toFixed(1)} ${py(val).toFixed(1)} `;
+          });
+          const pathAttrs: Record<string, string | number> = {
+            d: d.trim(),
+            fill: 'none',
+            stroke: s.color,
+            'stroke-width': s.dashed ? 1.3 : 1.6,
+            opacity: mode === 'corr' && pad === 'on' ? 0.65 : 0.9,
+          };
+          if (s.dashed || (mode === 'corr' && pad === 'on')) {
+            pathAttrs['stroke-dasharray'] = s.dashed ? '4 3' : '3 2';
+          }
+          plot.appendChild(el('path', pathAttrs));
+        }
+      }
+
+      // Draw point symbols (in reverse order so germinating 22 °C stays topmost on overlap at 0)
+      for (let i = plotted.length - 1; i >= 0; i--) {
+        const s = plotted[i];
+        for (const tv of visibleTimes) {
+          const val = mode === 'corr' && s.cond !== 'beads'
+            ? corrVal(s.cond, s.temp, tv, pad)
+            : rawVal(s.cond, s.temp, tv, pad);
+          addMarker(plot, px(tv), py(val), s, 1);
+        }
+      }
+
+      // Callout in empty plot area when No pad is active
+      if (pad === 'off') {
+        plot.appendChild(el('rect', {
+          x: 68, y: 88, width: 264, height: 48, rx: 5, fill: '#f8fafc', stroke: '#cbd5e1', 'stroke-width': 1,
+        }));
+        plot.appendChild(el('text', {
+          x: 200, y: 107, 'font-size': 9.5, 'text-anchor': 'middle', 'font-weight': 700, fill: DARK,
+        }, 'No CO₂-absorbing pad (relative/simulated)'));
+        plot.appendChild(el('text', {
+          x: 200, y: 124, 'font-size': 9, 'text-anchor': 'middle', fill: INK,
+        }, mode === 'raw'
+          ? 'All vials: physical drift only (0.002 mL/min)'
+          : 'All series 0.00 mL: CO₂ replaces O₂ (hardly changes)'));
+      }
+
+      // Render matching HTML key below plot SVG
+      keyEl.replaceChildren();
+      for (const s of plotted) {
+        const item = document.createElement('span');
+        item.className = 'rlab-key-item';
+        item.appendChild(makeSwatch(s));
+        const txt = document.createElement('span');
+        txt.textContent = mode === 'corr' ? s.corrLabel : s.rawLabel;
+        item.appendChild(txt);
+        keyEl.appendChild(item);
+      }
+      if (mode === 'corr' && t === 20 && pad === 'on') {
+        const note = document.createElement('span');
+        note.className = 'rlab-key-note';
+        note.textContent = 'Solid lines = 0–20 min best-fit lines (steeper slope = faster respiration)';
+        keyEl.appendChild(note);
+      }
+    }
+
+    /* ---------- Calculations & Table ---------- */
+    function renderCalcAndTable(t: TimeVal, bath: BathOpt, mode: ModeOpt, pad: PadOpt) {
+      calcTitle.textContent = `Readings & arithmetic at ${t} min`;
+      badgeEl.textContent = pad === 'on'
+        ? 'Simulated data (3 replicate vials per condition)'
+        : 'Relative/simulated sketch of ‘hardly changes’, not a lesson data set';
+
+      if (mode === 'raw') {
+        formulasEl.textContent = pad === 'on'
+          ? 'Showing simulated raw mean drop readings (mL, 3 replicate vials). Subtract the matched glass-beads vial to remove physical drift before calculating Rate = dY / dt.'
+          : 'No-pad sketch (relative/simulated): 1 CO₂ replaces 1 O₂ for sugar, so raw drop movement reflects physical drift only (0.002 mL/min).';
+      } else {
+        formulasEl.textContent = pad === 'on'
+          ? 'Corrected O₂ uptake = seed vial raw mean − matched glass-beads vial mean (mL) · Rate = dY / dt (mL O₂/min)'
+          : 'No-pad sketch (relative/simulated): Corrected = seed vial − matched beads vial (mL) · Rate = dY / dt (net gas-volume change; CO₂ not absorbed)';
+      }
+
+      const active = activeSeries(bath, mode);
+      rowsEl.replaceChildren();
+
+      for (const s of active) {
+        const row = document.createElement('div');
+        row.className = 'rlab-row';
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'rlab-row-name';
+        nameEl.appendChild(makeSwatch(s));
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = mode === 'corr' ? s.corrLabel : s.rawLabel;
+        nameEl.appendChild(labelSpan);
+
+        const readingEl = document.createElement('div');
+        readingEl.className = 'rlab-row-math';
+
+        const rateEl = document.createElement('div');
+        rateEl.className = 'rlab-row-rate';
+
+        if (mode === 'raw') {
+          const rv = rawVal(s.cond, s.temp, t, pad);
+          readingEl.textContent = pad === 'on'
+            ? `Raw mean: ${f2(rv)} mL`
+            : `Raw (sketch): ${f2(rv)} mL (relative/simulated)`;
+          rateEl.textContent = s.cond === 'beads'
+            ? 'Physical drift control (subtract from seed vials)'
+            : 'Rate: Subtract glass beads first';
+        } else {
+          const cond = s.cond as Exclude<Cond, 'beads'>;
+          const rv = rawVal(cond, s.temp, t, pad);
+          const bv = rawVal('beads', s.temp, t, pad);
+          const cv = corrVal(cond, s.temp, t, pad);
+
+          readingEl.textContent = pad === 'on'
+            ? `${f2(rv)} − ${f2(bv)} = ${f2(cv)} mL`
+            : `${f2(rv)} − ${f2(bv)} = ${f2(cv)} mL (relative/simulated)`;
+
+          if (t === 0) {
+            rateEl.textContent = 'Rate: dt = 0 min — advance time';
+          } else if (pad === 'off') {
+            rateEl.textContent = `0.00 mL ÷ ${t} min = 0.000 mL/min (net gas-volume change; O₂ uptake cannot be determined without CO₂ absorption)`;
+          } else if (t < 20) {
+            const interim = cv / t;
+            const dryNote = Math.abs(cv / t - MODEL_RATE[cond][s.temp]) > 0.0005 ? ' — scatter from the 0.01 mL measurement-error shifts' : '';
+            rateEl.textContent = `Interim 0–${t} min: ${f2(cv)} mL ÷ ${t} min = ${f3(interim)} mL O₂/min${dryNote}`;
+          } else {
+            const rate = cv / 20;
+            rateEl.textContent = `Full-trial 0–20 min: dY = ${f2(cv)} mL O₂, dt = 20 min → ${f2(cv)} mL ÷ 20 min = ${f3(rate)} mL O₂/min`;
+          }
+        }
+
+        row.appendChild(nameEl);
+        row.appendChild(readingEl);
+        row.appendChild(rateEl);
+        rowsEl.appendChild(row);
+      }
+
+      // Percent change & 22 °C germination-state comparison
+      if (bath === 'both' && mode === 'corr' && pad === 'on' && t === 20) {
+        rPct.textContent = '((0.040 − 0.020) ÷ 0.020) × 100% = +100% (rate doubled — a model choice, not a measurement)';
+      } else {
+        rPct.textContent = 'Select Both baths, Corrected, Pad in vial, and 20 min to calculate 10 °C to 22 °C percent change';
+      }
+
+      if ((bath === '22' || bath === 'both') && mode === 'corr' && pad === 'on' && t === 20) {
+        rRatio.textContent = '0.040 mL O₂/min ÷ 0.004 mL O₂/min = 10× (ten times dry seeds at 22 °C)';
+      } else {
+        rRatio.textContent = 'Select 22 °C or Both baths, Corrected, Pad in vial, and 20 min to compare germinating vs dry seeds at 22 °C';
+      }
+
+      // Cumulative data table (0..t min filled)
+      if (pad === 'off') {
+        tableCap.textContent = mode === 'raw'
+          ? 'Relative/simulated sketch of ‘hardly changes’ (CO₂ not absorbed; not a lesson data set) — raw drop readings (mL)'
+          : 'Relative/simulated sketch of ‘hardly changes’ (CO₂ not absorbed; not a lesson data set) — corrected readings (mL)';
+      } else {
+        tableCap.textContent = mode === 'raw'
+          ? 'Simulated raw mean readings (mL), 3 replicate vials per condition'
+          : 'Simulated corrected O₂ uptake (mL): seed vial minus matched beads vial (3 replicate vials per condition)';
+      }
+
+      root.querySelectorAll<HTMLElement>('[data-th]').forEach((th) => {
+        th.classList.toggle('rlab-now', Number(th.dataset.th) === t);
+      });
+
+      tbody.replaceChildren();
+      for (const s of active) {
+        const tr = document.createElement('tr');
+        const th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = mode === 'corr' ? s.shortCorr : s.shortRaw;
+        tr.appendChild(th);
+
+        for (const tv of TIMES) {
+          const td = document.createElement('td');
+          if (tv === t) td.classList.add('rlab-now');
+          if (tv <= t) {
+            const val = mode === 'corr' && s.cond !== 'beads'
+              ? corrVal(s.cond, s.temp, tv, pad)
+              : rawVal(s.cond, s.temp, tv, pad);
+            td.textContent = f2(val);
+          } else {
+            td.textContent = '–';
+            td.classList.add('rlab-future');
+          }
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+    }
+
+    function render() {
+      const t = parseInt(timeIn.value, 10) as TimeVal;
+      const bath = getRadio<BathOpt>('bath');
+      const mode = getRadio<ModeOpt>('mode');
+      const pad = getRadio<PadOpt>('pad');
+
+      timeOut.textContent = `${t} min`;
+      timeIn.setAttribute('aria-valuetext', `${t} minutes`);
+
+      drawApparatus(t, bath, pad);
+      drawPlot(t, bath, mode, pad);
+      renderCalcAndTable(t, bath, mode, pad);
+      whyEl.textContent = statusMessage(pad, t, bath, mode);
+    }
+
+    timeIn.addEventListener('input', render);
+    root.querySelectorAll<HTMLInputElement>('input[type="radio"]').forEach((r) => {
+      r.addEventListener('change', render);
+    });
+    render();
+  });
+</script>
+
+<style is:global>
+  .rlab { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .rlab-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .rlab-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+
+  .rlab-panels { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-3); align-items: start; }
+  .rlab-panel { min-width: 0; }
+  .rlab-svg { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+
+  .rlab-key { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.65rem; margin-top: 0.35rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .rlab-key-item { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; }
+  .rlab-key-note { flex-basis: 100%; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .rlab-swatch { display: inline-block; flex: none; vertical-align: middle; }
+
+  .rlab-controls { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-3); margin: var(--ddp-space-3) 0; }
+  .rlab-slabel { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.45rem 0.65rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); background: var(--ddp-color-surface, #fff); }
+  .rlab-shead { display: flex; justify-content: space-between; align-items: baseline; gap: 0.4rem; }
+  .rlab-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .rlab-slabel input { accent-color: var(--ddp-color-accent); width: 100%; margin: 0.1rem 0; cursor: pointer; }
+  .rlab-ticks { display: flex; justify-content: space-between; font-family: var(--ddp-font-mono); font-size: 0.7rem; color: var(--ddp-color-muted); padding: 0 2px; }
+
+  .rlab-group { border: 1px solid var(--ddp-color-line); border-radius: 6px; margin: 0; padding: 0.35rem 0.65rem 0.5rem; min-width: 0; background: var(--ddp-color-surface, #fff); }
+  .rlab-group legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.25rem; }
+  .rlab-radios { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.15rem; }
+  .rlab-radio { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.25rem 0.5rem; border: 1px solid var(--ddp-color-line); border-radius: 5px; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); cursor: pointer; background: transparent; line-height: 1.25; }
+  .rlab-radio input { accent-color: var(--ddp-color-accent); margin: 0; cursor: pointer; }
+  .rlab-radio:has(input:checked) { border-color: var(--ddp-color-accent); background: color-mix(in srgb, var(--ddp-color-accent) 10%, transparent); color: var(--ddp-color-primary); font-weight: 600; }
+  .rlab-radio:has(input:focus-visible), .rlab-slabel input:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+
+  .rlab-calc { margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); border: 1px solid var(--ddp-color-line); border-radius: 6px; background: var(--ddp-color-surface, #fff); }
+  .rlab-calc-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.6rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); }
+  .rlab-badge { font-family: var(--ddp-font-mono); font-size: 0.72rem; color: var(--ddp-color-muted); }
+  .rlab-formulas { margin: 0.25rem 0 0.45rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.4; }
+  .rlab-rows { display: flex; flex-direction: column; gap: 0.35rem; }
+  .rlab-row { display: grid; grid-template-columns: minmax(7.5rem, auto) minmax(8.5rem, auto) 1fr; gap: 0.2rem 0.65rem; align-items: baseline; padding-top: 0.35rem; border-top: 1px solid var(--ddp-color-line); font-size: var(--ddp-text-xs); }
+  .rlab-row-name { display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 600; color: var(--ddp-color-primary); }
+  .rlab-row-math { font-family: var(--ddp-font-mono); color: var(--ddp-color-primary); font-weight: 600; overflow-wrap: anywhere; }
+  .rlab-row-rate { font-family: var(--ddp-font-mono); color: var(--ddp-color-ink-soft); overflow-wrap: anywhere; }
+
+  .rlab-readout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .rlab-readout div { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+  .rlab-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .rlab-sub { font-weight: 400; }
+  .rlab-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+
+  .rlab-table-box { margin: var(--ddp-space-2) 0; }
+  .rlab-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .rlab-cap { text-align: left; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding-bottom: 0.25rem; }
+  .rlab-table th, .rlab-table td { padding: 0.22rem 0.25rem; border-top: 1px solid var(--ddp-color-line); text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .rlab-table thead th { font-weight: 600; color: var(--ddp-color-muted); border-top: 0; }
+  .rlab-table th:first-child, .rlab-table tbody th { text-align: left; width: 35%; font-weight: 600; color: var(--ddp-color-primary); }
+  .rlab-table td { font-family: var(--ddp-font-mono); }
+  .rlab-table .rlab-now { background: color-mix(in srgb, var(--ddp-color-accent) 11%, transparent); color: var(--ddp-color-primary); font-weight: 700; }
+  .rlab-table .rlab-future { color: var(--ddp-color-muted); opacity: 0.6; }
+
+  .rlab-why { margin: var(--ddp-space-2) 0 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 6%, transparent); border-radius: 6px; font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); line-height: 1.5; min-height: 3.4em; }
+  .rlab-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  .rlab-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; line-height: 1.45; }
+  .rlab p.rlab-formulas, .rlab p.rlab-why, .rlab p.rlab-assume, .rlab p.rlab-foot { font-size: var(--ddp-text-xs); }
+
+  @media (max-width: 680px) {
+    .rlab-panels { grid-template-columns: 1fr; }
+    .rlab-controls { grid-template-columns: 1fr; }
+    .rlab-row { grid-template-columns: 1fr; gap: 0.1rem; }
+    .rlab-readout { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 420px) {
+    .rlab { padding: var(--ddp-space-2) var(--ddp-space-3) var(--ddp-space-3); }
+    .rlab-table { font-size: 0.7rem; }
+    .rlab-table th, .rlab-table td { padding: 0.2rem 0.15rem; }
+  }
+</style>

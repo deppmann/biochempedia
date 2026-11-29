@@ -6,7 +6,7 @@
 
    Only what the frontmatter names becomes a page. Other files beside a film (for example a
    vertical cut saved as <film-id>-social.mp4) are ignored. */
-import { getCollection } from 'astro:content';
+import { getCollection } from './content';
 
 export interface FilmEntry {
   /** Lesson slug. */

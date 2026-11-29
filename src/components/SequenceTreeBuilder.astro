@@ -1,0 +1,679 @@
+---
+/**
+ * SequenceTreeBuilder — AP Biology virtual sequence-comparison and tree-building
+ * activity for the ap-common-ancestry lesson ("One Ancestor, Still Evolving").
+ * Compares the lesson’s six simulated 60-base aligned stretches of one conserved,
+ * orthologous gene, counts differing sites, shows the percent-difference formula
+ * and pairwise table, and steps through joining the closest pairs first with
+ * Bacterium as the outgroup. Node rotation swaps visual left/right child order
+ * while keeping every reported value and grouping statement unchanged.
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+---
+
+<figure class="stb card" data-stb>
+  <figcaption class="stb-head">Sequence Tree Builder<span class="stb-chip">⚙ original · interactive</span></figcaption>
+
+  <svg class="stb-svg" viewBox="0 0 420 276" role="img" aria-label="Branching tree diagram of six simulated organisms with level tips and stepwise joined nodes" data-tree></svg>
+
+  <div class="stb-controls">
+    <div class="stb-pair-row">
+      <label class="stb-field">
+        <span>Sequence 1</span>
+        <select data-seq1>
+          <option value="0" selected>Animal A</option>
+          <option value="1">Animal B</option>
+          <option value="2">Yeast-like fungus</option>
+          <option value="3">Plant</option>
+          <option value="4">Protist</option>
+          <option value="5">Bacterium</option>
+        </select>
+      </label>
+      <label class="stb-field">
+        <span>Sequence 2</span>
+        <select data-seq2>
+          <option value="0">Animal A</option>
+          <option value="1" selected>Animal B</option>
+          <option value="2">Yeast-like fungus</option>
+          <option value="3">Plant</option>
+          <option value="4">Protist</option>
+          <option value="5">Bacterium</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="stb-step-row">
+      <fieldset class="stb-step-set">
+        <legend class="stb-label">Tree step</legend>
+        <div class="stb-steps" data-steps>
+          <button type="button" class="stb-step-btn" data-step="0" aria-pressed="true">0: Compare</button>
+          <button type="button" class="stb-step-btn" data-step="1" aria-pressed="false">1: Closest pair</button>
+          <button type="button" class="stb-step-btn" data-step="2" aria-pressed="false">2: + Fungus</button>
+          <button type="button" class="stb-step-btn" data-step="3" aria-pressed="false">3: + Plant</button>
+          <button type="button" class="stb-step-btn" data-step="4" aria-pressed="false">4: + Protist</button>
+          <button type="button" class="stb-step-btn" data-step="5" aria-pressed="false">5: + Outgroup</button>
+        </div>
+      </fieldset>
+      <div class="stb-rot-wrap">
+        <span class="stb-label" aria-hidden="true">Branches</span>
+        <button type="button" class="stb-btn stb-rotate" data-rotate aria-pressed="false" disabled>Rotate branches</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stb-align-section">
+    <div class="stb-align-head">
+      <span class="stb-align-title">Simulated 60-base alignment (grouped in tens)</span>
+      <span class="stb-align-key" data-align-key>S1: Animal A · S2: Animal B · Marked sites differ</span>
+    </div>
+    <div class="stb-align-grid" data-align></div>
+  </div>
+
+  <p class="stb-formula">Formula: <code>percent difference = (differing sites / aligned sites) × 100</code></p>
+
+  <dl class="stb-readout">
+    <div><dt>Aligned sites</dt><dd data-r="aligned">60 sites</dd></div>
+    <div><dt>Differing sites</dt><dd data-r="diff">2 sites</dd></div>
+    <div><dt>Percent difference</dt><dd data-r="calc">(2 / 60) × 100 = 3.3%</dd></div>
+    <div><dt>Tree step grouping</dt><dd data-r="step">Step 0 of 5 (not yet joined)</dd></div>
+    <div class="stb-read-wide"><dt>Differing site positions (1–60; Sequence 1 vs Sequence 2 base)</dt><dd data-r="pos">5 (C vs G), 25 (A vs T)</dd></div>
+  </dl>
+
+  <div class="stb-table-wrap">
+    <table class="stb-table" data-matrix>
+      <caption>Pairwise differences (sites differing, then percent of 60; repeats below the diagonal left blank)</caption>
+      <colgroup>
+        <col class="stb-col-head" />
+        <col class="stb-col-val" />
+        <col class="stb-col-val" />
+        <col class="stb-col-val" />
+        <col class="stb-col-val" />
+        <col class="stb-col-val" />
+        <col class="stb-col-last" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th scope="col">Organism</th>
+          <th scope="col">Animal A</th>
+          <th scope="col">Animal B</th>
+          <th scope="col">Fungus</th>
+          <th scope="col">Plant</th>
+          <th scope="col">Protist</th>
+          <th scope="col">Bacterium</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row">Animal A</th>
+          <td data-cell="0-0"><span class="stb-mc">0</span> <span class="stb-mp">(0.0%)</span></td>
+          <td data-cell="0-1"><span class="stb-mc">2</span> <span class="stb-mp">(3.3%)</span></td>
+          <td data-cell="0-2"><span class="stb-mc">5</span> <span class="stb-mp">(8.3%)</span></td>
+          <td data-cell="0-3"><span class="stb-mc">9</span> <span class="stb-mp">(15.0%)</span></td>
+          <td data-cell="0-4"><span class="stb-mc">12</span> <span class="stb-mp">(20.0%)</span></td>
+          <td data-cell="0-5"><span class="stb-mc">18</span> <span class="stb-mp">(30.0%)</span></td>
+        </tr>
+        <tr>
+          <th scope="row">Animal B</th>
+          <td class="stb-blank"></td>
+          <td data-cell="1-1"><span class="stb-mc">0</span> <span class="stb-mp">(0.0%)</span></td>
+          <td data-cell="1-2"><span class="stb-mc">5</span> <span class="stb-mp">(8.3%)</span></td>
+          <td data-cell="1-3"><span class="stb-mc">9</span> <span class="stb-mp">(15.0%)</span></td>
+          <td data-cell="1-4"><span class="stb-mc">12</span> <span class="stb-mp">(20.0%)</span></td>
+          <td data-cell="1-5"><span class="stb-mc">18</span> <span class="stb-mp">(30.0%)</span></td>
+        </tr>
+        <tr>
+          <th scope="row">Fungus</th>
+          <td class="stb-blank"></td>
+          <td class="stb-blank"></td>
+          <td data-cell="2-2"><span class="stb-mc">0</span> <span class="stb-mp">(0.0%)</span></td>
+          <td data-cell="2-3"><span class="stb-mc">8</span> <span class="stb-mp">(13.3%)</span></td>
+          <td data-cell="2-4"><span class="stb-mc">11</span> <span class="stb-mp">(18.3%)</span></td>
+          <td data-cell="2-5"><span class="stb-mc">17</span> <span class="stb-mp">(28.3%)</span></td>
+        </tr>
+        <tr>
+          <th scope="row">Plant</th>
+          <td class="stb-blank"></td>
+          <td class="stb-blank"></td>
+          <td class="stb-blank"></td>
+          <td data-cell="3-3"><span class="stb-mc">0</span> <span class="stb-mp">(0.0%)</span></td>
+          <td data-cell="3-4"><span class="stb-mc">11</span> <span class="stb-mp">(18.3%)</span></td>
+          <td data-cell="3-5"><span class="stb-mc">17</span> <span class="stb-mp">(28.3%)</span></td>
+        </tr>
+        <tr>
+          <th scope="row">Protist</th>
+          <td class="stb-blank"></td>
+          <td class="stb-blank"></td>
+          <td class="stb-blank"></td>
+          <td class="stb-blank"></td>
+          <td data-cell="4-4"><span class="stb-mc">0</span> <span class="stb-mp">(0.0%)</span></td>
+          <td data-cell="4-5"><span class="stb-mc">16</span> <span class="stb-mp">(26.7%)</span></td>
+        </tr>
+        <tr>
+          <th scope="row">Bacterium</th>
+          <td class="stb-blank"></td>
+          <td class="stb-blank"></td>
+          <td class="stb-blank"></td>
+          <td class="stb-blank"></td>
+          <td class="stb-blank"></td>
+          <td data-cell="5-5"><span class="stb-mc">0</span> <span class="stb-mp">(0.0%)</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="stb-why" data-why role="status">In this simulated alignment, Animal A and Animal B differ at 2 of 60 aligned sites (3.3%) — the fewest differences; fewer differences usually mean a more recent common ancestor. Tree step 0 of 5: no nodes joined yet; join the closest pair first to build the tree.</p>
+
+  <p class="stb-assume">In this sketch: simulated 60-base aligned stretches of one conserved gene (divergence at 30% or below; raw site counts; branch lengths not to scale).</p>
+
+  <p class="stb-foot">Simulated 60-base sequences in an unscaled sketch of the grouping logic — practice for, not a replacement for, one of the College Board’s lab investigations (which uses BLAST to find and score matching sequence stretches in a database); compare percentages only when they measure the same feature in comparable regions; for a real search, open <a href="https://blast.ncbi.nlm.nih.gov/Blast.cgi" target="_blank" rel="noopener noreferrer">NCBI BLAST</a> (no downloads, no account), and for tree reading, see <a href="/lessons/reading-phylogenetic-trees/">Reading Phylogenetic Trees</a>.</p>
+</figure>
+
+<script>
+  const NS = "http://www.w3.org/2000/svg";
+  const ACCENT = "#0e7c86";
+  const ORANGE = "#e57200";
+  const INK = "#4b4b55";
+  const FAINT = "#b9b9c2";
+
+  type Taxon = { name: string; seq: string };
+  const TAXA: Taxon[] = [
+    { name: "Animal A", seq: "AGTACTTTAAGTAAGGTTCTGATGATTATTTCATGGGCGGTTATGCCGCCTTAGAAGCCA" },
+    { name: "Animal B", seq: "AGTAGTTTAAGTAAGGTTCTGATGTTTATTTCATGGGCGGTTATGCCGCCTTAGAAGCCA" },
+    { name: "Yeast-like fungus", seq: "AGTAGATTAAGTAAGGTTCTGATGATTATTTCCTGGGCGGTTATGCCGCCTTAGAAGATA" },
+    { name: "Plant", seq: "AGCAGATTAAGTCAGGTTCTGGTGATTATTTAATGGGCGGTTATGCCGCCGTAAAAGACA" },
+    { name: "Protist", seq: "AGTAGATTAAGGAAGGTTCTGGCGATTATTTCATGGCAGGTTATGCGGCCTTAAATGACG" },
+    { name: "Bacterium", seq: "AGTAGACTAAGTAGTGTTATCGTTATTATTTCATGGGAAGTTATGTCCCCTTTAATCACA" },
+  ];
+
+  const SEQ_LEN = 60;
+
+  const NODE_BADGES: Record<number, string> = {
+    1: "3.3%",
+    2: "8.3%",
+    3: "13.3% to 15.0%",
+    4: "18.3% to 20.0%",
+    5: "26.7% to 30.0%",
+  };
+
+  const STEP_READOUTS: string[] = [
+    "Step 0 of 5 (not yet joined)",
+    "3.3% (Animal A + Animal B)",
+    "8.3% (+ Yeast-like fungus)",
+    "13.3% to 15.0% (+ Plant)",
+    "18.3% to 20.0% (+ Protist)",
+    "26.7% to 30.0% (+ Bacterium, outgroup)",
+  ];
+
+  const STEP_SENTENCES: string[] = [
+    "Tree step 0 of 5: no nodes joined yet; join the closest pair first to build the tree.",
+    "Tree step 1 of 5: Animal A and Animal B (3.3%) share the most recent branching point (node).",
+    "Tree step 2 of 5: Yeast-like fungus joins the animal pair (8.3% from each).",
+    "Tree step 3 of 5: Plant joins (13.3% to 15.0%).",
+    "Tree step 4 of 5: Protist joins (18.3% to 20.0%).",
+    "Tree step 5 of 5: Bacterium differs by 26.7% to 30.0% from every eukaryote, so it is the outgroup that marks the root; all five eukaryotes cluster together apart from the bacterium.",
+  ];
+
+  function svgEl(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
+    const node = document.createElementNS(NS, name);
+    for (const key in attrs) node.setAttribute(key, String(attrs[key]));
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function comparePair(i: number, j: number) {
+    const a = Math.min(i, j);
+    const b = Math.max(i, j);
+    const seqA = TAXA[a].seq;
+    const seqB = TAXA[b].seq;
+    const diffs: { site: number; baseA: string; baseB: string }[] = [];
+    for (let k = 0; k < SEQ_LEN; k++) {
+      if (seqA[k] !== seqB[k]) {
+        diffs.push({ site: k + 1, baseA: seqA[k], baseB: seqB[k] });
+      }
+    }
+    const count = diffs.length;
+    const pct = ((count / SEQ_LEN) * 100).toFixed(1);
+    return { a, b, count, pct, diffs };
+  }
+
+  function pairSentence(a: number, b: number, count: number, pct: string): string {
+    const nameA = TAXA[a].name;
+    const nameB = TAXA[b].name;
+    if (a === b) {
+      return `In this simulated alignment, ${nameA} compared with ${nameB} differs at 0 of 60 aligned sites (0.0%).`;
+    }
+    if (a === 0 && b === 1) {
+      return `In this simulated alignment, Animal A and Animal B differ at 2 of 60 aligned sites (3.3%) — the fewest differences; fewer differences usually mean a more recent common ancestor.`;
+    }
+    if (b === 5) {
+      return `In this simulated alignment, ${nameA} and Bacterium differ at ${count} of 60 aligned sites (${pct}%); Bacterium sits outside the eukaryotes as the outgroup.`;
+    }
+    return `In this simulated alignment, ${nameA} and ${nameB} differ at ${count} of 60 aligned sites (${pct}%); fewer differences usually mean a more recent common ancestor.`;
+  }
+
+  // Exact tip ordering per (step, rotated) matching the spec:
+  // Swaps left/right children of Node 1, Node 2, and Node 5 whenever joined.
+  function tipOrder(step: number, rotated: boolean): number[] {
+    if (!rotated || step === 0) return [0, 1, 2, 3, 4, 5];
+    if (step === 1) return [1, 0, 2, 3, 4, 5];
+    if (step <= 4) return [2, 1, 0, 3, 4, 5];
+    return [5, 2, 1, 0, 3, 4];
+  }
+
+  document.querySelectorAll<HTMLElement>("[data-stb]").forEach((root) => {
+    const treeSvg = root.querySelector<SVGSVGElement>("[data-tree]");
+    const seq1Sel = root.querySelector<HTMLSelectElement>("[data-seq1]");
+    const seq2Sel = root.querySelector<HTMLSelectElement>("[data-seq2]");
+    const stepBtns = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-step]"));
+    const rotBtn = root.querySelector<HTMLButtonElement>("[data-rotate]");
+    const alignKey = root.querySelector<HTMLElement>("[data-align-key]");
+    const alignGrid = root.querySelector<HTMLElement>("[data-align]");
+    const rAligned = root.querySelector<HTMLElement>("[data-r=\"aligned\"]");
+    const rDiff = root.querySelector<HTMLElement>("[data-r=\"diff\"]");
+    const rCalc = root.querySelector<HTMLElement>("[data-r=\"calc\"]");
+    const rStep = root.querySelector<HTMLElement>("[data-r=\"step\"]");
+    const rPos = root.querySelector<HTMLElement>("[data-r=\"pos\"]");
+    const matrix = root.querySelector<HTMLTableElement>("[data-matrix]");
+    const why = root.querySelector<HTMLElement>("[data-why]");
+
+    if (
+      !treeSvg || !seq1Sel || !seq2Sel || !rotBtn || !alignKey || !alignGrid ||
+      !rAligned || !rDiff || !rCalc || !rStep || !rPos || !matrix || !why
+    ) {
+      return;
+    }
+
+    let step = 0;
+    let rotated = false;
+
+    function drawTree(idx1: number, idx2: number) {
+      treeSvg!.replaceChildren();
+      const order = tipOrder(step, rotated);
+
+      const Y_TIP = 48;
+      const Y_STUB = 66;
+      const Y_NODE: Record<number, number> = { 1: 84, 2: 118, 3: 152, 4: 186, 5: 220 };
+      const X_SLOT = (slot: number) => 40 + slot * 68;
+
+      const tipX: Record<number, number> = {};
+      order.forEach((taxonIdx, slot) => {
+        tipX[taxonIdx] = X_SLOT(slot);
+      });
+
+      // Compute node coordinates recursively for joined nodes 1..step
+      type Pos = { x: number; y: number };
+      const nodePos: Record<string, Pos> = {};
+      for (let t = 0; t < 6; t++) {
+        nodePos[`T${t}`] = { x: tipX[t], y: Y_TIP };
+      }
+
+      const nodeChildren: Record<number, [string, string]> = {
+        1: rotated && step >= 1 ? ["T1", "T0"] : ["T0", "T1"],
+        2: rotated && step >= 2 ? ["T2", "N1"] : ["N1", "T2"],
+        3: ["N2", "T3"],
+        4: ["N3", "T4"],
+        5: rotated && step >= 5 ? ["T5", "N4"] : ["N4", "T5"],
+      };
+
+      for (let k = 1; k <= step; k++) {
+        const [leftId, rightId] = nodeChildren[k];
+        const left = nodePos[leftId];
+        const right = nodePos[rightId];
+        nodePos[`N${k}`] = { x: (left.x + right.x) / 2, y: Y_NODE[k] };
+      }
+
+      // Determine highlighted MRCA path if two distinct taxa are both joined
+      const a = Math.min(idx1, idx2);
+      const b = Math.max(idx1, idx2);
+      const mrcaStep = a === b ? 0 : b;
+      const hasMrcaPath = a !== b && step >= mrcaStep;
+      const pathEdges = new Set<string>();
+
+      function addPathToMrca(taxonIdx: number, targetStep: number) {
+        let cur = `T${taxonIdx}`;
+        let nextStep = taxonIdx <= 1 ? 1 : taxonIdx;
+        while (nextStep <= targetStep) {
+          const parent = `N${nextStep}`;
+          pathEdges.add(`${cur}->${parent}`);
+          cur = parent;
+          nextStep += 1;
+        }
+      }
+
+      if (hasMrcaPath) {
+        addPathToMrca(a, mrcaStep);
+        addPathToMrca(b, mrcaStep);
+      }
+
+      // Draw short unjoined stubs for taxa not yet attached to a node
+      const attached = (t: number) => (t <= 1 ? step >= 1 : step >= t);
+      for (let t = 0; t < 6; t++) {
+        if (!attached(t)) {
+          const isSel = t === idx1 || t === idx2;
+          treeSvg!.appendChild(svgEl("line", {
+            x1: tipX[t], y1: Y_TIP, x2: tipX[t], y2: Y_STUB,
+            stroke: isSel ? ORANGE : FAINT,
+            "stroke-width": isSel ? 2 : 1.5,
+            "stroke-dasharray": "3 3",
+          }));
+        }
+      }
+
+      // Draw joined orthogonal branches (base teal layer first, then highlighted orange path on top)
+      const drawEdge = (childId: string, parentStep: number, highlight: boolean) => {
+        const c = nodePos[childId];
+        const p = nodePos[`N${parentStep}`];
+        const d = `M ${c.x.toFixed(1)} ${c.y.toFixed(1)} V ${p.y.toFixed(1)} H ${p.x.toFixed(1)}`;
+        treeSvg!.appendChild(svgEl("path", {
+          d,
+          fill: "none",
+          stroke: highlight ? ORANGE : ACCENT,
+          "stroke-width": highlight ? 3 : 2,
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+        }));
+      };
+
+      for (let k = 1; k <= step; k++) {
+        for (const childId of nodeChildren[k]) {
+          if (!pathEdges.has(`${childId}->N${k}`)) {
+            drawEdge(childId, k, false);
+          }
+        }
+      }
+      for (let k = 1; k <= step; k++) {
+        for (const childId of nodeChildren[k]) {
+          if (pathEdges.has(`${childId}->N${k}`)) {
+            drawEdge(childId, k, true);
+          }
+        }
+      }
+
+      // Root stem at Step 5
+      if (step === 5) {
+        const rootPos = nodePos["N5"];
+        treeSvg!.appendChild(svgEl("line", {
+          x1: rootPos.x.toFixed(1), y1: rootPos.y.toFixed(1),
+          x2: rootPos.x.toFixed(1), y2: 244,
+          stroke: ACCENT, "stroke-width": 2,
+        }));
+        treeSvg!.appendChild(svgEl("text", {
+          x: (rootPos.x + 8).toFixed(1), y: 240,
+          "text-anchor": "start", "font-size": 10, "font-weight": 600, fill: INK,
+        }, "root"));
+      }
+
+      // Node dots and percent badges (centered in the empty space above each node crossbar)
+      for (let k = 1; k <= step; k++) {
+        const p = nodePos[`N${k}`];
+        const isMrca = hasMrcaPath && k === mrcaStep;
+        treeSvg!.appendChild(svgEl("circle", {
+          cx: p.x.toFixed(1), cy: p.y.toFixed(1),
+          r: isMrca ? 5 : 4,
+          fill: isMrca ? ORANGE : "#fff",
+          stroke: isMrca ? ORANGE : ACCENT,
+          "stroke-width": 2,
+        }));
+        treeSvg!.appendChild(svgEl("text", {
+          x: p.x.toFixed(1), y: (p.y - 9).toFixed(1),
+          "text-anchor": "middle", "font-size": 9.5,
+          "font-weight": isMrca ? 700 : 600,
+          fill: isMrca ? ORANGE : INK,
+        }, NODE_BADGES[k]));
+      }
+
+      // Level tip dots and tip labels
+      for (let t = 0; t < 6; t++) {
+        const x = tipX[t];
+        const isSel = t === idx1 || t === idx2;
+        treeSvg!.appendChild(svgEl("circle", {
+          cx: x, cy: Y_TIP, r: isSel ? 4.5 : 3.5,
+          fill: isSel ? ORANGE : ACCENT,
+        }));
+        const fill = isSel ? ORANGE : INK;
+        const weight = isSel ? 700 : 500;
+        if (t === 2) {
+          const lbl = svgEl("text", {
+            x, y: 21, "text-anchor": "middle", "font-size": 10.5, "font-weight": weight, fill,
+          });
+          lbl.appendChild(svgEl("tspan", { x, dy: 0 }, "Yeast-like"));
+          lbl.appendChild(svgEl("tspan", { x, dy: 13 }, "fungus"));
+          treeSvg!.appendChild(lbl);
+        } else {
+          treeSvg!.appendChild(svgEl("text", {
+            x, y: 34, "text-anchor": "middle", "font-size": 10.5, "font-weight": weight, fill,
+          }, TAXA[t].name));
+        }
+      }
+
+      // Step 0 guidance inside empty white space
+      if (step === 0) {
+        treeSvg!.appendChild(svgEl("text", {
+          x: 210, y: 148, "text-anchor": "middle", "font-size": 11, fill: INK,
+        }, "Select Tree step 1–5 to join branches."));
+      }
+
+      // Bottom scale note
+      treeSvg!.appendChild(svgEl("text", {
+        x: 12, y: 266, "text-anchor": "start", "font-size": 9.5, fill: INK,
+      }, "Branch lengths not to scale"));
+    }
+
+    function drawAlignment(idx1: number, idx2: number) {
+      const seq1 = TAXA[idx1].seq;
+      const seq2 = TAXA[idx2].seq;
+      alignKey!.textContent = `S1: ${TAXA[idx1].name} · S2: ${TAXA[idx2].name} · Marked sites differ`;
+      alignGrid!.replaceChildren();
+
+      for (let block = 0; block < 6; block++) {
+        const start = block * 10;
+        const end = start + 10;
+        const card = document.createElement("div");
+        card.className = "stb-block";
+
+        const head = document.createElement("div");
+        head.className = "stb-block-head";
+        head.textContent = `Sites ${start + 1}–${end}`;
+        card.appendChild(head);
+
+        const row1 = document.createElement("div");
+        row1.className = "stb-seq-row";
+        const tag1 = document.createElement("span");
+        tag1.className = "stb-seq-tag";
+        tag1.textContent = "S1";
+        row1.appendChild(tag1);
+
+        const row2 = document.createElement("div");
+        row2.className = "stb-seq-row";
+        const tag2 = document.createElement("span");
+        tag2.className = "stb-seq-tag";
+        tag2.textContent = "S2";
+        row2.appendChild(tag2);
+
+        const rowMark = document.createElement("div");
+        rowMark.className = "stb-seq-row stb-mark-row";
+        rowMark.setAttribute("aria-hidden", "true");
+        const tagM = document.createElement("span");
+        tagM.className = "stb-seq-tag";
+        tagM.textContent = "";
+        rowMark.appendChild(tagM);
+
+        for (let k = start; k < end; k++) {
+          const isDiff = seq1[k] !== seq2[k];
+          const b1 = document.createElement("span");
+          b1.className = isDiff ? "stb-base stb-diff" : "stb-base";
+          b1.textContent = seq1[k];
+          row1.appendChild(b1);
+
+          const b2 = document.createElement("span");
+          b2.className = isDiff ? "stb-base stb-diff" : "stb-base";
+          b2.textContent = seq2[k];
+          row2.appendChild(b2);
+
+          const mk = document.createElement("span");
+          mk.className = isDiff ? "stb-base stb-mark-hit" : "stb-base";
+          mk.textContent = isDiff ? "▲" : "·";
+          rowMark.appendChild(mk);
+        }
+
+        card.appendChild(row1);
+        card.appendChild(row2);
+        card.appendChild(rowMark);
+        alignGrid!.appendChild(card);
+      }
+    }
+
+    function updateMatrix(a: number, b: number) {
+      matrix!.querySelectorAll<HTMLTableCellElement>("[data-cell]").forEach((td) => {
+        td.classList.remove("stb-cell-pair", "stb-cell-step");
+      });
+      if (step >= 1) {
+        const joinedIdx = step;
+        for (let r = 0; r < joinedIdx; r++) {
+          const stepCell = matrix!.querySelector<HTMLTableCellElement>(`[data-cell="${r}-${joinedIdx}"]`);
+          if (stepCell) stepCell.classList.add("stb-cell-step");
+        }
+      }
+      const pairCell = matrix!.querySelector<HTMLTableCellElement>(`[data-cell="${a}-${b}"]`);
+      if (pairCell) pairCell.classList.add("stb-cell-pair");
+    }
+
+    function render() {
+      const idx1 = parseInt(seq1Sel!.value, 10);
+      const idx2 = parseInt(seq2Sel!.value, 10);
+      const cmp = comparePair(idx1, idx2);
+
+      // Update step buttons and Rotate branches availability
+      stepBtns.forEach((btn) => {
+        const s = parseInt(btn.dataset.step || "0", 10);
+        btn.setAttribute("aria-pressed", s === step ? "true" : "false");
+      });
+
+      if (step === 0) {
+        rotated = false;
+        rotBtn!.disabled = true;
+        rotBtn!.setAttribute("aria-pressed", "false");
+      } else {
+        rotBtn!.disabled = false;
+        rotBtn!.setAttribute("aria-pressed", rotated ? "true" : "false");
+      }
+
+      drawTree(idx1, idx2);
+      drawAlignment(idx1, idx2);
+      updateMatrix(cmp.a, cmp.b);
+
+      // Live arithmetic readouts (invariant under branch rotation and canonical pair order)
+      rAligned!.textContent = "60 sites";
+      rDiff!.textContent = `${cmp.count} sites`;
+      rCalc!.textContent = `(${cmp.count} / 60) × 100 = ${cmp.pct}%`;
+      rStep!.textContent = STEP_READOUTS[step];
+      if (cmp.count === 0) {
+        rPos!.textContent = "none";
+      } else if (cmp.count <= 2) {
+        rPos!.textContent = cmp.diffs.map((d) => `${d.site} (${TAXA[idx1].seq[d.site - 1]} vs ${TAXA[idx2].seq[d.site - 1]})`).join(", ");
+      } else {
+        rPos!.textContent = cmp.diffs.map((d) => String(d.site)).join(", ");
+      }
+
+      // Status sentence: exact [Pair sentence] [Tree-step sentence]
+      why!.textContent = `${pairSentence(cmp.a, cmp.b, cmp.count, cmp.pct)} ${STEP_SENTENCES[step]}`;
+    }
+
+    seq1Sel.addEventListener("change", render);
+    seq2Sel.addEventListener("change", render);
+    stepBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        step = parseInt(btn.dataset.step || "0", 10);
+        render();
+      });
+    });
+    rotBtn.addEventListener("click", () => {
+      if (step === 0) return;
+      rotated = !rotated;
+      render();
+    });
+
+    render();
+  });
+</script>
+
+<style is:global>
+  .stb { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .stb-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .stb-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .stb-svg { display: block; width: 100%; max-width: 600px; margin: 0 auto var(--ddp-space-3); height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+
+  .stb-controls { display: flex; flex-direction: column; gap: var(--ddp-space-2); margin-bottom: var(--ddp-space-3); }
+  .stb-pair-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-3); }
+  .stb-field { display: flex; flex-direction: column; gap: 0.2rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); min-width: 0; }
+  .stb-field select { width: 100%; min-height: 36px; padding: 0.3rem 0.5rem; font: inherit; font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; cursor: pointer; }
+  .stb-field select:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+
+  .stb-step-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ddp-space-2) var(--ddp-space-3); align-items: end; }
+  .stb-step-set { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .stb-step-set legend { padding: 0; margin-bottom: 0.25rem; }
+  .stb-rot-wrap { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+  .stb-label { font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .stb-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.3rem; }
+  .stb-step-btn, .stb-btn { min-height: 34px; padding: 0.3rem 0.45rem; font: inherit; font-size: var(--ddp-text-xs); line-height: 1.2; border: 1px solid var(--ddp-color-line); border-radius: 6px; background: #fff; color: var(--ddp-color-ink-soft); cursor: pointer; text-align: center; }
+  .stb-step-btn:hover, .stb-btn:hover:not(:disabled) { border-color: var(--ddp-color-accent); }
+  .stb-step-btn:focus-visible, .stb-btn:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  .stb-step-btn[aria-pressed="true"] { background: var(--ddp-color-accent); border-color: var(--ddp-color-accent); color: #fff; font-weight: 700; }
+  .stb-rotate[aria-pressed="true"] { background: color-mix(in srgb, var(--ddp-color-accent) 14%, #fff); border-color: var(--ddp-color-accent); color: var(--ddp-color-primary); font-weight: 700; }
+  .stb-rotate:disabled { opacity: 0.48; cursor: not-allowed; }
+
+  .stb-align-section { margin: var(--ddp-space-2) 0; }
+  .stb-align-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.6rem; margin-bottom: 0.35rem; }
+  .stb-align-title { font-size: var(--ddp-text-xs); font-weight: 600; color: var(--ddp-color-primary); }
+  .stb-align-key { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .stb-align-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
+  .stb-block { background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; padding: 0.35rem 0.4rem; min-width: 0; }
+  .stb-block-head { font-size: 0.68rem; color: var(--ddp-color-muted); margin-bottom: 0.2rem; font-family: var(--ddp-font-mono); }
+  .stb-seq-row { display: grid; grid-template-columns: 1.5rem repeat(10, minmax(0, 1fr)); align-items: center; font-family: var(--ddp-font-mono); font-size: 0.78rem; line-height: 1.35; }
+  .stb-seq-tag { font-size: 0.66rem; color: var(--ddp-color-muted); font-weight: 600; }
+  .stb-base { text-align: center; color: var(--ddp-color-primary); border-radius: 2px; }
+  .stb-diff { background: color-mix(in srgb, #e57200 18%, #fff); color: #9c4a00; font-weight: 700; }
+  .stb-mark-row { font-size: 0.62rem; line-height: 1.1; }
+  .stb-mark-row .stb-base { color: var(--ddp-color-line); }
+  .stb-mark-row .stb-mark-hit { color: #e57200; font-weight: 700; }
+
+  .stb-formula { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .stb-formula code { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); padding: 0.1rem 0.3rem; border-radius: 4px; }
+
+  .stb-readout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .stb-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .stb-read-wide { grid-column: 1 / -1; }
+  .stb-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .stb-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
+
+  .stb-table-wrap { margin: var(--ddp-space-2) 0; }
+  .stb-table { width: 100%; table-layout: fixed; border-collapse: collapse; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; font-size: var(--ddp-text-xs); }
+  .stb-table caption { caption-side: top; text-align: left; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); margin-bottom: 0.25rem; }
+  .stb-col-head { width: 18%; }
+  .stb-col-val { width: 13.4%; }
+  .stb-col-last { width: 15%; }
+  .stb-table th, .stb-table td { border: 1px solid var(--ddp-color-line); padding: 0.25rem 0.2rem; text-align: center; vertical-align: middle; line-height: 1.25; }
+  .stb-table thead th { background: color-mix(in srgb, var(--ddp-color-accent) 7%, #fff); color: var(--ddp-color-primary); font-weight: 600; }
+  .stb-table tbody th { text-align: left; padding-left: 0.3rem; color: var(--ddp-color-primary); font-weight: 600; background: color-mix(in srgb, var(--ddp-color-accent) 4%, #fff); }
+  .stb-table td { font-family: var(--ddp-font-mono); color: var(--ddp-color-ink-soft); }
+  .stb-blank { background: color-mix(in srgb, var(--ddp-color-line) 22%, #fff); }
+  .stb-cell-step { background: color-mix(in srgb, var(--ddp-color-accent) 14%, #fff); color: var(--ddp-color-primary); }
+  .stb-cell-pair { background: color-mix(in srgb, #e57200 18%, #fff); color: #9c4a00; font-weight: 700; box-shadow: inset 0 0 0 2px #e57200; }
+
+  .stb-why { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 3.6em; }
+  .stb-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .stb-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  .stb-foot a { color: var(--ddp-color-accent); }
+
+  @media (max-width: 600px) {
+    .stb { padding: var(--ddp-space-3) var(--ddp-space-3) var(--ddp-space-4); }
+    .stb-step-row { grid-template-columns: 1fr; }
+    .stb-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stb-align-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stb-readout { grid-template-columns: 1fr; }
+    .stb-table { font-size: 0.64rem; }
+    .stb-table th, .stb-table td { padding: 0.2rem 0.1rem; }
+    .stb-table tbody th { padding-left: 0.18rem; }
+    .stb-mc, .stb-mp { display: block; }
+  }
+</style>

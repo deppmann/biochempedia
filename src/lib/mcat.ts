@@ -5,7 +5,7 @@
    Discrete items: the original MCAT-style questions already in the college lessons,
    grouped by topic. All originals; none comes from the AAMC or any prep company. */
 
-import { getCollection } from 'astro:content';
+import { getCollection } from './content';
 import { courseOf } from '../data/courses';
 import { LESSON_CATEGORY } from '../data/mcat-lesson-categories';
 

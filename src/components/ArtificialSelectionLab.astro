@@ -1,0 +1,284 @@
+---
+// Table-anchored selection sketch; all biological claims come from the lesson.
+---
+<figure class="asl card" data-artificial-selection>
+  <figcaption class="asl-head">Artificial selection: leaf hairs across generations<span class="asl-chip">⚙ original · interactive</span></figcaption>
+  <div class="asl-controls">
+    <fieldset class="asl-setup"><legend>Breeding setup</legend>
+      <label><input type="radio" name="asl-setup" value="0" checked />Top 10% hairiest (varied stock)</label>
+      <label><input type="radio" name="asl-setup" value="1" />Random 10% (no parent choice)</label>
+      <label><input type="radio" name="asl-setup" value="2" />Top 10% hairiest (identical clones)</label>
+    </fieldset>
+    <div class="asl-options">
+      <fieldset><legend>Generation</legend><div class="asl-inline">
+        <label><input type="radio" name="asl-generation" value="0" />G0</label>
+        <label><input type="radio" name="asl-generation" value="1" checked />G1</label>
+        <label><input type="radio" name="asl-generation" value="2" />G2</label>
+        <label><input type="radio" name="asl-generation" value="3" />G3</label>
+      </div></fieldset>
+      <fieldset><legend>Sample size per line (n)</legend><div class="asl-inline">
+        <label><input type="radio" name="asl-size" value="120" checked />120 plants</label>
+        <label><input type="radio" name="asl-size" value="30" />30 plants (simulated, ¼ of 120)</label>
+      </div></fieldset>
+    </div>
+    <div class="asl-run"><button class="asl-button" type="button" data-resample>Resample simulated trial</button><span data-run>Run 1 of 5 · Lesson baseline</span></div>
+  </div>
+  <p class="asl-assumptions">Simulated data — in this sketch: closed population (no outside breeding), identical light, soil and water between lines, independent groups (n ≥ 10), resampled from the lesson’s leaf-hair distributions (no heritability value assumed).</p>
+  <p class="asl-note">For varied stock, Run 1 at n = 120 replays the lesson’s selected and control summaries (G2–G3 plant counts are simulated reconstructions). In the random-parent and clone setups, Run 1 at n = 120 replays the lesson’s G0 and Control while experimental offspring draw from the G0 distribution. n = 30 and Runs 2–5 sample with replacement.</p>
+  <div class="asl-panel">
+    <h3 class="asl-title">Selection graph · simulated data</h3>
+    <div class="asl-legend"><span class="asl-exp" data-exp-label>Selected</span><span class="asl-ctrl">Control</span><span>Solid = observed (simulated)</span><span>Dashed = expected (in this sketch)</span><span>Error bars = ±2 SE</span></div>
+    <svg class="asl-svg" viewBox="0 0 320 238" role="img" aria-label="Simulated mean leaf hairs across generations with ±2 SE bars and expected reference lines" data-graph></svg>
+  </div>
+  <p class="asl-status" role="status" data-status></p>
+  <div class="asl-panel">
+    <h3 class="asl-title" data-hist-title>G1 plant-count distribution · simulated data</h3>
+    <div class="asl-legend" data-hist-legend></div>
+    <svg class="asl-svg" viewBox="0 0 320 210" role="img" aria-label="Simulated plant counts by leaf-hair count; vertical lines mark means" data-hist></svg>
+    <div class="asl-parent" data-parent></div>
+  </div>
+  <div class="asl-panel">
+    <h3 class="asl-title" data-arithmetic-title>G1 readings and worked arithmetic · simulated data</h3>
+    <p class="asl-formula">x̄ = (1/n) Σ xᵢ · s = √[Σ(xᵢ − x̄)² / (n − 1)] · SE = s / √n · interval = x̄ − 2 SE to x̄ + 2 SE</p>
+    <div class="asl-arithmetic" data-arithmetic></div>
+    <div class="asl-comparison" data-comparison></div>
+    <p class="asl-note">All readings are hairs/leaf; n counts plants. Intervals and comparisons use unrounded values. For the same s, SE at n = 30 is twice SE at n = 120: s / √30 = 2 × (s / √120); resampling also changes s.</p>
+  </div>
+  <div class="asl-panel">
+    <h3 class="asl-title">Generation summary · simulated data</h3>
+    <p class="asl-note">Each line: mean x̄; spread s; precision SE; interval x̄ ± 2 SE, all in hairs/leaf.</p>
+    <table class="asl-table"><thead><tr><th scope="col">Gen</th><th scope="col" data-table-label>Selected</th><th scope="col">Control</th></tr></thead><tbody data-summary></tbody></table>
+  </div>
+  <p class="asl-foot">In this simulated sketch, choosing parents moves a population’s mean only by the inherited part of the parents’ advantage; for independent groups of at least 10 plants, non-overlapping ±2 SE bars indicate likely different means, while overlapping bars mean these data cannot tell and never prove no difference.</p>
+</figure>
+
+<script>
+  const ASL_NS = "http://www.w3.org/2000/svg";
+  const ASL_TEAL = "#0e747d", ASL_CTRL = "#98600c", ASL_INK = "#393944", ASL_PARENT = "#7044a2";
+  const aslExpand = (counts: Record<number, number>) => Object.entries(counts).flatMap(([v, count]) => Array<number>(count).fill(Number(v)));
+  const aslBase = aslExpand({0:5,1:2,2:3,3:4,4:10,5:8,6:7,7:9,8:17,9:9,10:9,11:10,12:5,13:7,14:8,15:4,17:2,18:1});
+  const aslSelected = [aslBase,
+    aslExpand({2:2,3:4,4:3,5:4,6:7,7:11,8:13,9:15,10:12,11:12,12:11,13:7,14:8,15:3,16:4,17:4}),
+    aslExpand({2:1,3:2,5:4,6:4,7:5,8:7,9:4,10:12,11:10,12:10,13:9,14:14,15:13,16:6,17:7,18:5,19:3,20:1,21:1,22:2}),
+    aslExpand({7:1,8:1,9:5,10:7,11:8,12:10,13:11,14:17,15:9,16:11,17:10,18:3,19:11,20:4,21:9,22:1,24:1,25:1})];
+  const aslControl = [aslBase,
+    aslExpand({0:1,1:3,2:3,3:2,4:5,5:10,6:9,7:11,8:10,9:10,10:16,11:8,12:14,13:8,14:4,15:5,21:1}),
+    aslExpand({1:5,2:2,3:2,4:5,5:14,6:9,7:15,8:10,9:13,10:9,11:11,12:10,13:8,14:3,15:1,16:3}),
+    aslExpand({0:1,1:2,2:4,3:4,4:6,5:10,6:11,7:6,8:8,9:15,10:14,11:14,12:5,13:6,14:8,15:2,16:1,17:2,22:1})];
+  function aslRandom(seed: number) {
+    return () => {
+      seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function aslStats(values: number[]) {
+    const n = values.length, sum = values.reduce((a, b) => a + b, 0), mean = sum / n;
+    const ss = values.reduce((a, b) => a + (b - mean) ** 2, 0), s = Math.sqrt(ss / (n - 1)), se = s / Math.sqrt(n);
+    return {n, sum, mean, ss, s, se, lo: mean - 2 * se, hi: mean + 2 * se};
+  }
+  const aslF = (v: number) => v.toFixed(2);
+  function aslNode(tag: string, attrs: Record<string, string | number>, text = "") {
+    const el = document.createElementNS(ASL_NS, tag);
+    Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, String(value)));
+    if (text) el.textContent = text;
+    return el;
+  }
+  document.querySelectorAll<HTMLElement>("[data-artificial-selection]").forEach((root, instance) => {
+    // Keep native radio keyboard behavior and isolate repeated instances on a page.
+    root.querySelectorAll<HTMLInputElement>("input").forEach(input => input.name += `-${instance}`);
+    const get = (name: string) => root.querySelector<HTMLElement>(`[data-${name}]`)!;
+    const graph = get("graph"), hist = get("hist");
+    let setup = 0, gen = 1, n = 120, run = 1;
+    let ePlants: number[][] = [], cPlants: number[][] = [], eParents: number[][] = [], cParents: number[][] = [];
+    const label = () => ["Selected", "Experimental (random 10%)", "Experimental (clones, top 10%)"][setup];
+    const expected = (g: number) => setup === 0 ? [8.31, 9.75, 12.37, 15.03][g] : 8.31;
+    function generate() {
+      const rng = aslRandom(1000 + run + setup * 10000 + (n === 30 ? 100000 : 0));
+      const draw = (source: number[]) => Array.from({length: n}, () => source[Math.floor(rng() * source.length)]);
+      const baseline = run === 1 && n === 120;
+      const start = baseline ? [...aslBase] : draw(aslBase);
+      ePlants = [start]; cPlants = [[...start]];
+      for (let g = 1; g <= 3; g++) {
+        ePlants.push(setup === 0 ? (baseline ? [...aslSelected[g]] : draw(aslSelected[g])) : draw(aslBase));
+        cPlants.push(baseline ? [...aslControl[g]] : draw(aslBase));
+      }
+      const pick = (plants: number[], top: boolean) => {
+        const copy = [...plants];
+        if (top) copy.sort((a, b) => b - a);
+        else for (let i = copy.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [copy[i], copy[j]] = [copy[j], copy[i]]; }
+        return copy.slice(0, n / 10);
+      };
+      eParents = ePlants.slice(0, 3).map(plants => pick(plants, setup !== 1));
+      cParents = cPlants.slice(0, 3).map(plants => pick(plants, false));
+    }
+    function text(svg: HTMLElement, x: number, y: number, value: string, anchor = "start", color = ASL_INK) {
+      svg.append(aslNode("text", {x, y, "font-size": 11, "text-anchor": anchor, fill: color}, value));
+    }
+    function line(svg: HTMLElement, x1: number, y1: number, x2: number, y2: number, color: string, dash = "", width = 1) {
+      svg.append(aslNode("line", {x1, y1, x2, y2, stroke: color, "stroke-width": width, "stroke-dasharray": dash}));
+    }
+    function renderGraph() {
+      graph.replaceChildren();
+      const e = ePlants.slice(0, gen + 1).map(aslStats), c = cPlants.slice(0, gen + 1).map(aslStats);
+      const top = Math.max(...e.map(s => s.hi), ...c.map(s => s.hi)) > 18 ? 21 : 18;
+      const x = (g: number) => 40 + g * 85, y = (v: number) => 194 - v / top * 158;
+      text(graph, 12, 17, "Mean leaf hairs (hairs/leaf)");
+      for (let v = 0; v <= top; v += 3) {
+        line(graph, 40, y(v), 304, y(v), "#e4e4e9"); text(graph, 32, y(v) + 4, String(v), "end");
+      }
+      line(graph, 40, 36, 40, 194, ASL_INK); line(graph, 40, 194, 304, 194, ASL_INK);
+      for (let g = 0; g <= 3; g++) text(graph, x(g), 211, `G${g}`, "middle");
+      text(graph, 170, 232, "Generation", "middle");
+      // Expected first, then solid observations; bars have ±0.06-generation offsets.
+      for (const [values, color, exp, offset] of [[e, ASL_TEAL, expected, -0.06], [c, ASL_CTRL, () => 8.31, 0.06]] as const) {
+        const points = values.map((_, g) => `${x(g)},${y(exp(g))}`).join(" ");
+        graph.append(aslNode("polyline", {points, fill: "none", stroke: color, "stroke-width": 1.5, "stroke-dasharray": "4 3"}));
+        if (gen === 0) line(graph, x(0) - 5, y(exp(0)), x(0) + 5, y(exp(0)), color, "3 2", 1.5);
+        graph.append(aslNode("polyline", {points: values.map((s, g) => `${x(g)},${y(s.mean)}`).join(" "), fill: "none", stroke: color, "stroke-width": 2}));
+        values.forEach((s, g) => {
+          const bx = x(g + (g === 0 ? 0 : offset));
+          line(graph, bx, y(s.lo), bx, y(s.hi), color, "", 1.5);
+          for (const endpoint of [s.lo, s.hi]) line(graph, bx - 4, y(endpoint), bx + 4, y(endpoint), color, "", 1.5);
+          graph.append(aslNode("circle", {cx: x(g), cy: y(s.mean), r: color === ASL_TEAL ? 3.5 : 2.5, fill: color}));
+        });
+      }
+    }
+    function renderHistogram() {
+      hist.replaceChildren();
+      const counts = (values: number[]) => Array.from({length: 26}, (_, v) => values.filter(x => x === v).length);
+      const e = counts(ePlants[gen]), c = counts(cPlants[gen]);
+      const parents = gen < 3 ? counts(eParents[gen]) : Array<number>(26).fill(0);
+      const controlParents = gen > 0 && gen < 3 ? counts(cParents[gen]) : Array<number>(26).fill(0);
+      const max = Math.max(...e, ...c), top = Math.ceil(max / 5) * 5;
+      const x = (v: number) => 37 + (v + 0.5) * 10.2, y = (v: number) => 165 - v / top * 125;
+      text(hist, 12, 18, "Number of plants");
+      for (let v = 0; v <= top; v += 5) { line(hist, 37, y(v), 303, y(v), "#e4e4e9"); text(hist, 30, y(v) + 4, String(v), "end"); }
+      for (let v = 0; v <= 25; v++) {
+        if (gen === 0) {
+          hist.append(aslNode("rect", {x: x(v) - 4, y: y(e[v]), width: 8, height: 165 - y(e[v]), fill: ASL_TEAL}));
+          if (parents[v]) hist.append(aslNode("rect", {x: x(v) - 4, y: y(e[v]), width: 8, height: parents[v] / top * 125, fill: ASL_PARENT}));
+        } else {
+          hist.append(aslNode("rect", {x: x(v) - 4.5, y: y(e[v]), width: 4, height: 165 - y(e[v]), fill: ASL_TEAL}));
+          hist.append(aslNode("rect", {x: x(v) + 0.5, y: y(c[v]), width: 4, height: 165 - y(c[v]), fill: ASL_CTRL}));
+          if (parents[v]) hist.append(aslNode("rect", {x: x(v) - 4.5, y: y(e[v]), width: 4, height: parents[v] / top * 125, fill: ASL_PARENT}));
+          if (controlParents[v]) hist.append(aslNode("rect", {x: x(v) + 0.5, y: y(c[v]), width: 4, height: controlParents[v] / top * 125, fill: ASL_PARENT}));
+        }
+      }
+      line(hist, 37, 40, 37, 165, ASL_INK); line(hist, 37, 165, 303, 165, ASL_INK);
+      for (const v of [0,5,10,15,20,25]) text(hist, x(v), 183, String(v), "middle");
+      text(hist, 170, 204, "Leaf hairs (hairs/leaf)", "middle");
+      line(hist, x(aslStats(ePlants[gen]).mean), 36, x(aslStats(ePlants[gen]).mean), 165, ASL_TEAL, "3 2", 1.5);
+      const secondMean = gen === 0 ? aslStats(eParents[0]).mean : aslStats(cPlants[gen]).mean;
+      line(hist, x(secondMean), 36, x(secondMean), 165, gen === 0 ? ASL_PARENT : ASL_CTRL, "3 2", 1.5);
+      get("hist-title").textContent = `G${gen} plant-count distribution · simulated data`;
+      get("hist-legend").innerHTML = gen === 0
+        ? `<span class="asl-exp">Shared plants · x̄</span><span class="asl-parent-key">${label()} chosen 10% · x̄ parents</span>`
+        : `<span class="asl-exp">${label()} · x̄</span><span class="asl-ctrl">Control · x̄</span>${gen < 3 ? `<span class="asl-parent-key">Purple = chosen 10% of G${gen} (parents of G${gen + 1})</span>` : ""}`;
+    }
+    function renderParents() {
+      const p = gen === 0 ? 0 : gen - 1, k = n / 10;
+      const card = (plants: number[][], parents: number[][], title: string) => {
+        const parent = aslStats(parents[p]), prev = aslStats(plants[p]), curr = aslStats(plants[gen]);
+        return `<div><strong>${title}: ${k} of ${n} parents (${setup === 1 || title === "Control" ? "random" : "hairiest"}), G${p}</strong>
+          <p>x̄ parents = Σxₚ / k = ${parent.sum} / ${k} = ${aslF(parent.mean)} hairs/leaf</p>
+          <p>Parents above G${p} mean = ${aslF(parent.mean)} − ${aslF(prev.mean)} ≈ ${aslF(parent.mean - prev.mean)} hairs/leaf (unrounded means)</p>
+          ${gen > 0 ? `<p>G${gen} offspring shift from G${p} = ${aslF(curr.mean)} − ${aslF(prev.mean)} ≈ ${aslF(curr.mean - prev.mean)} hairs/leaf</p>` : ""}</div>`;
+      };
+      get("parent").innerHTML = card(ePlants, eParents, label()) + card(cPlants, cParents, "Control");
+    }
+    function status() {
+      const e = aslStats(ePlants[gen]), c = aslStats(cPlants[gen]), p = gen === 0 ? 0 : gen - 1;
+      const pm = aslStats(eParents[p]).mean, prev = aslStats(ePlants[p]).mean;
+      const overlap = Math.min(e.hi, c.hi) - Math.max(e.lo, c.lo), gap = aslF(-overlap), ov = aslF(overlap);
+      const em = aslF(e.mean), cm = aslF(c.mean), el = aslF(e.lo), eh = aslF(e.hi), cl = aslF(c.lo), ch = aslF(c.hi);
+      if (gen === 0) {
+        const start = `G0 shared start (${setup === 2 ? "simulated clones reusing the lesson’s G0 counts as relative values" : "simulated"}, n = ${n} plants per line): both lines begin at x̄ = ${em} hairs/leaf (±2 SE: ${el} to ${eh}). `;
+        return start + (setup === 0 ? `The ${n / 10} hairiest parents average ${aslF(pm)} hairs/leaf (${aslF(pm - prev)} above G0), while Control picks ${n / 10} random parents ignoring hair count.` : setup === 1 ? `Both lines cross ${n / 10} random parents ignoring hair count, so no directional parent choice is applied in this sketch.` : `The ${n / 10} hairiest clones average ${aslF(pm)} hairs/leaf (${aslF(pm - prev)} above G0), but all clones carry identical alleles and differ only through their environment in this sketch.`);
+      }
+      if (setup === 0) {
+        if (overlap < 0) {
+          if (gen === 1) return `G1 simulated resample (n = ${n} plants per line): Selected (${el} to ${eh} hairs/leaf) and Control (${cl} to ${ch}) do not overlap in this draw (gap ${gap} hairs/leaf), indicating likely different means—not proven; click Resample to inspect sampling scatter.`;
+          if (gen === 2) return `G2 simulated data (n = ${n} plants per line): Selected (${el} to ${eh} hairs/leaf) sits clear of Control (${cl} to ${ch}) by ${gap} hairs/leaf${n === 30 ? " despite wider ±2 SE bars from the smaller sample, indicating likely different means, not proven." : `. Non-overlapping ±2 SE bars indicate likely different means, not proven${run === 1 ? "; in the lesson’s table, G2 is the first generation where the bars sit apart" : ""}.`}`;
+          return `G3 simulated data (n = ${n} plants per line): Selected reaches ${em} hairs/leaf (±2 SE: ${el} to ${eh}) while Control is at ${cm} (±2 SE: ${cl} to ${ch}), ${n === 120 ? `a gap of ${gap} hairs/leaf indicating likely different means, not proven.${run === 1 ? " Over three generations plant-to-plant spread s moves roughly as much in Selected as in Control; the" : " The"} graph stops at G3 with no extrapolation.` : `sitting clear by ${gap} hairs/leaf and indicating likely different means, not proven; the graph stops at G3 with no extrapolation.`}`;
+        }
+        if (gen === 1 && n === 120) return `G1 simulated data (n = 120 plants per line): Selected averages ${em} hairs/leaf (±2 SE: ${el} to ${eh}), gaining ${aslF(e.mean - prev)} from G0—less than the chosen parents’ ${aslF(pm - prev)} advantage because only the inherited part passes on. Selected and Control (${cl} to ${ch}) overlap by ${ov} hairs/leaf, so these data cannot tell whether means differ; overlap never proves no difference.`;
+        if (gen === 1) return `G1 simulated data (n = 30 plants per line): Selected averages ${em} hairs/leaf (±2 SE: ${el} to ${eh}) and Control averages ${cm} (±2 SE: ${cl} to ${ch}). For the same s, cutting n to one-quarter doubles SE; resampling also changes s, so compare the SE values shown. The bars overlap by ${ov} hairs/leaf, so these data cannot tell whether means differ, and overlap never proves no difference.`;
+        return `G${gen} simulated resample (n = ${n} plants per line): Selected (${el} to ${eh} hairs/leaf) and Control (${cl} to ${ch}) overlap by ${ov} hairs/leaf in this draw, so these data cannot tell whether means differ; overlap never proves ${gen === 2 ? "selection failed" : "no difference"}.`;
+      }
+      if (overlap < 0) return `G${gen} simulated ${setup === 1 ? "resample with random parents" : "clone resample"} (n = ${n} plants per line): Experimental (${el} to ${eh} hairs/leaf) and Control (${cl} to ${ch}) do not overlap in this draw (gap ${gap} hairs/leaf), which points to likely different means, not proven—yet ${setup === 1 ? "both lines share an expected mean of 8.31 hairs/leaf in this sketch" : "identical clones give zero genetic gain (expected mean 8.31 hairs/leaf) in this sketch"}; ±2 SE captures the true mean in about 95% of repeated samples.`;
+      const reason = setup === 1
+        ? `both lines share an expected mean of 8.31 hairs/leaf in this sketch${n === 120 ? " and wander by sampling luck alone." : ", and the smaller sample tends to widen SE and ±2 SE bars, though resampling also changes s."}`
+        : `breeding the hairiest 10% of genetically identical clones gives zero genetic gain in this sketch (expected mean stays at 8.31 hairs/leaf)${n === 120 ? " because differences were environmental rather than inherited." : ", and the smaller sample tends to widen SE, though resampling also changes s."}`;
+      return `G${gen} ${setup === 1 ? "simulated data with random parents" : "simulated clones"} (n = ${n} plants per line): ${reason} Experimental (${el} to ${eh}) and Control (${cl} to ${ch}) overlap by ${ov} hairs/leaf, so these data cannot tell whether means differ; overlap never proves no difference.`;
+    }
+    function render() {
+      get("run").textContent = `Run ${run} of 5 · ${run === 1 && n === 120 ? (setup === 0 ? "Lesson baseline" : "Lesson G0 and Control, simulated offspring") : "Simulated resample"}`;
+      get("exp-label").textContent = label(); get("table-label").textContent = label();
+      renderGraph(); renderHistogram(); renderParents();
+      get("arithmetic-title").textContent = `G${gen} readings and worked arithmetic · simulated data`;
+      const e = aslStats(ePlants[gen]), c = aslStats(cPlants[gen]);
+      get("arithmetic").innerHTML = [e,c].map((s, i) => `<div class="asl-calc"><h4>${i === 0 ? label() : "Control"} · n = ${n} plants</h4>
+        <p><strong>Observed x̄: ${aslF(s.mean)} hairs/leaf</strong><br/>Expected (in this sketch): ${aslF(i === 0 ? expected(gen) : 8.31)} hairs/leaf</p>
+        <p>x̄ = ${s.sum} / ${n} = ${aslF(s.mean)} hairs/leaf</p>
+        <p>s = √(${aslF(s.ss)} / ${n - 1}) = ${aslF(s.s)} hairs/leaf</p>
+        <p>SE = ${aslF(s.s)} / √${n} = ${aslF(s.se)} hairs/leaf</p>
+        <p>${aslF(s.mean)} ± 2(${aslF(s.se)}) → ${aslF(s.lo)} to ${aslF(s.hi)} hairs/leaf</p></div>`).join("");
+      const overlap = Math.min(e.hi,c.hi) - Math.max(e.lo,c.lo);
+      get("comparison").innerHTML = gen === 0 ? `<p><strong>G0 shared start: both lines begin from the same ${n} plants, so they are not independent groups and no between-line ±2 SE comparison applies yet.</strong></p>` : `<p>Mean difference = ${aslF(e.mean)} − ${aslF(c.mean)} ≈ ${aslF(e.mean - c.mean)} hairs/leaf</p><p>Overlap = min(upper ends) − max(lower ends) = ${aslF(Math.min(e.hi,c.hi))} − ${aslF(Math.max(e.lo,c.lo))} ≈ ${aslF(overlap)} hairs/leaf</p><p><strong>${overlap >= 0 ? `±2 SE bars overlap by ${aslF(overlap)} hairs/leaf → these data cannot tell (overlap never proves no difference)` : `±2 SE bars do not overlap (gap ${aslF(-overlap)} hairs/leaf) → likely different (not proven)`}</strong></p>`;
+      get("summary").innerHTML = ePlants.slice(0,gen + 1).map((_, g) => `<tr${g === gen ? ' class="asl-active" aria-current="true"' : ""}><th scope="row">G${g}</th>${[ePlants,cPlants].map(plants => { const s = aslStats(plants[g]); return `<td>x̄ ${aslF(s.mean)}<br/>s ${aslF(s.s)}<br/>SE ${aslF(s.se)}<br/>${aslF(s.lo)} to ${aslF(s.hi)}</td>`; }).join("")}</tr>`).join("");
+      get("status").textContent = status();
+    }
+    root.querySelectorAll<HTMLInputElement>("input").forEach(input => input.addEventListener("change", () => {
+      if (input.name.startsWith("asl-setup")) { setup = Number(input.value); run = 1; generate(); }
+      else if (input.name.startsWith("asl-size")) { n = Number(input.value); run = 1; generate(); }
+      else gen = Number(input.value);
+      render();
+    }));
+    get("resample").addEventListener("click", () => { run = run % 5 + 1; generate(); render(); });
+    generate(); render();
+  });
+</script>
+
+<style is:global>
+  .asl { margin: var(--ddp-space-5) 0; padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); color: var(--ddp-color-ink-soft); min-width: 0; }
+  .asl .asl-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .3rem; color: var(--ddp-color-primary); font-size: var(--ddp-text-sm); font-weight: 600; margin-bottom: var(--ddp-space-3); }
+  .asl-chip { font: 400 var(--ddp-text-xs) var(--ddp-font-mono); color: var(--ddp-color-muted); }
+  .asl-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; font-size: var(--ddp-text-xs); }
+  .asl fieldset { min-width: 0; margin: 0; padding: .5rem .65rem .65rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .asl legend { padding: 0 .25rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 600; }
+  .asl label { display: flex; align-items: baseline; gap: .4rem; line-height: 1.5; cursor: pointer; }
+  .asl input { flex: 0 0 auto; accent-color: var(--ddp-color-accent); }
+  .asl-setup { display: grid; gap: .35rem; }
+  .asl-options { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+  .asl-inline, .asl-run, .asl-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
+  .asl-run { justify-content: space-between; }
+  .asl-button { padding: .55rem .75rem; border: 1px solid var(--ddp-color-accent); border-radius: 5px; background: var(--ddp-color-accent); color: #fff; font: inherit; cursor: pointer; }
+  .asl button:focus-visible, .asl input:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 3px; }
+  .asl .asl-assumptions, .asl .asl-note, .asl .asl-formula { font-size: var(--ddp-text-xs); line-height: 1.6; margin: .7rem 0; }
+  .asl .asl-assumptions { color: var(--ddp-color-primary); }
+  .asl .asl-note { color: var(--ddp-color-muted); }
+  .asl-panel { border-top: 1px solid var(--ddp-color-line); margin-top: 1rem; padding-top: .7rem; min-width: 0; }
+  .asl .asl-title { font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin: 0 0 .6rem; line-height: 1.5; }
+  .asl-legend { font-size: var(--ddp-text-xs); line-height: 1.5; margin-bottom: .6rem; }
+  .asl-exp { color: #0e747d; font-weight: 600; }
+  .asl-ctrl { color: #98600c; font-weight: 600; }
+  .asl-parent-key { color: #7044a2; font-weight: 600; }
+  .asl-svg { width: 100%; height: auto; max-width: 560px; display: block; margin: 0 auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; font-family: var(--ddp-font-sans, sans-serif); }
+  .asl .asl-status { background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; padding: .75rem; font-size: var(--ddp-text-xs); line-height: 1.65; margin: .8rem 0; color: var(--ddp-color-primary); }
+  .asl-parent, .asl-arithmetic { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .75rem; margin-top: .75rem; font-size: var(--ddp-text-xs); line-height: 1.65; }
+  .asl .asl-parent p, .asl .asl-calc p, .asl .asl-comparison p { font-size: inherit; margin: .4rem 0; }
+  .asl-calc { background: color-mix(in srgb, var(--ddp-color-accent) 5%, transparent); padding: .65rem; border-radius: 6px; }
+  .asl .asl-calc h4 { font-size: var(--ddp-text-xs); margin: 0 0 .6rem; color: var(--ddp-color-primary); }
+  .asl-comparison { font-size: var(--ddp-text-xs); line-height: 1.65; margin-top: .75rem; }
+  .asl .asl-table { display: table; width: 100%; table-layout: fixed; font-size: var(--ddp-text-xs); line-height: 1.6; margin: .6rem 0 0; }
+  .asl .asl-table th, .asl .asl-table td { padding: .5rem .35rem; border-bottom: 1px solid var(--ddp-color-line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .asl-table th:first-child { width: 14%; }
+  .asl-active { background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); }
+  .asl .asl-foot { border-left: 3px solid var(--ddp-color-secondary); padding-left: .65rem; margin: 1rem 0 0; font-size: var(--ddp-text-xs); line-height: 1.65; }
+  @media (max-width: 520px) {
+    .asl { padding: .8rem .6rem; }
+    .asl-options, .asl-parent, .asl-arithmetic { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>

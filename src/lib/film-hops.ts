@@ -16,7 +16,7 @@
    directions are called "Simpler" and "Deeper"; nothing here orders the viewer. An ages 5 to 10
    lesson's film shows a grown-up how to set up an activity; it is never offered as a film that
    teaches the idea, so that rung links the activity itself. */
-import { getCollection } from 'astro:content';
+import { getCollection } from './content';
 import { courseOf } from '../data/courses';
 import { STAGES, stageOf } from '../data/stages';
 import { watchHref } from './films';
