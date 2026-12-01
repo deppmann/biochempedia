@@ -24,9 +24,9 @@ import Hex from '../components/Hex.astro';
 import StudentsDoor from '../components/home/StudentsDoor.astro';
 import ParentsDoor from '../components/home/ParentsDoor.astro';
 import TeachersDoor from '../components/home/TeachersDoor.astro';
+import HeroLadder from '../components/home/HeroLadder.astro';
 import { fmt, homeData } from '../components/home/data';
 import { listedMethods } from '../data/methods';
-import { PLANNER_TILE } from '../data/site-flags';
 import { feedbackUrl } from '../lib/feedback';
 import '../components/home/home.css';
 
@@ -39,12 +39,6 @@ const STATS = [
   [d.sims, 'simulations'],
   [d.questions, 'practice questions'],
 ] as const;
-/* Things to try: the playful corners of the site (kept from the page before this one). */
-const TRY = [
-  { title: 'Metabolism Arcade', line: 'Six games from the Biochemistry course.', href: '/play/' },
-  { title: 'The Fun Stuff', line: 'Cards, memes and songs by students in my biochemistry class.', href: '/fun/' },
-  ...(PLANNER_TILE ? [{ title: 'Study planner', line: 'Say what you want to learn and how much time you have.', href: '/plan/' }] : []),
-];
 const methodFilms = listedMethods().length;
 ---
 
@@ -73,6 +67,11 @@ const methodFilms = listedMethods().length;
         </p>
       </div>
     </section>
+
+    {/* The live ladder (2026-12-01): one idea at every level, as a staircase, in the first screen and
+        under every door. Neon's review asked for the site's one unfair advantage to show in the first
+        ten seconds; Chris chose the staircase. */}
+    <HeroLadder />
 
     {/* The one choice on the page. Student is checked when nothing is known; nothing asks. */}
     <fieldset class="home-roles">
@@ -131,30 +130,8 @@ const methodFilms = listedMethods().length;
       </div>
     </section>
 
-    {/* Recently rewritten (back 2026-11-24): the newest lessons through the level-up pass, under every
-        door, from the production record. Static: works with JavaScript off. */}
-    {d.shelf.length > 0 && (
-      <section class="home-rw" aria-labelledby="home-rw-h">
-        <div class="home-rw-top">
-          <h2 class="home-sec-h" id="home-rw-h">Recently rewritten</h2>
-          <Hex pose="wave" size={40} class="home-rw-hex" />
-        </div>
-        <p class="home-rw-note">Fresh off the workbench: new text, and often a new film. <a href="/updates/">{fmt(d.rewrittenCount)} lessons rewritten so far</a>.</p>
-        <ul class="home-rw-list" role="list">
-          {d.shelf.map((r) => (
-            <li><a href={r.href}><b>{r.title}</b><span>{r.course} · {r.date}</span><span class="home-rw-what">{r.what}</span></a></li>
-          ))}
-        </ul>
-      </section>
-    )}
-
-    <section class="home-try-sec" aria-labelledby="home-try-h">
-      <h2 class="home-sec-h" id="home-try-h">Things to try</h2>
-      <ul class="home-try" role="list">
-        {TRY.map((t) => <li><a href={t.href}><b>{t.title}</b><span>{t.line}</span></a></li>)}
-      </ul>
-    </section>
-
+    {/* 2026-12-01: "Recently rewritten" moved to /updates/ and "Things to try" came off (the Arcade and
+        The Fun Stuff are in the footer), so the page keeps only what a first visit needs. */}
     {/* The full note is on /about/ ("A work in progress"); old /#wip links land here. */}
     <section class="home-wip" id="wip" aria-label="Built in public">
       <p>

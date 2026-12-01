@@ -258,7 +258,7 @@ export function formatTable(t) {
   return [line(Object.fromEntries(cols.map((c) => [c, c]))), ...t.map(line), line(tot)].join('\n');
 }
 
-/** The homepage "Recently rewritten" list: shipped level-ups, newest first. Safety-skipped lessons are
+/** The "Recently rewritten" list (on /updates/ since 2026-12-01; the homepage before that): shipped level-ups, newest first. Safety-skipped lessons are
  *  not on it (Chris, 2026-11-15) and neither are drafts. */
 export function shelf(rows, tree) {
   return rows
