@@ -1,23 +1,15 @@
 ---
-/* The students' door, and the page a first visit sees. In order: the story, three short ways in
+/* The students' door, and the page a first visit sees. In order: a two-sentence story, three short ways in
    for a reader who came for one thing (the idea at every level is the live ladder above), then
    the level rows Chris chose on 2026-11-15, open. Old links to /#stage, /#courses, /#lessons and
    /#goals land inside this door. */
 import { courseHref } from '../../data/courses';
 import { PATHS } from '../../data/paths';
-import { idea } from '../../lib/hop';
 import { fmt, word, type HomeData } from './data';
 
 interface Props { d: HomeData }
 const { d } = Astro.props;
 
-/* The story's example: osmosis, from the hop graph. The story names its grade 7
-   lesson, so if the graph ever loses that rung the build stops instead of shipping a sentence that
-   is no longer true. */
-const hop = await idea('osmosis');
-const levels = new Set((hop?.rungs ?? []).map((r) => r.rank)).size;
-const g7 = hop?.rungs.find((r) => r.rank === 1);
-if (!hop || !g7 || levels < 3) throw new Error('Homepage: the osmosis ladder has no grade 7 lesson or fewer than three levels, so the students\u2019 door needs a new example.');
 for (const id of ['mcat', 'ap-biology', 'curious']) {
   if (!PATHS.some((p) => p.id === id)) throw new Error(`Homepage: path "${id}" is not in src/data/paths.ts.`);
 }
@@ -25,10 +17,9 @@ for (const id of ['mcat', 'ap-biology', 'curious']) {
 
 <section class="home-door" id="students" data-door="student" aria-labelledby="home-student-h">
   <h2 class="home-h2" id="home-student-h">Start where you are</h2>
+  {/* Two sentences since 2026-12-01: the staircase at the top of the page shows the rest. */}
   <p class="home-story">
-    Everyone starts somewhere different, and we all have blind spots. When a lesson loses you, hop down a level,
-    get the idea, and hop back up. If osmosis stops making sense in high school Biology,
-    <a href={`/lessons/${g7.slug}/`}>the grade 7 lesson</a> starts with salt on a cucumber slice. Read that first, then come back.
+    Everyone has blind spots. When a lesson loses you, hop down a level, get the idea, and hop back up.
   </p>
 
   {/* The ladder that stood here (osmosis, with picks for other ideas) moved to the top of the page as
