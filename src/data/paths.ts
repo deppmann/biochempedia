@@ -10,6 +10,11 @@ export interface PathStep {
   /** Why this course sits here on the path (one line). */
   why: string;
   optional?: boolean;
+  /** List this step's lessons unit by unit for another course: under each of that course's units,
+   *  the lessons of this step that the unit's lessons name in their "Where this sits" paragraph. */
+  reviewByUnitOf?: string;
+  /** Lessons of that course whose links are not about their unit's content (science-practice lessons). */
+  reviewSkip?: string[];
 }
 
 export interface LearningPath {
@@ -65,7 +70,8 @@ export const PATHS: LearningPath[] = [
     who: 'High school students taking AP Biology, or studying for the exam on their own',
     blurb: 'The eight AP Biology units in exam order, at introductory college depth, with the statistics, graphs and experimental design the exam asks you to use, and practice questions at the end of every lesson.',
     steps: [
-      { course: 'high-school-biology', why: 'Review first: the high school course underneath AP, for any unit that feels shaky.', optional: true },
+      { course: 'high-school-biology', why: 'Review first: the high school course underneath AP, for any unit that feels shaky. Shaky on one unit only? Start with its high school lessons below.', optional: true, reviewByUnitOf: 'ap-biology',
+        reviewSkip: ['ap-experimental-design', 'ap-graphs-error-bars', 'ap-free-response-writing'] },
       { course: 'ap-biology', why: 'The eight AP units, with films, virtual labs and the science practices the exam tests.' },
       { course: 'cell-biology', why: 'Done with AP? The college course is the next step up.', optional: true },
     ],

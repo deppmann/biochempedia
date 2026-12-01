@@ -10,7 +10,7 @@ import { getCollection } from './content';
 import { COURSES, courseOf } from '../data/courses';
 import { stageOf } from '../data/stages';
 import { SETS as MCAT_SETS } from './mcat';
-import { lessonMinutes } from './reading-time';
+import { wholeMinutes } from './reading-time';
 import { simplerCheck } from './readability';
 import { concept, concepts, hops, ladder, usedBy, filmsFor, areaName, areas, stageRank, type LadderRung, type JoinedFilm } from './topic-graph';
 import { lessonSentence, authoredLinks, inSentence, maskOf, QUICK_DOWN, QUICK_UP, RELABEL_NOT_SIMPLER, QUICK_NAME, readTime } from './hop-words.mjs';
@@ -70,7 +70,8 @@ export function lessonFacts(): Promise<Map<string, Facts>> {
       const tier = courseOf(d.course).tier;
       const own = tier !== 'highschool' && tier !== 'families' ? (d.mcatQuestions?.length ?? 0) : 0;
       out.set(d.slug, {
-        minutes: lessonMinutes(l as any)?.core,
+        // The whole lesson (reading, films, Side Hops): the same figure course cards and the time box print.
+        minutes: wholeMinutes(l as any),
         questions: own + (passage.get(d.slug) ?? 0),
         sol: d.ladder?.sol ?? d.activity?.sol ?? [],
         unit: unitOf.get(d.slug) ?? '',
