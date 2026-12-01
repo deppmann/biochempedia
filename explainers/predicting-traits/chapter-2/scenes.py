@@ -1,573 +1,733 @@
-"""Why Real Counts Wander — chapter 2 of Predicting Traits with Punnett Squares.
+"""Why Real Counts Wander, chapter 2 of Predicting Traits with Punnett Squares.
 
-COLOR MAP (copied exactly from chapter 1)
-  PURPLE = the P allele, purple flowers, purple offspring
-  WHITE  = the p allele, white flowers, white offspring
-  YELLOW = vocabulary words (allele, genotype, phenotype, ratio, probability, Punnett square)
-  BLUE   = the Punnett grid, sex cells, gene copies
-  GREEN  = chances and predictions (1 in 4, 50 percent, 3 : 1 line)
-  GOLD   = Mendel's counted seeds
-  RED    = question marks
-  GREY   = structure and neutral labels
-  TEXT   = plain labels
+Chapter 1 palette: purple for P and purple flowers, cream for p and white
+flowers, teal for the Punnett grid and paths, gold for predictions and
+questions, grey for neutral structure. Text uses the shared house colors.
 """
-from bp_parts import *  # noqa: F401,F403
+from bp_parts import *
+from bp_style import EndCard
 
 
 PURPLE = "#B07CFF"
-WHITE = "#FFFFFF"
+CREAM = "#FFF1D0"
+LESSON_TITLE = "Predicting Traits with Punnett Squares"
+FILM_TITLE = "Why Real Counts Wander"
+GRID_CENTER = np.array([-3.51, 0.20, 0])
+CELL = 2.06
+SLOT_Y = -1.77
+SHORT_RUN = 8
+PREDICTED_SHARE = 1 / 4
+QUESTION = "What determines the next flower?"
 
-# Fixed, precomputed outcomes: 1 means white and 0 means purple.  The first eight
-# lean purple; item nine is the reveal.  Every running-share curve below is
-# calculated from these same values.
-OUTCOMES = np.array([
-    0, 0, 0, 0, 1, 0, 0, 0, 1, 0,
-    1, 0, 0, 0, 1, 0, 0, 1, 0, 0,
-    0, 1, 0, 0, 1, 0, 0, 0, 1, 0,
-    1, 0, 0, 0, 1, 0, 0, 1, 0, 0,
-    0, 1, 0, 0, 1, 0, 0, 0, 1, 0,
-    1, 0, 0, 1, 0, 0, 0, 1, 0, 0,
-    1, 0, 0, 0, 1, 0, 0, 1, 0, 0,
-    0, 1, 0, 0, 1, 0, 0, 1, 0, 0,
-], dtype=int)
+# One precomputed run of the Pp × Pp cross. Each digit is the phenotype
+# of one draw from the four boxes (0 = purple, 1 = white).
+OUTCOMES = tuple(map(int, "001000001011000100000000010000100000000100000100"
+                          "010011000100110010011000100100010000010000000100"))
 RUNNING_WHITE = np.cumsum(OUTCOMES) / np.arange(1, len(OUTCOMES) + 1)
+SHORT_CELLS = (0, 1, 3, 2, 0, 2, 1, 0, 3)
 
-MENDEL = [
-    ("seed shape", 5474 / 1850),
-    ("seed color", 6022 / 2001),
-    ("flower color", 705 / 224),
-    ("pod shape", 882 / 299),
-    ("pod color", 428 / 152),
-    ("flower position", 651 / 207),
-    ("stem length", 787 / 277),
-]
-
-
-def stage_panel(color=BLUE):
-    """The shared chapter landscape: a full, quiet field behind every teaching picture."""
-    panel = RoundedRectangle(corner_radius=0.32, width=12.4, height=6.4,
-                             stroke_color=color, stroke_width=2,
-                             fill_color=color, fill_opacity=0.12).set_z_index(-20)
-    # Text is intentionally drawn over this decorative background field.
-    panel.layout_ok = True
-    return panel
+# Counts from the lesson. The ratio exercise stays on the lesson page.
+MENDEL = (
+    ("Seed shape", 5474, 1850),
+    ("Seed color", 6022, 2001),
+    ("Flower color", 705, 224),
+    ("Pod shape", 882, 299),
+    ("Unripe pod color", 428, 152),
+    ("Flower position", 651, 207),
+    ("Stem length", 787, 277),
+)
 
 
-class FilmScene(SpokenScene):
-    """Spoken scene with the same full-frame landscape used throughout this chapter."""
-    def setup(self):
-        super().setup()
-        self.add(stage_panel())
+def flower(kind, center=ORIGIN, scale=1.0):
+    """The five-petal flower carried over from Chapter 1."""
+    color = CREAM if kind else PURPLE
+    petals = VGroup()
+    for angle in np.linspace(0, TAU, 5, endpoint=False):
+        offset = 0.31 * scale * np.array([np.cos(angle), np.sin(angle), 0])
+        petals.add(
+            Ellipse(width=0.54 * scale, height=0.82 * scale, stroke_color=color,
+                    stroke_width=3, fill_color=color, fill_opacity=0.78)
+            .rotate(angle).move_to(np.array(center) + offset)
+        )
+    return VGroup(petals, Dot(center, radius=0.12 * scale, color=GOLD))
 
 
-def geno(s, size=38):
-    return T(s, size, WHITE, weight=BOLD, t2c={"P": PURPLE})
-
-
-def flower_dot(kind, radius=0.22):
-    """The same schematic flower disc used in chapter 1, reduced for a count row."""
-    color = WHITE if kind == "white" else PURPLE
-    return Circle(radius=radius, stroke_color=color, stroke_width=4,
-                  fill_color=color, fill_opacity=0.88)
-
-
-def grid_at(cx=-3.75, cy=0.35, s=1.25, labels=True, inside_size=34):
-    """Chapter 1's Punnett square geometry, rebuilt at one fixed chapter-2 position."""
-    cols = [cx - s / 2, cx + s / 2]
-    rows = [cy + s / 2, cy - s / 2]
+def punnett_square():
+    """The same field, allele positions and cell contents in every cross scene."""
+    c, s = GRID_CENTER, CELL
+    field = Rectangle(width=2 * s, height=2 * s, stroke_width=0,
+                      fill_color=TEAL, fill_opacity=0.24).move_to(c).set_z_index(-3)
     lines = VGroup(
-        Rectangle(width=2 * s, height=2 * s, stroke_color=BLUE, stroke_width=5).move_to([cx, cy, 0]),
-        Line([cx, cy + s, 0], [cx, cy - s, 0], color=BLUE, stroke_width=5),
-        Line([cx - s, cy, 0], [cx + s, cy, 0], color=BLUE, stroke_width=5),
+        Rectangle(width=2 * s, height=2 * s, stroke_color=TEAL, stroke_width=5).move_to(c),
+        Line(c + UP * s, c + DOWN * s, color=TEAL, stroke_width=4),
+        Line(c + LEFT * s, c + RIGHT * s, color=TEAL, stroke_width=4),
     )
-    cells = [np.array([cols[0], rows[0], 0]), np.array([cols[1], rows[0], 0]),
-             np.array([cols[0], rows[1], 0]), np.array([cols[1], rows[1], 0])]
-    if not labels:
-        return lines, cells
-    top = VGroup(geno("P").move_to([cols[0], cy + s + 0.42, 0]),
-                 geno("p").move_to([cols[1], cy + s + 0.42, 0]))
-    side = VGroup(geno("P").move_to([cx - s - 0.42, rows[0], 0]),
-                  geno("p").move_to([cx - s - 0.42, rows[1], 0]))
-    inside = VGroup(*[geno(g, inside_size).move_to(c)
-                      for g, c in zip(("PP", "Pp", "Pp", "pp"), cells)])
-    return VGroup(lines, top, side, inside), cells
+    centers = [c + h * s / 2 + v * s / 2 for v in (UP, DOWN) for h in (LEFT, RIGHT)]
+    parents = VGroup()
+    for letter, direction in zip("Pp", (LEFT, RIGHT)):
+        color = PURPLE if letter == "P" else CREAM
+        parents.add(boxed_label(letter, color, size=34, box=(0.63, 0.67), pad=0.13)
+                    .move_to(c + direction * s / 2 + UP * (s + 0.57)))
+        parents.add(boxed_label(letter, color, size=34, box=(0.63, 0.67), pad=0.13)
+                    .move_to(c - direction[0] * UP * s / 2 + LEFT * (s + 0.57)))
+    pairs = VGroup(*(
+        T(pair, 41, CREAM, weight=BOLD, t2c={"P": PURPLE, "p": CREAM})
+        .move_to(center + UP * 0.38)
+        for pair, center in zip(("PP", "Pp", "Pp", "pp"), centers)
+    ))
+    blooms = VGroup(*(flower(i == 3, center + DOWN * 0.39, 0.53)
+                      for i, center in enumerate(centers)))
+    square = VGroup(field, lines, parents, pairs, blooms)
+    square.centers = centers
+    square.blooms = blooms
+    return square
 
 
-def orbit_selector(cells, side=0.6, speed=1.3):
-    """A teal selector that loops over all four still-available boxes."""
-    sel = RoundedRectangle(corner_radius=0.12, width=side, height=side,
-                           stroke_color=TEAL, stroke_width=7,
-                           fill_color=TEAL, fill_opacity=0.26).move_to(cells[0])
-    # It deliberately encloses (but never obscures) the genotype it selects.
-    sel.layout_ok = True
-    sel._orbit_t = 0.0
-
-    def move(mob, dt):
-        mob._orbit_t += dt * speed
-        u = mob._orbit_t % 4
-        i = int(u)
-        a, b = cells[i], cells[(i + 1) % 4]
-        mob.move_to(interpolate(a, b, smooth(u - i)))
-
-    return sel.add_updater(move)
+def slot_position(index):
+    if index <= SHORT_RUN:
+        return np.array([0.43 + 0.66 * index, SLOT_Y, 0])
+    return np.array([5.71 - 0.66 * (index - SHORT_RUN - 1), SLOT_Y - 0.68, 0])
 
 
-def ratio_scanner(left, right, y=0.0, height=5.5):
-    """A moving reading window; the measured ratio dots themselves never move."""
-    band = RoundedRectangle(corner_radius=0.18, width=0.62, height=height,
-                            stroke_width=0, fill_color=GOLD, fill_opacity=0.16)
-    band.set_z_index(-2).move_to([left, y, 0])
-    band.layout_ok = True
-    band._scan_t = -PI / 2
-
-    def scan(mob, dt):
-        mob._scan_t += dt * 1.0
-        f = (np.sin(mob._scan_t) + 1) / 2
-        mob.move_to([interpolate(left, right, f), y, 0])
-
-    return band.add_updater(scan)
-
-
-def slot_row(n=8, filled=0, y=-1.65, x0=0.35, gap=0.72, pulse_empty=False):
-    """A carried row of outcome slots, identical from the small run through the reveal."""
+def flower_row(filled=0, total=SHORT_RUN, next_slot=False):
     slots = VGroup()
-    for i in range(n):
-        x = x0 + i * gap
-        if i < filled:
-            slots.add(flower_dot("white" if OUTCOMES[i] else "purple").move_to([x, y, 0]))
+    for index in range(total):
+        at = slot_position(index)
+        if index < filled:
+            scale = 0.45 if index == SHORT_RUN and next_slot else 0.37
+            slots.add(flower(OUTCOMES[index], at, scale))
         else:
-            slots.add(Circle(radius=0.25, stroke_color=GREY, stroke_width=3,
-                             fill_opacity=0).move_to([x, y, 0]))
-    if pulse_empty:
-        for i, m in enumerate(slots[filled:]):
-            pulse(m, base=3, amp=1.2, speed=2.0)
-            bob(m, amp=0.085, speed=3.0, seed=i)
+            radius = 0.32 if index == SHORT_RUN and next_slot else 0.225
+            color = BG if index == SHORT_RUN and next_slot else GREY
+            slots.add(Circle(radius=radius, stroke_color=color, stroke_width=3).move_to(at))
     return slots
 
 
-def chance_world(empty=True):
-    """The opening picture, rebuilt at exactly the same scale and place."""
-    grid, cells = grid_at(inside_size=28)
-    row = slot_row(8, 0 if empty else 8, pulse_empty=empty)
-    target = VGroup(T("prediction", 28, GOLD, weight=BOLD),
-                    M("3 purple : 1 white", 30, GOLD)).arrange(DOWN, buff=0.1)
-    target.move_to([3.1, 1.15, 0])
-    return grid, cells, row, target
+def row_trays(total=SHORT_RUN):
+    return VGroup(*(RoundedRectangle(width=0.57, height=0.78, corner_radius=0.10,
+                                     stroke_width=0, fill_color=GREY, fill_opacity=0.43)
+                    .move_to(slot_position(i)).set_z_index(-1) for i in range(total)))
 
 
-def small_run_world(include_next=True, orbit=True):
-    """The carried short-run picture for s04, s05 and s06."""
-    grid, cells = grid_at(cx=-4.25, cy=0.55, s=1.15, inside_size=28)
-    selector = orbit_selector(cells, side=0.55, speed=1.25) if orbit else RoundedRectangle(
-        corner_radius=0.12, width=0.55, height=0.55, stroke_color=TEAL, stroke_width=6).move_to(cells[0])
-    row = slot_row(9 if include_next else 8, 8, y=-1.8, x0=-0.65, gap=0.7)
-    if include_next:
-        row[-1].set_stroke(GOLD, width=5)
-    return grid, cells, selector, row
+def landing_frame(square, index):
+    return RoundedRectangle(width=1.83, height=1.83, corner_radius=0.16,
+                            stroke_color=TEAL, stroke_width=5, fill_color=BG,
+                            fill_opacity=0.88).move_to(square.centers[index]).set_z_index(-2)
 
 
-def observed_rail(share, y=-2.75):
-    """A compact white-share rail with a fixed 25% target and a movable observation."""
-    x0, x1 = 1.1, 5.9
-    base = Line([x0, y, 0], [x1, y, 0], color=GREY, stroke_width=4)
-    target_x = interpolate(x0, x1, 0.25)
-    target = Triangle(color=GOLD, fill_color=GOLD, fill_opacity=1, stroke_width=0).scale(0.13)
-    target.rotate(PI).move_to([target_x, y + 0.28, 0])
-    observed_x = interpolate(x0, x1, share)
-    observed = Dot([observed_x, y, 0], radius=0.14, color=WHITE, stroke_color=TEAL, stroke_width=3)
-    labels = VGroup(T("observed", 24, WHITE).next_to(observed, DOWN, buff=0.06),
-                    T("target", 24, GOLD).next_to(target, LEFT, buff=0.12))
-    return VGroup(base, target, observed, labels)
+def select(scene, square, index, via=(), seconds=1.15):
+    """Follow the grid gutter before framing the chosen box."""
+    points = [square.centers[i] + RIGHT * 0.72 + UP * 0.70 for i in (*via, index)]
+    marker = Dot(radius=0.14, color=TEAL).move_to(points[0])
+    frame = landing_frame(square, index)
+    arrival = [FadeIn(marker, run_time=0.18)]
+    for point in points[1:]:
+        arrival.append(marker.animate(run_time=0.3).move_to(point))
+    scene.play(Succession(*arrival), run_time=seconds * 0.60)
+    scene.play(FadeOut(marker), FadeIn(frame), run_time=seconds * 0.40)
+    return frame
 
 
-def choice_arrows():
-    """The two prediction choices, rebuilt identically across s04–s06."""
-    force = VGroup(T("force a balance?", 28, RED, weight=BOLD).move_to([2.7, 2.1, 0]),
-                   Arrow([1.35, 1.55, 0], [4.05, 1.55, 0],
-                         color=RED, stroke_width=4, tip_length=0.2))
-    same = VGroup(T("same chance map?", 28, TEAL, weight=BOLD).move_to([2.7, 0.72, 0]),
-                  Arrow([1.35, 0.15, 0], [4.05, 0.15, 0],
-                        color=TEAL, stroke_width=4, tip_length=0.2))
-    return force, same
+def sow(scene, square, row, index, seconds=1.0):
+    """Copy the selected phenotype into its offspring slot."""
+    result = flower_row(index + 1, index + 1, next_slot=True)[index]
+    origin = square.blooms[SHORT_CELLS[index]] if index < len(SHORT_CELLS) else None
+    if origin is None:
+        scene.play(GrowFromCenter(result), run_time=seconds)
+    else:
+        entry = Succession(Wait(seconds * 0.40), FadeIn(result, run_time=seconds * 0.60))
+        # The travelling copy follows the gutter and fades as the slot fills.
+        token = Dot(radius=0.13, color=CREAM if OUTCOMES[index] else PURPLE)
+        start = origin.get_center() + RIGHT * 0.72
+        gutter = np.array([GRID_CENTER[0] + CELL + 0.30, SLOT_Y - 0.52, 0])
+        path = VMobject().set_points_as_corners([start, [start[0], gutter[1], 0], gutter,
+                                                 result.get_center()])
+        token.move_to(start)
+        travel = Succession(FadeIn(token, run_time=seconds * 0.13),
+                            MoveAlongPath(token, path, run_time=seconds * 0.73),
+                            FadeOut(token, run_time=seconds * 0.14))
+        scene.play(travel, entry, FadeOut(row[index]), run_time=seconds)
+        scene.add(result)
+        row.submobjects[index] = result
+        scene.add(row)
 
 
-def predict_question():
-    """The carried prediction card, with its right chip clear of the outcome row."""
-    q = question_card("What controls the next flower?",
-                      ["earlier results", "same chance map"], y=-3.2, size=30)
-    q.chips[1].shift(DOWN * 0.14)
-    return q
+def prediction_label():
+    return VGroup(T("Predicted ratio", 30, GOLD), M("3 purple : 1 white", 34, GOLD)
+                  ).arrange(DOWN, buff=0.21).move_to([3.05, 0.87, 0])
+
+
+def prediction_choices():
+    """The four equally available outcomes, pictured above the separate sample row."""
+    field = RoundedRectangle(width=4.10, height=0.97, corner_radius=0.13,
+                             stroke_color=GOLD, stroke_width=2.8,
+                             fill_color=GOLD, fill_opacity=0.28).move_to([3.05, -0.26, 0])
+    blooms = VGroup(*(flower(i == 3, [1.65 + 0.93 * i, -0.26, 0], 0.62) for i in range(4)))
+    return VGroup(field, blooms)
+
+
+def share_bar_frame():
+    boxes, labels = VGroup(), VGroup()
+    for x, name, color in [(1.73, "Purple", PURPLE), (4.70, "White", CREAM)]:
+        boxes.add(RoundedRectangle(width=1.68, height=2.46, corner_radius=0.13,
+                                   stroke_color=color, stroke_width=3, fill_color=color,
+                                   fill_opacity=0.11).move_to([x, 0.51, 0]))
+        labels.add(T(name, 29, color).move_to([x, -1.07, 0]))
+    return VGroup(boxes, labels)
+
+
+def bar_fills(white_share, total):
+    """Two equal-height scales, reading fractions from the same outcomes."""
+    def fill(x, share, color):
+        height = max(0.001, 2.27 * share)
+        return Rectangle(width=1.49, height=height, stroke_width=0,
+                         fill_color=color, fill_opacity=0.87 if share else 0
+                         ).move_to([x, -0.62 + height / 2, 0])
+
+    return always_redraw(lambda: VGroup(
+        fill(1.73, (1 - white_share.get_value()) if total.get_value() else 0, PURPLE),
+        fill(4.70, white_share.get_value() if total.get_value() else 0, CREAM),
+    ))
+
+
+def white_rail(white_share):
+    y, left, right = -3.02, 0.40, 5.86
+    point = lambda share: np.array([interpolate(left, right, share), y, 0])
+    rail = Line(point(0), point(1), stroke_width=4, color=GREY)
+    target = Triangle(stroke_width=0, fill_color=GOLD, fill_opacity=1).scale(0.15)
+    target.rotate(PI).move_to(point(PREDICTED_SHARE) + UP * 0.27)
+    label = T("White share", 28, CREAM).move_to([3.95, -3.47, 0])
+    percent = T("25%", 28, GOLD).move_to(point(PREDICTED_SHARE) + DOWN * 0.45)
+    dot = always_redraw(lambda: Dot(point(white_share.get_value()), radius=0.16,
+                                   fill_color=CREAM, stroke_color=BG, stroke_width=2))
+    return VGroup(rail, target, label, percent), dot
+
+
+def predict_choices():
+    # Two routes approach the empty slot from different directions.
+    from_row = Arrow([2.80, -1.16, 0], [5.47, -1.245, 0], buff=0.05,
+                     color=GOLD, stroke_width=5, tip_length=0.20)
+    from_square = VGroup(
+        Line([-1.19, 0.77, 0], [6.18, 0.77, 0], color=TEAL, stroke_width=5),
+        Line([6.18, 0.77, 0], [6.18, -0.72, 0], color=TEAL, stroke_width=5),
+        Arrow([6.18, -0.72, 0], [6.11, -1.42, 0], buff=0,
+              color=TEAL, stroke_width=5, tip_length=0.21),
+    )
+    force = VGroup(from_row, boxed_label("Force a balance?", GOLD, 29,
+                                        box=(3.62, 0.68), fill_opacity=0.30)
+                   .move_to([4.20, -0.55, 0]))
+    same = VGroup(from_square, boxed_label("Same chance map?", TEAL, 29,
+                                           box=(3.83, 0.68), fill_opacity=0.30)
+                  .move_to([2.81, 1.31, 0]))
+    question = question_card(QUESTION, y=2.37, size=34, max_w=5.9).move_to([3.14, 2.48, 0])
+    question.add_to_back(RoundedRectangle(width=6.17, height=0.86, corner_radius=0.15,
+                                           stroke_width=0, fill_color=GOLD, fill_opacity=0.31)
+                         .move_to(question))
+    return force, same, question
+
+
+def predict_trays():
+    trays = row_trays(SHORT_RUN + 1)
+    trays[-1].stretch_to_fit_width(0.71).stretch_to_fit_height(1.10)
+    trays[-1].set_fill(GOLD, opacity=0.91)
+    return trays
+
+
+def predict_world():
+    square = punnett_square()
+    row = flower_row(SHORT_RUN, SHORT_RUN + 1, next_slot=True)
+    rail, dot = white_rail(ValueTracker(RUNNING_WHITE[SHORT_RUN - 1]))
+    force, same, question = predict_choices()
+    return square, row, predict_trays(), rail, dot, force, same, question
 
 
 def running_plot():
-    """Large plot whose curve is calculated from OUTCOMES, never sketched."""
-    p = Plot(box=(-5.75, 5.5, -2.2, 1.75), xr=(1, 80), yr=(0, 0.62),
-             xticks=[(1, "1"), (20, "20"), (40, "40"), (60, "60"), (80, "80")],
-             yticks=[(0, "0"), (0.25, "25%"), (0.5, "50%")],
-             xlabel="offspring counted", ylabel="white share", label_size=28)
-    line = DashedLine(p.pt(1, 0.25), p.pt(80, 0.25), color=GOLD,
-                      stroke_width=3, dash_length=0.14)
-    label = T("25% target", 26, GOLD).move_to([4.45, 1.25, 0])
-    target = VGroup(line, label)
-    return p, target
+    plot = Plot(box=(-5.68, 6.02, -2.77, 1.92), xr=(1, len(OUTCOMES)), yr=(-0.04, 0.45),
+                xticks=(1, 24, 48, 72, 96), yticks=((0, "0%"), (0.25, "25%"), (0.4, "40%")),
+                color=GREY, size=28, stroke=4)
+    field = Rectangle(width=11.70, height=4.69, stroke_width=0,
+                      fill_color=TEAL, fill_opacity=0.20).move_to([0.17, -0.425, 0])
+    target = plot.hline(PREDICTED_SHARE, color=GOLD)
+    title = T("White share", 32, CREAM, weight=BOLD).move_to([-4.38, 3.17, 0])
+    note = T("Computed example", 28, TEXT).move_to([3.96, 3.17, 0])
+    return plot, field, target, title, note
 
 
-def running_curve(p, upto=80):
-    pts = [p.pt(i, RUNNING_WHITE[i - 1]) for i in range(1, int(upto) + 1)]
-    curve = VMobject(stroke_color=WHITE, stroke_width=6, fill_opacity=0)
-    if len(pts) > 1:
-        curve.set_points_as_corners(pts)
-    return curve
+def running_curve(plot):
+    return plot.curve(lambda n: RUNNING_WHITE[round(n) - 1], color=CREAM, width=6, n=len(OUTCOMES))
 
 
-def mendel_panel(left=-6.1, right=2.0):
-    """Mendel's seven computed ratios on one shared scale; only 3 : 1 is marked."""
-    top, bottom = 2.35, -2.45
-    axis_y = 2.75
-    x_of = lambda ratio: interpolate(left + 2.7, right - 0.2, (ratio - 2.75) / (3.2 - 2.75))
-    base = Line([left + 2.7, axis_y, 0], [right - 0.2, axis_y, 0], color=GREY, stroke_width=4)
-    tx = x_of(3.0)
-    tick = Line([tx, axis_y - 0.16, 0], [tx, axis_y + 0.16, 0], color=GOLD, stroke_width=5)
-    mark = M("3 : 1", 28, GOLD).next_to(tick, UP, buff=0.12)
-    title = T("Mendel's counts", 32, GOLD, weight=BOLD).move_to([left + 1.2, 3.55, 0])
-    rows, dots = VGroup(), VGroup()
-    ys = np.linspace(top, bottom, len(MENDEL))
-    for (name, ratio), y in zip(MENDEL, ys):
-        lab = T(name, 26, TEXT).move_to([left, y, 0], aligned_edge=LEFT)
-        guide = Line([left + 2.7, y, 0], [right - 0.2, y, 0], color=GREY,
-                     stroke_width=1.5, stroke_opacity=0.35)
-        dot = Dot([x_of(ratio), y, 0], radius=0.11, color=GOLD,
-                  stroke_color=TEXT, stroke_width=2)
-        rows.add(VGroup(lab, guide))
-        dots.add(dot)
-    return VGroup(title, base, tick, mark), rows, dots
+def outcome_stream(n_exact):
+    n = int(n_exact + 0.00001)
+    progress = n_exact - n
+    return VGroup(*(Dot([5.78 - (n - 1 - i + progress) * 0.48, -3.55, 0],
+                         radius=0.158, color=CREAM if OUTCOMES[i] else PURPLE)
+                    for i in range(max(0, n - 23), n)))
 
 
-class S00Link(FilmScene):
+def mendel_panel():
+    """Seven dominant-to-recessive ratios, plotted at full precision."""
+    left, right = -2.53, 2.48
+    y_top, y_bottom = 1.81, -2.55
+    x = lambda ratio: interpolate(left, right, (ratio - 2.74) / (3.24 - 2.74))
+    field = Rectangle(width=right - left, height=5.12, stroke_width=0,
+                      fill_color=TEAL, fill_opacity=0.22).move_to([(left + right) / 2, -0.38, 0]).set_z_index(-2)
+    axis = Line([left, 2.30, 0], [right, 2.30, 0], color=GREY, stroke_width=4)
+    target = Line([x(3), -2.91, 0], [x(3), 2.44, 0], color=GOLD, stroke_width=3)
+    mark = M("3 : 1", 33, GOLD).move_to([x(3), 2.92, 0])
+    heading = T("Mendel’s counts", 36, TEXT, weight=BOLD).move_to([-4.54, 2.92, 0])
+    names, guides, dots = VGroup(), VGroup(), VGroup()
+    for (trait, dominant, recessive), y in zip(MENDEL, np.linspace(y_top, y_bottom, len(MENDEL))):
+        names.add(T(trait, 29).move_to([-6.22, y, 0], aligned_edge=LEFT))
+        guides.add(Rectangle(width=right - left, height=0.43, stroke_width=0,
+                             fill_color=TEAL, fill_opacity=0.22)
+                   .move_to([(left + right) / 2, y, 0]).set_z_index(-1))
+        dots.add(Dot([x(dominant / recessive), y, 0], radius=0.16, color=CREAM,
+                     stroke_color=BG, stroke_width=2))
+    span = (min(dot.get_x() for dot in dots), max(dot.get_x() for dot in dots))
+    return field, axis, target, mark, heading, names, guides, dots, span
+
+
+def reading_guide():
+    words = ("Counts", "Ratios", "Group sizes")
+    ledger = Ledger([(word, "", TEXT) for word in words], top_left=(3.14, 1.12),
+                    row_h=1.24, key_w=3.1, width=4.0, size=29)
+    for row in ledger.rows:
+        row.add(RoundedRectangle(width=0.79, height=0.60, corner_radius=0.09,
+                                 stroke_color=TEAL, stroke_width=3, fill_opacity=0.55,
+                                 fill_color=TEAL).move_to([6.0, row[0].get_y(), 0]))
+    return ledger
+
+
+def scope_icons():
+    cloud = VGroup(*(Circle(radius=r, stroke_width=0, fill_color=GREY, fill_opacity=0.62)
+                     .move_to([x, y, 0])
+                     for x, y, r in [(-0.25, 0, 0.24), (0.02, 0.12, 0.31), (0.30, -0.02, 0.22)]))
+    rain = VGroup(*(Line([x, -0.36, 0], [x - 0.09, -0.54, 0], color=GREY, stroke_width=3)
+                    for x in (-0.23, 0.05, 0.32)))
+    soil = VGroup(
+        Polygon([-0.50, 0.29, 0], [0.50, 0.29, 0], [0.37, -0.36, 0], [-0.37, -0.36, 0],
+                color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.23),
+        *[Line([-a, y, 0], [a, y, 0], color=GREY, stroke_width=3)
+          for a, y in [(0.45, 0.05), (0.41, -0.17)]],
+    )
+    lost = VGroup(
+        Ellipse(width=0.53, height=0.34, stroke_color=GREY, stroke_width=3,
+                fill_color=GREY, fill_opacity=0.27).rotate(-0.45).shift(UP * 0.21 + LEFT * 0.15),
+        DashedLine([-0.04, -0.01, 0], [0.30, -0.38, 0], color=GREY, stroke_width=3),
+    )
+    return [
+        (icon.move_to([x, 1.61, 0]), T(word, 28, TEXT).move_to([x, 0.87, 0]))
+        for icon, x, word in [(VGroup(cloud, rain), 0.77, "Weather"),
+                              (soil, 2.98, "Soil"), (lost, 5.20, "Lost seeds")]
+    ]
+
+
+def schematic_rail(y, name, sample_count):
+    left, right = 2.65, 6.03
+    point = lambda share: np.array([interpolate(left, right, share / 0.40), y, 0])
+    base = RoundedRectangle(width=right - left, height=0.59, corner_radius=0.07,
+                            stroke_color=GREY, stroke_width=2, fill_color=GREY, fill_opacity=0.30)
+    base.move_to([(left + right) / 2, y, 0]).set_z_index(-2)
+    gold = Line(point(PREDICTED_SHARE) + DOWN * 0.37, point(PREDICTED_SHARE) + UP * 0.37,
+                stroke_width=5, color=GOLD)
+    label = T(name, 28).move_to([0.01, y, 0], aligned_edge=LEFT)
+
+    def marker():
+        share = np.interp(sample_count.get_value(), np.arange(1, len(OUTCOMES) + 1), RUNNING_WHITE)
+        width = point(share)[0] - left
+        bar = Rectangle(width=width, height=0.46, stroke_width=0, fill_color=CREAM,
+                        fill_opacity=0.87).move_to([left + width / 2, y, 0]).set_z_index(-1)
+        dot = Dot(point(share), radius=0.15, color=CREAM, stroke_color=BG, stroke_width=2)
+        return VGroup(bar, dot)
+
+    return VGroup(base, gold, label), always_redraw(marker)
+
+
+class S00Link(SpokenScene, TitleCard):
+    LESSON = LESSON_TITLE
+    TITLE = FILM_TITLE
+
     def construct(self):
-        grid, cells, row, target = chance_world(empty=True)
-        self.play(Create(grid[0]), FadeIn(grid[1:]), run_time=1.3)
-        self.at("purple flowered parents")
-        self.play(FadeIn(row, lag_ratio=0.08), run_time=1.0)
-        self.at("real offspring counts")
-        self.play(FadeIn(target, shift=DOWN * 0.15), run_time=0.8)
-        selector = orbit_selector(cells)
-        self.at("each new plan")
-        self.play(FadeIn(selector), run_time=0.5)
-        self.at("real group records")
-        held_pulse = lambda t: 1.0 if 0.38 <= t <= 0.48 else 0.0
-        self.play(Indicate(VGroup(self.mobjects[0], row, target), color=TEAL, scale_factor=1.0,
-                           rate_func=held_pulse), run_time=5.0)
+        square = punnett_square()
+        row = flower_row()
+        title = T(self.TITLE, 44, font=TITLE_FONT).move_to([3.10, 2.35, 0])
+        lesson = T(self.LESSON, 28, TEAL).move_to([3.10, 1.69, 0])
+        prediction = prediction_label()
+        outcomes = prediction_choices()
+        self.add(square[0], square[1], title, lesson)
+        self.at("the first film")
+        self.play(LaggedStart(*(FadeIn(m) for m in square[2:]), lag_ratio=0.35), run_time=2.4)
+
+        self.at("why might their")
+        self.play(FadeOut(title), FadeOut(lesson), run_time=0.45)
+        self.play(LaggedStart(*(Create(slot) for slot in row), lag_ratio=0.22), run_time=1.7)
+        self.play(FadeIn(prediction), run_time=0.65)
+
+        self.at("a square gives")
+        self.play(FadeIn(outcomes[0]), run_time=0.71)
+        self.play(LaggedStart(*(GrowFromCenter(bloom) for bloom in outcomes[1]),
+                              lag_ratio=0.43), run_time=2.14)
+
+        self.at("a real group records")
+        self.play(LaggedStart(*(FadeIn(tray) for tray in row_trays()),
+                              lag_ratio=0.36), run_time=3.94)
         self.finish()
 
 
 class S01Title(TitleCard):
-    LESSON = "Predicting traits with Punnett squares"
-    TITLE = "Why Real Counts Wander"
+    LESSON = LESSON_TITLE
+    TITLE = FILM_TITLE
 
     def construct(self):
-        grid, cells, row, target = chance_world(empty=True)
-        background = VGroup(grid, row, target).set_opacity(0.18)
-        self.add(background)
-        orbit = orbit_selector(cells, speed=0.3).set_opacity(0.35)
-        self.add(orbit)
-        veil = Rectangle(width=8.7, height=2.4, fill_color=BG, fill_opacity=0.88,
-                         stroke_color=GOLD, stroke_width=2).move_to(ORIGIN)
-        title = T(self.TITLE, 52, TEXT, font=TITLE_FONT)
-        lesson = T(self.LESSON.upper(), 22, GREY).next_to(title, UP, buff=0.28)
-        self.play(FadeIn(veil), FadeIn(lesson), Write(title), run_time=0.9)
-        self.wait(0.7)
-        self.play(FadeOut(VGroup(veil, lesson, title)), run_time=0.4)
+        square, row = punnett_square(), flower_row()
+        prediction = VGroup(prediction_label(), prediction_choices())
+        title = T(self.TITLE, 46, font=TITLE_FONT).move_to([3.10, 0.97, 0])
+        rule = Line([1.49, 0.39, 0], [4.71, 0.39, 0], color=GOLD, stroke_width=4)
+        self.add(square, row_trays(), row, prediction)
+        self.play(FadeOut(prediction), run_time=0.34)
+        self.play(FadeIn(title), GrowFromCenter(rule), run_time=0.62)
+        self.wait(0.64)
+        self.play(FadeOut(title), FadeOut(rule), run_time=0.40)
 
 
-class S02Chance(FilmScene):
+class S02Chance(SpokenScene):
     def construct(self):
-        grid, cells, row, target = chance_world(empty=True)
-        self.add(grid, row, target)
-        selector = orbit_selector(cells, speed=1.3)
-        self.play(FadeIn(selector), run_time=0.6)
-        pack = VGroup(T("packing list", 30, GREY),
-                      Rectangle(width=2.4, height=0.85, stroke_color=GREY, stroke_width=3))
-        pack[0].move_to(pack[1])
-        pack.move_to([3.15, 2.45, 0])
+        square, row = punnett_square(), flower_row()
+        self.add(square, row_trays(), row)
+        paper = RoundedRectangle(width=2.26, height=2.05, corner_radius=0.13,
+                                 stroke_color=GREY, stroke_width=3,
+                                 fill_color=GREY, fill_opacity=0.43).move_to([3.0, 0.64, 0])
+        rules = VGroup(*(Line([2.22, y, 0], [3.78, y, 0], color=GREY, stroke_width=3)
+                         for y in (1.09, 0.64, 0.19)))
+        cross = Line(paper.get_corner(DL) + DL * 0.04, paper.get_corner(UR) + UR * 0.04,
+                     color=GOLD, stroke_width=6)
+        packing = T("Packing list", 30, TEXT).move_to([3.0, 2.21, 0])
+        new_chance = T("New chance each time", 37, TEAL, weight=BOLD).move_to([3.06, 2.21, 0])
+
+        self.at("think of the square")
+        self.play(FadeIn(paper), LaggedStart(*(Create(l) for l in rules), lag_ratio=0.2),
+                  run_time=1.35)
+
         self.at("not a packing list")
-        self.play(FadeIn(pack), run_time=0.6)
-        slash = Line(pack.get_corner(UL), pack.get_corner(DR), color=RED, stroke_width=7)
-        # The strike-through is the meaning of this crossed-out packing-list icon.
-        slash.layout_ok = True
-        self.play(Create(slash), run_time=0.45)
-        filled = flower_dot("purple").move_to(row[0])
-        self.at("one box is selected")
-        selector.clear_updaters()
-        self.play(selector.animate.move_to(cells[1]), run_time=1.0)
-        self.play(Transform(row[0], filled), run_time=0.7)
-        self.at("process starts again")
-        self.play(selector.animate.move_to(cells[0]), run_time=0.8)
-        selector.add_updater(orbit_selector(cells, speed=1.25).updaters[0])
-        self.at("do not remove boxes")
-        self.play(Indicate(grid[0], color=TEAL, scale_factor=1.02), run_time=1.0)
-        reset = T("new chance each time", 34, TEAL, weight=BOLD).move_to([3.15, -0.25, 0])
-        self.at("map resets")
-        self.play(FadeOut(VGroup(pack, slash)), FadeIn(reset, shift=UP * 0.12), run_time=0.8)
+        self.play(Create(cross), FadeIn(packing), run_time=0.65)
+        self.play(FadeOut(paper), FadeOut(rules), FadeOut(cross), FadeOut(packing), run_time=0.65)
+
+        self.at("for every new offspring")
+        frame = select(self, square, SHORT_CELLS[0], via=(2, 3, 1), seconds=2.9)
+
+        self.at("the parent's allele")
+        sow(self, square, row, 0, seconds=1.65)
+
+        self.at("then the process")
+        self.play(FadeOut(frame), run_time=0.56)
+        self.play(square[0].animate.set_fill(TEAL, opacity=0.44), FadeIn(new_chance), run_time=0.95)
+        self.play(square[0].animate.set_fill(TEAL, opacity=0.24), run_time=0.59)
+
+        self.at("earlier flowers")
+        frame = select(self, square, SHORT_CELLS[1], via=(0, 2, 3), seconds=2.0)
+        sow(self, square, row, 1, seconds=1.45)
+        self.play(FadeOut(frame), run_time=0.47)
+
+        self.at("the map resets")
+        self.play(LaggedStart(*(FadeIn(landing_frame(square, i), remover=True) for i in range(4)),
+                              lag_ratio=0.36), run_time=1.80)
+        self.play(FadeOut(new_chance), run_time=0.55)
         self.finish()
 
 
-class S03SmallRun(FilmScene):
+class S03SmallRun(SpokenScene):
     def construct(self):
-        grid, cells = grid_at(cx=-4.5, cy=0.65, s=1.05, inside_size=28)
-        selector = RoundedRectangle(corner_radius=0.1, width=0.5, height=0.5,
-                                    stroke_color=TEAL, stroke_width=4,
-                                    fill_color=TEAL, fill_opacity=0.24).move_to(cells[0])
-        selector.layout_ok = True  # deliberately encloses the selected genotype
-        title = T("computed example", 30, TEAL, weight=BOLD).move_to([-4.5, 3.55, 0])
-        slots = slot_row(8, 0, y=-1.85, x0=-1.35, gap=0.68)
-        base_y = -0.15
-        bars = VGroup(
-            Rectangle(width=0.75, height=0.001, stroke_color=PURPLE, fill_color=PURPLE,
-                      fill_opacity=0.75).move_to([3.6, base_y, 0]),
-            Rectangle(width=0.75, height=0.001, stroke_color=WHITE, fill_color=WHITE,
-                      fill_opacity=0.75).move_to([5.0, base_y, 0]),
-        )
-        bar_labels = VGroup(T("purple", 26, PURPLE).move_to([3.6, -0.62, 0]),
-                            T("white", 26, WHITE).move_to([5.0, -0.62, 0]))
-        target = DashedLine([3.0, 1.45, 0], [5.65, 1.45, 0], color=GOLD,
-                            stroke_width=4, dash_length=0.13)
-        self.play(FadeIn(title), Create(grid[0]), FadeIn(grid[1:]), FadeIn(slots), run_time=1.2)
-        self.at("selectors land")
-        self.add(selector)
-        purple_n = white_n = 0
-        for i, outcome in enumerate(OUTCOMES[:8]):
-            cell = cells[3] if outcome else cells[i % 3]
-            color = "white" if outcome else "purple"
-            self.play(selector.animate.move_to(cell), run_time=0.3)
-            self.play(Transform(slots[i], flower_dot(color).move_to(slots[i])), run_time=0.24)
-            white_n += int(outcome)
-            purple_n += int(not outcome)
-        selector._orbit_t = 0.0
-        selector.add_updater(orbit_selector(cells, side=0.5, speed=1.35).updaters[0])
-        self.at("uneven group")
-        self.play(FadeIn(bar_labels), Create(target), run_time=0.7)
-        pb = Rectangle(width=0.75, height=2.6 * purple_n / 8, stroke_color=PURPLE,
-                       fill_color=PURPLE, fill_opacity=0.75).move_to([3.6, base_y + 1.3 * purple_n / 8, 0])
-        wb = Rectangle(width=0.75, height=2.6 * white_n / 8, stroke_color=WHITE,
-                       fill_color=WHITE, fill_opacity=0.75).move_to([5.0, base_y + 1.3 * white_n / 8, 0])
-        self.play(Transform(bars[0], pb), Transform(bars[1], wb), run_time=1.0)
-        self.at("does not make")
-        self.play(Indicate(grid, color=BLUE, scale_factor=1.02), run_time=0.8)
-        rail = observed_rail(white_n / 8, y=-2.65)
-        self.at("chance to swing")
-        self.play(FadeIn(rail, shift=UP * 0.1), run_time=0.9)
-        self.at("lean differently")
-        self.play(Indicate(slots, color=TEAL, scale_factor=1.02), run_time=1.0)
-        pulse(target, base=4, amp=1.2, speed=2.0)
+        square, row = punnett_square(), flower_row(2)
+        white_share, count = ValueTracker(0), ValueTracker(2)
+        bars = share_bar_frame()
+        fills = bar_fills(white_share, count)
+        rail, dot = white_rail(white_share)
+        note = T("Computed example", 33, TEXT, weight=BOLD).move_to([3.15, 2.38, 0])
+        self.add(square, row_trays(), row)
+
+        self.at("watch a small")
+        self.play(FadeIn(bars), FadeIn(rail), run_time=0.90)
+        self.play(FadeIn(fills), FadeIn(dot), FadeIn(note), run_time=0.72)
+
+        self.at("several selectors land")
+        for i in range(2, 5):
+            frame = select(self, square, SHORT_CELLS[i], seconds=0.48)
+            sow(self, square, row, i, seconds=0.53)
+            self.play(FadeOut(frame), count.animate.set_value(i + 1),
+                      white_share.animate.set_value(RUNNING_WHITE[i]), run_time=0.44)
+
+        self.at("an uneven group")
+        self.play(bars[0][0].animate.set_stroke(width=6), run_time=0.76)
+
+        self.at("that does not make")
+        self.play(bars[0][0].animate.set_stroke(width=3), run_time=0.36)
+        self.play(LaggedStart(*(FadeIn(landing_frame(square, i), remover=True) for i in range(4)),
+                              lag_ratio=0.25), run_time=1.50)
+
+        self.at("a small group")
+        for i in range(5, SHORT_RUN):
+            frame = select(self, square, SHORT_CELLS[i], seconds=0.41)
+            sow(self, square, row, i, seconds=0.56)
+            self.play(FadeOut(frame), count.animate.set_value(i + 1),
+                      white_share.animate.set_value(RUNNING_WHITE[i]), run_time=0.43)
+
+        self.at("another short run")
+        self.play(FadeOut(note), FadeOut(bars), FadeOut(fills), run_time=1.16)
+        self.play(Indicate(square[1], color=TEAL, scale_factor=1), run_time=0.89)
         self.finish()
 
 
-class S04Predict(FilmScene):
+class S04Predict(SpokenScene):
     def construct(self):
-        grid, cells, selector, row = small_run_world()
-        self.add(grid, selector, row)
-        self.at("next slot")
-        self.play(row[-1].animate.scale(1.55), run_time=0.8)
-        force, same = choice_arrows()
-        self.at("force the next flower")
-        self.play(FadeIn(force[0]), GrowArrow(force[1]), run_time=0.9)
-        self.at("same chance map")
-        self.play(FadeIn(same[0]), GrowArrow(same[1]), run_time=0.9)
-        q = predict_question()
+        square, row, trays, rail, dot, force, same, question = predict_world()
+        self.add(square, trays[:-1], row[:-1], rail, dot)
+
+        self.at("the short row")
+        purples = [tray for i, tray in enumerate(trays[:-1]) if not OUTCOMES[i]]
+        self.play(LaggedStart(*(tray.animate.set_fill(PURPLE, opacity=0.71) for tray in purples),
+                              lag_ratio=0.24), run_time=1.55)
+        self.play(*(tray.animate.set_fill(GREY, opacity=0.43) for tray in purples), run_time=1.11)
+
+        self.at("the next slot")
+        self.play(FadeIn(trays[-1]), GrowFromCenter(row[-1]), run_time=1.33)
+
+        self.at("does the earlier run")
+        self.play(GrowArrow(force[0]), run_time=0.95)
+        self.play(FadeIn(force[1]), run_time=0.52)
+
+        self.at("or does the same")
+        route = [square.centers[i] + RIGHT * 0.72 + UP * 0.70 for i in (0, 1, 3, 2, 0)]
+        marker = Dot(route[0], radius=0.14, color=TEAL)
+        path = VMobject().set_points_as_corners(route)
+        self.play(FadeIn(marker), LaggedStart(*(Create(part) for part in same[0]), lag_ratio=0.6),
+                  run_time=1.20)
+        self.play(MoveAlongPath(marker, path, rate_func=linear), FadeIn(same[1]), run_time=1.50)
+        self.play(FadeOut(marker), run_time=0.52)
+
         self.at("make your prediction")
-        self.play(FadeIn(q, shift=UP * 0.1), run_time=0.8)
+        self.play(FadeIn(question.question), run_time=0.62)
+        self.play(FadeIn(question[0]), run_time=1.53)
         self.finish()
 
 
-class S05Pause(Scene):
+class S05Pause(PredictPause):
     def construct(self):
-        grid, cells, selector, row = small_run_world()
-        row[-1].scale(1.55)
-        force, same = choice_arrows()
-        q = predict_question()
-        self.add(stage_panel(), grid, selector, row, force, same, q)
-        self.wait(4.5)
+        # The script supplies 4.5 seconds. Hold the picture for that exact pause.
+        self.add(*predict_world())
+        self.wait(self.narration_s)
 
 
-class S06Reveal(FilmScene):
+class S06Reveal(SpokenScene):
     def construct(self):
-        grid, cells, selector, row = small_run_world()
-        row[-1].scale(1.55)
-        force, same = choice_arrows()
-        self.add(grid, selector, row, force, same)
-        self.at("same chance map applies")
-        self.play(FadeOut(force), Indicate(same, color=TEAL, scale_factor=1.08), run_time=0.9)
-        selector.clear_updaters()
-        self.at("next result")
-        self.play(selector.animate.move_to(cells[3]), run_time=1.0)
-        self.play(Transform(row[-1], flower_dot("white", 0.27).move_to(row[-1])), run_time=0.8)
-        separate = T("separate chance", 34, TEAL, weight=BOLD).move_to([2.7, 2.1, 0])
-        self.at("separate chance")
-        self.play(swap(same, separate), run_time=0.8)
-        old_rail = observed_rail(RUNNING_WHITE[7], y=-2.65)
-        new_rail = observed_rail(RUNNING_WHITE[8], y=-2.65)
-        self.at("nearer the prediction")
-        self.play(FadeIn(old_rail), run_time=0.5)
-        self.play(Transform(old_rail, new_rail), run_time=1.0)
-        self.at("farther away")
-        self.play(Indicate(old_rail, color=TEAL, scale_factor=1.02), run_time=0.8)
-        selector.add_updater(orbit_selector(cells, speed=1.2).updaters[0])
+        square, row, trays, rail, dot, force, same, question = predict_world()
+        white_share = ValueTracker(RUNNING_WHITE[SHORT_RUN - 1])
+        rail, dot = white_rail(white_share)
+        self.add(square, trays, row, rail, dot, force, same, question)
+        note = T("Separate chance", 37, TEAL, weight=BOLD).move_to([3.15, 2.39, 0])
+
+        self.at("the same chance map")
+        self.play(FadeOut(force), FadeOut(question), same[0].animate.set_stroke(width=8), run_time=0.80)
+        self.play(FadeOut(same), run_time=0.55)
+        frame = select(self, square, SHORT_CELLS[SHORT_RUN], via=(1, 0, 2), seconds=1.36)
+
+        self.at("the next result")
+        sow(self, square, row, SHORT_RUN, seconds=2.23)
+        self.play(FadeOut(frame), trays[-1].animate.set_fill(GREY, opacity=0.43)
+                  .stretch_to_fit_width(0.57).stretch_to_fit_height(0.78),
+                  row[SHORT_RUN].animate.scale(0.37 / 0.45, about_point=slot_position(SHORT_RUN)),
+                  white_share.animate.set_value(RUNNING_WHITE[SHORT_RUN]), run_time=0.85)
+
+        self.at("each offspring is")
+        bars = share_bar_frame()
+        self.play(FadeIn(note), FadeIn(bars), run_time=0.90)
+        fills = bar_fills(white_share, ValueTracker(SHORT_RUN + 1))
+        self.play(FadeIn(fills), run_time=0.95)
+
+        self.at("the group may move")
+        extra = VGroup(*(flower(OUTCOMES[i], slot_position(i), 0.32) for i in range(9, 12)))
+        for i in (0, 1):
+            self.play(GrowFromCenter(extra[i]), white_share.animate.set_value(RUNNING_WHITE[9 + i]),
+                      run_time=1.27)
+
+        self.at("before later results")
+        self.play(GrowFromCenter(extra[2]), white_share.animate.set_value(RUNNING_WHITE[11]),
+                  run_time=1.35)
         self.finish()
 
 
-class S07Larger(FilmScene):
+class S07Larger(SpokenScene):
     def construct(self):
-        p, target = running_plot()
-        title = T("computed example", 30, TEAL, weight=BOLD).move_to([-4.4, 3.55, 0])
-        n = ValueTracker(2)
-        curve = always_redraw(lambda: running_curve(p, max(2, int(n.get_value()))))
-        dot = always_redraw(lambda: Dot(p.pt(max(1, int(n.get_value())),
-                                             RUNNING_WHITE[max(1, int(n.get_value())) - 1]),
-                                        radius=0.12, color=WHITE, stroke_color=TEAL, stroke_width=3))
+        square = punnett_square()
+        row = flower_row(9, 9)
+        extra = VGroup(*(flower(OUTCOMES[i], slot_position(i), 0.32) for i in range(9, 12)))
+        count = ValueTracker(12)
+        white_share = ValueTracker(RUNNING_WHITE[11])
+        rail, dot = white_rail(white_share)
+        note = T("Separate chance", 37, TEAL, weight=BOLD).move_to([3.15, 2.39, 0])
+        trays = row_trays(9)
+        bars = share_bar_frame()
+        fills = bar_fills(white_share, count)
+        plot, field, target, title, computed = running_plot()
+        data_x = np.arange(1, len(OUTCOMES) + 1)
+        share = lambda n: np.interp(n, data_x, RUNNING_WHITE)
+        white_share.add_updater(lambda tracker: tracker.set_value(share(count.get_value())))
+        self.add(white_share, square, trays, row, extra, rail, dot, note, bars, fills)
+        full_curve = running_curve(plot)
+        curve = always_redraw(lambda: full_curve.copy().pointwise_become_partial(
+            full_curve, 0, (count.get_value() - 1) / (len(OUTCOMES) - 1)))
+        cursor = plot.dot(count.get_value, lambda: share(count.get_value()), color=CREAM, radius=0.13)
+        cursor.set_z_index(2)
+        stream = always_redraw(lambda: outcome_stream(count.get_value()))
+        self.at("now extend the computed")
+        self.play(FadeOut(note), FadeOut(rail), FadeOut(dot), run_time=0.85)
+        settled_stream = outcome_stream(count.get_value())
+        bloom_to_dot = [ReplacementTransform(bloom, marker)
+                        for bloom, marker in zip([*row, *extra], settled_stream)]
+        self.play(*bloom_to_dot, FadeOut(trays), run_time=1.45)
+        self.remove(*settled_stream)
+        self.add(stream)
 
-        def conveyor():
-            upto = max(1, int(n.get_value()))
-            start = max(0, upto - 18)
-            dots = VGroup(*[flower_dot("white" if OUTCOMES[i] else "purple", 0.12)
-                            for i in range(start, upto)])
-            dots.arrange(RIGHT, buff=0.13).move_to([0.4, 2.55, 0])
-            return dots
+        self.at("more flower slots")
+        self.play(count.animate.set_value(24), run_time=3.0, rate_func=linear)
+        fills.clear_updaters()
+        self.play(FadeOut(square), FadeOut(bars), FadeOut(fills), run_time=0.46)
+        self.remove(white_share)
+        self.play(FadeIn(field), Create(plot), Create(target), FadeIn(title), FadeIn(computed),
+                  run_time=0.66)
+        self.add(curve, cursor)
 
-        stream = always_redraw(conveyor)
+        self.at("the observed share")
+        self.play(count.animate.set_value(48), run_time=4.40, rate_func=linear)
 
-        def bars():
-            upto = max(1, int(n.get_value()))
-            white = int(OUTCOMES[:upto].sum())
-            purple = upto - white
-            total_h = 1.1
-            pb = Rectangle(width=0.34, height=max(0.02, total_h * purple / upto),
-                           fill_color=PURPLE, fill_opacity=0.8, stroke_color=PURPLE)
-            wb = Rectangle(width=0.34, height=max(0.02, total_h * white / upto),
-                           fill_color=WHITE, fill_opacity=0.8, stroke_color=WHITE)
-            VGroup(pb, wb).arrange(RIGHT, buff=0.12, aligned_edge=DOWN).move_to([5.5, 2.55, 0])
-            return VGroup(pb, wb)
+        self.at("with more separate outcomes")
+        self.play(count.animate.set_value(72), run_time=5.45, rate_func=linear)
 
-        live_bars = always_redraw(bars)
-        stream_scan = ratio_scanner(-3.4, 3.9, y=2.55, height=0.72)
-        self.add(stream_scan)
-        self.play(FadeIn(title), FadeIn(stream), FadeIn(live_bars), run_time=0.8)
-        self.at("bars rescale")
-        self.play(Create(p), FadeIn(target), run_time=1.1)
-        self.add(curve, dot)
-        self.at("still wiggles")
-        self.play(n.animate.set_value(22), run_time=4.0, rate_func=linear)
-        self.at("swings usually shrink")
-        self.play(n.animate.set_value(45), run_time=4.0, rate_func=linear)
-        self.at("less control")
-        self.play(n.animate.set_value(65), run_time=3.0, rate_func=linear)
-        self.at("approaches its target")
-        self.play(n.animate.set_value(80), run_time=5.0, rate_func=linear)
-        pulse(target[0], base=3, amp=1.0, speed=2.0)
+        self.at("the curve approaches")
+        self.play(count.animate.set_value(len(OUTCOMES)), run_time=4.05, rate_func=linear)
         self.finish()
 
 
-class S08Mendel(FilmScene):
+class S08Mendel(SpokenScene):
     def construct(self):
-        head, rows, dots = mendel_panel(left=-5.7, right=5.9)
-        scanner = ratio_scanner(-2.95, 5.7, y=-0.05, height=5.55)
-        self.add(scanner)
-        self.play(FadeIn(head[0]), run_time=0.7)
-        self.at("real pea plants")
-        self.play(Create(head[1]), Create(head[2]), FadeIn(head[3]), run_time=0.9)
-        self.at("several traits")
-        self.play(LaggedStart(*[FadeIn(row, shift=RIGHT * 0.1) for row in rows], lag_ratio=0.12),
-                  run_time=1.5)
-        self.at("place each")
-        self.play(LaggedStart(*[FadeIn(dot, scale=1.5) for dot in dots], lag_ratio=0.16),
-                  run_time=2.0)
-        self.at("gather near")
-        for group in (VGroup(*dots[:3]), VGroup(*dots[3:])):
-            self.play(Indicate(group, color=GOLD, scale_factor=1.04), run_time=0.8)
-        for i, dot in enumerate(dots):
-            bob(dot, amp=0.018, speed=1.5, seed=i)
+        plot, old_field, old_target, title, computed = running_plot()
+        old_curve = running_curve(plot)
+        stream = outcome_stream(len(OUTCOMES))
+        cursor = plot.dot(lambda: len(OUTCOMES), lambda: RUNNING_WHITE[-1], color=CREAM, radius=0.13)
+        cursor.clear_updaters()
+        cursor.set_z_index(2)
+        self.add(old_field, plot, old_target, old_curve, stream, cursor, title, computed)
+        field, axis, target, mark, heading, names, guides, dots, _ = mendel_panel()
+
+        self.at("mendel tested the pattern")
+        self.play(FadeOut(plot, shift=LEFT * 0.65), FadeOut(old_field, shift=LEFT * 0.65),
+                  FadeOut(old_curve, shift=LEFT * 0.65), FadeOut(stream, shift=LEFT * 0.65),
+                  FadeOut(cursor, shift=LEFT * 0.65), FadeOut(title), FadeOut(computed), run_time=1.18)
+        self.play(FadeIn(field), Create(axis), ReplacementTransform(old_target, target), run_time=1.28)
+        self.play(FadeIn(heading), FadeIn(mark), run_time=0.70)
+
+        self.at("he counted offspring")
+        self.play(LaggedStart(*(AnimationGroup(FadeIn(name), FadeIn(guide))
+                                for name, guide in zip(names, guides)), lag_ratio=0.31), run_time=4.5)
+
+        self.at("place each dominant")
+        entries = []
+        for dot in dots:
+            start = np.array([-2.53, dot.get_y(), 0])
+            length = dot.get_x() - start[0]
+            path = Rectangle(width=length, height=0.31, stroke_width=0,
+                             fill_color=CREAM, fill_opacity=0.76)
+            path.move_to(start + RIGHT * length / 2).set_z_index(-1)
+            entries.append(Succession(
+                AnimationGroup(GrowFromPoint(dot, start), GrowFromEdge(path, LEFT)),
+                FadeOut(path),
+            ))
+        self.play(LaggedStart(*entries[:4], lag_ratio=0.45), run_time=4.48)
+
+        self.at("the rows gather")
+        self.play(LaggedStart(*entries[4:], lag_ratio=0.50), run_time=3.55)
         self.finish()
 
 
-class S09Evidence(FilmScene):
+class S09Evidence(SpokenScene):
     def construct(self):
-        head, rows, dots = mendel_panel(left=-6.15, right=1.15)
-        panel = VGroup(head, rows, dots)
-        scanner = ratio_scanner(-3.45, 0.95, y=-0.05, height=5.55)
-        self.add(scanner, panel)
-        for i, dot in enumerate(dots):
-            bob(dot, amp=0.015, speed=1.4, seed=i)
-        brace = Brace(VGroup(*dots), RIGHT, color=GOLD)
-        spread = T("spread", 28, GOLD, weight=BOLD).next_to(brace, RIGHT, buff=0.12)
-        self.at("evidence to examine")
-        self.play(GrowFromCenter(brace), FadeIn(spread), run_time=0.8)
-        self.at("gather near it")
-        self.play(Indicate(VGroup(*dots), color=GOLD, scale_factor=1.03), run_time=1.0)
-        guide_title = T("read the evidence", 30, TEAL, weight=BOLD).move_to([4.25, 2.4, 0])
-        guide = VGroup()
-        for label in ("counts", "ratios", "group sizes"):
-            box = Square(side_length=0.42, stroke_color=TEAL, stroke_width=3)
-            text = T(label, 28, TEXT)
-            guide.add(VGroup(box, text).arrange(RIGHT, buff=0.2))
-        guide.arrange(DOWN, aligned_edge=LEFT, buff=0.48).move_to([4.25, 0.55, 0])
+        field, axis, target, mark, heading, names, guides, dots, span = mendel_panel()
+        self.add(field, axis, target, mark, heading, names, guides, dots)
+        lower_left = [span[0] - 0.19, -2.99, 0]
+        lower_right = [span[1] + 0.19, -2.99, 0]
+        spread = VGroup(Line(lower_left, lower_right, stroke_width=4, color=CREAM),
+                        Line(lower_left, np.array(lower_left) + UP * 0.15, stroke_width=4, color=CREAM),
+                        Line(lower_right, np.array(lower_right) + UP * 0.15, stroke_width=4, color=CREAM))
+        band = Rectangle(width=span[1] - span[0], height=4.83, stroke_width=0,
+                         fill_color=CREAM, fill_opacity=0.25)
+        band.move_to([(span[0] + span[1]) / 2, -0.38, 0]).set_z_index(-1)
+        glow = Rectangle(width=0.23, height=5.12, stroke_width=0,
+                         fill_color=GOLD, fill_opacity=0.84)
+        glow.move_to([target.get_x(), -0.38, 0]).set_z_index(-1)
+        ledger = reading_guide()
+        self.add(ledger)
+
+        self.at("that spread")
+        self.play(GrowFromCenter(band), Create(spread), run_time=2.28)
+
+        self.at("a prediction is useful")
+        self.play(FadeIn(glow), run_time=2.35)
+
+        self.at("even without an exact")
+        self.play(FadeOut(glow), run_time=1.82)
+
         self.at("no single row")
-        self.play(FadeOut(VGroup(brace, spread)), FadeIn(guide_title), run_time=0.7)
+        self.play(FadeOut(spread), FadeOut(band), run_time=2.65)
+
         self.at("compare counts")
-        self.play(FadeIn(guide[0], shift=RIGHT * 0.12), run_time=0.6)
+        self.play(ledger.reveal(0), run_time=0.80)
         self.at("ratios")
-        self.play(FadeIn(guide[1], shift=RIGHT * 0.12), run_time=0.6)
+        self.play(ledger.reveal(1), run_time=0.57)
         self.at("group sizes")
-        self.play(FadeIn(guide[2], shift=RIGHT * 0.12), run_time=0.6)
-        pulse(head[1], base=4, amp=1.0, speed=2.0)
+        self.play(ledger.reveal(2), run_time=0.83)
         self.finish()
 
 
-class S10Scope(FilmScene):
+class S10Scope(SpokenScene):
     def construct(self):
-        frame = RoundedRectangle(corner_radius=0.2, width=5.7, height=5.6,
-                                 stroke_color=BLUE, stroke_width=4).move_to([-3.2, 0.1, 0])
-        grid, cells = grid_at(cx=-3.25, cy=0.2, s=1.35)
-        selector = orbit_selector(cells, side=1.08, speed=1.2)
-        inside = T("one-gene model", 32, BLUE, weight=BOLD).move_to([-3.25, 3.48, 0])
-        self.play(Create(frame), FadeIn(grid), FadeIn(selector), run_time=1.0)
-        self.at("one gene model")
-        self.play(FadeIn(inside), run_time=0.6)
-        outside_title = T("outside this model", 30, GREY, weight=BOLD).move_to([3.45, 2.9, 0])
-        weather = VGroup(Circle(radius=0.3, color=GREY),
-                         *[Line(0.45 * d, 0.72 * d, color=GREY, stroke_width=4)
-                           for d in (UP, DOWN, LEFT, RIGHT, UR, UL, DR, DL)])
-        weather.move_to([2.0, 1.75, 0])
-        soil = VGroup(Rectangle(width=1.0, height=0.55, stroke_color=GREY, fill_color=GREY,
-                                fill_opacity=0.2), T("soil", 26, GREY)).arrange(DOWN, buff=0.08)
-        soil.move_to([3.55, 1.65, 0])
-        seed = flower_dot("white", 0.18)
-        lost = VGroup(seed, Line(seed.get_corner(UL) + UL * 0.12, seed.get_corner(DR) + DR * 0.12,
-                                 color=GREY, stroke_width=5), T("lost seed", 24, GREY)).arrange(DOWN, buff=0.08)
-        lost.move_to([5.1, 1.65, 0])
-        self.at("weather soil")
-        self.play(FadeIn(outside_title), FadeIn(weather), FadeIn(soil), run_time=0.9)
-        self.at("lost seeds")
-        self.play(FadeIn(lost), run_time=0.6)
+        field, axis, target, mark, heading, names, guides, dots, _ = mendel_panel()
+        ledger = reading_guide()
+        self.add(field, axis, target, mark, heading, names, guides, dots, *ledger.rows)
+        square = punnett_square()
+        one_gene = T("One-gene model", 31, TEAL, weight=BOLD).move_to([-3.51, -2.50, 0])
+        outside = T("Outside this model", 32, TEXT, weight=BOLD).move_to([2.98, 2.64, 0])
+        complex_traits = T("More complex inheritance", 28).move_to([3.0, 0.20, 0])
+        icons = scope_icons()
+        small_count, large_count = ValueTracker(4), ValueTracker(64)
+        small_rail, small_dot = schematic_rail(-1.55, "Small group", small_count)
+        large_rail, large_dot = schematic_rail(-2.45, "Large group", large_count)
+        schematic = scope_tag("Schematic", size=28, color=TEXT)
+        target_text = T("Target", 28, GOLD).move_to([4.76, -0.92, 0])
+
+        self.at("the square remains")
+        self.play(FadeOut(axis), FadeOut(target), FadeOut(mark), FadeOut(heading), FadeOut(names),
+                  FadeOut(guides), FadeOut(dots), FadeOut(VGroup(*ledger.rows)), run_time=0.80)
+        self.play(ReplacementTransform(field, square[0]), Create(square[1]),
+                  FadeIn(square[2]), FadeIn(square[3]), FadeIn(square[4]), run_time=1.32)
+        self.play(FadeIn(one_gene), FadeIn(outside), run_time=0.65)
+
+        self.at("whether soil")
+        self.play(LaggedStart(*(AnimationGroup(Create(icon), FadeIn(label), lag_ratio=0.40)
+                                for icon, label in icons), lag_ratio=0.51), run_time=2.15)
+        self.at("and more complex")
+        self.play(FadeIn(complex_traits), run_time=0.88)
+
         self.at("within its scope")
-        target = DashedLine([1.25, -0.35, 0], [5.85, -0.35, 0], color=GOLD,
-                            stroke_width=5, dash_length=0.15)
-        target_lab = T("target", 28, GOLD).next_to(target, UP, buff=0.12)
-        self.play(Create(target), FadeIn(target_lab), run_time=0.7)
-        small = Dot([2.0, -0.35, 0], radius=0.16, color=WHITE)
-        large = Dot([4.9, -0.35, 0], radius=0.16, color=WHITE)
-        labels = VGroup(T("small group", 26, TEXT).move_to([2.0, -1.45, 0]),
-                        T("large group", 26, TEXT).move_to([4.9, -1.45, 0]))
-        tags = VGroup(T("schematic", 24, GREY).next_to(labels[0], DOWN, buff=0.08),
-                      T("schematic", 24, GREY).next_to(labels[1], DOWN, buff=0.08))
-        self.at("larger groups")
-        self.play(FadeIn(VGroup(small, large, labels, tags)), run_time=0.7)
-        small_base, large_base = small.get_center().copy(), large.get_center().copy()
-        small._t = large._t = 0.0
-        small.add_updater(lambda m, dt: (setattr(m, "_t", m._t + dt),
-                                         m.move_to(small_base + UP * 0.72 * np.sin(2.3 * m._t)))[1])
-        large.add_updater(lambda m, dt: (setattr(m, "_t", m._t + dt),
-                                         m.move_to(large_base + UP * 0.2 * np.sin(2.0 * m._t)))[1])
-        pulse(target, base=5, amp=1.2, speed=2.0)
+        self.play(FadeIn(small_rail[0]), Create(small_rail[1]), FadeIn(small_rail[2]),
+                  FadeIn(target_text), FadeIn(schematic), run_time=1.27)
+        self.add(small_dot)
+        self.play(small_count.animate.set_value(8), run_time=3.20, rate_func=linear)
+
+        self.at("larger groups usually")
+        self.play(FadeIn(large_rail[0]), Create(large_rail[1]), FadeIn(large_rail[2]), run_time=1.10)
+        self.add(large_dot)
+        self.play(large_count.animate.set_value(96), small_count.animate.set_value(12),
+                  run_time=3.52, rate_func=linear)
         self.finish()
 
 

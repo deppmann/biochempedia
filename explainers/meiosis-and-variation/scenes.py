@@ -1,511 +1,694 @@
-"""Homologs First, Sister Chromatids Second.
+"""Meiosis and Variation, chapter one.
 
-COLOR MAP
-  GREEN  chromosome inherited from one parent
-  ORANGE chromosome inherited from the other parent
-  BLUE   cell boundary
-  YELLOW current action / centromere connection
-  TEXT   explanatory labels
-
-The chromosome and cell builders below are the single source for every carried
-picture.  Chromosomes are schematic rods only; no DNA or molecular structure is
-drawn.
+Color map: green and orange are chromosomes inherited from the two parents.
+Blue outlines and fills are cells. Yellow marks pairing, connections, or the
+separation in progress. The chromosomes are schematic rods throughout.
 """
 from bp_parts import *
+
 
 PARENT_A = GREEN
 PARENT_B = ORANGE
 CELL = BLUE
 ACTION = YELLOW
+LONG, SHORT = 2.64, 1.60
+CELL_CENTER = np.array([0.0, -0.05, 0.0])
+CELL_RADII = (4.20, 2.79)
+DAUGHTER_RADII = (2.44, 2.49)
+PRODUCT_RADII = (2.24, 1.24)
+DAUGHTER_X = 3.12
+PRODUCT_Y = 1.40
+PREDICT = "WHAT SEPARATES NEXT?"
+PREDICT_CELL_FILL = 0.14
+PREDICT_ROD_FILL = 0.62
 
 
 def pt(x, y):
     return np.array([x, y, 0.0])
 
 
-def rod(color, height, center=ORIGIN, width=0.34):
-    return RoundedRectangle(
-        corner_radius=0.15,
-        width=width,
-        height=height,
-        stroke_color=color,
-        stroke_width=4,
-        fill_color=color,
-        fill_opacity=0.58,
-    ).move_to(center)
-
-
-def copied_chromosome(color, height, center=ORIGIN, scale=1.0, connection=True):
-    """A copied chromosome: two sister rods joined at one yellow connection."""
-    a = rod(color, height * scale, width=0.26 * scale).rotate(0.43)
-    b = rod(color, height * scale, width=0.26 * scale).rotate(-0.43)
-    g = VGroup(a, b).move_to(center)
-    if connection:
-        c = Dot(g.get_center(), radius=0.11 * scale, color=ACTION)
-        g.add(c)
-        g.connection = c
-    return g
-
-
-def cell_outline(center=ORIGIN, rx=3.0, ry=2.65, stroke=4):
+def membrane(center, radii):
+    rx, ry = radii
     return Ellipse(
-        width=2 * rx,
-        height=2 * ry,
-        stroke_color=CELL,
-        stroke_width=stroke,
-        fill_color=CELL,
-        fill_opacity=0.15,
+        width=2 * rx, height=2 * ry, stroke_color=CELL, stroke_width=4,
+        fill_color=CELL, fill_opacity=0.28,
     ).move_to(center)
 
 
-def starting_cell(center=pt(0, -0.2), copied=False, brackets=False):
-    """The same two-pair diploid model used throughout scenes 1--4."""
-    cx, cy = center[:2]
-    boundary = cell_outline(center)
-    make = copied_chromosome if copied else rod
-    if copied:
-        chroms = VGroup(
-            make(PARENT_A, 2.25, pt(cx - 0.72, cy + 0.90), scale=1.0),
-            make(PARENT_B, 2.25, pt(cx + 0.72, cy + 0.90), scale=1.0),
-            make(PARENT_A, 1.25, pt(cx - 0.72, cy - 1.25), scale=1.0),
-            make(PARENT_B, 1.25, pt(cx + 0.72, cy - 1.25), scale=1.0),
-        )
-    else:
-        chroms = VGroup(
-            make(PARENT_A, 2.25, pt(cx - 0.72, cy + 0.90)),
-            make(PARENT_B, 2.25, pt(cx + 0.72, cy + 0.90)),
-            make(PARENT_A, 1.25, pt(cx - 0.72, cy - 1.25)),
-            make(PARENT_B, 1.25, pt(cx + 0.72, cy - 1.25)),
-        )
-    g = VGroup(boundary, chroms)
-    g.boundary, g.chroms = boundary, chroms
-    if brackets:
-        long_b = Brace(VGroup(chroms[0], chroms[1]), LEFT, color=ACTION)
-        short_b = Brace(VGroup(chroms[2], chroms[3]), LEFT, color=ACTION)
-        g.add(long_b, short_b)
-        g.brackets = VGroup(long_b, short_b)
-    return g
+def dividing_membrane(center, start, end, distance, fraction, vertical=False):
+    """Outline the joined lobes up to contact, then follow the two daughter membranes."""
+    rx, ry = interpolate(np.array(start), np.array(end), fraction)
+    d = distance * fraction
+    axis_radius = ry if vertical else rx
+    direction = UP if vertical else RIGHT
+    if d >= axis_radius:
+        return VGroup(*(membrane(center + sign * d * direction, (rx, ry)) for sign in (-1, 1)))
+
+    turn = np.arccos(-d / axis_radius)
+    t = np.linspace(-turn, turn, 49)
+    along = d + axis_radius * np.cos(t)
+    across = (rx if vertical else ry) * np.sin(t)
+    right = np.column_stack((along, across, np.zeros_like(t)))
+    points = np.concatenate((right, -right[1:]))
+    if vertical:
+        points = points[:, [1, 0, 2]]
+    outline = VMobject(stroke_color=CELL, stroke_width=4, fill_color=CELL, fill_opacity=0.28)
+    return outline.set_points_as_corners(points + center)
 
 
-def divided_cells(copied=True, pulse_connections=False):
-    """The carried state after division one: mixed homologs in two cells."""
-    cells = VGroup()
-    specs = [(-3.15, ((PARENT_A, PARENT_B),)), (3.15, ((PARENT_B, PARENT_A),))]
-    for x, mix_wrap in specs:
-        long_c, short_c = mix_wrap[0]
-        boundary = cell_outline(pt(x, -0.15), rx=2.35, ry=2.5)
-        if copied:
-            long_m = copied_chromosome(long_c, 2.25, pt(x - 0.48, 0.55), scale=0.92)
-            short_m = copied_chromosome(short_c, 1.35, pt(x + 0.62, -1.05), scale=0.92)
-        else:
-            long_m = rod(long_c, 2.05, pt(x - 0.48, 0.55), width=0.30)
-            short_m = rod(short_c, 1.20, pt(x + 0.62, -1.05), width=0.30)
-        one = VGroup(boundary, long_m, short_m)
-        one.boundary, one.long_m, one.short_m = boundary, long_m, short_m
-        if pulse_connections and copied:
-            pulse(long_m.connection, base=2.5, amp=2.0, speed=2.3)
-            pulse(short_m.connection, base=2.5, amp=2.0, speed=2.3)
-        cells.add(one)
-    return cells
+def rod(color, length, center, width=0.35, angle=0):
+    return RoundedRectangle(
+        corner_radius=width / 2, width=width, height=length,
+        stroke_color=color, stroke_width=3.5, fill_color=color, fill_opacity=0.83,
+    ).rotate(angle).move_to(center)
 
 
-def sway(m, amp=0.35, speed=2.4, seed=0.0):
-    """Rock a chromosome about its own centre (incremental, so it composes with a parent bob)."""
-    m._sw_t = seed
-
-    def u(mob, dt):
-        mob._sw_t += dt
-        mob.rotate(amp * speed * np.cos(speed * mob._sw_t) * dt, about_point=mob.get_center())
-    return m.add_updater(u)
+def copied(color, length, center, width=0.30):
+    sisters = VGroup(*(rod(color, length, center, width, angle) for angle in (0.43, -0.43)))
+    connection = Dot(center, radius=0.104, color=ACTION)
+    c = VGroup(sisters, connection)
+    c.sisters, c.connection = sisters, connection
+    return c
 
 
-def animate_held(cells):
-    """Ambient motion for the held predict picture: cells drift, chromosomes rock, outlines breathe."""
-    for i, c in enumerate(cells):
-        pulse(c.boundary, base=4.0, amp=1.0, speed=2.6)
-        bob(c, amp=0.30, speed=2.0, seed=0 if c.get_x() < 0 else 2)
-        sway(c.long_m, seed=i)
-        sway(c.short_m, amp=0.45, speed=2.9, seed=i + 1.3)
-    return cells
+def cell(boundary, chroms):
+    model = VGroup(boundary, chroms)
+    model.boundary, model.chroms = boundary, chroms
+    return model
+
+
+def starting_cell(is_copied=False, paired=False):
+    """Long green and orange above short orange and green."""
+    x = 0.74 if paired else 1.13
+    locations = (pt(-x, 0.91), pt(x, 0.91), pt(-x, -1.52), pt(x, -1.52))
+    colors = (PARENT_A, PARENT_B, PARENT_B, PARENT_A)
+    builder = copied if is_copied else rod
+    chroms = VGroup(*(builder(color, length, center) for color, length, center in
+                     zip(colors, (LONG, LONG, SHORT, SHORT), locations)))
+    return cell(membrane(CELL_CENTER, CELL_RADII), chroms)
+
+
+def pair_braces(model):
+    return VGroup(*(Brace(model.chroms[i:i + 2], LEFT, buff=0.27, color=ACTION) for i in (0, 2)))
+
+
+def diploid_marks(model):
+    brace = Brace(model.chroms, LEFT, buff=0.38, color=ACTION)
+    pairs = VGroup(*(focus_outline(model.chroms[i:i + 2], padding=0.15, opacity=0.24)
+                     for i in (0, 2))).set_z_index(0.1)
+    model.chroms.set_z_index(0.2)
+    return VGroup(brace, heading("DIPLOID", ACTION), pairs)
+
+
+def daughter_cells():
+    result = VGroup()
+    for x, colors in ((-DAUGHTER_X, (PARENT_A, PARENT_B)), (DAUGHTER_X, (PARENT_B, PARENT_A))):
+        center = pt(x, CELL_CENTER[1])
+        chroms = VGroup(copied(colors[0], 2.21, center + pt(-0.69, 0.08)),
+                        copied(colors[1], 1.39, center + pt(0.77, -0.21)))
+        result.add(cell(membrane(center, DAUGHTER_RADII), chroms))
+    return result
+
+
+def haploid_cell(center, colors, radii=PRODUCT_RADII, length_scale=1.0):
+    chroms = VGroup(rod(colors[0], 1.58 * length_scale, center + LEFT * 0.69),
+                    rod(colors[1], 1.00 * length_scale, center + RIGHT * 0.77))
+    return cell(membrane(center, radii), chroms)
 
 
 def four_cells():
-    """The carried state after division two."""
-    group = VGroup()
-    for x, y, lc, sc in [
-        (-2.75, 1.35, PARENT_A, PARENT_B), (2.75, 1.35, PARENT_A, PARENT_B),
-        (-2.75, -1.35, PARENT_B, PARENT_A), (2.75, -1.35, PARENT_B, PARENT_A),
-    ]:
-        boundary = cell_outline(pt(x, y), rx=1.02, ry=1.15, stroke=3.5)
-        long_m = rod(lc, 1.25, pt(x - 0.25, y), width=0.22)
-        short_m = rod(sc, 0.78, pt(x + 0.28, y), width=0.22)
-        one = VGroup(boundary, long_m, short_m)
-        one.boundary = boundary
-        group.add(one)
-    return group
+    """Each column contains the two products of the daughter cell above it in the lineage."""
+    return VGroup(*(haploid_cell(pt(x, CELL_CENTER[1] + sign * PRODUCT_Y), colors)
+                    for x, colors in ((-DAUGHTER_X, (PARENT_A, PARENT_B)),
+                                      (DAUGHTER_X, (PARENT_B, PARENT_A)))
+                    for sign in (1, -1)))
 
 
-def parent_key():
-    a = VGroup(Dot(color=PARENT_A, radius=0.09), T("one parent", 28, PARENT_A)).arrange(RIGHT, buff=0.14)
-    b = VGroup(Dot(color=PARENT_B, radius=0.09), T("other parent", 28, PARENT_B)).arrange(RIGHT, buff=0.14)
-    return VGroup(a, b).arrange(DOWN, aligned_edge=LEFT, buff=0.18)
+def heading(text, color=TEXT, size=35):
+    return T(text, size, color, weight=BOLD).move_to(pt(0, 3.32))
 
 
-class S01Hook(SpokenScene):
+def question():
+    card = question_card(PREDICT, y=-3.26, color=ACTION, size=35).move_to(pt(0, -3.26))
+    backing = boxed_label(PREDICT, color=ACTION, size=35, pad=0.22, fill_opacity=0.24).box
+    backing.move_to(card)
+    return VGroup(backing, card)
+
+
+def predict_cells():
+    daughters = daughter_cells()
+    for d in daughters:
+        d.boundary.set_fill(opacity=PREDICT_CELL_FILL)
+        for c in d.chroms:
+            c.sisters.set_fill(opacity=PREDICT_ROD_FILL)
+    return daughters
+
+
+def connection_rings(cells):
+    return VGroup(*(Circle(radius=0.41, stroke_color=ACTION, stroke_width=5,
+                            fill_color=ACTION, fill_opacity=0.34).move_to(c.connection)
+                    for daughter in cells for c in daughter.chroms))
+
+
+def focus_outline(mob, padding=0.16, opacity=0.25):
+    return SurroundingRectangle(mob, color=ACTION, buff=padding, corner_radius=0.18,
+                                stroke_width=3.2, fill_color=ACTION, fill_opacity=opacity)
+
+
+def emphasize(mob, color, run_time=1.5, scale_factor=1.035):
+    """A brief highlight on the specific structure being discussed."""
+    return Indicate(mob, color=color, scale_factor=scale_factor, run_time=run_time)
+
+
+class S01Hook(SpokenScene, TitleCard):
+    TITLE = "Homologs First, Sister Chromatids Second"
+    LESSON = "Meiosis and Variation"
+
     def construct(self):
-        world = starting_cell(brackets=False)
-        pulse(world.boundary, base=4.0, amp=0.7, speed=1.4)
-        self.play(FadeIn(world.boundary), run_time=0.7)
-        self.play(LaggedStart(*[FadeIn(c, shift=UP * 0.12) for c in world.chroms], lag_ratio=0.12), run_time=1.2)
-        self.at("losing any chromosome type")
-        q = T("How can a cell halve its sets?", 34, ACTION, weight=BOLD).move_to(pt(0, 3.28))
-        self.play(FadeIn(q, shift=DOWN * 0.12), run_time=0.55)
+        model = starting_cell()
+        brackets = pair_braces(model)
+        self.add(model)
+        hook = question_card("Half the sets. Keep every type?", size=32, y=-3.28, color=ACTION)
+        hook.move_to(pt(0, -3.28))
+        self.at("How can a cell")
+        self.play(Create(brackets[0]), FadeIn(hook), run_time=1.1)
+        self.at("without losing any")
+        self.play(Create(brackets[1]), run_time=1.15)
         self.at("Watch this cell")
-        self.play(Rotate(world.chroms, angle=0.10), run_time=1.2, rate_func=there_and_back)
+        title = fit_text(self.TITLE, size=37, min_size=32, max_w=11.8, font=TITLE_FONT)
+        title.move_to(pt(0, 3.29))
+        self.play(FadeOut(hook), FadeIn(title), run_time=0.65)
         self.at("a large pair")
-        long_b = Brace(VGroup(world.chroms[0], world.chroms[1]), LEFT, color=ACTION)
-        self.play(GrowFromCenter(long_b), run_time=0.55)
-        self.at("a small pair")
-        short_b = Brace(VGroup(world.chroms[2], world.chroms[3]), LEFT, color=ACTION)
-        self.play(GrowFromCenter(short_b), run_time=0.55)
-        self.at("Green chromosomes")
-        key = parent_key().move_to(pt(4.75, 1.0))
-        self.play(FadeIn(key[0], shift=LEFT * 0.15), Indicate(VGroup(world.chroms[0], world.chroms[2]), color=PARENT_A), run_time=0.8)
-        self.at("Orange chromosomes")
-        self.play(FadeIn(key[1], shift=LEFT * 0.15), Indicate(VGroup(world.chroms[1], world.chroms[3]), color=PARENT_B), run_time=0.8)
-        self.at("Every pair")
-        title = T("Homologs First, Sister Chromatids Second", 28, TEXT, font=TITLE_FONT).move_to(pt(0, 3.28))
-        self.play(swap(q, title), Indicate(VGroup(long_b, short_b), color=ACTION), run_time=0.9)
+        long_focus = focus_outline(model.chroms[:2])
+        short_focus = focus_outline(model.chroms[2:])
+        self.bring_to_front(model.chroms)
+        long_focus.set_z_index(-0.1)
+        short_focus.set_z_index(-0.1)
+        self.play(FadeIn(long_focus), run_time=0.64)
+        self.at("and a small pair")
+        self.play(FadeOut(long_focus), FadeIn(short_focus), run_time=0.82)
+        self.at("Green chromosomes came")
+        green_label = T("From one\nparent", 31, PARENT_A, line_spacing=0.8).move_to(pt(-5.52, 0))
+        self.play(FadeOut(short_focus), FadeIn(green_label),
+                  *(model.chroms[i].animate.set_fill(opacity=0.30).set_stroke(opacity=0.54) for i in (1, 2)),
+                  run_time=1.15)
+        self.at("Orange chromosomes came")
+        orange_label = T("Other\nparent", 31, PARENT_B, line_spacing=0.8).move_to(pt(5.45, 0))
+        self.play(FadeOut(green_label), FadeIn(orange_label),
+                  *(model.chroms[i].animate.set_fill(opacity=0.30).set_stroke(opacity=0.54) for i in (0, 3)),
+                  *(model.chroms[i].animate.set_fill(opacity=0.83).set_stroke(opacity=1) for i in (1, 2)),
+                  run_time=1.20)
+        self.at("Every pair carries")
+        self.play(FadeOut(orange_label), FadeOut(title),
+                  *(model.chroms[i].animate.set_fill(opacity=0.83).set_stroke(opacity=1) for i in (0, 3)),
+                  brackets[0].animate.set_color(TEXT), brackets[1].animate.set_color(TEXT), run_time=1.10)
         self.finish()
 
 
 class S02Homologs(SpokenScene):
     def construct(self):
-        world = starting_cell(brackets=True)
-        pulse(world.boundary, base=4.0, amp=0.7, speed=1.4)
-        self.add(world)
-        long_pair = VGroup(world.chroms[0], world.chroms[1])
-        others = VGroup(world.chroms[2], world.chroms[3], world.brackets)
-        self.at("partners in each pair")
-        self.play(FadeOut(others), long_pair.animate.scale(1.35).move_to(pt(0, 0)), run_time=1.0)
+        model = starting_cell()
+        brackets = pair_braces(model).set_color(TEXT)
+        self.add(model, brackets)
+        focus = VGroup(rod(PARENT_A, 4.93, pt(-1.97, -0.02), width=0.91),
+                       rod(PARENT_B, 4.93, pt(1.97, -0.02), width=0.91))
+        self.at("The partners in")
+        self.play(Transform(model.chroms[0], focus[0]), Transform(model.chroms[1], focus[1]),
+                  FadeOut(model.boundary), FadeOut(model.chroms[2]), FadeOut(model.chroms[3]), FadeOut(brackets),
+                  run_time=1.65)
+        title = heading("Homologous chromosomes", size=36)
         self.at("homologous chromosomes")
-        hom = T("HOMOLOGOUS CHROMOSOMES", 32, ACTION, weight=BOLD).move_to(pt(0, 3.15))
-        self.play(FadeIn(hom, shift=DOWN * 0.12), run_time=0.5)
-        self.at("genes in matching positions")
+        self.play(FadeIn(title), run_time=0.55)
+
         bands = VGroup()
-        for y in (-0.75, 0.0, 0.78):
-            pair = VGroup()
-            for c in long_pair:
-                band = Rectangle(width=0.58, height=0.17, stroke_width=0, fill_color=TEXT, fill_opacity=0.92).move_to(pt(c.get_x(), y))
-                pair.add(band)
-            bands.add(pair)
-        self.play(LaggedStart(*[FadeIn(b, shift=LEFT * 0.15) for b in bands], lag_ratio=0.18), run_time=1.1)
-        scan = Line(pt(-1.75, -0.75), pt(1.75, -0.75), color=ACTION, stroke_width=5).set_opacity(0.65)
-        bob(scan, amp=0.55, speed=0.85)
-        self.add(scan)
-        self.at("alleles may differ")
-        A = T("A", 30, BG, weight=BOLD).move_to(bands[1][0])
-        a = T("a", 30, BG, weight=BOLD).move_to(bands[1][1])
-        A.layout_ok = a.layout_ok = True
-        self.play(FadeIn(A), FadeIn(a), run_time=0.6)
-        # The zoomed pair keeps drifting gently (script visual note); each piece on screen gets the same
-        # bob so rods, bands and allele letters move as one (a new VGroup would not be in the scene).
-        drift = [world.chroms[0], world.chroms[1], *bands, A, a]
-        for m in drift:
-            bob(m, amp=0.09, speed=1.3)
-        self.at("An allele")
-        allele = T("allele = a version of a gene", 30, TEXT).move_to(pt(0, -3.32))
-        self.play(FadeIn(allele, shift=UP * 0.12), run_time=0.6)
-        self.at("Matching does not mean identical")
-        self.play(Indicate(A, color=ACTION), Indicate(a, color=ACTION), run_time=0.9)
-        self.at("starting cell is diploid")
-        pulled = starting_cell(brackets=False)
-        dip = T("DIPLOID · both members of every pair", 30, ACTION).move_to(pt(0, 3.15))
-        scan.clear_updaters()
-        for m in drift:
-            m.clear_updaters()
-        self.play(FadeOut(VGroup(bands, A, a, allele, scan)), ReplacementTransform(VGroup(world.boundary, long_pair), pulled), swap(hom, dip), run_time=1.15)
-        pulse(pulled.boundary, base=4.0, amp=0.7, speed=1.4)
+        guides = VGroup()
+        strips = VGroup()
+        for y in (1.33, 0.22, -1.12):
+            bands.add(VGroup(*(RoundedRectangle(
+                width=0.88, height=0.22, corner_radius=0.05, stroke_width=0,
+                fill_opacity=1, fill_color=TEXT,
+            ).move_to(pt(x, y)) for x in (-1.97, 1.97))))
+            guides.add(DashedLine(pt(-1.47, y), pt(1.47, y), dash_length=0.12,
+                                  stroke_width=3, color=BLUE))
+            strips.add(RoundedRectangle(width=3.10, height=0.43, corner_radius=0.09,
+                                        stroke_width=0, fill_color=BLUE, fill_opacity=0.34).move_to(pt(0, y)))
+        self.at("They carry genes")
+        self.play(LaggedStart(*(AnimationGroup(*(GrowFromCenter(mark) for mark in b), FadeIn(strip), Create(g))
+                                for b, strip, g in zip(bands, strips, guides)),
+                              lag_ratio=0.50), run_time=2.18)
+        self.at("but their alleles")
+        alleles = VGroup(T("A", 54, PARENT_A, weight=BOLD).move_to(pt(-3.26, 0.22)),
+                         T("a", 54, PARENT_B, weight=BOLD).move_to(pt(3.26, 0.22)))
+        self.play(LaggedStart(*(FadeIn(a) for a in alleles), lag_ratio=0.45),
+                  FadeOut(VGroup(strips[0], strips[2], guides[0], guides[2])),
+                  strips[1].animate.set_fill(ACTION, opacity=0.40), run_time=1.35)
+        self.at("An allele is")
+        version = caption("Allele = version of a gene", size=33, y=-3.12).move_to(pt(0, -3.12))
+        variants = VGroup(*(
+            boxed_label(letter, color=color, size=54, box=(1.24, 1.20), pad=0.18, fill_opacity=0.36).box
+            .move_to(label).set_z_index(-0.1)
+            for letter, color, label in zip(("A", "a"), (PARENT_A, PARENT_B), alleles)
+        ))
+        self.play(FadeIn(version), *(FadeIn(mark, scale=0.78) for mark in variants),
+                  guides[1].animate.set_color(ACTION), run_time=1.15)
+        self.at("Matching does not")
+        self.play(FadeOut(VGroup(version, strips[1], guides[1], variants)),
+                  *(bands[i].animate.set_opacity(0.25) for i in (0, 2)), run_time=1.0)
+        self.at("carry different instructions")
+        backgrounds = VGroup(*(
+            RoundedRectangle(width=2.65, height=5.22, corner_radius=0.24, stroke_width=0,
+                             fill_color=color, fill_opacity=0.25).move_to(pt(sign * 2.53, -0.02))
+            for sign, color in ((-1, PARENT_A), (1, PARENT_B))
+        )).set_z_index(-1)
+        self.play(LaggedStart(*(FadeIn(panel) for panel in backgrounds), lag_ratio=0.62), run_time=1.85)
+        self.at("The starting cell", lead=0.55)
+        orig = starting_cell()
+        self.play(FadeOut(VGroup(title, bands, alleles, backgrounds)), run_time=0.32)
+        self.play(Transform(model.chroms[0], orig.chroms[0]), Transform(model.chroms[1], orig.chroms[1]),
+                  FadeIn(orig.boundary), FadeIn(orig.chroms[2]), FadeIn(orig.chroms[3]), run_time=0.91)
+        self.remove(model.chroms[0], model.chroms[1], orig.boundary, orig.chroms[2], orig.chroms[3])
+        self.add(orig)
+        self.at("cell is diploid", lead=0)
+        marks = diploid_marks(orig)
+        self.play(Create(marks[0]), FadeIn(marks[1]), run_time=1.15)
+        self.at("has both members")
+        self.play(LaggedStart(*(FadeIn(pair) for pair in marks[2]), lag_ratio=0.65), run_time=1.6)
         self.finish()
 
 
 class S03Copy(SpokenScene):
     def construct(self):
-        world = starting_cell()
-        pulse(world.boundary, base=4.0, amp=0.7, speed=1.4)
-        self.add(world)
+        model = starting_cell()
+        marks = diploid_marks(model)
+        self.add(model, marks)
+        targets = starting_cell(is_copied=True)
+        targets.chroms.set_z_index(0.2)
+        for c in targets.chroms:
+            c.connection.set_z_index(0.3)
+        copy_factor = ValueTracker(1)
+        chromosome_count = ValueTracker(len(model.chroms))
+        self.at("Before meiosis")
+        self.play(FadeOut(marks), run_time=0.75)
         self.at("each chromosome copies")
-        copied = starting_cell(copied=True)
-        sweep = Rectangle(width=0.35, height=5.2, stroke_width=0, fill_color=ACTION, fill_opacity=0.28).move_to(pt(-2.25, -0.2))
-        self.add(sweep)
-        self.play(
-            *[ReplacementTransform(world.chroms[i], copied.chroms[i]) for i in range(4)],
-            sweep.animate.shift(RIGHT * 4.5),
-            run_time=1.6,
-        )
-        self.remove(sweep)
-        self.at("Each rod becomes")
-        sisters = T("JOINED SISTER CHROMATIDS", 30, ACTION).move_to(pt(0, 3.18))
-        self.play(FadeIn(sisters, shift=DOWN * 0.12), Indicate(copied.chroms[0], color=ACTION), run_time=0.8)
-        self.at("DNA amount doubled")
-        amount = ValueTracker(1)
-        read = Readout(
-            [("chromosomes", lambda: 4, "{:.0f}", TEXT), ("DNA amount", lambda: amount.get_value(), "×{:.0f}", ACTION)],
-            at=pt(4.5, -1.9), widest=[4, 2], size=28, title="copying",
-        )
-        self.play(FadeIn(read), amount.animate.set_value(2), copied.animate.shift(LEFT * 1.35), world.boundary.animate.shift(LEFT * 1.35), run_time=1.2)
-        bob(copied, amp=0.14, speed=1.0)
-        self.at("chromosome count did not")
-        self.play(Indicate(read, color=ACTION), run_time=0.7)
+        new_rods = VGroup(*(r.copy() for r in model.chroms))
+        self.add(new_rods)
+        copy_order = (0, 2, 1, 3)
+        self.play(LaggedStart(*(
+            AnimationGroup(new_rods[i].animate.shift(RIGHT * 0.33),
+                           model.chroms[i].animate.shift(LEFT * 0.14),
+                           Flash(model.chroms[i].get_center(), color=ACTION, line_length=0.12,
+                                 flash_radius=0.29, num_lines=6, time_width=0.7))
+            for i in copy_order), lag_ratio=0.38),
+            copy_factor.animate.set_value(2), run_time=2.78)
+        self.at("Each rod becomes", lead=0.30)
+        self.play(LaggedStart(*(
+            AnimationGroup(Transform(old, dest.sisters[0]), Transform(new, dest.sisters[1]),
+                           FadeIn(dest.connection, scale=0.65))
+            for old, new, dest in zip(model.chroms, new_rods, targets.chroms)
+        ), lag_ratio=0.24), run_time=2.48)
+        model.remove(model.chroms)
+        self.remove(new_rods, *(c.connection for c in targets.chroms))
+        self.add(targets.chroms)
+
+        self.at("The DNA amount")
+        dna = counter("DNA doubled  ·  {:.0f}×", copy_factor, at=pt(0, 3.29), size=30, color=ACTION, mono=False)
+        count = counter("Chromosomes unchanged  ·  {:.0f}", chromosome_count, at=pt(0, -3.33),
+                        size=29, mono=False)
+        second_copies = [c.sisters[1] for c in targets.chroms]
+        self.play(FadeIn(dna), *(r.animate.set_stroke(ACTION, width=9) for r in second_copies),
+                  run_time=1.08)
+        self.at("but the chromosome count")
+        all_marks = VGroup(*(focus_outline(c, padding=0.11, opacity=0.24) for c in targets.chroms))
+        all_marks.set_z_index(0.1)
+        self.play(FadeIn(count), FadeIn(all_marks),
+                  *(r.animate.set_stroke(r.get_fill_color(), width=3.5) for r in second_copies), run_time=1.25)
         self.at("An X shape")
-        xlab = T("one copied chromosome", 28, TEXT).move_to(pt(4.5, 0.45))
-        arrow = Arrow(xlab.get_left(), copied.chroms[1].get_right(), buff=0.15, color=ACTION, stroke_width=4)
-        self.play(FadeIn(xlab), GrowArrow(arrow), run_time=0.7)
-        self.at("Count join sister")
-        one = T("count as 1", 30, ACTION, weight=BOLD).move_to(pt(4.5, 0.45))
-        self.play(FadeOut(VGroup(xlab, arrow)), FadeIn(one), Indicate(copied.chroms[1].connection, color=ACTION, scale_factor=1.8), run_time=0.8)
-        self.at("connection separates")
-        self.play(Flash(copied.chroms[1].connection, color=ACTION, flash_radius=0.45), run_time=0.7)
+        example = targets.chroms[0]
+        single = all_marks[0]
+        one_x = heading("One X = one chromosome", ACTION, 32)
+        dna.clear_updaters()
+        count.clear_updaters()
+        self.play(swap(dna, one_x, run_time=0.95), FadeOut(all_marks[1:]), FadeOut(count), run_time=1.05)
+        self.at("not a homologous")
+        two = Brace(targets.chroms[:2], UP, color=ACTION, buff=0.11)
+        pair_label = heading("Homologous pair = 2 chromosomes", ACTION, 32)
+        self.play(swap(one_x, pair_label, run_time=0.85), FadeOut(single), FadeIn(two), run_time=0.85)
+        self.at("Count join -sister")
+        recount = VGroup(*(focus_outline(c, padding=0.11, opacity=0.24) for c in targets.chroms))
+        recount.set_z_index(0.1)
+        self.play(swap(pair_label, one_x, run_time=0.85), FadeOut(two), run_time=0.85)
+        self.play(LaggedStart(*(FadeIn(m) for m in recount), lag_ratio=0.52),
+                  run_time=1.50)
+        self.at("their connection separates", lead=0.38)
+        self.play(FadeOut(one_x), FadeOut(recount),
+                  emphasize(example.connection, ACTION, 1.12, 1.75), run_time=1.15)
         self.finish()
 
 
 class S04FirstDivision(SpokenScene):
     def construct(self):
-        world = starting_cell(copied=True)
-        pulse(world.boundary, base=4.0, amp=0.7, speed=1.4)
-        self.add(world)
-        self.at("homologous chromosomes meet")
-        self.play(world.chroms.animate.arrange_in_grid(rows=2, cols=2, buff=(0.38, 0.28)).move_to(pt(0, -0.1)), run_time=1.0)
-        self.at("first division")
-        arrows = VGroup(
-            Arrow(pt(-0.5, 0.7), pt(-2.35, 0.7), color=ACTION, buff=0.05),
-            Arrow(pt(0.5, 0.7), pt(2.35, 0.7), color=ACTION, buff=0.05),
-            Arrow(pt(-0.5, -0.85), pt(-2.35, -0.85), color=ACTION, buff=0.05),
-            Arrow(pt(0.5, -0.85), pt(2.35, -0.85), color=ACTION, buff=0.05),
-        )
-        self.play(LaggedStart(*[GrowArrow(a) for a in arrows], lag_ratio=0.12), run_time=0.85)
-        self.at("each homolog moves away")
-        target = divided_cells(copied=True)
-        self.play(
-            FadeOut(arrows),
-            ReplacementTransform(world.boundary, VGroup(target[0].boundary, target[1].boundary)),
-            ReplacementTransform(world.chroms[0], target[0].long_m),
-            ReplacementTransform(world.chroms[3], target[0].short_m),
-            ReplacementTransform(world.chroms[1], target[1].long_m),
-            ReplacementTransform(world.chroms[2], target[1].short_m),
-            run_time=1.8,
-        )
-        moving_left = VGroup(target[0].long_m, target[0].short_m)
-        moving_right = VGroup(target[1].long_m, target[1].short_m)
-        bob(moving_left, amp=0.34, speed=0.9, seed=0)
-        bob(moving_right, amp=0.34, speed=0.9, seed=2)
-        self.add(moving_left, moving_right)
-        self.at("green long chromosome")
-        self.play(Indicate(target[0].long_m, color=PARENT_A), Indicate(target[0].short_m, color=PARENT_B), run_time=0.9)
-        self.at("other homologs")
-        self.play(Indicate(target[1].long_m, color=PARENT_B), Indicate(target[1].short_m, color=PARENT_A), run_time=0.9)
+        model = starting_cell(is_copied=True)
+        first_alignment = starting_cell(is_copied=True, paired=True)
+        # Relax the alignment as the partners come together, leaving a gap between the two Xs.
+        self.add(model)
+        self.at("Now the homologous")
+        self.play(Transform(model.chroms, first_alignment.chroms), run_time=2.15)
+        title = heading("First division")
+        arrows = VGroup(*(Arrow(pt(sign * 1.54, -0.32), pt(sign * 3.69, -0.32),
+                                buff=0, color=ACTION, stroke_width=5) for sign in (-1, 1)))
+        self.at("In the first division")
+        self.play(FadeIn(title), *(GrowArrow(a) for a in arrows), run_time=1.05)
+
+        progress = ValueTracker(0)
+        skin = always_redraw(lambda: dividing_membrane(CELL_CENTER, CELL_RADII, DAUGHTER_RADII,
+                                                       DAUGHTER_X, progress.get_value()))
+        self.remove(model.boundary)
+        self.add(skin)
+        self.bring_to_front(model.chroms)
+        daughters = daughter_cells()
+        left = (model.chroms[0], model.chroms[2])
+        right = (model.chroms[1], model.chroms[3])
+        self.at("each homolog moves")
+        self.play(FadeOut(arrows), *(c.animate.shift(LEFT * 0.58) for c in left),
+                  *(c.animate.shift(RIGHT * 0.58) for c in right),
+                  progress.animate.set_value(0.32), run_time=2.85)
+        self.at("The green long")
+        first_stop = [c.copy().shift(RIGHT * 0.20) for c in daughters[0].chroms]
+        self.play(*(Transform(c, t) for c, t in zip(left, first_stop)),
+                  progress.animate.set_value(0.65), run_time=3.18)
+        self.at("The other homologs", lead=0.38)
+        self.play(*(Transform(c, t) for c, t in zip(right, daughters[1].chroms)),
+                  *(Transform(c, t) for c, t in zip(left, daughters[0].chroms)),
+                  progress.animate.set_value(1), FadeOut(title), run_time=3.03)
+        self.remove(skin, model.chroms)
+        self.add(daughters)
         self.finish()
 
 
 class S05Predict(SpokenScene):
     def construct(self):
-        cells = divided_cells(copied=True, pulse_connections=True)
-        animate_held(cells)
-        self.add(cells)
-        self.at("member of every homologous pair")
-        self.play(*[Indicate(VGroup(c.long_m, c.short_m), color=ACTION) for c in cells], run_time=0.9)
-        self.at("still made of joined sisters")
-        conns = VGroup(*[m.connection for c in cells for m in (c.long_m, c.short_m)])
-        self.play(Indicate(conns, color=ACTION, scale_factor=1.5), run_time=0.8)
+        daughters = daughter_cells()
+        self.add(daughters)
+        self.at("Each new cell")
+        self.play(daughters[0].boundary.animate.set_fill(opacity=0.52), run_time=0.76)
+        self.at("a member of every")
+        self.play(daughters[0].boundary.animate.set_fill(opacity=0.28),
+                  daughters[1].boundary.animate.set_fill(opacity=0.52), run_time=1.1)
+        self.at("still made of joined")
+        self.play(daughters[1].boundary.animate.set_fill(opacity=0.28),
+                  *(emphasize(c.connection, ACTION, 1.65, 2.3) for d in daughters for c in d.chroms),
+                  run_time=1.65)
         self.at("What must separate")
-        q = question_card("WHAT SEPARATES NEXT?", y=-3.35, size=34, max_w=9.8)
-        self.play(FadeIn(q.question, shift=UP * 0.15), run_time=0.6)
-        self.at("Follow the yellow connection")
-        self.play(LaggedStart(*[Flash(d, color=ACTION, flash_radius=0.34) for d in conns], lag_ratio=0.14), run_time=1.0)
+        self.play(FadeIn(question()), run_time=1.0)
+        self.at("Follow the yellow")
+        rings = connection_rings(daughters)
+        self.play(LaggedStart(*(GrowFromCenter(r) for r in rings), lag_ratio=0.36), run_time=2.0)
+        self.at("in each X shape", lead=-0.62)
+        self.play(*(d.boundary.animate.set_fill(opacity=PREDICT_CELL_FILL) for d in daughters),
+                  *(c.sisters.animate.set_fill(opacity=PREDICT_ROD_FILL) for d in daughters for c in d.chroms),
+                  run_time=1.36, rate_func=linear)
         self.finish()
 
 
-class S06Pause(PredictPause):
-    QUESTION = "WHAT SEPARATES NEXT?"
-    SECONDS = 4.5
-    CARD = {"y": -3.35, "size": 34, "max_w": 9.8}
-    RING_AT = (6.0, -3.25, 0)
-
-    def backdrop(self):
-        cells = divided_cells(copied=True, pulse_connections=True)
-        animate_held(cells)
-        return cells
+class S06Pause(Scene):
+    def construct(self):
+        self.camera.background_color = BG
+        daughters = predict_cells()
+        self.add(daughters, connection_rings(daughters), question())
+        self.wait(4.5)
 
 
 class S07SecondDivision(SpokenScene):
     def construct(self):
-        cells = divided_cells(copied=True, pulse_connections=True)
-        for c in cells:
-            bob(c, amp=0.34, speed=0.9, seed=0 if c.get_x() < 0 else 2)
-        self.add(cells)
-        self.at("sister chromatids separate")
-        for c in cells:
-            self.play(Flash(c.long_m.connection, color=ACTION), Flash(c.short_m.connection, color=ACTION), run_time=0.35)
-        self.at("No DNA copying")
-        no_copy = T("NO COPYING BETWEEN DIVISIONS", 30, ACTION, weight=BOLD).move_to(pt(0, 3.25))
-        self.play(FadeIn(no_copy, shift=DOWN * 0.12), run_time=0.55)
-        self.at("Each cell divides again")
-        for c in cells:
-            c.clear_updaters()
+        daughters = predict_cells()
+        rings = connection_rings(daughters)
+        card = question()
+        self.add(daughters, rings, card)
+        self.at("The sister chromatids")
+        title = heading("Second division")
         finished = four_cells()
-        self.play(ReplacementTransform(cells, finished), run_time=2.0)
-        for c in finished:
-            pulse(c.boundary, base=3.5, amp=0.55, speed=1.5)
-            bob(c, amp=0.10, speed=0.9, seed=1 if c.get_x() < 0 else 3)
-        self.at("joined copies pull apart")
-        self.play(*[Indicate(VGroup(c[1], c[2]), color=ACTION) for c in finished], run_time=0.9)
-        self.at("finished cells hold")
-        label = T("one chromosome from every original pair", 30, TEXT).move_to(pt(0, 3.25))
-        self.play(swap(no_copy, label), run_time=0.8)
+        paths = [(sister, finished[2 * i + k].chroms[j])
+                 for i, d in enumerate(daughters) for j, c in enumerate(d.chroms)
+                 for k, sister in enumerate(reversed(c.sisters))]
+        connections = VGroup(*(c.connection for d in daughters for c in d.chroms))
+        offsets = (pt(-0.27, 0.50), pt(0.27, -0.39))
+        self.play(FadeOut(card), *(d.boundary.animate.set_fill(opacity=0.28) for d in daughters),
+                  run_time=0.27, rate_func=linear)
+        self.play(FadeOut(rings), FadeIn(title), FadeOut(connections), *(
+            Transform(s, t.copy().stretch_to_fit_height(s.height + 0.10).move_to(s.get_center() + offsets[i % 2]))
+            for i, (s, t) in enumerate(paths)
+        ), run_time=2.28)
+
+        self.at("No DNA copying")
+        no_copy = caption("No DNA copied between divisions", size=31, y=-3.26).move_to(pt(0, -3.26))
+        self.play(FadeIn(no_copy), run_time=0.68)
+        self.at("happens between the divisions")
+        self.play(LaggedStart(*(
+            emphasize(s, s.get_fill_color(), 0.8, 1.12) for s, _ in paths
+        ), lag_ratio=0.19), run_time=1.55)
+
+        progress = ValueTracker(0)
+        skins = VGroup(*(always_redraw(lambda x=x: dividing_membrane(
+            pt(x, CELL_CENTER[1]), DAUGHTER_RADII, PRODUCT_RADII, PRODUCT_Y, progress.get_value(), vertical=True
+        )) for x in (-DAUGHTER_X, DAUGHTER_X)))
+        self.remove(*(d.boundary for d in daughters))
+        self.add(skins)
+        self.bring_to_front(*(s for s, _ in paths))
+        self.at("Each cell divides")
+        self.play(FadeOut(no_copy), *(Transform(s, t) for s, t in paths),
+                  progress.animate.set_value(1), run_time=3.24)
+        self.remove(skins, *(s for s, _ in paths))
+        self.add(finished)
+        self.at("The finished cells")
+        result = product_caption()
+        self.play(FadeIn(result), FadeOut(title), run_time=0.69)
+        self.at("a single chromosome")
+        highlights = [VGroup(*(focus_outline(c.chroms[j], padding=0.22, opacity=0.35)
+                               for c in finished)) for j in (0, 1)]
+        self.play(FadeIn(highlights[0]), run_time=0.73)
+        self.at("from every original")
+        self.play(FadeOut(highlights[0]), FadeIn(highlights[1]), run_time=0.78)
+        self.at("original pair", lead=-0.10)
+        self.play(FadeOut(highlights[1]), run_time=0.66)
         self.finish()
+
+
+def product_caption():
+    return caption("One chromosome from each pair", size=31, y=-3.25).move_to(pt(0, -3.25))
+
+
+def egg_schematic():
+    return VGroup(membrane(pt(-3.62, -0.03), (1.8, 2.0)),
+                  *(membrane(pt(-0.92, y), (0.31, 0.31)) for y in (0.88, 0, -0.88)))
+
+
+def spore_schematic():
+    center = pt(3.35, -0.03)
+    shell = membrane(center, (1.52, 1.78)).rotate(-0.42)
+    wall = Ellipse(width=2.70, height=3.17, color=CELL, stroke_width=2.6).rotate(-0.42).move_to(center)
+    return VGroup(shell, wall)
 
 
 class S08Haploid(SpokenScene):
     def construct(self):
-        cells = four_cells()
-        for c in cells:
-            pulse(c.boundary, base=3.5, amp=0.55, speed=1.5)
-            bob(c, amp=0.10, speed=0.9, seed=1 if c.get_x() < 0 else 3)
-        self.add(cells)
-        self.at("cells are haploid")
-        hap = T("HAPLOID · one chromosome set", 34, ACTION, weight=BOLD).move_to(pt(0, 3.25))
-        self.play(FadeIn(hap, shift=DOWN * 0.12), run_time=0.65)
-        self.at("simple animal model")
-        scope = scope_tag("simple animal model", size=24)
-        self.play(FadeIn(scope), *[Indicate(c, color=CELL) for c in cells], run_time=0.8)
-        self.at("Human egg formation")
-        egg = Circle(radius=1.55, color=CELL, fill_color=CELL, fill_opacity=0.08).move_to(pt(-3.2, 0))
-        polar = VGroup(*[Circle(radius=0.30, color=CELL, fill_color=CELL, fill_opacity=0.08) for _ in range(3)]).arrange(DOWN, buff=0.18).next_to(egg, RIGHT, buff=0.28)
-        egg_pic = VGroup(egg, polar)
-        egg_lab = T("uneven egg formation", 28, TEXT).next_to(egg_pic, DOWN, buff=0.3)
-        self.play(FadeOut(VGroup(cells, hap, scope)), GrowFromCenter(egg), LaggedStart(*[GrowFromCenter(p) for p in polar], lag_ratio=0.18), FadeIn(egg_lab), run_time=1.2)
-        self.at("plants make spores")
-        spore = VGroup(
-            Circle(radius=0.65, color=PARENT_A, fill_color=PARENT_A, fill_opacity=0.14),
-            *[Dot(radius=0.07, color=PARENT_A).move_to(pt(4.0 + 0.28*np.cos(a), 0.28*np.sin(a))) for a in np.linspace(0, TAU, 7)[:-1]],
-        ).move_to(pt(4.0, 0))
-        spore_lab = T("plant spore", 28, TEXT).next_to(spore, DOWN, buff=0.3)
-        schematic = T("SCHEMATIC", 24, GREY).move_to(pt(0, 2.9))
-        self.play(FadeIn(spore, scale=0.8), FadeIn(spore_lab), FadeIn(schematic), run_time=0.9)
-        self.at("refinements do not change")
+        model = four_cells()
+        for c in model:
+            c.chroms.set_z_index(0.2)
+        self.add(model)
+        old = product_caption()
+        self.add(old)
+        self.at("These cells are haploid")
+        title = heading("HAPLOID", ACTION)
+        self.play(FadeIn(title), *(c.boundary.animate.set_fill(opacity=0.45) for c in model), run_time=0.82)
+        self.at("a single chromosome set")
+        sets = VGroup(*(focus_outline(c.chroms, padding=0.15, opacity=0.18) for c in model))
+        self.play(FadeIn(sets), *(c.boundary.animate.set_fill(opacity=0.28) for c in model), run_time=1.32)
+        self.at("the simple animal model")
+        animal_scope = scope_tag("Simple animal model", size=29, color=TEXT)
+        self.play(swap(old, animal_scope, run_time=0.82), FadeOut(sets), run_time=0.82)
+        self.at("the completed divisions")
+        self.play(LaggedStart(*(emphasize(c.boundary, ACTION, 1.2, 1) for c in model), lag_ratio=0.55),
+                  run_time=3.1)
+        self.at("Human egg formation", lead=0.35)
+        egg = egg_schematic()
+        egg_title = T("Uneven egg formation", 32, TEXT).move_to(pt(-3.20, -2.55))
+        egg_tag = scope_tag("SCHEMATIC", size=28, color=TEXT).move_to(pt(-3.20, -3.19))
+        self.play(FadeOut(title), FadeOut(animal_scope), *(FadeOut(c.chroms) for c in model), run_time=0.42)
+        self.play(*(Transform(c.boundary, t, path_arc=0.25) for c, t in zip(model, egg)), run_time=1.24)
+        self.play(FadeIn(egg_title), FadeIn(egg_tag), run_time=0.43)
+        self.at("plants make spores", lead=0.30)
+        spore = spore_schematic()
+        spore_title = T("Plant spore", 32, TEXT).move_to(pt(3.35, -2.55))
+        spore_tag = scope_tag("SCHEMATIC", size=28, color=TEXT).move_to(pt(3.35, -3.19))
+        self.play(FadeIn(spore[0], scale=0.78), Create(spore[1]), run_time=1.18)
+        self.play(FadeIn(spore_title), FadeIn(spore_tag), run_time=0.60)
+        self.at("Those refinements")
+        self.play(FadeOut(VGroup(egg_title, egg_tag, spore_title, spore_tag)), run_time=0.45)
         back = four_cells()
-        self.play(FadeOut(VGroup(egg_pic, egg_lab, spore, spore_lab, schematic)), FadeIn(back), run_time=1.0)
-        rule = T("same separation rule", 32, ACTION).move_to(pt(0, 3.25))
-        self.play(FadeIn(rule, shift=DOWN * 0.1), run_time=0.6)
+        self.play(FadeOut(spore), *(Transform(c.boundary, t.boundary, path_arc=-0.25)
+                                    for c, t in zip(model, back)), run_time=1.35)
+        self.play(*(FadeIn(c.chroms) for c in back), run_time=0.95)
+        self.remove(*(c.boundary for c in model), *(c.chroms for c in back))
+        self.add(back)
         self.finish()
 
 
-def pathway_stage(title, copied=False, separated=False, center=ORIGIN):
-    """Compact chromosome action used in the two-step rule pathway."""
-    frame = RoundedRectangle(corner_radius=0.2, width=5.3, height=2.15, color=CELL, stroke_width=3,
-                             fill_color=CELL, fill_opacity=0.12).move_to(center)
-    lab = T(title, 28, TEXT, weight=BOLD).move_to(frame.get_top() + DOWN * 0.36)
-    if copied:
-        left = copied_chromosome(PARENT_A, 1.05, center + LEFT * (1.15 if separated else 0.38), scale=0.8)
-        right = copied_chromosome(PARENT_B, 1.05, center + RIGHT * (1.15 if separated else 0.38), scale=0.8)
-    else:
-        left = rod(PARENT_A, 1.10, center + LEFT * (1.15 if separated else 0.38), width=0.24)
-        right = rod(PARENT_B, 1.10, center + RIGHT * (1.15 if separated else 0.38), width=0.24)
-    pair = VGroup(left, right).shift(DOWN * 0.22)
-    return VGroup(frame, lab, pair)
+def rule_stage(center, mode):
+    """Two rows of the same cell and chromosome model, reduced to one pair."""
+    x, y, _ = center
+    outer = (1.88, 0.99)
+    inner = (0.87, 0.99)
+    if mode == "pair":
+        return cell(membrane(center, outer),
+                    VGroup(copied(PARENT_A, 1.36, pt(x - 0.51, y)),
+                           copied(PARENT_B, 1.36, pt(x + 0.51, y))))
+    if mode == "joined":
+        return cell(membrane(center, outer), VGroup(copied(PARENT_A, 1.58, center)))
+    positions = (pt(x - 1.01, y), pt(x + 1.01, y))
+    boundaries = VGroup(*(membrane(p, inner) for p in positions))
+    if mode == "homologs":
+        return cell(boundaries, VGroup(*(copied(c, 1.36, p)
+                    for c, p in zip((PARENT_A, PARENT_B), positions))))
+    return cell(boundaries, VGroup(*(rod(PARENT_A, 1.58, p) for p in positions)))
+
+
+def rule_label(text, stage):
+    return place_label(T(text, 31, TEXT), stage, dirs=(DOWN,), buff=0.26)
 
 
 class S09Rule(SpokenScene):
     def construct(self):
-        carried = four_cells()
-        self.add(carried)
-        self.at("Meiosis separates homologous pairs")
-        heading = T("HOMOLOGS FIRST, SISTER CHROMATIDS SECOND", 34, ACTION, weight=BOLD).move_to(pt(0, 3.25))
-        self.play(FadeOut(carried), FadeIn(heading, shift=DOWN * 0.12), run_time=0.7)
-        paired = pathway_stage("PAIRED HOMOLOGS", copied=True, separated=False, center=pt(-3.5, 1.1))
-        split_pairs = pathway_stage("SEPARATED PAIRS", copied=True, separated=True, center=pt(3.5, 1.1))
-        arrow1 = Arrow(pt(-0.55, 1.1), pt(0.55, 1.1), color=ACTION, stroke_width=6)
-        self.play(FadeIn(paired), run_time=0.6)
-        self.at("first division separates")
-        self.play(GrowArrow(arrow1), ReplacementTransform(paired.copy(), split_pairs), run_time=1.1)
-        self.at("halves the chromosome sets")
-        first_lab = T("1 · homologs apart", 28, ACTION).move_to(pt(0, -0.25))
-        self.play(FadeIn(first_lab), Indicate(split_pairs[2], color=ACTION), run_time=0.75)
-        self.at("The second separates")
-        sisters = pathway_stage("JOINED SISTERS", copied=True, separated=False, center=pt(-3.5, -2.05))
-        copies = pathway_stage("SEPARATED COPIES", copied=False, separated=True, center=pt(3.5, -2.05))
-        arrow2 = Arrow(pt(-0.55, -2.05), pt(0.55, -2.05), color=ACTION, stroke_width=6)
-        self.play(FadeIn(sisters), GrowArrow(arrow2), ReplacementTransform(sisters.copy(), copies), run_time=1.2)
-        self.at("sister chromatids of each")
-        self.play(Indicate(copies[2], color=ACTION), run_time=0.7)
-        # Order beat: the first-division row lights, then the second-division row, in turn,
-        # for the rest of the rule (homologous pairs first, then sister chromatids).
-        rows = [(paired[0], split_pairs[0]), (sisters[0], copies[0])]
-        t0 = self.elapsed()
+        model = four_cells()
+        self.add(model)
+        y1, y2 = 1.68, -1.18
+        paired = rule_stage(pt(-3.19, y1), "pair")
+        joined = rule_stage(pt(-3.19, y2), "joined")
+        homologs = rule_stage(pt(3.19, y1), "homologs")
+        sisters = rule_stage(pt(3.19, y2), "copies")
+        paired_lab = rule_label("Paired homologs", paired)
+        joined_lab = rule_label("Joined sisters", joined)
+        separated_lab = rule_label("Separated homologs", homologs)
+        copies_lab = rule_label("Separated copies", sisters)
+        arrows = [Arrow(pt(-0.90, y), pt(0.90, y), buff=0, color=ACTION, stroke_width=6) for y in (y1, y2)]
+        self.at("Meiosis separates homologous")
+        self.play(FadeOut(model), run_time=0.42)
+        self.play(FadeIn(paired, scale=0.85), run_time=0.91)
+        self.at("pairs first")
+        self.play(FadeIn(paired_lab), run_time=0.58)
+        self.at("then sister chromatids")
+        self.play(FadeIn(joined, scale=0.85), run_time=0.82)
+        self.play(FadeIn(joined_lab), run_time=0.55)
 
-        def order_glow(i):
-            def u(fr, dt):
-                ph = ((self.elapsed() - t0) % 3.2) / 3.2
-                w = max(0.0, float(np.sin(np.pi * (2 * ph - i))))
-                fr.set_fill(CELL, opacity=0.12 + 0.33 * w)
-                fr.set_stroke(width=3 + 4 * w)
-            return u
-        for i, frames in enumerate(rows):
-            for fr in frames:
-                fr.add_updater(order_glow(i))
-        self.at("not mitosis repeated")
-        mit = T("MITOSIS: homologs never pair", 28, GREY).move_to(pt(0, -3.45))
-        strike = Line(mit.get_left() + LEFT * 0.1, mit.get_right() + RIGHT * 0.1, color=RED, stroke_width=5)
-        strike.layout_ok = True
-        self.play(FadeIn(mit), Create(strike), run_time=0.75)
-        self.at("never separates homologous pairs")
-        self.play(FadeOut(VGroup(mit, strike)), Indicate(arrow1, color=ACTION), run_time=0.8)
+        self.at("The first division")
+        traveling = paired.chroms.copy().set_z_index(1)
+        self.add(traveling)
+        self.play(GrowArrow(arrows[0]), run_time=0.48)
+        self.at("division separates homologous")
+        self.play(Transform(traveling, homologs.chroms), FadeIn(homologs.boundary), run_time=1.98)
+        self.remove(traveling)
+        self.add(homologs.chroms.set_z_index(1))
+        self.at("halves the chromosome sets")
+        self.play(FadeIn(separated_lab), LaggedStart(*(
+            emphasize(b, ACTION, 1.15, 1) for b in homologs.boundary
+        ), lag_ratio=0.55), run_time=1.45)
+
+        self.at("The second separates")
+        self.play(arrows[0].animate.set_color(CELL), GrowArrow(arrows[1]), run_time=0.92)
+        self.at("sister chromatids of")
+        rods = VGroup(*(r.copy() for r in joined.chroms[0].sisters)).set_z_index(1)
+        self.add(rods)
+        self.play(Transform(rods, sisters.chroms), FadeIn(sisters.boundary), run_time=2.30)
+        self.remove(rods)
+        self.add(sisters.chroms.set_z_index(1))
+        self.play(FadeIn(copies_lab), run_time=0.62)
+
+        self.at("This is not mitosis")
+        left_label = heading("Meiosis I", TEXT, 34).move_to(pt(-3.36, 2.83))
+        mit_label = heading("Mitosis", TEXT, 34).move_to(pt(3.30, 2.83))
+        unpaired = cell(membrane(pt(3.21, 0.10), (2.47, 2.03)),
+                        VGroup(copied(PARENT_A, 1.91, pt(2.22, 0.12)),
+                               copied(PARENT_B, 1.91, pt(4.20, 0.12))))
+        self.play(FadeOut(VGroup(paired_lab, joined, joined_lab, homologs, separated_lab, sisters, copies_lab, *arrows)),
+                  run_time=0.40)
+        self.play(paired.animate.move_to(pt(-3.36, 0.10)).scale(1.22), run_time=0.64)
+        self.play(FadeIn(unpaired), FadeIn(left_label), FadeIn(mit_label), run_time=0.76)
+        self.at("mitosis never separates", lead=0.27)
+        left_result = rule_stage(pt(-3.36, 0.10), "homologs")
+        mit_result = VGroup(*(cell(membrane(pt(3.21, y), (2.26, 0.92)),
+                                   VGroup(rod(PARENT_A, 1.31, pt(2.52, y)),
+                                          rod(PARENT_B, 1.31, pt(3.90, y))))
+                              for y in (1.13, -1.04)))
+        mit_rods = VGroup(*(r for c in unpaired.chroms for r in c.sisters)).set_z_index(1)
+        dest_rods = VGroup(*(mit_result[k].chroms[j] for j in (0, 1) for k in (0, 1)))
+        self.play(Transform(mit_rods, dest_rods), FadeOut(unpaired.boundary),
+                  FadeOut(VGroup(*(c.connection for c in unpaired.chroms))),
+                  *(FadeIn(c.boundary) for c in mit_result), Transform(paired, left_result),
+                  run_time=1.40)
+        self.at("never separates homologous", lead=-2.52)
+        self.play(FadeOut(VGroup(mit_rods, mit_label, *(c.boundary for c in mit_result))), run_time=0.48)
         self.finish()
 
 
-def haploid_model(center, colors):
-    boundary = cell_outline(center, rx=1.45, ry=1.55, stroke=3.5)
-    long_m = rod(colors[0], 1.55, center + LEFT * 0.28, width=0.25)
-    short_m = rod(colors[1], 0.95, center + RIGHT * 0.32, width=0.25)
-    return VGroup(boundary, long_m, short_m)
+def generation_loop():
+    y = -0.25
+    left, right = pt(4.03, y), pt(5.83, y)
+    a = CurvedArrow(left + UP * 0.42, right + UP * 0.42, angle=-0.83, color=ACTION, stroke_width=4)
+    b = CurvedArrow(right + DOWN * 0.42, left + DOWN * 0.42, angle=-0.83, color=ACTION, stroke_width=4)
+    labels = VGroup(T("4", 33, TEXT).move_to(left), T("2", 33, TEXT).move_to(right))
+    title = T("Same number", 29, TEXT).move_to(pt(4.93, 1.42))
+    return VGroup(a, b, labels, title)
 
 
 class S10Close(SpokenScene):
     def construct(self):
-        egg = haploid_model(pt(-3.6, 0), (PARENT_A, PARENT_B))
-        sperm = haploid_model(pt(3.6, 0), (PARENT_B, PARENT_A))
-        egg_lab = T("egg", 28, TEXT).next_to(egg, DOWN, buff=0.2)
-        sperm_lab = T("sperm", 28, TEXT).next_to(sperm, DOWN, buff=0.2)
-        self.add(egg, sperm, egg_lab, sperm_lab)
-        self.at("egg and sperm later join")
-        dip = starting_cell(center=pt(0, -0.2))
-        self.play(FadeOut(VGroup(egg_lab, sperm_lab)), ReplacementTransform(VGroup(egg, sperm), dip), run_time=1.5)
-        pulse(dip.boundary, base=4.0, amp=0.7, speed=1.4)
-        self.at("restore a diploid cell")
-        label = T("DIPLOID RESTORED", 34, ACTION, weight=BOLD).move_to(pt(0, 3.25))
-        self.play(FadeIn(label, shift=DOWN * 0.12), run_time=0.6)
-        self.at("keeps chromosome number")
-        loop = VGroup(
-            CurvedArrow(pt(3.1, 1.6), pt(5.2, 0), angle=-1.1, color=ACTION),
-            CurvedArrow(pt(5.2, -0.3), pt(3.1, -1.8), angle=-1.1, color=ACTION),
-            T("same number", 28, ACTION).move_to(pt(4.7, 2.25)),
-        )
-        self.play(dip.animate.shift(LEFT * 1.45), label.animate.shift(LEFT * 1.45), FadeIn(loop), run_time=1.0)
-        self.at("different chromosome mixes")
-        self.play(FadeOut(VGroup(dip, label, loop)), run_time=0.4)
-        products = VGroup(
-            haploid_model(pt(-4.5, 0.65), (PARENT_A, PARENT_B)),
-            haploid_model(pt(-1.5, -0.65), (PARENT_A, PARENT_B)),
-            haploid_model(pt(1.5, 0.65), (PARENT_B, PARENT_A)),
-            haploid_model(pt(4.5, -0.65), (PARENT_B, PARENT_A)),
-        ).scale(0.82)
-        for i, product in enumerate(products):
-            bob(product, amp=0.10, speed=0.9, seed=i)
-        mix = T("different chromosome mixes", 34, ACTION).move_to(pt(0, 3.2))
-        self.play(LaggedStart(*[FadeIn(p, shift=UP * 0.15) for p in products], lag_ratio=0.18), FadeIn(mix), run_time=1.4)
-        self.at("next film asks why")
-        next_q = T("What creates different allele mixes?", 30, TEXT).move_to(pt(0, -3.15))
-        self.play(FadeIn(next_q, shift=UP * 0.12), run_time=0.6)
+        x = DAUGHTER_X
+        radii = (2.21, 1.96)
+        egg = haploid_cell(pt(-x, CELL_CENTER[1]), (PARENT_A, PARENT_B), radii=radii, length_scale=1.30)
+        sperm = haploid_cell(pt(x, CELL_CENTER[1]), (PARENT_B, PARENT_A), radii=radii, length_scale=1.30)
+        names = VGroup(place_label(T("Egg", 32, TEXT), egg, dirs=(DOWN,), buff=0.27),
+                       place_label(T("Sperm", 32, TEXT), sperm, dirs=(DOWN,), buff=0.27))
+        self.add(egg, sperm, names)
+        self.at("later join", lead=0)
+        self.play(FadeOut(names), run_time=0.36)
+        progress = ValueTracker(1)
+        skin = always_redraw(lambda: dividing_membrane(CELL_CENTER, CELL_RADII, radii, x, progress.get_value()))
+        self.remove(egg.boundary, sperm.boundary)
+        self.add(skin)
+        rods = VGroup(egg.chroms[0], sperm.chroms[0], egg.chroms[1], sperm.chroms[1])
+        self.bring_to_front(*rods)
+        joined = starting_cell()
+        self.play(progress.animate.set_value(0), *(
+            Transform(s, t, path_arc=turn) for s, t, turn in zip(rods, joined.chroms, (-0.28, 0.28, 0.26, -0.26))
+        ), run_time=1.72)
+        self.remove(skin, *rods)
+        self.add(joined)
+        self.at("restore a diploid", lead=0.08)
+        main_label = heading("DIPLOID RESTORED", ACTION, 33)
+        self.play(FadeIn(main_label), run_time=0.85)
+
+        self.at("keeps chromosome number", lead=0.38)
+        cycle = generation_loop()
+        self.play(joined.animate.shift(LEFT * 1.35), main_label.animate.shift(LEFT * 1.35),
+                  FadeIn(cycle[2]), run_time=0.70)
+        self.play(LaggedStart(Create(cycle[0]), Create(cycle[1]), lag_ratio=0.55),
+                  FadeIn(cycle[3]), run_time=1.25)
+        self.at("The products can")
+        result = four_cells()
+        final_frame = joined.copy().scale(0.55).move_to(pt(0, -0.05))
+        for i, c in enumerate(result):
+            c.scale(0.75).move_to(pt((-1 if i < 2 else 1) * 4.39, (1 if i % 2 == 0 else -1) * 1.32))
+        self.play(FadeOut(VGroup(main_label, *cycle)), Transform(joined, final_frame), run_time=0.65)
+        self.play(LaggedStart(*(FadeIn(c, shift=LEFT * np.sign(c.get_x()) * 0.55) for c in result),
+                              lag_ratio=0.48), run_time=2.35)
+        self.at("The next film asks")
+        q = question_card("What remixes alleles?", size=35, y=-3.20, color=ACTION).move_to(pt(0, -3.20))
+        full_products = four_cells()
+        self.play(FadeOut(joined), FadeIn(q), *(Transform(c, t) for c, t in zip(result, full_products)),
+                  run_time=1.72)
+        self.at("carry different allele")
+        allele_tags = VGroup(*(T("A" if i < 2 else "a", 37, c.chroms[0].get_color(), weight=BOLD)
+                               .next_to(c.chroms[0], LEFT, buff=0.31) for i, c in enumerate(result)))
+        self.play(LaggedStart(*(FadeIn(tag) for tag in allele_tags), lag_ratio=0.46), run_time=1.85)
         self.finish()
 
 

@@ -1,443 +1,702 @@
-"""How a Population Changes Colour — natural selection in action.
-
-COLOR MAP
-  CREAM: pale moths and quiet plant forms
-  BLUE_BLACK: dark moths and selected plant forms
-  GREEN: survival and successful reproduction
-  RED: predation and removal
-  TEAL: deliberate human choice / defined boundaries
-
-The woodland is always rebuilt by ``woodland`` so every carried landmark keeps the
-same scale and position. Population rows are schematic; no counts are claimed.
-"""
+"""How a Population Changes Colour, a schematic woodland model."""
 from bp_parts import *  # noqa: F401,F403
-import bp_style as _style
+from bp_style import EndCard
 
-# Keep the gated take-home sentence verbatim while retaining the standard EndCard at >=22 pt.
-_style.TITLE_FONT = "Avenir Next Condensed"
-
+# CREAM: pale moths. BLUE_BLACK: dark moths. GREEN: survival and reproduction.
+# RED: predation and removal. TEAL: deliberate human choice (reserved).
 CREAM = "#E8DDB5"
 BLUE_BLACK = "#23364D"
 DARK_EDGE = "#78A6D0"
 BARK_PALE = "#8A775F"
 BARK_DARK = "#332D2A"
 LEAF = "#687A58"
-
-MIX = ["pale", "dark", "pale", "dark", "pale", "dark", "pale", "dark"]
-MOTH_POS = [(-4.8, 1.1), (-3.25, 0.35), (-1.65, 1.05), (0.0, -0.4),
-            (1.55, 1.0), (3.1, 0.25), (4.65, 1.0), (5.25, -0.75)]
-
-
-def moth(kind="pale", scale=1.0):
-    """A large schematic moth icon, never an anatomical claim."""
-    fill = CREAM if kind == "pale" else BLUE_BLACK
-    edge = "#FFF1C5" if kind == "pale" else DARK_EDGE
-    left = Ellipse(0.72, 0.44, fill_color=fill, fill_opacity=1, stroke_color=edge,
-                   stroke_width=3).rotate(0.48).shift(LEFT * 0.29 + UP * 0.03)
-    right = Ellipse(0.72, 0.44, fill_color=fill, fill_opacity=1, stroke_color=edge,
-                    stroke_width=3).rotate(-0.48).shift(RIGHT * 0.29 + UP * 0.03)
-    body = Ellipse(0.16, 0.55, fill_color=fill, fill_opacity=1, stroke_color=edge,
-                   stroke_width=2)
-    g = VGroup(left, right, body).scale(scale)
-    g.kind = kind
-    return g
+MIX = ("pale", "dark", "pale", "dark", "pale", "dark")
+PERCHES = ((-4.85, .28), (-2.92, -.29), (-.97, .32),
+           (.97, -.26), (2.92, .35), (4.85, .02))
+PARENT_Y = 1.53
+CHILD_Y = -1.39
+SURVIVORS = (1, 3, 4, 5)
+DESCENT = (0, 0, 1, 1, 2, 3)
+CHILDREN = tuple(MIX[SURVIVORS[i]] for i in DESCENT)
+SOOTY_SHARES = (CHILDREN.count("dark") / len(CHILDREN), .89, .94)
+QUESTION = "Which colour leaves more young?"
+QUESTION_CARD = {"size": 40, "y": -2.95}
+BIRD_AT = (4.55, 2.14, 0)
 
 
-def lock_icon(color):
-    shackle = Arc(radius=0.15, start_angle=0, angle=PI, color=color, stroke_width=4)
-    box = RoundedRectangle(0.05, width=0.42, height=0.32, color=color,
-                           fill_color=BG, fill_opacity=0.95, stroke_width=3).shift(DOWN * 0.15)
-    return VGroup(shackle, box)
+def point(x, y):
+    return np.array([x, y, 0.0])
 
 
-def bird(scale=1.0):
-    """A simple bird silhouette with no species-level detail."""
-    body = Ellipse(1.25, 0.72, fill_color=BLUE, fill_opacity=1,
-                   stroke_color=DARK_EDGE, stroke_width=2)
-    head = Circle(0.27, fill_color=BLUE, fill_opacity=1,
-                  stroke_color=DARK_EDGE, stroke_width=2).shift(LEFT * 0.62 + UP * 0.2)
-    beak = Triangle(fill_color=GOLD, fill_opacity=1, stroke_width=0).scale(0.13)
-    beak.rotate(PI / 2).shift(LEFT * 0.96 + UP * 0.19)
-    tail = Triangle(fill_color=BLUE, fill_opacity=1, stroke_width=0).scale(0.22)
-    tail.rotate(-PI / 2).shift(RIGHT * 0.72 + DOWN * 0.04)
-    eye = Dot(head.get_center() + LEFT * 0.07 + UP * 0.06, radius=0.035, color=TEXT)
-    return VGroup(body, head, beak, tail, eye).scale(scale)
+def shape(outline, color, opacity=1):
+    return Polygon(*(point(x, y) for x, y in outline),
+                   stroke_width=0, fill_color=color, fill_opacity=opacity)
 
 
-def woodland(kind="pale", kinds=MIX, moth_scale=1.05, ambient=True):
-    """The carried woodland at its canonical scale and place.
+def moth(kind, scale=1.0):
+    """The same immutable wing colour and pattern, at every life stage."""
+    pale = kind == "pale"
+    fill = CREAM if pale else BLUE_BLACK
+    rim = "#A18A5E" if pale else "#52657A"
+    wing = shape([(.04, .16), (.38, .37), (.68, .34), (.74, .12), (.61, -.14),
+                  (.44, -.16), (.46, -.29), (.27, -.36), (.08, -.23)], fill)
+    wing.set_stroke(rim, width=1.9)
+    if pale:
+        wing.add(*(Dot(point(x, y), radius=r, color="#5C5348")
+                   for x, y, r in [(.46, .21, .035), (.61, .15, .041), (.34, .06, .042),
+                                   (.56, -.04, .028), (.3, -.2, .035), (.18, .13, .025)]))
+    other = wing.copy().flip(axis=UP, about_point=ORIGIN)
+    body = Ellipse(width=.17, height=.63, color=rim, stroke_width=2,
+                   fill_color=fill, fill_opacity=1).shift(DOWN * .02)
+    feelers = VGroup(*(Line(point(.035 * s, .25), point(.18 * s, .46),
+                            color=rim, stroke_width=2.4) for s in (-1, 1)))
+    return VGroup(wing, other, body, feelers).scale(scale).set_z_index(2)
 
-    Returns a group with named ``bark``, ``moths``, and ``leaves`` attributes.
-    """
-    bg = RoundedRectangle(0.18, width=12.6, height=5.75, stroke_color=GREY,
-                          stroke_width=2, fill_color="#172018", fill_opacity=1).shift(UP * 0.15)
-    bg.layout_ok = True
-    bark_color = BARK_PALE if kind == "pale" else BARK_DARK
-    trunk = RoundedRectangle(0.32, width=2.35, height=5.25, stroke_color=CREAM if kind == "pale" else GREY,
-                             stroke_width=3, fill_color=bark_color, fill_opacity=1).shift(LEFT * 0.35 + DOWN * 0.05)
-    branch = RoundedRectangle(0.25, width=11.2, height=1.32, stroke_color=CREAM if kind == "pale" else GREY,
-                              stroke_width=3, fill_color=bark_color, fill_opacity=1).shift(DOWN * 0.38)
+
+def woodland(sooty=False, dim=False):
+    """Fixed trunk, branch and lichen landmarks shared by the entire film."""
+    backdrop = RoundedRectangle(.3, width=12.95, height=5.28, stroke_width=0,
+                                fill_color="#29382F", fill_opacity=1).shift(UP * .08)
+    distant = VGroup(*(shape([(x, -2.55), (x + .46, -2.55), (x + .65, 2.72),
+                              (x + .16, 2.72)], LEAF, .34)
+                       for x in (-5.7, -3.9, -.95, 2.5, 5.25)))
+    canopy = VGroup(*(Ellipse(width=w, height=h, fill_color=LEAF, fill_opacity=.25,
+                              stroke_width=0).rotate(a).move_to(point(x, y))
+                      for x, y, w, h, a in [(-5, 1.85, 2.5, .9, .25), (-4.15, 2.35, 2.05, .6, -.11),
+                                             (-.65, 2.31, 2.28, .64, .13), (1, 1.89, 2.3, .78, -.15),
+                                             (5, -1.85, 2.32, .71, .22), (4.42, -2.22, 2.42, .55, -.11)]))
+    fill = BARK_DARK if sooty else BARK_PALE
+    grain = "#4B423B" if sooty else "#665643"
+    trunk = shape([(-4.48, -2.56), (-3.98, -1.78), (-3.76, -.75), (-3.9, .43),
+                   (-4.12, 1.64), (-4.02, 2.72), (-2.54, 2.72), (-2.66, 1.54),
+                   (-2.4, .05), (-2.51, -1.6), (-1.89, -2.56)], fill)
+    branch = shape([(-6.36, -.83), (-5.31, -.55), (-4.42, -.69), (-3.12, -.95),
+                    (-1.47, -1.02), (.62, -.97), (2.62, -.8), (4.46, -.73),
+                    (6.2, -.51), (6.37, .28), (4.91, .67), (3.39, .86),
+                    (1.59, .98), (-.42, 1), (-2.11, .91), (-3.55, 1.04),
+                    (-4.54, .96), (-5.47, .81), (-6.36, .96)], fill)
+    grain_marks = VGroup(*(shape([(x - w/2, y), (x + .14, y + .055),
+                                  (x + w/2, y + .018), (x + .1, y - .045)], grain, .64)
+                           for x, y, w in [(-5.25, -.34, 1.4), (-4.83, .66, .96),
+                                           (-3.43, .42, .87), (-2, -.67, 1.65),
+                                           (-1.78, .68, 1), (.28, .64, 1.1),
+                                           (1.16, -.64, 1.41), (3.46, -.38, 1.51),
+                                           (4.46, .5, 1.2), (5.56, -.3, .92)]))
+    grain_marks.add(*(shape([(x, y + .4), (x + .04, y), (x + .14, y - .4),
+                              (x + .14, y + .03)], grain, .55)
+                       for x, y in [(-3.7, 2.1), (-3.01, 1.98), (-3.28, -1.78), (-3.7, -2.09)]))
+    bark = VGroup(trunk, branch, grain_marks)
     lichen = VGroup()
-    if kind == "pale":
-        for x, y, s in [(-0.9, 1.5, .42), (.25, 1.0, .34), (-.45, -.95, .36),
-                        (-4.4, -.4, .33), (-2.4, -.25, .27), (2.1, -.55, .35), (4.5, -.2, .28)]:
-            lichen.add(Circle(s, fill_color=CREAM, fill_opacity=.33, stroke_width=0).move_to([x, y, 0]))
-    leaves = VGroup(*[
-        Ellipse(.62, .3, fill_color=CREAM if i % 3 == 0 else LEAF, fill_opacity=.8,
-                stroke_width=0).rotate((-1) ** i * .45).move_to([x, y, 0])
-        for i, (x, y) in enumerate([(-5.5, 2.35), (-4.3, 2.6), (-2.9, 2.3),
-                                    (2.55, 2.45), (3.9, 2.65), (5.25, 2.25)])])
-    ms = VGroup(*[moth(k, moth_scale).move_to([x, y, 0]) for k, (x, y) in zip(kinds, MOTH_POS)])
-    g = VGroup(bg, trunk, branch, lichen, leaves, ms)
-    g.bark = VGroup(trunk, branch, lichen)
-    g.moths = ms
-    g.leaves = leaves
-    if ambient:
-        for i, leaf in enumerate(leaves):
-            bob(leaf, amp=.035, speed=.65 + .08 * i, seed=i)
-        for i, m in enumerate(ms):
-            bob(m, amp=.025, speed=.8 + .05 * i, seed=i + 2)
-    return g
+    for x, y, w in [(-5.86, .29, .63), (-5.22, -.39, .84), (-3.24, .61, 1.23),
+                    (-2.5, -.67, .66), (-1.55, -.46, .91), (-.06, .64, .64),
+                    (1.61, .63, .83), (2.36, -.5, .62), (4.35, -.44, 1.26),
+                    (5.57, .23, .63), (-3.23, 1.79, .76), (-3.3, -1.81, .98)]:
+        patch = VGroup(*(Ellipse(width=w * f, height=w * h, stroke_width=0,
+                                 fill_color=c, fill_opacity=.8).move_to(point(x + w * dx, y + w * dy))
+                         for f, h, c, dx, dy in [(.88, .48, "#B2AB84", 0, 0),
+                                                 (.49, .34, CREAM, -.16, .065),
+                                                 (.33, .26, "#D2C9A0", .27, -.072)]))
+        lichen.add(patch)
+    if sooty:
+        lichen.set_opacity(0)
+    world = VGroup(backdrop, distant, canopy, bark, lichen)
+    if dim:
+        world.add(RoundedRectangle(.3, width=12.95, height=5.28, stroke_width=0,
+                                   fill_color=BG, fill_opacity=.65).move_to(backdrop))
+    world.bark = bark
+    world.lichen = lichen
+    return world
 
 
-def dark_question_backdrop():
-    w = woodland("dark")
-    br = bird(.9).move_to([4.85, 2.55, 0])
-    bob(br, amp=.04, speed=.8)
-    return VGroup(w, br)
+def perched(scale=1.05, kinds=MIX):
+    return VGroup(*(moth(kind, scale).move_to(point(x, y)) for kind, (x, y) in zip(kinds, PERCHES)))
 
 
-def row_moths(kinds, y, scale=.95, xs=None):
-    xs = np.linspace(-4.9, 4.9, len(kinds)) if xs is None else xs
-    return VGroup(*[moth(k, scale).move_to([x, y, 0]) for k, x in zip(kinds, xs)])
+def bird():
+    body = Ellipse(width=1.38, height=.76, stroke_width=2, stroke_color="#9EAFB0",
+                   fill_color="#516A74", fill_opacity=1).rotate(-.2)
+    wing = Ellipse(width=.78, height=.39, stroke_width=0, fill_color="#344856",
+                   fill_opacity=1).rotate(-.19).shift(RIGHT * .12)
+    head = Circle(radius=.29, stroke_width=0, fill_color="#6F868B",
+                  fill_opacity=1).move_to(point(-.61, .23))
+    tail = shape([(.48, .05), (1.09, .23), (1.01, -.12), (.57, -.22)], "#516A74")
+    beak = shape([(-1.05, .15), (-.81, .22), (-.81, .07)], GOLD)
+    eye = Dot(point(-.71, .29), radius=.041, color=BG)
+    return VGroup(tail, body, wing, head, beak, eye).move_to(BIRD_AT).set_z_index(3)
+
+
+def tag():
+    return scope_tag(size=28, color=TEXT).move_to(point(-5.55, 3.25))
+
+
+def heading(text, color=TEXT):
+    return T(text, 38, color, weight=BOLD).move_to(point(0, 3.23))
+
+
+def outline(m, color):
+    return Ellipse(width=m.width + .23, height=m.height + .2, color=color,
+                   stroke_width=3.6).move_to(m)
+
+
+def emphasis(m, color):
+    return Ellipse(width=m.width + .55, height=m.height + .52, stroke_color=color,
+                   stroke_width=2.6, fill_color=color, fill_opacity=.47).move_to(m).set_z_index(1)
+
+
+def lock_icon(at):
+    shackle = Arc(radius=.15, start_angle=0, angle=PI, color=GOLD, stroke_width=3)
+    case = RoundedRectangle(.06, width=.46, height=.29, stroke_color=GOLD, stroke_width=2,
+                            fill_color=GOLD, fill_opacity=1).shift(DOWN * .12)
+    case.add(Dot(case.get_center(), radius=.035, color=BG))
+    return VGroup(shackle, case).move_to(at)
+
+
+def locks_under(moths):
+    return VGroup(*(lock_icon(m.get_bottom() + DOWN * .27) for m in moths))
+
+
+def population_boundary():
+    return RoundedRectangle(.35, width=12.64, height=5.08, stroke_color="#A3B7A1",
+                            stroke_width=2.5).shift(UP * .08)
+
+
+def wing_display(m, color):
+    """Light the area behind a moth without shifting or recolouring it."""
+    glow = emphasis(m, color)
+    return Succession(FadeIn(glow, scale=.8, run_time=.4), Wait(.25), FadeOut(glow, run_time=.35))
+
+
+def settle(m, start):
+    m.shift(start)
+    return m.animate.shift(-start)
+
+
+def change_bark(scene, world, sooty, duration):
+    target = woodland(sooty)
+    if sooty:
+        scene.play(Transform(world.bark, target.bark), FadeOut(world.lichen), run_time=duration)
+    else:
+        scene.play(Transform(world.bark, target.bark), Transform(world.lichen, target.lichen),
+                   run_time=duration)
+
+
+def prediction_world():
+    return VGroup(woodland(True), perched(1.16), bird(), tag())
+
+
+def prediction_plate():
+    return RoundedRectangle(.15, width=10.18, height=.87, stroke_width=0,
+                            fill_color="#37453C", fill_opacity=1).move_to(point(-.5, -2.95))
+
+
+def hunt(scene, hunter, target, duration, bend=.25):
+    start = hunter.get_center()
+    landing = target.get_center() + RIGHT * min(1.12, 5.4 - target.get_x()) + UP * .08
+    flight = ArcBetweenPoints(start, landing, angle=bend)
+    trace = ArcBetweenPoints(start + LEFT * .83, target.get_center(), angle=bend,
+                             color=RED, stroke_width=5)
+    scene.play(MoveAlongPath(hunter, flight), Create(trace), run_time=duration * .76)
+    scene.play(FadeOut(trace), FadeOut(target, shift=UP * .23),
+               hunter.animate.shift(UP * .32), run_time=duration * .24)
+
+
+def row(kinds, y, xs=None, scale=1.0):
+    if xs is None:
+        xs = [x for x, _ in PERCHES]
+    return VGroup(*(moth(kind, scale).move_to(point(x, y)) for kind, x in zip(kinds, xs)))
+
+
+def row_paths(parents, offspring, kinds, descent):
+    return VGroup(*(Arrow(parents[i].get_bottom(), child.get_top(), buff=.13,
+                          color=CREAM if kind == "pale" else DARK_EDGE,
+                          stroke_width=2.5, max_tip_length_to_length_ratio=.08)
+                    for i, child, kind in zip(descent, offspring, kinds)))
+
+
+def parent_row():
+    kinds = [MIX[i] for i in SURVIVORS]
+    return row(kinds, PARENT_Y, xs=[-4.08, -1.75, .86, 4.2], scale=1.16)
+
+
+def offspring_row():
+    return row(CHILDREN, CHILD_Y, scale=1.05)
+
+
+def steps(moths, paths, lag=.23):
+    return LaggedStart(*(Succession(GrowArrow(path), FadeIn(m, scale=.79))
+                         for m, path in zip(moths, paths)), lag_ratio=lag)
+
+
+def strip(dark_share, y, height=.94):
+    """An illustrative share. The outer dimensions and the seam share one width."""
+    width = 10.35
+    left = -width / 2
+    seam = left + width * (1 - dark_share)
+    pale = Rectangle(width=seam - left, height=height, stroke_width=0,
+                     fill_color=CREAM, fill_opacity=1).move_to(point((left + seam) / 2, y))
+    dark = Rectangle(width=width / 2 - seam, height=height, stroke_width=0,
+                     fill_color=BLUE_BLACK, fill_opacity=1).move_to(point((seam + width / 2) / 2, y))
+    rim = Rectangle(width=width, height=height, color="#A8ABAE", stroke_width=2).move_to(point(0, y))
+    return VGroup(pale, dark, rim)
+
+
+def map_pair():
+    """Small silhouettes locating the two places named in the narration."""
+    usa = shape([(-2.38, .73), (-2.1, .79), (-1.47, .78), (-.99, .69),
+                 (-.59, .83), (-.41, .69), (-.22, .75), (-.13, .55),
+                 (.13, .6), (.33, .78), (.39, .98), (.54, 1), (.65, .84),
+                 (.53, .66), (.37, .6), (.34, .41), (.22, .25), (.08, .12),
+                 (-.08, .03), (-.13, -.2), (-.01, -.46), (-.16, -.46),
+                 (-.36, -.18), (-.61, -.21), (-.84, -.17), (-1.05, -.3),
+                 (-1.2, -.52), (-1.34, -.24), (-1.56, -.17), (-1.75, -.05),
+                 (-1.92, -.02), (-2.17, .23)], DARK_EDGE)
+    britain = shape([(-.72, .86), (-.55, 1.17), (-.18, 1.2), (-.32, .91),
+                     (-.15, .87), (-.28, .64), (-.38, .58), (-.19, .45),
+                     (-.14, .18), (.07, -.09), (.31, -.33), (.27, -.58),
+                     (.44, -.68), (.38, -.83), (.04, -.86), (-.27, -.94),
+                     (-.53, -1.01), (-.43, -.85), (-.13, -.62), (-.31, -.6),
+                     (-.28, -.45), (-.13, -.35), (-.18, -.14), (-.41, .09),
+                     (-.54, .22), (-.56, .48), (-.7, .56)], DARK_EDGE)
+    usa.scale(1.38).move_to(point(-3.05, .55))
+    britain.scale(1.25).move_to(point(3, .55))
+    for land in (usa, britain):
+        land.set_stroke(TEXT, width=2)
+    britain_name = place_label(T("Britain", 34), britain, dirs=(DOWN,), buff=.32)
+    usa_name = place_label(T("Parts of the United States", 34), usa, dirs=(DOWN,), buff=.32)
+    return usa, britain, usa_name, britain_name
 
 
 class S00Hook(SpokenScene):
     def construct(self):
-        w = woodland("pale")
-        self.play(FadeIn(w), run_time=1.1)
+        wood = woodland()
+        moths = perched()
+        self.add(wood, tag())
+        self.at("Why can a")
+        self.play(LaggedStart(*(settle(m, UP * (.46 + .06 * i)) for i, m in enumerate(moths)),
+                              lag_ratio=.12), run_time=2.25)
+        self.add(moths)
+        question_disc = Circle(.74, stroke_width=0, fill_color=GOLD, fill_opacity=1).move_to(point(0, 2))
+        question = VGroup(question_disc, T("?", 86, BG, weight=BOLD).move_to(question_disc))
+        self.at("even though no moth")
+        self.play(GrowFromCenter(question), run_time=1.48)
         self.at("Peppered moths rest")
-        self.play(LaggedStart(*[FadeIn(m, scale=.6) for m in w.moths], lag_ratio=.08), run_time=1.3)
+        self.play(FadeOut(question), run_time=.75)
+        self.play(LaggedStart(*(wing_display(m, CREAM if k == "pale" else DARK_EDGE)
+                                for m, k in zip(moths, MIX)), lag_ratio=.14), run_time=2.16)
         self.at("Some are pale")
-        pale = VGroup(*[m for m, k in zip(w.moths, MIX) if k == "pale"])
-        self.play(LaggedStart(*[Indicate(m, color=CREAM, scale_factor=1.15) for m in pale], lag_ratio=.12), run_time=1.2)
+        self.play(LaggedStart(*(wing_display(moths[i], CREAM) for i in (0, 2, 4)),
+                              lag_ratio=.36), run_time=1.7)
         self.at("Others are nearly black")
-        dark = VGroup(*[m for m, k in zip(w.moths, MIX) if k == "dark"])
-        self.play(LaggedStart(*[Indicate(m, color=DARK_EDGE, scale_factor=1.15) for m in dark], lag_ratio=.12), run_time=1.2)
+        dark_group = VGroup(*(emphasis(moths[i], DARK_EDGE) for i in (1, 3, 5)))
+        self.play(LaggedStart(*(FadeIn(glow, scale=.82) for glow in dark_group),
+                              lag_ratio=.2), run_time=1.68)
         self.at("follow them through")
-        q = T("?", 92, GOLD, weight=BOLD).move_to([0, 2.45, 0])
-        q.layout_ok = True  # deliberate text over the woodland background
-        self.play(GrowFromCenter(q), run_time=.8)
-        self.add(scope_tag("schematic"))
+        self.play(FadeOut(dark_group), Create(population_boundary()), run_time=1.38)
         self.finish()
 
 
 class S01Title(TitleCard):
-    LESSON = "Natural selection in action"
+    LESSON = "Natural Selection in Action"
     TITLE = "How a Population Changes Colour"
+
+    def construct(self):
+        wood = woodland()
+        moths = perched()
+        self.add(wood, moths, population_boundary(), tag())
+        shade = RoundedRectangle(.3, width=12.95, height=5.28, stroke_width=0,
+                                 fill_color=BG, fill_opacity=.84).move_to(wood[0]).set_z_index(3)
+        title = fit_text(self.TITLE, size=51, min_size=42, max_w=11.7,
+                         font=TITLE_FONT).move_to(point(0, -1.67))
+        lesson = T(self.LESSON, 30, CREAM).move_to(point(0, 1.75))
+        rule = Line(point(-1, -2.37), point(1, -2.37), color=GOLD, stroke_width=3)
+        card = VGroup(title, lesson, rule).set_z_index(4)
+        self.play(FadeIn(shade), FadeIn(card, shift=UP * .08), run_time=self.beat(.3))
+        self.wait(self.beat(.4))
+        self.play(FadeOut(card), FadeOut(shade), run_time=self.beat(.3))
+        self.finish()
 
 
 class S02Population(SpokenScene):
     def construct(self):
-        w = woodland("pale")
-        boundary = RoundedRectangle(.22, width=12.25, height=5.45, color=TEAL, stroke_width=5).shift(UP * .15)
-        self.play(FadeIn(w), Create(boundary), run_time=1.0)
+        wood, moths, boundary = woodland(), perched(), population_boundary()
+        self.add(wood, moths, boundary, tag())
+        pop = heading("population")
         self.at("form a population")
-        pop = T("population", 40, TEAL, weight=BOLD).move_to([0, 3.35, 0])
-        self.play(FadeIn(pop, shift=DOWN * .12), run_time=.6)
+        self.play(FadeIn(pop), LaggedStart(*(m.animate.scale(1.16 / 1.05) for m in moths),
+                                            lag_ratio=.16), run_time=1.6)
+        self.at("in one area")
+        area = boundary.copy().set_fill(color=CREAM, opacity=.16).set_z_index(1)
+        self.play(FadeIn(area), run_time=1.3)
         self.at("Each moth keeps")
-        locks = VGroup(*[lock_icon(CREAM if k == "pale" else DARK_EDGE).scale(.72).next_to(m, DOWN, buff=.08)
-                         for m, k in zip(w.moths, MIX)])
-        self.play(LaggedStart(*[FadeIn(x, scale=.6) for x in locks], lag_ratio=.08), run_time=1.2)
+        locks = locks_under(moths)
+        self.play(LaggedStart(*(GrowFromCenter(lock) for lock in locks), lag_ratio=.28), run_time=2.45)
         self.at("New variation first appears")
-        self.play(FadeOut(locks), run_time=.35)
-        sparkle = VGroup(*[Line(LEFT*.25, RIGHT*.25, color=GOLD, stroke_width=5),
-                           Line(DOWN*.25, UP*.25, color=GOLD, stroke_width=5)]).move_to([5.7, 1.6, 0])
-        chance = T("variation appears by chance", 30, GOLD).move_to([0, -3.2, 0])
-        self.play(GrowFromCenter(sparkle), FadeIn(chance), run_time=.7)
+        self.play(FadeOut(locks), FadeOut(area), run_time=.45)
+        chance = caption("Variation appears by chance", 32, GOLD).shift(LEFT * .34)
+        spark = Star(n=4, outer_radius=.19, inner_radius=.058, color=GOLD,
+                     fill_opacity=1, stroke_width=0).next_to(chance, LEFT, buff=.18)
+        self.play(GrowFromCenter(spark), FadeIn(chance), run_time=1.43)
         self.at("variation already present")
-        self.play(LaggedStart(*[Indicate(m, scale_factor=1.1) for m in w.moths], lag_ratio=.08), run_time=1.4)
+        self.play(FadeOut(VGroup(chance, spark)), FadeOut(pop), FadeOut(boundary), run_time=.45)
+        self.play(LaggedStart(*(wing_display(m, CREAM if k == "pale" else DARK_EDGE)
+                                for m, k in zip(moths, MIX)), lag_ratio=.21), run_time=1.82)
         self.finish()
 
 
 class S03Inheritance(SpokenScene):
     def construct(self):
-        parents = row_moths(MIX, 1.65)
-        p_label = T("parents", 34, GREY).move_to([-5.65, 2.55, 0])
-        self.play(FadeIn(p_label), LaggedStart(*[FadeIn(m, shift=UP*.2) for m in parents], lag_ratio=.06), run_time=1.1)
-        for i, m in enumerate(parents):
-            bob(m, amp=.05, speed=.7 + .04*i, seed=i)
-        self.at("offspring usually share")
-        young = row_moths(MIX, -1.35, .72)
-        paths = VGroup(*[Arrow(p.get_bottom(), y.get_top(), buff=.16, color=CREAM if k == "pale" else DARK_EDGE,
-                                   stroke_width=4, tip_length=.18) for p, y, k in zip(parents, young, MIX)])
-        y_label = T("offspring", 34, GREEN).move_to([-5.35, -2.45, 0])
-        self.play(FadeIn(y_label), LaggedStart(*[AnimationGroup(GrowArrow(a), FadeIn(y))
-                                                 for a, y in zip(paths, young)], lag_ratio=.08), run_time=1.6)
-        for i, m in enumerate(young):
-            bob(m, amp=.04, speed=.75 + .04*i, seed=i + 3)
+        wood, moths = woodland(), perched(1.16)
+        dim = RoundedRectangle(.3, width=12.95, height=5.28, stroke_width=0,
+                               fill_color=BG, fill_opacity=.65).move_to(wood[0])
+        self.add(wood, moths, tag())
+        self.at("Watch the")
+        parents = row(MIX, PARENT_Y, scale=1.16)
+        self.play(FadeIn(dim), *(Transform(m, p) for m, p in zip(moths, parents)), run_time=1.86)
+        self.bring_to_front(moths)
+        parent_label = heading("parents")
+        self.at("become parents")
+        self.play(FadeIn(parent_label), run_time=.55)
+        children = row(MIX, CHILD_Y, scale=.97)
+        paths = row_paths(moths, children, MIX, range(len(MIX)))
+        self.at("Their offspring")
+        self.play(LaggedStart(*(GrowArrow(p) for p in paths), lag_ratio=.17), run_time=1.37)
+        child_label = caption("offspring", 34)
+        self.at("because genes pass")
+        self.play(LaggedStart(*(FadeIn(c, scale=.78) for c in children), lag_ratio=.26), run_time=1.78)
+        self.play(FadeIn(child_label), run_time=.42)
         self.at("Real moths receive")
-        pair_a = moth("pale", .6).move_to([-1.1, 3.0, 0])
-        pair_b = moth("dark", .6).move_to([-.45, 3.0, 0])
-        two = T("two parents", 28, TEXT).next_to(VGroup(pair_a, pair_b), RIGHT, buff=.2)
-        merge = Arrow([-.75, 2.65, 0], [-.75, 2.15, 0], color=GREEN, buff=.05)
-        self.play(FadeIn(pair_a), FadeIn(pair_b), FadeIn(two), GrowArrow(merge), run_time=.8)
+        pair = row(("pale", "dark"), PARENT_Y, [-1.65, 1.65], scale=1.35)
+        absent = VGroup(*(moths[i] for i in (0, 1, 4, 5)))
+        self.play(FadeOut(VGroup(absent, paths, children, child_label, parent_label)),
+                  Transform(moths[2], pair[0]), Transform(moths[3], pair[1]), run_time=.66)
+        young = moth("pale", 1.35).move_to(point(0, CHILD_Y))
+        join = VGroup(*(Line(m.get_bottom() + DOWN * .14, point(0, -.23),
+                             color=GREY, stroke_width=3.3) for m in pair))
+        to_young = Arrow(point(0, -.23), young.get_top(), buff=.12, color=TEXT, stroke_width=3.6)
+        genes = heading("Genes from both parents")
+        self.play(Create(join), run_time=.8)
+        self.play(GrowArrow(to_young), FadeIn(young), FadeIn(genes), run_time=1.85)
         self.at("This picture uses")
-        self.play(FadeOut(VGroup(pair_a, pair_b, two, merge)), run_time=.35)
-        tag = scope_tag("model simplification")
-        self.play(FadeIn(tag), Indicate(paths, color=TEAL, scale_factor=1.02), run_time=1.1)
+        self.play(FadeOut(VGroup(join, to_young, young, genes)),
+                  Transform(moths[2], parents[2]), Transform(moths[3], parents[3]), run_time=.44)
+        model = heading("Model simplification")
+        self.play(FadeIn(absent), FadeIn(children), FadeIn(paths), FadeIn(model), run_time=.45)
+        self.at("offspring match", lead=-.68)
+        self.play(FadeOut(VGroup(paths, children, model)), FadeOut(dim),
+                  *(Transform(m, p) for m, p in zip(moths, perched(1.16))), run_time=.96)
         self.finish()
 
 
 class S04Environment(SpokenScene):
     def construct(self):
-        w = woodland("pale")
-        self.add(w, scope_tag("schematic"))
+        wood, moths = woodland(), perched(1.16)
+        self.add(wood, moths, tag())
         self.at("bark darkens with soot")
-        dark = woodland("dark")
-        self.play(Transform(w, dark), run_time=1.5)
+        change_bark(self, wood, True, 3.02)
         self.at("environment includes")
-        env = T("environment", 38, TEAL, weight=BOLD).move_to([0, 3.35, 0])
-        labels = VGroup(*[chip(x, GREY, 28) for x in ("bark", "air", "food", "predators")]).arrange(RIGHT, buff=.22)
-        labels.move_to([0, -3.45, 0])
-        for c in labels:
-            c[1].layout_ok = True  # labels intentionally sit inside their own chips
-        self.play(FadeIn(env), run_time=.35)
-        self.play(LaggedStart(*[FadeIn(x, shift=DOWN*.12) for x in labels], lag_ratio=.18), run_time=1.4)
+        env = heading("environment")
+        boundary = population_boundary()
+        self.play(FadeIn(env), Create(boundary), run_time=.9)
+        labels = VGroup(*(boxed_label(label, color=TEXT, size=30, fill_opacity=.22).move_to(point(x, -3.06))
+                          for label, x in zip(("bark", "air", "food", "predators"),
+                                              (-4.5, -2.06, .41, 3.31))))
+        for cue, label in zip(("including bark", "air", "food and", "predators"), labels):
+            self.at(cue, lead=.1)
+            self.play(FadeIn(label), run_time=.28)
         self.at("A bird enters")
-        br = bird(.95).move_to([6.4, 1.8, 0])
-        self.play(br.animate.move_to([4.8, 1.8, 0]), FadeOut(labels), run_time=1.0)
-        bob(br, amp=.04, speed=.9)
-        self.at("stand out from the background")
-        pale = [m for m, k in zip(w.moths, MIX) if k == "pale"]
-        rings = VGroup(*[Circle(.58, color=RED, stroke_width=4).move_to(m) for m in pale])
-        self.play(LaggedStart(*[Create(r) for r in rings], lag_ratio=.12), run_time=1.2)
+        hunter = bird()
+        self.play(settle(hunter, RIGHT * 1.03 + UP * .22), FadeOut(labels), FadeOut(env),
+                  FadeOut(boundary), run_time=1.29)
+        self.at("stand out from")
+        self.play(LaggedStart(*(wing_display(moths[i], CREAM) for i in (0, 2, 4)),
+                              lag_ratio=.31), run_time=1.99)
         self.finish()
 
 
 class S05Predict(SpokenScene):
     def construct(self):
-        back = dark_question_backdrop()
-        self.add(back)
+        world = prediction_world()
+        self.add(world)
         self.at("which color will birds")
-        creams = VGroup(*[back[0].moths[i] for i, k in enumerate(MIX) if k == "pale"])
-        darks = VGroup(*[back[0].moths[i] for i, k in enumerate(MIX) if k == "dark"])
-        self.play(LaggedStart(*[Indicate(m, color=CREAM) for m in creams], lag_ratio=.08), run_time=.8)
-        self.play(LaggedStart(*[Indicate(m, color=DARK_EDGE) for m in darks], lag_ratio=.08), run_time=.8)
+        self.play(LaggedStart(*(wing_display(world[1][i], CREAM) for i in (0, 2, 4)),
+                              lag_ratio=.23), run_time=1.32)
+        self.play(LaggedStart(*(wing_display(world[1][i], DARK_EDGE) for i in (1, 3, 5)),
+                              lag_ratio=.23), run_time=1.42)
         self.at("Which color will leave")
-        q = question_card("Which colour leaves more young?", ["cream", "blue-black"], chips_at=[4.75, -1.75, 0])
-        self.play(FadeIn(q.chips), FadeIn(q.question), run_time=.65)
+        self.play(FadeIn(prediction_plate()), FadeIn(question_card(QUESTION, **QUESTION_CARD)), run_time=.84)
         self.finish()
 
 
 class S06Pause(PredictPause):
-    QUESTION = "Which colour leaves more young?"
-    OPTIONS = ["cream", "blue-black"]
-    CHIPS_AT = [4.75, -1.75, 0]
+    QUESTION = QUESTION
+    CARD = QUESTION_CARD
+    RING_AT = (5.93, -2.96, 0)
     SECONDS = 4.5
 
     def backdrop(self):
-        return dark_question_backdrop()
+        return VGroup(prediction_world(), prediction_plate())
 
 
 class S07Reveal(SpokenScene):
     def construct(self):
-        w = woodland("dark")
-        br = bird(.92).move_to([4.9, 2.5, 0])
-        self.add(w, br, scope_tag("schematic"))
-        pale_i = [i for i, k in enumerate(MIX) if k == "pale"]
+        wood, moths, hunter, scope = prediction_world()
+        question = question_card(QUESTION, **QUESTION_CARD)
+        plate = prediction_plate()
+        self.add(wood, moths, hunter, scope, plate, question)
+        self.at("The pale moths")
+        self.play(FadeOut(VGroup(plate, question)), run_time=.36)
+        self.play(LaggedStart(*(wing_display(moths[i], CREAM) for i in (0, 2, 4)),
+                              lag_ratio=.21), run_time=1.18)
         self.at("bird finds more")
-        for j, i in enumerate(pale_i[:3]):
-            path = ArcBetweenPoints(w.moths[i].get_center(), br.get_center() + DOWN*.35,
-                                    angle=(-1)**j * .35, color=RED, stroke_width=5)
-            self.play(Create(path), w.moths[i].animate.move_to(br.get_center()+DOWN*.35).set_opacity(0),
-                      run_time=.55)
-            self.remove(path)
+        hunt(self, hunter, moths[2], 1.08)
+        hunt(self, hunter, moths[0], 1.12, bend=-.3)
         self.at("Dark moths are missed")
-        darks = VGroup(*[m for i, m in enumerate(w.moths) if MIX[i] == "dark"])
-        self.play(LaggedStart(*[Indicate(m, color=DARK_EDGE, scale_factor=1.14) for m in darks], lag_ratio=.1), run_time=1.1)
-        self.at("survive to reproduce")
-        survivors = [m for i, m in enumerate(w.moths) if i not in pale_i[:3]]
-        rings = VGroup(*[Circle(.58, color=GREEN, stroke_width=4).move_to(m) for m in survivors])
-        self.play(LaggedStart(*[Create(r) for r in rings], lag_ratio=.08), run_time=1.2)
-        self.at("means to have young")
-        cap = caption("reproduce = have young", color=GREEN)
-        self.play(FadeIn(cap), run_time=.5)
-        self.at("do not become better")
-        arrow = Arrow([-1.0, 2.55, 0], [1.0, 2.55, 0], color=RED, stroke_width=5)
-        before = moth("dark", .75).next_to(arrow, LEFT, buff=.2)
-        after = moth("pale", .75).next_to(arrow, RIGHT, buff=.2)
-        slash = Line(arrow.get_corner(UL)+LEFT*.15, arrow.get_corner(DR)+RIGHT*.15, color=RED, stroke_width=8)
-        self.play(FadeOut(cap), FadeIn(before), GrowArrow(arrow), FadeIn(after), Create(slash), run_time=.8)
+        self.play(hunter.animate.move_to(point(-2.16, 2.12)), run_time=1.05)
+        self.play(FadeOut(hunter, shift=LEFT * 1.7 + UP * .35), run_time=1.09)
+        survivors = [moths[i] for i in SURVIVORS]
+        halos = VGroup(*(outline(m, GREEN) for m in survivors))
+        self.at("More dark moths survive")
+        self.play(LaggedStart(*(FadeIn(halo, scale=.8) for halo in halos), lag_ratio=.38), run_time=2.1)
+        self.at("To reproduce means")
+        definition = caption("Reproduce = have young", 34, GREEN)
+        self.play(FadeIn(definition), run_time=.48)
+        # A survivor's small matching offspring demonstrates what reproduction means.
+        child = moth("dark", 1.02).move_to(point(.97, -1.95))
+        path = Arrow(survivors[1].get_bottom(), child.get_top(),
+                     buff=.12, color=GREEN, stroke_width=3).set_z_index(3)
+        child_halo = outline(child, GREEN)
+        self.play(GrowArrow(path), FadeIn(child, scale=.68), FadeIn(child_halo), run_time=1.15)
+        self.at("survivors do not become")
+        self.play(FadeOut(VGroup(child, child_halo, path, definition)), run_time=.42)
+        from_color = moth("pale", .85).move_to(point(-.95, 2.02))
+        to_color = moth("dark", .85).move_to(point(2.43, 2.02))
+        arrow = Arrow(from_color.get_right(), to_color.get_left(), color=GREY, stroke_width=4)
+        cross = Cross(Square(.55), stroke_color=RED, stroke_width=5).move_to(arrow)
+        rejected = VGroup(emphasis(from_color, CREAM), emphasis(to_color, DARK_EDGE))
+        self.play(FadeIn(from_color), FadeIn(to_color), FadeIn(rejected), GrowArrow(arrow), run_time=.82)
+        self.play(Create(cross), run_time=.76)
         self.at("already had their color")
-        self.play(FadeOut(VGroup(before, arrow, after, slash)), Indicate(darks, color=GREEN), run_time=.8)
+        self.play(FadeOut(VGroup(from_color, to_color, rejected, arrow, cross)),
+                  LaggedStart(*(wing_display(m, GREEN) for m in survivors), lag_ratio=.22),
+                  run_time=1.72)
         self.finish()
 
 
 class S08Generation(SpokenScene):
     def construct(self):
-        survivor_kinds = ["dark", "dark", "pale", "dark", "dark"]
-        parents = row_moths(survivor_kinds, 1.5, 1.0, np.linspace(-4.2, 4.2, 5))
-        rings = VGroup(*[Circle(.58, color=GREEN, stroke_width=4).move_to(m) for m in parents])
-        self.play(LaggedStart(*[FadeIn(VGroup(m, r), shift=UP*.2) for m, r in zip(parents, rings)], lag_ratio=.1), run_time=1.0)
-        for i, m in enumerate(parents):
-            bob(m, amp=.045, speed=.72 + .05*i, seed=i)
-        pl = T("parents", 34, GREY).move_to([-5.5, 2.35, 0])
-        self.play(FadeIn(pl), run_time=.3)
-        self.at("offspring fill")
-        child_kinds = ["dark", "dark", "pale", "dark", "dark", "dark", "pale", "dark"]
-        children = row_moths(child_kinds, -1.25, .75)
-        arrows = VGroup(*[Arrow(parents[i % 5].get_bottom(), c.get_top(), buff=.18, color=GREEN,
-                                  stroke_width=3, tip_length=.16) for i, c in enumerate(children)])
-        self.play(LaggedStart(*[AnimationGroup(GrowArrow(a), FadeIn(c)) for a, c in zip(arrows, children)],
-                              lag_ratio=.07), run_time=1.5)
-        for i, m in enumerate(children):
-            bob(m, amp=.035, speed=.75 + .04*i, seed=i + 2)
+        wood = woodland(True)
+        all_moths = perched(1.16)
+        survivors = VGroup(*(all_moths[i] for i in SURVIVORS))
+        halos = VGroup(*(outline(m, GREEN) for m in survivors))
+        self.add(wood, survivors, halos, tag())
+        self.at("Move the survivors")
+        parents = parent_row()
+        self.play(*(Transform(m, p) for m, p in zip(survivors, parents)),
+                  *(Transform(halo, emphasis(p, GREEN)) for halo, p in zip(halos, parents)),
+                  run_time=2.0)
+        self.play(FadeIn(heading("parents")), run_time=.48)
+        children = offspring_row()
+        paths = row_paths(survivors, children, CHILDREN, DESCENT)
+        self.at("Their offspring fill")
+        self.play(steps(children, paths), run_time=2.36)
+        self.play(FadeIn(caption("offspring", 34)), run_time=.4)
         self.at("A generation is")
-        brace = BraceBetweenPoints([-5.9, 1.25, 0], [-5.9, -1.0, 0], direction=LEFT, color=TEAL)
-        gl = T("generation", 30, TEAL).rotate(PI/2).move_to([-6.3, .12, 0])
-        self.play(GrowFromCenter(brace), FadeIn(gl), run_time=.7)
+        brace = BraceBetweenPoints(point(-5.82, PARENT_Y), point(-5.82, CHILD_Y),
+                                   direction=LEFT, color=TEXT)
+        gen = T("generation", 30).rotate(PI / 2).move_to(point(-6.78, .07))
+        generation_band = RoundedRectangle(.17, width=10.63, height=1.37, stroke_width=0,
+                                           fill_color=GREY, fill_opacity=.34).move_to(point(0, .07))
+        self.add_foreground_mobjects(paths)
+        self.play(GrowFromCenter(brace), FadeIn(generation_band), run_time=1.02)
+        self.at("from parents to offspring")
+        self.play(FadeIn(gen), run_time=.51)
         self.at("larger share of dark")
-        darks = [m for m, k in zip(children, child_kinds) if k == "dark"]
-        self.play(LaggedStart(*[Indicate(m, color=DARK_EDGE, scale_factor=1.14) for m in darks], lag_ratio=.08), run_time=1.2)
+        self.remove_foreground_mobjects(paths)
+        self.play(FadeOut(VGroup(brace, gen, paths, generation_band)),
+                  LaggedStart(*(wing_display(m, DARK_EDGE) for m, k in zip(children, CHILDREN)
+                                if k == "dark"), lag_ratio=.21), run_time=1.72)
         self.at("every individual kept")
-        locks = VGroup(*[lock_icon(CREAM if k == "pale" else DARK_EDGE).scale(.65).next_to(m, DOWN, buff=.05)
-                         for m, k in zip(children, child_kinds)])
-        self.play(LaggedStart(*[FadeIn(x) for x in locks], lag_ratio=.06), run_time=.8)
-        self.add(scope_tag("schematic"))
+        locks = locks_under(children)
+        self.play(LaggedStart(*(GrowFromCenter(lock) for lock in locks), lag_ratio=.19), run_time=1.6)
         self.finish()
-
-
-def population_strip(dark_share=.5, y=0, width=10.8, height=.72):
-    border = RoundedRectangle(.12, width=width, height=height, color=GREY, stroke_width=3)
-    dark_w = max(.1, width * dark_share)
-    pale_w = width - dark_w
-    p = Rectangle(width=pale_w, height=height-.08, fill_color=CREAM, fill_opacity=.92, stroke_width=0)
-    d = Rectangle(width=dark_w, height=height-.08, fill_color=BLUE_BLACK, fill_opacity=1, stroke_width=0)
-    p.move_to([-width/2 + pale_w/2, y, 0]); d.move_to([-width/2 + pale_w + dark_w/2, y, 0])
-    border.move_to([0, y, 0])
-    return VGroup(p, d, border)
 
 
 class S09Frequency(SpokenScene):
     def construct(self):
-        base = population_strip(.5, 1.45)
-        self.play(FadeIn(base), run_time=.6)
+        wood, parents, children = woodland(True), parent_row(), offspring_row()
+        upper = heading("parents")
+        lower = caption("offspring", 34)
+        halos = VGroup(*(emphasis(m, GREEN) for m in parents))
+        locks = locks_under(children)
+        self.add(wood, parents, halos, children, upper, lower, locks, tag())
+        self.at("How common a trait")
+        base_share, next_share, last_share = SOOTY_SHARES
+        self.play(FadeOut(VGroup(upper, lower, parents, halos, locks)),
+                  children.animate.shift(UP * 1.5), run_time=1.0)
+        band = strip(base_share, .11, height=1.24)
+        self.play(FadeOut(children), FadeIn(band), run_time=1.01)
+        brace = Brace(band[1], UP, color=DARK_EDGE)
+        frequency = place_label(T("trait frequency", 36), brace, dirs=(UP,), buff=.18)
         self.at("called trait frequency")
-        brace = Brace(base[1], UP, color=TEAL)
-        lab = T("trait frequency", 34, TEAL, weight=BOLD).next_to(brace, UP, buff=.12)
-        self.play(GrowFromCenter(brace), FadeIn(lab), run_time=.7)
+        self.play(GrowFromCenter(brace), FadeIn(frequency), run_time=1.05)
+        self.at("often written as")
+        self.play(ShowPassingFlash(band[1].copy().set_fill(opacity=0)
+                                   .set_stroke(DARK_EDGE, width=5), time_width=.38), run_time=1.78)
         self.at("Advance the woodland")
-        rows = [population_strip(s, y) for s, y in zip((.58, .68, .78), (.45, -.55, -1.55))]
-        gen = VGroup(*[T(f"generation {i}", 28, GREY).move_to([-5.65, y, 0])
-                       for i, y in enumerate((1.45, .45, -.55, -1.55), 1)])
-        for r in rows:
-            r.shift(RIGHT*1.05)
-        self.play(FadeOut(VGroup(brace, lab)), FadeIn(gen[0]), base.animate.shift(RIGHT*1.05), run_time=.5)
-        for i, r in enumerate(rows, 1):
-            self.play(FadeIn(r, shift=UP*.18), FadeIn(gen[i]), run_time=.7)
+        self.play(FadeOut(VGroup(brace, frequency)), run_time=.31)
+        self.play(Transform(band, strip(base_share, 1.46)), run_time=.91)
+        second = strip(next_share, -.02)
+        third = strip(last_share, -1.5)
+        self.play(FadeIn(second, shift=UP * .32), run_time=1.0)
+        self.at("On this city bark")
+        self.play(FadeIn(third, shift=UP * .32), run_time=1.18)
         self.at("dark share usually grows")
-        self.play(LaggedStart(*[Indicate(r[1], color=DARK_EDGE, scale_factor=1.02) for r in [base, *rows]], lag_ratio=.16), run_time=1.4)
-        self.add(scope_tag("schematic"))
+        self.play(LaggedStart(*(ShowPassingFlash(b[1].copy().set_fill(opacity=0)
+                                                 .set_stroke(DARK_EDGE, width=5), time_width=.54)
+                                for b in (band, second, third)), lag_ratio=.38), run_time=2.34)
+        self.play(FadeOut(VGroup(band, second)), third.animate.move_to(point(0, -1.91)), run_time=.72)
         self.finish()
 
 
 class S10Reverse(SpokenScene):
     def construct(self):
-        w = woodland("dark")
-        self.add(w, scope_tag("schematic"))
+        wood = woodland(True)
+        kinds = ("dark", "dark", "pale", "dark", "dark", "dark")
+        moths = perched(1.16, kinds)
+        band = strip(SOOTY_SHARES[-1], -1.91)
+        self.add(wood, band, tag())
         self.at("clean the air")
-        clean = woodland("pale")
-        self.play(Transform(w, clean), run_time=1.5)
+        self.play(LaggedStart(*(FadeIn(m) for m in moths), lag_ratio=.13), run_time=.82)
+        change_bark(self, wood, False, 2.83)
+        self.at("bark becomes lighter")
+        self.play(ShowPassingFlash(wood.bark[1].copy().set_fill(opacity=0)
+                                   .set_stroke(CREAM, width=4), time_width=.22), run_time=1.52)
         self.at("Dark moths now stand out")
-        dark_i = [i for i, k in enumerate(MIX) if k == "dark"]
-        rings = VGroup(*[Circle(.58, color=RED, stroke_width=4).move_to(w.moths[i]) for i in dark_i])
-        self.play(LaggedStart(*[Create(r) for r in rings], lag_ratio=.1), run_time=1.0)
-        self.at("birds remove a larger share")
-        br = bird(.9).move_to([5.2, 2.5, 0])
-        self.play(FadeIn(br), run_time=.35)
-        for i in dark_i[:3]:
-            self.play(w.moths[i].animate.move_to(br.get_center()+DOWN*.3).set_opacity(0), run_time=.42)
+        self.play(LaggedStart(*(wing_display(m, DARK_EDGE) for m, kind in zip(moths, kinds) if kind == "dark"),
+                              lag_ratio=.19), run_time=1.18)
+        self.at("birds remove a larger")
+        hunter = bird()
+        self.play(settle(hunter, RIGHT * 1.05 + UP * .25), run_time=.48)
+        for i in (5, 3, 1, 0):
+            hunt(self, hunter, moths[i], .68, bend=-.28 if i == 5 else .19)
         self.at("direction can reverse")
-        strip = population_strip(.78, -2.5, width=8.5)
-        strip2 = population_strip(.42, -2.5, width=8.5)
-        self.play(FadeOut(rings), FadeIn(strip), run_time=.4)
-        self.play(Transform(strip, strip2), run_time=1.0)
-        self.at("rarer again in Britain")
-        land1 = Polygon([-1.2,.4,0],[-.7,1.0,0],[-.4,.6,0],[-.55,-.1,0],[-1.0,-.35,0],
-                        color=TEAL, fill_color=TEAL, fill_opacity=.28).scale(.8).move_to([-3.0,1.7,0])
-        land2 = Polygon([.1,.4,0],[1.2,.65,0],[1.7,.2,0],[1.0,-.25,0],[.25,-.1,0],
-                        color=TEAL, fill_color=TEAL, fill_opacity=.28).scale(.8).move_to([2.0,1.7,0])
-        maps = VGroup(land1, land2, T("Britain", 28, TEXT).next_to(land1, DOWN, buff=.12),
-                      T("parts of the United States", 28, TEXT).next_to(land2, DOWN, buff=.12))
-        self.play(FadeOut(VGroup(w, br, strip)), FadeIn(maps), run_time=.8)
+        self.play(FadeOut(hunter, shift=UP * .4), Transform(band, strip(.44, -1.91)), run_time=1.85)
+        self.at("became rarer again")
+        remaining = VGroup(moths[2], moths[4])
+        self.play(FadeOut(remaining), FadeOut(band),
+                  FadeIn(woodland(False, dim=True)[-1]), run_time=.55)
+        usa, britain, usa_name, britain_name = map_pair()
+        self.at("Britain", lead=.55)
+        self.play(DrawBorderThenFill(britain), run_time=.55)
+        self.play(FadeIn(britain_name), run_time=.35)
+        self.at("parts of the United States", lead=.45)
+        self.play(DrawBorderThenFill(usa), run_time=.64)
+        self.play(FadeIn(usa_name), run_time=.47)
         self.finish()
 
 
 class S11Adaptation(SpokenScene):
     def construct(self):
-        tp = TwoPanel("sooty bark", "pale bark", colors=(DARK_EDGE, CREAM), top=3.0, bottom=-2.15)
-        left_bg = Rectangle(width=5.5, height=3.7, fill_color=BARK_DARK, fill_opacity=1, stroke_width=0)
-        right_bg = Rectangle(width=5.5, height=3.7, fill_color=BARK_PALE, fill_opacity=1, stroke_width=0)
-        tp.put(left_bg, "left"); tp.put(right_bg, "right")
-        ml = moth("dark", 2.15).move_to(left_bg)
-        mr = moth("dark", 2.15).move_to(right_bg)
-        self.play(FadeIn(tp), FadeIn(left_bg), FadeIn(right_bg), FadeIn(ml), FadeIn(mr), run_time=.8)
-        bob(ml, amp=.065, speed=.75, seed=1)
-        bob(mr, amp=.065, speed=.82, seed=3)
+        wood = woodland(False, dim=True)
+        self.add(wood, tag())
+        panels = TwoPanel("sooty bark", "pale bark", colors=(TEXT, CREAM), top=2.67,
+                          bottom=-2.42, gap=.5, width=12.35, size=32)
+        patches = VGroup()
+        comparisons = VGroup()
+        for side, sooty in (("left", True), ("right", False)):
+            center, width, height = panels.area(side)
+            patch = RoundedRectangle(.22, width=width - .28, height=height - .23, stroke_width=0,
+                                     fill_color=BARK_DARK if sooty else BARK_PALE,
+                                     fill_opacity=1).move_to(center)
+            if not sooty:
+                patch.add(*(Ellipse(width=w, height=h, fill_color=CREAM, fill_opacity=.68,
+                                     stroke_width=0).rotate(a).move_to(center + point(x, y))
+                            for x, y, w, h, a in [(-1.43, .73, 1.76, .66, .25),
+                                                   (.79, .27, 1.68, .96, -.23),
+                                                   (1.54, -.72, 1.49, .72, .19),
+                                                   (-.93, -.49, 1.87, .84, -.15)]))
+            patches.add(patch)
+            comparisons.add(moth("dark", 2.03).move_to(center))
+        self.at("A trait shaped")
+        self.play(FadeIn(panels), FadeIn(patches), run_time=1.15)
+        self.play(FadeIn(comparisons), run_time=1.06)
+        halo = emphasis(comparisons[0], GREEN)
+        self.at("helps survival and reproduction")
+        self.play(FadeIn(halo, scale=.78), run_time=1.36)
+        adaptation = heading("adaptation", GREEN)
         self.at("is an adaptation")
-        green = Circle(1.05, color=GREEN, stroke_width=7).move_to(ml)
-        self.play(Create(green), run_time=.55)
-        self.at("not pale bark")
-        red = Circle(1.05, color=RED, stroke_width=7).move_to(mr)
-        self.play(Create(red), run_time=.5)
+        habitat = patches[0].copy().set_fill(GREEN, opacity=.23).set_z_index(.5)
+        self.play(FadeIn(adaptation), FadeIn(habitat), run_time=.78)
+        self.at("Dark color helped")
+        self.play(ShowPassingFlash(outline(comparisons[0], GREEN).set_stroke(width=8),
+                                   time_width=.6), run_time=1.45)
+        self.at("pale bark")
+        self.play(wing_display(comparisons[1], CREAM), run_time=1.58)
+        depends = caption("Adaptation depends on environment", 33)
         self.at("depends on the environment")
-        cap = caption("adaptation depends on environment", color=GREEN)
-        self.play(FadeIn(cap), run_time=.55)
+        self.play(FadeIn(depends), run_time=.79)
         self.at("Moving individuals can pass")
-        self.play(FadeOut(VGroup(tp, left_bg, right_bg, ml, mr, green, red, cap)), run_time=.45)
-        bounds = VGroup(*[RoundedRectangle(.16, width=5.3, height=4.4, color=TEAL, stroke_width=3)
-                          .move_to([x, .25, 0]) for x in (-3.15, 3.15)])
-        moving = moth("pale", 1.25).move_to([-3.2, .2, 0])
-        self.play(FadeIn(bounds), FadeIn(moving), run_time=.5)
-        flow = Arrow([-1.9,.2,0], [1.9,.2,0], color=TEAL, stroke_width=6)
-        self.play(GrowArrow(flow), moving.animate.move_to([3.2,.2,0]), run_time=1.2)
-        self.at("That is gene flow")
-        label = T("gene flow: genes move between populations", 30, TEAL).move_to([0, -2.65, 0])
-        self.play(FadeIn(label), run_time=.6)
+        self.play(FadeOut(VGroup(panels, patches, habitat, comparisons, halo, adaptation, depends)), run_time=.38)
+        boundary_l = RoundedRectangle(.26, width=4.72, height=3.8, color=GREY,
+                                      stroke_width=3).move_to(point(-3.7, .34))
+        boundary_r = boundary_l.copy().move_to(point(3.7, .34))
+        locals_ = row(("pale", "dark", "pale", "dark"), .74, [-5.12, -3.77, 3.70, 5.05], scale=.85)
+        traveller = moth("dark", .85).move_to(point(-2.19, .74))
+        self.play(Create(boundary_l), Create(boundary_r), FadeIn(locals_), FadeIn(traveller), run_time=.81)
+        arrival = point(2.30, .74)
+        transfer = Arrow(traveller.get_center() + DOWN * .82, arrival + DOWN * .82,
+                         buff=0, color=TEXT, stroke_width=4, tip_length=.2)
+        self.play(GrowArrow(transfer), traveller.animate.move_to(arrival), run_time=1.81)
+        self.at("is gene flow")
+        self.play(FadeIn(caption("Gene flow", 39, TEXT, y=-2.27)), run_time=.6)
+        self.play(FadeIn(caption("Genes move between populations", 32)), run_time=.94)
         self.finish()
 
 
 class S12Rule(SpokenScene):
     def construct(self):
-        w = woodland("dark")
-        self.play(FadeIn(w), run_time=.75)
+        wood, adults, hunter = woodland(True), perched(1.16), bird()
+        self.add(wood, adults, tag())
+        rule = heading("Natural selection")
         self.at("This is natural selection")
-        title = T("natural selection", 42, TEAL, weight=BOLD).move_to([0, 3.35, 0])
-        self.play(FadeIn(title), run_time=.45)
-        self.at("inherited traits suit")
-        locks = VGroup(*[lock_icon(CREAM if k == "pale" else DARK_EDGE).scale(.68).next_to(m, DOWN, buff=.06)
-                         for m, k in zip(w.moths, MIX)])
-        self.play(LaggedStart(*[FadeIn(x) for x in locks], lag_ratio=.06), run_time=.85)
+        self.play(FadeIn(rule), run_time=1.0)
+        variation = caption("Inherited variation", 34)
+        marker = BraceBetweenPoints(point(-5.92, .99), point(-5.92, -.94),
+                                    direction=LEFT, color=GOLD)
+        self.play(FadeIn(variation), GrowFromCenter(marker), run_time=.64)
+        self.at("whose inherited traits")
+        locks = locks_under(adults)
+        self.play(LaggedStart(*(GrowFromCenter(lock) for lock in locks), lag_ratio=.14), run_time=1.18)
+        self.at("suit their environment")
+        self.play(FadeOut(locks), settle(hunter, RIGHT * 1.12 + UP * .16), run_time=.69)
+        hunt(self, hunter, adults[2], .92)
+        hunt(self, hunter, adults[0], .96, bend=-.28)
+        survivors = [adults[i] for i in SURVIVORS]
+        halos = VGroup(*(outline(m, GREEN) for m in survivors))
+        reproduction = caption("Different reproduction", 34, GREEN)
         self.at("survive and reproduce")
-        darks = [m for m, k in zip(w.moths, MIX) if k == "dark"]
-        rings = VGroup(*[Circle(.58, color=GREEN, stroke_width=4).move_to(m) for m in darks])
-        self.play(FadeOut(locks), LaggedStart(*[Create(r) for r in rings], lag_ratio=.08), run_time=1.0)
+        self.play(FadeOut(hunter, shift=UP * .31), swap(variation, reproduction),
+                  LaggedStart(*(Create(o) for o in halos), lag_ratio=.25), run_time=1.45)
+        self.at("Inherited traits that help")
+        parents = parent_row()
+        self.play(marker.animate.shift(UP * 1.48),
+                  *(Transform(m, p) for m, p in zip(survivors, parents)),
+                  *(Transform(halo, outline(p, GREEN)) for halo, p in zip(halos, parents)), run_time=1.86)
+        children = offspring_row()
+        paths = row_paths(survivors, children, CHILDREN, DESCENT)
         self.at("become more common")
-        self.play(FadeOut(VGroup(w, rings)), run_time=.4)
-        steps = VGroup(chip("inherited variation", DARK_EDGE, 34, pad=.34),
-                       chip("different reproduction", GREEN, 34, pad=.34),
-                       chip("trait frequency changes", TEAL, 34, pad=.34)).arrange(DOWN, buff=.65)
-        arrows = VGroup(*[Arrow(steps[i].get_bottom(), steps[i+1].get_top(), buff=.08, color=TEXT,
-                                  stroke_width=5) for i in range(2)])
-        self.play(FadeIn(steps[0]), run_time=.35)
-        self.play(GrowArrow(arrows[0]), FadeIn(steps[1]), run_time=.65)
-        self.play(GrowArrow(arrows[1]), FadeIn(steps[2]), run_time=.65)
-        self.at("population not a moth")
-        cap = caption("the population changes — each moth keeps its colour", color=GOLD)
-        self.play(FadeIn(cap), Indicate(steps[2], color=TEAL), run_time=.8)
+        self.play(steps(children, paths), run_time=2.3)
+        frequency = caption("Trait frequency changes", 34)
+        self.play(swap(reproduction, frequency), marker.animate.shift(DOWN * 2.9), run_time=.74)
+        self.at("describes a population")
+        locks = locks_under(children)
+        frame = SurroundingRectangle(VGroup(children, locks), buff=.14, corner_radius=.13,
+                                     color=TEXT, stroke_width=2.4)
+        self.play(FadeOut(paths), FadeOut(marker), Create(frame), run_time=.81)
+        self.at("a moth changing", lead=.28)
+        self.play(LaggedStart(*(GrowFromCenter(lock) for lock in locks), lag_ratio=.19), run_time=1.12)
         self.finish()
 
 
 class S13End(EndCard):
-    LINE = "Inherited traits that help survival and reproduction become more common over generations."
+    LINE = "Inherited traits that help survival and reproduction\nbecome more common over generations."

@@ -1,618 +1,799 @@
-"""The Air Is a Tub — carbon-and-water-cycles explainer.
+"""The Air Is a Tub.
 
 COLOR MAP
-  TEAL       = the carbon-dioxide level in air
-  GREEN      = photosynthesis / carbon flowing out of air
-  ORANGE     = respiration / carbon flowing into air
-  BROWN      = decomposition / carbon flowing into air
-  RED        = fossil-fuel burning / carbon flowing into air
-  OCEAN_BLUE = ocean exchange
-  WATER_BLUE = water
-  GREY       = structures and neutral annotations
+TEAL: carbon dioxide in the air and its measured level
+GREEN: photosynthesis (out); ORANGE: respiration (in)
+BROWN: decomposition (in); RED: burning fossil fuels (in)
+OCEAN_BLUE: exchange with the ocean; WATER_BLUE: water
+GREY: glass, axes and other neutral marks
 """
 from bp_parts import *
-
+from bp_style import EndCard
 
 ORANGE = "#F29E4C"
 BROWN = "#A8825A"
 OCEAN_BLUE = "#356C9A"
 WATER_BLUE = "#65C7E8"
 
-MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 MLO_2025 = np.array([426.65, 427.09, 428.15, 429.64, 430.51, 429.61,
                      427.87, 425.48, 424.37, 424.87, 426.46, 427.49])
+MAY_1958 = 317.51
+SOURCE = "data: NOAA and Scripps, Mauna Loa"
+PREDICTION = "Is August the lowest month?"
+QUESTION_CARD = dict(y=-3.24, size=38, left=-2.18, max_w=7.8)
+P = lambda x, y: np.array([x, y, 0.0])
 
 
-def flow_arrow(a, b, color, width=8):
-    return Arrow(a, b, buff=0.05, color=color, stroke_width=width, tip_length=0.28,
-                 max_tip_length_to_length_ratio=0.22, max_stroke_width_to_length_ratio=12)
+def monthly(month):
+    return np.interp(month, np.arange(1, 13), MLO_2025)
+
+
+def label(words, x, y, size=32, color=TEXT, **kwargs):
+    return T(words, size, color, **kwargs).move_to(P(x, y))
+
+
+def panel(x, y, width, height, color=GREY, fill="#303c49"):
+    return RoundedRectangle(width=width, height=height, corner_radius=0.18,
+                            stroke_color=color, stroke_width=2.5,
+                            fill_color=fill, fill_opacity=1).move_to(P(x, y))
+
+
+def course_wave(box):
+    # The falling and rising part of the measured year, with no invented intermediate observations.
+    plot = Plot(box, (5, 12), (424, 431))
+    return plot, plot.curve(monthly, color=TEAL, width=8, n=71)
 
 
 def volcano_station():
-    """The hook picture, rebuilt as one object."""
-    sea = Rectangle(width=12.6, height=1.1, stroke_width=0, fill_color=OCEAN_BLUE,
-                    fill_opacity=0.55).move_to([0, -2.85, 0])
-    mountain = Polygon([-5.7, -2.3, 0], [-1.6, -2.3, 0], [-3.65, 1.65, 0],
-                       stroke_color=GREY, stroke_width=4, fill_color=GREY, fill_opacity=0.20)
-    cap = Polygon([-4.15, 0.7, 0], [-3.65, 1.65, 0], [-3.12, 0.64, 0],
-                  stroke_color=TEXT, stroke_width=2, fill_color=TEXT, fill_opacity=0.18)
-    hut = VGroup(Rectangle(width=0.62, height=0.38, stroke_color=TEXT, stroke_width=3,
-                           fill_color=TEXT, fill_opacity=0.15),
-                 Line([-0.31, 0.19, 0], [0, 0.45, 0], color=TEXT, stroke_width=3),
-                 Line([0, 0.45, 0], [0.31, 0.19, 0], color=TEXT, stroke_width=3)).move_to([-3.2, 0.55, 0])
-    label = T("Mauna Loa, Hawaii", 30, TEXT, weight=BOLD).move_to([-3.65, -2.55, 0])
-    station = T("station", 28, TEXT).next_to(hut, RIGHT, buff=0.22)
-    return VGroup(sea, mountain, cap, hut, label, station)
-
-
-def seasonal_wave(x0=-0.8, x1=6.0, y0=-1.3, y1=1.7, cycles=3.0):
-    """A schematic seasonal wave for the hook; explicitly not a data curve."""
-    pts = []
-    for u in np.linspace(0, 1, 240):
-        x = x0 + u * (x1 - x0)
-        y = (y0 + y1) / 2 + 0.82 * np.sin(TAU * cycles * u + 0.55)
-        pts.append([x, y, 0])
-    line = VMobject(stroke_color=TEAL, stroke_width=7).set_points_as_corners(pts)
-    return line
+    sea = Polygon(P(-6.45, -0.78), P(-0.92, -0.78), P(-0.92, -2.52), P(-6.45, -2.52),
+                  stroke_width=0, fill_color=OCEAN_BLUE, fill_opacity=1)
+    island = Polygon(P(-6.37, -1.33), P(-5.79, -0.52), P(-5.15, 0.01),
+                     P(-4.54, 0.85), P(-4.07, 1.72), P(-3.48, 1.72),
+                     P(-3.03, 1.04), P(-2.44, 0.54), P(-1.55, -1.33),
+                     fill_color="#59666d", fill_opacity=1, stroke_color=GREY, stroke_width=3)
+    flank = Polygon(P(-5.79, -0.52), P(-4.07, 1.72), P(-3.81, 0.92), P(-4.07, 0.26),
+                    P(-3.52, -1.32), P(-6.37, -1.32),
+                    stroke_width=0, fill_color="#444e58", fill_opacity=1)
+    walls = Rectangle(width=0.61, height=0.36, stroke_color=TEXT,
+                      fill_color=BG, fill_opacity=1).move_to(P(-3.72, 1.91))
+    roof = Polygon(P(-4.10, 2.09), P(-3.72, 2.39), P(-3.34, 2.09),
+                   color=TEXT, fill_color=TEXT, fill_opacity=1)
+    window = Square(side_length=0.12, stroke_width=0, fill_color=TEAL,
+                    fill_opacity=1).move_to(P(-3.72, 1.90))
+    return VGroup(sea, island, flank), VGroup(walls, roof, window)
 
 
 def ppm_grid():
-    """One million pixels, of which exactly 400 are teal."""
-    rng = np.random.default_rng(7)
-    rgb = np.zeros((1000, 1000, 3), dtype=np.uint8)
-    rgb[:] = np.array([83, 88, 96], dtype=np.uint8)
-    picks = rng.choice(1_000_000, size=400, replace=False)
-    rgb.reshape(-1, 3)[picks] = np.array([63, 184, 192], dtype=np.uint8)
-    return ImageMobject(rgb).set_resampling_algorithm(RESAMPLING_ALGORITHMS["nearest"]).set_height(5.55)
+    """One pixel per molecule. A 20 by 20 teal patch contains exactly 400 of the million."""
+    gray = np.empty((1000, 1000, 3), dtype=np.uint8)
+    gray[:] = (99, 112, 121)
+    gray[::2, ::2] = (145, 157, 165)
+    y, x = 380, 660
+    teal = gray.copy()
+    teal[y:y + 20, x:x + 20] = (63, 184, 192)
+    return gray, teal, x, y
 
 
-def oak(cx=0.0, leafy=True):
-    trunk = Polygon([cx - 0.35, -2.35, 0], [cx + 0.36, -2.35, 0],
-                    [cx + 0.22, -0.45, 0], [cx - 0.18, -0.45, 0],
-                    stroke_color=BROWN, stroke_width=4, fill_color=BROWN, fill_opacity=0.55)
-    branches = VGroup(Line([cx, -0.65, 0], [cx - 0.8, 0.4, 0], color=BROWN, stroke_width=6),
-                      Line([cx, -0.5, 0], [cx + 0.8, 0.5, 0], color=BROWN, stroke_width=6))
-    crowns = VGroup(*[Ellipse(width=1.75, height=1.35, stroke_color=GREEN, stroke_width=3,
-                             fill_color=GREEN, fill_opacity=0.30).move_to([cx + dx, 0.55 + dy, 0])
-                      for dx, dy in [(-0.75, 0), (0, 0.45), (0.78, 0), (0, -0.12)]])
-    if not leafy:
-        crowns.set_opacity(0.12)
-    return VGroup(trunk, branches, crowns)
+def molecule_image(rgb):
+    return ImageMobject(rgb).set_resampling_algorithm(RESAMPLING_ALGORITHMS["nearest"])
 
 
-def deer(cx=2.55):
-    body = Ellipse(width=1.25, height=0.62, stroke_color=GOLD, stroke_width=3,
-                   fill_color=GOLD, fill_opacity=0.22).move_to([cx, -1.76, 0])
-    neck = Line([cx + 0.42, -1.58, 0], [cx + 0.62, -0.92, 0], color=GOLD, stroke_width=7)
-    head = Ellipse(width=0.55, height=0.38, stroke_color=GOLD, stroke_width=3,
-                   fill_color=GOLD, fill_opacity=0.22).move_to([cx + 0.72, -0.78, 0])
-    legs = VGroup(*[Line([cx + dx, -1.96, 0], [cx + dx - 0.08, -2.38, 0], color=GOLD, stroke_width=4)
-                    for dx in (-0.37, 0.33)])
-    return VGroup(body, neck, head, legs)
+def grid_picture(rgb):
+    return molecule_image(rgb).set_height(5.5).move_to(P(-3.18, -0.02))
 
 
-def rotting_log(cx=4.55):
-    log = RoundedRectangle(width=1.35, height=0.55, corner_radius=0.2, stroke_color=BROWN,
-                           stroke_width=4, fill_color=BROWN, fill_opacity=0.35).move_to([cx, -2.08, 0])
-    fungi = VGroup(*[Dot([cx + dx, -1.73 + dy, 0], radius=0.08, color=BROWN)
-                     for dx, dy in [(-0.38, 0.04), (-0.05, 0.12), (0.31, 0.03)]])
-    return VGroup(log, fungi)
-
-
-def air_tub(ppm, cx=-4.65, width=2.65, height=4.8):
-    """The carried air tub. ppm is a ValueTracker used by fill, marker and readout."""
-    bottom, top = -2.25, 2.55
+def air_tub(level, cx=-4.7, width=3.30):
+    """A single schematic level drives the liquid surface, marker and ppm readout."""
+    bottom, rim = -2.02, 2.60
     left, right = cx - width / 2, cx + width / 2
-    glass = RoundedRectangle(width=width, height=height, corner_radius=0.22,
-                             stroke_color=TEXT, stroke_width=5, fill_color=GREY,
-                             fill_opacity=0.06).move_to([cx, (bottom + top) / 2, 0])
-    label = T("air", 32, TEXT, weight=BOLD).move_to([cx, (bottom + top) / 2 + height / 2 + 0.35, 0])
-    label.layout_ok = True
+    glass = panel(cx, (bottom + rim) / 2, width, rim - bottom, "#93a7b6", "#344656")
+    rim_line = Line(P(left + 0.17, rim - 0.18), P(right - 0.17, rim - 0.18),
+                    color="#b7c7d1", stroke_width=2)
+    inner_bottom = bottom + 0.16
 
-    def level_y():
-        return bottom + 0.55 + np.clip((ppm.get_value() - 423.0) / 9.0, 0, 1) * (height - 1.05)
+    def surface():
+        return -1.36 + (level.get_value() - 386) * 0.16
 
-    fill = always_redraw(lambda: Rectangle(width=width - 0.18, height=max(0.08, level_y() - bottom - 0.08),
-                                            stroke_width=0, fill_color=TEAL, fill_opacity=0.13)
-                         .move_to([cx, (bottom + 0.08 + level_y()) / 2, 0]))
-    # The film is about moving, mixed air. These drifting carbon motes keep that subject alive
-    # during spoken holds without changing the measured ppm value.
-    rng = np.random.default_rng(19)
-    motes = VGroup()
-    for _ in range(36):
-        d = Dot([rng.uniform(left + 0.18, right - 0.18), rng.uniform(bottom + 0.55, top - 0.2), 0],
-                radius=0.09, color=TEAL).set_opacity(0.55)
-        d.air_v = np.array([rng.uniform(-0.55, 0.55), rng.uniform(1.2, 1.8), 0])
+    def liquid():
+        top = surface()
+        return Rectangle(width=width - 0.33, height=top - inner_bottom, stroke_width=0,
+                         fill_color="#26717a", fill_opacity=1).move_to(P(cx, (top + inner_bottom) / 2))
 
-        def drift(m, dt, glass=glass):
-            m.shift(m.air_v * dt)
-            gl, gr = glass.get_left()[0] + 0.12, glass.get_right()[0] - 0.12
-            gb, gt = glass.get_bottom()[1] + 0.12, glass.get_top()[1] - 0.12
-            if m.get_y() > gt:
-                m.move_to([m.get_x(), gb, 0])
-            if m.get_x() > gr:
-                m.move_to([gl, m.get_y(), 0])
-            elif m.get_x() < gl:
-                m.move_to([gr, m.get_y(), 0])
-        d.add_updater(drift)
-        motes.add(d)
-    marker = always_redraw(lambda: Line([left + 0.12, level_y(), 0], [right - 0.12, level_y(), 0],
+    fill = always_redraw(liquid)
+    marker = always_redraw(lambda: Line(P(left + 0.16, surface()), P(right - 0.16, surface()),
                                         color=TEAL, stroke_width=8))
-    read = counter("{:.1f} ppm", ppm, at=[cx, bottom + 0.28, 0], size=28, color=TEAL)
-    read.layout_ok = True
-    return VGroup(fill, motes, glass, marker, label, read), marker
+    air = label("air", cx, 3.06, 42, weight=BOLD)
+    readout = counter("{:.0f} ppm", level, P(cx, -2.50), size=34, color=TEAL)
+    return VGroup(glass, rim_line, fill, marker, air, readout)
 
 
-def yard_world(ppm, leafy=True):
-    """The one carried world, at identical scale and landmarks in every yard scene."""
-    ground = Rectangle(width=7.65, height=0.55, stroke_width=0, fill_color=BROWN,
-                       fill_opacity=0.25).move_to([2.55, -2.52, 0])
-    tub, marker = air_tub(ppm)
-    tree = oak(0.0, leafy=leafy)
-    bob(tree[2], amp=0.12, speed=3.4)
-    animal = deer(2.35)
-    log = rotting_log(4.65)
-    world = VGroup(tub, ground, tree, animal, log)
-    return {"group": world, "tub": tub, "marker": marker, "tree": tree,
-            "deer": animal, "log": log, "ground": ground}
+def oak(leafy):
+    x = -0.45
+    bark = Polygon(P(x - 0.49, -1.91), P(x + 0.47, -1.91), P(x + 0.23, -1.42),
+                   P(x + 0.12, 0.28), P(x - 0.19, 0.58), P(x - 0.27, -1.43),
+                   stroke_color="#a07759", stroke_width=3, fill_color="#76533d", fill_opacity=1)
+    branches = VGroup(*[Line(P(x + a, y), P(x + b, z), color="#a07759", stroke_width=w)
+                        for a, y, b, z, w in [(0, -0.75, -0.9, 0.3, 9),
+                                             (0.01, -0.39, 0.95, 0.58, 10),
+                                             (0, 0.12, 0.32, 1.22, 6),
+                                             (-0.54, -0.05, -1.02, 0.68, 5)]])
+    foliage = VGroup()
+    for dx, dy, w, h, shade in [(-0.74, 0.35, 1.50, 1.13, "#436e49"),
+                                 (0.78, 0.45, 1.54, 1.17, "#416d4a"),
+                                 (-0.38, 1.01, 1.50, 1.14, "#527f50"),
+                                 (0.42, 1.07, 1.41, 1.18, "#4a774d"),
+                                 (0.01, 0.38, 1.66, 1.31, "#5b8651")]:
+        foliage.add(Ellipse(width=w, height=h, color=GREEN, stroke_width=2,
+                            fill_color=shade, fill_opacity=1).move_to(P(x + dx, dy)))
+    trunk = VGroup(bark, branches)
+    return VGroup(trunk, foliage) if leafy else VGroup(trunk), foliage
 
 
-def data_plot(include_curve=True, include_dots=True):
-    """The 2025 Mauna Loa monthly panel, computed from lesson data."""
-    P = Plot(box=(-0.45, 6.15, -1.70, 2.15), xr=(1, 12), yr=(423.5, 431.2),
-             xticks=[(i, MONTHS[i - 1][0]) for i in range(1, 13)],
-             yticks=[(424, "424"), (427, "427"), (430, "430")],
-             xlabel="month (2025)", ylabel="CO₂ (ppm)", size=22, label_size=26)
-    interp = lambda x: float(np.interp(x, np.arange(1, 13), MLO_2025))
-    curve = P.curve(interp, color=TEAL, width=6, n=220) if include_curve else VGroup()
-    dots = VGroup(*[Dot(P.pt(i, v), radius=0.09, color=TEAL) for i, v in enumerate(MLO_2025, 1)]) if include_dots else VGroup()
-    source = T("data: NOAA + Scripps, Mauna Loa", 24, TEXT).move_to([3.15, 2.9, 0])
-    frame = RoundedRectangle(width=7.6, height=6.0, corner_radius=0.18, stroke_color=GREY,
-                             stroke_width=2.5).move_to([2.65, 0.15, 0])
-    return P, curve, dots, source, frame, interp
+def deer():
+    coat = "#bd8767"
+    body = Ellipse(width=1.32, height=0.64, color=coat, fill_opacity=1).move_to(P(2.18, -1.20))
+    neck = Polygon(P(2.47, -1.35), P(2.65, -1.24), P(2.91, -0.67), P(2.69, -0.55),
+                   color=coat, fill_opacity=1)
+    head = Ellipse(width=0.60, height=0.37, color=coat, fill_opacity=1).move_to(P(2.94, -0.62))
+    ears = VGroup(*[Ellipse(width=0.12, height=0.34, color=coat, fill_opacity=1).rotate(a).move_to(P(x, -0.37))
+                    for x, a in [(2.78, 0.43), (2.91, -0.28)]])
+    legs = VGroup(*[Line(P(x, -1.38), P(x - 0.08, -1.89), stroke_width=6, color=coat)
+                    for x in (1.86, 2.03, 2.47, 2.61)])
+    return VGroup(legs, body, neck, ears, head, Dot(P(3.01, -0.58), radius=0.045, color=BG))
 
 
-def graph_and_tub(ppm_value=430.51):
-    ppm = ValueTracker(ppm_value)
-    tub, marker = air_tub(ppm)
-    P, curve, dots, source, frame, interp = data_plot()
-    divider = Line([-0.75, -2.9, 0], [-0.75, 3.15, 0], color=GREY, stroke_width=2)
-    tag = T("model (schematic)", 24, TEXT).move_to([-4.65, -2.82, 0])
-    return {"ppm": ppm, "tub": tub, "marker": marker, "plot": P, "curve": curve,
-            "dots": dots, "source": source, "frame": frame, "divider": divider,
-            "tag": tag, "interp": interp}
+def rotting_log():
+    base = RoundedRectangle(width=1.57, height=0.65, corner_radius=0.22,
+                            color="#a07860", fill_color="#704e3d", fill_opacity=1).move_to(P(4.77, -1.58))
+    end = Ellipse(width=0.47, height=0.63, color="#ba8c69", fill_color="#947154",
+                  fill_opacity=1).move_to(P(5.36, -1.58))
+    ring = Ellipse(width=0.23, height=0.37, stroke_width=2,
+                   color="#654a3a").move_to(end)
+    return VGroup(base, end, ring)
+
+
+def fungi():
+    return VGroup(*[VGroup(Line(P(x, y), P(x, y + 0.21), color="#d8b594", stroke_width=4),
+                           AnnularSector(inner_radius=0, outer_radius=r, angle=PI,
+                                         color=BROWN, fill_opacity=1, stroke_width=0).shift(P(x, y + 0.18)))
+                    for x, y, r in [(4.27, -1.32, 0.17), (4.60, -1.25, 0.23), (4.95, -1.29, 0.15)]])
+
+
+def yard_world(level, leafy=True):
+    """Same tub, tree, deer and log coordinates throughout the yard sequence."""
+    ground = Polygon(P(-2.77, -1.91), P(6.40, -1.91), P(6.40, -2.68), P(-2.77, -2.68),
+                     stroke_width=0, fill_color="#655340", fill_opacity=1)
+    sod = Line(P(-2.77, -1.91), P(6.40, -1.91), color="#8b8663", stroke_width=5)
+    tub = air_tub(level)
+    tree, leaves = oak(leafy)
+    animal, log = deer(), rotting_log()
+    earth = VGroup(ground, sod)
+    return tub, earth, tree, leaves, animal, log
+
+
+def yard_scene(level, leafy=True):
+    tub, ground, tree, leaves, animal, log = yard_world(level, leafy)
+    return VGroup(tub, ground, tree, animal, log), leaves
+
+
+def model_tag():
+    return label("model (schematic)", -4.70, -3.18, 28)
+
+
+def flow_path(points, color, width):
+    route = CubicBezier(*(P(*xy) for xy in points), color=color, stroke_width=width)
+    direction = route.get_end() - route.point_from_proportion(0.94)
+    tip = Triangle(stroke_width=0, fill_color=color, fill_opacity=1).scale(0.22 + width * 0.009)
+    tip.rotate(angle_of_vector(direction) - PI / 2)
+    tip.shift(route.get_end() - tip.get_vertices()[0])
+    return VGroup(route, tip)
+
+
+def photo_arrow(width=10):
+    return flow_path([(-2.98, 0.67), (-2.64, 0.66), (-2.23, 0.40), (-1.71, 0.33)], GREEN, width)
+
+
+def oak_respiration(width=9):
+    return flow_path([(-1.38, 1.20), (-1.56, 1.65), (-2.20, 1.73), (-2.97, 1.69)], ORANGE, width)
+
+
+def deer_respiration():
+    return flow_path([(2.83, -0.11), (2.42, 2.20), (-0.69, 2.61), (-2.97, 2.13)], ORANGE, 9)
+
+
+def decomposition_arrow(width=9):
+    return flow_path([(4.81, -0.80), (4.18, 2.07), (-0.16, 2.70), (-2.97, 2.15)], BROWN, width)
+
+
+def show_flow(arrow, seconds):
+    return Succession(Create(arrow[0], run_time=seconds * 0.8),
+                      GrowFromPoint(arrow[1], arrow[0].get_end(), run_time=seconds * 0.2))
+
+
+def passing_flow(arrow, color, seconds):
+    return ShowPassingFlash(arrow[0].copy().set_stroke(color, width=arrow[0].get_stroke_width() + 11),
+                            time_width=0.40, run_time=seconds, rate_func=linear)
+
+
+def furnace(x=5.28, y=-1.91):
+    block = Polygon(P(x - 0.88, y), P(x + 0.80, y), P(x + 0.80, y + 0.85),
+                    P(x + 0.12, y + 0.85), P(x + 0.12, y + 1.62), P(x - 0.25, y + 1.62),
+                    P(x - 0.28, y + 0.65), P(x - 0.88, y + 0.65),
+                    color="#998b87", fill_color="#5f5353", fill_opacity=1)
+    windows = VGroup(*[Rectangle(width=0.21, height=0.19, stroke_width=0,
+                                  fill_color=RED, fill_opacity=1).move_to(P(x + dx, y + 0.37))
+                       for dx in (-0.64, -0.28, 0.10, 0.46)])
+    return VGroup(block, windows)
+
+
+def balance(tilt, center=(4.98, 1.84), width=2.48):
+    x, y = center
+    half = width / 2
+    beam = Line(P(x - half, y + tilt), P(x + half, y - tilt), color=TEXT, stroke_width=6)
+    stand = Polygon(P(x, y + 0.02), P(x - 0.45, y - 0.73), P(x + 0.45, y - 0.73),
+                    fill_color="#6d7c89", color="#b3bfca", fill_opacity=1, stroke_width=2)
+    out = label("out", x - half + 0.18, y + tilt + 0.47, 29, GREEN, weight=BOLD)
+    incoming = label("in", x + half - 0.18, y - tilt + 0.47, 29, ORANGE, weight=BOLD)
+    return VGroup(stand, beam, out, incoming)
+
+
+def month_strip(names):
+    positions = np.linspace(-1.92, 4.15, len(names))
+    labels = VGroup(*[label(name, x, -3.15, 29) for x, name in zip(positions, names)])
+    cursor_index = ValueTracker(0)
+    cursor = always_redraw(lambda: Line(P(positions[0] + cursor_index.get_value() - 0.28, -3.54),
+                                        P(positions[0] + cursor_index.get_value() + 0.28, -3.54),
+                                        color=TEAL, stroke_width=7))
+    return labels, cursor, cursor_index
+
+
+def record_curve(plot, first_month, last_month):
+    return plot.curve(monthly, first_month, last_month, color=TEAL, width=7,
+                      n=last_month - first_month + 1).set_z_index(2)
+
+
+def record_dot(plot, month):
+    return Dot(plot.pt(month, monthly(month)), color=TEAL, radius=0.083).set_z_index(2)
+
+
+def record_panel(box=(-1.45, 6.10, -1.78, 1.32), compact=False, last_month=12):
+    """Axes, monthly points and straight joins are all mapped from the lesson table."""
+    tick_months = (1, 5, 9, 12) if compact else (1, 5, 7, 9, 12)
+    months = [(i, MONTHS[i - 1]) for i in tick_months]
+    plot = Plot(box, (1, 12), (423, 432), xticks=months,
+                yticks=[(424, "424"), (427, "427"), (430, "430")],
+                color="#b8c6d2", size=28, stroke=2.4)
+    curve = record_curve(plot, 1, last_month)
+    dots = VGroup(*(record_dot(plot, month) for month in range(1, last_month + 1))).set_z_index(2)
+    return plot, curve, dots
+
+
+def data_world(value=407):
+    level = ValueTracker(value)
+    tub = air_tub(level)
+    tag = model_tag()
+    frame = panel(2.04, 0.43, 9.15, 5.66)
+    divider = Line(P(-2.66, -2.61), P(-2.66, 3.15), color=GREY, stroke_width=2)
+    chart, curve, dots = record_panel(last_month=8)
+    title = label("2025  |  CO₂ (ppm)", 1.88, 2.76, 34, weight=BOLD)
+    source = label(SOURCE, 1.88, 2.21, 28)
+    return level, tub, tag, VGroup(frame, divider, chart, title, source), chart, curve, dots
+
+
+def drop_note():
+    change = monthly(8) - monthly(7)
+    amount = f"{change:.2f}".replace("-", "−")
+    return VGroup(label(f"Largest monthly drop: {amount} ppm", 1.96, 1.72, 28, GOLD, weight=BOLD),
+                  label("July to August", 1.96, 1.24, 28, GOLD))
+
+
+def august_focus(chart):
+    height = chart.y1 - chart.y0 - 0.52
+    return Rectangle(width=0.82, height=height, fill_color="#786142", fill_opacity=0.9,
+                     stroke_width=0).move_to(chart.pt(8, 423) + UP * (height / 2 + 0.13)).set_z_index(1)
+
+
+def trace_fill(chart, start, stop):
+    points = [chart.pt(x, monthly(x)) for x in np.linspace(start, stop, 52)]
+    return Polygon(chart.pt(start, chart.yr[0]), *points, chart.pt(stop, chart.yr[0]),
+                   stroke_width=0, fill_color="#356e77", fill_opacity=1)
+
+
+def drop_segment(chart):
+    return chart.curve(monthly, 7, 8, color=GOLD, width=12, n=3).set_z_index(3)
 
 
 def prediction_backdrop():
-    g = graph_and_tub(425.48)
-    seg = g["plot"].curve(g["interp"], 7, 8, color=GOLD, width=11, n=30)
-    lab = T("largest drop: −2.39 ppm", 28, GOLD, weight=BOLD).move_to([4.15, 2.42, 0])
-    return VGroup(g["tub"], g["frame"], g["plot"], g["curve"], g["dots"],
-                  g["source"], g["divider"], g["tag"], seg, lab)
+    _, tub, tag, panel_group, chart, curve, dots = data_world()
+    return VGroup(tub, tag, panel_group, curve, dots, drop_segment(chart), drop_note(), august_focus(chart))
 
 
-def balance_icon(in_heavy=True, at=(4.8, 1.65, 0)):
-    cx, cy, _ = at
-    tilt = -0.22 if in_heavy else 0.22
-    beam = Line([cx - 1.0, cy - tilt, 0], [cx + 1.0, cy + tilt, 0], color=TEXT, stroke_width=5)
-    stem = Line([cx, cy - 0.05, 0], [cx, cy - 0.75, 0], color=TEXT, stroke_width=4)
-    base = Line([cx - 0.45, cy - 0.75, 0], [cx + 0.45, cy - 0.75, 0], color=TEXT, stroke_width=4)
-    out = T("out", 28, GREEN).move_to([cx - 0.86, cy - tilt + 0.35, 0])
-    inn = T("in", 28, ORANGE).move_to([cx + 0.86, cy + tilt + 0.35, 0])
-    return VGroup(beam, stem, base, out, inn)
+def comparison_plot(box, compact=False):
+    plot = Plot(box, (1958, 2025), (305, 447), yticks=[(320, "320"), (370, "370"), (420, "420")],
+                size=28, color="#b8c6d2", stroke=2.4)
+    first, last = plot.pt(1958, MAY_1958), plot.pt(2025, monthly(5))
+    corner = P(last[0], first[1])
+    bracket = VMobject(stroke_color=TEAL, stroke_width=7).set_points_as_corners([first, corner, last])
+    may_1958 = Dot(first, color=TEAL, radius=0.12)
+    may_2025 = Dot(last, color=TEAL, radius=0.12)
+    if compact:
+        old = label("May 1958", first[0] + 1.06, first[1] + 0.43, 28)
+        new = label("May 2025", last[0] - 1.13, last[1] - 0.46, 28)
+    else:
+        old = label(f"May 1958: {MAY_1958:.2f} ppm", first[0], first[1] + 0.48, 30)
+        old.align_to(first + RIGHT * 0.38, LEFT)
+        new = label(f"May 2025: {monthly(5):.2f} ppm", last[0] - 1.60, last[1] + 0.45, 30)
+    return plot, bracket, may_1958, may_2025, old, new
 
 
 class S00Title(TitleCard):
-    LESSON = "Carbon and water cycles"
     TITLE = "The Air Is a Tub"
+    LESSON = "The Carbon and Water Cycles"
+
+    def construct(self):
+        title = T(self.TITLE, 60, font=TITLE_FONT).move_to(P(0, 1.00))
+        lesson = label(self.LESSON.upper(), 0, 2.03, 28)
+        _, wave = course_wave((-5.93, 5.93, -2.47, -0.02))
+        source = label(SOURCE, 0, -3.17, 28)
+        self.add(lesson, title, source)
+        self.play(Create(wave), run_time=2.60, rate_func=linear)
+        self.finish()
 
 
 class S01Hook(SpokenScene):
     def construct(self):
-        volcano = volcano_station()
-        wave = seasonal_wave()
-        station_dot = Dot([-3.2, 0.78, 0], radius=0.11, color=TEAL)
-        question = question_card("down in summer… back up?", y=-3.2, size=34)
-        measured = T("measured since 1958", 28, TEAL).move_to([2.75, 2.52, 0])
-        schematic = T("seasonal pattern (schematic)", 24, TEXT).move_to([2.75, -2.1, 0])
-        self.play(FadeIn(volcano), run_time=0.7)
-        self.at("pulls the carbon dioxide")
-        self.play(FadeIn(question.question, shift=UP * 0.1), run_time=0.6)
+        island, station = volcano_station()
+        frame = panel(2.78, 0.04, 6.98, 5.18)
+        chart, _ = course_wave((-0.21, 5.76, -1.48, 1.84))
+        falling = chart.curve(monthly, 5, 9, color=TEAL, width=9, n=41)
+        rising = chart.curve(monthly, 9, 12, color=TEAL, width=9, n=31)
+        lead = Line(P(-3.28, 1.85), chart.pt(5, monthly(5)), color=TEAL, stroke_width=3)
+        source = label(SOURCE, 2.78, -2.09, 28)
+        question = question_card("Down in summer… back up?", y=-3.23, size=36)
+        mauna = label("Mauna Loa, Hawaii", -3.71, -1.86, 32, weight=BOLD)
+        measured = label("Measured since 1958", 2.80, 2.08, 36, weight=BOLD)
+        month = ValueTracker(5)
+        area = always_redraw(lambda: trace_fill(chart, 5, max(5.001, month.get_value())))
+        self.add(island, station, frame, source, area)
+        self.at("carbon dioxide in the air")
+        self.play(Create(lead), Create(falling), month.animate.set_value(9),
+                  run_time=2.52, rate_func=linear)
         self.at("pushes it back up")
-        self.play(GrowFromCenter(station_dot), Create(wave), FadeIn(schematic), run_time=2.1)
-        pulse(wave, base=7, amp=1.5, speed=2.5)
-        bob(wave, amp=0.16, speed=4.0)
-        self.at("Scientists on a Hawaiian volcano")
-        self.play(Indicate(volcano, color=TEXT, scale_factor=1.02), run_time=0.7)
-        self.at("every year since")
-        self.play(FadeIn(measured), run_time=0.6)
+        self.play(Create(rising), FadeIn(question), month.animate.set_value(12),
+                  run_time=2.28, rate_func=linear)
+        self.at("Hawaiian volcano")
+        self.play(Indicate(station, color=TEAL, scale_factor=1.16), run_time=1.2)
+        self.at("Mauna Loa")
+        self.play(FadeIn(mauna), run_time=0.55)
+        self.at("watched it happen")
+        self.play(FadeIn(measured), run_time=1.24)
         self.finish()
 
 
 class S02Ppm(SpokenScene):
     def construct(self):
-        grid = ppm_grid().move_to([-2.6, 0.15, 0])
-        frame = Square(side_length=5.7, stroke_color=GREY, stroke_width=4).move_to(grid)
-        ppm = M("400 ppm", 46, TEAL).move_to([3.7, 1.25, 0])
-        meaning = fit_text("400 in every 1,000,000\nmolecules of air", max_w=4.6,
-                           size=34, color=TEXT).move_to([3.7, -0.1, 0])
-        tiny = T("a tiny part of the air", 30, TEAL, weight=BOLD).move_to([3.7, -1.65, 0])
-        self.play(FadeIn(grid), Create(frame), run_time=1.2)
-        bob(grid, amp=0.14, speed=4.2)
+        gray, teal, x, y = ppm_grid()
+        grid = grid_picture(gray)
+        colored = grid_picture(teal)
+        edge = Square(side_length=5.59, color=GREY, stroke_width=3).move_to(grid)
+        ppm = label("Parts per million", 3.22, 2.10, 39, weight=BOLD)
+        inset = molecule_image(teal[y - 21:y + 41, x - 21:x + 41]).set_height(2.83).move_to(P(3.21, 0.20))
+        ring = Square(side_length=0.41, color=TEAL, stroke_width=4).move_to(
+            grid.get_corner(UL) + P((x + 10) * grid.width / 1000, -(y + 10) * grid.height / 1000))
+        frame = SurroundingRectangle(inset, buff=0.08, color=TEAL, stroke_width=4)
+        leader = Line(ring.get_right() + RIGHT * 0.08, frame.get_left() + LEFT * 0.08,
+                      color=TEAL, stroke_width=3)
+        fraction = VGroup(T("400 ppm =", 48, TEAL, weight=BOLD),
+                          T("400 in every 1,000,000", 33), T("molecules of air", 32))
+        fraction.arrange(DOWN, buff=0.24).move_to(P(3.22, -2.45))
+        self.add(edge)
+        self.play(FadeIn(grid), run_time=1.58)
         self.at("parts per million")
-        self.play(FadeIn(ppm), run_time=0.6)
+        self.play(FadeIn(ppm), run_time=0.66)
         self.at("400 parts per million means")
-        self.play(FadeIn(meaning, shift=LEFT * 0.15), run_time=0.8)
-        self.at("million molecules of air")
-        self.play(Indicate(grid, color=TEAL, scale_factor=1.01), run_time=1.1)
+        self.play(FadeIn(colored), FadeIn(ring), FadeIn(fraction[0], shift=UP * 0.10), run_time=0.94)
+        self.remove(grid)
+        self.at("carbon dioxide molecules")
+        self.play(Create(leader), GrowFromPoint(frame, ring.get_center()),
+                  FadeIn(inset, target_position=ring.get_center()), run_time=1.9)
+        self.at("in every million")
+        self.play(FadeIn(VGroup(*fraction[1:])), run_time=1.14)
         self.at("only a tiny part")
-        self.play(FadeIn(tiny), grid.animate.set_opacity(0.75), run_time=0.8)
+        dimmed = teal[y - 21:y + 41, x - 21:x + 41].copy()
+        dimmed[:] = (44, 55, 62)
+        dimmed[21:41, 21:41] = (63, 184, 192)
+        isolated = molecule_image(dimmed).set_height(inset.height).move_to(inset)
+        lit = Square(side_length=20 / 62 * inset.width, color=TEAL, stroke_width=4).move_to(inset)
+        self.play(FadeIn(isolated), Indicate(lit, color=TEAL, scale_factor=1.12), run_time=1.2)
+        self.remove(inset)
         self.finish()
 
 
 class S03Tub(SpokenScene):
     def construct(self):
-        ppm = ValueTracker(426.0)
-        world = yard_world(ppm)
-        grid = ppm_grid().set_height(3.0).move_to([2.2, 0.5, 0])
-        self.play(FadeIn(grid), run_time=0.7)
+        level = ValueTracker(392)
+        tub, earth, tree, _, animal, log = yard_world(level)
+        grid = grid_picture(ppm_grid()[1])
+        self.add(grid)
         self.at("way to think about it")
-        self.play(grid.animate.set_height(0.55).move_to([-4.65, 1.0, 0]).set_opacity(0.15),
-                  FadeIn(world["ground"]), run_time=1.0)
-        self.at("air as a tub")
-        self.play(FadeOut(grid), FadeIn(world["tub"]), run_time=0.8)
-        self.at("holds carbon")
-        self.play(FadeIn(world["tree"]), FadeIn(world["deer"]), FadeIn(world["log"]), run_time=1.0)
+        self.play(grid.animate.set_height(1.78).move_to(P(-4.70, 1.08)), run_time=1.78)
+        self.at("Picture the air")
+        self.play(FadeIn(VGroup(tub[0], tub[1])), run_time=0.66)
+        self.play(grid.animate.set_height(0.35).move_to(P(-4.70, -1.33)), run_time=1.06)
+        self.play(FadeOut(grid), FadeIn(tub[2]), FadeIn(tub[4]), run_time=0.75)
         self.at("marker on the side")
-        pulse(world["marker"], base=8, amp=1.3, speed=2.5)
-        self.play(ppm.animate.set_value(428.0), run_time=1.3)
-        self.add(scope_tag("schematic"))
+        self.play(FadeIn(tub[3]), run_time=0.24)
+        self.play(level.animate.set_value(400), run_time=1.78)
+        self.at("parts per million")
+        self.play(FadeIn(tub[5]), FadeIn(model_tag()),
+                  LaggedStart(FadeIn(earth), FadeIn(tree), FadeIn(animal), FadeIn(log), lag_ratio=0.18),
+                  run_time=1.48)
         self.finish()
 
 
 class S04Out(SpokenScene):
     def construct(self):
-        ppm = ValueTracker(428.0)
-        w = yard_world(ppm)
-        self.add(w["group"], scope_tag("schematic"))
-        drain = flow_arrow([-3.35, 0.65, 0], [-1.05, 0.75, 0], GREEN, 10)
-        label = T("photosynthesis", 30, GREEN, weight=BOLD).move_to([-1.7, 2.25, 0])
-        sugars = VGroup(*[Square(side_length=0.26, color=GOLD, fill_color=GOLD, fill_opacity=0.55)
-                          for _ in range(5)]).arrange(RIGHT, buff=0.12).move_to([0, 0.5, 0])
+        level = ValueTracker(400)
+        world, leaves = yard_scene(level)
+        resting_leaves = leaves.copy()
+        self.add(world, model_tag())
+        drain = photo_arrow(13)
+        photosynthesis = label("photosynthesis", 0.20, 2.69, 33, GREEN, weight=BOLD)
+        sugar = VGroup(*[Square(side_length=0.26, color=GOLD, fill_color=GOLD, fill_opacity=0.82)
+                         .move_to(P(x, y)) for x, y in [(-0.91, 0.38), (-0.32, 0.83), (0.27, 0.51)]])
         self.at("process drains the tub")
-        self.play(GrowArrow(drain), run_time=0.8)
+        self.play(show_flow(drain, 1.62), level.animate.set_value(397.8), run_time=1.62)
         self.at("Photosynthesis takes")
-        self.play(FadeIn(label), run_time=0.5)
-        self.at("out of the air")
-        self.play(ppm.animate.set_value(426.5), run_time=1.4)
+        self.play(FadeIn(photosynthesis), run_time=0.55)
+        self.at("carbon dioxide out")
+        self.play(passing_flow(drain, "#c6f3a6", 2.05), level.animate.set_value(396),
+                  leaves.animate.set_fill("#7bac62"), run_time=2.05)
         self.at("oak in a Virginia yard")
-        self.play(Indicate(w["tree"], color=GREEN, scale_factor=1.03), run_time=0.8)
-        self.at("carbon into sugar")
-        self.play(LaggedStart(*[GrowFromCenter(s) for s in sugars], lag_ratio=0.18), run_time=1.1)
-        bob(sugars, amp=0.035, speed=2.2)
+        yard = label("Virginia yard", 3.93, -2.27, 31)
+        self.play(FadeIn(yard), run_time=0.92)
+        self.at("builds that carbon")
+        self.play(LaggedStart(*[GrowFromCenter(cube) for cube in sugar], lag_ratio=0.50),
+                  Transform(leaves, resting_leaves), run_time=2.05)
         self.finish()
 
 
 class S05In(SpokenScene):
     def construct(self):
-        ppm = ValueTracker(426.5)
-        w = yard_world(ppm)
-        self.add(w["group"], scope_tag("schematic"))
-        r1 = flow_arrow([0.15, 1.12, 0], [-1.8, 2.15, 0], ORANGE, 8)
-        r2 = flow_arrow([2.55, -0.65, 0], [1.55, 1.55, 0], ORANGE, 8)
-        respiration = T("respiration", 28, ORANGE, weight=BOLD).move_to([0.45, 2.55, 0])
-        day = Circle(radius=0.24, color=YELLOW, fill_color=YELLOW, fill_opacity=0.55).move_to([4.95, 2.3, 0])
-        night = Arc(radius=0.27, start_angle=-PI / 2, angle=PI, color=WATER_BLUE,
-                    stroke_width=7).move_to([4.95, 2.3, 0])
-        decomp = flow_arrow([4.65, -1.65, 0], [3.85, 0.45, 0], BROWN, 8)
-        dl = T("decomposition", 28, BROWN, weight=BOLD).move_to([3.55, 0.8, 0])
-        stack = VGroup(Rectangle(width=0.7, height=1.0, color=RED, fill_color=RED, fill_opacity=0.16),
-                       Rectangle(width=0.23, height=0.9, color=RED, fill_color=RED, fill_opacity=0.22)
-                       .shift(UP * 0.75 + RIGHT * 0.16)).move_to([5.65, -1.4, 0])
-        burn = flow_arrow([5.65, -0.55, 0], [5.65, 1.25, 0], RED, 10)
-        bl = T("burning", 28, RED, weight=BOLD).move_to([5.35, 1.65, 0])
-        sea = Rectangle(width=2.0, height=0.5, stroke_width=0, fill_color=OCEAN_BLUE,
-                        fill_opacity=0.65).move_to([3.6, -2.72, 0])
-        ocean_a = DoubleArrow([2.8, -2.62, 0], [2.8, -1.3, 0], color=OCEAN_BLUE,
-                              stroke_width=7, tip_length=0.22)
-        ocean_l = T("ocean", 28, OCEAN_BLUE, weight=BOLD).move_to([3.75, -2.72, 0])
+        level = ValueTracker(396)
+        tub, earth, tree, _, animal, log = yard_world(level)
+        self.add(tub, earth, tree, animal, log, model_tag())
+        oak_flow, animal_flow = oak_respiration(), deer_respiration()
+        resp = label("respiration", 2.78, 2.78, 31, ORANGE, weight=BOLD)
+        sun = Circle(radius=0.29, color=YELLOW, fill_opacity=1).move_to(P(5.22, 1.43))
+        moon = VGroup(Circle(radius=0.29, color=TEXT, fill_opacity=1).move_to(sun),
+                      Circle(radius=0.255, stroke_width=0, fill_color=BG, fill_opacity=1)
+                      .move_to(sun.get_center() + P(0.12, 0.09)))
+        decomp = decomposition_arrow()
+        decomp_text = label("decomposition", 3.86, 2.79, 32, BROWN, weight=BOLD)
+        mushrooms = fungi()
+        burner = furnace()
+        burn = flow_path([(5.25, -0.12), (5.06, 2.53), (-0.47, 2.68), (-2.97, 2.14)], RED, 12)
+        burn_text = label("burning", 4.34, 2.80, 32, RED, weight=BOLD)
+        sea = panel(3.45, -1.75, 5.64, 1.80, OCEAN_BLUE, "#284e70")
+        surface = Line(P(0.80, -1.17), P(6.10, -1.17), color=WATER_BLUE, stroke_width=4)
+        ocean_text = label("ocean", 3.38, -1.82, 34, TEXT, weight=BOLD)
+        ocean_in = flow_path([(0.87, -0.62), (-0.97, -0.37), (-1.89, 0.13), (-2.96, 0.15)], OCEAN_BLUE, 12)
+        ocean_out = flow_path([(-2.96, -0.40), (-1.78, -0.40), (-0.87, -0.84), (0.90, -0.87)], OCEAN_BLUE, 12)
         self.at("Other processes fill it")
-        self.play(ppm.animate.set_value(427.0), run_time=0.8)
-        self.at("oak and the deer")
-        self.play(GrowArrow(r1), GrowArrow(r2), FadeIn(respiration), run_time=0.9)
+        self.play(level.animate.set_value(397.3), run_time=1.85)
+        self.at("oak and the deer", lead=0.5)
+        self.play(show_flow(oak_flow, 0.74), show_flow(animal_flow, 0.88), run_time=0.88)
+        self.at("both respire")
+        self.play(FadeIn(resp), run_time=0.44)
         self.at("day and night")
-        self.play(FadeIn(day), run_time=0.35)
-        self.play(ReplacementTransform(day, night), run_time=0.55)
-        self.at("rotting log")
-        self.play(GrowArrow(decomp), FadeIn(dl), run_time=0.8)
-        self.at("Burning fuel")
-        self.play(FadeIn(stack), GrowArrow(burn), FadeIn(bl), run_time=0.8)
-        self.at("ocean takes some in")
-        self.play(FadeIn(sea), GrowFromCenter(ocean_a), FadeIn(ocean_l), run_time=0.9)
+        self.play(Succession(FadeIn(sun, run_time=0.42), swap(sun, moon, run_time=1.03)),
+                  level.animate.set_value(400), run_time=1.45)
+        self.play(FadeOut(VGroup(*oak_flow, *animal_flow, resp, moon)), run_time=0.45)
+        self.at("Decomposers in the rotting")
+        self.play(FadeIn(mushrooms), show_flow(decomp, 1.22), run_time=1.22)
+        self.at("log do too")
+        self.play(FadeIn(decomp_text), level.animate.set_value(402), run_time=1.24)
+        self.play(FadeOut(VGroup(*decomp, decomp_text, mushrooms, log)), run_time=0.34)
+        self.at("Burning fuel adds", lead=0.42)
+        self.play(FadeIn(burner), show_flow(burn, 0.82), level.animate.set_value(404), run_time=0.82)
+        self.play(FadeIn(burn_text), run_time=0.27)
+        self.at("and the ocean", lead=0.48)
+        self.play(FadeOut(VGroup(*burn, burn_text, burner, tree, animal, earth)), run_time=0.39)
+        self.at("the ocean takes")
+        self.play(FadeIn(VGroup(sea, surface)), FadeIn(ocean_text),
+                  show_flow(ocean_out, 1.15), level.animate.set_value(403), run_time=1.15)
         self.at("gives some back")
-        self.play(Indicate(ocean_a, color=OCEAN_BLUE, scale_factor=1.08),
-                  ppm.animate.set_value(428.0), run_time=1.0)
+        self.play(show_flow(ocean_in, 0.96), level.animate.set_value(404), run_time=0.96)
         self.finish()
 
 
 class S06Rule(SpokenScene):
     def construct(self):
-        ppm = ValueTracker(426.0)
-        tub, marker = air_tub(ppm, cx=0, width=3.5, height=4.8)
-        incoming = flow_arrow([-5.4, 0.6, 0], [-2.0, 0.6, 0], ORANGE, 14)
-        outgoing = flow_arrow([2.0, -0.8, 0], [5.4, -0.8, 0], GREEN, 6)
-        in_lab = T("in", 34, ORANGE, weight=BOLD).next_to(incoming, UP, buff=0.2)
-        out_lab = T("out", 34, GREEN, weight=BOLD).next_to(outgoing, DOWN, buff=0.2)
-        rise = T("in > out: level rises", 38, TEAL, weight=BOLD).move_to([0, 3.5, 0])
-        fall = T("out > in: level falls", 38, TEAL, weight=BOLD).move_to([0, 3.5, 0])
-        self.play(FadeIn(tub), run_time=0.6)
+        level = ValueTracker(404)
+        self.add(air_tub(level), model_tag())
+
+        def lanes(in_width, out_width):
+            def shaft(x0, x1, y, thickness, color):
+                sign = np.sign(x1 - x0)
+                shoulder = x1 - sign * 0.54
+                return Polygon(P(x0, y - thickness / 2), P(shoulder, y - thickness / 2),
+                               P(shoulder, y - thickness * 0.91), P(x1, y),
+                               P(shoulder, y + thickness * 0.91), P(shoulder, y + thickness / 2),
+                               P(x0, y + thickness / 2), fill_color=color, fill_opacity=1,
+                               stroke_width=0)
+            return (shaft(5.94, -2.96, 1.16, in_width, ORANGE),
+                    shaft(-2.96, 5.94, -0.70, out_width, GREEN))
+
+        incoming, outgoing = lanes(0.48, 0.48)
+        big_in, small_out = lanes(0.89, 0.25)
+        small_in, big_out = lanes(0.25, 0.89)
+        rise = label("in > out   ·   level rises", 1.67, 2.82, 43, weight=BOLD)
+        fall = label("out > in   ·   level falls", 1.67, 2.82, 43, weight=BOLD)
+        incoming_label = label("in", 4.35, 1.96, 34, ORANGE, weight=BOLD)
+        outgoing_label = label("out", 4.35, -1.63, 34, GREEN, weight=BOLD)
         self.at("Now the rule")
-        self.play(GrowArrow(incoming), GrowArrow(outgoing), FadeIn(in_lab), FadeIn(out_lab), run_time=0.8)
-        self.at("more flows in")
-        self.play(FadeIn(rise), ppm.animate.set_value(430.0), run_time=1.6)
-        incoming2 = flow_arrow([-5.4, 0.6, 0], [-2.0, 0.6, 0], ORANGE, 6)
-        outgoing2 = flow_arrow([2.0, -0.8, 0], [5.4, -0.8, 0], GREEN, 14)
+        self.play(GrowFromPoint(incoming, P(5.94, 1.16)), GrowFromPoint(outgoing, P(-2.96, -0.70)),
+                  run_time=1.31)
+        self.play(FadeIn(incoming_label), FadeIn(outgoing_label), run_time=0.53)
+        self.at("level goes up")
+        self.play(Transform(incoming, big_in), Transform(outgoing, small_out), FadeIn(rise),
+                  level.animate.set_value(409), run_time=2.57)
         self.at("goes down only")
-        self.play(Transform(incoming, incoming2), Transform(outgoing, outgoing2), swap(rise, fall), run_time=1.0)
-        self.at("more flows out")
-        self.play(ppm.animate.set_value(424.8), run_time=1.8)
-        pulse(marker, base=8, amp=1.4, speed=2.3)
+        self.play(Transform(incoming, small_in), Transform(outgoing, big_out),
+                  swap(rise, fall, 0.86), level.animate.set_value(401), run_time=2.85)
         self.finish()
 
 
 class S07Summer(SpokenScene):
     def construct(self):
-        ppm = ValueTracker(430.0)
-        w = yard_world(ppm, leafy=False)
-        self.add(w["group"], scope_tag("model (schematic)"))
-        months = VGroup(*[T(m, 28, TEXT) for m in ["Apr", "May", "Jun", "Jul", "Aug"]]).arrange(RIGHT, buff=0.48)
-        months.move_to([0.8, -3.18, 0])
-        cursor = Underline(months[0], color=TEAL, stroke_width=6)
-        photo = flow_arrow([-3.35, 0.6, 0], [-1.2, 0.8, 0], GREEN, 5)
-        pl = T("photosynthesis", 28, GREEN, weight=BOLD).move_to([-1.7, 2.3, 0])
-        resp = flow_arrow([0.3, 1.1, 0], [-1.55, 2.0, 0], ORANGE, 6)
-        decomp = flow_arrow([4.55, -1.65, 0], [3.95, 0.1, 0], BROWN, 5)
-        balance = balance_icon(False)
-        self.play(FadeIn(months), run_time=0.5)
-        self.at("spring the oak's leaves open")
-        self.play(w["tree"][2].animate.set_opacity(1), GrowFromCenter(cursor), run_time=1.0)
+        level = ValueTracker(401)
+        world, leaves = yard_scene(level, leafy=False)
+        names, cursor, time = month_strip(("Apr", "May", "Jun", "Jul", "Aug"))
+        photo, resp, decomp = photo_arrow(5), oak_respiration(5), decomposition_arrow(5)
+        fulcrum = balance(0)
+        self.add(world, model_tag(), names, cursor)
+        self.at("Watch one year")
+        self.play(show_flow(photo, 1.50), run_time=1.50)
+        self.at("In spring")
+        self.play(LaggedStart(*[GrowFromPoint(leaf, P(-0.4, -0.18)) for leaf in leaves],
+                              lag_ratio=0.27), run_time=1.91)
         self.at("photosynthesis speeds up")
-        photo2 = flow_arrow([-3.35, 0.6, 0], [-1.2, 0.8, 0], GREEN, 14)
-        self.play(GrowArrow(photo), FadeIn(pl), Transform(photo, photo2), run_time=1.0)
+        self.play(Transform(VGroup(*photo), photo_arrow(28)), run_time=1.47)
         self.at("oak still respires")
-        self.play(GrowArrow(resp), run_time=0.7)
+        self.play(show_flow(resp, 0.90), run_time=0.90)
         self.at("log still rots")
-        self.play(GrowArrow(decomp), run_time=0.7)
+        self.play(show_flow(decomp, 1.07), run_time=1.07)
+        self.play(Transform(VGroup(*resp), oak_respiration(11)),
+                  Transform(VGroup(*decomp), decomposition_arrow(10)), run_time=0.70)
         self.at("out beats in")
-        self.play(FadeIn(balance), run_time=0.6)
-        self.at("level falls")
-        self.play(ppm.animate.set_value(424.9), cursor.animate.become(Underline(months[-1], color=TEAL, stroke_width=6)),
-                  run_time=2.2, rate_func=linear)
+        self.play(FadeIn(fulcrum), run_time=0.38)
+        self.play(Transform(fulcrum, balance(-0.29)), run_time=0.68)
+        self.at("tub's level falls")
+        self.play(level.animate.set_value(393), time.animate.set_value(6.07),
+                  run_time=2.70, rate_func=linear)
         self.finish()
 
 
 class S08Fall(SpokenScene):
     def construct(self):
-        ppm = ValueTracker(424.8)
-        w = yard_world(ppm, leafy=True)
-        self.add(w["group"], scope_tag("model (schematic)"))
-        months = VGroup(*[T(m, 28, TEXT) for m in ["Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr"]]).arrange(RIGHT, buff=0.28)
-        months.move_to([0.65, -3.18, 0])
-        cursor = Underline(months[0], color=TEAL, stroke_width=6)
-        photo = flow_arrow([-3.35, 0.6, 0], [-1.2, 0.8, 0], GREEN, 12)
-        resp = flow_arrow([0.25, 1.05, 0], [-1.55, 2.0, 0], ORANGE, 6)
-        decomp = flow_arrow([4.55, -1.65, 0], [3.95, 0.1, 0], BROWN, 6)
-        leaves = VGroup(*[Ellipse(width=0.18, height=0.32, color=GREEN, fill_color=GREEN, fill_opacity=0.8)
-                          .move_to([x, y, 0]) for x, y in [(-0.7, 0.7), (0.1, 0.9), (0.65, 0.5), (-0.2, 0.2)]])
-        balance = balance_icon(True)
-        self.add(months, cursor, photo)
-        self.at("photosynthesis slows")
-        photo2 = flow_arrow([-3.35, 0.6, 0], [-1.2, 0.8, 0], GREEN, 3)
-        self.play(Transform(photo, photo2), run_time=0.8)
+        level = ValueTracker(393)
+        world, leaves = yard_scene(level)
+        photo, resp, decomp = photo_arrow(28), oak_respiration(11), decomposition_arrow(10)
+        fulcrum = balance(-0.29)
+        names, cursor, time = month_strip(("Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr"))
+        self.add(world, model_tag(), names, cursor, photo, resp, decomp, fulcrum)
+        self.at("In fall")
+        self.play(Transform(photo, photo_arrow(4)), run_time=1.81)
         self.at("oak drops its leaves")
-        self.play(w["tree"][2].animate.set_opacity(0.12),
-                  *[leaf.animate.shift(DOWN * 2.0 + RIGHT * (i - 1.5) * 0.12).set_color(BROWN)
-                    for i, leaf in enumerate(leaves)], run_time=1.3)
+        fallen = VGroup(*[leaf.copy().stretch_to_fit_width(0.54).stretch_to_fit_height(0.19)
+                          .rotate(angle).set_fill(BROWN, 1).set_stroke("#bf995f", 2)
+                          .move_to(P(x, y))
+                          for leaf, x, y, angle in zip(leaves, [4.15, 4.51, 4.85, 5.14, 5.36],
+                                                      [-1.24, -1.28, -1.23, -1.28, -1.21],
+                                                      [-0.17, 0.17, -0.24, 0.30, -0.20])])
+        self.play(LaggedStart(*[Transform(a, b, path_arc=-0.42) for a, b in zip(leaves, fallen)],
+                              lag_ratio=0.20), run_time=2.32)
         self.at("Respiration and decomposition")
-        self.play(GrowArrow(resp), GrowArrow(decomp), run_time=0.9)
-        self.at("one beats out")
-        self.play(FadeIn(balance), run_time=0.6)
-        self.at("level rises")
-        self.play(ppm.animate.set_value(429.7), cursor.animate.become(Underline(months[-1], color=TEAL, stroke_width=6)),
-                  run_time=2.2, rate_func=linear)
+        self.play(Transform(resp, oak_respiration(8)), Transform(decomp, decomposition_arrow(7)), run_time=0.78)
+        self.play(passing_flow(resp, "#ffd29c", 1.85), passing_flow(decomp, "#e5bc8d", 1.85))
+        self.at("beats out")
+        self.play(Transform(fulcrum, balance(0.29)), run_time=0.74)
+        self.at("level rises through")
+        self.play(level.animate.set_value(407), time.animate.set_value(6.07),
+                  run_time=3.05, rate_func=linear)
         self.finish()
 
 
 class S09Record(SpokenScene):
     def construct(self):
-        g = graph_and_tub(430.51)
-        t = ValueTracker(1.0)
-        live = g["plot"].live_curve(g["interp"], t, color=TEAL, width=6, x0=1)
-        dot = g["plot"].dot(lambda: t.get_value(), lambda: g["interp"](t.get_value()), color=TEXT, ring=TEAL)
-        guide = always_redraw(lambda: Line(g["plot"].pt(t.get_value(), 423.5),
-                                           g["plot"].pt(t.get_value(), 431.2),
-                                           color=TEAL, stroke_width=10).set_opacity(0.28))
-        note = T("measures the air — not each flow", 26, TEXT).move_to([3.05, -3.25, 0])
-        may_ring = Circle(radius=0.19, color=GOLD, stroke_width=6).move_to(g["plot"].pt(5, MLO_2025[4]))
-        may = T("May: 430.51 ppm", 28, GOLD, weight=BOLD).move_to([3.2, 2.42, 0])
-        self.play(FadeIn(g["tub"]), FadeIn(g["tag"]), Create(g["divider"]), run_time=0.7)
+        _, tub, tag, chart_frame, chart, curve, dots = data_world()
+        self.add(tub, tag)
+        time = ValueTracker(1)
+        cursor = chart.dot(time.get_value, lambda: monthly(time.get_value()), color=GOLD, ring=TEXT).set_z_index(4)
+        note = label("Measures the air, not each flow", 2.01, -3.20, 30)
+        may = label(f"May 2025: {monthly(5):.2f} ppm", 2.20, 1.66, 32, GOLD, weight=BOLD)
         self.at("Real air shows")
-        panel = VGroup(g["frame"], g["plot"], g["source"])
-        self.play(FadeIn(panel, shift=LEFT * 0.35), run_time=1.2)
-        self.at("record from Mauna Loa")
-        self.add(live, guide, dot)
-        self.play(t.animate.set_value(12), run_time=4.2, rate_func=linear)
-        self.at("measures the air itself")
-        self.play(FadeIn(note), run_time=0.7)
+        self.play(FadeIn(chart_frame, shift=LEFT * 0.12), run_time=1.55)
+        self.at("line beside the tub")
+        shade = chart_frame[0]
+        self.play(Create(curve), LaggedStart(*[GrowFromCenter(dot) for dot in dots], lag_ratio=0.52),
+                  shade.animate.set_fill("#3e515d"), run_time=4.30, rate_func=linear)
+        self.at("station measures the air")
+        self.play(FadeIn(note), shade.animate.set_fill("#4b6270"), run_time=1.1)
         self.at("highest month is May")
-        self.play(FadeIn(may_ring), FadeIn(may), run_time=0.7)
-        self.at("falls all summer")
-        self.play(t.animate.set_value(9), g["ppm"].animate.set_value(424.37), run_time=1.7, rate_func=linear)
+        time.set_value(5)
+        self.play(FadeIn(cursor), FadeIn(may), run_time=1.05)
+        self.at("the level falls all summer")
+        self.play(time.animate.set_value(8), FadeOut(may), FadeOut(note),
+                  shade.animate.set_fill("#303c49"), run_time=2.46, rate_func=linear)
+        self.play(FadeOut(cursor), run_time=0.23)
         self.finish()
 
 
 class S10Predict(SpokenScene):
     def construct(self):
-        back = prediction_backdrop()
-        self.add(back)
-        q = question_card("Is August the lowest month?", y=-3.16, size=34)
-        seg = back[-2]
-        pulse(seg, base=11, amp=2.0, speed=2.4)
-        self.at("July to August")
-        self.play(Indicate(seg, color=GOLD, scale_factor=1.02), run_time=0.8)
-        self.at("dropped the most")
-        self.play(FadeIn(back[-1]), run_time=0.6)
-        self.at("is August the lowest month")
-        self.play(FadeIn(q.question, shift=UP * 0.1), run_time=0.8)
+        _, tub, tag, chart_frame, chart, curve, dots = data_world()
+        self.add(tub, tag, chart_frame, curve, dots)
+        focus = drop_segment(chart)
+        self.at("From July to August")
+        self.play(Create(focus), run_time=1.76, rate_func=linear)
+        self.at("monthly average dropped")
+        self.play(FadeIn(drop_note()), run_time=1.35)
+        self.at("is August the lowest")
+        question = question_card(PREDICTION, **QUESTION_CARD)
+        self.play(FadeIn(question), run_time=0.87)
         self.at("Pause and decide")
-        self.play(Indicate(q.question, color=GOLD, scale_factor=1.04), run_time=0.7)
+        self.play(FadeIn(august_focus(chart)), run_time=1.22)
         self.finish()
 
 
-class S11Pause(PredictPause):
-    QUESTION = "Is August the lowest month?"
-    CARD = {"y": -3.16, "size": 34}
-
-    def backdrop(self):
-        return prediction_backdrop()
-
+class S11Pause(Scene):
     def construct(self):
-        self.add(self.backdrop())
-        self.add(question_card(self.QUESTION, y=-3.16, size=34))
-        ring, run = countdown(self.SECONDS, center=(5.75, -3.0, 0), radius=0.72)
+        self.camera.background_color = BG
+        self.add(prediction_backdrop(), question_card(PREDICTION, **QUESTION_CARD))
+        ring, run = countdown(5, center=P(6.06, -3.10), radius=0.51)
+        ring[0].set_stroke(width=21)
+        ring[1].add_updater(lambda arc: arc.set_stroke(width=27))
         self.add(ring)
         self.play(run)
-        self.finish()
 
 
 class S12Reveal(SpokenScene):
     def construct(self):
-        g = graph_and_tub(425.48)
-        self.add(g["tub"], g["tag"], g["divider"], g["frame"], g["plot"],
-                 g["curve"], g["dots"], g["source"])
-        cursor_x = ValueTracker(8)
-        cursor = g["plot"].dot(lambda: cursor_x.get_value(), lambda: g["interp"](cursor_x.get_value()),
-                               color=TEXT, ring=GOLD, radius=0.14)
-        self.add(cursor)
-        sep = T("September 2025\n424.37 ppm\nlowest", 28, GOLD, weight=BOLD,
-                line_spacing=0.72).move_to([4.25, 2.25, 0])
-        octo = T("October: higher again", 28, TEAL, weight=BOLD).move_to([4.1, 2.43, 0])
-        rule = T("model: stops falling\nwhen out no longer beats in", 24, TEXT,
-                 line_spacing=0.8).move_to([-4.65, -2.95, 0])
-        self.at("monthly average kept falling")
-        self.play(cursor_x.animate.set_value(9), g["ppm"].animate.set_value(424.37), run_time=1.6)
-        self.at("September the lowest month")
-        self.play(FadeOut(g["source"]), FadeIn(sep), run_time=0.7)
-        self.at("October it was higher")
-        self.play(cursor_x.animate.set_value(10), g["ppm"].animate.set_value(424.87), swap(sep, octo), run_time=1.1)
+        level, tub, tag, chart_frame, chart, curve, dots = data_world()
+        focus, drop = drop_segment(chart), drop_note()
+        question = question_card(PREDICTION, **QUESTION_CARD)
+        august = august_focus(chart)
+        self.add(tub, tag, chart_frame, curve, dots, focus, drop, question, august)
+        time = ValueTracker(8)
+        cursor = chart.dot(time.get_value, lambda: monthly(time.get_value()), color=GOLD, ring=TEXT).set_z_index(4)
+        september = label(f"September 2025: {monthly(9):.2f} ppm (lowest)", 2.00, 1.66, 31, GOLD, weight=BOLD)
+        october = label(f"October: {monthly(10):.2f} ppm", 2.00, 1.66, 31, GOLD, weight=BOLD)
+        self.play(FadeOut(question), FadeOut(drop), FadeOut(focus), FadeOut(august), FadeIn(cursor), run_time=0.82)
+        self.at("average kept falling")
+        self.play(time.animate.set_value(9), Create(record_curve(chart, 8, 9)),
+                  run_time=1.43, rate_func=linear)
+        self.add(record_dot(chart, 9))
+        self.at("into September", lead=0)
+        self.play(FadeIn(september), run_time=0.45)
+        self.at("In October")
+        self.play(time.animate(rate_func=linear).set_value(10),
+                  Create(record_curve(chart, 9, 10), rate_func=linear),
+                  swap(september, october, 1.12), run_time=1.22)
+        self.add(record_dot(chart, 10))
+        self.at("higher again", lead=0)
+        for month in (11, 12):
+            self.play(Create(record_curve(chart, month - 1, month), run_time=0.43, rate_func=linear))
+            self.play(GrowFromCenter(record_dot(chart, month), run_time=0.20))
         self.at("tub keeps draining")
-        self.play(g["ppm"].animate.set_value(424.15), run_time=1.0)
-        self.at("as long as outbeats in")
-        self.play(FadeOut(g["tag"]), FadeIn(rule), run_time=0.7)
-        self.at("bottom comes after")
-        self.play(g["ppm"].animate.set_value(425.2), Indicate(cursor, color=GOLD, scale_factor=1.15), run_time=1.3)
+        balance_center = (-4.70, 1.11)
+        fulcrum = balance(-0.24, center=balance_center, width=2.18)
+        model = label("Model (schematic): level stops falling when out no longer beats in",
+                      -0.80, -3.23, 28)
+        self.play(level.animate.set_value(396), run_time=1.28, rate_func=rush_from)
+        self.play(FadeIn(fulcrum), level.animate.set_value(393), run_time=0.66)
+        self.at("the bottom comes")
+        self.play(Transform(fulcrum, balance(0, center=balance_center, width=2.18)),
+                  swap(tag, model, 0.62), run_time=0.73)
+        self.play(Transform(fulcrum, balance(0.24, center=balance_center, width=2.18)),
+                  level.animate.set_value(396), run_time=1.25)
         self.finish()
 
 
 class S13Climb(SpokenScene):
     def construct(self):
-        ppm = ValueTracker(424.0)
-        tub, marker = air_tub(ppm)
-        timeline = Line([-5.7, -2.95, 0], [5.8, -2.95, 0], color=TEXT, stroke_width=5)
-        y1958 = T("1958", 28, TEXT).move_to([-5.55, -3.35, 0])
-        y2025 = T("2025", 28, TEXT).move_to([5.55, -3.35, 0])
-        coal = RoundedRectangle(width=3.0, height=0.72, corner_radius=0.18, stroke_color=BROWN,
-                                stroke_width=4, fill_color=BROWN, fill_opacity=0.28).move_to([3.4, -1.85, 0])
-        coal_l = T("old carbon underground", 28, BROWN, weight=BOLD).move_to(coal)
-        coal_l.layout_ok = True
-        burn = flow_arrow([3.4, -1.4, 0], [3.4, 1.55, 0], RED, 6)
-        burn_l = T("burning coal, oil + gas", 30, RED, weight=BOLD).move_to([3.65, 2.05, 0])
-        balance = balance_icon(True, at=(3.6, 0.1, 0))
-        self.play(FadeIn(tub), Create(timeline), FadeIn(y1958), FadeIn(y2025), run_time=0.8)
-        self.at("step back to many years")
-        self.play(ppm.animate.set_value(426.0), run_time=1.0)
-        self.at("Burning coal oil and gas")
-        self.play(FadeIn(coal), FadeIn(coal_l), GrowArrow(burn), FadeIn(burn_l), run_time=1.1)
-        burn2 = flow_arrow([3.4, -1.4, 0], [3.4, 1.55, 0], RED, 14)
-        self.at("old carbon from underground")
-        self.play(Transform(burn, burn2), run_time=1.0)
-        self.at("Each year a little more")
-        self.play(FadeIn(balance), ppm.animate.set_value(430.5), run_time=1.8)
+        level = ValueTracker(396)
+        self.add(air_tub(level), model_tag())
+        ground = panel(2.02, -1.08, 8.42, 1.90, "#998164", "#5a493a")
+        seam = Polygon(P(-1.86, -0.74), P(-0.22, -0.64), P(1.37, -0.99), P(2.84, -0.78),
+                       P(5.96, -1.16), P(5.96, -1.48), P(2.78, -1.27), P(1.26, -1.45),
+                       P(-0.26, -1.09), P(-1.86, -1.19), color="#8e7f76",
+                       fill_color="#26272d", fill_opacity=1, stroke_width=3)
+        coal = label("Old carbon", 0.04, -1.70, 31, weight=BOLD)
+        burner = furnace(x=3.25, y=-0.12)
+        burn = flow_path([(3.28, 1.69), (2.52, 2.81), (-1.60, 2.64), (-2.96, 1.67)], RED, 8)
+        wider = flow_path([(3.28, 1.69), (2.52, 2.81), (-1.60, 2.64), (-2.96, 1.67)], RED, 22)
+        timeline = Plot((-1.79, 5.78, -2.62, -2.56), (1958, 2025), (0, 1),
+                        xticks=[1958, 1980, 2000, 2025], size=28, color=TEXT)
+        decade = ValueTracker(1958)
+        cursor = always_redraw(lambda: Dot(timeline.pt(decade.get_value(), 0), color=TEAL, radius=0.11))
+        fulcrum = balance(0, center=(0.45, 0.84), width=2.15)
+        self.at("step back to many")
+        self.play(FadeIn(ground), Create(timeline), FadeIn(cursor), run_time=1.71)
+        self.at("Burning coal")
+        self.play(FadeIn(burner), show_flow(burn, 1.84), run_time=1.84)
+        self.at("old carbon from")
+        self.play(FadeIn(seam), FadeIn(coal), run_time=1.41)
+        self.at("Each year")
+        self.play(FadeIn(fulcrum), run_time=0.45)
+        self.play(Transform(VGroup(*burn), wider), Transform(fulcrum, balance(0.15, center=(0.45, 0.84), width=2.15)),
+                  decade.animate.set_value(2025), level.animate.set_value(407), run_time=2.62, rate_func=linear)
         self.finish()
 
 
 class S14Same(SpokenScene):
     def construct(self):
-        P = Plot(box=(-5.5, 5.8, -2.1, 2.15), xr=(1958, 2025), yr=(310, 435),
-                 xticks=[(1958, "1958"), (2025, "2025")],
-                 yticks=[(317.51, "317.51"), (430.51, "430.51")],
-                 xlabel="same month across years", ylabel="CO₂ (ppm)", size=24, label_size=28)
-        a = Dot(P.pt(1958, 317.51), radius=0.13, color=TEAL)
-        b = Dot(P.pt(2025, 430.51), radius=0.13, color=TEAL)
-        rise = Line(a.get_center(), b.get_center(), color=TEAL, stroke_width=8)
-        may1 = T("May 1958", 28, TEAL).next_to(a, UP, buff=0.18)
-        may2 = T("May 2025", 28, TEAL).next_to(b, DOWN, buff=0.18)
-        same = T("same month: the climb", 32, TEAL, weight=BOLD).move_to([-2.25, 3.1, 0])
-        sep = Dot(P.pt(2025, 424.37), radius=0.12, color=GREY)
-        swing = Line(P.pt(2025, 424.37), P.pt(2025, 430.51), color=GREY, stroke_width=8)
-        swing_l = T("May → September: yearly swing", 28, TEXT).move_to([3.35, 3.1, 0])
-        tag = scope_tag("schematic comparison")
-        guide = Line(P.pt(1958, 310), P.pt(1958, 435), color=TEAL,
-                     stroke_width=9).set_opacity(0.24)
-        guide.scan_t = 0.0
-
-        def scan(mob, dt):
-            mob.scan_t += dt
-            year = 1958 + (2025 - 1958) * (0.5 + 0.5 * np.sin(1.25 * mob.scan_t - PI / 2))
-            mob.put_start_and_end_on(P.pt(year, 310), P.pt(year, 435))
-        self.play(FadeIn(P), FadeIn(tag), run_time=0.7)
+        level = ValueTracker(407)
+        self.add(air_tub(level), model_tag())
+        frame = panel(1.98, 0.38, 9.04, 5.98)
+        plot, bracket, first, last, first_text, last_text = comparison_plot((-1.36, 5.46, -2.04, 1.65))
+        title = label("Same month: the climb", 1.94, 2.87, 36, weight=BOLD)
+        scope = label("Two May readings  ·  CO₂ (ppm)", 1.72, -3.12, 30)
+        y_may = plot.pt(2025, monthly(5))[1]
+        y_sep = plot.pt(2025, monthly(9))[1]
+        x_2025 = plot.x1
+        swing_x = x_2025 + 0.41
+        swing = VMobject(stroke_color=GREY, stroke_width=5).set_points_as_corners(
+            [P(x_2025 + 0.08, y_may), P(swing_x, y_may),
+             P(swing_x, y_sep), P(x_2025 + 0.08, y_sep)]
+        )
+        sep = Dot(plot.pt(2025, monthly(9)), color=GREY, radius=0.09).set_z_index(1)
+        zoom_note = label("2025 yearly swing", 1.75, 0.68, 33, weight=BOLD)
+        zoom_values = label(f"May {monthly(5):.2f}  →  Sep {monthly(9):.2f} ppm", 1.86, 0.06, 28)
+        zoom_labels = VGroup(zoom_note, zoom_values)
+        leader = Line(zoom_labels.get_right() + RIGHT * 0.16, sep.get_left() + RIGHT * 0.03,
+                      color=GREY, stroke_width=2.5)
         self.at("whole record climbs")
-        self.play(FadeIn(a), Create(rise), FadeIn(b), run_time=1.6)
-        self.at("same month across the years")
-        guide.add_updater(scan)
-        self.play(FadeIn(may1), FadeIn(may2), FadeIn(same), FadeIn(guide), run_time=0.9)
+        self.play(FadeIn(frame), FadeIn(plot), FadeIn(scope), run_time=1.61)
+        self.at("see the climb")
+        self.play(FadeIn(first), FadeIn(first_text), run_time=0.77)
+        self.at("compare the same month")
+        self.play(Create(bracket), run_time=2.14, rate_func=linear)
         self.at("May with May")
-        self.play(Indicate(VGroup(a, b), color=TEAL, scale_factor=1.12), run_time=0.8)
+        self.play(FadeIn(last), FadeIn(last_text), FadeIn(title), run_time=0.89)
         self.at("May against September")
-        self.play(FadeIn(sep), Create(swing), FadeIn(swing_l), run_time=1.0)
-        self.at("yearly swing")
-        self.play(Indicate(swing, color=TEXT, scale_factor=1.08), run_time=0.8)
+        self.play(Create(swing), GrowFromCenter(sep), FadeIn(zoom_note), run_time=1.12)
+        self.play(FadeIn(zoom_values), Create(leader), run_time=0.64)
         self.finish()
 
 
 class S15Recap(SpokenScene):
     def construct(self):
-        panels = TwoPanel("yearly swing", "long climb", colors=(GREEN, RED), top=3.0, bottom=-2.5,
-                          gap=2.8, width=13.5)
-        left_p = Plot(box=(-6.1, -1.9, -1.55, 1.65), xr=(1, 12), yr=(423.5, 431.2),
-                      xticks=[(1, "Jan"), (5, "May"), (9, "Sep"), (12, "Dec")],
-                      yticks=[(424, "424"), (430, "430")], xlabel="2025", ylabel="ppm",
-                      size=22, label_size=26)
-        interp = lambda x: float(np.interp(x, np.arange(1, 13), MLO_2025))
-        swing = left_p.curve(interp, color=TEAL, width=7)
-        right_p = Plot(box=(2.3, 6.25, -1.55, 1.65), xr=(1958, 2025), yr=(310, 435),
-                       xticks=[(1958, "1958"), (2025, "2025")],
-                       yticks=[(318, "318"), (431, "431")], xlabel="May with May", ylabel="ppm",
-                       size=22, label_size=26)
-        climb_fn = lambda year: 317.51 + (430.51 - 317.51) * (year - 1958) / (2025 - 1958)
-        climb = right_p.curve(climb_fn, color=RED, width=7)
-        tub_ppm = ValueTracker(427.0)
-        mini, _ = air_tub(tub_ppm, cx=0.0, width=2.4)
-        left_rule = T("out beats in → then in beats out", 26, GREEN).move_to([-4.05, -2.9, 0])
-        right_rule = T("mostly burning: a little more in", 26, RED).move_to([4.05, -2.9, 0])
-        self.play(FadeIn(panels), FadeIn(mini), run_time=0.7)
-        self.at("One tub two patterns")
-        self.play(Indicate(mini, color=TEAL, scale_factor=1.06), run_time=0.7)
-        self.at("yearly swing")
-        self.play(FadeIn(left_p), Create(swing), run_time=1.1)
-        self.at("plants taking out more")
-        self.play(FadeIn(left_rule), tub_ppm.animate.set_value(424.5), run_time=1.2)
+        level = ValueTracker(407)
+        tub = air_tub(level, cx=0, width=2.52)
+        tag = label("schematic", 0, -3.17, 28)
+        panes = TwoPanel("Yearly swing", "Long climb", top=2.89, bottom=-2.72, gap=2.96, width=13.0)
+        for frame in (panes.left_frame, panes.right_frame):
+            frame.set_fill("#303c49", 1)
+        panes.right_head.set_color(TEAL)
+        data, curve, dots = record_panel((-5.48, -2.10, -1.15, 1.61), compact=True)
+        comparison, bracket, first, last, old, new = comparison_plot((2.48, 6.10, -1.43, 1.61), compact=True)
+        source = label("data: NOAA and Scripps,\nMauna Loa", -4.10, -3.27, 28)
+        plants = label("Plants: out beats in,\nthen in beats out", -4.1, -2.24, 28, TEXT, weight=BOLD)
+        fuel = label("Mostly burning:\na little more in each year", 3.98, -2.22, 28, RED, weight=BOLD)
+        self.add(tub, tag)
+        self.at("One tub")
+        self.play(FadeIn(panes), FadeIn(data), FadeIn(comparison), run_time=1.70)
+        self.at("yearly swing comes from")
+        self.play(Create(curve), LaggedStart(*[GrowFromCenter(dot) for dot in dots], lag_ratio=0.40),
+                  FadeIn(source), run_time=3.26, rate_func=linear)
         self.at("then less")
-        self.play(tub_ppm.animate.set_value(428.0), run_time=1.0)
-        self.at("long climb")
-        self.play(FadeIn(right_p), Create(climb), run_time=1.1)
+        self.play(FadeIn(plants), run_time=0.83)
+        self.at("long climb comes", lead=0.42)
+        self.play(Create(bracket), FadeIn(first), FadeIn(last), FadeIn(old), FadeIn(new), run_time=1.10)
         self.at("mostly from burning")
-        self.play(FadeIn(right_rule), Indicate(climb, color=RED, scale_factor=1.05), run_time=0.8)
+        self.play(FadeIn(fuel), run_time=0.68)
         self.finish()
 
 

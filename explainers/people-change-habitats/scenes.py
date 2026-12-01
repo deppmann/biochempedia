@@ -1,288 +1,310 @@
-"""One Change, Many Ripples — people change habitats.
+"""One Change, Many Ripples — a schematic Virginia river.
 
-COLOR MAP (fixed for the whole film)
-  BLUE  introduced blue catfish
-  GOLD  native white catfish
-  TEAL  crabs, small fish, and shared prey
-  GREEN healthy shoreline habitat
-  RED   human pressures
-  TEXT  other labels and evidence
+BLUE introduced blue catfish; GOLD native white catfish; TEAL shared prey,
+crabs and small fish; GREEN shoreline habitat; RED human pressures; TEXT labels.
 """
 from bp_parts import *
+from bp_style import EndCard
 
 
-# ---------------------------------------------------------------------------
-# Reusable drawings.  Every carried picture is rebuilt through these builders.
+WATER = "#193849"
+SHALLOWS = "#28576A"
+BED = "#4C4038"
+POOL_AT_PREDICTION = "#295A65"
+WHITE_AT_PREDICTION_X = 4.02
+BANK = "#344F43"
+PALE_WATER = "#5C8C9D"
+PREDICTION = "If blue catfish increase, what food remains for white catfish?"
+PREDICTION_CARD = dict(y=3.14, color=TEXT, size=33, max_w=11.7)
 
-def fish(color, scale=1.0, facing=RIGHT):
-    """A labelled-animal cartoon, deliberately not an anatomical drawing."""
-    body = Ellipse(width=1.55, height=0.72, color=color, stroke_width=4,
-                   fill_color=color, fill_opacity=0.30)
-    tail = Polygon([-0.68, 0, 0], [-1.18, 0.42, 0], [-1.18, -0.42, 0],
-                   color=color, stroke_width=4, fill_color=color, fill_opacity=0.24)
-    eye = Dot([0.44, 0.12, 0], radius=0.055, color=TEXT)
-    whiskers = VGroup(
-        ArcBetweenPoints([0.67, -0.05, 0], [1.02, -0.24, 0], angle=-0.35,
-                         color=color, stroke_width=2.5),
-        ArcBetweenPoints([0.65, -0.10, 0], [0.96, -0.38, 0], angle=-0.35,
-                         color=color, stroke_width=2.5),
+
+def point(x, y):
+    return np.array([x, y, 0.0])
+
+
+def silhouette(points, color, edge=None, width=2):
+    return Polygon(
+        *[point(x, y) for x, y in points],
+        fill_color=color, fill_opacity=1,
+        stroke_color=edge or color, stroke_width=width if edge else 0,
     )
-    g = VGroup(tail, body, eye, whiskers).scale(scale)
-    if np.dot(np.array(facing)[:2], np.array(RIGHT)[:2]) < 0:
-        g.flip(UP)
-    return g
 
 
-def crab(scale=1.0):
-    body = RoundedRectangle(corner_radius=0.18, width=0.78, height=0.48,
-                            color=TEAL, stroke_width=3, fill_color=TEAL, fill_opacity=0.28)
-    claws = VGroup(
-        Arc(radius=0.22, start_angle=0.2, angle=1.7, color=TEAL, stroke_width=3).shift(LEFT * 0.52 + UP * 0.22),
-        Arc(radius=0.22, start_angle=1.2, angle=1.7, color=TEAL, stroke_width=3).shift(RIGHT * 0.52 + UP * 0.22),
+def line(a, b, color, width=3):
+    return Line(point(*a), point(*b), color=color, stroke_width=width)
+
+
+def path(points, color, width=4):
+    return VMobject(stroke_color=color, stroke_width=width).set_points_smoothly(
+        [point(x, y) for x, y in points]
     )
+
+
+def fish(color, x, y, size=1, left=False):
+    body = Ellipse(width=1.58, height=0.69, fill_color=color, fill_opacity=0.86,
+                   stroke_color=color, stroke_width=2)
+    tail = silhouette([(-0.62, 0), (-1.15, 0.34), (-1.06, 0), (-1.15, -0.34)], color)
+    fin = silhouette([(-0.48, 0.25), (-0.12, 0.56), (0.19, 0.31)], color)
+    eye = Dot(point(0.48, 0.095), radius=0.066, color=BG)
+    marks = VGroup(tail, fin, body, eye)
+    if color != TEAL:
+        marks.add(
+            path([(0.66, -0.08), (0.87, -0.14), (1.06, -0.30)], color, 3),
+            path([(0.63, -0.14), (0.77, -0.29), (0.83, -0.40)], color, 3),
+        )
+    if left:
+        marks.flip(UP)
+    return marks.scale(size).move_to(point(x, y))
+
+
+def crab(x, y, size=1):
     legs = VGroup(*[
-        Line([sx * 0.30, yy, 0], [sx * 0.62, yy - 0.16, 0], color=TEAL, stroke_width=2.5)
-        for sx in (-1, 1) for yy in (-0.14, 0.06)
+        line((side * 0.22, h), (side * 0.53, h - 0.18), TEAL, 3)
+        for side in (-1, 1) for h in (0.06, -0.09, -0.22)
     ])
-    return VGroup(legs, claws, body).scale(scale)
+    body = Ellipse(width=0.85, height=0.49, fill_color=TEAL, fill_opacity=1, stroke_width=0)
+    claws = VGroup(
+        path([(-0.31, 0.04), (-0.54, 0.23), (-0.55, 0.42), (-0.44, 0.48)], TEAL, 5),
+        path([(0.31, 0.04), (0.54, 0.23), (0.55, 0.42), (0.44, 0.48)], TEAL, 5),
+    )
+    eyes = VGroup(*[Dot(point(x0, 0.09), radius=0.035, color=BG) for x0 in (-0.18, 0.18)])
+    return VGroup(legs, claws, body, eyes).scale(size).move_to(point(x, y))
 
 
-def prey_fish(scale=1.0):
-    return fish(TEAL, 0.38 * scale)
+def grass(x, y, size=1):
+    blades = VGroup(*[
+        silhouette([(0, 0), (0.56 * lean, 0.47 * h), (lean, h),
+                    (0.17 * lean, 0.49 * h), (-0.035, 0)], GREEN)
+        for lean, h in [(-0.39, 0.62), (-0.21, 0.77), (0.12, 0.86), (0.36, 0.65)]
+    ])
+    return blades.scale(size, about_point=ORIGIN).shift(point(x, y))
 
 
-def person(scale=1.0):
-    head = Circle(radius=0.16, color=TEXT, stroke_width=4).shift(UP * 0.73)
-    body = Line([0, 0.55, 0], [0, -0.25, 0], color=TEXT, stroke_width=5)
+def roots(x, y):
+    return VGroup(
+        path([(x, y), (x + 0.07, y - 0.48), (x - 0.09, y - 0.98)], GREEN, 4),
+        path([(x + 0.04, y - 0.28), (x - 0.23, y - 0.57), (x - 0.36, y - 0.83)], GREEN, 3),
+        path([(x + 0.06, y - 0.46), (x + 0.29, y - 0.66), (x + 0.33, y - 0.84)], GREEN, 3),
+    )
+
+
+def person(x, y, size=1):
+    head = Circle(radius=0.155, fill_color=TEXT, fill_opacity=1, stroke_width=0).shift(UP * 0.57)
+    body = silhouette([(-0.16, 0.39), (0.14, 0.38), (0.21, -0.12), (-0.18, -0.14)], TEXT)
     limbs = VGroup(
-        Line([0, 0.28, 0], [-0.38, -0.05, 0], color=TEXT, stroke_width=4),
-        Line([0, 0.28, 0], [0.42, -0.02, 0], color=TEXT, stroke_width=4),
-        Line([0, -0.25, 0], [-0.32, -0.78, 0], color=TEXT, stroke_width=4),
-        Line([0, -0.25, 0], [0.32, -0.78, 0], color=TEXT, stroke_width=4),
+        line((0.10, 0.27), (0.52, 0.11), TEXT, 5),
+        line((-0.10, 0.26), (-0.34, 0.05), TEXT, 5),
+        line((-0.10, -0.09), (-0.24, -0.57), TEXT, 6),
+        line((0.11, -0.09), (0.28, -0.57), TEXT, 6),
     )
-    return VGroup(head, body, limbs).scale(scale)
+    return VGroup(head, body, limbs).scale(size, about_point=ORIGIN).shift(point(x, y))
 
 
-def home(scale=1.0, color=RED):
-    walls = Rectangle(width=1.0, height=0.72, color=color, stroke_width=4,
-                      fill_color=color, fill_opacity=0.18).shift(DOWN * 0.18)
-    roof = Polygon([-0.62, 0.18, 0], [0, 0.72, 0], [0.62, 0.18, 0],
-                   color=color, stroke_width=4, fill_color=color, fill_opacity=0.18)
-    window = Square(0.22, color=YELLOW, fill_color=YELLOW, fill_opacity=0.75).shift(DOWN * 0.15)
-    return VGroup(walls, roof, window).scale(scale)
+def house(x, y):
+    walls = silhouette([(-0.51, -0.44), (0.51, -0.44), (0.51, 0.16), (-0.51, 0.16)],
+                       "#793D41", RED)
+    roof = silhouette([(-0.65, 0.16), (0, 0.57), (0.65, 0.16)], RED)
+    window = Square(0.22, stroke_width=0, fill_color="#563038", fill_opacity=1).shift(DOWN * 0.12)
+    building = VGroup(walls, roof, window).shift(point(x, y))
+    return building, window
 
 
-def population_bar(color, height=2.1, label="population", x=5.35, base_y=-1.75):
-    frame = RoundedRectangle(corner_radius=0.12, width=1.05, height=3.0, color=GREY,
-                             stroke_width=2.5).move_to([x, base_y + 1.5, 0])
-    fill = Rectangle(width=0.78, height=height, color=color, stroke_width=0,
-                     fill_color=color, fill_opacity=0.72)
-    fill.move_to([x, base_y + height / 2, 0])
-    lab = fit_text(label, max_w=1.9, size=26, color=color, max_lines=2).next_to(frame, UP, buff=0.14)
-    tag = T("schematic", 24, GREY).next_to(frame, DOWN, buff=0.12)
-    tag.layout_ok = True  # deliberate small scope label required by the script
-    g = VGroup(frame, fill, lab, tag)
-    g.fill = fill
-    g.frame = frame
-    return g
+def vessel(x, y, color, width=0.68, height=0.43):
+    return silhouette([(-width / 2, height / 2), (width / 2, height / 2),
+                       (width * 0.36, -height / 2), (-width * 0.36, -height / 2)],
+                      "#35414B", color, 4).shift(point(x, y))
 
 
-def compact_population_bar(color, height=1.25, label="population", center=(5.4, 1.0, 0),
-                           frame_h=2.15, show_tag=True):
-    """A genuinely compact bar; its text is never geometrically scaled."""
-    x, y, _ = center
-    frame = RoundedRectangle(corner_radius=0.10, width=0.92, height=frame_h, color=GREY,
-                             stroke_width=2.5).move_to([x, y, 0])
-    base = y - frame_h / 2 + 0.12
-    fill = Rectangle(width=0.66, height=height, color=color, stroke_width=0,
-                     fill_color=color, fill_opacity=0.72).move_to([x, base + height / 2, 0])
-    lab = fit_text(label, max_w=1.65, size=27, color=color, min_size=22,
-                   max_lines=2).next_to(frame, UP, buff=0.2)
-    tag = T("schematic", 22, GREY).next_to(frame, DOWN, buff=0.08)
-    tag.layout_ok = True
-    g = VGroup(frame, fill, lab, tag) if show_tag else VGroup(frame, fill, lab)
-    g.frame, g.fill = frame, fill
-    return g
-
-
-def shared_tag(bars, y_pad=0.08):
-    """One 'schematic' tag centred under a row of bars (their own tags would touch)."""
-    left = min(b.frame.get_left()[0] for b in bars)
-    right = max(b.frame.get_right()[0] for b in bars)
-    bottom = min(b.frame.get_bottom()[1] for b in bars)
-    tag = T("schematic", 22, GREY).move_to([(left + right) / 2, bottom - y_pad - 0.17, 0])
-    tag.layout_ok = True
-    return tag
-
-
-def _flow_updater(mob, dt):
-    mob._flow_t = getattr(mob, "_flow_t", 0.0) + dt
-    mob.set_x(-5.2 + (mob._flow_t * mob._flow_speed) % 10.4)
-
-
-def river_world(with_blue=False, with_native=True, with_people=False, wide=True):
-    """The carried river cross-section, always at the same coordinates and scale."""
-    water = Rectangle(width=13.2, height=4.65, stroke_width=0, fill_color="#18384A",
-                      fill_opacity=1).move_to([0, -0.55, 0])
-    bed = Polygon([-6.6, -2.88, 0], [6.6, -2.88, 0], [6.6, -2.18, 0],
-                  [3.6, -2.35, 0], [0.4, -2.08, 0], [-3.2, -2.32, 0], [-6.6, -2.08, 0],
-                  color=GOLD, stroke_width=3, fill_color="#5A4930", fill_opacity=0.9)
-    bank = Polygon([-6.6, 3.0, 0], [-3.85, 3.0, 0], [-3.25, 1.75, 0], [-6.6, 1.75, 0],
-                   color=GREEN, stroke_width=3, fill_color="#26472E", fill_opacity=1)
-    grasses = VGroup(*[
-        Line([x, 1.78, 0], [x + 0.12 * (-1) ** i, 2.72 - 0.10 * (i % 3), 0],
-             color=GREEN, stroke_width=6)
-        for i, x in enumerate(np.linspace(-6.2, -3.7, 10))
-    ])
-    roots = VGroup(*[
-        Line([x, 1.78, 0], [x + 0.16 * (-1) ** i, 0.20 - 0.12 * (i % 3), 0],
-             color=GREEN, stroke_width=4)
-        for i, x in enumerate(np.linspace(-6.0, -3.8, 8))
-    ])
-    currents = VGroup(*[
-        Line([-5.2, y, 0], [-4.25, y, 0], color=TEAL, stroke_width=3).set_opacity(0.55)
-        for y in (-1.55, -0.72, 0.10, 0.88)
-    ])
-    for i, line in enumerate(currents):
-        line._flow_speed = 0.32 + 0.05 * i
-        line.add_updater(_flow_updater)
-    world = VGroup(water, bed, bank, grasses, roots, currents)
-    world.water, world.bed, world.bank = water, bed, bank
-    world.grasses, world.roots, world.currents = grasses, roots, currents
-    if with_native:
-        natives = VGroup(
-            fish(GOLD, 0.72).move_to([-1.8, 0.45, 0]),
-            fish(GOLD, 0.68).move_to([0.15, -0.58, 0]),
-            fish(GOLD, 0.62).move_to([1.85, 0.48, 0]),
-        )
-        for i, f in enumerate(natives):
-            bob(f, amp=0.055, speed=1.2, seed=i)
-        world.add(natives)
-        world.natives = natives
-    prey = VGroup(
-        prey_fish(0.9).move_to([-3.8, -0.45, 0]),
-        prey_fish(0.82).move_to([-2.9, -1.25, 0]),
-        crab(0.64).move_to([-4.75, -1.72, 0]),
+def boat(x, y):
+    return VGroup(
+        vessel(x, y, TEXT, width=2.05, height=0.43),
+        line((x - 0.1, y + 0.8), (x + 0.45, y + 0.22), TEXT, 4),
+        line((x - 0.1, y + 0.8), (x - 0.39, y + 0.22), TEXT, 4),
     )
-    for i, p in enumerate(prey):
-        bob(p, amp=0.045, speed=1.45, seed=i + 4)
-    world.add(prey)
-    world.prey = prey
-    if with_blue:
-        blues = VGroup(
-            fish(BLUE, 0.78).move_to([2.9, -0.45, 0]),
-            fish(BLUE, 0.70).move_to([3.95, 0.58, 0]),
-        )
-        for i, f in enumerate(blues):
-            bob(f, amp=0.055, speed=1.25, seed=i + 7)
-        world.add(blues)
-        world.blues = blues
-    if with_people:
-        people = VGroup(person(0.78).move_to([-5.5, 3.05, 0]), home(0.82, TEXT).move_to([-4.05, 2.75, 0]))
-        world.add(people)
-        world.people = people
-    return world
 
 
-def release_arrow():
-    return CurvedArrow([-5.28, 2.95, 0], [-2.95, 0.92, 0], angle=-0.45,
-                       color=BLUE, stroke_width=7, tip_length=0.24)
+def river(close=False):
+    """The two views of the river, shared by all scenes in each view."""
+    surface = 2.24 if close else 1.14
+    water = silhouette([(-6.55, surface), (6.55, surface), (6.55, -3.3), (-6.55, -3.3)], WATER)
+    shallow = silhouette([(-6.55, surface), (6.55, surface), (6.55, surface - 0.47),
+                          (2.5, surface - 0.68), (-1.8, surface - 0.52), (-6.55, surface - 0.72)],
+                         SHALLOWS)
+    bed = silhouette([(-6.55, -3.43), (6.55, -3.43), (6.55, -2.82), (3.2, -2.95),
+                      (0.4, -2.82), (-3.0, -2.95), (-6.55, -2.64)], BED)
+    waterline = VGroup(
+        line((-6.5 if close else -2.02, surface), (6.55, surface), PALE_WATER, 3),
+        line((1.55, surface - 0.24), (3.0, surface - 0.24), PALE_WATER, 2),
+        line((4.08, surface - 0.31), (5.48, surface - 0.31), PALE_WATER, 2),
+    )
+    landscape = VGroup(water, shallow, bed, waterline)
+    if not close:
+        bank = silhouette([(-6.55, 1.14), (-6.55, 1.94), (-4.15, 1.94),
+                           (-2.77, 1.67), (-2.02, 1.14)], BANK)
+        landscape.add(bank)
+    return landscape
 
 
-def prey_world(question=False, half_bar=False, sparse=False):
-    """The carried close-up used without drift in s05–s08."""
-    water = Rectangle(width=13.2, height=6.35, stroke_width=0, fill_color="#18384A",
-                      fill_opacity=1).move_to([0, -0.15, 0])
-    currents = VGroup(*[
-        Line([-5.2, y, 0], [-4.15, y, 0], color=TEAL, stroke_width=3).set_opacity(0.42)
-        for y in (-2.1, -1.2, 1.1, 2.0)
+def marsh():
+    stems = VGroup(*[
+        grass(x, y, scale)
+        for x, y, scale in [(-6.05, 1.92, 1.13), (-5.53, 1.86, 0.85),
+                            (-4.94, 1.92, 1.2), (-4.41, 1.91, 0.94),
+                            (-3.82, 1.84, 0.97), (-3.29, 1.73, 0.73)]
     ])
-    for i, line in enumerate(currents):
-        line._flow_speed = 0.30 + i * 0.045
-        line.add_updater(_flow_updater)
-    pool = RoundedRectangle(corner_radius=0.28, width=4.3, height=3.35, color=TEAL,
-                            stroke_width=5, fill_color=TEAL, fill_opacity=0.09).move_to([0, -0.2, 0])
-    spots = [(-1.2, 0.65), (0.0, 0.72), (1.18, 0.55), (-1.15, -0.48), (0.1, -0.55), (1.18, -0.60)]
-    items = VGroup()
-    count = 3 if sparse else 6
-    for i, (x, y) in enumerate(spots[:count]):
-        p = (crab(0.52) if i in (1, 4) else prey_fish(0.82)).move_to([x, y - 0.2, 0])
-        bob(p, amp=0.06, speed=1.35, seed=i)
-        items.add(p)
-    blue = fish(BLUE, 1.08).move_to([-3.9, -0.6, 0])
-    gold = fish(GOLD, 1.08, LEFT).move_to([4.7, -0.6, 0])
-    bob(blue, amp=0.055, speed=1.1, seed=2)
-    bob(gold, amp=0.055, speed=1.1, seed=5)
-    blue_lab = T("blue catfish", 28, BLUE).next_to(blue, DOWN, buff=0.17)
-    gold_lab = T("white catfish", 28, GOLD).next_to(gold, DOWN, buff=0.17)
-    pool_lab = T("shared prey", 30, TEAL, weight=BOLD).move_to([0, 2.38, 0])
-    bar = compact_population_bar(BLUE, 1.35 if half_bar else 0.68, "blue\npopulation",
-                                 center=(-5.68, 1.62, 0), frame_h=2.05)
-    world = VGroup(water, currents, pool, items, blue, gold, blue_lab, gold_lab, pool_lab, bar)
-    world.pool, world.items, world.blue, world.gold, world.bar = pool, items, blue, gold, bar
-    world.currents = currents
-    if question:
-        q = fit_text("If blue catfish grow, what remains for white catfish?", max_w=10.2,
-                     size=34, color=TEXT, max_lines=2).move_to([0.35, 3.20, 0])
-        world.add(q)
-        world.question = q
-    return world
+    root_beds = VGroup(*[roots(x, 1.18) for x in (-6.05, -5.42, -4.92, -4.38, -3.82, -3.30)])
+    return stems, root_beds
 
 
-def arrow_between(a, b, color):
-    return CurvedArrow(a, b, angle=0.22, color=color, stroke_width=6, tip_length=0.22)
+def native_school():
+    return VGroup(fish(GOLD, -1.35, -0.34, 0.79),
+                  fish(GOLD, 0.46, -1.4, 0.76),
+                  fish(GOLD, 2.11, -0.47, 0.72))
 
 
-def response_bars(question=False):
-    labels = [("blue catfish", BLUE, 2.65), ("shared prey", TEAL, 1.65),
-              ("crabs", TEAL, 1.25), ("small fish", TEAL, 1.85), ("white catfish", GOLD, 1.40)]
-    bars = VGroup()
-    for i, (lab, col, h) in enumerate(labels):
-        x = -4.7 + i * 2.35
-        frame = RoundedRectangle(corner_radius=0.10, width=1.28, height=3.15, color=GREY,
-                                 stroke_width=2.5).move_to([x, -0.75, 0])
-        fill = Rectangle(width=0.96, height=h, color=col, stroke_width=0,
-                         fill_color=col, fill_opacity=0.72).move_to([x, -2.32 + h / 2, 0])
-        text = fit_text(lab, max_w=2.0, size=28, color=col, max_lines=2).next_to(frame, UP, buff=0.13)
-        tag = T("schematic", 24, GREY).next_to(frame, DOWN, buff=0.10)
-        tag.layout_ok = True
-        g = VGroup(frame, fill, text, tag)
-        g.fill = fill
-        bars.add(g)
-    if question:
-        q = T("may change", 34, TEXT, weight=BOLD).move_to([0, 3.22, 0])
-        bars.question = q
-        return bars
-    return bars
+def river_prey():
+    return VGroup(crab(-5.18, -0.58, 0.79), crab(-4.48, -1.56, 0.7),
+                  fish(TEAL, -3.85, -0.79, 0.38),
+                  fish(TEAL, -3.18, -1.45, 0.33))
 
 
-# ---------------------------------------------------------------------------
-# Scenes
+def invaders():
+    return VGroup(fish(BLUE, -1.70, 0.45, 0.76), fish(BLUE, 1.45, 0.31, 0.74),
+                  fish(BLUE, 2.67, -1.58, 0.68))
+
+
+def release_person():
+    return person(-2.87, 2.13, 0.87)
+
+
+def arrow(a, b, color=TEXT, angle=0):
+    if angle:
+        return CurvedArrow(point(*a), point(*b), angle=angle, color=color, stroke_width=5, tip_length=0.22)
+    return Arrow(point(*a), point(*b), buff=0, color=color, stroke_width=5, tip_length=0.22)
+
+
+def draw_flow(scene, item, points, run_time):
+    """Follow the same route as the water, feeding or food-web effect shown."""
+    scene.play(MoveAlongPath(item, path(points, TEAL)), run_time=run_time, rate_func=linear)
+
+
+def bar_fill(frame, color, level, vertical):
+    inset = 0.12
+    width = frame.width - 2 * inset
+    height = frame.height - 2 * inset
+    if vertical:
+        height *= level
+    else:
+        width *= level
+    fill = Rectangle(width=width, height=height, stroke_width=0, fill_color=color, fill_opacity=0.91)
+    if vertical:
+        return fill.move_to(point(frame.get_x(), frame.get_bottom()[1] + inset + height / 2))
+    return fill.move_to(point(frame.get_left()[0] + inset + width / 2, frame.get_y()))
+
+
+def population_bar(name, color, level, x, y=-0.59, vertical=True, tag=True):
+    width, height = (1.60, 2.85) if vertical else (2.87, 0.61)
+    frame = RoundedRectangle(width=width, height=height, corner_radius=0.11, color=GREY,
+                             stroke_width=2.7, fill_color=BG, fill_opacity=0.98).move_to(point(x, y))
+    fill = bar_fill(frame, color, level, vertical)
+    side = DOWN if vertical else UP
+    label = place_label(T(name, 28, color, weight=BOLD), frame, dirs=(side,), buff=0.18)
+    bar = VGroup(frame, fill, label)
+    if tag:
+        bar.add(T("schematic", 28, TEXT).next_to(label, DOWN, buff=0.14))
+    bar.frame, bar.fill, bar.concept_color, bar.vertical = frame, fill, color, vertical
+    return bar
+
+
+def change_bar(bar, new_level):
+    return Transform(bar.fill, bar_fill(bar.frame, bar.concept_color, new_level, bar.vertical))
+
+
+def response_bars(levels):
+    return VGroup(*[
+        population_bar(name, color, level, x)
+        for (name, color, x), level in zip(
+            [("Blue catfish", BLUE, -5.03), ("Shared prey", TEAL, -2.53), ("Crabs", TEAL, 0),
+             ("Small fish", TEAL, 2.53), ("White catfish", GOLD, 5.03)], levels
+        )
+    ])
+
+
+def food_pool(count=6, emphasized=False):
+    color = POOL_AT_PREDICTION if emphasized else "#204A56"
+    pool = RoundedRectangle(width=4.54, height=3.35, corner_radius=0.46,
+                            color=TEAL, stroke_width=4.5, fill_color=color, fill_opacity=1)
+    pool.move_to(point(0, -0.32))
+    items = VGroup(
+        fish(TEAL, -1.22, 0.48, 0.48), crab(0, 0.49, 0.81),
+        fish(TEAL, 1.22, 0.39, 0.44, left=True), crab(-0.98, -0.91, 0.75),
+        fish(TEAL, 0.14, -0.90, 0.50), fish(TEAL, 1.14, -0.93, 0.43, left=True),
+    )
+    return pool, items[:count]
+
+
+def feeding_scene(count=6, emphasized=False):
+    landscape = river(close=True)
+    pool, items = food_pool(count, emphasized)
+    blue = fish(BLUE, -4.78, -0.65, 1.23)
+    white_x = WHITE_AT_PREDICTION_X if emphasized else 4.78
+    white = fish(GOLD, white_x, -0.65, 1.23, left=True)
+    pool_label = T("Shared prey", 31, TEAL, weight=BOLD).move_to(point(0, 1.72))
+    scope = scope_tag(size=28, color=TEXT).shift(LEFT * 0.17 + UP * 0.16)
+    return landscape, pool, items, blue, white, pool_label, scope
+
+
+def feeding_arrows():
+    return VGroup(arrow((-2.98, -0.55), (-2.43, -0.66), BLUE, 0.26),
+                  arrow((2.98, -0.55), (2.43, -0.66), GOLD, -0.26))
+
+
+def prediction_question():
+    card = question_card(PREDICTION, **PREDICTION_CARD)
+    backing = SurroundingRectangle(card.question, buff=0.18, corner_radius=0.13,
+                                   fill_color="#234250", fill_opacity=1,
+                                   stroke_color=PALE_WATER, stroke_width=2.3)
+    card.add_to_back(backing)
+    return card
+
+
+def prediction_bar(level):
+    return population_bar("Blue catfish", BLUE, level, -4.85, 1.0, vertical=False, tag=False)
+
+
+def paused_scene():
+    """The exact settled frame used on both sides of the silent cut."""
+    return VGroup(*feeding_scene(4, emphasized=True)), prediction_bar(0.52), prediction_question()
+
 
 class S00Hook(SpokenScene):
     def construct(self):
-        world = river_world(with_blue=False, with_native=True, with_people=True)
-        self.play(FadeIn(world), run_time=1.0)
-        q = fit_text("How can one choice make one population rise while another falls?",
-                     max_w=9.6, size=36, color=TEXT, max_lines=2).move_to([1.5, 3.23, 0])
-        self.at("one human choice")
-        self.play(FadeIn(q, shift=DOWN * 0.12), run_time=0.7)
-        arrow = release_arrow()
-        incoming = fish(BLUE, 0.70).move_to([-3.0, 0.92, 0])
-        self.at("one river population rise")
-        self.play(Create(arrow), FadeIn(incoming, scale=0.7), run_time=1.0)
-        up = compact_population_bar(BLUE, 0.55, "blue", center=(4.45, 1.15, 0), show_tag=False)
-        down = compact_population_bar(GOLD, 1.55, "white", center=(6.0, 1.15, 0), show_tag=False)
-        self.play(FadeIn(up), FadeIn(down), FadeIn(shared_tag([up, down])), run_time=0.65)
-        self.at("while another falls")
-        self.play(up.fill.animate.stretch_to_fit_height(1.55).align_to(up.frame, DOWN),
-                  down.fill.animate.stretch_to_fit_height(0.62).align_to(down.frame, DOWN), run_time=1.5)
-        self.at("Watch one Virginia river")
-        ring = SurroundingRectangle(world.water, color=TEXT, buff=0.04, stroke_width=4)
-        self.play(Create(ring), run_time=0.4)
-        self.play(FadeOut(ring), run_time=0.4)
-        self.at("what each population can use")
-        self.play(Indicate(world.prey, color=TEAL, scale_factor=1.14), run_time=0.9)
+        stems, root_beds = marsh()
+        people = release_person()
+        blue, white = invaders()[0], native_school()[0]
+        a = population_bar("Blue catfish", BLUE, 0.24, 2.64)
+        b = population_bar("White catfish", GOLD, 0.74, 5.14)
+        question = question_card("How can one choice send\npopulations in opposite directions?",
+                                 y=2.94, color=TEXT, size=30, left=-2.50, max_w=7.8)
+        release = arrow((-2.34, 2.21), (-1.58, 1.03), BLUE, -0.35)
+        self.add(river(), stems, root_beds)
+        self.at("how can one")
+        self.play(FadeIn(question), FadeIn(people), run_time=0.80)
+        self.at("human choice")
+        self.play(Create(release), run_time=0.86)
+        self.at("river population")
+        self.play(FadeIn(a), FadeIn(b), run_time=0.67)
+        self.at("rise while another", lead=0.08)
+        self.play(change_bar(a, 0.81), change_bar(b, 0.34), run_time=2.22)
+        self.at("watch one virginia")
+        self.play(FadeOut(question), FadeOut(release), run_time=0.66)
+        self.play(FadeIn(blue, shift=DOWN * 0.28), run_time=0.94)
+        self.at("change who lives")
+        self.play(FadeOut(a), FadeOut(b), FadeOut(people), FadeIn(white), run_time=0.82)
+        self.at("each population can use", lead=0.46)
+        fry = river_prey()[2]
+        self.play(FadeIn(fry), run_time=0.42)
+        draw_flow(self, fry, [(-3.85, -0.79), (-3.0, -0.79), (-2.14, -0.79)], 1.45)
         self.finish()
 
 
@@ -290,331 +312,428 @@ class S01Title(TitleCard):
     LESSON = "People Change Habitats"
     TITLE = "One Change, Many Ripples"
 
+    def construct(self):
+        stems, root_beds = marsh()
+        blue, white = invaders()[0], native_school()[0]
+        fry = river_prey()[2].move_to(point(-2.14, -0.79))
+        title = T(self.TITLE, 54, TEXT, font=TITLE_FONT).move_to(point(1.58, 2.72))
+        self.add(river(), stems, root_beds, blue, white, fry)
+        self.play(FadeIn(title), fry.animate.shift(RIGHT * 0.34 + DOWN * 0.22), run_time=7 / 15)
+        self.play(fry.animate.shift(RIGHT * 0.53), run_time=1, rate_func=linear)
+        self.play(FadeOut(title), fry.animate.shift(RIGHT * 0.30), run_time=8 / 15)
+
 
 class S02World(SpokenScene):
     def construct(self):
-        world = river_world(with_native=False)
-        self.play(FadeIn(VGroup(world.water, world.bed, world.bank, world.grasses, world.currents)), run_time=1.0)
-        self.at("Green marsh plants")
-        self.play(LaggedStart(*[Create(r) for r in world.roots], lag_ratio=0.08), run_time=1.3)
-        self.at("Teal crabs and small fish")
-        self.play(LaggedStart(*[FadeIn(p, shift=RIGHT * 0.12) for p in world.prey], lag_ratio=0.18), run_time=1.1)
-        natives = VGroup(
-            fish(GOLD, 0.82).move_to([-0.8, 0.45, 0]),
-            fish(GOLD, 0.76).move_to([1.0, -0.55, 0]),
-            fish(GOLD, 0.72).move_to([2.75, 0.45, 0]),
-        )
-        for i, f in enumerate(natives):
-            bob(f, amp=0.055, speed=1.2, seed=i)
-        self.at("Gold white catfish")
-        self.play(LaggedStart(*[FadeIn(f, shift=LEFT * 0.2) for f in natives], lag_ratio=0.18), run_time=1.2)
-        bracket = Brace(natives, UP, color=GOLD)
-        label = T("one population: white catfish", 30, GOLD).next_to(bracket, UP, buff=0.14)
-        self.at("All the white catfish")
-        self.play(GrowFromCenter(bracket), FadeIn(label), run_time=0.9)
-        self.at("shoreline shelters animals")
-        self.play(Indicate(VGroup(world.roots, world.prey), color=GREEN, scale_factor=1.03), run_time=1.1)
-        self.at("moving water carries food")
-        self.play(world.prey.animate.shift(RIGHT * 0.75), run_time=1.4, rate_func=linear)
+        stems, root_beds = marsh()
+        prey = river_prey()
+        crabs, fry = prey[:2], prey[2:].shift(LEFT * 2.22 + DOWN * 1.05)
+        school = native_school()
+        edge = line((-6.52, 1.96), (-4.18, 1.96), GREEN, 5)
+        self.add(river().set_z_index(-2), stems)
+        self.at("start with one")
+        self.play(Create(edge), run_time=1.38)
+        self.at("green marsh plants")
+        shelter = SurroundingRectangle(root_beds, corner_radius=0.17, buff=0.15,
+                                       stroke_width=0, fill_color=GREEN, fill_opacity=0.29)
+        self.play(FadeOut(edge), GrowFromEdge(shelter, UP), run_time=1.2)
+        self.play(LaggedStart(*[Create(r) for r in root_beds], lag_ratio=0.15),
+                  run_time=1.51)
+        self.at("teal crabs and")
+        self.play(FadeIn(crabs, shift=UP * 0.24), FadeOut(shelter), run_time=0.7)
+        self.play(FadeIn(fry, shift=RIGHT * 0.20), run_time=0.66)
+        self.play(fry.animate.shift(RIGHT * 0.73), run_time=1.25)
+        self.at("gold white catfish")
+        self.play(LaggedStart(*[FadeIn(f, shift=RIGHT * 0.64) for f in school], lag_ratio=0.29),
+                  run_time=2.36)
+        self.at("all the white")
+        bracket = VGroup(line((-2.14, -1.94), (2.95, -1.94), GOLD, 4),
+                         line((-2.14, -1.94), (-2.14, -1.71), GOLD, 4),
+                         line((2.95, -1.94), (2.95, -1.71), GOLD, 4))
+        label = place_label(T("One population: white catfish", 31, GOLD), bracket, dirs=(DOWN,), buff=0.15)
+        population = SurroundingRectangle(school, corner_radius=0.18, buff=0.14, stroke_width=0,
+                                          fill_color=GOLD, fill_opacity=0.23).set_z_index(-1)
+        self.play(GrowFromEdge(population, LEFT), Create(bracket), run_time=1.3)
+        self.at("one population")
+        self.play(FadeIn(label), run_time=0.74)
+        self.at("the shoreline shelters")
+        self.play(FadeOut(label), FadeOut(bracket), FadeOut(population),
+                  crabs.animate.shift(UP * 0.46 + LEFT * 0.37),
+                  run_time=1.45)
+        self.at("moving water carries")
+        fry_x, fry_y, _ = fry.get_center()
+        draw_flow(self, fry, [(fry_x, fry_y), (fry_x + 1.13, fry_y + 0.07),
+                              (fry_x + 1.49, fry_y + 1.05)], 1.8)
         self.finish()
 
 
 class S03People(SpokenScene):
     def construct(self):
-        world = river_world(with_native=True, with_people=False)
-        self.add(world)
-        p1 = person(0.82).move_to([-5.55, 3.00, 0])
-        p2 = person(0.76).move_to([-4.45, 2.98, 0])
-        house = home(0.82, TEXT).move_to([-3.45, 2.72, 0])
-        self.at("People belong inside")
-        self.play(FadeIn(p1), FadeIn(p2), FadeIn(house), run_time=1.0)
-        basket = RoundedRectangle(corner_radius=0.12, width=0.72, height=0.42, color=GOLD,
-                                  fill_color=GOLD, fill_opacity=0.18).move_to([-4.02, 2.67, 0])
-        arrows = VGroup(
-            Arrow([-5.45, 2.30, 0], [-4.8, 1.15, 0], color=TEAL, stroke_width=3, buff=0.08),
-            Arrow([-4.05, 2.32, 0], [-2.65, 0.65, 0], color=GOLD, stroke_width=3, buff=0.08),
-            Arrow([-3.35, 2.20, 0], [-2.05, 1.25, 0], color=TEXT, stroke_width=3, buff=0.08),
+        stems, root_beds = marsh()
+        school = native_school()
+        gather, draw = person(-4.24, 2.50, 0.93), release_person()
+        building, window = house(-5.87, 2.39)
+        catch = VGroup(vessel(-3.65, 2.54, GOLD), fish(GOLD, -3.65, 2.66, 0.21))
+        bucket = vessel(-2.2, 0.89, PALE_WATER, width=0.48)
+        food = arrow((-3.57, -0.59), (-3.66, 2.12), TEAL, 0.35)
+        water = arrow((-2.65, -0.44), (-2.20, 0.57), PALE_WATER, -0.24)
+        energy = arrow((-5.69, 0.58), (-5.92, 1.86), TEXT, 0.30)
+        labels = VGroup(
+            boxed_label("Food", TEXT, size=30).move_to(point(0.30, 2.67)),
+            boxed_label("Water", TEXT, size=30).move_to(point(2.48, 2.67)),
+            boxed_label("Energy", TEXT, size=30).move_to(point(4.69, 2.67)),
         )
-        labels = VGroup(T("water", 28, TEAL), T("food", 28, GOLD), T("energy", 28, TEXT))
-        for lab, pos in zip(labels, [(0.15, 2.72, 0), (1.65, 2.72, 0), (3.05, 2.72, 0)]):
-            lab.move_to(pos)
-        self.at("food water energy")
-        self.play(FadeIn(basket), LaggedStart(*[GrowArrow(a) for a in arrows], lag_ratio=0.15),
-                  LaggedStart(*[FadeIn(l) for l in labels], lag_ratio=0.15), run_time=1.5)
-        choices = VGroup(T("habitat", 28, GREEN), T("resources", 28, TEAL), T("species", 28, BLUE))
-        choices.arrange(RIGHT, buff=0.38).move_to([1.6, 2.72, 0])
-        self.at("Their choices can change")
-        self.play(FadeOut(arrows), FadeOut(labels),
-                  LaggedStart(*[FadeIn(c, shift=DOWN * 0.12) for c in choices], lag_ratio=0.18), run_time=1.2)
-        outline = RoundedRectangle(corner_radius=0.30, width=6.7, height=4.25, color=GREEN,
-                                   stroke_width=6).move_to([-2.0, -0.25, 0])
-        self.at("A habitat is where")
-        self.play(FadeOut(choices), Create(outline), run_time=1.1)
-        hab = T("habitat = needs met here", 38, GREEN, weight=BOLD).move_to([2.25, -2.58, 0])
-        self.at("food water and shelter")
-        self.play(FadeIn(hab, shift=UP * 0.12), run_time=1.1)
+        prey = river_prey()
+        prey[:2].shift(UP * 0.46 + LEFT * 0.37)
+        self.add(river(), stems, root_beds, prey, school)
+        self.at("people belong inside")
+        self.play(LaggedStart(FadeIn(gather), FadeIn(draw), FadeIn(building), lag_ratio=0.30), run_time=2.8)
+        self.at("depend on it", lead=0.32)
+        self.play(Create(food), FadeIn(catch), FadeIn(labels[0]), run_time=0.85)
+        self.at("water energy", lead=0.18)
+        self.play(Create(water), FadeIn(bucket), FadeIn(labels[1]), run_time=0.69)
+        self.at("energy and other", lead=0.05)
+        self.play(Create(energy), window.animate.set_fill(YELLOW), FadeIn(labels[2]),
+                  FadeOut(water, rate_func=squish_rate_func(smooth, 0, 0.26)),
+                  bucket.animate.move_to(point(-2.20, 1.61)),
+                  run_time=1.76)
+        self.at("their choices can")
+        self.play(FadeOut(food), FadeOut(energy), FadeOut(labels),
+                  bucket.animate.move_to(point(-2.20, 2.12)), run_time=1.05)
+        self.at("habitat available resources", lead=0.1)
+        habitat = SurroundingRectangle(VGroup(root_beds, prey), color=GREEN,
+                                       stroke_width=4, corner_radius=0.22, buff=0.21)
+        self.play(Create(habitat), run_time=1.5)
+        self.at("which species are present")
+        newcomer_preview = fish(BLUE, 3.90, 0.24, 0.76)
+        self.play(FadeIn(newcomer_preview, shift=RIGHT * 0.55), run_time=1.28)
+        self.at("a habitat is")
+        definition = boxed_label("Habitat = needs met here", GREEN, size=34).move_to(point(1.76, 2.68))
+        self.play(FadeOut(newcomer_preview), FadeIn(definition), run_time=0.79)
+        self.at("finds the food")
+        sheltering = prey[0]
+        draw_flow(self, sheltering, [(-5.55, -0.12), (-5.68, -0.03), (-5.83, 0.10)], 2.05)
         self.finish()
 
 
 class S04Release(SpokenScene):
     def construct(self):
-        world = river_world(with_native=True, with_people=True)
-        self.add(world)
-        bucket = Arc(radius=0.46, start_angle=PI, angle=PI, color=TEXT, stroke_width=5).rotate(-0.55).move_to([-5.28, 2.48, 0])
-        arrow = release_arrow()
-        one = fish(BLUE, 0.76).move_to([-2.95, 0.92, 0])
-        self.at("release blue catfish")
-        self.play(FadeIn(bucket), Create(arrow), FadeIn(one, scale=0.6), run_time=1.2)
-        outside = T("from outside these rivers", 28, TEXT).move_to([0.2, 2.70, 0])
-        self.at("outside Virginia's Bay rivers")
-        self.play(FadeIn(outside, shift=DOWN * 0.12), one.animate.move_to([0.1, 0.25, 0]), run_time=1.2)
-        copies = VGroup(one, fish(BLUE, 0.66).move_to([2.0, -0.70, 0]), fish(BLUE, 0.66).move_to([3.1, 0.55, 0]))
-        bar = compact_population_bar(BLUE, 0.62, "blue catfish", center=(5.55, 0.42, 0), frame_h=2.25)
-        self.at("Here they spread")
-        self.play(FadeIn(copies[1]), FadeIn(copies[2]), FadeIn(bar), run_time=0.9)
-        self.play(bar.fill.animate.stretch_to_fit_height(2.25).align_to(bar.frame, DOWN), run_time=1.2)
-        steps = VGroup(chip("brought here", BLUE, 28), chip("spreads", BLUE, 28), chip("causes harm", RED, 28))
-        steps.arrange(RIGHT, buff=0.28).move_to([0.5, -3.28, 0])
-        self.at("cause harm")
-        self.play(FadeOut(outside), LaggedStart(*[FadeIn(s, shift=UP * 0.1) for s in steps], lag_ratio=0.22), run_time=1.3)
-        invasive = T("INVASIVE", 44, BLUE, weight=BOLD).move_to([1.0, 2.75, 0])
-        self.at("so they are invasive")
-        self.play(FadeIn(invasive, scale=0.8), run_time=0.8)
-        self.at("Being new is not enough")
-        self.play(Indicate(VGroup(steps[1], steps[2]), color=RED, scale_factor=1.06), run_time=1.0)
+        stems, root_beds = marsh()
+        newcomer, second, third = invaders()
+        p = release_person()
+        bucket = vessel(-2.2, 2.12, TEXT, width=0.53)
+        bar = population_bar("Blue catfish", BLUE, 0.21, 4.93)
+        steps = VGroup(*[
+            boxed_label(text, color, size=30, pad=0.19)
+            for text, color in [("Brought here", BLUE), ("Spreads", BLUE), ("Causes harm", RED)]
+        ]).arrange(RIGHT, buff=0.30).move_to(point(2.29, 2.73))
+        title = T("Invasive", 47, TEXT, weight=BOLD).move_to(point(1.88, -2.49))
+        self.add(river(), stems, root_beds, p, bucket, river_prey(), native_school())
+        self.at("now people release")
+        self.play(Rotate(bucket, -1.22), run_time=0.76)
+        newcomer.move_to(point(-2.19, 1.72)).set_opacity(0)
+        self.add(newcomer)
+        self.play(newcomer.animate.move_to(point(-1.70, 0.45)).set_opacity(1), run_time=1.42)
+        self.at("these fish came")
+        self.play(FadeIn(steps[0]), FadeIn(bar), run_time=0.92)
+        self.play(newcomer.animate.move_to(point(-0.86, 0.52)), run_time=2.0)
+        self.at("here they spread", lead=0.40)
+        self.play(FadeIn(steps[1]), FadeIn(second, shift=RIGHT * 0.44),
+                  change_bar(bar, 0.69), run_time=0.92)
+        self.at("cause harm", lead=0.05)
+        self.play(FadeIn(steps[2]), run_time=0.65)
+        self.at("they are invasive", lead=0.02)
+        self.play(FadeIn(title), run_time=0.76)
+        self.at("being new is")
+        self.play(LaggedStart(*[Indicate(step.box, color=step.box.get_color(), scale_factor=1.05)
+                                for step in steps], lag_ratio=0.34),
+                  FadeIn(third, shift=RIGHT * 0.60), change_bar(bar, 0.83), run_time=1.65)
         self.finish()
 
 
 class S05Share(SpokenScene):
     def construct(self):
-        world = prey_world()
-        self.play(FadeIn(world), run_time=1.0)
-        a_blue = arrow_between(world.blue.get_right(), world.pool.get_left(), BLUE)
-        self.at("including fish and sometimes")
-        self.play(Create(a_blue), Indicate(world.items, color=TEAL, scale_factor=1.08), run_time=1.1)
-        a_gold = arrow_between(world.gold.get_left(), world.pool.get_right(), GOLD)
-        self.at("white catfish eat similar prey")
-        self.play(Create(a_gold), run_time=1.0)
-        limited = T("same limited resource", 34, TEAL, weight=BOLD).move_to([0, 2.92, 0])
-        self.at("same limited resource")
-        self.play(FadeIn(limited, shift=DOWN * 0.10), Indicate(world.pool, color=TEAL, scale_factor=1.02), run_time=1.0)
-        compete = T("may compete", 40, TEXT, weight=BOLD).move_to([0, -2.75, 0])
+        landscape, pool, items, blue, white, pool_label, scope = feeding_scene()
+        top_fish_start = items[0].get_center()
+        crab_start = items[1].get_center()
+        pool.set_fill("#193C46")
+        incoming_blue, incoming_white = feeding_arrows()
+        plant = grass(-5.12, -2.90, 0.90)
+        self.add(landscape, pool, blue, plant, items)
+        self.at("blue catfish eat")
+        self.play(blue.animate.shift(RIGHT * 0.27), run_time=1.12)
+        self.at("plants and animals")
+        self.play(Create(incoming_blue), run_time=1.02)
+        self.at("including fish and")
+        self.play(items[0].animate.shift(LEFT * 0.28 + DOWN * 0.20),
+                  items[1].animate.shift(DOWN * 0.25), run_time=1.69)
+        self.play(blue.animate.shift(LEFT * 0.27), run_time=0.72)
+        self.at("scientists report")
+        self.play(FadeIn(white, shift=LEFT * 0.48), run_time=0.85)
+        self.at("eat similar prey")
+        self.play(Create(incoming_white), run_time=1.0)
+        self.at("the same limited resource")
+        self.play(pool.animate.set_fill("#265966"), FadeIn(pool_label), FadeIn(scope), run_time=1.48)
         self.at("they may compete")
-        self.play(FadeIn(compete), run_time=0.7)
-        nofight = chip("no fight needed", TEXT, 28).move_to([3.8, -2.75, 0])
-        self.at("without a fight")
-        self.play(FadeIn(nofight), run_time=0.7)
-        self.at("eat food another fish needed")
-        self.play(FadeOut(world.items[0], scale=0.5), FadeOut(world.items[1], scale=0.5),
-                  FadeOut(world.items[2], scale=0.5), run_time=1.5)
-        self.add(scope_tag("schematic"))
+        competition = caption("Same limited food → possible competition", size=32, y=-2.66).set_x(0)
+        self.play(FadeIn(competition), run_time=0.68)
+        self.at("without a fight", lead=0.33)
+        self.play(blue.animate.shift(RIGHT * 0.36), white.animate.shift(LEFT * 0.36),
+                  FadeOut(items[5], shift=RIGHT * 1.90), FadeOut(incoming_blue),
+                  FadeOut(incoming_white), run_time=1.70)
+        self.at("one fish can")
+        refill = items[5].copy().move_to(point(1.14, -0.93))
+        self.play(FadeIn(refill, shift=LEFT * 0.40), run_time=0.60)
+        self.play(FadeOut(refill, shift=LEFT * 0.25), FadeOut(items[4], shift=LEFT * 0.16),
+                  blue.animate.shift(LEFT * 0.36), white.animate.shift(RIGHT * 0.36), run_time=1.78)
+        self.play(FadeOut(competition), FadeOut(plant),
+                  items[0].animate.move_to(top_fish_start),
+                  items[1].animate.move_to(crab_start),
+                  pool.animate.set_fill("#204A56"), run_time=0.55)
         self.finish()
 
 
 class S06Predict(SpokenScene):
     def construct(self):
-        world = prey_world(question=False, half_bar=False)
-        self.add(world)
-        self.at("Both catfish now use")
-        a1 = arrow_between(world.blue.get_right(), world.pool.get_left(), BLUE)
-        a2 = arrow_between(world.gold.get_left(), world.pool.get_right(), GOLD)
-        self.play(Create(a1), Create(a2), run_time=1.0)
-        self.at("blue population grows")
-        self.play(world.bar.fill.animate.stretch_to_fit_height(1.55).align_to(world.bar.frame, DOWN), run_time=1.4)
-        self.at("what do you predict")
-        q = fit_text("If blue catfish grow, what remains for white catfish?", max_w=10.2,
-                     size=34, color=TEXT, max_lines=2).move_to([0.35, 3.20, 0])
-        self.play(FadeIn(q, shift=DOWN * 0.12), FadeOut(a1), FadeOut(a2), run_time=0.8)
+        landscape, pool, items, blue, white, pool_label, scope = feeding_scene(4)
+        self.add(landscape, pool, items, blue, white, pool_label, scope)
+        blue_arrow, white_arrow = feeding_arrows()
+        bar = prediction_bar(0.26)
+        self.at("both catfish now")
+        self.play(LaggedStart(Create(blue_arrow), Create(white_arrow), lag_ratio=0.30),
+                  run_time=1.42)
+        self.at("teal prey pool")
+        self.play(pool.animate.set_fill(POOL_AT_PREDICTION), FadeIn(bar), run_time=1.31)
+        self.at("if the blue")
+        self.play(change_bar(bar, 0.52), run_time=2.05)
+        self.at("what do you predict", lead=0.12)
+        self.play(FadeOut(blue_arrow), FadeOut(white_arrow), run_time=0.43)
+        self.play(FadeIn(prediction_question()), run_time=1.05)
+        self.at("white catfish", lead=0.08)
+        self.play(white.animate.set_x(WHITE_AT_PREDICTION_X), run_time=1.80,
+                  rate_func=rate_functions.ease_in_cubic)
         self.finish()
 
 
-class S07Pause(PredictPause):
-    QUESTION = "If blue catfish grow, what remains for white catfish?"
-    SECONDS = 4.5
-    CARD = {"y": 3.20, "size": 34, "color": TEXT, "max_w": 10.2}
-    RING_AT = (6.0, 3.05, 0)
-
-    def backdrop(self):
-        return prey_world(question=False, half_bar=True)
+class S07Pause(Scene):
+    def construct(self):
+        self.camera.background_color = BG
+        self.add(*paused_scene())
+        self.wait(4.5)
 
 
 class S08Reveal(SpokenScene):
     def construct(self):
-        world = prey_world(question=False, half_bar=True)
-        self.add(world)
-        more = VGroup(fish(BLUE, 0.72).move_to([-3.7, 1.35, 0]), fish(BLUE, 0.66).move_to([-5.2, -2.05, 0]))
-        self.at("More blue catfish feed")
-        self.play(FadeIn(more), world.bar.fill.animate.stretch_to_fit_height(2.3).align_to(world.bar.frame, DOWN), run_time=1.2)
-        arrows = VGroup(arrow_between(world.blue.get_right(), world.pool.get_left(), BLUE),
-                        arrow_between(more[0].get_right(), world.pool.get_left() + UP * 0.55, BLUE))
-        self.play(*[Create(a) for a in arrows], run_time=0.9)
-        may = T("may", 38, TEAL, weight=BOLD).move_to([2.55, 2.55, 0])
-        down = Arrow([1.7, 1.85, 0], [1.7, 0.85, 0], color=TEAL, stroke_width=6)
-        self.at("prey pool may shrink")
-        self.play(FadeOut(world.items[0]), FadeOut(world.items[1]), FadeOut(world.items[2]),
-                  world.pool.animate.scale(0.82), FadeIn(may), GrowArrow(down), run_time=1.4)
-        fewer = T("fewer prey", 32, GOLD).move_to([4.45, 1.52, 0])
-        self.at("Less food may remain")
-        self.play(FadeIn(fewer), Indicate(world.gold, color=GOLD, scale_factor=1.05), run_time=1.0)
-        possible = T("possible pathway", 34, TEXT, weight=BOLD).move_to([0, -2.78, 0])
-        bracket = Brace(VGroup(world.blue, world.pool, world.gold), DOWN, color=TEXT)
-        bracket.set_stroke(opacity=0.75)
-        self.at("possible competition pathway")
-        self.play(GrowFromCenter(bracket), FadeIn(possible), run_time=1.0)
-        self.at("not proof")
-        self.play(possible.animate.set_color(GREY), run_time=0.7)
-        other = VGroup(T("?", 52, RED), T("?", 52, RED)).arrange(DOWN, buff=0.42).move_to([6.1, 1.45, 0]).set_opacity(0.62)
-        other_arrows = VGroup(
-            DashedLine([5.65, 2.55, 0], [3.65, 2.72, 0], color=RED, stroke_width=3),
-            DashedLine([5.65, -1.85, 0], [3.65, -2.12, 0], color=RED, stroke_width=3),
+        landscape, pool, items, blue, white, pool_label, scope = feeding_scene(4, emphasized=True)
+        bar = prediction_bar(0.52)
+        more = VGroup(fish(BLUE, -4.16, -1.76, 0.57), fish(BLUE, -5.47, -1.68, 0.52))
+        self.add(landscape, pool, items, blue, white, pool_label, scope, bar)
+        self.at("more blue catfish")
+        self.play(change_bar(bar, 0.88), FadeIn(more, shift=RIGHT * 0.72), run_time=1.65)
+        self.at("the shared prey pool")
+        down = arrow((0, -2.11), (0, -2.68), TEAL)
+        may = T("may shrink", 30, TEAL, weight=BOLD).move_to(point(1.35, -2.42))
+        narrower = pool.copy().stretch_to_fit_width(3.70)
+        self.play(
+            Transform(pool, narrower), Create(down), FadeIn(may),
+            FadeOut(items[3], shift=LEFT * 2.47),
+            more.animate.shift(RIGHT * 0.52),
+            run_time=2.05,
         )
-        self.at("Other habitat changes")
-        self.play(FadeIn(other), Create(other_arrows), run_time=1.1)
+        self.at("less food may")
+        self.play(white.animate.shift(LEFT * 0.55), run_time=1.66)
+        self.at("a possible competition")
+        possible = T("Possible pathway", 33, TEXT, weight=BOLD).move_to(point(0, 2.75))
+        dotted = DashedLine(LEFT * 1.35, ORIGIN, color=TEXT, stroke_width=3)
+        dotted.next_to(possible, LEFT, buff=0.24)
+        dotted_right = DashedLine(ORIGIN, RIGHT * 1.05, color=TEXT, stroke_width=3)
+        dotted_right.next_to(possible, RIGHT, buff=0.24)
+        self.play(Create(dotted), Create(dotted_right), FadeIn(possible), run_time=1.92)
+        self.at("not proof of")
+        evidence = caption("Real population change needs evidence", size=30, y=-3.13).set_x(-0.75)
+        self.play(FadeOut(down), FadeOut(may), FadeIn(evidence), run_time=1.10)
+        self.play(white.animate.shift(RIGHT * 0.49), run_time=1.04)
+        self.at("other habitat changes")
+        shore = silhouette([(3.20, 3.13), (6.43, 3.13), (6.43, 2.22),
+                            (3.67, 2.22)], "#623A3F")
+        pressure = VGroup(arrow((4.08, 2.75), (3.55, 1.68), RED, 0.22),
+                          arrow((5.83, 2.76), (5.37, 1.61), RED, -0.28))
+        unknown = T("?", 40, RED, weight=BOLD).move_to(point(4.95, 2.72))
+        self.play(FadeIn(shore), run_time=0.54)
+        self.play(LaggedStart(*[Create(a) for a in pressure], lag_ratio=0.33),
+                  FadeIn(unknown), run_time=1.72)
         self.finish()
+
+
+def development():
+    pad = silhouette([(-4.28, 1.12), (-4.28, 1.88), (-2.46, 1.88), (-1.76, 1.12)],
+                     "#844443", RED, 3)
+    building, _ = house(-3.44, 2.32)
+    return VGroup(pad, building)
 
 
 class S09Shore(SpokenScene):
     def construct(self):
-        world = river_world(with_blue=True, with_native=True)
-        self.add(world)
-        block = Rectangle(width=1.55, height=1.25, color=RED, stroke_width=4,
-                          fill_color=RED, fill_opacity=0.35).move_to([-5.25, 2.38, 0])
-        houses = VGroup(home(0.52).move_to([-5.65, 2.48, 0]), home(0.52).move_to([-4.75, 2.48, 0]))
-        self.at("fill part of the green marsh")
-        self.play(FadeIn(block, shift=RIGHT * 0.6), FadeIn(houses),
-                  VGroup(*world.grasses[:5]).animate.set_opacity(0.12), run_time=1.4)
-        self.at("Habitat disappears")
-        self.play(world.prey.animate.shift(RIGHT * 1.6 + DOWN * 0.15), run_time=1.3)
-        runoff = CurvedArrow([-2.9, 2.55, 0], [-1.1, 0.65, 0], angle=-0.3,
-                             color=RED, stroke_width=12, tip_length=0.30)
-        field = Rectangle(width=2.0, height=0.55, color=RED, fill_color=RED,
-                          fill_opacity=0.18).move_to([-2.5, 2.70, 0])
-        self.at("Runoff enters the water")
-        self.play(FadeIn(field), Create(runoff), run_time=1.2)
-        fert = T("extra fertilizer", 30, RED).move_to([0.25, 2.65, 0])
-        self.at("extra fertilizer")
-        self.play(FadeIn(fert), run_time=0.7)
-        oxygen = ValueTracker(0.82)
-        gauge = dial(oxygen, center=[4.65, 1.35, 0], radius=1.15, label="oxygen",
-                     color=TEAL, fmt="{:.0f}%", scale=100, size=32)
-        tag = T("schematic", 24, GREY).move_to([4.65, -0.15, 0])
-        tag.layout_ok = True
-        self.at("can later lower oxygen")
-        self.play(FadeOut(world.blues), FadeIn(gauge), FadeIn(tag), run_time=0.8)
-        self.play(oxygen.animate.set_value(0.56), run_time=1.6, rate_func=linear)
-        self.at("affect several local populations")
-        self.play(Indicate(VGroup(world.natives, world.prey), color=RED, scale_factor=1.03), run_time=1.0)
+        stems, root_beds = marsh()
+        fill = development()
+        prey = river_prey()
+        self.add(river(), stems, root_beds, prey, native_school(), invaders())
+        self.at("people also fill")
+        self.play(FadeIn(fill, shift=LEFT * 1.12),
+                  FadeOut(stems[4:]), FadeOut(root_beds[4:]), run_time=2.19)
+        self.at("habitat disappears")
+        lost = VGroup(line((-4.26, 0.87), (-4.26, 0.32), RED, 4),
+                      line((-4.26, 0.32), (-2.92, 0.32), RED, 4),
+                      line((-2.92, 0.32), (-2.92, 0.78), RED, 4))
+        self.play(Create(lost), run_time=1.13)
+        self.at("animals must move")
+        self.play(prey[1].animate.shift(LEFT * 0.97 + DOWN * 0.46),
+                  prey[2].animate.shift(RIGHT * 0.95 + DOWN * 0.77),
+                  prey[3].animate.shift(RIGHT * 1.72 + DOWN * 0.54),
+                  FadeOut(lost), run_time=2.17)
+        self.at("runoff enters the water")
+        runoff = path([(-2.22, 1.60), (-1.80, 1.14), (-0.88, 0.91),
+                       (0.05, 0.81), (1.35, 0.77)], RED, 13)
+        runoff.set_stroke(opacity=0.73)
+        self.play(Create(runoff), run_time=1.60)
+        self.at("extra fertilizer can")
+        oxygen = ValueTracker(0.81)
+        gauge = dial(oxygen, [4.76, -1.53, 0], 1.27, color=PALE_WATER)[:3]
+        label = T("Oxygen", 31, TEXT, weight=BOLD).move_to(point(4.75, 0.09))
+        schematic = T("schematic", 28, TEXT).move_to(point(4.75, -2.07))
+        self.play(FadeIn(gauge), FadeIn(label), FadeIn(schematic), run_time=1.05)
+        self.at("later lower oxygen")
+        self.play(oxygen.animate.set_value(0.47), run_time=2.13)
+        self.at("both changes may affect")
+        self.play(Indicate(fill[0], scale_factor=1.025, color=RED),
+                  oxygen.animate.set_value(0.43),
+                  FadeOut(runoff), run_time=2.44)
         self.finish()
+
+
+LEVELS_BEFORE = (0.36, 0.68, 0.60, 0.73, 0.63)
+LEVELS_AFTER = (0.83, 0.46, 0.39, 0.64, 0.48)
+
+
+def food_web():
+    pool = RoundedRectangle(width=1.84, height=2.03, corner_radius=0.25,
+                            color=TEAL, stroke_width=4, fill_color=POOL_AT_PREDICTION, fill_opacity=1)
+    pool.move_to(point(-2.78, -0.99))
+    shared = VGroup(pool, crab(-2.78, -0.53, 0.77), fish(TEAL, -2.72, -1.43, 0.52))
+    consumers = VGroup(fish(BLUE, -0.1, -0.2, 0.78),
+                       fish(GOLD, 0.02, -1.78, 0.80))
+    connections = VGroup(arrow((-1.76, -0.67), (-0.90, -0.31), TEAL, 0.29),
+                         arrow((-1.76, -1.45), (-0.90, -1.67), TEAL, -0.28))
+    return shared, consumers, connections
+
+
+def trace_flow(route, color):
+    """A ripple marks the direction of an effect along a food-web arrow."""
+    signal = Circle(radius=0.13, color=color, stroke_width=4).move_to(route.get_start())
+    return Succession(
+        Create(signal, run_time=0.18),
+        MoveAlongPath(signal, route, rate_func=linear, run_time=0.63),
+        FadeOut(signal, run_time=0.19),
+    )
 
 
 class S10Ripples(SpokenScene):
     def construct(self):
-        barset = response_bars(question=True)
-        heading = barset.question
-        self.play(FadeIn(heading), FadeIn(barset), run_time=1.2)
-        for i, bar in enumerate(barset):
-            pulse(bar[0], base=2.5, amp=0.75, speed=1.25 + 0.09 * i)
-        signal = Circle(radius=0.24, color=TEXT, stroke_width=5).set_opacity(0.75).move_to([-5.1, 2.48, 0])
-        signal._travel_t = 0.0
-
-        def travel(mob, dt):
-            mob._travel_t += dt
-            mob.move_to([-5.1 + (1.25 * mob._travel_t) % 10.2,
-                         2.48 + 0.08 * np.sin(2.0 * mob._travel_t), 0])
-
-        signal.add_updater(travel)
-        self.add(signal)
-        self.at("whole river not one arrow")
-        self.play(LaggedStart(*[Indicate(b[0], color=TEXT, scale_factor=1.02) for b in barset], lag_ratio=0.10), run_time=1.2)
-        self.at("Blue catfish rise")
-        self.play(barset[0][1].animate.stretch_to_fit_height(2.95).align_to(barset[0][0], DOWN), run_time=1.0)
-        self.at("Shared prey and shoreline habitat change")
-        self.play(barset[1][1].animate.stretch_to_fit_height(1.25).align_to(barset[1][0], DOWN), run_time=0.9)
-        self.at("may respond differently")
-        self.play(barset[2][1].animate.stretch_to_fit_height(0.95).align_to(barset[2][0], DOWN),
-                  barset[3][1].animate.stretch_to_fit_height(1.55).align_to(barset[3][0], DOWN),
-                  barset[4][1].animate.stretch_to_fit_height(1.05).align_to(barset[4][0], DOWN), run_time=1.3)
-        ripples = VGroup(*[
-            Arc(radius=r, start_angle=-0.35, angle=0.7, color=TEXT, stroke_width=4).move_to([0, -0.7, 0])
-            for r in (1.2, 2.4, 3.6, 4.8)
-        ])
-        self.at("food web effects spread")
-        self.play(LaggedStart(*[Create(r) for r in ripples], lag_ratio=0.18), run_time=1.5)
-        basket = RoundedRectangle(corner_radius=0.15, width=1.4, height=0.75, color=GOLD,
-                                  fill_color=GOLD, fill_opacity=0.18).move_to([5.65, 2.42, 0])
-        hand = person(0.62).move_to([4.65, 2.48, 0])
-        self.at("species people catch and eat")
-        self.play(FadeIn(hand), FadeIn(basket), Indicate(barset[4], color=GOLD, scale_factor=1.04), run_time=1.1)
+        stems, root_beds = marsh()
+        bars = response_bars(LEVELS_BEFORE)
+        fill = development()
+        self.add(river(), fill, stems[:4], root_beds[:4])
+        uncertainty = T("Local populations may change", 34, TEXT, weight=BOLD).move_to(point(1.76, 2.96))
+        self.at("watch the whole river")
+        self.play(LaggedStart(*[FadeIn(b) for b in bars], lag_ratio=0.26), run_time=2.82)
+        self.at("blue catfish rise")
+        self.play(change_bar(bars[0], LEVELS_AFTER[0]), run_time=1.85)
+        self.at("shared prey and shoreline")
+        self.play(change_bar(bars[1], LEVELS_AFTER[1]),
+                  Indicate(fill[0], color=RED, scale_factor=1.025), run_time=1.86)
+        self.at("crabs small fish")
+        self.play(FadeIn(uncertainty),
+                  LaggedStart(*[change_bar(b, l) for b, l in zip(bars[2:], LEVELS_AFTER[2:])],
+                              lag_ratio=0.55), run_time=2.78)
+        self.at("food web effects spread", lead=0.32)
+        pool, consumers, connections = food_web()
+        self.play(FadeOut(bars), run_time=0.45)
+        self.play(FadeIn(pool), FadeIn(consumers), run_time=0.40)
+        self.play(LaggedStart(*[Create(a) for a in connections], lag_ratio=0.34), run_time=0.76)
+        self.play(*[trace_flow(route, TEAL) for route in connections], run_time=1.0)
+        self.at("a change can reach")
+        fisher = VGroup(vessel(4.27, 1.26, TEXT, width=2.22), person(3.92, 1.88, 0.79))
+        catch = VGroup(vessel(4.65, 2.04, GOLD), fish(GOLD, 4.65, 2.18, 0.22))
+        to_people = arrow((0.95, -1.59), (4.31, 1.69), GOLD, 0.39)
+        self.play(FadeOut(uncertainty), FadeIn(fisher), FadeIn(catch), run_time=0.82)
+        self.play(Create(to_people), run_time=0.94)
+        self.play(trace_flow(to_people, GOLD), run_time=0.93)
         self.finish()
 
 
 class S11Help(SpokenScene):
     def construct(self):
-        world = river_world(with_blue=True, with_native=True)
-        self.add(world)
-        new_grass = VGroup(*[
-            Line([x, 1.78, 0], [x + 0.08 * (-1) ** i, 2.65, 0], color=GREEN, stroke_width=6)
-            for i, x in enumerate(np.linspace(-3.55, -2.4, 6))
-        ])
+        stems, root_beds = marsh()
+        pad = development()
+        blues = invaders()
+        self.add(river(), stems[:4], root_beds[:4], pad, blues)
+        self.at("human actions can help")
+        self.play(FadeOut(pad), run_time=2.27)
         self.at("restore habitat")
-        self.play(LaggedStart(*[GrowFromEdge(g, DOWN) for g in new_grass], lag_ratio=0.12), run_time=1.3)
-        boat = Arc(radius=0.75, start_angle=PI, angle=PI, color=TEXT, stroke_width=6).move_to([2.6, 1.48, 0])
-        lifted = world.blues[1].copy()
-        self.at("remove some invasive fish")
-        self.play(FadeIn(boat), lifted.animate.move_to([2.6, 1.60, 0]), FadeOut(world.blues[1]), run_time=1.4)
-        mini_frames = VGroup(*[
-            RoundedRectangle(corner_radius=0.08, width=0.62, height=1.75, color=GREY, stroke_width=2)
-            for _ in range(3)
-        ]).arrange(RIGHT, buff=0.20).move_to([4.85, 0.25, 0])
-        mini_fills = VGroup(*[
-            Rectangle(width=0.44, height=h, color=c, stroke_width=0, fill_color=c, fill_opacity=0.72)
-            for h, c in ((1.30, BLUE), (0.82, TEAL), (1.02, GOLD))
-        ])
-        for fill, frame in zip(mini_fills, mini_frames):
-            fill.move_to([frame.get_x(), frame.get_bottom()[1] + fill.height / 2 + 0.08, 0])
-        mini_label = T("population responses", 28, TEXT).next_to(mini_frames, UP, buff=0.14)
-        mini = VGroup(mini_frames, mini_fills, mini_label)
-        self.at("How far each population recovers")
-        self.play(FadeOut(boat), FadeOut(lifted), FadeIn(mini), run_time=0.8)
-        question = T("?", 130, TEXT, weight=BOLD).move_to(mini)
-        question.layout_ok = True  # deliberate uncertainty stamp covering unsettled bars
+        restored_stems, restored_roots = stems[4:], root_beds[4:]
+        self.play(LaggedStart(
+            *[GrowFromEdge(g, DOWN) for g in restored_stems],
+            *[Create(r) for r in restored_roots],
+            lag_ratio=0.21,
+        ), run_time=1.39)
+        self.at("remove some invasive")
+        fishing = boat(2.6, 1.28)
+        self.play(FadeIn(fishing), run_time=0.55)
+        draw_flow(self, blues[2], [(2.67, -1.58), (3.14, -0.38),
+                                  (3.14, 0.43), (2.55, 1.28)], 1.75)
+        self.play(FadeOut(blues[2]), FadeOut(fishing), run_time=0.43)
+        self.at("how far each population")
+        bars = response_bars(LEVELS_AFTER)
+        self.play(FadeOut(blues[:2]), FadeIn(bars), run_time=0.70)
+        self.play(change_bar(bars[0], 0.76), change_bar(bars[2], 0.44),
+                  change_bar(bars[4], 0.53), run_time=1.08)
         self.at("a question to test")
-        self.play(FadeIn(question, scale=0.7), mini.animate.set_opacity(0.25), run_time=0.9)
-        loop = CurvedArrow([-0.4, -2.0, 0], [2.0, -2.0, 0], angle=PI * 1.1,
-                           color=TEXT, stroke_width=5, tip_length=0.25)
-        label = T("test one change", 32, TEXT).move_to([4.15, -3.32, 0])
-        self.at("change one thing at a time")
-        self.play(Create(loop), FadeIn(label), run_time=1.2)
+        unknown = boxed_label("?", TEXT, size=92, pad=0.26).move_to(point(0, -0.52))
+        self.play(FadeOut(bars), run_time=0.48)
+        self.play(FadeIn(unknown), run_time=0.57)
+        self.at("a model lets us")
+        loop = Arc(radius=1.52, start_angle=-58 * DEGREES, angle=310 * DEGREES,
+                   arc_center=point(0, -0.52), color=TEXT, stroke_width=5.5)
+        loop.add_tip(tip_length=0.26)
+        test = caption("Test a model", size=33, y=-2.79).set_x(0)
+        self.play(Create(loop), FadeIn(test), run_time=2.11)
         self.finish()
 
 
 class S12Rule(SpokenScene):
     def construct(self):
-        world = river_world(with_blue=True, with_native=True, with_people=True)
-        self.play(FadeIn(world), run_time=0.9)
-        rule = fit_text("When people change an ecosystem, populations may rise or fall.",
-                        max_w=10.2, size=38, color=TEXT, max_lines=2).move_to([1.55, 3.20, 0])
-        self.at("rule to carry forward")
-        self.play(FadeIn(rule, shift=DOWN * 0.12), run_time=0.9)
-        bars = VGroup(
-            compact_population_bar(BLUE, 1.65, "blue", center=(3.3, -0.55, 0), show_tag=False),
-            compact_population_bar(GOLD, 0.78, "white", center=(4.85, -0.55, 0), show_tag=False),
-            compact_population_bar(TEAL, 1.12, "prey", center=(6.4, -0.55, 0), show_tag=False),
-        )
-        self.at("populations may rise or fall")
-        self.play(FadeOut(world.natives), FadeOut(world.blues),
-                  LaggedStart(*[FadeIn(b, shift=UP * 0.10) for b in bars], lag_ratio=0.14),
-                  FadeIn(shared_tag(list(bars))), run_time=1.2)
-        lens = Circle(radius=0.72, color=TEXT, stroke_width=7).move_to([-1.1, -1.15, 0])
-        handle = Line([-0.58, -1.66, 0], [0.15, -2.38, 0], color=TEXT, stroke_width=9)
-        evidence = T("real river evidence", 34, TEXT, weight=BOLD).move_to([-2.1, -2.65, 0])
-        self.at("evidence must show")
-        self.play(Create(lens), Create(handle), FadeIn(evidence), run_time=1.1)
-        legend = VGroup(T("blue catfish", 24, BLUE), T("white catfish", 24, GOLD), T("shared prey", 24, TEAL))
-        legend.arrange(DOWN, aligned_edge=LEFT, buff=0.10).move_to([-4.9, 0.30, 0])
-        self.play(FadeOut(world.currents), FadeOut(world.roots), run_time=0.25)
-        self.at("real river")
-        self.play(FadeIn(legend), Indicate(evidence, color=TEXT, scale_factor=1.04), run_time=0.9)
+        stems, root_beds = marsh()
+        bars = VGroup(population_bar("Blue catfish", BLUE, 0.46, -0.18),
+                      population_bar("White catfish", GOLD, 0.62, 2.47),
+                      population_bar("Shared prey", TEAL, 0.61, 5.06))
+        self.add(river(), stems, root_beds, river_prey(), release_person())
+        self.at("the rule to carry")
+        self.play(LaggedStart(*[FadeIn(b) for b in bars], lag_ratio=0.27), run_time=2.18)
+        self.at("when people change")
+        rule = fit_text("Populations may rise or fall", max_w=8.8, size=38, min_size=30)
+        rule.move_to(point(1.66, 2.80))
+        self.play(FadeIn(rule), run_time=0.84)
+        self.at("populations may rise", lead=0.28)
+        self.play(change_bar(bars[0], 0.79), change_bar(bars[1], 0.40),
+                  change_bar(bars[2], 0.52), run_time=2.42)
+        self.at("the rule guides")
+        self.play(FadeOut(rule), run_time=0.61)
+        self.at("but evidence must show")
+        lens = Circle(radius=0.40, color=TEXT, stroke_width=5).move_to(point(-4.56, -2.26))
+        handle = line((-4.28, -2.54), (-3.97, -2.78), TEXT, 6)
+        label = T("Real river evidence", 30, TEXT, weight=BOLD).move_to(point(-4.56, -3.12))
+        self.play(Create(lens), Create(handle), run_time=1.12)
+        self.play(FadeIn(label), run_time=1.04)
         self.finish()
 
 

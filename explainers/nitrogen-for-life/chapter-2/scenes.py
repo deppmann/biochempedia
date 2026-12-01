@@ -1,223 +1,362 @@
-"""Around the Loop, and Out of It — nitrogen-for-life, chapter 2.
+"""Nitrogen for Life, chapter 2. The white halo follows one nitrogen atom."""
 
-COLOR MAP (shared throughout this chapter)
-  GREY   = clasped nitrogen-gas pairs and structural outlines
-  GREEN  = usable nitrogen and growing plants
-  GOLD   = the clasp that makes nitrogen gas hard to use
-  ORANGE = sugar and decomposer/bacterial activity
-  BLUE   = soil water, rain, streams, and the Bay
-  TEXT   = the followed atom's halo, fungi, animals, and main labels
-  BROWN  = soil and tree trunks
+from bp_parts import *
+from bp_style import EndCard
 
-All chemistry is schematic: dots, pairs, labels, and blocks only—no structures.
-"""
-import numpy as np
-from bp_parts import *  # noqa: F401,F403
 
+# Chapter 1 palette: soil ochre, blue water, green plants and usable nitrogen,
+# grey nitrogen gas, gold clasps, orange nodules and bacteria.
+SOIL = "#8A684B"
+SOIL_DARK = "#493927"
+WATER = "#58A6C7"
+LEAF = "#83C167"
 ORANGE = "#F29E4C"
-BROWN = "#8B6546"
-SKY = "#9AA4B2"
+LOW_OXYGEN_BACTERIA = "#C9A1CB"
+DEER = "#C39A6B"
+
+GROUND = .2
+SOY_X = -3.2
+CORN_X = 1.0
+SKY_AT = (-4.65, 2.72)
+NODULE = (-3.75, -.92)
+SOY_LEAF = (-2.48, 1.52)
+CORN_LEAF = (.52, 1.48)
+FOREST_ATOM = (-.65, .28)
+SOIL_ATOM = (-.65, -2.47)
+FORM_2 = (2.15, -2.11)
+FORM_1_OTHER = (-3.8, -2.12)
+AIR_RETURN = (2.30, 2.65)
+RING_AT = (5.40, -1.84, 0)
+QUESTION = "Is the deer's nitrogen gone for good?"
+OPTIONS = ("gone", "not gone")
+QUESTION_STYLE = dict(y=-2.97, size=32, chip_size=28)
 
 
-def arrow(a, b, color=TEXT, width=5, tip=0.22):
-    return Arrow(a, b, buff=0.06, color=color, stroke_width=width, tip_length=tip)
+def p(x, y):
+    return np.array([x, y, 0.0])
 
 
-def atom(pos, halo=False, radius=0.11, color=GREEN):
-    d = Dot(pos, radius=radius, color=color)
+def path(*points, color=WHITE, width=4):
+    return VMobject(stroke_color=color, stroke_width=width).set_points_smoothly([p(*q) for q in points])
+
+
+def direction_tip(route, color, position=1, size=.28):
+    point = route.point_from_proportion(position)
+    before = route.point_from_proportion(position - .015)
+    heading = (point - before) / np.linalg.norm(point - before)
+    cross = p(-heading[1], heading[0])
+    return Polygon(point, point - size * heading + size * .44 * cross,
+                   point - size * heading - size * .44 * cross,
+                   color=color, fill_opacity=1, stroke_width=0)
+
+
+def shape(points, color, opacity=1, stroke=0):
+    return Polygon(*[p(*q) for q in points], color=color, stroke_width=stroke, fill_opacity=opacity)
+
+
+def slab(w, h, x, y, color, opacity=1):
+    return Rectangle(width=w, height=h, stroke_width=0, fill_color=color,
+                     fill_opacity=opacity).move_to(p(x, y))
+
+
+def atom(at, color=GREEN, radius=.12, halo=True):
+    center = p(*at)
+    dot = Dot(center, radius=radius, color=color)
     if not halo:
-        return d
-    h = Circle(radius=radius * 2.25, color=TEXT, stroke_width=3).move_to(pos)
-    h.layout_ok = True  # deliberate tracking halo around its own dot
-    return VGroup(h, d)
+        return dot
+    ring = Circle(radius=radius * 1.72, color=TEXT, stroke_width=3).move_to(center)
+    return VGroup(dot, ring)
 
 
-def gas_pair(pos=(0, 0, 0), scale=1.0, halo_left=False):
-    x, y, _ = pos
-    left = Dot([x - .24 * scale, y, 0], radius=.13 * scale, color=GREY)
-    right = Dot([x + .24 * scale, y, 0], radius=.13 * scale, color=GREY)
-    bar = Line(left.get_center(), right.get_center(), color=GREY, stroke_width=5 * scale)
-    clasp = RoundedRectangle(corner_radius=.05, width=.19 * scale, height=.25 * scale,
-                             color=GOLD, stroke_width=3, fill_color=GOLD, fill_opacity=.35).move_to(pos)
-    g = VGroup(bar, clasp, left, right)
-    if halo_left:
-        h = Circle(radius=.28 * scale, color=TEXT, stroke_width=3).move_to(left)
-        h.layout_ok = True
-        g.add(h)
-    return g
+def gas_pair(at, scale=1, tracked=False):
+    """Chapter 1's clasped-pair symbol, centred on the left dot when tracked."""
+    a = p(*at) if tracked else p(at[0] - .18 * scale, at[1])
+    b = a + RIGHT * .36 * scale
+    bar = Line(a, b, color=GREY, stroke_width=5)
+    clasp = RoundedRectangle(width=.15 * scale, height=.18 * scale, corner_radius=.035 * scale,
+                             stroke_color=GOLD, stroke_width=4).move_to((a + b) / 2)
+    left = atom(tuple(a[:2]), GREY, .13 * scale, halo=tracked)
+    right = Dot(b, radius=.13 * scale, color=GREY)
+    return VGroup(bar, clasp, left, right)
 
 
-def leaf(pos=(0, 0, 0), width=2.4, angle=0.15):
-    blade = Ellipse(width=width, height=width * .48, color=GREEN, stroke_width=5,
-                    fill_color=GREEN, fill_opacity=.20).rotate(angle).move_to(pos)
-    vein = Line(blade.get_left() + RIGHT * .15, blade.get_right() + LEFT * .15,
-                color=GREEN, stroke_width=3).rotate(angle, about_point=blade.get_center())
-    return VGroup(blade, vein)
+def open_pair(scene, pair):
+    """The clasp lifts and the two green dots separate inside the nodule."""
+    bar, clasp, left, right = pair
+    scene.remove(pair)
+    scene.add(bar, clasp, left, right)
+    scene.play(clasp.animate.shift(UP * max(.23, clasp.height * .80)).rotate(-.85), run_time=.42)
+    scene.play(FadeOut(bar), FadeOut(clasp), left[0].animate.set_color(GREEN),
+               right.animate.set_color(GREEN).shift(RIGHT * .24), run_time=.65)
+    return left, right
 
 
-def soybean(cx=-3.5, ground_y=-.55, height=2.7):
-    stem = Line([cx, ground_y, 0], [cx, ground_y + height, 0], color=GREEN, stroke_width=8)
-    leaves = VGroup(
-        leaf([cx - .62, ground_y + 1.2, 0], 1.25, .35),
-        leaf([cx + .62, ground_y + 1.65, 0], 1.25, -.35),
-        leaf([cx, ground_y + 2.55, 0], 1.35, .05),
+def nodule_detail():
+    ground = slab(12.8, 6.08, 0, .32, SOIL_DARK)
+    root = path((-4.55, 3.36), (-3.34, 2.21), (-2.50, .73), (-1.42, -.95), (.99, -2.39),
+                color=SOIL, width=23)
+    nodule = Ellipse(width=5.36, height=3.10, color=ORANGE, stroke_width=5, fill_opacity=.29
+                     ).rotate(-.40).move_to(p(-.27, .10))
+    return VGroup(ground, root, nodule)
+
+
+def blade(at, width=.9, angle=0, opacity=.48, height=None, color=LEAF):
+    return Ellipse(width=width, height=height or width * .34, stroke_width=3,
+                   color=color, fill_opacity=opacity).rotate(angle).move_to(p(*at))
+
+
+def root_curve(x, dx, drop):
+    return CubicBezier(p(x, GROUND), p(x + dx * .20, -.16), p(x + dx * .72, -.65),
+                       p(x + dx, GROUND - drop)).set_stroke(SOIL, 4)
+
+
+def soybean():
+    height = 1.65
+    stem = Line(p(SOY_X, GROUND), p(SOY_X, GROUND + height), color=LEAF, stroke_width=8)
+    branches, leaves = VGroup(), VGroup()
+    for fraction in (.40, .63, .84):
+        y = GROUND + height * fraction
+        for side in (-1, 1):
+            branches.add(Line(p(SOY_X, y), p(SOY_X + side * .55, y + .22), color=LEAF, stroke_width=5))
+            leaves.add(blade((SOY_X + side * .72, y + .28), .8, side * .28))
+    leaves.add(blade((SOY_X, GROUND + height + .18), .8, PI / 2))
+    offsets = (-.9, -.55, 0, .55, .9)
+    roots = VGroup(*[root_curve(SOY_X, dx, 1.35 - .18 * abs(dx)) for dx in offsets])
+    nodules = VGroup(*[Circle(radius=.15, color=ORANGE, stroke_width=3, fill_opacity=.55)
+                       .move_to(p(SOY_X + dx, GROUND - 1.22 + .18 * abs(dx)))
+                       for dx in offsets if dx])
+    return VGroup(roots, nodules, stem, branches, leaves)
+
+
+def corn():
+    height = 2.0
+    stem = Line(p(CORN_X, GROUND), p(CORN_X, GROUND + height), color=LEAF, stroke_width=8)
+    leaves = VGroup(*[blade((CORN_X + side * .48, GROUND + height * f), 1.15, side * .43)
+                      for f, side in zip((.30, .48, .64, .83), (1, -1, -1, 1))])
+    tassel = VGroup(*[Line(p(CORN_X, GROUND + height), p(CORN_X + dx, GROUND + height + .32),
+                           color=GOLD, stroke_width=3) for dx in (-.24, 0, .24)])
+    roots = VGroup(*[root_curve(CORN_X, dx, 1.2) for dx in (-.8, -.42, .42, .8)])
+    return VGroup(VGroup(stem, leaves, tassel), roots)
+
+
+def stream_path():
+    return path((4.55, .15), (4.96, -.42), (5.42, -1.19), (6.10, -2.55),
+                color=WATER, width=21)
+
+
+def farm():
+    """The same landmarks in every wide shot."""
+    sky = slab(12.8, 3.25, 0, 1.85, GREY, .44)
+    earth = slab(12.8, 3.24, 0, -1.42, SOIL_DARK, .96)
+    surface = Line(p(-6.4, GROUND), p(6.4, GROUND), color=SOIL, stroke_width=4)
+    woods = VGroup(*[Triangle(color=LEAF, fill_color=LEAF, fill_opacity=.24, stroke_width=2)
+                     .scale(.46 + .08 * (i % 2)).move_to(p(3.1 + i * .48, .74)) for i in range(5)])
+    pairs = VGroup(*[gas_pair(q, .70) for q in [(-5.65, 2.95), (-3.85, 2.46), (-1.9, 3.04),
+                                               (-.26, 2.53), (1.61, 3.02), (3.61, 2.25), (5.2, 2.99),
+                                               (-5.36, .99), (-5.24, -.78)]])
+    stream = stream_path().set_stroke(opacity=.75)
+    pool = soil_pool()
+    return VGroup(sky, earth, surface, stream, woods, pairs, pool)
+
+
+def soil_pool():
+    return shape([(-2.65, -2.15), (1.98, -2.15), (2.43, -2.45), (1.77, -2.83),
+                  (-2.49, -2.83), (-2.92, -2.54)], WATER, .42)
+
+
+def small_pool_dots():
+    return VGroup(*[atom(q, halo=False, radius=.085) for q in [(-2.35, -2.49), (-1.75, -2.63),
+                                                              (.28, -2.43), (.82, -2.62), (1.61, -2.46)]])
+
+
+def deer(center, scale=1, resting=False):
+    """White-tailed deer facing the soybean, with a distinct head for browsing."""
+    body = Ellipse(width=2.46, height=.99, color=DEER, fill_opacity=.78, stroke_width=3)
+    neck = shape([(-1.62, .55), (-1.27, .61), (-.61, .22), (-.91, -.36),
+                  (-1.30, -.10)], DEER, .92)
+    head = VGroup(
+        blade((-1.61, .53), .72, .14, .96, .38, DEER),
+        blade((-1.46, .83), .50, .9, .90, .18, DEER),
+        Dot(p(-1.75, .56), radius=.042, color=BG),
     )
-    roots = VGroup(*[Line([cx, ground_y, 0], [cx + dx, -2.55, 0], color=BROWN, stroke_width=4)
-                     for dx in (-1.0, -.45, .2, .85)])
-    nodules = VGroup(*[Circle(radius=.16, color=ORANGE, stroke_width=3, fill_color=ORANGE,
-                              fill_opacity=.32).move_to([cx + x, y, 0])
-                       for x, y in [(-.82, -1.9), (-.25, -2.25), (.55, -1.75)]])
-    return VGroup(stem, leaves, roots, nodules)
-
-
-def corn(cx=3.3, ground_y=-.55, height=3.05):
-    stem = Line([cx, ground_y, 0], [cx, ground_y + height, 0], color=GREEN, stroke_width=9)
-    leaves = VGroup(
-        leaf([cx - .75, ground_y + 1.05, 0], 1.55, .34),
-        leaf([cx + .72, ground_y + 1.7, 0], 1.55, -.34),
-        leaf([cx - .68, ground_y + 2.35, 0], 1.35, .3),
-    )
-    roots = VGroup(*[Line([cx, ground_y, 0], [cx + dx, -2.5, 0], color=BROWN, stroke_width=4)
-                     for dx in (-1.0, -.5, 0, .55, 1.05)])
-    return VGroup(stem, leaves, roots)
-
-
-def soil_and_water():
-    soil = Rectangle(width=13.0, height=2.25, stroke_width=0, fill_color=BROWN,
-                     fill_opacity=.30).move_to([0, -1.68, 0])
-    water = RoundedRectangle(corner_radius=.18, width=10.6, height=.55, color=BLUE,
-                             stroke_width=3, fill_color=BLUE, fill_opacity=.18).move_to([0, -2.75, 0])
-    return VGroup(soil, water)
-
-
-def deer(pos=(2.7, .25, 0), scale=.95, resting=False):
-    body = Ellipse(width=2.2, height=1.05, color=TEXT, stroke_width=4,
-                   fill_color=BROWN, fill_opacity=.28)
-    neck = Line([.85, .2, 0], [1.25, .85, 0], color=TEXT, stroke_width=7)
-    head = Ellipse(width=.82, height=.48, color=TEXT, stroke_width=4,
-                   fill_color=BROWN, fill_opacity=.28).move_to([1.5, .95, 0]).rotate(-.15)
-    tail = Triangle(color=TEXT, fill_color=TEXT, fill_opacity=.8).scale(.18).rotate(.3).move_to([-1.15, .28, 0])
-    legs = VGroup(*[Line([x, -.35, 0], [x + .05, -1.05, 0], color=TEXT, stroke_width=5)
-                    for x in (-.65, .55)])
-    g = VGroup(body, neck, head, tail, legs).scale(scale).move_to(pos)
-    if resting:
-        g.rotate(-.12).shift(DOWN * .35)
+    tail = shape([(1.05, .19), (1.55, .58), (1.42, .25), (1.15, -.03)], TEXT)
+    legs = VGroup()
+    for x in (-.70, -.45, .55, .80):
+        if resting:
+            legs.add(shape([(x - .13, -.26), (x + .12, -.32), (x + .27, -.58),
+                            (x + .54, -.65), (x + .54, -.76), (x + .08, -.69)], DEER, .82))
+        else:
+            legs.add(shape([(x - .14, -.22), (x + .16, -.26), (x + .06, -.66),
+                            (x + .04, -1.12), (x - .10, -1.12), (x - .15, -.65)], DEER, .81))
+    g = VGroup(legs, neck, body, tail, head).scale(scale).shift(p(*center))
     return g
 
 
-def bacteria_cluster(center=(0, 0, 0), color=ORANGE, n=5):
-    offsets = [(-.65, .2, .25), (-.28, -.25, -.35), (.1, .18, .5), (.45, -.18, -.15), (.72, .28, .3)]
-    return VGroup(*[RoundedRectangle(corner_radius=.10, width=.48, height=.22, color=color,
-                                     stroke_width=3, fill_color=color, fill_opacity=.35)
-                    .rotate(a).move_to(np.array(center) + [x, y, 0]) for x, y, a in offsets[:n]])
+def protein(at, size=30):
+    return boxed_label("protein", color=BLUE, size=size, pad=.23, fill_opacity=.24).move_to(p(*at))
 
 
-def farm_world(show_soy=True, show_corn=True, show_deer=True):
-    """The carried Virginia farm cutaway, always at identical scale and coordinates."""
-    sky = RoundedRectangle(corner_radius=.2, width=13, height=1.0, color=GREY,
-                           stroke_width=3, fill_color=GREY, fill_opacity=.08).move_to([0, 3.0, 0])
-    pairs = VGroup(*[gas_pair([x, 3.0 + .12 * np.sin(x), 0], .72) for x in (-5.2, -3.7, -2.1, -.5, 1.2, 2.9, 4.6)])
-    pairs._drift_x = 0.0
-
-    def drift(mob, dt):
-        mob._drift_x += .28 * dt
-        mob.shift(RIGHT * .28 * dt)
-        if mob._drift_x > 1.5:
-            mob.shift(LEFT * 1.5)
-            mob._drift_x = 0.0
-    pairs.add_updater(drift)
-    base = soil_and_water()
-    items = [sky, pairs, base]
-    if show_soy:
-        items.append(soybean())
-    if show_corn:
-        items.append(corn())
-    if show_deer:
-        items.append(deer([.2, .15, 0], .72))
-    g = VGroup(*items)
-    g.tag = scope_tag("schematic")
-    return g
+def leaf_detail(kind="soy"):
+    angle = .05 if kind == "soy" else .24
+    leaf = blade((0, .55), 10.1, angle, .29, 3.82 if kind == "soy" else 3.23)
+    vein = path((-4.40, .35), (-2.95, .46), (-1.55, .51), color=LEAF, width=5)
+    branches = VGroup(*[path((x, .43), (x + .43, .82), (x + .57, 1.19), color=LEAF, width=2.75)
+                        for x in (-3.44, -2.60)])
+    far_veins = VGroup(path((1.36, .65), (3.07, .73), (4.36, .77), color=LEAF, width=5),
+                       path((2.21, .67), (2.76, 1.22), (3.03, 1.54), color=LEAF, width=2.7))
+    veins = VGroup(vein, branches, far_veins).rotate(angle - .05, about_point=p(0, .55))
+    return VGroup(leaf, veins)
 
 
-def protein_block(pos, atom_inside=True, scale=1.0):
-    p = chip("protein", GREEN, size=30).scale(scale).move_to(pos).set_z_index(6)
-    p[0].set_fill("#0f1117", opacity=.96)
-    p.layout_ok = True  # protein label deliberately sits in its cartoon block inside leaf/body
-    if atom_inside:
-        a = atom(p.get_center() + DOWN * .38 * scale, True, .09 * scale).set_z_index(7)
-        return VGroup(p, a)
-    return p
+LEAF_TILE = (0, .6)
+LEAF_DOCK = (0, -.035)
 
 
-def forest_floor(resting=True):
-    ground = Rectangle(width=13, height=2.2, stroke_width=0, fill_color=BROWN,
-                       fill_opacity=.30).move_to([0, -1.9, 0])
-    trunks = VGroup(*[Line([x, -.8, 0], [x, 3.1, 0], color=BROWN, stroke_width=18)
-                      for x in (-5.2, 4.9)])
-    litter = VGroup(*[leaf([x, -1.05 - .12 * (i % 2), 0], .72, (-1) ** i * .25)
-                      for i, x in enumerate((-4.1, -2.8, -1.4, .2, 1.7, 3.1, 4.1))])
-    d = deer([-.25, -.25, 0], 1.0, resting=resting)
-    return VGroup(ground, trunks, litter, d)
+def leaf_block():
+    block = protein(LEAF_TILE, 34)
+    block[0].stretch_to_fit_height(1.51).shift(DOWN * .30)
+    return block
 
 
-def decomposer_view(with_deer=True):
-    world = forest_floor()
-    if not with_deer:
-        world[-1].set_opacity(.12)
-    threads = VGroup(*[ArcBetweenPoints([x, -1.05, 0], [x + 1.1, -2.15, 0], angle=(-1) ** i * .6,
-                                           color=TEXT, stroke_width=3)
-                       for i, x in enumerate((-3.8, -2.4, -1.0, .5, 1.9, 3.2))])
-    bugs = bacteria_cluster([2.7, -1.6, 0])
-    return VGroup(world, threads, bugs)
+def leaf_protein(kind):
+    return VGroup(leaf_detail(kind), leaf_block(), atom(LEAF_DOCK, radius=.16))
 
 
-def cycle_diagram(branch=False):
-    labels = [chip("air", GREY, 28), chip("nodule", ORANGE, 26), chip("soybean", GREEN, 26),
-              chip("deer", TEXT, 26), chip("decomposers", ORANGE, 24), chip("soil", BLUE, 26),
-              chip("corn", GREEN, 26), chip("soggy soil", BLUE, 24)]
-    angles = np.linspace(PI / 2, PI / 2 - TAU, len(labels), endpoint=False)
-    pts = [np.array([4.3 * np.cos(a), 2.55 * np.sin(a), 0]) for a in angles]
-    for lab, p in zip(labels, pts):
-        lab.move_to(p)
-    arrows = VGroup(*[Arrow(labels[i].get_center(), labels[(i + 1) % len(labels)].get_center(),
-                            buff=.72, color=GREEN, stroke_width=4, tip_length=.16)
-                      for i in range(len(labels))])
-    arrows.layout_ok = True  # connector arrows deliberately terminate at their labelled cycle nodes
-    center = T("nitrogen cycle", 36, TEXT, weight=BOLD)
-    g = VGroup(arrows, *labels, center)
-    if branch:
-        bay = chip("Chesapeake Bay", BLUE, 26).move_to([5.1, -2.95, 0])
-        leak = CurvedArrow([1.1, -2.3, 0], bay.get_left(), angle=-.35, color=BLUE, stroke_width=6,
-                           tip_length=.22)
-        g.add(leak, bay)
-    return g
+def forest():
+    """The same forest floor for prediction, breakdown and return to soil."""
+    recess = slab(12.8, 3.55, 0, 1.47, LEAF, .105)
+    ground = slab(12.8, 2.56, 0, -1.60, SOIL_DARK)
+    canopy = VGroup()
+    for i, x in enumerate((-5.63, -3.76, 3.28, 5.33)):
+        height = (3.27, 2.97, 3.52, 2.91)[i]
+        canopy.add(slab(.23, height, x, -.30 + height / 2, SOIL, .8))
+        canopy.add(Triangle(color=LEAF, fill_opacity=.25, stroke_width=0)
+                   .stretch_to_fit_width(2.32).stretch_to_fit_height(2.32)
+                   .move_to(p(x, 2.03 + .09 * (i % 2))))
+    return VGroup(recess, ground, canopy)
 
 
-def moving_cycle_atom(radius=1.8, speed=.72):
-    """The followed atom and a bright trace keep circulating while the rule lands."""
-    a = atom([radius, 0, 0], True, .18)
-    trace = Arc(radius=radius, start_angle=-.55, angle=.8, color=GREEN, stroke_width=10)
-    tip = Triangle(color=GREEN, fill_color=GREEN, fill_opacity=1).scale(.13).rotate(-PI / 2)
-    tip.move_to([radius, 0, 0])
-    g = VGroup(trace, tip, a)
-    g.layout_ok = True  # the animated tracer is the cycle path itself and passes behind node edges
-
-    def orbit(mob, dt):
-        mob.rotate(-speed * dt, about_point=ORIGIN)
-    return g.add_updater(orbit)
+def litter(color=SOIL):
+    return VGroup(*[blade(q, w, a, .67, color=color) for q, w, a in [
+        ((-4.25, -.64), .75, .21), ((-3.03, -.88), .62, -.26), ((-1.83, -.79), .62, .21),
+        ((1.43, -.82), .60, .27), ((2.53, -.71), .79, -.24), ((3.63, -.93), .73, .18),
+        ((4.31, -.64), .53, -.29)]])
 
 
-def falling(rain, speed=.9, top=3.5, bottom=-3.2):
-    """Loop already-drawn rain through the farm cutaway."""
-    for i, drop in enumerate(rain):
-        drop._rain_delay = i * .11
+def forest_deer():
+    body = deer((-.22, .29), 1.78, resting=True)
+    body[4].rotate(.25).shift(p(.07, -.51))
+    body[3].rotate(-.63).shift(p(.05, -.13))
+    return body
 
-        def fall_one(mob, dt, top=top, bottom=bottom):
-            mob.shift(DOWN * speed * dt)
-            if mob.get_top()[1] < bottom:
-                mob.shift(UP * (top - bottom))
-        drop.add_updater(fall_one)
-    return rain
+
+def predict_backdrop():
+    return VGroup(forest(), litter(), forest_deer(), atom(FOREST_ATOM, radius=.145), scope_tag(size=28))
+
+
+def question_backing():
+    return slab(10.35, 1.97, -.875, -2.45, BG, .94)
+
+
+def predict_timer():
+    ring, advance = countdown(center=RING_AT, radius=.96)
+    progress = advance.mobject
+    face = always_redraw(lambda: AnnularSector(
+        inner_radius=.25, outer_radius=.88, angle=TAU * max(progress.get_value(), .001),
+        start_angle=PI / 2, arc_center=np.array(RING_AT), color=GOLD,
+        fill_opacity=.62, stroke_width=0,
+    ))
+    return VGroup(face, ring), advance
+
+
+def threads(cx, cy, width=1.0):
+    strands = []
+    for i in (-2, -1, 0, 1, 2):
+        x = cx + i * .40 * width
+        top = (x - .25 * width, cy + .40 - .08 * abs(i))
+        fork = (x + .08 * width, cy - .03 - .08 * abs(i))
+        strands.append(path(top, fork, (x + .42 * width, cy - .75), color=TEXT, width=2.7))
+        strands.append(path(fork, (x - .15 * width, cy - .47), (x - .27 * width, cy - .65),
+                            color=TEXT, width=2.1))
+    return VGroup(*strands)
+
+
+def rod(at, angle=0, color=ORANGE, length=.62):
+    return RoundedRectangle(width=length, height=length * .39, corner_radius=length * .19,
+                            color=color, fill_opacity=.46, stroke_width=3).rotate(angle).move_to(p(*at))
+
+
+def forest_microbes():
+    fungi = threads(-2.40, -1.18, 1.55)
+    fungi.add(*threads(-3.80, -1.73, .95), *threads(-.75, -1.72, 1.22))
+    bacteria = VGroup(*[rod(q, a) for q, a in [((1.86, -1.62), -.50), ((2.41, -1.83), .35),
+                                               ((2.78, -1.35), .60), ((3.38, -1.51), -.27),
+                                               ((3.80, -1.22), .24)]])
+    bacteria.scale(1.25).shift(p(.26, -.32))
+    return fungi, bacteria
+
+
+def air_pockets(wet=False):
+    points = [(-3.8, -1.0), (-3.12, -1.32), (-2.54, -.94), (-1.81, -1.11),
+              (-1.12, -1.31), (-.58, -.88), (1.9, -1.0), (3.20, -1.15)]
+    return VGroup(*[Ellipse(width=.50 + .13 * (i % 3), height=.24 + .06 * (i % 2),
+                            stroke_width=0, fill_color=WATER if wet else TEXT,
+                            fill_opacity=.75 if wet else .41).rotate((i % 3 - 1) * .24)
+                    .move_to(p(*q)) for i, q in enumerate(points)])
+
+
+def soil_texture():
+    coords = [(-5.4, -1.83), (-4.8, -.85), (-4.5, -2.46), (-3.36, -.78), (-2.7, -1.55),
+              (-2.08, -2.52), (-1.7, -.63), (-.78, -1.73), (.42, -1.08), (.58, -2.51),
+              (1.48, -1.28), (2.0, -.78), (2.68, -2.54), (3.4, -.53), (3.8, -1.86),
+              (4.38, -2.08), (4.8, -.82), (5.61, -1.45), (5.7, -2.68)]
+    return VGroup(*[shape([(-.19, -.08), (.10, -.12), (.24, .05), (-.08, .13)], SOIL, .54)
+                    .rotate(i * .68).shift(p(*q)) for i, q in enumerate(coords)])
+
+
+def soil_bed(wet=False):
+    sky = slab(12.8, 3.07, 0, 1.91, GREY, .39)
+    earth = slab(12.8, 3.25, 0, -1.25, SOIL_DARK)
+    water = slab(12.8, 2.45, 0, -1.65, WATER, .34) if wet else soil_pool()
+    return VGroup(sky, earth, water, soil_texture())
+
+
+def rain_bands():
+    bands = []
+    for row in range(3):
+        bands.append(VGroup(*[Line(p(x, 3.23 - .19 * (i % 2)), p(x - .20, 2.57 - .19 * (i % 2)),
+                                   color=WATER, stroke_width=4)
+                              for i, x in enumerate(np.linspace(-5.70 + row * .15, 4.77 + row * .18, 11))]))
+    return bands
+
+
+def rain_fall(band, surface_y, runtime):
+    distance = band.get_bottom()[1] - surface_y - .04
+    return Succession(FadeIn(band, run_time=.22),
+                      band.animate(run_time=runtime - .45, rate_func=linear).shift(DOWN * distance),
+                      FadeOut(band, run_time=.23))
+
+
+def spill_curve():
+    return path((2.10, -2.33), (2.85, -2.72), (3.72, -2.67), (4.35, -2.34),
+                color=WATER, width=17)
+
+
+EXCESS = [(-2.30, -2.41), (-1.90, -2.59), (-1.57, -2.34), (-1.21, -2.61), (-.86, -2.37),
+          (-.49, -2.62), (-.14, -2.35), (.19, -2.59), (.59, -2.40), (.98, -2.60), (1.34, -2.36),
+          (1.69, -2.59), (2.08, -2.42), (2.54, -2.58), (2.99, -2.69), (3.43, -2.67)]
+
+
+def field_after_fertilizer():
+    return VGroup(farm(), soybean(), corn(), spill_curve(),
+                  VGroup(*[atom(q, halo=False, radius=.095) for q in EXCESS]))
+
+
+def bay_water():
+    body = slab(12.8, 4.80, 0, -.31, WATER, .44)
+    surface = path((-6.40, 2.09), (-3.19, 2.11), (.26, 2.06), (3.30, 2.12), (6.40, 2.09),
+                   color=WATER, width=5)
+    return VGroup(body, surface)
 
 
 class S00Title(TitleCard):
@@ -225,331 +364,651 @@ class S00Title(TitleCard):
     TITLE = "Around the Loop, and Out of It"
 
     def construct(self):
-        world = farm_world()
-        glow = atom([-3.5, 2.0, 0], True, .12)
-        world.set_opacity(.25)
-        world.layout_ok = True  # deliberate farm cutaway behind the chapter title
-        self.add(world, glow)
-        super().construct()
+        world = VGroup(farm(), soybean(), corn(), deer((3.89, .72), .43), small_pool_dots()).set_opacity(.25)
+        # A solid title backing keeps the farm drawing clear of the chapter type.
+        backing = slab(11.65, 2.17, 0, .04, BG).set_z_index(1)
+        tracked = atom((-3.41, 1.91), radius=.14).set_z_index(2)
+        self.add(world, backing, tracked, scope_tag(size=28).set_z_index(2))
+        lesson = T(self.LESSON.upper(), 28, GOLD).move_to(p(0, .70)).set_z_index(2)
+        title = T(self.TITLE, 49, TEXT, font=TITLE_FONT).move_to(p(0, -.03)).set_z_index(2)
+        rule = Line(p(-1.10, -.74), p(1.10, -.74), color=GOLD, stroke_width=4).set_z_index(2)
+        self.play(FadeIn(lesson), run_time=.40)
+        self.play(FadeIn(title), Create(rule), run_time=.70)
+        self.finish()
 
 
 class S01Hook(SpokenScene):
     def construct(self):
-        lf = leaf([0, .65, 0], 6.2, .05)
-        tracked = atom([0, .65, 0], True, .16)
-        self.add(lf, tracked, scope_tag("schematic"))
+        self.at("Follow one nitrogen atom")
+        leaf = leaf_detail()
+        tracked = atom(LEAF_DOCK, radius=.16)
+        self.add(tracked, scope_tag(size=28))
+        self.play(GrowFromCenter(leaf[0]), run_time=1.49)
+        self.bring_to_front(tracked)
         self.at("Once it is part")
-        self.play(lf.animate.scale(1.03), run_time=.7, rate_func=there_and_back)
+        self.play(LaggedStart(*[Create(vein) for vein in leaf[1]], lag_ratio=.22),
+                  leaf[0].animate.set_fill(LEAF, .43), run_time=1.48)
         self.at("is it there")
-        q = question_card("Once it is in a leaf, is it there for good?", y=-2.85, max_w=10.8)
-        self.play(FadeIn(q, shift=UP * .15), run_time=.7)
+        question = question_card("Once it is in a leaf, is it there for good?", size=32)
+        question_base = slab(10.3, .92, -.42, -2.94, SOIL, .37)
+        self.play(FadeIn(question_base), run_time=.55)
+        self.play(FadeIn(question), run_time=.54)
         self.at("keep on moving")
-        self.play(tracked.animate.shift(RIGHT * 1.1), run_time=.8, rate_func=there_and_back)
+        self.play(leaf[0].animate.set_fill(LEAF, .29), run_time=1.01)
         self.finish()
 
 
 class S02Link(SpokenScene):
     def construct(self):
-        world = farm_world(show_corn=False, show_deer=False)
-        self.add(world, world.tag)
-        self.at("nitrogen gas stayed locked")
-        focus = gas_pair([-1.0, 3.0, 0], 1.5, True)
-        self.play(FadeIn(focus), run_time=.7)
-        self.at("changer opened it")
-        nodule = Circle(radius=.55, color=ORANGE, fill_color=ORANGE, fill_opacity=.18).move_to([-3.75, -2.0, 0])
-        self.play(Transform(focus, focus.copy().move_to(nodule)), FadeIn(nodule), run_time=1.0)
-        opened = VGroup(atom([-4.0, -2.0, 0], True), atom([-3.48, -2.0, 0]))
-        self.play(ReplacementTransform(focus, opened), Flash(nodule, color=GOLD), run_time=.8)
-        self.at("follow one atom")
-        self.play(opened[0].animate.shift(UP * .45), run_time=.8)
+        self.add(farm(), soybean(), corn(), small_pool_dots(), scope_tag(size=28))
+        pair = gas_pair(SKY_AT, 1.18, tracked=True)
+        self.at("nitrogen gas stayed")
+        self.play(FadeIn(pair), run_time=.50)
+        self.at("locked until")
+        route = path(SKY_AT, (-5.27, 1.51), (-4.61, .04), NODULE)
+        # Move by the tracked dot so it aligns with the nodule, even with the halo.
+        route.shift(pair.get_center() - p(*SKY_AT))
+        self.play(MoveAlongPath(pair, route, rate_func=linear), run_time=1.50)
+        self.at("opened it")
+        self.clear()
+        pair = gas_pair((-.98, .14), 3.45, tracked=True)
+        self.add(nodule_detail(), pair, scope_tag(size=28))
+        tracked, partner = open_pair(self, pair)
+        self.at("Now follow one atom")
+        self.play(partner.animate.shift(RIGHT * .77 + DOWN * .49),
+                  tracked.animate.shift(LEFT * .36 + UP * .34), run_time=1.65)
         self.finish()
 
 
 class S03Leaf(SpokenScene):
     def construct(self):
-        world = farm_world(show_corn=False, show_deer=False)
-        pair = gas_pair([-1.0, 3.0, 0], 1.35, True)
-        self.add(world, world.tag, pair)
-        self.at("one half of a gray pair")
-        self.play(pair.animate.shift(LEFT * .35), run_time=.7, rate_func=there_and_back)
+        base, soy, corn_crop = farm(), soybean(), corn()
+        tag = scope_tag(size=28)
+        self.add(base, soy, corn_crop, small_pool_dots(), tag)
+        pair = gas_pair(SKY_AT, 1.18, tracked=True)
+        self.at("Here is our atom")
+        self.add(pair)
+        self.at("one half")
+        route = path(SKY_AT, (-5.18, 1.64), (-4.63, .12), NODULE)
+        route.shift(pair.get_center() - p(*SKY_AT))
+        self.play(MoveAlongPath(pair, route, rate_func=linear), run_time=2.56)
         self.at("A nodule changes it")
-        self.play(pair.animate.move_to([-3.75, -2.0, 0]).scale(.75), run_time=1.1)
-        usable = atom([-3.75, -2.0, 0], True)
-        self.play(ReplacementTransform(pair, usable), Flash(usable, color=GOLD), run_time=.7)
-        self.at("plant builds it")
-        self.play(usable.animate.move_to([-4.0, 1.95, 0]), run_time=1.2)
-        protein = protein_block([-5.55, 1.95, 0])
-        self.play(ReplacementTransform(usable, protein), run_time=.8)
+        self.clear()
+        pair = gas_pair((-.98, .14), 3.45, tracked=True)
+        self.add(nodule_detail(), pair, tag)
+        tracked, partner = open_pair(self, pair)
+        self.at("usable nitrogen")
+        nodule_label = T("Nodule", 32, TEXT).move_to(p(3.24, .90))
+        self.play(FadeIn(nodule_label), tracked.animate.shift(LEFT * .67 + UP * .61), run_time=.89)
+        self.clear()
+        tracked = atom(NODULE, radius=.15)
+        partner = atom((-3.16, -.98), radius=.12, halo=False)
+        self.add(base, soy, corn_crop, small_pool_dots(), tracked, partner, tag)
+        through_stem = path(tuple(tracked[0].get_center()[:2]), (-3.40, -.41), (SOY_X, .19))
+        self.play(MoveAlongPath(tracked, through_stem), run_time=.96)
+        self.at("The plant builds")
+        stem_route = path((SOY_X, .19), (SOY_X, .84), (-2.97, 1.39), SOY_LEAF)
+        self.play(MoveAlongPath(tracked, stem_route), run_time=1.00)
+        self.clear()
+        detail = leaf_detail()
+        tile = leaf_block()
+        tracked = atom((-1.12, -.58), radius=.16)
+        self.add(detail, tag)
+        self.play(tracked.animate.move_to(p(*LEAF_DOCK)), run_time=.69)
+        self.play(FadeIn(tile), run_time=.50)
+        self.bring_to_front(tracked)
         self.finish()
 
 
 class S04Deer(SpokenScene):
     def construct(self):
-        soy = soybean(-3.0)
-        lf_protein = protein_block([-5.4, 1.95, 0], scale=.85)
-        d = deer([2.35, .15, 0], 1.1)
-        bob(soy, amp=.13, speed=1.15)
-        self.add(soil_and_water()[0], soy, lf_protein, d, scope_tag("schematic"))
-        self.at("wanders over and eats")
-        self.play(d.animate.shift(LEFT * 2.0), run_time=1.3)
-        self.play(FadeOut(lf_protein), run_time=.5)
-        self.at("digests the leaf's proteins")
-        pieces = VGroup(*[Square(.28, color=GREEN, fill_color=GREEN, fill_opacity=.25)
-                          .move_to([-1.2 + i * .4, .15 + .15 * (-1) ** i, 0]) for i in range(4)])
-        self.play(FadeIn(pieces), run_time=.7)
-        self.at("becomes part of a protein")
-        body_p = protein_block([-.85, -.25, 0], scale=.78)
-        self.play(ReplacementTransform(pieces, body_p), run_time=.9)
+        tag = scope_tag(size=28)
+        browse_step = LEFT * .25
+        self.add(leaf_protein("soy"), tag)
+        self.at("deer wanders over")
+        self.clear()
+        animal = deer((3.90, 1.06), .86)
+        tracked = atom(SOY_LEAF, radius=.105)
+        self.add(farm(), soybean(), corn(), animal, tracked, tag)
+        self.play(animal.animate.shift(LEFT * 4.51), run_time=.94, rate_func=linear)
+        self.at("eats the leaf")
+        bite = animal[4][0].get_center() + browse_step
+        self.play(animal.animate.shift(browse_step), tracked.animate.move_to(bite), run_time=.54)
+        self.at("The deer digests")
+        self.clear()
+        cutaway = deer((.17, .48), 2.72)
+        cutaway[2].set_fill(DEER, .25)
+        cutaway[1].set_fill(DEER, .35)
+        abdomen = (-.95, .67)
+        tile = protein(abdomen, 34)
+        tracked = atom((-.95, -.13), radius=.15)
+        self.add(cutaway, tile, tracked, tag)
+        pieces = VGroup(*[RoundedRectangle(width=.33, height=.34, corner_radius=.05, color=BLUE,
+                                           fill_opacity=.48, stroke_width=2).rotate(i * .32)
+                          .move_to(p(-1.80 + i * .44, .74 + .16 * (i % 2))) for i in range(5)])
+        self.play(FadeOut(tile), cutaway[2].animate.set_fill(DEER, .47), run_time=.48)
+        self.play(LaggedStart(*[GrowFromCenter(piece) for piece in pieces], lag_ratio=.12),
+                  run_time=1.27)
+        self.at("Our atom becomes")
+        leg_dock = (1.86, -.93)
+        leg_tile = RoundedRectangle(width=.70, height=.70, corner_radius=.12,
+                                    color=BLUE, fill_opacity=.37, stroke_width=3).move_to(p(*leg_dock))
+        leg_label = T("Protein", 31, TEXT).move_to(p(3.72, -1.12))
+        route = path((-.95, -.13), (.01, .13), (1.23, -.05), leg_dock)
+        self.play(MoveAlongPath(tracked, route),
+                  LaggedStart(*[FadeOut(piece, shift=p(.35, -.18)) for piece in pieces], lag_ratio=.13),
+                  cutaway[2].animate.set_fill(DEER, .28), run_time=1.95)
+        self.play(FadeIn(leg_tile), FadeIn(leg_label), run_time=.61)
+        self.bring_to_front(tracked)
         self.at("Animals get nitrogen")
-        cap = caption("Animals get nitrogen by eating.", color=TEXT)
-        self.play(FadeIn(cap), d.animate.shift(RIGHT * .2), run_time=.8)
+        self.clear()
+        animal = deer((-.61, 1.06), .86)
+        soy = soybean()
+        self.add(farm(), soy, corn(), animal, tag)
+        rule = caption("Animals get nitrogen by eating.", size=32, y=-3.38)
+        self.play(FadeIn(rule), run_time=.92)
+        self.at("eating plants")
+        eaten_leaf = soy[4][3]
+        bite = animal[4][0].get_center() + browse_step
+        self.play(eaten_leaf.animate.move_to(bite).set_opacity(0),
+                  animal.animate.shift(browse_step), run_time=1.20)
         self.finish()
 
 
 class S05Predict(SpokenScene):
     def construct(self):
-        floor = forest_floor()
-        bob(floor[2], amp=.12, speed=1.2)
-        self.add(floor, scope_tag("schematic"))
-        self.at("dies in the woods")
-        self.play(floor[-1].animate.rotate(-.08), run_time=.8)
+        woods, leaves, body, tracked, tag = predict_backdrop()
+        standing = deer((-.22, .74), 1.78)
+        canopy_leaves = litter(LEAF).shift(UP * 1.36)
+        card = question_card(QUESTION, OPTIONS, **QUESTION_STYLE)
+        self.add(woods, canopy_leaves, standing, tag)
+        self.at("Later")
+        self.play(ReplacementTransform(canopy_leaves, leaves),
+                  ReplacementTransform(standing, body), run_time=1.82)
+        self.play(FadeIn(tracked), run_time=.55)
         self.at("Is its nitrogen gone")
-        q = question_card("Is the deer's nitrogen gone for good?", ["gone", "not gone"], y=-3.25)
-        self.play(FadeIn(q), run_time=.8)
+        self.play(FadeIn(question_backing()), FadeIn(card.question), run_time=.74)
+        self.at("or not")
+        self.play(LaggedStart(*[FadeIn(option) for option in card.chips], lag_ratio=.26), run_time=.84)
         self.at("Pause and decide")
-        ring, run = countdown(1.0, center=[6.0, -2.35, 0])
-        self.add(ring)
-        self.play(run)
+        ring, _ = predict_timer()
+        self.play(FadeIn(ring), run_time=.63)
         self.finish()
 
 
 class S06Pause(PredictPause):
-    QUESTION = "Is the deer's nitrogen gone for good?"
-    OPTIONS = ["gone", "not gone"]
-    CARD = {"y": -3.25}
-    RING_AT = (6.0, -2.35, 0)
-    SECONDS = 5.0
+    QUESTION = QUESTION
+    OPTIONS = OPTIONS
+    CARD = QUESTION_STYLE
+    RING_AT = RING_AT
 
     def backdrop(self):
-        return VGroup(forest_floor(), scope_tag("schematic"))
+        return VGroup(predict_backdrop(), question_backing())
+
+    def construct(self):
+        self.add(self.backdrop(), question_card(self.QUESTION, self.OPTIONS, **self.CARD))
+        ring, run = predict_timer()
+        self.add(ring)
+        self.play(run)
 
 
 class S07Reveal(SpokenScene):
     def construct(self):
-        view = decomposer_view()
-        pulse(view[1], base=3.0, amp=1.1, speed=1.5)
-        self.add(view, scope_tag("schematic"))
-        self.at("not gone")
-        ans = T("not gone", 38, GREEN, weight=BOLD).move_to([0, 2.8, 0])
-        self.play(FadeIn(ans, scale=.8), run_time=.6)
+        self.add(predict_backdrop())
+        answer = T("Not gone", 38, GREEN, weight=BOLD).move_to(p(0, 2.67)).set_z_index(2)
+        answer_back = slab(7.34, 1.11, 0, 2.61, LEAF, .25).set_z_index(1)
+        self.at("No it is")
+        self.play(FadeIn(answer_back), FadeIn(answer), run_time=.70)
         self.at("Decomposers go to work")
-        self.play(Create(view[1]), FadeIn(view[2]), run_time=1.2)
+        fungi, bacteria = forest_microbes()
+        self.play(LaggedStart(*[Create(s) for s in fungi], lag_ratio=.10), run_time=2.08)
+        self.at("A decomposer")
+        self.play(LaggedStart(*[FadeIn(b, shift=RIGHT * 1.17 + UP * .42) for b in bacteria],
+                              lag_ratio=.20), run_time=1.57)
         self.at("such as a fungus")
-        names = T("decomposers: fungi and bacteria", 30, ORANGE, weight=BOLD).move_to([0, 2.2, 0])
-        self.play(swap(ans, names), run_time=.8)
-        self.at("breaks down dead things")
-        definition = caption("decomposer: breaks down dead things and wastes", 28, TEXT)
-        self.play(FadeIn(definition), run_time=.8)
+        names = T("Decomposers: fungi and bacteria", 34, TEXT).move_to(p(0, 2.67)).set_z_index(2)
+        names_back = slab(names.width + .70, .85, 0, 2.67, BG).set_z_index(1)
+        self.play(swap(answer, names, run_time=1.18), Transform(answer_back, names_back, run_time=.53))
+        self.at("breaks down dead")
+        definition = caption("A decomposer breaks down dead things and wastes.", size=30, y=-3.22)
+        self.play(FadeIn(definition), run_time=.95)
         self.finish()
 
 
 class S08Soil(SpokenScene):
     def construct(self):
-        view = decomposer_view()
-        droppings = VGroup(*[Dot([2.2 + i * .22, -.65, 0], radius=.1, color=BROWN) for i in range(3)])
-        tracked = atom([-.75, -.3, 0], True)
-        bob(view[1], amp=.14, speed=1.35)
-        self.add(view, droppings, tracked, scope_tag("schematic"))
+        woods, leaves, body, tracked, tag = predict_backdrop()
+        fungi, bacteria = forest_microbes()
+        droppings = VGroup(*[Dot(p(2.6 + dx, -.45 + dy), radius=.10, color=SOIL)
+                             for dx, dy in [(-.15, -.09), (0, .04), (.16, -.08), (.27, .11)]])
+        self.add(woods, leaves, fungi, bacteria, body, droppings, tracked, tag)
         self.at("break down the deer's body")
-        self.play(view[0][-1].animate.set_opacity(.12), droppings.animate.set_opacity(.15),
-                  view[1].animate.set_stroke(width=5), run_time=1.4)
-        self.at("returns to the soil")
-        water = soil_and_water()[1]
-        self.play(FadeIn(water), tracked.animate.move_to([-.2, -2.75, 0]), run_time=1.1)
+        self.play(body.animate.set_opacity(.23),
+                  Create(threads(-.45, -1.17)), run_time=1.67)
+        self.at("its droppings")
+        self.play(FadeOut(droppings), FadeOut(body), run_time=1.62)
+        self.at("Our atom returns")
+        water = soil_pool()
+        route = path(FOREST_ATOM, (-.53, -.48), (-.88, -1.49), SOIL_ATOM)
+        self.play(FadeIn(water), MoveAlongPath(tracked, route, rate_func=linear), run_time=2.69)
         self.at("one green dot")
-        self.play(Indicate(tracked, color=GREEN, scale_factor=1.3), run_time=.8)
+        self.play(Indicate(tracked, color=GREEN, scale_factor=1.34), run_time=1.38)
         self.finish()
 
 
 class S09Corn(SpokenScene):
     def construct(self):
-        base = soil_and_water()
-        c = corn(1.4)
-        tracked = atom([-.2, -2.75, 0], True)
-        bob(c, amp=.13, speed=1.2)
-        self.add(base, c, tracked, scope_tag("schematic"))
-        self.at("root reaches it")
-        root = Line([1.4, -.55, 0], [-.2, -2.75, 0], color=BROWN, stroke_width=6)
-        self.play(Create(root), run_time=.9)
-        self.play(tracked.animate.move_to([1.4, .4, 0]), run_time=1.0)
+        tag = scope_tag(size=28)
+        tracked = atom(SOIL_ATOM, radius=.145)
+        self.add(farm(), soybean(), corn(), tracked, tag)
+        self.at("A corn root")
+        self.wait(.52)
+        self.clear()
+        bed = soil_bed()
+        pivot = p(CORN_X, GROUND)
+        crop = corn().scale(1.42, about_point=pivot)
+        crop[1].set_stroke(width=8)
+        root_tip = path((-.13, -1.50), (-.38, -1.93), SOIL_ATOM, color=SOIL, width=9)
+        self.add(bed, crop, tracked, tag)
+        self.play(Create(root_tip), run_time=.88)
+        self.at("takes it up")
+        root_route = path(SOIL_ATOM, (-.13, -1.50), (.28, -.71), (CORN_X, GROUND))
+        self.play(MoveAlongPath(tracked, root_route), run_time=1.66)
         self.at("Same atom")
-        same = T("same atom, second plant", 32, TEXT, weight=BOLD).move_to([-3.35, 2.6, 0])
-        self.play(FadeIn(same), run_time=.7)
+        same = T("Same atom, second plant", 34, TEXT).move_to(p(-3.04, 2.63))
+        self.play(FadeIn(same), tracked.animate.move_to(p(CORN_X, 1.06)),
+                  crop[0][1].animate.set_fill(LEAF, .75), run_time=1.63)
+        self.at("The corn builds")
+        leaf_route = path((CORN_X, 1.06), (CORN_X, 1.88), (.32, 2.02))
+        self.play(MoveAlongPath(tracked, leaf_route), FadeOut(same), run_time=1.32)
         self.at("brand new protein")
-        self.play(tracked.animate.move_to([.75, 1.95, 0]), run_time=.8)
-        protein = protein_block([-1.05, 1.95, 0], scale=.9)
-        self.play(ReplacementTransform(tracked, protein), run_time=.7)
+        self.clear()
+        detail = leaf_detail("corn")
+        tile = leaf_block()
+        tracked = atom((-1.17, -.74), radius=.16)
+        self.add(detail, tag)
+        self.play(tracked.animate.move_to(p(*LEAF_DOCK)), run_time=.72)
+        self.play(FadeIn(tile), run_time=.64)
+        self.bring_to_front(tracked)
         self.finish()
+
+
+def form_label(form, at):
+    return T(f"usable form {form}", 28, GREEN).move_to(p(*at))
+
+
+def oxygen_label():
+    return T("oxygen", 30, TEXT).move_to(p(-3.10, -.40))
+
+
+def oxygen_bacteria():
+    return VGroup(rod((.10, -1.75), .18, length=1.26),
+                  rod((.75, -2.42), -.34, length=.88))
+
+
+def oxygen_badge():
+    return T("Bacteria that need oxygen", 30, TEXT).move_to(p(.35, .90))
+
+
+def soil_forms():
+    return (atom(FORM_1_OTHER, halo=False), atom(FORM_2, radius=.145),
+            form_label(1, (-4.16, -2.68)), form_label(2, (2.55, -2.67)))
+
+
+FORM_2_OTHER = (2.66, -2.13)
 
 
 class S10Back(SpokenScene):
     def construct(self):
-        base = soil_and_water()
-        c = corn(1.4)
-        tracked = atom([-.3, 1.95, 0], True)
-        self.add(base, c, tracked, scope_tag("schematic"))
-        self.at("corn plant dies")
-        self.play(Rotate(c, -PI / 3, about_point=[1.4, -.55, 0]), run_time=1.0)
+        tag = scope_tag(size=28)
+        self.add(leaf_protein("corn"), tag)
+        self.at("the corn plant dies")
+        self.clear()
+        crop = corn()
+        tracked = atom(CORN_LEAF, radius=.14)
+        self.add(farm(), soybean(), crop, tracked, tag)
+        pivot = p(CORN_X, GROUND)
+        self.play(crop[0].animate.rotate(1.16, about_point=pivot).set_color(SOIL),
+                  tracked.animate.rotate(1.16, about_point=pivot), run_time=1.62)
         self.at("Decomposers return")
-        dec = bacteria_cluster([-.1, -1.25, 0])
-        bob(dec, amp=.15, speed=1.35)
-        self.play(FadeIn(dec), tracked.animate.move_to([-.5, -2.75, 0]), run_time=1.1)
-        form1 = chip("usable form 1", GREEN, 26).move_to([-2.5, -1.55, 0])
-        self.play(FadeIn(form1), run_time=.6)
+        fungi = threads(-.50, -.23, .90)
+        detritus = VGroup(rod((-.96, -.73), .22), rod((.38, -.58), -.40))
+        self.play(LaggedStart(*[Create(fragment) for fragment in fungi], lag_ratio=.08),
+                  FadeIn(detritus), FadeOut(crop[0]), run_time=1.62)
+        route = path(tuple(tracked.get_center()[:2]), (-.65, -.37), (-.75, -1.34), (-1.6, -2.10))
+        self.play(MoveAlongPath(tracked, route, rate_func=linear), run_time=1.44)
+        self.at("usable form")
+        self.clear()
+        bed = soil_bed()
+        still_form_1, _, form_1_label, form_2_label = soil_forms()
+        tracked.move_to(p(-1.6, -2.10))
+        self.add(bed, tag, still_form_1, form_1_label, tracked)
+        temporary = form_label(1, (-1.32, -2.67))
+        self.play(FadeIn(temporary), run_time=.45)
         self.at("soil with oxygen")
-        pockets = VGroup(*[Circle(radius=.18, color=TEXT, stroke_width=3).move_to([x, -1.2, 0])
-                           for x in (1.3, 2.0, 2.7)])
-        oxygen = T("oxygen", 28, TEXT).next_to(pockets, UP, buff=.15)
-        self.play(FadeIn(pockets), FadeIn(oxygen), run_time=.7)
-        self.at("other bacteria change it")
-        other = bacteria_cluster([2.0, -2.0, 0], n=4)
-        form2 = chip("usable form 2", GREEN, 26, fill_opacity=.9).move_to([5.1, .2, 0]).set_z_index(5)
-        self.play(tracked.animate.move_to([2.0, -2.0, 0]), FadeIn(other), run_time=.8)
-        self.play(tracked.animate.move_to([3.55, -2.0, 0]), FadeIn(form2), FadeOut(form1), run_time=.8)
+        pockets = air_pockets()
+        self.play(LaggedStart(*[GrowFromCenter(hole) for hole in pockets], lag_ratio=.10), run_time=.68)
+        self.play(FadeIn(oxygen_label()), run_time=.48)
+        self.at("other bacteria change")
+        self.play(FadeIn(oxygen_bacteria()), FadeIn(oxygen_badge()), run_time=.48)
+        route = path((-1.6, -2.10), (-.72, -1.83), (.10, -1.75))
+        self.play(MoveAlongPath(tracked, route), FadeOut(temporary), run_time=.93)
+        self.at("a second usable form")
+        release = path((.10, -1.75), (.81, -1.79), FORM_2)
+        extra = atom(FORM_2_OTHER, halo=False)
+        self.play(MoveAlongPath(tracked, release), FadeIn(extra, shift=p(1.15, .14)), run_time=.87)
+        self.play(FadeIn(form_2_label), run_time=.48)
         self.finish()
 
 
 class S10bGas(SpokenScene):
     def construct(self):
-        base = soil_and_water()
-        tracked = atom([3.55, -2.0, 0], True)
-        form2 = chip("usable form 2", GREEN, 26, fill_opacity=.9).move_to([5.1, .2, 0]).set_z_index(5)
-        pockets = VGroup(*[Circle(radius=.18, color=TEXT, stroke_width=3).move_to([x, -1.15, 0])
-                           for x in (1.3, 2.0, 2.7)])
-        self.add(base, tracked, form2, pockets, scope_tag("schematic"))
+        bed = soil_bed()
+        pockets = air_pockets()
+        oxygen, oxygen_users, oxygen_title = oxygen_label(), oxygen_bacteria(), oxygen_badge()
+        form_1, tracked, form_1_label, form_2_label = soil_forms()
+        extra = atom(FORM_2_OTHER, halo=False)
+        tag = scope_tag(size=28)
+        self.add(bed, pockets, oxygen, oxygen_users, oxygen_title, form_1, tracked,
+                 extra, form_1_label, form_2_label, tag)
         self.at("heavy rain soaks")
-        rain = falling(VGroup(*[Line([x, 3.4, 0], [x - .18, 2.55, 0], color=BLUE, stroke_width=4)
-                                for x in np.linspace(-5.8, 3.2, 12)]), bottom=-.35)
-        self.play(Create(rain), base[0].animate.set_fill(BLUE, opacity=.35), FadeOut(pockets), run_time=1.2)
-        self.at("little oxygen is left")
-        low = chip("soggy soil: little oxygen", BLUE, 28, fill_opacity=.9).move_to([0, 1.2, 0]).set_z_index(5)
-        self.play(Succession(FadeOut(rain, run_time=.25), FadeIn(low, run_time=.45)), run_time=.7)
-        self.at("Different bacteria change")
-        bugs = bacteria_cluster([1.7, -1.65, 0], color=BLUE)
-        self.play(FadeIn(bugs), tracked.animate.move_to([1.7, -1.65, 0]), run_time=.9)
-        self.at("back into nitrogen gas")
-        pair = gas_pair([1.7, -1.65, 0], 1.05, True)
-        self.play(ReplacementTransform(tracked, pair), FadeOut(form2), run_time=.8)
-        self.at("rises into the air")
-        self.play(pair.animate.move_to([1.7, 3.0, 0]), run_time=1.2)
+        rain = rain_bands()
+        self.play(FadeOut(oxygen), FadeOut(oxygen_users), FadeOut(oxygen_title), run_time=.38)
+        surface_y = bed[1].get_top()[1]
+        self.play(LaggedStart(*[rain_fall(band, surface_y, 1.95) for band in rain], lag_ratio=.20),
+                  Transform(pockets, air_pockets(wet=True)), run_time=1.61)
+        self.at("little oxygen")
+        soaked = slab(12.8, 2.52, 0, -1.63, WATER, .33).set_z_index(-1)
+        puddle = shape([(-5.70, .41), (-4.19, .41), (-3.51, .28), (-2.42, .21), (-1.29, .24),
+                        (.01, .39), (2.76, .41), (3.87, .53), (5.14, .51), (6.18, .36),
+                        (5.28, .13), (1.62, .10), (-2.41, .06), (-5.78, .19)], WATER, .74)
+        bed[1].set_z_index(-2)
+        self.play(FadeIn(soaked), FadeIn(puddle), run_time=.88)
+        low = T("Soggy soil: little oxygen", 34, TEXT).move_to(p(-1.6, 1.85))
+        self.play(FadeIn(low), run_time=.56)
+        self.at("Different bacteria")
+        changer = VGroup(rod((3.64, -1.82), -.25, LOW_OXYGEN_BACTERIA, 1.71),
+                         rod((4.78, -2.43), .46, LOW_OXYGEN_BACTERIA, 1.28))
+        name = T("Other soil bacteria", 30, TEXT).move_to(p(3.88, .95))
+        self.play(FadeIn(changer), run_time=.62)
+        self.play(FadeIn(name), run_time=.46)
+        self.at("that second form")
+        route = path(FORM_2, (2.79, -1.96), (3.64, -1.82))
+        next_route = path(FORM_2_OTHER, (3.52, -2.36), (4.72, -2.40))
+        self.play(MoveAlongPath(tracked, route), MoveAlongPath(extra, next_route),
+                  FadeOut(form_2_label), run_time=.78)
+        self.at("nitrogen gas")
+        pair = gas_pair((3.43, -1.52), 1.64, tracked=True)
+        other_pair = gas_pair((4.72, -2.18), 1.18)
+        self.play(ReplacementTransform(tracked, pair), ReplacementTransform(extra, other_pair),
+                  changer[0].animate.set_fill(LOW_OXYGEN_BACTERIA, .71), run_time=.89)
+        self.at("Our atom rises")
+        self.play(pair.animate.shift(p(-.59, 1.19)), other_pair.animate.shift(p(.20, 1.10)),
+                  FadeOut(name), FadeOut(low), run_time=.68)
+        self.clear()
+        air = VGroup(farm(), soybean(), corn(), small_pool_dots())
+        pair = gas_pair((4.09, .28), 2.40, tracked=True)
+        other_pair = gas_pair((4.92, -.30), 1.1)
+        self.add(air, pair, other_pair, tag)
+        ascent = path((4.09, .28), (3.99, .88), (3.71, 1.91), AIR_RETURN)
+        ascent.shift(pair.get_center() - p(4.09, .28))
+        self.play(MoveAlongPath(pair, ascent, rate_func=linear),
+                  MoveAlongPath(other_pair, path((4.92, -.30), (5.21, 1.16), (4.94, 2.64)),
+                                rate_func=linear), run_time=1.49)
         self.finish()
+
+
+# A route through the stages, rather than a plot or a time scale.
+CYCLE_STOPS = [
+    ("Air", GREY), ("Nodule", ORANGE), ("Soybean leaf", GREEN), ("Deer", DEER),
+    ("Decomposers", ORANGE), ("Soil", WATER), ("Corn", GREEN), ("Decomposers", ORANGE),
+    ("Usable form 1", GREEN), ("Soil with oxygen", TEXT), ("Usable form 2", GREEN),
+    ("Soggy soil", WATER), ("Air", GREY),
+]
+
+
+def cycle_pos(index):
+    angle = PI / 2 + TAU * index / (len(CYCLE_STOPS) - 1)
+    return p(5.31 * np.cos(angle), .22 + 2.25 * np.sin(angle))
+
+
+def cycle_segment(start, end, color=GREEN, width=6):
+    points = [cycle_pos(x) for x in np.linspace(start, end, 21)]
+    return VMobject(stroke_color=color, stroke_width=width).set_points_smoothly(points)
+
+
+def cycle_snapshot():
+    panel = slab(12.8, 5.40, 0, .06, "#1B2835").set_z_index(-2)
+    track = cycle_segment(0, 12, SOIL, 5)
+    stops = VGroup(*[Dot(cycle_pos(i), radius=.083, color=col)
+                     for i, (_, col) in enumerate(CYCLE_STOPS[:-1])])
+    return VGroup(panel, track, stops)
+
+
+def cycle_names(start, end):
+    names = []
+    for name, color in CYCLE_STOPS[start:end]:
+        if names:
+            names.append(T("→", 28, GREY))
+        names.append(T(name, 28, color if color != GREY else TEXT))
+    return VGroup(*names).arrange(RIGHT, buff=.23).move_to(p(0, -.42))
+
+
+def follow_cycle(tracked, route, start_color, end_color, change=.0, return_at=None):
+    route = route.copy()
+
+    def travel(glyph, progress):
+        glyph.move_to(route.point_from_proportion(progress))
+        color_progress = np.clip((progress - change) * 6, 0, 1)
+        if return_at is not None:
+            color_progress *= 1 - np.clip((progress - return_at) * 6, 0, 1)
+        glyph[0].set_color(interpolate_color(ManimColor(start_color), ManimColor(end_color), color_progress))
+
+    return UpdateFromAlphaFunc(tracked, travel, rate_func=linear)
 
 
 class S11Cycle(SpokenScene):
     def construct(self):
-        cyc = cycle_diagram()
-        tracked = moving_cycle_atom()
-        self.add(cyc, tracked)
+        base = cycle_snapshot()
+        segment_1 = cycle_segment(0, 4)
+        segment_2 = cycle_segment(4, 8)
+        segment_3 = cycle_segment(8, 11)
+        segment_4 = cycle_segment(11, 12)
+        self.add(base, scope_tag(size=28))
+        tracked = atom(tuple(cycle_pos(0)[:2]), GREY, .13)
+        note = T("1 atom", 33, TEXT, weight=BOLD).move_to(p(-5.26, 3.18))
+        self.add(tracked, note)
+        self.at("from the air")
+        names = cycle_names(0, 4)
+        self.play(Create(segment_1), follow_cycle(tracked, segment_1, GREY, GREEN, .26),
+                  FadeIn(names), run_time=1.06)
         self.at("through the soil")
-        self.play(Create(cyc[0]), run_time=1.3)
-        self.at("nitrogen cycle")
-        self.play(FadeIn(cyc[-1], scale=.8), run_time=.7)
+        next_names = cycle_names(4, 8)
+        self.play(Create(segment_2), follow_cycle(tracked, segment_2, GREEN, GREEN),
+                  swap(names, next_names, run_time=1.38), run_time=1.58)
+        self.at("back to the air")
+        next_form = cycle_names(8, 11)
+        soggy = cycle_names(11, 13)
+        self.remove(next_names)
+        self.add(next_form)
+        self.play(Create(segment_3), follow_cycle(tracked, segment_3, GREEN, GREEN), run_time=1.33)
+        self.remove(next_form)
+        self.add(soggy)
+        self.play(Create(segment_4), follow_cycle(tracked, segment_4, GREEN, GREY, .30), run_time=1.10)
+        title = T("Nitrogen cycle", 42, TEXT, weight=BOLD).move_to(p(0, 1.02))
+        tips = VGroup(direction_tip(segment_1, GREEN, .71), direction_tip(segment_2, GREEN, .66),
+                      direction_tip(segment_3, GREEN, .73))
+        self.play(FadeIn(title), FadeIn(tips), run_time=.67)
         self.at("At every step")
-        self.play(Indicate(tracked, color=TEXT, scale_factor=1.25), run_time=.7)
+        form_change = T("Changed form", 29, GREEN).move_to(p(-2.74, 3.18))
+        gas = gas_pair((-.63, -.54), 3.64, tracked=True)
+        usable = atom((0, -.54), GREEN, radius=.40)
+        self.play(FadeOut(soggy), FadeOut(tracked), FadeIn(form_change), run_time=.36)
+        self.play(GrowFromCenter(gas), run_time=.71)
+        self.play(ReplacementTransform(gas, usable), run_time=1.19)
         self.at("never made")
-        n = ValueTracker(1)
-        read_box = RoundedRectangle(corner_radius=.16, width=5.3, height=2.05, color=GREY,
-                                    fill_color=BG, fill_opacity=.94).move_to([0, -.35, 0])
-        read = VGroup(read_box, counter("1 atom: {:.0f}", n, at=[0, .15, 0], size=30),
-                      T("changed form", 28, GREEN).move_to([0, -.35, 0]),
-                      T("never made • never destroyed", 26, TEXT).move_to([0, -.82, 0])).set_z_index(5)
-        self.play(FadeOut(cyc[-1]), FadeIn(read), run_time=.8)
+        conservation = T("Never made, never destroyed", 29, TEXT).move_to(p(1.85, 3.18))
+        emphasis = slab(11.38, .59, -.43, 3.18, WATER, .24)
+        emphasis.set_z_index(-1)
+        self.play(FadeIn(emphasis), FadeIn(conservation), run_time=.99)
         self.finish()
+
+
+def fertilizer():
+    sack = shape([(-.93, -.73), (.72, -.67), (.94, .49), (.61, .76), (-.69, .74), (-.88, .48)],
+                 SOIL, .98, 3).rotate(-.25).move_to(p(-1.10, 1.84))
+    lip = Line(p(-.39, 2.19), p(-.14, 2.08), color=TEXT, stroke_width=6)
+    return VGroup(sack, lip)
 
 
 class S12Leak(SpokenScene):
     def construct(self):
-        base = soil_and_water()
-        c = corn(2.6)
-        self.add(base, c, scope_tag("schematic"))
+        field, soy, crop = farm(), soybean(), corn()
+        tag = scope_tag(size=28)
+        self.add(field, soy, crop, tag)
+        self.at("Now a second case")
+        bag = fertilizer()
+        self.play(FadeIn(bag, shift=RIGHT * .5), run_time=1.19)
         self.at("far more fertilizer")
-        bag = chip("fertilizer", GREEN, 30).rotate(-.25).move_to([-3.8, 2.1, 0])
-        dots = VGroup(*[atom([-3.3 + .42 * (i % 6), 1.5 - .42 * (i // 6), 0]) for i in range(18)])
-        self.play(FadeIn(bag), LaggedStart(*[FadeIn(d, shift=DOWN * .2) for d in dots], lag_ratio=.05), run_time=1.5)
+        label = T("Fertilizer", 30, TEXT).move_to(bag[0])
+        self.play(FadeIn(label), run_time=.45)
+        positions = [(-1.77 + i * .20, .56 - .24 * (i % 3)) for i in range(len(EXCESS))]
+        dots = [atom(q, halo=False, radius=.095) for q in positions]
+        spill_from_bag = LaggedStart(*[FadeIn(dot, shift=p(.54, -.65)) for dot in dots],
+                                    lag_ratio=.10)
+        self.play(spill_from_bag, run_time=1.26)
         self.at("corn can take up")
-        uptake = VGroup(*[dots[i] for i in (4, 5, 10, 11)])
-        self.play(uptake.animate.move_to([2.6, -.6, 0]), run_time=.8)
-        self.at("pool of green dots fills")
-        pool_dots = VGroup(*[d for d in dots if d not in uptake])
-        self.play(pool_dots.animate.arrange(RIGHT, buff=.14).scale(.75).move_to([-.6, -2.75, 0]), run_time=1.0)
-        overflow = CurvedArrow([2.3, -2.75, 0], [5.3, -2.2, 0], angle=.35, color=GREEN, stroke_width=6)
-        self.play(Create(overflow), run_time=.7)
-        cap = caption("more than the corn can take up", color=GREEN, y=3.15)
-        self.play(FadeIn(cap), run_time=.6)
+        excess_caption = caption("More than the corn can take up", size=31, y=-3.43)
+        captured = VGroup(*[atom(q, halo=False, radius=.095) for q in [(.5, -.76), (1.43, -.83)]])
+        self.add(captured)
+        self.play(*[dot.animate.move_to(p(CORN_X, .97 + .25 * i)) for i, dot in enumerate(captured)],
+                  FadeOut(label), FadeOut(bag), FadeIn(excess_caption), run_time=1.05)
+        self.play(FadeOut(captured), run_time=.39)
+        self.at("The pool")
+        self.play(LaggedStart(*[dot.animate.move_to(p(*q)) for dot, q in zip(dots[:13], EXCESS[:13])],
+                              lag_ratio=.05), run_time=1.63)
+        self.at("then overflows")
+        self.play(Create(spill_curve()), *[dot.animate.move_to(p(*q)) for dot, q in zip(dots[13:], EXCESS[13:])],
+                  run_time=.84)
         self.finish()
+
+
+def watershed():
+    land = slab(12.8, 5.6, 0, .2, SOIL_DARK)
+    shore = shape([(2.65, 3.0), (3.34, 2.27), (3.01, 1.57), (3.61, .82), (3.19, .12),
+                   (3.76, -.59), (3.48, -1.18), (4.02, -1.78), (4.03, -2.60), (6.4, -2.60),
+                   (6.4, 3.0)], WATER, .56)
+    stream = path((-5.46, 1.57), (-4.33, 1.02), (-3.47, .94), (-2.48, .14), (-1.65, .21),
+                  (-.57, .59), (.76, .17), (1.79, -.73), (3.49, -.39), color=WATER, width=18)
+    return VGroup(land, shore, stream)
 
 
 class S13Rain(SpokenScene):
     def construct(self):
-        field = soil_and_water()
-        extras = VGroup(*[atom([-2.4 + i * .45, -2.55, 0]) for i in range(9)])
-        stream = CurvedArrow([1.8, -2.5, 0], [5.7, -1.0, 0], angle=.25, color=BLUE, stroke_width=18,
-                             tip_length=.28)
-        self.add(field, extras, scope_tag("schematic"))
+        field, soy, crop, overflow, extras = field_after_fertilizer()
+        tag = scope_tag(size=28)
+        self.add(field, soy, crop, overflow, extras, tag)
         self.at("heavy rain falls")
-        rain = falling(VGroup(*[Line([x, 3.4, 0], [x - .15, 2.55, 0], color=BLUE, stroke_width=4)
-                                for x in np.linspace(-5.7, 5.7, 13)]), bottom=-.35)
-        self.play(Create(rain), run_time=1.0)
+        self.play(LaggedStart(*[rain_fall(band, GROUND, 2.13) for band in rain_bands()], lag_ratio=.16),
+                  run_time=2.36)
         self.at("Water moving over")
-        runoff = VGroup(*[arrow([x, -.65, 0], [x + 1.2, -.65, 0], BLUE, 5, .18) for x in (-4.8, -2.6, -.4)])
-        down = VGroup(*[arrow([x, -.8, 0], [x, -2.25, 0], BLUE, 5, .18) for x in (-3.8, -1.6, .6)])
-        self.play(*[GrowArrow(a) for a in runoff], *[GrowArrow(a) for a in down], run_time=1.1)
+        over = Arrow(p(-1.06, .48), p(4.46, .48), buff=0, stroke_width=5, color=WATER)
+        through = Arrow(p(.15, -.18), p(2.43, -1.79), buff=0, stroke_width=5, color=WATER)
+        self.play(LaggedStart(GrowArrow(over), GrowArrow(through), lag_ratio=.40), run_time=1.39)
         self.at("carries the extra")
-        self.play(Create(stream), extras.animate.move_to([4.4, -1.45, 0]).scale(.75), run_time=1.2)
-        self.at("Chesapeake Bay")
-        bay = chip("Chesapeake Bay", BLUE, 32).move_to([4.6, .25, 0])
-        bay[0].set_fill(BG, opacity=.94)
-        self.play(Succession(FadeOut(rain, run_time=.25), FadeIn(bay, run_time=.45)), run_time=.7)
+        stream = field[3]
+        landings = [stream.point_from_proportion(.04 + .94 * i / (len(EXCESS) - 1))[:2]
+                    for i in range(len(EXCESS))]
+        routes = [path(q, (max(q[0] + .6, 1.56), -2.31 + .07 * (i % 3)),
+                       (3.45, -1.87 + .12 * (i % 3)), landing)
+                  for i, (q, landing) in enumerate(zip(EXCESS, landings))]
+        self.play(LaggedStart(*[MoveAlongPath(dot, route, rate_func=linear)
+                               for dot, route in zip(extras, routes)], lag_ratio=.018), run_time=2.91)
+        self.at("The stream flows")
+        self.clear()
+        chart = watershed()
+        self.add(chart, tag)
+        label = T("Chesapeake Bay", 34, TEXT).move_to(p(3.77, 1.67))
+        directions = Arrow(p(.77, .18), p(3.94, -.38), buff=0,
+                           stroke_width=5, max_tip_length_to_length_ratio=.095, color=TEXT)
+        marker = atom((-5.46, 1.57), radius=.14, halo=False)
+        self.add(marker)
+        self.play(MoveAlongPath(marker, chart[2], rate_func=linear), run_time=1.63)
+        self.play(GrowArrow(directions), FadeIn(label), run_time=.66)
         self.finish()
+
+
+def alga(q, size=.13, angle=0):
+    return Ellipse(width=1.65 * size, height=size, color=GREEN,
+                   stroke_width=1.5, fill_opacity=.75).rotate(angle).move_to(p(*q))
 
 
 class S14Bloom(SpokenScene):
     def construct(self):
-        bay = RoundedRectangle(corner_radius=.2, width=12, height=5.2, color=BLUE, stroke_width=4,
-                               fill_color=BLUE, fill_opacity=.15).move_to([0, -.15, 0])
-        surface = Line([-6, 2.45, 0], [6, 2.45, 0], color=BLUE, stroke_width=5)
-        incoming = VGroup(*[atom([-5.3 + i * .38, 1.7 - .15 * (i % 2), 0]) for i in range(9)])
-        self.add(bay, surface, incoming, scope_tag("schematic"))
+        water = bay_water()
+        label = T("Algal bloom", 39, TEXT, weight=BOLD).move_to(p(0, -.86))
+        tag = scope_tag(size=28)
+        coords = [(-5.80 + i * .46, .87 - .135 * (i % 2)) for i in range(7)]
+        nutrients = VGroup(*[atom(q, radius=.10, halo=False) for q in coords])
+        initial_algae = VGroup(*[alga(q, .28, a) for q, a in [((-2.20, 1.56), -.25), ((-.57, 1.44), .47),
+                                                              ((1.43, 1.59), -.55)]])
+        self.add(water, nutrients, initial_algae, tag)
         self.at("extra nitrogen feeds")
-        self.play(incoming.animate.shift(RIGHT * 3.7), run_time=1.0)
-        self.at("fast growth of algae")
-        algae = VGroup(*[Dot([-4.9 + .45 * (i % 22), 2.05 - .28 * (i // 22), 0], radius=.12,
-                                  color=GREEN) for i in range(66)])
-        self.play(LaggedStart(*[FadeIn(a, scale=.3) for a in algae], lag_ratio=.015), run_time=1.8)
-        label = T("algal bloom", 36, GREEN, weight=BOLD).move_to([0, .55, 0])
-        self.play(FadeIn(label), run_time=.7)
-        self.at("surface turns thick")
-        layer = Rectangle(width=11.6, height=.75, stroke_width=0, fill_color=GREEN,
-                          fill_opacity=.38).move_to([0, 1.85, 0])
-        self.play(FadeIn(layer), algae.animate.set_opacity(.9), run_time=1.0)
+        self.play(nutrients.animate.shift(p(2.18, .40)), run_time=1.04)
+        bloom = [alga((-5.5 + .48 * (i % 24), 1.77 - .23 * (i // 24) + .06 * (i % 3)),
+                      .19 + .04 * (i % 4), i * 1.88) for i in range(72)]
+        self.at("an algal bloom")
+        self.play(LaggedStart(*[GrowFromCenter(a) for a in bloom[16:40:4]], lag_ratio=.20),
+                  FadeOut(nutrients), run_time=.92)
+        self.at("fast growth")
+        next_algae = bloom[:16] + bloom[17:40] + bloom[40:58]
+        next_algae = [a for a in next_algae if a not in bloom[16:40:4]]
+        self.play(LaggedStart(*[GrowFromCenter(a) for a in next_algae], lag_ratio=.048), run_time=2.53)
+        self.play(FadeIn(label), run_time=.51)
+        self.at("near the surface")
+        mat = shape([(-6.4, 2.06), (6.4, 2.06), (6.4, 1.15), (4.75, 1.04), (2.8, 1.24),
+                     (.76, 1.00), (-1.49, 1.16), (-3.67, .96), (-6.4, 1.10)], GREEN, .53)
+        self.play(FadeIn(mat), LaggedStart(*[GrowFromCenter(a) for a in bloom[58:]], lag_ratio=.12),
+                  run_time=1.65)
         self.finish()
+
+
+def farm_loop():
+    points = [(-4.73, 2.77), (-5.22, 1.52), (-4.64, -.62), (-3.79, -1.60),
+              (-.25, -2.43), (2.81, -1.86), (3.47, -.91), (3.64, 1.12),
+              (1.98, 2.31), (-.96, 2.38), (-4.73, 2.77)]
+    loop = path(*points, color=GREEN, width=7)
+    # Create advances by curve index, so give each short segment the same length.
+    samples = np.array([curve(t) for curve in loop.get_curve_functions()
+                        for t in np.linspace(0, 1, 64, endpoint=False)] + [loop.get_end()])
+    distances = np.r_[0, np.cumsum(np.linalg.norm(np.diff(samples, axis=0), axis=1))]
+    spaced = np.linspace(0, distances[-1], 241)
+    return loop.set_points_as_corners(np.column_stack([np.interp(spaced, distances, axis)
+                                                      for axis in samples.T]))
 
 
 class S15Rule(SpokenScene):
     def construct(self):
-        cyc = cycle_diagram(branch=False)
-        tracked = moving_cycle_atom()
-        self.add(cyc, tracked)
-        self.at("goes around the loop")
-        self.play(Indicate(tracked, color=TEXT, scale_factor=1.25), run_time=.7)
+        loop = farm_loop()
+        tag = scope_tag(size=28)
+        tracked = atom(tuple(loop.get_start()[:2]), GREY, .14).set_z_index(1)
+        self.add(farm(), soybean(), corn(), deer((3.82, .78), .51), small_pool_dots(), tag, tracked)
+        self.at("nitrogen goes around")
+        self.play(Create(loop, rate_func=linear),
+                  follow_cycle(tracked, loop, GREY, GREEN, .12, return_at=.55), run_time=3.26)
         self.at("never used up")
-        rule = caption("never used up, but it can leave a field", color=GREEN, y=-3.22)
-        self.play(FadeIn(rule), run_time=.7)
-        self.at("water can carry it")
-        bay = chip("Chesapeake Bay", BLUE, 26).move_to([5.15, -2.95, 0])
-        leak = CurvedArrow([1.6, -2.0, 0], bay.get_left(), angle=-.28, color=BLUE, stroke_width=6,
-                           tip_length=.22)
-        self.play(Create(leak), tracked.animate.move_to([3.7, -2.2, 0]), FadeIn(bay), run_time=1.2)
+        takeaway = caption("Never used up, but it can leave a field", size=31, y=-3.34)
+        first_line = caption("Nitrogen is never used up", size=31, y=-3.34)
+        self.play(FadeIn(first_line), FadeIn(direction_tip(loop, GREEN, .89)), run_time=.75)
+        self.at("water can carry")
+        stream_branch = path((.85, -2.46), (2.82, -2.90), (4.06, -2.66), (5.05, -1.17),
+                             (5.44, -1.30), (6.17, -2.62), color=WATER, width=9)
+        dot = atom((.85, -2.46), radius=.11, halo=False)
+        self.play(Create(stream_branch, run_time=2.18),
+                  MoveAlongPath(dot, stream_branch.copy(), rate_func=linear, run_time=2.18),
+                  swap(first_line, takeaway, run_time=.84))
+        self.at("into the bay")
+        self.play(FadeIn(direction_tip(stream_branch, WATER)), run_time=.84)
         self.finish()
 
 
