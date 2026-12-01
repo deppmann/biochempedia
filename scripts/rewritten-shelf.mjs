@@ -2,7 +2,7 @@
 // and the "Rewritten on <date>: new text, figures and flashcards" line under each lesson title
 // (src/lib/rewritten.ts).
 //
-//   node scripts/rewritten-shelf.mjs      # after the ship step has updated the production record
+//   node scripts/rewritten-shelf.mjs      # after the ship step (the list is shown on /updates/ since 2026-12-01) has updated the production record
 //
 // Source (2026-11-15): the production record only (production/record/*.jsonl, see
 // scripts/production-record.mjs). A lesson is on the shelf when its row says the level-up shipped

@@ -20,11 +20,23 @@ const prs = PRS as { n: number; d: string; t: string }[];
 const prByN = new Map(prs.map((p) => [p.n, p]));
 /* Rewritten lessons (the level-up pass): src/data/recently-rewritten.json, the list behind the homepage
    "Recently rewritten" shelf (scripts/rewritten-shelf.mjs). Only lessons that are live now count. */
-const liveLessons = new Set((await getCollection('lessons', ({ data }) => !data.draft && bySlug.has(data.course))).map((l) => l.data.slug));
+const liveEntries = await getCollection('lessons', ({ data }) => !data.draft && bySlug.has(data.course));
+const liveLessons = new Set(liveEntries.map((l) => l.data.slug));
+const liveBySlug = new Map(liveEntries.map((l) => [l.data.slug, l.data]));
 const rewrittenDate = new Map<string, string>();
 for (const r of REWRITTEN as { slug: string; date: string }[]) {
   if (liveLessons.has(r.slug) && (!rewrittenDate.has(r.slug) || r.date < rewrittenDate.get(r.slug)!)) rewrittenDate.set(r.slug, r.date);
 }
+/* "Recently rewritten" (moved here from the homepage, 2026-12-01): the newest live lessons through the
+   level-up pass, newest first, from the same file. */
+const NEW_WORD: Record<string, string> = { text: 'new text', figures: 'new figures', flashcards: 'new flashcards', film: 'new film' };
+const recentRewrites = (REWRITTEN as { slug: string; date: string; new: string[] }[])
+  .filter((r) => liveLessons.has(r.slug))
+  .slice(0, 12)
+  .map((r) => {
+    const l = liveBySlug.get(r.slug)!;
+    return { href: `/lessons/${r.slug}/`, title: l.title, course: bySlug.get(l.course)!.c.title, date: r.date, what: r.new.map((x) => NEW_WORD[x] ?? x).join(' · ') };
+  });
 const note = (n: number) => (NOTES as Record<string, string>)[String(n)] ?? prByN.get(n)?.t ?? '';
 
 for (const m of MILESTONES) {
@@ -180,6 +192,18 @@ const busiest = [...weeks].sort((a, b) => b.prs - a.prs)[0];
       <p class="upd-muted">Weeks with no change are left out.</p>
     </details>
 
+    {recentRewrites.length > 0 && (
+      <>
+        <h2 class="upd-h2" id="rewritten">Recently rewritten</h2>
+        <p class="upd-muted">Lessons taken back to the workbench and rewritten: new text, and often a new film. Newest first; {fmt(rewrittenNow)} so far.</p>
+        <ul class="upd-rw">
+          {recentRewrites.map((r) => (
+            <li><a href={r.href}>{r.title}</a> <span>{r.course} · <time datetime={r.date}>{fmtDay(r.date)}</time> · {r.what}</span></li>
+          ))}
+        </ul>
+      </>
+    )}
+
     <h2 class="upd-h2">The road so far</h2>
     <p class="upd-muted">Follow along: add <a href="/updates.xml">the updates feed</a> to any feed reader, or to a service that emails you new entries.</p>
     <div class="upd-filters" role="group" aria-label="Show only">
@@ -276,6 +300,10 @@ const busiest = [...weeks].sort((a, b) => b.prs - a.prs)[0];
   .upd-lede { font-size: 1.15rem; color: var(--ddp-color-ink-soft); max-width: 62ch; }
   .upd-h2 { margin-top: var(--ddp-space-12); display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
   .upd-muted { color: var(--ddp-color-muted); font-size: .95rem; max-width: 62ch; }
+  .upd-rw { list-style: none; padding: 0; margin: var(--ddp-space-3) 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .1rem 1.5rem; }
+  .upd-rw li { margin: 0; padding: .5rem 0; border-bottom: 1px solid var(--ddp-color-line); line-height: 1.4; }
+  .upd-rw a { font-weight: 600; }
+  .upd-rw span { display: block; color: var(--ddp-color-muted); font-size: .85rem; }
 
   .upd-stats { list-style: none; padding: 0; margin: var(--ddp-space-4) 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--ddp-space-3); }
   .upd-stats li { border: 1px solid var(--ddp-color-line); border-radius: 10px; padding: var(--ddp-space-3) var(--ddp-space-4); background: var(--ddp-color-surface); }
