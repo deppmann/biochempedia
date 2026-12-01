@@ -58,6 +58,11 @@ ok(count(/href="\/courses\/"/g) === 1, `the page body must link the catalog (/co
 // Chris, 2026-11-21: his name is not on the homepage; the credit is on /contributors/ with everyone else.
 ok(!main.includes('Deppmann') && main.includes('href="/contributors/"'), 'the homepage must not name its maker; it links /contributors/ instead');
 for (const href of ['/play/', '/methods/', '/fun/']) ok(main.includes(`href="${href}"`), `the homepage must link ${href}`);
+// 2026-12-01: the live ladder (HeroLadder.astro) sits above the doors: osmosis first, at three or more levels.
+const hh = main.match(/<section class="hh"[\s\S]*?<\/section>/)?.[0] ?? '';
+ok(hh.includes('One idea, every level') && /data-hh-pick="osmosis"[^>]*aria-current="true"/.test(hh), 'the hero ladder must open on osmosis');
+ok((hh.match(/data-hh-idea="osmosis"[\s\S]*?<\/ol>/)?.[0].match(/class="hh-step"/g) ?? []).length >= 3, 'the hero ladder must show osmosis at three or more levels');
+ok(main.indexOf('class="hh"') < main.indexOf('id="students"'), 'the hero ladder must come before the doors');
 // 2026-12-01: the unbuilt subjects came off the homepage; Biology sits beside the Methods Library.
 ok(/Open now/.test(main) && !/home-pill-soon|>Coming</.test(main), 'What is here must show Biology open and no "Coming" subjects');
 ok(/class="home-methods"[\s\S]*?href="\/methods\/"/.test(main), 'What is here must carry the Methods Library card, linking /methods/');
