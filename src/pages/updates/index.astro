@@ -60,7 +60,9 @@ const kindCount = (k: UpdateKind) => MILESTONES.filter((m) => m.kind === k).leng
 const DAY = 86400000;
 const toT = (d: string) => Date.parse(d + 'T00:00:00Z');
 const monday = (t: number) => t - ((new Date(t).getUTCDay() + 6) % 7) * DAY;
-const first = monday(toT(MILESTONES.map((m) => m.date).sort()[0]));
+/* MILESTONES is newest first, so the first lesson is the earliest date, not MILESTONES[0]. */
+const firstDay = MILESTONES.map((m) => m.date).sort()[0];
+const first = monday(toT(firstDay));
 const lastDate = [prs.at(-1)?.d ?? '', ...MILESTONES.map((m) => m.date), ...rewrittenDate.values()].sort().at(-1)!;
 const last = monday(toT(lastDate));
 const weeks: { start: number; lessons: number; rewritten: number; prs: number }[] = [];
@@ -117,7 +119,7 @@ const busiest = [...weeks].sort((a, b) => b.prs - a.prs)[0];
     <p class="eyebrow"><a href="/about/">About</a> · Updates</p>
     <h1>What’s new, and what’s next</h1>
     <p class="upd-lede">
-      The site is built in public, one change at a time. Since the first lesson on {fmtDay(MILESTONES[0].date)}, 2026,
+      The site is built in public, one change at a time. Since the first lesson on {fmtDay(firstDay)}, {firstDay.slice(0, 4)},
       {fmt(totalPrs)} sets of changes have gone live. Here is what they added up to, how fast it is moving, and where it goes next.
     </p>
 

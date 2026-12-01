@@ -1,0 +1,71 @@
+---
+/**
+ * The verification ladder under a lesson's title (2026-12-01).
+ *
+ * A stranger could not tell a lesson nobody has read from one a scientist signed off on. This line
+ * says how far this one has been checked, on a three-step ladder: checked by AI (every lesson),
+ * reviewed by a named scientist, used in a real course. The steps are independent facts, so a
+ * lesson can be used in a class before a reviewer has signed off. The data is src/data/verification.ts.
+ *
+ * A plain <details>, no script: the one line stays in view, the three steps open beneath it.
+ */
+import { verificationFor } from '../data/verification';
+import { feedbackUrl } from '../lib/feedback';
+
+interface Props { slug: string; title: string; noun: string; }
+const { slug, title, noun } = Astro.props;
+const { reviews, uses } = verificationFor(slug);
+const steps = [true, reviews.length > 0, uses.length > 0];
+const reached = steps.filter(Boolean).length;
+const said = [
+  'Checked by AI',
+  reviews.length > 0 && 'reviewed by a scientist',
+  uses.length > 0 && 'used in a class',
+].filter(Boolean).join(', ');
+const day = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+---
+
+<details class="vl" data-vl>
+  <summary>
+    <span class="vl-dots" aria-hidden="true">{steps.map((on) => <i class={on ? 'on' : undefined} />)}</span>
+    <span class="vl-said">{said}</span>
+    <span class="visually-hidden">: {reached} of 3 steps of checking</span>
+  </summary>
+  <ol class="vl-steps">
+    <li class="on">
+      <b>Checked by AI.</b> Drafted with AI, then checked claim by claim against sources by AI models from
+      more than one company.
+    </li>
+    <li class={reviews.length ? 'on' : undefined}>
+      <b>Reviewed by a scientist.</b>{' '}
+      {reviews.length
+        ? reviews.map((r, i) => <>{i > 0 && '; '}{r.name}, {r.role}, <time datetime={r.date}>{day(r.date)}</time></>)
+        : <>Not yet. Do you work on this topic? <a href={feedbackUrl(title)} target="_blank" rel="noopener">Offer to review this {noun}</a> and your name goes here.</>}
+    </li>
+    <li class={uses.length ? 'on' : undefined}>
+      <b>Used in a class.</b>{' '}
+      {uses.length ? uses.map((u, i) => <>{i > 0 && '; '}{u.course}, {u.term}</>) : 'Not yet.'}
+    </li>
+  </ol>
+  <p class="vl-more"><a href="/about/#how-it-is-checked">How lessons are checked</a></p>
+</details>
+
+<style>
+  .vl { margin: 0 0 var(--ddp-space-3); max-width: 60ch; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+  .vl > summary { display: inline-flex; align-items: center; gap: 0.55em; min-height: 44px; cursor: pointer; list-style: none; }
+  .vl > summary::-webkit-details-marker { display: none; }
+  .vl > summary::after { content: '▸'; color: var(--ddp-color-accent); }
+  .vl[open] > summary::after { content: '▾'; }
+  .vl > summary:hover .vl-said { color: var(--ddp-color-accent); }
+  .vl-said { font-weight: 600; color: var(--ddp-color-primary); }
+  .vl-said::first-letter { text-transform: uppercase; }
+  .vl-dots { display: inline-flex; gap: 3px; }
+  .vl-dots i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ddp-color-accent); }
+  .vl-dots i.on { background: var(--ddp-color-accent); }
+  .vl-steps { margin: 0 0 var(--ddp-space-2); padding: 0; list-style: none; display: grid; gap: 0.45rem; }
+  .vl-steps li { position: relative; padding-left: 1.4rem; line-height: 1.5; }
+  .vl-steps li::before { content: ''; position: absolute; left: 0.15rem; top: 0.4em; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ddp-color-accent); }
+  .vl-steps li.on::before { background: var(--ddp-color-accent); }
+  .vl-steps b { color: var(--ddp-color-ink); }
+  .vl-more { margin: 0; }
+</style>
