@@ -57,7 +57,9 @@ ok(/role="search"[^>]*action="\/search\/"/.test(main) && main.includes('Search e
 ok(count(/href="\/courses\/"/g) === 1, `the page body must link the catalog (/courses/) exactly once (found ${count(/href="\/courses\/"/g)})`);
 // Chris, 2026-11-21: his name is not on the homepage; the credit is on /contributors/ with everyone else.
 ok(!main.includes('Deppmann') && main.includes('href="/contributors/"'), 'the homepage must not name its maker; it links /contributors/ instead');
-for (const href of ['/play/', '/methods/', '/fun/']) ok(main.includes(`href="${href}"`), `the homepage must link ${href}`);
+ok(main.includes('href="/methods/"'), 'the homepage must link the Methods Library');
+// 2026-12-01 (Chris: "what's absolutely essential"): no "Recently rewritten" shelf (now on /updates/) and no "Things to try".
+ok(!/Recently rewritten|Things to try/.test(main), 'the homepage must not carry the rewritten shelf or Things to try');
 // 2026-12-01: the live ladder (HeroLadder.astro) sits above the doors: osmosis first, at three or more levels.
 const hh = main.match(/<section class="hh"[\s\S]*?<\/section>/)?.[0] ?? '';
 ok(hh.includes('One idea, every level') && /data-hh-pick="osmosis"[^>]*aria-current="true"/.test(hh), 'the hero ladder must open on osmosis');
