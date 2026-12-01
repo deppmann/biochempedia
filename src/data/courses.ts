@@ -156,24 +156,24 @@ const COURSE_DEFINITIONS: Course[] = [
       {
         name: 'Unit 1 Chemistry of Life',
         // S-1 precedes the unit content.
-        slugs: ['ap-designing-and-reading-an-experiment', // AP S-1
-          'ap-polymers-sugars-and-fats', // AP 1-A
-          'ap-nucleic-acids-and-proteins'], // AP 1-B
+        slugs: ['ap-experimental-design', // AP S-1
+          'ap-polymers-sugars-fats', // AP 1-A
+          'ap-nucleic-acids-proteins'], // AP 1-B
         reuseSlugs: ['water-and-life'],
       },
       {
         name: 'Unit 2 Cells',
-        slugs: ['ap-graphs-means-and-error-bars', // AP S-2: with Unit 2
-          'ap-membrane-structure-and-permeability', // AP 2-A
+        slugs: ['ap-graphs-error-bars', // AP S-2: with Unit 2
+          'ap-membrane-structure', // AP 2-A
           'ap-membrane-transport', // AP 2-B
-          'ap-water-potential-and-osmoregulation', // AP 2-C
-          'ap-compartments-and-endosymbiosis'], // AP 2-D
+          'ap-water-potential', // AP 2-C
+          'ap-compartments-endosymbiosis'], // AP 2-D
         reuseSlugs: ['organelles-as-a-system', 'size-and-scaling'],
       },
       {
         name: 'Unit 3 Cellular Energetics',
-        slugs: ['ap-enzymes-and-their-environment', // AP 3-A
-          'ap-energy-order-and-coupled-reactions', // AP 3-B
+        slugs: ['ap-enzymes', // AP 3-A
+          'ap-cellular-energy', // AP 3-B
           'ap-photosynthesis', // AP 3-C
           'ap-respiration-glucose-to-carriers', // AP 3-D
           'ap-etc-chemiosmosis-fermentation'], // AP 3-E (pilot)
@@ -181,35 +181,35 @@ const COURSE_DEFINITIONS: Course[] = [
       {
         name: 'Unit 4 Cell Communication and Cell Cycle',
         slugs: ['ap-cell-signaling', // AP 4-A
-          'ap-pathway-responses-mutations-and-drugs', // AP 4-B
-          'ap-checkpoints-cyclins-and-cancer', // AP 4-C
-          'ap-writing-a-free-response'], // AP S-4: after Unit 4 content
+          'ap-signal-pathway-changes', // AP 4-B
+          'ap-cell-cycle-regulation', // AP 4-C
+          'ap-free-response-writing'], // AP S-4: after Unit 4 content
         reuseSlugs: ['homeostasis-in-action', 'tissues-and-homeostasis', 'cell-cycle-and-mitosis'],
       },
       {
         name: 'Unit 5 Heredity',
         slugs: ['ap-chi-square', // AP S-3 (pilot): before AP 5-A
-          'ap-linkage-sex-linkage-and-organelle-genes', // AP 5-A
-          'ap-environment-and-phenotype'], // AP 5-B
+          'ap-linkage-sex-linkage', // AP 5-A
+          'ap-environment-phenotype'], // AP 5-B
         reuseSlugs: ['chromosomes-and-meiosis', 'chromosome-changes', 'probability-and-crosses',
           'meiosis-and-variation', 'punnett-squares'],
       },
       {
         name: 'Unit 6 Gene Expression and Regulation',
-        slugs: ['ap-dna-packing-and-replication', // AP 6-A
-          'ap-transcription-and-rna-processing', // AP 6-B
-          'ap-translation-code-and-retroviruses', // AP 6-C
+        slugs: ['ap-dna-packing-replication', // AP 6-A
+          'ap-transcription-processing', // AP 6-B
+          'ap-translation', // AP 6-C
           'ap-operons', // AP 6-D
-          'ap-eukaryotic-regulation-and-cell-specialization', // AP 6-E
-          'ap-mutations-and-new-variation'], // AP 6-F
+          'ap-eukaryotic-regulation', // AP 6-E
+          'ap-mutations'], // AP 6-F
         reuseSlugs: ['genetic-engineering', 'recombinant-dna-and-pcr'],
       },
       {
         name: 'Unit 7 Natural Selection',
         slugs: ['ap-artificial-selection', // AP 7-A
-          'ap-drift-gene-flow-and-diversity', // AP 7-B
+          'ap-drift-gene-flow', // AP 7-B
           'ap-hardy-weinberg', // AP 7-C
-          'ap-common-ancestry-and-continuing-evolution', // AP 7-D
+          'ap-common-ancestry', // AP 7-D
           'ap-speciation', // AP 7-E
           'ap-origins-of-life'], // AP 7-F (pilot)
         reuseSlugs: ['variation-and-survival', 'natural-selection-and-speciation',
@@ -218,11 +218,11 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Unit 8 Ecology',
-        slugs: ['ap-behavior-responses-and-communication', // AP 8-A
+        slugs: ['ap-behavior', // AP 8-A
           'ap-energy-budgets', // AP 8-B
           'ap-population-growth', // AP 8-C (pilot)
-          'ap-communities-interactions-and-diversity', // AP 8-D
-          'ap-keystones-invaders-and-human-disruption'], // AP 8-E
+          'ap-communities', // AP 8-D
+          'ap-biodiversity-disruptions'], // AP 8-E
         reuseSlugs: ['matter-cycles', 'chesapeake-under-pressure'],
       },
     ],
