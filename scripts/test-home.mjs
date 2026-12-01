@@ -57,8 +57,10 @@ ok(/role="search"[^>]*action="\/search\/"/.test(main) && main.includes('Search e
 ok(count(/href="\/courses\/"/g) === 1, `the page body must link the catalog (/courses/) exactly once (found ${count(/href="\/courses\/"/g)})`);
 // Chris, 2026-11-21: his name is not on the homepage; the credit is on /contributors/ with everyone else.
 ok(!main.includes('Deppmann') && main.includes('href="/contributors/"'), 'the homepage must not name its maker; it links /contributors/ instead');
-for (const href of ['/play/', '/methods/', '/fun/']) ok(main.includes(`href="${href}"`), `Things to try must link ${href}`);
-ok(/Open now/.test(main) && (main.match(/Coming</g) ?? []).length >= 4, 'Pick a subject must show Biology open and the coming subjects');
+for (const href of ['/play/', '/methods/', '/fun/']) ok(main.includes(`href="${href}"`), `the homepage must link ${href}`);
+// 2026-12-01: the unbuilt subjects came off the homepage; Biology sits beside the Methods Library.
+ok(/Open now/.test(main) && !/home-pill-soon|>Coming</.test(main), 'What is here must show Biology open and no "Coming" subjects');
+ok(/class="home-methods"[\s\S]*?href="\/methods\/"/.test(main), 'What is here must carry the Methods Library card, linking /methods/');
 
 const site = await readFile('src/data/site-flags.ts', 'utf8');
 const plannerOn = /export const PLANNER_TILE = true/.test(site);

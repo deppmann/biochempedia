@@ -40,6 +40,7 @@ import LessonStories from '../../components/LessonStories.astro';
 import ActivityCard from '../../components/ActivityCard.astro';
 import type { Deck } from '../../lib/flashcards';
 import { feedbackUrl } from '../../lib/feedback';
+import VerificationLadder from '../../components/VerificationLadder.astro';
 import { COURSES, courseOf, courseHref, orderLessons } from '../../data/courses';
 import { methodsFor, methodHref, filmLength } from '../../data/methods';
 import { LESSON_GAMES, gameHref, unitReviewFor, unitReviewHref } from '../../data/lesson-games';
@@ -256,6 +257,7 @@ const videosLd = [
       {rewritten && (
         <p class="rewritten-note" data-lt-rewritten hidden>Rewritten on <time datetime={rewritten.date}>{rewritten.label}</time>: {rewritten.note}. Your notes and highlights stay, but the text around them may have moved.</p>
       )}
+      {!lesson.draft && <VerificationLadder slug={lesson.slug} title={lesson.title} noun={time.noun} />}
       {lesson.underReview.length > 0 && (
         <div class="under-review" role="note">
           {/* Folded (2026-11-23): the tag and one line stay in view at every stop; what is being

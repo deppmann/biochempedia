@@ -25,7 +25,7 @@ import StudentsDoor from '../components/home/StudentsDoor.astro';
 import ParentsDoor from '../components/home/ParentsDoor.astro';
 import TeachersDoor from '../components/home/TeachersDoor.astro';
 import { fmt, homeData } from '../components/home/data';
-import { COMING_SUBJECTS } from '../data/subjects';
+import { listedMethods } from '../data/methods';
 import { PLANNER_TILE } from '../data/site-flags';
 import { feedbackUrl } from '../lib/feedback';
 import '../components/home/home.css';
@@ -42,16 +42,15 @@ const STATS = [
 /* Things to try: the playful corners of the site (kept from the page before this one). */
 const TRY = [
   { title: 'Metabolism Arcade', line: 'Six games from the Biochemistry course.', href: '/play/' },
-  { title: 'The methods library', line: 'How scientists find things out.', href: '/methods/' },
   { title: 'The Fun Stuff', line: 'Cards, memes and songs by students in my biochemistry class.', href: '/fun/' },
   ...(PLANNER_TILE ? [{ title: 'Study planner', line: 'Say what you want to learn and how much time you have.', href: '/plan/' }] : []),
 ];
-const comingLinks = COMING_SUBJECTS.filter((s) => s.link);
+const methodFilms = listedMethods().length;
 ---
 
 <BaseLayout
   title="STEMhop — STEM, one short lesson at a time"
-  description="Free biology lessons, films and simulations, from age 5 to graduate school, with more sciences on the way. No account needed, no ads."
+  description="Free biology lessons, films and simulations, from age 5 to graduate school. No account needed, no ads."
 >
   <div class="wrap home">
     {/* The hero, the same for every reader. */}
@@ -62,8 +61,8 @@ const comingLinks = COMING_SUBJECTS.filter((s) => s.link);
       </div>
       <div class="home-side">
         <p class="home-lede">
-          <strong>Free</strong> biology lessons, films and simulations, from age 5 to graduate school, with more
-          sciences on the way. No account, no ads.
+          <strong>Free</strong> biology lessons, films and simulations, from age 5 to graduate school, no account,
+          no ads.
         </p>
         <div class="home-search"><SiteSearch label="Search every lesson" placeholder="Try “osmosis” or “DNA”" startLink={false} /></div>
         {/* Filled from this device's own records; hidden on a first visit, without JavaScript, or
@@ -109,17 +108,14 @@ const comingLinks = COMING_SUBJECTS.filter((s) => s.link);
     <ParentsDoor d={d} />
     <TeachersDoor d={d} />
 
-    {/* Under every door: pick a subject. Biology is open, with its counted numbers (the one place on
-        the page that counts, and what it counts is the library, never the reader). The coming
-        subjects are named and marked "Coming", never links; on a phone they fold into one row.
-        Hex leaps from Biology toward them: drawn still, like the arc in the wordmark. */}
+    {/* Under every door: what is here (2026-12-01). The four "Coming" subjects came off the page: an
+        empty tile made a full biology library look unfinished. The roadmap sentence lives on /about/
+        ("Biology comes first"); src/data/subjects.ts keeps the list for when a second subject opens.
+        Beside Biology, the Methods Library: how scientists find things out, the part of the site
+        nothing else free does. Every number is counted. */}
     <section class="home-subjects" aria-labelledby="home-subj-h">
-      <h2 class="home-sec-h" id="home-subj-h">Pick a subject</h2>
+      <h2 class="home-sec-h" id="home-subj-h">What is here</h2>
       <div class="home-subj-grid">
-        <div class="home-leap" aria-hidden="true">
-          <svg class="home-arc" viewBox="0 0 200 60" preserveAspectRatio="none"><path class="hop-arc" vector-effect="non-scaling-stroke" d="M4 58 Q100 -22 196 58" /></svg>
-          <Hex pose="cheer" size={61} class="home-leap-hex" />
-        </div>
         <div class="home-bio">
           <div class="home-bio-top"><h3>Biology</h3><span class="home-pill-live">Open now</span></div>
           <ul class="home-stats" role="list">
@@ -127,16 +123,12 @@ const comingLinks = COMING_SUBJECTS.filter((s) => s.link);
           </ul>
           <a class="home-go home-go-arc" href="/courses/">Start with biology <svg viewBox="0 0 26 12" aria-hidden="true"><path class="hop-arc" d="M1 11 Q13 -4 25 11" /></svg></a>
         </div>
-        {COMING_SUBJECTS.map((s) => (
-          <div class="home-soon">
-            <div class="home-soon-top"><h3>{s.name}</h3><span class="home-pill-soon">Coming</span></div>
-            <p>{s.note}{s.link && <>{' '}{s.link.before}<a href={s.link.href}>{s.link.text}</a>{s.link.after}</>}</p>
-          </div>
-        ))}
+        <div class="home-methods">
+          <div class="home-bio-top"><h3>The Methods Library</h3><Hex pose="cheer" size={44} class="home-methods-hex" /></div>
+          <p>{fmt(methodFilms)} short films, one for every method the courses teach: what problem it solves, how it works, and what it made possible.</p>
+          <a class="home-go home-go-arc" href="/methods/">See how scientists find things out <svg viewBox="0 0 26 12" aria-hidden="true"><path class="hop-arc" d="M1 11 Q13 -4 25 11" /></svg></a>
+        </div>
       </div>
-      {/* The narrow layout of the same tiles: the names in one row, and the one note that carries a link. */}
-      <p class="home-soon-row"><span class="home-soon-lbl">Coming</span>{COMING_SUBJECTS.map((s) => <span class="home-sc">{s.name}</span>)}</p>
-      <p class="home-soon-note">None of these is built yet.{comingLinks.map((s) => <>{' '}{s.link!.before}<a href={s.link!.href}>{s.link!.text}</a>{s.link!.after}</>)}</p>
     </section>
 
     {/* Recently rewritten (back 2026-11-24): the newest lessons through the level-up pass, under every
