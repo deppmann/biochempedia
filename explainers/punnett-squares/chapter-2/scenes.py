@@ -1,603 +1,927 @@
 """Two Genes, Sixteen Chances.
 
-COLOR MAP (continued exactly from chapter 1)
-  PURPLE = dominant alleles (R, Y)
-  WHITE  = recessive alleles (r, y)
-  GREEN  = Punnett grids and model boundaries
-  YELLOW = chance, paths, and probability markers
-  TEAL   = neutral teaching labels
+Chapter 1 color map: purple dominant alleles, white recessive alleles,
+green squares, yellow probability markers, and pale blue teaching labels.
+Seed fills use the colors of the actual phenotypes.
 """
+
 from bp_parts import *  # noqa: F401,F403
+from bp_style import EndCard
+
 
 PURPLE = "#B58CD9"
 WHITE = "#FFFFFF"
-GRID = GREEN
-CHANCE = YELLOW
-
+PALE_BLUE = BLUE
+LEAF = "#4A835B"
+GRID_FILL = "#263F34"
+GRID_LIT = "#3E563A"
 GAMETES = ("RY", "Ry", "rY", "ry")
+PHENOTYPES = (("round", "yellow"), ("round", "green"),
+              ("wrinkled", "yellow"), ("wrinkled", "green"))
 
 
-class FilmScene(SpokenScene):
-    """Shared diagram field: a full-height board and gently moving chance markers."""
-    def setup(self):
-        super().setup()
-        board = RoundedRectangle(corner_radius=0.35, width=12.65, height=6.85,
-                                 stroke_color=TEAL, stroke_width=2,
-                                 fill_color="#24344A", fill_opacity=0.92)
-        board.layout_ok = True  # decorative field intentionally sits behind all diagram text
-        board.set_z_index(-20)
-        self.add(board)
-        motes = VGroup()
-        for i in range(12):
-            x = -5.7 + (i % 6) * 2.25
-            y = -2.95 if i < 6 else 2.95
-            d = Dot([x, y, 0], radius=0.13, color=CHANCE).set_opacity(0.20)
-            d.v = (0.16 + 0.025 * (i % 3)) * (1 if i < 6 else -1)
-            def drift(m, dt):
-                m.shift(RIGHT * m.v * dt)
-                if m.get_x() > 6.0: m.set_x(-6.0)
-                if m.get_x() < -6.0: m.set_x(6.0)
-            d.add_updater(drift)
-            motes.add(d)
-        motes.set_z_index(-10)
-        self.add(motes)
+def point(x, y):
+    return np.array([x, y, 0.0])
 
 
-def allele(letter, size=0.64):
-    """One allele card; capitals use chapter 1 purple, lowercase white."""
-    col = PURPLE if letter.isupper() else WHITE
-    box = RoundedRectangle(corner_radius=0.12, width=size, height=size,
-                           stroke_color=col, stroke_width=3,
-                           fill_color=col, fill_opacity=0.88)
-    txt = T(letter, max(24, int(size * 42)), BG, weight=BOLD).move_to(box)
-    txt.layout_ok = True
-    return VGroup(box, txt)
+def allele(letter, size=0.68, font_size=30):
+    color = PURPLE if letter.isupper() else WHITE
+    card = RoundedRectangle(width=size, height=size, corner_radius=0.12,
+                            color=color, stroke_width=3, fill_opacity=1,
+                            fill_color="#392C4C" if letter.isupper() else "#303744")
+    return VGroup(card, M(letter, font_size, color, weight=BOLD).move_to(card))
 
 
-def gamete(label, center=ORIGIN, radius=0.48, hidden=False):
-    """Sex-cell circle with exactly one shape and one colour allele."""
-    c = Circle(radius=radius, stroke_color=TEAL, stroke_width=3,
-               fill_color=TEAL, fill_opacity=0.10).move_to(center)
-    if hidden:
-        q = T("?", 34, TEAL, weight=BOLD).move_to(c)
-        q.layout_ok = True  # traveling chance dots deliberately stop on these hidden cards
-        return VGroup(c, q)
-    a = allele(label[0], 0.38)
-    b = allele(label[1], 0.38)
-    pair = VGroup(a, b).arrange(RIGHT, buff=0.08).move_to(c)
-    return VGroup(c, pair)
+def allele_row(letters, at, size=0.68, gap=0.10, font_size=30):
+    return VGroup(*(allele(letter, size, font_size) for letter in letters)
+                  ).arrange(RIGHT, buff=gap).move_to(at)
 
 
-def seed(kind="round", color="yellow", height=0.82):
-    """Large schematic pea seed: shape and fill encode the two traits."""
-    fill = CHANCE if color == "yellow" else GREEN
-    if kind == "round":
-        body = Circle(radius=0.5, stroke_color=fill, stroke_width=3,
-                      fill_color=fill, fill_opacity=0.82)
+def label(text, at, size=32, color=PALE_BLUE):
+    return T(text, size, color, weight=BOLD).move_to(at)
+
+
+def pea(shape="round", color="yellow", height=1.0):
+    fill = YELLOW if color == "yellow" else GREEN
+    if color == "neutral":
+        fill = PALE_BLUE
+    if color == "intermediate":
+        fill = "#B9BA64"
+    if shape == "round":
+        body = Circle(radius=0.5, color=fill)
     else:
-        pts = []
-        for i in range(16):
-            a = TAU * i / 16
-            r = 0.50 if i % 2 == 0 else 0.38
-            pts.append([r * np.cos(a), r * np.sin(a), 0])
-        body = Polygon(*pts, stroke_color=fill, stroke_width=3,
-                       fill_color=fill, fill_opacity=0.82)
-    body.set_height(height)
-    shine = Dot(body.get_center() + UL * height * 0.16, radius=height * 0.045,
-                color=WHITE).set_opacity(0.75)
+        outline = [
+            (0.5 + 0.055 * np.cos(7 * a)) * np.array([np.cos(a), np.sin(a), 0])
+            for a in np.linspace(0, TAU, 42, endpoint=False)
+        ]
+        body = VMobject(color=fill).set_points_smoothly([*outline, outline[0]])
+    body.set_height(height).set_fill(fill, 0.78).set_stroke(width=3)
+    shine = Ellipse(width=0.22 * height, height=0.10 * height, color=WHITE,
+                    stroke_width=0, fill_opacity=0.56).rotate(0.58)
+    shine.move_to(body.get_center() + UL * height * 0.19)
     return VGroup(body, shine)
 
 
-def parent_diagram(center=ORIGIN, label="parent"):
-    """The carried parent: R/r row over Y/y row, at a fixed scale."""
-    frame = RoundedRectangle(corner_radius=0.35, width=3.6, height=3.5,
-                             stroke_color=TEAL, stroke_width=3,
-                             fill_color=TEAL, fill_opacity=0.07).move_to(center)
-    title = T(label, 30, TEAL, weight=BOLD).next_to(frame, UP, buff=0.14)
-    rr = VGroup(allele("R"), allele("r")).arrange(RIGHT, buff=0.35)
-    yy = VGroup(allele("Y"), allele("y")).arrange(RIGHT, buff=0.35)
-    rows = VGroup(rr, yy).arrange(DOWN, buff=0.55).move_to(frame)
-    return VGroup(frame, title, rows)
+def genotype(row, column):
+    pairs = zip(row, column)
+    return "".join("".join(sorted(pair, key=str.islower)) for pair in pairs)
 
 
-def choice_tree(hidden=False):
-    """Fixed two-gene choice tree used unchanged in scenes 4 through 7."""
-    root = Dot([-5.25, 0.25, 0], radius=0.11, color=TEAL)
-    shape_pts = [np.array([-2.65, 1.75, 0]), np.array([-2.65, -1.25, 0])]
-    leaf_pts = [np.array([1.15, 2.35, 0]), np.array([1.15, 1.15, 0]),
-                np.array([1.15, -0.65, 0]), np.array([1.15, -1.85, 0])]
-    branches = VGroup()
-    for p in shape_pts:
-        branches.add(Line(root.get_center(), p, color=CHANCE, stroke_width=5))
-    for i, p in enumerate(shape_pts):
-        branches.add(Line(p, leaf_pts[2*i], color=CHANCE, stroke_width=5),
-                     Line(p, leaf_pts[2*i+1], color=CHANCE, stroke_width=5))
-    shape_cards = VGroup(allele("R").move_to(shape_pts[0]), allele("r").move_to(shape_pts[1]))
-    color_cards = VGroup(allele("Y", 0.58).move_to([-0.55, 2.35, 0]),
-                         allele("y", 0.58).move_to([-0.55, 1.15, 0]),
-                         allele("Y", 0.58).move_to([-0.55, -0.65, 0]),
-                         allele("y", 0.58).move_to([-0.55, -1.85, 0]))
-    cells = VGroup(*[gamete(g, p + RIGHT * 1.05, hidden=hidden)
-                     for g, p in zip(GAMETES, leaf_pts)])
-    return VGroup(root, branches, shape_cards, color_cards, cells)
+def phenotype(genes):
+    return ("round" if "R" in genes[:2] else "wrinkled",
+            "yellow" if "Y" in genes[2:] else "green")
 
 
-def cross_genotype(a, b):
-    """Combine two gamete strings gene-by-gene, dominant allele first."""
-    pair = lambda x, y: "".join(sorted((x, y), key=lambda z: z.islower()))
-    return pair(a[0], b[0]) + pair(a[1], b[1])
+CROSSES = tuple(genotype(row, col) for row in GAMETES for col in GAMETES)
+GROUPS = tuple(
+    tuple(i for i, genes in enumerate(CROSSES) if phenotype(genes) == traits)
+    for traits in PHENOTYPES
+)
+COUNTS = np.array([len(group) for group in GROUPS])
+CHANCES = COUNTS / len(CROSSES)
+OBSERVED = np.array([315, 108, 101, 32])
+EXPECTED = np.rint(OBSERVED.sum() * CHANCES).astype(int)
 
 
-def phenotype(genotype):
-    return ("round" if "R" in genotype[:2] else "wrinkled",
-            "yellow" if "Y" in genotype[2:] else "green")
+class SquareDiagram(VGroup):
+    """A Punnett square with independently revealable headers and boxes."""
+
+    def __init__(self, gametes=GAMETES, center=(2.68, -0.48), cell=1.35, content="genes",
+                 tile_fill=GRID_FILL, tile_opacity=1):
+        n = len(gametes)
+        x, y = center
+        step = (np.arange(n) - (n - 1) / 2) * cell
+        self.centers = [point(x + dx, y - dy) for dy in step for dx in step]
+        self.tiles = VGroup(*(
+            Square(cell - 0.085, color=GREEN, stroke_width=3.2,
+                   fill_color=tile_fill, fill_opacity=tile_opacity).move_to(pos)
+            for pos in self.centers
+        )).set_z_index(-1)
+        self.top = VGroup(*(
+            allele_row(g, point(x + dx, y + n * cell / 2 + 0.53), size=0.48, gap=0.10,
+                       font_size=28)
+            for dx, g in zip(step, gametes)
+        ))
+        self.side = VGroup(*(
+            allele_row(g, point(x - n * cell / 2 - 0.70, y - dy), size=0.48, gap=0.10,
+                       font_size=28)
+            for dy, g in zip(step, gametes)
+        ))
+        self.genes = VGroup(*(
+            M(genotype(row, col), 28 if n == 4 else 38, TEXT, weight=BOLD).move_to(pos)
+            for (row, col), pos in zip(((r, c) for r in gametes for c in gametes), self.centers)
+        ))
+        self.seeds = VGroup(*(
+            pea(*phenotype(genes), height=0.73).move_to(pos)
+            for genes, pos in zip(CROSSES, self.centers)
+        )) if n == 4 else VGroup()
+        super().__init__(self.tiles, self.top, self.side)
+        if content == "genes":
+            self.add(self.genes)
+        elif content == "seeds":
+            self.add(self.seeds)
+        elif content == "both":
+            for genes, seed, center in zip(self.genes, self.seeds, self.centers):
+                genes.move_to(center + DOWN * 0.35).set_opacity(0.68)
+                seed.set_height(0.61).move_to(center + UP * 0.24)
+            self.add(self.genes, self.seeds)
 
 
-def punnett_grid(show_genotypes=True, show_seeds=False, opacity=1.0):
-    """The one carried 4x4 grid; all later scenes call this exact builder."""
-    cell = 1.15
-    x0, y0 = -1.45, 1.60
-    lines = VGroup()
-    for k in range(5):
-        lines.add(Line([x0 + k*cell, y0, 0], [x0 + k*cell, y0 - 4*cell, 0],
-                       color=GRID, stroke_width=3),
-                  Line([x0, y0 - k*cell, 0], [x0 + 4*cell, y0 - k*cell, 0],
-                       color=GRID, stroke_width=3))
-    top = VGroup(*[T(g, 27, TEXT, weight=BOLD).move_to([x0+(i+0.5)*cell, y0+0.43, 0])
-                   for i, g in enumerate(GAMETES)])
-    side = VGroup(*[T(g, 27, TEXT, weight=BOLD).move_to([x0-0.48, y0-(j+0.5)*cell, 0])
-                    for j, g in enumerate(GAMETES)])
-    contents = VGroup()
-    for j, row in enumerate(GAMETES):
-        for i, col in enumerate(GAMETES):
-            gt = cross_genotype(col, row)
-            pos = [x0+(i+0.5)*cell, y0-(j+0.5)*cell, 0]
-            if show_seeds:
-                s = seed(*phenotype(gt), height=0.55).move_to(pos)
-                if show_genotypes:
-                    lab = T(gt, 16, TEXT).next_to(s, DOWN, buff=0.02)
-                    lab.layout_ok = True
-                    contents.add(VGroup(s, lab).move_to(pos))
-                else:
-                    contents.add(s)
-            elif show_genotypes:
-                contents.add(T(gt, 28, TEXT, weight=BOLD).move_to(pos))
-    g = VGroup(lines, top, side, contents).set_opacity(opacity)
-    g.lines, g.top, g.side, g.contents = lines, top, side, contents
-    return g
+def hook_square(expanded=False):
+    """Chapter 1's Pp board, with room for a second allele pair to enter."""
+    unit = 2.62 if expanded else 2.43
+    x, y = (-1.55, -0.12) if expanded else (-1.65, 0.02)
+    centers = [point(x + dx * unit / 2, y + dy * unit / 2)
+               for dy in (1, -1) for dx in (-1, 1)]
+    tiles = VGroup(*(Square(unit - 0.085, color=GREEN, stroke_width=3.2,
+                            fill_color=GRID_FILL, fill_opacity=1).move_to(at)
+                     for at in centers)).set_z_index(-1)
+    headers = VGroup()
+    for letter, positions in zip("Pp", ((point(centers[0][0], 3.02), point(-4.74, centers[0][1])),
+                                          (point(centers[1][0], 3.02), point(-4.74, centers[2][1])))):
+        color = PURPLE if letter == "P" else WHITE
+        fill = "#392C4C" if letter == "P" else "#303744"
+        for at in positions:
+            shell = Circle(radius=0.48, color=color, stroke_width=3,
+                           fill_color=fill, fill_opacity=1).move_to(at)
+            headers.add(VGroup(shell, M(letter, 35, color, weight=BOLD).move_to(at)))
+    cards = VGroup(*(allele_row(g, at, size=0.69, gap=0.17, font_size=32)
+                     for g, at in zip(("PP", "Pp", "Pp", "pp"), centers)))
+    return VGroup(tiles, headers, cards)
 
 
-def mini_grid(n=2, center=ORIGIN, size=2.4):
-    lines = VGroup()
-    x0, y0 = center[0]-size/2, center[1]+size/2
-    for k in range(n+1):
-        lines.add(Line([x0+k*size/n, y0, 0], [x0+k*size/n, y0-size, 0], color=GRID, stroke_width=3),
-                  Line([x0, y0-k*size/n, 0], [x0+size, y0-k*size/n, 0], color=GRID, stroke_width=3))
-    return lines
+def second_pairs():
+    return VGroup(allele_row("Yy", point(-5.89, 0.03), size=0.70),
+                  allele_row("Yy", point(2.07, 2.74), size=0.70))
 
 
-class S00Hook(TitleCard, SpokenScene):
-    LESSON = "Mendel and Punnett squares"
-    TITLE = "Two Genes, Sixteen Chances"
+def blossom(at):
+    """Use the same pea-flower silhouette as chapter 1."""
+    banner = Ellipse(width=1.65, height=1.18, color=PURPLE, stroke_width=2,
+                     fill_opacity=0.87).move_to(UP * 0.33)
+    wings = VGroup(*(Ellipse(width=0.99, height=0.66, color=PURPLE, stroke_width=2,
+                             fill_opacity=0.98).rotate(sign * 0.42)
+                     .move_to(point(sign * 0.38, -0.15)) for sign in (-1, 1)))
+    keel = Ellipse(width=0.62, height=0.44, fill_color="#775596", stroke_width=0,
+                   fill_opacity=1).move_to(DOWN * 0.24)
+    return VGroup(banner, wings, keel).scale_to_fit_width(1.79).move_to(at)
 
+
+def parent_plant(x):
+    stem = Line(point(x, 1.98), point(x, -1.48), color=LEAF, stroke_width=8)
+    leaves, twigs = VGroup(), VGroup()
+    for side, y in [(-1, 0.38), (1, 0.37), (-1, -1.10)]:
+        twig = Line(point(x, y), point(x + side * 1.26, y), color=LEAF, stroke_width=5)
+        leaf = Ellipse(width=1.26, height=0.51, stroke_color=GREEN, stroke_width=1.5,
+                       fill_color=LEAF, fill_opacity=1).rotate(side * 0.26)
+        leaves.add(leaf.move_to(point(x + side * 1.55, y + 0.09)))
+        twigs.add(twig)
+    return VGroup(stem, twigs, leaves, blossom(point(x, 2.38)))
+
+
+def sex_cell(at, radius_x=0.97, radius_y=0.50):
+    return Ellipse(width=2 * radius_x, height=2 * radius_y, color=PALE_BLUE,
+                   stroke_width=3, fill_opacity=0.15).move_to(at)
+
+
+def gamete_cell(letters, at, size=0.59):
+    return VGroup(sex_cell(at), allele_row(letters, at, size=size))
+
+
+def segment(a, b, start=0.0, end=0.0, color=YELLOW, width=4):
+    direction = (b - a) / np.linalg.norm(b - a)
+    return Line(a + start * direction, b - end * direction, color=color, stroke_width=width)
+
+
+class ChoiceTree(VGroup):
+    """The same six choices and four sex-cell slots across the predict sequence."""
+
+    def __init__(self):
+        self.root = Dot(point(-5.55, 0), radius=0.19, color=PALE_BLUE)
+        ys = (2.13, 0.72, -0.72, -2.13)
+        shapes = [point(-2.87, 1.40), point(-2.87, -1.40)]
+        colors = [point(0.19, y) for y in ys]
+        leaves = [point(4.45, y) for y in ys]
+        self.first = VGroup(*(segment(self.root.get_center(), p, 0.24, 0.59) for p in shapes))
+        self.second = VGroup(*(segment(shapes[i // 2], p, 0.59, 0.56)
+                               for i, p in enumerate(colors)))
+        self.last = VGroup(*(segment(p, q, 0.59, 1.05) for p, q in zip(colors, leaves)))
+        self.shapes = VGroup(*(allele(letter, 0.93, 39).move_to(p) for letter, p in zip("Rr", shapes)))
+        self.colors = VGroup(*(allele(letter, 0.88, 38).move_to(p) for letter, p in zip("YyYy", colors)))
+        self.cells = VGroup(*(sex_cell(p) for p in leaves))
+        self.tag = scope_tag("schematic", size=28, color=PALE_BLUE)
+        super().__init__(self.root, self.first, self.second, self.last, self.shapes,
+                         self.colors, self.cells, self.tag)
+
+    def hidden(self):
+        cards = VGroup(*(chip("?", PALE_BLUE, size=32, pad=0.13).move_to(cell)
+                         for cell in self.cells))
+        for card in cards:
+            card[0].set_fill("#203949", opacity=1)
+        return cards
+
+    def markers(self, at_end=False):
+        return VGroup(*(Dot((path.get_end() if at_end else self.first[i // 2].get_start()),
+                            radius=0.10, color=YELLOW)
+                        for i, path in enumerate(self.last)))
+
+    def answers(self):
+        return VGroup(*(allele_row(g, cell.get_center(), size=0.56)
+                        for g, cell in zip(GAMETES, self.cells)))
+
+
+def path_traces(tree):
+    groups = (tree.first, tree.second, tree.last)
+    return tuple(VGroup(*(path.copy().set_stroke(YELLOW, width=15) for path in branches))
+                 for branches in groups)
+
+
+def lit_leaves(tree):
+    return tree.cells.animate.set_stroke(YELLOW, width=4).set_fill(YELLOW, 0.47)
+
+
+def solved_paths(tree):
+    for cell in tree.cells:
+        cell.set_stroke(YELLOW, width=4).set_fill(YELLOW, 0.47)
+    return VGroup(*path_traces(tree))
+
+
+QUESTION = "How many sex-cell types can this parent make?"
+
+
+def predict_question():
+    return question_card(QUESTION, size=34, y=-3.05, left=-5.70, max_w=10.1)
+
+
+def inspection_cells():
+    return VGroup(*(gamete_cell(g, point(-4.65 + 3.10 * i, 0.68))
+                    for i, g in enumerate(GAMETES)))
+
+
+def staging_cells():
+    return VGroup(*(gamete_cell(g, point(-4.11, 1.85 - 1.38 * i), size=0.56)
+                    for i, g in enumerate(GAMETES)))
+
+
+def revealed_types():
+    cards = VGroup(*(allele_row(g, point(-4.43, 2.09 - 1.22 * i), size=0.56)
+                     for i, g in enumerate(GAMETES)))
+    share = M("1/4 each", 35, YELLOW).move_to(point(-4.43, -2.69))
+    return cards, share
+
+
+def growing_square():
+    """The outline of the same grid that will receive the two parents' types."""
+    board = SquareDiagram(content=None)
+    corners = (0, 3, 12, 15)
+    partial = VGroup(*(board.tiles[i] for i in corners))
+    return board, partial
+
+
+def top_header_path(start, end, alpha):
+    # Spread the rows across the columns before they converge at the top edge.
+    return start + (end - start) * np.array([alpha, alpha**4, alpha])
+
+
+def moving_cards(scene, sources, targets, **kwargs):
+    # Restore each source only after the traveling copy has cleared it.
+    scene.remove(*sources)
+    return AnimationGroup(*(
+        ReplacementTransform(source.copy(), target, **kwargs)
+        for source, target in zip(sources, targets)
+    ), Succession(Wait(0.58), FadeIn(VGroup(*sources), run_time=0.42)))
+
+
+class S00Hook(SpokenScene):
     def construct(self):
-        old = mini_grid(2, center=[-2.8, -0.1, 0], size=3.6)
-        heads = VGroup(T("P", 32, PURPLE), T("p", 32, WHITE)).arrange(RIGHT, buff=1.25).move_to([-2.8, 2.25, 0])
-        self.play(Create(old), FadeIn(heads), run_time=0.8)
-        self.at("What changes")
-        q = fit_text("What changes when two genes travel together?", max_w=5.5, size=36, color=CHANCE)
-        q.move_to([3.3, 1.2, 0])
-        self.play(FadeIn(q, shift=UP*0.2), run_time=0.6)
-        self.at("The grid must")
-        second = VGroup(allele("R"), allele("r"), allele("Y"), allele("y")).arrange(RIGHT, buff=0.18)
-        second.move_to([3.25, -0.6, 0])
-        stretch = old.copy().stretch(1.55, 0).move_to([-1.8, -0.1, 0])
-        self.play(FadeOut(q), Transform(old, stretch),
-                  LaggedStart(*[FadeIn(x, shift=UP*0.2) for x in second], lag_ratio=0.15), run_time=1.6)
-        pulse(old, base=3, amp=1.0, speed=2)
+        old = hook_square()
+        pairs = second_pairs()
+        self.add(old)
+        self.at("followed one gene")
+        self.play(old[0].animate.set_fill(GRID_LIT, 1), run_time=1.25)
+        self.at("what changes")
+        self.play(FadeIn(pairs[0], shift=RIGHT * 0.78), run_time=1.55)
+        self.at("same cross")
+        self.play(FadeIn(pairs[1], shift=LEFT * 0.78), run_time=1.35)
+        self.at("the grid must track")
+        self.play(Transform(old, hook_square(True)), run_time=1.95)
         self.finish()
 
 
 class S01Title(TitleCard):
-    LESSON = "Mendel and Punnett squares"
+    LESSON = "Mendel and Punnett Squares"
     TITLE = "Two Genes, Sixteen Chances"
 
-
-class S02Traits(FilmScene):
     def construct(self):
-        tp = TwoPanel("seed shape", "seed color", colors=(PURPLE, CHANCE), top=3.0, bottom=-2.8)
-        self.play(FadeIn(tp), run_time=0.7)
-        round_s, wrinkle_s = seed("round", "green", 1.45), seed("wrinkled", "green", 1.45)
-        round_s.move_to([-4.6, 0.6, 0]); wrinkle_s.move_to([-1.8, 0.6, 0])
-        yellow_s, green_s = seed("round", "yellow", 1.45), seed("round", "green", 1.45)
-        yellow_s.move_to([1.8, 0.6, 0]); green_s.move_to([4.6, 0.6, 0])
-        self.play(LaggedStart(*[FadeIn(x, scale=0.8) for x in (round_s, wrinkle_s, yellow_s, green_s)], lag_ratio=0.15), run_time=1.5)
-        self.at("capital R")
-        labs1 = VGroup(T("R  round", 30, PURPLE), T("r  wrinkled", 30, WHITE)).arrange(RIGHT, buff=0.55).move_to([-3.2, -1.25, 0])
-        self.play(FadeIn(labs1), run_time=0.6)
-        self.at("Capital Y")
-        labs2 = VGroup(T("Y  yellow", 30, PURPLE), T("y  green", 30, WHITE)).arrange(RIGHT, buff=0.55).move_to([3.2, -1.25, 0])
-        self.play(FadeIn(labs2), run_time=0.6)
-        bob(round_s, amp=0.07); bob(wrinkle_s, amp=0.07, seed=1)
-        bob(yellow_s, amp=0.07, seed=2); bob(green_s, amp=0.07, seed=3)
+        grid, pairs = hook_square(True), second_pairs()
+        title = T(self.TITLE.replace(", ", ",\n"), 46, TEXT, font=TITLE_FONT).move_to(point(3.80, 0.53))
+        self.add(grid, pairs)
+        self.play(FadeIn(title), run_time=0.55)
+        self.wait(max(0.10, self.narration_s - self.elapsed()))
+
+
+class S02Traits(SpokenScene):
+    def construct(self):
+        shapes = VGroup(pea("round", "neutral", 2.05), pea("wrinkled", "neutral", 2.05))
+        colors = VGroup(pea("round", "yellow", 2.05), pea("round", "green", 2.05))
+        xs = (-4.81, -2.00, 2.0, 4.81)
+        for drawing, x in zip([*shapes, *colors], xs):
+            drawing.move_to(point(x, 0.31))
+        left = label("Seed shape", point(-3.40, 2.45), 38)
+        right = label("Seed color", point(3.40, 2.45), 38)
+        deck = [VGroup(allele(letter, 0.96, 44), label(name, ORIGIN, 32))
+                .arrange(DOWN, buff=0.23).move_to(point(x, -1.89))
+                for letter, name, x in zip("RrYy", ("Round", "Wrinkled", "Yellow", "Green"), xs)]
+        self.add(shapes)
+        self.at("seed shape")
+        self.play(FadeIn(left), run_time=0.60)
+        self.at("and seed color")
+        self.play(FadeIn(colors), FadeIn(right), run_time=1.22)
+        self.at("capital r and")
+        self.play(shapes[0].animate.scale(1.08), FadeIn(deck[0], shift=UP * 0.16), run_time=1.13)
+        self.at("small r for shape")
+        self.play(shapes[1].animate.scale(1.08), FadeIn(deck[1], shift=UP * 0.16), run_time=1.30)
+        self.at("capital y and")
+        self.play(colors[0].animate.scale(1.08), FadeIn(deck[2], shift=UP * 0.16), run_time=0.73)
+        self.at("small y track color")
+        self.play(colors[1].animate.scale(1.08), FadeIn(deck[3], shift=UP * 0.16), run_time=1.05)
         self.finish()
 
 
-class S03Parent(FilmScene):
+class S03Parent(SpokenScene):
     def construct(self):
-        left = parent_diagram([-3.2, 0.1, 0], "parent 1")
-        right = parent_diagram([3.2, 0.1, 0], "parent 2")
-        self.play(FadeIn(left), FadeIn(right), run_time=1.0)
-        self.at("Every sex cell")
-        out = VGroup(gamete("RY", [-3.2, -2.65, 0]), gamete("ry", [3.2, -2.65, 0]))
-        arrows = VGroup(Arrow([-3.2,-1.2,0],[-3.2,-2.05,0],buff=0.05,color=CHANCE),
-                        Arrow([3.2,-1.2,0],[3.2,-2.05,0],buff=0.05,color=CHANCE))
-        self.play(GrowArrow(arrows[0]), GrowArrow(arrows[1]), run_time=0.5)
-        self.play(FadeIn(out), run_time=0.7)
-        bob(out[0], amp=0.06); bob(out[1], amp=0.06, seed=2)
+        xs = (-3.18, 3.18)
+        plants = VGroup(*(parent_plant(x) for x in xs))
+        rows = [VGroup(allele_row("Rr", point(x, 0.96), 0.77, 0.19, 36),
+                       allele_row("Yy", point(x, -0.35), 0.77, 0.19, 36)) for x in xs]
+        cells = VGroup(*(sex_cell(point(x, -2.43), 1.23, 0.59) for x in xs))
+        picks = ("RY", "ry")
+        selected = [allele_row(g, cell.get_center(), size=0.68, gap=0.20)
+                    for g, cell in zip(picks, cells)]
+        self.add(plants)
+        self.at("each parent is")
+        self.play(LaggedStart(*(FadeIn(row) for pair in rows for row in pair), lag_ratio=0.18),
+                  run_time=2.55)
+        self.at("every sex cell")
+        self.play(FadeIn(cells), run_time=0.72)
+        self.at("one shape allele")
+        sources = [rows[i][0][i] for i in range(2)]
+        self.play(*(ReplacementTransform(source, example[0], path_arc=arc)
+                    for source, example, arc in zip(sources, selected, (-1.65, 1.65))),
+                  run_time=1.12)
+        self.at("one color allele")
+        sources = [rows[i][1][i] for i in range(2)]
+        # Route the shape card outside the color row's footprint, then take the
+        # color allele into the open half of the same cell.
+        self.play(*(ReplacementTransform(source, example[1]) for source, example in zip(sources, selected)),
+                  run_time=0.99)
         self.finish()
 
 
-class S04Independent(FilmScene):
+class S04Independent(SpokenScene):
     def construct(self):
-        tree = choice_tree(hidden=False)
-        self.play(FadeIn(tree[0]), Create(VGroup(*tree[1][:2])), FadeIn(tree[2]), run_time=1.0)
-        self.add(scope_tag("schematic"))
-        self.at("Receiving either")
-        self.play(Create(VGroup(*tree[1][2:])), FadeIn(tree[3]), run_time=1.6)
-        self.at("That creates")
-        self.play(LaggedStart(*[FadeIn(c, shift=RIGHT*0.25) for c in tree[4]], lag_ratio=0.15), run_time=1.2)
-        for i, c in enumerate(tree[4]): bob(c, amp=0.05, seed=i)
+        tree = ChoiceTree()
+        pair = VGroup(allele("R", 1.24, 46).move_to(point(-4.78, 0.90)),
+                      allele("r", 1.24, 46).move_to(point(-4.78, -0.90)))
+        self.add(tree.root, pair)
+        self.at("in this model")
+        self.play(FadeIn(tree.tag), run_time=0.55)
+        self.at("the genes assort")
+        self.play(*(ReplacementTransform(card, target) for card, target in zip(pair, tree.shapes)),
+                  run_time=1.65)
+        self.play(*(Create(path) for path in tree.first), run_time=0.78)
+        self.at("receiving either shape")
+        self.play(LaggedStart(*(Create(path) for path in tree.second), lag_ratio=0.42),
+                  run_time=2.48)
+        self.at("which color allele")
+        self.play(LaggedStart(*(FadeIn(card) for card in tree.colors), lag_ratio=0.34),
+                  run_time=1.35)
+        self.at("that creates every pairing")
+        self.play(LaggedStart(*(Create(path) for path in tree.last), lag_ratio=0.22),
+                  run_time=0.90)
+        self.play(FadeIn(tree.cells), run_time=0.95)
         self.finish()
 
 
-class S05Predict(FilmScene):
+class S05Predict(SpokenScene):
     def construct(self):
-        tree = choice_tree(hidden=True)
-        self.add(tree, scope_tag("schematic"))
-        q = question_card("How many sex-cell types can this parent make?", y=-3.2, size=30)
-        self.play(FadeIn(q.question), run_time=0.6)
-        self.at("Follow every path")
-        dots = VGroup(*[Dot([-5.25,0.25,0], radius=0.12, color=CHANCE) for _ in range(4)])
-        self.add(dots)
-        targets = [c.get_center() for c in tree[4]]
-        self.play(*[dots[i].animate.move_to(targets[i]) for i in range(4)], run_time=2.4, rate_func=linear)
-        for d in dots: pulse(d, base=1, amp=1, speed=3)
-        self.finish()
-
-
-class S06Pause(PredictPause):
-    QUESTION = "How many sex-cell types can this parent make?"
-    SECONDS = 4.5
-    CARD = {"y": -3.2, "size": 30}
-    def backdrop(self):
-        return choice_tree(hidden=True)
-
-    def construct(self):
-        tree = self.backdrop()
+        tree = ChoiceTree()
+        hidden, dots = tree.hidden(), tree.markers()
+        first, second, last = path_traces(tree)
         self.add(tree)
-        self.add(question_card(self.QUESTION, y=-3.2, size=30))
-        ring, run = countdown(self.SECONDS, center=self.RING_AT)
-        self.add(ring)
-        movers = VGroup(*[Dot(c.get_center(), radius=0.13, color=CHANCE) for c in tree[4]])
-        self.add(movers)
-        arcs = [Arc(radius=0.22, start_angle=i*PI/2, angle=TAU,
-                    arc_center=c.get_center()) for i,c in enumerate(tree[4])]
-        self.play(run, *[MoveAlongPath(m, a, rate_func=linear) for m,a in zip(movers,arcs)],
-                  run_time=self.SECONDS, rate_func=linear)
+        self.at("predict how many")
+        self.play(FadeIn(predict_question()), run_time=0.63)
+        self.play(LaggedStart(*(FadeIn(card) for card in hidden), lag_ratio=0.41),
+                  tree.cells.animate.set_fill(PALE_BLUE, 0.39), run_time=1.98)
+        self.at("can make")
+        self.play(FadeIn(dots), run_time=0.48)
+        self.at("follow every path")
+        self.play(*(MoveAlongPath(dot, tree.first[i // 2]) for i, dot in enumerate(dots)),
+                  *(Create(path) for path in first), run_time=0.65, rate_func=linear)
+        self.play(*(dot.animate.move_to(path.get_start()) for dot, path in zip(dots, tree.second)),
+                  run_time=0.20)
+        self.play(*(MoveAlongPath(dot, path) for dot, path in zip(dots, tree.second)),
+                  *(Create(path) for path in second), run_time=0.80, rate_func=linear)
+        self.play(*(dot.animate.move_to(path.get_start()) for dot, path in zip(dots, tree.last)),
+                  run_time=0.20)
+        self.play(*(MoveAlongPath(dot, path) for dot, path in zip(dots, tree.last)),
+                  *(Create(path) for path in last), run_time=1.55, rate_func=linear)
+        self.play(lit_leaves(tree), run_time=0.88)
         self.finish()
 
 
-class S07Reveal(FilmScene):
+class S06Pause(Scene):
     def construct(self):
-        hidden = choice_tree(hidden=True)
-        self.add(hidden[0], hidden[1], hidden[2], hidden[3], scope_tag("schematic"))
-        leaves = hidden[4]
-        self.add(leaves)
-        shown = choice_tree(hidden=False)[4]
-        phrases = ("capital R capital Y", "capital R small y", "small r capital Y", "small r small y")
-        for i, phrase in enumerate(phrases):
-            self.at(phrase)
-            self.play(Transform(leaves[i], shown[i]), run_time=0.55)
-        self.at("Each type")
-        probs = VGroup(*[T("1/4", 25, CHANCE).next_to(c, RIGHT, buff=0.12) for c in leaves])
-        self.play(LaggedStart(*[FadeIn(x) for x in probs], lag_ratio=0.12), run_time=0.8)
-        for i, c in enumerate(leaves): bob(c, amp=0.05, seed=i)
+        self.camera.background_color = BG
+        tree = ChoiceTree()
+        trails = solved_paths(tree)
+        self.add(tree, trails, tree.hidden(), tree.markers(at_end=True), predict_question())
+        self.wait(4.5)
+
+
+class S07Reveal(SpokenScene):
+    def construct(self):
+        tree = ChoiceTree()
+        hidden, dots, answers = tree.hidden(), tree.markers(at_end=True), tree.answers()
+        question = predict_question()
+        trails = solved_paths(tree)
+        self.add(tree, trails, hidden, dots, question)
+        self.at("the paths make")
+        self.play(FadeOut(question), FadeOut(trails),
+                  tree.cells.animate.set_stroke(PALE_BLUE, width=3).set_fill(PALE_BLUE, 0.15),
+                  run_time=0.30)
+        cues = ("capital r capital y", "capital r small y",
+                "small r capital y", "and small r small y")
+        for cue, cell, question_mark, answer in zip(cues, tree.cells, hidden, answers):
+            self.at(cue)
+            self.play(swap(question_mark, answer, run_time=0.86),
+                      cell.animate.set_stroke(YELLOW, width=4).set_fill(YELLOW, 0.47),
+                      run_time=0.86)
+        self.play(FadeOut(tree), FadeOut(dots), run_time=0.40)
+        grid, corners = growing_square()
+        # Move the revealed cards to the crossing's staging area before
+        # sending a copy of each type to the second parent axis.
+        staged, shares = revealed_types()
+        self.play(*(ReplacementTransform(a, b) for a, b in zip(answers, staged)),
+                  FadeIn(corners), run_time=1.08)
+        self.at("each type is equally")
+        self.play(moving_cards(self, staged, grid.top, path_func=top_header_path), run_time=1.15)
+        self.play(moving_cards(self, staged, grid.side), FadeIn(shares), run_time=0.95)
         self.finish()
 
 
-class S07Complete(FilmScene):
+class S07Complete(SpokenScene):
     def construct(self):
-        good = VGroup(*[gamete(g, [-4.5 + i*3, 1.2, 0], radius=0.62) for i,g in enumerate(GAMETES)])
-        self.play(LaggedStart(*[FadeIn(c, scale=0.8) for c in good], lag_ratio=0.15), run_time=1.4)
-        self.at("No path")
-        bad1 = VGroup(Circle(0.62, color=RED), allele("R",0.42), allele("R",0.42)).arrange(RIGHT,buff=0.05).move_to([-1.6,-1.4,0])
-        bad2 = VGroup(Circle(0.62, color=RED), allele("Y",0.42), allele("y",0.42)).arrange(RIGHT,buff=0.05).move_to([1.6,-1.4,0])
-        crosses = VGroup(T("×", 54, RED).move_to(bad1), T("×",54,RED).move_to(bad2))
-        self.play(FadeIn(bad1), FadeIn(bad2), run_time=0.7)
-        self.play(FadeIn(crosses, scale=1.3), run_time=0.5)
-        for i,c in enumerate(good): bob(c, amp=0.05, seed=i)
+        cells = inspection_cells()
+        grid, corners = growing_square()
+        staged, shares = revealed_types()
+        self.add(corners, grid.top, grid.side, *staged, shares)
+        self.at("each sex cell carries")
+        self.play(FadeOut(VGroup(corners, grid.top, grid.side, shares)), run_time=0.38)
+        self.play(*(ReplacementTransform(a, b[1]) for a, b in zip(staged, cells)),
+                  FadeIn(VGroup(*(cell[0] for cell in cells))), run_time=0.85)
+        self.play(*(cell[0].animate.stretch(1.40, 1) for cell in cells), run_time=0.42)
+        self.play(*(AnimationGroup(
+            cell[1][0].animate.shift(LEFT * 0.16), cell[1][1].animate.shift(RIGHT * 0.16))
+            for cell in cells), run_time=1.2)
+        cell_rule = label("One shape allele + one color allele", point(0, 2.02), 34)
+        self.play(FadeIn(cell_rule), run_time=0.85)
+        self.at("no path carries")
+        wrong_shape = gamete_cell("RR", point(-2.0, -1.64))
+        self.play(FadeIn(wrong_shape), run_time=0.63)
+        no_shape = label("×", point(-0.67, -1.64), 52, RED)
+        self.at("both shape alleles")
+        self.play(FadeIn(no_shape, scale=1.35), run_time=0.65)
+        self.at("or both color")
+        wrong_color = gamete_cell("Yy", point(1.51, -1.64))
+        no_color = label("×", point(2.85, -1.64), 52, RED)
+        self.play(FadeIn(wrong_color), run_time=0.50)
+        self.at("color alleles")
+        self.play(FadeIn(no_color, scale=1.35), run_time=0.45)
+        self.wait(1.0)
+        self.at("one parent", lead=-0.55)
+        self.play(FadeOut(VGroup(wrong_shape, wrong_color, no_shape, no_color, cell_rule)),
+                  run_time=0.20)
+        self.play(*(ReplacementTransform(old, new) for old, new in zip(cells, staging_cells())),
+                  run_time=0.80)
         self.finish()
 
 
-class S08Expand(FilmScene):
+class S08Expand(SpokenScene):
     def construct(self):
-        g = punnett_grid(show_genotypes=False)
-        self.play(LaggedStart(*[FadeIn(x, shift=DOWN*0.2) for x in g.top], lag_ratio=0.12),
-                  LaggedStart(*[FadeIn(x, shift=RIGHT*0.2) for x in g.side], lag_ratio=0.12), run_time=1.5)
-        self.at("The square expands")
-        self.play(Create(g.lines), run_time=1.4)
-        full = punnett_grid(show_genotypes=True)
-        self.at("Each box")
-        self.play(LaggedStart(*[FadeIn(x, scale=0.7) for x in full.contents], lag_ratio=0.08), run_time=2.4)
+        grid = SquareDiagram(content=None)
+        types = staging_cells()
+        cards = [cell[1] for cell in types]
+        self.add(types)
+        self.at("place those sex cell types")
+        self.play(moving_cards(self, cards, grid.top, path_func=top_header_path), run_time=1.37)
+        self.at("along both sides")
+        self.play(moving_cards(self, cards, grid.side), run_time=1.78)
+        self.at("the square expands")
+        self.play(LaggedStart(*(GrowFromPoint(tile, grid.centers[0]) for tile in grid.tiles),
+                              lag_ratio=0.12), run_time=2.30)
+        self.at("each box receives")
+        diagonals = [[grid.genes[4 * r + c] for r in range(4) for c in range(4) if r + c == k]
+                     for k in range(7)]
+        self.play(FadeOut(types),
+                  LaggedStart(*(FadeIn(VGroup(*texts)) for texts in diagonals), lag_ratio=0.56),
+                  run_time=2.88)
         self.finish()
 
 
-class S08Read(FilmScene):
+def meeting_example():
+    """Magnified off-grid work area for the RY × ry square."""
+    center = point(-3.92, -0.72)
+    box = RoundedRectangle(width=4.72, height=3.76, corner_radius=0.24,
+                           color=GREEN, stroke_width=3, fill_opacity=0.26).move_to(center)
+    cards = {
+        "R": allele("R", 0.84, 40).move_to(center + point(-1.62, 0.70)),
+        "Y": allele("Y", 0.84, 40).move_to(center + point(-0.57, 0.70)),
+        "r": allele("r", 0.84, 40).move_to(center + point(0.57, 0.70)),
+        "y": allele("y", 0.84, 40).move_to(center + point(1.62, 0.70)),
+    }
+    return center, box, cards
+
+
+class S08Read(SpokenScene):
     def construct(self):
-        row = gamete("rY", [-3.8, 1.1, 0], radius=0.65)
-        col = gamete("Ry", [3.8, 1.1, 0], radius=0.65)
-        box = RoundedRectangle(corner_radius=0.2,width=3.0,height=2.2,color=GRID,stroke_width=4).move_to([0,-0.3,0])
-        self.play(FadeIn(row), FadeIn(col), Create(box), run_time=1.0)
-        self.at("Combine the shape")
-        shape = T("Rr", 50, PURPLE, weight=BOLD).move_to([-0.65,-0.3,0])
-        self.play(row.animate.move_to([-2.4,-0.3,0]), col.animate.move_to([2.4,-0.3,0]), FadeIn(shape), run_time=1.0)
+        grid = SquareDiagram()
+        self.add(grid)
+        center, box, cards = meeting_example()
+        detail_index = 3
+        self.at("read each box")
+        involved = [*grid.side[0], *grid.top[-1]]
+        self.play(grid.tiles[detail_index].animate.set_stroke(YELLOW, width=6).set_fill(YELLOW, 0.32),
+                  *(card[0].animate.set_stroke(YELLOW, width=4) for card in involved), run_time=0.62)
+        self.play(FadeIn(box), run_time=0.65)
+        self.play(FadeIn(VGroup(cards["R"], cards["Y"]), shift=DOWN * 0.12),
+                  FadeIn(VGroup(cards["r"], cards["y"]), shift=DOWN * 0.12), run_time=1.03)
+        self.at("combine the shape")
+        self.play(cards["R"].animate.move_to(center + point(-1.61, -0.62)),
+                  cards["r"].animate.move_to(center + point(-0.57, -0.62)),
+                  run_time=1.28)
         self.at("then the color")
-        colour = T("Yy", 50, PURPLE, weight=BOLD).move_to([0.65,-0.3,0])
-        self.play(FadeIn(colour), run_time=0.6)
-        self.at("The finished genotype")
-        pea = seed("round","yellow",1.3).move_to([0,-2.4,0])
-        self.play(FadeIn(pea, scale=0.7), run_time=0.7)
-        bob(pea, amp=0.07)
+        self.play(cards["Y"].animate.move_to(center + point(0.57, -0.62)),
+                  cards["y"].animate.move_to(center + point(1.61, -0.62)),
+                  run_time=1.62)
+        self.at("the finished genotype")
+        result = M("RrYy", 47, TEXT, weight=BOLD).move_to(center + point(-1.13, -0.15))
+        seed = pea("round", "neutral", 1.81).move_to(center + point(1.21, 0.05))
+        self.play(FadeOut(VGroup(*cards.values())), run_time=0.37)
+        self.play(FadeIn(result), GrowFromCenter(seed), run_time=0.89)
+        self.at("both visible traits")
+        self.play(Transform(seed, pea("round", "yellow", 1.81).move_to(seed)), run_time=1.19)
         self.finish()
 
 
-class S09Group(FilmScene):
+class S09Group(SpokenScene):
     def construct(self):
-        grid = punnett_grid(show_genotypes=True, show_seeds=False)
+        grid = SquareDiagram()
+        target = SquareDiagram(content="both")
         self.add(grid)
-        self.at("group boxes")
-        seed_grid = punnett_grid(show_genotypes=True, show_seeds=True)
-        self.play(Transform(grid.contents, seed_grid.contents), run_time=1.8)
-        self.at("dominant shape")
-        round_marks = VGroup(*[SurroundingRectangle(seed_grid.contents[i], color=PURPLE, buff=0.05)
-                               for i in range(16) if phenotype(cross_genotype(GAMETES[i%4],GAMETES[i//4]))[0]=="round"])
-        self.play(LaggedStart(*[Create(x) for x in round_marks], lag_ratio=0.03), run_time=1.0)
-        self.at("dominant color")
-        self.play(FadeOut(round_marks), run_time=0.4)
-        yellow_marks = VGroup(*[SurroundingRectangle(seed_grid.contents[i], color=CHANCE, buff=0.05)
-                                for i in range(16) if phenotype(cross_genotype(GAMETES[i%4],GAMETES[i//4]))[1]=="yellow"])
-        self.play(LaggedStart(*[Create(x) for x in yellow_marks], lag_ratio=0.03), run_time=1.0)
+        self.at("now group boxes")
+        self.play(LaggedStart(*(gene.animate.move_to(new).set_opacity(0.68)
+                                for gene, new in zip(grid.genes, target.genes)),
+                              lag_ratio=0.04), run_time=1.20)
+        outlines = VGroup(*(pea("round", "neutral", 0.61).move_to(seed) for seed in target.seeds))
+        self.play(LaggedStart(*(GrowFromCenter(seed) for seed in outlines), lag_ratio=0.04),
+                  run_time=1.45)
+        self.at("a dominant shape allele")
+        shape_title = label("Seed shape", point(-3.42, 1.24), 37)
+        shape_examples = VGroup(pea("round", "neutral", 1.44), pea("wrinkled", "neutral", 1.44))
+        shape_examples.arrange(RIGHT, buff=0.56).move_to(point(-3.42, 0.02))
+        wrinkles = [i for i, genes in enumerate(CROSSES) if phenotype(genes)[0] == "wrinkled"]
+        self.play(FadeIn(shape_title), FadeIn(shape_examples[0]),
+                  LaggedStart(*(grid.tiles[i].animate.set_fill(YELLOW, 0.30) for i in range(16)
+                                if i not in wrinkles), lag_ratio=0.10), run_time=1.30)
+        self.play(FadeIn(shape_examples[1]),
+                  LaggedStart(*(Transform(outlines[i], pea("wrinkled", "neutral", 0.61).move_to(outlines[i]))
+                                for i in wrinkles), lag_ratio=0.24), run_time=1.25)
+        self.at("a dominant color allele")
+        color_title = label("Seed color", point(-3.42, 1.24), 37)
+        self.play(swap(shape_title, color_title, run_time=0.69), run_time=0.69)
+        example_targets = (pea("round", "yellow", 1.44), pea("wrinkled", "green", 1.44))
+        self.play(*(Transform(seed, visual.move_to(seed)) for seed, visual in zip(shape_examples, example_targets)),
+                  LaggedStart(*(Transform(seed, new) for seed, new in zip(outlines, target.seeds)),
+                              lag_ratio=0.10),
+                  grid.tiles.animate.set_fill(GRID_FILL, 1),
+                  run_time=2.45)
         self.finish()
 
 
-def phenotype_bins():
-    specs = [("round yellow",9,"9/16","round","yellow"),
-             ("round green",3,"3/16","round","green"),
-             ("wrinkled yellow",3,"3/16","wrinkled","yellow"),
-             ("wrinkled green",1,"1/16","wrinkled","green")]
-    xs = [-4.8,-1.6,1.6,4.8]
-    groups = VGroup()
-    for x,(name,n,frac,sh,col) in zip(xs,specs):
-        frame = RoundedRectangle(corner_radius=0.18,width=2.65,height=4.8,color=GRID,stroke_width=3).move_to([x,0,0])
-        lab = fit_text(name,max_w=2.35,size=28,color=TEXT,max_lines=2).move_to([x,1.85,0])
-        icon = seed(sh,col,0.9).move_to([x,0.55,0])
-        num = M(str(n),46,CHANCE).move_to([x,-0.65,0])
-        f = M(frac,28,TEXT).move_to([x,-1.5,0])
-        groups.add(VGroup(frame,lab,icon,num,f))
-    return groups
+class PhenotypeBins(VGroup):
+    """Four tally trays in the same category order used by the bar charts."""
+
+    def __init__(self):
+        self.frames, self.names, self.fractions, self.seeds = (VGroup() for _ in range(4))
+        for i, (traits, count) in enumerate(zip(PHENOTYPES, COUNTS)):
+            y = 2.11 - 1.35 * i
+            accents = YELLOW if traits[1] == "yellow" else GREEN
+            panel = RoundedRectangle(width=5.22, height=1.20, corner_radius=0.15,
+                                     color=accents, stroke_width=2.5, fill_opacity=0.15)
+            panel.move_to(point(-3.92, y))
+            name = label(" ".join(traits).capitalize(), ORIGIN, 29)
+            name.align_to(panel, LEFT).shift(RIGHT * 0.23).set_y(y + 0.25)
+            fraction = M(f"{count}/16", 29, YELLOW).move_to(point(-2.32, y - 0.24))
+            fraction.align_to(panel, RIGHT).shift(LEFT * 0.23)
+            seeds = VGroup(*(pea(*traits, height=0.29).move_to(point(-6.12 + 0.34 * j, y - 0.25))
+                             for j in range(count)))
+            self.frames.add(panel)
+            self.names.add(name)
+            self.fractions.add(fraction)
+            self.seeds.add(seeds)
+        super().__init__(self.frames, self.names, self.fractions, self.seeds)
 
 
-class S10Ratio(FilmScene):
+def ratio_label():
+    ratio = " : ".join(str(n) for n in COUNTS)
+    return M(f"{ratio} of {len(CROSSES)}", 33, YELLOW, weight=BOLD).move_to(point(-3.96, -3.00))
+
+
+class S10Ratio(SpokenScene):
     def construct(self):
-        specs = [("round", "yellow"), ("round", "green"),
-                 ("wrinkled", "yellow"), ("wrinkled", "green")]
-        xs = [-4.8, -1.6, 1.6, 4.8]
-        grid = punnett_grid(show_genotypes=False, show_seeds=True)
+        grid = SquareDiagram(content="both")
+        bins = PhenotypeBins()
         self.add(grid)
-
-        # Group the 16 grid cells into the 4 phenotype bins
-        bin_indices = [[] for _ in specs]
-        for j, row in enumerate(GAMETES):
-            for i, col in enumerate(GAMETES):
-                ph = phenotype(cross_genotype(col, row))
-                bin_indices[specs.index(ph)].append(j * 4 + i)
-        counts = [len(idxs) for idxs in bin_indices]
-        total = sum(counts)
-
-        frames, labels, bin_seeds, nums, fracs = VGroup(), VGroup(), [], VGroup(), VGroup()
-        seed_anims = []
-        for b, (x, (sh, col), idxs) in enumerate(zip(xs, specs, bin_indices)):
-            n = len(idxs)
-            frame = RoundedRectangle(corner_radius=0.18, width=2.65, height=4.4,
-                                     color=GRID, stroke_width=3).move_to([x, 0.25, 0])
-            lab = fit_text(f"{sh} {col}", max_w=2.35, size=28, color=TEXT,
-                           max_lines=2).move_to([x, 2.0, 0])
-            frames.add(frame)
-            labels.add(lab)
-            nums.add(M(str(n), 46, CHANCE).move_to([x, -0.35, 0]))
-            fracs.add(M(f"{n}/{total}", 28, TEXT).move_to([x, -1.25, 0]))
-
-            group_seeds = VGroup()
-            for k, cell_idx in enumerate(idxs):
-                if n == 9:
-                    r, c = divmod(k, 3)
-                    pos = [x + (c - 1) * 0.52, 0.8 + (1 - r) * 0.46, 0]
-                    h = 0.36
-                elif n == 3:
-                    pos = [x + (k - 1) * 0.65, 0.8, 0]
-                    h = 0.48
-                else:
-                    pos = [x, 0.8, 0]
-                    h = 0.78
-                target_seed = seed(sh, col, h).move_to(pos)
-                src_seed = grid.contents[cell_idx]
-                seed_anims.append(Transform(src_seed, target_seed))
-                group_seeds.add(src_seed)
-            bin_seeds.append(group_seeds)
-
-        # Beat 0: Boxes flow from the grid into the four labeled bins (no numerals yet)
-        self.play(FadeOut(grid.lines), FadeOut(grid.top), FadeOut(grid.side),
-                  FadeIn(frames), FadeIn(labels), *seed_anims, run_time=0.85)
-        for b, gs in enumerate(bin_seeds):
-            for k, s in enumerate(gs):
-                bob(s, amp=0.04, seed=b * 4 + k)
-
-        # Pre-lay out the ratio so pieces land in exact alignment
-        r_nums = [M(str(n), 42, CHANCE) for n in counts]
-        r_colons = [M(":", 42, TEXT) for _ in range(3)]
-        ratio_base = VGroup(r_nums[0], r_colons[0], r_nums[1], r_colons[1],
-                            r_nums[2], r_colons[2], r_nums[3]).arrange(RIGHT, buff=0.18).move_to([0, -2.55, 0])
-        of_total = M(f"of {total}", 42, TEXT)
-        full_preview = VGroup(ratio_base.copy(), of_total).arrange(RIGHT, buff=0.28).move_to([0, -2.55, 0])
-        target_shift = full_preview[0].get_center() - ratio_base.get_center()
-
-        # Reveal each bin count, highlight its bin, and build the ratio as each count is spoken
-        cues = ["9 round yellow", "3 round green", "3 wrinkled yellow", "1 wrinkled green"]
-        for b, phrase in enumerate(cues):
-            self.at(phrase, lead=0.05)
-            anims = [frames[b].animate.set_stroke(CHANCE, 5), FadeIn(nums[b], scale=1.15)]
-            if b > 0:
-                anims.append(frames[b - 1].animate.set_stroke(GRID, 3))
-            if b == 0:
-                anims.append(FadeIn(r_nums[0], shift=UP * 0.1))
-            else:
-                anims.extend([FadeIn(r_colons[b - 1]), FadeIn(r_nums[b], shift=UP * 0.1)])
-            self.play(*anims, run_time=0.5)
-
-        self.at("That is", lead=0.1)
-        self.play(frames[3].animate.set_stroke(GRID, 3), run_time=0.3)
-
-        # Re-highlight each bin in time with "9 to 3 to 3 to 1"
-        repeat_cues = ["9 to", "3 to 3", "3 to 1", "1 out"]
-        for b, phrase in enumerate(repeat_cues):
-            self.at(phrase, lead=0.05)
-            anims = [frames[b].animate.set_stroke(CHANCE, 5)]
-            if b > 0:
-                anims.append(frames[b - 1].animate.set_stroke(GRID, 3))
-            self.play(*anims, run_time=0.28)
-
-        # "out of 16": shift ratio left before fading in "of 16" so they never collide, and reveal fractions
-        self.at("16", lead=0.05)
-        self.play(frames[3].animate.set_stroke(GRID, 3),
-                  Succession(ratio_base.animate(run_time=0.22).shift(target_shift),
-                             FadeIn(of_total, shift=UP * 0.08, run_time=0.33)),
-                  LaggedStart(*[FadeIn(f, shift=UP * 0.1) for f in fracs], lag_ratio=0.08, run_time=0.55))
-        self.wait(2.1)
+        self.at("count the boxes")
+        self.play(FadeIn(bins.frames), FadeIn(bins.names), FadeOut(grid.genes), run_time=0.65)
+        for i, cue in enumerate(("9 round yellow", "3 round green", "3 wrinkled yellow", "1 wrinkled green")):
+            self.at(cue)
+            visual = [grid.seeds[j] for j in GROUPS[i]]
+            self.play(LaggedStart(*(ReplacementTransform(old, new, path_arc=0.12)
+                                    for old, new in zip(visual, bins.seeds[i])),
+                                  lag_ratio=0.14),
+                      FadeIn(bins.fractions[i]), run_time=0.95 if i < 3 else 0.85)
+        self.at("that is 9")
+        self.play(grid.tiles.animate.set_fill(GRID_FILL, 0.82),
+                  FadeIn(ratio_label(), shift=UP * 0.16), run_time=1.48)
         self.finish()
 
 
-class S10Rare(FilmScene):
+class S10Rare(SpokenScene):
     def construct(self):
-        g = punnett_grid(show_genotypes=True, show_seeds=True, opacity=0.28)
-        self.add(g)
-        idx = 15
-        rare = g.contents[idx]
-        rare.set_opacity(1)
-        highlight = SurroundingRectangle(rare, color=CHANCE, buff=0.08, stroke_width=5)
-        self.play(Create(highlight), run_time=0.8)
+        grid = SquareDiagram(content=None, tile_opacity=0.82)
+        bins, ratio = PhenotypeBins(), ratio_label()
+        self.add(grid, bins, ratio)
+        rare_index = GROUPS[-1][0]
+        self.at("the smallest group")
+        ordinary = VGroup(*(group[i] for group in (bins.names, bins.fractions, bins.seeds)
+                            for i in range(3)))
+        self.play(ordinary.animate.set_opacity(0.26), FadeOut(ratio),
+                  *(panel.animate.set_fill(opacity=0.06).set_stroke(opacity=0.29)
+                    for panel in bins.frames[:3]),
+                  bins.frames[-1].animate.set_stroke(YELLOW, width=4).set_fill(GREEN, 0.34),
+                  run_time=1.05)
+        rr_yy = grid.genes[rare_index]
         self.at("recessive alleles")
-        label = T("rryy", 38, WHITE, weight=BOLD).move_to([4.5,1.9,0])
-        arrow = Arrow(label.get_left(), highlight.get_right(), buff=0.15,color=CHANCE)
-        self.play(FadeIn(label), GrowArrow(arrow), run_time=0.8)
-        self.at("That combination")
-        traces = VGroup(Dot(g.top[3].get_center(), radius=0.14, color=CHANCE),
-                        Dot(g.side[3].get_center(), radius=0.14, color=CHANCE))
-        self.add(traces)
-        context_cells = VGroup(*[c for i,c in enumerate(g.contents) if i != idx])
-        self.play(traces[0].animate.move_to(rare.get_center()),
-                  traces[1].animate.move_to(rare.get_center()),
-                  g.lines.animate.set_opacity(0.10),
-                  context_cells.animate.set_opacity(0.10),
-                  g.top.animate.set_opacity(0.10), g.side.animate.set_opacity(0.10),
-                  run_time=2.1, rate_func=linear)
+        self.play(FadeIn(rr_yy, scale=0.80), run_time=0.65)
+        row_cards, col_cards = grid.side[-1], grid.top[-1]
+        row_y = grid.centers[rare_index][1]
+        col_x = grid.centers[rare_index][0]
+        row_trace = VGroup(*(grid.tiles[i] for i in range(12, 15)))
+        column_trace = VGroup(*(grid.tiles[i] for i in (3, 7, 11)))
+        self.at("that combination occupies")
+        self.play(*(card[0].animate.set_stroke(YELLOW, width=4)
+                    for card in [*row_cards, *col_cards]), run_time=0.58)
+        self.play(LaggedStart(*(box.animate.set_fill("#6C5E2E", 1)
+                                for box in [*row_trace, *column_trace]), lag_ratio=0.24),
+                  run_time=1.85)
         self.at("bottom corner")
-        self.play(g.top[3].animate.set_color(CHANCE).set_opacity(1).scale(1.25),
-                  g.side[3].animate.set_color(CHANCE).set_opacity(1).scale(1.25), run_time=0.8)
-        pulse(highlight, base=5, amp=2, speed=2)
+        corner = grid.tiles[rare_index]
+        marker = pea("wrinkled", "green", 0.64).move_to(point(col_x, row_y + 0.23))
+        self.play(rr_yy.animate.shift(DOWN * 0.33),
+                  corner.animate.set_stroke(YELLOW, width=6).set_fill(GREEN, 0.46),
+                  run_time=0.67)
+        self.play(GrowFromCenter(marker), run_time=0.88)
         self.finish()
 
 
-class S11Samples(FilmScene):
+SAMPLE_SIZE = int(OBSERVED.sum())
+DRAWS = np.random.default_rng(34).choice(len(PHENOTYPES), size=SAMPLE_SIZE, p=CHANCES)
+CUMULATIVE = np.vstack([np.zeros(4, dtype=int), np.cumsum(np.eye(4, dtype=int)[DRAWS], axis=0)])
+
+
+class OutcomeChart(VGroup):
+    """Horizontal bars on a shared 0–100% scale with separate end readouts."""
+
+    def __init__(self):
+        self.x = -2.12
+        self.track_width = 6.88
+        self.ys = (2.05, 0.63, -0.79, -2.21)
+        self.colors = [YELLOW if color == "yellow" else GREEN for _, color in PHENOTYPES]
+        self.tracks, self.markers, types = VGroup(), VGroup(), VGroup()
+        for y, traits, chance, color in zip(self.ys, PHENOTYPES, CHANCES, self.colors):
+            icon = pea(*traits, height=0.72).move_to(point(-6.03, y))
+            name = label("\n".join(traits).capitalize(), point(-4.41, y), 31)
+            name.align_to(icon.get_right() + RIGHT * 0.24, LEFT)
+            track = RoundedRectangle(width=self.track_width, height=0.76, corner_radius=0.11,
+                                     color=PALE_BLUE, stroke_width=1.5, fill_opacity=0.10)
+            track.move_to(point(self.x + self.track_width / 2, y))
+            x = self.bar_x(chance)
+            marker = DashedLine(point(x, y - 0.53), point(x, y + 0.53), color=WHITE,
+                                stroke_width=3, dash_length=0.08, dashed_ratio=0.62)
+            types.add(VGroup(icon, name))
+            self.tracks.add(track)
+            self.markers.add(marker)
+        super().__init__(self.tracks, types)
+
+    def bar_x(self, fraction):
+        return self.x + 0.10 + float(fraction) * (self.track_width - 0.20)
+
+    def bar(self, row, share):
+        left = self.x + 0.10
+        width = max(0.001, self.bar_x(share) - left)
+        return Rectangle(width=width, height=0.58, color=self.colors[row], stroke_width=0,
+                         fill_opacity=0.73 if share > 0 else 0).move_to(point(left + width / 2, self.ys[row]))
+
+    def readout(self, row, count, color=TEXT):
+        return M(str(count), 34, color, weight=BOLD).move_to(point(5.63, self.ys[row]))
+
+    def filled(self, counts):
+        total = max(1, sum(counts))
+        return VGroup(*(self.bar(i, count / total) for i, count in enumerate(counts)))
+
+    def expected_key(self):
+        dash = DashedLine(LEFT * 0.32, RIGHT * 0.32, color=WHITE,
+                          stroke_width=3, dash_length=0.12)
+        return VGroup(dash, T("Predicted share", 28, TEXT)).arrange(RIGHT, buff=0.18).move_to(point(3.55, -3.16))
+
+
+class S11Samples(SpokenScene):
     def construct(self):
-        probs = np.array([9,3,3,1],dtype=float)/16
-        labels = ["round yellow","round green","wrinkled yellow","wrinkled green"]
-        base_x = [-4.5,-1.5,1.5,4.5]
-        axes = VGroup(Line([-5.8,-1.95,0],[5.8,-1.95,0],color=GREY),
-                      Line([-5.8,-1.95,0],[-5.8,2.6,0],color=GREY))
-        self.play(Create(axes), run_time=0.6)
-        bars = VGroup(*[Rectangle(width=1.5,height=0.15,color=GRID,fill_color=GRID,fill_opacity=0.7).move_to([x,-1.87,0]) for x in base_x])
-        labs = VGroup(*[fit_text(s,2.7,24,TEAL,max_lines=1).move_to([x,-2.55,0]) for x,s in zip(base_x,labels)])
-        self.play(FadeIn(bars), FadeIn(labs), run_time=0.7)
-        self.at("Random offspring")
-        small = np.array([6,2,5,3])/16
-        self.play(*[bars[i].animate.stretch_to_fit_height(4.6*small[i]).move_to([base_x[i],-1.95+2.3*small[i],0]) for i in range(4)], run_time=1.6)
-        self.at("Larger samples")
-        expected = VGroup(*[DashedLine([x-0.9,-1.95+4.6*p,0],[x+0.9,-1.95+4.6*p,0],color=CHANCE) for x,p in zip(base_x,probs)])
-        self.play(FadeIn(expected), *[bars[i].animate.stretch_to_fit_height(4.6*probs[i]).move_to([base_x[i],-1.95+2.3*probs[i],0]) for i in range(4)], run_time=2.4)
-        computed = T("computed sampling", 24, TEAL).move_to([4.9, 3.25, 0])
-        self.add(computed)
+        chart = OutcomeChart()
+        sample = ValueTracker(0)
+        def sampled_bar(row):
+            n = round(sample.get_value())
+            return chart.bar(row, CUMULATIVE[n, row] / max(1, n))
+
+        bars = VGroup(*(always_redraw(lambda i=i: sampled_bar(i)) for i in range(4)))
+        numbers = VGroup(*(always_redraw(
+            lambda i=i: chart.readout(i, CUMULATIVE[round(sample.get_value()), i]))
+                           for i in range(4)))
+        total = counter("{:.0f} seeds", sample, at=point(-3.75, 3.13), size=32, color=PALE_BLUE)
+        self.add(chart)
+        self.at("the ratio describes")
+        self.play(LaggedStart(*(Create(mark) for mark in chart.markers), lag_ratio=0.36),
+                  FadeIn(chart.expected_key()), run_time=1.82)
+        self.play(FadeIn(scope_tag("Computed sample", size=28, color=PALE_BLUE).move_to(point(-4.9, -3.16))),
+                  run_time=0.70)
+        self.at("not a promised batch")
+        self.add(bars, numbers, total)
+        self.bring_to_front(chart.markers)
+        self.play(sample.animate.set_value(3), run_time=1.85, rate_func=linear)
+        self.at("random offspring")
+        self.play(sample.animate.set_value(9), run_time=2.87, rate_func=linear)
+        self.at("larger samples")
+        self.play(sample.animate.set_value(SAMPLE_SIZE), run_time=3.70,
+                  rate_func=lambda alpha: (30 ** alpha - 1) / 29)
         self.finish()
 
 
-class S12Mendel(FilmScene):
+class S12Mendel(SpokenScene):
     def construct(self):
-        obs, exp = [315,108,101,32], [313,104,104,35]
-        names = ["round yellow","round green","wrinkled yellow","wrinkled green"]
-        L = Ledger([(n,str(o),c) for n,o,c in zip(names,obs,[CHANCE,GREEN,PURPLE,WHITE])],
-                   top_left=(-5.7,2.25),title="Mendel's observed pea counts",key_w=3.4,width=8.2,row_h=0.8,size=28)
-        self.play(FadeIn(L), run_time=0.6)
-        for i in range(4): self.play(L.reveal(i),run_time=0.35)
-        self.at("not exactly")
-        expected = VGroup(*[M(f"expected  {n}",27,TEAL).move_to([4.35,1.35-i*0.8,0]) for i,n in enumerate(exp)])
-        self.play(LaggedStart(*[FadeIn(x,shift=LEFT*0.15) for x in expected],lag_ratio=0.12),run_time=1.2)
-        self.at("repeated chance")
-        marks = VGroup(*[Line([2.65,1.35-i*0.8,0],[2.9,1.35-i*0.8,0],color=CHANCE,stroke_width=5) for i in range(4)])
-        self.play(LaggedStart(*[Create(x) for x in marks],lag_ratio=0.12),run_time=0.8)
+        chart = OutcomeChart()
+        simulated = CUMULATIVE[-1]
+        bars = chart.filled(simulated)
+        numbers = VGroup(*(chart.readout(i, n) for i, n in enumerate(simulated)))
+        title = M(f"{SAMPLE_SIZE} seeds", 32, PALE_BLUE).move_to(point(-3.75, 3.13))
+        sample_tag = scope_tag("Computed sample", size=28, color=PALE_BLUE).move_to(point(-4.9, -3.16))
+        self.add(chart, bars, chart.markers, numbers, title, sample_tag, chart.expected_key())
+        self.at("mendel's pea counts")
+        self.play(FadeOut(sample_tag), swap(title, label("Mendel’s pea counts", point(-3.75, 3.13))),
+                  FadeOut(numbers), run_time=0.73)
+        self.play(Transform(bars, chart.filled(OBSERVED)),
+                  LaggedStart(*(FadeIn(chart.readout(i, n)) for i, n in enumerate(OBSERVED)),
+                              lag_ratio=0.38), run_time=1.90)
+        self.at("but not exactly")
+        expected = VGroup(*(M(str(n), 28, YELLOW).move_to(point(chart.bar_x(p), y - 0.68))
+                            for n, p, y in zip(EXPECTED, CHANCES, chart.ys)))
+        self.play(LaggedStart(*(FadeIn(n) for n in expected), lag_ratio=0.37), run_time=2.00)
+        self.at("that is what")
+        comparisons = VGroup(*(chart.bar(i, share).stretch_to_fit_height(0.24)
+                               .shift(DOWN * 0.17).set_fill(PALE_BLUE, 0.68)
+                               for i, share in enumerate(CHANCES)))
+        prediction_fill = Rectangle(width=0.32, height=0.19, stroke_width=0,
+                                    fill_color=PALE_BLUE, fill_opacity=0.68)
+        prediction_legend = VGroup(prediction_fill, T("Predicted", 28, TEXT))
+        prediction_legend.arrange(RIGHT, buff=0.19).move_to(point(-4.80, -3.16))
+        self.bring_to_front(chart.markers)
+        self.play(LaggedStart(*(
+            AnimationGroup(bar.animate.stretch_to_fit_height(0.24).shift(UP * 0.17),
+                           GrowFromEdge(predicted, LEFT))
+            for bar, predicted in zip(bars, comparisons)
+        ), lag_ratio=0.38, run_time=2.15), FadeIn(prediction_legend, run_time=0.52))
         self.finish()
 
 
-class S13Scope(FilmScene):
+class S13Scope(SpokenScene):
     def construct(self):
-        g = punnett_grid(show_genotypes=False, show_seeds=True).scale(0.72).move_to([-2.5,-0.1,0])
-        g.remove(g.top, g.side)
-        boundary = SurroundingRectangle(g,color=GRID,buff=0.28,stroke_width=4)
-        tag = T("this model",30,GRID,weight=BOLD).next_to(boundary,UP,buff=0.12)
-        self.play(FadeIn(g),Create(boundary),FadeIn(tag),run_time=1.0)
-        conditions = VGroup(chip("independent assortment",PURPLE,26),chip("complete dominance",PURPLE,26)).arrange(DOWN,buff=0.25).move_to([3.85,1.6,0])
-        self.play(FadeIn(conditions),run_time=0.8)
-        self.at("Linked genes")
-        linked = VGroup(allele("R",0.55),Line(ORIGIN,RIGHT*0.7,color=TEAL,stroke_width=6),allele("Y",0.55)).arrange(RIGHT,buff=0.1).move_to([3.8,-0.2,0])
-        other = T("linked: travel together",27,TEAL).next_to(linked,DOWN,buff=0.18)
-        self.play(FadeIn(linked),FadeIn(other),run_time=0.8)
-        self.at("Other allele")
-        mid = seed("round","green",0.9).move_to([3.8,-2.15,0]); mid[0].set_fill(CHANCE,0.45)
-        midlab = T("other relationships",27,TEAL).next_to(mid,DOWN,buff=0.12)
-        self.play(FadeIn(mid),FadeIn(midlab),run_time=0.7)
-        bob(mid,amp=0.05)
+        grid = SquareDiagram(content="seeds")
+        self.add(grid)
+        frame = SurroundingRectangle(grid, buff=0.20, corner_radius=0.18, color=GREEN, stroke_width=3)
+        model = label("This model", point(3.10, 3.52), 29)
+        independent = label("Independent assortment", point(-4.04, 1.94), 29)
+        dominance = label("Complete dominance", point(-3.84, 1.37), 29)
+        self.at("this pattern needs")
+        self.play(Create(frame), FadeIn(model), run_time=1.0)
+        self.at("independent assortment")
+        self.play(FadeIn(independent, shift=UP * 0.13), run_time=1.14)
+        self.at("complete dominance")
+        self.play(FadeIn(dominance, shift=UP * 0.13), run_time=1.16)
+        self.at("linked genes")
+        other = label("Other cases", point(-3.84, 2.72), 37)
+        self.play(FadeOut(VGroup(independent, dominance)), FadeIn(other), run_time=0.66)
+        chrom = RoundedRectangle(width=2.65, height=0.43, corner_radius=0.18, color=PALE_BLUE,
+                                 stroke_width=2.5, fill_opacity=0.30).move_to(point(-4.59, 0.91))
+        linked = allele_row("RY", chrom.get_center() + UP * 0.57, size=0.68, gap=0.18)
+        connector = VGroup(*(Line(
+            point(card.get_x(), chrom.get_top()[1] + 0.02),
+            point(card.get_x(), card.get_bottom()[1] - 0.03), color=PALE_BLUE, stroke_width=3)
+                             for card in linked))
+        chromosome = VGroup(chrom, linked, connector)
+        self.play(FadeIn(chromosome), run_time=1.05)
+        self.at("can depart from it")
+        self.play(chromosome.animate.shift(RIGHT * 1.33), run_time=1.42)
+        self.play(FadeIn(label("Linked genes", point(-3.26, 0.20), 29)), run_time=0.47)
+        self.at("other allele relationships")
+        mid = pea("round", "neutral", 1.44).move_to(point(-3.83, -1.39))
+        self.play(GrowFromCenter(mid), run_time=0.75)
+        self.play(Transform(mid, pea("round", "intermediate", 1.44).move_to(mid)),
+                  FadeIn(label("Intermediate trait", point(-3.83, -2.62), 29)),
+                  run_time=1.66)
         self.finish()
 
 
-class S14Rule(FilmScene):
+def count_tiles(tiles, tracker):
+    """Light the boxes in the same order as the running count."""
+    start, lit = ManimColor(GRID_FILL), ManimColor(GRID_LIT)
+
+    def update(board, alpha):
+        count = len(board) * alpha
+        tracker.set_value(count)
+        for i, tile in enumerate(board):
+            progress = float(np.clip(count - i, 0, 1))
+            tile.set_fill(interpolate_color(start, lit, progress), opacity=1)
+
+    return UpdateFromAlphaFunc(tiles, update)
+
+
+class S14Rule(SpokenScene):
     def construct(self):
-        two = mini_grid(2,center=[-3.4,0.65,0],size=3.2)
-        four = mini_grid(4,center=[3.1,0.65,0],size=4.2)
-        h1 = T("one gene",32,TEAL,weight=BOLD).next_to(two,UP,buff=0.22)
-        h2 = T("two genes",32,TEAL,weight=BOLD).next_to(four,UP,buff=0.22)
-        self.play(Create(two),FadeIn(h1),Create(four),FadeIn(h2),run_time=1.5)
-        steps = VGroup(chip("separate",PURPLE,28),chip("combine",CHANCE,28),chip("organize",GRID,28)).arrange(RIGHT,buff=0.5).move_to([0,-2.95,0])
-        arrows = VGroup(Arrow(steps[0].get_right(),steps[1].get_left(),buff=0.08,color=GREY),Arrow(steps[1].get_right(),steps[2].get_left(),buff=0.08,color=GREY))
-        self.at("Alleles separate")
-        self.play(FadeIn(steps[0]),run_time=0.5)
+        left = SquareDiagram(("P", "p"), center=(-3.36, 0.43), cell=1.67)
+        right = SquareDiagram(center=(3.13, 0.43), cell=0.93, content=None)
+        # The recapped two-gene square has the same outcomes, compacted to
+        # leave space for the one-gene square and the shared sequence below.
+        compact = VGroup(right.tiles)
+        seeds = VGroup(*(pea(*phenotype(g), height=0.50).move_to(p)
+                        for g, p in zip(CROSSES, right.centers)))
+        compact.add(seeds)
+        full = SquareDiagram(content="seeds")
+        self.add(full)
+        self.at("one gene or two")
+        self.play(FadeOut(VGroup(full.top, full.side)), run_time=0.44)
+        self.play(Transform(full.tiles, compact[0]), Transform(full.seeds, compact[1]),
+                  FadeIn(left), run_time=1.75)
+        labels = VGroup(label("One gene", point(-3.36, 3.26), 35),
+                        label("Two genes", point(3.13, 3.26), 35))
+        self.play(FadeIn(labels), run_time=0.66)
+        steps = VGroup(*(chip(word, color, size=31, fill_opacity=0.21)
+                         for word, color in zip(("Separate", "Combine", "Organize"),
+                                                (PURPLE, YELLOW, GREEN))))
+        steps.arrange(RIGHT, buff=0.71).move_to(point(0, -2.91))
+        arrows = [Arrow(a.get_right(), b.get_left(), buff=0.10, color=PALE_BLUE,
+                        stroke_width=3, max_tip_length_to_length_ratio=0.31)
+                  for a, b in zip(steps[:-1], steps[1:])]
+        self.at("alleles separate")
+        self.play(FadeIn(steps[0]), left.top.animate.shift(UP * 0.10),
+                  left.side.animate.shift(LEFT * 0.13), run_time=0.79)
         self.at("sex cells combine")
-        self.play(GrowArrow(arrows[0]),FadeIn(steps[1]),run_time=0.6)
-        self.at("square organizes")
-        self.play(GrowArrow(arrows[1]),FadeIn(steps[2]),run_time=0.6)
-        self.at("Two independent genes")
-        counts = VGroup(M("2 types → 4 chances",28,TEXT).move_to([-3.4,-1.9,0]),
-                        M("4 types → 16 chances",28,CHANCE).move_to([3.1,-1.9,0]))
-        self.play(FadeIn(counts),run_time=0.8)
-        pulse(four,base=3,amp=1,speed=2)
+        self.play(GrowArrow(arrows[0]), FadeIn(steps[1]),
+                  left.tiles.animate.set_fill(GRID_LIT, 1), run_time=0.88)
+        self.at("the square organizes")
+        self.play(GrowArrow(arrows[1]), FadeIn(steps[2]),
+                  full.tiles.animate.set_fill(GRID_LIT, 1), run_time=1.35)
+        self.at("two independent genes")
+        one_type_count, two_type_count = ValueTracker(0), ValueTracker(0)
+        one_chances, two_chances = ValueTracker(0), ValueTracker(0)
+        type_counts = VGroup(counter("{:.0f} types", one_type_count, point(-4.53, -1.91), 30, PALE_BLUE),
+                             counter("{:.0f} types", two_type_count, point(1.82, -1.91), 30, PALE_BLUE))
+        chance_counts = VGroup(counter("{:.0f} chances", one_chances, point(-2.02, -1.91), 30, YELLOW),
+                               counter("{:.0f} chances", two_chances, point(4.48, -1.91), 30, YELLOW))
+        right_types = VGroup(*(M(g, 28, PALE_BLUE, weight=BOLD).move_to(point(pos[0], 2.65))
+                               for g, pos in zip(GAMETES, right.centers[:4])))
+        self.play(LaggedStart(*(FadeIn(g, shift=DOWN * 0.12) for g in right_types),
+                              lag_ratio=0.42),
+                  left.tiles.animate.set_fill(GRID_FILL, 1), full.tiles.animate.set_fill(GRID_FILL, 1),
+                  run_time=1.0)
+        self.add(type_counts)
+        self.play(one_type_count.animate.set_value(2), two_type_count.animate.set_value(len(GAMETES)),
+                  run_time=1.0, rate_func=linear)
+        self.at("four sex cell types")
+        self.at("16 equal chances", lead=1.10)
+        self.add(chance_counts)
+        self.play(count_tiles(left.tiles, one_chances), count_tiles(full.tiles, two_chances),
+                  run_time=0.90, rate_func=linear)
         self.finish()
 
 

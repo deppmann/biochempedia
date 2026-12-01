@@ -1,12 +1,13 @@
-"""The Alive or Not? parent guide, staged on a single illustrated tabletop."""
+"""Alive or Not? A parent-led sort on an illustrated kitchen table."""
 import os
 
 from bp_parts import *
 from bp_style import EndCard
 
-WOOD = "#523126"
-GRAIN = "#634032"
-PAPER = "#F0D8AB"
+# Color map: green for living, rust for once alive, blue for nonliving,
+# cream for the question and the bean, red for the toy car and safety marks.
+WOOD = "#43251B"
+GRAIN = "#533025"
 CREAM = "#FFDF9C"
 RUST = "#D99560"
 LEAF = "#BA7849"
@@ -14,14 +15,12 @@ DEEP = "#25202A"
 LIVING = "#265C53"
 FORMER = "#794928"
 NONLIVING = "#344A65"
-CAR_AT = [-3.55, -0.30, 0]
-BEAN_AT = [3.55, -0.25, 0]
-LEAF_AT = [0, 0.2, 0]
-BASKET_AT = [-2.65, -0.15, 0]
-ROCK_AT = [-3.85, -1.0, 0]
-LIST_AT = [3.1, 0, 0]
-PREDICT = "Living or Nonliving?"
 
+CAR_AT = np.array([-3.22, -.36, 0])
+BEAN_AT = np.array([3.22, -.36, 0])
+LEAF_AT = np.array([0, -.55, 0])
+BASKET_AT = np.array([-2.65, -.15, 0])
+LIST_AT = np.array([3.22, -.04, 0])
 
 def p(x, y):
     return np.array([x, y, 0.])
@@ -69,12 +68,12 @@ def table():
     return VGroup(top, grain).set_z_index(-10)
 
 
-def mat(label, color, center, width=5.85, height=5.0):
+def mat(label, color, center, width=5.85, height=4.95):
     edge = {LIVING: GREEN, FORMER: RUST, NONLIVING: BLUE}[color]
     rim = oval(width, height, color, edge).move_to(center)
     inset = Ellipse(width=width - .27, height=height - .27, color=edge,
                     stroke_width=1.3, stroke_opacity=.55).move_to(center)
-    name = T(label, 35, TEXT, weight=BOLD).move_to(center + UP * (height / 2 - (1.34 if width < 4 else .86)))
+    name = T(label, 35, TEXT, weight=BOLD).move_to(center + UP * (height / 2 - (1.23 if width < 4 else .87)))
     return VGroup(rim, inset, name)
 
 
@@ -266,318 +265,6 @@ def clue_icons():
     return [sprout().set_height(.52), droplet().set_height(.47), reaction, more]
 
 
-def checklist():
-    panel = block(5.44, 5.18, "#25383D", "#8CAEA1").move_to(LIST_AT)
-    header = T("Four clues", 38, TEXT, weight=BOLD).move_to(LIST_AT + UP * 1.93)
-    keys = ("Grows", "Water air food", "Reacts", "Makes more")
-    ledger = Ledger([(key, "", TEXT) for key in keys], top_left=(1.76, 1.03),
-                    row_h=.94, key_w=3.25, width=4.12, size=33)
-    for index, (row, icon) in enumerate(zip(ledger.rows, clue_icons())):
-        row.add(icon.move_to(p(1.16, 1.03 - .94 * index)))
-    return VGroup(panel, header), ledger
-
-
-def gumdrop_packet():
-    packet = block(1.40, 1.87, "#31574A", GREEN)
-    front = leaf("#588C57", GREEN).set_height(.53).move_to(p(0, -.31))
-    return VGroup(packet, T("Seeds", 30, TEXT).move_to(p(0, .59)), front)
-
-
-def hook_world():
-    return (mats(), picture(car, 1.85, CAR_AT), picture(bean, 2.18, BEAN_AT),
-            T("?", 72, CREAM, weight=BOLD).move_to(p(0, 1.66)))
-
-
-class S01Hook(SpokenScene, TitleCard):
-    TITLE = "Alive or Not? — Parent Guide"
-    LESSON = "Alive or Not?"
-
-    def construct(self):
-        sorting, toy, seed, question = hook_world()
-        toy.shift(LEFT * 1.34)
-        seed.shift(RIGHT * 1.12)
-        self.add(table(), sorting, toy, seed)
-        self.at("toy car moves", lead=.5)
-        self.play(toy.animate.move_to(CAR_AT), run_time=1.75)
-        self.at("a dry bean", lead=.4)
-        self.play(MoveAlongPath(seed, ArcBetweenPoints(seed.get_center(), BEAN_AT,
-                                                      angle=.80)), run_time=1.25)
-        self.at("which one")
-        self.play(FadeIn(question, scale=.83), run_time=.48)
-        bob(question, amp=.16, speed=2.0)
-        self.at("use this")
-        self.play(toy.animate.shift(RIGHT * .31), run_time=1.8, rate_func=there_and_back)
-        self.at("they make a rule")
-        self.play(toy.animate.shift(LEFT * .26), run_time=1.8, rate_func=there_and_back)
-        self.finish()
-
-
-class S02Title(TitleCard):
-    TITLE = S01Hook.TITLE
-    LESSON = S01Hook.LESSON
-
-    def construct(self):
-        sorting, toy, seed, _ = hook_world()
-        world = VGroup(sorting, toy, seed)
-        title = boxed_label(self.TITLE, CREAM, size=52, pad=.29).move_to(p(0, 2.85))
-        title.box.set_fill(DEEP, 1)
-        self.add(table(), world)
-        self.play(world.animate.shift(DOWN * .46), FadeIn(title, shift=DOWN * .19),
-                  run_time=.83)
-        self.play(toy.animate.shift(RIGHT * .15), seed.animate.shift(UP * .09),
-                  run_time=1.08, rate_func=there_and_back)
-
-
-class S03Gather(SpokenScene):
-    def construct(self):
-        container = basket()
-        objects = supplies()
-        self.add(table())
-        self.at("fill a basket")
-        self.play(FadeIn(container, shift=RIGHT * .68), run_time=1.0)
-        cues = ("houseplant", "apple", "dry leaf", "stick", "shell", "rock", "spoon", "toy car")
-        for index, phrase in enumerate(cues):
-            self.at(phrase, lead=.22)
-            self.play(FadeIn(objects[index], shift=LEFT * .66), run_time=.42)
-        notes = pad(p(3.45, -.55))
-        pen = picture(pencil, 1.70, p(5.93, -.36))
-        self.at("set out paper")
-        self.play(FadeIn(notes, shift=LEFT * .8), run_time=.48)
-        self.at("pencil")
-        self.play(FadeIn(pen, shift=LEFT * .5), run_time=.55)
-        self.play(pen.animate.rotate(.24), run_time=.75, rate_func=there_and_back)
-        self.at("large dry kitchen beans", lead=.72)
-        for index, item in enumerate(objects[8:]):
-            seed = picture(bean, .91, p(.92 + .64 * index, -.91 - .71 * index))
-            self.play(FadeIn(seed, shift=LEFT * .48), run_time=.34)
-            self.play(Transform(seed, item), run_time=.61)
-        packet = gumdrop_packet().move_to(p(3.45, 2.15))
-        crossed = mark(False).scale(1.65).move_to(packet.get_center())
-        self.at("skip garden shop")
-        self.play(FadeIn(packet, shift=LEFT * .3), run_time=.45)
-        self.play(Create(crossed), run_time=.37)
-        self.wait(.46)
-        self.play(FadeOut(packet), FadeOut(crossed), run_time=.36)
-        self.finish()
-
-
-class S04FirstGuess(SpokenScene):
-    def construct(self):
-        container, items = basket(), supplies()
-        sorting = mats()
-        toy = picture(car, 1.70, p(-4.30, -.39))
-        seed = picture(bean, 1.28, BEAN_AT + LEFT * .59)
-        flora = picture(plant, 1.85, p(-1.60, -.23))
-        stone = picture(rock, 1.08, p(4.76, -.08))
-        self.add(table(), container, *items)
-        self.at("sort everything")
-        pile = VGroup(container, *items)
-        self.play(pile.animate.rotate(-.13).move_to(p(0, .36)).scale(.80), run_time=.76)
-        self.play(FadeOut(pile, shift=UP * .6), run_time=.37)
-        self.play(FadeIn(sorting), run_time=.36)
-        small = VGroup(picture(apple, .72, p(-2.90, -1.79)),
-                       picture(leaf, .58, p(1.66, -.97)),
-                       picture(stick, .62, p(2.08, -1.62)),
-                       picture(shell, .51, p(4.26, -1.69)),
-                       picture(spoon, .79, p(5.13, -1.06)),
-                       picture(bean, .43, p(3.55, -1.75)))
-        self.play(FadeIn(flora, shift=LEFT * .7), FadeIn(stone, shift=RIGHT * .61),
-                  run_time=.65)
-        self.at("alive and not alive", lead=-.55)
-        self.play(FadeIn(toy, shift=LEFT * .56), FadeIn(seed, shift=RIGHT * .70), run_time=.80)
-        self.play(LaggedStart(*(FadeIn(item, shift=RIGHT * (.5 if i else -.5))
-                                for i, item in enumerate(small)), lag_ratio=.12), run_time=.68)
-        self.at("hold back")
-        self.play(toy.animate.shift(RIGHT * .51), run_time=2.40, rate_func=there_and_back)
-        self.at("instead ask")
-        question = caption("How did you decide?", size=35, color=CREAM)
-        self.play(FadeIn(question), run_time=.42)
-        self.at("write down their rule")
-        pad_at = p(3.04, -1.42)
-        notes = pad(pad_at).scale(.62)
-        pen = picture(pencil, 1.13, p(4.67, -1.48))
-        label = T("My rule", 34, TEXT, weight=BOLD).move_to(pad_at + UP * .34)
-        self.play(FadeOut(small), seed.animate.scale(.65).move_to(p(2.60, .02)),
-                  run_time=.38)
-        self.play(FadeIn(notes, shift=UP * .28), run_time=.48)
-        self.add(pen)
-        self.play(Write(label), pen.animate.shift(RIGHT * .15).rotate(.12), run_time=1.22)
-        self.at("listening first")
-        self.play(FadeOut(question), pen.animate.shift(DOWN * .12), run_time=.58)
-        self.finish()
-
-
-class S05Checklist(SpokenScene):
-    def construct(self):
-        flora = picture(plant, 4.45, p(-2.82, .43))
-        foliage, _, lip = flora
-        pivot = lip.get_center()
-        sway_time = 0.0
-
-        def sway(leaves_and_stems, dt):
-            nonlocal sway_time
-            before = np.sin(1.9 * sway_time)
-            sway_time += dt
-            angle = .044 * (np.sin(1.9 * sway_time) - before)
-            leaves_and_stems.rotate(angle, about_point=pivot)
-
-        stone = picture(rock, 1.16, ROCK_AT + LEFT * 1.06 + DOWN * 1.01)
-        panel, list_rows = checklist()
-        self.add(table())
-        self.at("compare the rock")
-        self.play(FadeIn(stone, shift=RIGHT * .56), run_time=.52)
-        self.play(FadeIn(flora, shift=LEFT * .47), run_time=.77)
-        foliage.add_updater(sway)
-        self.at("what does it do")
-        self.play(stone.animate.shift(RIGHT * .52), run_time=1.65, rate_func=there_and_back)
-        self.at("write four clues")
-        self.play(FadeIn(panel, shift=LEFT * .48), run_time=.70)
-        for index, phrase in enumerate(("grows", "needs water", "reacts", "makes more")):
-            self.at(phrase)
-            self.play(list_rows.reveal(index), run_time=.40)
-        light = picture(sun, 1.22, p(-.99, 2.13))
-        self.at("plants use light")
-        self.play(FadeIn(light, scale=.76), run_time=.51)
-        foliage.remove_updater(sway)
-        self.play(Rotate(foliage, -.13, about_point=pivot), run_time=1.1)
-        self.at("check all four")
-        self.play(panel[0].animate.set_stroke(CREAM, width=4), run_time=.72)
-        self.finish()
-
-
-class S06Tricky(SpokenScene):
-    def construct(self):
-        stone = picture(rock, 2.38, p(-3.24, -.32))
-        panel, ledger = checklist()
-        mistakes = [mark(False).move_to(p(5.27, 1.03 - .94 * i)) for i in range(4)]
-        self.add(table(), panel, *ledger.rows, stone)
-        self.at("try the checklist")
-        self.play(LaggedStart(*(Create(m) for m in mistakes), lag_ratio=.44), run_time=2.16)
-        self.at("then let your child")
-        self.play(stone.animate.shift(LEFT * .65), run_time=2.2, rate_func=there_and_back)
-        self.at("with the car", lead=.75)
-        toy = picture(car, 2.20, p(-3.24, -.32))
-        self.play(FadeOut(stone), *(FadeOut(m) for m in mistakes), run_time=.30)
-        self.play(FadeIn(toy, shift=RIGHT * .85), run_time=.44)
-        self.play(toy.animate.shift(RIGHT * 1.05), run_time=1.32, rate_func=there_and_back)
-        car_marks = [mistakes[i].copy() for i in (0, 3)]
-        self.at("does it grow", lead=.03)
-        self.play(Create(car_marks[0]), run_time=.30)
-        self.at("make a baby car", lead=.03)
-        self.play(Create(car_marks[1]), run_time=.30)
-        self.at("a dry seed", lead=.55)
-        seed = picture(bean, 2.13, p(-4.37, -1.46))
-        self.play(FadeOut(toy), *(FadeOut(m) for m in car_marks), FadeIn(seed, shift=UP * .35),
-                  run_time=.69)
-        thought = oval(4.89, 2.60, "#3B4242", "#B0C6B2").move_to(p(-2.67, 1.20))
-        trail = VGroup(disc(-4.19, -.26, .115, "#B0C6B2"), disc(-4.52, -.51, .065, "#B0C6B2"))
-        self.play(FadeIn(thought), FadeIn(trail), run_time=.60)
-        self.at("water and warmth", lead=.32)
-        self.play(FadeIn(picture(droplet, .76, p(-4.11, 1.20))),
-                  FadeIn(picture(sun, .92, p(-2.83, 1.20))), run_time=.35)
-        self.at("let it sprout", lead=.58)
-        self.play(GrowFromCenter(picture(sprout, 1.55, p(-1.36, 1.20))), run_time=.45)
-        self.finish()
-
-
-def predict_world():
-    sorting = mats(("Living", "Nonliving"))
-    dry = picture(leaf, 2.35, LEAF_AT)
-    q = question_card(PREDICT, y=2.97, size=42, color=CREAM)
-    q.shift(RIGHT * .5)
-    return sorting, dry, q
-
-
-class S07PredictQ(SpokenScene):
-    def construct(self):
-        sorting, dry, question = predict_world()
-        background, ledger = checklist()
-        old = VGroup(background, *ledger.rows).set_opacity(.40)
-        self.add(table(), old)
-        dry.shift(LEFT * 2.35)
-        self.at("picture the dry leaf")
-        self.play(FadeIn(dry, shift=UP * .65), run_time=.85)
-        self.at("using just two piles")
-        self.play(FadeOut(old), run_time=.34)
-        self.play(FadeIn(sorting), dry.animate.move_to(LEAF_AT), run_time=.56)
-        self.bring_to_front(dry)
-        self.play(dry.animate.rotate(-.17), run_time=2.05, rate_func=there_and_back)
-        self.at("pause and decide")
-        self.play(FadeIn(question, shift=DOWN * .18), run_time=.55)
-        self.play(dry.animate.shift(RIGHT * .29), run_time=1.67, rate_func=there_and_back)
-        self.at("which pile")
-        self.play(dry.animate.shift(LEFT * .27), run_time=2.3, rate_func=there_and_back)
-        self.finish()
-
-
-class S08PredictPause(Scene):
-    def construct(self):
-        self.add(table(), *predict_world())
-        track = line((-2.83, -3.30), (2.83, -3.30), "#8F6650", 9)
-        progress = line((-2.83, -3.30), (2.83, -3.30), CREAM, 9)
-        self.add(track)
-        bead = disc(-2.83, -3.30, .095, CREAM)
-        self.add(bead)
-        self.play(Create(progress, rate_func=linear),
-                  bead.animate(rate_func=linear).move_to(p(2.83, -3.30)),
-                  run_time=float(os.environ["KX_DURATION"]))
-
-
-def branch():
-    twigs = VGroup(line((-1.65, -1.94), (-3.95, .80), "#AA865C", 10),
-                   line((-2.48, -.93), (-3.92, -.51), "#AA865C", 6),
-                   line((-3.28, .00), (-2.92, .76), "#AA865C", 5))
-    return twigs.set_opacity(.67)
-
-
-def sorted_objects():
-    positions = (
-        (plant, 2.21, p(-4.69, -.49)),
-        (bean, .72, p(-3.32, -1.37)),
-        (leaf, 1.23, p(-.06, -.38)),
-        (stick, .84, p(.33, -1.53)),
-        (rock, 1.02, p(4.69, -.94)),
-    )
-    return [picture(draw, height, point) for draw, height, point in positions]
-
-
-class S09PredictReveal(SpokenScene):
-    def construct(self):
-        sorting, dry, question = predict_world()
-        self.add(table(), sorting, dry, question)
-        self.at("for this sort")
-        rule = caption("Virginia’s kindergarten sort", size=31, color=CREAM)
-        self.play(FadeOut(question), FadeIn(rule), run_time=.48)
-        self.play(dry.animate.shift(LEFT * .64), run_time=1.35, rate_func=there_and_back)
-        self.at("the dry leaf goes")
-        self.play(dry.animate.scale(.73).rotate(.18).move_to(p(-3.50, -.49)), run_time=1.75)
-        self.at("it was part")
-        origin = branch()
-        self.play(Create(origin), run_time=1.68)
-        self.bring_to_front(dry)
-        self.at("a rock goes")
-        flora, seed, former_leaf, twig, stone = sorted_objects()
-        self.play(FadeIn(stone, shift=LEFT * .82), run_time=.75)
-        self.at("for ages 8 to 10")
-        ages = caption("Ages 8–10", size=32, color=CREAM)
-        self.play(swap(rule, ages), run_time=.65)
-        self.at("split the living pile")
-        revised = three_mats()
-        self.play(FadeOut(sorting[0][2]), FadeOut(sorting[1][2]), FadeOut(origin),
-                  run_time=.31)
-        self.play(Transform(sorting[0][0], revised[0][0]), Transform(sorting[0][1], revised[0][1]),
-                  Transform(sorting[1][0], revised[2][0]), Transform(sorting[1][1], revised[2][1]),
-                  FadeIn(VGroup(*revised[1][:2])), Transform(dry, former_leaf), run_time=.74)
-        self.bring_to_front(dry, stone)
-        self.play(*(FadeIn(mat_group[2]) for mat_group in revised), run_time=.31)
-        self.at("alive now", lead=.02)
-        self.play(FadeIn(flora, shift=RIGHT * .39), FadeIn(seed, shift=UP * .35),
-                  run_time=.66)
-        self.at("once alive", lead=.10)
-        self.play(FadeIn(twig, shift=UP * .43), run_time=.76)
-        self.finish()
-
-
 def jar():
     glass = block(3.38, 4.02, "#35575B", "#9ED6CD", corner=.46)
     lip = block(2.86, .40, "#4D7470", "#A5D6CA").move_to(p(0, 1.78))
@@ -587,46 +274,6 @@ def jar():
     ribs = VGroup(*(line((x, 2.25), (x, 2.49), "#8799A4", 2)
                      for x in np.linspace(-1.26, 1.26, 9)))
     return VGroup(glass, lip, shine, floor), VGroup(lid, ribs)
-
-
-class S10Safety(SpokenScene):
-    def construct(self):
-        container = basket()
-        seeds = [picture(bean, .93, p(-3.23, -.22)), picture(bean, .94, p(-1.65, -.43))]
-        glass, lid = jar()
-        glass.shift(RIGHT * 3.28 + DOWN * .25)
-        lid.shift(RIGHT * 3.28 + UP * .78)
-        self.add(table(), container)
-        self.at("stay with your child")
-        self.play(FadeIn(seeds[0], shift=UP * .37), run_time=.65)
-        self.play(FadeIn(seeds[1], shift=UP * .37), run_time=.65)
-        self.at("keep all small objects")
-        self.play(FadeIn(glass, shift=LEFT * .45), FadeIn(lid, shift=LEFT * .45),
-                  run_time=.95)
-        self.at("under 4", lead=.72)
-        under = boxed_label("Under 4: no small items", CREAM, size=32).move_to(p(-2.6, 2.96))
-        under.box.set_fill(DEEP, 1)
-        self.play(FadeIn(under), run_time=.55)
-        self.at("keep everything in")
-        no_taste = boxed_label("No tasting", TEXT, size=34).move_to(p(-2.65, -1.63))
-        no_taste.box.set_fill(DEEP, 1)
-        self.play(FadeIn(no_taste, shift=UP * .19), run_time=.55)
-        self.at("count the beans")
-        self.play(FadeOut(no_taste), run_time=.28)
-        self.bring_to_front(*seeds)
-        for index, seed in enumerate(seeds):
-            target = p(2.56 + index * 1.44, -1.41 + index * .16)
-            arc = ArcBetweenPoints(seed.get_center(), target, angle=-1.45)
-            self.play(MoveAlongPath(seed, arc), run_time=.86)
-        self.play(lid.animate.shift(DOWN * 1.13), run_time=.52)
-        self.at("if a child is choking", lead=.38)
-        urgent = boxed_label("Choking? Call 911", TEXT, size=44, pad=.32).move_to(p(-2.68, 0))
-        urgent.box.set_fill("#9C302D", 1).set_stroke(RED, 4)
-        self.play(FadeOut(under), FadeOut(container), run_time=.28)
-        self.play(FadeIn(urgent, scale=.85), run_time=.51)
-        self.at("call 911", lead=.36)
-        self.play(urgent.box.animate.set_stroke(CREAM, 5), run_time=.75)
-        self.finish()
 
 
 def tree():
@@ -640,7 +287,7 @@ def tree():
 def magnifier():
     ring = Circle(radius=.86, stroke_color=CREAM, stroke_width=10)
     lens = Circle(radius=.76, fill_color=BLUE, fill_opacity=.14, stroke_width=0)
-    handle = block(.23, .92, "#B28D63", CREAM, corner=.11).rotate(.62).move_to(p(.78, -.91))
+    handle = block(.23, .92, "#B28D63", CREAM, corner=.11).rotate(.62).move_to(p(.90, -1.04))
     return VGroup(handle, lens, ring)
 
 
@@ -681,81 +328,517 @@ def sink():
     return VGroup(basin, bowl, tap, soap, bubbles), bubbles
 
 
+def note_label(text, paper):
+    return T(text, 32, TEXT, weight=BOLD).move_to(paper.get_center() + UP * .58)
+
+
+def hook_world():
+    sorting = mats()
+    toy = picture(car, 1.68, CAR_AT)
+    seed = picture(bean, 1.68, BEAN_AT)
+    q = T("?", 69, CREAM, weight=BOLD).move_to(p(0, 2.79))
+    guess = boxed_label("First guess", CREAM, size=33, box=(4.64, .77), fill_opacity=1)
+    guess.box.set_fill("#283742")
+    guess.move_to(p(0, -3.19))
+    return sorting, toy, seed, q, guess
+
+
+class S01Hook(SpokenScene, TitleCard):
+    TITLE = "Alive or Not? — Parent Guide"
+    LESSON = "Alive or Not?"
+
+    def construct(self):
+        sorting, toy, seed, q, guess = hook_world()
+        toy.shift(LEFT * 1.58)
+        seed.shift(DOWN * 1.82)
+        self.add(table(), sorting, toy, seed)
+        self.at("toy car moves", lead=.50)
+        self.play(toy.animate.move_to(CAR_AT), run_time=1.82)
+        self.at("a dry bean")
+        self.at("sits still", lead=-.65)
+        self.play(MoveAlongPath(seed, ArcBetweenPoints(seed.get_center(), BEAN_AT, angle=.60)),
+                  run_time=.90)
+        self.at("which one")
+        self.play(FadeIn(q),
+                  sorting[0][0].animate(rate_func=there_and_back).set_fill("#367567"),
+                  sorting[1][0].animate(rate_func=there_and_back).set_fill("#48617D"),
+                  run_time=1.42)
+        self.at("use this")
+        time = boxed_label("25-minute sort", CREAM, size=34, box=(4.64, .77), fill_opacity=1)
+        time.box.set_fill("#283742")
+        time.move_to(guess)
+        self.play(FadeIn(time), run_time=.94)
+        self.at("looking closely")
+        self.play(Indicate(toy, color=CREAM, scale_factor=1.07),
+                  Indicate(seed, color=CREAM, scale_factor=1.07), run_time=1.26)
+        self.at("they make a rule")
+        self.play(swap(time, guess, run_time=1.10))
+        self.at("check it against")
+        self.play(Indicate(q, color=YELLOW, scale_factor=1.10), run_time=1.02)
+        self.finish()
+
+
+class S02Title(TitleCard):
+    TITLE = S01Hook.TITLE
+    LESSON = S01Hook.LESSON
+
+    def construct(self):
+        sorting, toy, seed, q, guess = hook_world()
+        self.add(table(), sorting, toy, seed, q, guess)
+        banner = boxed_label(self.TITLE, CREAM, size=47, pad=.25, fill_opacity=1)
+        banner.box.set_fill(DEEP)
+        banner.move_to(p(0, 2.90))
+        self.play(FadeOut(q), FadeOut(guess), run_time=.25)
+        self.play(VGroup(sorting, toy, seed).animate.shift(DOWN * .46),
+                  FadeIn(banner, shift=DOWN * .15), run_time=.75)
+        self.wait(1.0)
+
+
+def gathering():
+    return (basket(), supplies(), pad(p(3.30, -.62)),
+            picture(pencil, 1.74, p(5.62, -.62)))
+
+
+class S03Gather(SpokenScene):
+    def construct(self):
+        container, items, paper, pen = gathering()
+        self.add(table())
+        self.at("fill a basket")
+        self.play(FadeIn(container, shift=RIGHT * .66), run_time=1.10)
+        self.at("10 to 12")
+        amount = caption("10–12 household things", size=34, color=CREAM, y=2.72).set_x(3.02)
+        self.play(Write(amount), run_time=1.06)
+        self.wait(.46)
+        self.play(FadeOut(amount), run_time=.56)
+        for item, phrase in zip(items, ("houseplant", "apple", "dry leaf", "stick",
+                                          "shell", "rock", "spoon", "toy car")):
+            self.at(phrase, lead=.30)
+            self.play(FadeIn(item, shift=LEFT * (1.10 if phrase in ("houseplant", "rock") else .50)),
+                      run_time=.55)
+        self.at("set out paper")
+        self.play(FadeIn(paper, shift=LEFT * .38), run_time=.75)
+        self.at("a pencil")
+        self.play(FadeIn(pen, shift=LEFT * .30), run_time=.74)
+        self.at("large dry kitchen beans", lead=.72)
+        for index, item in enumerate(items[8:]):
+            closeup = picture(bean, .94, p(2.02 + 1.44 * index, 1.32))
+            self.play(FadeIn(closeup, shift=LEFT * .23), run_time=.37)
+            self.play(Transform(closeup, item), run_time=.72)
+        self.at("skip garden shop")
+        packet = block(1.60, 1.69, "#31574A", GREEN).move_to(p(3.30, 1.82))
+        seed_label = T("Seeds", 29, TEXT).move_to(p(3.30, 2.18))
+        crossed = mark(False).scale(1.25).move_to(p(3.30, 1.54))
+        self.play(FadeIn(packet), FadeIn(seed_label), run_time=.55)
+        self.play(Create(crossed), run_time=.54)
+        self.wait(1.0)
+        self.play(FadeOut(VGroup(packet, seed_label, crossed)), run_time=.49)
+        self.finish()
+
+
+def first_sort():
+    sorting = mats().shift(UP * .13)
+    targets = [
+        picture(plant, 2.18, p(-4.30, -.29)),
+        picture(apple, .99, p(-2.62, .04)),
+        picture(leaf, .82, p(2.02, .04)),
+        picture(stick, .72, p(4.35, -1.20)),
+        picture(shell, .72, p(4.95, -.05)),
+        picture(rock, .88, p(3.45, -.25)),
+        picture(spoon, .91, p(4.85, .88)),
+        picture(car, .92, p(-2.64, -1.09)),
+        picture(bean, .59, p(2.48, -.91)),
+        picture(bean, .54, p(1.62, -.81)),
+    ]
+    paper = pad(p(0, -2.33)).stretch_to_fit_height(1.91)
+    pen = picture(pencil, .90, ORIGIN).rotate(-1.74)
+    return sorting, targets, paper, pen, note_label("My rule", paper)
+
+
+class S04FirstGuess(SpokenScene):
+    def construct(self):
+        container, items, paper, pen = gathering()
+        sorting, targets, note, writing, rule = first_sort()
+        self.add(table(), container, *items, paper, pen)
+        self.at("ask your child")
+        self.play(FadeOut(paper), FadeOut(pen), container.animate.rotate(-.09),
+                  run_time=.86)
+        self.at("sort everything")
+        self.play(FadeOut(container), FadeIn(VGroup(sorting[0][0], sorting[0][1],
+                                                    sorting[1][0], sorting[1][1])),
+                  run_time=.82)
+        self.bring_to_front(*items)
+        self.at("alive and not alive", lead=.40)
+        # Clear the top of each mat before its label goes on.
+        self.play(LaggedStart(*(Transform(item, target) for item, target in zip(items, targets)),
+                              lag_ratio=.17), run_time=1.74)
+        self.play(FadeIn(sorting[0][2]), FadeIn(sorting[1][2]), run_time=.50)
+        self.at("hold back")
+        self.play(FadeIn(note, shift=UP * .23), run_time=1.03)
+        self.at("how did you decide")
+        prompt = caption("How did you decide?", size=40, color=CREAM, y=2.96).set_x(0)
+        self.play(FadeIn(prompt), run_time=.69)
+        self.at("write down their rule")
+        tip = writing[2].get_vertices()[-1]
+        start = p(rule.get_left()[0] + .025, rule.get_bottom()[1] - .13)
+        writing.shift(start - tip)
+        self.play(FadeIn(writing), run_time=.30)
+        self.play(Write(rule), writing.animate.shift(RIGHT * rule.width),
+                  run_time=1.36, rate_func=linear)
+        self.play(writing.animate.rotate(1.04).move_to(p(2.53, -3.10)), run_time=.47)
+        self.at("listening first")
+        self.play(FadeOut(prompt), run_time=.62)
+        self.at("test their own idea")
+        self.play(note[0].animate.set_stroke(CREAM, 5), run_time=1.55,
+                  rate_func=there_and_back)
+        self.finish()
+
+
+def checklist():
+    panel = block(5.78, 5.34, "#31494B", "#8CAEA1", corner=.26).move_to(LIST_AT)
+    header = T("Four clues", 39, TEXT, weight=BOLD).move_to(LIST_AT + UP * 1.95)
+    keys = ("Grows", "Water, air, food", "Reacts", "Makes more")
+    ledger = Ledger([(key, "", TEXT) for key in keys], top_left=(1.70, 1.01),
+                    row_h=.95, key_w=3.43, width=4.04, size=32)
+    for i, (row, icon) in enumerate(zip(ledger.rows, clue_icons())):
+        row.add(icon.move_to(p(1.03, 1.01 - .95 * i)))
+    return VGroup(panel, header), ledger
+
+
+def comparison():
+    return (picture(plant, 4.57, p(-4.52, -.03)),
+            picture(rock, 1.58, p(-2.03, -1.54)),
+            picture(sun, 1.39, p(-1.33, 1.43)))
+
+
+class S05Checklist(SpokenScene):
+    def construct(self):
+        sorting, items, paper, pen, rule = first_sort()
+        flora, stone, light = comparison()
+        panel, rows = checklist()
+        self.add(table(), sorting, *items, paper, pen, rule)
+        self.at("compare the rock")
+        self.play(FadeOut(sorting), FadeOut(paper), FadeOut(pen), FadeOut(rule),
+                  *(FadeOut(item) for i, item in enumerate(items) if i not in (0, 5)),
+                  run_time=.48)
+        self.play(Transform(items[5], stone), run_time=.95)
+        self.play(Transform(items[0], flora), run_time=1.14)
+        self.remove(items[0], items[5])
+        self.add(flora, stone)
+        self.at("what does it do")
+        self.play(Indicate(flora[0], color=CREAM, scale_factor=1.06),
+                  run_time=1.70)
+        self.at("write four clues")
+        self.play(FadeIn(panel, shift=LEFT * .36), run_time=.99)
+        for i, phrase in enumerate(("grows", "needs water", "reacts", "makes more")):
+            self.at(phrase, lead=.12)
+            self.play(rows.reveal(i), run_time=.42)
+        self.at("plants use light")
+        self.play(GrowFromCenter(light), run_time=.54)
+        flora_target = flora.copy()
+        flora_target[0].rotate(-.075, about_point=flora[2].get_center())
+        self.play(Transform(flora, flora_target), run_time=1.16)
+        self.at("check all four")
+        self.play(panel[0].animate.set_stroke(CREAM, 5), run_time=1.17)
+        self.finish()
+
+
+def rock_marks():
+    return [mark(False).move_to(p(5.48, 1.01 - .95 * i)) for i in range(4)]
+
+
+class S06Tricky(SpokenScene):
+    def construct(self):
+        flora, stone, light = comparison()
+        flora[0].rotate(-.075, about_point=flora[2].get_center())
+        panel, rows = checklist()
+        panel[0].set_stroke(CREAM, 5)
+        misses = rock_marks()
+        self.add(table(), panel, *rows.rows, flora, stone, light)
+        self.at("try the checklist")
+        self.play(FadeOut(flora), FadeOut(light),
+                  stone.animate.scale(1.35).move_to(p(-3.43, -.10)), run_time=.76)
+        self.at("on the rock", lead=.32)
+        self.play(LaggedStart(*(Create(m) for m in misses), lag_ratio=.60), run_time=2.10)
+        self.at("test each object")
+        self.play(panel[0].animate.set_stroke("#8CAEA1", 3), run_time=.90)
+        self.at("move it if")
+        self.play(stone.animate.move_to(p(-4.86, -1.70)), run_time=1.37)
+        self.play(FadeOut(stone), *(FadeOut(m) for m in misses), run_time=.49)
+        self.at("with the car", lead=.46)
+        toy = picture(car, 1.50, p(-3.02, -.38))
+        self.play(FadeIn(toy, shift=RIGHT * 1.40), run_time=1.24)
+        self.at("does it grow")
+        self.play(Create(misses[0]), run_time=.41)
+        self.at("make a baby")
+        self.play(Create(misses[3]), run_time=.49)
+        self.at("a dry seed", lead=.60)
+        self.play(FadeOut(toy), FadeOut(misses[0]), FadeOut(misses[3]), run_time=.35)
+        seed = picture(bean, 1.61, p(-4.64, -1.48))
+        self.play(FadeIn(seed, shift=UP * .34), run_time=.64)
+        thought = oval(5.38, 2.52, "#3B4242", "#B0C6B2").move_to(p(-3.02, 1.22))
+        trail = VGroup(disc(-4.54, -.29, .11, "#B0C6B2"), disc(-4.74, -.53, .065, "#B0C6B2"))
+        self.at("still alive")
+        self.play(FadeIn(thought), FadeIn(trail), run_time=.82)
+        water = picture(droplet, .79, p(-4.68, 1.24))
+        heat = picture(sun, .97, p(-3.08, 1.24))
+        growth = picture(sprout, 1.38, p(-1.68, 1.16))
+        self.at("water and warmth", lead=.40)
+        self.play(FadeIn(water, shift=DOWN * .12), run_time=.41)
+        self.play(GrowFromCenter(heat), run_time=.54)
+        self.at("let it sprout", lead=.26)
+        self.play(GrowFromEdge(growth, DOWN), run_time=.98)
+        self.finish()
+
+
+def prediction():
+    sorting = mats(("Living", "Nonliving"))
+    dry = picture(leaf, 2.24, LEAF_AT)
+    question = question_card("Living or Nonliving?", y=2.91, size=43, color=CREAM).shift(RIGHT * .5)
+    return sorting, dry, question
+
+
+class S07PredictQ(SpokenScene):
+    def construct(self):
+        sorting, dry, question = prediction()
+        panel, rows = checklist()
+        self.add(table(), panel, *rows.rows)
+        self.at("picture the dry leaf")
+        dry.move_to(p(-3.20, -.55))
+        self.play(VGroup(panel, *rows.rows).animate.set_opacity(.52),
+                  FadeIn(dry, shift=UP * .55), run_time=1.30)
+        self.at("using just two piles")
+        self.play(FadeOut(VGroup(panel, *rows.rows)), run_time=.52)
+        self.play(*(FadeIn(shape) for mat_group in sorting for shape in mat_group[:2]),
+                  dry.animate.move_to(LEAF_AT), run_time=.88)
+        self.bring_to_front(dry)
+        self.at("living and non", lead=.36)
+        self.play(FadeIn(sorting[0][2]), run_time=.43)
+        self.play(FadeIn(sorting[1][2]), run_time=.49)
+        self.at("pause and decide")
+        self.play(Write(question.question), run_time=.97)
+        self.at("which pile")
+        for mat_group, highlight, length in zip(sorting, ("#48806E", "#557D9B"), (1.53, 2.07)):
+            self.play(mat_group[0].animate.set_fill(highlight),
+                      rate_func=lambda t: 1 - abs(2 * t - 1), run_time=length)
+        self.finish()
+
+
+class S08PredictPause(Scene):
+    def construct(self):
+        self.add(table(), *prediction())
+        self.wait(float(os.environ["KX_DURATION"]))
+
+
+def branch(petiole_tip):
+    upper_tip, lower_tip = (-.83, .43), (-.25, -.29)
+    twig = VGroup(line((-1.33, -.02), (0, 0), "#DEAF71", 11),
+                  line((-.93, -.014), upper_tip, "#DEAF71", 7),
+                  line((-.50, -.008), lower_tip, "#DEAF71", 7))
+    foliage = VGroup(
+        leaf("#559957", "#A7DB87", petiole=False).set_height(.75).rotate(1.28),
+        leaf("#478662", "#9BCC7B", petiole=False).set_height(.57).rotate(2.79),
+    )
+    for blade, tip in zip(foliage, (upper_tip, lower_tip)):
+        blade.shift(p(*tip) - blade[0].get_start())
+    VGroup(twig, foliage).shift(petiole_tip)
+    return twig, foliage
+
+
+def final_sort():
+    return (
+        three_mats(),
+        picture(plant, 2.15, p(-4.69, -.40)),
+        picture(bean, .73, p(-3.40, -1.46)),
+        picture(leaf, 1.30, p(-.22, -.27)),
+        picture(stick, .87, p(.31, -1.48)),
+        picture(rock, 1.13, p(4.31, -.77)),
+    )
+
+
+class S09PredictReveal(SpokenScene):
+    def construct(self):
+        sorting, dry, question = prediction()
+        revised, flora, seed, former_leaf, twig, stone = final_sort()
+        self.add(table(), sorting, dry, question)
+        self.at("for this sort")
+        rule = caption("Virginia’s kindergarten sort", size=35, color=CREAM, y=2.91).set_x(0)
+        self.play(swap(question, rule), sorting[0][0].animate.set_fill("#48806E"),
+                  run_time=.91)
+        self.at("kindergarten rule")
+        self.play(sorting[0][0].animate.set_fill(LIVING), run_time=1.27)
+        self.at("the dry leaf goes")
+        self.play(dry.animate.scale(.72).move_to(p(-3.03, -.57)), run_time=1.82)
+        self.at("was part of")
+        origin, foliage = branch(dry[1][0].get_start())
+        self.play(Create(origin), run_time=.68)
+        self.play(LaggedStart(*(GrowFromPoint(blade, blade[0].get_start()) for blade in foliage),
+                              lag_ratio=.36),
+                  run_time=1.36)
+        self.at("a rock goes")
+        first_stone = stone.copy().shift(LEFT * 1.10)
+        self.play(FadeIn(first_stone, shift=LEFT * .46), run_time=1.06)
+        self.at("for ages 8 to 10")
+        ages = caption("Ages 8–10", size=36, color=CREAM, y=2.91).set_x(0)
+        self.play(swap(rule, ages), run_time=.81)
+        self.at("split the living pile", lead=.39)
+        self.play(FadeOut(sorting[0][2]), FadeOut(sorting[1][2]), FadeOut(origin), FadeOut(foliage),
+                  run_time=.26)
+        self.play(Transform(VGroup(*sorting[0][:2]), VGroup(*revised[0][:2])),
+                  Transform(VGroup(*sorting[1][:2]), VGroup(*revised[2][:2])),
+                  FadeIn(VGroup(*revised[1][:2])), Transform(dry, former_leaf),
+                  Transform(first_stone, stone), run_time=.95)
+        self.bring_to_front(dry, first_stone)
+        self.at("into alive now", lead=.20)
+        self.play(FadeIn(revised[0][2]), FadeIn(revised[2][2]),
+                  FadeIn(flora, shift=RIGHT * .31), FadeIn(seed, shift=UP * .29),
+                  run_time=.62)
+        self.at("once alive", lead=.19)
+        self.play(FadeIn(revised[1][2]), FadeIn(twig, shift=UP * .25), run_time=.70)
+        self.finish()
+
+
+class S10Safety(SpokenScene):
+    def construct(self):
+        container = basket()
+        seeds = [picture(bean, .90, p(-3.61, -.40)),
+                 picture(bean, .90, p(-1.84, -.53))]
+        glass, lid = jar()
+        glass.shift(RIGHT * 3.25 + DOWN * .25)
+        lid.shift(RIGHT * 3.25 + UP * .72)
+        self.add(table(), container, *seeds)
+        self.at("stay with your child")
+        supervision = caption("Stay with your child", 35, CREAM, y=2.92).set_x(0)
+        self.play(Write(supervision), run_time=1.25)
+        self.at("throughout the activity")
+        self.play(container[0].animate.set_stroke(CREAM, 5),
+                  run_time=1.18, rate_func=there_and_back)
+        self.at("keep all small objects")
+        self.play(FadeOut(supervision), run_time=.37)
+        self.play(FadeIn(glass, shift=LEFT * .48), FadeIn(lid, shift=LEFT * .48), run_time=1.25)
+        self.at("including large beans")
+        self.play(*(Indicate(seed, color=CREAM, scale_factor=1.13) for seed in seeds),
+                  run_time=1.04)
+        under = boxed_label("Under 4: no small items", CREAM, size=34, pad=.24, fill_opacity=1)
+        under.box.set_fill(DEEP)
+        under.move_to(p(-2.64, 2.98))
+        self.at("children under 4", lead=.35)
+        self.play(FadeIn(under), run_time=.74)
+        self.at("out of mouths", lead=.48)
+        no_taste = boxed_label("No tasting", TEXT, size=36, pad=.25, fill_opacity=1)
+        no_taste.box.set_fill(DEEP)
+        no_taste.move_to(p(-2.63, .92))
+        self.play(FadeIn(no_taste), run_time=.66)
+        self.at("count the beans")
+        self.play(FadeOut(no_taste), run_time=.35)
+        self.bring_to_front(*seeds, lid)
+        for seed, x in zip(seeds, (2.59, 3.89)):
+            path = ArcBetweenPoints(seed.get_center(), p(x, -1.32), angle=-.98)
+            self.play(MoveAlongPath(seed, path), run_time=.85)
+        self.play(lid.animate.move_to(p(3.25, 1.97)), run_time=.56)
+        self.at("a child is choking", lead=.42)
+        urgent = boxed_label("Choking? Call 911", TEXT, size=40, pad=.30, fill_opacity=1)
+        urgent.box.set_fill("#9C302D").set_stroke(RED, 4)
+        urgent.move_to(p(-2.71, -.11))
+        self.play(FadeOut(under), FadeOut(container), run_time=.45)
+        self.play(FadeIn(urgent), run_time=.86)
+        self.at("call 911")
+        self.play(urgent.box.animate.set_stroke(CREAM, 5), run_time=1.03)
+        self.finish()
+
+
 class S11Walk(SpokenScene):
     def construct(self):
         meadow, pond, boundary = footpath()
-        specimens = VGroup(picture(tree, 4.15, p(-3.91, .47)),
-                           picture(rock, 1.37, p(-1.01, -1.28)))
-        glass = picture(magnifier, 2.30, p(-3.81, .09))
+        oak = picture(tree, 3.50, p(-3.96, .28))
+        stone = picture(rock, 1.03, p(-.89, -1.49))
+        lens = picture(magnifier, 1.94, p(-4.66, .75))
         self.add(table())
         self.at("optional 10")
-        self.play(FadeIn(meadow), run_time=.82)
-        self.play(FadeIn(specimens, shift=UP * .39), run_time=.71)
+        self.play(FadeIn(meadow), FadeIn(VGroup(oak, stone)), run_time=1.37)
         self.at("find 3 living")
-        self.play(FadeIn(glass, shift=RIGHT * .32), run_time=.52)
-        self.play(glass.animate.move_to(p(-1.21, -1.17)), run_time=2.10)
-        self.at("stay on a permitted path")
-        self.play(FadeIn(pond), run_time=.83)
-        self.play(Create(boundary), run_time=1.08)
-        bob(pond[1], amp=.16, speed=2.15)
-        self.at("within arms reach")
-        close = boxed_label("Stay within arm’s reach", CREAM, size=32).move_to(p(-.62, 3.08))
-        close.box.set_fill(DEEP, 1)
-        self.play(FadeIn(close, shift=UP * .22), run_time=.56)
+        self.play(FadeIn(lens, shift=RIGHT * .35), run_time=.86)
+        self.at("3 non", lead=.25)
+        self.play(lens.animate.move_to(p(-.69, -1.46)), run_time=1.60)
+        self.at("permitted path", lead=.38)
+        self.play(FadeOut(lens), FadeIn(pond), run_time=1.14)
+        self.at("away from roads")
+        self.play(Create(boundary), run_time=1.50)
+        close = boxed_label("Stay within arm’s reach", CREAM, size=33, pad=.25, fill_opacity=1)
+        close.box.set_fill(DEEP)
+        close.move_to(p(-1.93, 3.02))
+        self.at("stay within arms")
+        self.play(FadeIn(close), run_time=.80)
+        self.at("near roads or water")
+        self.play(boundary.animate.set_stroke(CREAM, width=6), run_time=1.14)
         self.at("never leave")
-        water = boxed_label("Stay together near water", CREAM, size=32).move_to(p(-.62, 3.08))
-        water.box.set_fill(DEEP, 1)
-        self.play(swap(close, water), run_time=.63)
+        together = boxed_label("Stay together near water", CREAM, size=33, pad=.25, fill_opacity=1)
+        together.box.set_fill(DEEP)
+        together.move_to(close)
+        self.play(swap(close, together, run_time=1.14))
+        self.at("water of any depth")
+        self.play(pond[0].animate.set_stroke(CREAM, 5), run_time=1.55, rate_func=there_and_back)
         self.at("look without picking")
-        self.play(FadeOut(water), glass.animate.move_to(p(-3.47, .28)), run_time=1.23)
-        self.at("wash hands")
+        self.play(FadeOut(together), FadeIn(lens, shift=LEFT * .47), run_time=.73)
+        self.play(lens.animate.move_to(p(-3.89, .80)), run_time=1.30)
+        self.at("wash hands", lead=.27)
         wash, bubbles = sink()
-        wash.move_to(p(1.43, .49))
-        label = T("Wash hands", 34, TEXT, weight=BOLD).move_to(p(-.62, 3.08))
-        self.play(FadeIn(wash, shift=UP * .26), run_time=.61)
-        bob(bubbles, amp=.16, speed=2.4)
-        self.play(FadeIn(label), run_time=.37)
+        wash.remove(bubbles)
+        VGroup(wash, bubbles).move_to(p(.66, .40))
+        handwash = caption("Wash hands", size=35, color=TEXT, y=2.98).set_x(-1.95)
+        self.play(FadeOut(lens), FadeIn(wash, shift=UP * .22), run_time=.65)
+        self.play(FadeIn(handwash), GrowFromCenter(bubbles), run_time=.70)
         self.at("check for ticks")
-        ticks = T("Check for ticks", 32, TEXT, weight=BOLD).move_to(label)
-        self.play(swap(label, ticks), run_time=.64)
+        ticks = caption("Check for ticks", size=35, color=TEXT, y=2.98).set_x(-1.95)
+        self.play(swap(handwash, ticks), FadeOut(VGroup(wash, bubbles)), run_time=.91)
         self.finish()
 
 
 class S12Payoff(SpokenScene):
     def construct(self):
-        sorting = three_mats()
-        flora, seed, dry, twig, stone = sorted_objects()
-        panel, ledger = checklist()
-        pad_at = p(-2.14, -1.63)
-        notes = pad(pad_at)
-        first = T("My rule", 32, TEXT, weight=BOLD).move_to(pad_at + UP * .52)
-        updated = T("Rule checked", 32, TEXT, weight=BOLD).move_to(first)
+        sorting, flora, seed, dry, twig, stone = final_sort()
+        panel, rows = checklist()
+        paper = pad(p(-3.19, -2.04))
+        pen = picture(pencil, 1.65, p(-5.60, -2.00))
+        guess = note_label("My rule", paper)
+        checked = note_label("Rule checked", paper)
         self.add(table(), sorting, flora, seed, dry, twig, stone)
         self.at("looking closely")
-        self.play(Indicate(seed, color=CREAM, scale_factor=1.12),
-                  Indicate(dry, color=CREAM, scale_factor=1.08), run_time=1.28)
-        self.at("stating a rule")
-        self.play(FadeOut(sorting), FadeOut(twig), FadeOut(stone), run_time=.44)
-        self.play(flora.animate.scale(1.22).move_to(p(-5.05, .55)),
-                  seed.animate.move_to(p(-2.65, 1.45)),
-                  dry.animate.move_to(p(-1.46, .65)), run_time=.76)
-        self.play(FadeIn(notes, shift=UP * .26), run_time=.48)
-        self.play(FadeIn(first), run_time=.48)
+        self.play(Indicate(seed, color=CREAM, scale_factor=1.16),
+                  Indicate(dry, color=CREAM, scale_factor=1.10), run_time=1.43)
+        self.at("stating a rule", lead=.35)
+        living = mat("Alive now", LIVING, p(-4.70, .66), width=2.98, height=2.44)
+        former = mat("Once alive", FORMER, p(-1.52, .66), width=2.98, height=2.44)
+        for compact in (living, former):
+            compact[2].set_y(2.27)
+        self.play(FadeOut(sorting[0][2]), FadeOut(sorting[1][2]), FadeOut(sorting[2]),
+                  FadeOut(twig), FadeOut(stone), run_time=.39)
+        self.play(Transform(sorting[0][0], living[0]), Transform(sorting[0][1], living[1]),
+                  Transform(sorting[1][0], former[0]), Transform(sorting[1][1], former[1]),
+                  flora.animate.scale(.69).move_to(p(-5.16, .61)),
+                  seed.animate.move_to(p(-4.04, .44)),
+                  dry.animate.move_to(p(-1.49, .56)), run_time=.91)
+        self.play(FadeIn(living[2]), FadeIn(former[2]), run_time=.25)
+        self.play(FadeIn(paper), FadeIn(pen), run_time=.45)
+        self.play(Write(guess), run_time=.55)
         self.at("they test that rule")
-        self.play(FadeIn(panel, shift=LEFT * .38), run_time=.63)
+        self.play(FadeIn(panel, shift=LEFT * .35), run_time=.78)
+        focus = RoundedRectangle(width=5.18, height=.73, corner_radius=.12,
+                                 stroke_width=0, fill_color="#527B6C", fill_opacity=0)
+        focus.move_to(p(3.22, 1.01))
+        self.add(focus)
         for i in range(4):
-            self.play(ledger.reveal(i), run_time=.43)
+            self.play(rows.reveal(i), run_time=.40)
         self.at("revise it")
-        self.play(swap(first, updated), run_time=.68)
-        check = mark(True).scale(1.22).move_to(p(-2.14, -2.31))
-        self.play(Create(check), run_time=.55)
+        self.play(swap(guess, checked, run_time=1.02),
+                  paper[0].animate.set_fill(LIVING), run_time=1.02)
+        check = mark(True).scale(1.30).move_to(p(-3.17, -2.35))
+        self.play(Create(check), run_time=.80)
         self.at("one clue alone")
-        self.play(Indicate(ledger.rows[0][2], color=YELLOW, scale_factor=1.46),
-                  dry.animate.rotate(.26).move_to(p(-1.31, 1.42)), run_time=1.56)
-        self.at("checking every sign together")
-        icons = [row[2] for row in ledger.rows]
-        self.play(*(Indicate(icon, color=CREAM, scale_factor=1.18) for icon in icons),
-                  panel[0].animate.set_stroke(CREAM, width=4.0), run_time=1.36)
+        self.play(focus.animate.set_fill(opacity=1), run_time=1.29)
+        self.at("checking every sign")
+        self.play(FadeOut(focus),
+                  *(Indicate(row[2], color=CREAM, scale_factor=1.19) for row in rows.rows),
+                  panel[0].animate.set_stroke(CREAM, 5), run_time=1.47)
         self.finish()
 
 

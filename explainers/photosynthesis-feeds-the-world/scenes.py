@@ -1,577 +1,780 @@
-"""What Becomes a Tree? — animated explainer.
+"""What Becomes a Tree? — a single landscape, from seed to food web.
 
-COLOR MAP
-  GOLD  = light energy
-  TEAL  = carbon dioxide
-  BLUE  = water
-  GREEN = sugar / newly fixed plant material
-  BROWN = wood
-
-The tree world is rebuilt by ``tree_world`` everywhere it returns, so its soil,
-trunk, canopy, roots, and gauge never drift between scenes.
+Colour map from the earlier film: gold = light energy, teal = carbon dioxide,
+blue = water, green = sugar, brown = wood. Green foliage and neutral oxygen
+retain their earlier colours as well.
 """
 from bp_parts import *
+from bp_style import EndCard
 
 
 BROWN = "#A9754F"
 SOIL = "#72523C"
 LEAF = "#6DAA57"
 OXYGEN = "#C9D6E5"
-TREE_X = 1.35
-SOIL_Y = -2.15
+BARK = "#754A38"
+ROOT = "#D19767"
+CANOPY = "#315E45"
+SHADE = "#244834"
+LEAF_INK = "#203D31"
+TOKEN_GREEN = GREEN
+TREE_X = 0.65
+GROUND = -1.86
 
 
-def arrow(a, b, color=TEXT, width=5, tip=0.22):
-    return Arrow(a, b, buff=0.04, color=color, stroke_width=width,
-                 tip_length=tip, max_tip_length_to_length_ratio=0.35)
+def xy(x, y):
+    return np.array([x, y, 0.0])
 
 
-def shuttle(mob, path, period=4.0, phase=0.0):
-    """Move a token back and forth along a visible route indefinitely."""
-    mob._shuttle_t = phase * period
-
-    def update(m, dt):
-        m._shuttle_t += dt
-        alpha = 0.5 - 0.5 * np.cos(TAU * m._shuttle_t / period)
-        m.move_to(path.point_from_proportion(alpha))
-
-    return mob.add_updater(update)
+def silhouette(start, curves, fill, edge=None, stroke=0):
+    shape = VMobject(fill_color=fill, fill_opacity=1, stroke_color=edge or fill, stroke_width=stroke)
+    shape.start_new_path(xy(*start))
+    for c1, c2, end in curves:
+        shape.add_cubic_bezier_curve_to(xy(*c1), xy(*c2), xy(*end))
+    return shape.close_path()
 
 
-def leaf_shape(width=2.6, height=1.25, color=LEAF):
-    """A leaf silhouette, not a molecular drawing."""
-    body = Ellipse(width=width, height=height, color=color, stroke_width=4,
-                   fill_color=color, fill_opacity=0.28).rotate(0.18)
-    vein = Line(body.get_left() + RIGHT * 0.15, body.get_right() + LEFT * 0.15,
-                color=color, stroke_width=3).rotate(0.18, about_point=body.get_center())
-    # Labels and blocks deliberately sit on this low-opacity picture of a leaf.
-    body.layout_ok = True
-    vein.layout_ok = True
-    pulse(body, base=4.0, amp=0.65, speed=1.1)
-    return VGroup(body, vein)
+def leaf_picture(width=1, angle=0):
+    leaf = silhouette((-1, 0), [
+        ((-0.64, 0.52), (0.18, 0.61), (1, 0.20)),
+        ((0.42, -0.44), (-0.42, -0.47), (-1, 0)),
+    ], LEAF)
+    vein = Line(xy(-0.79, 0.02), xy(0.68, 0.15), color=LEAF_INK, stroke_width=2.2)
+    return VGroup(leaf, vein).set_width(width).rotate(angle)
 
 
-def tree_picture(full=True):
-    """The single carried tree, always at the same scale and coordinates."""
-    h = 4.45 if full else 3.45
-    trunk = RoundedRectangle(corner_radius=0.12, width=0.78, height=h,
-                             stroke_color=BROWN, stroke_width=4,
-                             fill_color=BROWN, fill_opacity=0.70)
-    trunk.move_to([TREE_X, SOIL_Y + h / 2, 0])
+def wood_layer(width, color):
+    x, y = TREE_X, GROUND
+    return silhouette((x - width, y), [
+        ((x - width * 0.50, y + 0.48), (x - width * 0.36, 0.13), (x - width * 0.42, 1.12)),
+        ((x - width * 0.30, 1.35), (x + width * 0.30, 1.35), (x + width * 0.42, 1.12)),
+        ((x + width * 0.33, 0.23), (x + width * 0.46, y + 0.50), (x + width, y)),
+        ((x + width * 0.73, y - 0.20), (x - width * 0.70, y - 0.23), (x - width, y)),
+    ], color)
+
+
+def tree_picture():
     roots = VGroup(*[
-        Line([TREE_X, SOIL_Y + 0.1, 0], [TREE_X + dx, SOIL_Y - 0.48, 0],
-             color=BROWN, stroke_width=5)
-        for dx in (-1.25, -0.62, 0.62, 1.25)
+        CubicBezier(xy(TREE_X, -1.65), xy(TREE_X + dx * 0.20, -2.18),
+                    xy(TREE_X + dx * 0.64, -2.02), xy(TREE_X + dx, end),
+                    stroke_width=stroke, color=ROOT)
+        for dx, end, stroke in [(-1.65, -2.49, 4.2), (-0.75, -2.57, 3), (0.62, -2.55, 3.5), (2.42, -2.28, 4)]
     ])
-    y = SOIL_Y + h - 0.15
-    canopy = VGroup(
-        Circle(1.15, color=LEAF, stroke_width=4, fill_color=LEAF, fill_opacity=0.27).move_to([TREE_X - 0.95, y, 0]),
-        Circle(1.30, color=LEAF, stroke_width=4, fill_color=LEAF, fill_opacity=0.29).move_to([TREE_X + 0.10, y + 0.40, 0]),
-        Circle(1.10, color=LEAF, stroke_width=4, fill_color=LEAF, fill_opacity=0.27).move_to([TREE_X + 1.18, y, 0]),
+    limbs = VGroup(
+        CubicBezier(xy(0.66, -0.43), xy(0.43, 0.27), xy(-0.14, 0.67), xy(-0.81, 1.19), color=BROWN, stroke_width=14),
+        CubicBezier(xy(0.70, -0.02), xy(1.05, 0.45), xy(1.32, 0.78), xy(2.12, 1.25), color=BROWN, stroke_width=12),
     )
-    # The canopy is a low-opacity background world; foreground labels remain legible on it.
-    for crown in canopy:
-        crown.layout_ok = True
-    pulse(canopy, base=4.0, amp=0.55, speed=1.0)
-    return VGroup(roots, trunk, canopy)
+    trunk = VGroup(wood_layer(0.83, BARK), wood_layer(0.66, BROWN), wood_layer(0.41, "#C08D62"))
+    bark_line = CubicBezier(xy(0.63, -1.81), xy(0.78, -0.93), xy(0.54, -0.18), xy(0.65, 0.81),
+                           color="#E0AD75", stroke_width=2.8)
+    crown = silhouette((-1.61, 1.20), [
+        ((-2.02, 2.05), (-1.40, 2.55), (-0.58, 2.49)),
+        ((-0.15, 3.30), (1.03, 3.39), (1.62, 2.79)),
+        ((2.70, 2.89), (3.36, 2.17), (2.95, 1.65)),
+        ((3.15, 0.87), (2.33, 0.49), (1.51, 0.76)),
+        ((1.01, 0.28), (0.12, 0.33), (-0.41, 0.64)),
+        ((-0.99, 0.46), (-1.42, 0.73), (-1.61, 1.20)),
+    ], CANOPY)
+    inner = silhouette((-1.50, 1.52), [
+        ((-1.33, 2.07), (-0.49, 2.23), (-0.04, 1.99)),
+        ((0.62, 2.43), (1.06, 2.58), (1.84, 2.27)),
+        ((2.24, 2.38), (2.70, 2.07), (2.73, 1.71)),
+        ((2.22, 1.20), (1.45, 1.48), (0.77, 1.14)),
+        ((-0.09, 0.91), (-0.85, 1.14), (-1.50, 1.52)),
+    ], SHADE)
+    leaves = VGroup(
+        leaf_picture(0.91, 0.17).move_to(xy(-0.87, 1.19)),
+        leaf_picture(1.04, 0.47).move_to(xy(0.53, 2.17)),
+        leaf_picture(0.88, -0.35).move_to(xy(1.81, 1.72)),
+        leaf_picture(0.56, -0.13).move_to(xy(2.34, 2.26)),
+    )
+    tree = VGroup(roots, limbs, trunk, bark_line, crown, inner, leaves)
+    tree.wood = trunk
+    tree.leaf = leaves[0]
+    return tree
 
 
-def soil_strip():
-    return RoundedRectangle(corner_radius=0.12, width=13.0, height=0.78,
-                            stroke_color=SOIL, stroke_width=3,
-                            fill_color=SOIL, fill_opacity=0.35).move_to([0, SOIL_Y - 0.15, 0])
+def soil_picture():
+    land = silhouette((-6.49, -2.65), [
+        ((-6.49, -2.40), (-6.49, -2.14), (-6.49, -1.93)),
+        ((-4.18, -1.77), (-2.75, -1.96), (0.03, -1.91)),
+        ((2.01, -1.84), (3.82, -1.83), (6.49, -1.94)),
+        ((6.49, -2.17), (6.49, -2.40), (6.49, -2.65)),
+        ((2.39, -2.73), (-2.58, -2.72), (-6.49, -2.65)),
+    ], SOIL)
+    seam = CubicBezier(xy(-6.28, -2.27), xy(-2.30, -2.20), xy(1.52, -2.47), xy(6.30, -2.29),
+                       color=BARK, stroke_width=2.5)
+    return VGroup(land, seam)
 
 
-def soil_gauge(value=0.96):
-    """Wide schematic soil-mass gauge; value is deliberately only slightly changed."""
-    box = RoundedRectangle(corner_radius=0.16, width=4.1, height=1.0,
-                           stroke_color=SOIL, stroke_width=3).move_to([-4.25, -1.15, 0])
-    fill = Rectangle(width=3.55 * value, height=0.28, stroke_width=0,
-                     fill_color=SOIL, fill_opacity=0.9)
-    fill.align_to(box.get_left() + RIGHT * 0.28, LEFT).move_to([box.get_left()[0] + 0.28 + fill.width / 2, -1.32, 0])
-    lab = T("soil mass", 28, TEXT).move_to([-4.25, -0.90, 0])
-    return VGroup(box, fill, lab)
+def soil_gauge(tracker):
+    center = xy(-4.47, -1.12)
+    frame = RoundedRectangle(width=3.62, height=0.62, corner_radius=0.14, stroke_color=ROOT,
+                             stroke_width=2.5, fill_color="#261C21", fill_opacity=1).move_to(center)
+    left = center + LEFT * 1.61
+
+    def gauge_fill():
+        width = 3.22 * tracker.get_value()
+        return RoundedRectangle(width=width, height=0.30, corner_radius=0.08, stroke_width=0,
+                                fill_color=ROOT, fill_opacity=1).move_to(left + RIGHT * width / 2)
+
+    title = place_label(T("Soil mass", 30), frame, dirs=(UP,), buff=0.23)
+    return VGroup(frame, always_redraw(gauge_fill), title)
 
 
 def seed_picture():
-    seed = Ellipse(width=0.55, height=0.32, color=BROWN, stroke_width=4,
-                   fill_color=BROWN, fill_opacity=0.85).rotate(-0.25)
-    return seed.move_to([-4.4, SOIL_Y + 0.45, 0])
+    seed = Ellipse(width=0.54, height=0.33, fill_color=BROWN, fill_opacity=1,
+                   stroke_color=ROOT, stroke_width=2.8).rotate(-0.30).move_to(xy(-2.20, -1.72))
+    seam = Line(xy(-2.29, -1.72), xy(-2.12, -1.69), color=ROOT, stroke_width=2)
+    return VGroup(seed, seam)
 
 
-def tree_world(full=True, gauge=True, seed=False):
-    """Shared world builder used by every whole-tree scene."""
-    g = VGroup(soil_strip(), tree_picture(full=full))
-    if gauge:
-        g.add(soil_gauge())
+def tree_world(gauge=None, seed=False, grown=False, new_leaf=False):
+    tree = tree_picture()
+    world = VGroup(soil_picture().set_z_index(-2), tree)
+    if grown:
+        world.add(wood_growth())
+    if new_leaf:
+        world.add(*new_growth())
     if seed:
-        g.add(seed_picture())
-    return g
+        world.add(seed_picture())
+    if gauge is not None:
+        world.add(soil_gauge(gauge))
+    return world, tree
 
 
-def path_dots():
-    """Slow, looping-looking path markers for prediction frames."""
-    co2 = Dot([-4.9, 1.15, 0], radius=0.13, color=TEAL)
-    water = Dot([-0.2, -2.0, 0], radius=0.13, color=BLUE)
-    light = Dot([5.35, 2.55, 0], radius=0.13, color=GOLD)
+def token(color, at, width=0.44, height=0.36):
+    return RoundedRectangle(width=width, height=height, corner_radius=0.075,
+                            stroke_width=2, stroke_color=color, fill_color=color,
+                            fill_opacity=0.85).move_to(at)
+
+
+def drop(at):
+    shape = silhouette((0, 0.24), [
+        ((0.07, 0.12), (0.18, 0.01), (0.18, -0.06)),
+        ((0.18, -0.28), (-0.18, -0.28), (-0.18, -0.06)),
+        ((-0.18, 0.01), (-0.07, 0.12), (0, 0.24)),
+    ], BLUE)
+    return shape.move_to(at)
+
+
+def wire(*points, color, width=5):
+    return VMobject(stroke_color=color, stroke_width=width).set_points_as_corners(points)
+
+
+def flow(packet, path):
+    """A single transfer, with a visible pulse along the travelled path."""
+    trail = path.copy().set_stroke(width=43, opacity=0.80)
+    pulse = ShowPassingFlash(trail, time_width=0.63, rate_func=linear)
+    return AnimationGroup(pulse, MoveAlongPath(packet, path, rate_func=linear), lag_ratio=0)
+
+
+def light_packet(at):
+    return Circle(radius=0.28, fill_color=GOLD, fill_opacity=1, stroke_width=0).move_to(at)
+
+
+def lane_label(text, color, x, y, size=31):
+    return T(text, size, color, weight=SEMIBOLD).move_to(xy(x, y))
+
+
+def wood_growth():
+    """Draw bark around the existing trunk, leaving the crown and roots fixed."""
+    band = wood_layer(1.06, BROWN).set_stroke(ROOT, width=3)
+    band.set_z_index(-1)
+    # Keep the new layer in front of the soil and behind the existing tree.
+    return band
+
+
+def new_growth():
+    wood = wood_layer(1.19, BARK).set_stroke(ROOT, width=3).set_z_index(-1)
+    leaf = leaf_picture(1.12, 0.44).move_to(xy(2.79, 1.38))
+    return wood, leaf
+
+
+def predict_questions():
+    matter = question_card("Which paths carry matter\nthat can enter the trunk?", y=2.57,
+                           color=TEXT, size=29, left=-6.25, max_w=4.22)
+    energy = question_card("Which path carries\nonly energy?", y=1.35,
+                           color=TEXT, size=29, left=-6.25, max_w=4.22)
+    backing = RoundedRectangle(width=4.73, height=2.48, corner_radius=0.18,
+                               stroke_width=0, fill_color="#273638", fill_opacity=1).move_to(xy(-4.18, 1.96))
+    return VGroup(backing, matter, energy)
+
+
+def prediction_paths(width=18):
     routes = (
-        Line([-5.0, 1.15, 0], [-0.65, 1.5, 0]),
-        Line([-0.3, -1.9, 0], [0.65, -0.35, 0]),
-        Line([5.2, 2.55, 0], [3.05, 1.9, 0]),
+        wire(xy(-6.15, 0.39), xy(-2.49, 0.39), color=TEAL, width=width),
+        wire(xy(-6.15, -1.15), xy(-4.16, -1.15), xy(-2.47, -0.85), color=BLUE, width=width),
+        wire(xy(6.12, 2.44), xy(4.87, 2.44), xy(4.08, 1.39), color=GOLD, width=width),
     )
-    for i, (dot, route) in enumerate(zip((co2, water, light), routes)):
-        shuttle(dot, route, period=4.2 + i * 0.5, phase=i / 3)
-    return VGroup(co2, water, light)
+    marks = tuple(lane_label("?", color, x, y, size=49) for color, x, y in
+                  [(TEAL, -1.73, 0.39), (BLUE, -1.73, -0.85), (GOLD, 3.54, 1.34)])
+    beads = (token(TEAL, routes[0].get_end(), 0.69, 0.54),
+             drop(routes[1].get_end()).scale(1.35), light_packet(routes[2].get_end()))
+    return routes, marks, beads
 
 
-def breathe(mob, lo=0.35, hi=1.0, period=2.4, phase=0.0):
-    """Slow whole-object opacity swing so a long hold keeps visible motion."""
-    mob._br_t = phase * period
-
-    def update(m, dt):
-        m._br_t += dt
-        a = lo + (hi - lo) * (0.5 - 0.5 * np.cos(TAU * m._br_t / period))
-        m.set_stroke(opacity=a)
-        m.set_fill(opacity=a if m.get_fill_opacity() > 0 else 0)
-
-    return mob.add_updater(update)
+def leaf_inset():
+    """A close view of the same leaf, with room for matter to enter from the left."""
+    outline = silhouette((-6.12, 0.60), [
+        ((-5.34, 2.03), (-3.45, 2.13), (-1.97, 0.98)),
+        ((-2.71, -0.95), (-4.91, -1.18), (-6.12, 0.60)),
+    ], LEAF_INK, LEAF, 3)
+    name = lane_label("Leaf", TEXT, -4.03, 2.58, 32)
+    return VGroup(outline, name)
 
 
-def prediction_backdrop():
-    world = tree_world(full=True, gauge=False)
-    co2_path = arrow([-5.2, 1.15, 0], [-0.1, 1.55, 0], TEAL, 6)
-    water_path = arrow([-0.4, -2.0, 0], [0.85, -0.15, 0], BLUE, 6)
-    light_path = arrow([5.5, 2.65, 0], [2.75, 1.8, 0], GOLD, 6)
-    marks = VGroup(*[T("?", 50, c, weight=BOLD).move_to(p) for c, p in (
-        (TEAL, [-0.35, 1.85, 0]), (BLUE, [0.35, -0.05, 0]), (GOLD, [3.0, 2.2, 0]))])
-    for i, p in enumerate((co2_path, water_path, light_path)):
-        breathe(p, 0.3, 1.0, 2.4, phase=i / 3)
-    for i, m in enumerate(marks):
-        breathe(m, 0.2, 1.0, 1.8, phase=i / 3)
-    dots = path_dots()
-    for i, d in enumerate(dots):
-        breathe(d, 0.15, 1.0, 1.5, phase=i / max(1, len(dots)))
-    wash = Rectangle(width=14.2, height=8.2, stroke_width=0, fill_color=GOLD, fill_opacity=0.0)
-    wash.layout_ok = True
-    wash._w_t = 0.0
-
-    def wash_update(m, dt):
-        m._w_t += dt
-        m.set_fill(GOLD, opacity=0.09 * (0.5 - 0.5 * np.cos(TAU * m._w_t / 2.8)))
-
-    wash.add_updater(wash_update)
-    return VGroup(VGroup(wash, world), co2_path, water_path, light_path, marks, dots)
+def word_equation():
+    words = VGroup(
+        T("Carbon dioxide", 31, TEAL), T("+", 31, TEXT), T("Water", 31, BLUE),
+        T("→", 37, TEXT), T("Sugar", 31, TOKEN_GREEN), T("+", 31, TEXT), T("Oxygen", 31, OXYGEN),
+    ).arrange(RIGHT, buff=0.26).move_to(xy(0, -3.50))
+    light = T("Light energy", 28, GOLD).next_to(words[3], UP, buff=0.17)
+    return VGroup(words, light)
 
 
-def prediction_question():
-    return question_card("Which paths carry matter — and which carries only energy?",
-                         y=2.95, size=28, max_w=5.4, left=-6.2)
+def guiding_rule():
+    first = T("Light powers sugar-building\nfrom carbon dioxide\nand water;", 28, TEXT,
+              line_spacing=0.80).move_to(xy(-6.45, 2.13), aligned_edge=LEFT)
+    second = T("conditions limit its speed.", 28, TEXT).move_to(xy(-6.45, 0.80), aligned_edge=LEFT)
+    return VGroup(first, second)
 
 
-def sugar_block(text="SUGAR", size=30):
-    return chip(text, GREEN, size)
+def rule_tab():
+    return boxed_label("Conditions limit speed", TEXT, 28, pad=0.17).move_to(xy(-4.52, -3.28))
 
 
 class S00Hook(SpokenScene):
     def construct(self):
-        soil = soil_strip()
-        seed = seed_picture()
-        gauge = soil_gauge(1.0)
-        ghost = tree_picture(full=True).set_opacity(0.13)
-        self.add(soil, ghost)
-        self.play(GrowFromCenter(seed), FadeIn(gauge), run_time=0.75)
+        mass = ValueTracker(1)
+        world, tree = tree_world(mass, seed=True)
+        full = tree.copy()
+        anchor = xy(TREE_X, GROUND)
+        tree.scale(0.22, about_point=anchor)
+        tag = scope_tag("Size change schematic", size=28, color=TEXT)
+        self.add(world, tag)
 
+        self.at("A seed can")
+        self.play(Transform(tree, full.copy().scale(0.76, about_point=anchor)),
+                  run_time=3.6, rate_func=rate_functions.ease_out_cubic)
         self.at("What becomes the wood")
-        question = T("What becomes the wood?", 38, TEXT, font=TITLE_FONT).move_to([-3.8, 3.25, 0])
-        self.play(FadeIn(question, shift=DOWN * 0.12), run_time=0.65)
+        question = T("What becomes\nthe wood?", 43, TEXT, font=TITLE_FONT).move_to(xy(-4.29, 1.90))
+        self.play(FadeIn(question), run_time=0.7)
 
         self.at("Watch one tiny seed")
-        sprout = tree_picture(full=False)
-        sprout.scale(0.16, about_point=[TREE_X, SOIL_Y, 0])
-        self.play(ReplacementTransform(seed.copy(), sprout), run_time=1.0)
-
+        self.play(Transform(tree, full.copy().scale(0.90, about_point=anchor)), run_time=3.0)
         self.at("tree gains layer after layer")
-        tree = tree_picture(full=True)
-        self.play(Transform(sprout, tree), FadeOut(ghost), run_time=2.2, rate_func=smooth)
-        ring1 = SurroundingRectangle(tree[1], color=BROWN, buff=0.12, stroke_width=4)
-        ring2 = SurroundingRectangle(tree[1], color=BROWN, buff=0.24, stroke_width=3).set_opacity(0.65)
-        self.play(Create(ring1), Create(ring2), run_time=1.0)
-        self.play(FadeOut(ring1), FadeOut(ring2), run_time=0.4)
+        self.play(Transform(tree, full), run_time=1.75)
+        self.play(Circumscribe(tree.wood, color=ROOT, buff=0.22, fade_out=True),
+                  run_time=0.8)
 
         self.at("soil gauge barely moves")
-        slightly_less = soil_gauge(0.96)
-        self.play(Transform(gauge, slightly_less), run_time=1.8)
-        tag = scope_tag("size change schematic")
-        self.play(FadeIn(tag), run_time=0.4)
-
+        gauge_face = world[-1][0]
+        self.play(mass.animate.set_value(0.96), gauge_face.animate.set_fill("#754A38"), run_time=1.45)
+        self.play(gauge_face.animate.set_fill("#261C21"), run_time=0.77)
         self.at("Something outside the soil")
-        outside = VGroup(
-            Dot([-4.9, 1.8, 0], radius=0.16, color=TEAL),
-            Dot([-3.9, 2.45, 0], radius=0.16, color=GOLD),
-            Dot([-2.8, -0.15, 0], radius=0.16, color=BLUE),
-        )
-        self.play(LaggedStart(*[FadeIn(d, scale=1.6) for d in outside], lag_ratio=0.25), run_time=1.2)
-        self.play(outside.animate.shift(RIGHT * 0.45), run_time=1.5, rate_func=there_and_back)
+        # The open question is anchored to wood and points into the air.
+        trace = wire(xy(-3.32, 0.91), xy(-2.63, 0.37), xy(-1.74, -0.35), xy(-0.35, -0.35),
+                     color=TEXT, width=3)
+        self.play(Create(trace), ShowPassingFlash(trace.copy().set_stroke(width=42, opacity=0.77),
+                                                  time_width=0.55), run_time=2.6, rate_func=linear)
         self.finish()
 
 
-class S01Title(NarratedScene):
+class S01Title(TitleCard):
+    TITLE = "What Becomes a Tree?"
+    LESSON = "Photosynthesis Feeds the World"
+
     def construct(self):
-        world = tree_world(full=True, gauge=True)
-        title = T("What Becomes a Tree?", 44, TEXT, font=TITLE_FONT).move_to([-3.65, 2.75, 0])
-        water = VGroup(*[Dot([-0.15 + i * 0.12, -1.8 + i * 0.55, 0], radius=0.09, color=BLUE) for i in range(4)])
-        self.add(world)
-        self.play(FadeIn(title), water.animate.shift(UP * 0.45),
-                  world[1][2].animate.rotate(0.015), run_time=1.25)
-        self.play(water.animate.shift(UP * 0.35), world[1][2].animate.rotate(-0.025), run_time=0.55)
-        self.finish()
+        world, _ = tree_world(ValueTracker(0.96), seed=True)
+        first, second = self.LESSON.split(" ", maxsplit=1)
+        lesson = VGroup(T(first, 28), T(second, 28)).arrange(DOWN, buff=0.15)
+        title = T(self.TITLE.replace("Becomes a", "Becomes\na"), 43, TEXT, font=TITLE_FONT)
+        rule = Line(LEFT * 0.62, RIGHT * 0.62, color=GOLD, stroke_width=4)
+        group = VGroup(lesson, title, rule).arrange(DOWN, buff=0.30).move_to(xy(-4.20, 1.64))
+        self.add(world, scope_tag("Size change schematic", size=28, color=TEXT))
+        self.play(FadeIn(group), run_time=0.50)
+        self.wait(max(0.05, self.narration_s - self.elapsed()))
 
 
 class S02Sort(SpokenScene):
     def construct(self):
-        tree = tree_picture(full=False).scale(0.78).move_to([0, -0.35, 0])
-        self.add(tree)
-        matter_tray = RoundedRectangle(corner_radius=0.2, width=4.3, height=2.05,
-                                       stroke_color=TEAL, stroke_width=4).move_to([-4.15, 0.45, 0])
-        matter_lab = T("MATTER", 34, TEXT, weight=BOLD).next_to(matter_tray, UP, buff=0.18)
-        energy_wire = CubicBezier([1.8, 1.45, 0], [3.0, 2.2, 0], [4.2, 0.4, 0], [5.2, 0.7, 0],
-                                  color=GOLD, stroke_width=5)
-        machine = VGroup(RoundedRectangle(corner_radius=0.15, width=2.1, height=1.5,
-                                          stroke_color=GREY, stroke_width=4),
-                         T("BUILDER", 28, TEXT)).move_to([5.1, -0.25, 0])
-        machine[1].move_to([5.1, 0.12, 0])
-        gear = Circle(radius=0.24, color=GOLD, stroke_width=5).move_to([5.1, -0.62, 0])
-        gear.add_updater(lambda m, dt: m.rotate(1.4 * dt))
+        world, tree = tree_world()
+        self.add(world)
+        tray = RoundedRectangle(width=3.90, height=1.67, corner_radius=0.20, stroke_color=TEAL,
+                                stroke_width=3, fill_color=LEAF_INK, fill_opacity=1).move_to(xy(-4.30, -0.19))
+        matter = place_label(T("MATTER", 33, TEXT, weight=BOLD), tray, dirs=(UP,), buff=0.24)
+        blocks = VGroup(token(TEAL, xy(-5.25, -0.16), 0.84, 0.73),
+                        token(BLUE, xy(-3.43, -0.16), 0.84, 0.73))
 
+        self.at("Start by sorting")
+        self.play(Create(tray), run_time=1.1)
+        self.play(FadeIn(matter), run_time=0.55)
         self.at("Matter has mass")
-        self.play(FadeIn(matter_tray), FadeIn(matter_lab), run_time=0.7)
-        co2 = chip("carbon dioxide", TEAL, 28).move_to([-4.65, 0.85, 0])
-        water = chip("water", BLUE, 28).move_to([-3.25, 0.05, 0])
-        self.play(FadeIn(co2, shift=DOWN * 0.2), FadeIn(water, shift=DOWN * 0.2), run_time=0.8)
+        self.play(LaggedStart(FadeIn(blocks[0], shift=UP * 0.31),
+                              FadeIn(blocks[1], shift=DOWN * 0.31), lag_ratio=0.58), run_time=2.65)
 
+        shell = RoundedRectangle(width=2.31, height=1.33, corner_radius=0.25, stroke_color=TEXT,
+                                 stroke_width=3, fill_color="#27383B", fill_opacity=1).move_to(xy(4.73, -0.52))
+        rollers = VGroup(*[
+            RegularPolygon(n=8, radius=0.29, fill_color=BG, fill_opacity=1, color=TEXT, stroke_width=3)
+            .move_to(xy(x, -0.52)) for x in (4.30, 5.16)
+        ])
+        belt = Line(xy(4.23, -0.19), xy(5.22, -0.19), color=GREY, stroke_width=4)
+        wire_to_machine = wire(xy(5.91, 2.22), xy(4.73, 0.69), xy(4.73, 0.15), color=GOLD)
+        energy = lane_label("ENERGY", GOLD, 4.45, 2.68, 33)
         self.at("Energy can move")
-        self.play(Create(energy_wire), FadeIn(machine), FadeIn(gear), run_time=0.8)
-        pulse_dot = Dot(energy_wire.get_start(), radius=0.15, color=GOLD)
-        energy_lab = T("ENERGY", 32, GOLD, weight=BOLD).move_to([3.3, 2.35, 0])
-        self.play(FadeIn(energy_lab), MoveAlongPath(pulse_dot, energy_wire), run_time=1.6, rate_func=linear)
-        shuttle(pulse_dot, energy_wire, period=3.6)
-
-        self.at("does not become wood")
-        product = Rectangle(width=0.62, height=1.55, color=BROWN, stroke_width=4,
-                            fill_color=BROWN, fill_opacity=0.65).move_to([5.1, -2.0, 0])
-        self.play(Indicate(pulse_dot, color=GOLD, scale_factor=1.4),
-                  GrowFromEdge(product, DOWN), run_time=1.0)
+        self.play(Create(wire_to_machine), FadeIn(VGroup(shell, belt, rollers)), run_time=1.45)
+        self.play(FadeIn(energy), run_time=0.50)
+        spark = light_packet(wire_to_machine.get_start())
+        self.play(flow(spark, wire_to_machine), run_time=2.0, rate_func=linear)
+        self.remove(spark)
 
         self.at("Sunlight reaches the leaf")
-        leaf = leaf_shape(2.0, 0.9).move_to([2.65, 0.9, 0])
-        self.play(FadeIn(leaf), MoveAlongPath(pulse_dot, energy_wire.copy()), run_time=1.5, rate_func=linear)
-        breathe(leaf, 0.35, 1.0, 2.2)
-        breathe(energy_wire, 0.35, 1.0, 2.2, phase=0.5)
-        breathe(matter_tray, 0.4, 1.0, 2.6, phase=0.25)
+        leaf_ray = wire(xy(-6.08, 2.49), xy(-3.80, 1.96), tree.leaf.get_center() + LEFT * 0.25,
+                        color=GOLD, width=4.4)
+        spark = light_packet(leaf_ray.get_start())
+        self.play(Create(leaf_ray), run_time=0.55)
+        self.play(flow(spark, leaf_ray), run_time=2.0, rate_func=linear)
+        self.play(FadeOut(spark), FadeOut(leaf_ray), run_time=0.40)
 
-        self.at("electricity runs a factory")
-        self.play(product.animate.stretch(1.16, 1), run_time=2.1, rate_func=linear)
-        self.play(product.animate.set_fill(BROWN, opacity=0.82), run_time=0.6)
+        self.at("It powers the building")
+        spark = light_packet(wire_to_machine.get_start())
+        self.play(flow(spark, wire_to_machine), run_time=1.50, rate_func=linear)
+        self.remove(spark)
+        new_blocks = VGroup(token(TEAL, xy(-4.35, -0.34), 0.59, 0.44),
+                            token(BLUE, xy(-4.35, 0.23), 0.59, 0.44))
+        self.play(shell.animate.set_fill("#61716D"), Rotate(rollers[0], PI * 1.5), Rotate(rollers[1], PI * 1.5),
+                  LaggedStart(*[FadeIn(t, shift=DOWN * 0.49) for t in new_blocks], lag_ratio=0.65),
+                  run_time=3.45, rate_func=linear)
+        self.play(shell.animate.set_fill("#27383B"), run_time=1.1)
         self.finish()
 
 
 class S03Inputs(SpokenScene):
     def construct(self):
-        leaf = leaf_shape(8.2, 4.0).move_to([0.65, 0.55, 0])
-        leaf_lab = T("LEAF", 30, LEAF, weight=BOLD).move_to([-2.15, 2.65, 0])
-        self.add(leaf)
-        roots = VGroup(*[Line([-4.6, -2.75, 0], [-4.6 + dx, -1.25, 0], color=BROWN, stroke_width=5)
-                         for dx in (-0.8, -0.25, 0.3, 0.85)])
-        self.add(roots)
+        world, tree = tree_world()
+        self.add(world)
+        leaf = leaf_inset()
+        water_course = wire(xy(2.12, -2.39), xy(0.81, -1.71), xy(0.70, -0.17),
+                            tree.leaf.get_center(), color=BLUE, width=4)
+        water = drop(water_course.get_start()).scale(1.7)
 
-        self.at("moves upward")
-        drops = VGroup(*[Dot([-4.8 + i * 0.25, -2.45, 0], radius=0.13, color=BLUE) for i in range(3)])
-        self.play(drops.animate.shift(UP * 2.0 + RIGHT * 2.0), FadeIn(leaf_lab), run_time=1.6)
+        self.at("Water enters through roots")
+        self.play(Create(water_course), run_time=0.7)
+        self.play(flow(water, water_course), run_time=2.55, rate_func=linear)
+        leaf[0].set_z_index(-1)
+        self.play(FadeIn(leaf[0]), run_time=0.65)
 
-        self.at("Carbon dioxide enters")
-        opening = Ellipse(width=1.0, height=0.35, color=TEAL, stroke_width=4).move_to([3.2, 0.35, 0])
-        co2 = VGroup(*[chip("CO₂", TEAL, 26).move_to([6.0, y, 0]) for y in (1.2, 0.35, -0.5)])
-        self.play(Create(opening), co2.animate.shift(LEFT * 1.25), run_time=1.5)
+        self.at("Carbon dioxide enters leaves")
+        entry = wire(xy(-6.17, 1.96), xy(-5.16, 1.63), xy(-4.82, 0.73), color=TEAL, width=4)
+        co2 = token(TEAL, entry.get_start(), width=0.82, height=0.65)
+        self.play(FadeIn(leaf[1]), Create(entry), run_time=0.7)
+        self.play(flow(co2, entry), run_time=1.8, rate_func=linear)
+        water_block = token(BLUE, xy(-4.07, 0.05), width=0.54, height=0.44)
+        self.play(ReplacementTransform(water, water_block), FadeOut(water_course),
+                  FadeOut(entry), run_time=0.83)
 
         self.at("Light arrives")
-        rays = VGroup(*[Arrow([x, 3.25, 0], [x - 0.25, 2.1, 0], buff=0, color=GOLD,
-                              stroke_width=6, tip_length=0.18) for x in (-0.2, 1.1, 2.4)])
-        self.play(LaggedStart(*[GrowArrow(r) for r in rays], lag_ratio=0.2), run_time=1.2)
+        ray = wire(xy(-2.05, 2.63), xy(-2.40, 1.95), xy(-3.24, 1.26), color=GOLD, width=4.5)
+        spark = light_packet(ray.get_start())
+        self.play(Create(ray), run_time=0.65)
+        self.play(flow(spark, ray), run_time=1.70, rate_func=linear)
 
-        self.at("build sugar")
-        water = chip("WATER", BLUE, 28).move_to([-1.6, 0.0, 0])
-        carbon = chip("CARBON DIOXIDE", TEAL, 28).move_to([1.5, -0.3, 0])
-        sugar = sugar_block().move_to([0.0, 0.0, 0])
-        self.play(FadeOut(drops), FadeOut(co2), FadeIn(water), FadeIn(carbon), run_time=0.65)
-        self.play(ReplacementTransform(VGroup(water, carbon), sugar),
-                  rays.animate.set_opacity(0.35), run_time=1.3)
+        self.at("plant uses the light")
+        self.play(FadeOut(ray), FadeOut(spark), run_time=0.48)
+        sugar = token(TOKEN_GREEN, xy(-3.94, 0.57), width=1.73, height=0.93)
+        self.play(ReplacementTransform(VGroup(co2, water_block), sugar), run_time=3.1)
+        sugar_name = boxed_label("SUGAR", TOKEN_GREEN, 29, pad=0.18, fill_opacity=0.06).move_to(xy(-3.94, -1.16))
+        self.play(FadeIn(sugar_name), run_time=0.62)
 
         self.at("Oxygen leaves")
-        oxygen = chip("OXYGEN", OXYGEN, 28).move_to([5.55, 2.05, 0])
-        self.play(FadeIn(oxygen, shift=LEFT * 2.2 + DOWN * 0.7), run_time=1.35)
+        path = wire(xy(-3.36, 0.50), xy(-2.18, -0.44), xy(-1.67, -0.93), color=OXYGEN, width=4)
+        oxygen = token(OXYGEN, path.get_start(), 0.63, 0.49)
+        self.play(Create(path), run_time=0.60)
+        self.play(flow(oxygen, path), run_time=1.46, rate_func=linear)
+        self.play(FadeOut(path), FadeOut(oxygen), FadeOut(sugar_name), run_time=0.60)
 
-        self.at("word equation is a summary")
-        equation = fit_text("carbon dioxide + water  →  sugar + oxygen", max_w=11.6,
-                            size=34, color=TEXT, max_lines=1).move_to([0, -3.2, 0])
-        self.play(FadeIn(equation, shift=UP * 0.1), run_time=0.75)
-        self.play(sugar.animate.shift(UP * 0.12), run_time=1.3, rate_func=there_and_back)
+        self.at("The word equation is a summary")
+        equation = word_equation()
+        self.play(FadeIn(equation[0]), run_time=0.66)
+        self.play(FadeIn(equation[1]), run_time=0.60)
         self.finish()
 
 
 class S04Predict(SpokenScene):
     def construct(self):
-        backdrop = prediction_backdrop()
-        self.add(backdrop)
+        world, _ = tree_world()
+        self.add(world)
+        routes, marks, beads = prediction_paths(width=5)
+        backing, matter, energy = predict_questions()
+
+        self.at("Now predict")
+        self.play(LaggedStart(*[Create(route) for route in routes], lag_ratio=0.25), run_time=2.0)
         self.at("Which paths carry matter")
-        q = prediction_question()
-        self.play(FadeIn(q.question, shift=DOWN * 0.1), run_time=0.7)
-        self.play(Indicate(backdrop[1], color=TEAL), Indicate(backdrop[2], color=BLUE), run_time=1.7)
+        self.play(FadeIn(backing), FadeIn(matter), run_time=0.55)
+        self.play(LaggedStart(*[FadeIn(m) for m in marks], lag_ratio=0.29), run_time=1.60)
         self.at("Which path carries only energy")
-        self.play(Indicate(backdrop[3], color=GOLD), run_time=1.6)
+        self.play(FadeIn(energy), run_time=0.70)
+        self.play(*[ShowPassingFlash(route.copy().set_stroke(width=26), time_width=0.63)
+                    for route in routes], run_time=1.67)
         self.at("Follow each color")
-        self.play(LaggedStart(*[Indicate(m, color=m.get_color(), scale_factor=1.35) for m in backdrop[4]], lag_ratio=0.25),
-                  run_time=1.8)
+        for bead, route in zip(beads, routes):
+            bead.move_to(route.get_start())
+        self.play(*[flow(bead, route) for bead, route in zip(beads, routes)],
+                  run_time=2.90, rate_func=linear)
+        self.play(*[route.animate.set_stroke(width=18) for route in routes], run_time=0.56)
         self.finish()
 
 
-class S05Pause(PredictPause):
-    QUESTION = "Which paths carry matter — and which carries only energy?"
-    SECONDS = 4.5
-    CARD = {"y": 2.95, "size": 28, "max_w": 5.4, "left": -6.2}
-
-    def backdrop(self):
-        return prediction_backdrop()
+class S05Pause(Scene):
+    def construct(self):
+        self.camera.background_color = BG
+        world, _ = tree_world()
+        routes, marks, beads = prediction_paths()
+        self.add(world, *routes, *marks, *beads, *predict_questions())
+        self.wait(4.5)
 
 
 class S06Reveal(SpokenScene):
     def construct(self):
-        world = tree_world(full=True, gauge=False)
-        self.add(world)
-        co2 = chip("CARBON DIOXIDE", TEAL, 28).move_to([-4.65, 1.15, 0])
-        water = chip("WATER", BLUE, 28).move_to([-3.65, -0.65, 0])
-        light = chip("LIGHT", GOLD, 28).move_to([5.25, 3.15, 0])
+        world, tree = tree_world()
+        routes, marks, beads = prediction_paths()
+        questions = predict_questions()
+        self.add(world, *routes, *marks, *beads, *questions)
 
-        self.at("paths carry matter")
-        self.play(FadeIn(co2), FadeIn(water), run_time=0.55)
-        self.play(co2.animate.move_to([-2.9, 1.5, 0]),
-                  water.animate.move_to([-0.1, 0.35, 0]), run_time=1.5)
+        self.at("The teal carbon dioxide")
+        self.play(FadeOut(VGroup(*questions, *marks)), run_time=0.46)
+        sink = tree.leaf.get_center()
+        teal = wire(beads[0].get_center(), xy(-1.39, 0.39), sink + LEFT * 0.29, color=TEAL)
+        blue = wire(beads[1].get_center(), xy(0.23, -0.85), xy(0.05, 0.51),
+                    sink + RIGHT * 0.27, color=BLUE)
+        matter = lane_label("Matter", TEXT, -4.36, -0.32)
+        self.play(Create(teal), Create(blue), run_time=0.80)
+        self.play(FadeIn(matter), flow(beads[0], teal), flow(beads[1], blue),
+                  run_time=2.72, rate_func=linear)
 
-        self.at("light path carries energy")
-        wire = CubicBezier([4.75, 2.65, 0], [4.0, 2.9, 0], [3.0, 2.5, 0], [2.55, 1.7, 0],
-                           color=GOLD, stroke_width=5)
-        self.play(FadeIn(light), Create(wire), run_time=0.8)
-        gold_dot = Dot(wire.get_start(), radius=0.14, color=GOLD)
-        self.play(MoveAlongPath(gold_dot, wire), run_time=1.15, rate_func=linear)
+        self.at("The gold light path")
+        gold = wire(beads[2].get_center(), xy(2.67, 1.89), xy(0.90, 1.73), sink + xy(0.63, 0.32), color=GOLD)
+        energy = lane_label("Energy", GOLD, 4.67, 0.85)
+        self.play(Create(gold), run_time=0.65)
+        self.play(FadeIn(energy), flow(beads[2], gold), run_time=1.95, rate_func=linear)
 
-        self.at("powers sugar building")
-        sugar = sugar_block().move_to([0.1, 1.0, 0])
-        self.play(ReplacementTransform(VGroup(co2, water), sugar), run_time=1.15)
-        layer = RoundedRectangle(corner_radius=0.12, width=1.18, height=4.52, color=BROWN,
-                                 stroke_width=4, fill_color=BROWN, fill_opacity=0.48).move_to(world[1][1])
-        self.play(Transform(sugar, layer), run_time=1.35)
-        self.play(gold_dot.animate.move_to(wire.get_start()), run_time=0.65)
+        self.at("Light powers sugar building")
+        sugar = token(TOKEN_GREEN, sink, width=0.98, height=0.63)
+        self.play(ReplacementTransform(VGroup(*beads[:2]), sugar),
+                  FadeOut(VGroup(*routes, teal, blue, gold, beads[2], matter, energy)), run_time=1.30)
+        rule = guiding_rule()
+        self.play(FadeIn(rule[0]), run_time=0.75)
+        self.at("Conditions limit its speed")
+        self.play(FadeIn(rule[1]), sugar.animate.stretch(1.37, dim=0), run_time=0.82)
+        underline = Line(xy(-6.43, 0.36), xy(-2.59, 0.36), color=TEXT, stroke_width=3)
+        self.play(GrowFromEdge(underline, LEFT), run_time=0.9)
 
-        self.at("conditions limit its speed")
-        speed = dial(ValueTracker(0.62), center=[-4.55, 0.0, 0], radius=1.2,
-                     label="building speed", color=GREEN, fmt="{:.0f}%")
-        self.play(FadeIn(speed), run_time=0.7)
+        self.at("The first half explains")
+        band = wood_growth()
+        self.play(sugar.animate.move_to(xy(-0.05, -0.62)), run_time=1.27)
+        # Start with sugar and grow the added wood out from the existing trunk.
+        self.play(GrowFromEdge(band, DOWN), FadeOut(sugar), run_time=1.64)
 
-        self.at("first half explains")
-        rule = fit_text("Light supplies energy; carbon dioxide and water supply matter.",
-                        max_w=5.6, size=30, color=TEXT, max_lines=2).move_to([-3.55, 2.75, 0])
-        self.play(FadeIn(rule, shift=DOWN * 0.1), run_time=0.8)
-
-        self.at("second half reminds us")
-        tab = chip("conditions limit speed", GREY, 24).move_to([-4.6, -1.35, 0])
-        self.play(ReplacementTransform(speed, tab), rule.animate.move_to([-3.45, 2.9, 0]), run_time=1.0)
-        self.play(gold_dot.animate.move_to(wire.get_end()), run_time=1.5, rate_func=there_and_back)
+        self.at("The second half reminds us")
+        self.play(Indicate(rule[1], color=TEXT, scale_factor=1.03), run_time=1.15)
+        tab = rule_tab()
+        self.play(swap(VGroup(*rule, underline), tab, run_time=2.4))
+        self.at("run faster", lead=-0.5)
+        self.play(FadeOut(tab), run_time=0.50)
         self.finish()
+
+
+def cell_outline(x, y, width, height, hue=LEAF):
+    return RoundedRectangle(width=width, height=height, corner_radius=height * 0.34,
+                            stroke_color=hue, stroke_width=4,
+                            fill_color=LEAF_INK, fill_opacity=1).move_to(xy(x, y))
+
+
+def chloroplast(x, y, width, tilt):
+    outer = Ellipse(width=width, height=width * 0.54, fill_color=CANOPY, fill_opacity=1,
+                    stroke_color=LEAF, stroke_width=3.2)
+    patch = RoundedRectangle(width=width * 0.38, height=width * 0.21, corner_radius=0.08,
+                             fill_color=LEAF, fill_opacity=1, stroke_width=0)
+    return VGroup(outer, patch).rotate(tilt).move_to(xy(x, y))
 
 
 class S07Chloroplast(SpokenScene):
     def construct(self):
-        leaf = leaf_shape(9.6, 4.8).move_to([-0.8, 0.35, 0])
-        self.add(leaf)
-        cell = RoundedRectangle(corner_radius=0.35, width=7.6, height=3.6,
-                                stroke_color=TEXT, stroke_width=4, fill_color=GREY,
-                                fill_opacity=0.08).move_to([-0.8, 0.35, 0])
-        self.at("inside chloroplasts")
-        self.play(Create(cell), run_time=1.0)
-        chloros = VGroup(*[
-            chip("CHLOROPLAST", LEAF, 24).move_to(pos)
-            for pos in ([-2.5, 1.5, 0], [0.9, 1.5, 0], [-2.7, -1.1, 0], [0.2, -1.1, 0])
-        ])
-        self.play(LaggedStart(*[FadeIn(c, scale=0.8) for c in chloros], lag_ratio=0.16), run_time=1.3)
+        world, tree = tree_world(grown=True)
+        self.add(world)
+        leaf = leaf_inset()
 
-        self.at("mostly in leaves")
-        self.play(chloros.animate.scale(1.02), run_time=1.2, rate_func=there_and_back)
+        self.at("In plants and algae")
+        self.play(TransformFromCopy(tree.leaf, leaf[0]), run_time=1.13)
+        cell = cell_outline(-4.14, 0.55, 4.20, 2.66)
+        organs = VGroup(chloroplast(-5.11, 0.34, 1.09, -0.25),
+                        chloroplast(-3.81, 1.16, 1.31, 0.15),
+                        chloroplast(-3.18, 0.10, 1.07, -0.16))
+        self.at("this work happens inside")
+        self.play(ReplacementTransform(leaf[0], cell), run_time=0.91)
+        self.play(LaggedStart(*[GrowFromCenter(o) for o in organs], lag_ratio=0.34), run_time=1.55)
+
+        self.at("Chloroplasts are green parts")
+        chl = place_label(T("Chloroplasts", 33), cell, dirs=(UP,), buff=0.34)
+        self.play(FadeIn(chl), run_time=0.62)
+        self.play(LaggedStart(*[Indicate(o, color=LEAF, scale_factor=1.35) for o in organs], lag_ratio=0.55),
+                  run_time=2.55)
 
         self.at("Chlorophyll inside them")
-        patch = RoundedRectangle(corner_radius=0.1, width=1.35, height=0.38,
-                                 color=LEAF, stroke_width=4, fill_color=LEAF, fill_opacity=0.8)
-        patch.move_to([0.4, 0.55, 0])
-        patch_lab = T("chlorophyll", 26, TEXT).next_to(patch, DOWN, buff=0.14)
-        ray = arrow([4.8, 2.8, 0], patch.get_right(), GOLD, 7)
-        self.play(FadeIn(patch), FadeIn(patch_lab), GrowArrow(ray), run_time=1.25)
-        self.play(ShowPassingFlash(ray.copy().set_stroke(width=12), time_width=0.5), run_time=1.1)
+        pigment = place_label(T("Chlorophyll", 33), cell, dirs=(UP,), buff=0.34)
+        focus = chloroplast(-4.16, 0.55, 3.14, -0.12)
+        self.play(swap(chl, pigment, run_time=0.85), FadeOut(VGroup(*organs[1:])),
+                  Transform(organs[0], focus), run_time=1.12)
+        path = wire(xy(-6.30, -0.64), xy(-5.64, -0.20), organs[0][1].get_center(), color=GOLD, width=4.2)
+        spark = light_packet(path.get_start())
+        self.play(Create(path), run_time=0.42)
+        self.play(flow(spark, path), run_time=1.53, rate_func=linear)
+        self.play(FadeOut(spark), FadeOut(path),
+                  organs[0][1].animate.set_fill(color=TOKEN_GREEN).scale(1.38), run_time=0.64)
 
         self.at("Roots which sit in darkness")
-        root_cell = RoundedRectangle(corner_radius=0.3, width=4.4, height=2.5,
-                                     stroke_color=BROWN, stroke_width=4, fill_color=SOIL,
-                                     fill_opacity=0.14).move_to([3.9, -1.45, 0])
-        root_lab = T("root cell", 30, BROWN).move_to([3.9, -0.75, 0])
-        none = T("no chloroplasts", 28, TEXT).move_to([3.9, -1.65, 0])
-        self.play(FadeOut(ray), FadeIn(root_cell), FadeIn(root_lab), FadeIn(none), run_time=1.05)
+        self.play(FadeOut(VGroup(cell, organs, pigment)), run_time=0.53)
+        root_cell = cell_outline(4.81, -0.87, 2.56, 1.55, ROOT).set_fill("#322A2A")
+        root_caption = place_label(T("Root cell", 31), root_cell, dirs=(UP,), buff=0.33)
+        self.play(TransformFromCopy(tree[0][3], root_cell), run_time=1.36)
+        self.play(FadeIn(root_caption), run_time=0.55)
+        root_note = place_label(T("Usually no\nchloroplasts", 28), root_cell, dirs=(UP,), buff=0.97)
+        self.play(FadeIn(root_note), root_cell.animate.set_fill("#211C24"), run_time=1.45)
 
-        self.at("bacteria do the work")
-        bacterium = VGroup(RoundedRectangle(corner_radius=0.45, width=2.6, height=1.15,
-                                            stroke_color=TEAL, stroke_width=4,
-                                            fill_color=TEAL, fill_opacity=0.18),
-                           T("bacterium", 26, TEXT)).move_to([5.4, 1.15, 0])
-        no_chl = T("no chloroplast", 26, TEAL).next_to(bacterium, DOWN, buff=0.18)
-        self.play(FadeOut(root_cell), FadeOut(root_lab), FadeOut(none), FadeIn(bacterium), FadeIn(no_chl), run_time=1.0)
-        self.play(bacterium.animate.shift(UP * 0.1), run_time=1.25, rate_func=there_and_back)
+        self.at("Photosynthetic bacteria")
+        self.play(FadeOut(VGroup(root_cell, root_caption, root_note)), run_time=0.56)
+        body = cell_outline(4.80, -0.09, 2.34, 1.05, LEAF).set_fill(CANOPY)
+        flagellum = CubicBezier(xy(5.88, -0.18), xy(6.11, -0.48), xy(6.47, 0.22), xy(6.38, -0.26),
+                                color=LEAF, stroke_width=4)
+        bacterium = VGroup(body, flagellum)
+        self.play(GrowFromCenter(body), Create(flagellum), run_time=1.0)
+        bac_name = lane_label("Photosynthetic\nbacterium", TEXT, 4.82, 1.20, 29)
+        bac_note = lane_label("No chloroplast", TEXT, 4.82, -1.13, 28)
+        self.play(FadeIn(bac_name), run_time=0.57)
+        self.play(FadeIn(bac_note), run_time=0.62)
         self.finish()
+
+
+def route_cell():
+    outer = cell_outline(-4.46, 0.08, 2.55, 1.43, LEAF)
+    core = Ellipse(width=1.47, height=0.80, stroke_width=2.5, stroke_color=LEAF,
+                   fill_color=CANOPY, fill_opacity=1).move_to(outer)
+    name = place_label(T("Use now", 31), outer, dirs=(UP,), buff=0.30)
+    return outer, core, name
+
+
+def starch_store():
+    outline = cell_outline(3.72, -2.28, 2.42, 0.83, ROOT).set_fill(BG)
+    stack = VGroup(*[token(TOKEN_GREEN, xy(3.08 + 0.64 * i, -2.27), 0.50, 0.43) for i in range(3)])
+    label = lane_label("Starch", TOKEN_GREEN, 3.72, -3.30)
+    return outline, stack, label
 
 
 class S08Routes(SpokenScene):
     def construct(self):
-        world = tree_world(full=True, gauge=False)
+        world, tree = tree_world(grown=True)
+        source = tree.leaf.get_center()
+        sugar = token(TOKEN_GREEN, source, width=0.64, height=0.49)
         self.add(world)
-        sugar = sugar_block().move_to([-1.45, 1.25, 0])
-        self.play(FadeIn(sugar, scale=0.75), run_time=0.65)
+
+        self.at("Sugar does not have")
+        self.play(GrowFromCenter(sugar), run_time=0.83)
+        use_path = wire(source + LEFT * 0.43, xy(-2.56, 0.13), xy(-4.46, 0.08), color=TOKEN_GREEN)
+        store_path = wire(source + DOWN * 0.32, xy(0.41, -0.63), xy(0.71, -1.79),
+                          xy(2.25, -2.29), xy(3.70, -2.28), color=TOKEN_GREEN)
+        build_path = wire(source + RIGHT * 0.43, xy(0.64, 0.61), xy(1.35, -0.69), color=TOKEN_GREEN)
+        paths = VGroup(use_path, store_path, build_path)
+        self.play(LaggedStart(*[Create(p) for p in paths], lag_ratio=0.25), run_time=2.3)
 
         self.at("Some is used now")
-        cell = VGroup(Circle(radius=0.72, color=TEXT, stroke_width=4), T("CELL", 26, TEXT)).move_to([-4.7, 1.6, 0])
-        p1 = arrow(sugar.get_left(), cell.get_right(), GREEN, 5)
-        token1 = Circle(radius=0.18, color=GREEN, stroke_width=4,
-                        fill_color=GREEN, fill_opacity=0.85).move_to(sugar)
-        self.play(Create(p1), FadeIn(cell), MoveAlongPath(token1, p1), run_time=1.45)
-        self.play(cell.animate.set_fill(GOLD, opacity=0.28), run_time=0.8)
+        shell, core, name = route_cell()
+        packet = sugar.copy().move_to(use_path.get_start())
+        self.play(FadeIn(shell), FadeIn(core), run_time=0.62)
+        self.play(flow(packet, use_path), run_time=1.55, rate_func=linear)
+        self.play(FadeOut(packet), GrowFromCenter(core.copy().set_fill(TOKEN_GREEN).set_stroke(LEAF_INK)),
+                  FadeIn(name), run_time=1.17)
 
-        self.at("linked into starch")
-        store = VGroup(RoundedRectangle(corner_radius=0.16, width=2.4, height=1.7,
-                                        stroke_color=GREEN, stroke_width=4),
-                       T("STARCH", 28, GREEN)).move_to([-4.7, -1.05, 0])
-        p2 = arrow(sugar.get_left() + DOWN * 0.12, store.get_right(), GREEN, 5)
-        stacks = VGroup(*[Rectangle(width=0.42, height=0.24, color=GREEN, fill_color=GREEN,
-                                    fill_opacity=0.65).move_to([-5.15 + i * 0.47, -1.48, 0]) for i in range(3)])
-        self.play(Create(p2), FadeIn(store), LaggedStart(*[FadeIn(s, shift=UP * 0.2) for s in stacks], lag_ratio=0.2), run_time=1.4)
+        self.at("Some is linked into starch")
+        store, stack, starch = starch_store()
+        packet = sugar.copy().move_to(store_path.get_start())
+        self.play(FadeIn(store), run_time=0.45)
+        self.play(flow(packet, store_path), run_time=1.41, rate_func=linear)
+        self.play(ReplacementTransform(packet, stack), store.animate.set_fill("#40654A"), run_time=0.60)
+        self.play(FadeIn(starch), run_time=0.41)
 
-        self.at("rebuilt into wood")
-        p3 = arrow(sugar.get_bottom(), [1.35, -0.2, 0], GREEN, 5)
-        ring = SurroundingRectangle(world[1][1], color=BROWN, buff=0.18, stroke_width=5)
-        new_leaf = leaf_shape(1.4, 0.65).move_to([3.0, 2.8, 0])
-        self.play(Create(p3), Create(ring), FadeIn(new_leaf, shift=DOWN * 0.2), run_time=1.3)
+        self.at("Some is rebuilt into wood")
+        packet = sugar.copy().move_to(build_path.get_start())
+        self.play(flow(packet, build_path), run_time=1.25, rate_func=linear)
+        wood, new_leaf = new_growth()
+        branch = wire(build_path.get_end(), xy(1.96, 0.58), new_leaf.get_center(), color=TOKEN_GREEN)
+        self.play(GrowFromEdge(wood, DOWN), flow(packet, branch), run_time=1.57)
+        self.play(GrowFromCenter(new_leaf), FadeOut(packet), run_time=0.54)
+        self.play(FadeIn(lane_label("Build wood\nand leaves", TEXT, 4.69, -0.62, 29)), run_time=0.58)
 
-        self.at("Each route starts")
-        self.play(Indicate(sugar, color=GREEN, scale_factor=1.25),
-                  token1.animate.move_to(sugar.get_left() + LEFT * 0.28), run_time=1.25)
-        self.play(sugar.animate.shift(UP * 0.12), run_time=1.2, rate_func=there_and_back)
+        self.at("starts with the same green")
+        self.play(Circumscribe(sugar, shape=Circle, color=TOKEN_GREEN, buff=0.13, fade_out=True),
+                  run_time=1.03)
+        self.play(LaggedStart(*[ShowPassingFlash(p.copy().set_stroke(width=39), time_width=0.63)
+                                for p in paths], lag_ratio=0.27), run_time=1.98)
         self.finish()
 
 
+def meadow_clover():
+    stem = VGroup(
+        Line(xy(-5.00, -1.90), xy(-5.06, -0.82), color=LEAF, stroke_width=5),
+        Line(xy(-5.02, -1.48), xy(-5.58, -1.16), color=LEAF, stroke_width=4),
+        Line(xy(-5.01, -1.46), xy(-4.37, -1.16), color=LEAF, stroke_width=4),
+    )
+    leaves = VGroup(
+        leaf_picture(0.87, -0.12).move_to(xy(-5.60, -1.02)),
+        leaf_picture(0.82, 1.08).move_to(xy(-5.03, -0.72)),
+        leaf_picture(0.85, 0.29).move_to(xy(-4.41, -1.02)),
+    )
+    return VGroup(stem, leaves)
+
+
 def rabbit_picture():
-    body = Ellipse(width=1.55, height=1.15, color=TEXT, stroke_width=4, fill_color=TEXT, fill_opacity=0.12)
-    head = Circle(radius=0.48, color=TEXT, stroke_width=4, fill_color=TEXT, fill_opacity=0.12).move_to([0.72, 0.42, 0])
-    ears = VGroup(Ellipse(width=0.25, height=0.85, color=TEXT, stroke_width=3).move_to([0.55, 1.02, 0]),
-                    Ellipse(width=0.25, height=0.85, color=TEXT, stroke_width=3).move_to([0.88, 1.04, 0]))
-    return VGroup(body, head, ears)
+    fur = "#C6A890"
+    body = Ellipse(width=1.43, height=0.96, fill_color=fur, fill_opacity=1, stroke_width=0).move_to(xy(-2.60, -1.35))
+    head = Circle(radius=0.40, fill_color=fur, fill_opacity=1, stroke_width=0).move_to(xy(-3.05, -0.99))
+    ears = VGroup(*[
+        Ellipse(width=0.25, height=0.88, fill_color=fur, fill_opacity=1, stroke_width=0)
+        .rotate(angle).move_to(xy(x, -0.45)) for x, angle in [(-3.29, 0.24), (-2.96, -0.08)]
+    ])
+    tail = Circle(radius=0.23, fill_color=TEXT, fill_opacity=1, stroke_width=0).move_to(xy(-1.89, -1.27))
+    eye = Dot(xy(-3.17, -0.91), radius=0.051, color=BG)
+    return VGroup(tail, body, ears, head, eye)
 
 
 def fox_picture():
-    body = Ellipse(width=1.8, height=1.05, color=BROWN, stroke_width=4, fill_color=BROWN, fill_opacity=0.16)
-    head = Polygon([0.55, 0.25, 0], [1.35, 0.75, 0], [1.15, -0.05, 0], color=BROWN,
-                   stroke_width=4, fill_color=BROWN, fill_opacity=0.16)
-    tail = ArcBetweenPoints([-0.7, 0.15, 0], [-1.4, 0.7, 0], angle=-1.4, color=BROWN, stroke_width=7)
-    return VGroup(body, head, tail)
+    fur = "#C46C45"
+    tail = silhouette((5.18, -1.52), [
+        ((5.23, -1.81), (5.96, -1.95), (6.40, -0.95)),
+        ((5.72, -1.43), (5.42, -1.15), (5.18, -1.52)),
+    ], fur)
+    body = Ellipse(width=1.65, height=0.83, fill_color=fur, fill_opacity=1, stroke_width=0).move_to(xy(4.79, -1.40))
+    head = Polygon(xy(3.55, -1.33), xy(3.91, -0.98), xy(3.94, -0.53),
+                   xy(4.24, -0.81), xy(4.51, -0.48), xy(4.54, -1.30),
+                   fill_color=fur, fill_opacity=1, stroke_width=0)
+    muzzle = Polygon(xy(3.55, -1.33), xy(3.91, -1.11), xy(4.41, -1.32), xy(4.03, -1.46),
+                     fill_color="#F0C7A8", fill_opacity=1, stroke_width=0)
+    eye = Dot(xy(3.99, -1.04), color=BG, radius=0.055)
+    return VGroup(tail, body, head, muzzle, eye)
+
+
+def vent_picture():
+    rock = Polygon(xy(3.62, 0.55), xy(3.84, 1.34), xy(4.42, 1.70), xy(5.27, 1.79),
+                   xy(5.94, 1.47), xy(6.28, 0.56), fill_color="#42404A", fill_opacity=1, stroke_width=0)
+    opening = ArcBetweenPoints(xy(4.21, 0.55), xy(5.82, 0.55), angle=-2.95,
+                               fill_color=BG, fill_opacity=1, stroke_width=0)
+    vent = Polygon(xy(4.70, 0.50), xy(4.86, 0.99), xy(5.19, 0.99), xy(5.29, 0.50),
+                   fill_color=GREY, fill_opacity=1, stroke_width=0)
+    return VGroup(rock, opening, vent)
 
 
 class S09Foodweb(SpokenScene):
     def construct(self):
-        sun = Circle(radius=0.48, color=GOLD, stroke_width=5, fill_color=GOLD, fill_opacity=0.4).move_to([-5.6, 2.6, 0])
-        clover = VGroup(*[Circle(radius=0.34, color=LEAF, stroke_width=4, fill_color=LEAF,
-                                fill_opacity=0.3).move_to([-4.7 + 0.35 * np.cos(i * TAU / 3), -1.25 + 0.35 * np.sin(i * TAU / 3), 0]) for i in range(3)])
-        stem = Line([-4.7, -2.0, 0], [-4.7, -1.2, 0], color=LEAF, stroke_width=6)
-        rabbit = bob(rabbit_picture().move_to([-0.3, -1.1, 0]), amp=0.06, speed=1.4, seed=1)
-        fox = bob(fox_picture().move_to([4.25, -1.1, 0]), amp=0.06, speed=1.2, seed=2)
-        origin = arrow(sun.get_bottom(), clover.get_top(), GOLD, 5)
-        self.play(FadeIn(sun), Create(origin), FadeIn(clover), FadeIn(stem), run_time=1.0)
+        world, _ = tree_world(grown=True, new_leaf=True)
+        clover = meadow_clover()
+        rabbit = rabbit_picture()
+        fox = fox_picture()
+        self.add(world)
 
-        self.at("move through a food web")
-        route1 = arrow(clover.get_right(), rabbit.get_left(), GREEN, 5)
-        route2 = arrow(rabbit.get_right(), fox.get_left(), GREEN, 5)
-        self.play(FadeIn(rabbit), FadeIn(fox), Create(route1), Create(route2), run_time=1.1)
+        self.at("That stored chemical energy")
+        self.play(LaggedStart(Create(clover[0]), GrowFromEdge(clover[1], DOWN), lag_ratio=0.41), run_time=2.00)
+        clover_name = lane_label("Clover", TEXT, -5.04, 0.20)
+        self.play(FadeIn(clover_name), run_time=0.52)
+        energy = token(TOKEN_GREEN, xy(-5.04, -3.19), 0.52, 0.40)
+        self.play(TransformFromCopy(clover[1][1], energy), run_time=1.23)
 
-        self.at("rabbit eats clover")
-        token = Circle(radius=0.2, color=GREEN, stroke_width=4, fill_color=GREEN, fill_opacity=0.8).move_to(clover)
-        self.play(MoveAlongPath(token, route1), rabbit.animate.scale(1.04), run_time=1.3)
+        self.at("A rabbit eats clover")
+        eat_clover = wire(xy(-5.04, -3.19), xy(-2.69, -3.19), color=TOKEN_GREEN, width=4)
+        self.play(FadeIn(rabbit), Create(eat_clover), run_time=0.65)
+        self.play(flow(energy, eat_clover),
+                  FadeIn(lane_label("Rabbit", TEXT, -2.69, 0.46)), run_time=0.93, rate_func=linear)
+        self.at("a fox eats the rabbit")
+        eat_rabbit = wire(xy(-2.69, -3.19), xy(4.81, -3.19), color=TOKEN_GREEN, width=4)
+        self.play(FadeIn(fox), Create(eat_rabbit), run_time=0.57)
+        self.play(flow(energy, eat_rabbit),
+                  FadeIn(lane_label("Fox", TEXT, 4.81, 0.02)), run_time=1.78, rate_func=linear)
 
-        self.at("fox eats the rabbit")
-        self.play(MoveAlongPath(token, route2), fox.animate.scale(1.04), run_time=1.3)
-
-        self.at("energy captured by a producer")
-        producer = T("PRODUCER", 30, LEAF, weight=BOLD).next_to(clover, DOWN, buff=0.25)
-        self.play(FadeIn(producer), ShowPassingFlash(origin.copy().set_stroke(width=11), time_width=0.5), run_time=1.2)
+        self.at("Both depend on energy")
+        origin = wire(xy(-6.14, 2.13), xy(-5.06, -0.42), color=GOLD, width=5)
+        spark = light_packet(origin.get_start())
+        self.play(FadeOut(clover_name), run_time=0.28)
+        self.play(Create(origin), run_time=0.62)
+        self.play(flow(spark, origin), run_time=2.0, rate_func=linear)
+        self.play(FadeOut(spark), run_time=0.37)
 
         self.at("Almost every food web")
-        self.play(token.animate.move_to(clover), run_time=1.4)
+        producer = lane_label("Producer", TOKEN_GREEN, -4.48, 1.37, 30)
+        self.play(FadeIn(producer), run_time=0.55)
+        highlight = wire(eat_clover.get_start(), eat_rabbit.get_end(), color=TOKEN_GREEN, width=43)
+        self.play(ShowPassingFlash(highlight, time_width=0.63), run_time=2.18, rate_func=linear)
 
-        self.at("chemical energy instead")
-        cave = VGroup(Arc(radius=0.8, start_angle=0, angle=PI, color=GREY, stroke_width=5),
-                       Line([-0.8, 0, 0], [0.8, 0, 0], color=GREY, stroke_width=5),
-                       T("chemical energy", 26, TEAL).move_to([0, -0.45, 0])).move_to([4.7, 2.2, 0])
-        self.play(FadeIn(cave), run_time=0.9)
-        self.play(token.animate.shift(UP * 0.1), run_time=1.1, rate_func=there_and_back)
+        self.at("A few communities")
+        cave = vent_picture()
+        self.play(FadeIn(cave[0]), run_time=0.63)
+        self.play(FadeIn(cave[1]), GrowFromEdge(cave[2], DOWN), run_time=0.7)
+        self.play(FadeIn(lane_label("Chemical energy", TEXT, 4.89, 2.15, 29)), run_time=0.65)
+        emissions = VGroup(*[Dot(xy(5.02 + dx, 1.10 + dy), radius=0.072, color=OXYGEN)
+                             for dx, dy in [(-0.17, 0.13), (0.21, 0.05), (0.03, 0.29)]])
+        self.play(LaggedStart(*[FadeIn(d, shift=UP * 0.24) for d in emissions], lag_ratio=0.3), run_time=1.12)
         self.finish()
 
 
 class S10Return(SpokenScene):
     def construct(self):
-        soil = soil_strip()
-        seed = seed_picture()
-        gauge = soil_gauge(0.96)
-        tree = tree_picture(full=True)
-        self.play(FadeIn(soil), GrowFromCenter(seed), FadeIn(gauge), run_time=0.7)
+        world, tree = tree_world(ValueTracker(0.96), seed=True)
+        self.add(world, scope_tag("Size change schematic", size=28, color=TEXT))
 
         self.at("Return to the tree")
-        self.play(ReplacementTransform(seed.copy(), tree), run_time=1.6)
+        self.play(Indicate(tree.wood, color=ROOT, scale_factor=1.15), run_time=1.63)
+        self.at("Its soil did not need")
+        ground = world[0][0]
+        self.play(ground.animate.set_fill("#99714D"), run_time=0.92)
+        self.wait(0.58)
+        self.play(ground.animate.set_fill(SOIL), run_time=1.15)
 
-        self.at("soil did not need")
-        self.play(Indicate(gauge, color=SOIL, scale_factor=1.04), run_time=1.2)
-
+        sink = tree.leaf.get_center()
+        carbon_path = wire(xy(-6.14, 1.30), xy(-3.22, 0.78), sink + LEFT * 0.30, color=TEAL, width=5)
+        water_path = wire(xy(2.18, -2.38), xy(0.84, -1.79), xy(0.66, -0.14),
+                          sink + RIGHT * 0.26, color=BLUE, width=5)
+        carbon = token(TEAL, carbon_path.get_start(), 0.64, 0.55)
+        water = drop(water_path.get_start())
         self.at("Matter arrived mainly")
-        co2 = chip("CARBON DIOXIDE", TEAL, 28).move_to([-2.9, 1.5, 0])
-        water = chip("WATER", BLUE, 28).move_to([-0.1, 0.35, 0])
-        self.play(FadeIn(co2, shift=RIGHT * 2.0 + DOWN * 0.1), run_time=1.45)
-
-        self.at("water also supplying")
-        self.play(FadeIn(water, shift=RIGHT * 4.1 + DOWN * 0.6), run_time=1.35)
+        self.play(Create(carbon_path), run_time=0.74)
+        self.play(flow(carbon, carbon_path), run_time=1.57, rate_func=linear)
+        self.at("with water also supplying")
+        self.play(Create(water_path), run_time=0.60)
+        self.play(flow(water, water_path), run_time=2.07, rate_func=linear)
 
         self.at("Light supplied the energy")
-        wire = CubicBezier([5.3, 2.6, 0], [4.2, 3.0, 0], [3.1, 2.4, 0], [2.55, 1.7, 0],
-                           color=GOLD, stroke_width=6)
-        light_dot = Dot(wire.get_start(), radius=0.16, color=GOLD)
-        self.play(Create(wire), MoveAlongPath(light_dot, wire), run_time=1.5, rate_func=linear)
-        sugar = sugar_block().move_to([0.0, 1.0, 0])
-        self.play(ReplacementTransform(VGroup(co2, water), sugar), run_time=1.0)
+        energy_path = wire(xy(6.13, 2.38), xy(4.02, 1.84), xy(2.41, 1.93), sink + xy(0.63, 0.32), color=GOLD, width=5)
+        spark = light_packet(energy_path.get_start())
+        self.play(Create(energy_path), run_time=0.62)
+        self.play(flow(spark, energy_path), run_time=1.41, rate_func=linear)
+        sugar = token(TOKEN_GREEN, sink, 0.89, 0.62)
+        self.play(ReplacementTransform(VGroup(carbon, water), sugar), FadeOut(spark), run_time=0.89)
 
         self.at("Light supplies the energy")
-        energy_rule = T("LIGHT → ENERGY", 30, GOLD, weight=BOLD).move_to([-4.55, 2.8, 0])
-        self.play(FadeIn(energy_rule), light_dot.animate.move_to(wire.get_start()), run_time=1.2)
+        energy = lane_label("Energy", GOLD, 4.78, 0.67, 34)
+        self.play(FadeIn(energy), run_time=0.52)
+        self.play(ShowPassingFlash(energy_path.copy().set_stroke(width=43), time_width=0.7), run_time=1.47)
+        self.at("Carbon dioxide and water supply")
+        matter = lane_label("Matter", TEXT, -4.48, 1.83, 34)
+        self.play(FadeIn(matter), run_time=0.52)
+        self.play(*[ShowPassingFlash(p.copy().set_stroke(width=42), time_width=0.66)
+                    for p in (carbon_path, water_path)], run_time=1.82)
 
-        self.at("supply the matter")
-        matter_rule = T("CO₂ + WATER → MATTER", 30, TEXT, weight=BOLD).move_to([-3.9, 2.05, 0])
-        self.play(FadeIn(matter_rule), run_time=0.75)
-        layer = SurroundingRectangle(tree[1], color=BROWN, buff=0.2, stroke_width=5)
-        self.play(Transform(sugar, layer), run_time=1.25)
-
-        self.at("make living material")
-        new_leaf = leaf_shape(1.5, 0.65).move_to([3.05, 2.75, 0])
-        feed = arrow([2.65, 1.25, 0], [5.25, 0.45, 0], GREEN, 5)
-        other_life = T("other life", 30, GREEN).move_to([5.25, 0.0, 0])
-        self.play(FadeIn(new_leaf, shift=DOWN * 0.2), Create(feed), FadeIn(other_life), run_time=1.3)
-        self.play(light_dot.animate.move_to(wire.get_end()), run_time=1.5, rate_func=there_and_back)
+        self.at("The plant then used")
+        band = wood_growth()
+        self.play(sugar.animate.move_to(xy(-0.01, -0.65)), run_time=1.30)
+        self.play(GrowFromEdge(band, DOWN), FadeOut(sugar), run_time=1.48)
+        _, leaf = new_growth()
+        self.play(GrowFromCenter(leaf), run_time=0.82)
         self.finish()
 
 
