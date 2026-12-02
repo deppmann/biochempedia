@@ -14,13 +14,13 @@ import { heroIdeas, clock, type HeroLevel } from './hero-ladder';
 
 const ideas = await heroIdeas();
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const facts = (l: HeroLevel) => [l.minutes && `${l.minutes} min read`, l.film && `film ${clock(l.film.seconds)}`, l.sims > 0 && (l.sims === 1 ? 'a simulation' : `${l.sims} simulations`)].filter(Boolean).join(' · ');
+const facts = (l: HeroLevel) => [l.time, l.sims > 0 && (l.sims === 1 ? 'a simulation' : `${l.sims} simulations`)].filter(Boolean).join(' · ');
 ---
 
 <section class="hh" data-hh aria-labelledby="hh-h">
   <div class="hh-head">
     <h2 class="hh-h" id="hh-h">One idea, every level</h2>
-    <p class="hh-sub">The same idea, from grade 7 up. Start on any step.</p>
+    {ideas.map((it, i) => <p class="hh-sub" data-hh-idea={it.id} hidden={i > 0}>The same idea, {it.from}. Start on any step.</p>)}
   </div>
   <p class="hh-picks">
     {ideas.map((it, i) => (

@@ -65,6 +65,10 @@ const hh = main.match(/<section class="hh"[\s\S]*?<\/section>/)?.[0] ?? '';
 ok(hh.includes('One idea, every level') && /data-hh-pick="osmosis"[^>]*aria-current="true"/.test(hh), 'the hero ladder must open on osmosis');
 ok((hh.match(/data-hh-idea="osmosis"[\s\S]*?<\/ol>/)?.[0].match(/class="hh-step"/g) ?? []).length >= 3, 'the hero ladder must show osmosis at three or more levels');
 ok(main.indexOf('class="hh"') < main.indexOf('id="students"'), 'the hero ladder must come before the doors');
+// 2026-12-02: the minutes are the whole lesson, so no step may call them reading or add the film beside them; each idea has its own line.
+ok(!/min read/.test(hh) && /about \d+ min in all, films? included/.test(hh), 'each hero step must say what its minutes count');
+for (const [id, from] of [['osmosis', 'from grade 7 up'], ['photosynthesis', 'from ages 5 to 10 up'], ['immunity', 'from high school up']])
+  ok(new RegExp(`class="hh-sub"[^>]*data-hh-idea="${id}"[^>]*>The same idea, ${from}\\.`).test(hh), `the line for ${id} must read "${from}"`);
 // 2026-12-01: the unbuilt subjects came off the homepage; Biology sits beside the Methods Library.
 ok(/Open now/.test(main) && !/home-pill-soon|>Coming</.test(main), 'What is here must show Biology open and no "Coming" subjects');
 ok(/class="home-methods"[\s\S]*?href="\/methods\/"/.test(main), 'What is here must carry the Methods Library card, linking /methods/');
