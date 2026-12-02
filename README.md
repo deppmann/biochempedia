@@ -11,7 +11,7 @@ drawn by an AI). Every simulation is something a student can poke. Every questio
 carries a verified answer and an explanation. The content is built from twenty
 years of lectures and the scientist stories in *The Molecule Hunters*.
 
-> **Status (November 2026):** 414 lessons in 13 courses, all published, from
+> **Status (December 2026):** 451 lessons in 14 courses, all published, from
 > activity guides for ages 5 to 10 up to graduate electives. The original
 > one-semester biochemistry sequence (30 lessons) is one of those courses. Most
 > lessons carry short films, an original simulation and a self-test. The current
