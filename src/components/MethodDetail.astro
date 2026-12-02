@@ -1,6 +1,7 @@
 ---
 import { getCollection } from '../lib/content';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import FilmTranscript from './FilmTranscript.astro';
 import { COURSES, courseHref } from '../data/courses';
 import { CATEGORY_LABELS, filmLength, listedMethods, methodHref, type Method } from '../data/methods';
 
@@ -41,13 +42,14 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
           Your browser cannot play this video. <a href={film.src}>Download the film (MP4)</a>.
         </video>
         <figcaption>
-          <p class="mfilm-h" id="film-h"><span class="kicker">Watch</span> {film.title} <span class="len">· {filmLength(film.durationSec)}</span></p>
+          <h2 class="mfilm-h" id="film-h"><span class="kicker">Watch</span> {film.title} <span class="len">· {filmLength(film.durationSec)}</span></h2>
           <p class="note">
             A schematic drawn in code, narrated by {film.narration}.
             {origin && <> First made for the lesson <a href={`/lessons/${origin.data.slug}/`}>{origin.data.title}</a>.</>}
           </p>
         </figcaption>
       </figure>
+      <FilmTranscript captions={film.captions} title={film.title} id="method" />
     </section>
   ) : (
     <section class="wrap"><p class="soon">The film for this method is in production. Until then, the lessons below explain it where they use it.</p></section>
@@ -105,10 +107,10 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
     h1 { font-family: var(--ddp-font-serif); font-weight: 500; color: var(--ddp-color-primary); font-size: var(--ddp-text-3xl); line-height: 1.1; margin: 0; }
     .aka { margin: 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
     .lede { font-size: var(--ddp-text-lg); line-height: 1.6; color: var(--ddp-color-ink-soft); max-width: 60ch; margin: var(--ddp-space-2) 0 0; }
-    .mfilm { margin: var(--ddp-space-4) 0 var(--ddp-space-8); max-width: 880px; }
+    .mfilm { margin: var(--ddp-space-4) 0; max-width: 880px; }
     .mfilm video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #0f1117; border-radius: 10px; }
     .mfilm figcaption { margin-top: var(--ddp-space-3); display: grid; gap: var(--ddp-space-1); }
-    .mfilm-h { margin: 0; font-family: var(--ddp-font-serif); font-size: var(--ddp-text-lg); color: var(--ddp-color-primary); }
+    .mfilm-h { margin: 0; font-family: var(--ddp-font-serif); font-weight: 400; font-size: var(--ddp-text-lg); color: var(--ddp-color-primary); }
     .kicker { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ddp-color-accent); margin-right: 0.4rem; }
     .len { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
     .soon { margin: var(--ddp-space-4) 0 var(--ddp-space-8); max-width: 62ch; padding: var(--ddp-space-4) var(--ddp-space-5); border: 1px dashed var(--ddp-color-border, #d6d3cc); border-radius: 10px; color: var(--ddp-color-muted); }
