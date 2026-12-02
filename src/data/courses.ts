@@ -23,10 +23,16 @@ export interface Unit {
   reuseSlugs?: string[];
 }
 
+export type CourseSubject = 'biology' | 'psychology';
+
 export interface Course {
   slug: string;
   title: string;
-  /** Where the course sits in a biology degree; the homepage lists each tier separately.
+  /** Broad subject for course spines and future subject-aware browsing. Defaults to biology. */
+  subject?: CourseSubject;
+  /** Position in a four-course subject spine: ages 5–10, middle school, high school, first college. */
+  subjectStep?: 1 | 2 | 3 | 4;
+  /** Where the course sits academically; the homepage lists each tier separately.
    *  families: hands-on activities for ages 5–10, written for the parent or K–5 teacher (Virginia K–4 SOL).
    *  highschool: Virginia Standards of Learning courses for grades 7–12.
    *  foundation: intro courses for the first two years (1000-2000 level).
@@ -60,6 +66,8 @@ const COURSE_DEFINITIONS: Course[] = [
   {
     slug: 'biology-together',
     title: 'Biology Together',
+    subject: 'biology',
+    subjectStep: 1,
     tier: 'families',
     mcat: false,
     tagline: 'Hands-on biology activities for ages 5–10, written for parents and K–5 teachers.',
@@ -78,8 +86,33 @@ const COURSE_DEFINITIONS: Course[] = [
     ],
   },
   {
+    slug: 'minds-together',
+    title: 'Minds Together',
+    subject: 'psychology',
+    subjectStep: 1,
+    tier: 'families',
+    hidden: true,
+    orderByUnits: true,
+    keepEmptyUnits: true,
+    mcat: false,
+    tagline: 'Hands-on psychology activities for ages 5–10, written for parents and K–5 teachers.',
+    searchHint: 'Try “attention”, “memory”, “habits”…',
+    blurb:
+      'Thirty short activities a parent or teacher can run with children aged 5 to 10 using ordinary household materials. Children investigate perception, attention, memory, practice, habits, body clues, problem solving and fair tests away from the screen. Each guide gives the adult clear steps, questions for two age ranges, safety notes and a printable observation sheet.',
+    units: [
+      { name: 'Eyes, Ears and What the Brain Adds', slugs: ['blind-spot-hunt', 'same-size-different-look', 'two-eyes-one-aim', 'warm-cold-getting-used-to-it', 'catch-a-ruler'] },
+      { name: 'Paying Attention', slugs: ['counting-trap', 'color-words-gone-wrong', 'one-job-or-two', 'find-the-odd-one-out', 'noise-and-focus'] },
+      { name: 'Remembering and Forgetting', slugs: ['memory-span-game', 'group-it-to-keep-it', 'first-last-middle', 'practice-now-or-spread-it-out', 'pass-the-story-along'] },
+      { name: 'Learning, Practice and Habits', slugs: ['try-check-change', 'practice-makes-a-curve', 'watch-and-copy', 'breaking-a-tiny-habit', 'same-signal-new-meaning'] },
+      { name: 'Sleep, Clocks and Body Clues', slugs: ['day-and-night-log', 'bright-room-dark-room', 'heartbeats-on-the-move', 'steady-breath-steady-hand', 'faces-voices-posture'] },
+      { name: 'Thinking, Puzzles and Working Together', slugs: ['sort-it-two-ways', 'wait-for-a-bigger-turn', 'see-from-another-seat', 'same-facts-different-picture', 'fair-test-of-a-claim'] },
+    ],
+  },
+  {
     slug: 'life-science',
     title: 'Life Science',
+    subject: 'biology',
+    subjectStep: 2,
     tier: 'highschool',
     ladderStep: 1,
     mcat: false,
@@ -99,8 +132,34 @@ const COURSE_DEFINITIONS: Course[] = [
     ],
   },
   {
+    slug: 'brain-and-behavior',
+    title: 'Brain and Behavior',
+    subject: 'psychology',
+    subjectStep: 2,
+    tier: 'highschool',
+    ladderStep: 1,
+    hidden: true,
+    orderByUnits: true,
+    keepEmptyUnits: true,
+    mcat: false,
+    tagline: 'A middle school course about signals, memory, learning, stress and social behavior.',
+    searchHint: 'Try “memory”, “stress”, “multitasking”…',
+    blurb:
+      'A middle school course on how the nervous system handles signals and how attention, memory, learning, habits, stress and groups shape behavior. Lessons use observable evidence, simple data and health-literacy skills without diagnosing disorders or making medical claims.',
+    units: [
+      { name: 'Signals From World to Brain', slugs: ['stimulus-receptor-response', 'nervous-system-highway', 'sensors-versus-brains', 'touch-smell-taste-body-position', 'brain-fills-in-blanks'] },
+      { name: 'Attention, Memory and Study Science', slugs: ['limited-attention-multitasking', 'memories-built-and-rebuilt', 'forgetting-curves-and-practice', 'sleep-and-daily-clock', 'screens-algorithms-attention'] },
+      { name: 'Learning, Habits and Choices', slugs: ['learning-pairing-consequences', 'learning-by-watching', 'habit-loops-and-goals', 'thinking-shortcuts-and-decisions'] },
+      { name: 'Stress, Body Systems and Coping', slugs: ['body-alarm-system', 'emotion-signals-and-appraisals', 'everyday-stress-and-coping', 'reliable-health-information'] },
+      { name: 'Peers, Groups and Communication', slugs: ['groups-shape-choices', 'boundaries-and-consent', 'conflict-and-perspectives', 'stereotypes-fairness-speaking-up'] },
+      { name: 'Testing Ideas About Behavior', slugs: ['observation-versus-experiment', 'correlation-is-not-cause', 'samples-averages-misleading-graphs', 'checking-brain-claims'] },
+    ],
+  },
+  {
     slug: 'high-school-biology',
     title: 'Biology',
+    subject: 'biology',
+    subjectStep: 3,
     tier: 'highschool',
     mcat: false,
     tagline: 'High school Biology, aligned to the Virginia Standards of Learning, with supports for every reader.',
@@ -136,6 +195,30 @@ const COURSE_DEFINITIONS: Course[] = [
         name: 'Ecosystems',
         slugs: ['carrying-capacity', 'energy-in-ecosystems', 'matter-cycles', 'succession-in-virginia', 'chesapeake-under-pressure'],
       },
+    ],
+  },
+  {
+    slug: 'psychology',
+    title: 'Psychology',
+    subject: 'psychology',
+    subjectStep: 3,
+    tier: 'highschool',
+    hidden: true,
+    orderByUnits: true,
+    keepEmptyUnits: true,
+    mcat: false,
+    tagline: 'High school psychology, from research methods and cognition to social behavior and mental health.',
+    searchHint: 'Try “memory”, “conditioning”, “personality”…',
+    blurb:
+      'A high school psychology course aligned to the APA national standards. It begins with evidence and research design, then studies biological bases, sensation, cognition, development, learning, motivation, personality, social psychology and mental health care.',
+    units: [
+      { name: 'Scientific Inquiry and Research Methods', slugs: ['psychology-as-science', 'research-designs-in-psychology', 'distributions-significance-replication', 'psychological-research-ethics'] },
+      { name: 'Biological Bases, Sensation and Consciousness', slugs: ['neurons-synapses-brain-organization', 'genes-environment-neuroplasticity', 'sensory-thresholds-and-systems', 'sleep-dreams-circadian-rhythms', 'altered-states-and-drugs'] },
+      { name: 'Perception, Cognition, Memory and Intelligence', slugs: ['attention-and-perceptual-organization', 'encoding-storage-and-retrieval', 'eyewitness-memory-and-reconstruction', 'thinking-and-judgment-biases', 'intelligence-theories-tests-misuse'] },
+      { name: 'Development, Learning and Language', slugs: ['classical-conditioning', 'operant-and-observational-learning', 'language-acquisition-and-thought', 'infancy-and-child-development', 'adolescence-adulthood-aging'] },
+      { name: 'Motivation, Emotion and Personality', slugs: ['motivation-drives-incentives-goals', 'emotion-body-appraisal-expression', 'personality-traits-and-social-cognition', 'traits-situations-behavior'] },
+      { name: 'Social Psychology, Culture and Gender', slugs: ['attributions-and-attitudes', 'conformity-obedience-groups', 'prejudice-aggression-prosocial-behavior', 'culture-diversity-gender'] },
+      { name: 'Mental and Physical Health', slugs: ['stress-health-coping', 'disorders-and-stigma', 'categories-of-psychological-disorders', 'evidence-based-therapy-and-medication', 'mental-health-care-ethics-law'] },
     ],
   },
   {
@@ -230,6 +313,8 @@ const COURSE_DEFINITIONS: Course[] = [
   {
     slug: 'organismal-biology',
     title: 'Organismal Biology',
+    subject: 'biology',
+    subjectStep: 4,
     tier: 'foundation',
     mcat: true,
     tagline: 'How animals and plants are built and how their organs keep them alive.',
@@ -262,6 +347,32 @@ const COURSE_DEFINITIONS: Course[] = [
         name: 'How plants work',
         slugs: ['plant-body-and-growth', 'plant-transport', 'plant-nutrition', 'plant-signals', 'plant-reproduction'],
       },
+    ],
+  },
+  {
+    slug: 'introductory-psychology',
+    title: 'Introductory Psychology',
+    subject: 'psychology',
+    subjectStep: 4,
+    tier: 'foundation',
+    hidden: true,
+    orderByUnits: true,
+    keepEmptyUnits: true,
+    mcat: true,
+    tagline: 'A first college psychology course, including the psychology content tested on the MCAT.',
+    searchHint: 'Try “signal detection”, “memory”, “social influence”…',
+    blurb:
+      'A first college course in psychological science, from research methods and biological bases through sensation, cognition, development, personality, social behavior, disorders and treatment. It covers the psychology portion of the MCAT, Foundational Concepts 6 to 8. Sociology comes in a later Introductory Sociology course.',
+    units: [
+      { name: 'Psychological Science and Methods', slugs: ['psychological-science-validity', 'quantitative-reasoning-in-psychology'] },
+      { name: 'Biological Bases of Behavior', slugs: ['brain-imaging-and-behavior', 'neurotransmitters-hormones-behavioral-genetics', 'brain-development-sensitive-periods'] },
+      { name: 'Sensation and Perception', slugs: ['psychophysics-and-signal-detection', 'senses-behavioral-perspectives', 'perceptual-constancies-and-integration'] },
+      { name: 'Consciousness, Sleep and Psychoactive Drugs', slugs: ['consciousness-sleep-circadian-rhythms', 'drugs-reward-and-addiction'] },
+      { name: 'Attention, Memory, Cognition and Language', slugs: ['selective-and-divided-attention', 'memory-architecture-and-consolidation', 'retrieval-forgetting-memory-dysfunction', 'problem-solving-and-judgment', 'intelligence-and-its-measurement', 'language-structure-acquisition-pathways'] },
+      { name: 'Learning, Motivation, Emotion and Stress', slugs: ['habituation-and-classical-conditioning', 'operant-conditioning-and-observational-learning', 'motivation-homeostasis-drives-incentives', 'emotion-theories-and-physiology', 'stress-theories-and-coping'] },
+      { name: 'Lifespan Development, Identity and Personality', slugs: ['cognitive-moral-socioemotional-development', 'self-concept-and-social-identity', 'personality-biological-and-social-cognitive'] },
+      { name: 'Social Thinking, Influence and Interaction', slugs: ['attitudes-persuasion-and-dissonance', 'social-influence-and-group-dynamics', 'social-cognition-stereotypes-prejudice', 'interpersonal-behavior-and-self-presentation'] },
+      { name: 'Psychological Disorders and Evidence-Based Treatment', slugs: ['psychopathology-diagnosis-and-stigma', 'anxiety-ocd-trauma-somatic-disorders', 'depressive-and-bipolar-disorders', 'schizophrenia-dissociation-personality-disorders', 'psychological-and-biomedical-therapies'] },
     ],
   },
   {
@@ -635,8 +746,27 @@ export function courseVisible(slug: string): boolean {
   return !!import.meta.env?.DEV || !COURSE_DEFINITIONS.find((c) => c.slug === slug)?.hidden;
 }
 
+/** The subject a course belongs to. Older course records are biology by default. */
+export function subjectOf(course: Pick<Course, 'subject'>): CourseSubject {
+  return course.subject ?? 'biology';
+}
+
+/** True until a course's production gate is deliberately flipped. */
+export function courseHidden(slug: string): boolean {
+  return !!COURSE_DEFINITIONS.find((c) => c.slug === slug)?.hidden;
+}
+
 /** Every course list imports this already-filtered view, including browser data. */
 export const COURSES: Course[] = COURSE_DEFINITIONS.filter((c) => courseVisible(c.slug));
+
+/** One subject's four-course spine, independent of the AP-specific high-school depth ladder. */
+export function subjectLadder(course: Pick<Course, 'subject' | 'subjectStep'>): Course[] {
+  if (!course.subjectStep) return [];
+  const subject = subjectOf(course);
+  return COURSES
+    .filter((c) => c.subjectStep && subjectOf(c) === subject)
+    .sort((a, b) => a.subjectStep! - b.subjectStep!);
+}
 
 /** The course a lesson belongs to. An unknown slug falls back to a bare course
  *  with no units, so its lessons still render and still show up under "New". */

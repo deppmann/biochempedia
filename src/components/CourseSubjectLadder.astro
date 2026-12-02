@@ -1,0 +1,40 @@
+---
+import { getCollection } from '../lib/content';
+import { courseHref, subjectLadder, subjectOf, type Course } from '../data/courses';
+
+interface Props { course: Course }
+const { course } = Astro.props;
+const courses = subjectLadder(course);
+const present = new Set((await getCollection('lessons', ({ data }) => import.meta.env.DEV || !data.draft)).map((l) => l.data.course));
+const subject = subjectOf(course);
+const subjectName = subject === 'psychology' ? 'Psychology' : 'Biology';
+---
+
+{courses.length > 1 && (
+  <nav class="subject-ladder" aria-label={`${subjectName} course ladder`}>
+    <p>{subjectName} ladder</p>
+    <ol>
+      {courses.map((c) => (
+        <li aria-current={c.slug === course.slug ? 'step' : undefined}>
+          <span class="sl-step">{c.subjectStep}</span>
+          {c.slug === course.slug
+            ? <strong>{c.title}</strong>
+            : present.has(c.slug)
+              ? <a href={courseHref(c.slug)}>{c.title}</a>
+              : <span>{c.title} <small>planned</small></span>}
+        </li>
+      ))}
+    </ol>
+  </nav>
+)}
+
+<style>
+  .subject-ladder { margin-top: var(--ddp-space-5); }
+  .subject-ladder p { margin: 0 0 var(--ddp-space-2); font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ddp-color-muted); }
+  .subject-ladder ol { display: flex; flex-wrap: wrap; gap: var(--ddp-space-2); list-style: none; margin: 0; padding: 0; }
+  .subject-ladder li { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 38px; padding: 0.25rem 0.7rem; border: 1px solid var(--ddp-color-line); border-radius: 999px; background: var(--ddp-color-surface); font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
+  .subject-ladder li[aria-current='step'] { border-color: var(--ddp-color-accent); color: var(--ddp-color-primary); }
+  .sl-step { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); }
+  .subject-ladder a { font-weight: 600; }
+  .subject-ladder small { font-size: var(--ddp-text-xs); }
+</style>

@@ -11,6 +11,7 @@ import { fmt, word, type HomeData } from './data';
 
 interface Props { d: HomeData }
 const { d } = Astro.props;
+const introductoryPsychologyLive = d.cards.some((k) => k.c.slug === 'introductory-psychology');
 
 /* The idea the door shows at every level: osmosis, from the hop graph. The story names its grade 7
    lesson, so if the graph ever loses that rung the build stops instead of shipping a sentence that
@@ -70,7 +71,9 @@ for (const id of ['mcat', 'ap-biology', 'curious']) {
           <b>The MCAT</b>
           <p>
             Follow <a href="/paths/mcat/">the MCAT path</a> through the biology and biochemistry, or go straight to
-            <a href="/mcat/">practice passages</a>. The exam’s chemistry, physics, psychology and reading sections are not built yet.
+            <a href="/mcat/">practice passages</a>. {introductoryPsychologyLive
+              ? 'Introductory Psychology covers the psychology portion; chemistry, physics, sociology and reading are not built yet.'
+              : 'The exam’s chemistry, physics, psychology, sociology and reading sections are not built yet.'}
           </p>
         </li>
         <li>

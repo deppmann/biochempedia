@@ -1,8 +1,9 @@
 /* The subjects STEMhop is meant to cover (2026-11-15, the homepage's "Pick a subject").
-   Biology is the only one with lessons; its numbers on the homepage are counted from the lessons,
+   Subject numbers on the homepage are counted from visible lessons,
    never typed here. A coming subject is a name and a line, shown as "Coming" and never as a link,
-   until it has a course. When one opens, give it `live: true` and a page, and the homepage tile
-   follows. */
+   until it has a course. Psychology becomes live when all four course release flags are open. */
+
+import { courseHidden } from './courses';
 
 export interface Subject {
   key: string;
@@ -24,7 +25,12 @@ export const SUBJECTS: Subject[] = [
     note: 'Not built yet.',
     link: { before: 'The ', text: 'math toolkit', href: '/math-toolkit/', after: ' covers the math inside the biology lessons.' },
   },
-  { key: 'psychology', name: 'Psychology and sociology', live: false, note: 'Not built yet. Brain and behaviour start in Neuroscience, under Biology.' },
+  {
+    key: 'psychology',
+    name: 'Psychology',
+    live: !['minds-together', 'brain-and-behavior', 'psychology', 'introductory-psychology'].some(courseHidden),
+    note: 'Four courses are in development, from ages 5–10 through introductory college psychology.',
+  },
 ];
 
 export const COMING_SUBJECTS = SUBJECTS.filter((s) => !s.live);

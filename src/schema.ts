@@ -328,8 +328,9 @@ export const lessonSchema = z.object({
     adult: z.string().min(1),
     /** What you need: cheap household items, one per line. */
     materials: z.array(z.string().min(1)).min(1),
-    /** Virginia 2018 Science SOL codes this activity serves, e.g. ['K.6 a', '2.5 a']. */
-    sol: z.array(z.string().regex(/^(K|[1-4])\.\d+( [a-d])?$/, 'A K–4 SOL code such as "K.6 a" or "3.5 b".')).min(1),
+    /** Virginia 2018 Science SOL codes this activity serves, e.g. ['K.6 a', '2.5 a'].
+     *  Empty for subjects with no K-4 Virginia standard (Minds Together, psychology, 2026-12-01). */
+    sol: z.array(z.string().regex(/^(K|[1-4])\.\d+( [a-d])?$/, 'A K–4 SOL code such as "K.6 a" or "3.5 b".')).default([]),
     /** Grade 7 Life Science lessons one step up the ladder (slugs). */
     stepUp: z.array(z.string()).default([]),
   }).optional(),
