@@ -30,7 +30,8 @@ for (const dir of readdirSync('src/content/lessons').sort()) {
   const slug = val('slug') || dir;
   const lf = join('.listen', `${slug}.json`);
   if (!existsSync(lf)) continue;
-  const blocks = JSON.parse(readFileSync(lf, 'utf8'));
+  // Citation-free second recordings (variant "nocite") are optional: the player falls back to the full clip.
+  const blocks = JSON.parse(readFileSync(lf, 'utf8')).filter((b) => !b.variant);
   if (!blocks.length) continue;
   checked++;
   const have = new Set(manifest[slug] || []);

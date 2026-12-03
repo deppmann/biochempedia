@@ -8,6 +8,7 @@ import { getCollection } from '../../lib/content';
 import { idea } from '../../lib/hop';
 import { courseOf } from '../../data/courses';
 import { LEVEL_LABEL, LEVEL_SHORT } from '../../lib/hop-words.mjs';
+import { timeWords, filmCount } from '../../lib/time-words.mjs';
 
 /** Osmosis first: the students' story below names its grade 7 lesson. */
 export const HERO_IDEAS = ['osmosis', 'photosynthesis', 'inheritance', 'immunity', 'natural-selection', 'cellular-respiration'];
@@ -26,18 +27,11 @@ export interface HeroLevel {
 }
 export interface HeroIdea { id: string; name: string; short: string; blurb: string; /** "from grade 7 up": the idea's first step. */ from: string; levels: HeroLevel[] }
 
-/* The figure is the whole lesson (src/lib/reading-time.ts), so its films are inside it. An ages 5 to 10
-   guide is the exception: its figure is the hands-on time, and the film is for the grown-up beforehand. */
-const timeWords = (min: number | undefined, films: number, guide: boolean) => {
-  if (!min) return undefined;
-  if (guide) return `about ${min} min of activity${films ? ', after a film for the grown-up' : ''}`;
-  return `about ${min} min in all${films ? `, film${films > 1 ? 's' : ''} included` : ''}`;
-};
 
 export async function heroIdeas(): Promise<HeroIdea[]> {
   const lessons = await getCollection('lessons', ({ data }) => !data.draft);
   const simsOf = new Map(lessons.map((l) => [l.data.slug, l.data.simulations.length]));
-  const filmsOf = new Map(lessons.map((l) => [l.data.slug, (l.data.explainer ? 1 : 0) + l.data.films.length]));
+  const filmsOf = new Map(lessons.map((l) => [l.data.slug, filmCount(l.data)]));
   const out: HeroIdea[] = [];
   for (const id of HERO_IDEAS) {
     const h = await idea(id);

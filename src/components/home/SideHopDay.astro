@@ -1,0 +1,163 @@
+---
+/* "Side Hop of the day" (2026-12-03): one small strip under the staircase that opens into the whole
+   card. Folded, it is a line tall: the picture as a thumbnail, the kind, the title and the first
+   words. Opened, it shows the picture with its caption, the whole card, its recording and the way to
+   the lesson it comes from. It is a <details>, so it opens and closes with scripts off too.
+
+   Data and the day's pick: side-hop-day.ts. The page is built with the build day's card; the script
+   swaps in today's card (one small JSON file) when the day has moved on since the build, and turns
+   "Listen" into a play button that plays here instead of opening the mp3. Styled like the lesson
+   page's Side Hop cards (LessonStories.astro): the same warm tint, mono kicker and AI pill. */
+import Hex from '../Hex.astro';
+import { dayHops, dayNumber } from './side-hop-day';
+
+const all = await dayHops();
+const h = all.length ? all[dayNumber(new Date()) % all.length] : undefined;
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+const firstWords = (t: string) => t.split(/(?<=[.!?])\s/)[0];
+---
+
+{h && (
+  <details class="shd" data-shd data-shd-n={all.length} data-shd-i={h.i}>
+    <summary class="shd-sum">
+      <img class="shd-thumb" data-shd-thumb src={h.image.src} alt="" width={h.image.width} height={h.image.height} loading="lazy" decoding="async" />
+      <span class="shd-name">
+        <span class="shd-kicker">Side Hop of the day · <span data-shd-kind>{h.kind}</span></span>
+        <span class="shd-title" data-shd-title>{h.title}</span>
+        <span class="shd-first" data-shd-first>{firstWords(h.text)}</span>
+      </span>
+      <span class="shd-open" aria-hidden="true">
+        <Hex pose="lean" size={38} class="shd-hex" />
+        <svg class="shd-chev" viewBox="0 0 16 16" width="16" height="16"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      </span>
+    </summary>
+    <div class="shd-body">
+      <figure class="shd-fig">
+        <img data-shd-img src={h.image.src} alt={h.image.alt} width={h.image.width} height={h.image.height} loading="lazy" decoding="async" />
+        <figcaption><span data-shd-cap>{h.image.caption}</span> <span class="shd-ai">AI-generated illustration</span></figcaption>
+      </figure>
+      <div class="shd-words">
+        <p class="shd-text" data-shd-text>{h.text}</p>
+        <p class="shd-do">
+          <a class="shd-listen" data-shd-listen href={h.audio.src} aria-label={`Listen to this Side Hop: ${h.title}`}>
+            <svg class="shd-play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor" /></svg>
+            <svg class="shd-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor" /></svg>
+            <span data-shd-say>Listen</span> <span class="shd-len" data-shd-len>{clock(h.audio.seconds)}</span>
+          </a>
+          <a class="shd-lesson" data-shd-lesson href={h.lesson.href}>From <span data-shd-lt>{h.lesson.title}</span><span class="shd-course" data-shd-course>{` (${h.lesson.course})`}</span> <span aria-hidden="true">→</span></a>
+        </p>
+      </div>
+    </div>
+  </details>
+)}
+
+<script>
+  type DayHop = { i: number; kind: string; title: string; text: string; image: { src: string; alt: string; caption: string; width: number; height: number }; audio: { src: string; seconds: number }; lesson: { title: string; href: string; course: string } };
+  const root = document.querySelector<HTMLDetailsElement>('[data-shd]');
+  if (root) {
+    const q = <T extends HTMLElement = HTMLElement>(k: string) => root.querySelector<T>(`[data-shd-${k}]`)!;
+    const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    const firstWords = (t: string) => t.split(/(?<=[.!?])\s/)[0];
+    const listen = q<HTMLAnchorElement>('listen');
+    let audio: HTMLAudioElement | null = null;
+    const setPlaying = (on: boolean) => { root.toggleAttribute('data-playing', on); q('say').textContent = on ? 'Pause' : 'Listen'; };
+    const stop = () => { if (audio) { audio.pause(); setPlaying(false); } };
+
+    // Today's card, when the page was built on another day.
+    const t = new Date();
+    const n = Number(root.dataset.shdN);
+    const today = Math.floor(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5) % n;
+    if (n > 0 && today !== Number(root.dataset.shdI)) {
+      fetch(`/hop-of-the-day/${today}.json`).then((r) => (r.ok ? r.json() : null)).then((h: DayHop | null) => {
+        if (!h) return;
+        stop(); audio = null;
+        root.dataset.shdI = String(h.i);
+        q('kind').textContent = h.kind;
+        q('title').textContent = h.title;
+        q('first').textContent = firstWords(h.text);
+        q('text').textContent = h.text;
+        q('cap').textContent = h.image.caption;
+        for (const img of [q<HTMLImageElement>('thumb'), q<HTMLImageElement>('img')]) { img.src = h.image.src; img.width = h.image.width; img.height = h.image.height; }
+        q<HTMLImageElement>('img').alt = h.image.alt;
+        listen.href = h.audio.src;
+        listen.setAttribute('aria-label', `Listen to this Side Hop: ${h.title}`);
+        q('len').textContent = clock(h.audio.seconds);
+        q<HTMLAnchorElement>('lesson').href = h.lesson.href;
+        q('lt').textContent = h.lesson.title;
+        q('course').textContent = ` (${h.lesson.course})`;
+      }).catch(() => { /* keep the built card */ });
+    }
+
+    // Listen plays here, and pauses on a second press.
+    listen.setAttribute('role', 'button');
+    listen.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (!audio || audio.src !== new URL(listen.href, location.href).href) {
+        audio?.pause();
+        audio = new Audio(listen.href);
+        audio.addEventListener('ended', () => setPlaying(false));
+        audio.addEventListener('pause', () => setPlaying(false));
+        audio.addEventListener('play', () => setPlaying(true));
+      }
+      if (audio.paused) audio.play().catch(() => { location.href = listen.href; }); else audio.pause();
+    });
+    root.addEventListener('toggle', () => { if (!root.open) stop(); });
+  }
+</script>
+
+<style>
+  .shd {
+    interpolate-size: allow-keywords;
+    margin-top: 1rem;
+    background: color-mix(in srgb, var(--ddp-color-secondary) 9%, var(--ddp-color-surface));
+    border: 1px solid color-mix(in srgb, var(--ddp-color-secondary) 45%, var(--ddp-color-line));
+    border-radius: var(--ddp-radius);
+    overflow: hidden;
+  }
+  .shd-sum { display: flex; align-items: center; gap: 0.9rem; min-height: 64px; padding: 0.55rem 0.9rem 0.55rem 0.6rem; cursor: pointer; list-style: none; }
+  .shd-sum::-webkit-details-marker { display: none; }
+  .shd-sum:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: -2px; border-radius: var(--ddp-radius); }
+  .shd-thumb { flex: none; width: 76px; height: 51px; object-fit: cover; border-radius: calc(var(--ddp-radius) * 0.6); background: var(--ddp-color-line); }
+  .shd-name { display: grid; min-width: 0; flex: 1; gap: 0.05rem; }
+  .shd-kicker { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ddp-color-accent); line-height: 1.4; }
+  .shd-title { font-family: var(--ddp-font-serif); font-size: var(--ddp-text-lg); font-weight: 600; color: var(--ddp-color-ink); line-height: 1.25; }
+  .shd-first { color: var(--ddp-color-ink-soft); font-size: var(--ddp-text-sm); line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shd[open] .shd-first { display: none; }
+  .shd-open { flex: none; display: flex; align-items: center; gap: 0.35rem; color: var(--ddp-color-accent); }
+  .shd-chev { transition: transform 0.25s ease; }
+  .shd[open] .shd-chev { transform: rotate(180deg); }
+  .shd[open] .shd-thumb { opacity: 0; width: 0; margin-right: -0.9rem; }
+  .shd-thumb { transition: opacity 0.2s ease, width 0.3s ease, margin 0.3s ease; }
+
+  .shd-body { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1.1rem 1.5rem; padding: 0.2rem 1.2rem 1.2rem; }
+  .shd-fig { margin: 0; }
+  .shd-fig img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: calc(var(--ddp-radius) * 0.75); background: var(--ddp-color-line); }
+  .shd-fig figcaption { margin-top: 0.4rem; font-size: var(--ddp-text-sm); line-height: 1.45; color: var(--ddp-color-ink-soft); }
+  .shd-ai { display: inline-block; margin-left: 0.3rem; padding: 0.05em 0.55em; border: 1px solid var(--ddp-color-line); border-radius: 999px; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.04em; white-space: nowrap; }
+  .shd-words { min-width: 0; }
+  .shd-text { margin: 0; line-height: 1.6; color: var(--ddp-color-ink); max-width: 62ch; }
+  .shd-do { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.1rem; margin: 0.9rem 0 0; }
+  .shd-listen { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 40px; padding: 0 1rem; border-radius: 999px; background: var(--color-navy, #1B2A4A); color: #fff; font-weight: 600; font-size: var(--ddp-text-sm); text-decoration: none; }
+  .shd-listen:hover { text-decoration: none; filter: brightness(1.15); }
+  .shd-listen:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 3px; }
+  .shd-len { font-family: var(--ddp-font-mono); font-weight: 400; opacity: 0.8; }
+  .shd-pause, .shd[data-playing] .shd-play { display: none; }
+  .shd[data-playing] .shd-pause { display: inline; }
+  .shd-lesson { font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-accent); }
+  .shd-course { font-weight: 400; color: var(--ddp-color-muted); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .shd::details-content { block-size: 0; overflow: hidden; transition: block-size 0.35s ease, content-visibility 0.35s allow-discrete; }
+    .shd[open]::details-content { block-size: auto; }
+    .shd-sum:hover .shd-hex { transform: translateY(-3px); }
+    .shd-hex { transition: transform 0.2s ease; }
+  }
+  @media (prefers-reduced-motion: reduce) { .shd-chev, .shd-thumb { transition: none; } }
+  @media (max-width: 640px) {
+    .shd-sum { gap: 0.7rem; }
+    .shd-thumb { width: 60px; height: 40px; }
+    .shd-title { font-size: var(--ddp-text-base); }
+    .shd-first, .shd-hex { display: none; }
+    .shd-body { grid-template-columns: 1fr; padding: 0.2rem 0.9rem 1rem; }
+  }
+</style>

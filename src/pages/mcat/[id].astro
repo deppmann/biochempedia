@@ -1,7 +1,7 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import McatFigure from '../../components/McatFigure.astro';
-import { SETS, SECTION, CATEGORY, SKILL, type McatSet } from '../../lib/mcat';
+import { SETS, SECTION, CATEGORY, SKILL, examPace, EXAM_MINUTES, EXAM_QUESTIONS, type McatSet } from '../../lib/mcat';
 import { itemId } from '../../lib/progress';
 
 export function getStaticPaths() {
@@ -10,13 +10,14 @@ export function getStaticPaths() {
 const { set } = Astro.props as { set: McatSet };
 const slug = `mcat-${set.id}`;
 const letters = ['A', 'B', 'C', 'D'];
+const pace = examPace(set.questions.length);
 ---
 
 <BaseLayout title={`${set.title} — MCAT practice — STEMhop`} description={`An original MCAT-style passage with ${set.questions.length} questions: ${set.categories.map((c) => CATEGORY[c] ?? c).join(', ')}.`}>
-  <article class="wrap mset" data-mset={slug}>
+  <article class="wrap mset" data-mset={slug} data-pace={pace}>
     <p class="mset-eyebrow"><a href="/mcat/">MCAT practice</a> · {SECTION[set.section]} · {set.categories.map((c) => `${c} ${CATEGORY[c] ?? ''}`).join(' · ')}</p>
     <h1>{set.title}</h1>
-    <p class="mset-note">An original practice passage written for this site, not an AAMC item. Exam pace is about 8 minutes for a passage like this. <span class="mset-timer" data-timer hidden></span></p>
+    <p class="mset-note">An original practice passage written for this site, not an AAMC item. Exam pace for its {set.questions.length} questions is about {pace} minutes ({EXAM_MINUTES} minutes for {EXAM_QUESTIONS} questions on the real exam). <span class="mset-timer" data-timer hidden></span></p>
 
     <div class="mset-grid">
       <section class="mset-passage" aria-label="Passage">
@@ -51,6 +52,7 @@ const letters = ['A', 'B', 'C', 'D'];
 
   <script>
     import { recordFirstTry, setDone } from '../../lib/progress';
+    import { saveTime } from '../../lib/mcat-times';
     import { recordMcatAnswer } from '../../lib/mcat-stats';
 
     const root = document.querySelector<HTMLElement>('[data-mset]')!;
@@ -91,7 +93,10 @@ const letters = ['A', 'B', 'C', 'D'];
           const done = root.querySelector<HTMLElement>('[data-done]')!;
           done.hidden = false;
           const s = Math.floor((Date.now() - started) / 1000);
-          root.querySelector('[data-score]')!.textContent = `${right} of ${qs.length} right, in ${Math.floor(s / 60)} min ${s % 60} s.`;
+          saveTime(slug, s);
+          const pace = Number(root.dataset.pace) * 60;
+          const vs = s <= pace ? `inside the exam pace of about ${root.dataset.pace} min` : `about ${Math.max(1, Math.round((s - pace) / 60))} min over the exam pace of about ${root.dataset.pace} min`;
+          root.querySelector('[data-score]')!.textContent = `${right} of ${qs.length} right, in ${Math.floor(s / 60)} min ${s % 60} s: ${vs}.`;
         }
       }));
     }

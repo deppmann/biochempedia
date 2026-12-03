@@ -11,6 +11,7 @@ import { COURSES, courseOf } from '../data/courses';
 import { stageOf } from '../data/stages';
 import { SETS as MCAT_SETS } from './mcat';
 import { wholeMinutes } from './reading-time';
+import { timeWords, filmCount } from './time-words.mjs';
 import { simplerCheck } from './readability';
 import { concept, concepts, hops, ladder, usedBy, filmsFor, areaName, areas, stageRank, type LadderRung, type JoinedFilm } from './topic-graph';
 import { lessonSentence, authoredLinks, inSentence, maskOf, QUICK_DOWN, QUICK_UP, RELABEL_NOT_SIMPLER, QUICK_NAME, readTime } from './hop-words.mjs';
@@ -26,6 +27,8 @@ export interface Rung {
   /** What this level adds, from the graph. */
   adds?: string;
   minutes?: number;
+  /** The minutes in words, films said to be inside them (src/lib/time-words.mjs). */
+  time?: string;
   /** The idea's first film from this lesson. */
   film?: { href: string; seconds: number; title: string };
   /** MCAT-style practice questions on this lesson. */
@@ -54,7 +57,7 @@ export interface Idea {
   play?: { href: string; n: number; minutes: number; from: number; to: number };
 }
 
-interface Facts { minutes?: number; questions: number; sol: string[]; unit: string; rank: number; data: any; body: string }
+interface Facts { minutes?: number; time?: string; questions: number; sol: string[]; unit: string; rank: number; data: any; body: string }
 
 let factsCache: Promise<Map<string, Facts>> | undefined;
 /** Per live lesson: reading time, practice questions, standards codes, unit and frontmatter. */
@@ -72,6 +75,7 @@ export function lessonFacts(): Promise<Map<string, Facts>> {
       out.set(d.slug, {
         // The whole lesson (reading, films, Side Hops): the same figure course cards and the time box print.
         minutes: wholeMinutes(l as any),
+        time: timeWords(wholeMinutes(l as any), filmCount(d), tier === 'families'),
         questions: own + (passage.get(d.slug) ?? 0),
         sol: d.ladder?.sol ?? d.activity?.sol ?? [],
         unit: unitOf.get(d.slug) ?? '',
@@ -90,7 +94,7 @@ async function toRung(r: Pick<LadderRung, 'slug' | 'title' | 'href' | 'course' |
   const film = r.films?.[0];
   return {
     slug: r.slug, title: r.title, href: r.href, course: r.course, courseTitle: r.courseTitle, rank: r.rank, adds: r.adds,
-    minutes: f?.minutes, questions: f?.questions ?? 0, sol: f?.sol ?? [],
+    minutes: f?.minutes, time: f?.time, questions: f?.questions ?? 0, sol: f?.sol ?? [],
     ...(film ? { film: { href: film.href, seconds: Math.round(film.durationSec), title: film.title } } : {}),
   };
 }

@@ -8,6 +8,9 @@
  * inference", worked-number lines; Chris 2026-12-03 "narration should skip over boxes") and MDX components
  * (mdxJsx* nodes: EquationCard, Support, CER...) and the "Your answer first" box, which the player does not read.
  *
+ * A block that cites studies in brackets also gets data-say-quiet="<hash>": the same text without the
+ * citations (src/lib/citations.mjs), listed with variant "nocite" so it is recorded too (2026-12-03).
+ *
  * Speakable text is the block's text with <sub>X</sub> read as " sub X", <sup>N</sup> as
  * " to the N", "×" as " times ", "−" as " minus ", and whitespace collapsed.
  *
@@ -21,6 +24,7 @@
  * "we should never do that").
  */
 import { createHash } from 'node:crypto';
+import { withoutCitations } from './citations.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -82,6 +86,14 @@ function mark(node, out) {
   const hash = hashOf(text);
   node.properties = { ...(node.properties || {}), dataSay: hash };
   out.push({ hash, text });
+  // The same paragraph without its citations (src/lib/citations.mjs), recorded as a second clip that the
+  // lesson player uses unless Citations is on. "none" when nothing would be left to say.
+  const quiet = withoutCitations(text);
+  if (quiet === text) return;
+  if (!/[\p{L}\p{N}]/u.test(quiet)) { node.properties.dataSayQuiet = 'none'; return; }
+  const qh = hashOf(quiet);
+  node.properties.dataSayQuiet = qh;
+  out.push({ hash: qh, text: quiet, variant: 'nocite' });
 }
 
 function walk(node, out, inQuote = false) {
