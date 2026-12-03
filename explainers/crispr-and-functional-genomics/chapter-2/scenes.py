@@ -88,7 +88,7 @@ def checkpoint_pipeline():
     xs = [-4.7, -1.6, 1.6, 4.7]
     target = VGroup(boxed_label("guide", BLUE, 26, box=(1.65, 0.62)),
                     boxed_label("Cas9", GOLD, 26, box=(1.65, 0.62))).arrange(DOWN, buff=0.18).move_to([xs[0], 0.45, 0])
-    cut = gene_bar(y=0.45, broken=True, width=3.0).scale(0.46).move_to([xs[1], 0.45, 0])
+    cut = gene_bar(y=0.45, broken=True).scale(0.46).stretch_to_fit_width(4.0).move_to([xs[1], 0.45, 0])
     edited = allele_card("changed", PURPLE, width=2.05, height=0.82).move_to([xs[2], 0.45, 0])
     ftrack = ValueTracker(0.52)
     func = dial(ftrack, [xs[3], 0.75, 0], radius=0.82, label="function?", color=GREEN, fmt="?", scale=0, size=38)
@@ -136,24 +136,36 @@ class S00LinkAndQuestion(SpokenScene):
     TITLE = "From a Programmed Cut to a Tested Knockout"
 
     def construct(self):
-        bench = Line([-6.1, -2.35, 0], [6.1, -2.35, 0], color=GREY, stroke_width=5)
+        bench = Line([-6.1, -2.9, 0], [6.1, -2.9, 0], color=GREY, stroke_width=5)
         card = allele_card("chosen gene", PURPLE, width=2.8, height=1.0, size=30).move_to([-3.8, 0.45, 0])
-        pulse(bench, base=5, amp=1.5, speed=1.8)
-        bob(card, amp=0.07, speed=1.35)
-        self.play(Create(bench), FadeIn(card, shift=UP * 0.2), run_time=0.8)
-        self.at("what you choose first")
+        self.add(bench, card[0], card[1])
+
+        self.at("choose to study")
         bar = gene_bar(y=0.45)
-        self.play(ReplacementTransform(card, bar), run_time=1.0)
+        self.play(ReplacementTransform(card[0], bar[0]),
+                  Succession(FadeOut(card[1]), FadeIn(bar[1])), run_time=1.0)
+        self.at("genetics can find")
+        self.play(bar[0].animate.set_fill(opacity=0.36), run_time=0.65)
+
         guide, cas9 = target_blocks()
-        self.at("If Cas9 cuts")
-        self.play(FadeIn(guide, shift=DOWN * 0.2), FadeIn(cas9, shift=DOWN * 0.2), run_time=0.8)
-        self.play(guide.animate.move_to([-1.35, 1.55, 0]), cas9.animate.move_to([1.35, 1.55, 0]), run_time=1.2)
+        self.at("If Cas9")
+        self.play(FadeIn(guide), FadeIn(cas9), run_time=0.3)
+        self.play(guide.animate.move_to([-1.35, 1.55, 0]), cas9.animate.move_to([1.35, 1.55, 0]), run_time=0.45)
+        self.at("cuts the chosen gene", lead=0.14)
+        self.play(FadeOut(bar[1]), run_time=0.14)
+        broken = gene_bar(y=0.45, broken=True)
+        joined = broken.copy().set_fill(opacity=0.36)
+        for half, direction in zip(joined, (LEFT, RIGHT)):
+            half.stretch_to_fit_width(bar[0].width / 2)
+            half.next_to(bar[0].get_center(), direction, buff=0)
+        self.remove(bar[0])
+        self.add(joined)
+        self.play(Transform(joined, broken), run_time=0.65)
+
         self.at("have you made")
-        gauge, tracker = function_gauge()
-        path = arrow_between([2.3, 0.35, 0], [3.55, -0.35, 0], GREEN)
-        self.play(GrowArrow(path), FadeIn(gauge), run_time=0.9)
-        self.add(scope_tag("schematic"))
-        bob(VGroup(guide, cas9), amp=0.05, speed=1.5)
+        gauge, _ = function_gauge(center=(4.7, -1.4, 0))
+        path = arrow_between([0.45, -0.15, 0], [3.55, -1.05, 0], GREEN)
+        self.play(GrowArrow(path), FadeIn(gauge), FadeIn(scope_tag("schematic")), run_time=0.75)
         self.finish()
 
 
@@ -194,9 +206,9 @@ class S02Target(SpokenScene):
 
 class S03Repair(SpokenScene):
     def construct(self):
+        # Keep the original frame rounding for cue waits after removing the updaters.
+        self.always_update_mobjects = True
         broken = gene_bar(y=2.15, broken=True)
-        pulse(broken[0], base=4, amp=1.4, speed=1.7)
-        pulse(broken[1], base=4, amp=1.4, speed=1.7)
         self.play(FadeIn(broken), run_time=0.6)
         fork = VGroup(arrow_between([-0.35, 1.6, 0], [-3.0, 0.7, 0], GREY),
                       arrow_between([0.35, 1.6, 0], [3.0, 0.7, 0], GREY))
@@ -213,21 +225,20 @@ class S03Repair(SpokenScene):
         repaired = allele_card("template-copied allele", PURPLE, width=3.7).move_to([3.5, -0.15, 0])
         self.at("Another root copies")
         self.play(FadeIn(template), run_time=0.5)
-        self.play(GrowFromEdge(repaired, LEFT), run_time=0.9)
+        self.play(FadeIn(repaired), run_time=0.9)
         self.at("several repaired alleles")
         fan = VGroup(*[c.copy() for c in upper], repaired.copy()).arrange(RIGHT, buff=0.24).move_to([0, -2.25, 0])
-        self.play(ReplacementTransform(VGroup(upper, repaired), fan), FadeOut(template), run_time=1.0)
+        self.play(swap(VGroup(upper, repaired, template), fan, run_time=1.0))
         tag = T("possible outcomes", 28, GREY).move_to([0, -3.05, 0])
         self.play(FadeIn(tag), run_time=0.4)
         self.add(scope_tag("schematic"))
-        bob(fan, amp=0.035, speed=1.4)
         self.finish()
 
 
 class S04Checkpoints(SpokenScene):
     def construct(self):
+        self.always_update_mobjects = True
         pipe = checkpoint_pipeline()
-        bob(pipe.pics, amp=0.075, speed=1.25)
         self.play(FadeIn(pipe.pics), run_time=0.7)
         self.at("through each checkpoint")
         self.play(*[GrowArrow(a) for a in pipe.arrows], run_time=0.8)
@@ -242,7 +253,6 @@ class S04Checkpoints(SpokenScene):
                 self.play(FadeIn(badge), run_time=0.35)
         self.at("different evidence")
         self.play(Indicate(pipe.labels[3], color=GREEN, scale_factor=1.04), run_time=0.7)
-        pulse(pipe.pics[3][0], base=10, amp=2, speed=2)
         self.finish()
 
 
@@ -299,14 +309,16 @@ class S07MixedCells(SpokenScene):
                         allele_card(b, PURPLE, 1.65, 0.56, 22)).arrange(DOWN, buff=0.35).move_to([x, y, 0])
             card_groups.add(cg)
             meters.add(tiny_meter([x, y - 1.28, 0]))
-        bob(card_groups, amp=0.2, speed=1.4)
         self.at("diploid cell carries")
-        self.play(FadeOut(dish[0]),
-                  LaggedStart(*[FadeIn(cg, scale=0.9) for cg in card_groups], lag_ratio=0.18), run_time=1.4)
+        self.play(Succession(
+            FadeOut(dish[0], run_time=0.35),
+            LaggedStart(*[FadeIn(cg, scale=0.9) for cg in card_groups], lag_ratio=0.18, run_time=1.05),
+        ), run_time=1.4)
         self.at("unchanged or in")
-        self.play(Indicate(card_groups[0], color=GREY), Indicate(card_groups[1], color=PURPLE), run_time=0.8)
+        self.play(Indicate(card_groups[0], color=GREY, scale_factor=1.06),
+                  Indicate(card_groups[1], color=PURPLE, scale_factor=1.06), run_time=0.8)
         self.at("frameshifts in both")
-        self.play(Indicate(card_groups[2], color=PURPLE), run_time=0.7)
+        self.play(Indicate(card_groups[2], color=PURPLE, scale_factor=1.06), run_time=0.7)
         self.play(FadeIn(meters), run_time=0.5)
         self.at("allele count is not")
         counts = VGroup(boxed_label("alleles", PURPLE, 28, box=(2.0, 0.7)),
@@ -320,11 +332,10 @@ class S07MixedCells(SpokenScene):
 
 class S08Function(SpokenScene):
     def construct(self):
+        self.always_update_mobjects = True
         tp = TwoPanel("sequence prediction", "functional measurement", colors=(PURPLE, GREEN), top=3.0, bottom=-2.45)
         tp.left_frame.set_fill(PURPLE, opacity=0.08)
         tp.right_frame.set_fill(GREEN, opacity=0.08)
-        pulse(tp.left_frame, base=2.5, amp=0.8, speed=1.4)
-        pulse(tp.right_frame, base=2.5, amp=0.8, speed=1.6)
         self.play(FadeIn(tp), run_time=0.7)
         fs = VGroup(allele_card("frameshift", PURPLE, width=2.55),
                     allele_card("frameshift", PURPLE, width=2.55)).arrange(DOWN, buff=0.25)
@@ -348,7 +359,6 @@ class S08Function(SpokenScene):
         self.at("Genotype narrows")
         self.play(swap(meter, unexpected), run_time=0.7)
         self.add(scope_tag("schematic possibilities"))
-        pulse(protein[0], base=2.5, amp=0.8, speed=2.0)
         self.finish()
 
 
@@ -372,8 +382,11 @@ class S09Measure(SpokenScene):
         self.play(GrowArrow(arrows[0]), FadeIn(nodes[1]), FadeIn(alleles), run_time=0.8)
         window = Rectangle(width=0.8, height=1.9, stroke_color=GOLD, stroke_width=4).move_to([-2.1, 0.7, 0])
         self.at("short amplicon")
-        self.play(FadeOut(alleles[0][1]), FadeOut(alleles[1][1]), Create(window),
-                  window.animate.shift(RIGHT * 0.5), run_time=0.9)
+        self.play(Succession(
+            FadeOut(VGroup(alleles[0][1], alleles[1][1]), run_time=0.2),
+            Create(window, run_time=0.25),
+            window.animate(run_time=0.45).shift(RIGHT * 0.5),
+        ), run_time=0.9)
         self.at("large changes")
         long_window = Rectangle(width=2.45, height=1.9, stroke_color=GOLD, stroke_width=4).move_to([-1.6, 0.7, 0])
         self.play(ReplacementTransform(window, long_window), run_time=0.7)
@@ -392,11 +405,10 @@ class S09Measure(SpokenScene):
 
 class S10Controls(SpokenScene):
     def construct(self):
+        self.always_update_mobjects = True
         tp = TwoPanel("independent guides", "resistant restoration", colors=(BLUE, PURPLE), top=3.0, bottom=-2.5)
         tp.left_frame.set_fill(BLUE, opacity=0.08)
         tp.right_frame.set_fill(PURPLE, opacity=0.08)
-        pulse(tp.left_frame, base=2.5, amp=0.8, speed=1.4)
-        pulse(tp.right_frame, base=2.5, amp=0.8, speed=1.6)
         self.play(FadeIn(tp), run_time=0.6)
         bars = VGroup(*[RoundedRectangle(corner_radius=0.1, width=3.2, height=0.58,
                                          stroke_color=PURPLE, stroke_width=3,
@@ -435,7 +447,6 @@ class S10Controls(SpokenScene):
 class S11Land(SpokenScene):
     def construct(self):
         pipe = checkpoint_pipeline()
-        bob(pipe.pics, amp=0.075, speed=1.25)
         self.play(FadeIn(pipe), run_time=0.9)
         self.at("Cas9 can program")
         self.play(Indicate(pipe.pics[0], color=GOLD, scale_factor=1.04), run_time=0.6)
