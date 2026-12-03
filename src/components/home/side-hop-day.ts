@@ -13,6 +13,7 @@
 import { getCollection } from '../../lib/content';
 import { courseOf } from '../../data/courses';
 import { sideHopsFor, KIND_LOOK, type SideHopKind } from '../../lib/side-hops';
+import { mediaHref } from '../../lib/media-manifest';
 
 export interface DayHop {
   i: number;
@@ -46,7 +47,7 @@ export function dayHops(): Promise<DayHop[]> {
           title: h.title,
           text: h.text,
           image: { src: `/${h.image.file}`, alt: h.image.alt, caption: h.image.caption, width: h.image.width, height: h.image.height },
-          audio: { src: `/${h.audio.file}`, seconds: Math.round(h.audio.durationSec) },
+          audio: { src: mediaHref(h.audio.file), seconds: Math.round(h.audio.durationSec) },
           lesson: { title: d.title, href: `/lessons/${d.slug}/#sh-${n + 1}`, course: c.title },
         });
       });

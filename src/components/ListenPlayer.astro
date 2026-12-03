@@ -63,9 +63,15 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     <button type="button" class="bp-lp-btn" data-lp="prev" aria-label="Previous" title="Previous">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg>
     </button>
+    <button type="button" class="bp-lp-btn bp-lp-skip" data-lp="back10" aria-label="Back 10 seconds" title="Back 10 seconds">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z" /><text x="12" y="16.2" text-anchor="middle">10</text></svg>
+    </button>
     <button type="button" class="bp-lp-btn bp-lp-main" data-lp="toggle" aria-label="Pause" title="Pause">
       <svg class="bp-lp-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
       <svg class="bp-lp-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg>
+    </button>
+    <button type="button" class="bp-lp-btn bp-lp-skip" data-lp="fwd10" aria-label="Forward 10 seconds" title="Forward 10 seconds">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z" /><text x="12" y="16.2" text-anchor="middle">10</text></svg>
     </button>
     <button type="button" class="bp-lp-btn" data-lp="next" aria-label="Next" title="Next">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg>
@@ -73,16 +79,22 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     <div class="bp-lp-now">
       <p class="bp-lp-kind" data-lp="kind"></p>
       <p class="bp-lp-title" data-lp="title"></p>
+      <div class="bp-lp-pos">
+        <span class="bp-lp-clock" data-lp="at">0:00</span>
+        <input type="range" class="bp-lp-seek" data-lp="seek" min="0" max="1000" step="1" value="0" aria-label="Position in this part" />
+        <span class="bp-lp-clock" data-lp="dur">0:00</span>
+      </div>
     </div>
     <p class="bp-lp-left" data-lp="left"></p>
     <label class="bp-lp-speed">
-      <span class="bp-lp-sr">Speed of narration and Side Hops</span>
+      <span class="bp-lp-sr">Speed</span>
       <select data-lp="speed">
         <option value="0.75">0.75×</option>
         <option value="1" selected>1×</option>
         <option value="1.25">1.25×</option>
         <option value="1.5">1.5×</option>
         <option value="1.75">1.75×</option>
+        <option value="2">2×</option>
       </select>
     </label>
     <button type="button" class="bp-lp-btn" data-lp="close" aria-label="Close player" title="Close">
@@ -169,7 +181,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       }
     } catch { /* storage blocked: the defaults */ }
     let rate = 1;
-    try { const r = Number(localStorage.getItem(RATE_KEY)); if (r >= 0.75 && r <= 1.75) rate = r; } catch { /* storage blocked */ }
+    try { const r = Number(localStorage.getItem(RATE_KEY)); if (r >= 0.75 && r <= 2) rate = r; } catch { /* storage blocked */ }
     speedSel.value = String(rate);
     // "Going deeper": the optional section at the end of most lessons (the time box counts it apart).
     const deeperH = Array.from(prose.querySelectorAll<HTMLElement>('h2')).find((h) => h.id === 'going-deeper' || /^going deeper$/i.test((h.textContent || '').trim()));
@@ -223,7 +235,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     const plain = (it: Item) => it.kind === 'say' && !on.cite && !!it.quiet;
     const included = (it?: Item) => !!it && on[it.kind] && (!it.extra || on.deeper) && !(plain(it) && it.quiet!.none);
     const urlOf = (it: Item) => (plain(it) && it.quiet!.url) || it.url;
-    const seconds = (it: Item) => (it.kind === 'film' ? it.sec : (plain(it) && it.quiet!.url ? it.quiet!.sec : it.sec) / rate);
+    const seconds = (it: Item) => (it.kind === 'film' ? it.sec : plain(it) && it.quiet!.url ? it.quiet!.sec : it.sec) / rate;
 
     // ---- time left and the strip ------------------------------------------------------------------------
     const audio = new Audio();
@@ -233,7 +245,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     const leftOfCurrent = () => {
       const it = items[idx];
       if (!it) return 0;
-      if (it.kind === 'film' && it.video) return Math.max(0, (it.video.duration || it.sec) - it.video.currentTime);
+      if (it.kind === 'film' && it.video) return Math.max(0, (it.video.duration || it.sec) - it.video.currentTime) / rate;
       if (audio.src && audio.duration) return Math.max(0, (audio.duration - audio.currentTime) / rate);
       return seconds(it);
     };
@@ -282,6 +294,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     const showItem = () => {
       const it = items[idx];
       if (!it) return;
+      window.setTimeout(drawPos, 0);
       const n = items.filter((x, i) => x.kind === 'say' && included(x) && i <= idx).length;
       if (it.kind === 'say') setNow(`Narration · ${n} of ${countOf('say')}`, it.section || document.title.split(' — ')[0]);
       else if (it.kind === 'hop') setNow('Side Hop', it.label);
@@ -398,6 +411,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
         v.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
       }
       if (v.ended) v.currentTime = 0;
+      v.playbackRate = rate;
       announce(`Film: ${it.label}`);
       byUs = true;
       const p = v.play();
@@ -423,6 +437,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       if (it.kind === 'film' && it.video) {
         if (it.video.ended) { playAt(idx + 1); return; }
         if (on.theater && !theaterOpen()) grow(it.video);
+        it.video.playbackRate = rate;
         byUs = true; const p = it.video.play(); byUs = false;
         setPlaying(true);
         p.catch(() => setPlaying(false));
@@ -509,8 +524,42 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       rate = Number(speedSel.value) || 1;
       try { localStorage.setItem(RATE_KEY, String(rate)); } catch { /* storage blocked */ }
       audio.playbackRate = rate;
+      const v = items[idx]?.video;
+      if (v) v.playbackRate = rate;
       refresh();
     });
+
+    // ---- position: the seek bar and the 10-second jumps act on whatever is playing, film or clip ------------
+    const seekEl = $('seek') as HTMLInputElement, atEl = $('at'), durEl = $('dur');
+    let dragging = false;
+    const media = (): HTMLMediaElement | null => { const it = items[idx]; return !it ? null : it.video ?? audio; };
+    const drawPos = () => {
+      const m = media();
+      const d = m && Number.isFinite(m.duration) ? m.duration : (items[idx]?.sec ?? 0);
+      const t = m ? m.currentTime : 0;
+      atEl.textContent = clock(t);
+      durEl.textContent = clock(d);
+      if (!dragging) seekEl.value = String(d ? Math.round((t / d) * 1000) : 0);
+      seekEl.setAttribute('aria-valuetext', `${clock(t)} of ${clock(d)}`);
+    };
+    const jump = (by: number) => {
+      const m = media();
+      if (!m || !Number.isFinite(m.duration)) return;
+      m.currentTime = Math.max(0, Math.min(m.duration - 0.1, m.currentTime + by));
+      drawPos(); sayLeft();
+    };
+    $('back10').addEventListener('click', () => jump(-10));
+    $('fwd10').addEventListener('click', () => jump(10));
+    seekEl.addEventListener('input', () => {
+      dragging = true;
+      const m = media();
+      if (m && Number.isFinite(m.duration)) { m.currentTime = (Number(seekEl.value) / 1000) * m.duration; atEl.textContent = clock(m.currentTime); }
+    });
+    seekEl.addEventListener('change', () => { dragging = false; drawPos(); sayLeft(); });
+    audio.addEventListener('timeupdate', drawPos);
+    document.addEventListener('timeupdate', (e) => { if (e.target === items[idx]?.video) drawPos(); }, true);
+    document.addEventListener('loadedmetadata', (e) => { if (e.target === items[idx]?.video) drawPos(); }, true);
+    audio.addEventListener('loadedmetadata', drawPos);
     // Escape shrinks a full-window film, then closes the player.
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented || player.hidden) return;
@@ -536,6 +585,29 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       if (e.target === audio || e.target === prefetch || !(e.target instanceof HTMLMediaElement) || byUs) return;
       const it = items[idx];
       if (it?.video === e.target && !player.hidden) { window.clearTimeout(nextTimer); setPlaying(true); return; }
+      // A lesson film started from its own controls while the bar is open becomes the playlist's current
+      // item: the bar's play, speed, seek and skip then work on it, and the playlist goes on after it.
+      if (e.target instanceof HTMLVideoElement && e.target.dataset.listenFilm !== undefined && !player.hidden) {
+        const v = e.target;
+        let j = items.findIndex((x) => x.video === v);
+        if (j < 0) { build(); j = items.findIndex((x) => x.video === v); }
+        if (j >= 0) {
+          gen += 1;
+          window.clearTimeout(nextTimer);
+          audio.onended = audio.onerror = null;
+          audio.pause();
+          const prev = items[idx];
+          if (prev?.video && prev.video !== v && !prev.video.paused) { byUs = true; prev.video.pause(); byUs = false; }
+          if (theaterOpen() && inStage!.video !== v) shrink(true);
+          idx = j;
+          mark(null);
+          showItem();
+          v.playbackRate = rate;
+          setPlaying(true);
+          drawPos();
+          return;
+        }
+      }
       if (playing) pause();
     }, true);
     document.addEventListener('pause', (e) => {
@@ -622,6 +694,12 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
   .bp-lp-now { flex: 1 1 auto; min-width: 0; margin: 0 var(--ddp-space-2); }
   .bp-lp-kind { margin: 0; font: 500 var(--ddp-text-xs)/1.3 var(--ddp-font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ddp-color-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bp-lp-title { margin: 1px 0 0; font: 600 var(--ddp-text-sm)/1.3 var(--ddp-font-sans); color: var(--ddp-color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bp-lp-pos { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+  .bp-lp-clock { flex: none; font: var(--ddp-text-xs)/1 var(--ddp-font-mono); color: var(--ddp-color-muted); min-width: 3.2ch; }
+  .bp-lp-seek { flex: 1; min-width: 0; height: 16px; margin: 0; accent-color: var(--ddp-color-accent); cursor: pointer; }
+  .bp-lp-seek:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  .bp-lp-skip svg { width: 22px; height: 22px; }
+  .bp-lp-skip svg text { font: 700 6.5px var(--ddp-font-sans); fill: currentColor; }
   .bp-lp-left { flex: none; margin: 0 var(--ddp-space-1); font: var(--ddp-text-xs)/1.2 var(--ddp-font-mono); color: var(--ddp-color-muted); white-space: nowrap; }
   .bp-lp-speed select {
     font: 600 var(--ddp-text-xs) var(--ddp-font-mono); color: var(--ddp-color-ink); background: var(--ddp-color-surface);
@@ -653,7 +731,8 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     .bp-lp-btn { width: 36px; height: 36px; }
     .bp-lp-main { width: 42px; height: 42px; }
     .bp-lp-now { margin: 0 6px; }
-    .bp-lp-speed { display: none; }
+    .bp-lp-skip { display: none; }   /* the seek bar does the jumping on a phone; speed stays, it now drives films too */
+    .bp-lp-speed select { height: 30px; padding: 0 0.2em; }
     .bp-lp-left :global(.bp-lp-soft) { display: none; }
     .bp-lp-chip-opt { margin-left: 0; }
   }

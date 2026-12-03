@@ -9,6 +9,7 @@
  */
 import Hex from './Hex.astro';
 import { KIND_LOOK, type SideHop } from '../lib/side-hops';
+import { mediaHref } from '../lib/media-manifest';
 
 interface Props {
   hop: SideHop;
@@ -19,7 +20,7 @@ interface Props {
 }
 const { hop, before, n } = Astro.props;
 const look = KIND_LOOK[hop.kind];
-const audioHref = hop.audio?.file ? `/${hop.audio.file}` : undefined;
+const audioHref = hop.audio?.file ? mediaHref(hop.audio.file) : undefined;
 ---
 
 <aside class="sh-card" id={n ? `sh-${n}` : undefined} data-sh-card data-sh-before={before} data-sh-audio={audioHref} data-sh-sec={hop.audio?.durationSec} data-no-hl aria-label={`Side Hop: ${hop.title}`}>
