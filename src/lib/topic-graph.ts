@@ -28,6 +28,8 @@ import { COURSES } from '../data/courses';
 import { STAGES, stageOf } from '../data/stages';
 import { filmCatalog, filmKey } from './film-catalog';
 import { makeTopicGraph, headingIds, searchConcepts as rank } from './topic-graph-core.mjs';
+import { wholeMinutes } from './reading-time';
+import { timeWords, filmCount } from './time-words.mjs';
 import raw from '../data/topic-graph.json';
 
 // ------------------------------------------------------------------ the file's own shape
@@ -94,6 +96,8 @@ export interface LessonInfo {
   /** Position in its course. */
   order: number;
   hook: string;
+  /** The whole lesson's minutes in words, films said to be inside them (src/lib/time-words.mjs). */
+  time?: string;
 }
 export interface JoinedFilm {
   key: string;
@@ -191,7 +195,7 @@ export interface ClientGraph {
   stages: [key: string, title: string][];
   areas: [id: string, name: string][];
   courses: [slug: string, title: string, stage: number][];
-  lessons: [slug: string, title: string, course: number][];
+  lessons: [slug: string, title: string, course: number, time: string][];
   films: [key: string, title: string, lesson: number, seconds: number, id: string | 0][];
   concepts: {
     id: string;
@@ -278,6 +282,7 @@ function api(): Promise<Api> {
       lessons.set(d.slug, {
         slug: d.slug, title: d.title, course: c.slug, courseTitle: c.title, stage, stageTitle: stageTitle(stage), rank: stageRank(stage),
         order: order.get(d.slug) ?? 0, hook: d.hook ?? '', ...(ids ? { headingIds: ids } : {}),
+        time: timeWords(wholeMinutes(l as any), filmCount(d), c.tier === 'families'),
       });
     }
     const films = new Map(

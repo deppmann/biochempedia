@@ -1,39 +1,42 @@
 ---
 /**
- * ListenPlayer — read the lesson aloud (2026-11-05).
+ * ListenPlayer — play the lesson (read aloud 2026-11-05; a playlist since 2026-12-03).
  *
- * rehype-listen (src/lib/rehype-listen.mjs) marks each paragraph and list item of the lesson body
- * with data-say="<hash>". This adds a "Listen" button under the lesson summary, a small ▶ at each
- * h2, and a mini-player fixed to the bottom of the screen: play/pause, back or forward one
- * paragraph, speed 0.75–1.75, close. It reads from the chosen point to the end, marks the
- * paragraph being read (class bp-reading) and keeps it on screen.
+ * Chris, 2026-12-03: "The default should be to play the videos, text and sidehops in the order they
+ * appear… skip the interactive elements including the work boxes… toggles for elements to
+ * include/exclude… change the estimated time to completion dynamically… as the playlist gets to a movie
+ * the movie should expand to full screen (unless that is toggled off) and then minimize once through…
+ * press play and just kind of watch the information or even listen to it like a podcast."
  *
- * For each paragraph: if src/data/listen-manifest.json lists its hash for this lesson, it plays
- * the Kokoro clip /listen/<slug>/<hash>.mp3 (served from R2 by the worker; made by
- * scripts/listen-render.mjs). A paragraph with no clip (edited since the last render) is skipped.
- * The device voice is never used (Chris, 2026-11-06: "we should never do that"), so a lesson
- * with no clips shows no Listen button.
+ * The playlist is the lesson in page order, three kinds of item:
+ *   narration  each paragraph and list item rehype-listen (src/lib/rehype-listen.mjs) marked with
+ *              data-say="<hash>", played from its Kokoro clip /listen/<slug>/<hash>.mp3 when
+ *              src/data/listen-manifest.json lists it (made by scripts/listen-render.mjs). A paragraph
+ *              with no clip is skipped. The device voice is never used (Chris, 2026-11-06).
+ *   film       every <video data-listen-film> (LessonFilm and the opening explainer).
+ *   Side Hop   each recorded card (data-sh-audio), at its place at the end of its section.
+ * Boxes are never played (Chris, 2026-12-03): callouts, EquationCards, work boxes, folds, tables,
+ * figures and simulations carry no data-say and are filtered here too.
  *
- * It stops when the reader leaves the page and pauses when a video on the page starts. Without
- * JavaScript, or with no clips, nothing is shown.
+ * The bar (fixed to the foot of the screen) has back / play / forward, what is playing, the time left,
+ * speed and close; a strip of segments, one per item sized by its length, that shows where you are and
+ * jumps on a click; and four switches, each saved on this device: Narration, Films, Side Hops, and
+ * "Full-window films". Every switch change re-adds the time left and redraws the strip.
  *
- * Films play themselves (Chris, 2026-11-13 stop, 2026-12-03 "Movie should auto play"). Each film carries
- * data-listen-film (LessonFilm and the lesson page's opening explainer). When the reading reaches a film
- * this visit has not played yet (a film above the first paragraph counts when Listen starts from the top; a
- * film right under a heading counts when Listen starts from that heading's ▶), the narration pauses and the
- * film starts, with sound: it runs inside the listener's Listen gesture. When it ends, reading picks up at
- * the paragraph after it after a short beat. Pausing the film, or pressing play on the bar, reads on at once.
- * If the browser refuses the autoplay, the small card above the bar asks "Watch the film now, or keep
- * listening" instead. A switch in the bar's settings card ("Play films while listening", on by default,
- * shown only on lessons with a film) turns this off; it is saved on this device
- * (biochempedia:listen:film-stops). No film plays when a page loads: only Listen starts one.
+ * Films: when the playlist reaches one it grows from its place in the lesson to fill the window, plays
+ * with sound (inside the listener's gesture: the browser has seen a press on the page), and shrinks back
+ * into the lesson when it ends; after a short beat the playlist goes on. "Shrink" keeps it playing in
+ * place; "Skip" moves on. With "Full-window films" off the film plays where it stands. Pausing a film
+ * pauses the playlist, and play on the bar carries on. If the browser refuses to start the film, the
+ * status asks for a press of play. A film watched to the end this visit is not replayed when the
+ * playlist reaches it again by itself (back and the strip still play it).
  *
- * Side Hops are read too (Chris, 2026-12-02). Each recorded card plays its own mp3 at its place in the
- * reading column, where LessonTime puts the cards at the end of their sections. A switch ("Include Side
- * Hops", on by default) turns this off; a listener who did stays off (biochempedia:listen:side-hops = 0).
+ * The time left is an estimate: narration at the recordings' measured pace (131 words a minute at 1×,
+ * from the Side Hops' own clips), Side Hops at their recorded length, films at their length; narration
+ * and Side Hops are divided by the speed.
  *
- * Boxes are never read (Chris, 2026-12-03): callout blockquotes, EquationCards and other components,
- * details folds, tables and figures carry no data-say (rehype-listen.mjs) and are filtered here too.
+ * It stops when the reader leaves the page and pauses when other media on the page starts. Without
+ * JavaScript, or with nothing recorded, nothing is shown. No film plays when a page loads.
  */
 import manifest from '../data/listen-manifest.json';
 
@@ -43,166 +46,206 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
 ---
 <div class="bp-listen-launch" data-listen-root data-slug={slug} data-clips={clips.join(' ')} hidden>
   <button type="button" class="bp-listen-btn" data-listen-start>
-    <span aria-hidden="true">▶</span> Listen
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg> Play the lesson
   </button>
-  <span class="bp-listen-note">Read aloud in recorded narration.</span>
+  <span class="bp-listen-note" data-listen-note>Press play and watch or listen, start to finish.</span>
 </div>
 
-<div class="bp-listen-player" role="region" aria-label="Listen player" data-listen-player hidden>
-  <button type="button" class="bp-lp-btn" data-lp="prev" aria-label="Previous clip" title="Previous clip">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg>
-  </button>
-  <button type="button" class="bp-lp-btn bp-lp-main" data-lp="toggle" aria-label="Pause" title="Pause">
-    <svg class="bp-lp-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
-    <svg class="bp-lp-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg>
-  </button>
-  <button type="button" class="bp-lp-btn" data-lp="next" aria-label="Next clip" title="Next clip">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg>
-  </button>
-  <p class="bp-lp-status" data-lp="status"></p>
-  <label class="bp-lp-speed">
-    <span class="bp-lp-sr">Speed</span>
-    <select data-lp="speed">
-      <option value="0.75">0.75×</option>
-      <option value="1" selected>1×</option>
-      <option value="1.25">1.25×</option>
-      <option value="1.5">1.5×</option>
-      <option value="1.75">1.75×</option>
-    </select>
-  </label>
-  <button type="button" class="bp-lp-btn" data-lp="settings" aria-label="Listen settings" title="Listen settings" aria-expanded="false" aria-controls="bp-lp-panel" hidden>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.4-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.4 2.5-1a7.4 7.4 0 0 0 1.7 1l.3 2.7h4l.4-2.7a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.4zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" /></svg>
-  </button>
-  <button type="button" class="bp-lp-btn" data-lp="close" aria-label="Close player" title="Close">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z" /></svg>
-  </button>
-
-  {/* Settings for films and Side Hops, when present. */}
-  <div class="bp-lp-pop bp-lp-panel" id="bp-lp-panel" data-lp="panel" hidden>
-    <div data-lp="film-setting" hidden>
-      <label class="bp-lp-switch">
-        <input type="checkbox" role="switch" data-lp="filmstops" checked />
-        <span class="bp-lp-switch-ui" aria-hidden="true"></span>
-        <span>Play films while listening</span>
-      </label>
-      <p class="bp-lp-hint">When the reading reaches a film, pause the narration and play the film, then read on. Pause the film to read on at once. Saved on this device.</p>
+<div class="bp-listen-player" role="region" aria-label="Lesson player" data-listen-player hidden>
+  <div class="bp-lp-strip" data-lp="strip" aria-hidden="true"></div>
+  <div class="bp-lp-row">
+    <button type="button" class="bp-lp-btn" data-lp="prev" aria-label="Previous" title="Previous">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg>
+    </button>
+    <button type="button" class="bp-lp-btn bp-lp-main" data-lp="toggle" aria-label="Pause" title="Pause">
+      <svg class="bp-lp-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
+      <svg class="bp-lp-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg>
+    </button>
+    <button type="button" class="bp-lp-btn" data-lp="next" aria-label="Next" title="Next">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg>
+    </button>
+    <div class="bp-lp-now">
+      <p class="bp-lp-kind" data-lp="kind"></p>
+      <p class="bp-lp-title" data-lp="title"></p>
     </div>
-    <div data-lp="side-hops-setting" hidden>
-      <label class="bp-lp-switch">
-        <input type="checkbox" role="switch" data-lp="side-hops" />
-        <span class="bp-lp-switch-ui" aria-hidden="true"></span>
-        <span>Include Side Hops</span>
-      </label>
-      <p class="bp-lp-hint">Read each recorded card at the end of its section. Saved on this device.</p>
-    </div>
+    <p class="bp-lp-left" data-lp="left"></p>
+    <label class="bp-lp-speed">
+      <span class="bp-lp-sr">Speed of narration and Side Hops</span>
+      <select data-lp="speed">
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.25">1.25×</option>
+        <option value="1.5">1.5×</option>
+        <option value="1.75">1.75×</option>
+      </select>
+    </label>
+    <button type="button" class="bp-lp-btn" data-lp="close" aria-label="Close player" title="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z" /></svg>
+    </button>
   </div>
-
-  {/* The stop at a film. */}
-  <div class="bp-lp-pop bp-lp-prompt" role="group" aria-labelledby="bp-lp-prompt-h" data-lp="prompt" hidden>
-    <p class="bp-lp-prompt-h" id="bp-lp-prompt-h">Watch the film now, or keep listening</p>
-    <p class="bp-lp-prompt-film" data-lp="prompt-film"></p>
-    <div class="bp-lp-prompt-btns">
-      <button type="button" class="bp-lp-choice bp-lp-choice-main" data-lp="watch">Watch the film</button>
-      <button type="button" class="bp-lp-choice" data-lp="keep">Keep listening</button>
-    </div>
+  <div class="bp-lp-chips" role="group" aria-label="What to play">
+    <span class="bp-lp-chips-k" aria-hidden="true">Play</span>
+    <button type="button" class="bp-lp-chip" data-lp-chip="say" aria-pressed="true" hidden><span class="bp-lp-dot bp-say"></span>Narration</button>
+    <button type="button" class="bp-lp-chip" data-lp-chip="film" aria-pressed="true" hidden><span class="bp-lp-dot bp-film"></span>Films</button>
+    <button type="button" class="bp-lp-chip" data-lp-chip="hop" aria-pressed="true" hidden><span class="bp-lp-dot bp-hop"></span>Side Hops</button>
+    <button type="button" class="bp-lp-chip bp-lp-chip-opt" data-lp-chip="theater" aria-pressed="true" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5v2H6v3zm10-5h6v5h-2V6h-4zM6 15v3h3v2H4v-5zm12 0h2v5h-6v-2h4z" /></svg>Full-window films
+    </button>
   </div>
   <p class="bp-lp-sr" aria-live="polite" data-lp="live"></p>
 </div>
 
+{/* The full-window stage a film grows into. The film's own <video> moves in while it plays and back after. */}
+<div class="bp-theater" data-lp-theater role="dialog" aria-modal="false" aria-labelledby="bp-th-title" hidden>
+  <div class="bp-th-shade" data-th="shade"></div>
+  <div class="bp-th-box" data-th="box">
+    <div class="bp-th-head">
+      <p class="bp-th-title" id="bp-th-title"><span class="bp-th-k">Film</span> <span data-th="title"></span></p>
+      <button type="button" class="bp-th-btn" data-th="shrink">Shrink</button>
+      <button type="button" class="bp-th-btn" data-th="skip">Skip film <span aria-hidden="true">→</span></button>
+    </div>
+    <div class="bp-th-stage" data-th="stage"></div>
+  </div>
+</div>
+
 <script>
   const RATE_KEY = 'biochempedia:listen:rate';
-  const STOPS_KEY = 'biochempedia:listen:film-stops';   // '0' = off; anything else (or nothing) = on
-  const SIDE_HOPS_KEY = 'biochempedia:listen:side-hops';
+  const KEYS = {
+    say: 'biochempedia:listen:narration',
+    film: 'biochempedia:listen:film-stops',   // the old "Play films while listening" switch, kept so a choice carries over
+    hop: 'biochempedia:listen:side-hops',
+    theater: 'biochempedia:listen:theater',
+  } as const;
+  type Chip = keyof typeof KEYS;
+  type Kind = 'say' | 'film' | 'hop';
+  const WPM = 131;   // the Kokoro recordings' pace at 1×, measured on the Side Hops' clips (2026-12-03)
+
   const root = document.querySelector<HTMLElement>('[data-listen-root]');
   const player = document.querySelector<HTMLElement>('[data-listen-player]');
+  const theaterEl = document.querySelector<HTMLElement>('[data-lp-theater]');
   const prose = document.querySelector<HTMLElement>('.prose-col[data-lesson-title]');
+  if (root && player && theaterEl && prose) init(root, player, theaterEl, prose);
 
-  if (root && player && prose) init(root, player, prose);
-
-  function init(root: HTMLElement, player: HTMLElement, prose: HTMLElement) {
+  function init(root: HTMLElement, player: HTMLElement, theaterEl: HTMLElement, prose: HTMLElement) {
     const slug = root.dataset.slug || '';
     const clips = new Set((root.dataset.clips || '').split(' ').filter(Boolean));
-    // Only the build's 12-hex hashes: EquationCard's own "Read aloud" button also carries data-say (its text).
-    // Boxes (callouts, asides, equation cards) are never read: rehype-listen leaves them unmarked, and this keeps an old page honest.
     const BOX = 'blockquote, aside:not([data-sh-card]), [data-listen-skip], .eqc, .design-answer, details';
-    const all = Array.from(prose.querySelectorAll<HTMLElement>('[data-say]')).filter((el) => /^[0-9a-f]{12}$/.test(el.dataset.say || '') && !el.closest(BOX));
-    if (!all.some((b) => clips.has(b.dataset.say || ''))) return;
-    const hasSideHops = !!document.querySelector('[data-sh-audio]');
-    // On by default (Chris, 2026-12-02: "Sidehops should be read too"); a listener who switched it off keeps it off.
-    let includeSideHops = true;
-    try { includeSideHops = localStorage.getItem(SIDE_HOPS_KEY) !== '0'; } catch { /* storage blocked: default on */ }
+    const paras = Array.from(prose.querySelectorAll<HTMLElement>('[data-say]'))
+      .filter((el) => /^[0-9a-f]{12}$/.test(el.dataset.say || '') && !el.closest(BOX) && clips.has(el.dataset.say || ''));
+    // Side Hop cards are moved into place by LessonTime after this runs, so they are looked up at each build.
+    const cardsNow = () => Array.from(document.querySelectorAll<HTMLElement>('.prose-col [data-sh-audio], [data-sh-cards] [data-sh-audio]'));
+    const videos = Array.from(document.querySelectorAll<HTMLVideoElement>('video[data-listen-film]'));
+    if (!paras.length && !document.querySelector('[data-sh-audio]') && !videos.length) return;
 
     const $ = (k: string) => player.querySelector<HTMLElement>(`[data-lp="${k}"]`)!;
-    const toggleBtn = $('toggle'), statusEl = $('status');
+    const th = (k: string) => theaterEl.querySelector<HTMLElement>(`[data-th="${k}"]`)!;
+    const toggleBtn = $('toggle'), kindEl = $('kind'), titleEl = $('title'), leftEl = $('left'), strip = $('strip'), liveEl = $('live');
     const speedSel = $('speed') as HTMLSelectElement;
+    const note = root.querySelector<HTMLElement>('[data-listen-note]')!;
     const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const words = (s: string) => (s.match(/[A-Za-z0-9][A-Za-z0-9'’-]*/g) ?? []).length;
+    const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 
+    // ---- settings ----------------------------------------------------------------------------------
+    const on: Record<Chip, boolean> = { say: true, film: true, hop: true, theater: true };
+    try { for (const k of Object.keys(KEYS) as Chip[]) on[k] = localStorage.getItem(KEYS[k]) !== '0'; } catch { /* storage blocked: all on */ }
     let rate = 1;
     try { const r = Number(localStorage.getItem(RATE_KEY)); if (r >= 0.75 && r <= 1.75) rate = r; } catch { /* storage blocked */ }
     speedSel.value = String(rate);
+    const has: Record<Kind, boolean> = { say: paras.length > 0, film: videos.length > 0, hop: !!document.querySelector('[data-sh-audio]') };
 
-    let list: HTMLElement[] = [];     // visible paragraphs and recorded cards in page order
-    let idx = -1;                     // the current item
-    const included = (el: HTMLElement) => includeSideHops || !el.dataset.shAudio;
-    const nextIncluded = (i: number) => {
-      while (i < list.length && !included(list[i])) i++;
-      return i;
+    // ---- the playlist ---------------------------------------------------------------------------------
+    interface Item { kind: Kind; el: HTMLElement; sec: number; url?: string; video?: HTMLVideoElement; label: string; section: string }
+    let items: Item[] = [];
+    let idx = -1;
+    const explainerOf = (v: HTMLVideoElement) => v.closest<HTMLElement>('#explainer');
+    const anchorOf = (v: HTMLVideoElement) => explainerOf(v) || v.closest<HTMLElement>('figure') || v;
+    const visible = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest('[hidden], details:not([open])');
+    // The opening film sits in a closed <details>: it counts while its row shows.
+    const filmShown = (v: HTMLVideoElement) => { const ex = explainerOf(v); return ex ? ex.getClientRects().length > 0 && !ex.closest('[hidden]') : visible(anchorOf(v)) || v.parentElement?.dataset.th === 'stage'; };
+    const sectionOf = (el: HTMLElement) => {
+      let h = '';
+      prose.querySelectorAll('h2').forEach((h2) => { if (follows(h2, el)) h = (h2.textContent || '').trim(); });
+      return h;
     };
-    let playing = false;
-    let gen = 0;                      // bumps on every stop, so late callbacks from old audio are ignored
-    let mode: 'clip' | null = null;   // 'clip' once a recorded clip has been started
+    const build = () => {
+      const out: Item[] = [];
+      for (const el of paras) if (visible(el)) out.push({ kind: 'say', el, url: `/listen/${slug}/${el.dataset.say}.mp3`, sec: words(el.textContent || '') / WPM * 60 + 0.35, label: '', section: '' });
+      for (const el of new Set(cardsNow())) if (visible(el)) out.push({ kind: 'hop', el, url: el.dataset.shAudio, sec: Number(el.dataset.shSec) || words(el.textContent || '') / WPM * 60, label: el.querySelector('.sh-title')?.textContent?.trim() || 'Side Hop', section: '' });
+      for (const v of videos) if (filmShown(v)) out.push({ kind: 'film', el: anchorOf(v), video: v, sec: Number(v.dataset.listenFilmSec) || v.duration || 0, label: v.dataset.listenFilm || 'Film', section: '' });
+      out.sort((a, b) => (a.el === b.el ? 0 : follows(a.el, b.el) ? -1 : 1));
+      for (const it of out) it.section = it.kind === 'say' ? sectionOf(it.el) : '';
+      const keep = idx >= 0 ? items[idx] : undefined;
+      items = out;
+      idx = keep ? items.indexOf(keep) : -1;
+    };
+    const included = (it?: Item) => !!it && on[it.kind];
+    const seconds = (it: Item) => (it.kind === 'film' ? it.sec : it.sec / rate);
+
+    // ---- time left and the strip ------------------------------------------------------------------------
     const audio = new Audio();
     audio.preload = 'auto';
     const prefetch = new Audio();
     prefetch.preload = 'auto';
-
-    // ---- films --------------------------------------------------------------------------------
-    // Each film on the page (the opening explainer and every <LessonFilm>), with the element whose
-    // place in the document decides where the reading stops for it.
-    interface Film { video: HTMLVideoElement; anchor: HTMLElement; title: string; top: boolean }
-    const films: Film[] = Array.from(document.querySelectorAll<HTMLVideoElement>('video[data-listen-film]')).map((video) => {
-      const top = !!video.closest('#explainer');
-      return {
-        video, top,
-        anchor: (top ? video.closest<HTMLElement>('#explainer') : video.closest<HTMLElement>('figure')) || video,
-        title: video.dataset.listenFilm || '',
-      };
-    });
-    let stopsOn = true;
-    try { stopsOn = localStorage.getItem(STOPS_KEY) !== '0'; } catch { /* storage blocked: default on */ }
-    const handled = new Set<HTMLVideoElement>();       // films watched (or passed with "Keep listening") this visit
-    let stopAtFilm: { film: Film; next: number } | null = null;   // the prompt is showing
-    let watching: { film: Film; next: number } | null = null;     // "Watch the film" pressed; resume on its end
-    let resumeTimer = 0;
-    const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    const filmShown = (f: Film) => f.top || visible(f.anchor);
-    /** An unwatched film between the paragraph just read and paragraph `next` (or after the last one). */
-    const filmBefore = (next: number): Film | undefined => {
-      if (!stopsOn) return undefined;
-      const prevEl = list[idx], nextEl = list[nextIncluded(next)];
-      if (!prevEl) return undefined;
-      return films.find((f) => !f.top && !handled.has(f.video) && filmShown(f)
-        && follows(prevEl, f.anchor) && (!nextEl || follows(f.anchor, nextEl)));
+    const leftOfCurrent = () => {
+      const it = items[idx];
+      if (!it) return 0;
+      if (it.kind === 'film' && it.video) return Math.max(0, (it.video.duration || it.sec) - it.video.currentTime);
+      if (audio.src && audio.duration) return Math.max(0, (audio.duration - audio.currentTime) / rate);
+      return seconds(it);
     };
-
-    // ---- display ------------------------------------------------------------------------------
-    const visible = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest('[hidden], details:not([open])');
-    const setStatus = (msg?: string) => {
-      if (msg !== undefined) { statusEl.textContent = msg; return; }
-      statusEl.replaceChildren();
-      if (idx < 0) return;
-      const count = (entries: HTMLElement[]) => entries.filter((el) => included(el) || el === list[idx]).length;
-      for (const t of [`${count(list.slice(0, idx + 1))} of ${count(list)}`, list[idx]?.dataset.shAudio ? 'Side Hop' : 'Recorded narration']) {
+    const timeLeft = () => items.reduce((t, it, i) => t + (i > idx && included(it) ? seconds(it) : 0), 0) + (idx >= 0 ? leftOfCurrent() : 0);
+    const minutesWords = (s: number) => (s < 60 ? 'under a minute' : `about ${Math.round(s / 60)} min`);
+    // "about 17 min left"; on a phone the words around the figure fold away (CSS), leaving "17 min".
+    const sayLeft = () => {
+      const s = timeLeft();
+      const bits: [string, string][] = s < 60 ? [['', 'under a minute']] : [['bp-lp-soft', 'about '], ['', `${Math.round(s / 60)} min`]];
+      if (idx >= 0 || playing) bits.push(['bp-lp-soft', ' left']);
+      leftEl.replaceChildren(...bits.map(([c, t]) => { const e = document.createElement('span'); if (c) e.className = c; e.textContent = t; return e; }));
+      leftEl.setAttribute('aria-label', `${minutesWords(s)}${idx >= 0 || playing ? ' left' : ''}`);
+    };
+    const countOf = (k: Kind) => items.filter((it) => it.kind === k && included(it)).length;
+    const sayLaunch = () => {
+      if (idx < 0) build();   // the page may have moved cards or folded parts since
+      const parts = [on.say && has.say && 'narration', on.film && countOf('film') && `${countOf('film')} ${countOf('film') === 1 ? 'film' : 'films'}`, on.hop && countOf('hop') && `${countOf('hop')} Side ${countOf('hop') === 1 ? 'Hop' : 'Hops'}`].filter(Boolean) as string[];
+      const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? '';
+      const total = items.reduce((t, it) => t + (included(it) ? seconds(it) : 0), 0);
+      note.textContent = `${minutesWords(total).replace(/^a/, 'A')}: ${list}, in the order they come.`;
+    };
+    const drawStrip = () => {
+      strip.replaceChildren();
+      items.forEach((it, i) => {
+        if (!included(it)) return;
         const s = document.createElement('span');
-        s.textContent = t;
-        statusEl.appendChild(s);
-      }
+        s.className = `bp-seg bp-${it.kind}${i === idx ? ' is-now' : ''}${i < idx ? ' is-done' : ''}`;
+        s.style.flexGrow = String(Math.max(2, seconds(it)));
+        s.title = it.kind === 'film' ? `Film: ${it.label}` : it.kind === 'hop' ? `Side Hop: ${it.label}` : it.section || 'Narration';
+        s.addEventListener('click', () => playAt(i, false));
+        strip.appendChild(s);
+      });
     };
+    const refresh = () => { drawStrip(); sayLeft(); sayLaunch(); };
+
+    // ---- display -------------------------------------------------------------------------------------
+    let playing = false;
     const setPlaying = (p: boolean) => {
       playing = p;
       player.classList.toggle('is-playing', p);
       toggleBtn.setAttribute('aria-label', p ? 'Pause' : 'Play');
       toggleBtn.title = p ? 'Pause' : 'Play';
+      sayLeft();
+    };
+    const setNow = (kind: string, title: string) => { kindEl.textContent = kind; titleEl.textContent = title; };
+    const showItem = () => {
+      const it = items[idx];
+      if (!it) return;
+      const n = items.filter((x, i) => x.kind === 'say' && included(x) && i <= idx).length;
+      if (it.kind === 'say') setNow(`Narration · ${n} of ${countOf('say')}`, it.section || document.title.split(' — ')[0]);
+      else if (it.kind === 'hop') setNow('Side Hop', it.label);
+      else setNow(`Film · ${clock(it.sec)}`, it.label);
+      strip.querySelectorAll('.bp-seg').forEach((s) => s.classList.remove('is-now'));
+      drawStrip();
     };
     const mark = (el: HTMLElement | null) => {
       prose.querySelectorAll('.bp-reading').forEach((e) => e.classList.remove('bp-reading'));
@@ -212,339 +255,279 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       const bottomLimit = window.innerHeight - player.offsetHeight - 24;
       if (r.top < 72 || r.bottom > bottomLimit) el.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
     };
-    const open = () => {
-      player.hidden = false;
-      document.body.classList.add('bp-listening');
+    const announce = (msg: string) => { liveEl.textContent = ''; window.setTimeout(() => { liveEl.textContent = msg; }, 50); };
+
+    // ---- the full-window stage -----------------------------------------------------------------------
+    const stage = th('stage'), box = th('box');
+    let inStage: { video: HTMLVideoElement; holder: HTMLElement } | null = null;
+    const theaterOpen = () => !!inStage;
+    const grow = (v: HTMLVideoElement) => {
+      if (inStage) return;
+      const from = v.getBoundingClientRect();
+      const holder = document.createElement('div');
+      holder.className = 'bp-th-holder';
+      holder.style.aspectRatio = '16 / 9';
+      holder.setAttribute('aria-hidden', 'true');
+      v.before(holder);
+      inStage = { video: v, holder };
+      th('title').textContent = v.dataset.listenFilm || '';
+      stage.appendChild(v);   // a move inside one task does not pause the film
+      theaterEl.hidden = false;
+      document.body.classList.add('bp-theater-on');
+      if (!reduced() && from.width > 0) {
+        const to = stage.getBoundingClientRect();
+        stage.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`, borderRadius: '10px' }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.75,.2,1)' });
+        th('shade').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
+        box.querySelector('.bp-th-head')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 220, fill: 'backwards' });
+      }
+    };
+    const shrink = (instant = false) => {
+      if (!inStage) return Promise.resolve();
+      const { video, holder } = inStage;
+      inStage = null;
+      const done = () => {
+        holder.replaceWith(video);
+        theaterEl.hidden = true;
+        document.body.classList.remove('bp-theater-on');
+      };
+      if (instant || reduced() || holder.getClientRects().length === 0) { done(); return Promise.resolve(); }
+      const from = stage.getBoundingClientRect();
+      const to = holder.getBoundingClientRect();
+      const a = stage.animate([{ transform: 'none' }, { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width}, ${to.height / from.height})` }], { duration: 380, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+      th('shade').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, fill: 'forwards' });
+      return a.finished.catch(() => undefined).then(() => { done(); a.cancel(); th('shade').getAnimations().forEach((x) => x.cancel()); });
     };
 
-    // ---- playback -----------------------------------------------------------------------------
+    // ---- playback ---------------------------------------------------------------------------------------
+    let gen = 0;               // bumps on every stop, so late callbacks are ignored
+    let byUs = false;          // a pause or play the playlist itself made
+    let nextTimer = 0;
+    const watched = new Set<HTMLVideoElement>();
     const silence = () => {
       gen += 1;
+      window.clearTimeout(nextTimer);
       audio.onended = audio.onerror = null;
       audio.pause();
+      const it = items[idx];
+      if (it?.video && !it.video.paused) { byUs = true; it.video.pause(); byUs = false; }
     };
-    const clipUrl = (el?: HTMLElement) => {
-      if (!el) return;
-      const h = el.dataset.say || '';
-      return el.dataset.shAudio || (clips.has(h) ? `/listen/${slug}/${h}.mp3` : undefined);
-    };
-
-    // No clip for this paragraph (or it failed to load): skip it. The device voice is never used.
-    const skip = () => { advance(idx + 1); };
-
-    // ---- stops at films ---------------------------------------------------------------------------
-    const promptEl = $('prompt'), promptFilm = $('prompt-film'), liveEl = $('live');
-    const watchBtn = $('watch') as HTMLButtonElement, keepBtn = $('keep') as HTMLButtonElement;
-    const fmtLen = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
-    const announce = (msg: string) => { liveEl.textContent = ''; window.setTimeout(() => { liveEl.textContent = msg; }, 50); };
-    const hidePrompt = () => {
-      const hadFocus = promptEl.contains(document.activeElement);
-      promptEl.hidden = true;
-      if (hadFocus) toggleBtn.focus({ preventScroll: true });
-    };
-    /** Forget a pending stop or a film being watched (any other Listen action calls this). */
-    const clearFilmState = () => {
-      window.clearTimeout(resumeTimer);
-      resumeTimer = 0;
-      watching = null;
-      if (stopAtFilm) { stopAtFilm = null; hidePrompt(); }
-    };
-    const showStop = (film: Film, next: number) => {
-      silence();
-      setPlaying(false);
+    const nextIncluded = (i: number, step = 1) => { while (i >= 0 && i < items.length && !included(items[i])) i += step; return i; };
+    const finish = () => {
+      idx = -1;
       mark(null);
-      stopAtFilm = { film, next };
-      const d = film.video.duration || Number(film.video.dataset.listenFilmSec) || 0;
-      promptFilm.textContent = film.title ? `${film.title}${d ? ` · ${fmtLen(d)}` : ''}` : '';
-      setStatus('Paused at a film');
-      const hadFocus = player.contains(document.activeElement) || document.activeElement === document.body;
-      promptEl.hidden = false;
-      film.anchor.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
-      announce(`Paused at a film${film.title ? `: ${film.title}` : ''}. Watch the film now, or keep listening.`);
-      if (hadFocus) watchBtn.focus({ preventScroll: true });
-      // Films play on their own when Listen reaches them (Chris, 2026-12-03: "Movie should auto play"). This
-      // runs inside the listener's Listen gesture, so the browser allows sound; if it refuses (some Safari
-      // versions), the card above stays up and "Watch the film" does it.
-      watchFilm(true);
+      shrink();
+      setPlaying(false);
+      setNow('Finished', 'Press play to start again.');
+      announce('Finished the lesson.');
+      drawStrip();
     };
-    /** Read item i next, unless a film comes first and Listen is set to stop there. */
-    const advance = (i: number) => {
-      const film = filmBefore(i);
-      if (!film) { playAt(i); return; }
-      // A skipped card can precede this film. Resume after the film even if the setting changes.
-      while (i < list.length && !follows(film.anchor, list[i])) i++;
-      showStop(film, i);
-    };
-    const keepListening = () => {
-      if (!stopAtFilm) return;
-      const { film, next } = stopAtFilm;
-      handled.add(film.video);
-      stopAtFilm = null;
-      hidePrompt();
-      playAt(next);
-    };
-    const watchFilm = (auto = false) => {
-      if (!stopAtFilm) return;
-      const s = stopAtFilm;
-      stopAtFilm = null;
-      hidePrompt();
-      watching = s;
-      handled.add(s.film.video);
-      setStatus('Watching the film. Listen picks up after it.');
-      // The opening film sits in a closed <details> until asked for.
-      const row = s.film.video.closest('details');
-      if (row && !row.open) row.open = true;
-      s.film.video.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
-      s.film.video.focus({ preventScroll: true });
-      s.film.video.play().catch(() => {
-        // Autoplay refused: go back to the stop, so the card asks.
-        if (!auto || watching !== s) return;
-        watching = null;
-        handled.delete(s.film.video);
-        stopAtFilm = s;
-        promptEl.hidden = false;
-        setStatus('Paused at a film');
-        watchBtn.focus({ preventScroll: true });
+    const playAt = (i: number, auto = true) => {
+      silence();
+      i = nextIncluded(Math.max(0, i));
+      // Skip a film already watched to the end this visit, when the playlist arrives at it by itself.
+      while (auto && items[i]?.kind === 'film' && watched.has(items[i].video!)) i = nextIncluded(i + 1);
+      if (i >= items.length) { finish(); return; }
+      idx = i;
+      const it = items[i], g = gen;
+      showItem();
+      const upcoming = items[nextIncluded(i + 1)];
+      if (upcoming?.url) prefetch.src = upcoming.url;
+      if (it.kind === 'film') { if (theaterOpen() && inStage!.video !== it.video) shrink(true); playFilm(it, g); return; }
+      if (theaterOpen()) shrink();
+      mark(it.el);
+      setPlaying(true);
+      audio.src = it.url!;
+      audio.playbackRate = rate;
+      audio.onended = () => { if (g === gen) playAt(i + 1); };
+      audio.onerror = () => { if (g === gen) playAt(i + 1); };   // a missing clip is skipped
+      audio.play().catch((err) => {
+        if (g !== gen || !playing) return;
+        if (err && err.name === 'NotAllowedError') { setPlaying(false); setNow('Paused', 'Press play to listen.'); }
+        else playAt(i + 1);
       });
     };
-
-    const playAt = (i: number) => {
-      silence();
-      clearFilmState();
-      i = nextIncluded(Math.max(0, i));
-      if (i >= list.length) { idx = -1; mark(null); setPlaying(false); setStatus('Finished. Press play to start again.'); return; }
-      idx = i;
-      const el = list[i];
-      const url = clipUrl(el);
-      mark(el);
+    const playFilm = (it: Item, g: number) => {
+      const v = it.video!;
+      mark(null);
+      if (on.theater) grow(v);
+      else {
+        const row = v.closest('details');
+        if (row && !row.open) row.open = true;
+        v.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
+      }
+      if (v.ended) v.currentTime = 0;
+      announce(`Film: ${it.label}`);
+      byUs = true;
+      const p = v.play();
+      byUs = false;
       setPlaying(true);
-      const g = gen;
-      const next = clipUrl(list[nextIncluded(i + 1)]);
-      if (next) prefetch.src = next;
-      if (url) {
-        mode = 'clip';
-        setStatus();
-        audio.src = url;
-        audio.playbackRate = rate;
-        audio.onended = () => { if (g === gen) advance(i + 1); };
-        // A missing or broken clip is skipped.
-        audio.onerror = () => { if (g === gen) skip(); };
-        audio.play().catch((err) => {
-          // Paused (e.g. a film started) before the clip began: the aborted play() is not a broken clip.
-          if (g !== gen || !playing) return;
-          if (err && err.name === 'NotAllowedError') { setPlaying(false); setStatus('Press play to listen.'); }
-          else skip();
-        });
-      } else skip();
+      p.catch(() => {
+        // The browser would not start it: the next press of play does.
+        if (g !== gen) return;
+        setPlaying(false);
+        setNow(`Film · ${clock(it.sec)}`, `Press play to watch: ${it.label}`);
+      });
     };
-
     const pause = () => {
-      if (!playing) return;
-      if (mode === 'clip') { audio.pause(); }
-      else gen += 1;
+      const it = items[idx];
+      if (it?.kind === 'film' && it.video) { byUs = true; it.video.pause(); byUs = false; }
+      else audio.pause();
+      window.clearTimeout(nextTimer);
       setPlaying(false);
     };
     const resume = () => {
-      // Play while stopped at a film means "keep listening"; while the film runs, "go on now".
-      if (stopAtFilm) { keepListening(); return; }
-      if (watching) {
-        const { film, next } = watching;
-        watching = null;
-        film.video.pause();
-        playAt(next);
+      const it = items[idx];
+      if (!it) { start(0); return; }
+      if (it.kind === 'film' && it.video) {
+        if (it.video.ended) { playAt(idx + 1); return; }
+        if (on.theater && !theaterOpen()) grow(it.video);
+        byUs = true; const p = it.video.play(); byUs = false;
+        setPlaying(true);
+        p.catch(() => setPlaying(false));
         return;
       }
-      if (idx < 0) { start(0); return; }
       setPlaying(true);
-      if (mode === 'clip' && audio.src) {
-        audio.playbackRate = rate;
-        audio.play().catch(() => { if (playing) skip(); });
-      } else skip();
+      audio.playbackRate = rate;
+      audio.play().catch(() => { if (playing) playAt(idx + 1); });
     };
-    // stopAfter: 'top' when Listen starts from the top of the lesson (the opening film comes first);
-    // a section heading when it starts from that heading's ▶ (a film right under it comes first).
-    const start = (from: number | HTMLElement, stopAfter?: 'top' | HTMLElement) => {
-      // Read the live DOM after LessonTime has placed each card after its section.
-      const blocks = new Set(all);
-      list = Array.from(prose.querySelectorAll<HTMLElement>('[data-say], [data-sh-audio]'))
-        .filter((el) => (blocks.has(el) || !!el.dataset.shAudio) && visible(el));
-      const i = typeof from === 'number' ? from : Math.max(0, list.findIndex((b) => included(b) && (b === from || follows(from, b))));
-      const first = list[nextIncluded(i)];
-      if (!first) return;
-      open();
-      const opening = !stopsOn || !stopAfter ? undefined
-        : stopAfter === 'top' ? (i === 0 ? films.find((f) => !handled.has(f.video) && filmShown(f) && follows(f.anchor, first)) : undefined)
-        : films.find((f) => !f.top && !handled.has(f.video) && filmShown(f) && follows(stopAfter, f.anchor) && follows(f.anchor, first));
-      if (opening) { idx = i - 1; showStop(opening, i); return; }
-      playAt(i);
+    const start = (from: number | HTMLElement) => {
+      build();
+      const i = typeof from === 'number' ? from : Math.max(0, items.findIndex((it) => included(it) && (it.el === from || follows(from, it.el))));
+      if (nextIncluded(i) >= items.length) return;
+      player.hidden = false;
+      document.body.classList.add('bp-listening');
+      playAt(i, true);
     };
     const close = () => {
       const hadFocus = player.contains(document.activeElement);
       silence();
-      clearFilmState();
+      shrink(true);
       setPlaying(false);
       idx = -1;
       mark(null);
-      closePanel();
       player.hidden = true;
       document.body.classList.remove('bp-listening');
       if (hadFocus) root.querySelector<HTMLElement>('[data-listen-start]')?.focus({ preventScroll: true });
     };
 
-    // ---- settings -------------------------------------------------------------------------------
-    const settingsBtn = $('settings'), panel = $('panel');
-    const stopsBox = $('filmstops') as HTMLInputElement;
-    const sideHopsBox = $('side-hops') as HTMLInputElement;
-    stopsBox.checked = stopsOn;
-    sideHopsBox.checked = includeSideHops;
-    $('film-setting').hidden = !films.length;
-    $('side-hops-setting').hidden = !hasSideHops;
-    const closePanel = () => {
-      if (panel.hidden) return;
-      const hadFocus = panel.contains(document.activeElement);
-      panel.hidden = true;
-      settingsBtn.setAttribute('aria-expanded', 'false');
-      if (stopAtFilm) promptEl.hidden = false;
-      if (hadFocus) settingsBtn.focus({ preventScroll: true });
+    // ---- the switches -------------------------------------------------------------------------------------
+    const chips = Array.from(player.querySelectorAll<HTMLButtonElement>('[data-lp-chip]'));
+    const chipOf = (k: Chip) => chips.find((c) => c.dataset.lpChip === k)!;
+    const drawChips = () => {
+      for (const c of chips) {
+        const k = c.dataset.lpChip as Chip;
+        c.hidden = k === 'theater' ? !has.film : !has[k];
+        c.setAttribute('aria-pressed', String(on[k]));
+      }
+      chipOf('theater').disabled = !on.film;
     };
-    if (films.length || hasSideHops) {
-      settingsBtn.hidden = false;
-      settingsBtn.addEventListener('click', () => {
-        if (!panel.hidden) { closePanel(); return; }
-        if (stopAtFilm) promptEl.hidden = true;   // one card above the bar at a time; the stop itself stays
-        panel.hidden = false;
-        settingsBtn.setAttribute('aria-expanded', 'true');
-        (films.length ? stopsBox : sideHopsBox).focus({ preventScroll: true });
-      });
-      stopsBox.addEventListener('change', () => {
-        stopsOn = stopsBox.checked;
-        try { localStorage.setItem(STOPS_KEY, stopsOn ? '1' : '0'); } catch { /* storage blocked: this visit only */ }
-      });
-      sideHopsBox.addEventListener('change', () => {
-        includeSideHops = sideHopsBox.checked;
-        try { localStorage.setItem(SIDE_HOPS_KEY, includeSideHops ? '1' : '0'); } catch { /* storage blocked */ }
-        if (idx >= 0 && !stopAtFilm && !watching) setStatus();
-      });
-      document.addEventListener('click', (e) => {
-        if (!panel.hidden && !panel.contains(e.target as Node) && !settingsBtn.contains(e.target as Node)) closePanel();
-      });
-    }
+    chips.forEach((c) => c.addEventListener('click', () => {
+      const k = c.dataset.lpChip as Chip;
+      // Something must stay on: the last of narration, films and Side Hops cannot be switched off.
+      if (k !== 'theater' && on[k] && (['say', 'film', 'hop'] as Kind[]).filter((x) => has[x] && on[x]).length === 1) { announce('Something has to stay on.'); return; }
+      on[k] = !on[k];
+      try { localStorage.setItem(KEYS[k], on[k] ? '1' : '0'); } catch { /* storage blocked: this visit only */ }
+      if (k === 'theater') { if (!on.theater && theaterOpen()) shrink(); else if (on.theater && items[idx]?.kind === 'film' && playing) grow(items[idx].video!); }
+      drawChips();
+      if (idx >= 0) showItem();
+      refresh();
+      announce(`${c.textContent?.trim()} ${on[k] ? 'on' : 'off'}. ${leftEl.getAttribute('aria-label')}.`);
+    }));
 
-    // ---- controls -----------------------------------------------------------------------------
+    // ---- controls ---------------------------------------------------------------------------------------
     root.hidden = false;
+    drawChips();
+    sayLaunch();
+    // LessonTime places the Side Hop cards after this runs: count again once the page has settled.
+    window.addEventListener('load', () => { if (idx < 0) sayLaunch(); });
+    window.setTimeout(() => { if (idx < 0) sayLaunch(); }, 600);
     root.querySelector('[data-listen-start]')!.addEventListener('click', () => {
-      // Start from the paragraph nearest the top of the screen when the reader has scrolled into the lesson.
-      const firstOnScreen = all.find((b) => visible(b) && b.getBoundingClientRect().bottom > 80);
+      build();
+      // From the item nearest the top of the screen when the reader has scrolled into the lesson.
       const proseTop = prose.getBoundingClientRect().top;
-      start(proseTop < 0 && firstOnScreen ? firstOnScreen : 0, proseTop >= 0 || !firstOnScreen ? 'top' : undefined);
-      if (promptEl.hidden) toggleBtn.focus({ preventScroll: true });
+      const first = proseTop < 0 ? items.find((it) => included(it) && it.el.getBoundingClientRect().bottom > 80) : undefined;
+      start(first ? first.el : 0);
+      toggleBtn.focus({ preventScroll: true });
     });
     toggleBtn.addEventListener('click', () => (playing ? pause() : resume()));
-    // At a film stop, back replays the paragraph before the film and forward reads the one after it.
     $('prev').addEventListener('click', () => {
       if (idx < 0) return start(0);
-      let prev = stopAtFilm || watching ? idx : idx - 1;
-      while (prev >= 0 && !included(list[prev])) prev--;
-      playAt(prev);
+      const it = items[idx];
+      // A narration clip more than 3 s in starts over; otherwise go to the item before.
+      if (it.kind !== 'film' && audio.currentTime > 3) { playAt(idx, false); return; }
+      const p = nextIncluded(idx - 1, -1);
+      playAt(p < 0 ? idx : p, false);
     });
-    $('next').addEventListener('click', () => {
-      const pending = stopAtFilm || watching;
-      if (pending) return playAt(pending.next);
-      if (idx < 0) return start(0);
-      playAt(idx + 1);
-    });
+    $('next').addEventListener('click', () => (idx < 0 ? start(0) : playAt(idx + 1, false)));
     $('close').addEventListener('click', close);
-    // Escape: closes the settings card, then means "keep listening" at a film stop, then closes the player.
-    player.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (!panel.hidden) closePanel();
-      else if (stopAtFilm) keepListening();
-      else close();
-    });
-    // At a film stop, Escape from outside the player counts too, unless something else (a dialog) has focus.
-    document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || !stopAtFilm || promptEl.hidden || e.defaultPrevented) return;
-      const a = document.activeElement;
-      if (a && a !== document.body && !player.contains(a)) return;
-      e.preventDefault();
-      keepListening();
-    });
-    watchBtn.addEventListener('click', () => watchFilm());
-    keepBtn.addEventListener('click', keepListening);
+    th('shrink').addEventListener('click', () => { shrink(); toggleBtn.focus({ preventScroll: true }); });
+    th('skip').addEventListener('click', () => { playAt(idx + 1); toggleBtn.focus({ preventScroll: true }); });
+    th('shade').addEventListener('click', () => shrink());
     speedSel.addEventListener('change', () => {
       rate = Number(speedSel.value) || 1;
       try { localStorage.setItem(RATE_KEY, String(rate)); } catch { /* storage blocked */ }
       audio.playbackRate = rate;
+      refresh();
+    });
+    // Escape shrinks a full-window film, then closes the player.
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || player.hidden) return;
+      if (theaterOpen()) { e.preventDefault(); shrink(); return; }
+      if (player.contains(document.activeElement)) { e.preventDefault(); close(); }
     });
 
-    // A ▶ at each section heading: read from that section's first paragraph.
+    // A ▶ at each section heading: play from there (a film right under the heading comes first).
     prose.querySelectorAll<HTMLElement>('h2').forEach((h2) => {
       if (h2.closest('details, [data-listen-skip]')) return;
-      const first = all.find((b) => !!(h2.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
-      if (!first) return;
-      const nextH2 = Array.from(prose.querySelectorAll('h2')).find((h) => !!(h2.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING));
-      if (nextH2 && !(first.compareDocumentPosition(nextH2) & Node.DOCUMENT_POSITION_FOLLOWING)) return;   // section has nothing to read
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'bp-listen-h2';
-      b.setAttribute('aria-label', 'Listen from here');
-      b.title = 'Listen from here';
+      b.setAttribute('aria-label', 'Play from here');
+      b.title = 'Play from here';
       b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
-      b.addEventListener('click', () => { start(first, h2); if (promptEl.hidden) toggleBtn.focus({ preventScroll: true }); });
+      b.addEventListener('click', () => { start(h2); toggleBtn.focus({ preventScroll: true }); });
       h2.appendChild(b);
     });
 
-    // Pause when a video (or any other media on the page) starts; stop when leaving the page.
+    // Other media on the page: a film the playlist is on drives the bar; anything else pauses the playlist.
     document.addEventListener('play', (e) => {
-      if (e.target === audio || !(e.target instanceof HTMLMediaElement)) return;
-      pause();
-      const f = films.find((x) => x.video === e.target);
-      if (!f) return;
-      handled.add(f.video);   // watched this visit: no stop for it later
-      // Started from its own controls while Listen waits at it: same as "Watch the film".
-      if (stopAtFilm && stopAtFilm.film === f) {
-        watching = stopAtFilm;
-        stopAtFilm = null;
-        hidePrompt();
-        setStatus('Watching the film. Listen picks up after it.');
-      }
+      if (e.target === audio || e.target === prefetch || !(e.target instanceof HTMLMediaElement) || byUs) return;
+      const it = items[idx];
+      if (it?.video === e.target && !player.hidden) { window.clearTimeout(nextTimer); setPlaying(true); return; }
+      if (playing) pause();
     }, true);
-    // The film chosen at a stop has ended: after a short beat, read on from the paragraph after it.
-    // Nothing resumes if the listener has done anything with Listen since (that clears `watching`).
-    document.addEventListener('ended', (e) => {
-      if (!watching || e.target !== watching.film.video) return;
-      const { next } = watching;
-      setStatus('Picking up the reading…');
-      window.clearTimeout(resumeTimer);
-      resumeTimer = window.setTimeout(() => {
-        resumeTimer = 0;
-        if (!watching || player.hidden || playing || document.visibilityState === 'hidden') return;
-        playAt(next);
-      }, 1500);
-    }, true);
-    // The listener stops the film while it is being watched for Listen: the reading picks up where it left off.
     document.addEventListener('pause', (e) => {
-      if (!watching || e.target !== watching.film.video) return;
-      const v = watching.film.video, w = watching;
-      window.setTimeout(() => {
-        if (watching !== w || !v.paused || v.ended || v.seeking || player.hidden || playing) return;
-        playAt(w.next);
-      }, 700);
+      const it = items[idx];
+      if (byUs || !it?.video || e.target !== it.video || it.video.ended) return;
+      setPlaying(false);   // paused from the film's own controls: the playlist waits
     }, true);
+    // A film the playlist is on has ended: shrink it back, then after a short beat go on.
+    document.addEventListener('ended', (e) => {
+      if (e.target instanceof HTMLVideoElement && e.target.dataset.listenFilm !== undefined) watched.add(e.target);
+      const it = items[idx];
+      if (player.hidden || !it?.video || e.target !== it.video) return;
+      const g = gen;
+      setNow('Next', 'Picking up the lesson…');
+      shrink().then(() => {
+        nextTimer = window.setTimeout(() => { if (g === gen && document.visibilityState !== 'hidden') playAt(idx + 1); }, 900);
+      });
+    }, true);
+    // The time left ticks while something plays.
+    window.setInterval(() => { if (playing && !player.hidden) sayLeft(); }, 1000);
     // Another read-aloud control on the page (EquationCard) also pauses the player.
     prose.addEventListener('click', (e) => { if ((e.target as Element).closest?.('.eqc-listen')) pause(); }, true);
-    window.addEventListener('pagehide', () => { silence(); clearFilmState(); setPlaying(false); });
+    // LessonTime's stops show and hide parts of the page: rebuild the list (and the launch line) after a change.
+    document.addEventListener('change', (e) => { if ((e.target as Element).closest?.('[data-lt]')) window.setTimeout(() => { build(); refresh(); }, 50); });
+    window.addEventListener('pagehide', () => { silence(); setPlaying(false); });
 
     // For tests and debugging: window.__bpListen.state()
     (window as unknown as { __bpListen: unknown }).__bpListen = {
       state: () => ({
-        idx, total: list.filter(included).length, playing, mode, rate, src: audio.src, audioPaused: audio.paused,
-        stopsOn, includeSideHops, films: films.length, stoppedAt: stopAtFilm ? stopAtFilm.film.title : null,
-        stopNext: stopAtFilm ? stopAtFilm.next : null, watching: watching ? watching.film.title : null,
-        reading: idx >= 0 ? (list[idx]?.textContent || '').slice(0, 60) : null,
+        idx, total: items.filter(included).length, kind: items[idx]?.kind ?? null, playing, rate, on: { ...on },
+        theater: theaterOpen(), left: Math.round(timeLeft()), src: audio.src, audioPaused: audio.paused,
+        films: videos.length, reading: idx >= 0 ? (items[idx].kind === 'say' ? (items[idx].el.textContent || '').slice(0, 60) : items[idx].label) : null,
       }),
+      items: () => items.map((it) => ({ kind: it.kind, sec: Math.round(it.sec), label: it.label || it.section })),
     };
   }
 </script>
@@ -553,91 +536,102 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
   .bp-listen-launch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ddp-space-2) var(--ddp-space-3); margin: var(--ddp-space-4) 0 0; }
   .bp-listen-launch[hidden] { display: none; }
   .bp-listen-btn {
-    display: inline-flex; align-items: center; gap: 0.45em; min-height: 40px;
-    font: 600 var(--ddp-text-sm)/1 var(--ddp-font-sans); color: var(--ddp-color-primary);
-    background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 999px;
-    padding: 0.55em 1.1em; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 0.5em; min-height: 44px;
+    font: 600 var(--ddp-text-sm)/1 var(--ddp-font-sans); color: var(--ddp-color-surface);
+    background: var(--ddp-color-primary); border: 1px solid var(--ddp-color-primary); border-radius: 999px;
+    padding: 0.6em 1.25em 0.6em 1em; cursor: pointer; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06);
   }
-  .bp-listen-btn:hover { border-color: var(--ddp-color-accent); color: var(--ddp-color-accent); }
-  .bp-listen-btn span { font-size: 0.8em; }
-  .bp-listen-note { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .bp-listen-btn svg { width: 16px; height: 16px; fill: currentColor; }
+  .bp-listen-btn:hover { opacity: 0.92; }
+  .bp-listen-note { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); max-width: 46ch; line-height: 1.4; }
 
+  /* The bar. */
   .bp-listen-player {
-    position: fixed; z-index: 50; left: 50%; transform: translateX(-50%);
+    position: fixed; z-index: 60; left: 50%; transform: translateX(-50%);
     bottom: calc(var(--ddp-space-4) + env(safe-area-inset-bottom, 0px));
-    width: min(560px, calc(100vw - 32px)); box-sizing: border-box;
-    display: flex; align-items: center; gap: var(--ddp-space-1);
-    padding: var(--ddp-space-2); background: var(--ddp-color-surface); color: var(--ddp-color-ink);
-    border: 1px solid var(--ddp-color-line); border-radius: 14px; box-shadow: var(--ddp-shadow);
-    font-family: var(--ddp-font-sans);
+    width: min(720px, calc(100vw - 24px)); box-sizing: border-box;
+    padding: 0 var(--ddp-space-2) var(--ddp-space-2);
+    background: color-mix(in srgb, var(--ddp-color-surface) 94%, transparent);
+    -webkit-backdrop-filter: saturate(1.4) blur(10px); backdrop-filter: saturate(1.4) blur(10px);
+    color: var(--ddp-color-ink); border: 1px solid var(--ddp-color-line); border-radius: 16px;
+    box-shadow: 0 10px 30px rgba(20, 30, 50, 0.16), 0 1px 3px rgba(20, 30, 50, 0.08);
+    font-family: var(--ddp-font-sans); overflow: hidden;
   }
   .bp-listen-player[hidden] { display: none; }
+  .bp-lp-strip { display: flex; gap: 2px; height: 5px; margin: 0 calc(-1 * var(--ddp-space-2)) var(--ddp-space-2); cursor: pointer; }
+  .bp-lp-strip :global(.bp-seg) { flex: 1 1 0; min-width: 2px; opacity: 0.28; transition: opacity 0.2s ease; }
+  .bp-lp-strip :global(.bp-seg.is-done) { opacity: 0.6; }
+  .bp-lp-strip :global(.bp-seg.is-now) { opacity: 1; }
+  .bp-lp-strip :global(.bp-seg:hover) { opacity: 0.9; }
+  :global(.bp-say) { background: var(--ddp-color-primary); }
+  :global(.bp-film) { background: var(--ddp-color-accent); }
+  :global(.bp-hop) { background: var(--ddp-color-secondary); }
+  .bp-lp-row { display: flex; align-items: center; gap: var(--ddp-space-1); }
   .bp-lp-btn {
     flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0;
     background: transparent; color: var(--ddp-color-primary); border: 1px solid transparent; border-radius: 999px; cursor: pointer;
   }
-  .bp-lp-btn:hover { border-color: var(--ddp-color-line); }
-  .bp-lp-btn[hidden] { display: none; }
+  .bp-lp-btn:hover { background: color-mix(in srgb, var(--ddp-color-primary) 8%, transparent); }
   .bp-lp-btn svg { width: 20px; height: 20px; fill: currentColor; }
-  .bp-lp-main { background: var(--ddp-color-primary); color: var(--ddp-color-surface); width: 44px; height: 44px; }
-  .bp-lp-main:hover { border-color: transparent; opacity: 0.9; }
+  .bp-lp-main { background: var(--ddp-color-primary); color: var(--ddp-color-surface); width: 46px; height: 46px; }
+  .bp-lp-main:hover { background: var(--ddp-color-primary); opacity: 0.9; }
   .bp-lp-main .bp-lp-pause, .bp-listen-player.is-playing .bp-lp-main .bp-lp-play { display: none; }
   .bp-listen-player.is-playing .bp-lp-main .bp-lp-pause { display: block; }
-  .bp-lp-status {
-    flex: 1 1 auto; min-width: 0; margin: 0 var(--ddp-space-2); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted);
-    line-height: 1.3; overflow: hidden;
-  }
-  .bp-lp-status :global(span) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bp-lp-now { flex: 1 1 auto; min-width: 0; margin: 0 var(--ddp-space-2); }
+  .bp-lp-kind { margin: 0; font: 500 var(--ddp-text-xs)/1.3 var(--ddp-font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ddp-color-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bp-lp-title { margin: 1px 0 0; font: 600 var(--ddp-text-sm)/1.3 var(--ddp-font-sans); color: var(--ddp-color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bp-lp-left { flex: none; margin: 0 var(--ddp-space-1); font: var(--ddp-text-xs)/1.2 var(--ddp-font-mono); color: var(--ddp-color-muted); white-space: nowrap; }
   .bp-lp-speed select {
     font: 600 var(--ddp-text-xs) var(--ddp-font-mono); color: var(--ddp-color-ink); background: var(--ddp-color-surface);
-    border: 1px solid var(--ddp-color-line); border-radius: 8px; height: 36px; padding: 0 0.4em; cursor: pointer;
+    border: 1px solid var(--ddp-color-line); border-radius: 8px; height: 34px; padding: 0 0.4em; cursor: pointer;
   }
+  .bp-lp-chips { display: flex; align-items: center; gap: 6px; margin-top: var(--ddp-space-2); padding-top: var(--ddp-space-2); border-top: 1px solid var(--ddp-color-line); overflow-x: auto; scrollbar-width: none; }
+  .bp-lp-chips::-webkit-scrollbar { display: none; }
+  .bp-lp-chips-k { flex: none; margin: 0 4px 0 6px; font: 500 var(--ddp-text-xs) var(--ddp-font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ddp-color-muted); }
+  .bp-lp-chip {
+    flex: none; display: inline-flex; align-items: center; gap: 0.45em; min-height: 32px; padding: 0 0.8em;
+    font: 600 var(--ddp-text-xs)/1 var(--ddp-font-sans); color: var(--ddp-color-muted);
+    background: transparent; border: 1px dashed var(--ddp-color-line); border-radius: 999px; cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .bp-lp-chip[hidden] { display: none; }
+  .bp-lp-chip[aria-pressed='true'] { color: var(--ddp-color-ink); background: color-mix(in srgb, var(--ddp-color-primary) 7%, var(--ddp-color-surface)); border: 1px solid color-mix(in srgb, var(--ddp-color-primary) 25%, var(--ddp-color-line)); }
+  .bp-lp-chip:disabled { opacity: 0.45; cursor: default; }
+  .bp-lp-chip svg { width: 14px; height: 14px; fill: currentColor; }
+  .bp-lp-chip-opt { margin-left: auto; }
+  .bp-lp-dot { width: 9px; height: 9px; border-radius: 50%; opacity: 0.35; }
+  .bp-lp-chip[aria-pressed='true'] .bp-lp-dot { opacity: 1; }
   .bp-lp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .bp-lp-btn:focus-visible, .bp-listen-btn:focus-visible, .bp-lp-speed select:focus-visible {
+  .bp-lp-btn:focus-visible, .bp-listen-btn:focus-visible, .bp-lp-speed select:focus-visible, .bp-lp-chip:focus-visible, .bp-th-btn:focus-visible {
     outline: 2px solid var(--ddp-color-accent); outline-offset: 2px;
   }
-  /* Cards above the bar: the film stop and the settings. */
-  .bp-lp-pop {
-    position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); box-sizing: border-box;
-    padding: var(--ddp-space-3); background: var(--ddp-color-surface); color: var(--ddp-color-ink);
-    border: 1px solid var(--ddp-color-line); border-radius: 12px; box-shadow: var(--ddp-shadow);
+  @media (max-width: 560px) {
+    .bp-listen-player { width: calc(100vw - 16px); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+    .bp-lp-row { gap: 0; }
+    .bp-lp-btn { width: 36px; height: 36px; }
+    .bp-lp-main { width: 42px; height: 42px; }
+    .bp-lp-now { margin: 0 6px; }
+    .bp-lp-speed { display: none; }
+    .bp-lp-left :global(.bp-lp-soft) { display: none; }
+    .bp-lp-chip-opt { margin-left: 0; }
   }
-  .bp-lp-pop[hidden] { display: none; }
-  .bp-lp-prompt { border-left: 3px solid var(--ddp-color-accent); }
-  .bp-lp-prompt-h { margin: 0; font: 600 var(--ddp-text-sm)/1.35 var(--ddp-font-sans); color: var(--ddp-color-primary); }
-  .bp-lp-prompt-film { margin: 2px 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.35; }
-  .bp-lp-prompt-film:empty { display: none; }
-  .bp-lp-prompt-btns { display: flex; flex-wrap: wrap; gap: var(--ddp-space-2); margin-top: var(--ddp-space-2); }
-  .bp-lp-choice {
-    min-height: 40px; padding: 0.5em 1em; border-radius: 999px; cursor: pointer;
-    font: 600 var(--ddp-text-sm)/1 var(--ddp-font-sans);
-    color: var(--ddp-color-primary); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line);
-  }
-  .bp-lp-choice:hover { border-color: var(--ddp-color-accent); }
-  .bp-lp-choice-main { background: var(--ddp-color-primary); color: var(--ddp-color-surface); border-color: var(--ddp-color-primary); }
-  .bp-lp-choice-main:hover { opacity: 0.9; }
-  .bp-lp-panel > div:not([hidden]) + div:not([hidden]) { margin-top: var(--ddp-space-3); }
-  .bp-lp-switch { display: flex; align-items: center; gap: 0.6em; cursor: pointer; font: 600 var(--ddp-text-sm)/1.3 var(--ddp-font-sans); color: var(--ddp-color-primary); }
-  .bp-lp-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  .bp-lp-switch-ui {
-    flex: none; position: relative; width: 38px; height: 22px; border-radius: 999px;
-    background: var(--ddp-color-line); transition: background-color 0.15s ease;
-  }
-  .bp-lp-switch-ui::after {
-    content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
-    background: var(--ddp-color-surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.15s ease;
-  }
-  .bp-lp-switch input:checked + .bp-lp-switch-ui { background: var(--ddp-color-accent); }
-  .bp-lp-switch input:checked + .bp-lp-switch-ui::after { transform: translateX(16px); }
-  .bp-lp-switch input:focus-visible + .bp-lp-switch-ui { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
-  .bp-lp-hint { margin: var(--ddp-space-1) 0 0; font-size: var(--ddp-text-xs); line-height: 1.4; color: var(--ddp-color-muted); }
-  .bp-lp-choice:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
-  @media (prefers-reduced-motion: reduce) { .bp-lp-switch-ui, .bp-lp-switch-ui::after { transition: none; } }
 
-  @media (max-width: 420px) {
-    .bp-listen-player { gap: 2px; padding: 6px; }
-    .bp-lp-status { margin: 0 4px; }
-  }
+  /* The full-window stage. */
+  /* The stage sits above the bar, which stays in front so the playlist can be driven. */
+  .bp-theater { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; box-sizing: border-box; padding: 16px 16px 150px; }
+  .bp-theater[hidden] { display: none; }
+  .bp-th-shade { position: absolute; inset: 0; background: rgba(8, 11, 18, 0.92); }
+  .bp-th-box { position: relative; width: min(calc(100vw - 32px), calc((100vh - 230px) * 16 / 9)); }
+  .bp-th-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: #fff; }
+  .bp-th-title { flex: 1; min-width: 0; margin: 0; font: 600 var(--ddp-text-base)/1.3 var(--ddp-font-serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bp-th-k { font: 500 var(--ddp-text-xs) var(--ddp-font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ddp-color-secondary); margin-right: 0.3em; }
+  .bp-th-btn { flex: none; min-height: 36px; padding: 0 0.9em; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.35); background: transparent; color: #fff; font: 600 var(--ddp-text-xs)/1 var(--ddp-font-sans); cursor: pointer; }
+  .bp-th-btn:hover { background: rgba(255, 255, 255, 0.12); }
+  .bp-th-stage { aspect-ratio: 16 / 9; transform-origin: 0 0; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+  .bp-th-stage :global(video) { display: block; width: 100%; height: 100%; border-radius: 0; background: #000; }
+  :global(.bp-th-holder) { width: 100%; max-width: 880px; border-radius: 10px; background: color-mix(in srgb, var(--ddp-color-primary) 8%, var(--ddp-color-surface)); }
+  :global(body.bp-theater-on) { overflow: hidden; }
+  :global(body.bp-theater-on .bp-listen-player) { z-index: 80; }
 
   /* Elements outside this component: the lesson's paragraphs and headings, and the page. */
   :global(.bp-reading) {
@@ -646,6 +640,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     border-radius: 3px;
     transition: background-color 0.2s ease, box-shadow 0.2s ease;
   }
+  :global(.sh-card.bp-reading) { box-shadow: 0 0 0 3px var(--ddp-color-accent); background: color-mix(in srgb, var(--ddp-color-secondary) 16%, var(--ddp-color-surface)); }
   :global(.bp-listen-h2) {
     display: inline-grid; place-items: center; vertical-align: middle; width: 32px; height: 32px; margin-left: 0.4em; padding: 0;
     color: var(--ddp-color-muted); background: transparent; border: 1px solid var(--ddp-color-line); border-radius: 999px; cursor: pointer;
@@ -653,10 +648,10 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
   :global(.bp-listen-h2 svg) { width: 14px; height: 14px; fill: currentColor; }
   :global(.bp-listen-h2:hover) { color: var(--ddp-color-accent); border-color: var(--ddp-color-accent); }
   :global(.bp-listen-h2:focus-visible) { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
-  :global(body.bp-listening) { padding-bottom: 88px; }
-  :global(body.bp-listening .to-top) { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+  :global(body.bp-listening) { padding-bottom: 132px; }
+  :global(body.bp-listening .to-top) { bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
   /* The Contents pill and its list sit bottom-left; lift them clear of the player too. */
-  :global(body.bp-listening .toc-pill) { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
-  :global(body.bp-listening .toc-pop) { bottom: calc(88px + 3rem + env(safe-area-inset-bottom, 0px)); }
-  @media (prefers-reduced-motion: reduce) { :global(.bp-reading) { transition: none; } }
+  :global(body.bp-listening .toc-pill) { bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
+  :global(body.bp-listening .toc-pop) { bottom: calc(132px + 3rem + env(safe-area-inset-bottom, 0px)); }
+  @media (prefers-reduced-motion: reduce) { :global(.bp-reading), .bp-lp-chip, .bp-lp-strip :global(.bp-seg) { transition: none; } }
 </style>
