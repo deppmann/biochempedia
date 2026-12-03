@@ -244,38 +244,44 @@ class S00Title(TitleCard):
 
 class S01Link(SpokenScene):
     def construct(self):
-        chapter = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scenes.py"))
+        timeline_art = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scenes.py"))
         axis = Arrow(p(-6.05, -.40), p(6.15, -.40), color=GREY, buff=0, stroke_width=5)
         today = label("Today", 5.77, -.90, TEXT, 28)
-        flags = [chapter["flag_mob"](*f) for f in chapter["FLAGS"]]
-        self.at("the first film")
-        self.add(axis, today, flags[0])
-        self.play(LaggedStart(*[FadeIn(f, shift=DOWN * .31) for f in flags[1:]], lag_ratio=.39),
-                  run_time=2.35)
-        self.at("the last cliff")
-        ages, abundance = chapter["AGES"], chapter["VN"]
+        flags = VGroup(*(timeline_art["flag_mob"](*f) for f in timeline_art["FLAGS"]))
+        self.at("a timeline of life")
+        self.add(axis, today, flags[0], scope_tag(size=28))
+        self.at("puts dates on fossils")
+        self.play(LaggedStart(*(FadeIn(f, shift=DOWN * .31) for f in flags[1:]), lag_ratio=.45),
+                  run_time=1.50)
+
+        ages, abundance = timeline_art["AGES"], timeline_art["VN"]
         plot = Plot(box=(-5.9, 5.95, -.27, 2.6), xr=(0, 540), yr=(0, 1))
+
         def abundance_at(t):
             return np.interp(540 - t, ages[::-1], abundance[::-1])
 
-        curve = plot.curve(abundance_at, color=BLUE, width=7, n=len(ages))
         drop = 540 - 66
-        cliff = line(plot.pt(drop, abundance_at(drop - 1)), plot.pt(drop, abundance_at(drop)), RED, 8)
-        date = place_label(T("66 Ma", 33, RED), cliff, dirs=(UR,), buff=.21)
-        schematic = scope_tag(size=28)
-        self.remove(*flags)
-        self.add(schematic)
-        self.play(Create(curve), run_time=.95)
-        self.play(Create(cliff), FadeIn(date), run_time=.43)
+        before = plot.curve(abundance_at, x1=drop - 1, color=BLUE, width=7, n=drop)
+        after = plot.curve(abundance_at, x0=drop, color=BLUE, width=7, n=540 - drop + 1)
+        cliff = line(before.get_end(), after.get_start(), RED, 8)
+        date = label("66 Ma", cliff.get_x(), cliff.get_top()[1] + .48, RED, 33)
+        self.at("the last great extinction", lead=.52)
+        self.play(FadeOut(flags), run_time=.27)
+        self.play(Create(before), run_time=.66)
+        self.at("extinction", lead=.06)
+        self.play(Create(cliff), run_time=.38)
+        self.at("66 million years ago")
+        self.play(Create(after), FadeIn(date), run_time=.55)
 
         self.at("but how can")
         column = RockColumn()
-        self.play(FadeOut(VGroup(curve, cliff, date, today)),
+        self.play(FadeOut(VGroup(before, after, cliff, date, today)),
                   Transform(axis, line(p(column.right, -3.0), p(column.right, 2.85), GREY)),
+                  FadeIn(column.layers[0], shift=DOWN * .40),
                   run_time=.35)
         self.remove(axis)
-        self.play(LaggedStart(*[FadeIn(layer, shift=DOWN * .40) for layer in column.layers], lag_ratio=.25),
-                  run_time=.95)
+        self.play(LaggedStart(*(FadeIn(layer, shift=DOWN * .40) for layer in column.layers[1:]), lag_ratio=.25),
+                  run_time=.88)
         self.at("a bone was buried")
         self.play(FadeIn(column.bone, scale=.76), run_time=.58)
         self.at("no one there")
