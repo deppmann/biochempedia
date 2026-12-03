@@ -17,18 +17,23 @@
  * It stops when the reader leaves the page and pauses when a video on the page starts. Without
  * JavaScript, or with no clips, nothing is shown.
  *
- * Stops at films (Chris, 2026-11-13). Each film carries data-listen-film (LessonFilm and the lesson
- * page's opening explainer). When the reading reaches a film this visit has not played yet (a film
- * above the first paragraph counts when Listen starts from the top; a film right under a heading counts when
- * Listen starts from that heading's ▶), the narration pauses and a small card
- * above the bar asks "Watch the film now, or keep listening". "Watch the film" plays it and, when
- * it ends, reading picks up at the paragraph after it after a short beat, unless the listener
- * has used Listen meanwhile. "Keep listening" (or Escape, or play) reads on. Doing nothing stays
- * paused. A switch in the bar's settings card ("Stop at films", on by default, shown only on
- * lessons with a film) turns this off; it is saved on this device (biochempedia:listen:film-stops).
+ * Films play themselves (Chris, 2026-11-13 stop, 2026-12-03 "Movie should auto play"). Each film carries
+ * data-listen-film (LessonFilm and the lesson page's opening explainer). When the reading reaches a film
+ * this visit has not played yet (a film above the first paragraph counts when Listen starts from the top; a
+ * film right under a heading counts when Listen starts from that heading's ▶), the narration pauses and the
+ * film starts, with sound: it runs inside the listener's Listen gesture. When it ends, reading picks up at
+ * the paragraph after it after a short beat. Pausing the film, or pressing play on the bar, reads on at once.
+ * If the browser refuses the autoplay, the small card above the bar asks "Watch the film now, or keep
+ * listening" instead. A switch in the bar's settings card ("Play films while listening", on by default,
+ * shown only on lessons with a film) turns this off; it is saved on this device
+ * (biochempedia:listen:film-stops). No film plays when a page loads: only Listen starts one.
  *
- * "Include Side Hops" is off by default. It adds the recorded cards at their positions in the
- * reading column, where LessonTime places them at the end of their sections.
+ * Side Hops are read too (Chris, 2026-12-02). Each recorded card plays its own mp3 at its place in the
+ * reading column, where LessonTime puts the cards at the end of their sections. A switch ("Include Side
+ * Hops", on by default) turns this off; a listener who did stays off (biochempedia:listen:side-hops = 0).
+ *
+ * Boxes are never read (Chris, 2026-12-03): callout blockquotes, EquationCards and other components,
+ * details folds, tables and figures carry no data-say (rehype-listen.mjs) and are filtered here too.
  */
 import manifest from '../data/listen-manifest.json';
 
@@ -78,9 +83,9 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       <label class="bp-lp-switch">
         <input type="checkbox" role="switch" data-lp="filmstops" checked />
         <span class="bp-lp-switch-ui" aria-hidden="true"></span>
-        <span>Stop at films</span>
+        <span>Play films while listening</span>
       </label>
-      <p class="bp-lp-hint">Pause when the reading reaches a film, and offer to play it. Saved on this device.</p>
+      <p class="bp-lp-hint">When the reading reaches a film, pause the narration and play the film, then read on. Pause the film to read on at once. Saved on this device.</p>
     </div>
     <div data-lp="side-hops-setting" hidden>
       <label class="bp-lp-switch">
@@ -88,7 +93,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
         <span class="bp-lp-switch-ui" aria-hidden="true"></span>
         <span>Include Side Hops</span>
       </label>
-      <p class="bp-lp-hint">Read each recorded card after its section. Saved on this device.</p>
+      <p class="bp-lp-hint">Read each recorded card at the end of its section. Saved on this device.</p>
     </div>
   </div>
 
@@ -118,11 +123,14 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     const slug = root.dataset.slug || '';
     const clips = new Set((root.dataset.clips || '').split(' ').filter(Boolean));
     // Only the build's 12-hex hashes: EquationCard's own "Read aloud" button also carries data-say (its text).
-    const all = Array.from(prose.querySelectorAll<HTMLElement>('[data-say]')).filter((el) => /^[0-9a-f]{12}$/.test(el.dataset.say || ''));
+    // Boxes (callouts, asides, equation cards) are never read: rehype-listen leaves them unmarked, and this keeps an old page honest.
+    const BOX = 'blockquote, aside:not([data-sh-card]), [data-listen-skip], .eqc, .design-answer, details';
+    const all = Array.from(prose.querySelectorAll<HTMLElement>('[data-say]')).filter((el) => /^[0-9a-f]{12}$/.test(el.dataset.say || '') && !el.closest(BOX));
     if (!all.some((b) => clips.has(b.dataset.say || ''))) return;
     const hasSideHops = !!document.querySelector('[data-sh-audio]');
-    let includeSideHops = false;
-    try { includeSideHops = localStorage.getItem(SIDE_HOPS_KEY) === '1'; } catch { /* storage blocked */ }
+    // On by default (Chris, 2026-12-02: "Sidehops should be read too"); a listener who switched it off keeps it off.
+    let includeSideHops = true;
+    try { includeSideHops = localStorage.getItem(SIDE_HOPS_KEY) !== '0'; } catch { /* storage blocked: default on */ }
 
     const $ = (k: string) => player.querySelector<HTMLElement>(`[data-lp="${k}"]`)!;
     const toggleBtn = $('toggle'), statusEl = $('status');
@@ -254,6 +262,10 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       film.anchor.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
       announce(`Paused at a film${film.title ? `: ${film.title}` : ''}. Watch the film now, or keep listening.`);
       if (hadFocus) watchBtn.focus({ preventScroll: true });
+      // Films play on their own when Listen reaches them (Chris, 2026-12-03: "Movie should auto play"). This
+      // runs inside the listener's Listen gesture, so the browser allows sound; if it refuses (some Safari
+      // versions), the card above stays up and "Watch the film" does it.
+      watchFilm(true);
     };
     /** Read item i next, unless a film comes first and Listen is set to stop there. */
     const advance = (i: number) => {
@@ -271,7 +283,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       hidePrompt();
       playAt(next);
     };
-    const watchFilm = () => {
+    const watchFilm = (auto = false) => {
       if (!stopAtFilm) return;
       const s = stopAtFilm;
       stopAtFilm = null;
@@ -284,7 +296,16 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       if (row && !row.open) row.open = true;
       s.film.video.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
       s.film.video.focus({ preventScroll: true });
-      s.film.video.play().catch(() => { /* the film's own controls still work */ });
+      s.film.video.play().catch(() => {
+        // Autoplay refused: go back to the stop, so the card asks.
+        if (!auto || watching !== s) return;
+        watching = null;
+        handled.delete(s.film.video);
+        stopAtFilm = s;
+        promptEl.hidden = false;
+        setStatus('Paused at a film');
+        watchBtn.focus({ preventScroll: true });
+      });
     };
 
     const playAt = (i: number) => {
@@ -328,6 +349,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       if (stopAtFilm) { keepListening(); return; }
       if (watching) {
         const { film, next } = watching;
+        watching = null;
         film.video.pause();
         playAt(next);
         return;
@@ -449,7 +471,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       e.preventDefault();
       keepListening();
     });
-    watchBtn.addEventListener('click', watchFilm);
+    watchBtn.addEventListener('click', () => watchFilm());
     keepBtn.addEventListener('click', keepListening);
     speedSel.addEventListener('change', () => {
       rate = Number(speedSel.value) || 1;
@@ -501,6 +523,15 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
         if (!watching || player.hidden || playing || document.visibilityState === 'hidden') return;
         playAt(next);
       }, 1500);
+    }, true);
+    // The listener stops the film while it is being watched for Listen: the reading picks up where it left off.
+    document.addEventListener('pause', (e) => {
+      if (!watching || e.target !== watching.film.video) return;
+      const v = watching.film.video, w = watching;
+      window.setTimeout(() => {
+        if (watching !== w || !v.paused || v.ended || v.seeking || player.hidden || playing) return;
+        playAt(w.next);
+      }, 700);
     }, true);
     // Another read-aloud control on the page (EquationCard) also pauses the player.
     prose.addEventListener('click', (e) => { if ((e.target as Element).closest?.('.eqc-listen')) pause(); }, true);
