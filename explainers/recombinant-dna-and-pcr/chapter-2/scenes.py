@@ -12,7 +12,7 @@ from bp_style import EndCard
 
 
 LESSON_TITLE = "Recombinant DNA, Cloning and PCR"
-FILM_TITLE = "Reading a PCR as It Grows"
+FILM_TITLE = "Real-time PCR"
 QUESTION = "Which reaction began with more target?"
 
 N_HI, N_LO = 0.060, 0.0075
@@ -271,12 +271,9 @@ class S00Hook(PCRScene, TitleCard):
         tubes = hook_tubes()
         for vessel in tubes:
             vessel[2].set_fill(opacity=0.14)
-        self.at("the first film")
-        self.play(FadeIn(tubes[0], shift=UP * 0.55), run_time=1.45)
-        self.at("now two PCR tubes", lead=0.75)
-        self.play(FadeIn(tubes[1], shift=UP * 0.55), run_time=0.95)
-        self.at("end equally bright", lead=0.38)
-        self.play(*[vessel[2].animate.set_fill(opacity=0.78) for vessel in tubes], run_time=1.70)
+        self.add(tubes)
+        self.at("end equally bright", lead=0.20)
+        self.play(*[vessel[2].animate.set_fill(opacity=0.78) for vessel in tubes], run_time=1.30)
         marks = VGroup(T("?", 73, RED, weight=BOLD).move_to([-0.43, 0.54, 0]),
                        T("?", 54, RED, weight=BOLD).move_to([0.47, -0.58, 0]))
         self.at("did they start")
@@ -286,7 +283,7 @@ class S00Hook(PCRScene, TitleCard):
         histories = VGroup(*[tube_history(center, i) for i, center in enumerate(HOOK_CENTERS)])
         self.play(*[vessel[2].animate.set_fill(opacity=0.16) for vessel in tubes],
                   Create(histories[0]), Create(histories[1]), run_time=2.45)
-        self.at("watch a bounded target")
+        self.at("watch a bounded target", lead=0.35)
         target = VGroup(bar(-1.14, 1.14, 0, BLUE, 0.30), *[
             Line([x, -0.42, 0], [x, 0.42, 0], stroke_color=YELLOW, stroke_width=5)
             for x in (-1.2, 1.2)
@@ -801,7 +798,7 @@ class S11Close(PCRScene):
         self.play(c0.animate.set_value(CROSSINGS[0]), c1.animate.set_value(CROSSINGS[1]),
                   run_time=2.46, rate_func=linear)
         self.remove(band0, band1, tip0, tip1)
-        self.at("the end point", lead=0.43)
+        self.at("the endpoint", lead=0.43)
         endpoint_region = plot_region(g, 10.8, LAST_CYCLE, opacity=0.52)
         self.play(Indicate(g.endpoints, color=TEXT, scale_factor=1.5), FadeIn(endpoint_region),
                   run_time=1.11)

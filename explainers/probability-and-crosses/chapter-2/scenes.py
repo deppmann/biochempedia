@@ -311,35 +311,37 @@ class S00Title(TitleCard):
 
 class S01Hook(SpokenScene):
     def construct(self):
-        tr = ValueTracker(0)
         bars = VGroup(*[mkbar(i, 0.0, 0.5) for i in range(4)])
-        bars.add_updater(lambda m: set_heights(m, [v * tr.get_value() for v in MENDEL]))
         gl = ghost_lines()
-        gl.set_opacity(0)
-        self.add(bars, gl)
-        self.play(tr.animate.set_value(1.0), run_time=1.8, rate_func=smooth)
-        bars.clear_updaters()
-        self.play(gl.animate.set_opacity(1), run_time=0.8)
-        # a ruler slides in and keeps hovering over the bars
+        gl.set_z_index(1)
+        ratio = T("Expected ratio  9:3:3:1", 30, TEXT).move_to([0, -3.3, 0])
+        self.at("how far")
+        self.play(LaggedStart(*[Transform(bar, mkbar(i, MENDEL[i], 0.5))
+                                for i, bar in enumerate(bars)], lag_ratio=0.14), run_time=1.4)
+        self.at("from a ratio")
+        self.play(FadeIn(gl), FadeIn(ratio), run_time=0.7)
+
+        runs = RUNS[:10]
+        offsets = np.linspace(-0.75, 0.75, len(runs))
+        samples = [VGroup(*[tick(i, count, w=0.55, sw=2.5, op=0.85).shift(RIGHT * offset)
+                            for i, count in enumerate(run)]) for run, offset in zip(runs, offsets)]
+        first_samples, remaining_samples = samples[:4], samples[4:]
+        self.at("chance becomes a poor")
+        self.play(LaggedStart(*[FadeIn(sample) for sample in first_samples], lag_ratio=0.5), run_time=1.7)
+        self.at("real counts usually scatter")
+        self.play(LaggedStart(*[FadeIn(sample) for sample in remaining_samples], lag_ratio=0.12), run_time=3.2)
+        extremes = VGroup(*[samples[j][i] for i in range(4)
+                            for j in (runs[:, i].argmin(), runs[:, i].argmax())])
+        self.play(extremes.animate.set_stroke(opacity=0.95), rate_func=there_and_back, run_time=0.7)
+
+        self.at("now we measure")
         w = 4.6
         body = RoundedRectangle(corner_radius=0.06, width=w, height=0.7, fill_color="#E8D9C0", fill_opacity=0.92,
                                 stroke_color="#F4EBDD", stroke_width=3)
         tks = VGroup(*[Line([x, 0.35, 0], [x, 0.35 - (0.32 if i % 5 == 0 else 0.18), 0], color=BG, stroke_width=3)
                        for i, x in enumerate(np.linspace(-w / 2 + 0.2, w / 2 - 0.2, 24))])
-        rul = VGroup(body, tks).move_to([9.5, 2.95, 0])
-        self.add(rul)
-        self.play(rul.animate.move_to([-1.5, 2.95, 0]), run_time=1.6, rate_func=smooth)
-        rul.t = 0.0
-
-        def drift(m, dt):
-            m.t += dt
-            m.move_to([-1.5 + 3.0 * math.sin(0.55 * m.t), 2.95 + 0.12 * math.sin(1.7 * m.t), 0])
-        rul.add_updater(drift)
-        self.at("chapter 1 showed")
-        cl = clouds(0, 30)
-        self.play(LaggedStart(*[FadeIn(c) for c in cl], lag_ratio=0.02), run_time=3.0)
-        self.at("now we measure")
-        self.play(Indicate(gl, color=TEXT, scale_factor=1.05), run_time=1.5)
+        ruler = VGroup(body, tks).move_to([-1.5, 2.95, 0])
+        self.play(FadeIn(ruler, shift=LEFT * 5.8, run_time=1.2), FadeOut(VGroup(*samples), run_time=0.5))
         self.finish()
 
 
@@ -700,7 +702,6 @@ class S10Tail(SpokenScene):
         ax, hist, fulc, flab = pile_world(self)
         cnt = M("10,000 runs", 32, TEXT).move_to([-6.6, 3.5, 0], aligned_edge=LEFT)
         self.add(cnt)
-        pile_rain(self, n=36, op=0.7, drop_h=0.6)
         self.at("mark the far edge")
         edge = DashedLine([X(7.81), 3.0, 0], [X(7.81), AX_Y, 0], color=TEXT, stroke_width=5)
         el = M("7.81", 34, TEXT).move_to([X(7.81), 3.35, 0])
@@ -727,7 +728,6 @@ class S11Hold(SpokenScene):
         tl = T("5% of chance runs", 32, REDGREY).move_to([3.7, -0.5, 0])
         self.add(edge, el, tail, tl)
         ripple(tail)
-        pile_rain(self, n=14, lo=7.81, r=0.1, color=REDGREY, op=0.9, period=1.6, drop_h=0.4)
         self.wait(2.4)
         self.finish()
 
@@ -748,7 +748,6 @@ class S12Mendel(SpokenScene):
         ml = T("Mendel 0.47", 30, TEXT).move_to([-6.4, 3.0, 0], aligned_edge=LEFT)
         self.play(mk.animate.shift(DOWN * 2.2), FadeIn(ml), run_time=1.3, rate_func=rush_into)
         self.play(Create(mline), run_time=0.6)
-        pile_rain(self, n=36, op=0.7, seedv=8, drop_h=0.4)
         mk.t = 0.0
         mk0 = mk.get_center().copy()
 
@@ -769,32 +768,6 @@ class S12Mendel(SpokenScene):
         self.play(FadeIn(pv, scale=0.7), run_time=1.0)
         self.play(Indicate(pv, color=TEXT, scale_factor=1.1), run_time=1.0)
         self.finish()
-
-
-def pile_rain(scene, n=40, op=0.85, lo=0.0, r=0.08, seedv=5, color=PALEGREY, period=2.4, top=3.0, drop_h=None):
-    """Chance runs keep landing on the pile (a live simulation): dots fall onto bars chosen by the real histogram."""
-    rng = np.random.default_rng(seedv)
-    w = HC.astype(float)
-    w[:int(lo / 0.25)] = 0
-    w = w / w.sum()
-    bins = rng.choice(len(HC), size=n, p=w)
-    g = VGroup(*[Dot(radius=r, color=color) for _ in bins])
-    for d, b in zip(g, bins):
-        d.bx, d.bi, d.ph = X(EDGES[b] + 0.125 + rng.uniform(-0.1, 0.1)), b, rng.random()
-    g.t = 0.0
-
-    def drop(m, dt):
-        m.t += dt
-        for d in m:
-            c = (m.t / period + d.ph) % 1.0
-            tp = AX_Y + HC[d.bi] * HS + 0.06
-            y0 = top if drop_h is None else tp + drop_h
-            d.move_to([d.bx, y0 + (tp - y0) * c, 0])
-            d.set_opacity(op * (1.0 if c < 0.92 else (1 - c) / 0.08))
-    g.add_updater(drop)
-    drop(g, 0)
-    scene.add(g)
-    return g
 
 
 def ripple(tail):
@@ -836,7 +809,6 @@ def assumption_chips():
 class S13Meaning(SpokenScene):
     def construct(self):
         dim_pile(self)
-        pile_rain(self, n=40, op=0.3, seedv=3)
         box = card_box()
         txt = card_text()
         self.add(box)
@@ -860,7 +832,6 @@ class S13Meaning(SpokenScene):
 class S14Large(SpokenScene):
     def construct(self):
         dim_pile(self)
-        pile_rain(self, n=40, op=0.3, seedv=3)
         box = card_box()
         txt = card_text()
         chips = assumption_chips()
@@ -897,7 +868,6 @@ class S15Idea(SpokenScene):
         el = M("7.81", 30, TEXT).move_to([X(7.81), 1.45, 0])
         tail = region(7.81, REDGREY, 0.9)
         self.add(edge, el, tail)
-        pile_rain(self, n=36, op=0.7, seedv=6, top=1.5)
         s1 = T("A ratio predicts a spread of counts.", 34, TEXT).move_to([-6.6, 3.4, 0], aligned_edge=LEFT)
         s2 = T("If the ratio holds, χ² averages its degrees of freedom.", 34, TEXT).move_to([-6.6, 2.7, 0], aligned_edge=LEFT)
         s3 = T("Far above that, doubt the ratio, but never call it proof.", 34, TEXT).move_to([-6.6, 2.0, 0], aligned_edge=LEFT)

@@ -341,11 +341,9 @@ def make_rig(xc=XC, ty=-3.0, sc=1.0, tw=12.9, tx=0.0, drive=None, xs=0.0, d=0.0,
     return R
 
 
-def add_rig(scene, R, *extra, shim=True):
+def add_rig(scene, R, *extra):
     R.t = scene.renderer.time
     scene.add(R, *extra)
-    if shim:
-        scene.add(shimmer(R.track, TEXT, .22))
 
 
 def stairs(ts, d0, step=STEP, w=.35):
@@ -416,22 +414,51 @@ def clamp_icon(x, y):
 class S00Link(Sc):
     def construct(self):
         tr = microtubule(-1.75, 12.2, 16)
-        glint = shimmer(tr[0], BLUE)
-        w = walker(-4.2, -1.13, 1, "free", 1.6, L=2.7, cargo_r=.85, P=3.6, v=.42)
+        period = 3.6
+        motor = walker(-4.2, -1.13, 1, "free", 1.6, L=2.7, cargo_r=.85, P=period, v=.42, on=False)
         dial = cycle_dial((4.55, 2.35, 0), 1.18, 28)
         ptr = dial[2]
-        ptr.add_updater(lambda m, dt: m.rotate(-dt * TAU / 4.6, about_point=dial[0].get_center()))
-        self.add(tr, glint, w, dial, schem())
-        for ph, i in (("gripping", 0), ("swinging", 1), ("releasing", 2), ("resetting", 3)):
-            self.at(ph)
-            self.play(Indicate(dial[1][i], color=YELLOW), run_time=.6)
-        self.at("too small")
+        pivot = dial[0].get_center()
+        self.add(tr, motor, dial, schem())
+
+        def advance_gait(end):
+            start = motor.t
+
+            def pose(mob, alpha):
+                mob.t = start + alpha * (end - start)
+                mob.update(0)
+
+            return UpdateFromAlphaFunc(motor, pose, suspend_mobject_updating=False)
+
+        self.at("gripping")
+        self.play(Indicate(dial[1][0], color=YELLOW), run_time=.55)
+        for phrase, index, end in (("swinging", 1, period / 2),
+                                   ("releasing", 2, period * .625),
+                                   ("resetting", 3, period)):
+            self.at(phrase)
+            self.play(advance_gait(end), ptr.animate.rotate(-PI / 2, about_point=pivot),
+                      Indicate(dial[1][index], color=YELLOW), run_time=.55)
+
+        self.at("how can experiments")
+        self.play(FadeOut(dial), run_time=.4)
+        measurements = VGroup()
+        for phrase, label, y, color in (("the direction", "direction", 3.0, TEXT),
+                                         ("steps", "steps", 2.35, YELLOW),
+                                         ("pull", "pull", 1.7, RED)):
+            self.at(phrase)
+            measurement = lab(label, 4.55, y, 30, color)
+            self.play(FadeIn(measurement), run_time=.3)
+            measurements.add(measurement)
+
+        self.at("too small to resolve")
         fc, ftr, fd, q = field_parts()
-        self.remove(glint)
-        ptr.clear_updaters()
-        self.play(FadeOut(w), FadeOut(dial), ReplacementTransform(tr, ftr), FadeIn(fc), run_time=1.6)
-        self.add(fd, shimmer(ftr[0], BLUE))
-        self.play(GrowFromCenter(q), run_time=1.0)
+        fd.clear_updaters()
+        q.shift(UP * 1.5)
+        self.play(FadeOut(motor, shift=fd.get_center() - motor.get_center(), scale=.12),
+                  FadeOut(measurements), ReplacementTransform(tr, ftr), FadeIn(fc), FadeIn(fd), run_time=.9)
+        self.play(GrowFromCenter(q), run_time=.45)
+        self.until(self.narration_s - .35)
+        self.play(FadeOut(q), run_time=.35)
         self.finish()
 
 
@@ -654,7 +681,6 @@ class S05OneMotor(Sc):
                   *[wk.animate.shift(DOWN * 1.2).set_opacity(0) for wk in ws], run_time=1.8)
         self.remove(*ws)
         self.at("fix the blue track")
-        self.add(shimmer(R.track, TEXT, .22))
         self.play(FadeIn(clamps), run_time=.7)
         self.play(Indicate(clamps, color=YELLOW), run_time=.6)
         self.at("attach one motor")
@@ -961,7 +987,7 @@ class S11Conditions(Sc):
         self.play(FadeOut(VGroup(R1.cone, R1.ring, R1.coil, R1.arrow, clamps)),
                   ReplacementTransform(R1, Rt), TransformFromCopy(R1, Rb), run_time=1.0)
         Rt.t = Rb.t = self.renderer.time
-        self.add(Rt, Rb, Rt.cone, Rt.ring, Rb.cone, Rb.ring, shimmer(Rt.track, TEXT, .22), shimmer(Rb.track, TEXT, .22))
+        self.add(Rt, Rb, Rt.cone, Rt.ring, Rb.cone, Rb.ring)
         Rb.fid = 1.0
         for R in (Rt, Rb):
             R.kt.set_value(1.0)
@@ -1025,8 +1051,7 @@ class S12Rule(Sc):
         R = make_rig(xc=1.3, ty=-2.9, sc=.9, tw=6.3, tx=3.65, d=D0R, drive=stairs(TSR, D0R, w=.4), aoff=1.35, fid=.6)
         R.kt.set_value(1.0)
         div = DashedLine([0, -3.8, 0], [0, 3.8, 0], color=GREY, stroke_width=2).set_opacity(.5)
-        rsh = shimmer(R.track, TEXT, .22)
-        self.add(gl, trL, *wl, *pads, circ, tri, R, R.cone, R.ring, div, schem(), rsh)
+        self.add(gl, trL, *wl, *pads, circ, tri, R, R.cone, R.ring, div, schem())
         self.at("one bench")
         self.wait(.4)
         self.at("fix the motor")
@@ -1056,7 +1081,7 @@ class S12Rule(Sc):
         self.play(FadeIn(gg), FadeIn(fl), FadeIn(R.arrow), run_time=.8)
         self.at("change what is held still")
         left = VGroup(gl, trL, *wl, *pads, circ, tri, ci)
-        right = VGroup(R, R.cone, R.ring, R.arrow, axs, tr_, dot_, gg, fl, div, rsh)
+        right = VGroup(R, R.cone, R.ring, R.arrow, axs, tr_, dot_, gg, fl, div)
         trL.on = False
         for w_ in wl:
             w_.on = False
