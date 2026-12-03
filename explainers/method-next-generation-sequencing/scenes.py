@@ -70,16 +70,13 @@ def optic(width=11.6, height=0.42, y=-2.6, opacity=0.28):
     ))
 
 
-def glass(live=True, clusters=True, lanes=True):
+def glass(clusters=True, lanes=True):
     rim = plate(12, 3.53, 0, -1.25, BLUE, 0.62, radius=0.22)
     pane = plate(11.93, 3.46, 0, -1.25, "#284452", 1, radius=0.20)
     g = VGroup(rim, pane)
     if lanes:
         for y in (-2.81, -2.55, -1.99, -1.43, -0.87, -0.31, 0.25):
             g.add(plate(11.48, 0.022, 0, y, BLUE, 0.18))
-    if live:
-        sweep = optic(y=-1.31)
-        g.add(bob(sweep, amp=1.37, speed=1.65))
     if clusters:
         g.add(cluster_field())
     return g
@@ -103,7 +100,7 @@ def scheme():
 
 def repeat_picture():
     more = VGroup(*(fragment(x, y, striped=True) for x, y in AMBIGUOUS_POSITIONS))
-    return VGroup(glass(live=False), chromosome("repeats"), fragment(0, 0.88, striped=True), more)
+    return VGroup(glass(), chromosome("repeats"), fragment(0, 0.88, striped=True), more)
 
 
 def sequence(bases, x, y, tile_w=0.59, gap=0.045):
@@ -234,7 +231,7 @@ def cluster_detail():
     for y in (0.99, 0.23, -0.53, -1.29):
         row = VGroup(fragment(-2.43, y, w=5.7, h=0.35), fragment(-0.19, y - 0.22, w=10.21, h=0.08))
         rows.add(row)
-    return VGroup(bed, bob(optic(y=-0.35), amp=1.4, speed=1.5), rows)
+    return VGroup(bed, rows)
 
 
 def attached(column_x, base, tagged=True):
@@ -374,8 +371,6 @@ class S08Answer(SpokenScene):
         self.at("no because reporting")
         crowd = VGroup(read, *extra)
         self.play(FadeOut(question), crowd.animate.shift(LEFT * 3.2), run_time=0.62, rate_func=linear)
-        sweep = bob(optic(y=-1.31), amp=1.37, speed=1.65).set_z_index(1)
-        self.add(sweep)
         track.set_z_index(2)
         crowd.set_z_index(3)
         rule = label("Reporting a base ≠ locating it", color=GOLD)
