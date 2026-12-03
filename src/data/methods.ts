@@ -1361,8 +1361,8 @@ export const METHODS: Method[] = [
   },
   {
     slug: 'pcr',
-    name: 'PCR and quantitative PCR',
-    aka: ['qPCR', 'RT-qPCR', 'polymerase chain reaction'],
+    name: 'PCR and real-time PCR',
+    aka: ['qPCR', 'RT-qPCR', 'quantitative PCR', 'real-time PCR', 'polymerase chain reaction'],
     category: 'genes',
     summary: 'Copying one stretch of DNA billions of times with primers and a heat-stable polymerase, and counting cycles to quantify it.',
     film: sectionFilm('recombinant-dna-and-pcr', 'chapter-2', 'Copies of Copies, Doubling Each Cycle', 227.5),
