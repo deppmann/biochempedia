@@ -18,6 +18,12 @@
  * Boxes are never played (Chris, 2026-12-03): callouts, EquationCards, work boxes, folds, tables,
  * figures and simulations carry no data-say and are filtered here too.
  *
+ * Two more switches start OFF (Chris, 2026-12-03: "skip the saying the citations by default, and maybe even
+ * the extra material, unless they toggle for those things"): "Going deeper" (that section, whatever it holds)
+ * and "Citations". With Citations off a paragraph that cites studies plays its second, citation-free recording
+ * (data-say-quiet, made by rehype-listen.mjs with src/lib/citations.mjs), or the full clip if that one has not
+ * been recorded yet; a paragraph that is only citations is skipped.
+ *
  * The bar (fixed to the foot of the screen) has back / play / forward, what is playing, the time left,
  * speed and close; a strip of segments, one per item sized by its length, that shows where you are and
  * jumps on a click; and four switches, each saved on this device: Narration, Films, Side Hops, and
@@ -88,6 +94,8 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     <button type="button" class="bp-lp-chip" data-lp-chip="say" aria-pressed="true" hidden><span class="bp-lp-dot bp-say"></span>Narration</button>
     <button type="button" class="bp-lp-chip" data-lp-chip="film" aria-pressed="true" hidden><span class="bp-lp-dot bp-film"></span>Films</button>
     <button type="button" class="bp-lp-chip" data-lp-chip="hop" aria-pressed="true" hidden><span class="bp-lp-dot bp-hop"></span>Side Hops</button>
+    <button type="button" class="bp-lp-chip" data-lp-chip="deeper" aria-pressed="false" hidden><span class="bp-lp-dot bp-say"></span>Going deeper</button>
+    <button type="button" class="bp-lp-chip" data-lp-chip="cite" aria-pressed="false" hidden><span class="bp-lp-dot bp-say"></span>Citations</button>
     <button type="button" class="bp-lp-chip bp-lp-chip-opt" data-lp-chip="theater" aria-pressed="true" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5v2H6v3zm10-5h6v5h-2V6h-4zM6 15v3h3v2H4v-5zm12 0h2v5h-6v-2h4z" /></svg>Full-window films
     </button>
@@ -109,13 +117,18 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
 </div>
 
 <script>
+  import { withoutCitations } from '../lib/citations.mjs';
   const RATE_KEY = 'biochempedia:listen:rate';
   const KEYS = {
     say: 'biochempedia:listen:narration',
     film: 'biochempedia:listen:film-stops',   // the old "Play films while listening" switch, kept so a choice carries over
     hop: 'biochempedia:listen:side-hops',
     theater: 'biochempedia:listen:theater',
+    deeper: 'biochempedia:listen:deeper',
+    cite: 'biochempedia:listen:citations',
   } as const;
+  /* Off unless the listener turns them on (Chris, 2026-12-03): the "Going deeper" section and spoken citations. */
+  const OFF_BY_DEFAULT: Chip[] = ['deeper', 'cite'];
   type Chip = keyof typeof KEYS;
   type Kind = 'say' | 'film' | 'hop';
   const WPM = 131;   // the Kokoro recordings' pace at 1×, measured on the Side Hops' clips (2026-12-03)
@@ -148,15 +161,33 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 
     // ---- settings ----------------------------------------------------------------------------------
-    const on: Record<Chip, boolean> = { say: true, film: true, hop: true, theater: true };
-    try { for (const k of Object.keys(KEYS) as Chip[]) on[k] = localStorage.getItem(KEYS[k]) !== '0'; } catch { /* storage blocked: all on */ }
+    const on: Record<Chip, boolean> = { say: true, film: true, hop: true, theater: true, deeper: false, cite: false };
+    try {
+      for (const k of Object.keys(KEYS) as Chip[]) {
+        const v = localStorage.getItem(KEYS[k]);
+        on[k] = OFF_BY_DEFAULT.includes(k) ? v === '1' : v !== '0';
+      }
+    } catch { /* storage blocked: the defaults */ }
     let rate = 1;
     try { const r = Number(localStorage.getItem(RATE_KEY)); if (r >= 0.75 && r <= 1.75) rate = r; } catch { /* storage blocked */ }
     speedSel.value = String(rate);
-    const has: Record<Kind, boolean> = { say: paras.length > 0, film: videos.length > 0, hop: !!document.querySelector('[data-sh-audio]') };
+    // "Going deeper": the optional section at the end of most lessons (the time box counts it apart).
+    const deeperH = Array.from(prose.querySelectorAll<HTMLElement>('h2')).find((h) => h.id === 'going-deeper' || /^going deeper$/i.test((h.textContent || '').trim()));
+    const deeperEnd = deeperH ? Array.from(prose.querySelectorAll<HTMLElement>('h2')).find((h) => follows(deeperH, h)) : undefined;
+    const inDeeper = (el: HTMLElement) => !!deeperH && follows(deeperH, el) && (!deeperEnd || follows(el, deeperEnd));
+    const has: Record<Chip, boolean> = {
+      say: paras.length > 0, film: videos.length > 0, hop: !!document.querySelector('[data-sh-audio]'), theater: videos.length > 0,
+      deeper: !!deeperH, cite: paras.some((el) => el.dataset.sayQuiet),
+    };
 
     // ---- the playlist ---------------------------------------------------------------------------------
-    interface Item { kind: Kind; el: HTMLElement; sec: number; url?: string; video?: HTMLVideoElement; label: string; section: string }
+    interface Item {
+      kind: Kind; el: HTMLElement; sec: number; url?: string; video?: HTMLVideoElement; label: string; section: string;
+      /** In "Going deeper". */
+      extra?: boolean;
+      /** The paragraph without its citations: its clip and length, or nothing left to say. */
+      quiet?: { url?: string; sec: number; none?: boolean };
+    }
     let items: Item[] = [];
     let idx = -1;
     const explainerOf = (v: HTMLVideoElement) => v.closest<HTMLElement>('#explainer');
@@ -171,17 +202,28 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     };
     const build = () => {
       const out: Item[] = [];
-      for (const el of paras) if (visible(el)) out.push({ kind: 'say', el, url: `/listen/${slug}/${el.dataset.say}.mp3`, sec: words(el.textContent || '') / WPM * 60 + 0.35, label: '', section: '' });
+      for (const el of paras) {
+        if (!visible(el)) continue;
+        const q = el.dataset.sayQuiet;
+        const quiet = !q ? undefined
+          : q === 'none' ? { none: true, sec: 0 }
+          : { url: clips.has(q) ? `/listen/${slug}/${q}.mp3` : undefined, sec: words(withoutCitations(el.textContent || '')) / WPM * 60 + 0.35 };
+        out.push({ kind: 'say', el, url: `/listen/${slug}/${el.dataset.say}.mp3`, sec: words(el.textContent || '') / WPM * 60 + 0.35, label: '', section: '', quiet });
+      }
       for (const el of new Set(cardsNow())) if (visible(el)) out.push({ kind: 'hop', el, url: el.dataset.shAudio, sec: Number(el.dataset.shSec) || words(el.textContent || '') / WPM * 60, label: el.querySelector('.sh-title')?.textContent?.trim() || 'Side Hop', section: '' });
       for (const v of videos) if (filmShown(v)) out.push({ kind: 'film', el: anchorOf(v), video: v, sec: Number(v.dataset.listenFilmSec) || v.duration || 0, label: v.dataset.listenFilm || 'Film', section: '' });
       out.sort((a, b) => (a.el === b.el ? 0 : follows(a.el, b.el) ? -1 : 1));
-      for (const it of out) it.section = it.kind === 'say' ? sectionOf(it.el) : '';
+      for (const it of out) { it.section = it.kind === 'say' ? sectionOf(it.el) : ''; it.extra = inDeeper(it.el); }
       const keep = idx >= 0 ? items[idx] : undefined;
       items = out;
       idx = keep ? items.indexOf(keep) : -1;
     };
-    const included = (it?: Item) => !!it && on[it.kind];
-    const seconds = (it: Item) => (it.kind === 'film' ? it.sec : it.sec / rate);
+    // Citations off: a paragraph plays its citation-free clip when there is one (else the full clip), and a
+    // paragraph that is nothing but citations is skipped.
+    const plain = (it: Item) => it.kind === 'say' && !on.cite && !!it.quiet;
+    const included = (it?: Item) => !!it && on[it.kind] && (!it.extra || on.deeper) && !(plain(it) && it.quiet!.none);
+    const urlOf = (it: Item) => (plain(it) && it.quiet!.url) || it.url;
+    const seconds = (it: Item) => (it.kind === 'film' ? it.sec : (plain(it) && it.quiet!.url ? it.quiet!.sec : it.sec) / rate);
 
     // ---- time left and the strip ------------------------------------------------------------------------
     const audio = new Audio();
@@ -331,12 +373,12 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       const it = items[i], g = gen;
       showItem();
       const upcoming = items[nextIncluded(i + 1)];
-      if (upcoming?.url) prefetch.src = upcoming.url;
+      if (upcoming?.url) prefetch.src = urlOf(upcoming)!;
       if (it.kind === 'film') { if (theaterOpen() && inStage!.video !== it.video) shrink(true); playFilm(it, g); return; }
       if (theaterOpen()) shrink();
       mark(it.el);
       setPlaying(true);
-      audio.src = it.url!;
+      audio.src = urlOf(it)!;
       audio.playbackRate = rate;
       audio.onended = () => { if (g === gen) playAt(i + 1); };
       audio.onerror = () => { if (g === gen) playAt(i + 1); };   // a missing clip is skipped
@@ -416,7 +458,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     const drawChips = () => {
       for (const c of chips) {
         const k = c.dataset.lpChip as Chip;
-        c.hidden = k === 'theater' ? !has.film : !has[k];
+        c.hidden = !has[k];
         c.setAttribute('aria-pressed', String(on[k]));
       }
       chipOf('theater').disabled = !on.film;
@@ -424,7 +466,7 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
     chips.forEach((c) => c.addEventListener('click', () => {
       const k = c.dataset.lpChip as Chip;
       // Something must stay on: the last of narration, films and Side Hops cannot be switched off.
-      if (k !== 'theater' && on[k] && (['say', 'film', 'hop'] as Kind[]).filter((x) => has[x] && on[x]).length === 1) { announce('Something has to stay on.'); return; }
+      if ((['say', 'film', 'hop'] as Chip[]).includes(k) && on[k] && (['say', 'film', 'hop'] as Kind[]).filter((x) => has[x] && on[x]).length === 1) { announce('Something has to stay on.'); return; }
       on[k] = !on[k];
       try { localStorage.setItem(KEYS[k], on[k] ? '1' : '0'); } catch { /* storage blocked: this visit only */ }
       if (k === 'theater') { if (!on.theater && theaterOpen()) shrink(); else if (on.theater && items[idx]?.kind === 'film' && playing) grow(items[idx].video!); }
