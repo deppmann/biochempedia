@@ -13,7 +13,13 @@
    calendar day has moved on since the build, the script fetches that day's five (one small file each,
    /hop-of-the-day/<i>.json) and swaps them in. "Listen" plays here, on this page, and pauses on a second
    press. No third-party script, nothing stored, nothing sent: only static files are fetched.
-   Styled like the lesson page's Side Hop cards (LessonStories.astro): the same warm tint, mono kicker and AI pill. */
+   Styled like the lesson page's Side Hop cards (LessonStories.astro): the same warm tint, mono kicker and AI pill.
+
+   COMPACT UNTIL ASKED (2026-12-04, Chris: "keep the homepage clean"). With scripts the card starts as a
+   strip: a small square picture, the title, the picture's caption as a one-line take-home, Listen, and
+   "Read the whole hop". That button opens the full card in place (big picture, caption, the whole text).
+   Once open it stays open as the reader flips, since they chose to read; "Show less" folds it back. It
+   never grows on its own. Without scripts the full card shows, as before. */
 import Hex from '../Hex.astro';
 import { dayHops, dayNumber, CAROUSEL_SIZE } from './side-hop-day';
 
@@ -56,8 +62,10 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
         <div class="shc-words">
           <p class="shc-card-kicker" data-shc-kind>{h.kind}</p>
           <h3 class="shc-title" data-shc-title>{h.title}</h3>
-          <p class="shc-text" data-shc-text>{h.text}</p>
+          <p class="shc-teaser"><span data-shc-teaser>{h.image.caption}</span> <span class="shc-ai">AI-generated illustration</span></p>
+          <p class="shc-text" id="shc-text" data-shc-text>{h.text}</p>
           <p class="shc-do">
+            <button type="button" class="shc-more" data-shc-more aria-expanded="false" aria-controls="shc-text" hidden>Read the whole hop</button>
             <a class="shc-listen" data-shc-listen href={h.audio.src} aria-label={`Listen to this Side Hop: ${h.title}`}>
               <svg class="shc-play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor" /></svg>
               <svg class="shc-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor" /></svg>
@@ -137,6 +145,7 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
       q('title').textContent = h.title;
       q('text').textContent = h.text;
       q('cap').textContent = h.image.caption;
+      q('teaser').textContent = h.image.caption;
       const img = q<HTMLImageElement>('img');
       img.src = h.image.src; img.width = h.image.width; img.height = h.image.height; img.alt = h.image.alt;
       listen.href = h.audio.src;
@@ -246,6 +255,21 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
     });
     card.addEventListener('pointercancel', () => { tracking = false; });
 
+    // ---- compact until asked: "Read the whole hop" opens the card in place; it stays open while flipping ----
+    const more = q<HTMLButtonElement>('more');
+    const setOpen = (on: boolean) => {
+      root.toggleAttribute('data-open', on);
+      more.setAttribute('aria-expanded', String(on));
+      more.textContent = on ? 'Show less' : 'Read the whole hop';
+    };
+    more.addEventListener('click', () => {
+      const opening = !root.hasAttribute('data-open');
+      setOpen(opening);
+      if (!opening && root.getBoundingClientRect().top < 0) root.scrollIntoView({ block: 'start', behavior: reduce.matches ? 'auto' : 'smooth' });
+    });
+    more.hidden = false;
+    root.setAttribute('data-js', '');
+
     // The controls only work with scripts, so only now do they appear.
     q('ctl').hidden = false;
     dots.hidden = false;
@@ -321,7 +345,25 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
   .shc-lesson { font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-accent); }
   .shc-course { font-weight: 400; color: var(--ddp-color-muted); }
 
-  .shc-dots { display: flex; justify-content: center; flex-wrap: wrap; margin-top: 0.4rem; }
+  /* Compact until asked (scripts only; without them the full card shows). */
+  .shc-teaser { display: none; }
+  .shc[data-js]:not([data-open]) .shc-stage { margin-top: 0.6rem; }
+  .shc[data-js]:not([data-open]) .shc-card { grid-template-columns: 112px minmax(0, 1fr); gap: 0.4rem 1.1rem; align-items: start; }
+  .shc[data-js]:not([data-open]) .shc-fig img { aspect-ratio: 1; }
+  .shc[data-js]:not([data-open]) .shc-fig figcaption, .shc[data-js]:not([data-open]) .shc-text { display: none; }
+  .shc[data-js]:not([data-open]) .shc-title { font-size: var(--ddp-text-lg, 1.15rem); margin-bottom: 0.25rem; }
+  .shc[data-js]:not([data-open]) .shc-teaser { display: block; margin: 0; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink-soft); max-width: 70ch; }
+  .shc[data-js]:not([data-open]) .shc-do { margin-top: 0.55rem; }
+  .shc-more {
+    display: inline-flex; align-items: center; min-height: 44px; padding: 0 1rem; border-radius: 999px;
+    border: 1px solid var(--ddp-color-accent); background: var(--ddp-color-surface); color: var(--ddp-color-accent);
+    font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; cursor: pointer;
+  }
+  .shc-more[hidden] { display: none; }
+  .shc-more:hover { background: color-mix(in srgb, var(--ddp-color-accent) 10%, var(--ddp-color-surface)); }
+  .shc-more:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 3px; }
+
+  .shc-dots { display: flex; justify-content: center; flex-wrap: wrap; margin-top: 0.15rem; margin-bottom: -0.5rem; }
   /* A 44px target with a small dot drawn inside it. */
   .shc-dots :global(.shc-dot) { position: relative; width: 28px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
   .shc-dots :global(.shc-dot)::before { content: ''; position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--ddp-color-line); border: 1px solid var(--ddp-color-muted); transition: transform 0.2s ease, background 0.2s ease; }
@@ -340,5 +382,7 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
     .shc-ctl { width: 100%; justify-content: space-between; }
     .shc-surprise { flex: 1; }
     .shc-bubble { left: 50px; }
+    .shc[data-js]:not([data-open]) .shc-card { grid-template-columns: 76px minmax(0, 1fr); gap: 0.3rem 0.8rem; }
+    .shc[data-js]:not([data-open]) .shc-teaser { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   }
 </style>
