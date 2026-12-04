@@ -127,7 +127,8 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
         audio.addEventListener('pause', () => setPlaying(false));
         audio.addEventListener('play', () => { setPlaying(true); say(bubbleFor(slots[cur].hop, 'listen')); hop(); });
       }
-      if (audio.paused) audio.play().catch(() => { location.href = listen.href; }); else audio.pause();
+      const a = audio;
+      if (a.paused) a.play().catch((err: Error) => { if (a === audio && err?.name !== 'AbortError') location.href = a.src; }); else a.pause();
     });
 
     // ---- drawing a card ----
@@ -161,13 +162,17 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
         dots.append(b);
       });
     }
+    /** The dots are rebuilt on every change, so a reader on a dot keeps their place. */
+    const refocusDot = () => dots.querySelector<HTMLElement>('[aria-current]')?.focus();
 
     function show(k: number, how: 'prev' | 'next' | 'flip', why: 'card' | 'surprise' = 'card') {
       const done = () => {
         const s = slots[cur];
+        const onDot = dots.contains(document.activeElement);
         fill(s.hop, cur + 1, slots.length);
         drawDots();
         q('live').textContent = `Side Hop ${cur + 1} of ${slots.length}: ${s.hop.title}`;
+        if (onDot) refocusDot();
         say(bubbleFor(s.hop, why));
         hop();
       };
@@ -252,7 +257,7 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
     if (total > 0 && day !== Number(root.dataset.shcDay)) {
       const size = slots.length;
       Promise.all(Array.from({ length: size }, (_, k) => fetch(`/hop-of-the-day/${(day + k) % total}.json`).then((r) => (r.ok ? (r.json() as Promise<DayHop>) : null)))).then((hs) => {
-        if (hs.some((x) => !x)) return;
+        if (hs.some((x) => !x) || cur !== 0 || slots.some((x) => x.surprise)) return;   // the reader has already moved on: keep their place
         stop();
         slots = (hs as DayHop[]).map((hop) => ({ hop, surprise: false }));
         cur = 0;
@@ -297,7 +302,7 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
   .shc-surprise { background: var(--color-navy, #1B2A4A); border-color: var(--color-navy, #1B2A4A); color: #fff; }
   .shc-surprise:hover { color: #fff; border-color: var(--color-navy, #1B2A4A); filter: brightness(1.2); }
 
-  .shc-stage { margin-top: 0.8rem; padding: 4px; overflow: hidden; touch-action: pan-y; }
+  .shc-stage { margin-top: 0.8rem; padding: 4px; overflow: hidden; touch-action: pan-y pinch-zoom; }
   .shc-card { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1rem 1.5rem; }
   .shc-fig { margin: 0; }
   .shc-fig img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: calc(var(--ddp-radius) * 0.75); background: var(--ddp-color-line); }
