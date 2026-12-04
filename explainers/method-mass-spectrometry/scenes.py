@@ -1,224 +1,236 @@
-"""Mass spectrometry, from the sample inlet to a sequence read from mass gaps.
+"""Mass spectrometry from the sample tube to a sequence and a detection limit.
 
-Colour map (as in the patch-clamp film): BLUE apparatus, GREY neutral material
-and context, PURPLE electric field, YELLOW measured signal, GREEN agreement,
-RED interference, TEAL and ORANGE contrasting sample identities, GOLD the
-highlighted target. Peptide colours identify bead tokens, never structure.
+Colour map from the reference: blue apparatus, grey neutral material, purple
+electric field and collision gas, yellow measured signal, teal and amber
+contrasting ions, gold the target. Beads are schematic tokens.
 """
-from bp_parts import *  # noqa: F403
+from bp_parts import *
+from bp_style import EndCard
+
 
 PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
+AMBER = "#F29E4C"
 CABINET = "#233C54"
 SCREEN = "#172A3C"
 WINDOW = "#1E3045"
 METAL = "#56768E"
-QUESTION = "Same peak — how to tell them apart?"
-QUESTION_STYLE = dict(y=2.85, size=42)
-SHARED = (68, 0.80, YELLOW)
-ION_DATA = ((40, 2, .79, TEAL), (68, 1, .63, GOLD))
-RESIDUES = (("Lys", 128.09496, GOLD), ("Gly", 57.02146, TEAL),
-            ("Ser", 87.03203, PURPLE), ("Ala", 71.03711, ORANGE))
+SLATE = "#8B93A1"
+
+QUESTION = "Same peak – how to tell them apart?"
+QUESTION_STYLE = dict(y=2.94, size=42)
+SHARED_MZ = 68
+SHARED_COUNT = 8
+# Mass, charge, schematic ion count, and colour.
+ION_DATA = ((40, 2, 6, TEAL), (68, 1, 3, GOLD))
+# Monoisotopic residue masses (Da), from the reference's y-ion calculation.
+# Ordered from the peptide's C-terminus. Singly charged y ions add H₂O + H⁺.
+RESIDUES = (("Lys", 128.09496, GOLD), ("Ala", 71.03711, AMBER), ("Gly", 57.02146, TEAL))
+Y_ION_OFFSET = 19.01784
 
 
 def xy(x, y):
     return np.array([x, y, 0.0])
 
 
-def label(text, x, y, size=34, color=TEXT):
+def label(text, x, y, size=32, color=TEXT):
     return T(text, size, color).move_to(xy(x, y))
 
 
-def panel(x, y, w, h, fill=CABINET, edge=METAL, radius=.24, stroke=2.5):
+def panel(x, y, w, h, fill=CABINET, edge=METAL, radius=.22, stroke=2.5):
     return RoundedRectangle(width=w, height=h, corner_radius=radius,
-                            stroke_color=edge, stroke_width=stroke, fill_color=fill,
-                            fill_opacity=1).move_to(xy(x, y))
+                            stroke_color=edge, stroke_width=stroke,
+                            fill_color=fill, fill_opacity=1).move_to(xy(x, y))
 
 
-def arrow(a, b, color=BLUE):
-    return Arrow(xy(*a), xy(*b), buff=0, color=color, stroke_width=4,
-                 tip_length=.16, max_tip_length_to_length_ratio=.45)
+def bead(x, y, radius=.2, color=GOLD):
+    body = Circle(radius=radius, color=color, stroke_width=2, fill_opacity=.86)
+    glint = Dot(xy(-.29 * radius, .30 * radius), radius=.21 * radius,
+                color=TEXT).set_opacity(.64)
+    return VGroup(body, glint).move_to(xy(x, y))
 
 
-def sphere(x, y, r=.19, color=GOLD, ring=False):
-    disk = Circle(radius=r, stroke_color=color, stroke_width=2.5,
-                  fill_color=color, fill_opacity=.85)
-    glint = Dot(point=xy(-.24 * r, .27 * r), radius=.22 * r, color=TEXT).set_opacity(.6)
-    bead = VGroup(disk, glint)
-    if ring:
-        bead.add(Circle(radius=r + .09, stroke_color=TEXT, stroke_width=3))
-    return bead.move_to(xy(x, y))
+def ion(kind, x, y, radius=.40, charge=1):
+    color = {"hex": TEAL, "diamond": AMBER, "light": TEAL, "heavy": GOLD}[kind]
+    if kind == "hex":
+        body = RegularPolygon(6, radius=radius, color=color, fill_opacity=.88)
+    elif kind == "diamond":
+        body = Square(side_length=radius * 1.53, color=color, fill_opacity=.88).rotate(PI / 4)
+    else:
+        body = Circle(radius, color=color, fill_opacity=.88)
+    marks = VGroup()
+    for px in np.linspace(-.22, .22, 2) * radius if charge == 2 else [0]:
+        center = xy(px, 0)
+        half = radius * (.17 if charge == 2 else .32)
+        marks.add(Line(center + LEFT * half, center + RIGHT * half, color=BG, stroke_width=3.5),
+                  Line(center + DOWN * half, center + UP * half, color=BG, stroke_width=3.5))
+    return VGroup(body, marks).move_to(xy(x, y))
 
 
 def tube(x, y, w, h, liquid=.55):
     shell = panel(x, y, w, h, WINDOW, BLUE, min(.25, w / 3))
     level = Rectangle(width=w - .14, height=h * liquid, stroke_width=0,
-                      fill_color=BLUE, fill_opacity=.23)
+                      fill_color=BLUE, fill_opacity=.26)
     level.move_to(xy(x, y - h / 2 + .075 + level.height / 2))
-    rim = Line(xy(x - w * .39, y + h / 2 - .16), xy(x + w * .39, y + h / 2 - .16),
+    rim = Line(xy(x - w * .4, y + h / 2 - .16), xy(x + w * .4, y + h / 2 - .16),
                color=BLUE, stroke_width=3)
     return VGroup(shell, level, rim)
 
 
 def bench():
-    """One bench, with the inlet, field chamber and detector fixed in frame."""
-    chassis = panel(0, -.12, 12.96, 4.92)
-    inlet = panel(-5.47, .05, 1.40, 3.85, WINDOW, radius=.16, stroke=0)
-    chamber = panel(-2.63, .05, 3.90, 3.85, WINDOW, radius=.16, stroke=0)
-    detector = panel(3.18, -.03, 6.06, 4.07, SCREEN, radius=.18)
-    base = Line(xy(-6.15, -2.27), xy(6.15, -2.27), color=METAL, stroke_width=3)
-    return VGroup(chassis, inlet, chamber, detector, base)
+    """The same inlet, analyser chamber and detector at fixed coordinates."""
+    cabinet = panel(0, -.10, 12.96, 5.12)
+    inlet = panel(-5.46, .03, 1.43, 4.05, WINDOW, radius=.16, stroke=0)
+    chamber = panel(-2.64, .03, 3.92, 4.05, WINDOW, radius=.16, stroke=0)
+    detector = panel(3.16, .01, 6.12, 4.18, SCREEN, radius=.18)
+    rail = Line(xy(-6.15, -2.36), xy(6.15, -2.36), color=METAL, stroke_width=3)
+    return VGroup(cabinet, inlet, chamber, detector, rail)
 
 
 def stages():
-    """Ion gate, collision opening and second analyzer in the same chamber."""
-    rails = []
-    for x, w, color in [(-4.34, .94, BLUE), (-3.08, 1.06, PURPLE), (-1.68, .84, BLUE)]:
-        # Open-sided rails leave the flight path and fragment fan free.
-        for y, flip in [(1.26, -1), (-1.29, 1)]:
-            rails.append(VMobject(stroke_color=color, stroke_width=4).set_points_as_corners([
-                xy(x, y + flip * .22), xy(x, y), xy(x + w, y), xy(x + w, y + flip * .22)]))
-    return VGroup(*rails)
+    rails = VGroup()
+    for x, w, color in [(-4.34, .94, BLUE), (-3.12, 1.08, PURPLE), (-1.72, .91, BLUE)]:
+        for y, flip in [(1.45, -1), (-1.45, 1)]:
+            rail = VMobject(stroke_color=color, stroke_width=5)
+            rail.set_points_as_corners([xy(x, y + flip * .24), xy(x, y),
+                                       xy(x + w, y), xy(x + w, y + flip * .24)])
+            rails.add(rail)
+    return rails
 
 
 def lc_column():
-    return tube(-5.47, .05, .72, 3.02, .82)
+    return tube(-5.46, .16, .75, 3.20, .82)
 
 
-def spectrum(xr=(0, 100), axis="Mass / charge"):
-    plot = Plot(box=(.57, 5.89, -1.35, 1.57), xr=xr, yr=(0, 1),
-                xlabel=axis, color=GREY, label_size=28)
-    plot.xlabel.shift(DOWN * .08)
-    return plot
+def scope():
+    return scope_tag("Schematic", size=28, color=TEXT)
 
 
-def peaks(plot, values, width=7):
-    """Sticks use (m/z, relative height, color); intensities here are schematic."""
-    return VGroup(*(Line(plot.pt(mz, 0), plot.pt(mz, h), stroke_color=c,
-                         stroke_width=width) for mz, h, c in values))
+def spectrum(xr=(0, 100), yr=(0, 10), box=(.58, 5.87, -1.51, 1.56), xticks=()):
+    return Plot(box=box, xr=xr, yr=yr, xticks=xticks, color=GREY)
 
 
-def threshold(plot):
-    return DashedLine(plot.pt(plot.xr[0] + 2, .45), plot.pt(plot.xr[1], .45),
-                      dash_length=.13, dashed_ratio=.55, stroke_color=TEXT, stroke_width=2.5)
+def ion_source_label():
+    return label("Ion source", -5.46, 2.92, 37, BLUE)
 
 
-def scope(text="Schematic"):
-    return scope_tag(text, size=28, color=TEXT).move_to(xy(4.67, -3.24))
+def detector_axis_labels():
+    return VGroup(label("Mass-to-charge", 3.25, -1.80, 29),
+                  label("Ion count", 1.74, 1.75, 28))
 
 
-def drifting_cloud(n, box, colors, seed, radii=(.12, .22)):
+def detector_focus():
+    world = bench()
+    world[1].set_opacity(0)
+    world[2].set_opacity(0)
+    world[3].stretch_to_fit_width(12.05).stretch_to_fit_height(4.82).move_to(xy(0, .03))
+    return world
+
+
+def sticks(plot, data, width=14):
+    """Draw count sticks at the supplied mass-to-charge values."""
+    return VGroup(*(Line(plot.pt(mz, 0), plot.pt(mz, height),
+                         stroke_color=color, stroke_width=width)
+                    for mz, height, color in data))
+
+
+def draw_sticks(bars, lag=.28):
+    return LaggedStart(*(Create(bar) for bar in bars), lag_ratio=lag)
+
+
+def cloud(n, x, y, w, h, colors, seed, radii=(.12, .24)):
     rng = np.random.default_rng(seed)
-    x, y, half_w, half_h = box
-    cloud = VGroup()
+    group = VGroup()
     for i in range(n):
-        phase = rng.uniform(0, TAU)
-        px = x + rng.uniform(-half_w + .22, half_w - .22)
-        py = y + rng.uniform(-half_h + .22, half_h - .22)
-        bead = sphere(px, py, rng.uniform(*radii), colors[i % len(colors)])
-        # Alternate clocks keep the drift legible without moving the apparatus.
-        bob(bead, amp=.18 + .04 * (i % 3), speed=.8 + .18 * (i % 4), seed=phase)
-        cloud.add(bead)
-    return cloud
+        dot = bead(x + rng.uniform(-w, w), y + rng.uniform(-h, h),
+                   rng.uniform(*radii), colors[i % len(colors)])
+        bob(dot, amp=.14 + .04 * (i % 3), speed=1.0 + .18 * (i % 4), seed=i)
+        group.add(dot)
+    return group
 
 
-def flight(color=GOLD, count=5, start=-5.40, stop=-.94, y=.03, speed=1.2):
-    """Keep the moving sample in the flight path while the labels settle."""
-    beam = VGroup()
-    for i in range(count):
-        obj = sphere(0, 0, .15 + .035 * (i % 3), color)
-        offset = .38 + i / count * (stop - start)
-        obj.clock = 0.0
-
-        def travel(mob, dt, offset=offset, i=i):
-            mob.clock += dt
-            d = (offset + mob.clock * speed) % (stop - start)
-            mob.move_to(xy(start + d, y + .14 * np.sin(mob.clock * 2 + i)))
-            # Fade through the launch and arrival apertures.
-            mob.set_opacity(min(1, 2.5 * d, 2.5 * (stop - start - d)))
-
-        obj.add_updater(travel, call_updater=True)
-        beam.add(obj)
-    return beam
+def inlet_bead():
+    return bead(-5.04, .08, .24, GOLD)
 
 
-def charged(kind, x, y, charge=1, r=.37):
-    color = {"hex": TEAL, "diamond": ORANGE, "light": TEAL, "heavy": GOLD}[kind]
-    if kind == "hex":
-        shape = RegularPolygon(n=6, radius=r, color=color, fill_opacity=.85)
-    elif kind == "diamond":
-        shape = Square(side_length=r * 1.74, color=color, fill_opacity=.85).rotate(PI / 4)
-    else:
-        shape = sphere(0, 0, r, color)
-    # The marks sit on the filled middle, away from the outline.
-    sign = T("+" * charge, 29, BG, weight=BOLD).move_to(shape)
-    return VGroup(shape, sign).move_to(xy(x, y))
+def bead_chain(colors, radius=.19):
+    return VGroup(*(bead(0, 0, radius, color) for color in colors)).arrange(RIGHT, buff=.045)
+
+
+def limit_world():
+    plot = spectrum()
+    return plot, plot.hline(4.6, color=TEXT)
+
+
+def shared_pair():
+    return VGroup(ion("hex", 3.50, 1.13), ion("diamond", 4.85, 1.13))
+
+
+def shared_peak(plot, count=SHARED_COUNT, width=22):
+    return sticks(plot, [(SHARED_MZ, count, YELLOW)], width)[0]
+
+
+def peak_bracket(plot):
+    x = plot.pt(SHARED_MZ, 0)[0]
+    return VMobject(stroke_color=YELLOW, stroke_width=2.5).set_points_as_corners(
+        [xy(x - .21, .74), xy(x - .42, .74), xy(x - .42, -1.30), xy(x - .21, -1.30)])
 
 
 def predict_world():
-    p = spectrum()
-    traces = peaks(p, [SHARED], 23)
-    pair = VGroup(charged("hex", 3.73, 1.12), charged("diamond", 4.63, 1.12))
-    mass = label("Same mass and charge", -2.88, -3.07, 30)
-    return p, traces, pair, mass
-
-
-def bead_chain(colors, r=.20, gap=.08):
-    return VGroup(*(sphere(0, 0, r, c) for c in colors)).arrange(RIGHT, buff=gap)
-
-
-def grow_peaks(scene, plot, values, seconds=1.2, width=7):
-    bars = peaks(plot, values, width)
-    scene.play(LaggedStart(*(Create(b) for b in bars), lag_ratio=.24),
-               run_time=seconds)
-    return bars
+    plot = spectrum()
+    return VGroup(bench(), plot, shared_peak(plot), shared_pair(), scope(), detector_axis_labels())
 
 
 class S01Hook(SpokenScene):
     def construct(self):
-        sample = tube(-2.30, -.10, 4.24, 5.06, .78)
-        cloud = drifting_cloud(29, (-2.30, -.53, 1.85, 1.69), [TEAL, BLUE, GREY, PURPLE, ORANGE], 8)
-        target = sphere(-2.10, .55, .40)
-        bob(target, .19, 1.9)
-        pulse(target[0], 4, 2.5, 2.6)
-        question = label("?", -2.10, 2.95, 71, GOLD)
-        self.add(sample, cloud, target, scope())
+        sample = tube(-2.57, -.08, 4.90, 5.25, .73)
+        extract = cloud(31, -2.57, -.44, 1.94, 1.42,
+                        [TEAL, BLUE, GREY, PURPLE, AMBER], 8)
+        target = bead(-2.57, .44, .47).set_z_index(1)
+        bob(target, .19, 1.7)
+        pulse(target[0], 4, 2.2, 2.4)
+        question = label("?", -2.57, 3.12, 67, GOLD)
+        self.add(sample, extract, target, scope())
+        self.at("holds thousands", lead=.52)
+        self.play(FadeIn(question), run_time=.45)
+        self.at("Which one")
+        self.play(question.animate.scale(1.11), rate_func=there_and_back, run_time=1.7)
 
-        self.at("so how do")
-        self.play(FadeIn(question), run_time=.4)
-        self.at("an enzyme assay")
-        level = ValueTracker(.08)
-        activity = dial(level, xy(3.38, -.20), radius=1.36, color=GREEN,
-                        label="Activity", fmt="{:.0f}%", size=34)
-        activity[3].clear_updaters().set_opacity(0)
-        self.play(FadeIn(activity), run_time=.38)
-        self.play(level.animate.set_value(.65), rate_func=linear, run_time=1.68)
+        self.at("An enzyme assay", lead=.45)
+        activity_value = ValueTracker(.08)
+        activity = dial(activity_value, xy(3.25, -.12), radius=1.44,
+                        label="Activity", color=GREEN)
+        # This qualitative assay has no numerical reading.
+        activity.remove(activity[3])
+        self.play(FadeIn(activity), run_time=.48)
+        self.play(activity_value.animate.set_value(.81), rate_func=linear, run_time=2.35)
 
-        self.at("a gel sorts")
-        self.play(FadeOut(activity), run_time=.3)
-        gel = panel(3.39, -.22, 2.64, 4.34, WINDOW, BLUE)
-        bands = VGroup(*(RoundedRectangle(width=w, height=.16, corner_radius=.05,
-                        stroke_width=0, fill_color=c, fill_opacity=1).move_to(xy(3.39, 1.12 - i * .26))
-                        for i, (w, c) in enumerate([(1.17, BLUE), (1.90, PURPLE), (1.49, GOLD), (.94, TEAL)])))
-        self.play(FadeIn(gel), FadeIn(bands), run_time=.4)
-        self.play(*(b.animate.move_to(xy(3.39, y)) for b, y in zip(bands, [1.1, .42, -.52, -1.47])),
-                  run_time=1.7)
+        self.at("A gel sorts", lead=.45)
+        gel = panel(3.30, -.16, 2.72, 4.67, WINDOW, BLUE)
+        bands = VGroup(*(RoundedRectangle(width=w, height=.18, corner_radius=.055,
+                        stroke_width=0, fill_color=c, fill_opacity=1).move_to(xy(3.30, y))
+                        for w, y, c in [(1.82, 1.57, PURPLE), (1.35, 1.22, BLUE),
+                                        (1.55, .87, GOLD), (1.07, .52, TEAL)]))
+        self.play(FadeOut(activity), FadeIn(gel), FadeIn(bands), run_time=.42)
+        self.play(*(b.animate.move_to(xy(3.30, y)) for b, y in zip(bands, [.98, .25, -.56, -1.74])),
+                  run_time=1.92, rate_func=linear)
         self.at("Neither names")
-        gel_question = label("?", 5.39, -.52, 66, GOLD)
-        self.play(swap(question, gel_question, run_time=.58))
-        pulse(bands[2], 2.5, 1.3, 2.8).set_stroke(GOLD, opacity=.9)
+        gel_question = label("?", 5.41, -.56, 62, GOLD)
+        self.play(swap(question, gel_question, run_time=.56))
+        pulse(bands[2], 2, 1.1, 2.7).set_stroke(GOLD)
 
-        self.at("Mass spectrometry")
-        cloud.clear_updaters(recursive=True)
+        self.at("Mass spectrometry", lead=.5)
+        extract.clear_updaters(recursive=True)
         target.clear_updaters(recursive=True)
+        bands.clear_updaters(recursive=True)
         instrument = bench()
-        target.set_z_index(1)
-        self.play(FadeOut(gel_question), run_time=.22)
-        self.play(FadeOut(cloud), FadeOut(bands), FadeOut(sample),
-                  FadeIn(instrument), gel.animate.stretch_to_fit_width(1.24).move_to(xy(-5.47, .05)),
-                  target.animate.move_to(xy(-5.47, .55)).scale(.63), run_time=1.15)
+        self.play(FadeOut(gel_question), run_time=.23)
+        self.play(FadeOut(extract), FadeOut(sample),
+                  FadeOut(bands), FadeIn(instrument),
+                  gel.animate.become(instrument[1].copy()),
+                  target.animate.move_to(xy(-5.46, .36)).scale(.52), run_time=1.18)
         self.remove(gel)
-        self.play(target.animate.move_to(xy(-4.99, .05)), run_time=1.2)
+        self.bring_to_front(target)
+        self.play(target.animate.move_to(inlet_bead()), run_time=1.15)
         self.finish()
 
 
@@ -228,522 +240,686 @@ class S02Title(TitleCard):
 
     def construct(self):
         instrument = bench()
-        moving = flight(start=-5.55, stop=-4.47, count=1)
-        title = label(self.TITLE, 0, 2.91, 49)
-        lesson = label(self.LESSON, 0, -3.13, 32, BLUE)
-        base = instrument.copy().set_opacity(.44)
-        self.add(base, moving)
-        self.play(FadeIn(title), FadeIn(lesson), run_time=.36)
-        self.wait(.81)
-        self.play(FadeOut(title), FadeOut(lesson), Transform(base, instrument), run_time=.64)
-        self.wait(max(.07, self.narration_s - self.elapsed()))
+        sample = inlet_bead()
+        title = T(self.TITLE, 51, font=TITLE_FONT).move_to(xy(0, .5))
+        lesson = label(self.LESSON, 0, -.48, 31, BLUE)
+        self.add(instrument, sample, scope())
+        self.play(instrument.animate.set_opacity(.10), sample.animate.shift(DOWN * .45),
+                  run_time=.22)
+        self.play(FadeIn(title), FadeIn(lesson), sample.animate.shift(RIGHT * .29),
+                  run_time=.43)
+        self.wait(.76)
+        self.play(FadeOut(title), FadeOut(lesson), run_time=.27)
+        self.play(Transform(instrument, bench()), sample.animate.move_to(inlet_bead()),
+                  run_time=.32)
 
 
-class S03IonizeWeigh(SpokenScene):
+class S03Source(SpokenScene):
     def construct(self):
-        p = spectrum()
-        plates = VGroup(*(Line(xy(-4.29, y), xy(-.95, y), stroke_color=PURPLE,
-                              stroke_width=8) for y in (-1.43, 1.47)))
+        sample = inlet_bead()
+        plates = VGroup(*(Line(xy(-4.33, y), xy(-.90, y), color=PURPLE, stroke_width=7)
+                         for y in (-1.4, 1.44)))
         for plate in plates:
-            pulse(plate, 8, 2, 2.4)
-        neutral = flight(GREY, 4, start=-4.28, stop=-.97, speed=1.42)
-        self.add(bench(), p, plates, neutral, scope())
-        self.at("adds a charge")
-        a = charged("light", -4.04, -.28, 2, .35)
-        b = charged("heavy", -4.04, .53, 1, .35)
-        neutral.clear_updaters(recursive=True)
-        self.play(FadeOut(neutral), run_time=.22)
-        self.play(FadeIn(a), FadeIn(b), run_time=.40)
-        ions = label("Ions", -2.66, 2.89, 36, BLUE)
-        self.at("make ions")
-        self.play(FadeIn(ions), run_time=.4)
-        field = VGroup(*(arrow((x, 1.37), (x, .95), PURPLE) for x in (-2.78, -1.79)))
-        self.at("More charge")
-        self.play(FadeIn(field), run_time=.3)
-        # Constant field: for equal transit time the transverse deflection is
-        # proportional to q/m. Show greater deflection for the lighter double ion.
-        def track(x, y, mass, charge, span):
-            return ParametricFunction(lambda t: xy(x + span*t, y - 5.5*charge/mass*t*t),
-                                      t_range=[0, 1], color=PURPLE)
-        self.play(MoveAlongPath(a, track(-4.04, -.28, 40, 2, 2.04)),
-                  run_time=1.75, rate_func=linear)
-        self.at("while more mass")
-        self.play(MoveAlongPath(b, track(-4.04, .53, 68, 1, 2.04)),
-                  run_time=2.05, rate_func=linear)
-        self.at("analyzer sorts ions")
+            pulse(plate, 7, 2, 2.8)
+        self.add(bench(), scope(), sample)
+        self.at("Electric fields")
+        neutral = VGroup(*(bead(-4.37 - i * .43, .01 + (i % 2) * .33, .17, GREY)
+                           for i in range(3)))
+        self.play(FadeIn(plates), FadeIn(neutral), FadeOut(sample), run_time=.46)
+        self.play(neutral.animate.shift(RIGHT * 1.36), run_time=1.35, rate_func=linear)
+        no_push = label("No charge, no push", -2.73, 2.91, 34)
+        self.play(FadeIn(no_push), neutral.animate.shift(RIGHT * 1.52),
+                  run_time=1.17, rate_func=linear)
+        self.at("first enters an ion source", lead=.55)
         plates.clear_updaters(recursive=True)
-        self.play(FadeOut(field), FadeOut(plates), FadeIn(stages()), run_time=.52)
-        self.at("mass divided by")
-        formula = label("mass / charge", -2.65, 2.89, 37, BLUE)
-        self.play(swap(ions, formula, run_time=.65))
-        self.play(a.animate.move_to(xy(-1.17, -.51)), b.animate.move_to(xy(-1.17, .41)), run_time=1.46)
-        self.at("Each ratio produces")
-        signal = peaks(p, [(m / q, h, c) for m, q, h, c in ION_DATA], width=28)
-        self.play(FadeOut(a), FadeOut(b), run_time=.20)
-        self.play(LaggedStart(*(Create(bar) for bar in signal), lag_ratio=.24),
-                  swap(formula, label("Schematic spectrum", 3.18, 2.89), run_time=.67),
-                  run_time=1.90, rate_func=linear)
+        nozzle = Polygon(xy(-5.93, .31), xy(-5.16, .17), xy(-5.16, -.19), xy(-5.93, -.31),
+                         color=BLUE, fill_color=METAL, fill_opacity=1)
+        source_tag = ion_source_label()
+        self.play(FadeOut(plates), FadeOut(neutral),
+                  FadeIn(nozzle, shift=RIGHT * .28),
+                  swap(no_push, source_tag, run_time=.72), run_time=.72)
+
+        self.at("Electrospray", lead=.72)
+        spray = VGroup(*(ion("heavy", -4.84, 0, .115 + .017 * (i % 3))
+                         for i in range(8)))
+        positions = [xy(-4.22 + j * .49, y) for j, y in
+                     [(0, .20), (1, -.28), (1, .57), (2, -.67),
+                      (3, .92), (4, -.90), (6, .47), (7, -.63)]]
+        self.play(LaggedStart(*(FadeIn(d, scale=.3) for d in spray), lag_ratio=.14),
+                  run_time=.50)
+        source_label = label("Electrospray", -2.16, 2.92, 38, BLUE)
+        self.play(*(d.animate.move_to(p) for d, p in zip(spray, positions)),
+                  FadeIn(source_label, run_time=.62), run_time=1.6, rate_func=linear)
+        self.at("leaving proteins and peptides", lead=.58)
+        protein = bead_chain([GOLD, TEAL, BLUE, PURPLE, AMBER], .23).move_to(xy(-3.27, .38))
+        peptide = bead_chain([GOLD, TEAL], .23).move_to(xy(-3.33, -.45))
+        self.play(FadeIn(protein, shift=RIGHT * .30), FadeIn(peptide, shift=RIGHT * .36),
+                  FadeOut(spray), run_time=.49)
+        protein_tag = label("Protein", -3.25, 1.30, 28, TEXT)
+        peptide_tag = label("Peptide", -3.25, -1.56, 28, TEXT)
+        self.play(FadeIn(protein_tag), FadeIn(peptide_tag),
+                  protein.animate.shift(RIGHT * .79 + UP * .16),
+                  peptide.animate.shift(RIGHT * .65 + DOWN * .12), run_time=1.55)
+
+        self.at("MALDI", lead=.48)
+        matrix = panel(-4.02, -1.18, 2.35, .23, METAL, BLUE, .07)
+        crystals = VGroup(*(Square(side_length=.22 + .06 * (i % 3), color=PURPLE,
+                                   fill_opacity=.78).rotate(PI / 4 + i * .32)
+                            .move_to(xy(-4.89 + .29 * i, -.98 + .07 * (i % 2)))
+                            for i in range(7)))
+        self.play(FadeOut(nozzle), FadeOut(source_label), FadeOut(protein), FadeOut(peptide),
+                  FadeOut(protein_tag), FadeOut(peptide_tag),
+                  FadeIn(matrix), FadeIn(crystals), run_time=.49)
+        maldi = label("MALDI", -3.20, 2.92, 39, BLUE)
+        self.play(FadeIn(maldi), run_time=.55)
+        self.at("laser pulse", lead=.45)
+        beam = Line(xy(-5.42, 1.30), xy(-4.30, -.85), color=PURPLE, stroke_width=11)
+        flash = Circle(radius=.43, color=PURPLE, stroke_width=8).move_to(xy(-4.30, -.85))
+        lifted = VGroup(ion("light", -4.27, -.83, .30, 2), ion("heavy", -4.81, -.83, .34))
+        self.play(ShowPassingFlash(beam, time_width=.85), ShowPassingFlash(flash),
+                  FadeIn(lifted), run_time=.62)
+        self.play(lifted[0].animate.become(ion("light", -4.53, -.48, .46, 2)),
+                  lifted[1].animate.become(ion("heavy", -4.53, .70, .51)),
+                  FadeOut(matrix), FadeOut(crystals), FadeOut(maldi), run_time=1.83)
         self.finish()
 
 
-class S04Predict(SpokenScene):
+def field_path(x, y, mass, charge, t0, t1):
+    # At fixed field and longitudinal speed, transverse deflection ∝ (q/m)t².
+    return ParametricFunction(lambda t: xy(x + 2.73 * t, y - 14.0 * charge / mass * t**2),
+                              t_range=[t0, t1, .025], color=PURPLE, stroke_width=3)
+
+
+class S04Sort(SpokenScene):
     def construct(self):
-        p, trace, pair, mass = predict_world()
-        previous = peaks(p, [(m / q, h, c) for m, q, h, c in ION_DATA], width=28)
-        previous_title = label("Schematic spectrum", 3.18, 2.89)
-        self.add(bench(), stages(), p, previous, previous_title, scope())
-        self.at("One peak is")
-        self.play(FadeOut(previous), FadeOut(previous_title), run_time=.35)
-        self.play(Create(trace[0]), run_time=2.35, rate_func=linear)
-        pulse(trace[0], 23, 5, 2.1)
-        a, b = pair
-        ends = [m.get_center().copy() for m in pair]
-        a.move_to(xy(-4, .47))
-        b.move_to(xy(-4, -.47))
-        self.at("Suppose two different")
-        self.play(FadeIn(pair), run_time=.38)
-        self.play(pair.animate.shift(RIGHT * 1.35), run_time=1.60)
-        self.at("same mass and charge")
-        self.play(FadeIn(mass), pair.animate.shift(RIGHT * 1.70), run_time=2.10)
-        self.at("Both land on")
-        self.play(FadeOut(pair, shift=RIGHT*.41), run_time=.46)
-        a.move_to(ends[0])
-        b.move_to(ends[1])
-        self.play(FadeIn(pair, shift=DOWN*.14), run_time=.66)
-        trace[0].clear_updaters().set_stroke(width=23)
-        self.at("How can a mass")
-        self.play(FadeIn(question_card(QUESTION, **QUESTION_STYLE)), run_time=.56)
+        light = ion("light", -4.53, -.48, .46, 2)
+        heavy = ion("heavy", -4.53, .70, .51)
+        self.add(bench(), light, heavy, scope(), ion_source_label())
+        self.at("molecules are ions", lead=.50)
+        ions_tag = label("Ions", -2.68, 2.92, 38, BLUE)
+        self.play(FadeIn(ions_tag), light.animate.shift(RIGHT * .61),
+                  heavy.animate.shift(RIGHT * .61), run_time=1.86, rate_func=linear)
+
+        self.at("An analyzer sorts", lead=.45)
+        analyser_tag = label("Analyser", -2.64, 2.92, 37, BLUE)
+        plates = VGroup(*(Line(xy(-4.32, y), xy(-.89, y), color=PURPLE, stroke_width=6)
+                         for y in (-1.80, 1.35)))
+        self.play(Create(plates), swap(ions_tag, analyser_tag, run_time=.56),
+                  light.animate.shift(RIGHT * .24), heavy.animate.shift(RIGHT * .24),
+                  run_time=1.55, rate_func=linear)
+        origins = [(-3.68, -.48, *ION_DATA[0][:2]), (-3.68, .70, *ION_DATA[1][:2])]
+        first = [field_path(*args, 0, .46) for args in origins]
+        second = [field_path(*args, .46, 1) for args in origins]
+        self.at("mass divided by")
+        formula = label("mass / charge", -2.65, 1.73, 32, BLUE)
+        self.play(FadeIn(formula, run_time=.56),
+                  *(Create(p) for p in first),
+                  MoveAlongPath(light, first[0]), MoveAlongPath(heavy, first[1]), run_time=3.54,
+                  rate_func=linear)
+        self.at("More charge pushes")
+        self.play(*(Create(p) for p in second),
+                  MoveAlongPath(light, second[0]), MoveAlongPath(heavy, second[1]),
+                  run_time=2.94, rate_func=linear)
+
+        self.at("A detector counts", lead=.45)
+        clock = ValueTracker(0)
+        interval, transit = .20, .52
+        flight_times = []
+        packets = VGroup()
+        ions = [light, heavy]
+        all_counts = [n for _, _, n, _ in ION_DATA]
+        for i in range(max(all_counts)):
+            for stream, (_, q, count, _) in enumerate(ION_DATA):
+                if i >= count:
+                    continue
+                start = ions[stream].get_center()
+                end = xy(.76, start[1] + (.46 if stream == 0 else .09))
+                departure = interval * len(flight_times)
+                flight_times.append(departure + transit)
+                arriving = ion("light" if stream == 0 else "heavy", *start[:2], .115, q)
+
+                def advance(mob, start=start, end=end, departure=departure):
+                    fraction = (clock.get_value() - departure) / transit
+                    mob.move_to(interpolate(start, end, np.clip(fraction, 0, 1)))
+                    opacity = min(1, fraction * 6, (1 - fraction) * 7)
+                    mob.set_opacity(max(0, opacity))
+
+                arriving.add_updater(advance, call_updater=True)
+                packets.add(arriving)
+        count_arrivals = lambda: float(np.searchsorted(flight_times, clock.get_value(), side="right"))
+        readout = Readout([("Ion count", count_arrivals, "{:02.0f}", TEXT)],
+                          at=xy(3.22, .13), size=34, widest=[sum(all_counts)])
+        detector_tag = label("Detector", 3.16, 2.92, 37, BLUE)
+        self.play(FadeIn(readout), FadeOut(formula), FadeIn(detector_tag), run_time=.30)
+        self.add(packets)
+        self.play(clock.animate.set_value(flight_times[-1] + .06),
+                  FadeOut(light), FadeOut(heavy), FadeOut(VGroup(plates, *first, *second)),
+                  run_time=2.29, rate_func=linear)
+        self.remove(packets)
+
+        self.at("tally is drawn", lead=.32)
+        plot = spectrum()
+        bars = sticks(plot, [(m / q, n, c) for m, q, n, c in ION_DATA], 16)
+        self.play(FadeOut(readout), run_time=.33)
+        self.play(Create(plot.axes), draw_sticks(bars), run_time=1.26)
+        x_label, y_label = detector_axis_labels()
+        self.at("along the bottom", lead=.38)
+        self.play(FadeIn(x_label), run_time=.44)
+        self.at("ion counts up", lead=.48)
+        self.play(FadeIn(y_label), run_time=.64)
         self.finish()
 
 
-class S05Pause(PredictPause):
+class S05Predict(SpokenScene):
+    def construct(self):
+        plot = spectrum()
+        old = sticks(plot, [(m / q, n, c) for m, q, n, c in ION_DATA], 16)
+        self.add(bench(), scope(), plot, old, detector_axis_labels())
+        self.at("A peak is")
+        bracket = peak_bracket(plot)
+        height = ValueTracker(ION_DATA[1][2])
+        bar = always_redraw(lambda: shared_peak(plot, height.get_value()))
+        self.play(FadeOut(old), FadeIn(bar), run_time=.48)
+        # Each incoming icon adds one count to the same bin.
+        for i in range(3):
+            particle = ion("heavy", -1.15, .25 - .21 * i, .17)
+            self.add(particle)
+            self.play(particle.animate.move_to(plot.pt(SHARED_MZ, height.get_value())),
+                      run_time=.73, rate_func=linear)
+            self.remove(particle)
+            self.play(height.animate.increment_value(1), run_time=.16)
+        peak_tag = label("Peak = ions of one mass-to-charge", 1.35, 2.93, 34, YELLOW)
+        self.play(Create(bracket), FadeIn(peak_tag), run_time=.64)
+
+        self.at("Suppose two different", lead=.35)
+        pair = shared_pair()
+        pair[0].move_to(xy(-3.94, .57))
+        pair[1].move_to(xy(-3.94, -.47))
+        self.play(FadeIn(pair), FadeOut(bracket), FadeOut(peak_tag), run_time=.55)
+        same_mass = label("Same mass", -2.63, 2.95, 37)
+        self.at("the same mass", lead=.55)
+        self.play(FadeIn(same_mass), pair.animate.shift(RIGHT * 1.30), run_time=1.45)
+
+        self.at("They pile into", lead=.55)
+        dest = shared_pair()
+        self.play(FadeOut(same_mass), *(m.animate.move_to(p) for m, p in zip(pair, dest)),
+                  height.animate.set_value(SHARED_COUNT), run_time=2.16)
+        self.remove(bar)
+        self.add(shared_peak(plot))
+        self.at("How could the instrument", lead=.45)
+        self.play(FadeIn(question_card(QUESTION, **QUESTION_STYLE)), run_time=.70)
+        self.finish()
+
+
+class S06Pause(PredictPause):
     QUESTION = QUESTION
     CARD = QUESTION_STYLE
     SECONDS = 4.5
 
     def backdrop(self):
-        return VGroup(bench(), stages(), *predict_world(), scope())
+        return predict_world()
 
     def construct(self):
-        self.add(self.backdrop(), question_card(self.QUESTION, **self.CARD))
-        timer = Rectangle(width=8.8, height=.22, fill_color=GOLD, fill_opacity=1,
-                          stroke_width=0).move_to(xy(-1, -3.59))
-        left = timer.get_left()
-        timer.stretch(.005, 0, about_point=left)
-        self.play(timer.animate.stretch(200, 0, about_point=left),
-                  run_time=self.SECONDS, rate_func=linear)
+        world = self.backdrop()
+        self.add(world, question_card(self.QUESTION, **self.CARD))
+        for shape in world[3]:
+            pulse(shape[0], 4, 1.4, 2.2)
+        track = Line(xy(-4.8, -3.25), xy(3.5, -3.25), color=METAL, stroke_width=12)
+        timer = track.copy().set_stroke(GOLD, 12)
+        self.add(track)
+        self.play(Create(timer), rate_func=linear, run_time=self.SECONDS)
 
 
-class S06Tandem(SpokenScene):
+class S07Tandem(SpokenScene):
     def construct(self):
-        p, shared, pair, mass = predict_world()
-        q = question_card(QUESTION, **QUESTION_STYLE)
-        apparatus = stages()
-        self.add(bench(), apparatus, p, shared, pair, mass, q, scope())
-        self.at("Break them apart")
-        self.play(FadeOut(q), FadeOut(mass), FadeOut(shared),
-                  FadeOut(pair), run_time=.45)
-        pair[0].move_to(xy(-4.03, .41))
-        pair[1].move_to(xy(-4.03, -.44))
-        self.play(FadeIn(pair, shift=LEFT*.40), run_time=.60)
-        self.play(pair.animate.shift(RIGHT*.37), run_time=1.76, rate_func=linear)
-        self.at("In tandem mass")
-        title = label("Tandem MS", 0, 2.83, 42, BLUE)
-        self.play(FadeIn(title), run_time=.5)
+        world = predict_world()
+        pair = world[3]
+        question = question_card(QUESTION, **QUESTION_STYLE)
+        self.add(*world, question)
+        self.at("Break them")
+        self.play(FadeOut(question), FadeOut(world[2]), run_time=.48)
+        self.play(pair[0].animate.move_to(xy(-5.43, .46)),
+                  pair[1].animate.move_to(xy(-5.43, -.51)), run_time=1.90)
 
-        self.at("first stage isolates")
-        others = VGroup(sphere(-4.04, -.77, .12, GREY), sphere(-4.1, .77, .12, GREY))
-        gate = Line(xy(-3.11, -.90), xy(-3.11, .89), stroke_color=PURPLE, stroke_width=5)
-        stage1 = label("Stage 1", -3.95, -3.03, 31, BLUE)
-        self.play(FadeIn(others), Create(gate), FadeIn(stage1), run_time=.45)
-        self.play(FadeOut(others), FadeOut(gate), run_time=.30)
-        self.play(pair.animate.shift(RIGHT * 1.08), run_time=.87)
-        self.at("shatters its ions")
-        flash = Circle(radius=.86, color=PURPLE, stroke_width=5).move_to(xy(-2.59, 0))
-        glow = Circle(radius=.80, color=PURPLE, fill_opacity=.35,
-                      stroke_width=4).move_to(flash)
-        collision = label("Collision cell", -2.66, -3.03, 31, PURPLE)
-        self.play(FadeIn(glow), ShowPassingFlash(flash, time_width=.74),
-                  swap(stage1, collision, run_time=.85), run_time=.85)
-        data = [(13, .51, TEAL), (25, .79, TEAL), (35, .61, TEAL), (47, .68, ORANGE), (62, .82, ORANGE)]
-        fragments = VGroup(*(Triangle(color=c, fill_opacity=.92).rotate(i*.9).scale(.26 + .015*i)
-                             .move_to(xy(-2.60, .28 if c == TEAL else -.40))
-                             for i, (_, _, c) in enumerate(data)))
-        self.play(FadeOut(pair), run_time=.23)
-        self.play(FadeIn(fragments), run_time=.34)
-        self.at("Different molecules usually")
-        exits = [xy(x, y) for x, y in [(-2.22, .62), (-1.72, .16), (-1.12, .59),
-                                      (-1.66, -.35), (-.99, -.64)]]
-        paths = VGroup(*(Line(f.get_center(), end, color=color, stroke_width=15,
-                              stroke_opacity=.76)
-                         for f, end, (_, _, color) in zip(fragments, exits, data)))
-        self.play(FadeOut(glow, scale=1.14), *(Create(path) for path in paths),
-                  *(f.animate.move_to(end) for f, end in zip(fragments, exits)),
-                  run_time=2.64, rate_func=linear)
+        self.at("A tandem instrument", lead=.42)
+        rails = stages()
+        self.play(LaggedStart(*(Create(r) for r in (rails[0], rails[1], rails[4], rails[5], rails[2], rails[3])),
+                              lag_ratio=.31), run_time=2.68)
+        title = label("Tandem MS", -2.68, 2.94, 41, BLUE)
+        self.play(FadeIn(title), pair.animate.shift(RIGHT * .91), run_time=2.64)
 
-        self.at("second stage weighs")
-        stage2 = label("Stage 2", -1.27, -3.03, 31, BLUE)
-        self.play(swap(collision, stage2, run_time=.65), FadeOut(paths),
-                  *(f.animate.move_to(xy(-.53, .80 - .40*i)).scale(.60)
-                    for i, f in enumerate(fragments)), run_time=1.03)
-        self.play(FadeOut(fragments), run_time=.28)
-        spec_title = label("Schematic fragment spectra", 3.17, 2.88, 31)
-        self.play(swap(title, spec_title, run_time=.55))
-        bars = grow_peaks(self, p, data, 1.75, width=28)
-        self.at("identifies molecules")
-        for i, bar in enumerate(bars):
-            pulse(bar, 28, 7, 1.7 + .37*i)
-        self.play(LaggedStart(*(bar.animate(rate_func=there_and_back)
-                                .scale(1.30, about_point=bar.get_start()) for bar in bars),
-                              lag_ratio=.48), run_time=3.85)
+        self.at("The first passes", lead=.40)
+        gate = Line(xy(-3.33, -.96), xy(-3.33, .96), color=BLUE, stroke_width=5)
+        other = VGroup(bead(-4.45, .97, .16, GREY), bead(-4.45, -.96, .16, GREY))
+        first = label("Stage 1", -3.92, -3.03, 30, BLUE)
+        self.play(Create(gate), FadeIn(other), FadeIn(first), run_time=.40)
+        self.play(pair.animate.shift(RIGHT * 1.00), other.animate.shift(RIGHT * .81),
+                  run_time=1.04, rate_func=linear)
+        self.play(FadeOut(other, shift=LEFT * .49), FadeOut(gate),
+                  pair.animate.shift(RIGHT * .93), run_time=1.18)
+
+        self.at("ions hit gas", lead=.50)
+        gas = cloud(7, -2.56, 0, .37, 1.0, [PURPLE], 37, (.068, .115))
+        collision = label("Collision cell", -2.60, -3.03, 30, PURPLE)
+        self.play(FadeIn(gas), swap(first, collision, run_time=.51), run_time=.56)
+        self.play(gas.animate.shift(RIGHT * .13), run_time=.76)
+        # Illustrative fragment patterns, with three teal and two amber shards.
+        fragments_data = [(23, 5, TEAL), (49, 8, TEAL), (76, 6, TEAL),
+                          (34, 7, AMBER), (71, 8.4, AMBER)]
+        shards = VGroup(*(Triangle(color=c, fill_opacity=.9, stroke_width=1)
+                          .rotate(.88 * i).scale(.19 + .03 * (i % 3))
+                          .move_to(pair[0 if c == TEAL else 1])
+                          for i, (_, _, c) in enumerate(fragments_data)))
+        centers = [xy(x, y) for x, y in [(-2.12, .95), (-1.81, .55), (-2.01, .12),
+                                         (-1.80, -.40), (-2.08, -.93)]]
+        gas.clear_updaters(recursive=True)
+        self.play(FadeOut(pair), FadeIn(shards), run_time=.27)
+        self.play(*(s.animate.move_to(pos) for s, pos in zip(shards, centers)),
+                  FadeOut(gas), run_time=1.04)
+
+        self.at("The second analyzer", lead=.45)
+        second = label("Stage 2", -1.20, -3.03, 30, BLUE)
+        left = spectrum(box=(.68, 3.02, -1.51, 1.56))
+        right = spectrum(box=(3.59, 5.87, -1.51, 1.56))
+        teal_bars = sticks(left, fragments_data[:3], 13)
+        amber_bars = sticks(right, fragments_data[3:], 13)
+        self.play(swap(collision, second, run_time=.58), FadeOut(world[1]), FadeOut(world[5]),
+                  *(s.animate.move_to(xy(-.89, y)) for s, y in zip(shards, [.91, .51, .12, -.38, -.83])),
+                  run_time=1.07)
+        self.play(FadeOut(shards, shift=RIGHT*.44), Create(left.axes), Create(right.axes),
+                  run_time=.65)
+        self.play(draw_sticks(teal_bars), draw_sticks(amber_bars), run_time=1.59)
+
+        self.at("Two molecules of equal")
+        spectra_tag = label("Schematic fragment spectra", 3.15, 2.94, 32)
+        self.play(FadeOut(title), FadeIn(spectra_tag), run_time=.59)
+        for i, bar in enumerate([*teal_bars, *amber_bars]):
+            pulse(bar, 13, 2.0, 1.55 + .25 * i)
+        self.play(LaggedStart(*(Indicate(bar, scale_factor=1.04, color=bar.get_color())
+                                for bar in [*teal_bars, *amber_bars]), lag_ratio=.57),
+                  run_time=2.64)
         self.finish()
 
 
-class S07Sequencing(SpokenScene):
+def scissors(x, y):
+    handles = VGroup(*(Circle(radius=.12, stroke_width=3, color=BLUE).move_to(xy(x + dx, y + .20))
+                       for dx in (-.19, .19)))
+    blades = VGroup(*(Line(xy(x + dx, y + .10), xy(x - dx * 1.3, y - .37),
+                           color=TEXT, stroke_width=4) for dx in (-.15, .15)))
+    return VGroup(handles, blades)
+
+
+def gap_bracket(x1, x2, y, color):
+    return VMobject(stroke_color=color, stroke_width=3).set_points_as_corners(
+        [xy(x1, y - .12), xy(x1, y), xy(x2, y), xy(x2, y - .12)])
+
+
+class S08Sequencing(SpokenScene):
     def construct(self):
-        # Singly protonated y ions: cumulative residue masses plus H2O and H+.
-        # Residue masses from Medzihradszky & Chalkley, PMC4367481, Table 1.
-        masses = np.cumsum([m for _, m, _ in RESIDUES]) + 19.01784
-        colors = [c for _, _, c in RESIDUES]
-        p = spectrum((112, 380))
-        peptide = bead_chain(colors[::-1])
-        tail = bead_chain([BLUE, GREY, TEAL, PURPLE])
-        head = bead_chain([PURPLE, BLUE, GREY])
-        chain = VGroup(head, peptide, tail).arrange(RIGHT, buff=.08).move_to(xy(-3.04, .53))
-        self.add(bench(), p, chain, scope())
-        self.at("the enzyme trypsin")
-        snip = label("Trypsin", -3.60, 2.88, 35, BLUE)
-        blades = VGroup()
-        for edge in [head.get_right()[0]+.04, peptide.get_right()[0]+.04]:
-            blades.add(VGroup(*(Line(xy(edge + dx, 1.27), xy(edge, .82), color=TEXT, stroke_width=4)
-                                for dx in (-.15, .15))))
-        self.play(FadeIn(blades), FadeIn(snip), run_time=.5)
-        self.at("cuts it into")
-        self.play(blades.animate.shift(DOWN * .32), run_time=.43)
-        self.play(FadeOut(blades), head.animate.shift(UP * .56),
-                  tail.animate.shift(DOWN * .71), run_time=.55)
-        tag = label("Peptides", -3.60, 2.88, 35, BLUE)
-        self.play(swap(snip, tag, run_time=.64))
+        colors = [color for _, _, color in RESIDUES]
+        masses = np.cumsum([mass for _, mass, _ in RESIDUES]) + Y_ION_OFFSET
+        # Read from the intact precursor to y₂ and y₁, with ticks showing the direction.
+        plot = spectrum(xr=(303, 111), xticks=(300, 120))
+        rails = stages()
+        peptide = bead_chain(colors[::-1], .23)
+        head = bead_chain([GREY, BLUE, GOLD], .23)
+        tail = bead_chain([PURPLE, GREY, BLUE], .23)
+        protein = VGroup(head, peptide, tail).arrange(RIGHT, buff=.12).move_to(xy(-2.89, .29))
+        self.add(bench(), rails, scope())
+        self.at("The same move")
+        self.play(FadeIn(protein, shift=RIGHT * .73), FadeIn(plot), run_time=1.08)
+        self.play(protein.animate.shift(DOWN * .21), run_time=1.37)
 
-        self.at("first stage selects")
-        self.play(FadeOut(head), FadeOut(tail), FadeOut(tag),
-                  peptide.animate.move_to(xy(-4.16, .04)), run_time=.76)
-        self.play(FadeIn(stages()), peptide.animate.move_to(xy(-2.65, .04)), run_time=1.43)
-        self.at("breaks it into")
-        ladder = VGroup(*(bead_chain(colors[:n][::-1], r=.16) for n in (4, 3, 2, 1)))
-        ladder.arrange(DOWN, buff=.22, aligned_edge=RIGHT).move_to(xy(-2.52, -.03))
-        self.play(FadeOut(peptide), LaggedStart(*(FadeIn(f, shift=RIGHT*.3) for f in ladder),
-                                                lag_ratio=.42), run_time=1.63)
-        self.at("each one amino acid shorter")
-        bar_data = list(zip(masses, (.58, .63, .72, .78), [YELLOW]*4))
-        self.play(ladder.animate.shift(RIGHT*.63), run_time=1.13)
-        bars = grow_peaks(self, p, bar_data, 1.42)
+        self.at("The enzyme trypsin", lead=.36)
+        shears = VGroup(scissors((head.get_right()[0]+peptide.get_left()[0])/2, 1.03),
+                        scissors((peptide.get_right()[0]+tail.get_left()[0])/2, 1.03))
+        trypsin = label("Trypsin", -2.82, 2.94, 38, BLUE)
+        self.play(FadeIn(shears), FadeIn(trypsin), run_time=.57)
+        self.at("cuts a protein", lead=.22)
+        self.play(shears.animate.shift(DOWN * .36), run_time=.48)
+        self.play(FadeOut(shears), head.animate.shift(UP * .50), tail.animate.shift(DOWN * .53),
+                  run_time=.85)
+        peptides_tag = label("Peptides", -2.82, 2.94, 38, BLUE)
+        self.play(swap(trypsin, peptides_tag, run_time=.62))
 
-        self.at("Subtracting neighboring masses")
-        formula = label("Mass gap = one amino acid’s mass", 1.04, 2.87, 35)
-        self.play(FadeIn(formula), run_time=.42)
-        annotations = VGroup()
-        for i in range(3):
-            x1, x2 = [p.pt(masses[j], 1)[0] for j in (i, i+1)]
-            bracket = VMobject(stroke_color=colors[i+1], stroke_width=3).set_points_as_corners([
-                xy(x1, .99), xy(x1, 1.13), xy(x2, 1.13), xy(x2, .99)])
-            annotations.add(bracket)
-        self.play(LaggedStart(*(Create(bracket) for bracket in annotations), lag_ratio=.37),
-                  run_time=1.37)
-        self.at("each amino acid in order")
-        names = VGroup(*(label(RESIDUES[i+1][0], annotations[i].get_x(), 1.48,
-                                29, colors[i+1]) for i in range(3)))
-        self.play(LaggedStart(*(FadeIn(n, shift=UP*.09) for n in names), lag_ratio=.5), run_time=1.48)
+        self.at("One peptide ion", lead=.47)
+        precursor = label("Selected peptide (precursor)", -3.1, 2.94, 33, BLUE)
+        self.play(FadeOut(head), FadeOut(tail), peptide.animate.move_to(xy(-3.84, .01)),
+                  swap(peptides_tag, precursor, run_time=.79), run_time=.94)
+        halo = SurroundingRectangle(peptide, buff=.14, color=BLUE, stroke_width=2.5, corner_radius=.1)
+        self.play(Create(halo), run_time=.43)
+        self.at("broken into a ladder", lead=.35)
+        self.play(FadeOut(halo), peptide.animate.move_to(xy(-2.53, .63)), run_time=.65)
+        pieces = VGroup(*(bead_chain(colors[:n][::-1], .20).move_to(xy(-2.49, y))
+                          for n, y in [(2, -.04), (1, -.71)]))
+        self.play(LaggedStart(*(FadeIn(p, shift=DOWN * .16) for p in pieces), lag_ratio=.53),
+                  run_time=.98)
 
-        self.at("Two amino acids")
-        same_mass = label("Same mass", -3.04, 2.87, 36, GOLD)
-        self.play(FadeOut(ladder), FadeOut(bars), FadeOut(annotations), FadeOut(names),
-                  swap(formula, same_mass, run_time=.62), run_time=.62)
-        twins = VGroup(sphere(-3.72, .31, .39, TEAL), sphere(-1.89, .31, .39, ORANGE))
-        tags = VGroup(label("Leucine", -3.72, -.38, 29, TEAL),
-                      label("Isoleucine", -1.89, -.38, 29, ORANGE))
-        self.play(FadeIn(twins), run_time=.4)
-        self.at("weigh exactly")
-        self.play(FadeIn(tags), *(Indicate(b, scale_factor=1.15, color=c)
-                                  for b, c in zip(twins, [TEAL, ORANGE])), run_time=1.03)
+        self.at("Each rung is", lead=.50)
+        all_pieces = [peptide, *pieces]
+        order = [2, 1, 0]
+        ys = [7.4, 6.9, 6.0]
+        bars = sticks(plot, [(masses[j], h, YELLOW) for j, h in zip(order, ys)], 15)
+        destinations = [plot.pt(masses[j], h) + UP * .30 for j, h in zip(order, ys)]
+        self.play(FadeOut(precursor), *(p.animate.scale(.73).move_to(pos) for p, pos in zip(all_pieces, destinations)),
+                  draw_sticks(bars), run_time=1.98)
+        axis = detector_axis_labels()
+        self.play(FadeIn(axis), run_time=.44)
+
+        self.at("the gap's mass", lead=.60)
+        gap_title = label("Mass gap = one amino acid", -3.09, 2.93, 33)
+        xs = [plot.pt(masses[j], 0)[0] for j in order]
+        gaps = VGroup(gap_bracket(xs[0], xs[1], 2.68, colors[2]),
+                      gap_bracket(xs[1], xs[2], 2.68, colors[1]))
+        gap_labels = VGroup(*(label(f"{RESIDUES[j][1]:.2f} Da", (a+b)/2, 3.02, 28, colors[j])
+                              for j, a, b in [(2, xs[0], xs[1]), (1, xs[1], xs[2])]))
+        one_bead = label(f"{masses[0]:.2f} m/z", xs[2], 1.51, 28, colors[0])
+        peak_leader = Line(xy(xs[2], all_pieces[-1].get_top()[1] + .08),
+                           one_bead.get_bottom() + DOWN * .08, color=colors[0], stroke_width=2.5)
+        sequence = VGroup(*(bead(x, .50, .29, colors[j]) for x, j in zip((-4.04, -3.04, -2.04), order)))
+        names = VGroup(*(label(RESIDUES[j][0], x, -.13, 30, colors[j])
+                         for x, j in zip((-4.04, -3.04, -2.04), order)))
+        self.play(FadeIn(gap_title), Create(gaps[0]), run_time=.53)
+        self.play(FadeIn(gap_labels[0]), FadeIn(sequence[0]), FadeIn(names[0]), run_time=.51)
+        self.play(Create(gaps[1]), FadeIn(gap_labels[1]), run_time=.57)
+        self.play(FadeIn(sequence[1]), FadeIn(names[1]), run_time=.51)
+        self.play(FadeIn(one_bead), Create(peak_leader),
+                  FadeIn(sequence[2]), FadeIn(names[2]), run_time=.73)
+
+        self.at("and isoleucin weigh", lead=.76)
+        twins = VGroup(bead(-3.95, .40, .54, TEAL), bead(-1.78, .40, .54, TEAL))
+        names2 = VGroup(label("Leucine", -3.95, -.53, 32),
+                        label("Isoleucine", -1.78, -.53, 32))
+        equal = label("Same mass", -2.86, 2.93, 39)
+        self.play(FadeOut(sequence), FadeOut(names), FadeOut(gap_title),
+                  FadeOut(gap_labels), FadeOut(gaps), FadeOut(one_bead), FadeOut(peak_leader),
+                  FadeOut(bars), FadeOut(VGroup(*all_pieces)), FadeOut(axis), FadeOut(plot),
+                  run_time=.47)
+        self.play(FadeIn(twins), run_time=.46)
+        self.play(FadeIn(names2), FadeIn(equal), run_time=.60)
+        for b in twins:
+            bob(b, .16, 1.48)
+            pulse(b[0], 4, 1.8, 2.15)
         self.finish()
 
 
-class S08Separation(SpokenScene):
+class S09Scarcity(SpokenScene):
     def construct(self):
-        p = spectrum()
-        target = sphere(-5.35, .08, .24, GOLD)
-        bob(target, .13, 2.0)
-        albumin = drifting_cloud(23, (-3.27, .05, 1.15, 1.37), [GREY], 21, (.12, .21))
-        self.add(bench(), p, albumin, target, scope())
-        self.at("Fasting blood holds")
-        insulin = label("Insulin", -5.37, 2.86, 33, GOLD)
-        self.play(FadeIn(insulin), run_time=.45)
-        concentration = label("A few tens of picomolar", -3.92, -3.08, 30, GOLD)
-        self.play(FadeIn(concentration), run_time=.52)
+        plot = spectrum()
+        albumin = cloud(26, -2.74, .04, 1.48, 1.39, [GREY], 42, (.12, .23))
+        target = bead(-5.45, .05, .29)
+        bob(target, .22, 1.71)
+        self.add(bench(), plot, scope(), albumin, target)
+        self.at("Fasting blood holds", lead=.36)
+        insulin = label("Insulin", -5.27, 2.94, 37, GOLD)
+        self.play(FadeIn(insulin), run_time=.46)
+        self.at("a few tens", lead=.33)
+        amount = label("Tens of picomolar", -4.33, -3.09, 31, GOLD)
+        self.play(FadeIn(amount), run_time=.63)
 
-        self.at("Albumin outnumbers")
-        tag = label("Albumin", -2.32, 2.86, 33, GREY)
-        ratio = label("Roughly 10 million to 1", -3.77, -3.08, 32)
-        self.play(FadeIn(tag), swap(concentration, ratio, run_time=.64), run_time=.64)
-
-        self.at("drown its signal")
+        self.at("Albumin outnumbers", lead=.37)
+        albumin_tag = label("Albumin", -2.45, 2.94, 37)
+        ratio = label("Roughly 10 million to 1", -4.21, -3.09, 31)
+        self.play(FadeIn(albumin_tag), swap(amount, ratio, run_time=.76), run_time=.76)
+        self.at("a signal that weak", lead=.27)
         albumin.clear_updaters(recursive=True)
         target.clear_updaters(recursive=True)
-        self.play(FadeOut(albumin, shift=RIGHT*.8), FadeOut(target, shift=RIGHT*.8), run_time=.65)
-        interference = grow_peaks(self, p, [(65, .95, GREY), (54, .036, GOLD)], 1.18, width=12)
+        weak, crowded = sticks(plot, [(58, .30, GOLD), (59, 9.4, GREY)], 22)
+        self.play(FadeOut(albumin, shift=RIGHT * .92), FadeOut(target, shift=RIGHT * 1.12),
+                  run_time=.84)
+        self.play(Create(weak), Create(crowded), run_time=1.21)
 
-        self.at("liquid chromatography")
-        col = lc_column()
-        title = label("Liquid chromatography", -3.18, 2.86, 37, BLUE)
-        self.play(FadeOut(insulin), FadeOut(tag), FadeOut(ratio), FadeOut(interference),
-                  FadeIn(col, shift=UP*.3), run_time=.56)
-        self.play(FadeIn(title), run_time=.45)
-        first = VGroup(*(sphere(-5.47, y, .18, GREY) for y in (.62, .19, -.23)))
-        later = sphere(-5.47, 1.08, .23, GOLD)
-        self.play(FadeIn(first), FadeIn(later), run_time=.35)
-        self.play(first.animate.shift(DOWN*.75), later.animate.shift(DOWN*.28), run_time=1)
-        self.at("feeding compounds in", lead=.76)
-        self.play(first.animate.arrange(RIGHT, buff=.30).move_to(xy(-3.43, .03)),
-                  later.animate.shift(DOWN*1.29), run_time=.43)
-        grey = peaks(p, [(65, .86, GREY)], width=24)
-        self.play(Create(grey[0]), FadeOut(first, shift=RIGHT*.76), run_time=.27)
-        self.play(FadeOut(grey), later.animate.move_to(xy(-2.3, .02)).scale(1.40), run_time=.36)
-        self.play(FadeOut(later, shift=RIGHT*.35), run_time=.22)
-        self.play(Create(peaks(p, [(54, .76, GOLD)], width=31)[0]),
-                  FadeIn(label("Insulin", 3.18, 2.86, 33, GOLD)), run_time=.56)
+        self.at("Liquid chromatography", lead=.49)
+        column = lc_column()
+        outlet = VMobject(stroke_color=BLUE, stroke_width=3).set_points_as_corners(
+            [xy(-5.46, -1.44), xy(-5.46, -1.67), xy(-4.70, -1.67)])
+        chrom = label("Liquid chromatography", -3.56, 2.94, 37, BLUE)
+        self.play(FadeOut(insulin), FadeOut(albumin_tag), FadeOut(ratio),
+                  FadeOut(weak), FadeOut(crowded), FadeIn(column, shift=UP * .42), FadeIn(outlet),
+                  run_time=.59)
+        first = VGroup(*(bead(-5.46 + dx, 2.15 + dy, .115, GREY)
+                         for dx, dy in [(-.16, .11), (.14, .15), (-.12, -.15)]))
+        later = bead(-5.32, 2.04, .13, GOLD)
+        self.play(FadeIn(chrom), FadeIn(first), FadeIn(later), run_time=.42)
+        self.play(first.animate.shift(DOWN * .89), later.animate.shift(DOWN * .89),
+                  run_time=.77, rate_func=linear)
+
+        self.at("feeding the mixture", lead=.44)
+        grey = sticks(plot, [(59, 8.6, GREY)], 21)[0]
+        gold = sticks(plot, [(58, 7.6, GOLD)], 22)[0]
+        outlet_path = [xy(-5.46, -1.67), xy(-4.70, -1.67), xy(-3.09, -.21)]
+        first_path = VMobject().set_points_as_corners([first.get_center(), *outlet_path])
+        self.play(MoveAlongPath(first, first_path),
+                  later.animate.move_to(xy(-5.46, .16)), run_time=.78, rate_func=linear)
+        self.play(FadeOut(first, shift=RIGHT * 1.2), Create(grey),
+                  later.animate.shift(DOWN * 1.12), run_time=.66, rate_func=linear)
+        later_path = VMobject().set_points_as_corners([later.get_center(), *outlet_path])
+        self.play(FadeOut(grey), MoveAlongPath(later, later_path), run_time=.79, rate_func=linear)
+        self.play(FadeOut(later, shift=RIGHT * 1.12), Create(gold),
+                  FadeOut(outlet), FadeIn(label("Insulin", 3.27, 2.93, 34, GOLD)), run_time=1.02)
         self.finish()
 
 
-def limit_world():
-    p = spectrum()
-    return p, threshold(p)
-
-
-class S09LimitsControl(SpokenScene):
+class S10Limits(SpokenScene):
     def construct(self):
-        p, floor = limit_world()
-        violet = label("Detection limit", 3.21, 2.87, 41)
-        signal = peaks(p, [(62, .20, GOLD)], width=10)
-        dots = flight(GOLD, 3, start=-5.35, stop=-.91, speed=1.04)
-        apparatus = stages()
-        last = peaks(p, [(54, .76, GOLD)], width=31)
-        insulin = label("Insulin", 3.18, 2.86, 33, GOLD)
-        self.add(bench(), lc_column(), apparatus, p, dots, last, insulin, scope())
+        full_bench = bench()
+        column = lc_column()
+        bench_plot = spectrum()
+        prior = sticks(bench_plot, [(58, 7.6, GOLD)], 22)
+        insulin = label("Insulin", 3.27, 2.93, 34, GOLD)
+        self.add(full_bench, column, bench_plot, scope(), prior, insulin)
         self.at("A missing peak")
-        self.play(FadeOut(last), FadeOut(insulin), run_time=.65)
-        self.play(Create(signal[0]), run_time=1.05)
-        self.at("Every instrument has")
-        self.play(Create(floor), run_time=1.06)
-        self.at("detection limit")
-        self.play(FadeIn(violet), run_time=.48)
-        pulse(signal[0], 9, 3.3, 2.4)
-        self.at("Not detected means")
-        below = label("Below limit, not zero", 2.81, -.33, 33, GOLD)
-        self.play(FadeIn(below), run_time=.54)
-        signal[0].clear_updaters()
-        self.play(FadeOut(signal), run_time=2.25)
-        self.at("studies report their")
-        self.play(FadeOut(below), floor.animate.set_stroke(width=4), run_time=.79)
+        plot = spectrum(box=(-5.15, 5.48, -1.76, 1.75))
+        weak = sticks(plot, [(58, 2.9, GOLD)], 24)[0]
+        self.play(Transform(full_bench, detector_focus()), Transform(bench_plot, plot),
+                  Transform(prior, VGroup(weak)), FadeOut(column), FadeOut(insulin),
+                  run_time=1.94)
 
-        self.at("Strong claims also")
-        dots.clear_updaters(recursive=True)
-        self.play(FadeOut(dots), FadeOut(apparatus), FadeOut(violet), run_time=.42)
-        control_value = ValueTracker(.12)
-        control = dial(control_value, xy(-2.64, -.25), radius=1.35, color=GREEN,
-                       label="Second method", fmt="{:.0f}", scale=1.0, size=31)
-        # The needle is the schematic readout. The narration gives no numerical reading.
-        control[3].clear_updaters().set_opacity(0)
-        self.play(FadeIn(control, shift=UP*.30), run_time=.54)
-        self.at("two methods")
-        bars = peaks(p, [(62, .79, GREEN)], 23)
-        self.play(control_value.animate.set_value(.77), Create(bars[0]),
-                  run_time=1.60, rate_func=linear)
-        self.at("agree")
-        agree = label("Agreement", -.72, -3.04, 34, GREEN)
-        self.play(FadeIn(agree), Indicate(bars[0], color=GREEN, scale_factor=1.04), run_time=.82)
+        self.at("Every instrument has", lead=.40)
+        floor = plot.hline(4.6, color=TEXT)
+        floor.set_stroke(width=4.5)
+        self.play(Create(floor), run_time=1.22)
+        self.at("detection limit", lead=.10)
+        limit = label("Detection limit", 2.93, 2.94, 40)
+        self.play(FadeIn(limit), run_time=.53)
+        self.at("the lowest level")
+        small = sticks(plot, [(58, 1.28, GOLD)], 17)[0]
+        self.play(Transform(prior, VGroup(small)), run_time=2.60, rate_func=linear)
+
+        self.at("Not detected means", lead=.37)
+        below = label("Below the limit, not zero", -3.38, 2.94, 31, GOLD)
+        self.play(FadeIn(below), run_time=.54)
+        noise = Line(plot.pt(57.5, .17), plot.pt(58.5, .17), color=GREY, stroke_width=4)
+        self.play(Transform(prior, VGroup(noise)), run_time=1.66)
+        self.play(FadeOut(prior), run_time=.62)
+
+        self.at("the question is", lead=.43)
+        question = question_card("What may this reading claim?", **QUESTION_STYLE)
+        self.play(FadeOut(below), FadeOut(limit), run_time=.45)
+        self.play(full_bench.animate.set_opacity(.58),
+                  bench_plot.animate.set_opacity(.42), FadeIn(question), run_time=1.26)
         self.finish()
 
 
-def vial(color=GOLD):
-    body = tube(0, 0, .48, 1.07, .44)
-    cap = RoundedRectangle(width=.47, height=.19, corner_radius=.05,
-                           fill_color=BLUE, fill_opacity=1, stroke_width=0).move_to(xy(0, .48))
-    bead = sphere(0, -.26, .12, color)
-    return VGroup(body, cap, bead).move_to(xy(-5.47, .16))
+def vial():
+    body = tube(0, 0, .62, 1.16, .48)
+    cap = panel(0, .64, .62, .23, BLUE, BLUE, .06, 0)
+    return VGroup(body, cap, bead(0, -.22, .12, GOLD))
 
 
-class S10UnlockedDrug(SpokenScene):
+def baseline_trace(plot):
+    return Line(plot.pt(4, .38), plot.pt(98, .38), stroke_color=GREY, stroke_width=4)
+
+
+class S11Drug(SpokenScene):
     def construct(self):
-        p, floor = limit_world()
-        col = lc_column()
-        lc = label("Liquid chromatography", -3.40, 2.89, 36, BLUE)
-        dose = label("Isoguvacine", 3.18, .91, 42, GOLD)
-        amount = label("20 mg/kg", 3.18, -.61, 36)
-        self.add(bench(), col, p, floor, scope())
-        sample = vial()
-        sample.scale(1.8).move_to(xy(-3.00, .13))
-        self.play(FadeIn(sample, shift=UP*.44), run_time=.74)
+        plot, floor = limit_world()
+        sample = vial().scale(1.72).move_to(xy(-3.08, .24))
+        dose = label("Isoguvacine", -3.31, 2.93, 40, GOLD)
+        amount = label("20 mg/kg", -2.57, -1.37, 37)
+        self.add(bench(), lc_column(), plot, floor, scope())
         self.at("Male mice received")
-        self.play(FadeIn(dose), run_time=.51)
-        self.at("20 milligrams per")
-        self.play(FadeIn(amount), sample.animate.scale(.71), run_time=1.52)
-        self.at("Liquid chromatography")
-        self.play(FadeOut(dose), FadeOut(amount), FadeOut(sample), run_time=.43)
-        self.play(FadeIn(lc), FadeIn(stages()), run_time=.43)
-        stream = flight(GREY, 4, start=-5.35, stop=-.86)
-        self.add(stream)
+        self.play(FadeIn(sample, shift=UP * .60), run_time=.89)
+        self.at("the compound", lead=.35)
+        self.play(FadeIn(dose), sample.animate.shift(DOWN * .22), run_time=.70)
+        self.at("20 milligrams per", lead=.18)
+        self.play(FadeIn(amount), sample.animate.move_to(xy(-4.34, .01)).scale(.72),
+                  run_time=2.16)
+        self.at("Liquid chromatography", lead=.42)
+        method = label("Liquid chromatography", -3.48, 2.94, 36, BLUE)
+        self.play(FadeOut(sample), FadeOut(amount),
+                  swap(dose, method, run_time=.67), run_time=.67)
+        self.at("mass spectrometry", lead=.38)
+        self.play(Indicate(Dot(xy(-5.46, 1.18), radius=.13, color=GOLD),
+                           color=GOLD, scale_factor=1.28, remover=True), run_time=.69)
 
-        def load_sample(name, color, label_y, signal=None):
-            container = vial(color).scale(.60).move_to(xy(-6.02, 1.95))
-            tag = label(name, 3.15, label_y, 31, color)
-            self.play(FadeIn(container), FadeIn(tag), run_time=.18)
-            self.play(container.animate.move_to(xy(-5.47, 1.84)).scale(.70), run_time=.30)
-            feed = sphere(-5.47, 1.47, .11, color)
-            self.add(feed)
-            readout = [Create(signal)] if signal is not None else []
-            self.play(FadeOut(container), FadeOut(feed, shift=DOWN*.67), *readout, run_time=.24)
-            return tag
+        def read(name, detected):
+            container = vial().move_to(xy(-4.51, 1.08))
+            tag = label(name, 3.14, 2.92, 34)
+            signal = (sticks(plot, [(63, 8.2, GOLD)], 19)[0] if detected
+                      else baseline_trace(plot))
+            self.play(FadeIn(container), FadeIn(tag), run_time=.19)
+            self.play(container.animate.move_to(xy(-5.46, 1.31)).scale(.72), run_time=.23)
+            self.play(FadeOut(container, shift=DOWN * .44), Create(signal), run_time=.29)
+            return tag, signal
 
-        detected = peaks(p, [(63, .84, GOLD)], width=10)[0]
-        undetected = Line(p.pt(4, .045), p.pt(99, .045), color=GREY, stroke_width=4)
-        self.at("in blood")
-        blood = load_sample("Blood", GOLD, 3.22, detected)
-        self.at("liver")
-        liver = load_sample("Liver", GOLD, 2.71)
-        self.at("not detected", lead=.10)
-        self.play(FadeOut(blood), FadeOut(liver), FadeOut(detected), run_time=.24)
-        self.at("in brain")
-        brain = load_sample("Brain", TEXT, 3.22, undetected)
-        self.at("or cerebrospinal")
-        fluid = load_sample("Cerebrospinal fluid", TEXT, 2.71)
-        self.at("Detection limits were")
-        self.play(FadeOut(brain), FadeOut(fluid), FadeOut(undetected), run_time=.37)
-        limit = label("Detection limits", 3.16, 2.88, 36)
-        self.play(FadeIn(limit), run_time=.45)
-        flu = label("640 picomolar (fluids)", 3.38, .45, 32, BLUE)
-        tis = label("16 nanomolar (tissue)", 3.38, 1.19, 32, BLUE)
+        self.at("detected it in", lead=.12)
+        tag, signal = read("Blood", True)
+        self.at("and liver", lead=.17)
+        self.play(FadeOut(tag), FadeOut(signal), run_time=.18)
+        tag, signal = read("Liver", True)
+        self.at("but not in brain", lead=.15)
+        self.play(FadeOut(tag), FadeOut(signal), run_time=.19)
+        tag, signal = read("Brain", False)
+        self.at("or cerebrospinal fluid", lead=.12)
+        self.play(FadeOut(tag), FadeOut(signal), run_time=.19)
+        tag, signal = read("Cerebrospinal fluid", False)
+        absent = label("Not detected", -2.60, -.38, 34, GOLD)
+        self.play(FadeIn(absent), run_time=.56)
+
+        self.at("The limits were", lead=.38)
+        limit_title = label("Detection limits", 3.20, 2.93, 36)
+        self.play(swap(tag, limit_title, run_time=.70), run_time=.70)
+        fluids = label("640 picomolar (fluids)", 3.12, .28, 29, BLUE)
+        tissue = label("16 nanomolar (tissue)", 3.12, .96, 29, BLUE)
         self.at("640 picomolar")
-        self.play(FadeIn(flu), run_time=.55)
+        self.play(FadeIn(fluids), run_time=.59)
         self.at("16 nanomolar")
-        self.play(FadeIn(tis), run_time=.55)
+        self.play(FadeIn(tissue), run_time=.62)
+        self.at("the honest claim", lead=.35)
+        claim = label("Below those limits", -2.58, -.38, 34, GOLD)
+        low, high = plot.pt(0, 0), plot.pt(100, 4.6)
+        below_limits = Rectangle(width=high[0] - low[0], height=high[1] - low[1],
+                                 fill_color=BLUE, fill_opacity=.28, stroke_width=0)
+        below_limits.move_to((low + high) / 2)
+        plot.set_z_index(1)
+        floor.set_z_index(1)
+        signal.set_z_index(1)
+        self.play(swap(absent, claim, run_time=.78),
+                  FadeIn(below_limits), run_time=1.64)
         self.finish()
 
 
 def heel_drop():
-    drop = VMobject(stroke_color=GOLD, stroke_width=4, fill_color=GOLD, fill_opacity=.95)
-    drop.start_new_path(xy(0, .98))
-    drop.add_cubic_bezier_curve_to(xy(-.22, .62), xy(-.74, .08), xy(-.68, -.28))
-    drop.add_cubic_bezier_curve_to(xy(-.61, -1.02), xy(.61, -1.02), xy(.68, -.28))
-    drop.add_cubic_bezier_curve_to(xy(.74, .08), xy(.22, .62), xy(0, .98))
-    glint = Dot(xy(-.28, -.15), radius=.11, color=TEXT).set_opacity(.74)
-    return VGroup(drop, glint).move_to(xy(-3.51, .37))
+    drop = VMobject(stroke_color=GOLD, stroke_width=4, fill_color=GOLD, fill_opacity=.93)
+    drop.start_new_path(xy(0, 1.02))
+    drop.add_cubic_bezier_curve_to(xy(-.22, .64), xy(-.74, .09), xy(-.68, -.28))
+    drop.add_cubic_bezier_curve_to(xy(-.61, -1.01), xy(.61, -1.01), xy(.68, -.28))
+    drop.add_cubic_bezier_curve_to(xy(.74, .09), xy(.22, .64), xy(0, 1.02))
+    glint = Dot(xy(-.27, -.16), radius=.105, color=TEXT).set_opacity(.76)
+    return VGroup(drop, glint).move_to(xy(-3.05, .30))
 
 
-def clock_gauge(x, y):
-    radius = .86
+def infant_icon(x, y):
+    head = Dot(xy(x, y + .20), radius=.15, color=SLATE)
+    blanket = RoundedRectangle(width=.35, height=.47, corner_radius=.16,
+                               color=SLATE, fill_opacity=1, stroke_width=0)
+    blanket.move_to(xy(x, y - .19))
+    fold = Line(xy(x - .13, y - .06), xy(x + .13, y - .25),
+                color=SCREEN, stroke_width=2)
+    return VGroup(head, blanket, fold)
+
+
+def flag_badge(x, y, filled):
+    pole = Line(xy(x - .13, y - .16), xy(x - .13, y + .16), color=BLUE, stroke_width=2.8)
+    pennant = Polygon(xy(x - .13, y + .16), xy(x + .15, y + .11),
+                      xy(x - .13, y - .045), color=BLUE, stroke_width=2.8,
+                      fill_opacity=1 if filled else 0)
+    return VGroup(pole, pennant)
+
+
+def clock_face(x, y):
     center = xy(x, y)
-    rim = Circle(radius=radius, stroke_color=BLUE, stroke_width=5).move_to(center)
-    ticks = VGroup(*(Line(center + .74*v, center + .82*v, stroke_color=GREY, stroke_width=4)
-                     for v in [UP, DOWN, LEFT, RIGHT]))
-    minute = Line(center, center + UP*.61, stroke_color=GOLD, stroke_width=4)
-    hour = Line(center, center + RIGHT*.41 + UP*.11, stroke_color=TEXT, stroke_width=5)
-    return VGroup(rim, ticks, hour, minute), minute
+    rim = Circle(radius=.52, stroke_color=BLUE, stroke_width=3.5).move_to(center)
+    hand = Line(center, center + UP * .39, stroke_color=TEXT, stroke_width=3.5)
+    hour = Line(center, center + RIGHT * .23 + UP * .10, stroke_color=BLUE, stroke_width=3)
+    return VGroup(rim, hand, hour), hand
 
 
-class S11UnlockedMcad(SpokenScene):
+class S12Mcad(SpokenScene):
     def construct(self):
-        p = spectrum()
-        apparatus = stages()
-        drop = heel_drop().scale(.78).move_to(xy(-3.28, .03))
-        bob(drop, .12, 1.54)
-        drop.add_updater(lambda mob: mob.shift(RIGHT * .63 * np.sin(1.2 * self.time)))
-        self.add(bench(), apparatus, p, drop, scope())
-        self.at("serves newborn screening")
-        newborn = label("Newborn heel prick", -3.21, 2.88, 36, GOLD)
-        self.play(FadeIn(newborn), run_time=.50)
-        self.at("MCAD deficiency")
-        mcad = label("MCAD deficiency", 3.22, 2.88, 36, TEAL)
-        self.play(FadeIn(mcad), run_time=.52)
-        self.at("a missing fat")
-        self.play(Indicate(drop, color=GOLD, scale_factor=1.14), run_time=1.35)
-        self.at("affects roughly")
-        frequency = label("1 in 10,000–20,000 births", -3.43, -3.12, 33)
-        self.play(FadeIn(frequency), run_time=.62)
-        self.at("A heel prick read")
+        plot = spectrum()
+        rails = stages()
+        drop = heel_drop()
+        newborn = label("Newborn heel prick", -3.45, 2.94, 35, GOLD)
+        self.add(bench(), scope(), plot, rails)
+        self.at("A newborn needs")
+        self.play(FadeIn(drop, shift=UP * .40), run_time=.95)
+        bob(drop, .24, 1.48)
+        pulse(drop[0], 4, 1.8, 1.94)
+        self.at("MCAD deficiency", lead=.47)
+        mcad = label("MCAD deficiency", 3.17, 2.94, 37, BLUE)
+        self.play(FadeIn(mcad), run_time=.58)
+        self.at("a faulty fat", lead=.35)
+        enzyme = label("Fat-burning enzyme", 3.13, .61, 34)
+        self.play(FadeIn(enzyme), run_time=.57)
+        self.at("affects roughly", lead=.38)
+        frequency = label("1 in 10,000–20,000 births", -3.24, -3.07, 31)
+        self.play(FadeIn(frequency), FadeOut(enzyme), run_time=.70)
+
+        self.at("A heel prick", lead=.46)
         drop.clear_updaters(recursive=True)
-        self.play(FadeOut(frequency), FadeOut(newborn),
-                  drop.animate.move_to(xy(-5.47, .04)).scale(.43), run_time=.67)
-        self.play(drop.animate.move_to(xy(-3.02, .04)).scale(.64), run_time=1.07)
-        trace = [(28, .24, TEAL), (48, .39, TEAL), (69, .83, GOLD), (86, .31, TEAL)]
-        children = VGroup(*(sphere(-3.0, .03, .16, c) for _, _, c in trace))
-        self.play(FadeOut(drop), FadeIn(children), run_time=.27)
-        self.play(*(m.animate.move_to(xy(-.92, .73-i*.48)) for i, m in enumerate(children)),
-                  run_time=.94)
-        self.play(FadeOut(children), run_time=.22)
-        bars = grow_peaks(self, p, trace, .89)
-        self.play(swap(mcad, label("Flags MCAD deficiency", 3.20, 2.88, 34, GOLD), run_time=.59))
-        self.at("A few babies")
-        timer, hand = clock_gauge(-2.64, .06)
-        self.play(FadeOut(apparatus), FadeIn(timer), run_time=.54)
-        self.play(Rotate(hand, angle=-TAU*.84, about_point=xy(-2.64, .06)), run_time=2.78, rate_func=linear)
-        pulse(bars[2], 8.5, 2, 2.1)
-        self.finish()
+        self.play(FadeIn(newborn), FadeOut(frequency),
+                  drop.animate.move_to(xy(-5.46, 1.09)).scale(.40), run_time=.47)
+        self.play(drop.animate.move_to(xy(-5.46, .06)), run_time=.35)
+        marker_ions = VGroup(*(ion("light", -5.43, y, .14) for y in (-.39, .01, .39)))
+        self.play(FadeOut(drop), FadeIn(marker_ions), run_time=.23)
+        self.at("tandem mass", lead=.40)
+        self.play(marker_ions.animate.shift(RIGHT * 2.85), run_time=.56, rate_func=linear)
+        self.play(*(p.animate.move_to(xy(-.92, y))
+                    for p, y in zip(marker_ions, [-.62, .09, .65])), run_time=.65)
+        marker = sticks(plot, [(67, 8.8, YELLOW)], 23)[0]
+        self.play(FadeOut(marker_ions, shift=RIGHT*.5), Create(marker), run_time=.49)
 
+        self.at("catches most cases", lead=.30)
+        flag = label("Flag", 4.12, 1.50, 30, YELLOW)
+        row_panel = panel(-3.20, .03, 5.91, 4.05, WINDOW, radius=.16, stroke=0)
+        positions = np.linspace(-5.91, -.55, 14)
+        babies = VGroup(*(infant_icon(x, .01) for x in positions))
+        early = VGroup(*(flag_badge(x, .76, True) for x in positions[:-2]))
+        late = VGroup(*(flag_badge(x, .76, False) for x in positions[-2:]))
+        population = label("Babies with MCAD deficiency", -3.26, -1.72, 29)
+        on_time = label("Flagged in time", -4.03, 1.49, 29, BLUE)
+        self.play(FadeOut(rails), FadeOut(newborn), FadeOut(mcad),
+                  FadeIn(row_panel), FadeIn(babies), FadeIn(population), FadeIn(flag), run_time=.65)
+        self.play(LaggedStart(*(FadeIn(b) for b in early), lag_ratio=.26),
+                  FadeIn(on_time), run_time=1.20)
 
-class S12UnlockedTurnover(SpokenScene):
-    def construct(self):
-        p = spectrum()
-        normal = sphere(-4.06, .26, .52, GREY)
-        heavy = sphere(-1.77, .26, .53, GOLD, ring=True)
-        bob(normal, .36, 1.49)
-        bob(heavy, .36, 1.21, seed=2)
-        normal_tag = label("Normal nitrogen", -4.38, 2.87, 31, GREY)
-        heavy_tag = label("Heavy nitrogen tag", -.19, 2.87, 32, GOLD)
-        ordinary = peaks(p, [(42, .72, GREY)], 9)
-        # 15N and 14N differ in mass. The horizontal shift is enlarged in
-        # this schematic, which has no numeric m/z ticks.
-        tagged = peaks(p, [(52, .72, GOLD)], 9)
-        self.add(bench(), p, normal, heavy, scope())
-        self.at("Heavy nitrogen weighs")
-        self.play(FadeIn(normal_tag), FadeIn(heavy_tag), run_time=.54)
-        self.at("weighing tracks it")
-        self.play(Create(ordinary[0]), run_time=.8)
-        self.play(Create(tagged[0]), run_time=1.14)
-
-        self.at("In the 1930s")
-        history = label("Schoenheimer, 1930s", -3.53, 2.86, 37)
-        normal.clear_updaters(recursive=True)
-        heavy.clear_updaters(recursive=True)
-        self.play(FadeOut(normal), FadeOut(normal_tag),
-                  swap(heavy_tag, history, run_time=.79), run_time=.79)
-        self.at("fed rats nitrogen")
-        self.play(heavy.animate.move_to(xy(-5.43, .07)).scale(.62), run_time=1.82)
-        self.at("heavy tag entered")
-        chains = VGroup(*(bead_chain([TEAL, PURPLE, BLUE, GREY], r=.22)
-                          .move_to(xy(-2.61, y)) for y in (.95, .02, -.91)))
-        self.play(FadeIn(chains, shift=RIGHT*.25), run_time=.50)
-        tags = VGroup(*(heavy.copy() for _ in range(3)))
-        self.remove(heavy)
-        self.add(tags)
-        self.play(LaggedStart(*(tag.animate.move_to(chain.get_left() + LEFT*.49)
-                                for tag, chain in zip(tags, chains)), lag_ratio=.39),
-                  run_time=2.13)
-        self.at("dynamic state of")
-        self.play(LaggedStart(*(row.animate.shift(RIGHT*dx)
-                                for row, dx in zip([VGroup(c, t) for c, t in zip(chains, tags)],
-                                                   (.62, .44, .70))), lag_ratio=.33),
-                  run_time=2.29)
-        self.at("turns hidden mixtures")
-        self.play(FadeOut(history), FadeOut(chains), FadeOut(tags), FadeOut(ordinary),
-                  FadeIn(stages()), FadeIn(lc_column()), run_time=.53)
-        stream = flight(GOLD, 5, speed=1.48)
-        self.add(stream)
-        grow_peaks(self, p, [(27, .42, TEAL), (66, .53, ORANGE), (88, .81, PURPLE)], 1.14)
-        sequence = bead_chain([ORANGE, PURPLE, TEAL, GOLD], r=.23).move_to(xy(-2.85, -3.10))
-        self.play(FadeIn(sequence, shift=RIGHT*.25), run_time=.54)
+        self.at("A few babies", lead=.32)
+        too_late = VGroup(label("A few", -.97, 1.68, 29, BLUE),
+                          label("too late", -.97, 1.29, 29, BLUE))
+        clock, minute = clock_face(np.mean(positions[-2:]), -.88)
+        clock.scale(.67)
+        self.play(FadeIn(late), FadeIn(clock), FadeIn(too_late), run_time=.57)
+        self.play(Rotate(minute, angle=-TAU*.77, about_point=clock[0].get_center()),
+                  run_time=2.10, rate_func=linear)
+        self.play(FadeOut(row_panel), FadeOut(babies), FadeOut(early), FadeOut(late), FadeOut(clock),
+                  FadeOut(population), Succession(
+                      FadeOut(VGroup(on_time, too_late), run_time=.38),
+                      FadeIn(rails, run_time=.38),
+                  ), run_time=.76)
         self.finish()
 
 
 class S13End(EndCard):
-    LINE = "Weighing charged ions and fragments identifies molecules\nand reads protein sequences."
+    LINE = "Fragment masses point to the molecule; no peak means below the limit."
