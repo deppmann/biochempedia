@@ -37,6 +37,9 @@
  * status asks for a press of play. A film watched to the end this visit is not replayed when the
  * playlist reaches it again by itself (back and the strip still play it).
  *
+ * The launch note says the length before anyone presses play, worked out at build time from the same
+ * data (src/lib/listen-length.ts; Chris, 2026-12-04). The script below then keeps it true to the switches.
+ *
  * The time left is an estimate: narration at the recordings' measured pace (131 words a minute at 1×,
  * from the Side Hops' own clips), Side Hops at their recorded length, films at their length; narration
  * and Side Hops are divided by the speed.
@@ -45,16 +48,20 @@
  * JavaScript, or with nothing recorded, nothing is shown. No film plays when a page loads.
  */
 import manifest from '../data/listen-manifest.json';
+import { listenLengthFor, lengthSentence } from '../lib/listen-length';
 
 interface Props { slug: string }
 const { slug } = Astro.props;
 const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
+// The length, printed before anyone presses play (Chris, 2026-12-04); src/lib/listen-length.ts has the recipe.
+const length = await listenLengthFor(slug, clips.length);
+const lengthNote = length ? lengthSentence(length) : '';
 ---
 <div class="bp-listen-launch" data-listen-root data-slug={slug} data-clips={clips.join(' ')} hidden>
   <button type="button" class="bp-listen-btn" data-listen-start>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg> Play the lesson
   </button>
-  <span class="bp-listen-note" data-listen-note>Press play and watch or listen, start to finish.</span>
+  <span class="bp-listen-note" data-listen-note>Press play and watch or listen, start to finish.{lengthNote && ` ${lengthNote}`}</span>
 </div>
 
 <div class="bp-listen-player" role="region" aria-label="Lesson player" data-listen-player hidden>
@@ -260,12 +267,16 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
       leftEl.setAttribute('aria-label', `${minutesWords(s)}${idx >= 0 || playing ? ' left' : ''}`);
     };
     const countOf = (k: Kind) => items.filter((it) => it.kind === k && included(it)).length;
+    // Says the same thing as the note the page is built with (src/lib/listen-length.ts, lengthSentence), kept
+    // true to the switches and to what is on the page now.
     const sayLaunch = () => {
       if (idx < 0) build();   // the page may have moved cards or folded parts since
-      const parts = [on.say && has.say && 'narration', on.film && countOf('film') && `${countOf('film')} ${countOf('film') === 1 ? 'film' : 'films'}`, on.hop && countOf('hop') && `${countOf('hop')} Side ${countOf('hop') === 1 ? 'Hop' : 'Hops'}`].filter(Boolean) as string[];
-      const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? '';
       const total = items.reduce((t, it) => t + (included(it) ? seconds(it) : 0), 0);
-      note.textContent = `${minutesWords(total).replace(/^a/, 'A')}: ${list}, in the order they come.`;
+      const voice = on.say && has.say;
+      const extras = [on.film && countOf('film') > 0 && 'films', on.hop && countOf('hop') > 0 && 'Side Hops'].filter(Boolean).join(' and ');
+      const time = minutesWords(total);
+      const len = !total ? '' : voice ? (extras ? `${time} with ${extras}` : `${time}, read aloud`) : `${time} of ${extras}`;
+      note.textContent = `Press play and watch or listen, start to finish.${len ? ` ${len[0].toUpperCase()}${len.slice(1)}.` : ''}`;
     };
     const drawStrip = () => {
       strip.replaceChildren();

@@ -8,9 +8,16 @@
  * (not a bare <details>), because pagefind.yml leaves worked answers out of the index and those
  * are bare <details>.
  *
+ * The film's own answer is folded away (Chris, 2026-12-04: "Hide the answer to a film's question in its
+ * transcript… a plain 'Show the answer' box, which works on phones and with JavaScript off"). Every film
+ * asks one question, goes silent, then answers; transcriptBlocksFor() finds that place from the caption
+ * timing and flags the answer sentence. It is a native <details>, no script. It has its own class,
+ * ft-answer, and pagefind.yml lets that class through the index like the transcript itself, so the
+ * transcript's words all stay searchable.
+ *
  * Renders nothing when the caption file is missing or unreadable.
  */
-import { transcriptFor } from '../lib/film-transcript';
+import { transcriptBlocksFor } from '../lib/film-transcript';
 
 interface Props {
   captions?: string;
@@ -19,14 +26,16 @@ interface Props {
   id: string;
 }
 const { captions, title, id } = Astro.props;
-const paras = transcriptFor(captions);
+const paras = transcriptBlocksFor(captions);
 ---
 
 {paras && (
   <details class="film-transcript" id={`sx-film-${id}`} data-pagefind-weight="0.7">
     <summary>Read the transcript <span class="ft-of">of “{title}”</span></summary>
     <h3 class="ft-h" id={`sx-film-${id}-h`}>Film transcript: {title}</h3>
-    {paras.map((p) => <p>{p}</p>)}
+    {paras.map((p) => p.answer
+      ? <details class="ft-answer"><summary>Show the answer</summary><p>{p.text}</p></details>
+      : <p>{p.text}</p>)}
   </details>
 )}
 
@@ -37,5 +46,11 @@ const paras = transcriptFor(captions);
   .ft-of { font-weight: 400; color: var(--ddp-color-muted); }
   .ft-h { margin: 0; padding: var(--ddp-space-2) var(--ddp-space-4) 0; border-top: 1px solid var(--ddp-color-line); font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; color: var(--ddp-color-muted); }
   .film-transcript p { margin: 0; padding: var(--ddp-space-2) var(--ddp-space-4); font-size: var(--ddp-text-sm); line-height: 1.65; color: var(--ddp-color-ink-soft); }
-  .film-transcript p:last-child { padding-bottom: var(--ddp-space-4); }
+  .film-transcript > :last-child { padding-bottom: var(--ddp-space-4); }
+  /* The hidden answer: a one-line fold in the transcript's own type, indented like its paragraphs. */
+  .film-transcript .ft-answer { margin: 0; padding: 0 var(--ddp-space-4); }
+  .film-transcript .ft-answer > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-primary); }
+  .film-transcript .ft-answer > summary:hover { color: var(--ddp-color-accent); }
+  .film-transcript > .ft-answer:last-child { padding-bottom: var(--ddp-space-3); }
+  .film-transcript .ft-answer p { padding: 0 0 var(--ddp-space-2); }
 </style>
