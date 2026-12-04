@@ -64,13 +64,26 @@ function paragraphCues(cues: Cue[]): [number, number][] {
   return out;
 }
 
+/** True between a cue (or line) that ends in a question mark and the one after it, when the silence
+ *  between them is the film's predict pause. */
+const isPredictGap = (prev: { text: string; end: number }, nextStart: number) =>
+  /\?["”')\]]*$/.test(prev.text) && nextStart - prev.end >= PREDICT_GAP;
+
 /** The cue where the film's answer begins: the one after a cue that ends in a question mark and
  *  PREDICT_GAP seconds or more of silence. Only the first such place counts, so at most one answer is
  *  hidden per film. Nothing is guessed from the wording. */
 function answerCue(cues: Cue[]): number {
-  for (let i = 1; i < cues.length; i++) {
-    if (/\?["”')\]]*$/.test(cues[i - 1].text) && cues[i].start - cues[i - 1].end >= PREDICT_GAP) return i;
-  }
+  for (let i = 1; i < cues.length; i++) if (isPredictGap(cues[i - 1], cues[i].start)) return i;
+  return -1;
+}
+
+/** The same rule for the watch page, whose transcript is timed lines (whole sentences, each with the second
+ *  it starts) and not paragraphs: the index of the line after the predict pause, or -1. One line, not the
+ *  sentence-and-a-half the paragraph transcript hides, because each line is its own row with its own time
+ *  and highlight there and a second fold would read as a second question. A line that holds two sentences
+ *  (a caption cue can) is hidden whole: a line is the smallest piece that page can fold. */
+export function answerLine(lines: { start: number; end: number; text: string }[]): number {
+  for (let i = 1; i < lines.length; i++) if (isPredictGap(lines[i - 1], lines[i].start)) return i;
   return -1;
 }
 
