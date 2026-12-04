@@ -28,6 +28,7 @@ import { courseOf, courseHref } from '../../data/courses';
 import { stageOf, STAGES } from '../../data/stages';
 import { filmDescription } from '../../lib/meta';
 import { feedbackUrl } from '../../lib/feedback';
+import { answerLine } from '../../lib/film-transcript';
 import '../../styles/film-theater.css';
 
 /* Chris's standing rule (2026-11-10): the take-homes stay visible under the film. The other reading
@@ -62,6 +63,9 @@ const hasDeck = DECK_FILES.some((f) => f.endsWith(`/${film.lesson}.json`));
 
 const index = film.id === null ? null : siblings.filter((f) => f.id !== null).findIndex((f) => f.id === film.id);
 const th = theaterFor(film, index);
+// The line that answers the film's own question is folded in the transcript below (Chris, 2026-12-04: "Hide the
+// answer to a film's question in its transcript"); src/lib/film-transcript.ts finds it from the caption timing.
+const hiddenLine = answerLine(th.lines);
 const hops = await hopsFor(film.lesson, th.key);
 const mapped = th.status === 'mapped';
 const tenth = (n: number) => Math.floor(n * 10) / 10;
@@ -281,7 +285,14 @@ const videoLd = {
         <h2 class="th-h" id={`sx-film-${transcriptId}-h`}>Film transcript: {film.title}</h2>
         <p class="th-tip th-js-only">Tap a sentence to play from there.</p>
         <ol class="th-lines" data-th-lines>
-          {th.lines.map((l) => <li data-t={tenth(l.start)}><span class="th-time">{filmClock(l.start)}</span> <span class="th-line">{l.text}</span></li>)}
+          {th.lines.map((l, k) => (
+            <li data-t={tenth(l.start)}>
+              <span class="th-time">{filmClock(l.start)}</span>{' '}
+              {k === hiddenLine
+                ? <details class="ft-answer th-answer"><summary>Show the answer</summary><span class="th-line">{l.text}</span></details>
+                : <span class="th-line">{l.text}</span>}
+            </li>
+          ))}
         </ol>
       </details>
     )}

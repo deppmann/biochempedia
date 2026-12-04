@@ -159,6 +159,8 @@ function details(d) {
   const rest = { type: 'element', tagName: 'div', children: (d.children || []).filter((c) => c !== sum) };
   const body = blocks(rest).trim();
   if (!body) return '';
+  // The transcript's folded answer (FilmTranscript.astro) is plain text in the Markdown copy: no quote box, no label.
+  if (has(d, 'ft-answer')) return `${body}\n\n`;
   if (has(d, 'film-transcript')) {
     const title = label.replace(/^Read the transcript of\s*/i, '').replace(/^[“"]|[”"]$/g, '');
     return `**Film transcript: ${title}**\n\n${body.replace(/^Film transcript:[^\n]*\n+/i, '')}\n\n`;
