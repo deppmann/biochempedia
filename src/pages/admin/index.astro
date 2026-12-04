@@ -1,5 +1,5 @@
 ---
-/* The owner's totals page. A plain static page: anyone can load it, and it shows nothing unless
+/* The owner's dashboard. A plain static page: anyone can load it, and it shows nothing unless
    the Worker says the signed-in visitor is the site's owner. The numbers come from
    GET /api/admin/stats (worker/admin.js), which opens for a learner session signed in with Google
    as one of the owner's addresses (the ADMIN_EMAILS var). The page sends no secret and stores
@@ -8,128 +8,210 @@
    request made by hand with an Authorization header; this page has no box for it.)
    No third-party script runs here (noAnalytics).
 
+   SIGNED OUT, NOTHING LOADS (2026-12-04, the owner's request). With no sign-in cookie the page
+   shows one small sign-in card and makes no request at all: not the numbers, not the catalog of
+   titles. The dashboard itself is built in the browser only once the numbers arrive.
+
    Not linked from anywhere, not in the sitemap, noindex. Adding ?demo=1 fills the page with
-   invented numbers (clearly labelled) so its layout can be checked; demo mode never calls the server.
-   The "Previews" row in the header lists every signed-in page that has such a demo (2026-12-04: this
-   page and /account/?demo=1), so a new one is one line there. The links are plain: they ask nothing of the server. */
+   invented numbers (clearly labelled) so its layout can be checked; demo mode never calls the server
+   for numbers (it reads the public catalog for titles). The "Previews" menu lists every signed-in
+   page that has such a demo (2026-12-04: this page and /account/?demo=1), so a new one is one line
+   there. The links are plain: they ask nothing of the server. */
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import '../../styles/teach.css';
 ---
 
 <BaseLayout title="Site numbers — STEMhop" description="Totals for the site's owner. Counts only: no names, no notes, no answers." noindex noAnalytics>
-  <article class="wrap tc adm" data-admin>
-    <p class="tc-eyebrow">For the site's owner</p>
-    <h1>Site numbers</h1>
-    <p class="tc-lede">Is the site being used, and is that growing? Counts only, made once a day, with no names or answers.</p>
+  <div class="dash" data-admin>
+    <noscript><p class="dash-lone">This page needs JavaScript.</p></noscript>
 
-    <nav class="adm-links" aria-label="Previews and other numbers">
-      <div>
-        <span class="adm-links-h">Previews</span>
-        <a href="/admin/?demo=1">This page, with invented numbers</a>
-        <a href="/account/?demo=1">Learner account page (signed in; a button shows the signed-out view)</a>
+    <!-- Signed out: this card and nothing else. -->
+    <div class="dash-lone" data-signin hidden>
+      <h1>Site numbers</h1>
+      <p>Sign in with the owner's Google account to see this page.</p>
+      <a class="dash-btn" href="/account/?return=%2Fadmin%2F">Sign in</a>
+    </div>
+    <div class="dash-lone" data-none hidden>
+      <h1>Site numbers</h1>
+      <p>There is nothing to show for this account.</p>
+    </div>
+
+    <!-- Signed in: a placeholder while the numbers load, then the dashboard. -->
+    <div class="dash-skeleton" data-loading aria-busy="true" hidden>
+      <span class="sr-only" role="status">Adding things up…</span>
+      <div class="sk sk-title"></div>
+      <div class="dash-grid">
+        <div class="sk sk-card c3"></div><div class="sk sk-card c3"></div><div class="sk sk-card c3"></div><div class="sk sk-card c3"></div>
+        <div class="sk sk-big c8"></div><div class="sk sk-big c4"></div>
       </div>
-      <div>
-        <span class="adm-links-h">Elsewhere</span>
-        <a href="https://plausible.io/stemhop.com" rel="noopener">Visitors and page views (Plausible)</a>
-      </div>
-    </nav>
-
-    <noscript><p class="tc-note">This page needs JavaScript.</p></noscript>
-    <p class="tc-note adm-demo" data-demo hidden>
-      <strong>Demo.</strong> Every number below is invented, so the page can be looked at without signing in.
-      Nothing here came from the site, and nothing was asked of the server.
-    </p>
-
-    <p data-signin hidden><a href="/account/?return=%2Fadmin%2F">Sign in to see this page.</a></p>
-    <p class="tc-muted" data-none hidden>There is nothing to show for this account.</p>
-
-    <p class="tc-muted" data-loading role="status" hidden>Adding things up…</p>
+    </div>
     <div data-out hidden></div>
-  </article>
+  </div>
 </BaseLayout>
 
 <style is:global>
-  /* Everything here is built in the browser, so the rules are global and anchored on .adm. */
-  .adm [data-signin], .adm [data-none] { margin-top: var(--ddp-space-6); }
-  /* The note's own tint is mixed with white, which leaves light text on a light box in dark mode; mix with the surface here. */
-  .adm .adm-demo { margin-top: var(--ddp-space-6); color: var(--ddp-color-ink); background: color-mix(in srgb, var(--ddp-color-secondary) 16%, var(--ddp-color-surface)); }
-  .adm section { margin-top: var(--ddp-space-8); }
-  .adm section > h2 { margin-top: 0; }
-  .adm h3 { font-size: var(--ddp-text-base); margin: var(--ddp-space-8) 0 var(--ddp-space-1); }
-  .adm .adm-what { color: var(--ddp-color-ink-soft); max-width: 68ch; margin: 0 0 var(--ddp-space-4); }
-  .adm .adm-sub { color: var(--ddp-color-muted); font-size: var(--ddp-text-sm); max-width: 68ch; margin: 0 0 var(--ddp-space-3); }
-  .adm .adm-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--ddp-space-3); margin: var(--ddp-space-4) 0; }
-  .adm .adm-tile { padding: var(--ddp-space-4); border: 1px solid var(--ddp-color-line); border-radius: var(--ddp-radius-sm, 8px); background: var(--ddp-color-surface); }
-  .adm .adm-num { display: block; font-family: var(--ddp-font-serif); font-size: 2.1rem; line-height: 1.05; color: var(--ddp-color-primary); font-variant-numeric: tabular-nums; }
-  .adm .adm-num.small { font-size: 1.35rem; color: var(--ddp-color-ink-soft); }
-  .adm .adm-label { display: block; margin-top: 0.35rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.35; }
-  .adm .adm-note { display: block; margin-top: 0.15rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.35; }
-
-  /* A split: one row per group, a bar for its share, the count at the end. */
-  .adm .adm-split { list-style: none; margin: var(--ddp-space-2) 0 0; padding: 0; max-width: 46rem; }
-  .adm .adm-split li { display: grid; grid-template-columns: minmax(7rem, 15rem) minmax(3rem, 1fr) 5.5rem; gap: var(--ddp-space-3); align-items: center; padding: 0.4rem 0; border-top: 1px solid var(--ddp-color-line); font-size: var(--ddp-text-sm); }
-  .adm .adm-split li:first-child { border-top: 0; }
-  .adm .adm-track { height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--ddp-color-line) 60%, transparent); overflow: hidden; }
-  .adm .adm-fill { display: block; height: 100%; border-radius: 5px; background: var(--ddp-color-accent); min-width: 2px; }
-  .adm .adm-count { text-align: right; font-variant-numeric: tabular-nums; color: var(--ddp-color-ink); }
-  .adm .adm-under { color: var(--ddp-color-muted); font-style: italic; }
-  .adm .adm-track.unknown { background: repeating-linear-gradient(135deg, var(--ddp-color-line) 0 4px, transparent 4px 8px); }
-  @media (max-width: 520px) {
-    .adm .adm-split li { grid-template-columns: 1fr auto; }
-    .adm .adm-split .adm-track { grid-column: 1 / -1; grid-row: 2; }
+  /* An quiet, Apple-like canvas: system type, white cards on a soft grey ground, big numbers,
+     one accent colour. Every colour comes from the site's tokens, so dark mode follows them. */
+  .dash {
+    --d-bg: color-mix(in srgb, var(--ddp-color-ink) 4%, var(--ddp-color-bg));
+    --d-card: var(--ddp-color-surface);
+    --d-ink: var(--ddp-color-ink);
+    --d-soft: var(--ddp-color-muted);
+    --d-line: color-mix(in srgb, var(--ddp-color-ink) 9%, transparent);
+    --d-accent: var(--ddp-color-accent);
+    --d-accent-2: color-mix(in srgb, var(--ddp-color-accent) 40%, var(--ddp-color-surface));
+    --d-up: var(--ddp-color-verified-ink);
+    --d-down: var(--ddp-color-caution-ink);
+    --d-radius: 18px;
+    --d-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 24px rgb(0 0 0 / 0.05);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, "Segoe UI", sans-serif;
+    color: var(--d-ink);
+    background: var(--d-bg);
+    min-height: 70vh;
+    padding: 28px max(20px, calc((100vw - 1240px) / 2)) 64px;
+    -webkit-font-smoothing: antialiased;
   }
+  .dash .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .dash h1, .dash h2, .dash h3 { font-family: inherit; color: var(--d-ink); letter-spacing: -0.02em; margin: 0; }
+  .dash a { color: var(--d-accent); text-decoration: none; }
+  .dash a:hover { text-decoration: underline; }
+  .dash-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 22px; border-radius: 999px; background: var(--d-accent); color: var(--ddp-color-surface) !important; font-weight: 600; text-decoration: none !important; }
 
-  /* Small bar charts: one series, one colour, a table underneath for exact values. */
-  .adm figure.adm-chart { margin: var(--ddp-space-3) 0 0; max-width: 46rem; }
-  .adm .adm-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
-  .adm .adm-chart .bar { fill: var(--ddp-color-accent); }
-  .adm .adm-chart .under { fill: none; stroke: var(--ddp-color-muted); stroke-width: 1.5; stroke-dasharray: 3 2; }
-  .adm .adm-chart .bar:hover { fill: var(--ddp-color-primary); }
-  .adm .adm-chart .base, .adm .adm-chart .grid { stroke: var(--ddp-color-line); stroke-width: 1; }
-  .adm .adm-chart text { fill: var(--ddp-color-muted); font-family: var(--ddp-font-mono); font-size: 11px; }
-  @media (max-width: 520px) { .adm .adm-chart text { font-size: 17px; } }
-  .adm .adm-chart figcaption { font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-1); }
-  .adm .adm-chart figcaption small { color: var(--ddp-color-muted); font-size: var(--ddp-text-xs); }
-  .adm details.adm-more { margin-top: var(--ddp-space-2); font-size: var(--ddp-text-sm); max-width: 46rem; }
-  .adm details.adm-more > summary { cursor: pointer; color: var(--ddp-color-accent); min-height: 44px; display: inline-flex; align-items: center; }
-  .adm .tc-table td.num, .adm .tc-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .adm .tc-table td small { display: block; color: var(--ddp-color-muted); }
-  /* The header's two rows of links. */
-  .adm .adm-links { display: grid; gap: var(--ddp-space-2); margin: var(--ddp-space-5) 0 0; padding: var(--ddp-space-3) var(--ddp-space-4); border: 1px solid var(--ddp-color-line); border-radius: var(--ddp-radius-sm, 8px); background: var(--ddp-color-surface); font-size: var(--ddp-text-sm); }
-  .adm .adm-links div { display: flex; flex-wrap: wrap; gap: 0.25rem var(--ddp-space-4); align-items: baseline; }
-  .adm .adm-links-h { font-weight: 600; color: var(--ddp-color-muted); min-width: 5.5rem; text-transform: uppercase; letter-spacing: 0.04em; font-size: var(--ddp-text-xs); }
-  .adm .adm-links a { min-height: 32px; display: inline-flex; align-items: center; }
-  /* At a glance: a change line under each number. */
-  .adm .adm-delta { display: block; margin-top: 0.3rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); font-variant-numeric: tabular-nums; }
-  .adm .adm-delta b { font-weight: 600; color: var(--ddp-color-ink); }
-  /* Adoption over time: small charts on one shared run of weeks. */
-  .adm .adm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: var(--ddp-space-6) var(--ddp-space-6); margin-top: var(--ddp-space-4); }
-  .adm .adm-grid figure.adm-chart { margin: 0; max-width: none; }
-  .adm .adm-chart .head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--ddp-space-2); }
-  .adm .adm-chart .now-wrap { white-space: nowrap; }
-  .adm .adm-chart .now-wrap small { color: var(--ddp-color-muted); font-size: var(--ddp-text-xs); }
-  .adm .adm-chart .now { font-family: var(--ddp-font-serif); font-size: 1.5rem; color: var(--ddp-color-primary); font-variant-numeric: tabular-nums; }
-  .adm .adm-chart .line { fill: none; stroke: var(--ddp-color-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-  .adm .adm-chart .area { fill: color-mix(in srgb, var(--ddp-color-accent) 14%, transparent); }
-  .adm .adm-chart .dot { fill: var(--ddp-color-accent); stroke: var(--ddp-color-surface); stroke-width: 2; }
-  .adm .adm-chart .hit { fill: transparent; }
-  .adm .adm-chart .hit:hover + .dot-h, .adm .adm-chart .hit:focus + .dot-h { opacity: 1; }
-  .adm .adm-chart .dot-h { opacity: 0; fill: var(--ddp-color-primary); pointer-events: none; }
-  .adm .adm-chart .bar.partial { fill: color-mix(in srgb, var(--ddp-color-accent) 45%, transparent); }
-  .adm .adm-mini text { font-size: 12px; }
-  @media (max-width: 520px) { .adm .adm-mini text { font-size: 14px; } }
-  .adm .adm-empty { display: grid; place-items: center; min-height: 120px; border: 1px dashed var(--ddp-color-line); border-radius: var(--ddp-radius-sm, 8px); color: var(--ddp-color-muted); font-size: var(--ddp-text-sm); text-align: center; padding: var(--ddp-space-3); }
-  /* The detail sections: closed by default, one line saying what is inside. */
-  .adm details.adm-detail { margin-top: var(--ddp-space-3); border-top: 1px solid var(--ddp-color-line); }
-  .adm details.adm-detail > summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: 1.2rem 1fr; gap: 0 var(--ddp-space-2); padding: var(--ddp-space-3) 0; min-height: 44px; }
-  .adm details.adm-detail > summary::-webkit-details-marker { display: none; }
-  .adm details.adm-detail > summary::before { content: '▸'; color: var(--ddp-color-accent); grid-row: 1 / 3; line-height: 1.6; }
-  .adm details.adm-detail[open] > summary::before { content: '▾'; }
-  .adm details.adm-detail > summary h3 { margin: 0; font-size: var(--ddp-text-lg, 1.15rem); }
-  .adm details.adm-detail > summary span { color: var(--ddp-color-muted); font-size: var(--ddp-text-sm); }
-  .adm details.adm-detail > .adm-body { padding: 0 0 var(--ddp-space-6) calc(1.2rem + var(--ddp-space-2)); }
-  .adm details.adm-detail .adm-body > h4 { font-size: var(--ddp-text-base); margin: var(--ddp-space-6) 0 var(--ddp-space-1); }
-  .adm .adm-foot { margin-top: var(--ddp-space-12); padding-top: var(--ddp-space-4); border-top: 1px solid var(--ddp-color-line); }
+  /* Signed out / nothing to show: one centred card. */
+  .dash .dash-lone { max-width: 420px; margin: 10vh auto; padding: 36px 32px; text-align: center; background: var(--d-card); border-radius: var(--d-radius); box-shadow: var(--d-shadow); }
+  .dash .dash-lone h1 { font-size: 1.6rem; font-weight: 700; }
+  .dash .dash-lone p { color: var(--d-soft); margin: 10px 0 22px; }
+
+  /* The top bar. */
+  .dash .dash-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 24px; margin-bottom: 22px; }
+  .dash .dash-top h1 { font-size: clamp(1.8rem, 3.4vw, 2.5rem); font-weight: 700; line-height: 1.05; }
+  .dash .dash-when { color: var(--d-soft); font-size: 0.9rem; margin-top: 6px; }
+  .dash .dash-when b { color: var(--d-ink); font-weight: 600; }
+  .dash .dash-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .dash .dash-demo { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; color: var(--ddp-color-caution-ink); background: color-mix(in srgb, var(--ddp-color-secondary) 18%, var(--d-card)); }
+
+  /* Segmented controls. */
+  .dash .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--d-ink) 7%, transparent); }
+  .dash .seg button { appearance: none; border: 0; background: none; font: inherit; font-size: 0.85rem; font-weight: 500; color: var(--d-ink); padding: 6px 12px; min-height: 32px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  .dash .seg button[aria-pressed="true"] { background: var(--d-card); box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); font-weight: 600; }
+  .dash .seg button:focus-visible, .dash summary:focus-visible, .dash svg:focus-visible { outline: 2px solid var(--d-accent); outline-offset: 2px; }
+
+  /* The small menus (previews, more). */
+  .dash details.menu { position: relative; }
+  .dash details.menu > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; border-radius: 10px; background: color-mix(in srgb, var(--d-ink) 7%, transparent); font-size: 0.85rem; font-weight: 500; }
+  .dash details.menu > summary::-webkit-details-marker { display: none; }
+  .dash details.menu > summary::after { content: '▾'; font-size: 0.7rem; color: var(--d-soft); }
+  .dash details.menu > div { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; min-width: 270px; padding: 8px; background: var(--d-card); border-radius: 14px; box-shadow: 0 10px 40px rgb(0 0 0 / 0.16); }
+  .dash details.menu a { display: flex; flex-direction: column; padding: 9px 12px; border-radius: 9px; color: var(--d-ink); font-size: 0.9rem; }
+  .dash details.menu a small { color: var(--d-soft); font-size: 0.78rem; }
+  .dash details.menu a:hover { background: color-mix(in srgb, var(--d-ink) 6%, transparent); text-decoration: none; }
+
+  /* The grid of cards. */
+  .dash .dash-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+  .dash .c3 { grid-column: span 3; } .dash .c4 { grid-column: span 4; } .dash .c5 { grid-column: span 5; }
+  .dash .c6 { grid-column: span 6; } .dash .c7 { grid-column: span 7; } .dash .c8 { grid-column: span 8; } .dash .c12 { grid-column: span 12; }
+  @media (max-width: 1020px) { .dash .c3 { grid-column: span 6; } .dash .c4, .dash .c5, .dash .c7, .dash .c8 { grid-column: span 12; } .dash .c6 { grid-column: span 12; } }
+  @media (max-width: 560px) { .dash .c3 { grid-column: span 12; } .dash { padding-inline: 14px; } }
+  .dash .tile { background: var(--d-card); border-radius: var(--d-radius); box-shadow: var(--d-shadow); padding: 20px 22px; min-width: 0; position: relative; }
+  .dash .tile-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .dash .tile-h h2 { font-size: 1.02rem; font-weight: 600; }
+  .dash .tile-h .note { color: var(--d-soft); font-size: 0.8rem; text-align: right; }
+  .dash .sub { color: var(--d-soft); font-size: 0.82rem; line-height: 1.45; margin: 10px 0 0; }
+
+  /* Headline numbers. */
+  .dash .kpi { display: flex; flex-direction: column; gap: 4px; }
+  .dash .kpi .lbl { font-size: 0.85rem; font-weight: 500; color: var(--d-soft); }
+  .dash .kpi .val { font-size: 2.3rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .dash .kpi .val.word { font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; padding: 0.55rem 0 0.4rem; color: var(--d-soft); }
+  .dash .kpi .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; }
+  .dash .pill { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .dash .pill.up { color: var(--d-up); background: color-mix(in srgb, var(--d-up) 13%, transparent); }
+  .dash .pill.down { color: var(--d-down); background: color-mix(in srgb, var(--d-down) 14%, transparent); }
+  .dash .pill.flat { color: var(--d-soft); background: color-mix(in srgb, var(--d-ink) 6%, transparent); }
+  .dash .kpi .vs { font-size: 0.78rem; color: var(--d-soft); }
+  .dash .spark { width: 100%; height: 40px; margin-top: 10px; display: block; overflow: visible; }
+  .dash .spark .ln { fill: none; stroke: var(--d-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .dash .spark .ar { fill: color-mix(in srgb, var(--d-accent) 12%, transparent); }
+  .dash .spark .br { fill: var(--d-accent-2); }
+  .dash .spark .br.now { fill: var(--d-accent); }
+
+  /* The big chart. */
+  .dash .chart { position: relative; }
+  .dash .chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+  .dash .chart .grid { stroke: var(--d-line); stroke-width: 1; }
+  .dash .chart .axis { fill: var(--d-soft); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .dash .chart .ln { fill: none; stroke: var(--d-accent); stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
+  .dash .chart .ar { fill: url(#dash-fade); }
+  .dash .chart .br { fill: var(--d-accent); }
+  .dash .chart .br.part { fill: var(--d-accent-2); }
+  .dash .chart .br.dim { opacity: 0.45; }
+  .dash .chart .xh { stroke: var(--d-soft); stroke-width: 1; stroke-dasharray: 3 3; }
+  .dash .chart .xh-dot { fill: var(--d-accent); stroke: var(--d-card); stroke-width: 2.5; }
+  .dash .chart .tip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); pointer-events: none; padding: 7px 10px; border-radius: 10px; background: var(--d-ink); color: var(--d-card); font-size: 0.8rem; line-height: 1.3; white-space: nowrap; box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); }
+  .dash .chart .tip b { font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+  .dash .chart .tip small { opacity: 0.75; display: block; }
+  .dash .big-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+  .dash .big-head .val { font-size: 2rem; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .dash .big-head .lbl { color: var(--d-soft); font-size: 0.85rem; }
+
+  /* Ranked lists with a thin bar under each row. */
+  .dash .rank { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .dash .rank li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; font-size: 0.88rem; }
+  .dash .rank .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dash .rank .nm small { color: var(--d-soft); margin-left: 6px; }
+  .dash .rank .ct { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+  .dash .rank .ct small { color: var(--d-soft); font-weight: 400; margin-left: 4px; }
+  .dash .rank .bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--d-ink) 6%, transparent); overflow: hidden; }
+  .dash .rank .bar span { display: block; height: 100%; border-radius: 3px; background: var(--d-accent); }
+
+  /* A part-of-whole bar with a legend underneath. Shades of one hue, in a fixed order. */
+  .dash .stack { margin-top: 14px; }
+  .dash .stack:first-of-type { margin-top: 0; }
+  .dash .stack .t { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--d-soft); margin-bottom: 6px; }
+  .dash .stack .b { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; background: color-mix(in srgb, var(--d-ink) 6%, transparent); }
+  .dash .stack .b span:nth-child(1) { background: var(--d-accent); }
+  .dash .stack .b span:nth-child(2) { background: color-mix(in srgb, var(--d-accent) 62%, var(--d-card)); }
+  .dash .stack .b span:nth-child(3) { background: color-mix(in srgb, var(--d-accent) 36%, var(--d-card)); }
+  .dash .stack .b span:nth-child(4) { background: color-mix(in srgb, var(--d-accent) 18%, var(--d-card)); }
+  .dash .stack .k { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 7px; font-size: 0.8rem; }
+  .dash .stack .k span { display: inline-flex; align-items: center; gap: 6px; }
+  .dash .stack .k i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .dash .stack .k span:nth-child(1) i { background: var(--d-accent); }
+  .dash .stack .k span:nth-child(2) i { background: color-mix(in srgb, var(--d-accent) 62%, var(--d-card)); }
+  .dash .stack .k span:nth-child(3) i { background: color-mix(in srgb, var(--d-accent) 36%, var(--d-card)); }
+  .dash .stack .k span:nth-child(4) i { background: color-mix(in srgb, var(--d-accent) 18%, var(--d-card)); }
+  .dash .stack .k b { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .dash .hush { display: flex; align-items: center; gap: 8px; color: var(--d-soft); font-size: 0.82rem; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--d-ink) 4%, transparent); }
+  .dash .hush::before { content: ''; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1.5px dashed var(--d-soft); }
+
+  /* Small stat trio. */
+  .dash .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .dash .trio div { padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--d-ink) 4%, transparent); }
+  .dash .trio b { display: block; font-size: 1.45rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .dash .trio b.word { font-size: 0.85rem; font-weight: 600; color: var(--d-soft); padding: 0.4rem 0 0.15rem; }
+  .dash .trio span { font-size: 0.78rem; color: var(--d-soft); }
+
+  /* Disclosure rows inside cards and at the foot. */
+  .dash details.more { margin-top: 14px; border-top: 1px solid var(--d-line); }
+  .dash details.more > summary { cursor: pointer; list-style: none; padding: 12px 0 2px; font-size: 0.85rem; font-weight: 500; color: var(--d-accent); min-height: 40px; }
+  .dash details.more > summary::-webkit-details-marker { display: none; }
+  .dash details.more[open] > summary { margin-bottom: 8px; }
+  .dash table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+  .dash th { text-align: left; font-weight: 500; color: var(--d-soft); font-size: 0.78rem; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--d-line); }
+  .dash td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--d-line); vertical-align: top; }
+  .dash td small { display: block; color: var(--d-soft); }
+  .dash .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .dash .scroll { overflow-x: auto; max-height: 420px; overflow-y: auto; }
+  .dash h3.mini { font-size: 0.82rem; font-weight: 600; color: var(--d-soft); text-transform: none; margin: 16px 0 8px; letter-spacing: 0; }
+  .dash .foot { margin-top: 28px; color: var(--d-soft); font-size: 0.82rem; line-height: 1.55; }
+  .dash .foot details.more { border-top: 0; }
+  .dash .foot p { max-width: 80ch; margin: 0 0 10px; }
+
+  /* The loading placeholder. */
+  .dash .sk { border-radius: var(--d-radius); background: linear-gradient(90deg, color-mix(in srgb, var(--d-ink) 5%, transparent) 25%, color-mix(in srgb, var(--d-ink) 9%, transparent) 50%, color-mix(in srgb, var(--d-ink) 5%, transparent) 75%); background-size: 300% 100%; animation: dash-sh 1.4s ease-in-out infinite; }
+  .dash .sk-title { width: 260px; height: 40px; margin-bottom: 26px; border-radius: 10px; }
+  .dash .sk-card { height: 150px; } .dash .sk-big { height: 340px; }
+  @keyframes dash-sh { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+  @media (prefers-reduced-motion: reduce) { .dash .sk { animation: none; } }
 </style>
 
 <script>
@@ -156,7 +238,7 @@ import '../../styles/teach.css';
   type Tot = { started: number; watched: number };
   interface Catalog { levels: [string, string][]; courses: Record<string, [string, string]>; lessons: Record<string, [string, string]>; films: Record<string, [string, string]> }
 
-  const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
+  const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
   const demo = new URLSearchParams(location.search).get('demo') === '1';
 
   // ---- building blocks ------------------------------------------------------------------
@@ -175,355 +257,357 @@ import '../../styles/teach.css';
     return el;
   }
   const num = (n: number) => n.toLocaleString();
-  /** A cell of a split or a list: null is a count of 1 to 4, hidden by the server. */
+  const sum = (xs: number[]) => xs.reduce((a, v) => a + v, 0);
+  /** A hidden cell (1 to 4) reads "under 5". */
   const show = (c: Cell) => (c === null ? 'under 5' : num(c));
-  const off = (what: string) => h('p', { class: 'adm-sub' }, what);
+  const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const niceTop = (max: number) => { if (max <= 4) return 4; const p = 10 ** Math.floor(Math.log10(max)); return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].map((m) => m * p).find((v) => v >= max)!; };
+  const tile = (cls: string, ...kids: Child[]) => h('section', { class: `tile ${cls}` }, ...kids);
+  const head = (title: string, note?: Child) => h('div', { class: 'tile-h' }, h('h2', {}, title), note ? h('span', { class: 'note' }, note) : null);
+  const hush = (text: string) => h('p', { class: 'hush' }, text);
 
-  /** A plain whole-site total. These are never hidden for being small, so a missing one means the count could not be made. */
-  function tile(value: number | null | undefined | string, label: string, note = '', small = false): HTMLElement {
-    const missing = value === null || value === undefined;
-    return h('div', { class: 'adm-tile' },
-      h('span', { class: `adm-num${small || missing ? ' small' : ''}` }, typeof value === 'string' ? value : missing ? 'not available' : num(value)),
-      h('span', { class: 'adm-label' }, label),
-      note && h('span', { class: 'adm-note' }, note));
+  /** "▲ 26%" against an earlier figure; flat or "new" when there is nothing to compare with. */
+  function pill(now: number, before: number): HTMLElement {
+    if (!before) return h('span', { class: `pill ${now ? 'up' : 'flat'}` }, now ? 'new' : '—');
+    const pct = Math.round(((now - before) / before) * 100);
+    if (pct === 0) return h('span', { class: 'pill flat' }, '0%');
+    return h('span', { class: `pill ${pct > 0 ? 'up' : 'down'}`, 'aria-label': `${pct > 0 ? 'up' : 'down'} ${Math.abs(pct)} percent` }, `${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}%`);
   }
-  /** A number about part of the site (active lately, seen lately): hidden by the server when it, or the rest, is 1 to 4, or too few people stand behind it. */
-  const cellTile = (value: Cell, label: string, note = '') => tile(value === null ? 'too few to show' : value, label, note, value === null);
-  const tiles = (...t: (HTMLElement | false | null)[]) => h('div', { class: 'adm-tiles' }, ...t);
+  /** "+3" over a span of a running total. */
+  function gain(k: number): HTMLElement {
+    return h('span', { class: `pill ${k > 0 ? 'up' : 'flat'}` }, k > 0 ? `+${num(k)}` : 'no change');
+  }
 
-  /** One row per group. Bars share one scale; a hidden cell has a hatched track and the words "under 5". */
-  function split(cells: Split, labels: Record<string, string>, order = Object.keys(labels)): HTMLElement {
-    if (!cells) return off('Not available yet.');
-    const keys = order.filter((k) => k in cells);
-    const max = Math.max(1, ...keys.map((k) => cells[k] ?? 0));
-    return h('ul', { class: 'adm-split' }, ...keys.map((k) => {
-      const v = cells[k];
-      const track = h('span', { class: `adm-track${v === null ? ' unknown' : ''}`, 'aria-hidden': 'true' });
-      if (v) track.append(h('span', { class: 'adm-fill', style: `width:${Math.max(1, (v / max) * 100)}%` }));
-      return h('li', {}, h('span', {}, labels[k] ?? k), track, h('span', { class: `adm-count${v === null ? ' adm-under' : ''}` }, show(v)));
+  /** A tiny chart for a headline card: a line for a running total, bars for counts. No axes; the card says what it is. */
+  function spark(values: (number | null)[], kind: 'line' | 'bar'): SVGElement {
+    const W = 200, H = 40;
+    const vs = values.map((v) => v ?? 0);
+    const max = Math.max(1, ...vs);
+    const svg = s('svg', { class: 'spark', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+    const step = W / Math.max(1, vs.length);
+    if (kind === 'line') {
+      const pts = vs.map((v, i) => [vs.length === 1 ? W / 2 : (i / (vs.length - 1)) * W, H - 2 - (v / max) * (H - 4)]);
+      const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+      svg.append(s('path', { class: 'ar', d: `${d}L${W},${H}L0,${H}Z` }), s('path', { class: 'ln', d }));
+    } else {
+      vs.forEach((v, i) => { if (v) svg.append(s('rect', { class: `br${i === vs.length - 1 ? ' now' : ''}`, x: i * step + step * 0.15, y: H - (v / max) * H, width: step * 0.7, height: (v / max) * H, rx: 1.5 })); });
+    }
+    return svg;
+  }
+
+  function kpi(cls: string, label: string, value: number | string | null | undefined, row: Child, sparkEl: Child, vs = ''): HTMLElement {
+    const word = typeof value === 'string' || value === null || value === undefined;
+    return tile(`kpi ${cls}`,
+      h('span', { class: 'lbl' }, label),
+      h('span', { class: `val${word ? ' word' : ''}` }, value === null || value === undefined ? 'not available' : typeof value === 'string' ? value : num(value)),
+      h('div', { class: 'row' }, row, vs ? h('span', { class: 'vs' }, vs) : null),
+      sparkEl);
+  }
+
+  /**
+   * The big chart: one series, a line for a running total or bars for a count per period.
+   * Point at it (or focus it and use the arrow keys) for a crosshair and the exact value.
+   * null is a period before counting began: nothing is drawn there.
+   */
+  function bigChart(labels: string[], values: (number | null)[], kind: 'line' | 'bar', o: { unit: string; tipLabel: (i: number) => string; partialLast?: boolean; height?: number; width?: number }): HTMLElement {
+    // The drawing is sized near the card's own width, so its text stays readable when it is scaled to fit.
+    const W = o.width ?? 760, H = o.height ?? 260, L = 40, R = 12, T = 14, B = 26;
+    const n = values.length;
+    const topV = niceTop(Math.max(1, ...values.map((v) => v ?? 0)));
+    const step = (W - L - R) / n;
+    const x = (i: number) => L + i * step + step / 2;
+    const y = (v: number) => T + (H - T - B) * (1 - v / topV);
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', tabindex: '0' });
+    const defs = s('defs');
+    const grad = s('linearGradient', { id: 'dash-fade', x1: 0, x2: 0, y1: 0, y2: 1 });
+    grad.append(s('stop', { offset: '0%', 'stop-color': 'var(--d-accent)', 'stop-opacity': 0.22 }), s('stop', { offset: '100%', 'stop-color': 'var(--d-accent)', 'stop-opacity': 0 }));
+    defs.append(grad); svg.append(defs);
+    for (const g of [0, 0.25, 0.5, 0.75, 1].map((f) => topV * f).filter((g) => Number.isInteger(g))) {
+      svg.append(s('line', { class: 'grid', x1: L, x2: W - R, y1: y(g), y2: y(g) }), s('text', { class: 'axis', x: L - 8, y: y(g) + 4, 'text-anchor': 'end' }, num(g)));
+    }
+    const ticks = n <= 1 ? [0] : W < 500 ? [...new Set([0, Math.round((n - 1) / 2), n - 1])] : [...new Set([0, Math.round((n - 1) / 3), Math.round((2 * (n - 1)) / 3), n - 1])];
+    for (const i of ticks) svg.append(s('text', { class: 'axis', x: x(i), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle' }, labels[i]));
+    const bars: SVGElement[] = [];
+    if (kind === 'line') {
+      const pts = values.map((v, i) => (v === null ? null : [x(i), y(v)] as [number, number])).filter(Boolean) as [number, number][];
+      if (pts.length) {
+        const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+        svg.append(s('path', { class: 'ar', d: `${d}L${pts.at(-1)![0].toFixed(1)},${y(0)}L${pts[0][0].toFixed(1)},${y(0)}Z` }), s('path', { class: 'ln', d }));
+      }
+    } else {
+      const bw = Math.max(2, Math.min(26, step * 0.62));
+      values.forEach((v, i) => {
+        const r = s('rect', { class: `br${o.partialLast && i === n - 1 ? ' part' : ''}`, x: x(i) - bw / 2, y: v ? y(v) : y(0), width: bw, height: v ? Math.max(1, y(0) - y(v)) : 0, rx: Math.min(4, bw / 2) });
+        bars.push(r); svg.append(r);
+      });
+    }
+    const xh = s('line', { class: 'xh', y1: T, y2: y(0), visibility: 'hidden' });
+    const dot = s('circle', { class: 'xh-dot', r: 5, visibility: 'hidden' });
+    svg.append(xh, dot);
+    const tip = h('div', { class: 'tip', hidden: '' });
+    const wrap = h('div', { class: 'chart' }, svg, tip);
+    let at = -1;
+    const pick = (i: number) => {
+      at = Math.max(0, Math.min(n - 1, i));
+      const v = values[at];
+      xh.setAttribute('x1', String(x(at))); xh.setAttribute('x2', String(x(at))); xh.setAttribute('visibility', 'visible');
+      if (kind === 'line' && v !== null) { dot.setAttribute('cx', String(x(at))); dot.setAttribute('cy', String(y(v))); dot.setAttribute('visibility', 'visible'); } else dot.setAttribute('visibility', 'hidden');
+      bars.forEach((b, j) => b.classList.toggle('dim', j !== at));
+      tip.replaceChildren(h('b', {}, v === null ? 'not counted yet' : num(v)), ` ${v === null ? '' : o.unit}`, h('small', {}, o.tipLabel(at)));
+      tip.hidden = false;
+      tip.style.left = `${(x(at) / W) * 100}%`;
+      tip.style.top = `${((v === null ? y(0) : y(v)) / H) * 100}%`;
+    };
+    const clear = () => { at = -1; xh.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); bars.forEach((b) => b.classList.remove('dim')); tip.hidden = true; };
+    svg.addEventListener('pointermove', (e) => { const r = svg.getBoundingClientRect(); pick(Math.floor((((e.clientX - r.left) / r.width) * W - L) / step)); });
+    svg.addEventListener('pointerleave', clear);
+    svg.addEventListener('blur', clear);
+    svg.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); pick(at < 0 ? n - 1 : at + (e.key === 'ArrowRight' ? 1 : -1)); }
+      if (e.key === 'Escape') clear();
+    });
+    const shown = values.filter((v): v is number => v !== null);
+    svg.setAttribute('aria-label', `${kind === 'line' ? `From ${num(shown[0] ?? 0)} to ${num(shown.at(-1) ?? 0)}` : `${num(sum(shown))} in all`} ${o.unit}, over ${n} periods. Use the arrow keys for each value, or open the table below.`);
+    return wrap;
+  }
+
+  /** The numbers under a chart, newest first, behind a disclosure. */
+  function numbers(first: string, second: string, rows: [string, string][]): HTMLElement {
+    return h('details', { class: 'more' }, h('summary', {}, 'See the numbers'),
+      h('div', { class: 'scroll' }, h('table', {},
+        h('thead', {}, h('tr', {}, h('th', {}, first), h('th', { class: 'num' }, second))),
+        h('tbody', {}, ...rows.map(([a, b]) => h('tr', {}, h('td', {}, a), h('td', { class: 'num' }, b)))))));
+  }
+
+  /** Rows with a thin bar each, on one shared scale. */
+  function rank(rows: { name: string; sub?: string; value: number; extra?: string }[]): HTMLElement {
+    const max = Math.max(1, ...rows.map((r) => r.value));
+    return h('ul', { class: 'rank' }, ...rows.map((r) => {
+      const bar = h('span', { class: 'bar', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.max(1.5, (r.value / max) * 100)}%` }));
+      return h('li', {}, h('span', { class: 'nm', title: r.name }, r.name, r.sub ? h('small', {}, r.sub) : null), h('span', { class: 'ct' }, num(r.value), r.extra ? h('small', {}, r.extra) : null), bar);
     }));
   }
 
-  const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-
-  /** A small single-series bar chart with its numbers in a table underneath. A null value is a hidden count of 1 to 4: drawn as a dashed stub, never as a height. */
-  function bars(caption: string, unit: string, points: { label: string; value: Cell }[], firstCol: string): HTMLElement {
-    const W = 640, H = 150, L = 34, R = 6, T = 12, B = 22;
-    const max = Math.max(1, ...points.map((p) => p.value ?? 0));
-    const top = max <= 4 ? 4 : Math.ceil(max / 4) * 4;   // a round ceiling, so the gridline labels are whole numbers
-    const step = (W - L - R) / points.length;
-    const bw = Math.max(2, Math.min(18, step - 2));
-    const y = (v: number) => T + (H - T - B) * (1 - v / top);
-    const total = points.reduce((a, p) => a + (p.value ?? 0), 0);
-    const under = points.filter((p) => p.value === null).length;
-    const sumText = under ? `${num(total)} shown, and ${num(under)} ${unit} under 5` : `${num(total)} in all`;
-    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${caption}: ${sumText}, over ${points.length} ${unit}. The table below has each value.` });
-    for (const g of [top, top / 2]) {
-      svg.append(s('line', { class: 'grid', x1: L, x2: W - R, y1: y(g), y2: y(g) }), s('text', { x: L - 6, y: y(g) + 4, 'text-anchor': 'end' }, num(g)));
-    }
-    points.forEach((p, i) => {
-      const x = L + i * step + (step - bw) / 2;
-      if (p.value === null) {
-        const stub = s('rect', { class: 'under', x: x + 1, y: y(0) - 9, width: bw - 2, height: 8, rx: 2 });
-        stub.append(s('title', {}, `${p.label}: under 5`));
-        svg.append(stub);
-        return;
-      }
-      if (!p.value) return;
-      const bar = s('rect', { class: 'bar', x, y: y(p.value), width: bw, height: Math.max(1, y(0) - y(p.value)), rx: Math.min(3, bw / 2) });
-      bar.append(s('title', {}, `${p.label}: ${num(p.value)}`));
-      svg.append(bar);
-    });
-    svg.append(s('line', { class: 'base', x1: L, x2: W - R, y1: y(0), y2: y(0) }));
-    const ticks = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
-    for (const i of ticks) {
-      svg.append(s('text', { x: L + i * step + step / 2, y: H - 6, 'text-anchor': i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle' }, points[i].label));
-    }
-    const rows = points.filter((p) => p.value !== 0).reverse();
-    const table = h('details', { class: 'adm-more' }, h('summary', {}, 'See the numbers'),
-      rows.length
-        ? h('div', { class: 'tc-scroll' }, h('table', { class: 'tc-table' },
-          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, firstCol), h('th', { scope: 'col', class: 'num' }, 'Count'))),
-          h('tbody', {}, ...rows.map((p) => h('tr', {}, h('td', {}, p.label), h('td', { class: 'num' }, show(p.value)))))))
-        : h('p', { class: 'adm-sub' }, 'Nothing in this period.'));
-    return h('figure', { class: 'adm-chart' }, h('figcaption', {}, caption, ' ', h('small', {}, `(${sumText}${under ? '; a dashed mark is a hidden count. When any one is 1 to 4, all are hidden' : ''})`)), svg, table);
+  /** A part-of-whole bar. All or nothing, like the server: if any part is hidden, the parts are not drawn. */
+  function stack(title: string, cells: Split, labels: Record<string, string>): HTMLElement {
+    const box = h('div', { class: 'stack' });
+    if (!cells) return box;
+    const keys = Object.keys(labels).filter((k) => k in cells);
+    const hidden = keys.some((k) => cells[k] === null);
+    const total = sum(keys.map((k) => cells[k] ?? 0));
+    box.append(h('div', { class: 't' }, h('span', {}, title), h('span', {}, hidden ? '' : `${num(total)} in all`)));
+    if (hidden) { box.append(hush('Too few in a group to show yet.')); return box; }
+    if (!total) { box.append(hush('None yet.')); return box; }
+    const live = keys.filter((k) => (cells[k] ?? 0) > 0);
+    box.append(h('div', { class: 'b', role: 'img', 'aria-label': live.map((k) => `${labels[k]} ${num(cells[k]!)}`).join(', ') }, ...live.map((k) => h('span', { style: `width:${((cells[k]! / total) * 100).toFixed(2)}%` }))));
+    box.append(h('div', { class: 'k' }, ...live.map((k) => h('span', {}, h('i', {}), labels[k], ' ', h('b', {}, `${Math.round((cells[k]! / total) * 100)}%`)))));
+    return box;
   }
-  const weekly = (caption: string, w: Week[] | null) => (w ? bars(caption, 'weeks', w.map((x) => ({ label: shortDay(x.week), value: x.n })), 'Week starting') : off('Not available yet.'));
 
-  function table(head: [string, boolean][], rows: (string | HTMLElement)[][], limit = 15): HTMLElement {
-    const tr = (r: (string | HTMLElement)[]) => h('tr', {}, ...r.map((c, i) => h('td', head[i][1] ? { class: 'num' } : {}, c)));
-    const make = (rs: (string | HTMLElement)[][]) => h('div', { class: 'tc-scroll' }, h('table', { class: 'tc-table' },
-      h('thead', {}, h('tr', {}, ...head.map(([t, isNum]) => h('th', { scope: 'col', ...(isNum ? { class: 'num' } : {}) }, t)))),
-      h('tbody', {}, ...rs.map(tr))));
+  /** Several part-of-whole bars; those that must stay hidden fold into one quiet line instead of one box each. */
+  type Part = [string, Split, Record<string, string>];
+  const hiddenSplit = (c: Split) => !c || Object.values(c).some((v) => v === null);
+  function stacks(parts: Part[], why: string): HTMLElement[] {
+    const shown = parts.filter(([, c]) => !hiddenSplit(c));
+    const held = parts.filter(([, c]) => hiddenSplit(c)).map(([t]) => t.toLowerCase());
+    const out = shown.map(([t, c, l]) => stack(t, c, l));
+    if (held.length) out.push(hush(`${shown.length ? 'Also by ' : 'By '}${held.join(', ')}: ${why}`));
+    return out;
+  }
+
+  /** A plain table of named rows, the first few shown and the rest behind a disclosure. */
+  function table(cols: [string, boolean][], rows: (string | HTMLElement)[][], limit = 8): HTMLElement {
+    const make = (rs: (string | HTMLElement)[][]) => h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, ...cols.map(([t, n]) => h('th', n ? { class: 'num' } : {}, t)))),
+      h('tbody', {}, ...rs.map((r) => h('tr', {}, ...r.map((c, i) => h('td', cols[i][1] ? { class: 'num' } : {}, c)))))));
     if (rows.length <= limit) return make(rows);
-    return h('div', {}, make(rows.slice(0, limit)), h('details', { class: 'adm-more' }, h('summary', {}, `All ${num(rows.length)}`), make(rows.slice(limit))));
+    return h('div', {}, make(rows.slice(0, limit)), h('details', { class: 'more' }, h('summary', {}, `All ${num(rows.length)}`), make(rows.slice(limit))));
   }
-  const titled = (title: string, under: string) => h('span', {}, title, h('small', {}, under));
-  /** Share finished, shown only when enough films were started for a share to mean something. */
+  const titled = (title: string, under: string) => h('span', {}, title, under ? h('small', {}, under) : null);
   const share = (t: Tot) => (t.started >= 10 ? `${Math.round((Math.min(t.watched, t.started) / t.started) * 100)}%` : '–');
 
-  // ---- the top of the page: at a glance, and adoption over time ---------------------------
-  const sumOf = (xs: number[]) => xs.reduce((a, v) => a + v, 0);
-  /** "▲ 34% on the 7 days before (120)": text inks only, the arrow carries the direction. */
-  function change(now: number, before: number, span: string): HTMLElement {
-    if (!before) return h('span', { class: 'adm-delta' }, now ? `none in the ${span} before` : `none in the ${span} before either`);
-    const pct = Math.round(((now - before) / before) * 100);
-    return h('span', { class: 'adm-delta' }, pct === 0 ? 'level with' : pct > 0 ? '▲ ' : '▼ ', pct === 0 ? '' : h('b', {}, `${Math.abs(pct)}%`), ` ${pct === 0 ? '' : 'on '}the ${span} before (${num(before)})`);
-  }
-  const grew = (xs: number[] | null | undefined, weeks = 4) => {
-    if (!xs || xs.length <= weeks) return null;
-    const k = xs[xs.length - 1] - xs[xs.length - 1 - weeks];
-    return h('span', { class: 'adm-delta' }, k ? h('b', {}, `+${num(k)}`) : 'no change', ` in the last ${weeks} weeks`);
-  };
-  function glanceTile(value: number | string | null | undefined, label: string, under: HTMLElement | null): HTMLElement {
-    const t = tile(value, label, '', typeof value === 'string');
-    if (under) t.append(under);
-    return t;
-  }
+  // ---- the dashboard ----------------------------------------------------------------------
+  type Metric = 'films' | 'learners' | 'teachers' | 'seats' | 'questions';
+  const view = { range: 12 as 12 | 26, metric: 'films' as Metric };
 
-  function glance(d: Stats, top: (title: string, what: string, ...kids: Child[]) => HTMLElement) {
-    const days = (xs: number[]) => [sumOf(xs.slice(-7)), sumOf(xs.slice(-14, -7))];
-    const F = d.films ? days(d.films.byDay.map((x) => x.started)) : null;
-    const Q = d.router ? days(d.router.byDay.map((x) => x.calls)) : null;
-    const G = d.growth;
-    const seats = d.seats?.total ?? null;
-    top('At a glance', '',
-      tiles(
-        F ? glanceTile(F[0], 'films started, last 7 days', change(F[0], F[1], '7 days')) : tile(null, 'films started, last 7 days'),
-        Q ? glanceTile(Q[0], 'questions to the curiosity box, last 7 days', change(Q[0], Q[1], '7 days')) : null,
-        glanceTile(d.learners?.total, 'learner accounts', grew(G?.learners)),
-        glanceTile(d.teachers?.total, 'teacher accounts', grew(G?.teachers)),
-        glanceTile(seats ?? 'too few teachers yet', 'class seats', seats === null ? h('span', { class: 'adm-note' }, 'shown once five different teachers have a class') : grew(G?.seats))));
-  }
-
-  const niceTop = (max: number) => { if (max <= 4) return 4; const p = 10 ** Math.floor(Math.log10(max)); return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].map((m) => m * p).find((v) => v >= max)!; };
-
-  /**
-   * One small chart of a weekly series: a line for a running total, bars for a count per week.
-   * null is a week before counting began (nothing is drawn). The last week is the current one, so its bar is pale.
-   */
-  function mini(title: string, unit: string, kind: 'line' | 'bar', weeks: string[], values: (number | null)[], note = ''): HTMLElement {
-    const W = 360, H = 150, L = 34, R = 10, T = 10, B = 22;
-    const max = Math.max(1, ...values.map((v) => v ?? 0));
-    const topV = niceTop(max);
-    const step = (W - L - R) / weeks.length;
-    const x = (i: number) => L + i * step + step / 2;
-    const y = (v: number) => T + (H - T - B) * (1 - v / topV);
-    const last = values.length - 1;
-    const label = (i: number) => (i === last ? `week of ${shortDay(weeks[i])} (so far)` : `week of ${shortDay(weeks[i])}`);
-    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'adm-mini', role: 'img' });
-    for (const g of Number.isInteger(topV / 2) ? [topV, topV / 2] : [topV]) svg.append(s('line', { class: 'grid', x1: L, x2: W - R, y1: y(g), y2: y(g) }), s('text', { x: L - 6, y: y(g) + 4, 'text-anchor': 'end' }, num(g)));
-    if (kind === 'line') {
-      const pts = values.map((v, i) => (v === null ? null : [x(i), y(v)] as const)).filter(Boolean) as (readonly [number, number])[];
-      if (pts.length) {
-        const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
-        svg.append(s('path', { class: 'area', d: `${d}L${pts.at(-1)![0].toFixed(1)},${y(0)}L${pts[0][0].toFixed(1)},${y(0)}Z` }), s('path', { class: 'line', d }));
-        svg.append(s('circle', { class: 'dot', cx: pts.at(-1)![0], cy: pts.at(-1)![1], r: 4 }));
-      }
-    } else {
-      const bw = Math.max(2, Math.min(16, step - 3));
-      values.forEach((v, i) => {
-        if (!v) return;
-        svg.append(s('rect', { class: `bar${i === last ? ' partial' : ''}`, x: x(i) - bw / 2, y: y(v), width: bw, height: Math.max(1, y(0) - y(v)), rx: Math.min(3, bw / 2) }));
-      });
-    }
-    // A hover target per week, taller and wider than the mark, with its value.
-    values.forEach((v, i) => {
-      const hit = s('rect', { class: 'hit', x: L + i * step, y: T, width: step, height: H - T - B });
-      hit.append(s('title', {}, `${label(i)}: ${v === null ? 'not counted yet' : num(v)}`));
-      svg.append(hit);
-      if (v !== null) svg.append(s('circle', { class: 'dot-h', cx: x(i), cy: kind === 'line' ? y(v) : y(v) - 4, r: 4 }));
-    });
-    svg.append(s('line', { class: 'base', x1: L, x2: W - R, y1: y(0), y2: y(0) }));
-    for (const i of [...new Set([0, Math.floor(last / 2), last])]) svg.append(s('text', { x: x(i), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === last ? 'end' : 'middle' }, shortDay(weeks[i])));
-    // The headline beside the title: where a running total stands now, or the last full week's count.
-    const lastFull = values[last - 1];
-    const now = kind === 'line' ? values[last] : lastFull;
-    const nowNote = kind === 'line' ? 'now' : 'last full week';
-    const counted = values.filter((v) => v !== null) as number[];
-    svg.setAttribute('aria-label', `${title}, ${unit}: ${kind === 'line' ? `${num(counted[0] ?? 0)} at the start, ${num(values[last] ?? 0)} now` : `${num(sumOf(counted))} in all`}, over ${weeks.length} weeks. The table below has each week.`);
-    const rows = weeks.map((_, i) => [label(i), values[i]] as const).filter(([, v]) => v !== null).reverse();
-    return h('figure', { class: 'adm-chart' },
-      h('div', { class: 'head' }, h('figcaption', {}, title, ' ', h('small', {}, `(${unit})`)), h('span', { class: 'now-wrap' }, h('small', {}, `${nowNote} `), h('span', { class: 'now' }, now === null || now === undefined ? '–' : num(now)))),
-      svg,
-      note ? h('p', { class: 'adm-sub' }, note) : null,
-      h('details', { class: 'adm-more' }, h('summary', {}, 'See the numbers'),
-        h('div', { class: 'tc-scroll' }, h('table', { class: 'tc-table' },
-          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Week'), h('th', { scope: 'col', class: 'num' }, kind === 'line' ? 'Total at the end' : 'Count'))),
-          h('tbody', {}, ...rows.map(([l, v]) => h('tr', {}, h('td', {}, l), h('td', { class: 'num' }, num(v as number)))))))));
-  }
-  const emptyChart = (title: string, why: string) => h('figure', { class: 'adm-chart' }, h('div', { class: 'head' }, h('figcaption', {}, title)), h('div', { class: 'adm-empty' }, why));
-
-  function growthCharts(d: Stats, top: (title: string, what: string, ...kids: Child[]) => HTMLElement) {
-    const G = d.growth;
-    if (!G) { top('Adoption over time', 'Shown from the next daily count.'); return; }
-    const all = [G.learners, G.teachers, G.seats, G.filmsStarted, G.questions].filter((x): x is number[] => !!x);
-    // Start one week before anything began, but always show at least eight weeks.
-    let start = G.weeks.findIndex((_, i) => all.some((xs) => xs[i] > 0));
-    start = start < 0 ? G.weeks.length - 8 : Math.max(0, Math.min(start - 1, G.weeks.length - 8));
-    const weeks = G.weeks.slice(start);
-    // Weeks that ended before film counting began are "not counted", not zero.
-    const since = d.films?.since;
-    const endOf = (w: string) => new Date(Date.parse(`${w}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10);
-    const films = G.filmsStarted?.slice(start).map((v, i) => (since && endOf(weeks[i]) < since ? null : v));
-    const cut = (xs: number[] | null) => xs?.slice(start) ?? null;
-    const L = cut(G.learners), T = cut(G.teachers), S = cut(G.seats), Q = cut(G.questions);
-    top('Adoption over time',
-      `Week by week since ${shortDay(weeks[0])}. Weeks start on Monday; the last one is this week up to the end of yesterday, so it is still filling. Point at a week for its number, or open “See the numbers”.`,
-      h('div', { class: 'adm-grid' },
-        films ? mini('Films started', 'per week', 'bar', weeks, films, since ? `Films are counted once per device, from ${shortDay(since)}. Everyone is in this count, with or without an account.` : '') : emptyChart('Films started', 'Films are not being counted yet.'),
-        L ? mini('Learner accounts', 'running total', 'line', weeks, L) : emptyChart('Learner accounts', 'Not available.'),
-        T ? mini('Teacher accounts', 'running total', 'line', weeks, T) : emptyChart('Teacher accounts', 'Not available.'),
-        S ? mini('Class seats', 'running total', 'line', weeks, S) : emptyChart('Class seats', 'Shown once five different teachers have a class, so no one teacher’s classes can be picked out.'),
-        Q ? mini('Questions to the curiosity box', 'per week', 'bar', weeks, Q) : null));
-  }
-
-  // ---- the page -------------------------------------------------------------------------
   function render(d: Stats, cat: Catalog) {
     const out = $('[data-out]');
-    out.replaceChildren();
-    /* The top two parts are open sections; everything after them is detail, closed until asked for. */
-    const top = (title: string, what: string, ...kids: Child[]) => { const el = h('section', {}, h('h2', {}, title), what ? h('p', { class: 'adm-what' }, what) : null, ...kids); out.append(el); return el; };
-    let detailHead = false;
-    const section = (title: string, gist: string, what: string, ...kids: Child[]) => {
-      if (!detailHead) { out.append(h('section', {}, h('h2', {}, 'In detail'), h('p', { class: 'adm-what' }, 'Each part opens on its own. Most of it stays “under 5” until more people use accounts and classes.'))); detailHead = true; }
-      const el = h('details', { class: 'adm-detail' }, h('summary', {}, h('h3', {}, title), h('span', {}, gist)), h('div', { class: 'adm-body' }, h('p', { class: 'adm-what' }, what), ...kids));
-      out.append(el); return el;
-    };
-    glance(d, top);
-    growthCharts(d, top);
     const levelTitle = Object.fromEntries(cat.levels);
     const courseTitle = (k: string) => cat.courses[k]?.[0] ?? (k === 'other' ? 'A course the site does not list' : k);
-    const RECENCY = { last7: 'In the last 7 days', days8to30: '8 to 30 days ago', older: 'Longer ago, or never' };
-    const heldNote = (day: string | undefined, who: string) => (day ? ` As it stood on ${shortDay(day)}. It is held as it is until ${who}, so that one newcomer’s answer never shows as the only change.` : '');
     const lessonCell = (slug: string) => titled(cat.lessons[slug]?.[0] ?? slug, courseTitle(cat.lessons[slug]?.[1] ?? ''));
+    const G = d.growth;
+    const F = d.films, R = d.router;
 
-    // Learner accounts
-    const L = d.learners;
-    if (L) {
-      section('Learner accounts', `${num(L.total)} in all: when they last signed in, how they sign in, and who they are`,
-        'An account is optional and only keeps a reader’s notes and progress the same on their devices, so this is a small share of the people who read the site. Reading without an account is not here; page visits are in Plausible.',
-        tiles(tile(L.total, 'accounts', 'ever made, and not deleted')),
-        h('h4', {}, 'Last signed in or synced'),
-        split(L.active, RECENCY),
-        h('h4', {}, 'Student, parent or teacher'),
-        h('p', { class: 'adm-sub' }, d.on.role
-          ? `What account holders answered to the one optional question. “Did not say” covers people who skipped it and accounts made before it was asked. It is never set beside anything else on this page.${heldNote(L.splitsAsOf, 'five more accounts exist')}`
-          : 'The question is not being asked yet. It starts once the database has its new column.'),
-        d.on.role && split(L.role, { student: 'A student', parent: 'A parent or guardian', teacher: 'A teacher or tutor', unset: 'Did not say' }),
-        h('h4', {}, 'How they sign in'),
-        h('p', { class: 'adm-sub' }, heldNote(L.splitsAsOf, 'five more accounts exist').trim()),
-        split(L.signIn, { google: 'Google only', passkey: 'A passkey only', both: 'Both', neither: 'Neither yet' }),
-        h('h4', {}, 'Accounts with notes'),
-        h('p', { class: 'adm-sub' }, 'How many accounts have synced at least one note or highlight. What the notes say is never read.' + heldNote(L.splitsAsOf, 'five more accounts exist')),
-        split(L.withNotes, { yes: 'With a note or highlight', no: 'With none' }));
-    }
+    // Weekly series, cut to the chosen range. Weeks that ended before film counting began are "not counted", not 0.
+    const cutAt = G ? Math.max(0, G.weeks.length - view.range) : 0;
+    const weeks = G ? G.weeks.slice(cutAt) : [];
+    const endOf = (w: string) => new Date(Date.parse(`${w}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10);
+    const filmWeeks = G?.filmsStarted ? G.filmsStarted.slice(cutAt).map((v, i) => (F?.since && endOf(weeks[i]) < F.since ? null : v)) : null;
+    const series: Record<Metric, { name: string; unit: string; kind: 'line' | 'bar'; values: (number | null)[] | null; empty: string }> = {
+      films: { name: 'Films started', unit: 'films started', kind: 'bar', values: filmWeeks, empty: 'Films are not being counted yet.' },
+      learners: { name: 'Learner accounts', unit: 'learner accounts', kind: 'line', values: G?.learners?.slice(cutAt) ?? null, empty: 'Not available.' },
+      teachers: { name: 'Teacher accounts', unit: 'teacher accounts', kind: 'line', values: G?.teachers?.slice(cutAt) ?? null, empty: 'Not available.' },
+      seats: { name: 'Class seats', unit: 'class seats', kind: 'line', values: G?.seats?.slice(cutAt) ?? null, empty: 'Shown once five different teachers have a class, so no one teacher’s classes can be picked out.' },
+      questions: { name: 'Curiosity box', unit: 'questions', kind: 'bar', values: G?.questions?.slice(cutAt) ?? null, empty: 'Not available.' },
+    };
 
-    // Lessons among signed-in learners
-    if (d.lessons) {
-      const X = d.lessons;
-      section('Lessons, among signed-in learners', 'Which lessons account holders open and finish',
-        'From the progress that accounts sync: how many account holders have opened each lesson, and how many marked it done. A lesson is listed only when at least five have opened it and the number who have not is either none or at least five, so no small group shows on either side. There is no grand total here, because it would give the unlisted lessons away. This says nothing about readers without an account, who are most readers.' + heldNote(L?.splitsAsOf, 'five more accounts exist'),
-        X.opened.length
-          ? table([['Lesson', false], ['Opened by', true], ['Marked done by', true]], X.opened.map((r) => [lessonCell(r.slug), num(r.opened), show(r.finished)]))
-          : h('p', { class: 'adm-sub' }, 'No lesson has been opened by five account holders yet.'),
-        X.hidden !== 0 ? h('p', { class: 'adm-sub' }, X.hidden === null ? 'A few more lessons have been opened and are not listed.' : `${num(X.hidden)} more lessons have been opened and are not listed.`) : null);
-    }
+    // -- top bar
+    const seg = <T extends string | number>(label: string, opts: [T, string][], cur: T, set: (v: T) => void) =>
+      h('div', { class: 'seg', role: 'group', 'aria-label': label }, ...opts.map(([v, t]) => {
+        const b = h('button', { type: 'button', 'aria-pressed': String(v === cur) }, t);
+        b.addEventListener('click', () => { set(v); render(d, cat); });
+        return b;
+      }));
+    const made = new Date(d.generated).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const top = h('header', { class: 'dash-top' },
+      h('div', {}, h('h1', {}, 'Site numbers'), h('p', { class: 'dash-when' }, 'Counted ', h('b', {}, made), ' · up to the end of ', shortDay(d.asOf))),
+      h('div', { class: 'dash-tools' },
+        demo ? h('span', { class: 'dash-demo' }, 'Demo · invented numbers') : null,
+        seg('Range', [[12, '12 weeks'], [26, '6 months']] as [12 | 26, string][], view.range, (v) => { view.range = v; }),
+        h('details', { class: 'menu' }, h('summary', {}, 'Previews'), h('div', {},
+          h('a', { href: '/admin/?demo=1' }, 'This page', h('small', {}, 'with invented numbers')),
+          h('a', { href: '/account/?demo=1' }, 'Learner account page', h('small', {}, 'signed in; a button shows the signed-out view')),
+          h('a', { href: 'https://plausible.io/stemhop.com', rel: 'noopener' }, 'Visitors and page views', h('small', {}, 'Plausible, opens outside the site'))))));
 
-    // Teachers, classes and seats
-    const T = d.teachers, C = d.classes, S = d.seats;
-    if (T && C && S) {
-      section('Teachers, classes and class seats', 'Classes by when used, level, course, size and how students join',
-        'Three separate counts. One person can be in more than one of them, and in learner accounts too, and nothing links the rows, so they are never added together. A class seat is a nickname in one class, not a person: a student in two classes is two seats.',
-        tiles(tile(T.total, 'teacher accounts'), cellTile(C.total, 'classes'), cellTile(S.total, 'class seats', 'nickname only, no account')),
-        h('p', { class: 'adm-sub' }, `Everything about classes and seats, the two totals included, is shown only when at least five different teachers stand behind it. One teacher with five periods is one person, not five, so at today’s size most of this reads “under 5” or “too few to show”.${heldNote(C.splitsAsOf, 'five more teachers have a class')}`),
-        h('h4', {}, 'Classes, by when they were last used'),
-        split(C.active, RECENCY),
-        h('h4', {}, 'Class seats, by when they were last seen'),
-        split(S.seen, RECENCY),
-        weekly('New classes each week', C.newByWeek),
-        weekly('New class seats each week', S.newByWeek),
-        h('h4', {}, 'Classes by level'),
-        split(C.byLevel, { ...levelTitle, other: 'A course the site does not list' }, [...cat.levels.map((l) => l[0]), 'other']),
-        h('h4', {}, 'Classes by course'),
-        split(C.byCourse, Object.fromEntries(Object.keys(C.byCourse ?? {}).map((k) => [k, courseTitle(k)])), [...Object.keys(cat.courses), 'other']),
-        h('h4', {}, 'How students join'),
-        split(C.joinMode, { open: 'Open: class code and a nickname', approve: 'The teacher approves each one', roster: 'Roster: codes from the teacher', locked: 'Closed to new students' }),
-        h('h4', {}, 'Class size'),
-        split(C.size, { none: 'No students yet', s1to9: '1 to 9 students', s10to29: '10 to 29 students', s30up: '30 or more' }),
-        h('h4', {}, 'Teachers'),
-        split(T.classes, { active30: 'Have a class used in the last 30 days', idle: 'Have a class, not used lately', none: 'No class yet' }),
-        split(T.verified, { yes: 'Confirmed their email', no: 'Not confirmed' }),
-        h('h4', {}, 'Classes that use the extras'),
-        split(C.withAssignments && C.inGroup && C.aiFeedbackOn && { assign: C.withAssignments.yes, group: C.inGroup.yes, ai: C.aiFeedbackOn.yes },
-          { assign: 'Have assigned a lesson', group: 'Belong to a school group', ai: 'AI feedback on (teacher’s own key)' }),
-        h('p', { class: 'adm-sub' }, `School groups: ${show(d.groups.total)}.`));
+    // -- headline cards
+    const days = (xs: number[]) => [sum(xs.slice(-7)), sum(xs.slice(-14, -7))];
+    const fDays = F ? F.byDay.map((x) => x.started) : null;
+    const qDays = R ? R.byDay.map((x) => x.calls) : null;
+    const lastGain = (xs: number[] | null | undefined) => (xs && xs.length > 4 ? xs[xs.length - 1] - xs[xs.length - 5] : 0);
+    const Lw = G?.learners?.slice(cutAt), Tw = G?.teachers?.slice(cutAt);
+    const kpis = [
+      fDays ? kpi('c3', 'Films started · 7 days', days(fDays)[0], pill(days(fDays)[0], days(fDays)[1]), spark(fDays, 'bar'), `vs ${num(days(fDays)[1])}`)
+        : kpi('c3', 'Films started · 7 days', 'not counted yet', null, null),
+      qDays ? kpi('c3', 'Curiosity box · 7 days', days(qDays)[0], pill(days(qDays)[0], days(qDays)[1]), spark(qDays, 'bar'), `vs ${num(days(qDays)[1])}`) : null,
+      kpi('c3', 'Learner accounts', d.learners?.total, gain(lastGain(G?.learners)), Lw ? spark(Lw, 'line') : null, 'last 4 weeks'),
+      kpi('c3', 'Teacher accounts', d.teachers?.total, gain(lastGain(G?.teachers)), Tw ? spark(Tw, 'line') : null, 'last 4 weeks'),
+    ];
 
-      const W = d.classWork;
-      section('What teachers assign', 'Lessons on class lists, and class work in the last 30 days',
-        'Which lessons teachers put on their class lists. A lesson is listed once five different teachers have assigned it, so neither one class nor one teacher can be picked out. Students’ answers are counted below by kind only, and a kind shows only when at least five students in at least five classes stand behind it; what they wrote is never read.',
-        W.assigned?.length
-          ? table([['Lesson', false], ['Teachers', true], ['Classes', true]], W.assigned.map((r) => [lessonCell(r.slug), num(r.teachers), num(r.classes)]))
-          : h('p', { class: 'adm-sub' }, 'No lesson has been assigned by five teachers yet.'),
-        W.assigned && W.hidden !== 0 ? h('p', { class: 'adm-sub' }, W.hidden === null ? 'A few more lessons are assigned by fewer than five teachers and not listed.' : `${num(W.hidden)} more lessons are assigned by fewer than five teachers and not listed.`) : null,
-        h('h4', {}, 'Class work in the last 30 days'),
-        split(W.answers30, { quiz: 'Quiz answers (first tries)', idea: 'Opening statements picked', cer: 'Written answers sent', done: 'Lessons marked done', stuck: 'Stuck notes left' }));
-    }
+    // -- the growth chart
+    const cur = series[view.metric];
+    const vals = cur.values;
+    const lastVal = vals?.length ? vals[vals.length - 1] : null;
+    const prevFull = vals && vals.length > 1 ? vals[vals.length - 2] : null;
+    const bigNumber = cur.kind === 'line' ? lastVal : prevFull;
+    const bigLabel = cur.kind === 'line' ? 'now' : 'last full week';
+    const tipLabel = (i: number) => (i === weeks.length - 1 ? `week of ${shortDay(weeks[i])}, so far` : `week of ${shortDay(weeks[i])}`);
+    const growthCard = tile('c8',
+      h('div', { class: 'big-head' },
+        h('div', {}, h('h2', { style: 'font-size:1.02rem;font-weight:600' }, 'Growth, week by week'),
+          h('div', { class: 'big-head-n' }, h('span', { class: 'val' }, bigNumber === null || bigNumber === undefined ? '—' : num(bigNumber)), ' ', h('span', { class: 'lbl' }, `${cur.unit}, ${bigLabel}`))),
+        seg('Measure', [['films', 'Films'], ['learners', 'Learners'], ['teachers', 'Teachers'], ['seats', 'Seats'], ['questions', 'Questions']] as [Metric, string][], view.metric, (v) => { view.metric = v; })),
+      vals && G
+        ? bigChart(weeks.map(shortDay), vals, cur.kind, { unit: cur.unit, tipLabel, partialLast: cur.kind === 'bar' })
+        : h('div', { style: 'min-height:200px;display:grid;place-items:center' }, hush(cur.empty)),
+      h('p', { class: 'sub' }, cur.kind === 'line'
+        ? 'A running total at the end of each week (Monday to Sunday). Accounts that were deleted are not counted.'
+        : `A count for each week (Monday to Sunday); the pale bar is this week so far.${view.metric === 'films' && F?.since ? ` Films have been counted since ${shortDay(F.since)}.` : ''}`),
+      vals && G ? numbers('Week', cur.kind === 'line' ? 'Total' : 'Count', weeks.map((_, i) => [tipLabel(i), vals[i] === null ? 'not counted' : num(vals[i]!)] as [string, string]).reverse()) : null);
 
-    // Films
-    const F = d.films;
+    // -- top films, last 30 days
+    const key = (f: string) => cat.films[f] ?? [f, ''];
+    const topFilms = F ? [...F.byFilm].filter((f) => f.started30 > 0).sort((a, b) => b.started30 - a.started30) : [];
+    const filmsCard = tile('c4', head('Most-started films', '30 days'),
+      topFilms.length
+        ? rank(topFilms.slice(0, 7).map((f) => ({ name: key(f.film)[0], sub: key(f.film)[1] ? courseTitle(key(f.film)[1]) : 'Methods', value: f.started30 })))
+        : hush('No film started in the last 30 days.'),
+      F && F.byFilm.length ? h('details', { class: 'more' }, h('summary', {}, `Every film (${num(F.byFilm.length)})`),
+        table([['Film', false], ['Started', true], ['Watched', true], ['Share', true], ['30 days', true]],
+          F.byFilm.map((f) => [titled(key(f.film)[0], key(f.film)[1] ? courseTitle(key(f.film)[1]) : 'Methods library'), num(f.started), num(f.watched), share(f), num(f.started30)]), 400)) : null);
+
+    // -- films each day
+    const filmsDaily = F ? tile('c7', head('Films each day', F.all ? `${share(F.all)} of starts watched to the end` : ''),
+      bigChart(F.byDay.map((x) => shortDay(x.day)), F.byDay.map((x) => x.started), 'bar', { unit: 'started', height: 220, width: 620, tipLabel: (i) => `${shortDay(F.byDay[i].day)} · ${num(F.byDay[i].watched)} watched nearly to the end` }),
+      h('p', { class: 'sub' }, 'The last 30 whole days, US Eastern. Today is left out.')) : null;
+
+    // -- films by level, 30 days
+    let levelCard: HTMLElement | null = null;
     if (F) {
-      const key = (f: string) => cat.films[f] ?? [f, ''];
-      const group = (of: (course: string) => string) => {
-        const g = new Map<string, Tot>();
-        for (const f of F.byFilm) { const k = of(key(f.film)[1]); const t = g.get(k) ?? { started: 0, watched: 0 }; t.started += f.started; t.watched += f.watched; g.set(k, t); }
-        return [...g].sort((a, b) => b[1].started - a[1].started);
-      };
-      const levelOf = (course: string) => (course ? levelTitle[cat.courses[course]?.[1] ?? ''] ?? 'Other' : 'Methods library');
-      section('Films', 'Each day for 30 days, and by film, course and level',
-        `A rough guide, not an exact count. A film is counted once per device when it starts and once when it has played to about 90 percent, and the count holds the film and the day and nothing about the viewer. It takes in everyone: readers with no account, account holders and students in classes. It is approximate for three reasons. The counter accepts anonymous messages, so a script could push a film’s numbers up, or flood the counter so that real views in that minute are missed. A private window or cleared browser data counts as a new device. And a film started before counting began can show as watched without a start.${F.since ? ` Counting began on ${shortDay(F.since)}.` : ''} Today is left out; the days are US Eastern.`,
-        tiles(tile(F.last7?.started, 'started, last 7 days'), tile(F.last7?.watched, 'watched, last 7 days'), tile(F.last30?.started, 'started, last 30 days'), tile(F.last30?.watched, 'watched, last 30 days'),
-          tile(F.all?.started, 'started, all time'), tile(F.all?.watched, 'watched, all time'), F.all ? tile(share(F.all), 'of films started were watched', 'all time', true) : null),
-        bars('Films started each day', 'days', F.byDay.map((x) => ({ label: shortDay(x.day), value: x.started })), 'Day'),
-        bars('Films watched nearly to the end each day', 'days', F.byDay.map((x) => ({ label: shortDay(x.day), value: x.watched })), 'Day'),
-        h('h4', {}, 'By film'),
-        h('p', { class: 'adm-sub' }, 'Most started first. The share watched is left blank until a film has been started ten times.'),
-        F.byFilm.length
-          ? table([['Film', false], ['Started', true], ['Watched', true], ['Share watched', true], ['Started, 30 days', true]],
-            F.byFilm.map((f) => [titled(key(f.film)[0], key(f.film)[1] ? courseTitle(key(f.film)[1]) : 'Methods library'), num(f.started), num(f.watched), share(f), num(f.started30)]), 20)
-          : h('p', { class: 'adm-sub' }, 'No film has been counted yet.'),
-        h('h4', {}, 'By course'),
-        table([['Course', false], ['Started', true], ['Watched', true], ['Share watched', true]], group((c) => (c ? courseTitle(c) : 'Methods library')).map(([k, t]) => [k, num(t.started), num(t.watched), share(t)]), 30),
-        h('h4', {}, 'By level'),
-        table([['Level', false], ['Started', true], ['Watched', true], ['Share watched', true]], group(levelOf).map(([k, t]) => [k, num(t.started), num(t.watched), share(t)]), 30));
-    } else {
-      section('Films', 'Not counted yet', 'Films are not being counted yet. Counting starts once the database has its new table; nothing about films is stored before then.');
+      const g = new Map<string, number>();
+      for (const f of F.byFilm) {
+        const c = key(f.film)[1];
+        const lv = c ? levelTitle[cat.courses[c]?.[1] ?? ''] ?? 'Other' : 'Methods library';
+        g.set(lv, (g.get(lv) ?? 0) + f.started30);
+      }
+      const rows = [...g].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+      const byCourse = new Map<string, Tot>();
+      for (const f of F.byFilm) { const c = key(f.film)[1]; const k = c ? courseTitle(c) : 'Methods library'; const t = byCourse.get(k) ?? { started: 0, watched: 0 }; t.started += f.started; t.watched += f.watched; byCourse.set(k, t); }
+      levelCard = tile('c4', head('Films by level', '30 days'),
+        rows.length ? rank(rows.map(([name, value]) => ({ name, value }))) : hush('No film started in the last 30 days.'),
+        h('details', { class: 'more' }, h('summary', {}, 'By course, all time'),
+          table([['Course', false], ['Started', true], ['Watched', true], ['Share', true]], [...byCourse].sort((a, b) => b[1].started - a[1].started).map(([k, t]) => [k, num(t.started), num(t.watched), share(t)]), 60)));
     }
 
-    // The curiosity box
-    if (d.router) {
-      const R = d.router;
-      const sum = (k: 'calls' | 'errors' | 'blocked') => R.byDay.reduce((a, x) => a + x[k], 0);
-      section('The “What are you curious about?” box', 'Questions answered each day for 30 days',
-        'How many questions the lesson suggester answered. It keeps a count and never the question, so there is nothing here about what people asked.',
-        tiles(tile(sum('calls'), 'answered, last 30 days'), tile(sum('errors'), 'failed, last 30 days'), tile(sum('blocked'), 'turned away at the daily limit, last 30 days')),
-        bars('Questions answered each day', 'days', R.byDay.map((x) => ({ label: shortDay(x.day), value: x.calls })), 'Day'));
-    }
-    if (d.planner) {
-      section('Study planner', 'Plans and class reading lists saved',
-        'What has been saved. What anyone typed to make a plan is not stored.',
-        tiles(cellTile(d.planner.savedPlans, 'study plans saved'), cellTile(d.planner.classLists, 'class reading lists saved')));
-    }
+    // -- learners
+    const L = d.learners;
+    const learnerCard = L ? tile('c4', head('Learner accounts', L.splitsAsOf ? `as of ${shortDay(L.splitsAsOf)}` : ''),
+      ...stacks([
+        ['Last signed in', L.active, { last7: 'This week', days8to30: '8–30 days', older: 'Longer ago' }],
+        ['Signs in with', L.signIn, { google: 'Google', passkey: 'Passkey', both: 'Both', neither: 'Neither' }],
+        ...(d.on.role ? [['Says they are', L.role, { student: 'Student', parent: 'Parent', teacher: 'Teacher', unset: 'Did not say' }] as Part] : []),
+        ['Keep notes', L.withNotes, { yes: 'With notes', no: 'Without' }],
+      ], 'shown once every group has five or more people.'),
+      d.planner ? h('p', { class: 'sub' }, `Study plans saved: ${show(d.planner.savedPlans)}. Class reading lists: ${show(d.planner.classLists)}.`) : null) : null;
 
-    out.append(h('details', { class: 'adm-detail' }, h('summary', {}, h('h3', {}, 'How the numbers are kept private'), h('span', {}, 'Why so much reads “under 5”')),
-      h('div', { class: 'adm-body' },
-        h('p', { class: 'adm-what' }, 'Totals only. No name, email, note or answer reaches this page: the server adds things up first and sends the sums. The count is made about once a day, and the page shows things as they stood when it was made. Two plain totals are shown as they are, learner accounts and teacher accounts, and so is how each has grown week by week. Any number that describes a smaller group shows as “under 5” when it is 1 to 4, and nothing about classes or class seats shows until five different teachers stand behind it. Films and questions to the curiosity box are counted with nothing about who, so they are shown as they are.'))));
-    out.append(h('p', { class: 'tc-muted adm-foot' },
-      `This count was made ${new Date(d.generated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}, and shows things as they stood then: accounts, classes and seats made up to the end of ${shortDay(d.asOf)} (US Eastern), with roles, progress and activity as they were at that moment. The same page is shown until the count is about 20 hours old; the next look after that makes a new one. Weeks start on Monday (UTC). “Under 5” means 1 to 4, and when one group in a breakdown has to be hidden, every group with anyone in it is.`));
+    // -- classrooms
+    const T = d.teachers, C = d.classes, S = d.seats, Wk = d.classWork;
+    const trioVal = (v: Cell | undefined, ok: boolean) => (ok && v !== null && v !== undefined ? h('b', {}, num(v)) : h('b', { class: 'word' }, 'too few yet'));
+    const enough = C?.total !== null && C?.total !== undefined;
+    const answerRows = Wk?.answers30 ? Object.entries({ quiz: 'Quiz answers', idea: 'Opening statements', cer: 'Written answers', done: 'Lessons marked done', stuck: 'Stuck notes' }).map(([k, name]) => ({ name, value: Wk.answers30![k] })) : [];
+    const classCard = T && C && S ? tile('c4', head('Classrooms', C.splitsAsOf ? `as of ${shortDay(C.splitsAsOf)}` : ''),
+      h('div', { class: 'trio' },
+        h('div', {}, h('b', {}, num(T.total)), h('span', {}, 'teachers')),
+        h('div', {}, trioVal(C.total, enough), h('span', {}, 'classes')),
+        h('div', {}, trioVal(S.total, enough), h('span', {}, 'class seats'))),
+      enough ? null : hush('Classes and seats show once five different teachers have a class, so no one teacher’s classes can be picked out.'),
+      ...stacks([
+        ['Teachers', T.classes, { active30: 'Class used this month', idle: 'Class, not lately', none: 'No class yet' }],
+        ...(enough ? [['Seats last seen', S.seen, { last7: 'This week', days8to30: '8–30 days', older: 'Longer ago' }] as Part] : []),
+      ], 'shown once every group has five or more.'),
+      answerRows.some((r) => r.value === null) ? h('p', { class: 'sub' }, 'Class work this month: too few students to show yet.')
+        : answerRows.some((r) => (r.value ?? 0) > 0) ? h('div', {}, h('h3', { class: 'mini' }, 'Class work, 30 days'), rank(answerRows.filter((r) => (r.value ?? 0) > 0).map((r) => ({ name: r.name, value: r.value! })))) : null,
+      enough ? h('details', { class: 'more' }, h('summary', {}, 'More about classes'),
+        stack('Level', C.byLevel, { ...levelTitle, other: 'Other' }),
+        stack('Joining', C.joinMode, { open: 'Open', approve: 'Approved', roster: 'Roster', locked: 'Closed' }),
+        stack('Size', C.size, { none: 'Empty', s1to9: '1–9', s10to29: '10–29', s30up: '30+' }),
+        stack('Assigned a lesson', C.withAssignments, { yes: 'Yes', no: 'No' }),
+        stack('In a school group', C.inGroup, { yes: 'Yes', no: 'No' }),
+        stack('AI feedback on', C.aiFeedbackOn, { yes: 'Yes', no: 'No' }),
+        h('p', { class: 'sub' }, `School groups: ${show(d.groups.total)}.`)) : null) : null;
+
+    // -- curiosity box daily
+    const askCard = R ? tile('c5', head('Curiosity box each day', `${num(sum(R.byDay.map((x) => x.errors)))} failed · ${num(sum(R.byDay.map((x) => x.blocked)))} over the daily limit`),
+      bigChart(R.byDay.map((x) => shortDay(x.day)), R.byDay.map((x) => x.calls), 'bar', { unit: 'answered', height: 260, width: 440, tipLabel: (i) => shortDay(R.byDay[i].day) }),
+      h('p', { class: 'sub' }, 'Questions the lesson suggester answered. It keeps a count, never the question.')) : null;
+
+    // -- lessons
+    const lessonsCard = tile('c6', head('Lessons opened by account holders'),
+      d.lessons?.opened.length
+        ? table([['Lesson', false], ['Opened', true], ['Done', true]], d.lessons.opened.map((r) => [lessonCell(r.slug), num(r.opened), show(r.finished)]))
+        : hush('No lesson has been opened by five account holders yet.'),
+      h('p', { class: 'sub' }, 'From the progress accounts sync. A lesson is listed once five account holders have opened it. Readers without an account, most readers, are not here.'));
+    const assignCard = tile('c6', head('Lessons teachers assign'),
+      Wk.assigned?.length
+        ? table([['Lesson', false], ['Teachers', true], ['Classes', true]], Wk.assigned.map((r) => [lessonCell(r.slug), num(r.teachers), num(r.classes)]))
+        : hush('No lesson has been assigned by five teachers yet.'),
+      h('p', { class: 'sub' }, 'A lesson is listed once five different teachers have put it on a class list.'));
+
+    // -- the foot: how the numbers are made
+    const foot = h('footer', { class: 'foot' }, h('details', { class: 'more' }, h('summary', {}, 'How these numbers are made'),
+      h('p', {}, 'Totals only. No name, email, note or answer reaches this page: the server adds things up first and sends the sums. The count is made about once a day and shows things as they stood then. Learner and teacher account totals are shown as they are, week by week. Any number about a smaller group reads “under 5” or “too few yet” when it is 1 to 4, and nothing about classes or seats shows until five different teachers stand behind it. Breakdowns of learners are held until five more accounts exist, and of classes until five more teachers have a class, so one newcomer never shows as the only change.'),
+      h('p', {}, h('b', {}, 'Films. '), `A rough guide, not an exact count. A film is counted once per device when it starts and once when it has played to about 90 percent, and the count holds the film and the day and nothing about the viewer. It takes in everyone, with or without an account. The counter accepts anonymous messages, so a script could push numbers up or flood it; a private window counts as a new device; and a film started before counting began can show as watched without a start.${F?.since ? ` Counting began on ${shortDay(F.since)}.` : ''}`),
+      h('p', {}, `This count was made ${new Date(d.generated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}: accounts, classes and seats up to the end of ${shortDay(d.asOf)} (US Eastern). The same count is shown until it is about 20 hours old. Weeks start on Monday (UTC).`)));
+
+    out.replaceChildren(top, h('div', { class: 'dash-grid' },
+      ...kpis.filter(Boolean) as HTMLElement[],
+      growthCard, filmsCard,
+      filmsDaily, askCard,
+      levelCard, learnerCard, classCard,
+      lessonsCard, assignCard), foot);
     out.hidden = false;
   }
 
-  // ---- invented numbers for ?demo=1 (never real data, never a request to the server) -----
+  // ---- invented numbers for ?demo=1 (never real data, never a request for numbers) -------
   function demoStats(cat: Catalog): Stats {
     let seed = 7;
     const rnd = (max: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * max); };
@@ -566,18 +650,19 @@ import '../../styles/teach.css';
   }
 
   // ---- getting the numbers ---------------------------------------------------------------
-  const loading = $('[data-loading]');
   async function catalog(): Promise<Catalog> {
     const empty: Catalog = { levels: [], courses: {}, lessons: {}, films: {} };
     try { const r = await fetch('/usage-catalog.json'); return r.ok ? { ...empty, ...(await r.json()) } : empty; } catch { return empty; }
   }
+  const loading = $('[data-loading]');
 
   /** Ask with the ordinary session cookie. The Worker answers 200 only for the owner's own Google-signed-in account. */
   async function load(): Promise<void> {
     loading.hidden = false;
     try {
-      const [r, cat] = await Promise.all([fetch('/api/admin/stats', { cache: 'no-store', credentials: 'same-origin' }), catalog()]);
-      if (r.status === 200) render(await r.json(), cat);
+      const r = await fetch('/api/admin/stats', { cache: 'no-store', credentials: 'same-origin' });
+      // The titles are fetched only once the numbers are known to be the owner's.
+      if (r.status === 200) { const d = await r.json(); render(d, await catalog()); }
       else $('[data-none]').hidden = false;
     } catch {
       $('[data-none]').hidden = false;
@@ -585,8 +670,8 @@ import '../../styles/teach.css';
   }
 
   if (demo) {
-    $('[data-demo]').hidden = false;
-    catalog().then((cat) => render(demoStats(cat), cat));
+    loading.hidden = false;
+    catalog().then((cat) => { loading.hidden = true; render(demoStats(cat), cat); });
   } else if (signedInHint()) {
     load();
   } else {
