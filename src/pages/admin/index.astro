@@ -9,7 +9,9 @@
    No third-party script runs here (noAnalytics).
 
    Not linked from anywhere, not in the sitemap, noindex. Adding ?demo=1 fills the page with
-   invented numbers (clearly labelled) so its layout can be checked; demo mode never calls the server. */
+   invented numbers (clearly labelled) so its layout can be checked; demo mode never calls the server.
+   The "Previews" block lists every signed-in page that has such a demo (2026-12-04: this page and
+   /account/?demo=1), so a new one is one line here. The links are plain: they ask nothing of the server. */
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import '../../styles/teach.css';
 ---
@@ -25,6 +27,15 @@ import '../../styles/teach.css';
       Any number that describes a smaller group shows as “under 5” when it is 1 to 4, and nothing about classes
       shows until five different teachers stand behind it.
     </p>
+
+    <section class="adm-previews" aria-labelledby="adm-prev-h">
+      <h2 id="adm-prev-h">Previews</h2>
+      <p class="adm-sub">Pages that sit behind a sign-in, shown with invented details so their layout can be looked at without one. Nothing here is real, nothing is sent to the server and nothing is stored.</p>
+      <ul class="adm-prev-list" role="list">
+        <li><a href="/account/?demo=1">The learner account page</a><span>signed in, with a button for the signed-out view</span></li>
+        <li><a href="/admin/?demo=1">This page, with invented totals</a><span>every number is made up</span></li>
+      </ul>
+    </section>
 
     <noscript><p class="tc-note">This page needs JavaScript.</p></noscript>
     <p class="tc-note adm-demo" data-demo hidden>
@@ -45,7 +56,17 @@ import '../../styles/teach.css';
   .adm [data-signin], .adm [data-none] { margin-top: var(--ddp-space-6); }
   /* The note's own tint is mixed with white, which leaves light text on a light box in dark mode; mix with the surface here. */
   .adm .adm-demo { margin-top: var(--ddp-space-6); color: var(--ddp-color-ink); background: color-mix(in srgb, var(--ddp-color-secondary) 16%, var(--ddp-color-surface)); }
-  .adm section { margin-top: var(--ddp-space-12); }
+  .adm section { margin-top: var(--ddp-space-8); }
+  .adm .adm-previews { margin-top: var(--ddp-space-6); padding: var(--ddp-space-4) var(--ddp-space-5); border: 1px solid var(--ddp-color-line); border-radius: var(--ddp-radius-sm, 8px); background: var(--ddp-color-surface); max-width: 46rem; }
+  .adm .adm-previews > h2 { font-size: var(--ddp-text-lg); }
+  .adm .adm-prev-list { list-style: none; margin: 0; padding: 0; }
+  .adm .adm-prev-list li { display: flex; flex-wrap: wrap; gap: 0 var(--ddp-space-3); align-items: baseline; min-height: 44px; padding: 0.5rem 0; border-top: 1px solid var(--ddp-color-line); }
+  .adm .adm-prev-list li:first-child { border-top: 0; }
+  .adm .adm-prev-list span { color: var(--ddp-color-muted); font-size: var(--ddp-text-sm); }
+  /* The jump row under the lede, once the numbers are drawn: the page is long. */
+  .adm .adm-jump { display: flex; flex-wrap: wrap; gap: 0.25rem var(--ddp-space-4); margin: var(--ddp-space-6) 0 0; padding: 0; list-style: none; font-size: var(--ddp-text-sm); }
+  .adm .adm-jump a { display: inline-flex; align-items: center; min-height: 44px; }
+  .adm section[id] { scroll-margin-top: var(--ddp-space-8); }
   .adm section > h2 { margin-top: 0; }
   .adm h3 { font-size: var(--ddp-text-base); margin: var(--ddp-space-8) 0 var(--ddp-space-1); }
   .adm .adm-what { color: var(--ddp-color-ink-soft); max-width: 68ch; margin: 0 0 var(--ddp-space-4); }
@@ -221,7 +242,14 @@ import '../../styles/teach.css';
   function render(d: Stats, cat: Catalog) {
     const out = $('[data-out]');
     out.replaceChildren();
-    const section = (title: string, what: string, ...kids: Child[]) => { const el = h('section', {}, h('h2', {}, title), h('p', { class: 'adm-what' }, what), ...kids); out.append(el); return el; };
+    const jump: [string, string][] = [];
+    const section = (title: string, what: string, ...kids: Child[]) => {
+      const id = `adm-${jump.length + 1}-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+      jump.push([id, title]);
+      const el = h('section', { id }, h('h2', {}, title), h('p', { class: 'adm-what' }, what), ...kids);
+      out.append(el);
+      return el;
+    };
     const levelTitle = Object.fromEntries(cat.levels);
     const courseTitle = (k: string) => cat.courses[k]?.[0] ?? (k === 'other' ? 'A course the site does not list' : k);
     const RECENCY = { last7: 'In the last 7 days', days8to30: '8 to 30 days ago', older: 'Longer ago, or never' };
@@ -347,6 +375,7 @@ import '../../styles/teach.css';
         tiles(cellTile(d.planner.savedPlans, 'study plans saved'), cellTile(d.planner.classLists, 'class reading lists saved')));
     }
 
+    if (jump.length > 2) out.prepend(h('nav', { class: 'adm-jump-nav', 'aria-label': 'Sections on this page' }, h('ul', { class: 'adm-jump', role: 'list' }, ...jump.map(([id, t]) => h('li', {}, h('a', { href: `#${id}` }, t))))));
     out.append(h('p', { class: 'tc-muted adm-foot' },
       `This count was made ${new Date(d.generated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}, and shows things as they stood then: accounts, classes and seats made up to the end of ${shortDay(d.asOf)} (US Eastern), with roles, progress and activity as they were at that moment. The same page is shown until the count is about 20 hours old; the next look after that makes a new one. Weeks start on Monday (UTC). “Under 5” means 1 to 4, and when one group in a breakdown has to be hidden, every group with anyone in it is.`));
     out.hidden = false;
