@@ -1316,6 +1316,18 @@ export const METHODS: Method[] = [
     sources: [{"label": "Bentley DR, Balasubramanian S, Swerdlow HP, Smith GP, Milton J, Brown CG, et al. Accurate whole human genome sequencing using reversible terminator chemistry. Nature 2008.", "url": "https://pubmed.ncbi.nlm.nih.gov/18987734/"}, {"label": "Knelman JE, Schmidt SK, Lynch RC, Darcy JL, Castle SC, Cleveland CC, et al. Nutrient addition dramatically accelerates microbial community succession. PLoS One 2014.", "url": "https://pubmed.ncbi.nlm.nih.gov/25050551/"}, {"label": "Bell AD, Mello CJ, Nemesh J, Brumbaugh SA, Wysoker A, McCarroll SA. Insights into variation in meiosis from 31,228 human sperm genomes. Nature 2020.", "url": "https://pubmed.ncbi.nlm.nih.gov/32494014/"}],
   },
   {
+    slug: 'long-read-sequencing',
+    name: 'Long-read sequencing',
+    aka: ['nanopore sequencing', 'Oxford Nanopore', 'PacBio', 'HiFi reads', 'single-molecule sequencing'],
+    category: 'genes',
+    summary: 'Reading one DNA molecule for tens of thousands of bases at a time, so a read can span a repeat and be placed with certainty.',
+    lessons: ['crispr-and-functional-genomics', 'discovering-dna-structure', 'dna-structure-and-copying', 'pedigrees', 'sequencing-and-genomes'],
+    terms: ['long-read sequencing', 'nanopore', 'PacBio', 'HiFi', 'ultra-long reads', 'single-molecule sequencing'],
+    film: libFilm('long-read-sequencing', "How Long-Read DNA Sequencing Works", 222.8, KOKORO),
+    unlocked: [{"text": "In 2022, long reads helped assemble every chromosome end to end without a gap from a sample lacking chromosome Y.", "lesson": "sequencing-and-genomes"}, {"text": "The PREGCARE study (2023) used long-read sequencing to find which parent the variant came from.", "lesson": "pedigrees"}],
+    sources: [{"label": "Bernkopf et al., Nature Communications (2023), the PREGCARE study."}],
+  },
+  {
     slug: 'occupancy-and-edna',
     name: 'Occupancy modelling and eDNA surveys',
     aka: ['eDNA', 'detection probability', 'occupancy model'],
