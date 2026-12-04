@@ -1323,7 +1323,7 @@ export const METHODS: Method[] = [
     summary: 'Reading one DNA molecule for tens of thousands of bases at a time, so a read can span a repeat and be placed with certainty.',
     lessons: ['crispr-and-functional-genomics', 'discovering-dna-structure', 'dna-structure-and-copying', 'pedigrees', 'sequencing-and-genomes'],
     terms: ['long-read sequencing', 'nanopore', 'PacBio', 'HiFi', 'ultra-long reads', 'single-molecule sequencing'],
-    film: libFilm('long-read-sequencing', "How Long-Read DNA Sequencing Works", 222.8, KOKORO),
+    film: libFilm('long-read-sequencing', "How Long-Read DNA Sequencing Works", 216.8, KOKORO),
     unlocked: [{"text": "In 2022, long reads helped assemble every chromosome end to end without a gap from a sample lacking chromosome Y.", "lesson": "sequencing-and-genomes"}, {"text": "The PREGCARE study (2023) used long-read sequencing to find which parent the variant came from.", "lesson": "pedigrees"}],
     sources: [{"label": "Bernkopf et al., Nature Communications (2023), the PREGCARE study."}],
   },
