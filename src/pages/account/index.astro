@@ -1,4 +1,9 @@
 ---
+/* The learner account page. Adding ?demo=1 shows the signed-in layout (and, with the button in the
+   note, the signed-out one) filled with invented details, clearly labelled, so the page can be looked
+   at without an account. Demo mode never calls the server and stores nothing: the buttons that would
+   (sign in, sync, add a passkey, role, download, sign out, delete) are switched off before they reach
+   their handlers. It follows the pattern of /admin/?demo=1. */
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import '../../styles/teach.css';
 ---
@@ -9,6 +14,15 @@ import '../../styles/teach.css';
     <h1 data-title>Your account</h1>
 
     <noscript><p class="tc-note">Accounts need JavaScript.</p></noscript>
+    <div class="tc-note acct-demo" data-demo-note hidden>
+      <p style="margin:0"><strong>Demo.</strong> Everything on this page is invented, so it can be looked at without signing in.
+      Nothing is asked of the server and nothing is saved; the buttons do nothing here.</p>
+      <div class="tc-row">
+        <button class="tc-btn ghost" type="button" data-demo-view="in">Signed-in view</button>
+        <button class="tc-btn ghost" type="button" data-demo-view="out">Signed-out view</button>
+      </div>
+      <p class="tc-muted" data-demo-msg role="status" style="margin:0"></p>
+    </div>
     <p class="tc-error" data-banner role="alert" hidden></p>
     <p class="tc-muted" data-loading>Checking…</p>
 
@@ -128,6 +142,9 @@ import '../../styles/teach.css';
 </BaseLayout>
 
 <style is:global>
+  .acct .acct-demo { margin-top: var(--ddp-space-4); color: var(--ddp-color-ink); background: color-mix(in srgb, var(--ddp-color-secondary) 16%, var(--ddp-color-surface)); }
+  .acct .acct-demo[hidden] { display: none; }
+  .acct .acct-demo .tc-row { margin: var(--ddp-space-2) 0; }
   .acct .acct-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--ddp-space-4); margin-top: var(--ddp-space-5); }
   .acct .acct-choices h2 { margin-top: 0; }
   /* Two quiet lines about another account's notes on this browser. Plain text on the page's own ground, so they read in light and dark. */
@@ -176,9 +193,10 @@ import '../../styles/teach.css';
   };
 
   // API links are filled in here so the static build's link checker doesn't follow them.
-  $<HTMLAnchorElement>('[data-export]').href = EXPORT_URL;
   const params = new URLSearchParams(location.search);
-  const err = params.get('error');
+  const demo = params.get('demo') === '1';
+  const err = demo ? null : params.get('error');
+  $<HTMLAnchorElement>('[data-export]').href = demo ? '#export' : EXPORT_URL;
   if (err) {
     const b = $('[data-banner]');
     b.textContent = ERRORS[err] || 'Something went wrong. Please try again.';
@@ -192,6 +210,12 @@ import '../../styles/teach.css';
   function renderHere() {
     const here = $('[data-here]');
     let parts: string[] = [];
+    if (demo) {   // invented, and nothing read from this browser
+      here.textContent = '';
+      here.append(Object.assign(document.createElement('strong'), { textContent: 'On this device (invented): ' }), '14 highlights, 3 notes, 9 lessons opened. An account keeps them on every device you sign in on.');
+      show(here, true);
+      return;
+    }
     try {
       const items = allItems();
       const highlights = items.filter((i) => i.kind === 'highlight').length;
@@ -211,7 +235,7 @@ import '../../styles/teach.css';
   function renderOut(me: Me) {
     show($('[data-out]'), true);
     renderHere();
-    const cls = enrolled();
+    const cls = demo ? null : enrolled();
     if (cls) {
       $('[data-class-name]').textContent = ` (${cls.className})`;
       show($('[data-class-note]'), true);
@@ -253,12 +277,13 @@ import '../../styles/teach.css';
 
   /** The two quiet lines about another account's notes on this browser. Also repainted after an automatic sync. */
   function paintAside() {
+    if (demo) { show($('[data-aside-note]'), true); show($('[data-aside-full]'), false); return; }   // shown so its look can be seen
     show($('[data-aside-note]'), otherAccountsNotesHere());
     const full = $('[data-aside-full]');
     full.textContent = setAsideFailed() ? SET_ASIDE_FAILED : '';
     show(full, setAsideFailed());
   }
-  window.addEventListener(LEARNER_EVENT, paintAside);
+  if (!demo) window.addEventListener(LEARNER_EVENT, paintAside);
 
   function renderIn(me: Me) {
     show($('[data-out]'), false);
@@ -266,7 +291,7 @@ import '../../styles/teach.css';
     $('[data-title]').textContent = 'Your account';
     $('[data-name]').textContent = me.name || '';
     $('[data-email]').textContent = me.email ? ` (${me.email})` : '';
-    $('[data-synced]').textContent = `Last synced: ${when(lastSyncAt() ?? me.lastSynced)}.`;
+    $('[data-synced]').textContent = `Last synced: ${when(demo ? me.lastSynced : lastSyncAt() ?? me.lastSynced)}.`;
     paintAside();
     const m = me.methods || [];
     const parts = [];
@@ -364,7 +389,32 @@ import '../../styles/teach.css';
     setTimeout(refresh, 2500);
   });
 
-  refresh().then(async (me) => {
+  // ---- demo: invented details, no request, nothing stored ----
+  const DEMO_IN: Me = { signedIn: true, name: 'Sam Example', email: 'sam@example.invalid', methods: ['google', 'passkey'], passkeys: 2, googleAvailable: true, roleSupported: true, role: 'student', lastSynced: Date.now() - 36e5 } as Me;
+  const DEMO_OUT: Me = { signedIn: false, googleAvailable: true, roleSupported: true } as Me;
+  function startDemo() {
+    show($('[data-demo-note]'), true);
+    show($('[data-loading]'), false);
+    const view = (v: string) => { if (v === 'in') renderIn(DEMO_IN); else { renderOut(DEMO_OUT); show($('[data-in]'), false); } };
+    view('in');
+    const root = $('[data-account]');
+    const msg = $('[data-demo-msg]');
+    // Capture-phase guard: nothing but this page's own look-only controls gets through to the real handlers.
+    const block = (e: Event) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-demo-note]')) return;
+      const stop = e.type === 'submit' || (e.type === 'change' && !!t.closest('[data-role-mine]')) || (e.type === 'click' && !!t.closest('button, a[href]'));
+      if (!stop) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      msg.textContent = 'Demo: that button does nothing here.';
+    };
+    for (const type of ['click', 'submit', 'change']) root.addEventListener(type, block, true);
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-demo-view]')) b.addEventListener('click', () => { msg.textContent = ''; view(b.dataset.demoView!); });
+  }
+
+  if (demo) startDemo();
+  else refresh().then(async (me) => {
     // Just back from Google with a role chosen before leaving: keep it, unless the account already has one.
     const held = takeHeldRole();
     if (held && me.signedIn && me.roleSupported && !me.role) { await setRole(held); await refresh(); }

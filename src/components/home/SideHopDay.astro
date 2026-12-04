@@ -1,94 +1,122 @@
 ---
-/* "Side Hop of the day" (2026-12-03): one small strip under the staircase that opens into the whole
-   card. Folded, it is a line tall: the picture as a thumbnail, the kind, the title and the first
-   words. Opened, it shows the picture with its caption, the whole card, its recording and the way to
-   the lesson it comes from. It is a <details>, so it opens and closes with scripts off too.
+/* "Side Hops of the day" carousel (2026-12-04; was one folded card on 2026-12-03). Chris: "make the side
+   hop carousel a little bit more fun on the front page."
 
-   Data and the day's pick: side-hop-day.ts. The page is built with the build day's card; the script
-   swaps in today's card (one small JSON file) when the day has moved on since the build, and turns
-   "Listen" into a play button that plays here instead of opening the mp3. Styled like the lesson
-   page's Side Hop cards (LessonStories.astro): the same warm tint, mono kicker and AI pill. */
+   Five cards: today's and the next four in the fixed order (side-hop-day.ts), so everyone sees the same
+   five on the same day and nothing is random at build time. With scripts there are previous and next
+   buttons, arrow keys, a swipe on touch, one dot per card, and "Surprise me", which flips in a card from
+   anywhere in the library after the current one. A card slides in from the side it comes from. Hex hops
+   when the card changes and says what kind of card it is. Without scripts the page shows today's card and
+   the link to its lesson; only the buttons are missing.
+
+   The page is built with the build day's five cards, written into a JSON block. When the reader's
+   calendar day has moved on since the build, the script fetches that day's five (one small file each,
+   /hop-of-the-day/<i>.json) and swaps them in. "Listen" plays here, on this page, and pauses on a second
+   press. No third-party script, nothing stored, nothing sent: only static files are fetched.
+   Styled like the lesson page's Side Hop cards (LessonStories.astro): the same warm tint, mono kicker and AI pill. */
 import Hex from '../Hex.astro';
-import { dayHops, dayNumber } from './side-hop-day';
+import { dayHops, dayNumber, CAROUSEL_SIZE } from './side-hop-day';
 
 const all = await dayHops();
-const h = all.length ? all[dayNumber(new Date()) % all.length] : undefined;
+const day = dayNumber(new Date());
+const five = all.length ? Array.from({ length: Math.min(CAROUSEL_SIZE, all.length) }, (_, k) => all[(day + k) % all.length]) : [];
+const h = five[0];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-const firstWords = (t: string) => t.split(/(?<=[.!?])\s/)[0];
+const POSES = ['stand', 'wave', 'lean', 'think', 'cheer'] as const;
+const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
 ---
 
 {h && (
-  <details class="shd" data-shd data-shd-n={all.length} data-shd-i={h.i}>
-    <summary class="shd-sum">
-      <img class="shd-thumb" data-shd-thumb src={h.image.src} alt="" width={h.image.width} height={h.image.height} loading="lazy" decoding="async" />
-      <span class="shd-name">
-        <span class="shd-kicker">Side Hop of the day · <span data-shd-kind>{h.kind}</span></span>
-        <span class="shd-title" data-shd-title>{h.title}</span>
-        <span class="shd-first" data-shd-first>{firstWords(h.text)}</span>
-      </span>
-      <span class="shd-open" aria-hidden="true">
-        <Hex pose="lean" size={38} class="shd-hex" />
-        <svg class="shd-chev" viewBox="0 0 16 16" width="16" height="16"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
-      </span>
-    </summary>
-    <div class="shd-body">
-      <figure class="shd-fig">
-        <img data-shd-img src={h.image.src} alt={h.image.alt} width={h.image.width} height={h.image.height} loading="lazy" decoding="async" />
-        <figcaption><span data-shd-cap>{h.image.caption}</span> <span class="shd-ai">AI-generated illustration</span></figcaption>
-      </figure>
-      <div class="shd-words">
-        <p class="shd-text" data-shd-text>{h.text}</p>
-        <p class="shd-do">
-          <a class="shd-listen" data-shd-listen href={h.audio.src} aria-label={`Listen to this Side Hop: ${h.title}`}>
-            <svg class="shd-play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor" /></svg>
-            <svg class="shd-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor" /></svg>
-            <span data-shd-say>Listen</span> <span class="shd-len" data-shd-len>{clock(h.audio.seconds)}</span>
-          </a>
-          <a class="shd-lesson" data-shd-lesson href={h.lesson.href}>From <span data-shd-lt>{h.lesson.title}</span><span class="shd-course" data-shd-course>{` (${h.lesson.course})`}</span> <span aria-hidden="true">→</span></a>
-        </p>
+  <section class="shc" data-shc data-shc-n={all.length} data-shc-day={day} aria-roledescription="carousel" aria-label="Side Hops of the day">
+    <script type="application/json" data-shc-data set:html={data}></script>
+    <div class="shc-top">
+      <div class="shc-hexbox" data-shc-hexbox>
+        <div class="shc-bubble" data-shc-bubble aria-hidden="true">Today’s pick</div>
+        <div class="shc-hex" data-shc-hex>
+          {POSES.map((p) => <span class="shc-pose" data-pose={p} hidden={p !== h.pose}><Hex pose={p} size={64} /></span>)}
+        </div>
+      </div>
+      <div class="shc-head">
+        <p class="shc-kicker">Side Hops of the day <span data-shc-count class="shc-count">1 of {five.length}</span></p>
+        <p class="shc-sub">Short stories, myths and things to try from the lessons.</p>
+      </div>
+      <div class="shc-ctl" data-shc-ctl hidden>
+        <button type="button" class="shc-btn" data-shc-prev aria-label="Previous Side Hop"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+        <button type="button" class="shc-btn" data-shc-next aria-label="Next Side Hop"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+        <button type="button" class="shc-btn shc-surprise" data-shc-surprise aria-label="Surprise me: a Side Hop from anywhere in the library"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1.5l1.6 4.4 4.4 1.6-4.4 1.6L8 13.5 6.4 9.1 2 7.5l4.4-1.6z" fill="currentColor" /></svg><span>Surprise me</span></button>
       </div>
     </div>
-  </details>
+
+    <div class="shc-stage" data-shc-stage>
+      <article class="shc-card" data-shc-card aria-roledescription="slide" aria-label={`1 of ${five.length}: ${h.title}`}>
+        <figure class="shc-fig">
+          <img data-shc-img src={h.image.src} alt={h.image.alt} width={h.image.width} height={h.image.height} loading="lazy" decoding="async" />
+          <figcaption><span data-shc-cap>{h.image.caption}</span> <span class="shc-ai">AI-generated illustration</span></figcaption>
+        </figure>
+        <div class="shc-words">
+          <p class="shc-card-kicker" data-shc-kind>{h.kind}</p>
+          <h3 class="shc-title" data-shc-title>{h.title}</h3>
+          <p class="shc-text" data-shc-text>{h.text}</p>
+          <p class="shc-do">
+            <a class="shc-listen" data-shc-listen href={h.audio.src} aria-label={`Listen to this Side Hop: ${h.title}`}>
+              <svg class="shc-play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor" /></svg>
+              <svg class="shc-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor" /></svg>
+              <span data-shc-say>Listen</span> <span class="shc-len" data-shc-len>{clock(h.audio.seconds)}</span>
+            </a>
+            <a class="shc-lesson" data-shc-lesson href={h.lesson.href}>From <span data-shc-lt>{h.lesson.title}</span><span class="shc-course" data-shc-course>{` (${h.lesson.course})`}</span> <span aria-hidden="true">→</span></a>
+          </p>
+        </div>
+      </article>
+    </div>
+
+    <div class="shc-dots" data-shc-dots role="group" aria-label="Choose a Side Hop" hidden></div>
+    <p class="visually-hidden" data-shc-live role="status" aria-live="polite"></p>
+  </section>
 )}
 
 <script>
-  type DayHop = { i: number; kind: string; title: string; text: string; image: { src: string; alt: string; caption: string; width: number; height: number }; audio: { src: string; seconds: number }; lesson: { title: string; href: string; course: string } };
-  const root = document.querySelector<HTMLDetailsElement>('[data-shd]');
-  if (root) {
-    const q = <T extends HTMLElement = HTMLElement>(k: string) => root.querySelector<T>(`[data-shd-${k}]`)!;
-    const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    const firstWords = (t: string) => t.split(/(?<=[.!?])\s/)[0];
-    const listen = q<HTMLAnchorElement>('listen');
-    let audio: HTMLAudioElement | null = null;
-    const setPlaying = (on: boolean) => { root.toggleAttribute('data-playing', on); q('say').textContent = on ? 'Pause' : 'Listen'; };
-    const stop = () => { if (audio) { audio.pause(); setPlaying(false); } };
+  type DayHop = { i: number; kind: string; pose: string; title: string; text: string; image: { src: string; alt: string; caption: string; width: number; height: number }; audio: { src: string; seconds: number }; lesson: { title: string; href: string; course: string } };
+  type Slot = { hop: DayHop; surprise: boolean };
 
-    // Today's card, when the page was built on another day.
-    const t = new Date();
-    const n = Number(root.dataset.shdN);
-    const today = Math.floor(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5) % n;
-    if (n > 0 && today !== Number(root.dataset.shdI)) {
-      fetch(`/hop-of-the-day/${today}.json`).then((r) => (r.ok ? r.json() : null)).then((h: DayHop | null) => {
-        if (!h) return;
-        stop(); audio = null;
-        root.dataset.shdI = String(h.i);
-        q('kind').textContent = h.kind;
-        q('title').textContent = h.title;
-        q('first').textContent = firstWords(h.text);
-        q('text').textContent = h.text;
-        q('cap').textContent = h.image.caption;
-        for (const img of [q<HTMLImageElement>('thumb'), q<HTMLImageElement>('img')]) { img.src = h.image.src; img.width = h.image.width; img.height = h.image.height; }
-        q<HTMLImageElement>('img').alt = h.image.alt;
-        listen.href = h.audio.src;
-        listen.setAttribute('aria-label', `Listen to this Side Hop: ${h.title}`);
-        q('len').textContent = clock(h.audio.seconds);
-        q<HTMLAnchorElement>('lesson').href = h.lesson.href;
-        q('lt').textContent = h.lesson.title;
-        q('course').textContent = ` (${h.lesson.course})`;
-      }).catch(() => { /* keep the built card */ });
+  const root = document.querySelector<HTMLElement>('[data-shc]');
+  if (root) {
+    const q = <T extends HTMLElement = HTMLElement>(k: string) => root.querySelector<T>(`[data-shc-${k}]`)!;
+    const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const total = Number(root.dataset.shcN);
+    const built = JSON.parse(q('data').textContent || '{}') as { hops: DayHop[] };
+    let slots: Slot[] = built.hops.map((hop) => ({ hop, surprise: false }));
+    let cur = 0;
+    let busy = false;
+
+    const card = q('card');
+    const dots = q('dots');
+    const listen = q<HTMLAnchorElement>('listen');
+    const bubble = q('bubble');
+    const hexbox = q('hexbox');
+    const LINES: Record<string, string> = { lean: 'Real life!', cheer: 'A true story!', wave: 'Try this one!', think: 'Myth or fact?', stand: 'Picture this.' };
+    const bubbleFor = (h: DayHop, why: 'card' | 'surprise' | 'listen') => (why === 'surprise' ? 'Surprise!' : why === 'listen' ? 'Listen up!' : LINES[h.pose] || 'Hop on!');
+
+    // ---- Hex ----
+    let bubbleTimer: number | undefined;
+    function say(text: string) {
+      bubble.textContent = text;
+      hexbox.classList.add('is-talking');
+      window.clearTimeout(bubbleTimer);
+      bubbleTimer = window.setTimeout(() => hexbox.classList.remove('is-talking'), 2600);
+    }
+    function pose(p: string) {
+      for (const el of root!.querySelectorAll<HTMLElement>('.shc-pose')) el.hidden = el.dataset.pose !== p;
+    }
+    function hop() {
+      if (reduce.matches) return;
+      q('hex').animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-14px) rotate(-6deg)' }, { transform: 'translateY(0)' }, { transform: 'translateY(-5px)' }, { transform: 'translateY(0)' }], { duration: 520, easing: 'ease-out' });
     }
 
-    // Listen plays here, and pauses on a second press.
+    // ---- listen: plays here, pauses on a second press ----
+    let audio: HTMLAudioElement | null = null;
+    const setPlaying = (on: boolean) => { root.toggleAttribute('data-playing', on); q('say').textContent = on ? 'Pause' : 'Listen'; };
+    const stop = () => { if (audio) { audio.pause(); setPlaying(false); } audio = null; };
     listen.setAttribute('role', 'button');
     listen.addEventListener('click', (e) => {
       e.preventDefault();
@@ -97,67 +125,220 @@ const firstWords = (t: string) => t.split(/(?<=[.!?])\s/)[0];
         audio = new Audio(listen.href);
         audio.addEventListener('ended', () => setPlaying(false));
         audio.addEventListener('pause', () => setPlaying(false));
-        audio.addEventListener('play', () => setPlaying(true));
+        audio.addEventListener('play', () => { setPlaying(true); say(bubbleFor(slots[cur].hop, 'listen')); hop(); });
       }
-      if (audio.paused) audio.play().catch(() => { location.href = listen.href; }); else audio.pause();
+      const a = audio;
+      if (a.paused) a.play().catch((err: Error) => { if (a === audio && err?.name !== 'AbortError') location.href = a.src; }); else a.pause();
     });
-    root.addEventListener('toggle', () => { if (!root.open) stop(); });
+
+    // ---- drawing a card ----
+    function fill(h: DayHop, n: number, of: number) {
+      q('kind').textContent = h.kind;
+      q('title').textContent = h.title;
+      q('text').textContent = h.text;
+      q('cap').textContent = h.image.caption;
+      const img = q<HTMLImageElement>('img');
+      img.src = h.image.src; img.width = h.image.width; img.height = h.image.height; img.alt = h.image.alt;
+      listen.href = h.audio.src;
+      listen.setAttribute('aria-label', `Listen to this Side Hop: ${h.title}`);
+      q('len').textContent = clock(h.audio.seconds);
+      q<HTMLAnchorElement>('lesson').href = h.lesson.href;
+      q('lt').textContent = h.lesson.title;
+      q('course').textContent = ` (${h.lesson.course})`;
+      card.setAttribute('aria-label', `${n} of ${of}: ${h.title}`);
+      q('count').textContent = `${n} of ${of}`;
+      pose(h.pose);
+    }
+
+    function drawDots() {
+      dots.replaceChildren();
+      slots.forEach((s, k) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'shc-dot' + (s.surprise ? ' is-surprise' : '');
+        b.setAttribute('aria-label', `Side Hop ${k + 1} of ${slots.length}: ${s.hop.title}`);
+        if (k === cur) b.setAttribute('aria-current', 'true');
+        b.addEventListener('click', () => go(k));
+        dots.append(b);
+      });
+    }
+    /** The dots are rebuilt on every change, so a reader on a dot keeps their place. */
+    const refocusDot = () => dots.querySelector<HTMLElement>('[aria-current]')?.focus();
+
+    function show(k: number, how: 'prev' | 'next' | 'flip', why: 'card' | 'surprise' = 'card') {
+      const done = () => {
+        const s = slots[cur];
+        const onDot = dots.contains(document.activeElement);
+        fill(s.hop, cur + 1, slots.length);
+        drawDots();
+        q('live').textContent = `Side Hop ${cur + 1} of ${slots.length}: ${s.hop.title}`;
+        if (onDot) refocusDot();
+        say(bubbleFor(s.hop, why));
+        hop();
+      };
+      stop();
+      cur = k;
+      if (reduce.matches) { done(); return; }
+      busy = true;
+      const side = how === 'next' ? 48 : -48;
+      const out = how === 'flip' ? [{ transform: 'perspective(900px) rotateY(0deg)', opacity: 1 }, { transform: 'perspective(900px) rotateY(90deg)', opacity: 0.2 }]
+        : [{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-side}px)`, opacity: 0 }];
+      const inn = how === 'flip' ? [{ transform: 'perspective(900px) rotateY(-90deg)', opacity: 0.2 }, { transform: 'perspective(900px) rotateY(0deg)', opacity: 1 }]
+        : [{ transform: `translateX(${side}px)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }];
+      const opts = { duration: how === 'flip' ? 220 : 160, easing: 'ease-in', fill: 'forwards' as const };
+      card.animate(out, opts).finished.then(() => {
+        done();
+        return card.animate(inn, { ...opts, easing: 'ease-out' }).finished;
+      }).catch(() => { done(); }).finally(() => { busy = false; card.getAnimations().forEach((a) => a.cancel()); });
+    }
+    function go(k: number) {
+      if (busy || k === cur || k < 0 || k >= slots.length) return;
+      show(k, k > cur ? 'next' : 'prev');
+    }
+    const step = (d: number) => { if (!busy) show((cur + d + slots.length) % slots.length, d > 0 ? 'next' : 'prev'); };
+
+    // ---- Surprise me: a card from anywhere in the library, flipped in after the current one ----
+    async function surprise() {
+      if (busy) return;
+      busy = true;
+      const have = new Set(slots.map((s) => s.hop.i));
+      let pick: DayHop | null = null;
+      if (total > have.size) {
+        for (let tries = 0; tries < 6 && !pick; tries++) {
+          const i = Math.floor(Math.random() * total);
+          if (have.has(i)) continue;
+          try {
+            const r = await fetch(`/hop-of-the-day/${i}.json`);
+            if (r.ok) pick = (await r.json()) as DayHop;
+          } catch { /* try another */ }
+        }
+      }
+      busy = false;
+      if (!pick) { step(1); return; }
+      const extra = slots.filter((s) => s.surprise);
+      if (extra.length >= 4) {   // keep the row short: the oldest surprise goes
+        const gone = slots.indexOf(extra[0]);
+        slots.splice(gone, 1);
+        if (gone <= cur) cur -= 1;
+      }
+      slots.splice(cur + 1, 0, { hop: pick, surprise: true });
+      show(cur + 1, 'flip', 'surprise');
+    }
+
+    // ---- controls ----
+    q('prev').addEventListener('click', () => step(-1));
+    q('next').addEventListener('click', () => step(1));
+    q('surprise').addEventListener('click', surprise);
+    root.addEventListener('keydown', (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+    });
+    // Swipe on touch: a mostly sideways drag of 50px or more.
+    let sx = 0, sy = 0, tracking = false;
+    card.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; tracking = true; sx = e.clientX; sy = e.clientY; });
+    card.addEventListener('pointerup', (e) => {
+      if (!tracking) return;
+      tracking = false;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) >= 50 && Math.abs(dy) < Math.abs(dx) * 0.6) step(dx < 0 ? 1 : -1);
+    });
+    card.addEventListener('pointercancel', () => { tracking = false; });
+
+    // The controls only work with scripts, so only now do they appear.
+    q('ctl').hidden = false;
+    dots.hidden = false;
+    drawDots();
+
+    // The reader's own day, when the page was built on another: fetch that day's five.
+    const t = new Date();
+    const day = Math.floor(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5);
+    if (total > 0 && day !== Number(root.dataset.shcDay)) {
+      const size = slots.length;
+      Promise.all(Array.from({ length: size }, (_, k) => fetch(`/hop-of-the-day/${(day + k) % total}.json`).then((r) => (r.ok ? (r.json() as Promise<DayHop>) : null)))).then((hs) => {
+        if (hs.some((x) => !x) || cur !== 0 || slots.some((x) => x.surprise)) return;   // the reader has already moved on: keep their place
+        stop();
+        slots = (hs as DayHop[]).map((hop) => ({ hop, surprise: false }));
+        cur = 0;
+        fill(slots[0].hop, 1, slots.length);
+        drawDots();
+      }).catch(() => { /* keep the built cards */ });
+    }
   }
 </script>
 
 <style>
-  .shd {
-    interpolate-size: allow-keywords;
+  .shc {
     margin-top: 1rem;
+    padding: 0.9rem 1.1rem 1rem;
     background: color-mix(in srgb, var(--ddp-color-secondary) 9%, var(--ddp-color-surface));
     border: 1px solid color-mix(in srgb, var(--ddp-color-secondary) 45%, var(--ddp-color-line));
     border-radius: var(--ddp-radius);
-    overflow: hidden;
   }
-  .shd-sum { display: flex; align-items: center; gap: 0.9rem; min-height: 64px; padding: 0.55rem 0.9rem 0.55rem 0.6rem; cursor: pointer; list-style: none; }
-  .shd-sum::-webkit-details-marker { display: none; }
-  .shd-sum:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: -2px; border-radius: var(--ddp-radius); }
-  .shd-thumb { flex: none; width: 76px; height: 51px; object-fit: cover; border-radius: calc(var(--ddp-radius) * 0.6); background: var(--ddp-color-line); }
-  .shd-name { display: grid; min-width: 0; flex: 1; gap: 0.05rem; }
-  .shd-kicker { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ddp-color-accent); line-height: 1.4; }
-  .shd-title { font-family: var(--ddp-font-serif); font-size: var(--ddp-text-lg); font-weight: 600; color: var(--ddp-color-ink); line-height: 1.25; }
-  .shd-first { color: var(--ddp-color-ink-soft); font-size: var(--ddp-text-sm); line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .shd[open] .shd-first { display: none; }
-  .shd-open { flex: none; display: flex; align-items: center; gap: 0.35rem; color: var(--ddp-color-accent); }
-  .shd-chev { transition: transform 0.25s ease; }
-  .shd[open] .shd-chev { transform: rotate(180deg); }
-  .shd[open] .shd-thumb { opacity: 0; width: 0; margin-right: -0.9rem; }
-  .shd-thumb { transition: opacity 0.2s ease, width 0.3s ease, margin 0.3s ease; }
+  .shc-top { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+  .shc-hexbox { position: relative; flex: none; width: 64px; height: 64px; }
+  .shc-hex { display: block; transform-origin: 50% 100%; }
+  .shc-pose[hidden] { display: none; }
+  .shc-bubble {
+    position: absolute; left: 66px; top: 28px; z-index: 2; white-space: nowrap; padding: 0.2rem 0.7rem; border-radius: 999px;
+    background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); color: var(--ddp-color-ink);
+    font-size: var(--ddp-text-xs); font-weight: 600; opacity: 0; pointer-events: none; transform: translateY(4px);
+  }
+  .shc-hexbox.is-talking .shc-bubble { opacity: 1; transform: none; }
+  .shc-head { flex: 1; min-width: 12rem; }
+  .shc-kicker { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ddp-color-accent); line-height: 1.4; }
+  .shc-count { margin-left: 0.4rem; color: var(--ddp-color-muted); letter-spacing: 0.02em; }
+  .shc-sub { margin: 0.1rem 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+  .shc-ctl { display: flex; gap: 0.4rem; align-items: center; }
+  .shc-ctl[hidden], .shc-dots[hidden] { display: none; }
+  .shc-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-width: 44px; min-height: 44px; padding: 0 0.7rem;
+    border-radius: 999px; border: 1px solid var(--ddp-color-line); background: var(--ddp-color-surface); color: var(--ddp-color-ink);
+    font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; cursor: pointer;
+  }
+  .shc-btn:hover { border-color: var(--ddp-color-accent); color: var(--ddp-color-accent); }
+  .shc-btn:focus-visible, .shc-dots :global(.shc-dot:focus-visible), .shc-listen:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 3px; }
+  .shc-surprise { background: var(--color-navy, #1B2A4A); border-color: var(--color-navy, #1B2A4A); color: #fff; }
+  .shc-surprise:hover { color: #fff; border-color: var(--color-navy, #1B2A4A); filter: brightness(1.2); }
 
-  .shd-body { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1.1rem 1.5rem; padding: 0.2rem 1.2rem 1.2rem; }
-  .shd-fig { margin: 0; }
-  .shd-fig img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: calc(var(--ddp-radius) * 0.75); background: var(--ddp-color-line); }
-  .shd-fig figcaption { margin-top: 0.4rem; font-size: var(--ddp-text-sm); line-height: 1.45; color: var(--ddp-color-ink-soft); }
-  .shd-ai { display: inline-block; margin-left: 0.3rem; padding: 0.05em 0.55em; border: 1px solid var(--ddp-color-line); border-radius: 999px; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.04em; white-space: nowrap; }
-  .shd-words { min-width: 0; }
-  .shd-text { margin: 0; line-height: 1.6; color: var(--ddp-color-ink); max-width: 62ch; }
-  .shd-do { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.1rem; margin: 0.9rem 0 0; }
-  .shd-listen { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 40px; padding: 0 1rem; border-radius: 999px; background: var(--color-navy, #1B2A4A); color: #fff; font-weight: 600; font-size: var(--ddp-text-sm); text-decoration: none; }
-  .shd-listen:hover { text-decoration: none; filter: brightness(1.15); }
-  .shd-listen:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 3px; }
-  .shd-len { font-family: var(--ddp-font-mono); font-weight: 400; opacity: 0.8; }
-  .shd-pause, .shd[data-playing] .shd-play { display: none; }
-  .shd[data-playing] .shd-pause { display: inline; }
-  .shd-lesson { font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-accent); }
-  .shd-course { font-weight: 400; color: var(--ddp-color-muted); }
+  .shc-stage { margin-top: 0.8rem; padding: 4px; overflow: hidden; touch-action: pan-y pinch-zoom; }
+  .shc-card { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1rem 1.5rem; }
+  .shc-fig { margin: 0; }
+  .shc-fig img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: calc(var(--ddp-radius) * 0.75); background: var(--ddp-color-line); }
+  .shc-fig figcaption { margin-top: 0.4rem; font-size: var(--ddp-text-sm); line-height: 1.45; color: var(--ddp-color-ink-soft); }
+  .shc-ai { display: inline-block; margin-left: 0.3rem; padding: 0.05em 0.55em; border: 1px solid var(--ddp-color-line); border-radius: 999px; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.04em; white-space: nowrap; }
+  .shc-words { min-width: 0; }
+  .shc-card-kicker { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ddp-color-accent); }
+  .shc-title { margin: 0.1rem 0 0.4rem; font-family: var(--ddp-font-serif); font-size: var(--ddp-text-xl, 1.35rem); font-weight: 600; color: var(--ddp-color-ink); line-height: 1.25; }
+  .shc-text { margin: 0; line-height: 1.6; color: var(--ddp-color-ink); max-width: 62ch; }
+  .shc-do { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.1rem; margin: 0.9rem 0 0; }
+  .shc-listen { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; padding: 0 1rem; border-radius: 999px; background: var(--color-navy, #1B2A4A); color: #fff; font-weight: 600; font-size: var(--ddp-text-sm); text-decoration: none; }
+  .shc-listen:hover { text-decoration: none; filter: brightness(1.15); }
+  .shc-len { font-family: var(--ddp-font-mono); font-weight: 400; opacity: 0.8; }
+  .shc-pause, .shc[data-playing] .shc-play { display: none; }
+  .shc[data-playing] .shc-pause { display: inline; }
+  .shc-lesson { font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-accent); }
+  .shc-course { font-weight: 400; color: var(--ddp-color-muted); }
+
+  .shc-dots { display: flex; justify-content: center; flex-wrap: wrap; margin-top: 0.4rem; }
+  /* A 44px target with a small dot drawn inside it. */
+  .shc-dots :global(.shc-dot) { position: relative; width: 28px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
+  .shc-dots :global(.shc-dot)::before { content: ''; position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--ddp-color-line); border: 1px solid var(--ddp-color-muted); transition: transform 0.2s ease, background 0.2s ease; }
+  .shc-dots :global(.shc-dot.is-surprise)::before { border-radius: 2px; transform: rotate(45deg); }
+  .shc-dots :global(.shc-dot[aria-current='true'])::before { background: var(--ddp-color-accent); border-color: var(--ddp-color-accent); transform: scale(1.35); }
+  .shc-dots :global(.shc-dot.is-surprise[aria-current='true'])::before { transform: rotate(45deg) scale(1.35); }
 
   @media (prefers-reduced-motion: no-preference) {
-    .shd::details-content { block-size: 0; overflow: hidden; transition: block-size 0.35s ease, content-visibility 0.35s allow-discrete; }
-    .shd[open]::details-content { block-size: auto; }
-    .shd-sum:hover .shd-hex { transform: translateY(-3px); }
-    .shd-hex { transition: transform 0.2s ease; }
+    .shc-bubble { transition: opacity 0.25s ease, transform 0.25s ease; }
   }
-  @media (prefers-reduced-motion: reduce) { .shd-chev, .shd-thumb { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .shc-dots :global(.shc-dot)::before { transition: none; } }
   @media (max-width: 640px) {
-    .shd-sum { gap: 0.7rem; }
-    .shd-thumb { width: 60px; height: 40px; }
-    .shd-title { font-size: var(--ddp-text-base); }
-    .shd-first, .shd-hex { display: none; }
-    .shd-body { grid-template-columns: 1fr; padding: 0.2rem 0.9rem 1rem; }
+    .shc { padding: 0.8rem 0.8rem 0.9rem; }
+    .shc-card { grid-template-columns: 1fr; }
+    .shc-sub { display: none; }
+    .shc-ctl { width: 100%; justify-content: space-between; }
+    .shc-surprise { flex: 1; }
+    .shc-bubble { left: 50px; }
   }
 </style>
