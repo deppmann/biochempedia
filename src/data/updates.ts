@@ -42,6 +42,14 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-04', kind: 'media', title: 'Method films corrected, and one on long reads', prs: [548, 554, 555, 556],
+    text: 'The PCR film in the methods library is now titled Real-time PCR; the RNA-seq, Cre-lox, short-read sequencing, optogenetics and Sanger sequencing films are remade; and five more no longer refer to an earlier film. A new entry and film explain long-read DNA sequencing, by nanopore and PacBio.' },
+  { date: '2026-12-03', kind: 'tools', title: 'Play the whole lesson', prs: [547, 549],
+    text: 'A Play the lesson button plays a lesson’s narration, films and Side Hops in page order, with a switch for each and a count of the time left. The bar also sets the speed of films, skips ten seconds either way, and Side Hops now play at the same volume as the narration.' },
+  { date: '2026-12-03', kind: 'site', title: 'A Side Hop of the day, and exam pace for MCAT passages', prs: [547],
+    text: 'Under the homepage steps, one Side Hop a day opens into its picture, card and recording. Lesson ladders say their minutes include films, and each MCAT passage says how long it should take at exam pace and, once you finish, how long you took.' },
+  { date: '2026-12-03', kind: 'quality', title: 'Side Hops that say why they are there', prs: [550, 551, 553],
+    text: 'A read-through of every Side Hop card found ones a first-time reader could not connect to their section. 129 now open and close by naming the section’s idea, ten were replaced with new stories and pictures, and one moved to a better section, all re-recorded.' },
   { date: '2026-12-03', kind: 'tools', title: 'Listen reads the Side Hops and plays the films', prs: [544],
     text: 'Listen now reads each lesson’s Side Hop cards by default, at the end of their sections, and skips the side boxes. When the reading reaches a film, the film starts by itself and the reading carries on after it ends.' },
   { date: '2026-12-03', kind: 'media', title: 'More older films remade', prs: [537, 538, 545],
