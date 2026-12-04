@@ -8,7 +8,8 @@
    request made by hand with an Authorization header; this page has no box for it.)
    No third-party script runs here (noAnalytics).
 
-   Not linked from anywhere, not in the sitemap, noindex. Adding ?demo=1 fills the page with
+   Not linked from anywhere, not in the sitemap, noindex. The header links to the previews: this page with
+   invented numbers and the account page's own preview (/account/?demo=1, ?demo=out). Adding ?demo=1 fills the page with
    invented numbers (clearly labelled) so its layout can be checked; demo mode never calls the server. */
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import '../../styles/teach.css';
@@ -17,14 +18,21 @@ import '../../styles/teach.css';
 <BaseLayout title="Site numbers — STEMhop" description="Totals for the site's owner. Counts only: no names, no notes, no answers." noindex noAnalytics>
   <article class="wrap tc adm" data-admin>
     <p class="tc-eyebrow">For the site's owner</p>
-    <h1>How the site is used</h1>
-    <p class="tc-lede">
-      Totals only. No name, email, note or answer reaches this page: the server adds things up first and sends
-      the sums. The count is made about once a day, and the page shows things as they stood when it was made
-      (the time is at the foot). Two plain totals are shown as they are: learner accounts and teacher accounts.
-      Any number that describes a smaller group shows as “under 5” when it is 1 to 4, and nothing about classes
-      shows until five different teachers stand behind it.
-    </p>
+    <h1>Site numbers</h1>
+    <p class="tc-lede">Is the site being used, and is that growing? Counts only, made once a day, with no names or answers.</p>
+
+    <nav class="adm-links" aria-label="Previews and other numbers">
+      <div>
+        <span class="adm-links-h">Previews</span>
+        <a href="/admin/?demo=1">This page, with invented numbers</a>
+        <a href="/account/?demo=1">Account page, signed in</a>
+        <a href="/account/?demo=out">Account page, signed out</a>
+      </div>
+      <div>
+        <span class="adm-links-h">Elsewhere</span>
+        <a href="https://plausible.io/stemhop.com" rel="noopener">Visitors and page views (Plausible)</a>
+      </div>
+    </nav>
 
     <noscript><p class="tc-note">This page needs JavaScript.</p></noscript>
     <p class="tc-note adm-demo" data-demo hidden>
@@ -86,6 +94,41 @@ import '../../styles/teach.css';
   .adm details.adm-more > summary { cursor: pointer; color: var(--ddp-color-accent); min-height: 44px; display: inline-flex; align-items: center; }
   .adm .tc-table td.num, .adm .tc-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .adm .tc-table td small { display: block; color: var(--ddp-color-muted); }
+  /* The header's two rows of links. */
+  .adm .adm-links { display: grid; gap: var(--ddp-space-2); margin: var(--ddp-space-5) 0 0; padding: var(--ddp-space-3) var(--ddp-space-4); border: 1px solid var(--ddp-color-line); border-radius: var(--ddp-radius-sm, 8px); background: var(--ddp-color-surface); font-size: var(--ddp-text-sm); }
+  .adm .adm-links div { display: flex; flex-wrap: wrap; gap: 0.25rem var(--ddp-space-4); align-items: baseline; }
+  .adm .adm-links-h { font-weight: 600; color: var(--ddp-color-muted); min-width: 5.5rem; text-transform: uppercase; letter-spacing: 0.04em; font-size: var(--ddp-text-xs); }
+  .adm .adm-links a { min-height: 32px; display: inline-flex; align-items: center; }
+  /* At a glance: a change line under each number. */
+  .adm .adm-delta { display: block; margin-top: 0.3rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); font-variant-numeric: tabular-nums; }
+  .adm .adm-delta b { font-weight: 600; color: var(--ddp-color-ink); }
+  /* Adoption over time: small charts on one shared run of weeks. */
+  .adm .adm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: var(--ddp-space-6) var(--ddp-space-6); margin-top: var(--ddp-space-4); }
+  .adm .adm-grid figure.adm-chart { margin: 0; max-width: none; }
+  .adm .adm-chart .head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--ddp-space-2); }
+  .adm .adm-chart .now-wrap { white-space: nowrap; }
+  .adm .adm-chart .now-wrap small { color: var(--ddp-color-muted); font-size: var(--ddp-text-xs); }
+  .adm .adm-chart .now { font-family: var(--ddp-font-serif); font-size: 1.5rem; color: var(--ddp-color-primary); font-variant-numeric: tabular-nums; }
+  .adm .adm-chart .line { fill: none; stroke: var(--ddp-color-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .adm .adm-chart .area { fill: color-mix(in srgb, var(--ddp-color-accent) 14%, transparent); }
+  .adm .adm-chart .dot { fill: var(--ddp-color-accent); stroke: var(--ddp-color-surface); stroke-width: 2; }
+  .adm .adm-chart .hit { fill: transparent; }
+  .adm .adm-chart .hit:hover + .dot-h, .adm .adm-chart .hit:focus + .dot-h { opacity: 1; }
+  .adm .adm-chart .dot-h { opacity: 0; fill: var(--ddp-color-primary); pointer-events: none; }
+  .adm .adm-chart .bar.partial { fill: color-mix(in srgb, var(--ddp-color-accent) 45%, transparent); }
+  .adm .adm-mini text { font-size: 12px; }
+  @media (max-width: 520px) { .adm .adm-mini text { font-size: 14px; } }
+  .adm .adm-empty { display: grid; place-items: center; min-height: 120px; border: 1px dashed var(--ddp-color-line); border-radius: var(--ddp-radius-sm, 8px); color: var(--ddp-color-muted); font-size: var(--ddp-text-sm); text-align: center; padding: var(--ddp-space-3); }
+  /* The detail sections: closed by default, one line saying what is inside. */
+  .adm details.adm-detail { margin-top: var(--ddp-space-3); border-top: 1px solid var(--ddp-color-line); }
+  .adm details.adm-detail > summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: 1.2rem 1fr; gap: 0 var(--ddp-space-2); padding: var(--ddp-space-3) 0; min-height: 44px; }
+  .adm details.adm-detail > summary::-webkit-details-marker { display: none; }
+  .adm details.adm-detail > summary::before { content: '▸'; color: var(--ddp-color-accent); grid-row: 1 / 3; line-height: 1.6; }
+  .adm details.adm-detail[open] > summary::before { content: '▾'; }
+  .adm details.adm-detail > summary h3 { margin: 0; font-size: var(--ddp-text-lg, 1.15rem); }
+  .adm details.adm-detail > summary span { color: var(--ddp-color-muted); font-size: var(--ddp-text-sm); }
+  .adm details.adm-detail > .adm-body { padding: 0 0 var(--ddp-space-6) calc(1.2rem + var(--ddp-space-2)); }
+  .adm details.adm-detail .adm-body > h4 { font-size: var(--ddp-text-base); margin: var(--ddp-space-6) 0 var(--ddp-space-1); }
   .adm .adm-foot { margin-top: var(--ddp-space-12); padding-top: var(--ddp-space-4); border-top: 1px solid var(--ddp-color-line); }
 </style>
 
@@ -107,6 +150,8 @@ import '../../styles/teach.css';
     films: null | { since: string | null; last7: Tot | null; last30: Tot | null; all: Tot | null; byDay: { day: string; started: number; watched: number }[]; byFilm: { film: string; started: number; watched: number; started30: number; watched30: number }[] };
     router: null | { byDay: { day: string; calls: number; errors: number; blocked: number }[] };
     planner: null | { savedPlans: Cell; classLists: Cell };
+    /** Weekly series, oldest first (worker/admin.js, GROWTH OVER TIME). Running totals for the accounts and seats; per-week sums for films and questions. */
+    growth?: { weeks: string[]; learners: number[] | null; teachers: number[] | null; seats: number[] | null; filmsStarted: number[] | null; filmsWatched: number[] | null; questions: number[] | null };
   }
   type Tot = { started: number; watched: number };
   interface Catalog { levels: [string, string][]; courses: Record<string, [string, string]>; lessons: Record<string, [string, string]>; films: Record<string, [string, string]> }
@@ -217,11 +262,136 @@ import '../../styles/teach.css';
   /** Share finished, shown only when enough films were started for a share to mean something. */
   const share = (t: Tot) => (t.started >= 10 ? `${Math.round((Math.min(t.watched, t.started) / t.started) * 100)}%` : '–');
 
+  // ---- the top of the page: at a glance, and adoption over time ---------------------------
+  const sumOf = (xs: number[]) => xs.reduce((a, v) => a + v, 0);
+  /** "▲ 34% on the 7 days before (120)": text inks only, the arrow carries the direction. */
+  function change(now: number, before: number, span: string): HTMLElement {
+    if (!before) return h('span', { class: 'adm-delta' }, now ? `none in the ${span} before` : `none in the ${span} before either`);
+    const pct = Math.round(((now - before) / before) * 100);
+    return h('span', { class: 'adm-delta' }, pct === 0 ? 'level with' : pct > 0 ? '▲ ' : '▼ ', pct === 0 ? '' : h('b', {}, `${Math.abs(pct)}%`), ` ${pct === 0 ? '' : 'on '}the ${span} before (${num(before)})`);
+  }
+  const grew = (xs: number[] | null | undefined, weeks = 4) => {
+    if (!xs || xs.length <= weeks) return null;
+    const k = xs[xs.length - 1] - xs[xs.length - 1 - weeks];
+    return h('span', { class: 'adm-delta' }, k ? h('b', {}, `+${num(k)}`) : 'no change', ` in the last ${weeks} weeks`);
+  };
+  function glanceTile(value: number | string | null | undefined, label: string, under: HTMLElement | null): HTMLElement {
+    const t = tile(value, label, '', typeof value === 'string');
+    if (under) t.append(under);
+    return t;
+  }
+
+  function glance(d: Stats, top: (title: string, what: string, ...kids: Child[]) => HTMLElement) {
+    const days = (xs: number[]) => [sumOf(xs.slice(-7)), sumOf(xs.slice(-14, -7))];
+    const F = d.films ? days(d.films.byDay.map((x) => x.started)) : null;
+    const Q = d.router ? days(d.router.byDay.map((x) => x.calls)) : null;
+    const G = d.growth;
+    const seats = d.seats?.total ?? null;
+    top('At a glance', '',
+      tiles(
+        F ? glanceTile(F[0], 'films started, last 7 days', change(F[0], F[1], '7 days')) : tile(null, 'films started, last 7 days'),
+        Q ? glanceTile(Q[0], 'questions to the curiosity box, last 7 days', change(Q[0], Q[1], '7 days')) : null,
+        glanceTile(d.learners?.total, 'learner accounts', grew(G?.learners)),
+        glanceTile(d.teachers?.total, 'teacher accounts', grew(G?.teachers)),
+        glanceTile(seats ?? 'too few teachers yet', 'class seats', seats === null ? h('span', { class: 'adm-note' }, 'shown once five different teachers have a class') : grew(G?.seats))));
+  }
+
+  const niceTop = (max: number) => { if (max <= 4) return 4; const p = 10 ** Math.floor(Math.log10(max)); return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].map((m) => m * p).find((v) => v >= max)!; };
+
+  /**
+   * One small chart of a weekly series: a line for a running total, bars for a count per week.
+   * null is a week before counting began (nothing is drawn). The last week is the current one, so its bar is pale.
+   */
+  function mini(title: string, unit: string, kind: 'line' | 'bar', weeks: string[], values: (number | null)[], note = ''): HTMLElement {
+    const W = 360, H = 150, L = 34, R = 10, T = 10, B = 22;
+    const max = Math.max(1, ...values.map((v) => v ?? 0));
+    const topV = niceTop(max);
+    const step = (W - L - R) / weeks.length;
+    const x = (i: number) => L + i * step + step / 2;
+    const y = (v: number) => T + (H - T - B) * (1 - v / topV);
+    const last = values.length - 1;
+    const label = (i: number) => (i === last ? `week of ${shortDay(weeks[i])} (so far)` : `week of ${shortDay(weeks[i])}`);
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'adm-mini', role: 'img' });
+    for (const g of Number.isInteger(topV / 2) ? [topV, topV / 2] : [topV]) svg.append(s('line', { class: 'grid', x1: L, x2: W - R, y1: y(g), y2: y(g) }), s('text', { x: L - 6, y: y(g) + 4, 'text-anchor': 'end' }, num(g)));
+    if (kind === 'line') {
+      const pts = values.map((v, i) => (v === null ? null : [x(i), y(v)] as const)).filter(Boolean) as (readonly [number, number])[];
+      if (pts.length) {
+        const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+        svg.append(s('path', { class: 'area', d: `${d}L${pts.at(-1)![0].toFixed(1)},${y(0)}L${pts[0][0].toFixed(1)},${y(0)}Z` }), s('path', { class: 'line', d }));
+        svg.append(s('circle', { class: 'dot', cx: pts.at(-1)![0], cy: pts.at(-1)![1], r: 4 }));
+      }
+    } else {
+      const bw = Math.max(2, Math.min(16, step - 3));
+      values.forEach((v, i) => {
+        if (!v) return;
+        svg.append(s('rect', { class: `bar${i === last ? ' partial' : ''}`, x: x(i) - bw / 2, y: y(v), width: bw, height: Math.max(1, y(0) - y(v)), rx: Math.min(3, bw / 2) }));
+      });
+    }
+    // A hover target per week, taller and wider than the mark, with its value.
+    values.forEach((v, i) => {
+      const hit = s('rect', { class: 'hit', x: L + i * step, y: T, width: step, height: H - T - B });
+      hit.append(s('title', {}, `${label(i)}: ${v === null ? 'not counted yet' : num(v)}`));
+      svg.append(hit);
+      if (v !== null) svg.append(s('circle', { class: 'dot-h', cx: x(i), cy: kind === 'line' ? y(v) : y(v) - 4, r: 4 }));
+    });
+    svg.append(s('line', { class: 'base', x1: L, x2: W - R, y1: y(0), y2: y(0) }));
+    for (const i of [...new Set([0, Math.floor(last / 2), last])]) svg.append(s('text', { x: x(i), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === last ? 'end' : 'middle' }, shortDay(weeks[i])));
+    // The headline beside the title: where a running total stands now, or the last full week's count.
+    const lastFull = values[last - 1];
+    const now = kind === 'line' ? values[last] : lastFull;
+    const nowNote = kind === 'line' ? 'now' : 'last full week';
+    const counted = values.filter((v) => v !== null) as number[];
+    svg.setAttribute('aria-label', `${title}, ${unit}: ${kind === 'line' ? `${num(counted[0] ?? 0)} at the start, ${num(values[last] ?? 0)} now` : `${num(sumOf(counted))} in all`}, over ${weeks.length} weeks. The table below has each week.`);
+    const rows = weeks.map((_, i) => [label(i), values[i]] as const).filter(([, v]) => v !== null).reverse();
+    return h('figure', { class: 'adm-chart' },
+      h('div', { class: 'head' }, h('figcaption', {}, title, ' ', h('small', {}, `(${unit})`)), h('span', { class: 'now-wrap' }, h('small', {}, `${nowNote} `), h('span', { class: 'now' }, now === null || now === undefined ? '–' : num(now)))),
+      svg,
+      note ? h('p', { class: 'adm-sub' }, note) : null,
+      h('details', { class: 'adm-more' }, h('summary', {}, 'See the numbers'),
+        h('div', { class: 'tc-scroll' }, h('table', { class: 'tc-table' },
+          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Week'), h('th', { scope: 'col', class: 'num' }, kind === 'line' ? 'Total at the end' : 'Count'))),
+          h('tbody', {}, ...rows.map(([l, v]) => h('tr', {}, h('td', {}, l), h('td', { class: 'num' }, num(v as number)))))))));
+  }
+  const emptyChart = (title: string, why: string) => h('figure', { class: 'adm-chart' }, h('div', { class: 'head' }, h('figcaption', {}, title)), h('div', { class: 'adm-empty' }, why));
+
+  function growthCharts(d: Stats, top: (title: string, what: string, ...kids: Child[]) => HTMLElement) {
+    const G = d.growth;
+    if (!G) { top('Adoption over time', 'Shown from the next daily count.'); return; }
+    const all = [G.learners, G.teachers, G.seats, G.filmsStarted, G.questions].filter((x): x is number[] => !!x);
+    // Start one week before anything began, but always show at least eight weeks.
+    let start = G.weeks.findIndex((_, i) => all.some((xs) => xs[i] > 0));
+    start = start < 0 ? G.weeks.length - 8 : Math.max(0, Math.min(start - 1, G.weeks.length - 8));
+    const weeks = G.weeks.slice(start);
+    // Weeks that ended before film counting began are "not counted", not zero.
+    const since = d.films?.since;
+    const endOf = (w: string) => new Date(Date.parse(`${w}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10);
+    const films = G.filmsStarted?.slice(start).map((v, i) => (since && endOf(weeks[i]) < since ? null : v));
+    const cut = (xs: number[] | null) => xs?.slice(start) ?? null;
+    const L = cut(G.learners), T = cut(G.teachers), S = cut(G.seats), Q = cut(G.questions);
+    top('Adoption over time',
+      `Week by week since ${shortDay(weeks[0])}. Weeks start on Monday; the last one is this week up to the end of yesterday, so it is still filling. Point at a week for its number, or open “See the numbers”.`,
+      h('div', { class: 'adm-grid' },
+        films ? mini('Films started', 'per week', 'bar', weeks, films, since ? `Films are counted once per device, from ${shortDay(since)}. Everyone is in this count, with or without an account.` : '') : emptyChart('Films started', 'Films are not being counted yet.'),
+        L ? mini('Learner accounts', 'running total', 'line', weeks, L) : emptyChart('Learner accounts', 'Not available.'),
+        T ? mini('Teacher accounts', 'running total', 'line', weeks, T) : emptyChart('Teacher accounts', 'Not available.'),
+        S ? mini('Class seats', 'running total', 'line', weeks, S) : emptyChart('Class seats', 'Shown once five different teachers have a class, so no one teacher’s classes can be picked out.'),
+        Q ? mini('Questions to the curiosity box', 'per week', 'bar', weeks, Q) : null));
+  }
+
   // ---- the page -------------------------------------------------------------------------
   function render(d: Stats, cat: Catalog) {
     const out = $('[data-out]');
     out.replaceChildren();
-    const section = (title: string, what: string, ...kids: Child[]) => { const el = h('section', {}, h('h2', {}, title), h('p', { class: 'adm-what' }, what), ...kids); out.append(el); return el; };
+    /* The top two parts are open sections; everything after them is detail, closed until asked for. */
+    const top = (title: string, what: string, ...kids: Child[]) => { const el = h('section', {}, h('h2', {}, title), what ? h('p', { class: 'adm-what' }, what) : null, ...kids); out.append(el); return el; };
+    let detailHead = false;
+    const section = (title: string, gist: string, what: string, ...kids: Child[]) => {
+      if (!detailHead) { out.append(h('section', {}, h('h2', {}, 'In detail'), h('p', { class: 'adm-what' }, 'Each part opens on its own. Most of it stays “under 5” until more people use accounts and classes.'))); detailHead = true; }
+      const el = h('details', { class: 'adm-detail' }, h('summary', {}, h('h3', {}, title), h('span', {}, gist)), h('div', { class: 'adm-body' }, h('p', { class: 'adm-what' }, what), ...kids));
+      out.append(el); return el;
+    };
+    glance(d, top);
+    growthCharts(d, top);
     const levelTitle = Object.fromEntries(cat.levels);
     const courseTitle = (k: string) => cat.courses[k]?.[0] ?? (k === 'other' ? 'A course the site does not list' : k);
     const RECENCY = { last7: 'In the last 7 days', days8to30: '8 to 30 days ago', older: 'Longer ago, or never' };
@@ -231,21 +401,20 @@ import '../../styles/teach.css';
     // Learner accounts
     const L = d.learners;
     if (L) {
-      section('Learner accounts',
+      section('Learner accounts', `${num(L.total)} in all: when they last signed in, how they sign in, and who they are`,
         'An account is optional and only keeps a reader’s notes and progress the same on their devices, so this is a small share of the people who read the site. Reading without an account is not here; page visits are in Plausible.',
         tiles(tile(L.total, 'accounts', 'ever made, and not deleted')),
-        h('h3', {}, 'Last signed in or synced'),
+        h('h4', {}, 'Last signed in or synced'),
         split(L.active, RECENCY),
-        weekly('New accounts each week', L.newByWeek),
-        h('h3', {}, 'Student, parent or teacher'),
+        h('h4', {}, 'Student, parent or teacher'),
         h('p', { class: 'adm-sub' }, d.on.role
           ? `What account holders answered to the one optional question. “Did not say” covers people who skipped it and accounts made before it was asked. It is never set beside anything else on this page.${heldNote(L.splitsAsOf, 'five more accounts exist')}`
           : 'The question is not being asked yet. It starts once the database has its new column.'),
         d.on.role && split(L.role, { student: 'A student', parent: 'A parent or guardian', teacher: 'A teacher or tutor', unset: 'Did not say' }),
-        h('h3', {}, 'How they sign in'),
+        h('h4', {}, 'How they sign in'),
         h('p', { class: 'adm-sub' }, heldNote(L.splitsAsOf, 'five more accounts exist').trim()),
         split(L.signIn, { google: 'Google only', passkey: 'A passkey only', both: 'Both', neither: 'Neither yet' }),
-        h('h3', {}, 'Accounts with notes'),
+        h('h4', {}, 'Accounts with notes'),
         h('p', { class: 'adm-sub' }, 'How many accounts have synced at least one note or highlight. What the notes say is never read.' + heldNote(L.splitsAsOf, 'five more accounts exist')),
         split(L.withNotes, { yes: 'With a note or highlight', no: 'With none' }));
     }
@@ -253,7 +422,7 @@ import '../../styles/teach.css';
     // Lessons among signed-in learners
     if (d.lessons) {
       const X = d.lessons;
-      section('Lessons, among signed-in learners',
+      section('Lessons, among signed-in learners', 'Which lessons account holders open and finish',
         'From the progress that accounts sync: how many account holders have opened each lesson, and how many marked it done. A lesson is listed only when at least five have opened it and the number who have not is either none or at least five, so no small group shows on either side. There is no grand total here, because it would give the unlisted lessons away. This says nothing about readers without an account, who are most readers.' + heldNote(L?.splitsAsOf, 'five more accounts exist'),
         X.opened.length
           ? table([['Lesson', false], ['Opened by', true], ['Marked done by', true]], X.opened.map((r) => [lessonCell(r.slug), num(r.opened), show(r.finished)]))
@@ -264,41 +433,40 @@ import '../../styles/teach.css';
     // Teachers, classes and seats
     const T = d.teachers, C = d.classes, S = d.seats;
     if (T && C && S) {
-      section('Teachers, classes and class seats',
+      section('Teachers, classes and class seats', 'Classes by when used, level, course, size and how students join',
         'Three separate counts. One person can be in more than one of them, and in learner accounts too, and nothing links the rows, so they are never added together. A class seat is a nickname in one class, not a person: a student in two classes is two seats.',
         tiles(tile(T.total, 'teacher accounts'), cellTile(C.total, 'classes'), cellTile(S.total, 'class seats', 'nickname only, no account')),
         h('p', { class: 'adm-sub' }, `Everything about classes and seats, the two totals included, is shown only when at least five different teachers stand behind it. One teacher with five periods is one person, not five, so at today’s size most of this reads “under 5” or “too few to show”.${heldNote(C.splitsAsOf, 'five more teachers have a class')}`),
-        h('h3', {}, 'Classes, by when they were last used'),
+        h('h4', {}, 'Classes, by when they were last used'),
         split(C.active, RECENCY),
-        h('h3', {}, 'Class seats, by when they were last seen'),
+        h('h4', {}, 'Class seats, by when they were last seen'),
         split(S.seen, RECENCY),
-        weekly('New teacher accounts each week', T.newByWeek),
         weekly('New classes each week', C.newByWeek),
         weekly('New class seats each week', S.newByWeek),
-        h('h3', {}, 'Classes by level'),
+        h('h4', {}, 'Classes by level'),
         split(C.byLevel, { ...levelTitle, other: 'A course the site does not list' }, [...cat.levels.map((l) => l[0]), 'other']),
-        h('h3', {}, 'Classes by course'),
+        h('h4', {}, 'Classes by course'),
         split(C.byCourse, Object.fromEntries(Object.keys(C.byCourse ?? {}).map((k) => [k, courseTitle(k)])), [...Object.keys(cat.courses), 'other']),
-        h('h3', {}, 'How students join'),
+        h('h4', {}, 'How students join'),
         split(C.joinMode, { open: 'Open: class code and a nickname', approve: 'The teacher approves each one', roster: 'Roster: codes from the teacher', locked: 'Closed to new students' }),
-        h('h3', {}, 'Class size'),
+        h('h4', {}, 'Class size'),
         split(C.size, { none: 'No students yet', s1to9: '1 to 9 students', s10to29: '10 to 29 students', s30up: '30 or more' }),
-        h('h3', {}, 'Teachers'),
+        h('h4', {}, 'Teachers'),
         split(T.classes, { active30: 'Have a class used in the last 30 days', idle: 'Have a class, not used lately', none: 'No class yet' }),
         split(T.verified, { yes: 'Confirmed their email', no: 'Not confirmed' }),
-        h('h3', {}, 'Classes that use the extras'),
+        h('h4', {}, 'Classes that use the extras'),
         split(C.withAssignments && C.inGroup && C.aiFeedbackOn && { assign: C.withAssignments.yes, group: C.inGroup.yes, ai: C.aiFeedbackOn.yes },
           { assign: 'Have assigned a lesson', group: 'Belong to a school group', ai: 'AI feedback on (teacher’s own key)' }),
         h('p', { class: 'adm-sub' }, `School groups: ${show(d.groups.total)}.`));
 
       const W = d.classWork;
-      section('What teachers assign',
+      section('What teachers assign', 'Lessons on class lists, and class work in the last 30 days',
         'Which lessons teachers put on their class lists. A lesson is listed once five different teachers have assigned it, so neither one class nor one teacher can be picked out. Students’ answers are counted below by kind only, and a kind shows only when at least five students in at least five classes stand behind it; what they wrote is never read.',
         W.assigned?.length
           ? table([['Lesson', false], ['Teachers', true], ['Classes', true]], W.assigned.map((r) => [lessonCell(r.slug), num(r.teachers), num(r.classes)]))
           : h('p', { class: 'adm-sub' }, 'No lesson has been assigned by five teachers yet.'),
         W.assigned && W.hidden !== 0 ? h('p', { class: 'adm-sub' }, W.hidden === null ? 'A few more lessons are assigned by fewer than five teachers and not listed.' : `${num(W.hidden)} more lessons are assigned by fewer than five teachers and not listed.`) : null,
-        h('h3', {}, 'Class work in the last 30 days'),
+        h('h4', {}, 'Class work in the last 30 days'),
         split(W.answers30, { quiz: 'Quiz answers (first tries)', idea: 'Opening statements picked', cer: 'Written answers sent', done: 'Lessons marked done', stuck: 'Stuck notes left' }));
     }
 
@@ -312,41 +480,44 @@ import '../../styles/teach.css';
         return [...g].sort((a, b) => b[1].started - a[1].started);
       };
       const levelOf = (course: string) => (course ? levelTitle[cat.courses[course]?.[1] ?? ''] ?? 'Other' : 'Methods library');
-      section('Films',
+      section('Films', 'Each day for 30 days, and by film, course and level',
         `A rough guide, not an exact count. A film is counted once per device when it starts and once when it has played to about 90 percent, and the count holds the film and the day and nothing about the viewer. It takes in everyone: readers with no account, account holders and students in classes. It is approximate for three reasons. The counter accepts anonymous messages, so a script could push a film’s numbers up, or flood the counter so that real views in that minute are missed. A private window or cleared browser data counts as a new device. And a film started before counting began can show as watched without a start.${F.since ? ` Counting began on ${shortDay(F.since)}.` : ''} Today is left out; the days are US Eastern.`,
         tiles(tile(F.last7?.started, 'started, last 7 days'), tile(F.last7?.watched, 'watched, last 7 days'), tile(F.last30?.started, 'started, last 30 days'), tile(F.last30?.watched, 'watched, last 30 days'),
           tile(F.all?.started, 'started, all time'), tile(F.all?.watched, 'watched, all time'), F.all ? tile(share(F.all), 'of films started were watched', 'all time', true) : null),
         bars('Films started each day', 'days', F.byDay.map((x) => ({ label: shortDay(x.day), value: x.started })), 'Day'),
         bars('Films watched nearly to the end each day', 'days', F.byDay.map((x) => ({ label: shortDay(x.day), value: x.watched })), 'Day'),
-        h('h3', {}, 'By film'),
+        h('h4', {}, 'By film'),
         h('p', { class: 'adm-sub' }, 'Most started first. The share watched is left blank until a film has been started ten times.'),
         F.byFilm.length
           ? table([['Film', false], ['Started', true], ['Watched', true], ['Share watched', true], ['Started, 30 days', true]],
             F.byFilm.map((f) => [titled(key(f.film)[0], key(f.film)[1] ? courseTitle(key(f.film)[1]) : 'Methods library'), num(f.started), num(f.watched), share(f), num(f.started30)]), 20)
           : h('p', { class: 'adm-sub' }, 'No film has been counted yet.'),
-        h('h3', {}, 'By course'),
+        h('h4', {}, 'By course'),
         table([['Course', false], ['Started', true], ['Watched', true], ['Share watched', true]], group((c) => (c ? courseTitle(c) : 'Methods library')).map(([k, t]) => [k, num(t.started), num(t.watched), share(t)]), 30),
-        h('h3', {}, 'By level'),
+        h('h4', {}, 'By level'),
         table([['Level', false], ['Started', true], ['Watched', true], ['Share watched', true]], group(levelOf).map(([k, t]) => [k, num(t.started), num(t.watched), share(t)]), 30));
     } else {
-      section('Films', 'Films are not being counted yet. Counting starts once the database has its new table; nothing about films is stored before then.');
+      section('Films', 'Not counted yet', 'Films are not being counted yet. Counting starts once the database has its new table; nothing about films is stored before then.');
     }
 
     // The curiosity box
     if (d.router) {
       const R = d.router;
       const sum = (k: 'calls' | 'errors' | 'blocked') => R.byDay.reduce((a, x) => a + x[k], 0);
-      section('The “What are you curious about?” box',
+      section('The “What are you curious about?” box', 'Questions answered each day for 30 days',
         'How many questions the lesson suggester answered. It keeps a count and never the question, so there is nothing here about what people asked.',
         tiles(tile(sum('calls'), 'answered, last 30 days'), tile(sum('errors'), 'failed, last 30 days'), tile(sum('blocked'), 'turned away at the daily limit, last 30 days')),
         bars('Questions answered each day', 'days', R.byDay.map((x) => ({ label: shortDay(x.day), value: x.calls })), 'Day'));
     }
     if (d.planner) {
-      section('Study planner',
+      section('Study planner', 'Plans and class reading lists saved',
         'What has been saved. What anyone typed to make a plan is not stored.',
         tiles(cellTile(d.planner.savedPlans, 'study plans saved'), cellTile(d.planner.classLists, 'class reading lists saved')));
     }
 
+    out.append(h('details', { class: 'adm-detail' }, h('summary', {}, h('h3', {}, 'How the numbers are kept private'), h('span', {}, 'Why so much reads “under 5”')),
+      h('div', { class: 'adm-body' },
+        h('p', { class: 'adm-what' }, 'Totals only. No name, email, note or answer reaches this page: the server adds things up first and sends the sums. The count is made about once a day, and the page shows things as they stood when it was made. Two plain totals are shown as they are, learner accounts and teacher accounts, and so is how each has grown week by week. Any number that describes a smaller group shows as “under 5” when it is 1 to 4, and nothing about classes or class seats shows until five different teachers stand behind it. Films and questions to the curiosity box are counted with nothing about who, so they are shown as they are.'))));
     out.append(h('p', { class: 'tc-muted adm-foot' },
       `This count was made ${new Date(d.generated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}, and shows things as they stood then: accounts, classes and seats made up to the end of ${shortDay(d.asOf)} (US Eastern), with roles, progress and activity as they were at that moment. The same page is shown until the count is about 20 hours old; the next look after that makes a new one. Weeks start on Monday (UTC). “Under 5” means 1 to 4, and when one group in a breakdown has to be hidden, every group with anyone in it is.`));
     out.hidden = false;
@@ -383,6 +554,14 @@ import '../../styles/teach.css';
       films: { since: iso(now - 41 * DAY), last7: { started: byDay.slice(-7).reduce((a, x) => a + x.started, 0), watched: byDay.slice(-7).reduce((a, x) => a + x.watched, 0) }, last30: { started: byDay.reduce((a, x) => a + x.started, 0), watched: byDay.reduce((a, x) => a + x.watched, 0) }, all, byDay, byFilm: films },
       router: { byDay: Array.from({ length: 30 }, (_, i) => ({ day: iso(now - (30 - i) * DAY), calls: 3 + rnd(30), errors: rnd(10) > 8 ? 1 : 0, blocked: i === 12 ? 4 : 0 })) },
       planner: null,
+      growth: (() => {
+        const wk = weeks(1).map((w) => w.week);
+        // A running total that starts in week 10 and reaches `end` this week, rising a little faster each week.
+        const ramp = (end: number) => { const raw = wk.map((_, i) => (i < 10 ? 0 : (i - 9) ** 1.6)); const k = end / raw[raw.length - 1]; return raw.map((v) => Math.round(v * k)); };
+        const filmWeeks = wk.map((w) => (Date.parse(w) < now - 42 * DAY ? 0 : 60 + rnd(90) + (Date.parse(w) > now - 14 * DAY ? 80 : 0)));
+        filmWeeks[filmWeeks.length - 1] = Math.floor(filmWeeks[filmWeeks.length - 2] * 0.6);
+        return { weeks: wk, learners: ramp(214), teachers: ramp(58), seats: ramp(1640), filmsStarted: filmWeeks, filmsWatched: filmWeeks.map((v) => Math.floor(v * 0.55)), questions: wk.map((_, i) => (i < 8 ? 0 : 20 + rnd(60) + i * 3)) };
+      })(),
     };
   }
 
