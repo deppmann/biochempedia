@@ -5,7 +5,8 @@
    Point at it…) are left out, and so is any card without both its picture and its recording. The
    rest are put in a fixed, shuffled order (a hash of lesson and card, so neighbouring days come from
    different lessons and the order barely moves when cards are added). Day d shows card d mod N,
-   d counted in whole days since 1970 on the reader's own calendar.
+   d counted in whole days since 1970 on the reader's own calendar. The homepage carousel (2026-12-04)
+   shows that card and the next four, so the cards are the same for everyone on the same day.
 
    The page is built with the card for the day it was built, which is what a reader without scripts
    sees. With scripts, the card for today is fetched from /hop-of-the-day/<i>.json (one small file
@@ -18,6 +19,8 @@ import { mediaHref } from '../../lib/media-manifest';
 export interface DayHop {
   i: number;
   kind: string;
+  /** Which of Hex's poses goes with this kind of card. */
+  pose: string;
   title: string;
   text: string;
   image: { src: string; alt: string; caption: string; width: number; height: number };
@@ -44,6 +47,7 @@ export function dayHops(): Promise<DayHop[]> {
         out.push({
           key: `${d.slug}#${n + 1}`,
           kind: KIND_LOOK[h.kind].label,
+          pose: KIND_LOOK[h.kind].pose,
           title: h.title,
           text: h.text,
           image: { src: `/${h.image.file}`, alt: h.image.alt, caption: h.image.caption, width: h.image.width, height: h.image.height },
@@ -57,6 +61,9 @@ export function dayHops(): Promise<DayHop[]> {
   })();
   return cache;
 }
+
+/** How many cards the homepage carousel holds: today's and the next few in the fixed order. */
+export const CAROUSEL_SIZE = 5;
 
 /** Whole days since 1970 on the reader's calendar (the same sum runs in the page script). */
 export const dayNumber = (t: Date) => Math.floor(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5);
