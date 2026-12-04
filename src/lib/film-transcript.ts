@@ -64,28 +64,45 @@ function paragraphCues(cues: Cue[]): [number, number][] {
   return out;
 }
 
+type Timed = { text: string; start: number; end: number };
+
 /** True between a cue (or line) that ends in a question mark and the one after it, when the silence
  *  between them is the film's predict pause. */
-const isPredictGap = (prev: { text: string; end: number }, nextStart: number) =>
+const isPredictGap = (prev: Timed, nextStart: number) =>
   /\?["”')\]]*$/.test(prev.text) && nextStart - prev.end >= PREDICT_GAP;
 
-/** The cue where the film's answer begins: the one after a cue that ends in a question mark and
- *  PREDICT_GAP seconds or more of silence. Only the first such place counts, so at most one answer is
- *  hidden per film. Nothing is guessed from the wording. */
-function answerCue(cues: Cue[]): number {
-  for (let i = 1; i < cues.length; i++) if (isPredictGap(cues[i - 1], cues[i].start)) return i;
+/** A short narrated prompt that sits between the question and the silence in older films ("Pause and
+ *  decide.", "Make your prediction.", "Hold your answer while the two paths move."). Both tests matter:
+ *  the words, and a short line, because a hook question is often followed by a longer scene-setting line
+ *  ("Watch where each kinase might land…") that merely happens to precede a scene gap. Found by reading
+ *  what 118 older films actually say there (2026-12-04); a prompt that names none of these words is left
+ *  alone on purpose, so a missed fold is the error to expect, not a wrong one. */
+const PROMPT_WORDS = /\b(?:pause|predict|prediction|guess|decide|choose|choosing|think about|think before|your (?:answer|choice|prediction|guess))\b/i;
+const isPrompt = (t: string) => t.length <= 100 && PROMPT_WORDS.test(t);
+
+/** The index of the item where the film's answer begins, or -1. Two shapes, the plain one first:
+ *    question, silence of PREDICT_GAP seconds or more, answer          (every newer film)
+ *    question, one short prompt, silence, answer                       (older films)
+ *  The plain shape is looked for over the whole film before the older one is tried at all, so a film that
+ *  folded before folds at the same place, and only the first place counts: at most one answer is hidden
+ *  per film. Nothing is guessed from anything but the question mark, the timing and the prompt words. */
+function answerIndex(items: Timed[]): number {
+  for (let i = 1; i < items.length; i++) if (isPredictGap(items[i - 1], items[i].start)) return i;
+  for (let i = 2; i < items.length; i++) {
+    if (/\?["”')\]]*$/.test(items[i - 2].text) && isPrompt(items[i - 1].text) && items[i].start - items[i - 1].end >= PREDICT_GAP) return i;
+  }
   return -1;
 }
 
+/** The cue where the film's answer begins (see answerIndex). */
+const answerCue = (cues: Cue[]): number => answerIndex(cues);
+
 /** The same rule for the watch page, whose transcript is timed lines (whole sentences, each with the second
- *  it starts) and not paragraphs: the index of the line after the predict pause, or -1. One line, not the
+ *  it starts) and not paragraphs: the index of the line that answers, or -1. One line, not the
  *  sentence-and-a-half the paragraph transcript hides, because each line is its own row with its own time
  *  and highlight there and a second fold would read as a second question. A line that holds two sentences
  *  (a caption cue can) is hidden whole: a line is the smallest piece that page can fold. */
-export function answerLine(lines: { start: number; end: number; text: string }[]): number {
-  for (let i = 1; i < lines.length; i++) if (isPredictGap(lines[i - 1], lines[i].start)) return i;
-  return -1;
-}
+export const answerLine = (lines: Timed[]): number => answerIndex(lines);
 
 /** Words that end in a full stop without ending the sentence. */
 const ABBREV = /\b(?:vs|e\.g|i\.e|etc|et al|approx|ca|Dr|Fig|Figs|St)\.$/i;
