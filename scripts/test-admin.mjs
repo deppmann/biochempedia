@@ -825,10 +825,10 @@ console.log('the totals: aggregates only, small cells hidden, one answer a day')
     const again = await admin(env, { ip: '198.51.100.10' });
     assert.equal(again.text, r.text);
     for (const h of [0.1, 5, 19.9]) assert.equal(await ADMIN.dailyReply(db, env, new Request(ORIGIN), now + h * 3_600_000), r.text, `${h} hours later`);
-    assert.deepEqual(s.prepare('SELECT day FROM admin_snapshots ORDER BY day').all().map((x) => x.day), ['hold:v1', 'reply:v3'], 'two rows, replaced in place');
+    assert.deepEqual(s.prepare('SELECT day FROM admin_snapshots ORDER BY day').all().map((x) => x.day), ['hold:v1', 'reply:v4'], 'two rows, replaced in place');
     const later = JSON.parse(await ADMIN.dailyReply(db, env, new Request(ORIGIN), now + 20.5 * 3_600_000));
     assert.ok(later.learners.total === 23 || later.learners.total === 24, 'after 20 hours a new count is made (24 if the site day has turned and today\'s account now counts)');
-    assert.deepEqual(s.prepare('SELECT day FROM admin_snapshots ORDER BY day').all().map((x) => x.day), ['hold:v1', 'reply:v3']);
+    assert.deepEqual(s.prepare('SELECT day FROM admin_snapshots ORDER BY day').all().map((x) => x.day), ['hold:v1', 'reply:v4']);
     assert.ok(!/base|held/.test(JSON.stringify(later)), 'the totals the holds are measured against are never sent');
     s.exec("DELETE FROM learners WHERE id='ZZID-late'; UPDATE film_counts SET started = started - 1 WHERE film_key='osmosis/explainer'; DELETE FROM admin_snapshots;");
   });
@@ -879,6 +879,15 @@ console.log('the totals: aggregates only, small cells hidden, one answer a day')
     assert.match(src('src/pages/admin/index.astro'), /A rough guide, not an exact count/);
     assert.ok(!/numbers are exact/.test(src('src/pages/admin/index.astro')));
   });
+  await check('growth: running totals of the two plain totals each week, seats only behind 5 teachers, films and questions per week', async () => {
+    const g = d.growth;
+    assert.equal(g.weeks.length, 26); assert.ok(g.weeks.every((w) => new Date(w + 'T00:00:00Z').getUTCDay() === 1), 'weeks start on Monday');
+    assert.equal(g.learners.at(-1), d.learners.total, 'the last week ends at the total'); assert.equal(g.teachers.at(-1), d.teachers.total);
+    assert.equal(g.seats.at(-1), d.seats.total);
+    for (const k of ['learners', 'teachers', 'seats']) assert.ok(g[k].every((v, i) => i === 0 || v >= g[k][i - 1]), `${k} never falls`);
+    assert.equal(g.filmsStarted.reduce((a, v) => a + v, 0), d.films.all.started, 'film starts summed from the same daily rows as the all-time total, today left out');
+    assert.equal(g.questions.reduce((a, v) => a + v, 0), 9, "today's questions are left out");
+  });
   await check('lesson suggester: calls per whole day and nothing about cost or questions', async () => {
     assert.deepEqual(d.router.byDay.at(-1), { day: dayStr(yesterday), calls: 9, errors: 1, blocked: 2 });
     assert.ok(!/micro|spent|usd|cost|token|77/i.test(JSON.stringify(d.router)));
@@ -893,6 +902,7 @@ console.log('the totals: aggregates only, small cells hidden, one answer a day')
     'seen7', 'seen30', 'status', 'active', 'pending', 'assigned', 'answers30', 'quiz', 'idea', 'cer', 'done', 'stuck',
     'since', 'last7', 'last30', 'all', 'started', 'watched', 'started30', 'watched30', 'byDay', 'day', 'byFilm', 'film', 'calls', 'errors', 'blocked',
     'savedPlans', 'classLists', 'other',
+    'growth', 'weeks', 'filmsStarted', 'filmsWatched', 'questions',
   ]);
   const siteKeys = new Set([...CATALOG.levels.map((l) => l[0]), ...Object.keys(CATALOG.courses), ...Object.keys(CATALOG.lessons), ...Object.keys(CATALOG.films)]);
   const strings = [], keys = [], numbers = [];
@@ -1026,7 +1036,7 @@ console.log('the totals: aggregates only, small cells hidden, one answer a day')
       if (change === 'finish-lesson') t.sql.prepare("UPDATE learner_data SET progress_json=? WHERE learner_id='L15'").run(JSON.stringify({ v: 1, lessons: { glycolysis: { v: 1, d: 2 } }, items: {} }));
       if (change === 'open-lesson') t.sql.prepare("UPDATE learner_data SET progress_json=? WHERE learner_id='L25'").run(JSON.stringify({ v: 1, lessons: { glycolysis: { v: 1 } }, items: {} }));
       const two = JSON.parse(await ADMIN.dailyReply(t, E, new Request(ORIGIN), day2));
-      const total = two.learners.total; delete two.learners.total; delete two.generated; delete two.learners.newByWeek; delete two.learners.active;
+      const total = two.learners.total; delete two.learners.total; delete two.generated; delete two.learners.newByWeek; delete two.learners.active; delete two.growth;
       assert.deepEqual(two.learners.withNotes, { yes: 0, no: 30 }, 'the notes pair is held with the rest');
       assert.equal(total, id ? 29 : 30);
       replies.add(JSON.stringify(two));
