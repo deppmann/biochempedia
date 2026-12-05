@@ -1,552 +1,673 @@
-"""Where the White Was Hiding — Punnett-square explainer.
+"""Where the White Was Hiding, a Mendel and Punnett squares film.
 
-COLOR MAP (kept for the whole film)
-  PURPLE: dominant P allele and purple flowers
-  WHITE:  recessive p allele and white flowers
-  GREEN:  Punnett grid
-  YELLOW: probability and chance
-  BLUE:   neutral teaching labels
-
-The pea plant, allele cards, and Punnett square are each built by one shared
-function so carried pictures keep exactly the same scale and position.
+Color map: purple for P and purple flowers, white for p and white flowers,
+green for the Punnett square, yellow for chance, and pale blue for labels.
 """
-from bp_parts import *  # noqa: F401,F403
-
+from bp_parts import *
 
 PURPLE = "#B58CD9"
 WHITE = "#FFFFFF"
 PALE_BLUE = BLUE
+LEAF = "#4A835B"
+GRID_FILL = "#263F34"
+GRID_LIT = "#3E563A"
+GENOTYPES = ("PP", "Pp", "Pp", "pp")
+QUESTION = "Which pairing can make a white plant?"
 
 
-def allele(letter, color, size=0.9):
-    """One allele card; the letter is deliberately inside its own card."""
-    box = RoundedRectangle(corner_radius=0.14, width=size, height=size,
-                           stroke_color=color, stroke_width=3,
-                           fill_color=color, fill_opacity=0.20)
-    label = M(letter, max(28, int(size * 44)), color, weight=BOLD).move_to(box)
-    return VGroup(box, label)
+def point(x, y):
+    return np.array([x, y, 0.0])
 
 
-def flower(color=PURPLE, scale=1.0):
-    """A simple, non-botanical flower icon used consistently throughout."""
-    petals = VGroup(*[
-        Circle(radius=0.34, stroke_width=2.5, stroke_color=color,
-               fill_color=color, fill_opacity=0.82).move_to(
-                   0.42 * np.array([np.cos(a), np.sin(a), 0]))
-        for a in np.linspace(0, TAU, 5, endpoint=False)
+def label(text, at, color=PALE_BLUE, size=34):
+    return T(text, size, color, weight=BOLD).move_to(at)
+
+
+def allele(letter, at, width=0.86, font_size=36):
+    color = PURPLE if letter == "P" else WHITE
+    plate = RoundedRectangle(
+        width=width, height=width, corner_radius=0.13, color=color,
+        stroke_width=3, fill_color="#392C4C" if letter == "P" else "#303744",
+        fill_opacity=1,
+    ).move_to(at)
+    return VGroup(plate, M(letter, font_size, color, weight=BOLD).move_to(plate))
+
+
+def pair(genotype, at, width=0.86, font_size=36):
+    return VGroup(*[allele(letter, ORIGIN, width, font_size) for letter in genotype]
+                  ).arrange(RIGHT, buff=0.17).move_to(at)
+
+
+def flower(color, at, width):
+    """The same stylized pea bloom at each stage and in each grid outcome."""
+    banner = Ellipse(width=1.65, height=1.18, color=color, stroke_width=2,
+                     fill_color=color, fill_opacity=0.87).move_to(UP * 0.33)
+    wings = VGroup(*[
+        Ellipse(width=0.99, height=0.66, stroke_color=color, stroke_width=2,
+                fill_color=color, fill_opacity=0.98).rotate(sign * 0.42)
+        .move_to(point(sign * 0.38, -0.15))
+        for sign in (-1, 1)
     ])
-    center = Circle(radius=0.22, color=YELLOW, fill_color=YELLOW,
-                    fill_opacity=0.95, stroke_width=2)
-    g = VGroup(petals, center).scale(scale)
-    g.layout_ok = True  # purely pictorial icon: no text for the layout checker
-    return g
+    keel = Ellipse(width=0.62, height=0.44, stroke_width=0,
+                   fill_color="#775596" if color == PURPLE else "#BCC6D5",
+                   fill_opacity=1).move_to(DOWN * 0.24)
+    return VGroup(banner, wings, keel).scale_to_fit_width(width).move_to(at)
 
 
-def plant(color=PURPLE, at=ORIGIN, scale=1.0, sway=False):
-    """The carried pea-plant picture."""
-    stem = Line(DOWN * 1.25, UP * 0.25, color=GREEN, stroke_width=9)
-    leaf_l = Ellipse(width=0.75, height=0.34, color=GREEN,
-                     fill_color=GREEN, fill_opacity=0.75).rotate(0.45).move_to([-0.38, -0.55, 0])
-    leaf_r = leaf_l.copy().flip(UP).move_to([0.38, -0.82, 0])
-    bloom = flower(color, 0.82).move_to([0, 0.72, 0])
-    g = VGroup(stem, leaf_l, leaf_r, bloom).scale(scale).move_to(at)
-    g.bloom = bloom
-    # Plant motion is supplied by the scene's growth/transform beats. Avoid a
-    # permanent updater on every plant; a family row can otherwise redraw
-    # dozens of vector petals every frame.
-    g.layout_ok = True
-    return g
+def pea_plant(color, base, height):
+    x, y, _ = base
+    stem = Line(base, point(x, y + 0.78 * height), color=LEAF, stroke_width=8)
+    leaves = VGroup()
+    for side, rise in [(-1, 0.26), (1, 0.39), (-1, 0.54)]:
+        leaf = Ellipse(width=height * 0.43, height=height * 0.19,
+                       stroke_color=GREEN, stroke_width=1.5,
+                       fill_color=LEAF, fill_opacity=1).rotate(-side * 0.50)
+        leaf.move_to(point(x + side * height * 0.19, y + rise * height))
+        leaves.add(leaf)
+    bloom = flower(color, point(x, y + 0.83 * height), height * 0.56)
+    plant = VGroup(stem, leaves, bloom)
+    plant.bloom = bloom
+    return plant
 
 
-def family_world(show_descendant=True):
-    """The opening family timeline, rebuilt unchanged for the title."""
-    p1 = plant(PURPLE, [-4.7, 0.45, 0], 0.9, True)
-    p2 = plant(WHITE, [-2.1, 0.45, 0], 0.9, True)
-    kids = VGroup(*[plant(PURPLE, [x, 0.35, 0], 0.65, True) for x in (0.25, 1.75, 3.25)])
-    desc = plant(WHITE, [5.0, 0.35, 0], 0.72, True)
-    arrows = VGroup(
-        Arrow([-1.2, 0.4, 0], [-0.35, 0.4, 0], buff=0.05, color=GREY, stroke_width=4),
-        Arrow([3.9, 0.4, 0], [4.3, 0.4, 0], buff=0.05, color=GREY, stroke_width=4),
+def family():
+    parents = VGroup(
+        pea_plant(PURPLE, point(-4.96, -2.37), 4.30),
+        pea_plant(WHITE, point(-2.78, -2.37), 4.03),
     )
-    g = VGroup(p1, p2, kids, arrows)
-    if show_descendant:
-        g.add(desc)
-    g.purple_parent, g.white_parent, g.kids, g.descendant = p1, p2, kids, desc
-    return g
+    offspring = VGroup(*[pea_plant(PURPLE, point(x, -2.37), height)
+                         for x, height in [(0.18, 4.43), (2.19, 3.46)]])
+    white = pea_plant(WHITE, point(5.16, -2.37), 4.3)
+    arrows = VGroup(*[Arrow(point(x, -1.91), point(x + 0.68, -1.91),
+                            buff=0, color=PALE_BLUE, stroke_width=4)
+                      for x in (-1.77, 3.53)])
+    breeding = label("true-breeding", point(-5.08, -2.98), size=30)
+    question = label("?", point(5.45, 2.83), YELLOW, 61)
+    return parents, offspring, white, arrows, breeding, question
 
 
-def pair_cards(genotype="Pp", at=(0, 0, 0), size=1.0):
-    cards = VGroup(*[
-        allele(ch, PURPLE if ch == "P" else WHITE, size)
-        for ch in genotype
-    ]).arrange(RIGHT, buff=0.22).move_to(at)
-    return cards
+def focal_plant():
+    plant = pea_plant(PURPLE, point(0, -3.18), 5.47)
+    cards = pair("Pp", point(3.65, -0.76), 1.06, 44)
+    return plant, cards
 
 
-def plant_with_pair(genotype="Pp", at=(0, -0.55, 0), scale=1.35):
-    col = PURPLE if "P" in genotype else WHITE
-    pl = plant(col, at, scale, True)
-    cards = pair_cards(genotype, [at[0], at[1] - 0.35, 0], 0.72)
-    return VGroup(pl, cards)
+def grow_plant(plant):
+    return Succession(
+        AnimationGroup(Create(plant[0]), GrowFromPoint(plant[1], plant[0].get_start())),
+        GrowFromCenter(plant.bloom),
+    )
 
 
-def square_world(blank=False, flowers=False, probabilities=False, center=(0.5, 0.15, 0), cell=2.05):
-    """The one canonical Pp × Pp square used from pairing through counting."""
-    cx, cy, _ = center
-    boxes = VGroup()
-    box_map = {}
-    for row in range(2):
-        for col in range(2):
-            b = Square(cell, stroke_color=GREEN, stroke_width=5,
-                       fill_color=GREEN, fill_opacity=0.07)
-            b.move_to([cx + (col - 0.5) * cell, cy + (0.5 - row) * cell, 0])
-            boxes.add(b)
-            box_map[(row, col)] = b
-    top = VGroup(allele("P", PURPLE, 0.7), allele("p", WHITE, 0.7))
-    top.arrange(RIGHT, buff=cell - 0.7).move_to([cx, cy + cell + 0.55, 0])
-    side = VGroup(allele("P", PURPLE, 0.7), allele("p", WHITE, 0.7))
-    side.arrange(DOWN, buff=cell - 0.7).move_to([cx - cell - 0.55, cy, 0])
-    g = VGroup(boxes, top, side)
-    g.boxes, g.top_cards, g.side_cards, g.box_map = boxes, top, side, box_map
-    names = {(0, 0): "PP", (0, 1): "Pp", (1, 0): "Pp", (1, 1): "pp"}
-    if blank:
-        marks = VGroup(*[T("?", 48, YELLOW, weight=BOLD).move_to(box_map[k]) for k in names])
-        g.add(marks)
-        g.marks = marks
-    else:
-        labs = VGroup(*[M(names[k], 42, TEXT, weight=BOLD).move_to(box_map[k]) for k in names])
-        g.add(labs)
-        g.genotypes = labs
-    if probabilities:
-        probs = VGroup(*[M("1/4", 25, YELLOW).move_to(box_map[k].get_corner(UR) + DL * 0.36)
-                         for k in names])
-        g.add(probs)
-        g.probabilities = probs
-    if flowers:
-        blooms = VGroup()
-        for k in names:
-            col = WHITE if k == (1, 1) else PURPLE
-            blooms.add(flower(col, 0.40).move_to(box_map[k].get_center() + DOWN * 0.48))
-        if hasattr(g, "genotypes"):
-            for lab in g.genotypes:
-                lab.shift(UP * 0.43)
-        g.add(blooms)
-        g.blooms = blooms
-    return g
+def cell_badge(letter, at, radius=0.48, font_size=35):
+    color = PURPLE if letter == "P" else WHITE
+    shell = Circle(radius=radius, color=color, stroke_width=3,
+                   fill_color="#392C4C" if letter == "P" else "#303744",
+                   fill_opacity=1).move_to(at)
+    return VGroup(shell, M(letter, font_size, color, weight=BOLD).move_to(at))
 
 
-def prediction_backdrop():
-    return square_world(blank=True)
+def punnett():
+    """One square, in place from fertilization through the repeated trials."""
+    x, y, side = -1.65, 0.02, 2.43
+    centers = [point(x + dx * side / 2, y + dy * side / 2)
+               for dy in (1, -1) for dx in (-1, 1)]
+    tiles = VGroup(*[
+        Square(side_length=side - 0.075, stroke_color=GREEN, stroke_width=3.2,
+               fill_color=GRID_FILL, fill_opacity=1).move_to(at)
+        for at in centers
+    ]).set_z_index(-1)
+    top = VGroup(*[cell_badge(letter, point(at[0], 3.02))
+                   for letter, at in zip("Pp", centers[:2])])
+    left = VGroup(*[cell_badge(letter, point(-4.74, at[1]))
+                    for letter, at in zip("Pp", centers[::2])])
+    cards = VGroup(*[pair(genotype, at + UP * 0.50, 0.69, 32)
+                     for genotype, at in zip(GENOTYPES, centers)])
+    blooms = VGroup(*[flower(WHITE if genotype == "pp" else PURPLE,
+                             at + DOWN * 0.51, 1.27)
+                      for genotype, at in zip(GENOTYPES, centers)])
+    marks = VGroup(*[label("?", at, YELLOW, 52) for at in centers])
+    return tiles, top, left, cards, blooms, marks
+
+
+def prediction():
+    tiles, top, left, _, _, marks = punnett()
+    return tiles, top, left, marks, question_card(QUESTION, y=-3.21, size=36)
+
+
+def ratios():
+    geno = VGroup(*[M(text, 36, PALE_BLUE, weight=BOLD)
+                    for text in ("1 PP", ":", "2 Pp", ":", "1 pp")]
+                  ).arrange(RIGHT, buff=0.21).move_to(point(-1.65, -3.13))
+    widths = (3.18, 1.06)
+    bar = VGroup(*[Rectangle(width=w, height=0.49, stroke_width=0,
+                             fill_color=c, fill_opacity=1)
+                   for w, c in zip(widths, (PURPLE, WHITE))]
+                 ).arrange(RIGHT, buff=0.045).move_to(point(3.88, -2.64))
+    text = label("3 purple : 1 white", point(3.88, -3.29), TEXT, 34)
+    return geno, bar, text
+
+
+def tint(tile, color=GRID_LIT):
+    return tile.animate.set_fill(color, opacity=1)
+
+
+def emphasis(obj, color=YELLOW, buff=0.10):
+    return SurroundingRectangle(obj, color=color, buff=buff,
+                                corner_radius=0.13, stroke_width=4)
+
+
+def trace(obj, color=YELLOW):
+    return ShowPassingFlash(emphasis(obj, color), time_width=0.70)
+
+
+def arrivals(genes, index):
+    """Trace the row and column alleles into their slots in the printed pair."""
+    first, second = [gene.get_center() for gene in genes]
+    row_letter, column_letter = "Pp"[index // 2], "Pp"[index % 2]
+    # In the lower-left box, the uppercase allele comes from the column.
+    row_target, column_target = (second, first) if index == 2 else (first, second)
+    row_start = first + LEFT * 0.44
+    if index == 2:
+        row_start += DOWN * 0.30
+    dots = [Dot(at, radius=0.10, color=PURPLE if letter == "P" else WHITE)
+            for at, letter in [(row_start, row_letter),
+                               (column_target + UP * 0.46, column_letter)]]
+    return Succession(
+        AnimationGroup(*[FadeIn(dot) for dot in dots], run_time=0.10),
+        AnimationGroup(*[dot.animate.move_to(at)
+                         for dot, at in zip(dots, (row_target, column_target))],
+                       run_time=0.38),
+        AnimationGroup(*[FadeOut(dot) for dot in dots], run_time=0.10),
+        FadeIn(genes, run_time=0.30),
+    )
 
 
 class S00Hook(SpokenScene):
     def construct(self):
-        parents = family_world(False)
-        labels = VGroup(
-            T("true-breeding", 28, PALE_BLUE).move_to([-4.7, -1.5, 0]),
-            T("purple", 28, PURPLE).move_to([-4.7, -1.95, 0]),
-            T("white", 28, WHITE).move_to([-2.1, -1.75, 0]),
-        )
-        self.play(LaggedStart(FadeIn(parents.purple_parent, shift=RIGHT),
-                              FadeIn(parents.white_parent, shift=LEFT), lag_ratio=0.25), run_time=1.2)
+        parents, kids, white, arrows, breeding, question = family()
+        preview = white.bloom.copy()
+        parents[0].shift(LEFT * 0.10)
+        parents[1].shift(RIGHT * 0.27)
+        self.add(parents, preview)
         self.at("white flowers disappear")
-        self.play(FadeIn(labels), run_time=0.8)
-        self.at("gives only purple offspring")
-        self.play(GrowArrow(parents[3][0]), LaggedStart(*[GrowFromPoint(k, [-0.3, 0.4, 0]) for k in parents.kids],
-                                                       lag_ratio=0.22), run_time=2.1)
-        self.at("white flowers return")
-        descendant = parents.descendant
-        self.play(GrowArrow(parents[3][1]), GrowFromCenter(descendant), run_time=1.2)
-        question = T("?", 76, YELLOW, weight=BOLD).move_to([5.0, 2.55, 0])
-        bob(question, amp=0.12, speed=1.7)
-        self.play(FadeIn(question, scale=1.4), run_time=0.7)
+        self.play(FadeOut(preview), run_time=0.85)
+        self.at("return in the next")
+        self.play(GrowFromCenter(question), run_time=0.95)
+        self.at("crossing a true")
+        self.play(FadeIn(breeding), parents[0].animate.shift(RIGHT * 0.10),
+                  run_time=0.95)
+        self.at("with a white")
+        self.play(parents[1].animate.shift(LEFT * 0.27),
+                  GrowArrow(arrows[0]), run_time=0.75)
+        self.at("only purple offspring")
+        self.play(LaggedStart(*[grow_plant(plant) for plant in kids],
+                              lag_ratio=0.37), run_time=1.95)
+        self.at("later white flowers")
+        self.play(GrowArrow(arrows[1]), run_time=0.55)
+        self.play(grow_plant(white), run_time=1.55)
         self.finish()
 
 
 class S01Title(TitleCard):
-    LESSON = "Punnett Squares"
+    LESSON = "Mendel and Punnett Squares"
     TITLE = "Where the White Was Hiding"
+
+    def construct(self):
+        self.add(*family())
+        title = T(self.TITLE, 49, font=TITLE_FONT).move_to(point(-0.68, 3.09))
+        self.play(FadeIn(title), run_time=0.5)
+        self.wait(self.narration_s - self.elapsed())
 
 
 class S02Alleles(SpokenScene):
     def construct(self):
-        pl = plant(PURPLE, [0, -1.15, 0], 1.75, True)
-        self.play(GrowFromCenter(pl), run_time=1.0)
+        _, offspring, _, _, _, _ = family()
+        plant, cards = focal_plant()
+        focus = offspring[0]
+        self.add(focus)
+        self.play(ReplacementTransform(focus, plant), run_time=0.9)
+        gene = label("flower-color gene", point(3.68, 1.49))
+        self.play(FadeIn(gene), run_time=0.68)
         self.at("different versions")
-        gene = chip("flower-color gene", PALE_BLUE, 30).move_to([0, 3.3, 0])
-        self.play(FadeIn(gene, shift=DOWN * 0.15), run_time=0.7)
+        self.play(LaggedStart(FadeIn(cards[0], shift=RIGHT * 0.36),
+                              FadeIn(cards[1], shift=RIGHT * 0.36),
+                              lag_ratio=0.34), run_time=1.15)
+        alleles = label("alleles", point(3.65, 0.30))
         self.at("called alleles")
-        cards = pair_cards("Pp", [0, 1.55, 0], 1.0).arrange(RIGHT, buff=0.7).move_to([0, 1.55, 0])
-        self.play(TransformFromCopy(gene, cards), run_time=1.2)
-        labels = VGroup(T("purple allele", 28, PURPLE), T("white allele", 28, WHITE))
-        labels[0].next_to(cards[0], LEFT, buff=0.35)
-        labels[1].next_to(cards[1], RIGHT, buff=0.35)
-        self.at("track a purple allele")
-        self.play(FadeIn(labels[0]), Indicate(cards[0], color=PURPLE), run_time=0.7)
-        self.at("and a white allele")
-        self.play(FadeIn(labels[1]), Indicate(cards[1], color=WHITE), run_time=0.7)
-        self.at("carries a pair")
-        pair_label = T("pair", 30, PALE_BLUE, weight=BOLD).next_to(cards, UP, buff=0.18)
-        self.play(FadeIn(pair_label), cards.animate.set_x(0), run_time=0.7)
+        self.play(FadeIn(alleles), run_time=0.7)
+        purple = label("purple allele", gene.get_center(), PURPLE, 38)
+        white = label("white allele", gene.get_center(), WHITE, 38)
+        self.at("track a purple")
+        self.play(swap(gene, purple), cards[0].animate.shift(DOWN * 0.42), run_time=0.82)
+        self.at("and a white")
+        self.play(swap(purple, white), cards[0].animate.shift(UP * 0.42),
+                  cards[1].animate.shift(DOWN * 0.42), run_time=0.95)
+        self.at("each plant carries")
+        self.play(cards[1].animate.shift(UP * 0.42), FadeOut(white), run_time=0.53)
+        frame = emphasis(cards, PALE_BLUE, 0.21)
+        self.play(swap(alleles, label("pair", point(3.65, 0.40))),
+                  Create(frame), run_time=0.65)
         self.finish()
 
 
 class S02Parents(SpokenScene):
     def construct(self):
-        left = plant_with_pair("PP", [-3.7, 0.1, 0], 1.35)
-        right = plant_with_pair("pp", [3.7, 0.1, 0], 1.35)
-        self.play(FadeIn(left, shift=RIGHT), run_time=0.9)
+        left = pea_plant(PURPLE, point(-4.68, -2.32), 4.90)
+        right = pea_plant(WHITE, point(4.68, -2.32), 4.90)
+        child = pea_plant(PURPLE, point(0, -2.32), 4.34)
+        pp_up = pair("PP", point(-4.68, -2.97))
+        pp_low = pair("pp", point(4.68, -2.97))
+        self.add(left, right)
+        self.at("original purple parent")
+        self.play(LaggedStart(*[FadeIn(card, shift=DOWN * 0.22) for card in pp_up],
+                              lag_ratio=0.38), run_time=1.25)
         self.at("only purple alleles")
-        self.play(Indicate(left[1], color=PURPLE), run_time=0.7)
+        self.play(trace(pp_up, PURPLE), run_time=1.12)
         self.at("white parent")
-        self.play(FadeIn(right, shift=LEFT), run_time=0.9)
+        self.play(LaggedStart(*[FadeIn(card, shift=DOWN * 0.22) for card in pp_low],
+                              lag_ratio=0.38), run_time=0.81)
         self.at("only white alleles")
-        self.play(Indicate(right[1], color=WHITE), run_time=0.7)
-        child = plant(PURPLE, [0, -0.35, 0], 1.28, True)
-        p_card = left[1][0].copy()
-        w_card = right[1][0].copy()
+        self.play(trace(pp_low, WHITE), run_time=1.08)
+        self.at("their offspring")
+        self.play(grow_plant(child), run_time=0.75)
         self.at("received one allele")
-        self.play(GrowFromCenter(child), p_card.animate.move_to([-0.46, -0.7, 0]), run_time=1.0)
-        self.at("from each parent")
-        self.play(w_card.animate.move_to([0.46, -0.7, 0]), run_time=1.0)
-        offspring = T("offspring: Pp", 32, PALE_BLUE, weight=BOLD).move_to([0, 2.75, 0])
-        self.play(FadeIn(offspring), run_time=0.6)
+        inherited = VGroup(allele("P", point(-3.10, -2.97)),
+                           allele("p", point(3.10, -2.97)))
+        self.play(FadeIn(inherited), run_time=0.24)
+        self.play(inherited[0].animate.move_to(point(-0.53, -2.97)),
+                  inherited[1].animate.move_to(point(0.53, -2.97)), run_time=1.29)
         self.finish()
 
 
 class S03Genotype(SpokenScene):
     def construct(self):
-        pl = plant(PURPLE, [0, -0.6, 0], 1.8, True)
-        cards = pair_cards("Pp", [0, -1.25, 0], 1.0)
-        self.play(FadeIn(pl), FadeIn(cards), run_time=0.8)
-        self.at("is the genotype")
-        gl = T("genotype: Pp", 36, PALE_BLUE, weight=BOLD).move_to([-3.5, 2.5, 0])
-        self.play(FadeIn(gl), Circumscribe(cards, color=PALE_BLUE), run_time=0.9)
-        self.at("is the phenotype")
-        ph = T("phenotype: purple", 36, PURPLE, weight=BOLD).move_to([3.25, 2.5, 0])
-        self.play(FadeIn(ph), Circumscribe(pl.bloom, color=PURPLE), run_time=0.9)
+        plant, cards = focal_plant()
+        self.add(plant, cards)
+        self.at("allele pair")
+        frame = emphasis(cards, PALE_BLUE, 0.18)
+        self.play(Create(frame), run_time=0.78)
+        self.at("the genotype")
+        self.play(FadeIn(label("genotype: Pp", point(3.65, 0.43))), run_time=0.68)
+        self.at("visible flower color")
+        self.play(Indicate(plant.bloom, color=PURPLE, scale_factor=1.08), run_time=1.45)
+        self.at("the phenotype")
+        self.play(FadeIn(label("phenotype: purple", point(3.58, 2.18), PURPLE)),
+                  run_time=0.85)
+        self.at("plant looks purple")
+        self.play(Flash(plant.bloom.get_top(), color=PURPLE, flash_radius=0.32,
+                        line_length=0.14, num_lines=6), run_time=0.8)
         self.at("still carries white")
-        ring = SurroundingRectangle(cards[1], color=YELLOW, buff=0.1, stroke_width=5)
-        pulse(ring, base=5, amp=1.5, speed=3)
-        self.play(Create(ring), cards[1].animate.shift(UP * 0.12), run_time=0.7)
+        self.play(trace(cards[1], WHITE), run_time=1.05)
         self.finish()
 
 
 class S03Terms(SpokenScene):
     def construct(self):
-        cards = VGroup(pair_cards("PP", [-4.2, 0.55, 0], 1.05),
-                       pair_cards("Pp", [0, 0.55, 0], 1.05),
-                       pair_cards("pp", [4.2, 0.55, 0], 1.05))
-        self.play(LaggedStart(*[FadeIn(c, shift=UP * 0.15) for c in cards], lag_ratio=0.22), run_time=1.2)
+        matching = VGroup(pair("PP", point(-4.58, 0.58), 1.02, 44),
+                          pair("pp", point(-1.65, 0.58), 1.02, 44))
+        mixed = pair("Pp", point(3.72, 0.58), 1.02, 44)
+        self.add(matching, mixed)
+        self.at("matching allele pairs")
+        brace = Brace(matching, UP, color=PALE_BLUE, buff=0.23)
+        self.play(GrowFromCenter(brace), run_time=1.22)
         self.at("are homozygous")
-        homo = T("homozygous", 34, PALE_BLUE, weight=BOLD).move_to([0, 2.6, 0])
-        links = VGroup(Line([-4.2, 1.35, 0], [-1.6, 2.28, 0], color=PALE_BLUE, stroke_width=3),
-                       Line([4.2, 1.35, 0], [1.6, 2.28, 0], color=PALE_BLUE, stroke_width=3))
-        self.play(Create(links), FadeIn(homo), run_time=1.0)
+        homo = label("homozygous", point(-3.11, 2.15), size=42)
+        self.play(FadeIn(homo), run_time=0.72)
+        self.at("a mixed pair")
+        self.play(mixed.animate.shift(UP * 0.32), run_time=0.76)
         self.at("is heterozygous")
-        het = T("heterozygous", 34, YELLOW, weight=BOLD).move_to([0, -0.55, 0])
-        self.play(FadeIn(het), Indicate(cards[1], color=YELLOW), run_time=0.9)
+        hetero = label("heterozygous", point(3.72, 2.15), size=42)
+        self.play(FadeIn(hetero), run_time=0.85)
         self.at("first generation plants")
-        pl = plant(PURPLE, [0, -2.15, 0], 0.78, True)
-        self.play(cards[1].animate.scale(0.7).move_to([0, -2.45, 0]), GrowFromCenter(pl),
-                  FadeOut(links), FadeOut(homo), FadeOut(cards[0]), FadeOut(cards[2]), run_time=1.3)
-        self.at("white allele stays present")
-        self.play(Indicate(cards[1][1], color=WHITE), run_time=0.8)
+        plant, cards = focal_plant()
+        self.play(FadeOut(matching), FadeOut(brace), FadeOut(homo), run_time=0.38)
+        self.play(grow_plant(plant), run_time=1.16)
+        self.play(ReplacementTransform(mixed, cards), run_time=1.25)
+        self.at("white allele stays")
+        self.play(trace(cards[1], WHITE), run_time=1.18)
         self.finish()
 
 
 class S04Dominance(SpokenScene):
     def construct(self):
-        panels = VGroup()
-        data = [("PP", PURPLE, -4.2), ("Pp", PURPLE, 0), ("pp", WHITE, 4.2)]
-        for geno, col, x in data:
-            frame = RoundedRectangle(width=3.4, height=5.4, corner_radius=0.2,
-                                     stroke_color=GREY, stroke_width=2).move_to([x, 0, 0])
-            pair = pair_cards(geno, [x, 1.35, 0], 0.9)
-            bloom = flower(col, 0.95).move_to([x, -0.75, 0])
-            panels.add(VGroup(frame, pair, bloom))
-        self.play(LaggedStart(*[FadeIn(p) for p in panels], lag_ratio=0.2), run_time=1.3)
-        self.at("purple allele is dominant")
-        dom = T("dominant P", 34, PURPLE, weight=BOLD).move_to([0, 3.15, 0])
-        self.play(FadeIn(dom), Indicate(VGroup(panels[0], panels[1]), color=PURPLE), run_time=1.0)
-        self.at("one copy makes purple")
-        cover = panels[1][1][0].copy().set_opacity(0.35).move_to(panels[1][1][1])
-        cover.layout_ok = True  # deliberate dominant-P overlay on the recessive card
-        self.play(FadeIn(cover), panels[1][2].animate.scale(1.08), run_time=0.8)
+        plant, mixed_cards = focal_plant()
+        self.add(plant, mixed_cards)
+        panels = VGroup(*[
+            RoundedRectangle(width=3.62, height=5.16, corner_radius=0.23,
+                             color=GREEN, stroke_width=2.2, fill_color=GRID_FILL,
+                             fill_opacity=1).move_to(point(x, 0.09))
+            for x in (-4.15, 0, 4.15)
+        ])
+        genotypes = [pair(g, panel.get_center() + DOWN * 1.30, 0.91, 39)
+                     for g, panel in zip(("PP", "Pp", "pp"), panels)]
+        blooms = [flower(c, panel.get_center() + UP * 0.73, 2.45)
+                  for c, panel in zip((PURPLE, PURPLE, WHITE), panels)]
+        self.play(FadeOut(plant), FadeOut(mixed_cards), run_time=0.36)
+        self.play(FadeIn(panels), FadeIn(VGroup(*genotypes)), run_time=0.79)
+        self.at("is dominant")
+        self.play(GrowFromCenter(blooms[0]), run_time=0.72)
+        self.at("one copy makes")
+        overlay = Line(LEFT * 0.27, RIGHT * 0.27, color=PURPLE,
+                       stroke_width=6).move_to(genotypes[1][1].get_bottom() + UP * 0.12)
+        self.play(Create(overlay), GrowFromCenter(blooms[1]), run_time=1.58)
         self.at("white allele is recessive")
-        rec = T("recessive p", 34, WHITE, weight=BOLD).move_to([4.2, 3.15, 0])
-        self.play(FadeIn(rec), Indicate(panels[2][1], color=WHITE), run_time=0.8)
-        note = scope_tag("complete dominance in this pea model", 24, GREY)
+        self.play(trace(genotypes[2], WHITE), run_time=1.12)
+        self.at("white appears only")
+        self.play(GrowFromCenter(blooms[2]), run_time=1.18)
         self.at("no purple allele")
-        self.play(FadeIn(note), Circumscribe(panels[2][2], color=WHITE), run_time=0.8)
+        self.play(FadeIn(caption("Complete dominance in this pea model", size=34,
+                                 color=PALE_BLUE, y=-3.18).set_x(0)), run_time=0.95)
         self.finish()
 
 
 class S04Common(SpokenScene):
     def construct(self):
-        subject = plant_with_pair("Pp", [0, -0.25, 0], 1.55)
-        self.play(FadeIn(subject), run_time=0.8)
-        bad = VGroup(chip("common", GREY, 30), chip("stronger", GREY, 30), chip("passed on more", GREY, 30))
-        bad.arrange(DOWN, buff=0.35).move_to([-4.25, 0.2, 0])
-        self.at("does not mean common")
-        self.play(FadeIn(bad[0]), run_time=0.45)
-        self.at("stronger")
-        self.play(FadeIn(bad[1]), run_time=0.45)
-        self.at("passed on")
-        self.play(FadeIn(bad[2]), run_time=0.45)
-        strikes = VGroup(*[Line(b.get_corner(DL), b.get_corner(UR), color=RED, stroke_width=7) for b in bad])
-        strikes.layout_ok = True  # deliberate strike-throughs of the three misconceptions
-        for strike in strikes:
-            strike.layout_ok = True
-        self.play(LaggedStart(*[Create(s) for s in strikes], lag_ratio=0.2), run_time=1.0)
-        self.at("which phenotype appears")
-        answer = T("phenotype with a mixed pair", 32, PURPLE, weight=BOLD).move_to([3.05, 2.55, 0])
-        arrow = Arrow([3.0, 2.15, 0], [1.0, 0.85, 0], color=PURPLE, stroke_width=5)
-        self.play(FadeOut(bad), FadeOut(strikes), FadeIn(answer), GrowArrow(arrow), run_time=1.0)
+        plant, cards = focal_plant()
+        self.add(plant, cards)
+        myths = [label(text, point(-4.42, y), size=38)
+                 for text, y in zip(("common", "stronger", "passed on more"), (1.65, 0.55, -0.55))]
+        strikes = []
+        for cue, myth in zip(("mean common", "stronger", "more likely"), myths):
+            self.at(cue)
+            stroke = Line(myth.get_left() + LEFT * 0.16, myth.get_right() + RIGHT * 0.16,
+                          color=RED, stroke_width=4.5)
+            stroke.layout_ok = "covered"  # Intentional strike-through of the misconception.
+            strikes.append(stroke)
+            self.play(FadeIn(myth, shift=RIGHT * 0.08), run_time=0.26)
+            self.play(Create(stroke), run_time=0.47)
+        self.at("it describes which")
+        self.play(FadeOut(VGroup(*myths, *strikes)), run_time=0.58)
+        answer = label("phenotype with\na mixed pair", point(4.55, 1.72), PURPLE, 38)
+        arrow = Arrow(answer.get_left() + LEFT * 0.14, point(1.54, 1.45), buff=0.04,
+                      color=PURPLE, stroke_width=4)
+        self.play(FadeIn(answer), GrowArrow(arrow), run_time=1.15)
+        self.at("two alleles differ")
+        self.play(Indicate(cards, color=PALE_BLUE, scale_factor=1.06), run_time=1.10)
         self.finish()
 
 
 class S05Separate(SpokenScene):
     def construct(self):
-        cell = RoundedRectangle(width=3.6, height=2.2, corner_radius=0.5,
-                                color=GREY, stroke_width=4, fill_color=GREY, fill_opacity=0.08).move_to([0, 2, 0])
-        pair = pair_cards("Pp", [0, 2, 0], 1.0)
-        self.play(FadeIn(cell), FadeIn(pair), run_time=0.9)
+        plant, cards = focal_plant()
+        self.add(plant, cards)
+        start = pair("Pp", point(3.88, 1.72), 0.88, 39)
+        self.at("makes sex cells")
+        self.play(ReplacementTransform(cards, start), run_time=1.28)
+        types = VGroup(cell_badge("P", point(2.67, -0.04)),
+                       cell_badge("p", point(5.03, -0.04)))
         self.at("pair separates")
-        streams = VGroup(*[Circle(radius=0.62, color=GREY, fill_color=GREY, fill_opacity=0.08)
-                           .move_to([x, -0.3, 0]) for x in (-3.7, 3.7)])
-        self.play(FadeIn(streams), pair[0].animate.move_to(streams[0]),
-                  pair[1].animate.move_to(streams[1]), run_time=1.5)
+        self.play(*[ReplacementTransform(a, b, path_arc=arc)
+                    for a, b, arc in zip(start, types, (-0.38, 0.38))], run_time=1.02)
         self.at("during meiosis")
-        seg = T("segregation", 36, PALE_BLUE, weight=BOLD).move_to([0, 0.25, 0])
-        self.play(FadeIn(seg), FadeOut(cell), run_time=0.7)
+        self.play(FadeIn(label("segregation", point(3.85, 2.10))), run_time=0.75)
+        first = VGroup(cell_badge("P", point(2.67, -1.23)),
+                       cell_badge("p", point(5.03, -1.23)))
+        second = VGroup(cell_badge("P", point(2.67, -2.42)),
+                        cell_badge("p", point(5.03, -2.42)))
+        self.at("heterozygous plant")
+        self.play(FadeIn(first, shift=DOWN * 0.14), run_time=1.44)
         self.at("both kinds")
-        flow = VGroup()
-        for row in range(2):
-            for col, ch in enumerate("PpPpPp"):
-                x = -5.0 + col * 2.0
-                y = -1.55 - row * 1.05
-                c = Circle(radius=0.38, color=GREY, fill_color=GREY, fill_opacity=0.08).move_to([x, y, 0])
-                a = allele(ch, PURPLE if ch == "P" else WHITE, 0.48).move_to(c)
-                flow.add(VGroup(c, a))
-        self.play(LaggedStart(*[FadeIn(c, shift=RIGHT * 0.35) for c in flow], lag_ratio=0.07), run_time=1.6)
+        self.play(FadeIn(second, shift=DOWN * 0.14), run_time=1.06)
         self.at("about equal numbers")
-        halves = VGroup(T("P: about half", 30, PURPLE), T("p: about half", 30, WHITE))
-        halves.arrange(RIGHT, buff=1.3).move_to([0, -3.25, 0])
-        self.play(FadeIn(halves), run_time=0.7)
+        self.play(FadeIn(label("about half", point(2.67, -3.27), PURPLE, 30)),
+                  FadeIn(label("about half", point(5.03, -3.27), WHITE, 30)), run_time=0.83)
         self.finish()
 
 
 class S06Pairing(SpokenScene):
     def construct(self):
-        cells_top = VGroup(allele("P", PURPLE, 0.72), allele("p", WHITE, 0.72))
-        cells_top.arrange(RIGHT, buff=1.35).move_to([0.5, 2.9, 0])
-        cells_side = VGroup(allele("P", PURPLE, 0.72), allele("p", WHITE, 0.72))
-        cells_side.arrange(DOWN, buff=1.35).move_to([-3.15, 0.15, 0])
-        self.play(FadeIn(cells_top, shift=DOWN), FadeIn(cells_side, shift=RIGHT), run_time=1.1)
-        self.at("from each parent")
-        meet = Dot([0.5, 0.15, 0], radius=0.22, color=YELLOW)
-        moving_top, moving_side = cells_top[0].copy(), cells_side[0].copy()
-        moving_top.layout_ok = moving_side.layout_ok = True
-        self.add(moving_top, moving_side)
-        self.play(moving_top.animate.move_to(meet), moving_side.animate.move_to(meet), run_time=1.0)
+        tiles, top, left, cards, _, _ = punnett()
+        incoming = VGroup(cell_badge("P", point(-3.52, 0.24), 0.91, 56),
+                          cell_badge("p", point(5.11, 2.54), 0.91, 56))
+        self.add(incoming)
+        self.at("fertilization brings")
+        self.play(incoming[0].animate.move_to(point(3.12, 0.24)),
+                  incoming[1].animate.move_to(point(5.11, 0.24)), run_time=2.55)
+        self.at("each parent together")
+        joined = emphasis(incoming)
+        self.play(Create(joined), run_time=0.92)
+        self.at("which sex cells meet")
+        alternatives = VGroup(cell_badge("P", point(-3.95, 2.09)),
+                              cell_badge("p", point(-2.05, 2.73)),
+                              cell_badge("P", point(-5.73, 0.80)),
+                              cell_badge("p", point(-5.73, -1.51)))
+        self.play(LaggedStart(*[FadeIn(a, shift=RIGHT * 0.34) for a in alternatives],
+                              lag_ratio=0.17), run_time=1.6)
         self.at("matter of chance")
-        self.play(FadeOut(moving_top), FadeOut(moving_side), FadeIn(meet),
-                  Flash(meet, color=YELLOW, line_length=0.45), run_time=0.8)
-        self.at("grid can organize")
-        world = square_world(blank=True)
-        self.play(FadeOut(meet), Create(world.boxes),
-                  Transform(cells_top, world.top_cards), Transform(cells_side, world.side_cards), run_time=1.6)
+        self.play(*[ReplacementTransform(a, b) for a, b in
+                    zip(alternatives, [*top, *left])], run_time=1.08)
+        self.at("a grid can organize")
+        self.play(LaggedStart(*[DrawBorderThenFill(tile) for tile in tiles],
+                              lag_ratio=0.19), run_time=1.03)
         self.at("every possible pairing")
-        self.play(LaggedStart(*[FadeIn(m, scale=1.4) for m in world.marks], lag_ratio=0.12), run_time=1.1)
+        self.play(FadeOut(VGroup(incoming, joined)),
+                  LaggedStart(*[arrivals(g, i) for i, g in enumerate(cards)],
+                              lag_ratio=0.44), run_time=1.95)
         self.finish()
 
 
 class S06Probability(SpokenScene):
     def construct(self):
-        world = square_world(blank=False)
-        self.add(world.boxes, world.top_cards, world.side_cards)
+        tiles, top, left, cards, _, _ = punnett()
+        self.add(tiles, top, left, cards)
+        half_positions = [*[m.get_center() + RIGHT * 1.08 for m in top],
+                          *[m.get_center() + LEFT * 1.18 for m in left]]
+        halves = VGroup(*[M("1/2", 33, YELLOW, weight=BOLD).move_to(at)
+                          for at in half_positions])
+        self.at("each parent makes")
+        self.play(LaggedStart(*[FadeIn(mark, shift=RIGHT * 0.10) for mark in halves],
+                              lag_ratio=0.40), run_time=2.38)
         self.at("equally often")
-        halves = VGroup(M("1/2", 30, YELLOW).next_to(world.top_cards, UP, buff=0.15),
-                        M("1/2", 30, YELLOW).next_to(world.side_cards, LEFT, buff=0.15))
-        self.play(FadeIn(halves), Indicate(world.top_cards, color=YELLOW),
-                  Indicate(world.side_cards, color=YELLOW), run_time=1.0)
+        self.play(FadeOut(cards), run_time=0.78)
         self.at("every box")
-        self.play(LaggedStart(*[b.animate.set_fill(YELLOW, opacity=0.15) for b in world.boxes], lag_ratio=0.12), run_time=1.4)
-        self.at("same probability")
-        probs = VGroup(*[M("1/4", 28, YELLOW).move_to(b) for b in world.boxes])
-        self.play(LaggedStart(*[FadeIn(p, scale=1.25) for p in probs], lag_ratio=0.12), run_time=1.2)
-        self.at("probability map")
-        title = T("probability map", 38, YELLOW, weight=BOLD).move_to([4.65, 2.85, 0])
-        self.play(FadeIn(title), world.boxes.animate.set_stroke(YELLOW), run_time=0.9)
+        quarters = VGroup(*[M("1/4", 55, YELLOW, weight=BOLD).move_to(tile)
+                            for tile in tiles]).set_z_index(2)
+        self.play(LaggedStart(*[AnimationGroup(tint(tile), FadeIn(mark))
+                                for tile, mark in zip(tiles, quarters)],
+                              lag_ratio=0.35), run_time=2.13)
+        self.at("grids area")
+        title = label("probability map", point(3.68, 0.10), YELLOW, 45)
+        self.play(FadeIn(title), run_time=0.75)
+        self.play(LaggedStart(*[tint(tile, "#364B33") for tile in tiles],
+                              lag_ratio=0.33), run_time=1.34)
         self.finish()
 
 
 class S07Predict(SpokenScene):
     def construct(self):
-        world = prediction_backdrop()
-        self.add(world.boxes)
-        self.at("either allele")
-        self.play(FadeIn(world.top_cards, shift=DOWN), FadeIn(world.side_cards, shift=RIGHT), run_time=1.0)
-        self.at("Predict which pairing")
-        self.play(LaggedStart(*[FadeIn(m, scale=1.3) for m in world.marks], lag_ratio=0.12), run_time=1.0)
-        q = question_card("Which pairing can make a white plant?", y=-3.15, size=32, max_w=10.8)
-        self.at("make a white plant")
-        self.play(FadeIn(q.question), run_time=0.7)
-        self.at("before the flowers appear")
-        self.play(Indicate(VGroup(world.top_cards, world.side_cards), color=YELLOW), run_time=1.0)
+        tiles, top, left, marks, question = prediction()
+        self.add(tiles, top, left)
+        self.at("both parents can send")
+        self.play(LaggedStart(*[trace(cell) for cell in (*top, *left)],
+                              lag_ratio=0.44), run_time=2.75)
+        self.at("predict which pairing")
+        self.play(FadeIn(question), run_time=0.72)
+        self.play(LaggedStart(*[FadeIn(mark, shift=UP * 0.15) for mark in marks],
+                              lag_ratio=0.34), run_time=1.65)
+        self.at("watch the allele cards")
+        bright = "#50684B"
+        for cell, indices in [(top[0], (0, 2)), (top[1], (1, 3)),
+                              (left[0], (0, 1)), (left[1], (2, 3))]:
+            self.play(trace(cell), *[tint(tile, bright if j in indices else GRID_FILL)
+                                    for j, tile in enumerate(tiles)], run_time=0.72)
+        self.play(*[tint(tiles[j], GRID_FILL) for j in (2, 3)], run_time=0.79)
         self.finish()
 
 
-class S08Pause(PredictPause):
-    QUESTION = "Which pairing can make a white plant?"
-    SECONDS = 4.5
-    CARD = {"y": -3.15, "size": 32, "max_w": 10.8}
-
-    def backdrop(self):
-        return prediction_backdrop()
+class S08Pause(NarratedScene):
+    def construct(self):
+        self.add(*prediction())
+        self.wait(self.narration_s)
 
 
 class S09Reveal(SpokenScene):
     def construct(self):
-        blank = prediction_backdrop()
-        self.add(blank.boxes, blank.top_cards, blank.side_cards, blank.marks)
-        self.play(Indicate(blank.marks, color=YELLOW, scale_factor=1.25), run_time=1.2)
-        self.play(blank.boxes.animate.set_stroke(YELLOW, width=6), run_time=0.6)
-        self.play(blank.boxes.animate.set_stroke(GREEN, width=4), run_time=0.6)
+        tiles, top, left, marks, question = prediction()
+        _, _, _, cards, blooms, _ = punnett()
+        self.add(tiles, top, left, marks, question)
+        self.at("white appears only")
+        self.play(FadeOut(question), *[tint(tile, "#425D49") for tile in tiles],
+                  run_time=0.31)
+        # The audio transcript spells the spoken lowercase p as “pea”.
         self.at("small pea arrives")
-        self.play(blank.top_cards[1].animate.shift(DOWN * 0.18),
-                  blank.side_cards[1].animate.shift(RIGHT * 0.18), run_time=0.9)
-        world = square_world(blank=False, flowers=True)
-        self.play(FadeOut(blank.marks), LaggedStart(*[FadeIn(g, scale=0.8) for g in world.genotypes],
-                                                   lag_ratio=0.13), run_time=1.4)
+        self.play(trace(top[1]), trace(left[1]), run_time=0.74)
         self.at("from both parents")
-        ring = SurroundingRectangle(world.box_map[(1, 1)], color=YELLOW, buff=0.08, stroke_width=6)
-        self.play(Create(ring), FadeIn(world.blooms[3], scale=0.5), run_time=1.0)
-        self.at("other pairings")
-        self.play(LaggedStart(*[FadeIn(world.blooms[i], scale=0.5) for i in range(3)], lag_ratio=0.15), run_time=1.2)
-        self.at("flowers are purple")
-        self.play(Indicate(VGroup(*world.blooms[:3]), color=PURPLE), run_time=0.9)
+        self.play(FadeOut(marks[3]), tint(tiles[3]), run_time=0.23)
+        self.play(arrivals(cards[3], 3), run_time=0.65)
+        ring = SurroundingRectangle(tiles[3], color=YELLOW, buff=-0.10,
+                                    corner_radius=0.11, stroke_width=3.5)
+        self.play(GrowFromCenter(blooms[3]), Create(ring), run_time=1.22)
+        self.at("other pairings carry")
+        self.play(FadeOut(marks[:3]), FadeOut(ring),
+                  *[tint(tile, GRID_FILL) for tile in tiles], run_time=0.25)
+        self.play(LaggedStart(*[arrivals(genes, i)
+                                for i, genes in enumerate(cards[:3])],
+                              lag_ratio=0.36), run_time=1.37)
+        self.at("their flowers are")
+        self.play(LaggedStart(*[GrowFromCenter(bloom) for bloom in blooms[:3]],
+                              lag_ratio=0.30), run_time=1.66)
         self.finish()
 
 
 class S10Read(SpokenScene):
     def construct(self):
-        world = square_world(blank=False, flowers=True, center=(0.5, 0.85, 0), cell=1.65)
-        self.add(world)
-        self.at("genotype before phenotype")
-        geno = VGroup(M("1 PP", 32, TEXT), M(":", 32, GREY), M("2 Pp", 32, TEXT),
-                      M(":", 32, GREY), M("1 pp", 32, TEXT)).arrange(RIGHT, buff=0.22)
-        geno.move_to([0.5, -1.55, 0])
-        self.play(LaggedStart(*[FadeIn(x) for x in geno], lag_ratio=0.12), run_time=1.2)
-        self.at("three groups")
-        self.play(Indicate(geno, color=YELLOW), run_time=0.8)
-        self.at("combines the first two")
-        bar = VGroup(
-            Rectangle(width=7.5, height=0.82, fill_color=PURPLE, fill_opacity=0.75,
-                      stroke_color=PURPLE).move_to([-1.0, -2.85, 0]),
-            Rectangle(width=2.5, height=0.82, fill_color=WHITE, fill_opacity=0.85,
-                      stroke_color=WHITE).move_to([4.0, -2.85, 0]),
-        )
-        self.play(GrowFromEdge(bar[0], LEFT), run_time=1.0)
-        self.at("same purple phenotype")
-        labels = VGroup(T("3 purple", 30, BG, weight=BOLD).move_to(bar[0]),
-                        T("1 white", 30, BG, weight=BOLD).move_to(bar[1]))
-        labels.layout_ok = True  # dark labels are intentionally placed inside their ratio bars
-        self.play(GrowFromEdge(bar[1], LEFT), FadeIn(labels), run_time=0.9)
+        tiles, top, left, cards, blooms, _ = punnett()
+        self.add(tiles, top, left, cards, blooms)
+        genotype, bar, phenotype = ratios()
+        self.at("read genotype before")
+        self.play(LaggedStart(*[Indicate(p, color=YELLOW, scale_factor=1.06)
+                                for p in cards], lag_ratio=0.29), run_time=2.42)
+        self.at("genotype pattern has")
+        self.play(LaggedStart(*[FadeIn(item, shift=UP * 0.10) for item in genotype],
+                              lag_ratio=0.30), run_time=2.12)
+        self.at("complete dominance combines")
+        self.play(LaggedStart(*[Indicate(b, color=PURPLE, scale_factor=1.13)
+                                for b in blooms[:3]], lag_ratio=0.4), run_time=1.77)
+        self.at("into the same")
+        self.play(GrowFromEdge(bar[0], LEFT), run_time=0.73)
+        self.play(GrowFromEdge(bar[1], LEFT), run_time=0.50)
+        self.play(FadeIn(phenotype), run_time=0.62)
         self.finish()
 
 
 class S10Count(SpokenScene):
     def construct(self):
-        world = square_world(blank=False, flowers=True, center=(-3.3, 0.7, 0), cell=1.45)
-        self.add(world)
-        geno = M("1 PP : 2 Pp : 1 pp", 28, TEXT).move_to([-3.3, -1.65, 0])
-        pheno = M("3 purple : 1 white", 28, TEXT).move_to([-3.3, -2.35, 0])
-        self.at("genotype pattern")
-        self.play(FadeIn(geno), Indicate(world.genotypes, color=YELLOW), run_time=0.9)
-        self.at("visible color")
-        self.play(FadeIn(pheno), Indicate(world.blooms, color=YELLOW), run_time=0.9)
-        def count_panel(total, white):
-            box = RoundedRectangle(width=3.4, height=2.05, corner_radius=0.16,
-                                   stroke_color=GREY, stroke_width=2.5,
-                                   fill_color=BG, fill_opacity=0.9).move_to([4.25, 1.5, 0])
-            title = T("running batch", 24, GREY).move_to([4.25, 2.15, 0])
-            rows = VGroup(M(f"offspring = {total:2d}", 28, TEXT),
-                          M(f"white     = {white:2d}", 28, WHITE))
-            rows.arrange(DOWN, aligned_edge=LEFT, buff=0.18).move_to([4.25, 1.35, 0])
-            return VGroup(box, title, rows)
-        read = count_panel(0, 0)
-        self.at("across repeated offspring")
-        self.play(FadeIn(read), run_time=0.7)
-        icons = VGroup()
-        colors = [PURPLE, PURPLE, WHITE, PURPLE, PURPLE, PURPLE, PURPLE, WHITE,
-                  PURPLE, PURPLE, PURPLE, WHITE]
-        for i, col in enumerate(colors):
-            icon = flower(col, 0.24).move_to([2.5 + (i % 4) * 1.15, -0.25 - (i // 4) * 0.9, 0])
-            icons.add(icon)
-        mid = count_panel(12, 2)
-        final = count_panel(40, 11)
-        self.play(LaggedStart(*[FadeIn(i, shift=LEFT * 0.25) for i in icons[:6]], lag_ratio=0.09),
-                  ReplacementTransform(read, mid), run_time=1.2)
-        self.play(LaggedStart(*[FadeIn(i, shift=LEFT * 0.25) for i in icons[6:]], lag_ratio=0.09),
-                  ReplacementTransform(mid, final), run_time=1.3)
+        tiles, top, left, cards, blooms, _ = punnett()
+        genotype, bar, phenotype = ratios()
+        self.add(tiles, top, left, cards, blooms, genotype, bar, phenotype)
+        self.at("grid predicts the genotype")
+        lit = "#50684B"
+        for group, answer in zip(((0,), (1, 2), (3,)), genotype[::2]):
+            self.play(trace(answer, PALE_BLUE),
+                      *[tint(tile, lit if k in group else GRID_FILL)
+                        for k, tile in enumerate(tiles)], run_time=0.69)
+        self.at("shown below it")
+        self.play(Create(Underline(genotype, color=PALE_BLUE, buff=0.12),
+                         remover=True), run_time=1.03)
+        self.at("grouping by visible color")
+        self.play(LaggedStart(*[tint(tile, "#574568") for tile in tiles[:3]],
+                              lag_ratio=0.42), tint(tiles[3], GRID_FILL), run_time=1.28)
+        self.play(tint(tiles[3], "#4D5A68"), run_time=0.58)
+        self.at("phenotype pattern")
+        self.play(trace(bar), run_time=1.12)
+        # Each index is one draw from the four equally likely boxes.
+        trials = (0, 3, 2, 3, 1, 0, 2, 0, 1, 3, 1, 2)
+        samples = ValueTracker(0)
+        count = lambda: int(round(samples.get_value()))
+        whites = lambda: trials[:count()].count(3)
+        readout = Readout(
+            [("offspring", count, "{:2d}", PALE_BLUE),
+             ("white", whites, "{:2d}", WHITE),
+             ("white share", lambda: f"{whites() / count():4.0%}" if count() else "   —",
+              "{}", YELLOW)],
+            at=point(3.91, 1.70), widest=[12, 12, "100%"], size=29,
+        )
+        self.at("both describe chances")
+        self.play(FadeIn(readout), *[tint(tile, GRID_FILL) for tile in tiles], run_time=0.57)
+        previous = None
+        for i in range(0, len(trials), 3):
+            batch = VGroup(*[flower(WHITE if j == 3 else PURPLE, ORIGIN, 0.83)
+                             for j in trials[i:i + 3]]
+                           ).arrange(RIGHT, buff=0.25).move_to(point(3.53, -0.53))
+            if previous is not None:
+                self.play(FadeOut(previous, shift=RIGHT * 0.57), run_time=0.12)
+            self.play(FadeIn(batch, shift=RIGHT * 0.63), samples.animate.set_value(i + 3),
+                      run_time=0.32, rate_func=linear)
+            previous = batch
         self.finish()
 
 
 class S11Chance(SpokenScene):
     def construct(self):
-        f = ValueTracker(0.25)
-        wheel = dial(f, center=[-3.8, 1.0, 0], radius=1.55, label="each box", color=YELLOW)
-        wheel.update()
-        for mob in wheel.get_family():
-            mob.clear_updaters()
-        self.play(FadeIn(wheel), run_time=0.9)
-        self.at("not four promised offspring")
-        promised = T("4 boxes ≠ 4 promised offspring", 34, TEXT, weight=BOLD).move_to([1.9, 2.8, 0])
-        self.play(FadeIn(promised), run_time=0.8)
-        left = VGroup(*[flower(PURPLE, 0.42) for _ in range(4)]).arrange(RIGHT, buff=0.45).move_to([2.1, 0.7, 0])
-        self.at("may miss white entirely")
-        self.play(LaggedStart(*[GrowFromCenter(x) for x in left], lag_ratio=0.16), run_time=1.4)
-        lab1 = T("all purple — possible", 28, PALE_BLUE).next_to(left, DOWN, buff=0.22)
-        self.play(FadeIn(lab1), run_time=0.5)
-        mixed_cols = [PURPLE, WHITE, PURPLE, WHITE]
-        right = VGroup(*[flower(c, 0.42) for c in mixed_cols]).arrange(RIGHT, buff=0.45).move_to([2.1, -1.75, 0])
-        self.at("may contain several")
-        self.play(LaggedStart(*[GrowFromCenter(x) for x in right], lag_ratio=0.16), run_time=1.4)
-        lab2 = T("several white — possible", 28, PALE_BLUE).next_to(right, DOWN, buff=0.22)
-        tag = scope_tag("schematic", 24, GREY)
-        self.play(FadeIn(lab2), FadeIn(tag), run_time=0.5)
+        tiles, top, left, cards, blooms, _ = punnett()
+        genotype, bar, phenotype = ratios()
+        self.add(tiles, top, left, cards, blooms, genotype, bar, phenotype)
+        center = point(-1.65, 0.23)
+        quarters = VGroup(*[AnnularSector(
+            inner_radius=1.10, outer_radius=2.26, angle=PI / 2 - 0.044,
+            start_angle=k * PI / 2 + 0.022, arc_center=center,
+            stroke_color=YELLOW, stroke_width=2.6, fill_color=GRID_LIT, fill_opacity=1,
+        ) for k in range(4)])
+        wheel_blooms = VGroup(*[
+            flower(c, center + 1.72 * point(np.cos(a), np.sin(a)), 0.93)
+            for a, c in zip(np.arange(4) * PI / 2 + PI / 4, (PURPLE, PURPLE, PURPLE, WHITE))
+        ])
+        self.at("these four boxes")
+        self.play(FadeOut(top), FadeOut(left), FadeOut(cards), FadeOut(genotype),
+                  FadeOut(bar), FadeOut(phenotype), FadeOut(blooms), run_time=0.5)
+        self.play(ReplacementTransform(tiles, quarters), run_time=0.9)
+        self.at("equally likely outcomes")
+        self.play(FadeIn(wheel_blooms), FadeIn(label("25%\nper box", center, YELLOW, 32)),
+                  run_time=0.9)
+        self.at("four promised offspring")
+        heading = label("Possible batches", point(4.00, 2.50), size=38)
+        self.play(FadeIn(heading), FadeIn(scope_tag("schematic", 28, PALE_BLUE)), run_time=0.80)
+        for cue, y, colors in [("small batch", 0.85, (PURPLE,) * 4),
+                               ("another batch", -1.43, (PURPLE, WHITE, WHITE, PURPLE))]:
+            self.at(cue)
+            batch = VGroup(*[flower(color, ORIGIN, 0.98) for color in colors]
+                           ).arrange(RIGHT, buff=0.26).move_to(point(4.00, y))
+            seeds = VGroup(*[Ellipse(width=0.25, height=0.34, color=LEAF,
+                                     fill_opacity=1).move_to(bloom)
+                             for bloom in batch])
+            self.play(FadeIn(seeds), run_time=0.41)
+            self.play(LaggedStart(*[ReplacementTransform(s, b) for s, b in zip(seeds, batch)],
+                                  lag_ratio=0.27), run_time=1.62)
         self.finish()
 
 
 class S12Rule(SpokenScene):
     def construct(self):
-        start = pair_cards("Pp", [-4.8, 1.0, 0], 0.9)
-        cells = VGroup(Circle(radius=0.58, color=GREY).move_to([-2.2, 2.0, 0]),
-                       Circle(radius=0.58, color=GREY).move_to([-2.2, 0.0, 0]))
-        self.play(FadeIn(start), run_time=0.7)
-        # Kokoro alignment transcribes the spoken "alleles" as "Aleals" here.
-        self.at("Aleals separate")
-        self.play(FadeIn(cells), start[0].animate.move_to(cells[0]),
-                  start[1].animate.move_to(cells[1]), run_time=1.2)
-        self.at("meet by chance")
-        meet = pair_cards("Pp", [0, 1.0, 0], 0.75)
-        arrows = VGroup(Arrow([-1.5, 1.9, 0], [-0.7, 1.25, 0], color=YELLOW),
-                       Arrow([-1.5, 0.1, 0], [-0.7, 0.75, 0], color=YELLOW))
-        self.play(GrowArrow(arrows[0]), GrowArrow(arrows[1]), FadeIn(meet), run_time=1.1)
+        tiles, top, left, cards, _, _ = punnett()
+        paired = pair("Pp", point(3.93, 2.51), 0.95, 39)
+        tokens = VGroup(cell_badge("P", point(2.35, 1.33)),
+                        cell_badge("p", point(5.21, 1.33)))
+        joined = pair("Pp", point(3.85, 0.31), 0.95, 39)
+        self.add(tiles, paired)
+        self.at("aleals separate")
+        self.play(*[ReplacementTransform(a, b, path_arc=arc)
+                    for a, b, arc in zip(paired, tokens, (-0.42, -0.26))], run_time=1.42)
+        self.at("sex cells meet by chance")
+        # Bring a cell from each parent together on separate converging paths.
+        other_parent = cell_badge("p", point(5.78, 2.33))
+        self.play(FadeIn(other_parent), FadeOut(tokens[1]), run_time=0.34)
+        self.play(tokens[0].animate.move_to(joined[0]),
+                  other_parent.animate.move_to(joined[1]), run_time=1.25)
+        self.play(swap(tokens[0], joined[0]), swap(other_parent, joined[1]), run_time=0.48)
         self.at("square organizes")
-        grid = square_world(blank=False, center=(3.7, 0.8, 0), cell=1.25)
-        self.play(Create(grid.boxes), FadeIn(grid.genotypes), FadeIn(grid.top_cards),
-                  FadeIn(grid.side_cards), run_time=1.4)
-        self.at("does not promise")
-        marker = Dot(grid.box_map[(1, 1)].get_center(), radius=0.15, color=YELLOW)
-        loop = CurvedArrow(grid.box_map[(1, 1)].get_bottom(), [1.2, -2.4, 0], angle=-1.2,
-                           color=YELLOW, stroke_width=5)
-        empty = flower(GREY, 0.55).set_opacity(0.35).move_to([0, -2.5, 0])
-        self.play(FadeIn(marker), Create(loop), FadeIn(empty), run_time=1.0)
-        self.at("which offspring")
-        self.play(MoveAlongPath(marker, loop), empty.animate.set_opacity(0.8), run_time=1.2)
+        self.play(FadeIn(top), FadeIn(left), run_time=0.62)
+        self.play(LaggedStart(*[arrivals(genes, i)
+                                for i, genes in enumerate(cards)],
+                              lag_ratio=0.41), run_time=1.70)
+        self.at("which offspring will arrive")
+        next_plant = label("?", point(5.15, -2.22), YELLOW, 60)
+        loop = CubicBezier(point(3.18, -0.35), point(1.29, -0.93),
+                           point(2.14, -2.22), point(4.45, -2.22),
+                           color=YELLOW, stroke_width=3.0)
+        marker = Dot(loop.get_start(), radius=0.125, color=YELLOW)
+        self.play(FadeIn(next_plant), Create(loop), run_time=0.48)
+        self.play(MoveAlongPath(marker, loop), run_time=1.32)
         self.finish()
 
 

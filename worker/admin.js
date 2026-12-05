@@ -68,6 +68,16 @@
 //      number could point at. They are also not exact: the film counter takes anonymous
 //      messages, so anyone can send it false ones. The page says so.
 //
+// GROWTH OVER TIME (added 2026-12-04, for the owner's "how is adoption going" view). The two
+// rule-1 plain totals, learner accounts and teacher accounts, are also sent as a running total at
+// the end of each of the last 26 weeks: what a look at this page once a week would have shown.
+// A week's rise can be read off that series, so these two series, like the totals themselves, can
+// move by one when one person joins; the weekly cells (newByWeek) stay hidden as before for
+// everything else. The class-seat series follows the class rule: it is sent only when at least 5
+// different teachers have a class, as the seat total is. Films started and lesson-suggester
+// questions per week are rule 6 (anonymous, approximate) and are summed from the same daily rows
+// the reply already shows.
+//
 // NEVER SUMMED: learner accounts, teacher accounts and class seats are three separate things.
 // One person can be in two of them, and nothing links the rows, so adding them would count
 // people twice. They are reported as separate lines.
@@ -86,7 +96,7 @@ const WEEK = 7 * DAY;
 const WEEKS = 26;
 const DAYS = 30;
 const PER_MIN = 20;
-const REPLY_KEY = 'reply:v3';    // change when the reply's shape changes, so an old reply is not served
+const REPLY_KEY = 'reply:v4';    // change when the reply's shape changes, so an old reply is not served
 const HOLD_KEY = 'hold:v1';      // what was last published of the held breakdowns, and the totals then (never sent)
 const KEEP_MS = 20 * 3_600_000;  // a kept reply is served until it is this old
 const STEP = 5;                  // held breakdowns are republished after this many more people
@@ -182,6 +192,19 @@ async function byWeek(db, from, col, asOf, teacherOf = null) {
   const cells = split(Object.fromEntries(weeks.map((w, i) => [w, int(n.get(i)?.n)])), force);
   return weeks.map((week) => ({ week, n: cells[week] }));
 }
+
+/** A running total at the end of each of the last 26 weeks (the last one runs to `asOf`): rows made before then, and not deleted. */
+async function runningTotal(db, table, asOf) {
+  const first = weekStart(asOf - 1) - (WEEKS - 1) * WEEK;
+  const before = await count(db, `SELECT COUNT(*) AS n FROM ${table} WHERE created_at < ?`, first);
+  const got = await rows(db, `SELECT CAST((created_at - ?1) / ${WEEK} AS INTEGER) AS w, COUNT(*) AS n FROM ${table} WHERE created_at >= ?1 AND created_at < ?2 GROUP BY w`, first, asOf);
+  if (before === null || !got) return null;
+  const add = new Map(got.map((r) => [int(r.w), int(r.n)]));
+  let t = before;
+  return Array.from({ length: WEEKS }, (_, i) => (t += add.get(i) ?? 0));
+}
+/** The index of the 26-week window that a site day (YYYY-MM-DD) falls in, or -1 outside it. */
+const weekIndex = (day, first) => { const i = Math.floor((weekStart(Date.parse(`${day}T12:00:00Z`)) - first) / WEEK); return i >= 0 && i < WEEKS ? i : -1; };
 
 /** A split of the classes by `expr`, hidden where fewer than 5 different teachers stand behind a cell (rule 3). */
 async function classCells(db, expr, asOf, from = 'classes c') {
@@ -383,12 +406,33 @@ export async function buildStats(db, env, request, now = Date.now()) {
   const behind = (r) => (r === null ? null : int(r.n) === 0 ? 0 : int(r.p) >= SMALL ? int(r.n) : null);
   const planner = plans === null ? null : { savedPlans: behind(plans), classLists: behind(lists) };
 
+  // Growth over time (see GROWTH OVER TIME in the header). Weeks start on Monday (UTC), as newByWeek does.
+  const first = weekStart(asOf - 1) - (WEEKS - 1) * WEEK;
+  const weekly = async (sql, ...cols) => {
+    const got = await rows(db, sql, isoDay(first), today);
+    if (!got) return null;
+    const sums = cols.map(() => Array(WEEKS).fill(0));
+    for (const r of got) { const i = weekIndex(String(r.day), first); if (i >= 0) cols.forEach((c, j) => { sums[j][i] += int(r[c]); }); }
+    return sums;
+  };
+  const filmWeeks = films ? await weekly('SELECT day, SUM(started) AS s, SUM(watched) AS w FROM film_counts WHERE day >= ?1 AND day < ?2 GROUP BY day', 's', 'w') : null;
+  const askWeeks = await weekly("SELECT SUBSTR(period, 2) AS day, calls FROM router_budget WHERE period LIKE 'd%' AND period >= 'd' || ?1 AND period < 'd' || ?2", 'calls');
+  const growth = {
+    weeks: Array.from({ length: WEEKS }, (_, i) => isoDay(first + i * WEEK)),
+    learners: await runningTotal(db, 'learners', asOf),
+    teachers: await runningTotal(db, 'teachers', asOf),
+    seats: enoughTeachers ? await runningTotal(db, 'students', asOf) : null,
+    filmsStarted: filmWeeks ? filmWeeks[0] : null,
+    filmsWatched: filmWeeks ? filmWeeks[1] : null,
+    questions: askWeeks ? askWeeks[0] : null,
+  };
+
   const stats = {
     generated: new Date(now).toISOString(),
     asOf: addDays(today, -1),
     smallCell: SMALL,
     on: { role: hasRole, films: films !== null, catalog: catalog.lessons.size > 0 },
-    learners, lessons, teachers, classes, seats, classWork, groups, films, router, planner,
+    learners, lessons, teachers, classes, seats, classWork, groups, films, router, planner, growth,
   };
   return { stats, base: { learners: learnersTotal ?? 0, teachers: withClass ?? 0 } };
 }

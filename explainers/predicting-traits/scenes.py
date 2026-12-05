@@ -1,185 +1,213 @@
-"""Where Can White Flowers Hide? — one carried pea-cross world.
+"""Where Can White Flowers Hide?
 
-COLOR MAP (one color per concept, throughout)
-  PURPLE = P allele and purple phenotype
-  CREAM  = p allele and white phenotype
-  TEAL   = sex-cell paths and Punnett grid
-  GOLD   = questions and predictions
-  GREY   = neutral structure
+Purple: P and purple flowers. Cream: p and white flowers. Teal: sex-cell
+paths and the Punnett square. Gold: the prediction and its probabilities.
+Green: foliage. Grey: neutral structures.
 """
+
 from bp_parts import *
+from bp_style import EndCard
 
 
 PURPLE = "#B07CFF"
 CREAM = "#FFF1D0"
+PARENT_POSITIONS = [(-5.2, 2.04, 0), (5.25, 2.04, 0)]
+QUESTION = "What genotype and flower color go in the last box?"
 
 
-def allele_tile(letter, center=ORIGIN, scale=1.0):
-    """Large, readable allele block; the letter is part of the block, not a molecule."""
+def bloom(letter, at, width):
+    """A pea flower with a broad banner and two smaller wing petals."""
     color = PURPLE if letter == "P" else CREAM
-    box = RoundedRectangle(
-        corner_radius=0.16 * scale,
-        width=1.0 * scale,
-        height=1.15 * scale,
-        stroke_color=color,
-        stroke_width=4,
-        fill_color=color,
-        fill_opacity=0.22,
+    shade = interpolate_color(ManimColor(color), ManimColor(BG), 0.28)
+    banner = Ellipse(width=1.55, height=1.32, fill_color=color, fill_opacity=0.94,
+                     stroke_color=color, stroke_width=2).shift(UP * 0.22)
+    wings = VGroup(*[
+        Ellipse(width=1.02, height=0.63, fill_color=shade, fill_opacity=1,
+                stroke_color=color, stroke_width=2).rotate(sign * 0.52)
+        .shift([sign * 0.34, -0.20, 0])
+        for sign in (-1, 1)
+    ])
+    keel = Ellipse(width=0.64, height=0.34, fill_color=color, fill_opacity=1,
+                   stroke_color=shade, stroke_width=2).shift(DOWN * 0.39)
+    return VGroup(banner, wings, keel).scale_to_fit_width(width).move_to(at)
+
+
+def plant(letter, at, height):
+    stem = ArcBetweenPoints([0, -2.0, 0], [0, 1.56, 0], angle=-0.30,
+                            color=GREEN, stroke_width=6)
+    leaves = VGroup()
+    for x, y, angle, width in [
+        (-0.72, -1.31, -0.46, 1.75), (0.82, -0.85, 0.47, 1.88),
+        (-0.79, -0.30, -0.53, 1.72), (0.76, 0.23, 0.53, 1.60),
+        (-0.63, 0.72, -0.53, 1.34),
+    ]:
+        leaf = Ellipse(width=width, height=width * 0.42, stroke_color=GREEN, stroke_width=2,
+                       fill_color=GREEN, fill_opacity=0.43).rotate(angle).move_to([x, y, 0])
+        vein = Line(LEFT * width * 0.36, RIGHT * width * 0.36,
+                    color=GREEN, stroke_width=1.7, stroke_opacity=0.8).rotate(angle).move_to(leaf)
+        leaves.add(VGroup(leaf, vein))
+    flower = bloom(letter, [0.08, 1.74, 0], 2.03)
+    picture = VGroup(VGroup(stem, leaves), flower).scale_to_fit_height(height).move_to(at)
+    return picture
+
+
+def hook_world():
+    parents = VGroup(plant("P", [-4.64, -0.04, 0], 6.05),
+                     plant("P", [4.64, -0.04, 0], 6.05))
+    child = plant("p", [0, -1.13, 0], 3.35)
+    return parents, child
+
+
+def halo(subject, color, width, height):
+    """Put a tint behind the part of the plant currently being discussed."""
+    return Ellipse(width=width, height=height, stroke_width=0, fill_color=color,
+                   fill_opacity=0.36).move_to(subject).set_z_index(-1)
+
+
+def light_tile(tile, opacity):
+    """Animate the fill without separating the letter from its block."""
+    target = tile.copy()
+    target[0].set_fill(opacity=opacity)
+    return Transform(tile, target)
+
+
+def allele(letter, at, box=(1.22, 1.10), size=46):
+    color = PURPLE if letter == "P" else CREAM
+    return boxed_label(letter, color=color, size=size, min_size=size, box=box,
+                       pad=0.13, fill_opacity=0.20).move_to(at)
+
+
+def pair_tiles(at, *, small=False):
+    w, h, size, spacing = (0.61, 0.62, 30, 0.39) if small else (1.22, 1.10, 46, 0.72)
+    return VGroup(allele("P", np.array(at) + LEFT * spacing, (w, h), size),
+                  allele("p", np.array(at) + RIGHT * spacing, (w, h), size))
+
+
+def parent_corners():
+    return VGroup(*[plant("P", at, 1.78) for at in PARENT_POSITIONS])
+
+
+def parent_pairs():
+    return VGroup(*[pair_tiles(np.array(at) + DOWN * 1.49, small=True)
+                    for at in PARENT_POSITIONS])
+
+
+def connector(*points, color=TEAL, width=5):
+    return VMobject(stroke_color=color, stroke_width=width).set_points_as_corners(points)
+
+
+def sex_cell(letter, at, radius=0.41, size=36):
+    ring = Circle(radius=radius, stroke_color=TEAL, stroke_width=3,
+                  fill_color=BG, fill_opacity=1).move_to(at)
+    text = T(letter, size, PURPLE if letter == "P" else CREAM, weight=BOLD).move_to(at)
+    return VGroup(ring, text)
+
+
+def carried_cells():
+    return (
+        VGroup(sex_cell("P", [-1.72, -1.38, 0], radius=0.56, size=42),
+               sex_cell("p", [-1.72, -2.77, 0], radius=0.56, size=42)),
+        VGroup(sex_cell("P", [1.72, -1.38, 0], radius=0.56, size=42),
+               sex_cell("p", [1.72, -2.77, 0], radius=0.56, size=42)),
     )
-    label = T(letter, 46 * scale, color, weight=BOLD).move_to(box)
-    return VGroup(box, label).move_to(center)
 
 
-def flower(kind="purple", center=ORIGIN, scale=1.0):
-    """A simple five-petal flower, deliberately botanical rather than molecular."""
-    color = PURPLE if kind == "purple" else CREAM
-    petals = VGroup()
-    for angle in np.linspace(0, TAU, 5, endpoint=False):
-        p = Ellipse(
-            width=0.54 * scale,
-            height=0.82 * scale,
-            stroke_color=color,
-            stroke_width=3,
-            fill_color=color,
-            fill_opacity=0.78,
-        )
-        p.rotate(angle).move_to(np.array(center) + 0.31 * scale * np.array([np.cos(angle), np.sin(angle), 0]))
-        petals.add(p)
-    middle = Dot(center, radius=0.12 * scale, color=GOLD)
-    return VGroup(petals, middle)
+def genotype(pair, at):
+    return T(pair, 43, CREAM, weight=BOLD, t2c={"P": PURPLE, "p": CREAM}).move_to(at)
 
 
-def pea_plant(kind="purple", center=ORIGIN, height=3.3, label=None):
-    """The carried plant picture used in every scene that shows a parent or offspring."""
-    c = np.array(center, dtype=float)
-    s = height / 3.3
-    stem = Line(c + DOWN * 1.15 * s, c + UP * 0.82 * s, color=GREEN, stroke_width=7)
-    branch_l = Line(c + DOWN * 0.25 * s, c + LEFT * 0.62 * s + UP * 0.15 * s, color=GREEN, stroke_width=5)
-    branch_r = Line(c + UP * 0.05 * s, c + RIGHT * 0.62 * s + UP * 0.42 * s, color=GREEN, stroke_width=5)
-    leaf_l = Ellipse(width=0.78 * s, height=0.38 * s, color=GREEN, stroke_width=3,
-                     fill_color=GREEN, fill_opacity=0.32).rotate(0.45).move_to(branch_l.get_end())
-    leaf_r = Ellipse(width=0.78 * s, height=0.38 * s, color=GREEN, stroke_width=3,
-                     fill_color=GREEN, fill_opacity=0.32).rotate(-0.45).move_to(branch_r.get_end())
-    bloom = flower(kind, c + UP * 1.22 * s, 0.92 * s)
-    soil = Arc(radius=0.72 * s, start_angle=0, angle=PI, color=GREY, stroke_width=4).move_to(c + DOWN * 1.15 * s)
-    g = VGroup(soil, stem, branch_l, branch_r, leaf_l, leaf_r, bloom)
-    g.bloom = bloom
-    if label:
-        g.add(T(label, 28, PURPLE if kind == "purple" else CREAM).next_to(soil, DOWN, buff=0.16))
-    return g
+def cross():
+    """The same grid, headers and results from setup through the final reading."""
+    left, right, bottom, top = -3.12, 3.92, -3.04, 1.98
+    mid_x, mid_y = (left + right) / 2, (bottom + top) / 2
+    cols = [(left + mid_x) / 2, (mid_x + right) / 2]
+    rows = [(top + mid_y) / 2, (bottom + mid_y) / 2]
+    centers = [[x, y, 0] for y in rows for x in cols]
+    field = VGroup(*[Rectangle(width=right - mid_x, height=top - mid_y, stroke_width=0,
+                              fill_color=TEAL, fill_opacity=0.31).move_to(at) for at in centers]).set_z_index(-2)
+    lines = VGroup(Rectangle(width=right - left, height=top - bottom, stroke_color=TEAL,
+                             stroke_width=3.5).move_to([mid_x, mid_y, 0]),
+                   Line([mid_x, bottom, 0], [mid_x, top, 0], color=TEAL, stroke_width=3.5),
+                   Line([left, mid_y, 0], [right, mid_y, 0], color=TEAL, stroke_width=3.5))
+    top_cells = VGroup(*[sex_cell(ltr, [x - 0.78, 2.60, 0]) for ltr, x in zip("Pp", cols)])
+    side_cells = VGroup(*[sex_cell(ltr, [-3.77, y + 0.86, 0]) for ltr, y in zip("Pp", rows)])
+    pairs, flowers = VGroup(), VGroup()
+    for pair, (x, y, _) in zip(("PP", "Pp", "Pp", "pp"), centers):
+        pairs.add(genotype(pair, [x + 0.36, y + 0.36, 0]))
+        flowers.add(bloom("P" if "P" in pair else "p", [x + 0.36, y - 0.50, 0], 1.16))
+    grid = VGroup(field, lines)
+    return grid, top_cells, side_cells, pairs, flowers
 
 
-def hook_world(with_child=True):
-    """Exact hook/title layout so the three plants never drift between scenes."""
-    left = pea_plant("purple", [-4.1, 0.15, 0], 4.6)
-    right = pea_plant("purple", [4.1, 0.15, 0], 4.6)
-    child = pea_plant("white", [0, -1.05, 0], 2.8)
-    world = VGroup(left, right)
-    if with_child:
-        world.add(child)
-    world.left_parent, world.right_parent, world.child = left, right, child
-    return world
+def meeting_paths(top_cell, side_cell, pair):
+    """Separate lanes for the top allele and the side allele."""
+    x, y, _ = pair.get_center()
+    top_x = top_cell.get_x()
+    side_y = side_cell.get_y()
+    return (
+        connector(top_cell.get_bottom() + DOWN * 0.08, [top_x, y + 0.17, 0],
+                  [x - 0.48, y + 0.17, 0]),
+        connector(side_cell.get_right() + RIGHT * 0.08, [x + 0.44, side_y, 0],
+                  [x + 0.44, y + 0.20, 0]),
+    )
 
 
-def sex_cell(letter, center=ORIGIN, radius=0.62):
-    color = PURPLE if letter == "P" else CREAM
-    cell = Circle(radius=radius, stroke_color=TEAL, stroke_width=4, fill_color=TEAL, fill_opacity=0.10)
-    tile = allele_tile(letter, scale=0.54).move_to(cell)
-    return VGroup(cell, tile).move_to(center)
+def prediction():
+    """All visible elements in the final spoken prediction and silent hold."""
+    grid, top, side, pairs, flowers = cross()
+    target = pairs[3]
+    wait_top = np.array([top[1].get_x(), 0.34, 0])
+    wait_side = np.array([-0.38, side[1].get_y(), 0])
+    tokens = VGroup(sex_cell("p", wait_top, radius=0.33, size=30),
+                    sex_cell("p", wait_side, radius=0.33, size=30))
+    question = question_card(QUESTION, y=3.43, size=34, max_w=11.8).shift(RIGHT * 0.50)
+    return parent_corners(), grid, top, side, pairs, flowers, target, tokens, question
 
 
-GRID_C = np.array([0.35, -0.30, 0.0])
-GRID_CELL = 2.05
+def waiting_paths(top, side, tokens, width=5):
+    return VGroup(
+        connector(top[1].get_bottom() + DOWN * 0.08, tokens[0].get_top() + UP * 0.08, width=width),
+        connector(side[1].get_right() + RIGHT * 0.08, tokens[1].get_left() + LEFT * 0.08, width=width),
+    )
 
 
-def punnett_grid(scale=1.0, center=GRID_C):
-    """The fixed two-by-two grid used from s05 through s10."""
-    c = np.array(center, dtype=float)
-    s = GRID_CELL * scale
-    field = Rectangle(width=2 * s, height=2 * s, stroke_width=0, fill_color=TEAL, fill_opacity=0.24).move_to(c)
-    outline = Rectangle(width=2 * s, height=2 * s, stroke_color=TEAL, stroke_width=5).move_to(c)
-    v = Line(c + UP * s, c + DOWN * s, color=TEAL, stroke_width=5)
-    h = Line(c + LEFT * s, c + RIGHT * s, color=TEAL, stroke_width=5)
-    g = VGroup(field, outline, v, h)
-    g.centers = [c + LEFT * s / 2 + UP * s / 2, c + RIGHT * s / 2 + UP * s / 2,
-                 c + LEFT * s / 2 + DOWN * s / 2, c + RIGHT * s / 2 + DOWN * s / 2]
-    g.top = [c + LEFT * s / 2 + UP * (s + 0.52 * scale), c + RIGHT * s / 2 + UP * (s + 0.52 * scale)]
-    g.side = [c + LEFT * (s + 0.52 * scale) + UP * s / 2, c + LEFT * (s + 0.52 * scale) + DOWN * s / 2]
-    return g
-
-
-def genotype_label(pair, center, size=42):
-    """Allele pair with character-level concept colors."""
-    t = T(pair, size, CREAM, weight=BOLD, t2c={"P": PURPLE, "p": CREAM})
-    return t.move_to(center)
-
-
-def filled_cross(include_flowers=False, subdued=False):
-    """Complete Pp × Pp square, rebuilt at the same coordinates in later scenes."""
-    grid = punnett_grid()
-    top = VGroup(sex_cell("P", grid.top[0], 0.44), sex_cell("p", grid.top[1], 0.44))
-    side = VGroup(sex_cell("P", grid.side[0], 0.44), sex_cell("p", grid.side[1], 0.44))
-    pairs = VGroup(*[genotype_label(x, c) for x, c in zip(("PP", "Pp", "Pp", "pp"), grid.centers)])
-    flowers = VGroup()
-    if include_flowers:
-        for i, c in enumerate(grid.centers):
-            f = flower("white" if i == 3 else "purple", c + DOWN * 0.52, 0.40)
-            pairs[i].shift(UP * 0.42)
-            flowers.add(f)
-    result = VGroup(grid, top, side, pairs, flowers)
-    result.grid, result.top_tokens, result.side_tokens = grid, top, side
-    result.pairs, result.flowers = pairs, flowers
-    if subdued:
-        result.set_opacity(0.32)
-    return result
-
-
-def predict_backdrop(empty_last=True):
-    grid = punnett_grid()
-    top = VGroup(sex_cell("P", grid.top[0], 0.44), sex_cell("p", grid.top[1], 0.44))
-    side = VGroup(sex_cell("P", grid.side[0], 0.44), sex_cell("p", grid.side[1], 0.44))
-    pairs = VGroup(*[genotype_label(x, c + UP * 0.34) for x, c in zip(("PP", "Pp", "Pp"), grid.centers[:3])])
-    blooms = VGroup(*[flower("purple", c + DOWN * 0.48, 0.40) for c in grid.centers[:3]])
-    target = grid.centers[3]
-    waiting_top = sex_cell("p", target + UP * 0.67, 0.30)
-    waiting_side = sex_cell("p", target + LEFT * 0.78, 0.30)
-    path_top = DashedLine(waiting_top.get_bottom(), target + UP * 0.24, color=TEAL, stroke_width=5, dash_length=0.15)
-    path_side = DashedLine(waiting_side.get_right(), target + LEFT * 0.24, color=TEAL, stroke_width=5, dash_length=0.15)
-    g = VGroup(grid, top, side, pairs, blooms, path_top, path_side, waiting_top, waiting_side)
-    g.grid, g.target, g.waiting_top, g.waiting_side = grid, target, waiting_top, waiting_side
-    g.paths = VGroup(path_top, path_side)
-    return g
+def predicted_hold(grid, tokens):
+    """The last movement of each allele stops just outside the empty cell."""
+    grid[0][3].set_fill(opacity=0.69)
+    tokens[0].shift(DOWN * 0.44)
+    tokens[1].shift(RIGHT * 0.34)
 
 
 class S00Hook(SpokenScene):
     def construct(self):
-        world = hook_world(with_child=False)
-        bob(world.left_parent, amp=0.12, speed=1.5)
-        bob(world.right_parent, amp=0.12, speed=1.35, seed=3)
-        self.play(FadeIn(world.left_parent, shift=UP * 0.2), FadeIn(world.right_parent, shift=UP * 0.2), run_time=0.7)
-
-        self.at("white flowered offspring")
-        q = T("?", 150, CREAM, weight=BOLD).set_opacity(0.20).move_to([0, 0.35, 0])
-        q.layout_ok = True  # deliberately behind the offspring; noted in film_author.json
-        child = world.child
-        bob(child, amp=0.12, speed=1.7, seed=5)
-        self.play(GrowFromCenter(q), FadeIn(child, shift=UP * 0.8), run_time=1.2)
+        parents, child = hook_world()
+        mark = T("?", 144, CREAM, weight=BOLD).move_to([0, 2.04, 0])
+        seedlings = VGroup(*[parent.copy().scale(0.56, about_point=parent.get_bottom())
+                             for parent in parents])
+        self.add(*seedlings)
+        self.at("How can two")
+        self.play(LaggedStart(*(ReplacementTransform(seed, parent) for seed, parent in zip(seedlings, parents)),
+                              lag_ratio=0.20),
+                  run_time=2.42)
+        self.at("a white")
+        self.play(GrowFromPoint(child[0], child.get_bottom()), run_time=0.70)
+        self.play(GrowFromCenter(child[1]), GrowFromCenter(mark), run_time=1.32)
 
         self.at("Picture two purple")
-        self.play(Indicate(VGroup(world.left_parent.bloom, world.right_parent.bloom), color=PURPLE,
-                           scale_factor=1.05), run_time=1.0)
-
+        purple_focus = VGroup(*[halo(p[1], PURPLE, 3.24, 2.68) for p in parents])
+        self.play(LaggedStart(*(FadeIn(glow) for glow in purple_focus), lag_ratio=0.46), run_time=2.16)
         self.at("one offspring")
-        self.play(Indicate(child.bloom, color=CREAM, scale_factor=1.12), run_time=0.9)
+        white_focus = halo(child[1], CREAM, 2.48, 2.12)
+        self.play(FadeOut(purple_focus), FadeIn(white_focus), run_time=1.49)
 
-        self.at("visible color")
-        puzzled = VGroup(*[T("?", 46, GOLD).next_to(p.bloom, UP, buff=0.18)
-                           for p in (world.left_parent, world.right_parent)])
-        self.play(FadeIn(puzzled, shift=DOWN * 0.15), run_time=0.8)
-
+        self.at("parent's visible color")
+        self.play(FadeOut(white_focus), FadeIn(purple_focus), run_time=1.03)
+        self.at("seems to explain")
+        self.play(FadeOut(purple_focus), run_time=0.78)
         self.at("answer is hidden")
-        self.play(FadeOut(puzzled), q.animate.set_opacity(0.38),
-                  Indicate(VGroup(world.left_parent, world.right_parent), color=CREAM, scale_factor=1.02), run_time=1.2)
+        carriers = VGroup(*[halo(p[0], GREEN, 3.66, 3.40) for p in parents])
+        self.play(LaggedStart(*(FadeIn(glow) for glow in carriers), lag_ratio=0.55), run_time=1.65)
+        self.play(FadeOut(carriers), run_time=1.30)
         self.finish()
 
 
@@ -188,362 +216,445 @@ class S01Title(TitleCard):
     TITLE = "Where Can White Flowers Hide?"
 
     def construct(self):
-        world = hook_world()
-        world.scale(0.72).shift(DOWN * 0.62)
-        world.set_opacity(0.30)
-        bob(world.left_parent, amp=0.025, speed=1.4)
-        bob(world.right_parent, amp=0.025, speed=1.3, seed=2)
-        title = fit_text(self.TITLE, max_w=11.5, size=52, color=TEXT, font=TITLE_FONT, min_size=38)
-        title.move_to([0, 1.95, 0])
-        lesson = fit_text(self.LESSON.upper(), max_w=11.3, size=22, color=TEAL, min_size=22)
-        lesson.next_to(title, UP, buff=0.28)
-        rule = Line(LEFT * 1.5, RIGHT * 1.5, color=GOLD, stroke_width=4).next_to(title, DOWN, buff=0.28)
-        self.add(world)
-        self.play(FadeIn(lesson), Write(title), GrowFromCenter(rule), run_time=0.8)
-        self.wait(0.7)
-        self.play(FadeOut(VGroup(world, lesson, title, rule)), run_time=0.5)
+        parents, child = hook_world()
+        title = T(self.TITLE, 48, TEXT, font=TITLE_FONT).move_to([0, 1.56, 0])
+        lesson = T(self.LESSON, 28, TEXT).move_to([0, 2.46, 0])
+        rule = Line(LEFT * 0.70, RIGHT * 0.70, color=GOLD, stroke_width=3).move_to([0, 0.95, 0])
+        self.add(parents, child)
+        bright_parents, bright_child = parents.copy(), child.copy()
+        self.play(parents.animate.fade(0.78), child.animate.fade(0.78), run_time=0.27)
+        self.play(FadeIn(VGroup(title, lesson)), GrowFromCenter(rule), run_time=0.42)
+        self.wait(0.80)
+        self.play(FadeOut(VGroup(title, lesson, rule)), Transform(parents, bright_parents),
+                  Transform(child, bright_child), run_time=0.40)
         self.finish()
+
+
+def focus_parent():
+    return plant("P", [-3.71, -0.04, 0], 5.86)
+
+
+def version_tiles():
+    return VGroup(allele("P", [0.55, -0.10, 0], (2.02, 2.09), 75),
+                  allele("p", [3.01, -0.10, 0], (2.02, 2.09), 75))
 
 
 class S02Alleles(SpokenScene):
     def construct(self):
-        parent = pea_plant("purple", [-3.55, -0.15, 0], 5.35)
-        bob(parent, amp=0.11, speed=1.4)
-        self.play(FadeIn(parent, scale=0.92), run_time=0.8)
+        parents, child = hook_world()
+        parent = focus_parent()
+        tiles = version_tiles()
+        self.add(parents, child)
+        self.at("Look inside")
+        self.play(Transform(parents[0], parent), FadeOut(VGroup(parents[1], child)), run_time=1.75)
+        self.remove(parents[0])
+        self.add(parent)
 
-        self.at("versions called alleles")
-        allele_word = T("alleles", 36, TEAL, weight=BOLD).move_to([3.25, 2.65, 0])
-        self.play(FadeIn(allele_word, shift=DOWN * 0.15), run_time=0.7)
+        self.at("flower -colored gene")
+        self.play(LaggedStart(FadeIn(tiles[0], shift=LEFT * 2.10), FadeIn(tiles[1], shift=LEFT * 1.57),
+                              lag_ratio=0.64),
+                  run_time=2.20)
+        self.at("called alleles")
+        label = T("alleles", 36, TEAL, weight=BOLD).move_to([1.72, 1.72, 0])
+        self.play(FadeIn(label), run_time=0.83)
 
-        self.at("purple allele and")
-        p = allele_tile("P", [2.30, 0.55, 0], 1.5)
-        little_p = allele_tile("p", [4.25, -0.35, 0], 1.5)
-        self.play(FadeIn(little_p, shift=LEFT * 0.25), FadeIn(p, shift=LEFT * 0.25), run_time=1.0)
+        self.at("a purple allele")
+        self.play(light_tile(tiles[0], 0.47), run_time=0.93)
+        self.at("a white allele")
+        self.play(light_tile(tiles[0], 0.20), light_tile(tiles[1], 0.43), run_time=1.14)
 
-        self.at("purple version is dominant")
-        dominant = T("dominant", 30, PURPLE, weight=BOLD).next_to(p, UP, buff=0.18)
-        self.play(FadeIn(dominant), Indicate(parent.bloom, color=PURPLE, scale_factor=1.08), run_time=0.9)
+        self.at("version is dominant")
+        dominant = place_label(T("dominant", 30, PURPLE), tiles[0], dirs=(DOWN,), buff=0.28)
+        self.play(FadeIn(dominant), light_tile(tiles[0], 0.47), light_tile(tiles[1], 0.20), run_time=0.83)
+        self.at("so purple shows")
+        purple_focus = halo(parent[1], PURPLE, 3.37, 2.82)
+        self.play(FadeIn(purple_focus), run_time=1.60)
 
-        self.at("white version is recessive")
-        recessive = T("recessive", 30, CREAM, weight=BOLD).next_to(little_p, DOWN, buff=0.18)
-        self.play(FadeIn(recessive), Indicate(little_p, color=CREAM, scale_factor=1.08), run_time=0.9)
+        self.at("version is recessive")
+        recessive = place_label(T("recessive", 30, CREAM), tiles[1], dirs=(DOWN,), buff=0.28)
+        self.play(FadeIn(recessive), FadeOut(purple_focus), light_tile(tiles[0], 0.20),
+                  light_tile(tiles[1], 0.43), run_time=1.48)
 
         self.at("hidden from view")
-        p.set_z_index(2)
-        self.play(p.animate.shift(RIGHT * 0.25), little_p.animate.shift(LEFT * 0.10), run_time=0.7)
-        still_here = T("still carried", 30, CREAM).move_to([4.15, -2.35, 0])
-        self.play(FadeIn(still_here), little_p.animate.set_opacity(1.0), run_time=0.7)
-
-        self.at("not damaged")
-        self.play(Indicate(little_p, color=CREAM, scale_factor=1.12), run_time=0.9)
+        carried = caption("still carried", size=32, color=CREAM, y=-2.43).shift(RIGHT * 3.91)
+        self.play(GrowFromCenter(carried), light_tile(tiles[1], 0.30), run_time=0.95)
+        self.at("not damaged or erased")
+        self.play(light_tile(tiles[1], 0.20), run_time=1.30)
         self.finish()
+
+
+def genotype_world():
+    plants = VGroup(plant("P", [-3.50, 0.45, 0], 4.56), plant("P", [3.50, 0.45, 0], 4.56))
+    known = pair_tiles([-3.50, -2.49, 0])
+    unknown = boxed_label("?", color=GOLD, size=42, box=(2.66, 1.10), fill_opacity=0.12)
+    unknown.move_to([3.50, -2.49, 0])
+    return plants, known, unknown
 
 
 class S03Genotype(SpokenScene):
     def construct(self):
-        p = allele_tile("P", [-3.95, 0.45, 0], 1.45)
-        little_p = allele_tile("p", [-2.35, 0.45, 0], 1.45)
-        self.play(FadeIn(p, shift=RIGHT * 0.2), FadeIn(little_p, shift=LEFT * 0.2), run_time=0.7)
-
+        plants, known, unknown = genotype_world()
+        parent, tiles = focus_parent(), version_tiles()
+        self.add(parent, tiles)
+        self.at("The allele pair")
+        self.play(Transform(parent, plants[0]), Transform(tiles, known), run_time=1.55)
+        self.remove(parent, tiles)
+        self.add(plants[0], known)
         self.at("is its genotype")
-        geno = T("genotype: Pp", 36, TEAL, weight=BOLD, t2c={"P": PURPLE, "p": CREAM})
-        geno.move_to([-3.15, 2.35, 0])
-        bracket = Brace(VGroup(p, little_p), DOWN, color=TEAL)
-        self.play(GrowFromCenter(bracket), FadeIn(geno, shift=DOWN * 0.15), run_time=0.8)
+        geno = T("genotype: Pp", 32, TEXT, weight=BOLD, t2c={"P": PURPLE}).move_to([-3.50, -3.38, 0])
+        self.play(FadeIn(geno), run_time=0.81)
 
-        self.at("is its phenotype")
-        plant = pea_plant("purple", [2.65, 0.25, 0], 4.5)
-        bob(plant, amp=0.11, speed=1.5)
-        phenotype = T("phenotype: purple", 34, PURPLE, weight=BOLD).move_to([2.65, 3.34, 0])
-        self.play(FadeIn(plant, scale=0.88), FadeIn(phenotype, shift=DOWN * 0.15), run_time=1.0)
+        self.at("flower color that shows")
+        purple_focus = halo(plants[0][1], PURPLE, 2.67, 2.22)
+        self.play(FadeIn(purple_focus), run_time=1.23)
+        self.at("its phenotype")
+        pheno = T("phenotype: purple", 32, PURPLE, weight=BOLD).move_to([-3.50, 3.12, 0])
+        self.play(FadeIn(pheno), run_time=0.83)
 
         self.at("one of each")
-        self.play(Indicate(VGroup(p, little_p), color=TEAL, scale_factor=1.06), run_time=0.8)
-
+        carried_focus = halo(known, TEAL, 3.72, 1.89)
+        self.play(FadeOut(purple_focus), FadeIn(carried_focus), run_time=1.46)
         self.at("phenotype is purple")
-        self.play(Indicate(plant.bloom, color=PURPLE, scale_factor=1.10), run_time=0.8)
+        self.play(FadeOut(carried_focus), FadeIn(purple_focus), run_time=1.44)
 
+        self.at("A purple plant")
+        self.play(FadeIn(plants[1], shift=RIGHT * 0.72), FadeOut(purple_focus), run_time=1.30)
+        self.at("hidden white allele")
+        self.play(light_tile(known[1], 0.43), run_time=1.04)
         self.at("appearance alone")
-        unknown = RoundedRectangle(corner_radius=0.16, width=2.2, height=1.0, color=GREY, stroke_width=3,
-                                   fill_color=BG, fill_opacity=0.92).move_to([2.65, -2.50, 0])
-        mark = T("PP or Pp?", 32, GOLD, weight=BOLD, t2c={"P": PURPLE, "p": CREAM}).move_to(unknown)
-        self.play(FadeIn(unknown), FadeIn(mark), run_time=0.8)
+        unknown_focus = halo(unknown, GOLD, 3.72, 1.89)
+        self.play(GrowFromCenter(unknown), FadeIn(unknown_focus), run_time=1.19)
+        possibilities = T("PP or Pp?", 32, GOLD).move_to([3.50, -3.38, 0])
+        self.play(FadeIn(possibilities), run_time=1.22)
 
         self.at("Carried information")
-        link = Arrow([-1.3, 0.35, 0], [0.25, 0.35, 0], color=TEAL, stroke_width=5, buff=0.12)
-        rule = caption("What is carried can differ from what shows.", color=GOLD, y=-3.35)
-        self.play(GrowArrow(link), FadeIn(rule, shift=UP * 0.12), run_time=1.0)
+        self.play(FadeOut(unknown_focus), FadeIn(carried_focus), run_time=1.00)
+        self.at("the visible trait")
+        self.play(FadeOut(carried_focus), FadeIn(purple_focus), light_tile(known[1], 0.20), run_time=1.11)
+        self.play(FadeOut(purple_focus), run_time=0.55)
         self.finish()
 
 
 class S04SexCells(SpokenScene):
     def construct(self):
-        left = pea_plant("purple", [-4.4, 1.25, 0], 2.75)
-        right = pea_plant("purple", [4.4, 1.25, 0], 2.75)
-        left_pair = VGroup(allele_tile("P", [-4.75, -0.53, 0], 0.72), allele_tile("p", [-4.05, -0.53, 0], 0.72))
-        right_pair = VGroup(allele_tile("P", [4.05, -0.52, 0], 0.72), allele_tile("p", [4.75, -0.52, 0], 0.72))
-        bob(left, amp=0.09, speed=1.4)
-        bob(right, amp=0.09, speed=1.3, seed=2)
-        self.add(left, right, left_pair, right_pair)
+        parents, known, unknown = genotype_world()
+        corners, pairs = parent_corners(), parent_pairs()
+        endings = carried_cells()
+        self.add(parents, known, unknown)
+        self.at("Before offspring form")
+        large_parents = VGroup(*[plant("P", [x, 1.60, 0], 3.19) for x, _, _ in PARENT_POSITIONS])
+        for pair in pairs:
+            pair.shift(DOWN * 0.99)
+        self.play(ReplacementTransform(parents, large_parents), ReplacementTransform(known, pairs[0]),
+                  FadeOut(unknown), run_time=1.12)
+        self.play(FadeIn(pairs[1]), run_time=0.56)
 
         self.at("pair separates")
-        left_cells = VGroup(sex_cell("P", [-3.4, -1.35, 0], 0.55), sex_cell("p", [-3.4, -2.7, 0], 0.55))
-        self.play(TransformFromCopy(left_pair[0], left_cells[0]), TransformFromCopy(left_pair[1], left_cells[1]), run_time=1.0)
+        left = endings[0].copy().set_x(PARENT_POSITIONS[0][0])
+        self.play(LaggedStart(*(FadeIn(cell) for cell in left), lag_ratio=0.52), run_time=1.55)
+        self.at("sex cell carries")
+        one = boxed_label("one allele per sex cell", TEAL, size=37, pad=0.26, fill_opacity=0.25)
+        one.move_to([0, 1.19, 0])
+        self.play(FadeIn(one), run_time=0.84)
+        self.at("from the parent")
+        from_parent = halo(pairs[0], TEAL, 2.47, 1.18)
+        self.play(FadeIn(from_parent), run_time=1.20)
 
-        self.at("Each sex cell")
-        one_each = T("one allele per sex cell", 30, TEAL, weight=BOLD).move_to([-3.95, -3.56, 0])
-        self.play(FadeIn(one_each, shift=UP * 0.12), run_time=0.7)
-
-        self.at("purple block enter")
-        paths_left = VGroup(
-            Arrow([-3.4, -1.35, 0], [-0.75, -1.45, 0], color=TEAL, stroke_width=5, buff=0.67),
-            Arrow([-3.4, -2.7, 0], [-0.75, -2.85, 0], color=TEAL, stroke_width=5, buff=0.67),
-        )
-        self.play(GrowArrow(paths_left[0]), left_cells[0].animate.move_to([-0.75, -1.45, 0]), run_time=1.0)
-
-        self.at("white block enter")
-        self.play(GrowArrow(paths_left[1]), left_cells[1].animate.move_to([-0.75, -2.85, 0]), run_time=1.0)
+        rails = VGroup()
+        for phrase, idx in (("purple block enter", 0), ("white block enter", 1)):
+            self.at(phrase)
+            start, end = left[idx].get_center(), endings[0][idx].get_center()
+            rail = transport_rail(start, end)
+            rails.add(rail)
+            self.play(GrowFromPoint(rail, start), left[idx].animate.move_to(end), run_time=1.72)
 
         self.at("other parent does")
-        right_cells = VGroup(sex_cell("P", [3.85, -1.60, 0], 0.55), sex_cell("p", [3.85, -2.85, 0], 0.55))
-        paths_right = VGroup(
-            Arrow([3.2, -1.60, 0], [0.05, -1.60, 0], color=TEAL, stroke_width=5, buff=0.12),
-            Arrow([3.2, -2.85, 0], [0.05, -2.85, 0], color=TEAL, stroke_width=5, buff=0.12),
-        )
-        self.play(TransformFromCopy(right_pair[0], right_cells[0]), TransformFromCopy(right_pair[1], right_cells[1]),
-                  GrowArrow(paths_right[0]), GrowArrow(paths_right[1]), run_time=1.2)
-        bob(right_cells[0], amp=0.09, speed=1.8)
-        bob(right_cells[1], amp=0.09, speed=1.6, seed=4)
-
-        self.at("hidden version onward")
-        self.play(Indicate(VGroup(left_cells[1], right_cells[1]), color=CREAM, scale_factor=1.10), run_time=1.0)
+        right = endings[1].copy().set_x(PARENT_POSITIONS[1][0])
+        self.play(FadeOut(from_parent), LaggedStart(*(FadeIn(cell) for cell in right),
+                                                    lag_ratio=0.52), run_time=1.25)
+        start, end = right[0].get_center(), endings[1][0].get_center()
+        rail = transport_rail(start, end)
+        rails.add(rail)
+        self.play(GrowFromPoint(rail, start), right[0].animate.move_to(end), run_time=1.35)
+        self.at("can pass the hidden")
+        start, end = right[1].get_center(), endings[1][1].get_center()
+        rail = transport_rail(start, end)
+        rails.add(rail)
+        self.play(GrowFromPoint(rail, start), right[1].animate.move_to(end), run_time=1.29)
+        self.at("version onward")
+        self.play(FadeOut(rails), FadeOut(one), ReplacementTransform(large_parents, corners),
+                  *(pair.animate.shift(UP * 0.99) for pair in pairs), run_time=1.23)
         self.finish()
+
+
+def transport_rail(start, end):
+    width = abs(start[0] - end[0])
+    return RoundedRectangle(width=width, height=0.43, corner_radius=0.20, stroke_width=0,
+                            fill_color=TEAL, fill_opacity=0.53).move_to((start + end) / 2).set_z_index(-1)
 
 
 class S05Square(SpokenScene):
     def construct(self):
-        grid = punnett_grid()
-        title = T("Punnett square", 38, TEAL, weight=BOLD).move_to([0.35, 3.28, 0])
-        self.play(Create(grid), FadeIn(title, shift=DOWN * 0.12), run_time=1.2)
-        pulse(grid, base=5, amp=0.8, speed=2.2)
+        corners, old_pairs = parent_corners(), parent_pairs()
+        left_cells, right_cells = carried_cells()
+        grid, top, side, pairs, _ = cross()
+        self.add(corners, old_pairs, *left_cells, *right_cells)
+        # The ascending rings fit in the aisle between the grid and the right parent.
+        aisle_x = 4.28
+        ascending_cells = VGroup(*[sex_cell(letter, [aisle_x, cell.get_y(), 0], radius=0.28, size=28)
+                                   for letter, cell in zip("Pp", right_cells)])
+        self.at("Punnett square")
+        self.play(FadeOut(old_pairs), *(cell.animate.shift(LEFT * 3.10) for cell in left_cells),
+                  *(ReplacementTransform(cell, staged) for cell, staged in zip(right_cells, ascending_cells)),
+                  run_time=0.80)
+        self.play(FadeIn(grid[0]), Create(grid[1]), run_time=1.78)
+        heading = T("Punnett square", 36, TEAL, weight=BOLD).move_to([0, 3.40, 0])
+        self.play(FadeIn(heading), run_time=0.57)
 
-        self.at("settle across the top")
-        top = VGroup(sex_cell("P", grid.top[0], 0.44), sex_cell("p", grid.top[1], 0.44))
-        top_lab = T("parent 1", 28, GREY).move_to([3.85, 2.78, 0])
-        self.play(FadeIn(top, shift=DOWN * 0.35), FadeIn(top_lab), run_time=0.9)
-        bob(top[0], amp=0.10, speed=1.5)
-        bob(top[1], amp=0.10, speed=1.35, seed=2)
-
-        self.at("settle down the side")
-        side = VGroup(sex_cell("P", grid.side[0], 0.44), sex_cell("p", grid.side[1], 0.44))
-        side_lab = T("parent 2", 28, GREY).move_to([-3.25, -0.30, 0]).rotate(PI / 2)
-        self.play(FadeIn(side, shift=RIGHT * 0.35), FadeIn(side_lab), run_time=0.9)
-        bob(side[0], amp=0.10, speed=1.4, seed=3)
-        bob(side[1], amp=0.10, speed=1.3, seed=5)
-
+        self.at("One parent's sex")
+        for cell, target in zip(ascending_cells, top):
+            way = connector(cell.get_center(), [aisle_x, target.get_y(), 0], target.get_center())
+            self.play(MoveAlongPath(cell, way), run_time=0.90)
+        self.at("the top")
+        self.play(*(ReplacementTransform(cell, target) for cell, target in zip(ascending_cells, top)),
+                  grid[0][0].animate.set_fill(opacity=0.46), grid[0][1].animate.set_fill(opacity=0.46),
+                  run_time=1.17)
+        self.at("others settle")
+        self.play(LaggedStart(*(ReplacementTransform(cell, target) for cell, target in zip(left_cells, side)),
+                              lag_ratio=0.49), grid[0][1].animate.set_fill(opacity=0.31),
+                  grid[0][2].animate.set_fill(opacity=0.46), run_time=1.92)
         self.at("Follow a teal path")
-        target = grid.centers[0]
-        path_top = Arrow(top[0].get_bottom(), target + UP * 0.34, color=TEAL, stroke_width=6, buff=0.12)
-        path_side = Arrow(side[0].get_right(), target + LEFT * 0.34, color=TEAL, stroke_width=6, buff=0.12)
-        self.play(GrowArrow(path_top), GrowArrow(path_side), run_time=1.1)
-
+        paths = meeting_paths(top[0], side[0], pairs[0])
+        self.play(Create(paths[0]), grid[0][2].animate.set_fill(opacity=0.31), run_time=1.44)
+        self.play(Create(paths[1]), grid[0][0].animate.set_fill(opacity=0.45), run_time=1.55)
         self.at("two arriving alleles")
-        a = allele_tile("P", target + LEFT * 0.30, 0.52)
-        b = allele_tile("P", target + RIGHT * 0.30, 0.52)
-        self.play(TransformFromCopy(top[0][1], a), TransformFromCopy(side[0][1], b), run_time=0.9)
-
+        pair = pairs[0]
+        arriving = VGroup(genotype("P", paths[0].get_end() + DOWN * 0.24),
+                          genotype("P", paths[1].get_end() + DOWN * 0.27))
+        travelers = VGroup(*[Dot(path.get_start(), radius=0.095, color=PURPLE) for path in paths])
+        self.add(*travelers)
+        self.play(*(MoveAlongPath(dot, path) for dot, path in zip(travelers, paths)),
+                  run_time=0.67, rate_func=linear)
+        self.play(FadeOut(VGroup(*paths, *travelers)), run_time=0.21)
+        self.play(LaggedStart(*(FadeIn(letter, shift=DOWN * 0.13) for letter in arriving),
+                              lag_ratio=0.52), run_time=0.62)
         self.at("one possible genotype")
-        pair = genotype_label("PP", target, 46)
-        self.play(FadeOut(VGroup(a, b)), FadeIn(pair, scale=0.82), run_time=0.7)
+        self.play(swap(arriving, pair, run_time=1.16), grid[0][0].animate.set_fill(opacity=0.25))
 
-        self.at("contributions stay separate")
-        parent_marks = VGroup(T("top", 28, TEAL).next_to(top, RIGHT, buff=0.22),
-                              T("side", 28, TEAL).next_to(side, DOWN, buff=0.22))
-        self.play(FadeIn(parent_marks), Indicate(VGroup(path_top, path_side), color=TEAL, scale_factor=1.02), run_time=1.0)
+        self.at("parents' contributions")
+        self.play(grid[0][2].animate.set_fill(opacity=0.45), run_time=1.41)
+        self.play(grid[0][2].animate.set_fill(opacity=0.31), grid[0][1].animate.set_fill(opacity=0.45),
+                  FadeOut(heading), run_time=1.26)
+        self.play(grid[0][0].animate.set_fill(opacity=0.31), grid[0][1].animate.set_fill(opacity=0.31),
+                  run_time=0.88)
         self.finish()
 
 
 class S06Predict(SpokenScene):
-    QUESTION = "What genotype and flower color appear in the last box?"
-
     def construct(self):
-        world = predict_backdrop()
-        for i, f in enumerate(world[4]):
-            bob(f, amp=0.09, speed=1.35 + 0.1 * i, seed=i)
-        self.add(world.grid, world[1], world[2])
-
+        corners, grid, top, side, pairs, flowers, _, tokens, question = prediction()
+        paths = waiting_paths(top, side, tokens)
+        self.add(corners, grid, top, side, pairs[0])
         self.at("Three boxes now")
-        self.play(FadeIn(VGroup(world[3], world[4]), lag_ratio=0.18), run_time=1.0)
+        for i in range(3):
+            new_pair = FadeIn(pairs[i]) if i else Wait(0.22)
+            self.play(Succession(new_pair, GrowFromCenter(flowers[i])), run_time=0.96)
 
         self.at("last box receives")
-        self.play(FadeIn(VGroup(world.paths, world.waiting_top, world.waiting_side)), run_time=0.9)
-        pulse(world.paths, base=5, amp=2, speed=3)
+        self.play(Create(paths[0]), grid[0][3].animate.set_fill(opacity=0.44), run_time=1.00)
+        self.play(Create(paths[1]), run_time=1.00)
+        self.at("from each parent")
+        self.play(FadeIn(tokens), run_time=1.05)
 
         self.at("What genotype")
-        q = question_card(self.QUESTION, y=-3.22, size=30, max_w=10.4)
-        self.play(FadeIn(q.question, shift=UP * 0.12), run_time=0.8)
-
-        self.at("Keep your answer")
-        self.play(world.waiting_top.animate.shift(DOWN * 0.12), world.waiting_side.animate.shift(RIGHT * 0.12), run_time=1.0)
+        self.play(FadeIn(question), grid[0][3].animate.set_fill(opacity=0.31), run_time=1.35)
+        self.at("should appear there")
+        self.play(grid[0][3].animate.set_fill(opacity=0.46), run_time=1.13)
+        self.at("while the paths move")
+        final_grid, final_tokens = grid.copy(), tokens.copy()
+        predicted_hold(final_grid, final_tokens)
+        end_paths = waiting_paths(top, side, final_tokens, width=9)
+        self.play(Transform(tokens, final_tokens, run_time=2.30, rate_func=linear),
+                  Transform(paths, end_paths, run_time=2.30, rate_func=linear),
+                  Succession(Wait(1.78), Transform(grid[0][3], final_grid[0][3],
+                                                   run_time=0.52, rate_func=linear)))
         self.finish()
 
 
-class S07Pause(NarratedScene):
+class S07Pause(Scene):
     def construct(self):
-        world = predict_backdrop()
-        q = question_card(S06Predict.QUESTION, y=-3.22, size=30, max_w=10.4)
-        world.waiting_top.shift(DOWN * 0.12)
-        world.waiting_side.shift(RIGHT * 0.12)
-        for path in world.paths:
-            path.layout_ok = True  # tokens deliberately travel along these paths
-        self.add(world, q)
-        self.play(world.waiting_top.animate.shift(DOWN * 0.28 + RIGHT * 0.14),
-                  world.waiting_side.animate.shift(RIGHT * 0.10), run_time=4.45, rate_func=linear)
-        self.finish()
+        self.camera.background_color = BG
+        corners, grid, top, side, pairs, flowers, _, tokens, question = prediction()
+        predicted_hold(grid, tokens)
+        paths = waiting_paths(top, side, tokens, width=9)
+        self.add(corners, grid, top, side, pairs[:3], flowers[:3], paths, tokens, question)
+        self.wait(4.5)
 
 
 class S08Reveal(SpokenScene):
     def construct(self):
-        world = predict_backdrop()
-        world.waiting_top.shift(DOWN * 0.40 + RIGHT * 0.14)
-        world.waiting_side.shift(RIGHT * 0.22)
-        for path in world.paths:
-            path.layout_ok = True  # dashed paths intentionally end at the moving p tokens
-        self.add(world)
+        corners, grid, top, side, pairs, flowers, target, tokens, question = prediction()
+        predicted_hold(grid, tokens)
+        paths = waiting_paths(top, side, tokens, width=9)
+        prior = VGroup(pairs[:3], flowers[:3])
+        self.add(corners, grid, top, side, prior, paths, tokens, question)
+        self.at("Both white alleles")
+        self.play(FadeOut(question), FadeOut(paths), prior.animate.fade(0.41),
+                  grid[0][3].animate.set_fill(CREAM, opacity=0.20),
+                  tokens[0].animate.move_to(target.get_center() + LEFT * 0.53),
+                  tokens[1].animate.move_to(target.get_center() + RIGHT * 0.53),
+                  run_time=1.43, rate_func=rush_from)
+        self.play(swap(tokens, target, run_time=0.92))
 
-        self.at("Both white alleles meet")
-        target = world.target
-        self.play(world.waiting_top.animate.move_to(target + LEFT * 0.30),
-                  world.waiting_side.animate.move_to(target + RIGHT * 0.30), run_time=1.1)
+        self.at("two recessive alleles")
+        self.play(grid[0][3].animate.set_fill(CREAM, opacity=0.34), run_time=1.43)
+        self.at("the white phenotype")
+        self.play(GrowFromCenter(flowers[3]), run_time=1.55)
 
-        self.at("genotype has two")
-        pp = genotype_label("pp", target + UP * 0.40, 46)
-        target_glow = Square(side_length=1.92, stroke_color=CREAM, stroke_width=4,
-                             fill_color=CREAM, fill_opacity=0.12).move_to(target)
-        self.play(FadeOut(VGroup(world.waiting_top, world.waiting_side)), FadeIn(target_glow),
-                  FadeIn(pp, scale=0.85), run_time=1.0)
-
-        self.at("white phenotype appears")
-        white = flower("white", target + DOWN * 0.48, 0.48)
-        bob(white, amp=0.10, speed=1.8)
-        self.play(GrowFromCenter(white), run_time=1.0)
-
-        parents = VGroup(pea_plant("purple", [-5.25, 2.3, 0], 1.55), pea_plant("purple", [5.25, 2.3, 0], 1.55))
-        parents[0].shift(LEFT * 1.6).set_opacity(0)
-        parents[1].shift(RIGHT * 1.6).set_opacity(0)
-        self.add(parents)
-        self.play(parents[0].animate.shift(RIGHT * 1.6).set_opacity(1),
-                  parents[1].animate.shift(LEFT * 1.6).set_opacity(1), run_time=1.45)
-
-        self.at("never showed")
-        self.play(Indicate(parents, color=PURPLE, scale_factor=1.06), run_time=1.0)
-        bob(parents[0], amp=0.11, speed=1.45)
-        bob(parents[1], amp=0.11, speed=1.30, seed=4)
-
-        self.at("parent's flowers")
-        left_p = allele_tile("p", [-5.25, 0.95, 0], 0.56)
-        right_p = allele_tile("p", [5.25, 0.95, 0], 0.56)
-        self.play(FadeIn(left_p, shift=DOWN * 0.15), FadeIn(right_p, shift=DOWN * 0.15), run_time=0.7)
+        self.at("white color never showed")
+        parent_focus = VGroup(*[halo(parent, PURPLE, 2.18, 2.29) for parent in corners])
+        self.play(LaggedStart(*(FadeIn(glow) for glow in parent_focus), lag_ratio=0.55),
+                  grid[0][3].animate.set_fill(CREAM, opacity=0.20), run_time=2.35)
 
         self.at("It was carried")
-        trail = VGroup(
-            DashedLine(left_p.get_right(), world[2][1].get_left(), color=CREAM, stroke_width=7, dash_length=0.13),
-            DashedLine(right_p.get_bottom(), world[1][1].get_top(), color=CREAM, stroke_width=7, dash_length=0.13),
-        )
-        self.play(Create(trail), run_time=0.65)
-        pulse(trail, base=7, amp=1.5, speed=2.5)
-        carriers = VGroup(Dot(left_p.get_right(), radius=0.15, color=CREAM),
-                          Dot(right_p.get_bottom(), radius=0.15, color=CREAM))
-        carrier_paths = VGroup(Line(left_p.get_right(), world[2][1].get_left()),
-                               Line(right_p.get_bottom(), world[1][1].get_top()))
-        self.add(carriers)
-        self.play(MoveAlongPath(carriers[0], carrier_paths[0]), MoveAlongPath(carriers[1], carrier_paths[1]),
-                  run_time=1.6, rate_func=linear)
+        hidden = VGroup(*[allele("p", np.array(at) + DOWN * 1.49, (0.61, 0.62), 30)
+                          for at in PARENT_POSITIONS])
+        self.play(FadeOut(parent_focus), FadeIn(hidden), run_time=0.63)
+        x, y, _ = target.get_center()
+        lane_x = top[1].get_x()
+        lane_y = side[1].get_y()
+        from_child_top = connector([x - 0.48, y + 0.05, 0], [lane_x, y + 0.05, 0],
+                                   top[1].get_bottom() + DOWN * 0.08, color=CREAM, width=4.2)
+        from_child_side = connector([x + 0.44, y + 0.24, 0], [x + 0.44, lane_y, 0],
+                                    side[1].get_right() + RIGHT * 0.08, color=CREAM, width=4.2)
+        to_right = connector(top[1].get_right() + RIGHT * 0.08, [4.26, 2.60, 0],
+                             [4.26, hidden[1].get_y(), 0], hidden[1].get_left() + LEFT * 0.08,
+                             color=CREAM, width=4.2)
+        to_left = connector(side[1].get_left() + LEFT * 0.08, [-4.46, lane_y, 0],
+                            [-4.46, hidden[0].get_y(), 0], hidden[0].get_right() + RIGHT * 0.08,
+                            color=CREAM, width=4.2)
+        trail = VGroup(from_child_top, from_child_side, to_right, to_left)
+        self.play(Create(from_child_top), Create(from_child_side), run_time=0.70)
+        self.play(Create(to_right), Create(to_left), run_time=0.55)
 
-        self.at("joined in this offspring")
-        self.play(Indicate(VGroup(pp, white), color=CREAM, scale_factor=1.10), run_time=1.0)
+        self.at("this offspring", lead=-0.35)
+        self.play(FadeOut(trail), FadeOut(hidden), grid[0][3].animate.set_fill(TEAL, opacity=0.31),
+                  run_time=0.75)
         self.finish()
+
+
+def odds_brackets():
+    # A single L-shaped bracket encloses the three purple outcomes.
+    purple = connector([-2.97, 1.81, 0], [3.76, 1.81, 0], [3.76, -0.36, 0],
+                       [0.23, -0.36, 0], [0.23, -2.88, 0], [-2.97, -2.88, 0],
+                       [-2.97, 1.81, 0], color=GOLD, width=3)
+    white = Rectangle(width=3.21, height=2.17, color=GOLD, stroke_width=3).move_to([2.16, -1.78, 0])
+    return purple, white
+
+
+def calendar():
+    frame = RoundedRectangle(width=1.96, height=1.62, corner_radius=0.17,
+                             stroke_color=GREY, stroke_width=4).move_to([5.33, -1.35, 0])
+    divider = Line([4.37, -1.02, 0], [6.29, -1.02, 0], color=GREY, stroke_width=3)
+    dates = VGroup(*[Dot([x, y, 0], radius=0.064, color=GREY)
+                     for x in (4.83, 5.33, 5.83) for y in (-1.37, -1.73)])
+    rings = VGroup(*[Line([x, -0.68, 0], [x, -0.38, 0], color=GREY, stroke_width=5)
+                     for x in (4.79, 5.87)])
+    return VGroup(frame, divider, dates, rings)
 
 
 class S09Read(SpokenScene):
     def construct(self):
-        cross = filled_cross(include_flowers=True)
-        self.add(cross)
-        for f in cross.flowers:
-            bob(f, amp=0.10, speed=1.5 + 0.08 * len(f.submobjects), seed=len(f.submobjects))
+        corners = parent_corners()
+        grid, top, side, pairs, flowers = cross()
+        restored = VGroup(pairs[:3], flowers[:3])
+        prior = restored.copy().fade(0.41)
+        self.add(corners, grid, top, side, prior, pairs[3], flowers[3])
+        self.at("Now read")
+        self.play(ReplacementTransform(prior, restored), run_time=1.38)
 
         self.at("allele pairs predict")
-        scan = Square(side_length=1.72, color=GOLD, stroke_width=5, fill_color=GOLD, fill_opacity=0.08)
-        scan.move_to(cross.grid.centers[0])
-        self.play(FadeIn(scan), run_time=0.25)
-        self.play(Succession(*[scan.animate.move_to(c) for c in cross.grid.centers[1:]]), run_time=1.7)
-
+        field = grid[0]
+        self.play(field[0].animate.set_fill(opacity=0.45), run_time=0.62)
+        for previous, current in zip(field, field[1:]):
+            self.play(previous.animate.set_fill(opacity=0.31),
+                      current.animate.set_fill(opacity=0.45), run_time=0.63)
         self.at("flowers translate")
-        self.play(Succession(*[scan.animate.move_to(c) for c in cross.grid.centers]), run_time=1.8)
+        self.play(field[3].animate.set_fill(opacity=0.31), run_time=0.43)
+        self.play(LaggedStart(*(Indicate(f, color=PURPLE if i < 3 else CREAM, scale_factor=1.19)
+                                for i, f in enumerate(flowers)), lag_ratio=0.62), run_time=2.65)
 
-        self.at("Most boxes show purple")
-        purple_brace = Brace(cross.grid, LEFT, color=GOLD)
-        purple_lab = T("3/4 purple", 30, PURPLE, weight=BOLD).next_to(purple_brace, LEFT, buff=0.16)
-        self.play(GrowFromCenter(purple_brace), FadeIn(purple_lab), run_time=0.8)
+        purple, white = odds_brackets()
+        purple_odds = T("3/4 purple", 33, PURPLE, weight=BOLD).move_to([-5.35, -1.65, 0])
+        white_odds = T("1/4 white", 33, CREAM, weight=BOLD).move_to([5.31, -1.66, 0])
+        self.at("Most boxes")
+        self.play(Create(purple), FadeIn(purple_odds),
+                  *(cell.animate.set_fill(PURPLE, opacity=0.30) for cell in field[:3]), run_time=1.41)
+        self.at("while one shows white")
+        self.play(Create(white), FadeIn(white_odds),
+                  field[3].animate.set_fill(CREAM, opacity=0.27), run_time=1.36)
 
-        self.at("one shows white")
-        white_box = SurroundingRectangle(cross.flowers[3], color=GOLD, buff=0.18, stroke_width=4)
-        white_lab = T("1/4 white", 30, CREAM, weight=BOLD).move_to([4.85, -1.45, 0])
-        self.play(Create(white_box), FadeIn(white_lab), run_time=0.8)
-
+        self.at("Each box describes")
+        chance = caption("chance for each offspring", size=33, color=GOLD, y=-3.52).shift(RIGHT * 1.3)
+        self.play(FadeIn(chance), run_time=1.12)
         self.at("possible outcome")
-        chance = caption("chance for each offspring", color=GOLD)
-        self.play(FadeOut(scan), FadeIn(chance, shift=UP * 0.12), run_time=0.8)
-
+        self.play(FadeOut(VGroup(purple, white, purple_odds, white_odds)),
+                  *(cell.animate.set_fill(TEAL, opacity=0.31) for cell in field), run_time=1.34)
         self.at("does not schedule")
-        calendar = RoundedRectangle(corner_radius=0.14, width=1.35, height=1.25, color=GREY, stroke_width=4).move_to([5.05, 1.15, 0])
-        rings = VGroup(*[Line([x, 1.92, 0], [x, 1.62, 0], color=GREY, stroke_width=5) for x in (4.7, 5.4)])
-        slash = Line([4.45, 0.52, 0], [5.65, 1.78, 0], color=RED, stroke_width=7)
-        no_schedule = T("not a schedule", 28, RED, weight=BOLD).move_to([5.05, 0.18, 0])
-        self.play(Create(calendar), Create(rings), Create(slash), FadeIn(no_schedule), run_time=1.0)
+        cal = calendar()
+        crossout = VGroup(Line([4.47, -2.11, 0], [6.18, -0.54, 0], color=GOLD, stroke_width=6),
+                          Line([4.47, -0.54, 0], [6.18, -2.11, 0], color=GOLD, stroke_width=6))
+        VGroup(cal, crossout).shift(RIGHT * 0.15)
+        self.play(FadeIn(cal), run_time=0.40)
+        self.play(Create(crossout), run_time=0.45)
+        self.play(FadeIn(T("not a schedule", 28, TEXT).move_to([5.48, -2.57, 0])), run_time=0.50)
         self.finish()
 
 
 class S10Scope(SpokenScene):
     def construct(self):
-        cross = filled_cross(include_flowers=True)
-        cross.scale(0.72).move_to([-1.45, 0.35, 0])
-        for token in (*cross.top_tokens, *cross.side_tokens):
-            token[1][1].scale(1.30)
-        bob(cross, amp=0.08, speed=1.25)
-        boundary = RoundedRectangle(corner_radius=0.20, width=6.4, height=5.55, color=TEAL, stroke_width=4,
-                                    fill_color=TEAL, fill_opacity=0.22).move_to([-1.45, 0.35, 0])
-        boundary_label = T("one-gene model", 32, TEAL, weight=BOLD).move_to([-1.45, 3.38, 0])
-        self.play(FadeIn(cross), Create(boundary), FadeIn(boundary_label), run_time=1.0)
-
+        grid, top, side, pairs, flowers = cross()
+        corners = parent_corners()
+        board = VGroup(grid, top, side, pairs, flowers)
+        self.add(board, corners)
+        self.at("model has a boundary")
+        self.play(board.animate.scale(0.83).move_to([-2.18, 0.31, 0]),
+                  FadeOut(corners), run_time=1.56)
+        frame = SurroundingRectangle(board, color=TEAL, buff=0.22, stroke_width=2.1, corner_radius=0.16)
+        self.play(Create(frame), run_time=0.80)
         self.at("one gene")
-        one_gene = chip("one gene", TEAL, 28).move_to([4.35, 2.15, 0])
-        self.play(FadeIn(one_gene, shift=LEFT * 0.2), run_time=0.7)
+        heading = T("one-gene model", 34, TEAL, weight=BOLD).move_to([-2.16, 3.33, 0])
+        self.play(FadeIn(heading), run_time=0.74)
 
         self.at("two alleles")
-        alleles = chip("two alleles, one dominant", PURPLE, 26).move_to([4.35, 0.95, 0])
-        self.play(FadeIn(alleles, shift=LEFT * 0.2), run_time=0.7)
-
+        scope = T("two alleles,\none dominant", 31, TEXT, line_spacing=0.72).move_to([3.70, 1.75, 0])
+        self.play(FadeIn(scope), run_time=1.11)
         self.at("known parent genotypes")
-        known = chip("known parent genotypes", GREY, 26).move_to([4.35, -0.25, 0])
-        self.play(FadeIn(known, shift=LEFT * 0.2), run_time=0.7)
+        known = T("known parent genotypes", 30, TEXT).move_to([4.13, 0.72, 0])
+        pp_cross = genotype("Pp × Pp", [3.70, -0.05, 0])
+        self.play(FadeIn(known), run_time=0.82)
+        self.play(GrowFromCenter(pp_cross), run_time=0.98)
 
-        self.at("links what parents")
-        bridge = Arrow([2.0, -1.0, 0], [3.2, -1.25, 0], color=GOLD, stroke_width=5, buff=0.10)
-        chance = T("chance for each offspring", 28, GOLD).move_to([4.35, -1.55, 0])
-        self.play(GrowArrow(bridge), FadeIn(chance), run_time=0.9)
+        self.at("what parents carry")
+        self.play(LaggedStart(*(Indicate(cell, color=None, scale_factor=1.12)
+                                for cell in (top[0], side[0], top[1], side[1])), lag_ratio=0.54),
+                  run_time=1.34)
+        self.at("offspring may inherit")
+        chance = T("chance for each offspring", 30, GOLD).move_to([4.13, -0.95, 0])
+        self.play(FadeIn(chance), grid[0][3].animate.set_fill(opacity=0.57), run_time=1.4)
 
-        self.at("Real groups can")
-        kids = VGroup(*[flower(k, [x, -2.72 + 0.12 * ((i % 2) * 2 - 1), 0], 0.36)
-                        for i, (x, k) in enumerate(zip(np.linspace(-3.9, 3.7, 7),
-                                                     ("purple", "purple", "white", "purple", "purple", "purple", "white")))])
-        self.play(FadeIn(kids, lag_ratio=0.12), run_time=1.0)
-        for i, f in enumerate(kids):
-            bob(f, amp=0.04, speed=1.25 + 0.08 * i, seed=i)
-
-        self.at("Punnett squares predict chances")
-        rule = caption("Predict chances — not exact counts.", color=GOLD, y=-3.42)
-        self.play(FadeOut(VGroup(one_gene, alleles, known, bridge, chance)), FadeIn(rule, shift=UP * 0.12), run_time=0.9)
+        self.at("Real groups")
+        sample = VGroup(*[bloom(letter, [x, -3.25, 0], 0.83)
+                          for x, letter in zip((-2.55, -1.35, -0.15, 1.05, 2.25), "PPpPP")])
+        self.play(grid[0][3].animate.set_fill(opacity=0.31),
+                  LaggedStart(*(GrowFromCenter(flower) for flower in sample), lag_ratio=0.58),
+                  run_time=2.36)
+        self.at("For one gene crosses")
+        self.play(Indicate(frame, color=TEAL, scale_factor=1.013), run_time=1.41)
+        self.at("predict chances")
+        self.play(Indicate(chance, color=GOLD, scale_factor=1.055), run_time=1.34)
+        self.at("exact offspring counts")
+        self.play(Indicate(sample, color=None, scale_factor=1.085), run_time=1.12)
         self.finish()
 
 

@@ -1,542 +1,864 @@
 """From One Day to One Year.
 
-COLOR MAP (fixed across the film)
-  BLUE  = light and day length
-  RED   = temperature
-  GOLD  = inner timing
-  GREEN = biological response
-  GREY  = structure and neutral context
-
-The nested dial is the film's one carried world.  Every scene that uses it calls
-``nested_dial`` so its circles and landmarks stay at exactly the same scale and place.
+BLUE: light and day length. RED: warmth. Pale slate: winter cold.
+Indigo: soil moisture. GOLD: inner timing. GREEN: biological responses.
+Neutral slate: dial faces, tracks, and diagram structure.
 """
 from bp_parts import *
 
 
-NIGHT = "#17264A"
-PINK = "#F3A7C5"
+CENTER = np.array([0.0, 0.12, 0.0])
+YEAR_R = 3.29
+INNER_R = 2.04
+DAILY_R = 2.94
+FACE = "#28394D"
+INNER_FACE = "#263449"
+NIGHT = "#172338"
+TRACK = "#43576F"
+LIGHT = "#32687C"
+MOIST_SOIL = "#474672"
+COLD_FILL = "#697D9A"
+COLD_HIGHLIGHT = "#8093B4"
+COLD_TEXT = "#B7C8E4"
+WARM_FILL = "#A64643"
+
+TREE_AT = np.array([-4.92, 0.5, 0.0])
+NORTH_AT = np.array([4.94, 1.39, 0.0])
+SOUTH_AT = np.array([4.94, -0.37, 0.0])
+HOG_AT = np.array([4.94, -1.83, 0.0])
+OWL_AT = np.array([-4.91, 0.0, 0.0])
+SQUIRREL_AT = np.array([4.91, 0.0, 0.0])
+START_DAY = 142
+OPENING_DAY = 250
+TITLE_DAY = 260
+SUMMER_DAY = 217
+FALL_DAY = 289
+WINTER_DAY = 328
+QUESTION = "VANISH OR\nCONTINUE?"
+QUESTION_ACTIVE = "#65512D"
+CARD = {"size": 38, "max_w": 3.75, "y": 1.98, "left": 3.64}
 
 
-def arrow(a, b, color=GREY, width=5, tip=0.22):
-    return Arrow(a, b, buff=0, color=color, stroke_width=width,
-                 tip_length=tip, max_tip_length_to_length_ratio=0.35)
+def radial(angle):
+    return np.array([np.cos(angle), np.sin(angle), 0.0])
 
 
-def slow_turn(mob, center, speed=0.055):
-    """Keep a narrated timing band visibly turning between spoken beats."""
-    c = np.array(center, dtype=float)
-    return mob.add_updater(lambda m, dt: m.rotate(speed * dt, about_point=c))
+def date_angle(day):
+    return PI / 2 - TAU * (day - 1) / 365
 
 
-def monarch(height=0.9):
-    """A schematic butterfly, used only as the narrated organism marker."""
+def year_point(day, radius):
+    return CENTER + radius * radial(date_angle(day))
+
+
+def label(text, x, y, color=TEXT, size=30):
+    return T(text, size, color, weight=SEMIBOLD).move_to([x, y, 0])
+
+
+def sector(inner, outer, start, span, color, opacity=1):
+    # AnnularSector is built around the origin, even for a partial arc.
+    return AnnularSector(inner_radius=inner, outer_radius=outer,
+                         start_angle=start, angle=span, stroke_width=0,
+                         fill_color=color, fill_opacity=opacity).shift(CENTER)
+
+
+def face(radius, color):
+    return Circle(radius, stroke_color=TRACK, stroke_width=2.4,
+                  fill_color=color, fill_opacity=1).move_to(CENTER)
+
+
+def ticks(radius, count, start=PI / 2, major=3):
+    return VGroup(*[
+        Line(CENTER + (radius - (0.15 if i % major == 0 else 0.08)) * radial(a),
+             CENTER + radius * radial(a), stroke_width=2.3, color=GREY)
+        for i, a in enumerate(start - TAU * np.arange(count) / count)
+    ])
+
+
+def year_face():
+    """The seasonal instrument shares a fixed date geometry in every wide view."""
+    return VGroup(face(YEAR_R, FACE), ticks(3.24, 24, major=6)).set_z_index(-1)
+
+
+def day_face(radius=DAILY_R):
+    return VGroup(face(radius, INNER_FACE), ticks(radius - 0.04, 24, major=6))
+
+
+def day_band(radius=DAILY_R, phase=0):
+    inside, outside = radius * 0.64, radius * 0.92
+    dark = sector(inside, outside, 0, TAU, NIGHT)
+    lit = sector(inside, outside, phase - PI / 2, PI, LIGHT)
+    edge = Arc(radius=outside - 0.025, start_angle=phase - PI / 2, angle=PI,
+               arc_center=CENTER, color=BLUE, stroke_width=5)
+    return VGroup(dark, lit, edge)
+
+
+def day_hours():
+    return M("24 h", 32, TEXT).move_to(CENTER)
+
+
+def rhythm(radius=DAILY_R, phase=0):
+    """A clock-face schematic of one activity peak in each daily cycle."""
+    def point(angle):
+        distance = radius * (0.52 + 0.082 * np.cos(angle))
+        return CENTER + distance * radial(angle + phase)
+
+    wave = VMobject(color=GOLD, stroke_width=7)
+    wave.set_points_smoothly([point(a) for a in np.linspace(0, TAU, 49)])
+    peak = Dot(point(0), radius=0.15 if radius == DAILY_R else 0.105, color=GOLD)
+    return VGroup(wave, peak)
+
+
+def day_length(day):
+    """Relative day length from the lesson's YearDial.astro model."""
+    return 0.5 + 0.5 * np.cos(TAU * (day - 172) / 365)
+
+
+def air_temperature(day):
+    """Baseline average temperature from YearDial.astro, in relative units."""
+    degrees = 11.5 - 13.5 * np.cos(TAU * (day - 20) / 365)
+    return np.clip((degrees + 3) / 32, 0, 1)
+
+
+def year_cues(day):
+    """Read the two model values at the same date, as lengths on annular scales."""
+    end = date_angle(day)
+    spans = (0.16 + 1.65 * day_length(day), 0.16 + 1.65 * air_temperature(day))
+    light = sector(2.68, 2.91, end, spans[0], BLUE)
+    temperature = sector(2.99, 3.21, end, spans[1], RED)
+    cursor = Line(year_point(day, 2.60), year_point(day, 3.26),
+                  color=TEXT, stroke_width=4)
+    return VGroup(light, temperature, cursor)
+
+
+def wide_day(phase=0):
+    return VGroup(day_face(INNER_R), day_band(INNER_R, phase))
+
+
+def solid_ellipse(w, h, color=GREEN, opacity=0.85):
+    return Ellipse(width=w, height=h, stroke_color=color, stroke_width=2.5,
+                   fill_color=color, fill_opacity=opacity)
+
+
+def monarch(height=1.05):
+    """Paired forewings and hindwings around a slender body."""
     left = VGroup(
-        Ellipse(width=0.75, height=0.52, color=GREEN, stroke_width=3,
-                fill_color=GREEN, fill_opacity=0.30).rotate(0.45).shift(LEFT * 0.38 + UP * 0.18),
-        Ellipse(width=0.58, height=0.40, color=GREEN, stroke_width=3,
-                fill_color=GREEN, fill_opacity=0.20).rotate(-0.35).shift(LEFT * 0.31 + DOWN * 0.20),
+        solid_ellipse(0.91, 0.58).rotate(-0.47).shift([-0.43, 0.18, 0]),
+        solid_ellipse(0.66, 0.44, opacity=0.57).rotate(0.42).shift([-0.34, -0.21, 0]),
     )
-    right = left.copy().flip(RIGHT)
-    body = RoundedRectangle(width=0.11, height=0.85, corner_radius=0.05,
-                            stroke_width=0, fill_color=GREEN, fill_opacity=1)
-    g = VGroup(left, right, body)
-    g.set_height(height)
-    return g
-
-
-def twig(height=1.25, open_bud=True):
-    stem = Line(DOWN * 0.55 + LEFT * 0.35, UP * 0.48 + RIGHT * 0.28,
-                color=GREEN, stroke_width=7)
-    bud = Circle(radius=0.25, color=GREEN, stroke_width=4,
-                 fill_color=GREEN, fill_opacity=0.28).move_to(stem.get_end() + UP * 0.18)
-    if open_bud:
-        petals = VGroup(*[
-            Circle(radius=0.13, stroke_color=PINK, stroke_width=3,
-                   fill_color=PINK, fill_opacity=0.55).move_to(bud.get_center() +
-                   0.20 * np.array([np.cos(a), np.sin(a), 0]))
-            for a in np.linspace(0, TAU, 6)[:-1]
-        ])
-        bud = VGroup(bud, petals)
-    g = VGroup(stem, bud).set_height(height)
-    g.bud = bud
-    return g
-
-
-def groundhog(height=1.0):
-    body = Ellipse(width=1.10, height=0.70, color=GREEN, stroke_width=4,
-                   fill_color=GREEN, fill_opacity=0.20)
-    head = Circle(radius=0.30, color=GREEN, stroke_width=4,
-                  fill_color=GREEN, fill_opacity=0.30).move_to(body.get_right() + LEFT * 0.10 + UP * 0.25)
-    ears = VGroup(*[Circle(radius=0.09, color=GREEN, stroke_width=3,
-                           fill_color=GREEN, fill_opacity=0.35).move_to(head.get_top() + d)
-                    for d in (LEFT * 0.16, RIGHT * 0.14)])
-    eye = Dot(head.get_center() + RIGHT * 0.09 + UP * 0.04, radius=0.035, color=TEXT)
-    g = VGroup(body, head, ears, eye).set_height(height)
-    return g
-
-
-def owl(height=1.0):
-    body = Ellipse(width=0.85, height=1.05, color=GREEN, stroke_width=4,
-                   fill_color=GREEN, fill_opacity=0.20)
-    eyes = VGroup(*[Circle(radius=0.16, color=TEXT, stroke_width=3).add(
-        Dot(radius=0.045, color=TEXT)) for _ in range(2)]).arrange(RIGHT, buff=0.08)
-    eyes.move_to(body.get_center() + UP * 0.18)
-    g = VGroup(body, eyes).set_height(height)
-    return g
-
-
-def squirrel(height=1.0):
-    body = Ellipse(width=0.80, height=0.50, color=GREEN, stroke_width=4,
-                   fill_color=GREEN, fill_opacity=0.20)
-    head = Circle(radius=0.22, color=GREEN, stroke_width=4,
-                  fill_color=GREEN, fill_opacity=0.22).next_to(body, RIGHT, buff=-0.08).shift(UP * 0.13)
-    tail = Arc(radius=0.43, start_angle=-0.4, angle=4.5, color=GREEN,
-               stroke_width=9).next_to(body, LEFT, buff=-0.25).shift(UP * 0.18)
-    g = VGroup(body, head, tail).set_height(height)
-    return g
-
-
-def nested_dial(center=ORIGIN, outer_r=3.0, inner_r=1.62,
-                light=True, temperature=True, inner_gold=True):
-    """The single carried world: one year ring containing one day ring."""
-    c = np.array(center, dtype=float)
-    outer = Circle(radius=outer_r, color=GREY, stroke_width=5,
-                   fill_color=GREY, fill_opacity=0.18).move_to(c)
-    seasons = VGroup(
-        T("SPRING", 24, GREY).move_to(c + UP * outer_r * 1.08),
-        T("SUMMER", 24, GREY).move_to(c + RIGHT * outer_r * 1.27),
-        T("FALL", 24, GREY).move_to(c + DOWN * outer_r * 1.08),
-        T("WINTER", 24, GREY).move_to(c + LEFT * outer_r * 1.27),
+    right = left.copy().flip(UP, about_point=ORIGIN)
+    body = solid_ellipse(0.12, 0.79)
+    antennae = VGroup(
+        Line([0, 0.32, 0], [-0.17, 0.50, 0], color=GREEN, stroke_width=2.5),
+        Line([0, 0.32, 0], [0.17, 0.50, 0], color=GREEN, stroke_width=2.5),
     )
-    day_outline = Circle(radius=inner_r, color=GREY, stroke_width=4,
-                         fill_color=NIGHT, fill_opacity=0.24).move_to(c)
-    night = AnnularSector(inner_radius=inner_r - 0.25, outer_radius=inner_r,
-                          angle=PI, start_angle=PI / 2, fill_color=NIGHT,
-                          fill_opacity=0.95, stroke_width=0).move_to(c)
-    day = AnnularSector(inner_radius=inner_r - 0.25, outer_radius=inner_r,
-                        angle=PI, start_angle=-PI / 2, fill_color=BLUE,
-                        fill_opacity=0.75, stroke_width=0).move_to(c)
-    daynight = VGroup(night, day) if light else VGroup(
-        AnnularSector(inner_radius=inner_r - 0.25, outer_radius=inner_r,
-                      angle=TAU - 0.002, start_angle=0, fill_color=NIGHT,
-                      fill_opacity=0.95, stroke_width=0).move_to(c))
-    gold = Arc(radius=inner_r - 0.48, start_angle=0.15, angle=TAU - 0.3,
-               arc_center=c, color=GOLD, stroke_width=10) if inner_gold else VGroup()
-    temp = Arc(radius=outer_r - 0.18, start_angle=-PI * 0.05, angle=PI * 0.92,
-               arc_center=c, color=RED, stroke_width=12) if temperature else VGroup()
-    g = VGroup(outer, seasons, day_outline, daynight, gold, temp)
-    g.outer, g.seasons, g.day_outline, g.daynight, g.gold, g.temp = (
-        outer, seasons, day_outline, daynight, gold, temp)
-    return g
+    return VGroup(left, right, body, antennae).set_height(height)
 
 
-def full_dial_with_life():
-    """Stable opening/pull-back composition shared by s01, s08 and s12."""
-    d = nested_dial(center=[0, 0.15, 0], outer_r=2.85, inner_r=1.47)
-    t = twig(1.15).move_to([-4.65, 1.85, 0])
-    m = monarch(1.0).move_to([4.75, 1.75, 0])
-    g = groundhog(1.0).move_to([3.0, -2.85, 0])
-    return VGroup(d, t, m, g)
+def twig(height=1.60, opened=False):
+    """A cherry twig with the same stem and bud base in both states."""
+    stem = Line([-0.49, -0.55, 0], [0.25, 0.32, 0], color=GREEN, stroke_width=7)
+    fork = Line([-0.20, -0.21, 0], [-0.42, 0.14, 0], color=GREEN, stroke_width=5)
+    small = solid_ellipse(0.20, 0.32).rotate(0.50).move_to([-0.43, 0.22, 0])
+    tip = solid_ellipse(0.31, 0.52, opacity=0.64).rotate(-0.43).move_to([0.31, 0.50, 0])
+    petals = VGroup(*[
+        solid_ellipse(0.32, 0.19, opacity=0.83).rotate(a).move_to(
+            np.array([0.37, 0.54, 0]) + 0.22 * radial(a))
+        for a in np.linspace(0, TAU, 6)[:-1]
+    ])
+    petals.add(Dot([0.37, 0.54, 0], radius=0.105, color=TEXT))
+    if opened:
+        tip.set_opacity(0)
+    else:
+        petals.set_opacity(0)
+    return VGroup(stem, fork, small, tip, petals).scale(height / 1.36).move_to(ORIGIN)
 
 
-def dark_prediction_backdrop():
-    d = nested_dial(center=[-1.6, 0.35, 0], outer_r=2.65, inner_r=2.05,
-                    light=False, temperature=False)
-    # The question occupies the right and bottom bands.
-    d.seasons.set_opacity(0)
-    d.outer.set_stroke(opacity=0.35).set_fill(opacity=0.18)
-    return d
+def groundhog(height=0.91):
+    body = solid_ellipse(1.48, 0.71, opacity=0.62)
+    head = solid_ellipse(0.65, 0.59).move_to([0.59, 0.23, 0])
+    ear = solid_ellipse(0.18, 0.19).move_to([0.44, 0.51, 0])
+    tail = solid_ellipse(0.53, 0.24).rotate(-0.23).move_to([-0.77, -0.11, 0])
+    eye = Dot([0.71, 0.30, 0], radius=0.045, color=BG)
+    feet = VGroup(*[solid_ellipse(0.36, 0.17).move_to([x, -0.33, 0])
+                    for x in (-0.43, 0.47)])
+    return VGroup(tail, feet, body, head, ear, eye).set_height(height)
+
+
+def owl():
+    body = solid_ellipse(1.10, 1.38, opacity=0.62)
+    head = solid_ellipse(1.05, 0.83).move_to([0, 0.49, 0])
+    brows = Polygon([-0.52, 0.52, 0], [-0.50, 0.99, 0], [-0.16, 0.73, 0],
+                    [0.16, 0.73, 0], [0.50, 0.99, 0], [0.52, 0.52, 0],
+                    stroke_width=0, fill_color=GREEN, fill_opacity=1)
+    eyes = VGroup(*[
+        VGroup(Dot([x, 0.48, 0], 0.17, color=TEXT),
+               Dot([x, 0.48, 0], 0.069, color=BG))
+        for x in (-0.22, 0.22)
+    ])
+    beak = Triangle(stroke_width=0, fill_color=BG, fill_opacity=1)
+    beak.scale(0.11).rotate(PI).move_to([0, 0.25, 0])
+    return VGroup(body, brows, head, eyes, beak).move_to(OWL_AT)
+
+
+def squirrel():
+    tail = solid_ellipse(0.76, 1.31, opacity=0.69).rotate(0.23).move_to([-0.53, 0.33, 0])
+    body = solid_ellipse(0.92, 0.69).move_to([0, -0.18, 0])
+    head = solid_ellipse(0.53, 0.52).move_to([0.42, 0.17, 0])
+    ear = solid_ellipse(0.19, 0.34).rotate(0.28).move_to([0.30, 0.45, 0])
+    eye = Dot([0.53, 0.24, 0], 0.045, color=BG)
+    return VGroup(tail, body, ear, head, eye).move_to(SQUIRREL_AT)
+
+
+def arrow(start, end, color, width=5):
+    return Arrow(start, end, color=color, buff=0, stroke_width=width,
+                 tip_length=0.22, max_tip_length_to_length_ratio=0.30)
+
+
+def cue_key():
+    return VGroup(label("DAY LENGTH", -4.92, 2.67, BLUE),
+                  label("AIR TEMPERATURE", 4.87, 2.67, RED))
+
+
+def opening_life():
+    return VGroup(twig(opened=True).move_to(TREE_AT), monarch().move_to(NORTH_AT),
+                  groundhog().move_to(HOG_AT))
+
+
+def daily_animals():
+    return VGroup(owl(), squirrel())
+
+
+def prediction_question(active=True):
+    card = question_card(QUESTION, **CARD)
+    back = RoundedRectangle(width=card.width + 0.54, height=card.height + 0.56,
+                            corner_radius=0.15, stroke_width=0,
+                            fill_color=QUESTION_ACTIVE if active else "#403322",
+                            fill_opacity=1).move_to(card)
+    return VGroup(back, card)
+
+
+def dark_world():
+    return VGroup(day_face(), day_band()[0], day_hours(), rhythm(), daily_animals())
 
 
 class S01Hook(SpokenScene):
     def construct(self):
-        world = full_dial_with_life()
-        dial, tree, butterfly, hog = world
-        self.play(FadeIn(dial.outer), FadeIn(dial.day_outline), run_time=0.7)
-        self.play(FadeIn(tree), FadeIn(butterfly), run_time=0.7)
+        year = year_face()
+        day = wide_day(-PI)
+        date = ValueTracker(START_DAY)
+        bands = always_redraw(lambda: year_cues(date.get_value()))
+        life = opening_life()
+        tree, butterfly, hog = life
+        bud = twig().move_to(TREE_AT)
+        butterfly.shift(DOWN * 0.58)
+        question = label("Timing without\na calendar?", -4.93, 2.34, TEXT, 35)
+        self.add(year, day, bud, butterfly, hog)
+
+        self.at("without a calendar")
+        self.play(FadeIn(question), run_time=0.8)
         self.at("Watch one dial")
-        self.play(FadeIn(dial.seasons), FadeIn(dial.daynight), run_time=0.8)
-        slow_turn(dial.daynight, dial.get_center(), 0.045)
-        self.play(Rotate(dial.daynight, angle=PI / 2, about_point=dial.get_center()), run_time=1.6, rate_func=linear)
+        self.play(FadeOut(question),
+                  Rotate(day[1][1:], PI / 2, about_point=CENTER), run_time=2.8)
         self.at("blue light band turns")
-        self.play(Rotate(dial.daynight, angle=PI, about_point=dial.get_center()), run_time=2.1, rate_func=linear)
+        self.play(Rotate(day[1][1:], PI / 2, about_point=CENTER),
+                  run_time=2.2, rate_func=linear)
         self.at("red temperature band")
-        self.play(Create(dial.temp), run_time=1.4)
-        self.play(Rotate(dial.temp, angle=0.35, about_point=dial.get_center()), run_time=1.1, rate_func=there_and_back)
+        self.add(bands)
+        self.play(date.animate.set_value(OPENING_DAY), run_time=3.35, rate_func=linear)
         self.at("living things change")
-        self.play(FadeIn(hog), butterfly.animate.shift(DOWN * 0.35),
-                  tree.animate.scale(1.08), run_time=1.5)
-        bob(butterfly, amp=0.06, speed=2.2)
-        bob(hog, amp=0.035, speed=1.5, seed=2)
+        self.play(Transform(bud, tree), butterfly.animate.move_to(NORTH_AT),
+                  run_time=1.80, rate_func=smooth)
         self.finish()
 
 
 class S02Title(TitleCard):
-    LESSON = "Daily and seasonal rhythms"
+    LESSON = "Daily and Seasonal Rhythms"
     TITLE = "From One Day to One Year"
 
     def construct(self):
-        d = nested_dial(center=[0, -0.05, 0], outer_r=3.25, inner_r=1.70)
-        d.set_opacity(0.38)
-        d.seasons.set_opacity(0)
-        title = T(self.TITLE, 54, TEXT, font=TITLE_FONT)
-        lesson = T(self.LESSON.upper(), 24, TEAL)
-        plate = RoundedRectangle(width=9.7, height=1.75, corner_radius=0.2,
-                                 stroke_width=0, fill_color=BG, fill_opacity=0.88)
-        words = VGroup(lesson, title).arrange(DOWN, buff=0.25).move_to(plate)
-        self.add(d)
-        self.play(Rotate(d.daynight, PI / 2, about_point=d.get_center()), FadeIn(plate),
-                  FadeIn(words), run_time=1.0, rate_func=linear)
-        self.play(Rotate(d.daynight, PI / 2, about_point=d.get_center()), run_time=1.0, rate_func=linear)
-        self.finish()
+        day = wide_day()
+        date = ValueTracker(OPENING_DAY)
+        bands = always_redraw(lambda: year_cues(date.get_value()))
+        first_line, second_line = self.TITLE.split(" to ", 1)
+        title = VGroup(T(first_line, 44, TEXT, font=TITLE_FONT),
+                       T(f"to {second_line}", 44, TEXT, font=TITLE_FONT)).arrange(DOWN, buff=0.10)
+        words = VGroup(T(self.LESSON, 28, BLUE), title)
+        words.arrange(DOWN, buff=0.22)
+        plate = RoundedRectangle(width=words.width + 0.74, height=words.height + 0.57,
+                                 corner_radius=0.12, stroke_width=0,
+                                 fill_color=BG, fill_opacity=1)
+        self.add(year_face(), day, bands, opening_life())
+        self.add(plate.set_z_index(3), words.set_z_index(4))
+        self.play(Rotate(day[1][1:], PI / 2, about_point=CENTER),
+                  date.animate.set_value(TITLE_DAY), run_time=self.narration_s, rate_func=linear)
 
 
 class S03Daily(SpokenScene):
     def construct(self):
-        d = nested_dial(center=[0, 0.15, 0], outer_r=3.15, inner_r=2.62,
-                        temperature=False)
-        d.seasons.set_opacity(0)
-        d.outer.set_stroke(opacity=0.25).set_fill(opacity=0.18)
-        self.play(FadeIn(d.day_outline), FadeIn(d.daynight), run_time=0.8)
-        slow_turn(d.daynight, d.get_center(), 0.16)
+        year, bands, life = year_face(), year_cues(TITLE_DAY), opening_life()
+        day = wide_day(PI / 2)
+        lights = label("LIGHT AND DARK", 4.83, 2.59, BLUE)
+        clock = label("INNER RHYTHM", -4.79, 2.59, GOLD)
+        wave = rhythm(phase=-PI / 2)
+        ow, sq = daily_animals()
+        ow_name = place_label(label("Owl · night", 0, 0, GREEN), ow, dirs=(DOWN,), buff=0.30)
+        sq_name = place_label(label("Squirrel · day", 0, 0, GREEN), sq, dirs=(DOWN,), buff=0.30)
+        self.add(year, day, bands, life)
+
+        self.at("Start with the inner dial")
+        self.play(FadeOut(year), FadeOut(bands), FadeOut(life),
+                  Transform(day[0], day_face()),
+                  Transform(day[1], day_band(phase=PI / 2)), run_time=1.9)
         self.at("circadian rhythm")
-        self.play(Create(d.gold), run_time=1.7)
-        circ = T("CIRCADIAN RHYTHM", 32, GOLD).move_to([0, 0.15, 0])
-        circ.layout_ok = True  # Deliberately labels the open centre of its own rhythm ring.
-        hours = M("24 h", 32, TEXT).next_to(circ, DOWN, buff=0.20)
-        self.play(FadeIn(circ), FadeIn(hours), run_time=0.6)
+        self.play(Create(wave[0]), run_time=1.35)
+        self.play(FadeIn(wave[1]), FadeIn(day_hours()), FadeIn(clock), run_time=0.58)
         self.at("Light and darkness")
-        light_lab = T("LIGHT AND DARK", 29, BLUE).move_to([0, 3.43, 0])
-        self.play(FadeIn(light_lab), Rotate(d.daynight, PI / 2, about_point=d.get_center()), run_time=1.5)
+        self.play(Rotate(wave, PI / 2, about_point=CENTER),
+                  Rotate(day[1][1:], -PI / 2, about_point=CENTER),
+                  run_time=2.2, rate_func=linear)
+        self.play(FadeIn(lights), run_time=0.42)
         self.at("Many owls")
-        ow = owl(1.15).move_to([-4.65, 0.8, 0])
-        self.play(FadeIn(ow), Rotate(d.daynight, PI / 3, about_point=d.get_center()), run_time=1.2)
+        self.play(FadeIn(ow, shift=UP * 0.4), run_time=1.2)
+        self.play(FadeIn(ow_name), run_time=0.50)
         self.at("Tree squirrels")
-        sq = squirrel(1.15).move_to([4.65, 0.8, 0])
-        self.play(FadeIn(sq), Rotate(d.daynight, PI / 3, about_point=d.get_center()), run_time=1.2)
+        self.play(FadeIn(sq, shift=UP * 0.4), run_time=1.2)
+        self.play(FadeIn(sq_name), run_time=0.50)
         self.at("Yet the rhythm")
-        inner_lab = T("INNER RHYTHM", 29, GOLD).move_to([0, -3.30, 0])
-        self.play(FadeIn(inner_lab), Rotate(d.gold, PI / 2, about_point=d.get_center()),
-                  run_time=2.0, rate_func=linear)
-        bob(ow, amp=0.04, speed=1.7)
-        bob(sq, amp=0.04, speed=1.9, seed=2)
+        self.play(Rotate(wave, TAU, about_point=CENTER), run_time=2.9, rate_func=linear)
         self.finish()
 
 
 class S04Predict(SpokenScene):
     def construct(self):
-        d = nested_dial(center=[-1.6, 0.35, 0], outer_r=2.65, inner_r=2.05,
-                        temperature=False)
-        d.seasons.set_opacity(0)
-        d.outer.set_stroke(opacity=0.35).set_fill(opacity=0.18)
-        self.add(d.day_outline, d.daynight, d.gold, d.outer)
-        slow_turn(d.gold, d.get_center(), 0.040)
+        face_bg, dark, hours, wave, animals = dark_world()
+        _, lit, edge = day_band()
+        lights = label("LIGHT AND DARK", 4.83, 2.59, BLUE)
+        clock = label("INNER RHYTHM", -4.79, 2.59, GOLD)
+        animals_names = VGroup(*[
+            place_label(label(text, 0, 0, GREEN), animal, dirs=(DOWN,), buff=0.30)
+            for text, animal in zip(("Owl · night", "Squirrel · day"), animals)
+        ])
+        question = prediction_question(active=False)
+        self.add(face_bg, dark, lit, edge, hours, wave, animals, lights, clock, animals_names)
+
+        self.at("Here is your prediction")
+        self.play(FadeOut(animals_names), FadeOut(clock), run_time=1.2)
         self.at("blue light band disappears")
-        dark = dark_prediction_backdrop()
-        self.play(Transform(d.daynight, dark.daynight), run_time=1.4)
+        self.play(FadeOut(lit), FadeOut(edge), FadeOut(lights), run_time=2.7)
         self.at("Will the gold")
-        q = question_card("VANISH OR CONTINUE?", ["VANISH", "CONTINUE"],
-                          chips_at=[4.45, -0.15, 0], y=-3.15, size=36, chip_size=30)
-        self.play(FadeIn(q.question), run_time=0.6)
-        self.play(FadeIn(q.chips), run_time=0.6)
+        self.play(FadeIn(question[0]), run_time=0.64)
+        self.at("vanish at once")
+        self.play(FadeIn(question[1]), run_time=0.83)
         self.at("Watch the gold marker")
-        marker = Dot(d.gold.point_from_proportion(0.12), radius=0.22, color=GOLD)
-        self.play(FadeIn(marker), run_time=0.4)
-        sweep = Arc(radius=2.35, start_angle=0.5, angle=1.7, arc_center=d.get_center(),
-                    color=GOLD, stroke_width=18, stroke_opacity=0.45)
-        slow_turn(sweep, d.get_center(), 1.3)
-        self.add(sweep)
-        slow_turn(marker, d.get_center(), 1.3)
-        self.play(marker.animate.scale(1.5), run_time=0.7, rate_func=there_and_back)
+        spot = Circle(radius=0.76, stroke_width=0,
+                      fill_color="#876639", fill_opacity=1).move_to(wave[1])
+        halo = Circle(radius=0.25, color=GOLD, stroke_width=4).move_to(wave[1])
+        wave.set_z_index(1)
+        self.play(FadeIn(spot), FadeIn(halo), run_time=0.64)
+        self.play(halo.animate.scale(1.24).set_stroke(opacity=0.55), run_time=1.45)
         self.at("Choose before")
-        self.play(Indicate(q.question, color=GOLD, scale_factor=1.03), run_time=1.0)
+        self.play(FadeOut(spot), FadeOut(halo),
+                  question[0].animate.set_fill(QUESTION_ACTIVE), run_time=2.07)
         self.finish()
 
 
 class S05Pause(PredictPause):
-    QUESTION = "VANISH OR CONTINUE?"
-    OPTIONS = ["VANISH", "CONTINUE"]
-    CHIPS_AT = [4.45, -0.15, 0]
-    CARD = {"y": -3.15, "size": 36, "chip_size": 30}
-    RING_AT = [5.95, -3.15, 0]
+    QUESTION = QUESTION
+    CARD = CARD
+    RING_AT = (5.0, -2.05, 0)
     SECONDS = 4.5
 
     def backdrop(self):
-        d = dark_prediction_backdrop()
-        marker = Dot(d.gold.point_from_proportion(0.12), radius=0.22, color=GOLD)
-        pulse(d.gold, base=9.0, amp=2.0, speed=2.0)
-        slow_turn(marker, d.get_center(), 1.3)
-        sweep = Arc(radius=2.35, start_angle=0.5, angle=1.7, arc_center=d.get_center(),
-                    color=GOLD, stroke_width=18, stroke_opacity=0.45)
-        slow_turn(sweep, d.get_center(), 1.3)
-        return VGroup(d, marker, sweep)
+        return dark_world()
+
+    def construct(self):
+        # Hold the dial and marker at the exact prediction frame.
+        ring, run = countdown(self.SECONDS, center=self.RING_AT, radius=0.98)
+        ring[0].set_fill(opacity=0)
+        self.add(self.backdrop(), prediction_question(), ring)
+        self.play(run, rate_func=lambda alpha: 1 - alpha)
 
 
 class S06Reveal(SpokenScene):
     def construct(self):
-        d = dark_prediction_backdrop()
-        marker = Dot(d.gold.point_from_proportion(0.10), radius=0.17, color=GOLD)
-        self.add(d, marker)
-        slow_turn(marker, d.get_center(), 0.24)
-        pulse(d.gold, base=10.0, amp=1.8, speed=1.7)
+        face_bg, dark, hours, wave, animals = dark_world()
+        question = prediction_question()
+        self.add(face_bg, dark, hours, wave, animals, question)
+        timing = label("INNER\nTIMING", -4.89, 2.05, GOLD, 35)
+        in_step = label("KEPT IN\nSTEP", 4.86, 2.05, BLUE, 35)
+
+        self.at("In many animals")
+        self.play(FadeOut(question), run_time=0.70)
         self.at("keeps circling")
-        self.play(MoveAlongPath(marker, d.gold.copy()), Rotate(d.gold, TAU,
-                  about_point=d.get_center()), run_time=3.2, rate_func=linear)
-        inside = T("TIMING FROM INSIDE", 31, GOLD).move_to([3.9, 1.75, 0])
-        self.at("inside the body")
-        self.play(FadeIn(inside), run_time=0.7)
+        self.play(Rotate(wave, TAU, about_point=CENTER), run_time=2.55, rate_func=linear)
+        self.at("some timing")
+        self.play(Rotate(wave, PI, about_point=CENTER), run_time=2.6, rate_func=linear)
+        self.play(FadeIn(timing), run_time=0.48)
         self.at("Outside light")
-        lit = nested_dial(center=[-1.6, 0.35, 0], outer_r=2.65, inner_r=2.05,
-                          temperature=False)
-        lit.seasons.set_opacity(0)
-        lit.outer.set_opacity(0.35)
-        self.play(Transform(d.daynight, lit.daynight), run_time=1.2)
-        self.at("lined up with the day")
-        step = T("KEPT IN STEP", 34, BLUE).move_to([3.9, 0.65, 0])
-        self.play(Rotate(d.gold, 0.65, about_point=d.get_center()), FadeIn(step), run_time=1.8)
+        _, lit, edge = day_band(phase=PI + 0.64)
+        self.play(FadeIn(lit), FadeIn(edge), run_time=1.21)
+        self.bring_to_front(wave, hours, animals)
+        self.at("inner rhythm lined up")
+        self.play(Rotate(wave, 0.64, about_point=CENTER), run_time=1.8)
+        self.play(FadeIn(in_step), run_time=0.49)
         self.at("work together")
-        link = VGroup(arrow([3.0, 0.15, 0], [4.75, 0.15, 0], BLUE),
-                      T("TOGETHER", 30, GREEN).move_to([3.9, -0.35, 0]))
-        self.play(FadeIn(link), Rotate(d.daynight, PI / 3, about_point=d.get_center()), run_time=1.5)
+        self.play(Rotate(wave, PI - 0.64, about_point=CENTER),
+                  Rotate(VGroup(lit, edge), PI - 0.64, about_point=CENTER),
+                  run_time=1.65, rate_func=linear)
         self.finish()
 
 
-def bean_shoot(curve=0.0):
-    """Computed centreline and paired cell blocks for the narrated tropism schematic."""
-    n, seg = 6, 0.78
-    k = max(curve, 0.0001)
-    radius = 1 / k
-    parts = VGroup()
-    for i in range(n):
-        s0, s1 = i * seg, (i + 1) * seg
-        def p(s, side):
-            a = k * s
-            centre = np.array([radius * (1 - np.cos(a)), -2.65 + radius * np.sin(a), 0])
-            normal = np.array([-np.cos(a), np.sin(a), 0])
-            return centre + side * 0.48 * normal
-        mid0, mid1 = p(s0, 0), p(s1, 0)
-        parts.add(Polygon(p(s0, 1), p(s1, 1), mid1, mid0,
-                          color=GREEN, stroke_width=3, fill_color=GREEN, fill_opacity=0.34))
-        parts.add(Polygon(mid0, mid1, p(s1, -1), p(s0, -1),
-                          color=GREEN, stroke_width=3, fill_color=GREEN, fill_opacity=0.14))
-    return parts
+BASE = np.array([0.75, -1.28, 0.0])
+
+
+def shoot_center(s, curvature):
+    return BASE + np.array([(np.cos(curvature * s) - 1) / curvature,
+                            np.sin(curvature * s) / curvature, 0])
+
+
+def shoot_cells(curvature, lit_length=2.95):
+    """Arc geometry keeps lit-side length fixed as shaded cells lengthen."""
+    half_width = 0.39
+    length = lit_length / (1 - curvature * half_width)
+
+    def edge(s, side):
+        angle = curvature * s
+        return shoot_center(s, curvature) + side * half_width * radial(angle)
+
+    rows = VGroup()
+    for s0, s1 in zip(np.linspace(0, length, 6)[:-1], np.linspace(0, length, 6)[1:]):
+        for side, fill in ((-1, 0.39), (1, 0.81)):
+            rows.add(Polygon(edge(s0, 0), edge(s0, side), edge(s1, side), edge(s1, 0),
+                             stroke_color=GREEN, stroke_width=2.8, fill_color=GREEN,
+                             fill_opacity=fill))
+    top = shoot_center(length, curvature)
+    leaves = VGroup(*[
+        solid_ellipse(1.15, 0.48).rotate(side * 0.49)
+        .shift(np.array([side * 0.49, 0.23, 0]))
+        for side in (-1, 1)
+    ])
+    leaves.rotate(length * curvature, about_point=ORIGIN).shift(top)
+    return VGroup(rows, leaves)
+
+
+def lamp():
+    lens = RoundedRectangle(width=1.12, height=0.65, corner_radius=0.14,
+                            stroke_color=BLUE, stroke_width=4,
+                            fill_color=BLUE, fill_opacity=1)
+    beam = Polygon([0.55, -0.16, 0], [1.96, -0.42, 0], [1.96, 0.42, 0],
+                   [0.55, 0.16, 0], stroke_width=0, fill_color=LIGHT, fill_opacity=1)
+    rays = VGroup(*[
+        Line([0.56, 0, 0], [1.65, dy, 0], stroke_width=3, color=BLUE)
+        for dy in (-0.23, 0, 0.23)
+    ])
+    return VGroup(beam, rays, lens)
+
+
+def root_curve(turn):
+    """Schematic direction of new root growth into the wetter patch."""
+    main = VMobject(color=GREEN, stroke_width=11)
+    main.set_points_smoothly([
+        BASE + np.array([-turn * s * s, -1.50 * s, 0])
+        for s in np.linspace(0, 1, 21)
+    ])
+    return main
 
 
 class S07Tropism(SpokenScene):
     def construct(self):
-        seed = nested_dial(center=[0, 0.15, 0], outer_r=2.8, inner_r=2.2,
-                           temperature=False)
-        seed.seasons.set_opacity(0)
-        shoot = bean_shoot(0.0001)
-        self.play(ReplacementTransform(seed.day_outline, shoot), run_time=1.0)
-        pulse(shoot, base=3.5, amp=1.0, speed=1.5)
-        bob(shoot, amp=0.11, speed=1.7)
+        face_bg, dark, hours, wave, animals = dark_world()
+        light = day_band()[1:]
+        boundary = face_bg[0]
+        self.add(boundary, face_bg[1], dark, light, hours, wave, animals)
+        shoot = shoot_cells(0.0001, lit_length=2.02)
+        name = label("TROPISM", 0, 3.52, GREEN, 36)
+        soil = RoundedRectangle(width=11.3, height=1.66, corner_radius=0.21,
+                                stroke_width=0, fill_color=FACE, fill_opacity=1)
+        soil.move_to([0, -2.11, 0])
+        tag = scope_tag("schematic", 28, TEXT)
+        straight_root = root_curve(0.04)
+
+        self.at("Not every response")
+        self.play(FadeOut(VGroup(dark, hours, wave, animals, light, face_bg[1])), run_time=0.4)
+        self.play(ReplacementTransform(boundary, shoot), FadeIn(soil), run_time=1.4)
+        self.bring_to_front(shoot)
+        self.play(Create(straight_root), FadeIn(tag), run_time=0.73)
         self.at("A tropism")
-        name = T("TROPISM", 36, GREEN).move_to([0, 3.35, 0])
-        self.play(FadeIn(name), run_time=0.5)
+        self.play(FadeIn(name), run_time=0.61)
+        self.at("plant growth")
+        self.play(Transform(shoot, shoot_cells(0.015)), run_time=2.13)
+
         self.at("Light moves")
-        lamp = VGroup(Circle(radius=0.38, color=BLUE, stroke_width=5,
-                             fill_color=BLUE, fill_opacity=0.25),
-                      VGroup(*[Line(ORIGIN, LEFT * 0.45, color=BLUE, stroke_width=4)
-                               .rotate(a, about_point=ORIGIN) for a in (-0.45, 0, 0.45)])
-                      .shift(LEFT * 0.45)).move_to([5.3, 0.8, 0])
-        beam = Polygon([-4.2, 2.8, 0], [-4.2, -2.1, 0], [4.7, 0.8, 0],
-                       stroke_width=0, fill_color=BLUE, fill_opacity=0.10)
-        beam.set_z_index(-1)
-        self.play(FadeIn(beam), FadeIn(lamp), lamp.animate.move_to([-4.8, 0.8, 0]), run_time=1.8)
-        self.at("Cells lengthen")
-        shaded = T("SHADED SIDE", 29, GREEN).move_to([3.8, 1.85, 0])
-        lit = T("LIT SIDE", 29, BLUE).move_to([3.8, 1.25, 0])
-        self.play(FadeIn(shaded), run_time=0.5)
-        self.play(FadeIn(lit), run_time=0.5)
-        bent = bean_shoot(-0.17)
-        self.at("bends toward light")
-        shoot.clear_updaters()
-        self.play(Transform(shoot, bent), run_time=2.5, rate_func=smooth)
-        bob(shoot, amp=0.09, speed=1.6)
-        self.at("Roots can also")
-        root = arrow([0.0, -2.65, 0], [-2.0, -3.25, 0], BLUE, width=5)
-        wet = T("WETTER", 28, BLUE).move_to([-3.1, -3.25, 0])
-        self.play(GrowArrow(root), FadeIn(wet), run_time=1.2)
-        self.add(scope_tag("schematic"))
+        lamp_icon = lamp().scale(0.68, about_point=ORIGIN)
+        aim = np.array([0.60, 1.17, 0.0])
+
+        def aim_lamp(mob, progress):
+            across = 1 - 2 * progress
+            position = np.array([0.40 + 4.55 * across, 2.84 - 1.51 * across**2, 0.0])
+            angle = angle_of_vector(aim - position)
+            mob.become(lamp_icon.copy().rotate(angle, about_point=ORIGIN).shift(position))
+
+        source = lamp_icon.copy()
+        aim_lamp(source, 0)
+        self.add(source)
+        self.bring_to_front(shoot)
+        self.play(UpdateFromAlphaFunc(source, aim_lamp), run_time=2.55)
+        lit = label("LIT SIDE", -2.66, -0.41, BLUE)
+        shade = label("SHADED SIDE", 3.62, -0.41, GREEN)
+        self.at("Cells lengthen more")
+        self.play(Transform(shoot, shoot_cells(0.072)), run_time=1.17)
+        self.play(FadeIn(lit), FadeIn(shade), run_time=0.46)
+        self.at("new growth bends")
+        self.play(Transform(shoot, shoot_cells(0.23)), run_time=2.35)
+
+        self.at("Roots can also curve")
+        wet = RoundedRectangle(width=4.15, height=1.20, corner_radius=0.16,
+                               stroke_width=0, fill_color=MOIST_SOIL, fill_opacity=1)
+        wet.move_to([-2.75, -2.22, 0])
+        wetter = label("WETTER SOIL", -3.22, -2.33, TEXT)
+        self.play(FadeOut(lit), FadeOut(shade), FadeOut(source),
+                  FadeIn(wet), FadeIn(wetter), run_time=0.68)
+        self.bring_to_front(straight_root)
+        self.play(Transform(straight_root, root_curve(2.09)), run_time=1.42)
         self.finish()
+
+
+def hog_bar(tracker):
+    """Qualitative body temperature, with the biological response in green."""
+    width = 2.28
+    center = np.array([HOG_AT[0], -2.68, 0])
+    track = RoundedRectangle(width=width, height=0.48, corner_radius=0.12,
+                             stroke_color=TRACK, stroke_width=2,
+                             fill_color=INNER_FACE, fill_opacity=1).move_to(center)
+    left = center + LEFT * (width / 2 - 0.06)
+
+    def fill():
+        w = (width - 0.12) * tracker.get_value()
+        return RoundedRectangle(width=w, height=0.36, corner_radius=0.055,
+                                stroke_width=0, fill_color=GREEN,
+                                fill_opacity=1).move_to(left + RIGHT * w / 2)
+
+    return VGroup(track, always_redraw(fill))
+
+
+def response_labels():
+    return VGroup(label("DORMANCY", TREE_AT[0], -0.75, GREEN),
+                  label("MIGRATION", NORTH_AT[0], 1.24, GREEN),
+                  label("HIBERNATION", HOG_AT[0], -1.16, GREEN))
+
+
+def seasonal_life(migrated=False):
+    return VGroup(twig(opened=not migrated).move_to(TREE_AT),
+                  monarch().move_to(SOUTH_AT if migrated else NORTH_AT),
+                  groundhog().move_to(HOG_AT))
+
+
+def migration_arrow():
+    return arrow(NORTH_AT + LEFT * 1.35, SOUTH_AT + LEFT * 1.35, GREEN)
+
+
+def autumn_leaves():
+    return VGroup(*[
+        solid_ellipse(0.27, 0.49, opacity=0.82).rotate(angle).move_to([x, y, 0])
+        for x, y, angle in [(-5.78, 0.91, -0.5), (-4.42, 1.32, 0.16), (-4.10, 0.44, 0.58)]
+    ])
 
 
 class S08Seasons(SpokenScene):
     def construct(self):
-        world = full_dial_with_life()
-        d, bud, mon, hog = world
-        self.play(FadeIn(d), FadeIn(bud), FadeIn(mon), FadeIn(hog), run_time=1.0)
-        slow_turn(d.daynight, d.get_center(), 0.17)
-        bob(bud, amp=0.07, speed=1.5)
-        bob(hog, amp=0.07, speed=1.7, seed=2)
+        year, day = year_face(), wide_day()
+        date = ValueTracker(SUMMER_DAY)
+        bands = always_redraw(lambda: year_cues(date.get_value()))
+        key = cue_key()
+        tree, butterfly, hog = seasonal_life()
+        dormancy, migration, hibernation = response_labels()
+        hog_temp = ValueTracker(0.97)
+        meter = hog_bar(hog_temp)
+        temp_title = label("BODY TEMPERATURE", 4.76, -3.15, TEXT, 28)
+        tag = scope_tag("schematic", 28, TEXT).move_to([-4.94, -3.31, 0])
+        fall = label("FALL", 0, -0.32, TEXT, 36)
+
+        focused = day_face()
+        old_band = day_band()
+        self.add(focused, old_band)
+        self.at("widen back to the year")
+        self.play(Transform(focused, day[0]), Transform(old_band, day[1]),
+                  FadeIn(year), run_time=1.24)
+        self.remove(focused, old_band)
+        self.add(day, bands)
+        self.play(FadeIn(key), run_time=0.50)
         self.at("Shorter days")
-        short = Arc(radius=1.47, start_angle=-PI / 2, angle=PI * 0.55,
-                    arc_center=d.get_center(), color=BLUE, stroke_width=15)
-        self.play(Transform(d.daynight[1], short), Rotate(d.temp, -0.75,
-                  about_point=d.get_center()), run_time=2.2)
+        self.play(date.animate.set_value(263), run_time=3.85, rate_func=linear)
+        self.play(FadeIn(fall), run_time=0.38)
         self.at("Monarchs migrate")
-        south = arrow([4.75, 1.2, 0], [4.75, -1.0, 0], GREEN, width=6)
-        self.play(GrowArrow(south), mon.animate.shift(DOWN * 1.9), run_time=1.5)
-        self.at("Tree buds")
-        closed = twig(1.15, open_bud=False).move_to(bud)
-        self.play(Transform(bud, closed), run_time=1.0)
+        route = migration_arrow()
+        self.add(butterfly)
+        self.play(GrowArrow(route), butterfly.animate.move_to(SOUTH_AT),
+                  run_time=1.44)
+        self.play(FadeOut(route), FadeIn(migration), run_time=0.45)
+        self.at("Tree buds become dormant")
+        self.add(tree)
+        self.play(Transform(tree, twig().move_to(TREE_AT)), run_time=1.21)
+        self.play(FadeIn(dormancy), run_time=0.42)
         self.at("Groundhogs hibernate")
-        temp = ValueTracker(0.78)
-        gauge = dial(temp, center=[-4.55, -1.55, 0], radius=0.85,
-                     label="BODY TEMPERATURE", color=RED, fmt="{:.0f}%", size=30)
-        self.play(FadeIn(gauge), run_time=0.6)
-        self.play(temp.animate.set_value(0.25), hog.animate.shift(DOWN * 0.18), run_time=2.0)
+        self.play(FadeIn(hog), FadeIn(meter), run_time=0.77)
+        self.at("lowering body temperature")
+        self.play(FadeIn(hibernation), FadeIn(temp_title), FadeIn(tag),
+                  hog_temp.animate.set_value(0.15), run_time=2.99)
         self.at("Deciduous trees")
-        leaves = VGroup(*[Dot(radius=0.10, color=GREEN).move_to([-4.7 + 0.18*i, 1.6 + 0.12*(i%2), 0])
-                          for i in range(5)])
-        self.play(FadeIn(leaves), leaves.animate.shift(DOWN * 1.2), run_time=1.6)
+        leaves = autumn_leaves()
+        self.play(FadeOut(dormancy), FadeIn(leaves), run_time=0.62)
+        self.at("drop leaves")
+        self.play(LaggedStart(*[
+            leaf.animate.shift([dx, -2.71 + 0.22 * i, 0]).rotate(0.8 - i * 0.44)
+            for i, (leaf, dx) in enumerate(zip(leaves, (-0.33, -0.23, 0.47)))
+        ], lag_ratio=0.20), date.animate.set_value(FALL_DAY), run_time=2.10)
+        self.play(FadeOut(leaves), FadeIn(dormancy), run_time=0.45)
         self.finish()
 
 
-def winter_response_world():
-    sector = AnnularSector(inner_radius=2.25, outer_radius=3.05, angle=PI * 0.88,
-                           start_angle=PI * 0.56, fill_color=BLUE, fill_opacity=0.20,
-                           stroke_color=BLUE, stroke_width=4)
-    mon = monarch(0.85).move_to([-4.35, 1.6, 0])
-    bud = twig(1.05, open_bud=False).move_to([0, 1.55, 0])
-    hog = groundhog(0.90).move_to([4.25, 1.55, 0])
-    return VGroup(sector, mon, bud, hog)
+def rewarm_label():
+    return T("COOL AND REWARM", 28, GREEN, font="Avenir Next Condensed",
+             weight=SEMIBOLD).move_to([HOG_AT[0], -1.10, 0])
+
+
+def winter_highlight():
+    return sector(2.1, 3.24, date_angle(406), date_angle(318) - date_angle(406),
+                  TRACK).set_z_index(-0.5)
+
+
+def response_focus(point, height=1.56):
+    return Ellipse(width=2.74, height=height, stroke_width=0,
+                   fill_color="#385033", fill_opacity=1).move_to(point).set_z_index(-0.25)
 
 
 class S09Survival(SpokenScene):
     def construct(self):
-        w = winter_response_world()
-        sector, mon, bud, hog = w
-        self.play(FadeIn(sector), FadeIn(mon), FadeIn(bud), FadeIn(hog), run_time=0.9)
-        bob(bud, amp=0.10, speed=1.6)
-        bob(hog, amp=0.10, speed=1.8, seed=2)
+        year, day = year_face(), wide_day()
+        date = ValueTracker(FALL_DAY)
+        bands = always_redraw(lambda: year_cues(date.get_value()))
+        key = cue_key()
+        tree, butterfly, hog = seasonal_life(migrated=True)
+        dormancy, migration, hibernation = response_labels()
+        hog_temp = ValueTracker(0.15)
+        meter = hog_bar(hog_temp)
+        temp_title = label("BODY TEMPERATURE", 4.76, -3.15, TEXT, 28)
+        tag = scope_tag("schematic", 28, TEXT).move_to([-4.94, -3.31, 0])
+        fall = label("FALL", 0, -0.32, TEXT, 36)
+        winter = label("WINTER", 0, -0.32, TEXT, 36)
+        self.add(year, day, bands, key, tree, butterfly, hog, dormancy, migration,
+                 hibernation, meter, temp_title, tag, fall)
+
+        self.at("These responses")
+        self.play(date.animate.set_value(WINTER_DAY), swap(fall, winter), run_time=2.65)
+        winter_sector = winter_highlight()
+        self.add(winter_sector)
         self.at("Migration changes place")
-        move = T("MOVE", 32, GREEN).move_to([-5.55, -0.15, 0])
-        path = arrow([-4.3, 1.0, 0], [-4.3, -2.0, 0], GREEN, width=6)
-        self.play(GrowArrow(path), mon.animate.move_to([-4.3, -1.55, 0]), FadeIn(move), run_time=2.0)
-        self.at("Dormancy slows")
-        pause_lab = T("PAUSE GROWTH", 30, GREEN).move_to([0, -0.15, 0])
-        life = Circle(radius=0.18, color=GREEN, stroke_width=6).move_to([0, 0.65, 0])
-        self.play(FadeIn(pause_lab), FadeIn(life), run_time=0.8)
-        pulse(sector, base=4.0, amp=1.4, speed=1.4)
-        self.play(life.animate.scale(1.45), run_time=1.0, rate_func=there_and_back)
-        self.at("Hibernation is")
-        cool = T("COOL AND REWARM", 29, GREEN).move_to([4.15, -0.15, 0])
-        bt = ValueTracker(0.65)
-        bar_bg = RoundedRectangle(width=2.1, height=0.34, corner_radius=0.12,
-                                  color=GREY, stroke_width=3).move_to([4.15, 0.65, 0])
-        bar = always_redraw(lambda: RoundedRectangle(width=max(0.18, 2.1 * bt.get_value()), height=0.30,
-                            corner_radius=0.10, stroke_width=0, fill_color=RED, fill_opacity=0.9)
-                            .align_to(bar_bg, LEFT).move_to([bar_bg.get_left()[0] + max(0.18, 2.1*bt.get_value())/2,
-                                                           bar_bg.get_y(), 0]))
-        self.play(FadeIn(bar_bg), FadeIn(bar), FadeIn(cool), run_time=0.8)
-        self.play(bt.animate.set_value(0.18), run_time=1.4)
+        route = migration_arrow()
+        move = label("MOVE", NORTH_AT[0], 1.24, GREEN)
+        self.play(GrowArrow(route), swap(migration, move), run_time=1.42)
+        self.at("Dormancy slows growth")
+        pause_growth = label("PAUSE GROWTH", -5.03, -0.75, GREEN)
+        bud_focus = response_focus(TREE_AT)
+        self.play(FadeIn(bud_focus), swap(dormancy, pause_growth), run_time=0.92)
+        self.at("while life continues")
+        alive = Circle(radius=0.24, color=GREEN, stroke_width=5)
+        alive.move_to(tree[3].get_center())
+        self.play(FadeIn(alive, scale=0.75), run_time=0.67)
+        self.play(alive.animate.scale(1.21).set_stroke(opacity=0.45), run_time=1.20)
+        self.at("Hibernation is animal dormancy")
+        cool_rewarm = rewarm_label()
+        hog_focus = response_focus(HOG_AT, height=1.0)
+        self.play(FadeOut(alive), FadeOut(bud_focus), FadeIn(hog_focus),
+                  swap(hibernation, cool_rewarm), run_time=1.62)
+        self.at("not one unbroken sleep")
+        # Bring attention to the low baseline before showing the brief warming.
+        track = meter[0]
+        self.play(track.animate.set_stroke(RED, width=3.6), run_time=0.92)
         self.at("briefly warm")
-        self.play(bt.animate.set_value(0.72), run_time=1.0)
+        self.play(hog_temp.animate.set_value(0.60),
+                  hog_focus.animate.set_fill("#B77A57"),
+                  track.animate.set_fill(WARM_FILL), run_time=1.10)
         self.at("then cool again")
-        self.play(bt.animate.set_value(0.20), run_time=1.2)
-        self.at("Each response")
-        cap = caption("Different responses meet the same hard season.", color=TEXT)
-        cap.layout_ok = True  # Bottom-band summary is intentionally below the winter sector.
-        self.play(FadeIn(cap), run_time=0.8)
+        self.play(hog_temp.animate.set_value(0.15),
+                  hog_focus.animate.set_fill("#385033"),
+                  track.animate.set_fill(INNER_FACE), run_time=1.49)
+        self.at("Each response helps")
+        self.play(track.animate.set_stroke(TRACK, width=2),
+                  FadeOut(route), FadeOut(bands), FadeOut(hog_focus),
+                  FadeOut(key), run_time=1.7)
         self.finish()
+
+
+def yearly_clock(phase=0, radius=2.46):
+    ring = Arc(radius=radius, start_angle=phase - TAU + 0.36, angle=TAU - 0.36,
+               arc_center=CENTER, color=GOLD, stroke_width=9)
+    marker = Dot(CENTER + radial(phase) * radius, radius=0.16, color=GOLD)
+    return VGroup(ring, marker)
+
+
+def bird(center):
+    silhouette = Polygon(
+        [-0.63, 0.16, 0], [-0.18, 0.31, 0], [0.05, 0.13, 0],
+        [0.42, 0.37, 0], [0.68, 0.38, 0], [0.32, 0.02, 0],
+        [0.58, -0.04, 0], [0.32, -0.15, 0], [-0.31, -0.12, 0],
+        stroke_width=0, fill_color=GREEN, fill_opacity=1)
+    return silhouette.move_to(center)
 
 
 class S10Clocks(SpokenScene):
     def construct(self):
-        d = nested_dial(center=[-2.0, 0.2, 0], outer_r=2.85, inner_r=1.65,
-                        temperature=False, inner_gold=False)
-        self.play(FadeIn(d.outer), FadeIn(d.daynight), run_time=0.8)
-        slow_turn(d.daynight, d.get_center(), 0.18)
-        self.at("inner yearly timing")
-        yearly = Arc(radius=2.28, start_angle=0.08, angle=TAU - 0.16,
-                     arc_center=d.get_center(), color=GOLD, stroke_width=11)
-        self.play(Create(yearly), run_time=2.0)
-        slow_turn(yearly, d.get_center(), 0.050)
-        yl = T("INNER YEARLY TIMING", 30, GOLD).move_to([3.85, 2.55, 0])
-        self.play(FadeIn(yl), run_time=0.6)
+        year, day, winter_sector = year_face(), wide_day(), winter_highlight()
+        clock = yearly_clock(phase=PI / 2)
+        clock_name = label("INNER YEARLY\nTIMING", -4.86, 2.27, GOLD, 32)
+        daylight = label("FIXED DAY LENGTH", 4.85, 2.40, BLUE, 28)
+        cycles = label("EATING AND\nWEIGHT CYCLES", 5.09, 0.12, GREEN, 28)
+        winter = label("WINTER", 0, -0.32, TEXT, 36)
+        tree, butterfly, hog = seasonal_life(migrated=True)
+        move = label("MOVE", NORTH_AT[0], 1.24, GREEN)
+        pause_growth = label("PAUSE GROWTH", -5.03, -0.75, GREEN)
+        cool_rewarm = rewarm_label()
+        meter = hog_bar(ValueTracker(0.15))
+        temp_title = label("BODY TEMPERATURE", 4.76, -3.15, TEXT, 28)
+        tag = scope_tag("schematic", 28, TEXT).move_to([-4.94, -3.31, 0])
+        self.add(year, winter_sector, day, winter, tree, butterfly, hog, move,
+                 pause_growth, cool_rewarm, meter, temp_title, tag)
+
+        self.at("Outside cues")
+        self.play(FadeOut(VGroup(winter_sector, winter, tree, butterfly, hog, move,
+                                  pause_growth, cool_rewarm, meter, temp_title, tag)),
+                  run_time=1.6)
+        self.at("Some animals also")
+        self.play(Create(clock[0]), run_time=1.70)
+        self.play(FadeIn(clock[1]), FadeIn(clock_name), run_time=0.57)
         self.at("day length held steady")
-        steady = T("DAY LENGTH HELD STEADY", 27, BLUE).move_to([3.85, 1.85, 0])
-        self.play(FadeIn(steady), Rotate(yearly, PI / 2, about_point=d.get_center()), run_time=1.5)
-        self.at("cycles kept repeating")
-        cyc = T("EATING + WEIGHT CYCLES", 28, GREEN).move_to([3.85, 1.15, 0])
-        self.play(FadeIn(cyc), Rotate(yearly, PI, about_point=d.get_center()), run_time=2.0)
-        self.at("monarch can fly")
-        young = monarch(0.9).move_to([3.2, 0.15, 0])
-        south = arrow([3.2, -0.35, 0], [3.2, -2.1, 0], GREEN, width=6)
-        self.play(FadeIn(young), GrowArrow(south), young.animate.shift(DOWN * 1.4), run_time=1.7)
+        steady = sector(2.70, 2.91, -0.7, 1.25, BLUE)
+        self.play(FadeIn(steady), FadeIn(daylight), run_time=1.1)
+        self.at("groundhog eating")
+        hog = groundhog(1.43).move_to([4.88, -1.50, 0])
+        self.play(FadeIn(hog), FadeIn(cycles),
+                  Rotate(clock, TAU * 2, about_point=CENTER),
+                  run_time=4.15, rate_func=linear)
+        self.at("seasonal behaviors are inherited")
+        inherited = label("INHERITED TIMING", -4.86, 2.27, GREEN, 31)
+        self.play(FadeOut(hog), FadeOut(cycles), FadeOut(steady), FadeOut(daylight),
+                  swap(clock_name, inherited), run_time=0.9)
+        young = monarch(1.05).move_to([-4.85, 0.92, 0])
+        south = arrow([-3.78, 0.89, 0], [-3.78, -1.56, 0], GREEN)
+        self.play(FadeIn(young), run_time=0.5)
+        self.at("monarch can fly south")
+        self.play(GrowArrow(south), young.animate.move_to([-4.85, -1.28, 0]),
+                  run_time=1.95)
         self.at("some animals do learn")
-        birds = VGroup(*[Arc(radius=0.20, start_angle=0.2, angle=1.1, color=GREEN, stroke_width=4)
-                         .rotate(i * 0.25) for i in range(2)]).arrange(RIGHT, buff=0.3).move_to([5.0, -1.1, 0])
-        learned = T("SOME ROUTES ARE LEARNED", 25, GREEN).move_to([3.9, -2.65, 0])
-        self.play(FadeIn(birds), FadeIn(learned), birds.animate.shift(LEFT * 0.45), run_time=1.3)
+        learned = label("SOME ROUTES\nARE LEARNED", 4.88, 2.10, GREEN, 30)
+        birds = VGroup(bird([4.41, -1.47, 0]), bird([5.53, -0.94, 0]))
+        self.play(FadeIn(learned), FadeIn(birds), run_time=0.45)
+        self.play(birds.animate.shift(UP * 1.95), run_time=1.34)
         self.finish()
+
+
+def temperature_sector(start, end, color):
+    return sector(2.25, 3.21, date_angle(end), date_angle(start) - date_angle(end),
+                  color)
 
 
 class S11Refine(SpokenScene):
     def construct(self):
-        dial = Circle(radius=2.7, color=GREY, stroke_width=5,
-                      fill_color=GREY, fill_opacity=0.14).move_to([-1.2, 0.15, 0])
-        cold = Arc(radius=2.7, start_angle=PI * 0.65, angle=PI * 0.55,
-                   arc_center=dial.get_center(), color=BLUE, stroke_width=14)
-        warm = Arc(radius=2.7, start_angle=PI * 0.15, angle=PI * 0.38,
-                   arc_center=dial.get_center(), color=RED, stroke_width=14)
-        bud = twig(1.2, open_bud=False).move_to(dial.get_center() + RIGHT * 2.7)
-        self.play(FadeIn(dial), FadeIn(bud), run_time=0.8)
-        pulse(dial, base=5.0, amp=1.2, speed=1.3)
+        year, day = year_face(), wide_day()
+        bud = twig(1.03).move_to(year_point(307, 2.57))
+        cursor = ValueTracker(307)
+        cold = temperature_sector(307, 408, COLD_FILL)
+        warm = temperature_sector(408, 468, WARM_FILL)
+        cold_name = label("WINTER COLD", -4.88, 2.15, COLD_TEXT, 31)
+        warm_name = label("LATER WARMTH", 4.90, 2.13, RED, 31)
+        compare = twig(1.60).move_to([4.56, -0.25, 0])
+        question = label("?", 5.73, 0.26, TEXT, 49)
+        warm_alone = label("WARM DAY ALONE", 4.82, -1.56, RED, 28)
+        self.add(year, day)
+        self.at("Species combine cues differently")
+        self.play(FadeIn(bud), run_time=1.01)
+        bud.add_updater(lambda mob: mob.move_to(year_point(cursor.get_value(), 2.57)))
+
+        self.at("Many tree buds")
+        self.play(FadeIn(cold), run_time=0.64)
+        self.bring_to_front(bud)
         self.at("winter cold")
-        self.play(Create(cold), MoveAlongPath(bud, cold.copy()), run_time=2.0)
-        cold_lab = T("COLD", 30, BLUE).move_to([-3.25, 2.8, 0])
-        self.play(FadeIn(cold_lab), run_time=0.5)
+        self.play(cursor.animate.set_value(405), FadeIn(cold_name),
+                  run_time=1.43, rate_func=linear)
         self.at("later warmth")
-        self.play(Create(warm), MoveAlongPath(bud, warm.copy()), run_time=2.0)
-        warm_lab = T("WARM", 30, RED).move_to([0.7, 3.0, 0])
-        opened = twig(1.25, open_bud=True).move_to(bud)
-        self.play(FadeIn(warm_lab), Transform(bud, opened), run_time=1.0)
+        self.play(FadeIn(warm), run_time=0.34)
+        self.bring_to_front(bud)
+        self.play(cursor.animate.set_value(467), FadeIn(warm_name),
+                  run_time=1.15, rate_func=linear)
+        bud.clear_updaters()
+        self.play(Transform(bud, twig(1.06, opened=True).move_to(bud)), run_time=0.75)
+
         self.at("order of cues")
-        order = T("COLD  →  WARM  →  OPEN", 27, TEXT).move_to([4.20, 1.55, 0])
-        self.play(FadeIn(order), run_time=0.7)
+        order = label("COLD FIRST", -4.88, 2.15, COLD_TEXT, 31)
+        self.play(swap(cold_name, order), run_time=0.93)
         self.at("one warm day")
-        other = twig(1.1, open_bud=False).move_to([3.45, -0.2, 0])
-        question = T("?", 54, GOLD).next_to(other, RIGHT, buff=0.3)
-        warm_day = T("WARM DAY", 29, RED).move_to([3.45, -1.15, 0])
-        self.play(FadeIn(other), FadeIn(warm_day), FadeIn(question), run_time=1.0)
-        self.at("timing system")
-        system = T("THE ORGANISM'S TIMING SYSTEM", 28, GREEN).move_to([3.45, -2.25, 0])
-        self.play(FadeIn(system), question.animate.scale(1.2), run_time=1.0, rate_func=there_and_back)
+        warm_case = RoundedRectangle(width=2.81, height=1.88, corner_radius=0.17,
+                                     stroke_width=0, fill_color=WARM_FILL,
+                                     fill_opacity=1).move_to([4.86, -0.25, 0])
+        self.play(FadeIn(warm_case), FadeIn(compare), FadeIn(warm_alone), run_time=1.2)
+        self.at("not a universal")
+        self.play(FadeIn(question), run_time=0.67)
+        self.at("response depends")
+        bloom_focus = Circle(radius=0.31, color=GREEN, stroke_width=4)
+        bloom_focus.move_to(bud[4][-1])
+        self.play(cold.animate.set_fill(COLD_HIGHLIGHT), warm.animate.set_fill("#C05A4E"),
+                  run_time=1.28)
+        self.play(FadeIn(bloom_focus), run_time=0.68)
         self.finish()
+
+
+def radial_link(angle, start, end, color):
+    return arrow(CENTER + start * radial(angle), CENTER + end * radial(angle), color, 4.5)
 
 
 class S12Rule(SpokenScene):
     def construct(self):
-        d = nested_dial(center=[0, 0.15, 0], outer_r=3.0, inner_r=1.55)
-        d.seasons.set_opacity(0)
-        self.play(FadeIn(d), run_time=1.0)
-        slow_turn(d.daynight, d.get_center(), 0.045)
-        slow_turn(d.gold, d.get_center(), -0.040)
+        year, day = year_face(), wide_day()
+        date = ValueTracker(START_DAY)
+        bands = always_redraw(lambda: year_cues(date.get_value()))
+        annual = yearly_clock(radius=2.35)
+        daily = rhythm(INNER_R)
+        timings = label("INNER RHYTHMS", -4.86, 2.56, GOLD, 30)
+        cues = label("OUTSIDE CUES", 4.86, 2.56, BLUE, 30)
+        tree, butterfly, hog = opening_life()
+        cue_to_bud = radial_link(PI - 0.08, 3.01, 4.14, RED)
+        cue_to_flight = radial_link(0.27, INNER_R * 0.91, 4.03, BLUE)
+        clock_to_hog = radial_link(-0.36, 2.35, 4.03, GOLD)
+
+        self.add(year, day)
+        self.at("two kinds of timing")
+        self.play(FadeIn(bands), FadeIn(annual), FadeIn(daily), run_time=2.32)
         self.at("Gold inner rhythms")
-        self.play(Rotate(d.gold, PI, about_point=d.get_center()), run_time=2.0, rate_func=linear)
+        self.play(Rotate(annual, PI * 0.6, about_point=CENTER),
+                  Rotate(daily, TAU, about_point=CENTER),
+                  run_time=2.14, rate_func=linear)
+        self.play(FadeIn(timings), run_time=0.54)
         self.at("Blue and red cues")
-        self.play(Rotate(d.daynight, PI / 2, about_point=d.get_center()),
-                  Rotate(d.temp, 0.55, about_point=d.get_center()), run_time=2.0, rate_func=linear)
-        self.at("line up responses")
-        marks = VGroup(*[Dot(d.outer.point_at_angle(a), radius=0.16, color=GREEN)
-                         for a in (0.2, 2.15, 4.35)])
-        arrows = VGroup(*[arrow(d.get_center() + 1.8 * np.array([np.cos(a), np.sin(a), 0]),
-                                d.get_center() + 2.65 * np.array([np.cos(a), np.sin(a), 0]),
-                                color=GREEN, width=4, tip=0.16)
-                         for a in (0.2, 2.15, 4.35)])
-        self.play(LaggedStart(*[GrowArrow(a) for a in arrows], lag_ratio=0.18),
-                  FadeIn(marks), run_time=1.7)
+        self.play(date.animate.set_value(286), FadeIn(cues),
+                  Rotate(day[1][1:], TAU, about_point=CENTER),
+                  run_time=2.90, rate_func=linear)
+
         self.at("No single cue")
-        many = T("NO SINGLE CUE FITS EVERY ORGANISM", 30, TEXT).move_to([0, -3.35, 0])
-        self.play(FadeIn(many), Rotate(d.daynight, PI / 3, about_point=d.get_center()), run_time=1.6)
-        self.at("useful response")
-        rule = T("A USEFUL RESPONSE AT A USEFUL TIME", 32, GREEN).move_to([0, 3.48, 0])
-        self.play(FadeIn(rule), Rotate(d.gold, PI / 2, about_point=d.get_center()), run_time=1.6)
+        self.play(GrowArrow(cue_to_bud), FadeIn(tree), run_time=0.84)
+        self.play(GrowArrow(cue_to_flight), FadeIn(butterfly), run_time=0.86)
+        self.play(GrowArrow(clock_to_hog), FadeIn(hog), run_time=0.86)
+        self.at("Across days and seasons")
+        self.play(FadeOut(cue_to_bud), FadeOut(cue_to_flight), FadeOut(clock_to_hog),
+                  Rotate(annual, PI * 0.3, about_point=CENTER),
+                  Rotate(daily, TAU, about_point=CENTER),
+                  Rotate(day[1][1:], TAU, about_point=CENTER),
+                  date.animate.set_value(WINTER_DAY), run_time=1.94, rate_func=linear)
+        self.at("useful response arrives")
+        self.play(butterfly.animate.move_to(SOUTH_AT),
+                  Transform(tree, twig().move_to(TREE_AT)), run_time=1.70)
         self.finish()
 
 
 class S13End(EndCard):
-    LINE = "Inner rhythms and environmental cues time responses;\nlong-term changes can shift them."
+    LINE = "Inner rhythms and environmental cues together\ntime daily and seasonal responses."

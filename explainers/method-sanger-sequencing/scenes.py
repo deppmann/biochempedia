@@ -42,23 +42,29 @@ def template_track():
     cells = VGroup()
     for i in range(8):
         x = LEFT_EDGE + STEP * (i + 0.5)
-        cells.add(VGroup(slab(1.30, 0.86, GREY, x, TEMPLATE_Y, fill=0.37),
+        cells.add(VGroup(slab(1.30, 0.86, GREY, x, TEMPLATE_Y, fill=0.59),
                          label("?", x, TEMPLATE_Y, 34)))
     return cells
 
 
 def primer(y=COPY_Y):
-    return slab(2 * STEP - 0.13, 0.73, BLUE, (LEFT_EDGE + PRIMER_END) / 2, y, fill=0.46)
+    return slab(2 * STEP - 0.13, 0.73, BLUE, (LEFT_EDGE + PRIMER_END) / 2, y, fill=0.72)
+
+
+def primer_pairing():
+    return VGroup(*(Line(xyz(LEFT_EDGE + STEP * (i + 0.5), COPY_Y + 0.39),
+                         xyz(LEFT_EDGE + STEP * (i + 0.5), TEMPLATE_Y - 0.46),
+                         color=GREY, stroke_width=3) for i in range(2)))
 
 
 def copy_bar(n, y, stopped=True):
     end = PRIMER_END + STEP * n
     width = end - LEFT_EDGE - 0.13
-    bar = slab(width, 0.54, BLUE, LEFT_EDGE + width / 2, y, fill=0.45)
+    bar = slab(width, 0.63, BLUE, LEFT_EDGE + width / 2, y, fill=0.77)
     if not stopped:
         return VGroup(bar)
     color = BASE[COPY[n - 1]]
-    cap = slab(0.64, 0.50, color, end - 0.46, y, fill=0.88, stroke=0)
+    cap = slab(0.64, 0.57, color, end - 0.46, y, fill=0.88, stroke=0)
     cap.set_z_index(1)
     return VGroup(bar, cap)
 
@@ -81,20 +87,20 @@ def nucleotide(base, x, y, stop=False, large=False):
         ArcBetweenPoints(xyz(right - .02, y + h * .15), xyz(right - .02, y - h * .15),
                          angle=PI, color=color, stroke_width=3)
     )
-    return VGroup(slab(w, h, color, x, y, fill=0.27), tab, edge,
-                  label(base + ("★" if stop else ""), x, y, 34 if large else 28, color))
+    return VGroup(slab(w, h, color, x, y, fill=0.68 if stop else 0.37), tab, edge,
+                  label(base + ("★" if stop else ""), x, y, 34 if large else 28,
+                        BG if stop else TEXT))
 
 
-def stopped_track(with_enzyme=False):
+def stopped_track():
     x = PRIMER_END + STEP / 2
-    result = VGroup(template_track(), primer(), nucleotide("A", x, COPY_Y, stop=True, large=True))
-    if with_enzyme:
-        result.add(enzyme_block(x))
-    return result
+    return template_track(), primer(), primer_pairing(), nucleotide("A", x, COPY_Y, True, True), enzyme_block(x)
 
 
 def enzyme_block(x):
-    return slab(2.44, 1.02, PURPLE, x, -0.19, fill=0.42)
+    body = slab(2.44, 1.02, PURPLE, x, -0.19, fill=0.66)
+    contact = slab(0.25, 0.55, PURPLE, x + 0.62, 0.58, fill=0.65, stroke=0)
+    return VGroup(body, contact)
 
 
 def trace_peaks(plot, bases, rough=0):
@@ -102,7 +108,7 @@ def trace_peaks(plot, bases, rough=0):
     peaks = VGroup()
     for i, base in enumerate(bases):
         center = i + 0.5
-        width = 0.18 if i >= rough else 0.29
+        width = 0.22 if i >= rough else 0.29
         height = (0.94, 0.79, 0.88, 0.73)[i % 4]
         if i < rough:
             height *= (0.47, 0.62, 0.40)[i % 3]
@@ -114,18 +120,18 @@ def trace_peaks(plot, bases, rough=0):
         a, b = max(0, center - 0.45), min(plot.xr[1], center + 0.45)
         color = BASE[base]
         area = Polygon(plot.pt(a, 0), *(plot.pt(t, signal(t)) for t in np.linspace(a, b, 65)),
-                       plot.pt(b, 0), stroke_width=0, fill_color=color, fill_opacity=0.32)
+                       plot.pt(b, 0), stroke_width=0, fill_color=color, fill_opacity=0.64)
         peaks.add(VGroup(area, plot.curve(signal, a, b, color=color, width=4.5, n=85)))
     return peaks
 
 
 def detector_readout():
-    plot = Plot(box=(-2.40, 5.87, 0.42, 2.94), xr=(0, 6), yr=(0, 1), color=GREY)
+    plot = Plot(box=(-2.40, 5.87, 0.35, 3.05), xr=(0, 6), yr=(0, 1), color=GREY)
     return plot, trace_peaks(plot, COPY)
 
 
 def capillary():
-    tube = slab(1.64, 5.47, BLUE, -4.40, 0.09, fill=0.28)
+    tube = slab(1.64, 5.47, BLUE, -4.40, 0.09, fill=0.53)
     beam = Line(xyz(-5.61, -1.55), xyz(-3.19, -1.55), color=GOLD, stroke_width=5)
     sensor = slab(0.55, 0.67, GOLD, -2.91, -1.55, fill=0.35)
     return VGroup(tube, beam, sensor)
@@ -136,29 +142,34 @@ def call_slots(plot):
                     for i, base in enumerate("ACG")))
 
 
+def stagger(*animations, lag=0.22):
+    return LaggedStart(*animations, lag_ratio=lag)
+
+
+def grow_rows(rows):
+    return stagger(*(GrowFromEdge(row, LEFT) for row in rows))
+
+
 class S01Hook(SpokenScene):
     def construct(self):
         track = template_track()
+        rows = ladder()
         self.add(track)
         self.at("read the order")
-        self.play(LaggedStart(*(tile[0].animate.set_fill(GREY, 0.51) for tile in track),
-                              lag_ratio=0.41), run_time=3.67)
+        self.play(stagger(*(cell[0].animate.set_fill(GREY, 0.84) for cell in track), lag=0.5),
+                  run_time=3.25)
         self.at("turns that challenge")
-        copies = ladder()
-        offsets = (0.04, 0.11, 0.15, 0.19, 0.23, 0.28)
-        for row, offset in zip(copies, offsets):
+        offsets = (0.49, 0.41, 0.33, 0.25, 0.17, 0.09)
+        for row, offset in zip(rows, offsets):
             row.shift(UP * offset)
-        self.play(LaggedStart(*(GrowFromEdge(row[0], LEFT) for row in copies),
-                              lag_ratio=0.22), run_time=3.30)
-        self.at("it copies the strand")
-        self.play(LaggedStart(*(Indicate(row[0], color=BLUE, scale_factor=1.01) for row in copies),
-                              lag_ratio=0.25), run_time=1.43)
+        self.play(grow_rows([row[0] for row in rows]), run_time=3.45)
+        self.at("copies the strand")
+        self.play(stagger(*(row[0].animate.set_fill(BLUE, 0.88) for row in rows)), run_time=1.45)
         self.at("stopping different copies")
-        self.play(LaggedStart(*(FadeIn(row[1], scale=0.70) for row in copies),
-                              lag_ratio=0.22), run_time=0.85)
-        self.add(copies)
-        self.play(*(row.animate.shift(DOWN * offset) for row, offset in zip(copies, offsets)),
-                  run_time=1.3)
+        self.play(stagger(*(FadeIn(row[1], scale=0.68) for row in rows)), run_time=1.06)
+        self.add(rows)
+        self.play(*(row.animate.shift(DOWN * offset).set_fill(opacity=0.77)
+                    for row, offset in zip(rows, offsets)), run_time=1.32)
         self.finish()
 
 
@@ -167,132 +178,151 @@ class S02Title(TitleCard):
     LESSON = "Sanger Sequencing"
 
     def construct(self):
-        track, copies = template_track(), ladder()
-        track.set_opacity(0.29)
-        copies.set_opacity(0.28)
-        self.add(track, copies)
-        for i, row in enumerate(copies):
-            row[1].set_z_index(0).stretch_to_fit_height(0.29)
-            bob(row[1], amp=0.07, speed=2.2, seed=i)
-        plate = slab(11.5, 2.35, BLUE, 0, 0, fill=0, stroke=2)
+        track, rows = template_track(), ladder()
+        # The underlying ladder is a deliberate dimmed backdrop to the title.
+        backdrop = VGroup(track, rows).set_opacity(0.18).set_z_index(-1)
+        for cell in track:
+            cell[1].set_opacity(0)
+        self.add(backdrop)
+        plate = slab(11.9, 1.96, BLUE, 0, 0, fill=0.75)
         plate.set_fill(BG, 1)
-        lesson = label(self.LESSON, 0, 0.63, 28, BLUE)
-        title = T(self.TITLE, 49, font=TITLE_FONT).move_to(xyz(0, -0.12))
-        rule = Line(xyz(-1.0, -0.76), xyz(1.0, -0.76), color=GOLD, stroke_width=4)
+        title = fit_text(self.TITLE, max_w=10.8, size=48, min_size=40, font=TITLE_FONT)
+        title.move_to(xyz(0, -0.17))
+        lesson = label(self.LESSON, 0, 0.62, 30, BLUE)
+        rule = Line(xyz(-0.95, -0.73), xyz(0.95, -0.73), color=GOLD, stroke_width=4)
         self.add(plate)
-        self.play(FadeIn(lesson), FadeIn(title), GrowFromCenter(rule), run_time=0.30)
-        self.wait(1.70, frozen_frame=False)
+        for i, row in enumerate(rows):
+            row[1].stretch_to_fit_height(0.37)
+            bob(row[1], amp=0.045, speed=1.8, seed=i)
+        title.set_opacity(0.52)
+        self.add(title, lesson)
+        self.play(title.animate.set_opacity(1), GrowFromCenter(rule), run_time=0.38)
+        self.wait(1.62, frozen_frame=False)
 
 
 class S03Setup(SpokenScene):
     def construct(self):
         track = template_track()
         p = primer()
-        p_label = label("Primer", -4.43, 0.48, 30, BLUE)
-        template_label = label("Single-stranded template", -2.75, 3.20, 30)
-        junction = Dot(xyz(PRIMER_END - 0.07, COPY_Y), radius=0.10, color=GOLD)
-        three = label("3′", PRIMER_END - 0.37, 0.62, 32, GOLD)
-        enzyme = enzyme_block(PRIMER_END + STEP / 2)
-        enzyme_label = label("Polymerase", enzyme.get_x(), -0.19, 30)
+        end_x = PRIMER_END + STEP / 2
+        enzyme = enzyme_block(end_x)
+        template_name = label("Single-stranded template", -2.5, 3.22, 31)
+        primer_name = label("Primer", p.get_x(), 0.39, 31, BLUE)
+        enzyme_name = label("Polymerase", end_x, -0.19, 30)
+        end_mark = Dot(xyz(PRIMER_END - 0.08, COPY_Y), radius=0.09, color=GOLD)
+        end_name = label("3′", PRIMER_END + 0.16, 0.59, 33, GOLD)
         self.at("start with")
-        self.play(FadeIn(track, shift=UP * 0.20), run_time=1.05)
-        self.play(FadeIn(template_label), run_time=0.40)
-        self.at("and a primer")
-        self.play(FadeIn(p, shift=UP * 0.58), run_time=1.05)
-        self.at("a short dna strand")
-        self.play(FadeIn(p_label), Indicate(p, color=BLUE, scale_factor=1.04), run_time=1.40)
+        self.play(FadeIn(track, shift=UP * 0.24), run_time=0.73)
+        self.play(FadeIn(template_name), run_time=0.43)
+        self.at("and a primer", lead=0.42)
+        self.play(FadeIn(p, shift=UP * 0.75), run_time=1.30)
+        self.play(FadeIn(primer_name), run_time=0.39)
+        self.at("paired to it")
+        pairing = primer_pairing()
+        self.play(Create(pairing), p.animate.set_fill(BLUE, 0.92), run_time=1.25)
         self.at("the primer gives")
-        self.play(FadeIn(enzyme, shift=UP * 0.92), run_time=1.25)
+        self.play(FadeIn(enzyme, shift=UP * 0.87), run_time=1.52)
         self.at("polymerase")
-        self.play(FadeIn(enzyme_label), run_time=0.45)
+        self.play(FadeIn(enzyme_name), run_time=0.42)
         self.at("three -prime end")
-        self.play(GrowFromCenter(junction), FadeIn(three), run_time=0.70)
+        self.play(GrowFromCenter(end_mark), FadeIn(end_name), run_time=0.78)
         self.at("new nucleotides join")
-        preview = slab(1.12, 0.60, BLUE, PRIMER_END + 0.72, COPY_Y, fill=0.60)
-        self.play(FadeIn(preview, shift=LEFT * 1.05), run_time=1.24)
-        self.play(FadeOut(preview, shift=RIGHT * 0.30), run_time=0.61)
-        ordinary = VGroup(*(nucleotide(b, -5.16 + 1.65 * i, -2.42) for i, b in enumerate(BASE)))
-        stoppers = VGroup(nucleotide("A", 1.88, -2.42, True), nucleotide("T", 3.43, -2.42, True))
-        ordinary_label = label("Ordinary nucleotides", -2.74, -1.62, 30)
-        stop_label = label("Dideoxynucleotides", 2.65, -1.62, 30)
-        self.at("add ordinary")
-        self.play(LaggedStart(*(FadeIn(t, shift=UP * 0.45) for t in ordinary), lag_ratio=0.40),
-                  run_time=0.90)
-        self.play(FadeIn(ordinary_label), run_time=0.34)
+        preview = slab(1.15, 0.67, BLUE, end_x, COPY_Y, fill=0.68)
+        self.play(FadeIn(preview, shift=LEFT * 0.38), run_time=1.10)
+        self.play(FadeOut(preview), FadeOut(VGroup(template_name, primer_name, end_name, end_mark)),
+                  run_time=0.56)
+        ordinary = VGroup(*(nucleotide(base, -5.28 + 1.55 * i, -2.34)
+                            for i, base in enumerate(BASE)))
+        stoppers = VGroup(nucleotide("A", 2.57, -2.34, True), nucleotide("T", 4.12, -2.34, True))
+        ordinary_name = label("Ordinary nucleotides", -3.0, -1.38)
+        stopper_name = label("Dideoxynucleotides", 3.35, -1.38)
+        self.at("add ordinary", lead=0.35)
+        self.play(stagger(*(FadeIn(tile, shift=UP * 0.45) for tile in ordinary)), run_time=1.26)
+        self.play(FadeIn(ordinary_name), run_time=0.38)
         self.at("plus a little")
-        self.play(FadeIn(stoppers, shift=UP * 0.35), run_time=0.75)
-        self.play(FadeIn(stop_label), run_time=0.42)
+        self.play(stagger(*(FadeIn(tile, shift=UP * 0.44) for tile in stoppers)), run_time=1.36)
+        self.play(FadeIn(stopper_name), run_time=0.39)
         self.at("dideoxynucleotide")
-        self.play(stoppers[0][0].animate.set_fill(BASE["A"], 0.55),
-                  stoppers[1][0].animate.set_fill(BASE["T"], 0.55), run_time=1.95)
-        self.at("each stopper keeps")
-        self.play(FadeOut(ordinary_label), FadeOut(stop_label), run_time=0.45)
-        self.play(Indicate(ordinary[0][0], color=BASE["A"], scale_factor=1.04),
-                  Indicate(stoppers[0][0], color=BASE["A"], scale_factor=1.04), run_time=1.25)
+        self.play(*(tile[0].animate.set_fill(BASE[base], 0.89)
+                    for tile, base in zip(stoppers, "AT")), run_time=1.82)
+        self.at("keeps a normal base")
+        self.play(FadeOut(VGroup(ordinary_name, stopper_name)), run_time=0.32)
+        self.play(*(tile[0].animate.set_stroke(GREEN, 5) for tile in (ordinary[0], stoppers[0])),
+                  run_time=0.82)
         self.at("five -prime triphosphate")
-        tabs = label("5′ triphosphate tabs", -1.35, -3.27, 30, GOLD)
-        self.play(FadeIn(tabs),
-                  Indicate(ordinary[0][1], color=GOLD, scale_factor=1.25),
-                  Indicate(stoppers[0][1], color=GOLD, scale_factor=1.25), run_time=0.95)
+        tabs = label("5′ triphosphate tabs", -1.25, -3.23, 30, GOLD)
+        self.play(FadeIn(tabs), *(tile[1].animate.set_fill(GOLD, 1).stretch_to_fit_width(0.25)
+                                  for tile in (ordinary[0], stoppers[0])), run_time=1.26)
         self.at("so polymerase adds")
-        supplied = stoppers[0]
-        above_pool = supplied.get_center() + UP * 3.65
-        self.play(FadeOut(VGroup(ordinary, stoppers[1], enzyme_label, p_label, three, junction,
-                                template_label, tabs)),
-                  supplied.animate.move_to(above_pool), run_time=0.56)
-        self.play(ReplacementTransform(supplied, nucleotide("A", PRIMER_END + STEP / 2, COPY_Y,
-                                                            stop=True, large=True)), run_time=0.78)
+        self.play(FadeOut(VGroup(ordinary, stoppers[1], tabs, enzyme_name)), run_time=0.35)
+        self.play(stoppers[0].animate.set_y(COPY_Y), run_time=0.60)
+        self.play(ReplacementTransform(stoppers[0], nucleotide("A", end_x, COPY_Y, True, True)),
+                  run_time=0.90)
         self.finish()
 
 
 class S04StopAndLadder(SpokenScene):
     def construct(self):
-        track, p, stop, enzyme = stopped_track(with_enzyme=True)
-        self.add(track, p, stop, enzyme)
-        incoming = nucleotide("C", 1.70, COPY_Y, large=True)
+        track, p, pairing, stop, enzyme = stopped_track()
+        self.add(track, p, pairing, stop, enzyme)
+        end = stop[2].get_x()
+        incoming = nucleotide("C", 1.7, COPY_Y, large=True)
+        bend = incoming.get_left()[0] - end
         self.at("a dideoxynucleotide")
-        self.play(FadeIn(incoming, shift=LEFT * 3.08), run_time=2.52)
+        self.play(FadeIn(incoming, shift=LEFT * 0.42), run_time=1.16)
         self.at("stops a copy")
-        self.play(stop[0].animate.set_fill(BASE["A"], 0.50), run_time=0.72)
+        self.play(incoming.animate.shift(LEFT * (bend - 0.54)),
+                  stop[0].animate.set_fill(GREEN, 0.66), run_time=1.90)
         self.at("it lacks the")
-        no_oh = badge("No 3′-OH", 0.17, 0.11, RED)
-        self.play(FadeIn(no_oh), Indicate(stop[2], color=RED, scale_factor=1.16), run_time=1.05)
+        no_oh = badge("No 3′-OH", 0.10, 0.30, RED)
+        self.play(FadeIn(no_oh), stop[2].animate.set_stroke(width=9), run_time=1.22)
         self.at("next nucleotide must bond")
-        self.play(incoming.animate.shift(LEFT * 2.32), run_time=0.70)
-        self.play(incoming.animate.shift(RIGHT * 1.18), enzyme.animate.shift(DOWN * 0.98), run_time=0.48)
-        self.play(FadeOut(incoming), FadeOut(enzyme), FadeOut(no_oh), run_time=0.48)
-
+        self.play(incoming.animate.shift(LEFT * 0.48), run_time=0.88)
+        self.play(incoming.animate.shift(RIGHT * 1.22), enzyme.animate.shift(DOWN * 0.78),
+                  run_time=0.76)
+        self.play(FadeOut(VGroup(incoming, enzyme, no_oh)), run_time=0.52)
         self.at("at each site")
-        short_rows = VGroup(*(copy_bar(1, y, False) for y in LADDER_Y))
-        self.play(FadeOut(VGroup(p, stop)), run_time=0.26)
-        self.play(FadeIn(short_rows), run_time=0.41)
-        continuing = VGroup(*(copy_bar(3 + (i % 4), y, False) for i, y in enumerate(LADDER_Y)))
-        self.play(LaggedStart(*(Transform(a, b) for a, b in zip(short_rows, continuing)),
-                              lag_ratio=0.24), run_time=2.67)
+        rows = ladder()
+        live = VGroup(*(copy_bar(1, y, stopped=False)[0] for y in LADDER_Y))
+        self.play(FadeOut(VGroup(p, pairing, stop)), run_time=0.38)
+        self.play(grow_rows(live), run_time=0.68)
+        self.at("most copies take")
+        self.play(stagger(*(Transform(live[i], copy_bar(i + 1, LADDER_Y[i], False)[0])
+                            for i in range(1, 6)), lag=0.29), run_time=2.45)
         self.at("a few take a stopper")
-        stopped = ladder()
-        self.play(ReplacementTransform(short_rows[0], stopped[0]),
-                  ReplacementTransform(short_rows[1], stopped[1]), run_time=1.35)
+        self.play(stagger(*(AnimationGroup(FadeIn(rows[i][1], scale=0.55),
+                                            live[i].animate.set_fill(BLUE, 0.43))
+                            for i in range(2)), lag=0.48), run_time=1.85)
         self.at("stops fall at every position")
-        self.play(LaggedStart(*(ReplacementTransform(short_rows[i], stopped[i]) for i in range(2, 6)),
-                              lag_ratio=0.34), run_time=2.50)
+        self.play(stagger(*(AnimationGroup(FadeIn(rows[i][1], scale=0.55),
+                                            live[i].animate.set_fill(BLUE, 0.43))
+                            for i in range(2, len(rows))), lag=0.53), run_time=2.64)
         self.at("stopping copies at known bases")
-        self.play(LaggedStart(*(row[0].animate.set_fill(BLUE, 0.79) for row in stopped),
-                              lag_ratio=0.65), run_time=3.12)
+        self.play(stagger(*(bar.animate.set_fill(BLUE, 0.95) for bar in live), lag=0.67),
+                  run_time=3.30)
         self.at("ladder of fragment lengths")
-        self.play(LaggedStart(*(row[0].animate.set_fill(BLUE, 0.45) for row in stopped),
-                              lag_ratio=0.35), run_time=2.0)
+        self.play(stagger(*(bar.animate.set_fill(BLUE, 0.77) for bar in live), lag=0.4),
+                  run_time=1.54)
         self.finish()
 
 
 def gel():
-    centers = (-4.20, -1.40, 1.40, 4.20)
-    lanes = VGroup(*(slab(2.00, 5.21, BLUE, x, -0.60, fill=0.25) for x in centers))
-    names = VGroup(*(badge("dd" + b, x, 2.66, BASE[b]) for b, x in zip(BASE, centers)))
-    bands = VGroup(*(slab(1.43, 0.24, BASE[b], centers[list(BASE).index(b)],
-                          -2.78 + i * 0.82, fill=0.92, stroke=0)
+    centers = (-4.17, -1.39, 1.39, 4.17)
+    lanes = VGroup(*(slab(2.08, 5.04, BLUE, x, -0.52, fill=0.43) for x in centers))
+    names = VGroup(*(badge("dd" + b, x, 2.72, BASE[b]) for b, x in zip(BASE, centers)))
+    bands = VGroup(*(slab(1.56, 0.25, BASE[b], centers[list(BASE).index(b)],
+                          -2.67 + i * 0.78, fill=0.96, stroke=0)
                      for i, b in enumerate(COPY)))
     return lanes, names, bands
+
+
+def trace_panel(plot):
+    return slab(plot.x1 - plot.x0 + 0.25, plot.y1 - plot.y0 + 0.24, GREY,
+                (plot.x0 + plot.x1) / 2, (plot.y0 + plot.y1) / 2, fill=0.23, stroke=0)
+
+
+def trace_note():
+    return label("Schematic trace", 1.5, 3.29, 28)
 
 
 class S05Sorting(SpokenScene):
@@ -300,391 +330,463 @@ class S05Sorting(SpokenScene):
         track, rows = template_track(), ladder()
         self.add(track, rows)
         self.at("sort the stopped copies")
-        self.play(LaggedStart(*(row.animate.shift(RIGHT * 0.58) for row in rows),
-                              lag_ratio=0.44), run_time=2.35)
+        self.play(stagger(*(row.animate.shift(RIGHT * 0.53) for row in rows), lag=0.49),
+                  run_time=2.50)
         self.at("classically")
         lanes, names, bands = gel()
-        tubes = VGroup(*(slab(0.94, 1.37, BLUE, lane.get_x(), 0.57, fill=0.40) for lane in lanes))
-        self.play(FadeOut(track), FadeOut(rows), FadeIn(tubes, shift=UP * 0.35), run_time=0.86)
-        self.play(LaggedStart(*(FadeIn(n, shift=UP * 0.15) for n in names), lag_ratio=0.43),
-                  run_time=2.85)
+        tubes = VGroup(*(slab(1.48, 2.85, BLUE, lane.get_x(), -0.35, fill=0.64) for lane in lanes))
+        reservoirs = VGroup(*(slab(1.23, 1.05, BASE[b], tube.get_x(), -1.10, fill=0.66, stroke=0)
+                              for b, tube in zip(BASE, tubes)))
+        self.play(FadeOut(VGroup(track, rows)), FadeIn(tubes, shift=UP * 0.4), run_time=1.01)
+        self.play(stagger(*(FadeIn(pool, shift=UP * 0.18) for pool in reservoirs)), run_time=1.09)
+        self.at("one stopper type")
+        self.play(stagger(*(FadeIn(name, shift=UP * 0.16) for name in names), lag=0.55),
+                  run_time=1.92)
         self.at("four -gel lanes")
-        starts = bands.copy()
-        for band in starts:
-            band.set_y(1.55)
-        self.play(ReplacementTransform(tubes, lanes), run_time=0.75)
-        # Long fragments travel less far down the gel.
-        for i in reversed(range(len(starts))):
-            self.play(FadeIn(starts[i]), run_time=0.11)
-            self.play(starts[i].animate.move_to(bands[i]), run_time=0.57, rate_func=linear)
+        self.play(ReplacementTransform(tubes, lanes), FadeOut(reservoirs), run_time=0.81)
+        self.play(stagger(*(FadeIn(band, shift=UP * (1.48 - band.get_y()))
+                            for band in reversed(bands)), lag=0.26), run_time=3.99, rate_func=smooth)
         self.at("each terminator got")
-        dye = VGroup(*(Dot(xyz(lane.get_x(), 1.75), radius=0.215, color=BASE[b])
-                       for b, lane in zip(BASE, lanes)))
-        self.play(LaggedStart(*(GrowFromCenter(dot) for dot in dye), lag_ratio=0.55), run_time=2.50)
+        dyes = VGroup(*(Dot(xyz(lane.get_x(), 1.51), radius=0.24, color=BASE[b])
+                        for b, lane in zip(BASE, lanes)))
+        self.play(stagger(*(GrowFromCenter(dye) for dye in dyes), lag=0.54), run_time=2.45)
         self.at("one reaction holds")
         cap = capillary()
-        self.play(FadeOut(names), FadeOut(starts), run_time=0.36)
-        self.play(ReplacementTransform(lanes, cap[0]), run_time=1.16)
-        packets = VGroup(*(slab(0.48 + i * 0.075, 0.18, BASE[b], -4.40, -0.56 + i * 0.55,
+        self.play(FadeOut(VGroup(names, bands)), run_time=0.46)
+        self.play(ReplacementTransform(lanes, cap[0]),
+                  dyes.animate.arrange(DOWN, buff=0.13).move_to(xyz(-4.40, 0.64)), run_time=1.38)
+        packets = VGroup(*(slab(0.48 + i * 0.075, 0.18, BASE[b], -4.4, -0.46 + i * 0.55,
                                 fill=1, stroke=0) for i, b in enumerate(COPY)))
-        self.play(ReplacementTransform(dye, packets), run_time=0.76)
-        self.at("capillary sorts fragments")
-        self.play(packets.animate.shift(DOWN * 0.70), run_time=1.18, rate_func=linear)
-        self.at("by size")
+        self.play(ReplacementTransform(dyes, packets), run_time=0.83)
+        self.at("a capillary sorts")
         plot, peaks = detector_readout()
-        self.play(Create(plot), FadeIn(cap[1:]), run_time=0.60)
-        self.at("a detector reads")
+        panel, note = trace_panel(plot), trace_note()
+        self.play(FadeIn(panel), Create(plot), run_time=0.58)
+        self.play(packets.animate.shift(DOWN * 0.96), FadeIn(cap[1:]), run_time=1.23, rate_func=linear)
+        self.at("a detector reads", lead=0.84)
+        self.play(FadeIn(note), run_time=0.34)
         for i, (packet, peak) in enumerate(zip(packets, peaks)):
             if i:
                 self.play(*(p.animate.shift(DOWN * 0.55) for p in packets[i:]),
-                          run_time=0.13, rate_func=linear)
-            self.play(FadeOut(packet, shift=DOWN * 0.28), FadeIn(peak), run_time=0.22)
+                          run_time=0.14, rate_func=linear)
+            self.play(FadeOut(packet, shift=DOWN * 0.24), FadeIn(peak), run_time=0.20)
+        self.at("each color", lead=-0.48)
+        self.play(FadeOut(peaks), run_time=0.39)
         self.finish()
 
 
-PREDICT = "Write both strands 5′ → 3′."
 PROMPTS = ("New strand (5′→3′): ?", "Template (5′→3′): ?")
-CARD = dict(y=-2.72, size=32, chip_size=28)
+CARD = dict(y=-2.93, size=34, chip_size=30)
 
 
 def direction_question():
-    card = question_card(PREDICT, PROMPTS, **CARD)
-    card.chips.set_x(2.12)
-    card.question.set_x(2.12)
+    card = question_card("Write both strands 5′ → 3′.", PROMPTS, **CARD)
+    card.chips.set_x(2.06)
+    card.question.set_x(2.06)
     return card
 
 
 def puzzle_picture():
     plot, peaks = detector_readout()
-    return plot, peaks, call_slots(plot), capillary()
+    return trace_panel(plot), plot, peaks, call_slots(plot), capillary(), trace_note()
 
 
 class S06Predict(SpokenScene):
     def construct(self):
-        plot, peaks, slots, cap = puzzle_picture()
-        self.add(plot, peaks, cap)
-        self.at("a direction puzzle")
-        self.play(*(FadeOut(p) for p in peaks[3:]), run_time=1.05)
-        packets = VGroup(*(slab(0.56 + 0.12 * i, 0.18, BASE[b], -4.40, 0.63 + i * 0.59,
-                                 fill=1, stroke=0) for i, b in enumerate("ACG")))
-        self.at("a detector reports")
-        self.play(FadeIn(packets, shift=DOWN * 0.40), run_time=0.65)
-        self.play(packets.animate.shift(DOWN * 1.91), cap[0].animate.set_fill(opacity=0.52),
-                  run_time=1.6, rate_func=linear)
+        panel, plot, peaks, slots, cap, note = puzzle_picture()
+        self.add(panel, plot, cap, note)
+        packets = VGroup(*(slab(0.55 + 0.17 * i, 0.20, BASE[b], -4.4, -0.12 + 0.55 * i,
+                                fill=1, stroke=0) for i, b in enumerate("ACG")))
+        self.at("suppose a detector")
+        self.play(FadeIn(packets, shift=UP * 0.40), run_time=0.49)
+        self.play(packets.animate.shift(DOWN * 0.88), run_time=1.95, rate_func=linear)
         self.at("order as a")
-        self.play(LaggedStart(*(AnimationGroup(FadeOut(packet, shift=DOWN * 0.35),
-                                              FadeIn(slot, shift=DOWN * 0.18),
-                                              Indicate(peak[1], color=BASE[b], scale_factor=1.02))
-                                 for packet, slot, peak, b in zip(packets, slots, peaks, "ACG")),
-                              lag_ratio=0.68), cap[0].animate.set_fill(opacity=0.28), run_time=2.06)
+        for i, (packet, peak, slot) in enumerate(zip(packets, peaks, slots)):
+            peak[0].set_fill(opacity=0.84)
+            self.play(FadeOut(packet, shift=DOWN * (0.48 + 0.55 * i)),
+                      FadeIn(peak),
+                      FadeIn(slot, shift=DOWN * 0.15), run_time=0.66)
         q = direction_question()
-        self.at("what are the new strand")
-        self.play(LaggedStart(*(FadeIn(c, shift=UP * 0.16) for c in q.chips), lag_ratio=0.7),
-                  run_time=1.32)
+        self.at("what are the new strand", lead=0.4)
+        self.play(stagger(*(FadeIn(chip, shift=UP * 0.22) for chip in q.chips), lag=0.66),
+                  run_time=1.65)
         self.at("each written")
-        self.play(FadeIn(q.question, shift=UP * 0.14), run_time=0.80)
+        self.play(FadeIn(q.question, shift=UP * 0.18), run_time=0.68)
         self.finish()
+
+
+def paused_readout():
+    panel, plot, peaks, slots, cap, note = puzzle_picture()
+    for peak in peaks[:3]:
+        peak[0].set_fill(opacity=0.84)
+    return panel, plot, peaks[:3], slots, cap, note
 
 
 class S07Pause(PredictPause):
     SECONDS = 4.5
 
-    def backdrop(self):
-        plot, peaks, slots, cap = puzzle_picture()
-        return VGroup(plot, peaks[:3], slots, cap)
-
     def construct(self):
-        self.add(self.backdrop(), direction_question())
-        x0, y = -4.75, -3.43
-        groove = slab(9.45, 0.16, GREY, -0.05, y, fill=0.32, stroke=1.5)
-        fill = slab(9.35, 0.09, GOLD, x0 + 9.35 / 2, y, fill=0.95, stroke=0)
+        self.add(*paused_readout(), direction_question())
+        groove = slab(9.35, 0.15, GREY, 0, -3.54, fill=0.28, stroke=1.4)
+        progress = slab(9.24, 0.075, GOLD, 0, -3.54, fill=0.93, stroke=0)
         self.add(groove)
-        self.play(GrowFromEdge(fill, LEFT), run_time=self.SECONDS, rate_func=linear)
+        self.play(GrowFromEdge(progress, LEFT), run_time=self.SECONDS, rate_func=linear)
 
 
-def strand_cells(bases, y, reverse=False):
-    tiles = VGroup()
-    for i, base in enumerate(bases):
-        tile = boxed_label(base, color=BASE[base], size=42, box=(1.48, 1.02), min_size=32,
-                           fill_opacity=0.29).move_to(xyz(-1.2 + i * 2.15, y))
-        tile.label.set_color(TEXT)
-        tiles.add(tile)
-    ends = VGroup(label("3′" if reverse else "5′", -2.91, y, 35, GOLD),
-                  label("5′" if reverse else "3′", 4.81, y, 35, GOLD))
-    return tiles, ends
+STRAND_X = (-2.95, 0, 2.95)
+COPY_ROW = -1.62
+TEMPLATE_ROW = 0.30
+
+
+def strand_picture(bases, y, reverse=False):
+    tiles = VGroup(*(boxed_label(base, BASE[base], size=46, box=(2.36, 1.19),
+                                 min_size=32, fill_opacity=0.80).move_to(xyz(x, y))
+                     for x, base in zip(STRAND_X, bases)))
+    for tile in tiles:
+        tile.label.set_color(BG)
+    ends = VGroup(label("3′" if reverse else "5′", -5.10, y, 38, GOLD),
+                  label("5′" if reverse else "3′", 5.10, y, 38, GOLD))
+    bed = slab(11.70, 1.46, GREY if y == TEMPLATE_ROW else BLUE, 0, y, fill=0.32, stroke=0)
+    return bed, tiles, ends
+
+
+def resolved_strands():
+    copy = strand_picture("ACG", COPY_ROW)
+    template = strand_picture("ACG".translate(COMPLEMENT)[::-1], TEMPLATE_ROW)
+    direction = Arrow(xyz(-5.08, 1.48), xyz(5.08, 1.48), buff=0, color=GOLD, stroke_width=5)
+    return copy, template, direction
 
 
 class S08Reveal(SpokenScene):
     def construct(self):
-        plot, peaks, slots, cap = puzzle_picture()
+        panel, plot, peaks, slots, cap, note = paused_readout()
         q = direction_question()
-        self.add(plot, peaks[:3], slots, cap, q)
-        p = primer(y=-1.59)
-        primer_end = label("3′", -2.75, -2.18, 32, GOLD)
-        arrow = Arrow(xyz(-2.75, -1.59), xyz(-2.00, -1.59), buff=0, color=GOLD, stroke_width=7)
-        first, first_ends = strand_cells("ACG", -1.59)
-        copy_bed = slab(9.2, 1.20, BLUE, 0.95, -1.59, fill=0.30, stroke=0)
+        self.add(panel, plot, peaks, slots, cap, note, q)
         self.at("the copy grows")
-        self.play(FadeOut(q), FadeOut(cap), run_time=0.49)
-        self.play(GrowFromEdge(p, LEFT), run_time=0.96)
-        self.play(GrowArrow(arrow), run_time=0.58)
+        self.play(FadeOut(q), FadeOut(cap), run_time=0.40)
+        p = slab(1.85, 0.78, BLUE, -5.27, COPY_ROW, fill=0.68)
+        end = label("3′", -4.38, -2.39, 32, GOLD)
+        arrow = Arrow(xyz(-4.20, COPY_ROW), xyz(-3.13, COPY_ROW), buff=0, color=GOLD, stroke_width=5)
+        self.play(GrowFromEdge(p, LEFT), run_time=0.73)
+        self.play(GrowArrow(arrow), run_time=0.70)
         self.at("3' end")
-        self.play(FadeIn(primer_end), run_time=0.55)
+        self.play(FadeIn(end), run_time=0.44)
         self.at("the shortest fragment")
-        self.play(peaks[0][0].animate.set_fill(opacity=0.88), run_time=1.34)
+        self.play(peaks[0][0].animate.set_fill(opacity=1), run_time=1.02)
+        copy, final_template, direction = resolved_strands()
+        bed, tiles, ends = copy
         self.at("first new base")
-        self.play(FadeOut(slots[0]), run_time=0.23)
-        self.play(FadeIn(first[0], shift=DOWN * 0.79 + RIGHT * 0.28), run_time=1.09)
-        self.at("the new strand reads")
-        self.play(FadeOut(VGroup(p, arrow, primer_end)), run_time=0.32)
-        copy_bed.set_z_index(-1)
-        self.play(GrowFromEdge(copy_bed, LEFT), FadeIn(first_ends), run_time=1.58)
+        self.play(FadeOut(arrow), run_time=0.26)
+        self.play(FadeOut(slots[0]), FadeIn(tiles[0], shift=UP * 0.21), run_time=1.03)
+        self.at("the new strand reads", lead=0.35)
+        self.play(FadeOut(VGroup(p, end)), run_time=0.36)
+        self.play(FadeIn(bed), FadeIn(ends), run_time=0.71)
+        bed.set_z_index(-1)
         self.at("c g")
-        self.play(FadeOut(slots[1]), FadeOut(slots[2]), run_time=0.21)
-        self.play(LaggedStart(*(FadeIn(tile, shift=DOWN * 0.78) for tile in first[1:]),
-                              lag_ratio=0.65), run_time=1.22)
-        self.at("template pairs opposite")
-        self.play(FadeOut(VGroup(peaks[:3], plot)), run_time=0.68)
-        strand_y = 0.35
-        above, above_ends = strand_cells("ACG".translate(COMPLEMENT), strand_y, reverse=True)
-        template_bed = slab(9.2, 1.20, GREY, 0.95, strand_y, fill=0.28, stroke=0).set_z_index(-1)
-        paired = VGroup(*(Line(xyz(t.get_x(), -0.92), xyz(t.get_x(), -0.34), color=GREY, stroke_width=4)
-                          for t in first))
-        self.at("opposite as")
-        self.play(GrowFromEdge(template_bed, RIGHT), FadeIn(above_ends), run_time=0.60)
-        self.play(LaggedStart(*(AnimationGroup(FadeIn(tile, shift=DOWN * 0.22), Create(link))
-                                 for tile, link in zip(above, paired)), lag_ratio=0.72), run_time=2.55)
+        self.play(stagger(*(AnimationGroup(FadeOut(slot), FadeIn(tile, shift=UP * 0.17))
+                            for slot, tile in zip(slots[1:], tiles[1:])), lag=0.45),
+                  run_time=1.34)
+        self.at("its anti -parallel")
+        self.play(FadeOut(VGroup(panel, plot, peaks, note)), run_time=0.63)
+        top_bed, top_tiles, top_ends = strand_picture("ACG".translate(COMPLEMENT), TEMPLATE_ROW, True)
+        links = VGroup(*(Line(xyz(x, -0.55), xyz(x, -0.78), color=GREY, stroke_width=4)
+                         for x in STRAND_X))
+        self.play(GrowFromEdge(top_bed, RIGHT), run_time=1.14)
+        top_bed.set_z_index(-1)
+        self.at("pairs opposite")
+        self.play(FadeIn(top_ends), run_time=0.53)
+        self.play(stagger(*(AnimationGroup(FadeIn(tile, shift=UP * 0.23), Create(link))
+                            for tile, link in zip(top_tiles, links)), lag=0.66),
+                  run_time=2.39)
         self.at("written 5' to")
-        self.play(FadeOut(paired), FadeOut(template_bed), run_time=0.32)
-        # Lift the outer tiles onto separate paths to turn the strand
-        # end-for-end while keeping each letter readable.
-        reverse, reverse_ends = strand_cells("ACG".translate(COMPLEMENT)[::-1], strand_y)
-        t, _, c = above
-        self.play(t.animate.set_y(1.62), c.animate.set_y(2.82),
-                  FadeOut(above_ends), run_time=0.46)
-        self.play(t.animate.set_x(reverse[2].get_x()), c.animate.set_x(reverse[0].get_x()),
-                  run_time=0.68)
-        self.play(t.animate.set_y(strand_y), c.animate.set_y(strand_y),
-                  FadeIn(reverse_ends), run_time=0.55)
-        direction = Arrow(xyz(-3.20, 1.29), xyz(5.06, 1.29), buff=0, color=GOLD, stroke_width=6)
-        self.at("that is c")
-        self.play(GrowFromEdge(template_bed, LEFT, run_time=1.87), GrowArrow(direction, run_time=0.86))
+        self.play(FadeOut(VGroup(links, top_bed, top_ends)),
+                  FadeOut(VGroup(bed, tiles, ends), shift=DOWN * 0.60), run_time=0.37)
+        left, _, right = top_tiles
+        self.play(left.animate.set_y(1.65), right.animate.set_y(2.98), run_time=0.48)
+        self.play(left.animate.set_x(STRAND_X[2]), right.animate.set_x(STRAND_X[0]), run_time=0.74)
+        final_bed, _, final_ends = final_template
+        final_bed.set_z_index(-1)
+        self.play(left.animate.set_y(TEMPLATE_ROW), right.animate.set_y(TEMPLATE_ROW), run_time=0.49)
+        template_label = label("Template", 0, 2.49, 34)
+        self.play(FadeIn(final_bed), FadeIn(final_ends), FadeIn(template_label),
+                  GrowArrow(direction), run_time=0.67)
         self.at("complementing without reversing")
-        warning = badge("Not TGC", 0.78, -2.84, RED, size=36)
-        slash = Line(warning.label.get_left() + LEFT * 0.04, warning.label.get_right() + RIGHT * 0.04,
+        warning = label("Not TGC", 0, -2.96, 36, RED)
+        slash = Line(warning.get_left() + LEFT * 0.04, warning.get_right() + RIGHT * 0.04,
                      color=RED, stroke_width=4).set_z_index(3)
-        slash.layout_ok = "covered"  # Deliberate strike-through on the direction warning.
-        struck_warning = VGroup(warning, slash)
-        self.play(FadeIn(struck_warning, shift=UP * 0.20), run_time=0.38)
-        self.at("backwards", lead=-0.50)
-        self.play(FadeOut(struck_warning, shift=DOWN * 0.23), run_time=0.40)
+        slash.layout_ok = "covered"  # The line deliberately strikes through this warning.
+        backwards = Arrow(direction.get_end(), direction.get_start(), buff=0,
+                          color=RED, stroke_width=5)
+        self.play(FadeOut(direction), FadeIn(warning), run_time=0.40)
+        self.play(GrowArrow(backwards), Create(slash), run_time=1.29)
+        self.at("template backwards")
+        self.play(FadeOut(VGroup(warning, slash, backwards)), run_time=0.54)
+        self.play(GrowArrow(direction), run_time=0.82)
         self.finish()
 
 
-def long_trace(rough=0, accent=False):
-    plot = Plot(box=(-5.85, 5.85, 0.42, 2.94), xr=(0, 12), yr=(0, 1), color=GREY)
+def long_trace(rough=0, emphasis=False):
+    plot = Plot(box=(-5.85, 5.85, 0.19, 2.96), xr=(0, 12), yr=(0, 1), color=GREY)
     peaks = trace_peaks(plot, COPY + "GTACGT", rough=rough)
-    if accent:
-        for i, peak in enumerate(peaks):
-            peak[0].set_fill(opacity=0.78 if i < rough else 0.68)
-    return plot, peaks
+    if emphasis:
+        for peak in peaks[:rough]:
+            peak[0].set_fill(opacity=0.87)
+    return trace_panel(plot), plot, peaks
 
 
 def span_bracket(x0, x1, y, color):
     return VGroup(Line(xyz(x0, y), xyz(x1, y), color=color, stroke_width=3),
-                  Line(xyz(x0, y), xyz(x0, y + 0.14), color=color, stroke_width=3),
-                  Line(xyz(x1, y), xyz(x1, y + 0.14), color=color, stroke_width=3))
+                  Line(xyz(x0, y), xyz(x0, y + 0.15), color=color, stroke_width=3),
+                  Line(xyz(x1, y), xyz(x1, y + 0.15), color=color, stroke_width=3))
 
 
 def repeated_genome():
-    genome = slab(11.7, 1.14, GREY, 0, -2.53, fill=0.32)
-    repeats = VGroup(*(slab(2.12, 0.93, TEAL, x, -2.53, fill=0.50) for x in (-3.85, 3.85)))
-    unknowns = VGroup(*(label("?", x, -2.53, 34) for x in (-3.85, 3.85)))
-    return VGroup(genome, repeats, unknowns)
+    genome = slab(11.7, 1.15, GREY, 0, -2.50, fill=0.55)
+    repeats = VGroup(*(boxed_label("?", TEAL, size=34, box=(2.20, 0.84),
+                                   fill_opacity=0.77).move_to(xyz(x, -2.50))
+                       for x in (-3.85, 3.85)))
+    for repeat in repeats:
+        repeat.label.set_color(BG)
+    return genome, repeats
+
+
+def ambiguous_read():
+    return slab(2.11, 0.55, BLUE, -3.85, -1.33, fill=0.87, stroke=0)
 
 
 class S09Limits(SpokenScene):
     def construct(self):
-        plot, peaks, slots, cap = puzzle_picture()
-        self.add(plot, peaks[:3], cap)
-        wide, clean = long_trace()
+        copy, template, direction = resolved_strands()
+        for bed, _, _ in (copy, template):
+            bed.set_z_index(-1)
+        self.add(*copy, *template, direction)
+        panel, plot, clean = long_trace()
         self.at("reads are accurate")
-        self.play(FadeOut(cap), ReplacementTransform(plot, wide),
-                  ReplacementTransform(peaks[:3], clean[:3]), run_time=1.20)
-        self.play(LaggedStart(*(FadeIn(p) for p in clean[3:]), lag_ratio=0.18),
-                  run_time=2.32)
+        self.play(FadeOut(VGroup(*copy, *template, direction)), run_time=0.53)
+        self.play(FadeIn(panel), Create(plot), run_time=0.55)
+        self.play(stagger(*(FadeIn(peak) for peak in clean), lag=0.20), run_time=2.56)
         self.at("reads one region")
-        length = span_bracket(-5.85, 5.85, 0.00, BLUE)
-        self.play(Create(length), run_time=1.32)
-        self.at("up to about")
-        length_label = label("Schematic: 800 to 1,000 bases", 0, -0.55, 32)
-        self.play(FadeIn(length_label, shift=UP * 0.15), run_time=0.62)
-        self.at("800 to 1")
-        self.play(LaggedStart(*(p[0].animate.set_fill(opacity=0.68) for p in clean),
-                              lag_ratio=0.32), run_time=2.76)
+        length = span_bracket(-5.85, 5.85, -0.29, BLUE)
+        self.play(Create(length), run_time=0.95)
+        self.at("commonly up to about")
+        length_label = label("Schematic: 800 to 1,000 bases", 0, -0.85, 33)
+        self.play(FadeIn(length_label), run_time=0.53)
+        self.play(stagger(*(peak[0].animate.set_fill(opacity=0.82) for peak in clean), lag=0.25),
+                  run_time=2.56)
         self.at("the first few dozen")
-        _, noise = long_trace(rough=3)
-        start = span_bracket(-5.85, -3.0, -1.06, RED)
-        self.play(LaggedStart(*(ReplacementTransform(clean[i], noise[i])
-                                for i in range(3)), lag_ratio=0.55), Create(start), run_time=2.06)
-        poor = label("Poor first few dozen bases", -3.25, -1.58, 29, RED)
+        _, _, noisy = long_trace(rough=3)
+        start = span_bracket(-5.85, -3.03, -1.43, RED)
+        self.play(stagger(*(ReplacementTransform(a, b) for a, b in zip(clean[:3], noisy[:3])),
+                          lag=0.51), Create(start), run_time=1.98)
         self.at("often poor")
-        self.play(FadeIn(poor, shift=UP * 0.14), run_time=0.82)
+        poor = label("Poor first few dozen bases", -3.36, -1.94, 30, RED)
+        self.play(FadeIn(poor), run_time=0.43)
         self.at("cannot rely on the start")
-        self.play(LaggedStart(*(p[0].animate.set_fill(opacity=0.78) for p in noise[:3]),
-                              lag_ratio=0.55), run_time=1.85)
+        self.play(stagger(*(peak[0].animate.set_fill(opacity=0.87) for peak in noisy[:3]), lag=0.52),
+                  run_time=1.86)
         self.at("reporting bases")
-        genome = repeated_genome()
-        self.play(FadeOut(VGroup(length, length_label, start, poor)), FadeIn(genome),
-                  run_time=1.18)
-        read = slab(2.08, 0.55, BLUE, -3.85, -1.38, fill=0.82)
-        self.play(FadeIn(read, shift=DOWN * 0.35), run_time=0.58)
+        self.play(FadeOut(VGroup(length, length_label, start, poor)), run_time=0.31)
+        genome, repeats = repeated_genome()
+        read = ambiguous_read()
+        self.play(GrowFromEdge(genome, LEFT), run_time=0.70)
+        self.play(FadeIn(repeats), FadeIn(read, shift=DOWN * 0.37), run_time=0.60)
         self.at("across repeated genome")
-        self.play(read.animate.set_x(3.85), run_time=1.07)
-        self.play(read.animate.set_x(-3.85), run_time=0.93)
+        self.play(read.animate.set_x(3.85), run_time=1.14)
+        self.play(read.animate.set_x(-3.85), run_time=1.21)
         self.finish()
 
 
-def timeline():
-    return slab(11.7, 0.76, GOLD, 0, -2.9, fill=0.25)
+def genome_span():
+    rail = slab(11.70, 1.16, GREY, 0, 0.46, fill=0.60)
+    contigs = VGroup(*(slab(1.17, 0.76, BLUE, -5.12 + 1.28 * i, 0.46,
+                            fill=0.61 if i % 2 == 0 else 0.46, stroke=0)
+                       for i in range(9)))
+    return VGroup(rail, contigs)
 
 
-def year_tag(text, x):
-    return badge(text, x, -2.03, GOLD, 30)
-
-
-def quarter_century():
-    return slab(8.78, 0.40, GOLD, -0.52, -2.90, fill=0.78, stroke=0)
-
-
-def phage_picture():
-    center = xyz(-3.21, -0.78)
-    radius = 0.76
-    ring = Circle(radius=radius, color=GREY, stroke_width=9).move_to(center)
-    tiles = VGroup()
-    for i, base in enumerate(COPY * 2):
-        angle = PI / 2 - TAU * i / 12
-        p = center + radius * xyz(np.cos(angle), np.sin(angle))
-        tiles.add(slab(0.34, 0.26, BASE[base], *p[:2], fill=0.92, stroke=0).rotate(angle - PI / 2))
-    return ring, tiles
+def genome_scale():
+    span = genome_span()
+    genome_label = label("Human genome · 3 billion bases", 0, 1.53, 33)
+    read = slab(1.38, 0.52, BLUE, -4.42, -0.87, fill=0.88)
+    read_label = label("Up to about 1,000 bases per Sanger reaction", 0, -1.80, 32)
+    return span, genome_label, read, read_label
 
 
 class S10Unlocked1977(SpokenScene):
     def construct(self):
-        plot, peaks = long_trace(rough=3, accent=True)
-        genome = repeated_genome()
-        self.add(plot, peaks, genome)
-        self.at("in 1977")
-        rail = timeline()
-        self.play(FadeOut(genome), GrowFromEdge(rail, LEFT), run_time=1.25)
-        year = year_tag("1977", -4.91)
-        self.play(FadeIn(year, shift=UP * 0.15), run_time=0.62)
-        self.at("published chain termination")
-        names = label("Sanger, Nicklen & Coulson", 1.14, -0.65, 33)
-        self.play(FadeIn(names, shift=UP * 0.15), run_time=1.12)
-        self.at("dna from the phage")
-        ring, tiles = phage_picture()
-        self.play(Create(ring), run_time=0.64)
-        phage = label("Phage φX174", 1.14, -1.36, 28)
-        self.play(FadeIn(phage), LaggedStart(*(FadeIn(t, scale=0.6) for t in tiles),
-                                             lag_ratio=0.32), run_time=2.85)
-        self.at("it became the basis")
-        span = quarter_century()
-        self.play(GrowFromEdge(span, LEFT), run_time=3.02, rate_func=linear)
-        self.at("next quarter century")
-        era = label("Basis of most sequencing\nfor the next quarter century", 1.52, -0.64, 30)
-        self.play(FadeOut(phage), swap(names, era, run_time=1.20))
-        self.at("in 1980")
-        prize_year = year_tag("1980", -2.73)
-        self.play(FadeOut(VGroup(ring, tiles, era)), FadeIn(prize_year, shift=UP * 0.14),
-                  run_time=1.20)
-        self.at("shared half of")
-        prize = label("Chemistry Nobel (shared)", -2.82, 0.01, 30)
-        self.play(FadeIn(prize), run_time=0.62)
+        panel, plot, peaks = long_trace(rough=3, emphasis=True)
+        for peak in peaks[3:]:
+            peak[0].set_fill(opacity=0.82)
+        genome, repeats = repeated_genome()
+        read = ambiguous_read()
+        self.add(panel, plot, peaks, genome, repeats, read)
+        self.at("stopped copies reveal")
+        self.play(read.animate.move_to(xyz(0, -1.32)), run_time=1.25)
+        self.at("in 1977", lead=0.78)
+        year = badge("1977", -4.85, 2.83, GOLD, 34)
+        phage = label("Phage φX174 · schematic", 2.32, 2.82, 30)
+        phage_track = VGroup(*(slab(1.50, 1.32, GREY, -4.20 + i * 1.68, 0.58, fill=0.66)
+                               for i in range(6)))
+        self.play(FadeOut(VGroup(panel, plot, peaks, repeats, read)), run_time=0.34)
+        self.play(ReplacementTransform(genome, phage_track), FadeIn(year), FadeIn(phage), run_time=0.56)
+        self.at("published their method", lead=1.44)
+        names = label("Sanger, Nicklen & Coulson", -1.95, 1.73, 33)
+        copies = VGroup(*(slab(1.21 + i * 1.47, 0.33, BLUE, -5.55 + (1.21 + i * 1.47) / 2,
+                               -0.45 - i * 0.46, fill=0.7, stroke=0)
+                          for i in range(6)))
+        self.play(FadeIn(names), *(GrowFromEdge(copy, LEFT) for copy in copies), run_time=1.35)
+        self.at("using phage")
+        stamps = VGroup(*(boxed_label(base, BASE[base], size=35, box=(1.00, 0.79),
+                                      fill_opacity=0.75).move_to(cell)
+                          for base, cell in zip(COPY, phage_track)))
+        for stamp in stamps:
+            stamp.label.set_color(BG)
+        self.play(stagger(*(FadeIn(stamp, shift=DOWN * 0.38) for stamp in stamps), lag=0.37),
+                  run_time=2.67)
+        self.at("shared half the")
+        self.play(FadeOut(copies), run_time=0.34)
+        award = slab(10.25, 1.96, GOLD, 0, -1.70, fill=0.30)
+        medal = Circle(radius=0.57, stroke_color=GOLD, stroke_width=3,
+                       fill_color=GOLD, fill_opacity=0.83).move_to(xyz(-3.93, -1.70))
+        self.play(GrowFromCenter(award), GrowFromCenter(medal), run_time=0.62)
+        prize = label("1980 Chemistry Nobel", 0.60, -1.30, 34, GOLD)
+        self.play(FadeIn(prize), run_time=0.48)
+        self.at("his second")
+        second = label("Second for Sanger", 0.60, -2.04, 28)
+        self.play(FadeIn(second, shift=UP * 0.16), medal.animate.set_fill(opacity=1), run_time=0.45)
         self.at("walter gilbert")
-        people = label("Frederick Sanger & Walter Gilbert", -2.35, -0.81, 29)
-        self.play(FadeIn(people, shift=UP * 0.15), run_time=0.55)
-        self.at("his second nobel")
-        self.play(Indicate(prize_year, color=GOLD, scale_factor=1.08), run_time=1.13)
+        shared = label("Half shared by Sanger & Gilbert", 0.60, -3.11, 29)
+        self.play(FadeIn(shared), run_time=0.55)
+        self.at("a human genome")
+        span, genome_label, read_tile, read_label = genome_scale()
+        self.play(FadeOut(VGroup(year, names, phage, stamps, award, medal, prize, shared, second)),
+                  run_time=0.54)
+        self.play(ReplacementTransform(phage_track, span), run_time=0.71)
+        self.play(FadeIn(genome_label), run_time=0.56)
+        self.at("bases from")
+        self.play(FadeIn(read_tile, shift=DOWN * 0.62), run_time=0.91)
+        self.at("up to about a thousand")
+        self.play(FadeIn(read_label), run_time=0.71)
         self.finish()
 
 
-def chromosome(y, finished=False):
-    bed = slab(11.7, 0.91, GREY, 0, y, fill=0.28)
-    blocks = VGroup()
-    count = 20
-    step = 11.20 / count
-    for i in range(count):
-        # Visible gaps are schematic. Their drawn width is not a coverage measurement.
-        if i in ((6, 14) if finished else (2, 6, 9, 14, 16)):
-            continue
-        x = -5.60 + (i + 0.5) * step
-        blocks.add(slab(step - (0.018 if finished else 0.08), 0.64, BASE[COPY[i % 6]],
-                        x, y, fill=0.78, stroke=0))
-    return bed, blocks
+def horizontal_capillary():
+    return slab(5.57, 0.58, BLUE, -3.02, 1.97, fill=0.36)
+
+
+def fragment_tiles(data, height=0.23):
+    return VGroup(*(slab(w, height, BASE[b], x, y, fill=0.83, stroke=0)
+                    for b, w, x, y in data))
+
+
+def shotgun_fragments():
+    fragments = VGroup()
+    widths = (1.83, 1.76, 1.75, 1.54)
+    positions = ((1.98, -0.33), (4.84, -0.52), (2.22, -1.33), (4.96, -1.44))
+    for i, (w, (x, y)) in enumerate(zip(widths, positions)):
+        body = slab(w, 0.33, BLUE, x, y, fill=0.47, stroke=0)
+        ends = fragment_tiles([(base, 0.29, x + side * w * 0.34, y)
+                               for base, side in zip("ACGTA"[i:i + 2], (-1, 1))])
+        fragments.add(VGroup(body, ends))
+    centers = [1.58]
+    for left, right in zip(widths, widths[1:]):
+        centers.append(centers[-1] + (left + right) * 0.34)
+    return fragments, centers
+
+
+def assembly_monitor():
+    bezel = slab(1.41, 0.69, GREY, 3.26, -2.07, fill=0.76)
+    glass = slab(1.18, 0.47, BG, 3.26, -2.06, fill=1, stroke=0)
+    reads = fragment_tiles([("A", 0.35, 3.06, -2.00), ("C", 0.38, 3.39, -2.13)], height=0.07)
+    neck = slab(0.18, 0.16, GREY, 3.26, -2.45, fill=0.84, stroke=0)
+    foot = slab(0.67, 0.08, GREY, 3.26, -2.55, fill=0.84, stroke=0)
+    return VGroup(neck, foot, bezel, glass, reads)
+
+
+def finished_genome():
+    rail = slab(11.7, 1.36, GREY, 0, -0.48, fill=0.42)
+    boundaries = (-5.68, -3.30, -2.64, -0.73, -0.07, 1.27, 1.93, 3.70, 4.36, 5.68)
+    sequence = VGroup(*(slab(right - left, 0.97, BLUE, (left + right) / 2, -0.48,
+                             fill=0.81, stroke=0)
+                        for left, right in zip(boundaries[::2], boundaries[1::2])))
+    gaps = VGroup(*(span_bracket(left, right, -1.47, RED)
+                    for left, right in zip(boundaries[1:-1:2], boundaries[2::2])))
+    return rail, sequence, gaps
 
 
 class S11UnlockedGenome(SpokenScene):
     def construct(self):
-        plot, peaks = long_trace(rough=3, accent=True)
-        rail = timeline()
-        early = VGroup(year_tag("1977", -4.91), year_tag("1980", -2.73),
-                       label("Chemistry Nobel (shared)", -2.82, 0.01, 30),
-                       label("Frederick Sanger & Walter Gilbert", -2.35, -0.81, 29))
-        span = quarter_century()
-        self.add(plot, peaks, rail, span, early)
-        self.at("fluorescent capillary")
-        tubes = VGroup(*(slab(11.7, 0.44, BLUE, 0, y, fill=0.33) for y in (2.39, 1.56, 0.73)))
-        self.play(FadeOut(early), FadeOut(span), run_time=0.40)
-        self.play(ReplacementTransform(VGroup(plot, peaks), tubes), run_time=1.10)
-        beads = VGroup(*(slab(0.58, 0.21, BASE[b], -5.12 + (i % 3) * 1.10,
-                               2.39 - (i // 3) * 0.83, fill=0.95, stroke=0)
-                         for i, b in enumerate(COPY)))
-        bed, reads = chromosome(-0.55)
-        self.at("produced most")
-        self.play(FadeIn(beads), FadeIn(bed), run_time=0.43)
-        self.play(beads.animate.shift(RIGHT * 7.95), run_time=1.83, rate_func=linear)
-        self.at("february 2001")
-        year = year_tag("February 2001", 1.27)
-        self.play(FadeIn(year), FadeOut(beads, shift=DOWN * 0.58),
-                  LaggedStart(*(FadeIn(b, shift=DOWN * 0.18) for b in reads), lag_ratio=0.14),
-                  run_time=2.31)
-        heading = label("2001 human genome drafts", 0, -1.29, 30)
-        self.play(FadeIn(heading), run_time=0.56)
-        self.at("sequencing consortium")
-        consortium = badge("Consortium", -2.64, 0.62, BLUE)
-        self.play(FadeOut(tubes), run_time=0.42)
-        self.play(FadeIn(consortium, shift=DOWN * 0.24), run_time=0.77)
-        self.at("celera genomics")
-        celera = badge("Celera Genomics", 2.68, 0.62, BLUE)
-        self.play(FadeIn(celera, shift=DOWN * 0.24), run_time=0.76)
-        self.at("each published one")
-        self.play(Indicate(consortium, color=BLUE, scale_factor=1.04),
-                  Indicate(celera, color=BLUE, scale_factor=1.04), run_time=1.35)
-        self.at("finished sequence")
-        finished_year = year_tag("2004", 4.70)
-        self.play(FadeOut(celera), FadeOut(heading), FadeIn(finished_year, shift=RIGHT * 0.20),
-                  run_time=1.09)
-        _, finished = chromosome(-0.55, finished=True)
+        span, genome_label, read, read_label = genome_scale()
+        self.add(span, genome_label, read, read_label)
+        self.at("both february 2001")
+        self.play(FadeOut(VGroup(genome_label, read_label)), run_time=0.43)
+        year = badge("February 2001", 0, 3.05, GOLD, 33)
+        self.play(FadeIn(year), run_time=0.63)
+        self.at("mostly fluorescent capillary")
+        cap = horizontal_capillary()
+        trace = Plot(box=(0.10, 5.82, 1.58, 2.40), xr=(0, 6), yr=(0, 1), color=GREY)
+        peaks = trace_peaks(trace, COPY)
+        packets = fragment_tiles([(b, 0.25 + i * 0.03, -2.86 - i * 0.48, 1.97)
+                                  for i, b in enumerate(COPY)])
+        self.play(FadeIn(cap), FadeIn(packets), Create(trace), run_time=0.56)
+        self.play(packets.animate.shift(RIGHT * 1.92), run_time=1.06, rate_func=linear)
+        self.play(stagger(*(AnimationGroup(FadeOut(packet, shift=RIGHT * 0.35), FadeIn(peak))
+                            for packet, peak in zip(packets, peaks)), lag=0.50), run_time=1.38)
+        self.at("international human genome")
+        comparison = TwoPanel("Public consortium", "Celera Genomics", top=1.15,
+                              bottom=-2.70, width=12.6, size=32)
+        comparison.left_frame.set_fill(BLUE, 0.14)
+        comparison.right_frame.set_fill(GOLD, 0.16)
+        mapping = slab(5.21, 0.49, GREY, -3.26, -0.48, fill=0.65)
+        map_first = label("Map the clones first", -3.26, 0.12, 29)
+        clones = VGroup(*(slab(1.60, 0.46, BLUE, x, -1.18, fill=0.72)
+                          for x in (-5.05, -3.26, -1.47)))
+        self.play(FadeOut(VGroup(span, read)), FadeIn(comparison.left_frame), run_time=0.65)
+        self.play(FadeIn(comparison.left_head), GrowFromEdge(mapping, LEFT), run_time=1.22)
+        self.at("mapped large clones", lead=0.37)
+        self.play(FadeIn(clones, shift=UP * 0.21), FadeIn(map_first), run_time=0.49)
+        self.at("sequenced their fragments")
+        clone_reads = fragment_tiles([("A", 0.76, -3.47, -1.77), ("C", 0.62, -3.03, -2.03),
+                                      ("G", 0.65, -3.29, -2.28)], height=0.19)
+        self.play(clones[1].animate.stretch_to_fit_height(1.51).set_y(-1.67).set_fill(BLUE, 0.24),
+                  run_time=0.53)
+        self.play(stagger(*(GrowFromEdge(tile, LEFT) for tile in clone_reads), lag=0.47),
+                  run_time=1.22)
+        self.at("celera genomics", lead=0.54)
+        scattered, centers = shotgun_fragments()
+        self.play(FadeIn(comparison.right_frame), run_time=0.42)
+        self.play(FadeIn(comparison.right_head), run_time=0.42)
+        self.play(stagger(*(FadeIn(tile, shift=DOWN * 0.24) for tile in scattered)),
+                  run_time=0.77)
+        self.at("whole genome shotgun")
+        shotgun = caption("Whole-genome shotgun sequencing", size=30, y=-3.27).set_x(2.20)
+        self.play(FadeIn(shotgun), run_time=0.58)
+        monitor = assembly_monitor()
+        self.play(GrowFromCenter(monitor), run_time=0.75)
+        self.at("assembling fragments")
+        self.play(stagger(*(tile.animate.move_to(xyz(x, -0.56 - 0.40 * (i % 2)))
+                            for i, (tile, x) in enumerate(zip(scattered, centers))),
+                          lag=0.22), run_time=2.22)
+        assembly = slab(4.86, 0.24, BLUE, 3.25, -1.48, fill=0.76, stroke=0)
+        self.play(GrowFromEdge(assembly, LEFT), run_time=1.04)
+        self.at("consortium's 2004")
+        self.play(FadeOut(VGroup(comparison.right_frame, comparison.right_head,
+                                 scattered, assembly, monitor, shotgun, cap, trace, peaks)),
+                  FadeOut(map_first), run_time=0.54)
+        self.play(swap(year, badge("2004", 0, 3.05, GOLD, 33), run_time=0.72))
+        rail, sequence, gaps = finished_genome()
+        self.play(FadeOut(VGroup(comparison.left_frame, comparison.left_head, clones, clone_reads)),
+                  ReplacementTransform(mapping, rail), run_time=0.86)
         self.at("covered about 99")
-        self.play(ReplacementTransform(reads, finished), run_time=1.08)
-        coverage = label("About 99% of euchromatin", 0, -1.29, 31)
-        self.play(FadeIn(coverage), run_time=0.66)
-        self.at("euchromatin")
-        gaps = VGroup(*(Line(xyz(x, -0.90), xyz(x, -0.20), color=RED, stroke_width=9)
-                        for x in (-5.60 + 6.5 * 0.56, -5.60 + 14.5 * 0.56)))
-        self.play(Create(gaps), run_time=0.48)
-        self.at("one missing hydroxyl", lead=-0.20)
-        track, p, stop = stopped_track()
-        self.play(FadeOut(VGroup(rail, year, finished_year, coverage, consortium, gaps, bed, finished)),
-                  run_time=0.40)
-        self.play(FadeIn(VGroup(track, p, stop)), run_time=0.55)
-        self.play(Indicate(stop[2], color=RED, scale_factor=1.20), run_time=0.66)
-        self.at("into readable lengths")
-        rows = ladder()
-        self.play(FadeOut(VGroup(p, stop)), run_time=0.30)
-        self.play(LaggedStart(*(FadeIn(row, shift=DOWN * 0.15) for row in rows), lag_ratio=0.17),
-                  run_time=1.12)
+        self.play(stagger(*(GrowFromEdge(block, LEFT) for block in sequence), lag=0.30),
+                  run_time=1.44)
+        coverage = label("About 99% covered", 0, 0.97, 33, BLUE)
+        euchromatin = label("Gene-rich euchromatin", 0, 1.68, 32)
+        self.play(FadeIn(coverage), FadeIn(scope_tag()), run_time=0.44)
+        self.at("gene -rich euchromatin")
+        self.play(FadeIn(euchromatin), run_time=0.57)
+        self.at("with gaps")
+        self.play(Create(gaps), FadeIn(label("Gaps remain", 0, -2.08, 32, RED)), run_time=0.55)
         self.finish()
 
 

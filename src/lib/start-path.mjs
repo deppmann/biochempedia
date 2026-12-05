@@ -37,13 +37,14 @@ export function ideaFromArea(g, id, minutes = {}) {
     films.get(li).push({ title, sec, href: `/watch/${slug}/${fid ? `${fid}/` : ''}` });
   }
   const rungs = c.r.filter((r) => r[1] === 0).map((r) => {
-    const [slug, title, ci] = g.lessons[r[0]];
+    const [slug, title, ci, time] = g.lessons[r[0]];
     const m = minutes[slug] ?? [0, 0];
     return {
       slug, title, rank: rankOf(r[0]), courseTitle: g.courses[ci][1], adds: r[2] || '', anchor: r[3] || '',
       href: `/lessons/${slug}/`, whole: m[0] || 0, skim: m[1] || 0, films: films.get(r[0]) ?? [],
       ...(films.get(r[0])?.[0] ? { film: { href: films.get(r[0])[0].href, seconds: films.get(r[0])[0].sec, title: films.get(r[0])[0].title } } : {}),
       ...(m[0] ? { minutes: m[0] } : {}),
+      ...(time ? { time } : {}),
     };
   });
   return { id, name: c.n, label: c.h ?? c.n, blurb: c.b, rungs, near: c.x.map(([nid, why]) => ({ id: nid, why })) };

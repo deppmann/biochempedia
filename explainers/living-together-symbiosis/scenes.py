@@ -1,554 +1,812 @@
 """One Patch, Two Relationships.
 
-COLOR MAP: fungus BLUE; alga/cyanobacterium GREEN; tree/plant GOLD;
-sugar YELLOW; water pale BLUE; minerals TEAL; harm RED; unaffected GREY.
-Help is always a white plus badge.  All biology is a labelled cartoon.
+Colour map: fungus BLUE, alga or cyanobacterium GREEN, plants GOLD, sugar
+YELLOW, minerals TEAL, harm RED, unaffected GREY, water pale BLUE. Help is a
+white plus. The opening bark is grey and the tick is brown.
 """
 from bp_parts import *  # noqa: F401,F403
 
 
 LICHEN = "#A8B8A0"
 WATER = "#9ADCF2"
+BODY_FILL = "#234252"
+SHARED_BODY_FILL = "#365A6A"
+ROW_FILL = "#354356"
+HARM_FILL = "#804A50"
+BARK = "#525B65"
+BARK_SHADE = "#353D48"
 BROWN = "#76513B"
 SKIN = "#C89569"
+QUESTION = "What does the tree gain or lose?"
+QUESTION_CARD = {"y": -3.15, "size": 34, "left": 0.39, "max_w": 5.3}
+CUT_AT = (-1.58, 0.30, 0)
+HOOK_AT = (-1.12, 0.25, 0)
+TREE_AT = (-3.50, 0.10, 0)
+SMALL_TREE_AT = (-4.13, 0.10, 0)
+CELL_SITES = [(-2.74, .58), (-1.76, -.39), (-.89, .89), (.26, -.56), (1.38, .67), (2.5, -.33)]
+OUTCOMES = [("Both helped", "mutualism", "help"),
+            ("Helped / unaffected", "commensalism", "neutral"),
+            ("Helped / harmed", "parasitism", "harm")]
 
 
-def alive(mob, amp=.012, speed=2.6, phase=0.0):
-    """A gentle whole-subject breath; large enough to register as continued life."""
-    mob._alive_t = phase
-    mob._alive_s = 1.0
-    center = mob.get_center().copy()
-
-    def update(m, dt):
-        m._alive_t += dt
-        target = 1.0 + amp * np.sin(speed * m._alive_t)
-        m.scale(target / m._alive_s, about_point=center)
-        m._alive_s = target
-    return mob.add_updater(update)
+def label(words, x, y, color=TEXT, size=32):
+    return T(words, size, color, weight=BOLD).move_to([x, y, 0])
 
 
-def help_badge(label=None, at=ORIGIN, scale=1.0):
-    c = Circle(radius=0.34 * scale, color=TEXT, stroke_width=4,
-               fill_color=TEXT, fill_opacity=0.12).move_to(at)
-    p = T("+", 34 * scale, TEXT, weight=BOLD).move_to(c)
-    g = VGroup(c, p)
-    if label:
-        g.add(T(label, 28, TEXT).next_to(c, RIGHT, buff=0.18))
-    g.layout_ok = True
-    return g
+def organic(points, fill, edge, width=3, opacity=1):
+    outline = VMobject()
+    outline.set_points_smoothly([np.array([x, y, 0.0]) for x, y in [*points, points[0]]])
+    return outline.set_fill(fill, opacity).set_stroke(edge, width)
 
 
-def neutral_badge(label=None, at=ORIGIN, scale=1.0):
-    c = Circle(radius=0.34 * scale, color=GREY, stroke_width=4,
-               fill_color=GREY, fill_opacity=0.10).move_to(at)
-    m = Line(c.get_left() + RIGHT * 0.13, c.get_right() + LEFT * 0.13,
-             color=GREY, stroke_width=6)
-    g = VGroup(c, m)
-    if label:
-        g.add(T(label, 28, GREY).next_to(c, RIGHT, buff=0.18))
-    g.layout_ok = True
-    return g
+def patch_outline(fill, edge, width=4):
+    return organic(
+        [(3.85, .12), (3.62, .95), (2.95, 1.04), (2.37, 1.72),
+         (1.67, 1.63), (.96, 2.07), (.30, 1.84), (-.55, 2.08),
+         (-1.28, 1.78), (-2.04, 1.93), (-2.54, 1.49), (-3.31, 1.36),
+         (-3.75, .75), (-3.59, .11), (-3.89, -.43), (-3.40, -1.02),
+         (-2.76, -1.13), (-2.17, -1.75), (-1.44, -1.68), (-.65, -2.04),
+         (.08, -1.72), (.90, -1.99), (1.45, -1.55), (2.16, -1.65),
+         (2.68, -1.14), (3.34, -1.10), (3.63, -.52)], fill, edge, width)
 
 
-def harm_badge(label=None, at=ORIGIN, scale=1.0):
-    c = Circle(radius=0.34 * scale, color=RED, stroke_width=4,
-               fill_color=RED, fill_opacity=0.12).move_to(at)
-    m = T("−", 34 * scale, RED, weight=BOLD).move_to(c)
-    g = VGroup(c, m)
-    if label:
-        g.add(T(label, 28, RED).next_to(c, RIGHT, buff=0.18))
-    g.layout_ok = True
-    return g
+def patch(at=CUT_AT, scale=1):
+    surface = patch_outline("#829481", LICHEN)
+    patches = VGroup()
+    for x, y, w, h, angle in [
+        (-2.55, .42, 1.65, .88, -.31), (-1.52, -.82, 1.44, .96, .22),
+        (-.86, .94, 1.78, .99, .17), (.31, -.35, 2.33, 1.17, -.15),
+        (1.45, .72, 1.74, .84, .23), (2.52, -.41, 1.39, .77, .22),
+    ]:
+        patches.add(Ellipse(width=w, height=h, color="#ACBCA1", stroke_width=0,
+                            fill_opacity=.58).rotate(angle).move_to([x, y, 0]))
+    return VGroup(surface, patches).scale(scale, about_point=ORIGIN).shift(at)
 
 
-def tree_world(patch_center=(-1.5, 0.15, 0), patch_scale=1.0, width=7.0):
-    """The carried bark-and-patch picture, always at the same coordinates."""
-    trunk = RoundedRectangle(corner_radius=0.32, width=width, height=7.0,
-                             stroke_color=GOLD, stroke_width=4,
-                             fill_color=GOLD, fill_opacity=0.12).move_to([-1.5, 0, 0])
-    grain = VGroup(*[
-        ArcBetweenPoints([-4.55 + 0.18 * (i % 2), y, 0],
-                         [1.55 - 0.18 * ((i + 1) % 2), y + 0.22, 0],
-                         angle=0.08 * (-1) ** i, color=GOLD, stroke_width=2,
-                         stroke_opacity=0.25)
-        for i, y in enumerate(np.linspace(-2.8, 2.7, 7))
-    ])
-    pc = np.array(patch_center, dtype=float)
-    lobes = VGroup(
-        Ellipse(width=3.55, height=2.6),
-        Ellipse(width=2.4, height=2.0).shift(LEFT * 1.15 + UP * 0.22),
-        Ellipse(width=2.25, height=1.75).shift(RIGHT * 1.2 + DOWN * 0.28),
-    ).set_stroke(LICHEN, width=4).set_fill(LICHEN, opacity=0.48)
-    lobes.scale(patch_scale).move_to(pc)
-    trunk.layout_ok = grain.layout_ok = lobes.layout_ok = True
-    return VGroup(trunk, grain, lobes)
+def bark(at, width, height, gold=False):
+    """One bark texture, with the same ridges at every viewing distance."""
+    profile = organic(
+        [(-.44, -.50), (.37, -.50), (.46, -.39), (.43, -.13), (.47, .1),
+         (.41, .28), (.45, .47), (.34, .50), (-.38, .50), (-.47, .39),
+         (-.43, .15), (-.48, -.08), (-.43, -.29)], BARK, GOLD if gold else GREY)
+    grain = VGroup()
+    for i, x in enumerate((-.36, -.25, -.09, .09, .23, .34)):
+        k = (-1) ** i
+        ridge = VMobject(color=BARK_SHADE if i % 2 else "#68737E",
+                         stroke_width=5 if i % 2 else 3)
+        ridge.set_points_smoothly([np.array([x + k * dx, y, 0])
+                                   for dx, y in [(0, -.43), (.09, -.25), (-.08, -.07),
+                                                 (.016, .03), (.05, .17), (-.035, .29), (.028, .43)]])
+        grain.add(ridge)
+    world = VGroup(profile, grain)
+    world.stretch(width, 0, about_point=ORIGIN).stretch(height, 1, about_point=ORIGIN)
+    return world.shift(at)
 
 
-def lichen_cutaway(center=(-1.4, 0.15, 0), scale=1.0, labels=True):
-    """The one shared lichen cutaway, rebuilt unchanged in continuing scenes."""
-    c = np.array(center, dtype=float)
-    shell = RoundedRectangle(corner_radius=0.45, width=8.0, height=5.1,
-                             stroke_color=LICHEN, stroke_width=4,
-                             fill_color=LICHEN, fill_opacity=0.14).scale(scale).move_to(c)
+def hook_world(scale):
+    return VGroup(bark((-1.02, .05, 0), 11.28, 6.8), patch(HOOK_AT, scale))
+
+
+def tree_world(compact=False, opened=False):
+    at, width, scale = (SMALL_TREE_AT, 4.65, .46) if compact else (TREE_AT, 5.9, .62)
+    cover = cutaway(at, scale) if opened else patch(at, scale)
+    return VGroup(bark((at[0], .61, 0), width, 5.72, gold=True), cover)
+
+
+def cutaway(at=CUT_AT, scale=1):
+    """Section through the same patch. Keep the cell sites fixed for every exchange."""
+    shell = patch_outline(BODY_FILL, BLUE)
     threads = VGroup()
-    for i in range(7):
-        x = c[0] + scale * (-3.15 + i * 1.05)
-        threads.add(CubicBezier([x - .35 * scale, c[1] - 1.8 * scale, 0],
-                                [x + .35 * scale, c[1] - .55 * scale, 0],
-                                [x - .42 * scale, c[1] + .65 * scale, 0],
-                                [x + .28 * scale, c[1] + 1.8 * scale, 0],
-                                color=BLUE, stroke_width=8 * scale))
+    for i, y in enumerate((-1.16, -.70, -.25, .17, .63, 1.15)):
+        left = 3.12 if i in (1, 2, 3, 4) else 2.58
+        k = (-1) ** i
+        threads.add(VMobject(color=BLUE, stroke_width=4, stroke_opacity=.82)
+                    .set_points_smoothly([np.array([x, y + delta, 0])
+                                          for x, delta in [(-left, 0), (-1.9, .14 * k),
+                                                           (-.8, -.23 * k), (.34, .14 * k),
+                                                           (1.60, -.16 * k), (left, .09 * k)]]))
+    for i, x in enumerate((-2.18, -1.31, -.3, .84, 1.94, 2.78)):
+        h = 1.24 if i < 5 else .79
+        threads.add(CubicBezier([x - .31, -h, 0], [x + .55, -.52, 0],
+                                [x - .47, .48, 0], [x + .14, h, 0],
+                                color=BLUE, stroke_width=4.5, stroke_opacity=.72))
     cells = VGroup(*[
-        Circle(radius=.28 * scale, color=GREEN, stroke_width=4,
-               fill_color=GREEN, fill_opacity=.35).move_to(
-                   c + scale * np.array([x, y, 0]))
-        for x, y in [(-2.55, .75), (-1.45, -.55), (-.35, .78),
-                     (.75, -.48), (1.85, .62), (2.65, -.72)]
+        VGroup(Circle(radius=.32 + .035 * (i % 2), color=GREEN, stroke_width=4,
+                      fill_color="#376143", fill_opacity=1),
+               Ellipse(width=.29, height=.12, color=GREEN, stroke_width=0,
+                       fill_opacity=.75).rotate(.4).shift(UP * .06 + LEFT * .045))
+        .move_to([x, y, 0]) for i, (x, y) in enumerate(CELL_SITES)
     ])
-    g = VGroup(shell, threads, cells)
-    if labels:
-        fl = T("fungus", 30, BLUE, weight=BOLD).move_to(c + scale * np.array([-2.75, 2.05, 0]))
-        al = T("alga or cyanobacterium", 28, GREEN, weight=BOLD).move_to(c + scale * np.array([1.25, -2.05, 0]))
-        fl.layout_ok = al.layout_ok = True
-        g.add(fl, al)
-    g.shell, g.threads, g.cells = shell, threads, cells
-    shell.layout_ok = threads.layout_ok = cells.layout_ok = True
-    return g
+    body = VGroup(shell, threads, cells)
+    body.scale(scale, about_point=ORIGIN).shift(at)
+    body.shell, body.threads, body.cells = shell, threads, cells
+    return body
 
 
-def outcome_meter(selected=None):
-    title = T("tree outcome", 30, GOLD, weight=BOLD).move_to([4.2, 2.45, 0])
-    line = Line([4.2, 1.35, 0], [4.2, -1.35, 0], color=GREY, stroke_width=6)
-    ys = [1.35, 0, -1.35]
-    labs = VGroup(T("helped", 28, TEXT), T("unaffected", 28, GREY), T("harmed", 28, RED))
-    for lab, y in zip(labs, ys):
-        lab.move_to([5.65, y, 0])
-    dots = VGroup(*[Dot([4.2, y, 0], radius=.12, color=c) for y, c in zip(ys, [TEXT, GREY, RED])])
-    needle = VGroup()
-    if selected is not None:
-        y = ys[selected]
-        needle = VGroup(Arrow([3.35, y, 0], [4.03, y, 0], buff=0, color=[TEXT, GREY, RED][selected],
-                              stroke_width=6, tip_length=.22))
-    tag = scope_tag("schematic")
-    return VGroup(title, line, dots, labs, needle, tag)
+def partner_labels():
+    fungus = boxed_label("fungus", BLUE, 32, min_size=28).move_to([4.16, 1.39, 0])
+    alga = boxed_label("alga or\ncyanobacterium", GREEN, 32, min_size=28).move_to([4.16, -.48, 0])
+    return VGroup(fungus, alga)
 
 
-def ripple(center=(-2.7, .15, 0), w=2.6, h=1.9, period=1.8):
-    """A slow lichen ripple: a ring that grows and fades again and again (visible, steady motion)."""
-    r = Ellipse(width=w, height=h, color=LICHEN, stroke_width=5).move_to(center)
-    r.layout_ok = True
-    r._t = 0.0
-
-    def up(m, dt):
-        m._t += dt
-        a = (m._t % period) / period
-        m.become(Ellipse(width=w * (1 + .75 * a), height=h * (1 + .75 * a), color=LICHEN,
-                         stroke_width=5, stroke_opacity=.7 * (1 - a)).move_to(center))
-        m.layout_ok = True
-    return r.add_updater(up)
+def body_bracket():
+    brace = BraceBetweenPoints([-5.1, -2.19, 0], [2.10, -2.19, 0], DOWN,
+                               color=LICHEN, buff=0)
+    return VGroup(brace, place_label(T("one lichen body", 32, LICHEN), brace,
+                                    dirs=(DOWN,), buff=.20))
 
 
-def prediction_world(selected=None, question=True):
-    world = tree_world(patch_center=(-2.7, .15, 0), patch_scale=.70, width=5.4)
-    plus = help_badge("lichen helped", at=[-2.7, -2.25, 0], scale=.85)
-    meter = outcome_meter(selected)
-    g = VGroup(world, plus, meter)
-    if question:
-        g.add(question_card("What does the tree gain or lose?", y=-2.3, size=30, max_w=4.3, left=2.45))
-    return g
+def badge(kind, at=ORIGIN, radius=.32):
+    colors = {"help": TEXT, "neutral": GREY, "harm": RED}
+    color = colors[kind]
+    ring = Circle(radius=radius, color=color, stroke_width=3, fill_opacity=.16).move_to(at)
+    bar = Line(ring.get_center() + LEFT * radius * .49, ring.get_center() + RIGHT * radius * .49,
+               color=color, stroke_width=4.5)
+    mark = VGroup(bar)
+    if kind == "help":
+        mark.add(bar.copy().rotate(PI / 2))
+    return VGroup(ring, mark)
 
 
-def outcome_row(name, left_badge, right_badge, y, color=TEXT):
-    card = RoundedRectangle(corner_radius=.14, width=6.55, height=1.0,
-                            stroke_color=GREY, stroke_width=1.5,
-                            fill_color=GREY, fill_opacity=.22).move_to([2.45, y, 0])
-    card.layout_ok = True
-    label = T(name, 30, color, weight=BOLD).move_to([4.15, y, 0])
-    left_badge.move_to([-.2, y, 0])
-    right_badge.move_to([1.05, y, 0])
-    arrow = Arrow([1.55, y, 0], [2.45, y, 0], buff=0, color=GREY,
-                  stroke_width=4, tip_length=.18)
-    return VGroup(card, left_badge, right_badge, arrow, label)
+def moist_cells(body):
+    return VGroup(*[Circle(radius=.64, color=WATER, stroke_width=3, stroke_opacity=.84,
+                           fill_color=WATER, fill_opacity=.39).move_to(cell) for cell in body.cells]
+                  ).set_z_index(1)
 
 
-def outcome_board(include_other=False):
-    title = T("outcomes → relationship", 34, TEXT, weight=BOLD).move_to([2.05, 2.55, 0])
-    rows = VGroup(
-        outcome_row("mutualism", help_badge(scale=.72), help_badge(scale=.72), 1.35),
-        outcome_row("commensalism", help_badge(scale=.72), neutral_badge(scale=.72), 0.0),
-        outcome_row("parasitism", help_badge(scale=.72), harm_badge(scale=.72), -1.35, RED),
-    )
-    g = VGroup(title, rows)
-    if include_other:
-        rule = Line([-.6, -2.15, 0], [5.8, -2.15, 0], color=GREY, stroke_width=2)
-        other = T("other pairs: not these taught kinds", 26, GREY).move_to([2.6, -2.65, 0])
-        g.add(rule, other)
-    return g
+def both_helped():
+    return VGroup(badge("help", [4.16, 2.21, 0]),
+                  badge("help", [4.16, -1.50, 0]),
+                  caption("both helped", 36))
 
 
-def tick_deer(center=(0, 0, 0), scale=1.0, labels=True):
-    c = np.array(center, dtype=float)
-    skin = RoundedRectangle(corner_radius=.5, width=10.3, height=3.25,
-                            stroke_color=SKIN, stroke_width=4,
-                            fill_color=SKIN, fill_opacity=.25).scale(scale).move_to(c + DOWN * .6 * scale)
-    tick_body = Ellipse(width=1.25, height=.9, color=BROWN, stroke_width=5,
-                        fill_color=BROWN, fill_opacity=.75).scale(scale).move_to(c + UP * 1.25 * scale)
+def loop_arrow(at, radius, color, horizontal_scale=1):
+    arc = Arc(radius=radius, start_angle=.36, angle=TAU - .64, arc_center=at,
+              color=color, stroke_width=5)
+    tip = Arrow(arc.point_from_proportion(.94), arc.get_end(), buff=0,
+                color=color, stroke_width=5, tip_length=.20, max_tip_length_to_length_ratio=.65)
+    return VGroup(arc, tip).stretch(horizontal_scale, 0, about_point=at)
+
+
+def bird_shape(color, scale=1):
+    body = Ellipse(width=1.32, height=.82, color=color, stroke_width=3, fill_opacity=.85)
+    wing = organic([(-.51, -.04), (-.28, .19), (.28, .27), (.13, -.19),
+                    (-.10, -.35)], BARK_SHADE, color, 2)
+    head = Circle(.29, color=color, stroke_width=2, fill_opacity=1).move_to([.53, .31, 0])
+    eye = Dot([.61, .41, 0], .052, color=BG)
+    bill = Polygon([.75, .33, 0], [1.03, .26, 0], [.75, .20, 0],
+                   color=GOLD, stroke_width=1, fill_opacity=1)
+    tail = Polygon([-.41, -.13, 0], [-1.03, -.02, 0], [-.85, .24, 0], [-.40, .20, 0],
+                   color=color, fill_opacity=1)
+    return VGroup(tail, body, wing, head, bill, eye).scale(scale)
+
+
+def tick_picture(at=(-.7, -.20, 0), scale=1, attached=True):
+    skin = organic([(-4.4, .20), (-3.89, .55), (-2.51, .57), (-.15, .40),
+                    (2.14, .54), (3.93, .64), (4.4, .07), (4.32, -1.96),
+                    (3.76, -2.18), (-3.86, -2.18), (-4.39, -1.91)],
+                   "#845E4C", SKIN)
+    strata = VGroup(*[
+        VMobject(color=color, stroke_width=4).set_points_smoothly([
+            np.array([x, y + d, 0]) for x, d in
+            [(-4.18, -.02), (-2.63, .13), (-.8, -.13), (.67, -.10), (2.6, .10), (4.17, .04)]])
+        for y, color in ((-.15, "#AB7F62"), (-1.52, "#9D7058"), (-1.78, "#6E483D"))
+    ])
+    body = Ellipse(width=1.53, height=1.25, color="#CE956B", stroke_width=3,
+                   fill_color=BROWN, fill_opacity=1).move_to([0, 1.24, 0])
+    head = Ellipse(width=.55, height=.58, color="#CE956B", stroke_width=2,
+                   fill_color="#432E29", fill_opacity=1).move_to([0, .65, 0])
+    scutum = Arc(radius=.44, start_angle=PI + .29, angle=PI - .58, color="#D49E72",
+                 stroke_width=3, arc_center=[0, 1.10, 0])
     legs = VGroup()
-    for dx in (-.42, -.15, .15, .42):
-        x = c[0] + dx * scale
-        legs.add(Line([x, c[1] + .95 * scale, 0], [x - .28 * np.sign(dx) * scale, c[1] + .42 * scale, 0],
-                      color=BROWN, stroke_width=4))
-    drops = VGroup(*[Dot(c + np.array([x, .22 + .24 * i, 0]) * scale,
-                             radius=.12 * scale, color=RED)
-                     for i, x in enumerate((-.35, 0, .35))])
-    g = VGroup(skin, tick_body, legs, drops)
-    if labels:
-        tl = T("blacklegged tick", 30, "#D9A877", weight=BOLD).move_to(c + np.array([2.6, 1.95, 0]) * scale)
-        dl = T("deer skin", 30, SKIN, weight=BOLD).move_to(c + np.array([-3.6, -1.55, 0]) * scale)
-        g.add(tl, dl)
-    skin.layout_ok = tick_body.layout_ok = legs.layout_ok = drops.layout_ok = True
-    return g
+    for side in (-1, 1):
+        for i in range(4):
+            legs.add(VMobject(color="#A87655", stroke_width=5).set_points_as_corners([
+                np.array([side * x, y, 0]) for x, y in
+                [(.54, .77 + i * .20), (.96 + i * .10, .84 + i * .22),
+                 (1.24 + i * .21, .49 + i * .07)]]))
+    tick = VGroup(legs, body, head, scutum)
+    if not attached:
+        tick.shift(UP * .42)
+    diagram = VGroup(skin, strata, tick)
+    diagram.scale(scale, about_point=ORIGIN).shift(at)
+    diagram.skin, diagram.tick, diagram.abdomen = skin, tick, body
+    return diagram
 
 
-def long_arrow(center, color=TEXT, label="survive • reproduce"):
-    ring = Arc(radius=1.05, start_angle=.2, angle=TAU * .88, arc_center=center,
-               color=color, stroke_width=6)
-    tip = Triangle(color=color, fill_color=color, fill_opacity=1).scale(.12).rotate(-.3).move_to(ring.get_end())
-    lab = T(label, 28, color).next_to(ring, DOWN, buff=.18)
-    return VGroup(ring, tip, lab)
+def mouse_shape():
+    color = "#A9A4AD"
+    body = Ellipse(width=1.02, height=.55, color=color, fill_opacity=.9, stroke_width=2)
+    head = Circle(.22, color=color, fill_opacity=1).move_to([.47, .03, 0])
+    ear = Circle(.12, color="#C4A1AA", fill_opacity=1).move_to([.36, .23, 0])
+    tail = CubicBezier([-.42, -.10, 0], [-1, -.29, 0], [-.84, .36, 0],
+                       [-1.11, .23, 0], color=color, stroke_width=3)
+    return VGroup(tail, body, head, ear, Dot([.54, .08, 0], .032, color=BG))
+
+
+def lichen_help():
+    mark = badge("help", [-5.28, -2.89, 0])
+    return VGroup(mark, place_label(T("lichen helped", 32, TEXT, weight=BOLD),
+                                    mark, dirs=(RIGHT,), buff=.22))
+
+
+def tree_meter():
+    levels = (1.24, .14, -.96)
+    bar = Line([2.23, -.96, 0], [2.23, 1.24, 0], color=GREY, stroke_width=5)
+    sites = VGroup(*[Dot([2.23, y, 0], .095, color=c) for y, c in zip(levels, (TEXT, GREY, RED))])
+    captions = VGroup()
+    for words, y, color in zip(("helped", "unaffected", "harmed"), levels, (TEXT, GREY, RED)):
+        captions.add(T(words, 33, color).move_to([2.83, y, 0], aligned_edge=LEFT))
+    meter = VGroup(label("tree outcome", 3.63, 2.27, GOLD, 38), bar, sites, captions,
+                   scope_tag("schematic", size=28).move_to([3.49, -1.83, 0]))
+    meter.captions = captions
+    return meter
+
+
+def predict_world():
+    return VGroup(tree_world(), lichen_help(), tree_meter())
+
+
+def prediction_question():
+    return question_card(QUESTION, **QUESTION_CARD)
+
+
+def inside_tag():
+    tag = boxed_label("mutualism inside", LICHEN, 30, min_size=28, box=(3.58, .72),
+                      stroke=0).move_to(TREE_AT)
+    tag[0].set_fill(BG, .96)
+    return tag
+
+
+def tree_outcome():
+    mark = badge("neutral", [1.23, -2.89, 0])
+    return VGroup(mark, place_label(T("tree seems unaffected", 30, GREY, weight=BOLD),
+                                    mark, dirs=(RIGHT,), buff=.21))
+
+
+def sorting_rule():
+    return T("Sort by what each partner\ngains or loses", 37, TEXT, weight=BOLD,
+             line_spacing=.8).move_to([2.39, 2.83, 0])
+
+
+def outcome_board():
+    """Return the fixed outcome rows, with symbols separated from the Ledger text."""
+    ledger = Ledger([(key, name, TEXT) for key, name, _ in OUTCOMES],
+                    top_left=(.48, 1.47), row_h=1.18, key_w=3.04, width=5.62, size=31)
+    rows = []
+    for i, (_, _, kind) in enumerate(OUTCOMES):
+        y = 1.47 - 1.18 * i
+        frame = RoundedRectangle(width=7.86, height=.96, corner_radius=.13, stroke_color="#6C798A",
+                                 stroke_width=2, fill_color=ROW_FILL, fill_opacity=.93).move_to([2.36, y, 0])
+        symbols = VGroup(badge("help", [-.99, y, 0], .26), badge(kind, [-.25, y, 0], .26))
+        key, name = ledger.rows[i]
+        rows.append(VGroup(frame, symbols, key, name))
+    return rows
 
 
 class S01Hook(SpokenScene):
     def construct(self):
-        world = tree_world(patch_center=(-1.5, .1, 0), patch_scale=.18)
-        patch = world[-1]
-        pulse(patch, base=4, amp=1.4, speed=2.0)
-        self.play(FadeIn(world[0]), FadeIn(world[1]), run_time=.8)
-        self.at("single gray green patch")
-        self.play(FadeIn(patch), patch.animate.scale(5.2), run_time=3.1, rate_func=smooth)
-        q = T("?", 92, TEXT, weight=BOLD).move_to([3.6, .5, 0])
-        self.at("different kinds of symbiosis")
-        self.play(GrowFromCenter(q), run_time=.7)
-        self.at("look closely inside")
-        self.play(world.animate.scale(1.22).shift(RIGHT * 1.0), q.animate.scale(1.18), run_time=1.5)
+        trunk, lichen = hook_world(.39)
+        self.add(trunk, lichen)
+        self.at("How can a single")
+        self.play(lichen.animate.scale(.87 / .39, about_point=HOOK_AT),
+                  run_time=3.15, rate_func=linear)
+        question = label("?", 4.88, .31, LICHEN, 86)
+        self.at("kinds of symbiosis")
+        self.play(GrowFromCenter(question), run_time=.9)
+        self.at("Start with the patch")
+        self.play(lichen.animate.scale(1.14 / .87, about_point=HOOK_AT),
+                  FadeOut(question, scale=.85), run_time=2.5, rate_func=smooth)
         self.finish()
 
 
 class S02Title(TitleCard):
-    LESSON = "Living together: symbiosis"
     TITLE = "One Patch, Two Relationships"
+    LESSON = "Living Together: Symbiosis"
 
     def construct(self):
-        world = tree_world(patch_scale=1.0)
-        world.set_opacity(.35)
-        pulse(world[-1], base=4, amp=1.2, speed=2)
-        title = fit_text(self.TITLE, max_w=10.8, size=54, font=TITLE_FONT, weight=BOLD)
-        lesson = T(self.LESSON.upper(), 24, GOLD).next_to(title, UP, buff=.35)
-        rule = Line(LEFT * 1.4, RIGHT * 1.4, color=GOLD, stroke_width=4).next_to(title, DOWN, buff=.35)
-        VGroup(title, lesson, rule).shift(UP * .8)
-        self.add(world)
-        self.play(FadeIn(lesson), Write(title), GrowFromCenter(rule), run_time=1.35)
-        self.finish()
+        trunk, lichen = hook_world(1.14)
+        title = fit_text(self.TITLE, max_w=11.1, size=56, min_size=40,
+                         font=TITLE_FONT).move_to([0, -2.94, 0])
+        band = RoundedRectangle(width=13.07, height=1.11, corner_radius=.16,
+                                stroke_width=0, fill_color=BG, fill_opacity=1).move_to(title)
+        self.add(trunk, lichen)
+        self.play(lichen.animate.scale(1.18 / 1.14, about_point=HOOK_AT),
+                  FadeIn(band), run_time=.40)
+        self.play(FadeIn(title), run_time=.41)
+        self.wait(self.narration_s - self.elapsed())
 
 
 class S03Inside(SpokenScene):
     def construct(self):
-        patch = tree_world(patch_scale=.82)[-1]
-        pulse(patch, base=4, amp=1, speed=2)
-        self.add(patch)
+        trunk, cover = hook_world(1.18)
+        body = cutaway()
+        fungus, alga = partner_labels()
+        self.add(trunk, cover)
         self.at("This patch is a lichen")
-        cut = lichen_cutaway(labels=False)
-        self.play(ReplacementTransform(patch, cut.shell), run_time=1.0)
-        self.at("main partners are a fungus")
-        self.play(LaggedStart(*[Create(t) for t in cut.threads], lag_ratio=.08), run_time=1.5)
-        fl = T("fungus", 30, BLUE, weight=BOLD).move_to([-4.3, 2.5, 0])
-        self.play(FadeIn(fl), run_time=.4)
-        self.at("and an alga")
-        self.play(LaggedStart(*[FadeIn(c, scale=.6) for c in cut.cells], lag_ratio=.12), run_time=1.5)
-        al = T("alga or cyanobacterium", 28, GREEN, weight=BOLD).move_to([2.25, -2.45, 0])
-        self.play(FadeIn(al), run_time=.45)
-        self.at("remain different species")
-        sp1 = chip("species 1", BLUE, 26).move_to([-4.7, -2.45, 0])
-        sp2 = chip("species 2", GREEN, 26).move_to([-2.55, -2.45, 0])
-        self.play(FadeIn(sp1), FadeIn(sp2), run_time=.7)
+        self.play(FadeOut(trunk), cover.animate.move_to(body.shell), run_time=.85)
+        lid = cover.copy().stretch(.13, 1, about_point=cover.get_top()).shift(UP * .16)
+        self.add(body)
+        self.bring_to_front(cover)
+        self.play(Transform(cover, lid), run_time=1.78)
+        self.at("main partners are")
+        self.play(FadeOut(cover), body.threads.animate.set_stroke(opacity=1), run_time=.47)
+        self.at("a fungus and")
+        self.play(FadeIn(fungus), run_time=.54)
+        self.at("an alga")
+        self.play(AnimationGroup(*[cell[0].animate.set_fill(GREEN, opacity=.72)
+                                   for cell in body.cells], lag_ratio=.24), run_time=.99)
+        self.at("or sometimes a cyanobacterium")
+        self.play(FadeIn(alga), run_time=.73)
+        self.at("different species")
+        self.play(*[cell[0].animate.set_fill("#376143", opacity=1) for cell in body.cells],
+                  run_time=1.16)
         self.at("sharing a common body")
-        brace = Brace(cut.shell, RIGHT, color=TEXT)
-        body = T("one lichen body", 30, TEXT).next_to(brace, RIGHT, buff=.2)
-        self.play(GrowFromCenter(brace), FadeIn(body), run_time=.8)
+        bracket = body_bracket()
+        self.play(GrowFromCenter(bracket[0]),
+                  body.shell.animate.set_fill(SHARED_BODY_FILL), run_time=1.18, rate_func=linear)
+        self.play(FadeIn(bracket[1]), run_time=.5)
         self.at("close relationship is symbiosis")
-        cap = caption("different species + long close relationship = symbiosis", color=TEXT)
-        self.play(FadeOut(sp1), FadeOut(sp2), FadeOut(al), FadeOut(fl), FadeIn(cap), run_time=.8)
+        name = caption("symbiosis", 38, y=-3.14).set_x(bracket[1].get_x())
+        self.play(swap(bracket[1], name, run_time=.8),
+                  body.shell.animate.set_fill(BODY_FILL), run_time=.8)
         self.finish()
 
 
 class S04Exchange(SpokenScene):
     def construct(self):
-        cut = lichen_cutaway(center=(-1.2, .2, 0), scale=.88)
-        alive(cut, amp=.012, speed=2.8)
-        pulse(cut.shell, base=4, amp=1.0, speed=1.8)
-        self.add(cut)
+        body, tags = cutaway(), partner_labels()
+        body.threads.set_stroke(opacity=1)
+        brace = body_bracket()[0]
+        name = caption("symbiosis", 38, y=-3.14).set_x(brace.get_x())
+        sun = VGroup(Circle(.29, color=YELLOW, stroke_width=3, fill_opacity=.8), *[
+            Line(.41 * np.array([np.cos(a), np.sin(a), 0]), .58 * np.array([np.cos(a), np.sin(a), 0]),
+                 color=YELLOW, stroke_width=3) for a in np.linspace(0, TAU, 8, endpoint=False)
+        ]).move_to([-4.07, 3.02, 0])
+        self.add(body, tags, brace, name)
         self.at("Watch what moves")
-        sun = VGroup(Circle(radius=.38, color=GOLD, fill_color=GOLD, fill_opacity=.35),
-                     *[Line(.55 * np.array([np.cos(a), np.sin(a), 0]), .82 * np.array([np.cos(a), np.sin(a), 0]),
-                            color=GOLD, stroke_width=4) for a in np.linspace(0, TAU, 8, endpoint=False)]).move_to([4.9, 2.35, 0])
-        self.play(FadeIn(sun, scale=.7), run_time=.5)
-        self.at("partner makes sugar")
-        sugars = VGroup(*[Dot(c.get_center(), radius=.11, color=YELLOW) for c in cut.cells[::2]])
-        self.play(Indicate(cut.cells, color=GREEN), FadeIn(sugars), run_time=.9)
+        self.play(FadeOut(brace), FadeOut(name), FadeIn(sun), run_time=.8)
+        self.at("photosynthetic partner")
+        self.play(AnimationGroup(*[cell[0].animate.set_fill(GREEN, opacity=1)
+                                   for cell in body.cells], lag_ratio=.16), run_time=1.4)
+        self.at("makes sugar")
+        sources = [body.cells[i].get_center() for i in (0, 2, 3, 4)]
+        sugar = VGroup(*[Dot(p + RIGHT * .12, .17, color=YELLOW) for p in sources])
+        self.play(LaggedStart(*[GrowFromCenter(dot) for dot in sugar], lag_ratio=.24), run_time=.79)
         self.at("feeds both partners")
-        targets = [cut.threads[1].get_center(), cut.cells[1].get_center(), cut.threads[5].get_center()]
-        self.play(*[s.animate.move_to(t) for s, t in zip(sugars, targets)], run_time=1.4)
-        self.at("threads shelter those cells")
-        self.play(Indicate(cut.threads, color=BLUE, scale_factor=1.02), run_time=1.1)
+        flow = VGroup(*[CubicBezier(dot.get_center(), p + RIGHT * .38 + UP * .24,
+                                    p + RIGHT * .66 + DOWN * .22, p + RIGHT * 1.17 + DOWN * .37,
+                                    color=YELLOW, stroke_width=6, stroke_opacity=.73)
+                        for dot, p in zip(sugar, sources)])
+        self.play(LaggedStart(*[AnimationGroup(MoveAlongPath(dot, path, rate_func=linear),
+                                               Create(path, rate_func=linear))
+                                for dot, path in zip(sugar, flow)], lag_ratio=.21),
+                  run_time=1.86)
+        self.at("Fungus threads shelter")
+        self.play(FadeOut(sun), FadeOut(sugar), FadeOut(flow), body.threads.animate.set_stroke(width=6),
+                  *[cell[0].animate.set_fill("#376143") for cell in body.cells], run_time=1.33)
+        self.at("keep them moist")
+        body.cells.set_z_index(2)
+        wet = moist_cells(body)
+        self.play(LaggedStart(*[FadeIn(wet[i], scale=.40) for i in (0, 2, 4)], lag_ratio=.27),
+                  run_time=1.30)
+        upper_drops = VGroup(*[teardrop(.27, WATER).move_to([x, 2.95, 0]) for x in (-3.7, -1.3, 1.14)]
+                            ).set_z_index(3)
         self.at("Rainwater spreads")
-        drops = VGroup(*[Dot([x, 3.0, 0], radius=.13, color=WATER) for x in (-3.4, -1.2, 1.0)])
-        self.play(FadeIn(drops), run_time=.3)
-        self.play(*[d.animate.move_to(cut.cells[i * 2 + 1].get_center() + UP * .4) for i, d in enumerate(drops)], run_time=1.6)
+        self.play(FadeIn(upper_drops, shift=DOWN * .15), run_time=.35)
+        self.play(LaggedStart(*[drop.animate.move_to(body.cells[i]) for i, drop in
+                                zip((1, 3, 5), upper_drops)], lag_ratio=.22), run_time=.93)
+        self.play(FadeOut(upper_drops),
+                  LaggedStart(*[FadeIn(wet[i], scale=.40) for i in (1, 3, 5)], lag_ratio=.16),
+                  run_time=1.11)
         self.at("Each partner gains")
-        p1 = help_badge("fungus", [-3.7, -2.55, 0], .8)
-        p2 = help_badge("photosynthetic partner", [.1, -2.55, 0], .8)
-        strip = caption("both helped", color=TEXT)
-        self.play(FadeIn(p1), FadeIn(p2), FadeIn(strip), run_time=.8)
+        plus_a, plus_b, status = both_helped()
+        self.play(FadeIn(plus_a, shift=UP * .20), FadeIn(plus_b, shift=UP * .20), run_time=.62)
+        self.play(FadeIn(status), run_time=.49)
         self.finish()
+
+
+def teardrop(radius, color):
+    return organic([(0, 1.43), (-.64, .39), (-.70, -.29), (0, -.68), (.70, -.29), (.64, .39)],
+                   color, color, 1.5).scale(radius, about_point=ORIGIN)
 
 
 class S04Boundary(SpokenScene):
     def construct(self):
-        panels = TwoPanel("long close contact", "brief meeting", colors=(LICHEN, GOLD))
-        alive(panels, amp=.006, speed=2.8)
-        cut = lichen_cutaway(scale=.55, labels=False)
-        panels.put(cut, "left")
-        pulse(cut.shell, base=4, amp=1, speed=2)
-        self.play(FadeIn(panels), FadeIn(cut), run_time=.8)
+        body = cutaway()
+        body.threads.set_stroke(width=6, opacity=1)
+        tags, benefits = partner_labels(), both_helped()
+        body.cells.set_z_index(2)
+        wet = moist_cells(body)
+        self.add(body, tags, benefits, wet)
         self.at("Close contact matters")
-        loop = Arrow([-5.2, -1.8, 0], [-1.4, -1.8, 0], color=LICHEN, stroke_width=5, tip_length=.22)
-        self.play(GrowArrow(loop), run_time=.7)
-        self.at("bird may eat a seed")
-        bird = VGroup(ArcBetweenPoints([2.1, .6, 0], [2.8, .6, 0], angle=-1.2, color=GOLD, stroke_width=6),
-                      ArcBetweenPoints([2.8, .6, 0], [3.5, .6, 0], angle=1.2, color=GOLD, stroke_width=6))
-        seed = Dot([4.6, -.1, 0], radius=.16, color=GOLD)
-        self.play(Create(bird), FadeIn(seed), run_time=.7)
-        self.at("fly away")
-        path = DashedLine([3.0, .6, 0], [5.8, 1.7, 0], color=GREY, stroke_width=3)
-        self.play(Create(path), bird.animate.move_to([5.6, 1.7, 0]), FadeOut(seed), run_time=1.2)
-        self.at("not symbiosis")
-        cross = T("×", 72, GREY, weight=BOLD).move_to([3.6, -.8, 0])
-        self.play(GrowFromCenter(cross), run_time=.6)
-        self.at("remain together")
-        self.play(Indicate(cut, color=LICHEN, scale_factor=1.02), loop.animate.set_color(TEXT), run_time=1.1)
+        self.play(FadeOut(tags), FadeOut(benefits), FadeOut(wet),
+                  body.animate.scale(.83, about_point=CUT_AT).shift(LEFT * 1.42), run_time=1.24)
+        seed = Ellipse(width=.35, height=.49, color=YELLOW, fill_opacity=.92,
+                       stroke_width=2).rotate(-.48).move_to([3.73, -.65, 0])
+        bird = bird_shape(GOLD, 1.06).move_to([4.60, .74, 0]).flip(UP)
+        bird_name = label("bird", 4.6, 1.91, GOLD)
+        self.play(FadeIn(seed), FadeIn(bird), run_time=.84)
+        self.at("A bird may eat")
+        self.play(FadeIn(bird_name), bird.animate.shift(DOWN * 1.16 + LEFT * .10), run_time=.65)
+        route = CubicBezier(bird.get_center(), [4.94, .50, 0], [5.25, .91, 0],
+                            [5.49, 1.73, 0], color=GOLD, stroke_width=3)
+        dash = DashedVMobject(route, num_dashes=8)
+        self.at("and fly away")
+        self.play(FadeOut(seed, scale=.3), FadeOut(bird_name), Create(dash),
+                  MoveAlongPath(bird, route), run_time=1.15)
+        self.play(FadeOut(bird, shift=RIGHT * .2), run_time=.30)
+        note = chip("brief meeting", TEXT, 32).move_to([4.27, -1.11, 0])
+        self.at("brief meeting")
+        self.play(FadeIn(note), run_time=.63)
+        self.at("not symbiosis with")
+        cross = Cross(stroke_color=RED, stroke_width=5).scale(.21).move_to([4.27, -2.07, 0])
+        self.play(Create(cross), run_time=.76)
+        self.at("Lichen partners remain together")
+        loop = loop_arrow([-3.0, .3, 0], 2.73, LICHEN, horizontal_scale=1.27)
+        self.play(FadeOut(note), FadeOut(dash), FadeOut(cross),
+                  Create(loop[0]), run_time=1.58)
+        self.play(GrowArrow(loop[1]), run_time=.3)
+        self.at("for a long time")
+        self.play(FadeIn(caption("close contact", 36, color=LICHEN, y=-3.12).set_x(-3)),
+                  run_time=.74)
         self.finish()
 
 
 class S05Mutualism(SpokenScene):
     def construct(self):
-        cut = lichen_cutaway(scale=.75, labels=False)
-        alive(cut, amp=.012, speed=2.8)
-        self.add(cut)
+        body = cutaway((-3.0, .30, 0), .83)
+        body.threads.set_stroke(width=6, opacity=1)
+        loop = loop_arrow([-3.0, .3, 0], 2.73, LICHEN, horizontal_scale=1.27)
+        contact = caption("close contact", 36, color=LICHEN, y=-3.12).set_x(-3)
+        pluses = VGroup(badge("help", [2.27, 1.25, 0]), badge("help", [2.27, .12, 0]))
+        tags = VGroup(label("fungus", 3.68, 1.25, BLUE),
+                      T("alga or\ncyanobacterium", 31, GREEN, weight=BOLD, line_spacing=.8)
+                      .move_to([4.45, .12, 0]))
+        self.add(body, loop, contact)
         self.at("all partners benefit")
-        a = help_badge("fungus", [-3.4, -2.4, 0], .8)
-        b = help_badge("alga", [-.3, -2.4, 0], .8)
-        self.play(FadeIn(a), FadeIn(b), run_time=.7)
+        self.play(FadeOut(loop), FadeOut(contact), FadeIn(pluses[0], shift=UP * .25),
+                  FadeIn(tags[0]), run_time=.76)
+        self.play(FadeIn(pluses[1], shift=UP * .25), FadeIn(tags[1]), run_time=.68)
         self.at("relationship is mutualism")
-        cap = caption("mutualism inside the lichen", color=TEXT)
-        self.play(FadeIn(cap), run_time=.7)
-        self.at("zoom back out")
-        target = prediction_world(question=False)
-        alive(target[0][-1], amp=.018, speed=2.8)
-        self.play(FadeOut(a), FadeOut(b), FadeOut(cap), ReplacementTransform(cut, target[0]), run_time=1.4)
-        self.add(target[1], target[2])
+        inside = label("mutualism inside the lichen", -2.98, -2.75, LICHEN, 32)
+        self.play(FadeIn(inside), run_time=.63)
+        trunk, surface = tree_world()
+        trunk.set_z_index(-1)
+        self.at("Now zoom back out")
+        self.play(FadeOut(tags), FadeOut(pluses), FadeIn(trunk),
+                  ReplacementTransform(body, surface),
+                  inside.animate.move_to([-3.45, -2.77, 0]), run_time=1.57)
+        self.at("sits on tree bark")
+        self.play(trunk[0].animate.set_stroke(GOLD, width=5), run_time=.98)
         self.at("lichen gains a place")
-        self.play(FadeIn(target[1]), run_time=.7)
-        self.at("tree gain or lose")
-        self.play(FadeIn(target[2]), run_time=.8)
-        q = question_card("What does the tree gain or lose?", y=-2.3, size=30, max_w=4.3, left=2.45)
-        self.play(FadeIn(q), run_time=.6)
+        helped = lichen_help()
+        self.play(FadeOut(inside), run_time=.26)
+        self.play(FadeIn(helped, shift=UP * .22), run_time=.62)
+        self.at("What does the tree")
+        meter = tree_meter()
+        self.play(FadeIn(meter), run_time=.60)
+        self.play(FadeIn(prediction_question()), run_time=.48)
         self.finish()
 
 
 class S06Pause(PredictPause):
-    QUESTION = "What does the tree gain or lose?"
+    QUESTION = QUESTION
+    CARD = QUESTION_CARD
     SECONDS = 4.5
-    CARD = {"y": -2.3, "size": 30, "max_w": 4.3, "left": 2.45}
-    RING_AT = (3.6, -3.3, 0)
+    RING_AT = (6.19, -3.15, 0)
 
-    def backdrop(self):
-        return VGroup(prediction_world(question=False), ripple())
+    def construct(self):
+        world = predict_world()
+        world[0][0][0].set_stroke(GOLD, width=5)
+        self.add(world, prediction_question())
+        ring, run = countdown(self.SECONDS, center=self.RING_AT)
+        self.add(ring)
+        self.play(run)
 
 
 class S07Commensalism(SpokenScene):
     def construct(self):
-        world = prediction_world(selected=None, question=False)
-        alive(world[0][-1], amp=.018, speed=2.8)
-        self.add(world)
-        self.add(ripple())
+        trunk, helped, meter = predict_world()
+        trunk[0][0].set_stroke(GOLD, width=5)
+        question = prediction_question()
+        self.add(trunk, helped, meter, question)
+        self.at("For ordinary lichens")
+        self.play(FadeOut(question), FadeIn(inside_tag()), run_time=.67)
         self.at("tree seems unaffected")
-        chosen = prediction_world(selected=1, question=False)
-        alive(chosen[0][-1], amp=.018, speed=2.8)
-        self.play(ReplacementTransform(world, chosen), run_time=1.0)
-        seems = T("seems unaffected", 34, GREY, weight=BOLD).move_to([4.45, -2.15, 0])
-        self.play(FadeIn(seems), run_time=.45)
+        cursor = Arrow([1.48, .90, 0], [2.02, .90, 0], buff=0, color=GREY,
+                       stroke_width=5, tip_length=.16, max_tip_length_to_length_ratio=.4)
+        self.play(FadeIn(cursor), run_time=.25)
+        selected = T("seems unaffected", 31, TEXT, weight=BOLD).move_to(
+            meter.captions[1], aligned_edge=LEFT).set_z_index(2)
+        unaffected = meter.captions[1]
+        self.play(cursor.animate.shift(DOWN * .76), swap(unaffected, selected, .75), run_time=.77)
+        meter.captions.remove(unaffected)
+        focus = RoundedRectangle(width=selected.width + .45, height=.91, corner_radius=.16,
+                                 fill_color="#4B5A6F", fill_opacity=1, stroke_width=0).move_to(selected)
+        qualifier = Line(selected.get_left() + DOWN * .30,
+                         selected.get_left() + RIGHT * 1.07 + DOWN * .30, color=TEXT,
+                         stroke_width=3).set_z_index(3)
         self.at("almost never harm")
-        self.play(Indicate(seems, color=TEXT, scale_factor=1.06), run_time=1.1)
-        self.at("partner benefits")
-        bracket = Brace(VGroup(chosen[1], chosen[2]), DOWN, color=TEXT)
-        self.play(GrowFromCenter(bracket), run_time=.7)
+        self.play(FadeIn(focus), Create(qualifier), meter.captions[-1].animate.set_opacity(.52),
+                  run_time=1.08)
+        self.at("a partner benefits")
+        tree = tree_outcome()
+        self.play(FadeOut(meter), FadeOut(selected), FadeOut(cursor), FadeOut(qualifier), FadeOut(focus), run_time=.48)
+        self.play(FadeIn(tree[0], shift=DOWN * .21), FadeIn(tree[1]), run_time=.65)
+        self.at("the other is unaffected")
+        bridge = Line([-1.56, -2.89, 0], [.72, -2.89, 0], color=GREY, stroke_width=3)
+        self.play(GrowFromCenter(bridge), helped.animate.shift(UP * .13), tree.animate.shift(UP * .13),
+                  run_time=.94)
         self.at("relationship is commensalism")
-        name = fit_text("commensalism: lichen helped, tree unaffected", max_w=4.7, size=28, color=TEXT, max_lines=3).move_to([4.5, -2.45, 0])
-        self.play(FadeOut(seems), FadeIn(name), run_time=.9)
+        result = caption("commensalism: lichen and tree", 36, y=-3.43).set_x(-.13)
+        self.play(FadeOut(bridge), FadeIn(result), run_time=.84)
         self.finish()
 
 
 class S08Rule(SpokenScene):
     def construct(self):
-        patch = tree_world(patch_center=(-1.5, .1, 0), patch_scale=.48, width=3.3)
-        patch.scale(.7).move_to([-5.0, -.4, 0])
-        pulse(patch[-1], base=4, amp=1, speed=2)
-        self.add(patch)
-        self.at("Sort symbiosis")
-        rule = fit_text("Sort by what each partner gains or loses", max_w=11.5, size=38,
-                        color=TEXT, weight=BOLD).move_to([.5, 3.18, 0])
-        self.play(Write(rule), run_time=1.1)
-        board = outcome_board()
-        board.scale(.9).move_to([2.25, -.25, 0])
-        alive(board[0], amp=.01, speed=2.8)
-        for i, row in enumerate(board[1]):
-            alive(row, amp=.009, speed=2.8, phase=i * .8)
+        trunk, lichen = tree_world()
+        trunk[0].set_stroke(GOLD, width=5)
+        helped, tree = lichen_help().shift(UP * .13), tree_outcome().shift(UP * .13)
+        result = caption("commensalism: lichen and tree", 36, y=-3.43).set_x(-.13)
+        world = VGroup(trunk, lichen)
+        inside = inside_tag()
+        self.add(world, helped, tree, result, inside)
+        self.at("Sort symbiosis by")
+        self.play(FadeOut(helped), FadeOut(tree), FadeOut(result), FadeOut(inside), run_time=.34)
+        self.play(Transform(world, tree_world(compact=True)), run_time=1.01)
+        rule = sorting_rule()
+        self.play(Write(rule), run_time=1.49)
+        first, second, third = outcome_board()
         self.at("rule separates the relationships")
-        self.play(FadeIn(board[0]), FadeIn(board[1][0]), run_time=.8)
-        self.play(FadeIn(board[1][1]), run_time=.7)
-        self.at("harmful partnerships")
-        self.play(FadeIn(board[1][2]), run_time=.8)
+        self.play(FadeIn(first[:3], shift=UP * .13), run_time=.72)
+        self.play(FadeIn(first[3]), run_time=.53)
+        self.at("hiding in the same patch")
+        self.play(FadeIn(second[:3], shift=UP * .13), run_time=.72)
+        self.play(FadeIn(second[3]), run_time=.57)
+        self.at("handles harmful partnerships")
+        self.play(FadeIn(third[:3], shift=UP * .13), run_time=.8)
+        self.play(third[0].animate.set_stroke(RED, width=3).set_fill(HARM_FILL, opacity=1),
+                  run_time=.70)
         self.at("live together closely")
-        self.play(Indicate(patch[-1], color=LICHEN, scale_factor=1.04), run_time=1.0)
+        section = tree_world(compact=True, opened=True)[1]
+        self.play(ReplacementTransform(world[1], section), run_time=1.12)
         self.finish()
 
 
 class S09Parasitism(SpokenScene):
     def construct(self):
-        pair = tick_deer()
-        alive(pair[0], amp=.012, speed=2.8)
-        alive(pair[1], amp=.018, speed=3.1, phase=.7)
-        bob(pair[1], amp=.035, speed=2.4)
-        self.at("black legged tick")
-        self.play(FadeIn(pair[0]), FadeIn(pair[1]), FadeIn(pair[2]), run_time=.9)
+        world = tree_world(compact=True, opened=True)
+        rows = outcome_board()
+        rows[2][0].set_stroke(RED, width=3).set_fill(HARM_FILL, opacity=1)
+        rule = sorting_rule()
+        board = VGroup(rows[0], rows[1], rows[2][:3])
+        diagram = tick_picture(attached=False)
+        self.add(world, rule, board)
+        self.at("A black legged tick")
+        self.play(FadeOut(world), FadeOut(rule), FadeOut(board), run_time=.41)
+        self.play(FadeIn(diagram), run_time=.41)
+        tick_name = place_label(T("blacklegged tick", 35, "#E2B28B", weight=BOLD), diagram.tick,
+                                dirs=(UP,), buff=.24)
+        self.play(FadeIn(tick_name), diagram.tick.animate.shift(DOWN * .42), run_time=.55)
+        self.at("stay on a deer")
+        deer_name = label("deer skin", 5.00, .08, SKIN, 34)
+        self.play(FadeIn(deer_name), run_time=.57)
         self.at("drink blood for days")
-        self.play(FadeIn(pair[3]), pair[3].animate.shift(UP * .55), run_time=1.4)
-        self.play(FadeIn(pair[4]), FadeIn(pair[5]), run_time=.5)
-        self.at("tick gains food")
-        plus = help_badge("tick", [-4.4, 2.5, 0], .8)
-        self.play(FadeIn(plus), run_time=.6)
-        self.at("deer loses blood")
-        harm = harm_badge("deer", [2.3, -2.6, 0], .8)
-        self.play(FadeIn(harm), run_time=.7)
+        blood = Ellipse(width=5.74, height=1.03, fill_color=RED, fill_opacity=.82,
+                        stroke_color=RED, stroke_width=3).move_to([-.70, -1.18, 0])
+        self.play(GrowFromCenter(blood), run_time=.57)
+        self.play(blood_flow(), blood.animate.stretch(.85, 0), run_time=1.64)
+        self.at("The tick gains food")
+        plus = badge("help", [-3.04, 1.74, 0])
+        self.play(FadeIn(plus, shift=UP * .25),
+                  diagram.abdomen.animate.set_fill("#A55C47").scale(1.28), run_time=1.23)
+        self.at("The deer loses blood")
+        self.play(blood_flow(), blood.animate.scale(.40).set_fill("#923538"),
+                  run_time=1.72)
+        self.at("irritated skin")
+        irritation = Ellipse(width=2.89, height=.66, color=RED, fill_opacity=.73,
+                             stroke_width=2).move_to([-.7, .12, 0])
+        self.play(GrowFromCenter(irritation), run_time=1.12)
         self.at("helped harmed pattern")
-        link = Arrow([-3.9, 1.9, 0], [1.5, -2.6, 0], color=GREY, stroke_width=4, tip_length=.2)
-        self.play(GrowArrow(link), run_time=.7)
-        self.at("is parasitism")
-        cap = caption("parasitism", size=38, color=RED)
-        self.play(FadeIn(cap), run_time=.7)
+        loss = badge("harm", [5.00, -.79, 0])
+        self.play(FadeIn(loss, shift=DOWN * .20), run_time=.62)
+        self.at("pattern is parasitism")
+        _, _, parasitism = outcome_board()
+        parasitism.shift(LEFT * 2.36 + DOWN * 2.22)
+        parasitism[0].set_stroke(RED, width=3).set_fill(HARM_FILL, opacity=1)
+        self.play(FadeIn(parasitism, shift=UP * .10), run_time=.81)
         self.finish()
+
+
+def blood_flow():
+    """Red drops rise from the deer skin to the attached tick's mouth."""
+    streams = []
+    for x, y in [(-1.25, -1.16), (-.64, -1.17), (-.15, -1.08)]:
+        dot = Dot([x, y, 0], .17, color=RED)
+        route = CubicBezier(dot.get_center(), [x, y + .48, 0],
+                            [-.70, -.46, 0], [-.70, .14, 0])
+        streams.append(Succession(FadeIn(dot, run_time=.17), MoveAlongPath(dot, route, run_time=.80),
+                                  FadeOut(dot, scale=.40, run_time=.15)))
+    return LaggedStart(*streams, lag_ratio=.36)
+
+
+PARASITE_AT = (-3.30, -.09, 0)
+PARASITE_SCALE = .57
+PARASITE_LOOP_SCALE = .44
 
 
 class S09Compare(SpokenScene):
     def construct(self):
-        panels = TwoPanel("long close feeding", "brief attack", colors=(RED, GOLD))
-        alive(panels, amp=.006, speed=2.8)
-        tick = tick_deer(scale=.48, labels=False)
-        panels.put(tick, "left")
-        hawk = VGroup(T("hawk", 30, GOLD, weight=BOLD), Arrow(LEFT, RIGHT, color=GOLD, stroke_width=6)).arrange(DOWN, buff=.3)
-        mouse = T("mouse", 30, GREY, weight=BOLD).next_to(hawk, RIGHT, buff=.5)
-        predator = VGroup(hawk, mouse)
-        panels.put(predator, "right")
-        self.play(FadeIn(panels), FadeIn(tick), run_time=.8)
-        self.at("not the same as a predator")
-        self.play(FadeIn(predator), run_time=.7)
-        self.at("brief attack")
-        short = Line([1.3, -1.7, 0], [3.0, -1.7, 0], color=GOLD, stroke_width=8)
-        self.play(GrowFromEdge(short, LEFT), hawk.animate.shift(RIGHT * 1.0), run_time=1.0)
-        self.at("feeds for days or longer")
-        long = Line([-5.8, -1.7, 0], [-.7, -1.7, 0], color=RED, stroke_width=8)
-        self.play(GrowFromEdge(long, LEFT), run_time=1.5)
+        panels = TwoPanel("long close feeding", "brief attack", colors=(SKIN, GOLD),
+                          top=2.72, bottom=-2.62, size=34)
+        tick = tick_picture(PARASITE_AT, PARASITE_SCALE)
+        hawk = bird_shape(GOLD, 1.03).rotate(-.30).move_to([2.08, .84, 0])
+        mouse = mouse_shape().move_to([4.82, -.66, 0])
+        hawk_name = label("hawk", 2.12, 1.61, GOLD, 28)
+        mouse_name = label("mouse", 4.78, -1.24, TEXT, 28)
+        self.add(panels.left_frame, panels.left_head, tick)
+        self.at("the same as a predator")
+        self.play(FadeIn(panels.right_frame), FadeIn(hawk), FadeIn(mouse), run_time=.78)
+        self.play(FadeIn(hawk_name), FadeIn(mouse_name), run_time=.52)
+        self.at("usually kills prey")
+        attack = CubicBezier(hawk.get_center(), [3.03, .67, 0], [3.92, .22, 0], [4.34, -.27, 0])
+        self.play(FadeOut(hawk_name), MoveAlongPath(hawk, attack), run_time=.94)
+        self.play(FadeOut(mouse), FadeOut(mouse_name), run_time=.32)
+        self.at("during a brief attack")
+        short = Line([.83, -2.05, 0], [2.19, -2.05, 0], color=GOLD, stroke_width=9)
+        self.play(GrowFromEdge(short, LEFT), FadeIn(panels.right_head), run_time=.62)
+        self.at("usually feeds for days")
+        long = Line([-5.82, -2.05, 0], [-.77, -2.05, 0], color=SKIN, stroke_width=9)
+        self.play(GrowFromEdge(long, LEFT), run_time=1.72, rate_func=linear)
         self.at("without killing its host")
-        names = VGroup(T("parasite", 36, RED, weight=BOLD).move_to([-3.25, -2.05, 0]),
-                       T("predator", 36, GOLD, weight=BOLD).move_to([3.25, -2.05, 0]))
-        self.play(FadeIn(names), run_time=.7)
+        parasite = label("parasite", -3.30, 2.27, SKIN, 36)
+        predator = label("predator", 3.30, 2.27, GOLD, 36)
+        self.play(swap(panels.left_head, parasite, .83), swap(panels.right_head, predator, .83),
+                  run_time=.83)
         self.finish()
 
 
 class S10Purpose(SpokenScene):
     def construct(self):
-        panels = TwoPanel("lichen partners", "tick and deer", colors=(LICHEN, RED))
-        alive(panels, amp=.006, speed=2.8)
-        cut = lichen_cutaway(scale=.45, labels=False)
-        pair = tick_deer(scale=.46, labels=False)
-        panels.put(cut, "left"); panels.put(pair, "right")
-        self.add(panels, cut, pair)
+        tick = tick_picture(PARASITE_AT, PARASITE_SCALE)
+        lichen = cutaway((3.30, -.09, 0), .55)
+        self.add(tick, lichen)
+        self.at("None of these partners")
+        thought = boxed_label("kind?", LICHEN, 40, box=(3.70, 1.06),
+                              fill_opacity=.28).move_to([3.30, 1.96, 0])
+        bubble = VGroup(Dot([3.3, 1.39, 0], .061, color=LICHEN), Dot([3.2, 1.22, 0], .039, color=LICHEN))
+        self.play(FadeIn(thought, shift=UP * .10), FadeIn(bubble), run_time=.78)
         self.at("chooses kindness or harm")
-        thought = chip("kind?", GREY, 32).move_to([-3.2, 1.7, 0])
-        self.play(FadeIn(thought), run_time=.5)
-        self.play(FadeOut(thought, shift=UP * .2), run_time=.5)
-        self.at("support survival and reproduction")
-        lloop = long_arrow([-3.25, -.2, 0], LICHEN)
-        rloop = long_arrow([3.25, -.2, 0], RED)
-        self.play(Create(lloop[0]), FadeIn(lloop[1:]), Create(rloop[0]), FadeIn(rloop[1:]), run_time=1.8)
+        self.play(FadeOut(thought[1]), run_time=.30)
+        self.play(FadeOut(thought[0], scale=.24), FadeOut(bubble, scale=.35), run_time=.63)
+        self.at("Ways of living can continue")
+        left = loop_arrow([-3.30, -.10, 0], 2.48, SKIN, horizontal_scale=1.21)
+        right = loop_arrow([3.30, -.10, 0], 2.46, LICHEN)
+        self.play(tick.animate.scale(PARASITE_LOOP_SCALE / PARASITE_SCALE, about_point=PARASITE_AT),
+                  lichen.animate.shift(DOWN * .32), run_time=.71)
+        self.play(Create(left[0]), Create(right[0]), run_time=1.20)
+        self.play(GrowArrow(left[1]), GrowArrow(right[1]), run_time=.30)
+        self.at("support survival")
+        survive = label("survive", -1.22, -3.16, TEXT, 32)
+        self.play(FadeIn(survive), run_time=.57)
+        self.at("and reproduction")
+        reproduce = label("reproduce", 1.04, -3.16, TEXT, 32)
+        self.play(FadeIn(reproduce), run_time=.69)
         self.at("Mutualism can support both")
-        lp = VGroup(help_badge(scale=.7), help_badge(scale=.7)).arrange(RIGHT, buff=.25).move_to([-3.25, 2.0, 0])
-        self.play(FadeIn(lp), run_time=.7)
-        self.at("support the parasite")
-        rp = help_badge("tick", [2.5, 2.0, 0], .7)
-        self.play(FadeIn(rp), run_time=.6)
+        mutual = VGroup(badge("help", [2.80, 1.35, 0]), badge("help", [3.80, 1.35, 0]))
+        self.play(LaggedStart(*[FadeIn(mark, shift=UP * .28) for mark in mutual], lag_ratio=.36),
+                  run_time=.88)
+        self.play(mutual.animate.shift(UP * .44 + RIGHT * .20),
+                  lichen.shell.animate.set_fill(SHARED_BODY_FILL),
+                  AnimationGroup(*[cell[0].animate.set_fill(GREEN, .78)
+                                   for cell in lichen.cells], lag_ratio=.18), run_time=1.16)
+        self.at("Parasitism can support")
+        parasite = badge("help", [-3.30, 1.34, 0])
+        self.play(FadeIn(parasite, shift=UP * .25), run_time=.61)
+        self.play(parasite.animate.shift(UP * .45),
+                  tick.abdomen.animate.set_fill("#A55C47").scale(1.18), run_time=.93)
         self.at("harming its host")
-        rh = harm_badge("deer", [4.35, 2.0, 0], .7)
-        self.play(FadeIn(rh), run_time=.7)
+        self.play(FadeIn(badge("harm", [-3.30, -1.89, 0]), shift=DOWN * .17),
+                  tick.skin.animate.set_fill("#633F39").set_stroke(RED), run_time=1.03)
         self.finish()
 
 
 class S10Patterns(SpokenScene):
     def construct(self):
-        board = outcome_board(include_other=True)
-        for part in (board[1], board[2], board[3]):
-            part.shift(DOWN * .3)
-        alive(board[0], amp=.01, speed=2.8)
-        for i, row in enumerate(board[1]):
-            alive(row, amp=.01, speed=2.8, phase=i * .8)
+        tick = tick_picture(PARASITE_AT, PARASITE_LOOP_SCALE)
+        tick.abdomen.set_fill("#A55C47").scale(1.18)
+        tick.skin.set_fill("#633F39").set_stroke(RED)
+        lichen = cutaway((3.30, -.09, 0), .55).shift(DOWN * .32)
+        lichen.shell.set_fill(SHARED_BODY_FILL)
+        for cell in lichen.cells:
+            cell[0].set_fill(GREEN, .78)
+        left = loop_arrow([-3.30, -.10, 0], 2.48, SKIN, horizontal_scale=1.21)
+        right = loop_arrow([3.30, -.10, 0], 2.46, LICHEN)
+        marks = VGroup(badge("help", [3.00, 1.79, 0]), badge("help", [4.00, 1.79, 0]),
+                       badge("help", [-3.30, 1.79, 0]), badge("harm", [-3.30, -1.89, 0])).set_z_index(2)
+        words = VGroup(label("survive", -1.22, -3.16, TEXT, 32),
+                       label("reproduce", 1.04, -3.16, TEXT, 32))
+        self.add(tick, lichen, left, right, marks, words)
         self.at("names describe outcomes")
-        self.play(FadeIn(board[0]), run_time=.7)
-        sub = T("not personalities", 30, GREY).next_to(board[0], DOWN, buff=.22)
-        self.at("not personalities")
-        self.play(FadeIn(sub), run_time=.5)
+        title = label("Partner outcomes", 2.70, 2.74, TEXT, 39)
+        rows = outcome_board()
+        for row in rows:
+            row[0].set_fill(ROW_FILL, .16)
+            row[1].set_z_index(2)
+        mini_tree = tree_world(compact=True, opened=True)
+        self.play(FadeOut(words), FadeOut(left), FadeOut(right), FadeOut(tick), FadeOut(lichen),
+                  FadeIn(mini_tree), run_time=.90)
+        staging = [(-1.08, 2.43, 0), (-.39, 2.43, 0), (-.99, -2.02, 0), (-.25, -2.02, 0)]
+        self.play(*[mark.animate.move_to(at) for mark, at in zip(marks, staging)], run_time=.80)
+        self.play(FadeIn(title),
+                  LaggedStart(*[FadeIn(row[0], shift=UP * .1) for row in rows], lag_ratio=.28),
+                  run_time=1.20)
         self.at("Mutualism is")
-        self.play(FadeIn(board[1][0]), run_time=.9)
+        self.play(FadeIn(rows[0][3]), rows[0][0].animate.set_fill(ROW_FILL, .93), run_time=.70)
+        self.at("helped helped pattern")
+        self.play(ReplacementTransform(marks[0], rows[0][1][0]),
+                  ReplacementTransform(marks[1], rows[0][1][1]), run_time=.65)
+        self.play(FadeIn(rows[0][2]), run_time=.51)
         self.at("Commensalism is")
-        self.play(FadeIn(board[1][1]), run_time=.9)
+        self.play(FadeIn(rows[1][3]), rows[1][0].animate.set_fill(ROW_FILL, .93), run_time=.76)
+        self.play(FadeIn(rows[1][1], shift=RIGHT * .24), FadeIn(rows[1][2]), run_time=.83)
         self.at("Parasitism is")
-        self.play(FadeIn(board[1][2]), run_time=.9)
+        self.play(FadeIn(rows[2][3]), rows[2][0].animate.set_fill(ROW_FILL, .93), run_time=.70)
+        self.play(ReplacementTransform(marks[2], rows[2][1][0]),
+                  ReplacementTransform(marks[3], rows[2][1][1]), run_time=.68)
+        self.play(FadeIn(rows[2][2]), run_time=.47)
         self.at("Other outcome pairs")
-        self.play(Create(board[2]), FadeIn(board[3]), run_time=.9)
+        more = VGroup(*[VGroup(badge(a, radius=.18), badge(b, radius=.18))
+                        .arrange(RIGHT, buff=.12) for a, b in
+                        (("neutral", "neutral"), ("neutral", "harm"), ("harm", "harm"))]
+                      ).arrange(RIGHT, buff=.37).move_to([2.44, -2.28, 0])
+        for pair in more:
+            for ring, mark in pair:
+                ring.set_fill(opacity=.12).set_stroke(opacity=.70)
+                mark.set_stroke(opacity=.80)
+        divider = Line([-1.57, -1.75, 0], [6.29, -1.75, 0], color=GREY, stroke_width=2)
+        other = label("not these taught kinds", 2.44, -3.00, GREY, 30)
+        self.play(Create(divider), run_time=.46)
+        self.play(LaggedStart(*[FadeIn(pair, shift=DOWN * .28) for pair in more], lag_ratio=.24),
+                  run_time=.79)
+        self.play(FadeIn(other), run_time=.51)
         self.finish()
 
 
 class S11Close(SpokenScene):
     def construct(self):
-        patch = tree_world(patch_center=(-4.7, .45, 0), patch_scale=.42, width=3.2)
-        inside = lichen_cutaway(center=(-4.7, .45, 0), scale=.28, labels=False)
-        pair = tick_deer(center=[-4.7, -2.25, 0], scale=.27, labels=False)
-        self.add(patch[0], patch[1], inside, pair)
-        pulse(inside.shell, base=4, amp=1, speed=2)
-        stops = VGroup(chip("name partners", TEXT, 28), chip("trace outcomes", TEXT, 28),
-                       chip("choose kind", TEXT, 28)).arrange(DOWN, buff=.75).move_to([2.25, .2, 0])
-        arrows = VGroup(Arrow(stops[0].get_bottom(), stops[1].get_top(), color=TEXT, buff=.08, tip_length=.18),
-                        Arrow(stops[1].get_bottom(), stops[2].get_top(), color=TEXT, buff=.08, tip_length=.18))
+        lichen = tree_world(compact=True, opened=True)
+        tick = tick_picture((-.03, -.30, 0), .38)
+        labels = VGroup(boxed_label("name partners", TEXT, 32, box=(3.58, .77)),
+                        boxed_label("trace outcomes", TEXT, 32, box=(3.58, .77)),
+                        boxed_label("choose kind", TEXT, 32, box=(3.58, .77)))
+        labels.arrange(DOWN, buff=.85).move_to([4.42, .10, 0])
+        self.add(lichen, tick)
         self.at("begin with partners")
-        self.play(FadeIn(stops[0]), run_time=.7)
-        self.at("what each receives")
-        self.play(GrowArrow(arrows[0]), FadeIn(stops[1]), run_time=1.0)
+        self.play(FadeIn(labels[0], shift=RIGHT * .19), run_time=.68)
+        self.play(lichen[1].shell.animate.set_stroke(LICHEN, width=5), run_time=.88)
+        self.at("Follow what each receives")
+        path_a = Arrow(labels[0].get_bottom() + DOWN * .13, labels[1].get_top() + UP * .13,
+                       buff=0, color=TEXT, stroke_width=4, tip_length=.16)
+        self.play(GrowArrow(path_a), run_time=.53)
+        self.play(FadeIn(labels[1]), run_time=.56)
+        self.at("what each gives")
+        mark = Dot(lichen[1].cells[2].get_center(), radius=.085, color=YELLOW)
+        self.play(Succession(FadeIn(mark, run_time=.16), mark.animate(run_time=.49).shift(RIGHT * .57),
+                             FadeOut(mark, run_time=.14)), run_time=.79)
         self.at("whether either is harmed")
-        self.play(Indicate(pair, color=RED, scale_factor=1.04), run_time=1.0)
-        self.at("name follows")
-        self.play(GrowArrow(arrows[1]), FadeIn(stops[2]), run_time=.9)
-        self.at("outcomes you can support")
-        q = T("?", 78, GOLD, weight=BOLD).move_to(stops[2])
-        self.play(ReplacementTransform(stops[2], q), run_time=.8)
+        loss = badge("harm", [-.03, -1.79, 0], .26)
+        self.play(FadeIn(loss, shift=DOWN * .14),
+                  tick.skin.animate.set_fill("#633F39").set_stroke(RED), run_time=.86)
+        self.at("Then")
+        path_b = Arrow(labels[1].get_bottom() + DOWN * .13, labels[2].get_top() + UP * .13,
+                       buff=0, color=TEXT, stroke_width=4, tip_length=.16)
+        self.play(GrowArrow(path_b), FadeIn(labels[2]), run_time=.45)
+        self.at("support", lead=-.26)
+        question = label("?", 4.42, labels[2].get_y(), GOLD, 64)
+        self.play(swap(labels[2], question, run_time=.83), run_time=.83)
         self.finish()
 
 

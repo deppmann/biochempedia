@@ -65,10 +65,10 @@ async function openRungs(index: Index, id: string, host: Element, level: number,
   const filmOf = new Map<number, any[]>();
   for (const fi of c.f) { const f = g.films[fi]; if (!filmOf.has(f[2])) filmOf.set(f[2], f); }
   const rungs = c.r.filter((x: any[]) => x[1] === 0).map((x: any[]) => {
-    const [slug, title, ci] = g.lessons[x[0]];
+    const [slug, title, ci, time] = g.lessons[x[0]];
     const f = filmOf.get(x[0]);
     return {
-      slug, title, rank: stageOf(x[0]), courseTitle: g.courses[ci][1], adds: x[2] || undefined,
+      slug, title, rank: stageOf(x[0]), courseTitle: g.courses[ci][1], adds: x[2] || undefined, ...(time ? { time } : {}),
       href: `/lessons/${slug}/${x[3] ? `#${x[3]}` : ''}`,
       ...(f ? { film: { href: `/watch/${slug}/${f[4] ? `${f[4]}/` : ''}`, seconds: f[3], title: f[1] } } : {}),
     };

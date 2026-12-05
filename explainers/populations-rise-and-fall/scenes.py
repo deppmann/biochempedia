@@ -1,481 +1,623 @@
-"""Four Ways a Population Changes.
+"""Four Ways a Population Changes, with the Chesapeake Bay as the shared picture."""
 
-Colour map used throughout:
-BLUE = crabs and additions; RED = losses; TEAL = cold/nonliving factors;
-GREEN = shelter; YELLOW = harvest/people; GREY = Bay structure and estimates.
-All dots and arrows in the population window are explicitly schematic.
-"""
 from bp_parts import *
+from bp_style import EndCard
 
 
-CRAB = BLUE
-ADD = BLUE
-LOSS = RED
-SHELTER = GREEN
-COLD = TEAL
-HARVEST = YELLOW
+# BLUE: crabs and additions. RED: losses and predators. TEAL: cold.
+# GREEN: shelter. YELLOW: harvest. GREY: the Bay boundary, survey boat and estimates.
+WATER = "#254959"
+DEEP_WATER = "#183744"
+DIM_WATER = "#182D38"
+DIM_CHANNEL = "#0E2028"
+SHORE = "#536775"
+MUD = "#3B424C"
+ESTIMATE = "#667E91"
+TALL_BAR = "#9DAFBF"
+
+QUESTION = "Which way will the population move?"
+QUESTION_LAYOUT = {"y": -3.19, "left": -4.65, "size": 36}
+
+
+def point(x, y):
+    return np.array([x, y, 0.0])
+
+
+def headline(text, color=TEXT):
+    return T(text, 38, color, weight=BOLD).move_to(point(0, 3.20))
+
+
+def area(coords, fill, stroke=None, width=0):
+    return Polygon(*(point(x, y) for x, y in coords), fill_color=fill, fill_opacity=1,
+                   stroke_color=stroke or fill, stroke_width=width)
+
+
+def bay_water(scale=1):
+    """Schematic estuary and its inner channel, in fixed screen coordinates."""
+    coastline = [
+        (-2.38, 2.45), (-0.82, 2.69), (0.65, 2.62), (1.92, 2.38),
+        (2.29, 1.98), (1.50, 1.68), (2.40, 1.49), (3.20, 0.93),
+        (3.28, 0.42), (2.75, 0.13), (3.43, -0.32), (3.70, -0.86),
+        (3.17, -1.47), (3.75, -2.04), (3.53, -2.52), (1.79, -2.73),
+        (0.23, -2.40), (-1.23, -2.53), (-2.78, -2.21), (-3.47, -1.75),
+        (-3.11, -1.13), (-3.72, -0.62), (-3.83, 0.12), (-3.17, 0.55),
+        (-3.65, 1.08), (-3.53, 1.57), (-2.61, 1.97),
+    ]
+    channel = [
+        (-2.20, 1.64), (-1.08, 2.0), (0.55, 1.91), (1.20, 1.54),
+        (1.01, 1.12), (2.15, 0.88), (2.50, 0.38), (2.05, -0.07),
+        (2.58, -0.59), (2.62, -1.37), (3.02, -2.04), (1.63, -2.10),
+        (0.23, -1.82), (-1.17, -1.93), (-2.40, -1.51), (-2.23, -0.95),
+        (-3.02, -0.52), (-3.10, -0.03), (-2.40, 0.43), (-2.82, 1.08),
+    ]
+    edge = area(coastline, WATER, GREY, 3.3)
+    inner = area(channel, DEEP_WATER, SHORE, 1.2)
+    return VGroup(edge, inner).scale(scale, about_point=ORIGIN)
+
 
 DOT_POSITIONS = [
-    (-2.20, 0.95), (-1.25, 1.25), (-0.20, 1.05), (0.95, 1.35), (2.05, 0.85),
-    (-2.45, 0.00), (-1.45, 0.25), (-0.35, -0.05), (0.80, 0.25), (2.25, -0.10),
-    (-1.85, -0.90), (-0.75, -1.15), (0.35, -0.85), (1.45, -1.10),
+    (-1.61, 1.05), (-0.64, 1.37), (0.32, 1.07), (1.55, 0.92), (2.41, 0.50),
+    (-2.68, 0.27), (-1.46, 0.10), (-0.46, 0.24), (0.52, 0.10), (1.83, -0.03),
+    (-1.86, -0.93), (-2.70, -0.38), (-0.72, -0.60), (0.46, -0.73),
+    (-1.97, -0.38), (-1.37, -1.39), (-2.54, -1.18), (-0.55, -1.68),
 ]
+INITIAL = tuple(range(12))
+AFTER_FLOWS = (0, 2, 3, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17)
 
 
-def crab_dot(radius=0.15, color=CRAB):
-    """A schematic crab mark, intentionally a dot rather than an anatomical drawing."""
-    return Dot(radius=radius, color=color, stroke_color=TEXT, stroke_width=1.5)
+def crab_mark(index, scale=1):
+    return Dot(point(*DOT_POSITIONS[index]) * scale, radius=0.135 * scale,
+               color=BLUE, stroke_color=TEXT, stroke_width=1.1).set_z_index(2)
 
 
-def moving_water(width=12.0, center_y=0.0, rows=7, color=BLUE):
-    """A field of gently moving water strokes that keeps the Bay world alive."""
-    g = VGroup()
-    for j in range(rows):
-        y = center_y + (j - (rows - 1) / 2) * 0.48
-        row = VGroup()
-        for i in range(9):
-            x = -width / 2 + 0.45 + i * (width - 0.9) / 8
-            row.add(ArcBetweenPoints([x - 0.32, y, 0], [x + 0.32, y, 0], angle=-0.22,
-                                     color=color, stroke_width=2).set_opacity(0.25))
-        row._water_t = 0.0
-        base = row.get_center().copy()
-
-        def drift(mob, dt, base=base, phase=j * 0.7):
-            mob._water_t += dt
-            mob.move_to(base + RIGHT * 0.28 * np.sin(0.7 * mob._water_t + phase)
-                        + UP * 0.06 * np.sin(1.1 * mob._water_t + phase))
-        row.add_updater(drift)
-        g.add(row)
-    return g
+def crab_marks(indices, scale=1):
+    return {i: crab_mark(i, scale) for i in indices}
 
 
-def flow_arrow(start, end, color, width=7):
-    a = Arrow(start, end, buff=0.04, color=color, stroke_width=width, tip_length=0.26,
-              max_tip_length_to_length_ratio=0.35, max_stroke_width_to_length_ratio=12)
-    return a
-
-
-def flow_motes(start, end, color, count=3):
-    """Dots circulating along a flow arrow, providing meaningful continuous motion."""
-    a, b = np.array(start, dtype=float), np.array(end, dtype=float)
-    g = VGroup(*[Dot(radius=0.07, color=color) for _ in range(count)])
-    g._flow_t = 0.0
-
-    def travel(mob, dt):
-        mob._flow_t += dt
-        for i, d in enumerate(mob):
-            f = (0.28 * mob._flow_t + i / count) % 1.0
-            d.move_to(a + f * (b - a))
-    g.add_updater(travel)
-    return g
-
-
-def shimmer_fill(mob, color, base, amp=0.035, speed=1.6, phase=0.0):
-    """Slow opacity shimmer for water or a live estimate; geometry stays fixed."""
-    mob._shimmer_t = phase
-
-    def shimmer(m, dt):
-        m._shimmer_t += dt
-        m.set_fill(color, opacity=base + amp * np.sin(speed * m._shimmer_t))
-    return mob.add_updater(shimmer)
-
-
-def bay_window(dot_count=10, add_width=7, loss_width=7, labels=True, question=False,
-               factor=None, small=False):
-    """The carried population picture; all continuing scenes call this exact builder."""
-    scale = 0.82 if small else 1.0
-    frame = RoundedRectangle(corner_radius=0.65, width=7.0 * scale, height=4.65 * scale,
-                             stroke_color=GREY, stroke_width=5, fill_color=BLUE,
-                             fill_opacity=0.14).move_to([0, 0.15, 0])
-    shimmer_fill(frame, BLUE, 0.14, amp=0.045, speed=1.7)
-    water = moving_water(5.8 * scale, center_y=0.15, rows=5 if small else 6).scale(scale)
-    water.move_to(frame)
-    dots = VGroup(*[crab_dot(0.13 * scale).move_to([x * scale, 0.15 + y * scale, 0])
-                    for x, y in DOT_POSITIONS[:dot_count]])
-    for i, d in enumerate(dots):
-        bob(d, amp=0.11 * scale, speed=1.25 + 0.08 * (i % 4), seed=i)
-    left_x = frame.get_left()[0]
-    right_x = frame.get_right()[0]
-    add = flow_arrow([left_x - 2.0 * scale, 0.15, 0], [left_x - 0.08, 0.15, 0], ADD, add_width)
-    loss = flow_arrow([right_x + 0.08, 0.15, 0], [right_x + 2.0 * scale, 0.15, 0], LOSS, loss_width)
-    pulse(add, base=add_width, amp=1.0, speed=1.5)
-    pulse(loss, base=loss_width, amp=1.0, speed=1.7)
-    add_motes = flow_motes([left_x - 2.0 * scale, 0.15, 0], [left_x - 0.08, 0.15, 0], ADD)
-    loss_motes = flow_motes([right_x + 0.08, 0.15, 0], [right_x + 2.0 * scale, 0.15, 0], LOSS)
-    g = VGroup(frame, water, dots, add, loss, add_motes, loss_motes)
-    g.frame, g.water, g.dots, g.add_arrow, g.loss_arrow = frame, water, dots, add, loss
-    if labels:
-        al = T("additions", 30, ADD, weight=BOLD).next_to(add, UP, buff=0.18)
-        ll = T("losses", 30, LOSS, weight=BOLD).next_to(loss, UP, buff=0.18)
-        g.add(al, ll)
-        g.add_label, g.loss_label = al, ll
-    if factor:
-        g.add(factor)
-    if question:
-        q = question_card("Which way will the population move?", size=30, max_w=9.6)
-        g.add(q)
-        g.question = q
-    return g
-
-
-def survey_bars(show_double=True):
-    """Survey bars computed directly from 367 and 852 million."""
-    base, max_h = -2.25, 4.65
-    h1, h2 = max_h * 367 / 852, max_h
-    axis = Line([-4.6, base, 0], [4.6, base, 0], color=GREY, stroke_width=4)
-    b1 = Rectangle(width=2.25, height=h1, stroke_color=BLUE, stroke_width=4,
-                   fill_color=BLUE, fill_opacity=0.35).move_to([-2.35, base + h1 / 2, 0])
-    b2 = Rectangle(width=2.25, height=h2, stroke_color=BLUE, stroke_width=4,
-                   fill_color=BLUE, fill_opacity=0.58).move_to([2.35, base + h2 / 2, 0])
-    shimmer_fill(b1, BLUE, 0.35, amp=0.055, speed=1.5)
-    shimmer_fill(b2, BLUE, 0.58, amp=0.055, speed=1.7, phase=0.8)
-    n1 = M("367 million", 34, TEXT).next_to(b1, UP, buff=0.14).shift(LEFT * 0.38)
-    n2 = M("852 million", 34, TEXT).next_to(b2, UP, buff=0.14)
-    w1 = T("winter 1991–1992", 26, GREY).next_to(b1, DOWN, buff=0.14)
-    w2 = T("winter 1992–1993", 26, GREY).next_to(b2, DOWN, buff=0.14)
-    est = T("ESTIMATES", 30, GREY, weight=BOLD).move_to([0, 3.35, 0])
-    g = VGroup(axis, b1, b2, n1, n2, w1, w2, est)
-    g.axis, g.b1, g.b2, g.n1, g.n2, g.w1, g.w2, g.est = axis, b1, b2, n1, n2, w1, w2, est
-    if show_double:
-        y = base + 2 * h1
-        double = DashedLine([-4.25, y, 0], [4.25, y, 0], color=YELLOW,
-                            stroke_width=4, dash_length=0.16)
-        dl = M("twice 367\n= 734 million", 22, YELLOW, line_spacing=0.8).move_to([-0.6, y + 0.5, 0])
-        g.add(double, dl)
-        g.double, g.double_label = double, dl
-    return g
-
-
-def factor_icon(kind, at, size=1.0):
-    """Simple labelled lesson icons; no molecular or anatomical detail."""
-    if kind == "cold":
-        bulb = Circle(radius=0.18 * size, color=COLD, fill_color=COLD, fill_opacity=0.55)
-        stem = Line(UP * 0.65 * size, DOWN * 0.05 * size, color=COLD, stroke_width=8)
-        icon = VGroup(stem, bulb.move_to(DOWN * 0.22 * size))
-        lab, col = "cold", COLD
-    elif kind == "shelter":
-        blades = VGroup(*[ArcBetweenPoints([x, -0.42, 0], [x + dx, 0.45, 0], angle=0.25,
-                                          color=SHELTER, stroke_width=6)
-                          for x, dx in [(-0.45, 0.28), (-0.15, -0.22), (0.15, 0.20), (0.42, -0.26)]])
-        icon, lab, col = blades, "shelter", SHELTER
-    elif kind == "predators":
-        icon = crab_dot(0.38 * size, LOSS)
-        lab, col = "predators", LOSS
+def flow_arrow(side, width, scale=1, y=0):
+    """Filled arrow with a fixed footprint on each side of the water."""
+    if side == "add":
+        start, end, color = -6.5, -4.05, BLUE
     else:
-        pot = RoundedRectangle(corner_radius=0.12, width=1.05 * size, height=0.72 * size,
-                               stroke_color=HARVEST, stroke_width=4)
-        slats = VGroup(*[Line([x, -0.32 * size, 0], [x, 0.32 * size, 0], color=HARVEST, stroke_width=2)
-                         for x in (-0.28 * size, 0, 0.28 * size)])
-        icon, lab, col = VGroup(pot, slats), "harvest", HARVEST
-    label = T(lab, 28, col).next_to(icon, DOWN, buff=0.14)
-    return VGroup(icon, label).move_to(at)
+        start, end, color = 4.05, 6.5, RED
+    shoulder = end - 0.60
+    h = width / 2
+    return area([
+        (start, y - h), (shoulder, y - h), (shoulder, y - h * 1.52),
+        (end, y), (shoulder, y + h * 1.52), (shoulder, y + h), (start, y + h),
+    ], color).scale(scale, about_point=ORIGIN).set_z_index(2)
+
+
+def flow_label(text, side, y=1.16):
+    x, color = (-5.27, BLUE) if side == "add" else (5.27, RED)
+    return T(text, 32, color, weight=BOLD).move_to(point(x, y)).set_z_index(3)
+
+
+def balance(scale=1, add_width=0.46, loss_width=0.46):
+    return VGroup(flow_arrow("add", add_width, scale), flow_arrow("loss", loss_width, scale))
+
+
+def model_tag():
+    return scope_tag("schematic", size=28, color=TEXT).move_to(point(5.38, -3.17))
+
+
+def flow_focus(side):
+    """Color the space behind one flow while the narrator compares the arrows."""
+    x, color = (-5.32, "#235367") if side == "add" else (5.32, "#914340")
+    return RoundedRectangle(width=2.68, height=1.82, corner_radius=0.20,
+                            fill_color=color, fill_opacity=1, stroke_width=0).move_to(point(x, 0))
+
+
+def prediction_card():
+    label = question_card(QUESTION, color=YELLOW, **QUESTION_LAYOUT)
+    backing = RoundedRectangle(width=label.width + 0.70, height=0.77, corner_radius=0.12,
+                               fill_color="#4B3919", fill_opacity=1, stroke_width=0).move_to(label)
+    return VGroup(backing, label)
+
+
+def prediction_world(loss_width=1.05, dimmed=False):
+    water = bay_water()
+    dots = VGroup(*crab_marks(AFTER_FLOWS).values())
+    if dimmed:
+        water[0].set_fill(DIM_WATER)
+        water[1].set_fill(DIM_CHANNEL)
+        dots.set_opacity(0.38)
+    arrows = balance(loss_width=loss_width)
+    labels = VGroup(flow_label("additions", "add"), flow_label("losses", "loss"))
+    return VGroup(water, dots, arrows, labels, model_tag())
+
+
+def trace_arrows(scene, arrows, run_time=1.6):
+    """Trace the current flows in their direction without moving the diagram."""
+    traces = [ShowPassingFlash(Line(arrow.get_left() + RIGHT * 0.12,
+                                    arrow.get_right() + LEFT * 0.22,
+                                    color=TEXT, stroke_width=5).set_z_index(3),
+                               time_width=0.60) for arrow in arrows]
+    scene.play(LaggedStart(*traces, lag_ratio=0.25), run_time=run_time)
+
+
+def survey_bars():
+    """Both winters on one zero-based plot. Heights come from the survey estimates."""
+    values = (367, 852)
+    plot = Plot(box=(-5.78, 5.78, -2.02, 2.42), xr=(-2, 2), yr=(0, 852),
+                yticks=[(0, "0")], size=28, stroke=3)
+    bars, numbers, winters = VGroup(), VGroup(), VGroup()
+    for x, value, winter in zip((-0.96, 0.96), values, ("1991–1992", "1992–1993")):
+        base, top = plot.pt(x, 0), plot.pt(x, value)
+        bar = Rectangle(width=2.54, height=top[1] - base[1], stroke_color=GREY,
+                        stroke_width=3.2, fill_color=ESTIMATE, fill_opacity=1)
+        bar.move_to((base + top) / 2)
+        bars.add(bar)
+        numbers.add(place_label(T(f"{value} million", 36, TEXT, weight=BOLD), bar, dirs=(UP,), buff=0.20))
+        winters.add(Text(f"winter {winter}", font=FONT, font_size=28, color=TEXT)
+                    .move_to(base + DOWN * 0.43))
+    y = plot.pt(0, values[0] * 2)[1]
+    double = DashedLine(point(-5.72, y), point(bars[1].get_left()[0] - 0.12, y),
+                        color=GOLD, dash_length=0.13, stroke_width=3.6)
+    double_label = T("734 million = twice 367", 30, YELLOW).move_to(point(-2.54, y + 0.39))
+    title = T("Winter survey estimates", 38, TEXT, weight=BOLD).move_to(point(-2.07, 3.22))
+    benchmark = area([(-5.78, -2.02), (bars[1].get_left()[0] - 0.12, -2.02),
+                      (bars[1].get_left()[0] - 0.12, y), (-5.78, y)],
+                     "#494031").set_z_index(-1)
+    return plot, bars, numbers, winters, double, double_label, title, benchmark
+
+
+def factor_icon(kind, position=ORIGIN, scale=1):
+    if kind == "cold":
+        bulb = Circle(radius=0.24, color=TEAL, fill_color=TEAL, fill_opacity=0.9, stroke_width=3)
+        bulb.move_to(point(0, -0.48))
+        tube = RoundedRectangle(width=0.24, height=1.15, corner_radius=0.11,
+                                color=TEAL, stroke_width=3).move_to(point(0, 0.15))
+        liquid = Line(point(0, -0.42), point(0, 0.31), color=TEAL, stroke_width=5)
+        ticks = VGroup(*(Line(point(0.22, y), point(0.39, y), color=TEAL, stroke_width=2)
+                         for y in (-0.04, 0.23, 0.50)))
+        icon = VGroup(tube, liquid, bulb, ticks)
+    elif kind == "shelter":
+        icon = VGroup(*(ArcBetweenPoints(point(x, -0.46), point(x + dx, h),
+                                        angle=angle, color=GREEN, stroke_width=7)
+                        for x, dx, h, angle in [
+                            (-0.30, -0.36, 0.30, -0.75), (-0.14, -0.21, 0.54, 0.45),
+                            (0, -0.08, 0.75, 0.30), (0.15, 0.29, 0.62, -0.38),
+                            (0.29, 0.43, 0.28, 0.70),
+                        ]))
+    elif kind == "predators":
+        shell = Ellipse(width=1.05, height=0.61, fill_color=RED, fill_opacity=0.85,
+                        stroke_color=RED, stroke_width=3)
+        claws = VGroup(*(ArcBetweenPoints(point(sign * 0.40, 0.07), point(sign * 0.80, 0.43),
+                                         angle=sign * 0.88, color=RED, stroke_width=8)
+                         for sign in (-1, 1)))
+        legs = VGroup(*(Line(point(sign * 0.32, -0.15), point(sign * x, -0.34),
+                            color=RED, stroke_width=3)
+                        for sign in (-1, 1) for x in (0.49, 0.64, 0.79)))
+        icon = VGroup(legs, claws, shell)
+    else:
+        pot = RoundedRectangle(width=1.35, height=0.99, corner_radius=0.12, color=YELLOW,
+                               fill_color=YELLOW, fill_opacity=0.12, stroke_width=3.5)
+        mesh = VGroup(*(Line(point(x, -0.43), point(x, 0.43), color=YELLOW, stroke_width=1.5)
+                        for x in (-0.43, -0.22, 0, 0.22, 0.43)),
+                      *(Line(point(-0.59, y), point(0.59, y), color=YELLOW, stroke_width=1.5)
+                        for y in (-0.24, 0, 0.24)))
+        icon = VGroup(pot, mesh)
+    return icon.scale(scale).move_to(position).set_z_index(3)
+
+
+def labeled_factor(kind, position, scale=1, size=30):
+    colors = {"cold": TEAL, "shelter": GREEN, "predators": RED, "harvest": YELLOW}
+    art = factor_icon(kind, position, scale)
+    label = T(kind, size, colors[kind]).next_to(art, DOWN, buff=0.18).set_z_index(4)
+    return VGroup(art, label)
 
 
 class S00Hook(SpokenScene):
     def construct(self):
-        water = Rectangle(width=13.0, height=4.35, stroke_width=0, fill_color=BLUE,
-                          fill_opacity=0.08).move_to([0, 0.20, 0])
-        waves = moving_water(12.0, center_y=0.45, rows=8)
-        mud = Rectangle(width=13.0, height=1.05, stroke_color=GREY, stroke_width=2,
-                        fill_color=GREY, fill_opacity=0.25).move_to([0, -2.48, 0])
-        shore = VGroup(
-            ArcBetweenPoints([-6.2, 2.35, 0], [-4.2, 2.0, 0], angle=-0.25, color=GREY),
-            ArcBetweenPoints([4.2, 2.0, 0], [6.2, 2.35, 0], angle=0.25, color=GREY),
-        ).set_stroke(width=6)
-        crabs = VGroup(*[crab_dot(0.14).move_to([x, -2.30 + 0.08 * (i % 2), 0])
-                         for i, x in enumerate((-4.7, -3.2, -1.8, -0.3, 1.2, 2.7, 4.3))])
-        for i, d in enumerate(crabs):
-            bob(d, amp=0.035, speed=1.2, seed=i)
-        question = fit_text("How can the crab estimate jump when the Bay has not grown?",
-                            max_w=11.8, size=40, font=TITLE_FONT).move_to([0, 3.25, 0])
+        water = area([(-6.55, 1.50), (6.55, 1.50), (6.55, -2.30), (-6.55, -2.30)], WATER)
+        shore = Line(point(-6.55, 1.50), point(6.55, 1.50), color=GREY, stroke_width=4)
+        bed = area([(-6.55, -1.72), (-4.44, -1.91), (-2.28, -1.80), (-0.35, -1.91),
+                    (1.51, -1.75), (3.84, -1.82), (6.55, -1.58), (6.55, -3.35),
+                    (-6.55, -3.35)], MUD, SHORE, 2.5)
+        wave_marks = VGroup(*(ArcBetweenPoints(point(x, y), point(x + 0.84, y), angle=-0.27,
+                                               color=SHORE, stroke_width=2.5)
+                              for y, xs in [(1.05, (-5.4, -1.5, 1.9, 4.6)),
+                                            (-0.09, (-6.0, -3.2, 0.1, 3.7, 5.5)),
+                                            (-1.17, (-4.9, -1.9, 2.0, 4.7))]
+                              for x in xs))
+        profile = VGroup(water, shore, bed, wave_marks)
+        buried = VGroup(*(Dot(point(x, y), radius=0.135, color=BLUE)
+                          for x, y in [(-5.15, -2.18), (-3.70, -2.15), (-2.55, -2.04),
+                                       (-0.45, -2.16), (1.0, -2.06), (2.62, -2.02),
+                                       (4.62, -1.92), (5.77, -1.86)]))
         boat = VGroup(
-            Polygon([-0.9, -0.05, 0], [0.9, -0.05, 0], [0.55, -0.42, 0], [-0.65, -0.42, 0],
-                    color=GREY, fill_color=GREY, fill_opacity=0.45),
-            Rectangle(width=0.72, height=0.40, color=GREY, fill_color=GREY,
-                      fill_opacity=0.32).move_to([0.05, 0.16, 0]),
-        ).move_to([-5.0, 1.65, 0])
-        dredge = Rectangle(width=0.75, height=0.42, color=TEXT, stroke_width=3,
-                           fill_color=TEXT, fill_opacity=0.18).move_to([-4.0, -1.95, 0])
-        tow = always_redraw(lambda: Line(boat.get_bottom(), dredge.get_top(), color=GREY, stroke_width=4))
-
-        self.play(FadeIn(water), FadeIn(waves), FadeIn(mud), Create(shore), Write(question), run_time=1.5)
+            area([(-1.04, 0.04), (1.10, 0.04), (0.78, -0.32), (-0.70, -0.32)], GREY),
+            area([(-0.36, 0.04), (0.52, 0.04), (0.40, 0.57), (-0.20, 0.57)], GREY),
+            area([(-0.12, 0.27), (0.38, 0.27), (0.31, 0.47), (-0.06, 0.47)], MUD),
+        ).shift(point(-4.75, 1.81))
+        dredge = area([(-0.43, -0.12), (0.38, -0.12), (0.24, 0.24), (-0.30, 0.24)],
+                      MUD, GREY, 3).move_to(point(-5.75, -1.84))
+        VGroup(profile, buried, boat, dredge).shift(DOWN * 0.35)
+        tow = always_redraw(lambda: Line(boat.get_bottom() + LEFT * 0.33, dredge.get_top(),
+                                         color=GREY, stroke_width=2.8))
+        q = fit_text("How can the Bay’s crab estimate jump\nwhen the Bay has not grown?",
+                     max_w=10.4, size=36, min_size=32, font=TITLE_FONT).move_to(point(0, 3.25))
+        self.add(profile, buried)
+        self.at("How can the")
+        self.play(FadeIn(q), run_time=1.15)
+        self.play(FadeIn(boat), FadeIn(dredge), FadeIn(tow), run_time=1.65)
         self.at("Watch a survey boat")
-        self.play(FadeIn(boat, shift=RIGHT * 0.2), FadeIn(dredge), FadeIn(tow), run_time=0.8)
-        self.play(boat.animate.shift(RIGHT * 5.8), dredge.animate.shift(RIGHT * 5.8),
-                  run_time=3.6, rate_func=linear)
+        self.play(boat.animate.shift(RIGHT * 4.72), dredge.animate.shift(RIGHT * 4.72),
+                  run_time=3.40, rate_func=linear)
         self.at("Its dredge catches")
-        caught = crabs[:3].copy().arrange(RIGHT, buff=0.12).scale(0.75).move_to(dredge)
-        self.play(FadeIn(crabs), FadeIn(caught, scale=0.5), run_time=1.2)
+        caught = buried[3]
+        catch_travel = RIGHT * 1.55
+        self.play(boat.animate.shift(catch_travel), dredge.animate.shift(catch_travel),
+                  MoveAlongPath(caught, Line(caught.get_center(), dredge.get_center() + catch_travel)),
+                  rate_func=linear, run_time=2.82)
         self.at("Those catches become")
-        rings = VGroup(*[Circle(radius=0.28, color=YELLOW, stroke_width=4).move_to(p)
-                         for p in [(-4.7, -0.45, 0), (-2.4, 0.65, 0), (0.0, -0.5, 0),
-                                   (2.2, 0.65, 0), (4.55, -0.35, 0)]])
-        self.play(LaggedStart(*[Create(r) for r in rings], lag_ratio=0.14), run_time=1.6)
-        estimate = chip("Bay-wide estimate", YELLOW, size=36).move_to([0, 2.85, 0])
-        self.play(FadeOut(question), ReplacementTransform(rings, estimate), run_time=1.2)
+        outline = bay_water()
+        self.play(FadeOut(profile), FadeOut(buried), FadeOut(boat), FadeOut(dredge),
+                  FadeOut(tow), FadeOut(q), run_time=0.52)
+        self.add(outline)
+        rings = VGroup(*(Circle(radius=0.44, color=YELLOW, stroke_width=4,
+                                 fill_color=YELLOW, fill_opacity=0.73).move_to(point(x, y))
+                         for x, y in [(-1.75, 1.18), (-2.56, 0.05), (-0.30, 0.57),
+                                      (1.33, -0.30), (-0.76, -1.25), (2.48, -1.90)]))
+        self.play(LaggedStart(*(GrowFromCenter(ring) for ring in rings), lag_ratio=0.54), run_time=2.72)
         self.at("A moving estimate")
-        self.play(estimate.animate.shift(UP * 0.35), shore.animate.set_stroke(opacity=0.45),
-                  run_time=1.4, rate_func=there_and_back)
+        estimate = chip("Bay-wide estimate", YELLOW, size=36, pad=0.16).move_to(point(0, 3.30))
+        self.play(Transform(rings, rings.copy().scale(0.15).move_to(estimate)), run_time=1.50)
+        self.play(FadeOut(rings), run_time=0.38)
+        self.play(FadeIn(estimate), run_time=0.87)
         self.finish()
 
 
 class S01Title(TitleCard):
-    LESSON = "Populations rise and fall"
+    LESSON = "Populations Rise and Fall"
     TITLE = "Four Ways a Population Changes"
+
+    def construct(self):
+        outline = bay_water().set_opacity(0.23)
+        title = T(self.TITLE, 54, font=TITLE_FONT)
+        lesson = T(self.LESSON, 30, color=TEXT)
+        rule = Line(LEFT * 1.1, RIGHT * 1.1, color=GOLD, stroke_width=4)
+        type_group = VGroup(lesson, title, rule).arrange(DOWN, buff=0.34)
+        self.add(outline)
+        self.play(FadeIn(type_group, shift=UP * 0.09), run_time=0.70)
+        self.wait(1.30)
 
 
 class S02Estimates(SpokenScene):
     def construct(self):
-        g = survey_bars(show_double=False)
+        plot, bars, numbers, winters, double, double_label, title, benchmark = survey_bars()
+        outline = bay_water().set_opacity(0.23)
+        self.add(outline)
         self.at("The earlier estimate")
-        self.play(Create(g.axis), FadeIn(g.b1, shift=UP * 0.2), FadeIn(g.n1), FadeIn(g.w1), run_time=1.3)
+        self.play(FadeOut(outline), Create(plot), run_time=0.78)
+        self.play(GrowFromEdge(bars[0], DOWN), FadeIn(winters[0]), run_time=1.58)
+        self.play(FadeIn(numbers[0]), run_time=0.54)
         self.at("The next estimate")
-        self.play(FadeIn(g.b2, shift=UP * 0.2), FadeIn(g.n2), FadeIn(g.w2), run_time=1.4)
+        self.play(GrowFromEdge(bars[1], DOWN), FadeIn(winters[1]), run_time=2.14)
+        self.play(FadeIn(numbers[1]), run_time=0.68)
         self.at("These are estimates")
-        self.play(FadeIn(g.est, shift=DOWN * 0.15), run_time=0.8)
-        y = -2.25 + 2 * (4.65 * 367 / 852)
-        double = DashedLine([-4.25, y, 0], [4.25, y, 0], color=YELLOW,
-                            stroke_width=4, dash_length=0.16)
-        dl = M("twice 367\n= 734 million", 22, YELLOW, line_spacing=0.8).move_to([-0.6, y + 0.5, 0])
+        self.play(FadeIn(title, shift=UP * 0.09), bars.animate.set_fill("#7C8FA0"), run_time=1.55)
         self.at("The survey pattern")
-        self.play(Create(double), FadeIn(dl), run_time=1.2)
-        unknown = T("cause: ?", 32, YELLOW, weight=BOLD).move_to([-4.9, 2.55, 0])
-        self.play(FadeIn(unknown), run_time=0.8)
+        self.play(GrowFromEdge(benchmark, DOWN), run_time=1.63)
+        self.play(Create(double), FadeIn(double_label), run_time=1.41)
         self.at("So read height")
-        self.play(Indicate(VGroup(g.b1, g.b2), color=TEXT, scale_factor=1.02),
-                  FadeOut(unknown), run_time=1.5)
+        self.play(FadeOut(benchmark), bars[0].animate.set_fill(ESTIMATE),
+                  bars[1].animate.set_fill(TALL_BAR), run_time=2.49)
         self.finish()
 
 
 class S03Population(SpokenScene):
     def construct(self):
-        world = bay_window(dot_count=12, labels=False)
-        world.remove(world.add_arrow, world.loss_arrow)
-        heading = T("blue crab population", 38, TEXT, weight=BOLD).move_to([0, 3.25, 0])
-        rule = T("same species, same place", 30, BLUE).move_to([0, 2.72, 0])
+        plot, bars, numbers, winters, double, double_label, title, benchmark = survey_bars()
+        bars[1].set_fill(TALL_BAR)
+        self.add(plot, bars, numbers, winters, double, double_label, title)
+        water = bay_water()
+        dots = crab_marks(INITIAL[:-1])
+        heading = headline("Blue crab population")
+        definition = caption("Same species, same place", size=34, y=-3.25)
         self.at("To explain the change")
-        self.play(FadeIn(world.frame, scale=0.96), FadeIn(world.water), run_time=1.2)
+        self.play(FadeOut(VGroup(plot, numbers, winters, double, double_label, title)), run_time=0.72)
+        self.play(FadeOut(bars[0]), bars[1].animate.set_x(0), run_time=0.73)
+        self.play(ReplacementTransform(bars[1], water[0]), run_time=1.27)
+        self.play(FadeIn(water[1]), FadeIn(heading), run_time=1.07)
         self.at("A population is")
-        self.play(FadeIn(world.dots, lag_ratio=0.06), run_time=1.4)
-        self.play(FadeIn(heading, shift=DOWN * 0.12), run_time=0.8)
-        self.at("same species")
-        self.play(FadeIn(rule), run_time=0.9)
-        self.at("Put the bays crabs")
-        self.play(Indicate(world.dots, color=BLUE, scale_factor=1.04), run_time=1.2)
+        self.play(LaggedStart(*(FadeIn(dot, scale=0.4) for dot in dots.values()), lag_ratio=0.13),
+                  run_time=3.25)
+        self.play(FadeIn(definition), run_time=1.08)
+        self.at("Put the bay's crabs")
+        self.play(water[0].animate.set_fill("#42738C"), water[1].animate.set_fill("#254E66"),
+                  run_time=1.89)
         self.at("Now track what enters")
-        left = flow_arrow([-5.7, 0.15, 0], [-3.58, 0.15, 0], ADD, 7)
-        right = flow_arrow([3.58, 0.15, 0], [5.7, 0.15, 0], LOSS, 7)
-        self.play(GrowArrow(left), GrowArrow(right), run_time=1.5)
+        arrival = crab_mark(11)
+        arriving_at = arrival.get_center().copy()
+        arrival.set_x(-5.60)
+        departure = Dot(point(2.36, 0.84), radius=0.135, color=BLUE).set_z_index(2)
+        self.play(FadeIn(arrival), FadeIn(departure), run_time=0.47)
+        self.play(arrival.animate.move_to(arriving_at), departure.animate.set_x(5.65),
+                  water[1].animate.set_fill(DEEP_WATER),
+                  water[0].animate.set_stroke(TEXT, width=6), run_time=2.24, rate_func=linear)
         self.at("The boundary matters")
-        pulse(world.frame, base=5, amp=2.2, speed=2.0)
-        self.play(Indicate(world.frame, color=YELLOW, scale_factor=1.015), run_time=1.4)
+        self.play(FadeOut(departure), water[0].animate.set_fill(WATER).set_stroke(GREY, width=3.3),
+                  run_time=1.88)
+        self.play(FadeOut(heading), FadeOut(definition), run_time=0.96)
         self.finish()
 
 
 class S04AdditionsLosses(SpokenScene):
     def construct(self):
-        world = bay_window(dot_count=8, labels=False)
-        births = T("births", 29, ADD).move_to([-5.15, 1.25, 0])
-        arrivals = T("arrivals", 29, ADD).move_to([-5.15, -0.95, 0])
-        deaths = T("deaths", 29, LOSS).move_to([5.15, 1.25, 0])
-        departures = T("departures", 29, LOSS).move_to([5.15, -0.95, 0])
-        self.add(world.frame, world.water, world.dots)
+        water = bay_water()
+        dots = crab_marks(INITIAL)
+        self.add(water, *dots.values())
+        incoming = VGroup(flow_arrow("add", 0.30, y=0.44), flow_arrow("add", 0.30, y=-0.94))
+        outgoing = VGroup(flow_arrow("loss", 0.30, y=0.44), flow_arrow("loss", 0.30, y=-0.94))
+        births, arrivals = (flow_label(word, "add", y) for word, y in
+                            [("births", 0.99), ("arrivals", -0.39)])
+        deaths, departures = (flow_label(word, "loss", y) for word, y in
+                              [("deaths", 0.99), ("departures", -0.39)])
         self.at("Births add")
-        born = VGroup(*[crab_dot(0.13).move_to(p) for p in [(-0.8, 0.55, 0), (0.2, -0.55, 0)]])
-        self.play(FadeIn(births), GrowArrow(world.add_arrow), FadeIn(born, scale=0.4), run_time=1.3)
+        self.play(GrowFromEdge(incoming[0], LEFT), run_time=0.63)
+        dots.update(crab_marks((12, 13)))
+        self.play(LaggedStart(FadeIn(dots[12], scale=0.15), FadeIn(dots[13], scale=0.15),
+                              lag_ratio=0.55), FadeIn(births), run_time=1.95)
         self.at("Arrivals add")
-        incoming = VGroup(*[crab_dot(0.13).move_to([-5.2 - 0.45 * i, -0.4, 0]) for i in range(2)])
-        self.play(FadeIn(arrivals), incoming.animate.shift(RIGHT * 3.1), run_time=1.4)
+        self.play(GrowFromEdge(incoming[1], LEFT), run_time=0.51)
+        dots.update(crab_marks((14, 15)))
+        dest = [dots[i].get_center().copy() for i in (14, 15)]
+        dots[14].move_to(point(-5.85, -0.94))
+        dots[15].move_to(point(-6.33, -0.94))
+        self.play(FadeIn(dots[14]), FadeIn(dots[15]), run_time=0.34)
+        self.play(dots[14].animate.move_to(dest[0]), dots[15].animate.move_to(dest[1]),
+                  FadeIn(arrivals), run_time=1.84, rate_func=linear)
         self.at("Deaths remove")
-        self.play(FadeIn(deaths), GrowArrow(world.loss_arrow), FadeOut(world.dots[-2:]), run_time=1.2)
+        self.play(GrowFromEdge(outgoing[0], LEFT),
+                  LaggedStart(*(FadeOut(dots.pop(i), scale=0.12) for i in (1, 6)), lag_ratio=0.48),
+                  run_time=1.11)
+        self.play(FadeIn(deaths), run_time=0.54)
         self.at("Departures remove")
-        leaving = world.dots[-4:-2].copy()
-        self.play(FadeIn(departures), leaving.animate.shift(RIGHT * 5.0), run_time=1.4)
+        self.play(GrowFromEdge(outgoing[1], LEFT), run_time=0.51)
+        leaving = VGroup(dots.pop(4), dots.pop(9))
+        self.play(leaving[0].animate.move_to(point(5.24, -0.90)),
+                  leaving[1].animate.move_to(point(5.74, -0.94)),
+                  rate_func=linear, run_time=1.64)
+        self.play(FadeIn(departures), FadeOut(leaving), run_time=0.89)
+        add, loss = balance()
+        add_label, loss_label = flow_label("additions", "add"), flow_label("losses", "loss")
         self.at("Call births and arrivals")
-        addlab = T("ADDITIONS", 34, ADD, weight=BOLD).move_to([-5.15, 1.05, 0])
-        self.play(FadeOut(births), FadeOut(arrivals), FadeIn(addlab), run_time=1.1)
+        self.play(FadeOut(births), FadeOut(arrivals), run_time=0.44)
+        self.play(ReplacementTransform(incoming, add), run_time=1.10)
+        self.play(FadeIn(add_label), run_time=0.65)
         self.at("Call deaths and departures")
-        losslab = T("LOSSES", 34, LOSS, weight=BOLD).move_to([5.15, 1.05, 0])
-        self.play(FadeOut(deaths), FadeOut(departures), FadeIn(losslab), run_time=1.1)
+        self.play(FadeOut(deaths), FadeOut(departures), run_time=0.44)
+        self.play(ReplacementTransform(outgoing, loss), run_time=1.10)
+        self.play(FadeIn(loss_label), run_time=0.70)
         self.at("Population change is")
-        balance = caption("population change = additions − losses", size=33)
-        self.play(FadeIn(balance, shift=UP * 0.1), run_time=1.2)
+        formula = caption("Population change = additions − losses", size=34, y=-3.18)
+        self.play(FadeIn(formula, shift=UP * 0.08), run_time=1.08)
+        trace_arrows(self, (add, loss), run_time=1.72)
         self.at("Additions and losses can")
-        self.play(Indicate(world.add_arrow, color=ADD), Indicate(world.loss_arrow, color=LOSS),
-                  run_time=2.0)
+        flow_fields = VGroup(flow_focus("add"), flow_focus("loss"))
+        self.play(FadeOut(formula), FadeIn(flow_fields), run_time=0.64)
+        more = [crab_mark(i) for i in (16, 17)]
+        dest = [dot.get_center().copy() for dot in more]
+        more[0].move_to(point(-5.48, 0.0))
+        more[1].move_to(point(-6.05, 0.0))
+        self.play(*(FadeIn(dot) for dot in more), run_time=0.40)
+        self.play(*(dot.animate.move_to(p) for dot, p in zip(more, dest)),
+                  dots[5].animate.move_to(point(5.68, 0)), run_time=2.67, rate_func=linear)
+        self.play(FadeOut(dots[5]), FadeOut(flow_fields), FadeIn(model_tag()), run_time=0.70)
         self.finish()
 
 
 class S05Predict(SpokenScene):
     def construct(self):
-        world = bay_window(dot_count=10, labels=True)
+        world = prediction_world(loss_width=0.46)
         self.add(world)
-        pulse(world.frame, base=5, amp=2.5, speed=1.3)
-        tag = scope_tag("schematic")
+        water, dots, arrows, _, _ = world
+        loss = arrows[1]
         self.at("Imagine the loss arrows")
-        wider = flow_arrow([3.58, 0.15, 0], [5.72, 0.15, 0], LOSS, 15)
-        pulse(wider, base=15, amp=2.0, speed=1.4)
-        self.play(ReplacementTransform(world.loss_arrow, wider), run_time=2.8)
+        self.play(Transform(loss, flow_arrow("loss", 1.05)), run_time=2.76)
+        self.at("addition arrows stay")
+        self.play(GrowFromEdge(flow_focus("add"), LEFT), run_time=2.02)
         self.at("What should happen")
-        q = question_card("Which way will the population move?", size=30, max_w=9.6)
-        self.play(FadeIn(q), FadeIn(tag), run_time=1.2)
+        self.play(FadeIn(prediction_card(), shift=UP * 0.08), run_time=1.92)
         self.at("Follow the arrows")
-        self.play(Indicate(VGroup(world.add_arrow, wider), color=YELLOW, scale_factor=1.02), run_time=1.6)
+        self.play(GrowFromEdge(flow_focus("loss"), LEFT), run_time=2.29)
         self.at("Watch the balance")
-        self.play(Circumscribe(VGroup(world.add_arrow, wider), color=YELLOW, time_width=0.8), run_time=1.6)
+        self.play(water[0].animate.set_fill(DIM_WATER), water[1].animate.set_fill(DIM_CHANNEL),
+                  dots.animate.set_opacity(0.38), rate_func=linear, run_time=3.30)
         self.finish()
 
 
-class S06Pause(PredictPause):
-    QUESTION = "Which way will the population move?"
-    SECONDS = 4.5
-
-    def backdrop(self):
-        return bay_window(dot_count=10, add_width=7, loss_width=15, labels=True)
+class S06Pause(Scene):
+    def construct(self):
+        self.camera.background_color = ManimColor(BG)
+        self.add(flow_focus("add"), flow_focus("loss"), prediction_world(dimmed=True), prediction_card())
+        self.wait(4.5)
 
 
 class S07Reveal(SpokenScene):
     def construct(self):
-        world = bay_window(dot_count=12, add_width=7, loss_width=15, labels=True)
-        tag = scope_tag("schematic")
-        self.add(world, tag)
+        water, dots, arrows, labels, tag = prediction_world()
+        add, loss = arrows
+        self.add(water, dots, arrows, labels, tag)
         self.at("The number falls")
-        self.play(LaggedStart(*[FadeOut(d, shift=RIGHT * 0.5) for d in world.dots[-6:]], lag_ratio=0.10),
-                  run_time=2.2)
-        fall = T("falls", 38, LOSS, weight=BOLD).move_to([0, 2.8, 0])
-        self.play(FadeIn(fall), run_time=0.7)
+        self.play(LaggedStart(*(FadeOut(dot, scale=0.16) for dot in dots[-5:]), lag_ratio=0.34),
+                  run_time=2.45)
+        direction = headline("Population falls", RED)
+        self.play(FadeIn(direction), run_time=0.83)
         self.at("Reverse the balance")
-        blue = flow_arrow([-5.72, 0.15, 0], [-3.58, 0.15, 0], ADD, 15)
-        red = flow_arrow([3.58, 0.15, 0], [5.72, 0.15, 0], LOSS, 7)
-        pulse(blue, base=15, amp=2, speed=1.5)
-        pulse(red, base=7, amp=1, speed=1.7)
-        rise = T("rises", 38, ADD, weight=BOLD).move_to(fall)
-        self.play(ReplacementTransform(world.add_arrow, blue), ReplacementTransform(world.loss_arrow, red),
-                  swap(fall, rise), run_time=1.5)
-        newdots = VGroup(*[crab_dot(0.13).move_to([x, 0.15 + y, 0]) for x, y in DOT_POSITIONS[8:14]])
-        self.play(LaggedStart(*[FadeIn(d, shift=RIGHT * 0.4) for d in newdots], lag_ratio=0.10), run_time=2.0)
+        self.play(FadeOut(direction), Transform(add, flow_arrow("add", 1.05)),
+                  Transform(loss, flow_arrow("loss", 0.46)), run_time=0.65)
+        regained = VGroup(*crab_marks(AFTER_FLOWS[-5:]).values())
+        direction = headline("Population rises", BLUE)
+        self.at("and the number rises")
+        self.play(LaggedStart(*(FadeIn(dot, scale=0.2) for dot in regained),
+                              lag_ratio=0.22, run_time=0.95),
+                  FadeIn(direction, run_time=0.72))
         self.at("Match the arrows")
-        blue2 = flow_arrow([-5.72, 0.15, 0], [-3.58, 0.15, 0], ADD, 10)
-        red2 = flow_arrow([3.58, 0.15, 0], [5.72, 0.15, 0], LOSS, 10)
-        pulse(blue2, base=10, amp=1, speed=1.5)
-        pulse(red2, base=10, amp=1, speed=1.7)
-        steady = T("steady", 38, TEXT, weight=BOLD).move_to([0, 2.8, 0])
-        self.play(ReplacementTransform(blue, blue2), ReplacementTransform(red, red2),
-                  FadeOut(rise), FadeIn(steady), run_time=1.5)
+        self.play(FadeOut(direction), Transform(add, flow_arrow("add", 0.46)),
+                  Transform(loss, flow_arrow("loss", 0.46)), run_time=1.65)
+        direction = headline("Population stays steady")
+        self.play(FadeIn(direction), run_time=0.96)
         self.at("This gives the rule")
-        rule = fit_text("Populations rise when additions exceed losses, and fall when losses exceed additions.",
-                        max_w=11.5, size=34, color=TEXT, max_lines=2).move_to([0, -3.05, 0])
-        self.play(FadeIn(rule, shift=UP * 0.1), run_time=1.4)
-        self.at("Populations rise")
-        self.play(Indicate(blue2, color=ADD), run_time=1.1)
+        first = T("Populations rise when additions exceed losses,", 32, TEXT).move_to(point(0, -3.00))
+        second = T("and fall when losses exceed additions.", 32, TEXT).move_to(point(0, -3.49))
+        add_focus, loss_focus = flow_focus("add"), flow_focus("loss")
+        self.play(FadeOut(direction), FadeOut(tag), run_time=0.48)
+        self.at("Populations rise when")
+        self.play(FadeIn(first, shift=UP * 0.07), FadeIn(add_focus), run_time=0.88)
+        trace_arrows(self, (add,), run_time=1.24)
         self.at("and fall when")
-        self.play(Indicate(red2, color=LOSS), run_time=1.1)
+        self.play(FadeIn(second, shift=UP * 0.07), FadeOut(add_focus), FadeIn(loss_focus), run_time=0.82)
+        trace_arrows(self, (loss,), run_time=1.35)
         self.at("The dots show direction")
-        direction = scope_tag("direction, not forecast")
-        self.play(FadeOut(steady), swap(tag, direction), run_time=1.1)
+        self.play(FadeOut(first), FadeOut(second), FadeOut(loss_focus), run_time=0.58)
+        self.play(FadeIn(tag), run_time=1.12)
         self.finish()
 
 
 class S08LimitingFactor(SpokenScene):
     def construct(self):
-        world = bay_window(dot_count=10, labels=True)
-        self.add(world)
-        pulse(world.frame, base=5, amp=2.5, speed=1.3)
-        heading = T("limiting factor", 38, TEXT, weight=BOLD).move_to([0, 3.25, 0])
+        water, dots, arrows, labels, tag = prediction_world(loss_width=0.46)
+        add, loss = arrows
+        addition_label, loss_label = labels
+        self.add(water, dots, arrows, labels, tag)
+        heading = headline("Limiting factor")
         self.at("A limiting factor")
-        self.play(FadeIn(heading), FadeOut(world.water), FadeOut(world.dots),
-                  Indicate(VGroup(world.add_arrow, world.loss_arrow), color=YELLOW), run_time=1.4)
+        self.play(FadeIn(heading), run_time=0.70)
+        trace_arrows(self, (add, loss), run_time=2.50)
+
         self.at("A very cold winter")
-        cold = factor_icon("cold", [0, 0.45, 0], 1.1)
-        bob(cold, amp=0.14, speed=1.15, seed=1)
-        self.play(FadeIn(cold, shift=DOWN * 0.15), run_time=1.0)
-        thick = flow_arrow([3.58, 0.15, 0], [5.72, 0.15, 0], LOSS, 14)
-        self.play(ReplacementTransform(world.loss_arrow, thick), run_time=1.4)
+        cold = labeled_factor("cold", point(0.2, 1.22), 0.97)
+        deaths = flow_label("deaths", "loss")
+        self.play(FadeOut(dots), FadeIn(cold[0], shift=DOWN * 0.25),
+                  swap(loss_label, deaths), run_time=0.92)
+        self.play(FadeIn(cold[1]), water[1].animate.set_fill("#1A3E48"),
+                  Transform(loss, flow_arrow("loss", 0.98)), run_time=1.66)
+
         self.at("Better shelter")
-        grass = factor_icon("shelter", [0, 0.45, 0], 1.1)
-        bob(grass, amp=0.14, speed=1.25, seed=2)
-        narrow = flow_arrow([3.58, 0.15, 0], [5.72, 0.15, 0], LOSS, 5)
-        self.play(FadeOut(cold), FadeIn(grass), ReplacementTransform(thick, narrow), run_time=1.5)
-        young = VGroup(*[crab_dot(0.11).move_to([-1.0 + 0.45 * i, -0.7, 0]) for i in range(4)])
-        self.play(FadeIn(young, lag_ratio=0.12), run_time=0.9)
+        grass = labeled_factor("shelter", point(0.5, 1.02), 1.24)
+        young = VGroup(*(Dot(point(x, y), radius=0.095, color=BLUE).set_z_index(2)
+                         for x, y in [(-0.46, -0.47), (0.13, -0.56), (0.74, -0.53), (1.23, -0.42)]))
+        self.play(FadeOut(cold), water[1].animate.set_fill(DEEP_WATER),
+                  Transform(loss, flow_arrow("loss", 0.46)), run_time=0.58)
+        self.play(GrowFromEdge(grass[0], DOWN), FadeIn(young, lag_ratio=0.20), run_time=1.25)
+        self.play(FadeIn(grass[1]), Transform(loss, flow_arrow("loss", 0.27)), run_time=1.13)
+
         self.at("Heavy harvest")
-        pot = factor_icon("harvest", [0, 0.45, 0], 1.0)
-        bob(pot, amp=0.14, speed=1.35, seed=3)
-        heavy = flow_arrow([3.58, 0.15, 0], [5.72, 0.15, 0], LOSS, 14)
-        self.play(FadeOut(grass), FadeOut(young), FadeIn(pot), ReplacementTransform(narrow, heavy), run_time=1.5)
+        pot = labeled_factor("harvest", point(1.2, 1.09), 1.0)
+        self.play(FadeOut(grass), FadeOut(young), Transform(loss, flow_arrow("loss", 0.46)),
+                  swap(deaths, loss_label), run_time=0.83)
+        self.play(FadeIn(pot[0], shift=DOWN * 0.24), run_time=0.70)
+        self.play(FadeIn(pot[1]), run_time=0.47)
+        harvested = VGroup(*(Dot(point(x, 1.13), radius=0.10, color=BLUE).set_z_index(4)
+                             for x in (1.0, 1.40)))
+        self.play(FadeIn(harvested), run_time=0.33)
+        self.play(harvested.animate.move_to(point(5.14, 0)),
+                  Transform(loss, flow_arrow("loss", 0.98)), run_time=1.53)
+
         self.at("Each factor matters")
-        tag = scope_tag("schematic")
-        self.play(FadeIn(tag), Indicate(VGroup(world.add_arrow, heavy), color=YELLOW), run_time=1.4)
-        self.at("Different factors")
-        trio = VGroup(factor_icon("cold", [-2.0, 0.65, 0], 0.8),
-                      factor_icon("shelter", [0, 0.65, 0], 0.8),
-                      factor_icon("harvest", [2.0, 0.65, 0], 0.8))
-        self.play(FadeOut(pot), FadeIn(trio, lag_ratio=0.15), run_time=1.7)
+        self.play(FadeOut(pot), FadeOut(harvested), run_time=0.51)
+        examples = VGroup(*(factor_icon(kind, point(x, 0.24), 0.76) for kind, x in
+                            [("cold", -1.66), ("shelter", -0.10), ("harvest", 1.67)]))
+        self.play(LaggedStart(*(FadeIn(icon) for icon in examples), lag_ratio=0.34), run_time=1.73)
+        self.at("Different factors can")
+        trace_arrows(self, (loss,), run_time=1.39)
+        self.play(FadeOut(examples), FadeOut(heading), Transform(loss, flow_arrow("loss", 0.46)),
+                  FadeIn(dots), run_time=0.92)
         self.finish()
 
 
 class S09Scope(SpokenScene):
     def construct(self):
-        world = bay_window(dot_count=9, labels=False, small=True)
-        world.shift(DOWN * 0.15)
-        self.add(world)
+        water, dots, arrows, labels, tag = prediction_world(loss_width=0.46)
+        model = VGroup(water, dots, arrows)
+        add, loss = arrows
+        self.add(model, labels, tag)
         self.at("The balance tells")
-        self.play(Indicate(VGroup(world.add_arrow, world.loss_arrow), color=YELLOW), run_time=1.5)
+        self.play(FadeOut(labels), model.animate.scale(0.82, about_point=ORIGIN), run_time=1.56)
+        trace_arrows(self, (add, loss), run_time=2.51)
         self.at("It cannot identify")
-        unknown = T("cause?", 38, YELLOW, weight=BOLD).move_to([0, 2.75, 0])
-        self.play(FadeIn(unknown), run_time=1.0)
+        unknown = headline("What caused the change?")
+        self.play(FadeIn(unknown, shift=UP * 0.10), run_time=1.68)
         self.at("Scientists need measurements")
-        icons = VGroup(factor_icon("cold", [-4.9, 1.8, 0], 0.8),
-                       factor_icon("shelter", [-4.9, -1.35, 0], 0.8),
-                       factor_icon("predators", [5.2, 1.8, 0], 0.8),
-                       factor_icon("harvest", [5.2, -1.35, 0], 0.8))
-        self.play(LaggedStart(*[FadeIn(i, scale=0.9) for i in icons], lag_ratio=0.15), run_time=2.2)
-        bracket = BraceBetweenPoints([-4.15, 2.65, 0], [-4.15, -2.25, 0], direction=RIGHT, color=TEXT)
-        measure = T("measure\neach factor", 28, TEXT, line_spacing=0.85).move_to([-5.75, 0.2, 0])
-        self.play(FadeIn(bracket), FadeIn(measure), run_time=1.1)
+        self.play(FadeOut(unknown), run_time=0.43)
+        factors = VGroup(*(labeled_factor(kind, point(x, y), 0.82) for kind, x, y in [
+            ("cold", -5.45, 1.85), ("shelter", -5.45, -1.32),
+            ("predators", 5.45, 1.85), ("harvest", 5.45, -1.32),
+        ]))
+        self.play(LaggedStart(*(AnimationGroup(Create(icon[0]), FadeIn(icon[1]), lag_ratio=0.42)
+                                for icon in factors), lag_ratio=0.67), run_time=4.25)
+        measure = headline("Measure each factor")
+        self.play(FadeIn(measure), run_time=0.87)
         self.at("The survey gives")
-        pattern = chip("survey pattern", BLUE, size=28).move_to([0, -2.3, 0])
-        self.play(FadeIn(pattern), run_time=1.0)
+        pattern = caption("Survey estimates → pattern", size=34, y=-3.17)
+        self.play(FadeIn(pattern, shift=UP * 0.09), run_time=1.45)
         self.at("Evidence about the arrows")
-        links = VGroup(
-            flow_arrow([-4.15, 1.8, 0], [-3.1, 0.9, 0], COLD, 4),
-            flow_arrow([-4.15, -1.35, 0], [-3.1, -0.55, 0], SHELTER, 4),
-            flow_arrow([4.45, 1.8, 0], [3.1, 0.9, 0], LOSS, 4),
-            flow_arrow([4.45, -1.35, 0], [3.1, -0.55, 0], HARVEST, 4),
+        bracket = VGroup(
+            Line(point(-4.92, 2.88), point(4.92, 2.88), color=GREY, stroke_width=2.8),
+            Line(point(-4.92, 2.88), point(-4.92, 2.71), color=GREY, stroke_width=2.8),
+            Line(point(4.92, 2.88), point(4.92, 2.71), color=GREY, stroke_width=2.8),
         )
-        self.play(LaggedStart(*[GrowArrow(a) for a in links], lag_ratio=0.12), run_time=1.8)
+        link = Arrow(point(3.95, 2.88), point(3.95, 0.18), buff=0, tip_length=0.19,
+                     color=GREY, stroke_width=2.5)
+        measurement_fields = VGroup(*(RoundedRectangle(
+            width=2.38, height=1.88, corner_radius=0.14, stroke_width=0,
+            fill_color="#424957", fill_opacity=1,
+        ).move_to(factor.get_center()) for factor in factors))
+        self.play(FadeIn(measurement_fields), Create(bracket), run_time=1.22)
+        self.play(GrowArrow(link), run_time=1.28)
         self.at("That extra evidence")
-        tested = caption("pattern + evidence → tested cause", size=32)
-        self.play(FadeOut(pattern), FadeIn(tested), FadeOut(unknown), run_time=1.4)
+        evidence = caption("Factor measurements → test causes", size=34, y=-3.17)
+        self.play(swap(pattern, evidence, run_time=1.15),
+                  water[1].animate.set_fill("#316779"), run_time=1.15)
+        self.play(loss.animate.set_fill("#FF9B91"), run_time=1.29)
         self.finish()
 
 
 class S10Return(SpokenScene):
     def construct(self):
-        bars = survey_bars(show_double=True)
+        plot, bars, numbers, winters, double, double_label, title, benchmark = survey_bars()
+        water = bay_water(0.82)
+        water[1].set_fill("#316779")
+        self.add(water)
         self.at("Return to the winter bars")
-        self.play(FadeIn(bars, lag_ratio=0.05), run_time=1.6)
-        self.at("If the estimates")
-        add = flow_arrow([-1.4, -3.15, 0], [-0.15, -3.15, 0], ADD, 10)
-        loss = flow_arrow([0.15, -3.15, 0], [1.1, -3.15, 0], LOSS, 5)
-        self.play(GrowArrow(add), GrowArrow(loss), Indicate(bars.b2, color=ADD), run_time=1.6)
+        tall = bars[1].copy().set_x(0)
+        self.play(FadeOut(water[1]), ReplacementTransform(water[0], tall),
+                  Create(plot), run_time=0.78)
+        self.play(ReplacementTransform(tall, bars[1]), GrowFromEdge(bars[0], DOWN), run_time=0.82)
+        self.play(FadeIn(numbers), FadeIn(winters), FadeIn(title), run_time=0.83)
+        self.at("If the estimates are")
+        self.play(GrowFromEdge(benchmark, DOWN), Create(double), run_time=1.37)
+        self.play(FadeIn(double_label), run_time=0.68)
+        self.at("their jump means")
+        mini = VGroup(flow_arrow("add", 0.88, 0.56).move_to(point(-0.82, -3.19)),
+                      flow_arrow("loss", 0.40, 0.56).move_to(point(0.83, -3.19)))
+        self.play(GrowFromEdge(mini[0], LEFT), GrowFromEdge(mini[1], LEFT), run_time=1.55)
+        trace_arrows(self, mini, run_time=1.47)
         self.at("The bars alone")
-        icons = VGroup(factor_icon("cold", [-5.25, 1.0, 0], 0.75),
-                       factor_icon("shelter", [5.25, 1.0, 0], 0.75),
-                       factor_icon("harvest", [5.25, -1.25, 0], 0.75))
-        q = T("?", 54, YELLOW, weight=BOLD).move_to([0, 0.65, 0])
-        self.play(FadeIn(icons, lag_ratio=0.12), FadeIn(q), run_time=1.5)
+        clues = VGroup(*(factor_icon(kind, point(-0.56, y), 0.46) for kind, y in [
+            ("cold", 2.30), ("shelter", 1.64), ("predators", 0.98), ("harvest", 0.32),
+        ]))
+        question = T("?", 55, YELLOW, weight=BOLD).move_to(point(0.62, 1.32))
+        self.play(FadeOut(double), FadeOut(double_label), FadeOut(benchmark), run_time=0.49)
+        self.play(LaggedStart(*(FadeIn(icon) for icon in clues), lag_ratio=0.32), run_time=1.30)
+        self.play(FadeIn(question), run_time=0.71)
         self.at("Keep the bay window")
-        ghost = RoundedRectangle(corner_radius=0.25, width=2.0, height=1.25, color=GREY,
-                                 stroke_width=4).set_opacity(0.45).move_to([0, 0.35, 0])
-        self.play(FadeOut(bars.double_label), Create(ghost), run_time=1.2)
+        reminder = bay_water(0.30).move_to(point(0, -0.68))
+        self.play(FadeOut(question), FadeOut(clues), run_time=0.51)
+        self.play(FadeIn(reminder, scale=0.70), run_time=1.38)
         self.at("Every explanation")
-        prompt = fit_text("Which addition or loss changed — and what evidence supports it?",
-                          max_w=11.5, size=30, max_lines=1).move_to([0, 3.35, 0])
-        self.play(FadeOut(ghost), FadeOut(bars.est), FadeIn(prompt), run_time=1.4)
-        self.play(Indicate(VGroup(add, loss), color=YELLOW, scale_factor=1.05), run_time=1.6)
+        prompt = T("Which flow changed?", 38, TEXT, weight=BOLD).move_to(title)
+        self.play(swap(title, prompt, run_time=0.92))
+        trace_arrows(self, mini, run_time=1.86)
+        self.at("and what evidence")
+        self.play(swap(prompt, T("What evidence supports it?", 38, TEXT, weight=BOLD).move_to(title),
+                       run_time=1.12))
+        self.play(Indicate(mini, color=YELLOW, scale_factor=1.0), run_time=1.14)
         self.finish()
 
 
 class S11End(EndCard):
-    LINE = "Populations rise when additions exceed losses,\nand fall when losses exceed additions."
+    LINE = "Populations rise when additions exceed losses, and fall when losses exceed additions."

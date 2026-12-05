@@ -192,37 +192,40 @@ def pair_state():
 # ------------------------------------------------------------------ chapter 2 scenes
 class S00Hook(SpokenScene):
     def construct(self):
-        big = torn([0, -0.2], 2.7, g=-0.6, L=2.2)
-        self.play(FadeIn(big, scale=0.85), run_time=1.2)
+        center = np.array([0, -0.2, 0])
+        big = torn(center, 2.7, g=-0.6, L=2.2)
+        big.ring.clear_updaters()
+        self.add(big)
         self.at("what killed it")
         q = card("What killed it?", 44).move_to([0, 3.25, 0])
-        self.play(FadeIn(q, shift=DOWN * 0.15), run_time=0.7)
+        self.play(FadeIn(q, shift=DOWN * 0.15), run_time=0.45)
         self.at("an accident")
-        a = T("accident?", 36, WHITE, weight=BOLD).move_to([-5.9, 0.6, 0])
-        p = T("program?", 36, WHITE, weight=BOLD).move_to([5.9, 0.6, 0])
-        for m, ph in ((a, 0), (p, 1.5)):
-            m._t = ph
-
-            def up(mm, dt):
-                mm._t += dt
-                mm.set_opacity(0.7 + 0.3 * math.sin(2.6 * mm._t))
-            m.add_updater(up)
-        self.play(a.animate.move_to([-4.85, 0.6, 0]), run_time=0.9)
+        a = T("accident?", 36, WHITE, weight=BOLD).move_to([-4.85, 0.6, 0])
+        self.play(FadeIn(a, shift=RIGHT * 0.4), run_time=0.45)
         self.at("a program")
-        self.play(p.animate.move_to([4.85, 0.6, 0]), run_time=0.9)
-        self.wait(0.2)
-        self.at("chapter 1 showed")
-        ph, inner, lab1, t, lab2 = pair_state()
-        self.play(FadeOut(a), FadeOut(p),
-                  scale_about(big, 1.5 / 2.7, [0, -0.2, 0]),
-                  run_time=0.9)
-        self.play(big.animate.shift(np.array([3.0, -0.9, 0]) - np.array([0, -0.2, 0])), run_time=1.1)
-        self.at("a peptotic cell")
-        self.play(FadeIn(ph, shift=RIGHT * 0.4), FadeIn(inner, shift=RIGHT * 0.4), run_time=1.0)
-        self.play(FadeIn(lab1), run_time=0.5)
-        self.at("a necrotic cell")
+        p = T("program?", 36, WHITE, weight=BOLD).move_to([4.85, 0.6, 0])
+        self.play(FadeIn(p, shift=LEFT * 0.4), run_time=0.5)
+
+        self.at("dying cells can end")
+        eater, inner, lab1, _, lab2 = pair_state()
+        eaten_center = eater.get_center()
+        eater.set_z_index(-1)
+        inner[0].clear_updaters()
+        eater.clear_updaters()
+        inner.shift(RIGHT * 2.55)
+        right_center = np.array([3.0, -0.9, 0])
+        self.play(FadeOut(q), FadeOut(a), FadeOut(p),
+                  big.animate.scale(1.5 / 2.7, about_point=center).shift(right_center - center),
+                  run_time=1.3)
+        self.play(FadeIn(inner), run_time=0.55)
+        self.at("holds its membrane")
+        self.play(Indicate(inner[0], color=BLUE, scale_factor=1.06), run_time=0.65)
+        self.at("until eaten")
+        self.play(FadeIn(eater, shift=RIGHT * 0.25), inner.animate.shift(eaten_center - inner[0].get_center()),
+                  run_time=0.85)
+        self.play(FadeIn(lab1), run_time=0.35)
+        self.at("necrotic cell tears")
         self.play(FadeIn(lab2), Indicate(big.ring, color=BLUE, scale_factor=1.04), run_time=0.9)
-        self.play(FadeOut(q), run_time=0.5)
         self.finish()
 
 
@@ -617,63 +620,64 @@ class S08Dyes(SpokenScene):
     def construct(self):
         c = np.array([-1.5, 0.0, 0.0])
         dish, cell, heads = dish_group()
-        self.play(FadeIn(dish, scale=0.9), run_time=1.0)
-        self.play(FadeIn(cell, scale=0.5), run_time=0.9)
-        self.add(heads)
-        heads.add_updater(lambda m, dt, c=c: m.rotate(0.22 * dt, about_point=c))
-        self.play(FadeIn(heads, scale=0.5), run_time=0.7)
+        membrane = cell[0]
+        membrane.clear_updaters()
+        self.add(dish)
+        self.at("dying cells in")
+        self.play(FadeIn(cell, scale=0.8), run_time=0.85)
+        self.play(FadeIn(heads), run_time=0.55)
         self.at("two dyes")
-        # clips arrive at yellow heads
+
         clips = VGroup()
-        for i, h in enumerate(heads):
-            a = math.atan2(*(h.get_center() - c)[1::-1])
-            start = c + 3.0 * np.array([math.cos(a + 0.35), math.sin(a + 0.35), 0])
-            cp = Arc(radius=0.26, start_angle=a + PI / 2 - 1.1, angle=2.2, color=PURPLE, stroke_width=10).move_arc_center_to(start)
-            clips.add(cp)
-        self.add(clips)
-        for i, cp in enumerate(clips):
-            bob(cp, 0.35, 1.2 + 0.1 * i, i, axis=np.array([math.cos(i), math.sin(i), 0]))
-        self.play(FadeIn(clips), run_time=0.5)
-        part = []
-        for i, h in enumerate(heads):
-            part.append(clips[i].animate.shift(-0.45 * (clips[i].get_center() - h.get_center())))
-        cue_run(self, "anaxin", *part, rate_func=linear)
-        movers = []
-        for i, h in enumerate(heads):
-            a = math.atan2(*(h.get_center() - c)[1::-1])
-            movers.append(clips[i].animate.move_arc_center_to(h.get_center() + 0.1 * np.array([math.cos(a), math.sin(a), 0])))
-        self.play(*movers, run_time=2.0)
-        ring_p = Circle(radius=1.35 + 0.28, color=PURPLE, stroke_width=6).move_to(c)
-        clips.add_updater(lambda m, dt, c=c: m.rotate(0.22 * dt, about_point=c))
-        al = T("annexin V: flag", 32, PURPLE, weight=BOLD).move_to([4.4, 1.5, 0])
-        self.play(Create(ring_p), FadeIn(al, shift=LEFT * 0.2), run_time=1.0)
+        directions = []
+        for head in heads:
+            offset = head.get_center() - c
+            direction = offset / np.linalg.norm(offset)
+            angle = math.atan2(direction[1], direction[0])
+            clip = Arc(radius=0.20, start_angle=angle - 1.1, angle=2.2, color=PURPLE, stroke_width=8)
+            clips.add(clip.move_arc_center_to(head.get_center() + 1.3 * direction))
+            directions.append(direction)
+        flag_key = T("surface flag", 32, PURPLE, weight=BOLD).move_to([4.4, 1.5, 0])
+        leak_key = T("leak check", 32, ORANGE, weight=BOLD).move_to([4.4, -1.5, 0])
+        self.play(FadeIn(clips), FadeIn(flag_key), run_time=0.55)
+        self.at("two membrane events")
+        self.play(FadeIn(leak_key), run_time=0.5)
+
+        self.at("anaxin v")
+        annexin_label = T("annexin V: flag", 32, PURPLE, weight=BOLD).move_to([4.4, 1.5, 0])
+        self.play(Succession(FadeOut(flag_key), FadeIn(annexin_label)),
+                  *[clip.animate.shift(-0.8 * direction) for clip, direction in zip(clips, directions)],
+                  run_time=0.6)
+        self.at("binds phosphatidylserine")
+        self.play(*[clip.animate.shift(-0.5 * direction) for clip, direction in zip(clips, directions)],
+                  run_time=0.42)
+        ps_label = T("phosphatidylserine", 28, YELLOW).move_to([4.4, 0.95, 0])
+        self.play(FadeIn(ps_label), run_time=0.42)
+        self.at("from outside")
+        flag_ring = Circle(radius=1.63, color=PURPLE, stroke_width=6).move_to(c)
+        self.play(Create(flag_ring), run_time=0.85)
+
         self.at("propidium iodide")
         dots = VGroup()
-        rng = [(1.0, 2.2), (-0.8, 2.6), (2.0, 1.0), (-2.4, -1.2), (0.5, -2.5), (-2.9, 0.4), (2.3, -1.2), (-0.3, 2.9)]
-        for i, (dx, dy) in enumerate(rng):
-            d = Dot(c + np.array([dx, dy, 0]), radius=0.1, color=ORANGE)
-            ang = math.radians(40 + 45 * i)
-            d.v = np.array([math.cos(ang), math.sin(ang), 0]) * (0.6 + 0.06 * i)
-
-            def up(m, dt, c=c):
-                m.shift(m.v * dt)
-                dv = m.get_center() - c
-                dist = np.linalg.norm(dv)
-                lim = 1.35 + 0.28 + 0.15
-                if dist < lim:
-                    nn = dv / max(dist, 1e-6)
-                    m.v = m.v - 2 * np.dot(m.v, nn) * nn
-                    m.move_to(c + nn * lim)
-                if dist > 3.2:
-                    nn = dv / dist
-                    m.v = m.v - 2 * np.dot(m.v, nn) * nn
-                    m.move_to(c + nn * 3.15)
-            d.add_updater(up)
-            dots.add(d)
-        self.add(dots)
-        self.play(FadeIn(dots), run_time=0.8)
-        pl = T("propidium iodide", 32, ORANGE, weight=BOLD).move_to([4.4, -1.5, 0])
-        self.play(FadeIn(pl, shift=LEFT * 0.2), run_time=0.8)
+        paths = []
+        for i, angle in enumerate((0.42, 1.05, 2.44, 3.14, 3.84, 4.54, 5.24, 5.93)):
+            direction = np.array([math.cos(angle), math.sin(angle), 0])
+            retreat = np.array([math.cos(angle + 0.2), math.sin(angle + 0.2), 0])
+            dots.add(Dot(c + (2.55 + 0.18 * (i % 3)) * direction, radius=0.1, color=ORANGE))
+            paths.append((c + 1.50 * direction, c + (2.2 + 0.20 * (i % 3)) * retreat))
+        self.play(FadeIn(dots), FadeOut(leak_key), run_time=0.5)
+        pi_label = T("propidium iodide", 32, ORANGE, weight=BOLD).move_to([4.4, -1.5, 0])
+        self.play(FadeIn(pi_label), run_time=0.4)
+        self.at("a dna dye")
+        dna_label = T("DNA dye", 28, ORANGE).move_to([4.4, -2.03, 0])
+        self.play(FadeIn(dna_label),
+                  *[dot.animate.move_to(contact) for dot, (contact, _) in zip(dots, paths)],
+                  run_time=1.2, rate_func=rush_into)
+        self.at("kept out by")
+        self.play(*[dot.animate.move_to(outside) for dot, (_, outside) in zip(dots, paths)],
+                  run_time=0.9, rate_func=rush_from)
+        self.at("intact membrane")
+        self.play(Indicate(membrane, color=BLUE, scale_factor=1.025), run_time=0.7)
         self.finish()
 
 

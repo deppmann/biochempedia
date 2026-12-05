@@ -4,6 +4,7 @@ import Hex from '../../components/Hex.astro';
 import { hexFor } from '../../data/hex';
 const hex = hexFor('mcat');
 import { SETS, SECTION, CATEGORY, discreteItems, BEYOND_COURSES, BEYOND_LABEL, DIAGNOSTIC_LENGTH } from '../../lib/mcat';
+import { examPace } from '../../lib/mcat-times';
 import { courseOf } from '../../data/courses';
 import { MCAT_SCOPE_NOTE } from '../../data/paths';
 
@@ -59,7 +60,7 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
                 <li data-set={`mcat-${set.id}`}>
                   <a class="passage" href={`/mcat/${set.id}/`}>
                     <strong>{set.title}</strong>
-                    <small>{set.categories.map((c) => CATEGORY[c] ?? c).join(', ')} · {set.questions.length} questions <b class="done" data-done hidden>✓ Done</b></small>
+                    <small>{set.categories.map((c) => CATEGORY[c] ?? c).join(', ')} · {set.questions.length} questions · <span class="pace">about {examPace(set.questions.length)} min at exam pace</span><span class="mine" data-mine hidden></span> <b class="done" data-done hidden>✓ Done</b></small>
                   </a>
                 </li>
               ))}
@@ -86,14 +87,20 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
 
   <script>
     import { load, dueNow, onChange } from '../../lib/progress';
+    import { loadTimes, clockOf } from '../../lib/mcat-times';
     onChange(() => {
       const p = load();
+      const times = loadTimes();
       const due = dueNow(p).length;
       const d = document.querySelector('[data-due]');
       if (d) d.textContent = due ? `${due} due now.` : '';
       document.querySelectorAll<HTMLElement>('[data-set]').forEach((li) => {
         const tag = li.querySelector<HTMLElement>('[data-done]');
         if (tag) tag.hidden = !p.lessons[li.dataset.set!]?.d;
+        // The reader's own time, beside the exam pace, once they have finished the passage here.
+        const mine = li.querySelector<HTMLElement>('[data-mine]');
+        const t = times[li.dataset.set!];
+        if (mine && typeof t === 'number') { mine.textContent = ` · your time ${clockOf(t)}`; mine.hidden = false; }
       });
     });
   </script>
@@ -132,6 +139,7 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
     .passage small { font-family: var(--ddp-font-sans); font-size: .84rem; }
     .passage strong, .topic-list strong { font-weight: 550; }
     li { border-bottom: 1px solid var(--ddp-color-line); }
+    .mine { color: var(--ddp-color-ink-soft); font-family: var(--ddp-font-mono); font-size: .8rem; }
     .done { color: var(--ddp-color-verified-ink); margin-left: .4rem; }
     .topic-list { border-top: 2px solid var(--ddp-color-line); }
     .topic-list a { display: grid; grid-template-columns: 2ch 1fr auto; align-items: baseline; gap: .75rem; padding: .8rem .25rem; line-height: 1.4; }

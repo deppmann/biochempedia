@@ -1,221 +1,277 @@
 """Where the Bay's Oxygen Goes.
 
-COLOR MAP (one concept, one colour throughout)
-  ORANGE = nutrients; GREEN = algae; BLUE = dissolved oxygen
-  CYAN = fresh surface water; NAVY = salty bottom water
-  GOLD = underwater-grass habitat / sunlight; PURPLE = bacteria
-  RED = hypoxia or harm; GREY = neutral structure and water motion
-
-The landscape is rebuilt by ``bay_world`` in every continuing scene so its
-shore, layer boundary, deep channel, and labels never drift.
+Color map from the reference film: orange nutrients, green algae, blue
+dissolved oxygen, cyan surface water, navy bottom water, gold sunlight
+and grass, purple bacteria, red hypoxia, and gray dead algae.
 """
 from bp_parts import *
 
 
-ORANGE = "#F29E4C"
-CYAN = "#39C6D4"
-NAVY = "#173B68"
-PURPLE = "#B58CD9"
-NUTRIENT, ALGAE, OXYGEN, SURFACE, BOTTOM, HABITAT, BACTERIA, HYPOXIA = (
-    ORANGE, GREEN, BLUE, CYAN, NAVY, GOLD, PURPLE, RED
-)
-
-LAND_X, SHORE_X, BAY_X = -6.3, -2.35, 6.25
-SURFACE_Y, MIX_Y, BOTTOM_Y0 = 1.15, -0.55, -3.05
-
-
-def arrow(a, b, color=TEXT, width=5, tip=0.18):
-    return Arrow(a, b, buff=0.08, color=color, stroke_width=width,
-                 tip_length=tip, max_tip_length_to_length_ratio=0.35)
-
-
-def dots(n, color, box, seed=1, radius=0.10):
-    """Deterministic markers, used as symbols rather than quantitative data."""
-    x0, x1, y0, y1 = box
-    rng = np.random.RandomState(seed)
-    return VGroup(*[
-        Dot([rng.uniform(x0, x1), rng.uniform(y0, y1), 0], radius=radius,
-            color=color) for _ in range(n)
-    ])
+NUTRIENT = "#F29E4C"
+ALGAE = GREEN
+OXYGEN = BLUE
+SURFACE = "#39C6D4"
+BOTTOM = "#173B68"
+HABITAT = GOLD
+BACTERIA = "#B58CD9"
+HYPOXIA = RED
+DEAD_ALGAE = "#B7B7AE"
+SOIL = "#493D35"
+SEDIMENT = "#51494A"
+QUESTION = "Which gauge falls first?"
+QUESTION_STYLE = {"y": -1.03, "left": -5.94, "size": 42}
+SHORE_X, BAY_X = -2.75, 6.43
+SURFACE_Y, MIX_Y, BASE_Y = 1.40, -0.65, -3.22
+SURFACE_DIAL = (4.78, 0.21, 0)
+BOTTOM_DIAL = (4.78, -2.14, 0)
+BED = [(SHORE_X, -1.39), (-1.7, -1.76), (-0.75, -2.02), (0.32, -2.70),
+       (1.65, -3.02), (3.55, -3.04), (4.55, -3.03), (BAY_X, -2.90)]
+RIVER = [(-5.83, 1.63), (-4.97, 1.49), (-4.45, 1.59), (-3.66, 1.40),
+         (SHORE_X, SURFACE_Y), (-1.31, 1.16), (0.70, 0.97)]
 
 
-def drift(mob, speed=0.10, span=8.0):
-    """Slow horizontal water motion that persists while narration lands."""
-    mob._drift_left = mob.get_left()[0]
-
-    def update(group, dt):
-        group.shift(RIGHT * speed * dt)
-        if group.get_left()[0] > group._drift_left + 0.45:
-            group.shift(LEFT * 0.45)
-    mob.add_updater(update)
-    return mob
+def p(x, y):
+    return np.array([x, y, 0.0])
 
 
-def current_field():
-    """Clearly visible but quiet water motion behind each narrated scene."""
-    strokes = VGroup()
-    for row, y in enumerate(np.linspace(-2.7, 1.0, 6)):
-        for col, x in enumerate(np.linspace(-6.0, 5.2, 6)):
-            stroke = Line([x, y, 0], [x + 0.62, y, 0], color=CYAN,
-                          stroke_width=4, stroke_opacity=0.50)
-            stroke._base_x = x
-            stroke._speed = 0.95 + 0.08 * ((row + col) % 3)
-
-            def flow(mob, dt):
-                mob.shift(RIGHT * mob._speed * dt)
-                if mob.get_left()[0] > mob._base_x + 1.05:
-                    mob.shift(LEFT * 1.05)
-            stroke.add_updater(flow)
-            strokes.add(stroke)
-    strokes.set_z_index(-20)
-    strokes.layout_ok = True
-    return strokes
+def fill(points, color, opacity=1):
+    return Polygon(*(p(x, y) for x, y in points), fill_color=color,
+                   fill_opacity=opacity, stroke_width=0)
 
 
-class BaySpoken(SpokenScene):
-    """Spoken scene with the film's persistent moving-water field."""
-    def setup(self):
-        super().setup()
-        self.add(current_field())
-
-
-def bay_world(labels=True, split=True, dim=1.0):
-    """The carried landscape at one exact scale and position."""
-    land = Polygon(
-        [LAND_X, BOTTOM_Y0, 0], [LAND_X, 1.75, 0], [-5.0, 1.45, 0],
-        [SHORE_X, 0.80, 0], [SHORE_X, BOTTOM_Y0, 0],
-        stroke_color=GREY, stroke_width=3, fill_color="#6D6044",
-        fill_opacity=0.55 * dim,
+def path(points, color, width=5):
+    return VMobject(stroke_color=color, stroke_width=width).set_points_as_corners(
+        [p(x, y) for x, y in points]
     )
-    surface = Rectangle(width=BAY_X - SHORE_X, height=SURFACE_Y - MIX_Y,
-                        stroke_width=0, fill_color=SURFACE,
-                        fill_opacity=0.24 * dim).move_to([(BAY_X + SHORE_X) / 2,
-                                                         (SURFACE_Y + MIX_Y) / 2, 0])
-    bottom = Rectangle(width=BAY_X - SHORE_X, height=MIX_Y - BOTTOM_Y0,
-                       stroke_width=0, fill_color=BOTTOM,
-                       fill_opacity=0.58 * dim).move_to([(BAY_X + SHORE_X) / 2,
-                                                        (MIX_Y + BOTTOM_Y0) / 2, 0])
-    bed = Polygon([SHORE_X, BOTTOM_Y0, 0], [BAY_X, BOTTOM_Y0, 0],
-                  [BAY_X, -2.55, 0], [4.9, -2.72, 0], [2.0, -2.96, 0],
-                  [-0.7, -2.55, 0], [SHORE_X, -1.15, 0],
-                  stroke_color=GREY, stroke_width=3, fill_color="#5B5350",
-                  fill_opacity=0.55 * dim)
-    boundary = DashedLine([SHORE_X, MIX_Y, 0], [BAY_X, MIX_Y, 0],
-                          color=CYAN, stroke_width=3, dash_length=0.18)
-    if not split:
-        boundary.set_opacity(0.18)
-    # Background fills intentionally hold labels; exclude them from shape/text crossing checks.
-    for background in (land, surface, bottom, bed):
-        background.set_z_index(-30)
-        background.layout_ok = True
-    waves = VGroup(*[
-        Line([x, y, 0], [x + 0.52, y, 0], color=TEXT, stroke_width=2,
-             stroke_opacity=0.22)
-        for y in (0.72, 0.22, -1.02, -1.62, -2.18)
-        for x in (-1.65, 0.45, 2.55, 4.65)
-    ])
-    drift(waves)
-    group = VGroup(land, surface, bottom, bed, boundary, waves)
-    group.land, group.surface, group.bottom = land, surface, bottom
-    group.bed, group.boundary, group.waves = bed, boundary, waves
-    if labels:
-        farm = T("farm", 28, TEXT).move_to([-4.65, 0.35, 0])
-        bay = T("Chesapeake Bay", 30, TEXT, weight=BOLD).move_to([2.0, 1.62, 0])
-        channel = T("deep channel", 28, TEXT).move_to([2.0, -2.45, 0])
-        for label in (farm, bay, channel):
-            label.layout_ok = True  # deliberately labels its own landscape region
-        group.add(farm, bay, channel)
-        group.farm_label, group.bay_label, group.channel_label = farm, bay, channel
-    return group
 
 
-def fertilizer_bag(at=(-4.75, 0.95, 0)):
-    bag = Polygon([-0.55, -0.62, 0], [0.55, -0.62, 0], [0.43, 0.48, 0],
-                  [0.23, 0.66, 0], [-0.23, 0.66, 0], [-0.43, 0.48, 0],
-                  color=NUTRIENT, stroke_width=4, fill_color=NUTRIENT,
-                  fill_opacity=0.16).move_to(at)
-    label = T("fertilizer", 28, NUTRIENT, weight=BOLD).move_to(bag).shift(DOWN * 0.95)
-    label.layout_ok = True
-    return VGroup(bag, label)
+def arrow(start, end, color, width=6):
+    return Arrow(p(*start), p(*end), buff=0, color=color,
+                 stroke_width=width, tip_length=0.21)
 
 
-def grass_patch(opacity=1.0):
-    sand = Line([4.55, -2.62, 0], [6.05, -2.62, 0], color=GREY, stroke_width=7)
-    blades = VGroup(*[
-        Line([4.7 + i * 0.16, -2.60, 0],
-             [4.7 + i * 0.16 + 0.05 * ((i % 3) - 1), -1.75 - 0.12 * (i % 3), 0],
-             color=HABITAT, stroke_width=6)
-        for i in range(9)
-    ]).set_opacity(opacity)
-    return VGroup(sand, blades)
+def label(text, x, y, color=TEXT, size=30):
+    return T(text, size, color, weight=BOLD).move_to(p(x, y))
 
 
-def bacterium(at):
-    body = RoundedRectangle(width=0.52, height=0.28, corner_radius=0.14,
-                            stroke_color=BACTERIA, stroke_width=3,
-                            fill_color=BACTERIA, fill_opacity=0.35).move_to(at)
-    return body
+def bay_world(layered=False, closeup=False):
+    """Reuse the shoreline and channel; the close-up crops into the channel bed."""
+    if closeup:
+        # Spread the channel floor across the frame and reserve the water above it.
+        floor = [(2.9 * (x - 2), 2.75 * (y + 3.04) - 2.88) for x, y in BED[3:7]]
+        bed = [(-6.43, -2.11), *floor[:1], *floor[1:3], (6.43, -2.87)]
+        water = fill([(-6.43, -2.94), (6.43, -2.94), (6.43, 3.15),
+                      (-6.43, 3.15)], BOTTOM, 0.82)
+        return VGroup(water, fill([(-6.43, BASE_Y), *bed, (6.43, BASE_Y)], SEDIMENT),
+                      path(bed, "#988B88", 3)).set_z_index(-5)
+
+    land = [(-6.43, BASE_Y), (-6.43, 1.85), (-5.72, 1.95), (-4.72, 1.69),
+            (-4.10, 1.77), (-3.38, 1.46), (SHORE_X, SURFACE_Y), (SHORE_X, BASE_Y)]
+    soil = fill(land, SOIL)
+    topsoil = fill([*land[1:-1], (SHORE_X, 1.18), (-4.10, 1.52),
+                    (-4.72, 1.44), (-5.72, 1.70), (-6.43, 1.60)], "#746149")
+    strata = fill([(-6.43, -1.73), (-5.36, -1.42), (-4.07, -1.71),
+                   (SHORE_X, -1.46), (SHORE_X, BASE_Y), (-6.43, BASE_Y)], "#343137")
+    water = fill([(SHORE_X, BASE_Y), (BAY_X, BASE_Y), (BAY_X, SURFACE_Y),
+                  (SHORE_X, SURFACE_Y)], BOTTOM, 0.82)
+    surface = fill([(SHORE_X, MIX_Y), (BAY_X, MIX_Y), (BAY_X, SURFACE_Y),
+                    (SHORE_X, SURFACE_Y)], SURFACE, 0.37 if layered else 0)
+    bed = fill([(SHORE_X, BASE_Y), *BED, (BAY_X, BASE_Y)], SEDIMENT)
+    shoreline = path([(SHORE_X, SURFACE_Y), (BAY_X, SURFACE_Y)], SURFACE, 3)
+    river = path(RIVER[:5], SURFACE, 6)
+    world = VGroup(soil, strata, topsoil, water, surface, bed,
+                   path(BED, "#988B88", 3), shoreline, river)
+    for x in (-6.1, -5.78, -5.46, -5.14):
+        world.add(path([(x, 0.91), (x + 0.74, 0.58), (x + 1.21, 0.59)], "#987856", 4))
+    if layered:
+        world.add(layer_boundary())
+    return world.set_z_index(-5)
 
 
-def animal(name, at):
-    c = chip(name, TEXT, size=28, fill_opacity=0.12).move_to(at)
-    bob(c, amp=0.045, speed=1.3, seed=len(name))
-    return c
+def layer_boundary():
+    return DashedLine(p(SHORE_X, MIX_Y), p(BAY_X, MIX_Y), color=SURFACE,
+                      stroke_opacity=0.67, stroke_width=3, dash_length=0.17)
 
 
-def oxygen_gauge(value, center, label, radius=1.12):
-    return dial(value, center=center, radius=radius, label=label, color=OXYGEN,
-                fmt="{:.0f}%", scale=100, size=34)
+def oxygen_gauge(value, center, name, radius=1.04):
+    gauge = dial(value, center, radius=radius, label=name, color=OXYGEN)
+    # The arc shows a relative amount; no numerical measurements are implied.
+    gauge.remove(gauge[3])
+    if name:
+        gauge[-1].move_to(np.array(center) + DOWN * 0.46)
+    gauge.add_to_back(always_redraw(lambda: Sector(
+        radius=radius, arc_center=np.array(center), start_angle=PI,
+        angle=-PI * value.get_value(), fill_color=OXYGEN, fill_opacity=0.88,
+        stroke_width=0,
+    )))
+    return gauge
 
 
-def prediction_backdrop(surface_value=None, bottom_value=None):
-    surface_value = surface_value or ValueTracker(0.78)
-    bottom_value = bottom_value or ValueTracker(0.78)
-    layers = VGroup(
-        RoundedRectangle(width=12.2, height=2.18, corner_radius=0.16,
-                         stroke_color=SURFACE, stroke_width=3,
-                         fill_color=SURFACE, fill_opacity=0.18).move_to([0, 1.25, 0]),
-        RoundedRectangle(width=12.2, height=2.18, corner_radius=0.16,
-                         stroke_color=BOTTOM, stroke_width=3,
-                         fill_color=BOTTOM, fill_opacity=0.55).move_to([0, -1.16, 0]),
-    )
-    layers.set_z_index(-30)
-    layers.layout_ok = True
-    labels = VGroup(T("fresh surface water", 30, SURFACE, weight=BOLD).move_to([-3.9, 1.9, 0]),
-                    T("salty bottom water", 30, TEXT, weight=BOLD).move_to([-3.9, -0.52, 0]))
-    top = oxygen_gauge(surface_value, [2.55, 1.5, 0], "surface oxygen", radius=0.72)
-    low = oxygen_gauge(bottom_value, [2.55, -1.2, 0], "bottom oxygen", radius=0.85)
-    return VGroup(layers, labels, top, low), surface_value, bottom_value
+def schematic():
+    return scope_tag(size=28, color=TEXT)
 
 
-class S00Hook(BaySpoken):
+def fertilizer_bag():
+    bag = Polygon(p(-0.44, -0.47), p(0.44, -0.47), p(0.36, 0.31), p(0.25, 0.48),
+                  p(-0.25, 0.48), p(-0.36, 0.31), stroke_color=NUTRIENT,
+                  stroke_width=4, fill_color=SOIL, fill_opacity=1)
+    seam = path([(-0.34, 0.28), (0.34, 0.28)], NUTRIENT, 3)
+    return VGroup(bag, seam).scale(1.30).move_to(p(-4.63, 2.25))
+
+
+def markers(points, color, radius=0.11):
+    return VGroup(*(Dot(p(x, y), radius=radius, color=color, stroke_width=0) for x, y in points))
+
+
+def bloom(thick=True):
+    """Algae in the surface water, with a clear window around the surface dial."""
+    centers = [(-1.52, 1.04), (-0.83, 1.08), (-0.12, 1.04), (0.58, 1.12),
+               (1.35, 1.02), (2.10, 1.08), (2.82, 0.99)]
+    if thick:
+        centers += [(-1.73, 0.66), (-1.09, 0.67), (-0.37, 0.68), (0.34, 0.71),
+                    (1.09, 0.69), (1.81, 0.66), (2.48, 0.67), (3.11, 0.76)]
+    return VGroup(*(Ellipse(width=0.58 + 0.11 * (i % 3), height=0.30 + 0.04 * (i % 2),
+                            color=ALGAE, stroke_width=0, fill_opacity=0.88).move_to(p(x, y))
+                    for i, (x, y) in enumerate(centers)))
+
+
+def grasses(algae=False, dim=False):
+    blades = VGroup()
+    for i in range(9):
+        x = -1.46 + 0.123 * i
+        y = -1.80 - 0.032 * i
+        tip = p(x + 0.16 * ((i % 3) - 1), y + 0.88 + 0.12 * (i % 4))
+        blade = ArcBetweenPoints(p(x, y), tip, angle=0.30 * (-1) ** i,
+                                 color=HABITAT, stroke_width=10 if not dim else 6)
+        blades.add(blade)
+    if dim:
+        blades.set_opacity(0.37)
+    coating = VGroup(*(Ellipse(width=0.45, height=0.29,
+                               color=ALGAE, stroke_width=0, fill_opacity=0.97)
+                       .rotate(0.52)
+                       .move_to(blades[i].point_from_proportion(0.58))
+                       for i in (1, 3, 5, 7)))
+    return VGroup(blades, coating if algae else VGroup())
+
+
+def sun():
+    disk = Dot(radius=0.29, color=HABITAT, stroke_width=0)
+    rays = VGroup(*(Line(0.39 * rotate_vector(RIGHT, a), 0.52 * rotate_vector(RIGHT, a),
+                        color=HABITAT, stroke_width=3) for a in np.arange(8) * TAU / 8))
+    return VGroup(disk, rays).move_to(p(-1.02, 2.60))
+
+
+def sunbeams(short=False):
+    start = -1.02
+    end_y = 1.21 if short else -1.13
+    spread = 0.27 if short else 0.82
+    cone = fill([(start - 0.21, 1.99), (start + 0.21, 1.99),
+                 (start + spread, end_y), (start - spread, end_y)], HABITAT, 0.67)
+    return VGroup(cone, *(Line(p(start + dx * 0.15, 1.99), p(start + dx * spread, end_y),
+                             color=HABITAT, stroke_width=7, stroke_opacity=0.85)
+                         for dx in (-1, 0, 1)))
+
+
+def low_water():
+    """Shading locates oxygen-poor water in the deep channel."""
+    return fill([*BED[3:], (BAY_X, -1.85), (4.9, -1.78), (2.45, -1.83),
+                 (1.45, -2.1), (0.32, -2.70)], HYPOXIA, 0.29).set_z_index(-4)
+
+
+def detritus(points, radius=0.13):
+    return VGroup(*(Ellipse(width=radius * 2.6, height=radius * 1.6,
+                           color=DEAD_ALGAE, stroke_width=0, fill_opacity=0.95)
+                    .rotate((-1)**i * 0.4).move_to(p(x, y))
+                    for i, (x, y) in enumerate(points)))
+
+
+def bacteria(points, scale=1):
+    cells = VGroup()
+    for i, (x, y) in enumerate(points):
+        body = RoundedRectangle(width=0.74, height=0.34, corner_radius=0.16,
+                                stroke_color=BACTERIA, stroke_width=3,
+                                fill_color=BACTERIA, fill_opacity=0.46)
+        cells.add(body.scale(scale).rotate((i % 3 - 1) * 0.5).move_to(p(x, y)))
+    return cells
+
+
+def fish(at, scale=1):
+    body = Ellipse(width=0.94, height=0.46, color=TEXT, stroke_width=3,
+                   fill_color=OXYGEN, fill_opacity=0.71)
+    tail = Polygon(p(-0.40, 0), p(-0.71, 0.20), p(-0.71, -0.20),
+                   stroke_color=TEXT, stroke_width=3, fill_color=OXYGEN, fill_opacity=0.71)
+    eye = Dot(p(0.24, 0.075), radius=0.045, color=TEXT, stroke_width=0)
+    return VGroup(body, tail, eye).scale(scale).move_to(at)
+
+
+def crab(at, scale=1):
+    body = Ellipse(width=0.69, height=0.42, color=TEXT, stroke_width=3,
+                   fill_color=OXYGEN, fill_opacity=0.18)
+    legs = VGroup(*(path([(s * 0.21, -0.08), (s * 0.43, -0.12), (s * 0.53, -0.25)],
+                         TEXT, 3) for s in (-1, 1)))
+    claws = VGroup(*(path([(s * 0.28, 0.06), (s * 0.45, 0.14), (s * 0.55, 0.32),
+                           (s * 0.41, 0.26)], TEXT, 3) for s in (-1, 1)))
+    return VGroup(legs, claws, body).scale(scale).move_to(at)
+
+
+def oyster(at, scale=1):
+    shell = ArcPolygon(p(-0.55, 0.02), p(-0.33, 0.25), p(0.04, 0.32), p(0.39, 0.21),
+                       p(0.52, -0.01), p(0.10, -0.29), angle=0.32, color=TEXT,
+                       stroke_width=3, fill_color=OXYGEN, fill_opacity=0.62)
+    ribs = VGroup(*(ArcBetweenPoints(p(x, y), p(0.09, -0.19), angle=0.20,
+                                    color=TEXT, stroke_width=2)
+                    for x, y in [(-0.31, 0.14), (-0.06, 0.21), (0.20, 0.16), (0.36, 0.06)]))
+    return VGroup(shell, ribs).scale(scale).move_to(at)
+
+
+def prediction_state():
+    world = bay_world(layered=True)
+    upper, lower = ValueTracker(0.78), ValueTracker(0.78)
+    top = oxygen_gauge(upper, SURFACE_DIAL, "surface oxygen")
+    bottom = oxygen_gauge(lower, BOTTOM_DIAL, "bottom oxygen")
+    pattern = [(1.16, 0.83), (1.63, 0.46), (2.14, 1.10), (2.62, 0.69), (3.13, 0.38)]
+    upper_dots = markers(pattern, OXYGEN, 0.21)
+    lower_dots = markers([(x, y - 2.33) for x, y in pattern], OXYGEN, 0.21)
+    return world, upper, lower, top, bottom, upper_dots, lower_dots
+
+
+def season_strip(entries):
+    """Ordinal season strip with evenly spaced stops, not a data axis."""
+    line = Line(p(-5.75, 2.49), p(5.30, 2.49), color=GREY, stroke_width=4)
+    ticks = VGroup(*(Line(p(x, 2.40), p(x, 2.58), color=TEXT, stroke_width=3) for x, _ in entries))
+    labels = VGroup(*(label(name, x, 3.03, size=28) for x, name in entries))
+    return VGroup(line, ticks, labels)
+
+
+class S00Hook(SpokenScene):
     def construct(self):
-        world = bay_world(split=False)
+        world = bay_world()
         bag = fertilizer_bag()
-        oxygen = ValueTracker(0.28)
-        gauge = oxygen_gauge(oxygen, [4.35, -1.25, 0], "bottom oxygen")
-        world.farm_label.move_to([-4.65, -0.75, 0])
-        world.channel_label.shift(LEFT * 0.8)
-        question = T("?", 76, GOLD, weight=BOLD).move_to([-0.45, 0.18, 0])
-        path1 = arrow(bag.get_right(), question.get_left(), NUTRIENT, width=6)
-        path2 = DashedLine(question.get_right(), gauge.get_left(), color=GOLD,
-                           stroke_width=5, dash_length=0.2)
-        self.play(FadeIn(world), run_time=0.65)
-        self.play(FadeIn(bag), FadeIn(gauge), run_time=0.55)
-        self.at("fertilizer spread far upstream")
-        self.play(GrowArrow(path1), FadeIn(question), Create(path2), run_time=0.9)
-        self.play(oxygen.animate.set_value(0.33), run_time=3.4, rate_func=there_and_back)
-        self.at("never grabs oxygen")
-        cross = VGroup(Line([-4.98, 0.63, 0], [-4.51, 1.28, 0], color=HYPOXIA, stroke_width=7),
-                       Line([-4.51, 0.63, 0], [-4.98, 1.28, 0], color=HYPOXIA, stroke_width=7))
-        self.play(Create(cross), run_time=0.55)
-        self.play(oxygen.animate.set_value(0.23), run_time=3.0, rate_func=there_and_back)
-        self.at("Follow this cross")
-        self.play(Indicate(world, color=GOLD, scale_factor=1.01), run_time=1.0)
-        self.at("missing oxygen comes")
-        living = VGroup(Dot([-0.2, -0.05, 0], color=ALGAE, radius=0.13),
-                        bacterium([1.05, -1.95, 0]))
-        self.play(FadeIn(living), oxygen.animate.set_value(0.16), run_time=1.25)
+        bag_name = label("fertilizer", -4.63, 3.25, NUTRIENT)
+        value = ValueTracker(0.26)
+        gauge = oxygen_gauge(value, BOTTOM_DIAL, "bottom oxygen")
+        trace = DashedVMobject(path([(-3.88, 2.11), (-1.11, 2.11), (2.0, 1.91),
+                                     (3.52, 0.49), (3.52, -1.18)], TEXT, 12), num_dashes=18)
+        question = label("?", 0.36, 2.80, size=98)
+        self.add(world, bag, gauge, schematic())
+        self.at("how can")
+        self.play(Create(trace), run_time=3.3)
+        self.at("bottom short")
+        self.play(FadeIn(question), FadeIn(bag_name), run_time=0.65)
+        self.at("the fertilizer never")
+        self.play(Uncreate(trace), FadeOut(question), run_time=3.10)
+        self.at("follow this")
+        route = path(RIVER, SURFACE, 23)
+        bay_name = label("Chesapeake Bay", 2.58, 2.09, size=42)
+        self.play(Create(route), run_time=1.85)
+        self.play(FadeIn(bay_name), run_time=0.55)
+        self.at("deep channel")
+        channel = path(BED[2:7], TEXT, 15)
+        self.play(Create(channel), run_time=1.4)
+        self.at("living chain")
+        self.play(FadeOut(channel), FadeOut(route), FadeOut(bag_name), FadeOut(bay_name), run_time=1.15)
+        self.at("summer water")
+        self.play(FadeIn(bay_world(layered=True)[4]), Create(layer_boundary()), run_time=1.04)
         self.finish()
 
 
@@ -223,320 +279,403 @@ class S01Title(TitleCard):
     LESSON = "The Chesapeake Under Pressure"
     TITLE = "Where the Bay's Oxygen Goes"
 
-
-class S02Watershed(BaySpoken):
     def construct(self):
-        world = bay_world()
-        outline = DashedVMobject(Polygon([-6.05, -0.85, 0], [-6.05, 2.55, 0],
-                                         [-4.55, 2.95, 0], [-2.55, 2.25, 0],
-                                         [-1.92, 0.82, 0], [-2.5, -1.65, 0], [-6.05, -1.65, 0],
-                                         color=NUTRIENT, stroke_width=5), num_dashes=30)
-        watershed = T("watershed", 34, NUTRIENT, weight=BOLD).move_to([-4.3, 1.9, 0])
-        self.play(FadeIn(world), Create(outline), run_time=0.8)
-        self.at("watershed is all")
-        self.play(FadeIn(watershed), run_time=0.45)
-        rain = VGroup(*[Line([x, 2.92, 0], [x - 0.18, 2.48, 0], color=SURFACE,
-                                  stroke_width=4) for x in np.linspace(-5.8, -2.8, 9)])
-        runoff = arrow([-5.8, 1.30, 0], [-1.85, 0.72, 0], SURFACE, width=7)
-        self.at("Rain becomes runoff")
-        self.play(FadeIn(rain, shift=DOWN * 0.15), run_time=0.55)
-        self.play(GrowArrow(runoff), run_time=0.8)
-        sources = VGroup(*[
-            chip(name, NUTRIENT, 24).move_to(pos)
-            for name, pos in (("fields", [-5.3, 0.55, 0]), ("lawns", [-4.1, -0.25, 0]),
-                              ("wastewater", [-4.4, -1.08, 0]), ("air", [-1.75, 2.85, 0]))
-        ])
-        markers = dots(12, NUTRIENT, (-5.5, -2.8, 0.35, 1.75), 22, 0.10)
-        self.at("Orange nutrient markers")
-        self.play(FadeOut(watershed), FadeOut(world.farm_label),
-                  FadeIn(sources), FadeIn(markers), run_time=0.65)
-        self.play(LaggedStart(*[d.animate.move_to([-1.6 + 0.45 * (i % 8),
-                                                   0.35 - 0.15 * (i % 3), 0])
-                                for i, d in enumerate(markers)], lag_ratio=0.04), run_time=1.5)
-        self.at("Here nutrients mean")
-        np_chips = VGroup(chip("nitrogen", NUTRIENT, 30), chip("phosphorus", NUTRIENT, 30))
-        np_chips.arrange(RIGHT, buff=0.4).move_to([2.05, 2.45, 0])
-        self.play(FadeOut(VGroup(sources, rain)), FadeIn(np_chips), run_time=0.65)
+        self.add(bay_world(layered=True).fade(0.68))
+        lesson = label(self.LESSON, 0, 0.91, TEAL, 30)
+        title = T(self.TITLE, 53, TEXT, font=TITLE_FONT).move_to(p(0, 0.07))
+        rule = Line(p(-1.20, -0.67), p(1.20, -0.67), color=GOLD, stroke_width=4)
+        self.play(FadeIn(lesson), FadeIn(title), GrowFromCenter(rule), run_time=0.51)
+        self.wait(1.11)
+        self.play(FadeOut(VGroup(lesson, title, rule)), run_time=0.32)
+
+
+class S02Watershed(SpokenScene):
+    def construct(self):
+        value = ValueTracker(0.78)
+        self.add(bay_world(), oxygen_gauge(value, BOTTOM_DIAL, "bottom oxygen"), schematic())
+        watershed_edge = [(-6.48, -2.73), (-6.48, 2.0), (-5.76, 2.80), (-3.63, 2.80),
+                          (-2.54, 1.58), (-2.49, 0.57), (-3.29, -0.84), (-4.61, -2.52)]
+        outline = path([*watershed_edge, watershed_edge[0]], NUTRIENT, 10)
+        ground = fill(watershed_edge, NUTRIENT, 0.31).set_z_index(-4)
+        watershed = label("watershed", -4.61, 2.32, NUTRIENT)
+        self.at("a watershed is")
+        self.play(Create(outline), FadeIn(ground), run_time=2.7)
+        self.at("river lake or bay")
+        self.play(FadeIn(watershed), run_time=0.60)
+        drops = VGroup(*(Line(p(x, y), p(x - 0.18, y - 0.40), color=SURFACE,
+                              stroke_width=9) for x, y in [(-5.96, 3.38), (-5.65, 2.85), (-5.31, 3.14),
+                                                           (-4.96, 3.42), (-4.60, 2.98), (-4.28, 3.33),
+                                                           (-3.97, 2.83), (-3.62, 3.33)]))
+        self.at("rain becomes runoff")
+        self.play(FadeOut(outline), FadeOut(watershed), FadeOut(ground), run_time=0.32)
+        self.play(FadeIn(drops), run_time=0.30)
+        runoff = path(RIVER, SURFACE, 23)
+        self.play(drops.animate.shift(DOWN * 1.19), Create(runoff), run_time=2.10)
+        self.play(FadeOut(drops), run_time=0.45)
+
+        field, lawn = label("fields", -5.70, 0.09), label("lawns", -3.69, 0.09)
+        waste, air = label("wastewater", -4.72, -1.44), label("air", -3.24, 3.18)
+        field_dots = markers([(-6.03, 0.61), (-5.43, 0.69)], NUTRIENT, 0.27)
+        lawn_dots = markers([(-4.28, 0.65), (-3.68, 0.57)], NUTRIENT, 0.27)
+        waste_dots = markers([(-4.27, -0.86), (-3.90, -0.80)], NUTRIENT, 0.17)
+        air_dots = markers([(-3.16, 2.47), (-2.79, 2.34)], NUTRIENT, 0.17)
+        self.at("orange nutrient markers")
+        self.play(FadeIn(field_dots), FadeIn(lawn_dots), run_time=0.55)
+        self.at("fields")
+        self.play(FadeIn(field), field_dots.animate.shift(p(0.44, 0.97)), run_time=0.92)
+        self.at("lawns")
+        self.play(FadeIn(lawn), lawn_dots.animate.shift(p(0.53, 0.91)), run_time=0.50)
+        self.at("wastewater")
+        self.play(FadeIn(waste), FadeIn(waste_dots, shift=RIGHT * 0.42), run_time=0.63)
+        self.at("the air")
+        self.play(FadeIn(air), FadeIn(air_dots, shift=DOWN * 0.36), run_time=0.55)
+        arrivals = VGroup(field_dots, lawn_dots, waste_dots, air_dots)
+        mouth = markers([(-2.26, 1.18), (-2.03, 1.11), (-1.85, 1.20), (-1.57, 1.14),
+                         (-1.30, 1.16), (-1.02, 1.11), (-0.80, 1.16), (-0.54, 1.04)], NUTRIENT)
+        self.at("here nutrients mean")
+        self.play(FadeOut(VGroup(field, lawn, waste, air)), run_time=0.33)
+        self.play(ReplacementTransform(arrivals, mouth), run_time=0.92)
+        self.at("nitrogen and phosphorus")
+        self.play(FadeIn(label("nitrogen + phosphorus", 1.62, 2.21, NUTRIENT)), run_time=0.65)
         self.finish()
 
 
-class S03Bloom(BaySpoken):
+class S03Bloom(SpokenScene):
     def construct(self):
-        world = bay_world()
-        grass = grass_patch()
-        nutrients = dots(12, NUTRIENT, (-1.8, 4.7, -0.25, 0.75), 7)
-        self.add(world, grass, nutrients)
-        self.at("orange markers reach")
-        self.play(nutrients.animate.shift(RIGHT * 1.05), run_time=0.8)
-        algae = dots(30, ALGAE, (-1.9, 5.9, 0.12, 0.92), 9, 0.12)
-        self.at("Green algae multiply")
-        self.play(ReplacementTransform(nutrients, VGroup(*algae[:12])), run_time=0.8)
-        self.play(LaggedStart(*[FadeIn(a, scale=0.25) for a in algae[12:]], lag_ratio=0.035), run_time=1.2)
-        bloom_label = T("algal bloom", 34, ALGAE, weight=BOLD).move_to([2.1, 2.1, 0])
+        value = ValueTracker(0.78)
+        grass, solar, rays = grasses(), sun(), sunbeams()
+        nutrients = markers([(-2.26, 1.18), (-2.03, 1.11), (-1.85, 1.20), (-1.57, 1.14),
+                             (-1.30, 1.16), (-1.02, 1.11), (-0.80, 1.16), (-0.54, 1.04)], NUTRIENT)
+        thin, thick = bloom(False), bloom()
+        self.add(bay_world(), oxygen_gauge(value, BOTTOM_DIAL, "bottom oxygen"), schematic(),
+                 grass, solar, nutrients)
+        self.at("the orange markers")
+        self.play(nutrients.animate.shift(RIGHT * 1.05), Create(rays), run_time=2.6)
+        self.at("green algae multiply")
+        self.play(ReplacementTransform(nutrients, thin), run_time=1.22)
+        self.at("thin layer")
+        self.play(FadeIn(thick[7:], shift=RIGHT * 0.25), run_time=1.08)
         self.at("thick bloom")
-        self.play(FadeIn(bloom_label), world.surface.animate.set_fill(ALGAE, 0.28), run_time=0.65)
-        sun = Circle(radius=0.34, color=HABITAT, fill_color=HABITAT,
-                     fill_opacity=0.75).move_to([5.75, 2.75, 0])
-        rays = VGroup(*[Arrow([x, 2.35, 0], [x, -1.55, 0], buff=0,
-                                  color=HABITAT, stroke_width=5, tip_length=0.16)
-                        for x in (4.75, 5.25, 5.75)])
-        self.at("bloom shades")
-        self.play(FadeIn(sun), LaggedStart(*[GrowArrow(r) for r in rays], lag_ratio=0.15), run_time=0.75)
-        self.play(*[r.animate.put_start_and_end_on(r.get_start(), [r.get_end()[0], -0.05, 0])
-                    for r in rays], grass[1].animate.set_opacity(0.38), run_time=0.75)
-        attached = dots(8, ALGAE, (4.65, 5.95, -2.45, -1.75), 30, 0.08)
-        self.at("algae also grow")
-        self.play(FadeIn(attached), run_time=0.55)
-        pale = dots(10, GREY, (-1.4, 4.3, 0.15, 0.75), 31, 0.10)
-        self.at("dead algae begin sinking")
-        self.play(FadeOut(VGroup(rays, sun, bloom_label)),
-                  LaggedStart(*[p.animate.shift(DOWN * (2.35 + 0.18 * (i % 3)))
-                                for i, p in enumerate(pale)], lag_ratio=0.06), run_time=1.5)
+        bloom_name = label("algal bloom", 1.97, 2.10, ALGAE, 40)
+        self.play(FadeIn(bloom_name), run_time=0.55)
+        self.at("the bloom shades")
+        self.play(Transform(rays, sunbeams(True)), grass[0].animate.set_opacity(0.46), run_time=1.9)
+        self.at("some algae also")
+        coating = grasses(algae=True)[1]
+        coating_name = label("algae on grass", -4.42, -0.99, ALGAE, 42)
+        self.play(LaggedStart(*(GrowFromCenter(dot) for dot in coating), lag_ratio=0.50),
+                  FadeIn(coating_name), run_time=2.65)
+        self.at("less light reaches")
+        self.play(grass[0].animate.set_opacity(0.29), FadeOut(bloom_name), FadeOut(coating_name), run_time=1.25)
+        self.at("dead algae begin")
+        fragments = detritus([(1.00, 0.42), (1.56, 0.23), (2.15, 0.48), (2.75, 0.30)], 0.23)
+        self.play(FadeIn(fragments), run_time=0.38)
+        self.play(LaggedStart(*(m.animate.shift(p(0.18, -1.74 - 0.10 * i))
+                                for i, m in enumerate(fragments)), lag_ratio=0.17), run_time=1.38)
         self.finish()
 
 
-class S04Decomposition(BaySpoken):
+class S04Decomposition(SpokenScene):
     def construct(self):
-        # Enlarged bottom third, still using the established deep-channel x positions.
-        water = RoundedRectangle(width=12.2, height=5.3, corner_radius=0.2,
-                                 stroke_color=BOTTOM, stroke_width=3,
-                                 fill_color=BOTTOM, fill_opacity=0.62).move_to([0, -0.25, 0])
-        water.set_z_index(-30)
-        water.layout_ok = True
-        bed = Line([-6.0, -2.65, 0], [6.0, -2.65, 0], color=GREY, stroke_width=9)
-        dead = dots(17, GREY, (-4.9, 1.5, -2.45, -2.0), 45, 0.12)
-        bacteria = VGroup(*[bacterium([x, -2.10 + 0.18 * (i % 2), 0])
-                            for i, x in enumerate((-4.2, -2.9, -1.6, -0.3, 1.0))])
-        for b in bacteria:
-            pulse(b, base=3, amp=1.5, speed=2.1)
-        oxygen = ValueTracker(0.86)
-        gauge = oxygen_gauge(oxygen, [3.95, 0.7, 0], "bottom oxygen")
-        oxy_dots = dots(13, OXYGEN, (-4.8, 1.7, -1.45, 1.65), 12, 0.11)
-        animals = VGroup(animal("fish", [-3.75, 0.65, 0]),
-                         animal("crab", [-1.55, -0.85, 0]),
-                         animal("oyster", [0.75, -1.25, 0]))
-        self.play(FadeIn(water), Create(bed), FadeIn(dead), run_time=0.7)
-        self.at("bacteria break down")
-        self.play(FadeIn(bacteria, scale=0.5), run_time=0.65)
-        self.play(*[d.animate.scale(0.55).set_opacity(0.4) for d in dead[::2]], run_time=0.75)
-        decomp = T("decomposers", 34, BACTERIA, weight=BOLD).move_to([-2.45, 2.5, 0])
-        self.at("Bacteria are decomposers")
-        self.play(FadeIn(decomp), Indicate(bacteria, color=BACTERIA), run_time=0.75)
-        self.at("They use blue")
-        self.play(FadeIn(oxy_dots), FadeIn(gauge), run_time=0.55)
-        self.play(LaggedStart(*[FadeOut(d, target_position=bacteria[i % len(bacteria)].get_center())
-                                for i, d in enumerate(oxy_dots[:8])], lag_ratio=0.08),
-                  oxygen.animate.set_value(0.42), run_time=1.55)
-        definition = T("oxygen gas mixed into water", 30, OXYGEN).move_to([-2.6, 1.65, 0])
-        self.at("Dissolved oxygen is")
-        self.play(FadeOut(decomp), FadeIn(definition), run_time=0.55)
-        self.at("Fish crabs")
-        self.play(FadeOut(definition), FadeIn(animals), run_time=0.75)
+        value = ValueTracker(0.78)
+        gauge = oxygen_gauge(value, (3.91, -0.61, 0), "dissolved oxygen", radius=1.49)
+        fragments = detritus([(-4.94, -1.12), (-3.67, -1.49), (-2.60, -1.36), (-1.45, -1.64)], 0.42)
+        cells = bacteria([(-5.48, 0.58), (-3.96, 0.57), (-2.61, 0.21), (-1.21, 0.55)], 1.53)
+        self.add(bay_world(closeup=True), fragments, cells)
+        self.at("at the bottom")
+        self.play(LaggedStart(*(cell.animate.move_to(crumb.get_center() + UP * 0.48)
+                                for cell, crumb in zip(cells, fragments)), lag_ratio=0.16), run_time=2.8)
+        self.at("bacteria are decomposers")
+        name = label("bacteria", -3.24, 1.96, BACTERIA, 46)
+        self.play(FadeIn(name), run_time=0.52)
+        self.at("living things that break")
+        self.play(LaggedStart(*(crumb.animate.scale(0.48) for crumb in fragments),
+                              lag_ratio=0.23), run_time=2.13)
+        oxygen = markers([(-5.04, 0.90), (-3.62, 0.94), (-2.41, 0.80), (-1.06, 0.93),
+                          (-3.65, 0.07), (-1.82, 1.29)], OXYGEN, 0.24)
+        self.at("they use blue")
+        self.play(FadeIn(gauge), FadeIn(oxygen), FadeIn(schematic()), run_time=0.63)
+        self.at("while they work")
+        self.play(LaggedStart(*(FadeOut(dot, target_position=cells[i].get_center())
+                                for i, dot in enumerate(oxygen[:3])), lag_ratio=0.25),
+                  value.animate.set_value(0.58), run_time=1.45)
+        self.at("dissolved oxygen is")
+        gas = markers([(0.13, 1.55), (0.72, 1.86), (1.39, 1.49), (1.94, 1.91)], OXYGEN, 0.20)
+        self.play(FadeIn(gas), run_time=0.52)
+        self.at("mixed into water")
+        self.play(LaggedStart(*(dot.animate.shift(p(-0.24 * i, -1.81 + 0.22 * i))
+                                for i, dot in enumerate(gas)), lag_ratio=0.24), run_time=2.54)
+        self.at("fish crabs and oysters")
+        animals = VGroup(fish(p(1.61, -1.98)), crab(p(3.37, -1.98)), oyster(p(5.06, -1.98)))
+        names = VGroup(label("fish", 1.61, -2.63), label("crab", 3.37, -2.63),
+                       label("oyster", 5.06, -2.63))
+        self.play(LaggedStart(*(FadeIn(x, shift=UP * 0.12) for x in animals), lag_ratio=0.24), run_time=0.92)
+        self.play(FadeIn(names), run_time=0.44)
         self.finish()
 
 
-class S05Predict(BaySpoken):
+class S05Predict(SpokenScene):
     def construct(self):
-        backdrop, surface_o2, bottom_o2 = prediction_backdrop()
-        self.play(FadeIn(backdrop[0]), run_time=0.65)
-        self.at("split the bay")
-        self.play(FadeIn(backdrop[1]), run_time=0.45)
-        self.at("Both begin with oxygen")
-        self.play(FadeIn(VGroup(backdrop[2], backdrop[3])), run_time=0.75)
-        # Gentle equal motion demonstrates that neither answer has been revealed.
-        self.play(surface_o2.animate.set_value(0.81), bottom_o2.animate.set_value(0.81), run_time=0.5)
-        self.play(surface_o2.animate.set_value(0.78), bottom_o2.animate.set_value(0.78), run_time=0.5)
+        world, upper, lower, top, bottom, upper_dots, lower_dots = prediction_state()
+        upper.set_value(0.14)
+        lower.set_value(0.14)
+        self.add(bay_world(), schematic())
+        self.at("now split the bay")
+        self.play(FadeIn(world), run_time=1.44)
+        self.at("surface layer")
+        self.play(FadeIn(top), run_time=0.70)
+        self.at("navy bottom layer")
+        self.play(FadeIn(bottom), run_time=0.70)
+        self.at("both begin with oxygen")
+        self.play(upper.animate.set_value(0.78), lower.animate.set_value(0.78),
+                  FadeIn(upper_dots), FadeIn(lower_dots), run_time=2.05)
+        self.at("if the layers barely")
+        divider = path([(SHORE_X, MIX_Y), (BAY_X, MIX_Y)], SURFACE, 22)
+        self.play(ShowPassingFlash(divider, time_width=0.70), run_time=1.87)
         self.at("which oxygen gauge")
-        q = question_card("Which gauge falls first?", y=-3.35, size=34, max_w=10.5)
-        self.play(FadeIn(q.question), run_time=0.55)
+        self.play(FadeIn(question_card(QUESTION, **QUESTION_STYLE)), run_time=0.61)
         self.finish()
 
 
 class S06Pause(PredictPause):
-    QUESTION = "Which gauge falls first?"
+    QUESTION = QUESTION
+    CARD = QUESTION_STYLE
     SECONDS = 4.5
-    CARD = {"y": -3.35, "size": 34, "max_w": 10.5}
-    RING_AT = (6.0, -3.25, 0)
+    RING_AT = (-5.50, -2.23, 0)
 
     def backdrop(self):
-        return prediction_backdrop()[0]
+        world, _, _, top, bottom, upper_dots, lower_dots = prediction_state()
+        return VGroup(world, top, bottom, upper_dots, lower_dots, schematic())
 
-
-class S07Layers(BaySpoken):
     def construct(self):
-        backdrop, surface_o2, bottom_o2 = prediction_backdrop()
-        self.add(backdrop)
-        fish = animal("fish", [-3.25, -1.25, 0])
-        self.add(fish)
-        self.at("bottom gauge falls")
-        self.play(bottom_o2.animate.set_value(0.24), run_time=1.35)
-        self.at("Fresh river water")
-        self.play(Indicate(backdrop[0][0], color=SURFACE, scale_factor=1.01), run_time=0.7)
-        self.at("boundary slows mixing")
-        boundary = DashedLine([-5.9, 0.03, 0], [5.9, 0.03, 0], color=GOLD,
-                              stroke_width=7, dash_length=0.2)
-        self.play(Create(boundary), run_time=0.7)
-        air = T("air", 30, TEXT, weight=BOLD).move_to([5.0, 3.25, 0])
-        incoming = arrow([5.0, 2.95, 0], [5.0, 1.75, 0], OXYGEN, width=7)
-        bend = CurvedArrow([5.0, 1.55, 0], [4.0, 0.85, 0], angle=-0.65,
-                           color=OXYGEN, stroke_width=6, tip_length=0.2)
-        self.at("Surface water still exchanges")
-        self.play(FadeIn(air), GrowArrow(incoming), Create(bend),
-                  surface_o2.animate.set_value(0.88), run_time=1.1)
-        bacteria = VGroup(*[bacterium([x, -2.0, 0]) for x in (-4.8, -3.9, -3.0)])
-        for b in bacteria:
-            pulse(b, base=3, amp=1.4, speed=2)
-        self.at("decomposition keeps using")
-        self.play(FadeIn(bacteria), bottom_o2.animate.set_value(0.10), run_time=1.35)
-        self.at("Water this low")
-        hypoxia = T("hypoxia", 42, HYPOXIA, weight=BOLD).move_to([-1.1, -1.45, 0])
-        self.play(FadeIn(hypoxia), fish.animate.move_to([-3.2, 1.15, 0]), run_time=1.0)
+        self.add(self.backdrop(), question_card(self.QUESTION, **self.CARD))
+        ring, run = countdown(self.SECONDS, center=self.RING_AT, radius=0.72)
+        ring[0].set_fill(opacity=0)
+        remaining = ValueTracker(1)
+        disk = always_redraw(lambda: Sector(radius=0.65, arc_center=np.array(self.RING_AT),
+                                            start_angle=PI / 2, angle=max(0.001, remaining.get_value()) * TAU,
+                                            fill_color=HABITAT, fill_opacity=0.75, stroke_width=0))
+        self.add(disk, ring)
+        self.play(run, remaining.animate.set_value(0), run_time=self.SECONDS, rate_func=linear)
+
+
+class S07Layers(SpokenScene):
+    def construct(self):
+        world, _, lower, top, bottom, upper_dots, oxygen = prediction_state()
+        self.add(world, top, bottom, upper_dots, oxygen, schematic(), question_card(QUESTION, **QUESTION_STYLE))
+        question = self.mobjects[-1]
+        self.at("the bottom gauge falls")
+        self.play(FadeOut(question), FadeOut(oxygen[-1], shift=DOWN * 0.38),
+                  lower.animate.set_value(0.54), run_time=2.02)
+        fresh = path(RIVER, SURFACE, 24)
+        self.at("fresh river water")
+        self.play(Create(fresh), run_time=1.58)
+        fresh_name = label("fresh river water", 0.42, 2.15, SURFACE, 42)
+        salty_name = label("saltier seawater", -0.95, -1.12, TEXT, 34)
+        self.at("saltier heavier seawater")
+        self.play(FadeIn(fresh_name), FadeIn(salty_name), run_time=0.65)
+        self.at("the boundary slows")
+        self.play(ShowPassingFlash(path([(SHORE_X, MIX_Y), (BAY_X, MIX_Y)], SURFACE, 17), time_width=0.68),
+                  FadeOut(fresh), run_time=2.05)
+        self.at("surface water still exchanges")
+        exchange_points = [p(0.05, 3.15), p(0.05, -0.07), p(0.31, -0.36), p(2.70, -0.36)]
+        exchange = TipableVMobject(stroke_color=OXYGEN, stroke_width=19, tip_length=0.38)
+        exchange.set_points_as_corners(exchange_points)
+        tip = exchange.create_tip()
+        exchange.set_points_as_corners([*exchange_points[:-1], tip.base])
+        self.play(FadeOut(fresh_name), FadeOut(salty_name), run_time=0.37)
+        self.play(Create(exchange), run_time=2.48)
+        self.play(GrowFromPoint(tip, tip.base), run_time=0.29)
+        cells = bacteria([(1.25, -2.47), (2.10, -2.55), (2.91, -2.49)], 0.73)
+        settled = detritus([(1.53, -2.62), (2.46, -2.69), (3.18, -2.71)])
+        self.at("below decomposition")
+        self.play(FadeOut(exchange), FadeOut(tip), FadeIn(cells), FadeIn(settled), run_time=0.59)
+        self.play(LaggedStart(*(FadeOut(dot, target_position=cells[i % 3].get_center())
+                                for i, dot in enumerate(oxygen[:-1])), lag_ratio=0.24),
+                  lower.animate.set_value(0.26), run_time=3.45)
+        self.at("water this low")
+        swimmer = fish(p(-0.04, -1.93), 1.25)
+        self.play(FadeIn(swimmer), FadeIn(low_water()), run_time=0.40)
+        self.play(swimmer.animate.move_to(p(1.86, 0.36)), run_time=1.0)
+        self.at("is hypoxia")
+        self.play(FadeIn(label("hypoxia", -0.19, -1.17, HYPOXIA, 36)), run_time=0.6)
         self.finish()
 
 
-class S08Season(BaySpoken):
+class S08Season(SpokenScene):
     def construct(self):
-        world = bay_world(labels=False)
-        world.scale(0.88, about_point=[0, -3.05, 0]).shift(DOWN * 0.2)
-        winter_x, spring_x, summer_x = -4.8, -0.4, 4.4
-        strip = Line([-5.7, 2.75, 0], [5.7, 2.75, 0], color=GREY, stroke_width=5)
-        seasons = VGroup(T("winter", 30, SURFACE).move_to([winter_x, 3.18, 0]),
-                         T("spring", 30, NUTRIENT).move_to([spring_x, 3.18, 0]),
-                         T("summer", 30, HABITAT).move_to([summer_x, 3.18, 0]))
-        marks = VGroup(*[Line([x, 2.6, 0], [x, 2.9, 0], color=GREY, stroke_width=4)
-                         for x in (winter_x, spring_x, summer_x)])
-        oxygen = ValueTracker(0.55)
-        gauge = oxygen_gauge(oxygen, [3.9, -1.15, 0], "bottom oxygen")
-        bacteria = VGroup(*[bacterium([x, -2.35, 0]) for x in (-0.8, 0.2, 1.2)])
-        for b in bacteria:
-            pulse(b, base=3, amp=1.8, speed=3.2)
-        self.add(world, scope_tag("schematic"))
-        self.play(Create(strip), FadeIn(seasons), FadeIn(marks), run_time=0.8)
-        self.at("Warm water holds less")
-        heat = VGroup(Circle(radius=0.33, color=HABITAT, fill_color=HABITAT,
-                             fill_opacity=0.8).move_to([4.9, 1.72, 0]),
-                      T("warm", 28, HABITAT).move_to([4.9, 1.15, 0]))
-        self.play(FadeIn(heat), FadeIn(gauge), oxygen.animate.set_value(0.40), run_time=1.0)
+        value = ValueTracker(0.26)
+        gauge = oxygen_gauge(value, BOTTOM_DIAL, "bottom oxygen")
+        season = season_strip([(-4.50, "spring runoff"), (3.68, "summer warmth")])
+        pointer = Dot(p(-4.50, 2.49), radius=0.19, color=HABITAT, stroke_width=0)
+        settled = detritus([(0.97, -2.56), (1.96, -2.61), (2.99, -2.64)], 0.24)
+        cells = bacteria([(0.78, -1.35), (1.85, -1.29), (2.99, -1.34)], 1.24)
+        self.add(bay_world(layered=True), season, pointer, settled, cells, gauge, schematic())
+        self.at("warm water holds less")
+        heat = VGroup(*(CubicBezier(p(x, 1.62), p(x - 0.24, 1.83), p(x + 0.24, 2.04), p(x, 2.20),
+                                    color=HABITAT, stroke_width=10) for x in (3.18, 3.68, 4.18)))
+        warmer_surface = fill([(SHORE_X, MIX_Y + 0.04), (BAY_X, MIX_Y + 0.04),
+                               (BAY_X, SURFACE_Y - 0.04), (SHORE_X, SURFACE_Y - 0.04)],
+                              HABITAT, 0.27).set_z_index(-4)
+        self.play(pointer.animate.move_to(p(3.68, 2.49)), Create(heat),
+                  FadeIn(warmer_surface), value.animate.set_value(0.21), run_time=2.64)
         self.at("bacteria decompose faster")
-        self.play(FadeIn(bacteria), LaggedStart(*[Indicate(b, color=BACTERIA) for b in bacteria],
-                                                lag_ratio=0.2), run_time=1.0)
-        self.at("strengthens the summer shortage")
-        self.play(oxygen.animate.set_value(0.12), run_time=1.25)
-        shortest = T("shortest on oxygen", 34, HYPOXIA, weight=BOLD).move_to([2.75, 1.7, 0])
-        self.at("deep channel runs shortest")
-        self.play(FadeOut(heat), FadeIn(shortest), Indicate(seasons[2], color=HABITAT), run_time=0.8)
+        self.play(LaggedStart(*(cell.animate.move_to(crumb.get_center() + UP * 0.39)
+                                for cell, crumb in zip(cells, settled)), lag_ratio=0.24), run_time=1.35)
+        self.play(LaggedStart(*(crumb.animate.scale(0.45) for crumb in settled), lag_ratio=0.23),
+                  run_time=1.52)
+        self.at("that strengthens the summer")
+        self.play(value.animate.set_value(0.12), FadeOut(settled), FadeIn(low_water()), run_time=2.47)
+        self.at("the deep channel")
+        low = path(BED[3:7], HYPOXIA, 15)
+        self.play(Create(low), run_time=1.95)
+        self.at("in summer not winter")
+        self.play(FadeIn(label("summer shortage", 0.75, -1.18, HYPOXIA, 38)), run_time=0.64)
         self.finish()
 
 
-class S09Timing(BaySpoken):
+class S09Timing(SpokenScene):
     def construct(self):
-        world = bay_world(labels=False)
-        world.scale(0.82, about_point=[0, -3.05, 0]).shift(DOWN * 0.25)
-        xs = [-5.2, -2.2, 0.9, 4.6]
-        names = ["late winter", "spring", "early summer", "summer"]
-        calendar = Line([-5.8, 2.65, 0], [5.7, 2.65, 0], color=GREY, stroke_width=5)
-        labs = VGroup(*[T(n, 28, TEXT).move_to([x, 3.15, 0]) for x, n in zip(xs, names)])
-        marks = VGroup(*[Line([x, 2.50, 0], [x, 2.82, 0], color=GREY, stroke_width=4) for x in xs])
-        cursor = Dot([xs[0], 2.65, 0], radius=0.15, color=GOLD)
-        nutrients = dots(10, NUTRIENT, (-5.7, -4.55, 0.15, 0.8), 52)
-        self.add(world, scope_tag("schematic"))
-        self.play(Create(calendar), FadeIn(labs), FadeIn(marks), FadeIn(cursor), run_time=0.75)
-        self.at("chain also has a delay")
-        delay = arrow([-5.0, 2.05, 0], [4.4, 2.05, 0], GOLD, width=5)
-        self.play(GrowArrow(delay), run_time=1.0)
-        self.at("nitrogen arrives")
-        self.play(FadeIn(nutrients), cursor.animate.move_to([xs[1], 2.65, 0]), run_time=1.1)
-        algae = dots(18, ALGAE, (-1.6, 3.5, 0.05, 0.75), 53, 0.11)
-        self.at("Algae grow die")
-        self.play(ReplacementTransform(nutrients, algae), cursor.animate.move_to([xs[2], 2.65, 0]), run_time=1.1)
-        self.play(LaggedStart(*[a.animate.set_color(GREY).shift(DOWN * (1.8 + 0.14 * (i % 3)))
-                                for i, a in enumerate(algae)], lag_ratio=0.04), run_time=1.2)
-        bacteria = VGroup(*[bacterium([x, -2.35, 0]) for x in (-0.3, 0.7, 1.7)])
-        oxygen = ValueTracker(0.58)
-        gauge = oxygen_gauge(oxygen, [4.2, -1.15, 0], "bottom oxygen")
-        self.at("Decomposition can continue")
-        self.play(FadeIn(bacteria), FadeIn(gauge), cursor.animate.move_to([xs[3], 2.65, 0]),
-                  oxygen.animate.set_value(0.16), run_time=1.5)
-        forecast = T("spring input → summer hypoxia", 32, GOLD, weight=BOLD).move_to([0.8, 1.45, 0])
-        self.at("scientists use spring")
-        self.play(FadeIn(forecast), run_time=0.65)
+        value = ValueTracker(0.78)
+        gauge = oxygen_gauge(value, BOTTOM_DIAL, "bottom oxygen")
+        entries = [(-5.14, "late winter"), (-1.92, "spring"), (4.49, "summer")]
+        calendar = season_strip(entries)
+        cursor = Dot(p(entries[0][0], 2.49), radius=0.21, color=HABITAT, stroke_width=0)
+        span = arrow((-5.14, 2.03), (4.49, 2.03), HABITAT, 20)
+        self.add(bay_world(layered=True), gauge, schematic(), calendar, cursor)
+        self.at("the chain also has")
+        self.play(GrowArrow(span), run_time=1.9)
+        self.at("much nitrogen arrives")
+        self.play(FadeOut(span), run_time=0.38)
+        stream = path(RIVER, SURFACE, 23)
+        incoming = markers([(-5.67, 1.62), (-5.20, 1.52), (-4.71, 1.55), (-4.26, 1.57)], NUTRIENT, 0.22)
+        nitrogen = label("nitrogen", -4.72, 2.04, NUTRIENT, 34)
+        self.play(FadeIn(incoming), FadeIn(nitrogen), run_time=0.55)
+        self.at("high river flow")
+        mouths = [(-1.04, 0.91), (-0.48, 1.02), (0.17, 0.93), (0.78, 0.97)]
+        self.play(Create(stream), cursor.animate.move_to(p(-1.92, 2.49)),
+                  *(MoveAlongPath(dot, path([tuple(dot.get_center()[:2]), *RIVER[3:6], end], SURFACE))
+                    for dot, end in zip(incoming, mouths)), run_time=3.05)
+        self.at("algae grow die and sink")
+        growth = bloom(False)
+        self.play(ReplacementTransform(incoming, growth), FadeOut(nitrogen), FadeOut(stream), run_time=0.79)
+        dead = detritus([(0.78, 0.63), (1.36, 0.47), (1.94, 0.60), (2.52, 0.46)], 0.22)
+        self.play(FadeIn(dead), run_time=0.44)
+        self.play(LaggedStart(*(d.animate.shift(p(0.23, -2.94 + i * 0.07)) for i, d in enumerate(dead)),
+                              lag_ratio=0.12), run_time=1.62)
+        self.at("decomposition can continue")
+        cells = bacteria([(1.25, -1.83), (2.10, -1.80), (2.85, -1.95)], 1.02)
+        self.play(FadeIn(cells), run_time=0.44)
+        self.play(cursor.animate.move_to(p(4.49, 2.49)), value.animate.set_value(0.18),
+                  dead.animate.set_opacity(0.34), run_time=2.26)
+        self.at("spring nutrient inputs")
+        forecast = arrow((-1.92, 1.97), (4.49, 1.97), NUTRIENT, 19)
+        self.play(GrowArrow(forecast), run_time=1.36)
+        self.at("summer hypoxia")
+        self.play(FadeIn(label("summer hypoxia", 1.10, -1.27, HYPOXIA, 38)),
+                  FadeIn(low_water()), run_time=0.60)
         self.finish()
 
 
-class S10Chain(BaySpoken):
+def chain_symbols():
+    value = ValueTracker(0.78)
+    pictures = VGroup(
+        markers([(-5.53, 0.49), (-5.20, 0.84), (-4.90, 0.48), (-5.20, 0.35)], NUTRIENT, 0.15),
+        bloom().stretch_to_fit_width(1.45).stretch_to_fit_height(0.70).move_to(p(-2.68, 0.62)),
+        detritus([(-0.89, 0.90), (-0.56, 0.66), (-0.31, 0.40), (-0.62, 0.30)], 0.15),
+        bacteria([(1.78, 0.76), (2.03, 0.43), (2.35, 0.80)], 0.91),
+        oxygen_gauge(value, (4.78, 0.27, 0), "", radius=0.84),
+    )
+    names = VGroup(label("nutrients", -5.20, -0.25, NUTRIENT),
+                   label("algal bloom", -2.68, -0.25, ALGAE),
+                   label("dead algae", -0.23, -0.25, DEAD_ALGAE),
+                   label("bacteria", 2.04, -0.25, "#DDC8F0"),
+                   label("oxygen loss", 4.78, -0.25, OXYGEN))
+    connections = VGroup(*(arrow((a, 0.56), (b, 0.56), TEXT)
+                           for a, b in [(-4.60, -3.49), (-1.88, -1.20), (-0.09, 1.22), (2.87, 3.72)]))
+    return value, pictures, names, connections
+
+
+class S10Chain(SpokenScene):
     def construct(self):
-        layers = VGroup(Rectangle(width=13.0, height=2.0, fill_color=SURFACE,
-                                  fill_opacity=0.12, stroke_width=0).move_to([0, 1.4, 0]),
-                        Rectangle(width=13.0, height=2.7, fill_color=BOTTOM,
-                                  fill_opacity=0.48, stroke_width=0).move_to([0, -1.0, 0]))
-        layers.set_z_index(-30)
-        layers.layout_ok = True
-        boundary = DashedLine([-6.2, 0.25, 0], [6.2, 0.25, 0], color=CYAN,
-                              stroke_width=3, dash_length=0.18)
-        title = T("eutrophication", 42, GOLD, weight=BOLD).move_to([0, 3.18, 0])
-        nodes = VGroup(chip("nutrients", NUTRIENT, 28), chip("algal bloom", ALGAE, 28),
-                       chip("dead algae", GREY, 28), chip("bacteria", BACTERIA, 28),
-                       chip("oxygen falls", OXYGEN, 28))
-        nodes.arrange(RIGHT, buff=0.38).move_to([0, 0.75, 0])
-        arrows = VGroup(*[arrow(nodes[i].get_right(), nodes[i + 1].get_left(),
-                                [NUTRIENT, ALGAE, GREY, BACTERIA][i], width=5, tip=0.15)
-                         for i in range(4)])
-        self.add(layers, boundary)
-        self.at("process is eutrophication")
-        self.play(FadeIn(title), run_time=0.55)
-        self.at("Nutrient enrichment")
-        self.play(FadeIn(nodes[0]), run_time=0.4)
-        self.play(LaggedStart(*[Succession(GrowArrow(arrows[i]), FadeIn(nodes[i + 1]))
-                                for i in range(4)], lag_ratio=0.18), run_time=2.2)
-        fish = animal("fish", [2.4, -1.3, 0])
-        oyster = animal("oyster", [4.6, -1.75, 0])
-        self.at("Animals that can leave")
-        self.play(FadeIn(fish), fish.animate.move_to([0.6, 2.05, 0]), run_time=1.0)
-        self.at("Others may sicken")
-        self.play(FadeIn(oyster), oyster.animate.set_opacity(0.30), run_time=0.8)
-        careful = T("nutrients start  ≠  nutrients use oxygen", 32, GOLD,
-                    weight=BOLD).move_to([0, -2.75, 0])
-        self.at("Follow the cause carefully")
-        self.play(FadeIn(careful), run_time=0.65)
-        self.at("Nutrients start the chain")
-        self.play(Indicate(nodes[0], color=NUTRIENT), run_time=0.65)
+        value, pictures, names, connections = chain_symbols()
+        world = bay_world(layered=True)
+        self.add(world, pictures[0], schematic())
+        self.at("this process is")
+        self.play(FadeIn(label("eutrophication", 0.12, 2.54, HABITAT, 46)), run_time=0.72)
+        self.at("nutrient enrichment")
+        self.play(FadeIn(names[0]), GrowArrow(connections[0]), run_time=0.72)
+        self.at("feeds too much algae")
+        self.play(FadeIn(pictures[1]), FadeIn(names[1]), run_time=0.56)
+        self.play(GrowArrow(connections[1]), FadeIn(pictures[2], shift=DOWN * 0.36), FadeIn(names[2]), run_time=0.78)
+        self.play(GrowArrow(connections[2]), FadeIn(pictures[3]), FadeIn(names[3]), run_time=0.67)
+        self.at("oxygen loss")
+        self.play(GrowArrow(connections[3]), FadeIn(pictures[4]), FadeIn(names[4]), run_time=0.57)
+        poor_water = low_water()
+        self.play(value.animate.set_value(0.20), FadeIn(poor_water), run_time=1.45)
+        animal = fish(p(2.29, -1.76), 1.54)
+        shell = oyster(p(2.70, -2.57), 1.24)
+        self.at("animals that can leave")
+        self.play(FadeIn(animal), FadeIn(shell), run_time=0.48)
+        self.play(animal.animate.move_to(p(5.54, -1.20)), run_time=2.06)
+        self.at("others may sicken")
+        self.play(shell.animate.set_opacity(0.22), run_time=1.71)
+        self.at("follow the cause carefully")
+        self.play(FadeOut(animal), FadeOut(shell), FadeOut(poor_water), run_time=0.56)
+        self.play(LaggedStart(*(GrowArrow(link.copy().set_color(HABITAT).set_stroke(width=12))
+                               for link in connections), lag_ratio=0.35, remover=True), run_time=1.70)
+        self.at("nutrients start the chain")
+        source = RoundedRectangle(width=2.16, height=1.70, corner_radius=0.18,
+                                  fill_color=NUTRIENT, fill_opacity=0.36, stroke_width=0)
+        source.move_to(p(-5.20, 0.25)).set_z_index(-2)
+        self.play(FadeIn(source), run_time=1.04)
         self.at("living things use")
-        self.play(Indicate(nodes[3], color=BACTERIA), Indicate(nodes[4], color=OXYGEN), run_time=0.8)
+        consumer = source.copy().stretch_to_fit_width(2.05).move_to(p(2.04, 0.25)).set_fill(BACTERIA, 0.42)
+        self.play(FadeOut(source), FadeIn(consumer), value.animate.set_value(0.11), run_time=1.54)
         self.finish()
 
 
-class S11Refine(BaySpoken):
+class S11Refine(SpokenScene):
     def construct(self):
-        world = bay_world(labels=False)
-        grass = grass_patch()
-        bloom = dots(25, ALGAE, (-1.8, 5.8, 0.15, 0.88), 70, 0.11)
-        self.add(world, grass, bloom)
-        self.at("not the only effect")
-        split = T("two harms", 38, GOLD, weight=BOLD).move_to([2.0, 2.45, 0])
-        self.play(FadeIn(split), run_time=0.5)
-        sun = Circle(radius=0.32, color=HABITAT, fill_color=HABITAT,
-                     fill_opacity=0.8).move_to([5.65, 3.05, 0])
-        light_path = arrow([5.45, 2.65, 0], [5.1, -1.55, 0], HABITAT, width=6)
-        sink_path = arrow([1.35, 0.05, 0], [1.35, -1.85, 0], GREY, width=6)
+        value = ValueTracker(0.26)
+        gauge = oxygen_gauge(value, BOTTOM_DIAL, "bottom oxygen")
+        grass, coating = grasses(algae=True)
+        solar, light = sun(), sunbeams()
+        self.add(bay_world(layered=True), bloom(), grass, gauge, schematic())
+        self.at("low oxygen is")
+        self.play(FadeIn(solar), Create(light), run_time=2.18)
+        self.at("algae on grass blades")
+        coating_name = label("algae on grass", -4.42, -0.99, ALGAE, 42)
+        self.play(LaggedStart(*(GrowFromCenter(dot) for dot in coating), lag_ratio=0.39),
+                  FadeIn(coating_name), run_time=1.08)
         self.at("block sunlight")
-        self.play(FadeIn(sun), GrowArrow(light_path), run_time=0.75)
-        block = Line([4.72, 0.98, 0], [5.55, 0.98, 0], color=HYPOXIA, stroke_width=9)
-        self.play(Create(block), grass[1].animate.set_opacity(0.30), run_time=0.65)
-        habitat = T("weaker grass habitat", 30, HABITAT, weight=BOLD).move_to([4.3, -3.28, 0])
+        self.play(Transform(light, sunbeams(True)), run_time=1.46)
         self.at("weaken underwater grass")
-        self.play(FadeIn(habitat), run_time=0.55)
-        self.at("second harm")
-        self.play(GrowArrow(sink_path), run_time=0.75)
-        low = T("low bottom oxygen", 30, OXYGEN, weight=BOLD).move_to([1.35, -2.15, 0])
-        self.play(FadeIn(low), run_time=0.45)
-        weather = VGroup(T("wind", 28, TEXT), T("rain", 28, SURFACE)).arrange(RIGHT, buff=0.45)
-        weather.move_to([-4.5, 2.65, 0])
-        self.at("Weather changes the outcome")
-        self.play(FadeIn(weather), weather.animate.shift(RIGHT * 0.35), run_time=0.9)
-        reduce = T("people can reduce nutrient inputs", 30, NUTRIENT,
-                   weight=BOLD).move_to([-2.95, 3.2, 0])  # own row above the land and above "two harms"
-        self.at("human nutrient inputs remain")
-        self.play(FadeOut(weather), FadeIn(reduce), run_time=0.65)
+        wilted = grass.copy().stretch(0.66, 1, about_edge=DOWN).set_opacity(0.35)
+        self.play(Transform(grass, wilted), FadeOut(coating), FadeOut(coating_name), run_time=1.54)
+        habitat = label("weaker grass habitat", -4.06, -2.52, HABITAT, 34)
+        self.play(FadeIn(habitat), run_time=0.65)
+        self.at("a second harm")
+        fragments = detritus([(1.22, 0.39), (1.79, 0.46), (2.37, 0.30), (2.96, 0.40)], 0.22)
+        cells = bacteria([(1.40, -2.36), (2.14, -2.52), (3.11, -2.34)], 0.91)
+        self.play(FadeIn(fragments), FadeIn(cells), run_time=0.58)
+        self.play(LaggedStart(*(d.animate.shift(p(0.10, -2.86)) for d in fragments), lag_ratio=0.15),
+                  run_time=1.95)
+        self.play(value.animate.set_value(0.15), FadeIn(low_water()), run_time=1.13)
+        self.at("weather changes")
+        wind = VGroup(*(CubicBezier(p(-6.02, y), p(-5.49, y), p(-4.57, y - 0.12), p(-4.68, y + 0.24),
+                                    color=TEXT, stroke_width=10) for y in (2.58, 2.99, 3.30)))
+        rain = VGroup(*(Line(p(x, 2.92), p(x - 0.15, 2.61), color=SURFACE,
+                             stroke_width=9) for x in (-3.82, -3.42, -3.02)))
+        self.play(Create(wind), Create(rain), run_time=1.34)
+        self.at("human nutrient inputs")
+        self.play(FadeOut(wind), FadeOut(rain), FadeOut(habitat), run_time=0.45)
+        route = path(RIVER[:5], NUTRIENT, 17)
+        extra = markers([(-5.72, 1.62), (-5.25, 1.57), (-4.76, 1.55), (-4.27, 1.54)], NUTRIENT, 0.19)
+        self.play(Create(route), FadeIn(extra), run_time=0.82)
+        self.at("people can reduce")
+        self.play(FadeOut(extra[1:]), FadeOut(route), FadeIn(label("fewer nutrient inputs", -4.52, 2.46, NUTRIENT)),
+                  run_time=0.89)
         self.finish()
 
 

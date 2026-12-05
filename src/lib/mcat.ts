@@ -33,6 +33,8 @@ export interface McatSet {
 const files = import.meta.glob<{ default: McatSet }>('../content/mcat-sets/*.json', { eager: true });
 export const SETS: McatSet[] = Object.values(files).map((m) => m.default).sort((a, b) => a.section.localeCompare(b.section) || a.categories[0].localeCompare(b.categories[0]) || a.title.localeCompare(b.title));
 
+export { examPace, EXAM_MINUTES, EXAM_QUESTIONS } from './mcat-times';
+
 export const SECTION: Record<string, string> = {
   bb: 'Biological and Biochemical Foundations',
   cp: 'Chemical and Physical Foundations',

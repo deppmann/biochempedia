@@ -8,12 +8,14 @@
  * Run from the repository root. The kit form reads clips from audio/cards next to kit.json by
  * default, and copies pictures from images/<n>.jpg. The --from-site form attaches clips to
  * existing site data in its current card order, preserving the card content and pictures.
- * Media is copied to public/side-hops/ (git-ignored, uploaded to R2 by ship_pr.sh).
+ * Media is copied to public/side-hops/ (git-ignored, uploaded to R2 by ship_pr.sh). Card clips are brought
+ * to the narration's loudness (-26 LUFS, scripts/side-hops/loudness.mjs) on the way in (2026-12-03).
  */
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { lessonHeadings, problemsIn } from './shared.mjs';
+import { normalizeClip, TARGET } from './loudness.mjs';
 
 const [slug, input, clipsDir, ...extra] = process.argv.slice(2);
 const fromSite = input === '--from-site';
@@ -144,6 +146,10 @@ if (problems.length) {
 mkdirSync('src/data/side-hops', { recursive: true });
 mkdirSync('public/side-hops', { recursive: true });
 for (const [from, to] of media) copyFileSync(from, to);
+for (const [, to] of clips) {
+  const gain = await normalizeClip(to);
+  if (gain) console.log(`import-kit: ${to} brought to ${TARGET} LUFS (${gain > 0 ? '+' : ''}${gain} dB)`);
+}
 writeFileSync(dataPath, JSON.stringify(data, null, 1) + '\n');
 console.log(`import-kit: ${slug}: ${hops.length} Side Hops, ${clips.length} card clips, ${pictures.length} picture(s) copied`);
 

@@ -1,1134 +1,869 @@
-"""Links That Feel the Pull - adhesion and ECM, chapter 2.
+"""Chapter 2 of Adhesion and the Extracellular Matrix.
 
-Same colour map as chapter 1 (YELLOW calcium; BLUE cadherin; PURPLE integrin; TEAL adaptors;
-GREEN actin; PINK keratin; ORANGE matrix; GOLD pull; GREY cell structure), plus CORAL = myosin II.
-All diagrams are schematic labelled cartoons, never molecular structures.
+COLOR MAP (from Chapter 1)
+YELLOW calcium, BLUE cadherin, PURPLE integrin, TEAL adaptors,
+GREEN actin, PINK keratin, ORANGE matrix, GOLD pull, GREY cells.
+CORAL myosin II is new in Chapter 2. All protein shapes are schematic.
 """
 
-import numpy as np
-from bp_style import *  # noqa: F401,F403
-
-
-PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
-PINK = "#E87DB0"
-
-
-def label(text, p, color=TEXT, size=28):
-    return T(text, size=size, color=color).move_to(p)
-
-
-def cell(cx, cy=0.55, w=2.7, h=3.75):
-    body = RoundedRectangle(corner_radius=0.35, width=w, height=h,
-                            stroke_color=GREY, stroke_width=3,
-                            fill_color=GREY, fill_opacity=0.14).move_to([cx, cy, 0])
-    nucleus = Ellipse(width=0.82, height=1.0, stroke_color=GREY, stroke_width=2,
-                      fill_color=GREY, fill_opacity=0.28).move_to([cx, cy + 0.15, 0])
-    return VGroup(body, nucleus)
-
-
-def rope(y, amp=0.18, x0=-6.45, x1=6.45, phase=0.0, color=ORANGE, width=5):
-    xs = np.linspace(x0, x1, 80)
-    pts = [[x, y + amp * np.sin(1.55 * x + phase), 0] for x in xs]
-    return VMobject(color=color, stroke_width=width).set_points_smoothly(pts)
-
-
-def drifting_dots(points, color=YELLOW, radius=0.075, vx=0.07, vy=0.035,
-                  bounds=(-6.5, 6.5, -3.5, 3.5)):
-    """Small, continually moving particles for narrated fluid/gel holds."""
-    group = VGroup(*[Dot(p, radius=radius, color=color) for p in points])
-    xmin, xmax, ymin, ymax = bounds
-    for i, dot in enumerate(group):
-        dot.velocity = np.array([vx * (1 if i % 2 else -1), vy * (1 if i % 3 else -1), 0.0])
-
-        def drift(m, dt, xmin=xmin, xmax=xmax, ymin=ymin, ymax=ymax):
-            m.shift(m.velocity * dt)
-            x, y = m.get_x(), m.get_y()
-            if x < xmin: m.set_x(xmax)
-            if x > xmax: m.set_x(xmin)
-            if y < ymin: m.set_y(ymax)
-            if y > ymax: m.set_y(ymin)
-        dot.add_updater(drift)
-    return group
-
-
-def world(separated=False, with_label=True):
-    shift = 0.38 if separated else 0.0
-    xs = [-4.5 - shift, -1.5 - shift / 3, 1.5 + shift / 3, 4.5 + shift]
-    cells = VGroup(*[cell(x, 0.55, 2.62 if not separated else 2.32,
-                              3.75 if not separated else 3.32) for x in xs])
-    basement = RoundedRectangle(corner_radius=0.08, width=12.9, height=0.26,
-                                stroke_color=ORANGE, stroke_width=2.5,
-                                fill_color=ORANGE, fill_opacity=0.28).move_to([0, -1.5, 0])
-    ropes = VGroup(*[rope(y, 0.16, phase=i * 0.7, width=4)
-                     for i, y in enumerate((-2.05, -2.55, -3.05, -3.45))])
-    haze = Rectangle(width=13.0, height=2.15, stroke_width=0,
-                     fill_color=ORANGE, fill_opacity=0.10).move_to([0, -2.55, 0])
-    pts = [(-6 + i * 0.92, 2.72 + 0.28 * ((i * 7) % 3), 0) for i in range(14)]
-    calcium = drifting_dots(pts, bounds=(-6.35, 6.35, 2.62, 3.55))
-    lab = label("a sheet of epithelial cells", [-4.45, 3.38, 0], TEXT, 28)
-    return VGroup(haze, ropes, basement, cells, calcium, *( [lab] if with_label else [] ))
-
-
-def membrane(x, height=6.5):
-    return RoundedRectangle(corner_radius=0.08, width=0.24, height=height,
-                            stroke_color=GREY, stroke_width=3,
-                            fill_color=GREY, fill_opacity=0.45).move_to([x, 0, 0])
-
-
-def cad_arm(start, end, sag=0.0):
-    p0, p1 = np.array(start, float), np.array(end, float)
-    pts = []
-    for i in range(5):
-        u = i / 4
-        p = p0 * (1-u) + p1 * u
-        p[1] -= sag * np.sin(np.pi * u)
-        pts.append(p)
-    lines = VGroup(*[Line(pts[i], pts[i+1], color=BLUE, stroke_width=5) for i in range(4)])
-    beads = VGroup(*[RoundedRectangle(corner_radius=0.05, width=0.25, height=0.25,
-                                      stroke_color=BLUE, stroke_width=2,
-                                      fill_color=BLUE, fill_opacity=0.5).move_to(p) for p in pts])
-    return VGroup(lines, beads)
-
-
-def calcium_joints(start, end):
-    p0, p1 = np.array(start, float), np.array(end, float)
-    return VGroup(*[Dot(p0 * (1-u) + p1 * u, radius=0.075, color=YELLOW)
-                    for u in (0.125, 0.375, 0.625, 0.875)])
-
-
-def arm_field(sag=0.0):
-    arms, ca = VGroup(), VGroup()
-    for y in (-1.65, 0, 1.65):
-        arms.add(cad_arm([-1.9, y, 0], [-0.08, y, 0], sag),
-                 cad_arm([1.9, y, 0], [0.08, y, 0], sag))
-        ca.add(calcium_joints([-1.9, y, 0], [-0.08, y, 0]),
-               calcium_joints([1.9, y, 0], [0.08, y, 0]))
-    return arms, ca
-
+from pathlib import Path
+from runpy import run_path
+
+from bp_parts import *
+from bp_style import EndCard
+
+
+CHAPTER_ONE = run_path(str(Path(__file__).resolve().parents[1] / "scenes.py"))
+PURPLE = CHAPTER_ONE["PURPLE"]
+ORANGE = CHAPTER_ONE["ORANGE"]
+PINK = CHAPTER_ONE["PINK"]
+CORAL = "#F4877B"
+rope = CHAPTER_ONE["rope"]
+beaded_cable = CHAPTER_ONE["beaded_cable"]
+
+LESSON_TITLE = "Adhesion and the Extracellular Matrix"
+HOOK = "Can pull change a link?"
+PREDICTION = "Stretch talin: hidden sites?"
+EXAMPLES = (2, 6, 10)
+
+
+def point(x, y):
+    return np.array([x, y, 0.0])
+
+
+def label(words, x, y, color=TEXT, size=32):
+    return T(words, size=size, color=color).move_to(point(x, y))
+
+
+def block(x, y, width, height, color=TEAL, opacity=.36, stroke=3):
+    return RoundedRectangle(
+        corner_radius=min(.16, width / 4, height / 4), width=width, height=height,
+        stroke_color=color, stroke_width=stroke, fill_color=color, fill_opacity=opacity,
+    ).move_to(point(x, y))
+
+
+def cable(color, *points, width=5):
+    return VMobject(stroke_color=color, stroke_width=width).set_points_as_corners(
+        [point(x, y) for x, y in points]
+    )
+
+
+def pull_arrow(x0, y0, x1, y1):
+    return Arrow(point(x0, y0), point(x1, y1), buff=0, color=GOLD, stroke_width=7)
+
+
+def load_trace(*points, time=1.8, tail=.37, width=15):
+    return ShowPassingFlash(cable(GOLD, *points, width=width), time_width=tail,
+                            run_time=time, rate_func=linear)
+
+
+def switch(scene, old, new, time=.7):
+    scene.play(FadeOut(old), FadeIn(new), run_time=time)
+
+
+def tissue():
+    """Keep Chapter 1's cell, nucleus, basement membrane, rope and calcium landmarks."""
+    landscape = CHAPTER_ONE["world"](False, with_label=False)
+    calcium = landscape[4]
+    for dot in calcium:
+        dot.clear_updaters()
+        if dot.get_x() > 5.9:
+            dot.set_y(2.75)
+    integrin, cadherin, keratin, motors = (VGroup() for _ in range(4))
+    for x in (-4.5, -1.5, 1.5, 4.5):
+        integrin.add(
+            cable(GREEN, (x - .67, .15), (x + .28, -.20), (x + .52, -.61), width=6),
+            block(x + .52, -.74, .24, .30),
+            block(x + .52, -1.10, .23, .40, PURPLE, .55),
+            cable(ORANGE, (x + .52, -1.30), (x + .52, -1.55), (x + .52, -1.94), (x + .73, -2.10)),
+        )
+        motors.add(block(x - .34, .02, .42, .16, CORAL, .75))
+        keratin.add(cable(PINK, (x - .74, -.19), (x - .59, -.70), (x - .31, -1.07)),
+                    block(x - .31, -1.17, .19, .31, PURPLE, .45))
+    for x in (-3, 0, 3):
+        cadherin.add(
+            cable(BLUE, (x - .31, 1.62), (x, 1.62), (x + .31, 1.62), width=6),
+            Dot(point(x, 1.62), radius=.057, color=YELLOW),
+            cable(TEAL, (x - .57, 1.62), (x - .31, 1.62), width=6),
+            cable(TEAL, (x + .31, 1.62), (x + .57, 1.62), width=6),
+            cable(GREEN, (x - 1.02, 1.22), (x - .57, 1.62), width=6),
+            cable(GREEN, (x + .57, 1.62), (x + 1.02, 1.22), width=6),
+            cable(PINK, (x - .57, .32), (x - .24, .60), (x + .24, .60), (x + .57, .32)),
+        )
+    rails = VGroup(*[cable(GREEN, (left, 1.22), (right, 1.22), width=6)
+                     for left, right in ((-5.44, -4.02), (-1.98, -1.02),
+                                         (1.02, 1.98), (4.02, 5.44))])
+    world = VGroup(landscape, integrin, cadherin, keratin, motors, rails)
+    world.integrin = integrin
+    world.calcium = calcium
+    return world
+
+
+def tissue_ties():
+    base = VGroup(*[
+        cable(TEAL, (x + .52, -.88), (x + .86, -.80), (x + .69, -.44), (x + .43, -.46))
+        for x in (-4.5, -1.5, 1.5, 4.5)
+    ])
+    sides = VGroup(*[
+        cable(TEAL, (x + .36, 1.62), (x + .55, 1.97), (x + .83, 1.42))
+        for x in (-3, 0, 3)
+    ])
+    return base, sides
+
+
+def tissue_load(time=3.2):
+    path = [(-5.44, 1.22)]
+    for x in (-3, 0, 3):
+        path.extend(((x - 1.02, 1.22), (x - .57, 1.62),
+                     (x + .57, 1.62), (x + 1.02, 1.22)))
+    path.append((5.44, 1.22))
+    across_cells = load_trace(*path, time=time, tail=.34, width=24)
+    first_rope = [(x, -2.05 + .16 * np.sin(1.55 * x))
+                  for x in np.linspace(-.76, 2.6, 28)]
+    down_to_matrix = load_trace((-2.17, .15), (-1.22, -.20), (-.98, -.61),
+                                (-.98, -1.94), *first_rope, time=time * .79, tail=.35, width=21)
+    return AnimationGroup(across_cells, down_to_matrix, lag_ratio=.24)
+
+
+def basal_context(straight=False):
+    """The same membrane, integrin and fibronectin at every basal close-up."""
+    cytoplasm = Rectangle(width=12.8, height=4.9, stroke_width=0,
+                          fill_color=GREY, fill_opacity=.26).move_to(point(0, .62))
+    matrix = Rectangle(width=12.8, height=1.61, stroke_width=0,
+                       fill_color=ORANGE, fill_opacity=.13).move_to(point(0, -2.58))
+    floor = block(0, -1.82, 12.8, .23, GREY, .42)
+    integrin = VGroup(block(3.39, -1.79, .60, 1.52, PURPLE, .43),
+                      block(4.01, -1.79, .60, 1.52, PURPLE, .43))
+    strand = rope(-2.76, .02 if straight else .23, -5.9, 5.9, -.12, ORANGE, 7)
+    tether = cable(ORANGE, (3.7, -2.48), (3.7, -2.76), width=6)
+    base = VGroup(cytoplasm, matrix, floor, strand, tether, integrin)
+    base.floor, base.strand, base.integrin = floor, strand, integrin
+    return base
+
+
+def actin_with_polarity(x0, x1, y, direction):
+    actin = beaded_cable(point(x0, y), point(x1, y), GREEN, 19)
+    for x in np.linspace(x0 + .35, x1 - .35, 6):
+        actin.add(cable(GREEN, (x - .11 * direction, y + .15),
+                        (x + .08 * direction, y),
+                        (x - .11 * direction, y - .15), width=4))
+    return actin
+
+
+def motor_diagram(loaded=False):
+    base = basal_context(straight=loaded)
+    upper = actin_with_polarity(-4.85 if loaded else -5.55, 3.7, 1.87, -1)
+    lower = actin_with_polarity(-6.05, .70 if loaded else 1.40, .17, 1)
+    talin = block(3.7, .36, .48, 2.65, TEAL, .42)
+    motor = VGroup(block(-1.45, 1.02, 2.45, .33, CORAL, .78),
+                   cable(CORAL, (-2.47, 1.02), (-2.70, 1.46), (-2.96, 1.73), width=8),
+                   cable(CORAL, (-.43, 1.02), (-.19, .57), (.07, .31), width=8),
+                   Dot(point(-2.96, 1.73), radius=.16, color=CORAL),
+                   Dot(point(.07, .31), radius=.16, color=CORAL))
+    return base, upper, lower, talin, motor
+
+
+def rod(state="folded"):
+    """Return the same 13-block cartoon in the cell and in the pulling assay."""
+    if state == "unfolded":
+        widths = [1.4 if i in EXAMPLES else .46 for i in range(13)]
+        left = -5.18
+        centers = []
+        for width in widths:
+            centers.append(left + width / 2)
+            left += width + .13
+    else:
+        centers = np.linspace(-4.86, 4.91, 13) if state == "stretched" else np.linspace(-4.86, 4.40, 13)
+        widths = [.65 if state == "stretched" else .68] * 13
+
+    y = .20
+    route = cable(TEAL, (centers[0], y), (centers[-1], y), width=6)
+    bundles, sites = VGroup(), VGroup()
+    for i, (x, width) in enumerate(zip(centers, widths)):
+        is_open = state == "unfolded" and i in EXAMPLES
+        b = block(x, y, width, .63 if is_open else 1.67, opacity=.14 if is_open else .44)
+        if is_open:
+            b.set_stroke(width=0)
+        bundles.add(b)
+        if i in EXAMPLES:
+            sites.add(Dot(point(x, y - .40 if is_open else y), radius=.099, color=TEXT))
+    return VGroup(route, bundles), bundles, sites
+
+
+def rod_context():
+    interior = RoundedRectangle(corner_radius=.26, width=12.8, height=4.76,
+                                stroke_width=0, fill_color=GREY, fill_opacity=.26).move_to(point(0, .16))
+    actin = beaded_cable(point(-6.25, 1.97), point(6.25, 1.97), GREEN, 23)
+    upper_tie = cable(TEAL, (-4.86, .99), (-4.86, 1.97), width=5)
+    lower_tie = cable(TEAL, (4.40, -.62), (4.40, -1.32), width=5)
+    floor = block(0, -1.91, 12.8, .22, GREY, .49)
+    tail = VGroup(block(4.16, -1.91, .43, 1.13, PURPLE, .5),
+                  block(4.64, -1.91, .43, 1.13, PURPLE, .5))
+    return VGroup(interior, actin, upper_tie, lower_tie, floor, tail)
+
+
+def clamp(end):
+    return VGroup(block(end - .34, .20, .26, 3.06, GREY, .50),
+                  block(end - .15, .20, .35, .53, GREY, .72))
+
+
+def vinculin_heads():
+    return VGroup(block(-2.40, -1.95, 1.18, .72, opacity=.65),
+                  block(2.05, -1.95, 1.18, .72, opacity=.65))
+
+
+def experiment_labels():
+    return VGroup(label("purified talin rod piece", -.20, 1.88, TEAL, 34),
+                  label("vinculin head (test piece)", -.15, -2.91, TEAL, 30))
+
+
+def predict_card():
+    return question_card(PREDICTION, y=3.13, size=43, color=TEXT)
+
+
+def predict_emphasis():
+    question = predict_card().question
+    return RoundedRectangle(corner_radius=.14, width=question.width + .83, height=.83,
+                            stroke_width=0, fill_color=TEAL, fill_opacity=.31).move_to(question).set_z_index(-1)
+
+
+def predict_underline():
+    question = predict_card().question
+    return cable(GOLD, (question.get_left()[0], 2.57), (question.get_right()[0], 2.57), width=5)
+
+
+def stretched_experiment():
+    model, _, _ = rod("stretched")
+    return VGroup(model, clamp(-5.13), pull_arrow(5.25, .2, 6.43, .2),
+                  vinculin_heads(), experiment_labels(), predict_card(), predict_underline(), predict_emphasis())
+
+
+def reinforced_base():
+    base, upper, _, talin, _ = motor_diagram(loaded=True)
+    adaptor = block(2.25, .68, .80, .70, opacity=.70)
+    lower = cable(TEAL, (3.45, -.34), (2.25, .04), (2.25, .34), width=6)
+    tie = cable(TEAL, (2.25, 1.04), (2.25, 1.87), width=7)
+    return VGroup(base, upper, talin), VGroup(lower, adaptor), tie
 
-def beaded_cable(a, b, color=GREEN, count=13):
-    a, b = np.array(a, float), np.array(b, float)
-    line = Line(a, b, color=color, stroke_width=5)
-    beads = VGroup(*[Dot(a * (1-u) + b * u, radius=0.085, color=color)
-                     for u in np.linspace(0, 1, count)])
-    return VGroup(line, beads)
-
-
-def adaptor(text, x, y=0):
-    return chip(text, TEAL, size=28, pad=0.16).move_to([x, y, 0])
-
-
-def chain_parts(y=0.35, show_labels=False):
-    """Same landmarks for scenes 3–8: membrane x=±1.05, grip at x=0."""
-    left_mem, right_mem = membrane(-1.05, 4.5), membrane(1.05, 4.5)
-    # Keep the chain in one recognisable world: these broad, quiet cell interiors
-    # make the intracellular/extracellular distinction readable without competing
-    # with the coloured links.
-    cell_fields = VGroup(
-        Rectangle(width=5.25, height=5.55, stroke_width=0,
-                  fill_color=GREY, fill_opacity=0.20).move_to([-3.68, 0, 0]),
-        Rectangle(width=5.25, height=5.55, stroke_width=0,
-                  fill_color=GREY, fill_opacity=0.20).move_to([3.68, 0, 0]),
-    ).set_z_index(-2)
-    larm = cad_arm([-1.05, y, 0], [-0.08, y, 0])
-    rarm = cad_arm([1.05, y, 0], [0.08, y, 0])
-    ca = VGroup(calcium_joints([-1.05, y, 0], [-0.08, y, 0]),
-                calcium_joints([1.05, y, 0], [0.08, y, 0]))
-    tails = VGroup(Line([-1.05, y, 0], [-1.55, y, 0], color=BLUE, stroke_width=5),
-                   Line([1.05, y, 0], [1.55, y, 0], color=BLUE, stroke_width=5))
-    lb, la = adaptor("β-catenin", -2.55, y), adaptor("α-catenin", -4.45, y)
-    rb, ra = adaptor("β-catenin", 2.55, y), adaptor("α-catenin", 4.45, y)
-    connectors = VGroup(Line([-1.55,y,0], lb.get_right(), color=TEAL, stroke_width=4),
-                        Line(lb.get_left(), la.get_right(), color=TEAL, stroke_width=4),
-                        Line([1.55,y,0], rb.get_left(), color=TEAL, stroke_width=4),
-                        Line(rb.get_right(), ra.get_left(), color=TEAL, stroke_width=4))
-    lcable = beaded_cable([-6.35,y,0], la.get_left(), GREEN, 12)
-    rcable = beaded_cable(ra.get_right(), [6.35,y,0], GREEN, 12)
-    labs = VGroup()
-    if show_labels:
-        labs.add(label("actin cable", [-5.15, 1.1, 0], GREEN),
-                 label("cadherin", [0, 1.1, 0], BLUE))
-    return dict(cell_fields=cell_fields, membranes=VGroup(left_mem,right_mem), arms=VGroup(larm,rarm), calcium=ca,
-                tails=tails, adaptors=VGroup(lb,la,rb,ra), connectors=connectors,
-                cables=VGroup(lcable,rcable), labels=labs)
-
-
-def chain_group(d):
-    return VGroup(d["cell_fields"], d["membranes"], d["arms"], d["calcium"], d["tails"],
-                  d["adaptors"], d["connectors"], d["cables"], d["labels"])
-
-
-def force_arrows(horizontal=True):
-    if horizontal:
-        return VGroup(Arrow([-5.55,2.25,0],[-6.55,2.25,0],buff=0,color=GOLD,stroke_width=8),
-                      Arrow([5.55,2.25,0],[6.55,2.25,0],buff=0,color=GOLD,stroke_width=8))
-    return VGroup(Arrow([0,3.1,0],[0,2.05,0],buff=0,color=GOLD,stroke_width=8),
-                  Arrow([0,-3.1,0],[0,-2.05,0],buff=0,color=GOLD,stroke_width=8))
-
-
-def tags(y=-1.25):
-    texts = ("1 partner outside", "2 receptor", "3 adaptors", "4 cable")
-    positions = ((2.2, y), (-.7, y), (-2.9, y), (-5.2, y))
-    return VGroup(*[chip(t, TEXT, size=28, pad=0.13, fill_opacity=0.08).move_to([x, yy, 0])
-                    for t, (x, yy) in zip(texts, positions)])
-
-
-def integrin_world():
-    membrane_bar = RoundedRectangle(corner_radius=0.08, width=12.8, height=0.28,
-                                    stroke_color=GREY, stroke_width=3,
-                                    fill_color=GREY, fill_opacity=0.42).move_to([0,0,0])
-    haze = Rectangle(width=12.8, height=3.4, stroke_width=0, fill_color=ORANGE,
-                     fill_opacity=0.13).move_to([0,-1.85,0])
-    ropes = VGroup(*[rope(y, 0.14, phase=i*.8, width=4)
-                     for i,y in enumerate((-1.35,-2.05,-2.75,-3.35))])
-    alpha = RoundedRectangle(corner_radius=.22,width=.68,height=1.85,stroke_color=PURPLE,
-                             stroke_width=4,fill_color=PURPLE,fill_opacity=.30).move_to([-.38,0,0])
-    beta = alpha.copy().move_to([.38,0,0])
-    al = label("α", alpha, TEXT, 30); bl = label("β", beta, TEXT, 30)
-    strand = rope(-2.0, .22, -4.6, 4.6, .7, ORANGE, 5)
-    rgd = chip("RGD", ORANGE, size=28, pad=.14).move_to([0,-1.25,0])
-    return dict(membrane=membrane_bar,haze=haze,ropes=ropes,
-                integrin=VGroup(alpha,beta,al,bl),strand=strand,rgd=rgd)
-
-
-
-
-# =====================================================================================
-# CHAPTER 2 additions. New colour: CORAL = myosin II motor. Everything else as chapter 1.
-# =====================================================================================
-CORAL = "#FF6F61"
-RY = 0.2          # y of the talin row
-TX = 4.2          # x of the integrin / talin chain in the cell-interior view
-MARK = (3, 7, 10)  # the three representative blocks that hide a vinculin site
-
-
-def backing(m, pad=0.18, op=0.82):
-    return Rectangle(width=m.width + 2 * pad, height=m.height + 2 * pad, stroke_width=0,
-                     fill_color=BG, fill_opacity=op).move_to(m)
-
-
-def wander(m, x0, x1, y0, y1, vx, vy):
-    """Slow drifting inside a box, bouncing off its walls."""
-    m.v = np.array([vx, vy, 0.0])
-
-    def u(mm, dt):
-        mm.shift(mm.v * dt)
-        p = mm.get_center()
-        if p[0] < x0 or p[0] > x1:
-            mm.v[0] *= -1
-            mm.shift(RIGHT * (np.clip(p[0], x0, x1) - p[0]))
-        if p[1] < y0 or p[1] > y1:
-            mm.v[1] *= -1
-            mm.shift(UP * (np.clip(p[1], y0, y1) - p[1]))
-    m.add_updater(u)
-    return m
-
-
-def wobble(m, amp=0.1, sp=1.0, ph=0.0):
-    """Small relative back-and-forth motion (safe under scaling and shifting)."""
-    m._t = 0.0
-    m._o = np.zeros(3)
-
-    def u(mm, dt):
-        mm._t += dt
-        o = np.array([amp * np.sin(sp * mm._t + ph), amp * np.cos(0.8 * sp * mm._t + ph), 0.0])
-        mm.shift(o - mm._o)
-        mm._o = o
-    m.add_updater(u)
-    return m
-
-
-def motes(n, x0, x1, y0, y1, color=TEAL, seed=1, op=0.35):
-    rng = np.random.RandomState(seed)
-    g = VGroup()
-    for _ in range(n):
-        d = Dot([rng.uniform(x0, x1), rng.uniform(y0, y1), 0], radius=rng.uniform(0.03, 0.06), color=color)
-        d.set_opacity(op)
-        wander(d, x0, x1, y0, y1, rng.uniform(-0.3, 0.3), rng.uniform(-0.25, 0.25))
-        g.add(d)
-    return g
-
-
-def beads_on(line, n=8, speed=0.06, color=GREEN, r=0.085):
-    """Dots riding along a line (relative to it, so they follow any scaling). speed = fraction per second."""
-    g = VGroup(*[Dot(radius=r, color=color) for _ in range(n)])
-    g.u = [i / n for i in range(n)]
-    g.speed = ValueTracker(speed)
-
-    def u(m, dt):
-        a, b = line.get_start(), line.get_end()
-        for i, d in enumerate(m):
-            m.u[i] = (m.u[i] + m.speed.get_value() * dt) % 1
-            d.move_to(a + (b - a) * m.u[i])
-    g.add_updater(u)
-    u(g, 0)
-    return g
-
-
-def jig(m, y0, amp=0.05, sp=2.4, ph=0.0):
-    m._t = 0.0
-    m.jamp = amp
-
-    def u(mm, dt):
-        mm._t += dt
-        mm.set_y(y0 + mm.jamp * np.sin(sp * mm._t + ph))
-    m.add_updater(u)
-    return m
-
-
-def bob(m, amp=0.12, sp=1.5):
-    m._t = 0.0
-    m._o = 0.0
-    m.bamp = amp
-
-    def u(mm, dt):
-        mm._t += dt
-        o = mm.bamp * np.sin(sp * mm._t)
-        mm.shift(RIGHT * (o - mm._o))
-        mm._o = o
-    m.add_updater(u)
-    return m
-
-
-class IW:
-    """The cell-interior view used through the film: membrane across the middle, matrix below,
-    integrin chain at x = TX (purple, teal talin bar, orange fibronectin), two green actin cables."""
-    pass
-
-
-def int_world():
-    w = IW()
-    w.field = Rectangle(width=14.4, height=6.3, stroke_width=0, fill_color=GREY, fill_opacity=0.22).move_to([0, 0.95, 0]).set_z_index(-3)
-    w.haze = Rectangle(width=14.4, height=1.7, stroke_width=0, fill_color=ORANGE, fill_opacity=0.2).move_to([0, -3.15, 0]).set_z_index(-3)
-    w.mem = RoundedRectangle(corner_radius=0.08, width=14.2, height=0.28, stroke_color=GREY, stroke_width=3,
-                             fill_color=GREY, fill_opacity=0.45).move_to([0, -2.2, 0])
-    w.ropes = VGroup(rope(-2.75, 0.14, -7.1, 7.1, 0.3, ORANGE, 3), rope(-3.4, 0.14, -7.1, 7.1, 1.1, ORANGE, 3))
-    w.strand = rope(-3.3, 0.2, -7.1, 7.1, 0.7, ORANGE, 5)
-    w.link = Line([TX, -2.7, 0], [TX, -3.22, 0], color=ORANGE, stroke_width=5)
-    w.integ = VGroup(*[RoundedRectangle(corner_radius=0.1, width=0.34, height=1.0, stroke_color=PURPLE, stroke_width=4,
-                                        fill_color=PURPLE, fill_opacity=0.45).move_to([TX + dx, -2.2, 0]) for dx in (-0.2, 0.2)])
-    w.talin = RoundedRectangle(corner_radius=0.1, width=0.28, height=2.8, stroke_color=TEAL, stroke_width=3,
-                               fill_color=TEAL, fill_opacity=0.45).move_to([TX, -0.3, 0])
-    w.cab_up = Line([-2.2, 1.3, 0], [TX, 1.3, 0], color=GREEN, stroke_width=6)
-    w.cab_lo = Line([-6.4, 0.3, 0], [1.6, 0.3, 0], color=GREEN, stroke_width=6)
-    w.net = VGroup(Line([-6.4, 0.3, 0], [-7.0, 1.1, 0]), Line([-6.4, 0.3, 0], [-7.0, -0.5, 0]),
-                   Line([-5.5, 0.3, 0], [-6.2, -0.7, 0])).set_stroke(GREEN, 3, opacity=0.8)
-    w.arrows = VGroup(Triangle(color=GREEN, fill_opacity=1).scale(0.16).rotate(-PI / 2).move_to([2.3, 1.3, 0]),
-                      Triangle(color=GREEN, fill_opacity=1).scale(0.16).rotate(PI / 2).move_to([-3.4, 0.3, 0]))
-    w.beads_up = beads_on(w.cab_up, 9, -0.06)
-    w.beads_lo = beads_on(w.cab_lo, 11, 0.06)
-    w.parts = [w.field, w.haze, w.ropes, w.strand, w.link, w.mem, w.integ, w.talin, w.cab_up, w.cab_lo,
-               w.net, w.arrows, w.beads_up, w.beads_lo]
-    return w
-
-
-def make_myo():
-    bar = RoundedRectangle(corner_radius=0.11, width=2.2, height=0.22, stroke_color=CORAL, stroke_width=3,
-                           fill_color=CORAL, fill_opacity=0.55).move_to([-0.3, 0.8, 0])
-    h1, h2 = Dot([-1.4, 0.8, 0], radius=0.2, color=CORAL), Dot([0.8, 0.8, 0], radius=0.2, color=CORAL)
-    s1 = Line([-1.4, 0.8, 0], [-1.4, 0.3, 0], color=CORAL, stroke_width=5)
-    s2 = Line([0.8, 0.8, 0], [0.8, 1.3, 0], color=CORAL, stroke_width=5)
-    g = VGroup(s1, s2, bar, h1, h2)
-    g.heads = VGroup(h1, h2)
-    bob(g, 0.14, 1.6)
-    return g
-
-
-def add_vinc():
-    """Two activated vinculin blocks beside the stretched talin, each with a tie to the upper cable."""
-    b1 = RoundedRectangle(corner_radius=0.08, width=0.6, height=0.36, stroke_color=TEAL, stroke_width=3,
-                          fill_color=TEAL, fill_opacity=0.5).move_to([3.55, 0.5, 0])
-    b2 = b1.copy().move_to([3.55, -0.55, 0])
-    d1, d2 = Dot([TX - 0.14, 0.5, 0], radius=0.07, color=TEXT), Dot([TX - 0.14, -0.55, 0], radius=0.07, color=TEXT)
-    t1 = Line([3.55, 0.68, 0], [3.55, 1.3, 0], color=TEAL, stroke_width=5)
-    t2 = VMobject(color=TEAL, stroke_width=5).set_points_as_corners([[3.25, -0.55, 0], [2.95, -0.55, 0], [2.95, 1.3, 0]])
-    return dict(blocks=VGroup(b1, b2), dots=VGroup(d1, d2), ties=VGroup(t1, t2))
-
-
-def gold_blob(r=0.14):
-    return VGroup(Dot(radius=r * 2.4, color=GOLD).set_opacity(0.28), Dot(radius=r, color=GOLD))
-
-
-def path_of(pts):
-    return VMobject().set_points_as_corners([np.array([p[0], p[1], 0.0]) for p in pts])
-
-
-# ---------- the talin row ----------
-def rod_xs(stretch=False):
-    pitch = 0.792 if stretch else 0.72
-    return [-4.32 + pitch * i for i in range(13)]
-
-
-def make_rod(stretch=False, mark=True, jiggle=True, amp=0.04):
-    xs = rod_xs(stretch)
-    line = Line([-4.6, RY, 0], [xs[-1] + 0.3, RY, 0], color=TEAL, stroke_width=4)
-    blocks = []
-    for i, x in enumerate(xs):
-        b = RoundedRectangle(corner_radius=0.12, width=0.56, height=1.3, stroke_color=TEAL, stroke_width=3,
-                             fill_color=TEAL, fill_opacity=0.32).move_to([x, RY, 0])
-        if mark and i in MARK:
-            b.set_stroke(TEXT, 3, opacity=0.85)
-        if jiggle:
-            jig(b, RY, amp, 2.4, i * 0.7)
-        blocks.append(b)
-    return line, blocks
-
-
-def latch_icon(open_=True):
-    """A latch: a bar hinged at its left end that either lies over a white site (closed) or swings up (open).
-    The bar is redrawn from the dot's position every frame, so it travels with whatever carries the dot."""
-    dot = Dot(ORIGIN, radius=0.1, color=TEXT)
-    ang = ValueTracker(70 * DEGREES if open_ else 0.0)
-    bar = RoundedRectangle(corner_radius=0.06, width=0.7, height=0.2, stroke_color=TEXT, stroke_width=2,
-                           fill_color=GREY, fill_opacity=1)
-
-    def u(m):
-        c = dot.get_center()
-        op = dot.get_fill_opacity()
-        m.become(RoundedRectangle(corner_radius=0.06, width=0.7, height=0.2, stroke_color=TEXT, stroke_width=2,
-                                  fill_color=GREY, fill_opacity=op).move_to(c).rotate(ang.get_value(), about_point=c + LEFT * 0.35))
-        m.set_stroke(TEXT, 2, opacity=op)
-    bar.add_updater(u)
-    u(bar)
-    g = VGroup(dot, bar)
-    g.dot, g.bar, g.ang = dot, bar, ang
-    return g
-
-
-def ai_chip(text, size=26, open_=True):
-    c = chip(text, TEAL, size=size, pad=0.14)
-    la = latch_icon(open_).next_to(c, RIGHT, buff=0.55)
-    g = VGroup(c, la)
-    g.c, g.la = c, la
-    return g
-
-
-def latch_close(g):
-    return g.la.ang.animate.set_value(0.0)
-
-
-def latch_open(g):
-    return g.la.ang.animate.set_value(70 * DEGREES)
-
-
-# ---------- chapter 1's world, with the chains, for the zoom scenes ----------
-WP = np.array([-1.5, -1.4, 0.0])
-ZK = 2.0
-ZS = np.array([1.5, 0.6, 0.0])
-PC = np.array([0.0, -0.8, 0.0])
-
-
-def build_world(motors=False):
-    base = world(False, with_label=False)
-    W = VGroup(*base[:4])
-    ca = VGroup(*[Dot([-6 + i * 0.92, 2.72 + 0.28 * ((i * 7) % 3), 0], radius=0.075, color=YELLOW) for i in range(14)])
-    for i, d in enumerate(ca):
-        wobble(d, 0.1, 0.8 + 0.05 * i, i)
-    cx = (-4.5, -1.5, 1.5, 4.5)
-    blues, cas = VGroup(), VGroup()
-    for gx in (-3.0, 0.0, 3.0):
-        for y in (1.1, 0.2):
-            blues.add(Line([gx - 0.36, y, 0], [gx + 0.36, y, 0], color=BLUE, stroke_width=6))
-            cas.add(Dot([gx, y, 0], radius=0.07, color=YELLOW))
-    purples = VGroup(*[RoundedRectangle(corner_radius=0.06, width=0.4, height=0.5, stroke_color=PURPLE, stroke_width=3,
-                                        fill_color=PURPLE, fill_opacity=0.5).move_to([x, -1.45, 0]) for x in cx])
-    pinks = VGroup(*[Line([x - 0.95, -0.5, 0], [x + 0.95, -0.5, 0], color=PINK, stroke_width=5) for x in cx])
-    W.add(ca, blues, cas, purples, pinks)
-    if motors:
-        ms = VGroup(*[RoundedRectangle(corner_radius=0.08, width=0.7, height=0.2, stroke_color=CORAL, stroke_width=2,
-                                       fill_color=CORAL, fill_opacity=0.6).move_to([x, -0.1, 0]) for x in cx])
-        for i, m in enumerate(ms):
-            bob(m, 0.12, 1.4 + 0.1 * i)
-        W.add(ms)
-        W.motors = ms
-    W.A, W.B, W.C = (Dot([0, 0, 0], radius=0.001).set_opacity(0), Dot([1, 0, 0], radius=0.001).set_opacity(0),
-                     Dot([0, 1, 0], radius=0.001).set_opacity(0))
-    W.add(W.A, W.B, W.C)
-    pts = [(-4.5, -.5), (-3, .15), (-1.5, -.5), (-1.5, -1.5), (-1.5, -2.5), (1.5, -2.5), (1.5, -1.5), (1.5, -.5),
-           (3, .15), (4.5, -.5), (4.5, -1.5), (4.5, -2.5), (-4.5, -2.5), (-4.5, -1.5)]
-    P = [np.array(p, float) for p in pts] + [np.array(pts[0], float)]
-    seg = [np.linalg.norm(P[i + 1] - P[i]) for i in range(len(P) - 1)]
-    L = sum(seg)
-    pg = gold_blob(0.15)
-    pg.s = 0.0
-
-    def upd(m, dt):
-        m.s = (m.s + dt * L / 9.0) % L
-        s = m.s
-        for i, sl in enumerate(seg):
-            if s <= sl:
-                loc = P[i] + (P[i + 1] - P[i]) * (s / sl)
-                break
-            s -= sl
-        A, B, C = W.A.get_center(), W.B.get_center(), W.C.get_center()
-        m.move_to(A + loc[0] * (B - A) + loc[1] * (C - A))
-    pg.add_updater(upd)
-    upd(pg, 0)
-    W.add(pg)
-    W.pulse = pg
-    return W
-
-
-def zoom_in(W, k=1.0):
-    """Put the world in the zoomed state (k=1: first zoom, ends in the title; k=2: title end)."""
-    W.scale(ZK, about_point=WP).shift(ZS)
-    if k >= 2:
-        W.scale(1.4, about_point=PC)
-    return W
-
-
-# =====================================================================================
-# Scenes
-# =====================================================================================
+
 class S00Link(SpokenScene):
     def construct(self):
-        W = build_world()
-        self.play(FadeIn(W), run_time=1.0)
-        q = T("Can pull change a link?", size=40)
-        q.move_to([0, 3.45, 0])
-        qg = VGroup(backing(q), q)
+        world = tissue()
+        self.add(world)
+        self.at("pull running through", lead=.7)
+        self.play(tissue_load(3.65))
         self.at("Can that pull")
-        self.play(FadeIn(qg, shift=DOWN * 0.12), run_time=0.6)
+        question = question_card(HOOK, y=3.46, size=38, color=TEXT)
+        self.play(FadeIn(question), run_time=.60)
+        self.at("change a link")
+        self.play(load_trace((-2.25, .13), (-.98, -.61), (-.98, -2.03), time=1.85))
+        self.at("start where the pull")
+        focus = Circle(radius=.52, color=GOLD, stroke_width=4).move_to(point(-.98, -.79))
+        self.play(Create(focus), run_time=.72)
         self.at("inside the cell")
-        self.play(W.animate.scale(ZK, about_point=WP).shift(ZS), run_time=1.7, rate_func=smooth)
+        base, upper, lower, talin, _ = motor_diagram()
+        zoom_target = world.integrin[5].copy()
+        self.add(zoom_target)
+        self.play(FadeOut(world), FadeOut(question), FadeOut(focus),
+                  ReplacementTransform(zoom_target, talin), FadeIn(VGroup(base, upper, lower)),
+                  run_time=1.38)
         self.finish()
 
 
 class S01Title(TitleCard):
-    LESSON = "Adhesion and the extracellular matrix"
+    LESSON = LESSON_TITLE
     TITLE = "Links That Feel the Pull"
 
     def construct(self):
-        W = zoom_in(build_world(), 1)
-        q = T("Can pull change a link?", size=40).move_to([0, 3.45, 0])
-        qg = VGroup(backing(q), q)
-        title = T(self.TITLE, size=56, font=TITLE_FONT)
-        fit(title, max_w=11.5)
-        rule = Line(LEFT * 1.3, RIGHT * 1.3, color=GOLD, stroke_width=4)
-        g = VGroup(title, rule).arrange(DOWN, buff=0.3)
-        bk = backing(g, 0.4, 0.55)
-        self.add(W, qg)
-        self.play(W.animate.scale(1.4, about_point=PC), FadeOut(qg), FadeIn(VGroup(bk, g), shift=UP * 0.12), run_time=1.5)
-        self.play(FadeOut(VGroup(bk, g)), run_time=0.35)
-        self.finish()
+        base, upper, lower, talin, _ = motor_diagram()
+        closeup = VGroup(base, upper, lower, talin)
+        dim = Rectangle(width=12.8, height=2.65, stroke_width=0, fill_color=BG,
+                        fill_opacity=1).move_to(point(0, .14)).set_z_index(1)
+        lesson = label(self.LESSON, 0, .94, GREY, 28)
+        title = T(self.TITLE, size=58, font=TITLE_FONT).move_to(point(0, -.03))
+        rule = cable(GOLD, (-1.30, -.82), (1.30, -.82), width=4)
+        overlay = VGroup(lesson, title, rule).set_z_index(2)
+        trace = load_trace((.4, 1.87), (3.7, 1.87), (3.7, -2.75), time=1.78)
+        self.add(closeup, dim)
+        self.play(AnimationGroup(trace, Succession(FadeIn(overlay, run_time=.43),
+                  Wait(.93), FadeOut(overlay, run_time=.44)), lag_ratio=0))
+        self.remove(dim)
+        self.wait(.20)
 
 
 class S02Myosin(SpokenScene):
     def construct(self):
-        iw = int_world()
-        iw.beads_up.speed.set_value(0)
-        iw.beads_lo.speed.set_value(0)
-        cyto = motes(10, -6.5, 3.5, -1.8, 3.6, GREY, 3, 0.4)
-        self.play(FadeIn(VGroup(*iw.parts)), FadeIn(cyto), run_time=0.8)
+        base, upper, lower, talin, motor = motor_diagram()
+        self.add(base, upper, lower, talin)
         self.at("a motor protein")
-        myo = make_myo()
-        self.play(GrowFromCenter(myo), iw.beads_up.speed.animate.set_value(-0.07), iw.beads_lo.speed.animate.set_value(0.07), run_time=1.0)
-        self.at("myosin 2")
-        ml = label("myosin II", [-3.3, 0.8, 0], CORAL, 30)
-        mline = Line([-2.3, 0.8, 0], [-1.7, 0.8, 0], color=CORAL, stroke_width=3)
-        self.play(FadeIn(ml), Create(mline), run_time=0.6)
+        self.play(GrowFromCenter(motor[0]), LaggedStart(*[Create(m) for m in motor[1:]],
+                                                       lag_ratio=.11), run_time=1.70)
         self.at("grips the actin")
-        self.play(Indicate(myo.heads, color=CORAL, scale_factor=1.35), run_time=0.9)
+        name = label("myosin II", -.68, 2.67, CORAL, 38)
+        self.play(FadeIn(name), run_time=.58)
         self.at("slides them past")
-        self.play(iw.beads_up.speed.animate.set_value(-0.1), iw.beads_lo.speed.animate.set_value(0.1), run_time=1.0)
-        self.at("under load")
-        a1 = Arrow([1.3, 1.7, 0], [2.9, 1.7, 0], buff=0, color=GOLD, stroke_width=8)
-        a2 = Arrow([-0.2, -0.05, 0], [-1.9, -0.05, 0], buff=0, color=GOLD, stroke_width=8)
-        pull = label("cell-generated pull", [-3.4, 2.7, 0], GOLD, 30)
-        self.play(GrowArrow(a1), GrowArrow(a2), FadeIn(pull), run_time=0.8)
+        actin_label = label("antiparallel actin", -3.54, -1.02, GREEN, 31)
+        _, top_target, bottom_target, _, _ = motor_diagram(loaded=True)
+        top_arm = cable(CORAL, (-2.47, 1.02), (-2.94, 1.46), (-3.38, 1.73), width=8)
+        bottom_arm = cable(CORAL, (-.43, 1.02), (.04, .57), (.49, .31), width=8)
+        self.play(Transform(upper, top_target), Transform(lower, bottom_target),
+                  Transform(motor[1], top_arm), motor[3].animate.shift(LEFT * .42),
+                  Transform(motor[2], bottom_arm), motor[4].animate.shift(RIGHT * .42),
+                  FadeIn(actin_label), run_time=2.77)
+        self.at("its own chains")
+        arrows = VGroup(pull_arrow(-3.34, 1.16, -5.61, 1.16), pull_arrow(.76, .91, 3.02, .91))
+        self.play(LaggedStart(*[GrowArrow(a) for a in arrows], lag_ratio=.2), run_time=1.45)
         self.at("That pull reaches")
-        blob = gold_blob().move_to([1.0, 1.3, 0])
-        self.add(blob)
-        self.play(MoveAlongPath(blob, path_of([(1.0, 1.3), (TX, 1.3), (TX, -1.7), (TX, -2.7), (TX, -3.22)])),
-                  run_time=1.7, rate_func=linear)
-        self.at("down to the matrix")
-        self.play(FadeOut(blob), Transform(iw.strand, rope(-3.3, 0.0, -7.1, 7.1, 0.7, ORANGE, 5)), run_time=1.0)
+        trace = load_trace((-3.38, 1.87), (3.7, 1.87), (3.7, -2.76), (5.66, -2.76), time=2.42)
+        target_strand = basal_context(straight=True).strand
+        pull = label("cell-generated pull", -.62, -3.28, GOLD, 34)
+        self.play(trace, Transform(base.strand, target_strand), FadeIn(pull, shift=UP * .13),
+                  run_time=2.42)
         self.finish()
-
-
-def rod_scene_base(scene, stretch=False, vinc_chips=False):
-    line, blocks = make_rod(stretch)
-    scene.add(line, *blocks)
-    return line, blocks
-
-
-def left_chip():
-    c = RoundedRectangle(corner_radius=0.1, width=0.5, height=1.5, stroke_color=PURPLE, stroke_width=4,
-                         fill_color=PURPLE, fill_opacity=0.45).move_to([-5.55, RY, 0])
-    t = Line([-5.3, RY, 0], [-4.62, RY, 0], color=PURPLE, stroke_width=5)
-    return VGroup(c, t)
-
-
-def right_cable():
-    ln = Line([4.9, RY, 0], [6.7, RY, 0], color=GREEN, stroke_width=6)
-    return VGroup(ln, beads_on(ln, 4, 0.08))
 
 
 class S03Rod(SpokenScene):
     def construct(self):
-        iw = int_world()
-        myo = make_myo()
-        self.add(*iw.parts, myo)
-        others = VGroup(*[p for p in iw.parts if p is not iw.talin], myo)
-        bar = RoundedRectangle(corner_radius=0.14, width=9.2, height=1.3, stroke_color=TEAL, stroke_width=3,
-                               fill_color=TEAL, fill_opacity=0.32).move_to([0, RY, 0])
-        lc, rc = left_chip(), right_cable()
-        self.play(FadeOut(others), Transform(iw.talin, bar), FadeIn(lc), FadeIn(rc), run_time=2.2)
-        self.add(Rectangle(width=14.4, height=8.2, stroke_width=0, fill_color=GREY, fill_opacity=0.14).set_z_index(-3))
-        self.at("adapter")
-        lab = label("talin", [0, 2.7, 0], TEAL, 32)
-        self.play(FadeIn(lab), run_time=0.5)
-        self.at("long rod")
-        line, blocks = make_rod(False, mark=False)
-        bg = VGroup(*blocks)
-        self.play(ReplacementTransform(iw.talin, bg), FadeIn(line), run_time=1.6)
-        schem = label("schematic", [5.7, -3.5, 0], GREY, 24)
-        self.add(schem)
-        self.at("13 small bundles")
+        base, upper, _, talin, _ = motor_diagram(loaded=True)
+        old = VGroup(base, upper, talin)
+        self.add(old)
+        context = rod_context()
+        model, bundles, _ = rod()
+        self.at("Look closer")
+        self.play(old.animate.set_opacity(.36), talin.animate.set_stroke(TEAL, 7), run_time=.82)
+        self.remove(old)
+        self.play(FadeIn(context), GrowFromCenter(model), run_time=1.28)
+        self.at("TALIN")
+        name = label("talin rod", -.26, 3.19, TEAL, 38)
+        tag = scope_tag("schematic", size=28).shift(LEFT * .32)
+        self.play(FadeIn(name), FadeIn(tag), run_time=.80)
+        self.at("Its long rod", lead=.2)
         n = ValueTracker(0)
-        counter = always_redraw(lambda: M(f"{int(np.clip(np.ceil(n.get_value()), 1, 13))} / 13", size=44).move_to([0, -1.7, 0]))
-        fns = []
-        for i, b in enumerate(blocks):
-            fn = (lambda m, i=i: m.set_fill(TEAL, opacity=0.75 if int(np.ceil(n.get_value())) - 1 == i else 0.32))
-            b.add_updater(fn)
-            fns.append(fn)
-        self.add(counter)
-        lab2 = label("talin rod: 13 helix bundles", [0, 2.7, 0], TEAL, 32)
-        self.play(n.animate.set_value(13), Succession(Wait(1.5), FadeTransform(lab, lab2, run_time=0.6), Wait(1.0)),
-                  run_time=3.1, rate_func=linear)
-        for b, fn in zip(blocks, fns):
-            b.remove_updater(fn)
-            b.set_fill(TEAL, opacity=0.32)
-        self.remove(counter)
-        self.at("Each bundle is folded")
-        self.play(LaggedStart(*[Indicate(b, scale_factor=1.15, color=TEAL) for b in blocks], lag_ratio=0.12), run_time=2.2)
+        count = counter("{:.0f}", n, at=point(-.23, -1.05), size=38)
+        self.add(count, n)
+        highlights = [AnimationGroup(b.animate.set_fill(TEAL, opacity=.78), n.animate.set_value(i))
+                      for i, b in enumerate(bundles, start=1)]
+        self.play(Succession(*highlights), run_time=1.50)
+        self.at("alpha helices")
+        fuller = label("talin rod: 13 helix bundles", -.26, 3.19, TEAL, 36)
+        self.play(swap(name, fuller, run_time=.72), FadeOut(count), run_time=.72)
+        self.at("Each bundle is")
+        self.play(LaggedStart(*[b.animate.set_fill(TEAL, opacity=.44) for b in bundles],
+                              lag_ratio=.46), run_time=1.45)
         self.finish()
 
 
 class S04Hidden(SpokenScene):
     def construct(self):
-        line, blocks = make_rod(False, mark=False)
-        lc, rc = left_chip(), right_cable()
-        lab = label("talin rod: 13 helix bundles", [0, 2.7, 0], TEAL, 32)
-        schem = label("schematic", [5.7, -3.5, 0], GREY, 24)
-        fld = Rectangle(width=14.4, height=8.2, stroke_width=0, fill_color=GREY, fill_opacity=0.14).set_z_index(-3)
-        self.add(fld)
-        myo = VGroup(RoundedRectangle(corner_radius=0.08, width=0.6, height=0.22, stroke_color=CORAL, stroke_width=2,
-                                      fill_color=CORAL, fill_opacity=0.6).move_to([5.8, 0.62, 0]))
-        bob(myo, 0.35, 0.8)
-        self.add(line, *blocks, lc, rc, lab, schem, myo)
-        mk = [blocks[i] for i in MARK]
-        dots = VGroup(*[Dot([blocks[i].get_x(), RY, 0], radius=0.1, color=TEXT) for i in MARK])
-        self.at("hide binding sites")
-        ex = label("examples, not a count", [-4.4, -3.5, 0], GREY, 24)
-        site = label("hidden vinculin site", [1.224, -1.3, 0], TEXT, 28)
-        arr = Arrow([1.224, -0.95, 0], [1.224, -0.5, 0], buff=0, color=TEXT, stroke_width=3, max_tip_length_to_length_ratio=0.3)
-        self.play(*[b.animate.set_fill(TEAL, opacity=0.06) for b in mk], FadeIn(dots), FadeIn(ex), run_time=1.2)
-        self.play(FadeIn(site), GrowArrow(arr), run_time=0.6)
-        self.at("Vinculin")
-        v1 = chip("vinculin", TEAL, size=26, pad=0.14).move_to([-2.5, 1.7, 0])
-        v2 = chip("vinculin", TEAL, size=26, pad=0.14).move_to([2.5, 1.7, 0])
-        wander(v1, -4.4, -0.9, 1.25, 2.0, 0.35, -0.3)
-        wander(v2, 0.9, 4.4, 1.25, 2.0, -0.3, -0.35)
-        self.play(FadeIn(v1), FadeIn(v2), run_time=0.7)
-        self.at("While a bundle stays folded")
-        self.play(*[b.animate.set_fill(TEAL, opacity=0.32).set_stroke(TEXT, 3, opacity=0.85) for b in mk],
-                  FadeOut(dots), FadeOut(site), FadeOut(arr), run_time=1.2)
-        self.at("tucked away")
-        self.play(*[Indicate(b, color=TEXT, scale_factor=1.12) for b in mk], run_time=1.4)
+        context = rod_context()
+        model, bundles, sites = rod()
+        title = label("talin rod: 13 helix bundles", -.26, 3.19, TEAL, 36)
+        tag = scope_tag("schematic", size=28).shift(LEFT * .32)
+        self.add(context, model, title, tag)
+        self.at("Some of these")
+        self.play(LaggedStart(*[bundles[i].animate.set_fill(TEAL, opacity=.17) for i in EXAMPLES],
+                              lag_ratio=.55), LaggedStart(*[FadeIn(site) for site in sites],
+                              lag_ratio=.55), run_time=1.58)
+        self.at("binding sites for")
+        hidden = label("hidden vinculin site", -.26, 3.19, TEXT, 36)
+        examples = scope_tag("examples, not a count", size=28).shift(LEFT * .32)
+        self.play(swap(title, hidden), swap(tag, examples), run_time=.83)
+        self.at("second adapter you")
+        heads = VGroup(block(-3.65, 1.48, 1.35, .68, opacity=.82),
+                       block(4.60, 1.48, 1.35, .68, opacity=.82))
+        v_label = label("vinculin", 0, 1.48, TEAL, 30)
+        self.play(FadeIn(heads), FadeIn(v_label), run_time=.73)
+        self.at("you met in")
+        self.play(heads[0].animate.shift(RIGHT * .80), heads[1].animate.shift(LEFT * 2.32),
+                  run_time=1.7)
+        self.at("a bundle stays folded")
+        self.play(FadeOut(sites), *[bundles[i].animate.set_fill(TEAL, opacity=.44)
+                                   for i in EXAMPLES], run_time=.82)
+        self.play(heads.animate.shift(DOWN * .08), run_time=.59)
+        self.at("tucked away inside")
+        self.play(heads[0].animate.shift(UP * .08 + LEFT * .60),
+                  heads[1].animate.shift(UP * .08 + RIGHT * 1.10), run_time=1.23)
         self.finish()
-
-
-def clamp():
-    return RoundedRectangle(corner_radius=0.08, width=0.5, height=1.6, stroke_color=GREY, stroke_width=4,
-                            fill_color=GREY, fill_opacity=0.6).move_to([-5.4, RY, 0])
-
-
-def test_pieces(positions):
-    ps = VGroup(*[RoundedRectangle(corner_radius=0.08, width=0.9, height=0.5, stroke_color=TEAL, stroke_width=3,
-                                   fill_color=TEAL, fill_opacity=0.5).move_to([x, y, 0]) for x, y in positions])
-    return ps
 
 
 class S05Predict(SpokenScene):
     def construct(self):
-        line, blocks = make_rod(False)
-        lc, rc = left_chip(), right_cable()
-        lab = label("talin rod: 13 helix bundles", [0, 2.5, 0], TEAL, 32)
-        schem = label("schematic", [5.7, -3.5, 0], GREY, 24)
-        self.add(line, *blocks, lc, rc, lab, schem)
-        cl = clamp()
-        lab2 = label("purified talin rod piece", [0, 2.5, 0], TEAL, 32)
-        dust = motes(12, -6.5, 6.5, -3.4, 3.0, TEAL, 5, 0.3)
-        self.play(FadeOut(rc), Transform(lc, cl), FadeTransform(lab, lab2), FadeIn(dust), run_time=1.6)
+        context = rod_context()
+        model, _, _ = rod()
+        labels = experiment_labels()
+        self.add(context, model)
+        self.at("take a purified")
+        grip = clamp(-5.13)
+        self.play(FadeOut(context), FadeIn(grip), run_time=1.50)
+        self.play(FadeIn(labels[0]), run_time=.61)
         self.at("stretch it")
-        arrow = Arrow([4.8, RY, 0], [5.8, RY, 0], buff=0, color=GOLD, stroke_width=9)
-        xs2 = rod_xs(True)
-        line2 = Line([-4.6, RY, 0], [xs2[-1] + 0.3, RY, 0], color=TEAL, stroke_width=4)
-        self.play(GrowArrow(arrow), Transform(line, line2), *[b.animate.set_x(x) for b, x in zip(blocks, xs2)],
-                  arrow.animate.shift(RIGHT * 0.9), run_time=2.0)
-        for b in blocks:
-            b.jamp = 0.01
-        self.at("test piece")
-        tp = test_pieces([(-1.0, -2.2), (1.0, -2.2)])
-        for t in tp:
-            wobble(t, 0.08, 1.0)
-        tl = label("vinculin head (test piece)", [0, -3.0, 0], TEAL, 28)
-        self.play(FadeIn(tp), FadeIn(tl), run_time=0.8)
-        self.at("What happens")
-        q = T("Stretch talin: hidden sites?", size=40).move_to([0, 3.45, 0])
-        self.play(FadeIn(q, shift=DOWN * 0.1), run_time=0.6)
-        self.at("hidden sites")
-        self.play(*[Indicate(blocks[i], color=TEXT, scale_factor=1.15) for i in MARK], run_time=1.4)
+        target, _, _ = rod("stretched")
+        arrow = pull_arrow(4.75, .2, 5.92, .2)
+        self.play(GrowArrow(arrow), run_time=.38)
+        self.play(Transform(model, target),
+                  Transform(arrow, pull_arrow(5.25, .2, 6.43, .2)), run_time=1.55)
+        self.at("test piece from")
+        self.play(LaggedStart(*[FadeIn(h, shift=UP * .26) for h in vinculin_heads()],
+                              lag_ratio=.37), run_time=1.24)
+        self.play(FadeIn(labels[1]), run_time=.72)
+        self.at("What happens to")
+        self.play(FadeIn(predict_card(), shift=UP * .12), run_time=.65)
+        self.at("Make a guess")
+        self.play(GrowFromEdge(predict_emphasis(), LEFT), Create(predict_underline()),
+                  run_time=1.89, rate_func=linear)
         self.finish()
 
 
 class S06Pause(NarratedScene):
     def construct(self):
-        xs = rod_xs(True)
-        line = Line([-4.6, RY, 0], [xs[-1] + 0.3, RY, 0], color=TEAL, stroke_width=4)
-        blocks = []
-        for i, x in enumerate(xs):
-            b = RoundedRectangle(corner_radius=0.12, width=0.56, height=1.3, stroke_color=TEAL, stroke_width=3,
-                                 fill_color=TEAL, fill_opacity=0.32).move_to([x, RY, 0])
-            if i in MARK:
-                b.set_stroke(TEXT, 3, opacity=0.85)
-            jig(b, RY, 0.01, 2.4, i * 0.7)
-            blocks.append(b)
-        cl = clamp()
-        arrow = Arrow([5.7, RY, 0], [6.7, RY, 0], buff=0, color=GOLD, stroke_width=9)
-        lab = label("purified talin rod piece", [0, 2.5, 0], TEAL, 32)
-        schem = label("schematic", [5.7, -3.5, 0], GREY, 24)
-        tp = test_pieces([(-1.0, -2.2), (1.0, -2.2)])
-        for t in tp:
-            wobble(t, 0.08, 1.0)
-        tl = label("vinculin head (test piece)", [0, -3.0, 0], TEAL, 28)
-        q = T("Stretch talin: hidden sites?", size=40).move_to([0, 3.45, 0])
-        dust = motes(12, -6.5, 6.5, -3.4, 3.0, TEAL, 5, 0.3)
-        self.add(line, *blocks, cl, arrow, lab, schem, tp, tl, q, dust)
-        for _ in range(4):
-            self.play(arrow.animate.shift(RIGHT * 0.12), *[Indicate(blocks[i], color=TEXT, scale_factor=1.1) for i in MARK],
-                      rate_func=there_and_back, run_time=1.1)
-        self.finish()
-
-
-def dashed_of(b, w=0.34, h=2.1):
-    r = RoundedRectangle(corner_radius=0.08, width=w, height=h).move_to([b.get_x(), RY, 0])
-    return DashedVMobject(r, num_dashes=24, dashed_ratio=0.55).set_stroke(TEAL, 3)
+        self.add(stretched_experiment())
+        self.wait(self.narration_s)
 
 
 class S07Reveal(SpokenScene):
     def construct(self):
-        xs = rod_xs(True)
-        line = Line([-4.6, RY, 0], [xs[-1] + 0.3, RY, 0], color=TEAL, stroke_width=4)
-        blocks = []
-        for i, x in enumerate(xs):
-            b = RoundedRectangle(corner_radius=0.12, width=0.56, height=1.3, stroke_color=TEAL, stroke_width=3,
-                                 fill_color=TEAL, fill_opacity=0.32).move_to([x, RY, 0])
-            if i in MARK:
-                b.set_stroke(TEXT, 3, opacity=0.85)
-            jig(b, RY, 0.01, 2.4, i * 0.7)
-            blocks.append(b)
-        cl = clamp()
-        arrow = Arrow([5.7, RY, 0], [6.7, RY, 0], buff=0, color=GOLD, stroke_width=9)
-        lab = label("purified talin rod piece", [0, 2.5, 0], TEAL, 32)
-        schem = label("schematic", [5.7, -3.5, 0], GREY, 24)
-        tp = test_pieces([(-1.0, -2.2), (1.0, -2.2)])
-        for t in tp:
-            wobble(t, 0.08, 1.0)
-        tl = label("vinculin head (test piece)", [0, -3.0, 0], TEAL, 28)
-        q = T("Stretch talin: hidden sites?", size=40).move_to([0, 3.45, 0])
-        dust = motes(12, -6.5, 6.5, -3.4, 3.0, TEAL, 5, 0.3)
-        self.add(line, *blocks, cl, arrow, lab, schem, tp, tl, q, dust)
-        mk = [blocks[i] for i in MARK]
-        self.at("unfold")
-        dashed = [dashed_of(b) for b in mk]
-        for b in mk:
-            b.jamp = 0
-        self.play(FadeOut(q),
-                  *[b.animate.stretch_to_fit_height(2.1).stretch_to_fit_width(0.34).set_fill(TEAL, opacity=0.08).set_stroke(opacity=0)
-                    for b in mk], *[FadeIn(d) for d in dashed], run_time=1.2)
-        unf = label("unfolded", [mk[1].get_x(), 1.8, 0], TEAL, 28)
-        self.play(FadeIn(unf), run_time=0.4)
+        model, grip, arrow, heads, labels, question, underline, emphasis = stretched_experiment()
+        self.add(model, grip, arrow, heads, labels, question, underline, emphasis)
+        opened, bundles, sites = rod("unfolded")
+        outlines = VGroup(*[DashedVMobject(bundles[i].copy().set_stroke(TEAL, 3), num_dashes=11)
+                            for i in EXAMPLES])
+        self.at("The bundles unfold")
+        self.play(Transform(model, opened, run_time=1.55),
+                  FadeOut(VGroup(question, underline, emphasis), run_time=.44, rate_func=linear))
         self.at("hidden sites open")
-        dots = VGroup(*[Dot([b.get_x(), RY, 0], radius=0.1, color=TEXT) for b in mk])
-        self.play(FadeIn(dots), run_time=0.4)
-        self.play(*[d.animate.move_to([b.get_x(), RY - 1.05, 0]) for d, b in zip(dots, mk)], run_time=1.0)
-        self.at("test pieces bind")
-        self.play(tp[0].animate.move_to([mk[0].get_x(), -1.4, 0]), tp[1].animate.move_to([mk[1].get_x(), -1.4, 0]),
-                  tl.animate.move_to([(mk[0].get_x() + mk[1].get_x()) / 2, -2.15, 0]), run_time=1.4)
-        self.play(*[Flash(d, color=TEXT, flash_radius=0.4, line_length=0.15) for d in dots[:2]], run_time=0.6)
+        state = label("unfolded", -.24, 3.12, TEAL, 34)
+        self.play(FadeIn(outlines), FadeIn(state),
+                  LaggedStart(*[FadeIn(site, shift=DOWN * .29) for site in sites], lag_ratio=.48),
+                  run_time=1.42)
+        self.at("vinculin test pieces")
+        sites_for_heads = (sites[0], sites[-1])
+        self.play(LaggedStart(*[head.animate.move_to(site.get_center() + DOWN * .46)
+                                for head, site in zip(heads, sites_for_heads)], lag_ratio=.21),
+                  run_time=1.65)
+        self.at("bind to them")
+        self.play(*[Flash(s, color=TEXT, flash_radius=.31, line_length=.12) for s in sites_for_heads],
+                  run_time=.72)
         self.at("Back in a cell")
-        iw = int_world()
-        iw.strand.become(rope(-3.3, 0.0, -7.1, 7.1, 0.7, ORANGE, 5))
-        myo = make_myo()
-        cyto = motes(8, -6.5, 3.5, -1.8, 3.6, GREY, 3, 0.4)
-        oldstuff = VGroup(line, *blocks, cl, arrow, lab, schem, tp, tl, dust, unf, dots, *dashed)
-        self.play(FadeOut(oldstuff), FadeIn(VGroup(*iw.parts)), FadeIn(myo), FadeIn(cyto), run_time=1.2)
+        old = VGroup(model, grip, arrow, heads, sites, outlines)
+        body, extra, tie = reinforced_base()
+        self.play(FadeOut(labels), FadeOut(state), run_time=.24)
+        switch(self, old, body, .65)
         self.at("activated vinculin")
-        v = add_vinc()
-        vl = label("activated vinculin", [1.15, -0.55, 0], TEAL, 28)
-        self.play(FadeIn(v["blocks"]), FadeIn(v["dots"]), FadeIn(vl), run_time=0.9)
-        self.at("another tie")
-        self.play(Create(v["ties"]), run_time=1.0)
-        self.at("to actin")
-        b1, b2, b3 = gold_blob(), gold_blob(), gold_blob()
-        paths = [[(1.0, 1.3), (TX, 1.3), (TX, -1.7)],
-                 [(1.5, 1.3), (3.55, 1.3), (3.55, 0.5), (TX - 0.1, 0.5), (TX, -0.3), (TX, -1.7)],
-                 [(1.9, 1.3), (2.95, 1.3), (2.95, -0.55), (TX - 0.1, -0.55), (TX, -1.0), (TX, -1.7)]]
-        self.add(b1, b2, b3)
-        self.play(*[MoveAlongPath(b, path_of(p)) for b, p in zip((b1, b2, b3), paths)], run_time=1.8, rate_func=linear)
-        self.play(FadeOut(VGroup(b1, b2, b3)), run_time=0.3)
-        self.at("pulling can recruit")
-        rr = label("pull can recruit reinforcements", [0, 3.3, 0], TEXT, 34)
-        self.play(FadeIn(VGroup(backing(rr), rr)), run_time=0.7)
+        v_label = label("activated vinculin", -.37, .70, TEAL, 33)
+        self.play(FadeIn(extra), run_time=.61)
+        self.play(FadeIn(v_label), run_time=.55)
+        self.at("add another tie")
+        self.play(Create(tie), run_time=1.88)
+        self.at("So pulling can")
+        result = label("pull can recruit reinforcements", -.20, 2.77, TEXT, 36)
+        traces = AnimationGroup(
+            load_trace((-.9, 1.87), (3.7, 1.87), (3.7, -2.76), time=2.15),
+            load_trace((-.9, 1.87), (2.25, 1.87), (2.25, .04), (3.7, -.34), time=2.0),
+        )
+        self.play(traces, FadeIn(result), run_time=2.16)
         self.finish()
+
+
+def tweezers_sample(pull, opening_a, opening_b):
+    """One rod, with two representative changes in length."""
+    x = -3.33
+    bottom = -2.21
+    widths = (.34, .34 + .38 * opening_a, .34, .34 + .45 * opening_b, .34)
+    magnet = block(x, 2.05, 2.4, .36, GREY, .75)
+    anchor = block(x, bottom - .06, 2.92, .26, GREY, .61)
+    bundle_base = bottom + .22
+    samples = VGroup()
+    for i, span in enumerate(widths):
+        fraction = opening_a if i == 1 else opening_b if i == 3 else 0
+        samples.add(block(x, bundle_base + span / 2, .72 - .39 * fraction,
+                          span, opacity=.63 - .34 * fraction))
+        bundle_base += span + .09
+    bead_y = bundle_base + .27 + .35 * pull
+    bead = Circle(radius=.33, stroke_color=GREY, stroke_width=3,
+                  fill_color=GREY, fill_opacity=.80).move_to(point(x, bead_y))
+    link = cable(TEAL, (x, bottom + .076), (x, bead_y - .29), width=4)
+    return VGroup(anchor, magnet, link, samples, bead)
+
+
+def force_meter(force):
+    x0, x1, y = .95, 5.76, .23
+    to_x = lambda f: x0 + (x1 - x0) * f / 30
+    track = block((x0 + x1) / 2, y, x1 - x0, .64, GREY, .21)
+    band = Rectangle(width=to_x(25) - to_x(5), height=.54, stroke_width=0,
+                     fill_color=GOLD, fill_opacity=.31).move_to(point(to_x(15), y))
+
+    def level():
+        width = max(.012, (x1 - x0 - .10) * force.get_value() / 30)
+        return Rectangle(width=width, height=.23, stroke_width=0, fill_color=GOLD,
+                         fill_opacity=1).move_to(point(x0 + .05 + width / 2, y - .08))
+
+    ticks = VGroup()
+    for f in (0, 5, 25, 30):
+        x = to_x(f)
+        ticks.add(cable(GREY, (x, -.27), (x, -.43), width=3), label(str(f), x, -.82, TEXT, 28))
+    title = label("unfolding events (about)", 3.35, .98, GOLD, 29)
+    return VGroup(track, band, always_redraw(level), ticks), title
 
 
 class S08Numbers(SpokenScene):
     def construct(self):
-        F = ValueTracker(0)
-        UPS, DOWNS, REP = [8, 13, 19, 24], [5, 8, 12, 16], [2, 5, 8, 11]
-        state = [0, 0, 0, 0]
-
-        def tether():
-            f = F.get_value()
-            for k in range(4):
-                if f > UPS[k]:
-                    state[k] = 1
-                elif f < DOWNS[k]:
-                    state[k] = 0
-            y = -2.65
-            g = VGroup()
-            for i in range(13):
-                op = i in REP and state[REP.index(i)]
-                h = 0.5 if op else 0.2
-                b = RoundedRectangle(corner_radius=0.05, width=0.6, height=h, stroke_color=TEAL, stroke_width=3,
-                                     fill_color=TEAL, fill_opacity=0.08 if op else 0.4).move_to([-3.5, y + h / 2, 0])
-                g.add(b)
-                y += h + 0.02
-            bead = Circle(radius=0.42, stroke_color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.55).move_to([-3.5, y + 0.45, 0])
-            fld = DashedLine([-3.5, y + 0.9, 0], [-3.5, 2.75, 0], color=GOLD, stroke_width=4)
-            return VGroup(g, bead, fld)
-
-        stack = always_redraw(tether)
-        surface = Rectangle(width=3.4, height=0.2, stroke_color=GREY, stroke_width=2, fill_color=GREY, fill_opacity=0.5).move_to([-3.5, -2.8, 0])
-        magnet = VGroup(RoundedRectangle(corner_radius=0.08, width=1.5, height=0.5, stroke_color=GREY, stroke_width=3,
-                                         fill_color=GREY, fill_opacity=0.55),
-                        Rectangle(width=0.3, height=0.3, stroke_width=0, fill_color=GREY, fill_opacity=0.7).shift(LEFT * 0.55 + DOWN * 0.3),
-                        Rectangle(width=0.3, height=0.3, stroke_width=0, fill_color=GREY, fill_opacity=0.7).shift(RIGHT * 0.55 + DOWN * 0.3)
-                        ).move_to([-3.5, 3.0, 0])
-        X0, K = 1.0, 5.2 / 30
-        box = Rectangle(width=5.2, height=0.8, stroke_color=GREY, stroke_width=3).move_to([X0 + 2.6, 0.2, 0])
-        band = Rectangle(width=20 * K, height=1.3, stroke_width=0, fill_color=GOLD, fill_opacity=0.14).move_to([X0 + 15 * K, 0.2, 0])
-        gfill = always_redraw(lambda: Rectangle(width=max(0.01, F.get_value() * K), height=0.8, stroke_width=0,
-                                                fill_color=GOLD, fill_opacity=0.85).move_to([X0 + max(0.01, F.get_value() * K) / 2, 0.2, 0]))
-        ticks = VGroup(*[M(str(v), size=24, color=TEXT).move_to([X0 + v * K, -0.62, 0]) for v in (0, 10, 20, 30)])
-        fl = label("force (pN)", [3.6, -1.3, 0], GOLD, 30)
-        schem = label("schematic, not data", [4.6, -3.5, 0], GREY, 24)
-        cyto = motes(8, 0.5, 6.6, -3.4, 3.6, GOLD, 7, 0.18)
-        self.add(stack)
-        tw = label("magnetic tweezers: one molecule", [-3.4, -3.5, 0], TEXT, 28)
-        self.play(FadeIn(tw), FadeIn(surface), FadeIn(magnet), FadeIn(VGroup(box, band, ticks, fl, schem)), FadeIn(cyto), run_time=1.0)
-        self.add(gfill)
+        panels = TwoPanel("Magnetic tweezers", "Force (pN)", colors=(GREY, GOLD),
+                          top=3.02, bottom=-2.72, size=32)
+        force, a, b = ValueTracker(0), ValueTracker(0), ValueTracker(0)
+        sample = always_redraw(lambda: tweezers_sample(force.get_value() / 30,
+                                                       a.get_value(), b.get_value()))
+        self.add(panels.left_frame, panels.left_head, sample, force, a, b)
         self.at("pulled a bead")
-        self.play(F.animate.set_value(3), run_time=1.0)
+        self.play(force.animate.set_value(4), run_time=1.70)
+        molecule = label("single mouse talin rod", -3.32, -3.27, TEAL, 29)
         self.at("single mouse")
-        self.play(Indicate(surface, color=TEAL, scale_factor=1.04), run_time=0.8)
+        self.play(FadeIn(molecule), run_time=.60)
+        meter, band_label = force_meter(force)
+        self.play(FadeIn(panels.right_frame), FadeIn(panels.right_head), FadeIn(meter),
+                  FadeIn(scope_tag("schematic, not data", size=28).shift(LEFT * .32)),
+                  run_time=1.15)
         self.at("Bundles unfolded")
-        self.play(F.animate.set_value(28), run_time=5.0, rate_func=linear)
-        bl = label("unfolding events (about)", [X0 + 15 * K, 1.3, 0], GOLD, 28)
-        self.add(bl)
+        self.play(FadeIn(band_label), force.animate.set_value(12), a.animate.set_value(.92),
+                  run_time=1.08)
+        self.at("25 piconewtons", lead=1.1)
+        self.play(force.animate.set_value(24), b.animate.set_value(.90), run_time=1.20)
+        self.at("trillionths of a")
+        units = label("1 pN = a trillionth of a newton", 3.30, -1.56, TEXT, 28)
+        self.play(FadeIn(units), run_time=.7)
         self.at("They refolded")
-        self.play(F.animate.set_value(3), run_time=2.8, rate_func=linear)
-        self.at("A model")
-        self.play(F.animate.set_value(15), run_time=1.2, rate_func=linear)
-        mb = label("model: force buffer", [3.6, 2.5, 0], TEXT, 32)
-        self.play(FadeIn(mb), F.animate.set_value(9), run_time=1.2, rate_func=linear)
-        self.play(F.animate.set_value(13), run_time=1.0, rate_func=linear)
+        self.play(force.animate.set_value(4),
+                  LaggedStart(b.animate.set_value(0), a.animate.set_value(0), lag_ratio=.4),
+                  run_time=2.38)
+        self.at("model using those rates")
+        buffer = label("model suggests force buffering", 3.27, -1.56, TEXT, 28)
+        self.play(swap(units, buffer, run_time=.85),
+                  force.animate.set_value(16), a.animate.set_value(.72), run_time=1.70)
+        self.at("can buffer force")
+        self.play(force.animate.set_value(8), a.animate.set_value(.28), run_time=1.35)
         self.finish()
+
+
+def adherens(opened=False):
+    """Chapter 1's adherens landmarks, with an enlarged alpha-catenin block."""
+    y = .45
+    from_chapter = CHAPTER_ONE["chain_parts"](y=y)
+    fields = from_chapter["cell_fields"]
+    for field in fields:
+        field.set_fill(GREY, opacity=.25)
+    geometry = VGroup(fields, from_chapter["membranes"], from_chapter["arms"],
+                      from_chapter["calcium"], from_chapter["tails"])
+    base_adaptors = VGroup(block(-2.29, y, 1.40, .70), block(2.29, y, 1.40, .70),
+                           block(-4.18, y, 1.59, .93, opacity=.55))
+    alpha = block(4.18, y, 2.05 if opened else 1.59, .60 if opened else 1.26,
+                  opacity=.24 if opened else .59)
+    site = Dot(point(4.23, .045 if opened else .43), radius=.105, color=TEXT)
+    links = VGroup(cable(TEAL, (3.00, y), (3.15 if opened else 3.385, y)),
+                   cable(TEAL, (-3.00, y), (-3.385, y)))
+    actin = VGroup(beaded_cable(point(-6.42, y), point(-4.975, y), GREEN, 11),
+                   beaded_cable(point(5.20 if opened else 4.975, y), point(6.42, y), GREEN, 11))
+    return VGroup(geometry, base_adaptors), links, actin, alpha, site
+
+
+def adherens_labels():
+    return VGroup(label("cadherin", 0, 1.32, BLUE, 30),
+                  label("β-catenin", 2.2, 1.34, TEAL, 30),
+                  label("α-catenin", 4.22, 1.44, TEAL, 30),
+                  label("actin", 5.83, 1.38, GREEN, 29))
 
 
 class S09Catenin(SpokenScene):
     def construct(self):
-        iw = int_world()
-        iw.strand.become(rope(-3.3, 0.0, -7.1, 7.1, 0.7, ORANGE, 5))
-        v = add_vinc()
-        myo = make_myo()
-        ivg = VGroup(*iw.parts, myo, v["blocks"], v["ties"], v["dots"])
-        d = chain_parts(y=0.35)
-        chain = chain_group(d)
-        for dd in d["calcium"]:
-            for c in dd:
-                wobble(c, 0.06, 1.2)
-        cyto = motes(10, -6.5, 6.5, -2.4, 2.6, TEAL, 11, 0.3)
-        chain.shift(UP * 8)
-        self.add(ivg, chain, cyto)
-        self.play(ivg.animate.shift(DOWN * 8), chain.animate.shift(DOWN * 8), run_time=1.8, rate_func=smooth)
-        self.remove(ivg)
-        self.at("Alpha")
-        ra = d["adaptors"][3]
-        self.play(Indicate(ra, color=TEAL, scale_factor=1.1), run_time=0.8)
+        anatomy, links, actin, alpha, site = adherens()
+        self.add(anatomy, links)
+        self.at("chain has a", lead=.9)
+        self.play(FadeIn(alpha), GrowFromCenter(actin), run_time=1.04)
+        self.play(LaggedStart(*[FadeIn(l) for l in adherens_labels()], lag_ratio=.34),
+                  run_time=1.59)
+        self.at("Alpha catenin")
+        self.play(alpha.animate.set_stroke(TEAL, 5).set_fill(TEAL, opacity=.91), run_time=.82)
         self.at("hidden vinculin site")
-        dot = Dot([ra.get_x() + 0.62, 0.07, 0], radius=0.09, color=TEXT)
-        hs = label("hidden vinculin site", [4.45, 1.15, 0], TEXT, 26)
-        self.play(ra[0].animate.set_fill(TEAL, opacity=0.05), FadeIn(dot), FadeIn(hs), run_time=1.0)
+        hidden = label("hidden vinculin site", 3.70, -1.66, TEXT, 31)
+        self.play(alpha.animate.set_fill(TEAL, opacity=.17), FadeIn(site), FadeIn(hidden), run_time=1.02)
         self.at("tension opens it")
-        arrows = force_arrows()
-        vc = chip("activated vinculin", TEAL, size=26, pad=0.14).move_to([4.45, -1.6, 0])
-        self.play(GrowArrow(arrows[0]), GrowArrow(arrows[1]), dot.animate.move_to([ra.get_x() + 0.62, -0.24, 0]),
-                  ra[0].animate.set_stroke(TEXT, 3, opacity=0.7), FadeIn(vc), run_time=0.8)
-        self.play(vc.animate.move_to([4.45, -0.62, 0]), run_time=0.8)
-        tie = Line([ra.get_x() + 0.62, -0.24, 0], [ra.get_x() + 0.62, 0.07, 0], color=TEAL, stroke_width=5)
-        self.play(Flash(dot, color=TEXT, flash_radius=0.4, line_length=0.15), Create(tie), run_time=0.6)
-        self.at("So both chains")
-        lbls = VGroup(hs)
-        self.play(FadeOut(lbls), FadeOut(arrows), run_time=0.4)
-        for a in d["adaptors"]:
-            a[1].set_opacity(0)
-        vc[1].set_opacity(0)
-        chain_stuff = VGroup(chain, dot, vc, tie)
-        iw2 = int_world()
-        iw2.strand.become(rope(-3.3, 0.0, -7.1, 7.1, 0.7, ORANGE, 5))
-        v2 = add_vinc()
-        myo2 = make_myo()
-        low = VGroup(*iw2.parts, myo2, v2["blocks"], v2["ties"], v2["dots"])
-        low.scale(0.42).move_to([0, -2.2, 0])
-        self.play(chain_stuff.animate.scale(0.46).move_to([0, 2.1, 0]), FadeIn(low), run_time=1.6)
-        g1 = SurroundingRectangle(chain_stuff, color=GOLD, buff=0.08, stroke_width=4)
-        g2 = SurroundingRectangle(low, color=GOLD, buff=0.04, stroke_width=4)
-        both = label("both chains can reinforce", [0, 0.0, 0], TEXT, 28)
-        self.play(Create(g1), Create(g2), FadeIn(both), run_time=0.9)
+        _, new_links, new_actin, new_alpha, new_site = adherens(opened=True)
+        load = VGroup(pull_arrow(-4.52, 2.06, -6.55, 2.06), pull_arrow(4.52, 2.06, 6.55, 2.06))
+        self.play(*[GrowArrow(a) for a in load], Transform(alpha, new_alpha), Transform(links, new_links),
+                  Transform(actin, new_actin), Transform(site, new_site), FadeOut(hidden), run_time=.71)
+        adaptor = block(4.23, -.46, .94, .59, opacity=.73)
+        tie = cable(TEAL, (4.71, -.48), (5.52, -.48), (5.88, .45), width=7)
+        active = label("activated vinculin", 4.11, -1.43, TEAL, 30)
+        self.play(FadeIn(adaptor, shift=UP * .24), Create(tie), FadeIn(active), run_time=.60)
+        self.at("reinforce")
+        self.clear()
+        world = tissue()
+        base_ties, side_ties = tissue_ties()
+        result = label("both chains can reinforce", -.28, 3.40, TEXT, 36)
+        self.add(world, side_ties)
+        self.play(LaggedStart(*[Create(t) for t in base_ties], lag_ratio=.28),
+                  FadeIn(result), run_time=1.25)
+        self.play(tissue_load(1.13))
         self.finish()
+
+
+def latch(x, y, *, unlocked=False, scale=1):
+    """An abstract latch. The cover closes over a single binding-site mark."""
+    body = block(x, y, 2.23 * scale, 1.22 * scale, opacity=.42)
+    dot = Dot(point(x + .33 * scale, y), radius=.135 * scale, color=TEXT)
+    cover = block(x + .11 * scale, y, 1.12 * scale, .31 * scale, TEAL, 1)
+    pivot = point(x - .43 * scale, y)
+    if unlocked:
+        cover.rotate(.94, about_point=pivot)
+    return VGroup(body, dot, cover), cover, pivot
 
 
 class S10Autoinhibition(SpokenScene):
     def construct(self):
-        iw = int_world()
-        iw.strand.become(rope(-3.3, 0.0, -7.1, 7.1, 0.7, ORANGE, 5))
-        bgw = VGroup(*iw.parts)
-        bgw.set_opacity(0.3)
-        cyto = motes(10, -6.5, 6.5, -1.8, 3.0, TEAL, 13, 0.3)
-        q = T("Is force the only key?", size=42).move_to([0, 3.45, 0])
-        self.play(FadeIn(bgw), FadeIn(cyto), FadeIn(q, shift=DOWN * 0.1), run_time=0.9)
-        self.at("and vinculin")
-        t1 = ai_chip("talin", 36, True).move_to([-4.2, -0.9, 0])
-        t2 = ai_chip("vinculin", 36, True).move_to([0.2, -0.9, 0])
-        for g, (a, b) in ((t1, (-4.8, -3.6)), (t2, (-0.8, 1.2))):
-            wander(g, a, b, -1.3, -0.5, 0.3, 0.12)
-        self.play(FadeIn(t1), FadeIn(t2), run_time=0.9)
-        self.at("fold shut")
-        self.play(latch_close(t1), latch_close(t2), run_time=1.0)
-        self.at("hiding their binding sites")
-        self.play(Indicate(t1.la.bar, color=TEXT), Indicate(t2.la.bar, color=TEXT), run_time=1.2)
-        self.at("self closing")
-        al = label("autoinhibition: sites masked", [-1.5, 2.45, 0], TEXT, 34)
-        sc = label("schematic", [-5.7, -3.5, 0], GREY, 24)
-        self.play(FadeIn(VGroup(backing(al), al)), FadeIn(sc), run_time=0.8)
+        base = basal_context(straight=True)
+        self.add(base)
+        question = question_card("Is force the only key?", y=3.50, size=38, color=TEXT)
+        self.at("the only key", lead=.54)
+        self.play(FadeIn(question), run_time=.62)
+        self.at("and vinculin", lead=.42)
+        talin, talin_lid, p = latch(-2.75, .43, unlocked=True, scale=1.38)
+        vinculin, vinc_lid, q = latch(2.55, .43, unlocked=True, scale=1.38)
+        names = VGroup(label("talin", -2.75, 2.25, TEAL, 37),
+                       label("vinculin", 2.55, 2.25, TEAL, 37))
+        self.play(FadeIn(talin), FadeIn(vinculin), FadeIn(names), run_time=.73)
+        self.at("fold shut on")
+        self.play(LaggedStart(Rotate(talin_lid, -.94, about_point=p),
+                              Rotate(vinc_lid, -.94, about_point=q), lag_ratio=.4), run_time=1.61)
+        self.at("hiding their binding")
+        self.play(talin[0].animate.set_stroke(TEAL, 5), vinculin[0].animate.set_stroke(TEAL, 5),
+                  run_time=1.05)
+        self.at("is called autoinhibition", lead=.45)
+        word = label("Autoinhibition masks binding sites", -1.10, -.89, TEXT, 33)
+        tag = scope_tag("schematic", size=28).shift(LEFT * .32)
+        self.play(FadeIn(word), FadeIn(tag), run_time=.75)
         self.finish()
 
 
-def mito(cx, cy=-0.75):
-    o = Ellipse(width=5.2, height=2.3, stroke_color=GREY, stroke_width=4, fill_color=GREY, fill_opacity=0.2).move_to([cx, cy, 0])
-    xs = np.linspace(cx - 1.8, cx + 1.8, 60)
-    inner = VMobject(color=GREY, stroke_width=3).set_points_smoothly([[x, cy + 0.5 * np.sin(3.2 * (x - cx)), 0] for x in xs])
-    return VGroup(o, inner)
+def mitochondrion(x):
+    body = Ellipse(width=4.63, height=1.48, stroke_color=GREY, stroke_width=3,
+                   fill_color=GREY, fill_opacity=.37).move_to(point(x, -1.57))
+    folds = VMobject(stroke_color=GREY, stroke_width=3)
+    folds.set_points_smoothly([point(x + t, -1.98 + .13 * np.sin(t * 6.6))
+                               for t in np.linspace(-1.44, 1.44, 40)])
+    return VGroup(body, folds)
+
+
+def mitochondrial_pair(x, wild_type):
+    chip_x = x - 1.16
+    v, _, _ = latch(chip_x, -.58, scale=.59)
+    t, lid, pivot = latch(chip_x, .91, scale=.59)
+    name_prefix = "Wild-type " if wild_type else ""
+    vinculin_name = T(name_prefix + "vinculin", size=28, color=TEAL).next_to(v, RIGHT, buff=.24)
+    names = VGroup(label(name_prefix + "talin", chip_x, 1.77, TEAL, 28), vinculin_name)
+    return t, v, lid, pivot, names
+
+
+def fibroblast(many=False):
+    """Fibroblast with the same orange substrate and grey cell styling."""
+    body = Ellipse(width=12.38, height=4.78, stroke_color=GREY, stroke_width=3,
+                   fill_color=GREY, fill_opacity=.28).move_to(point(0, .46))
+    nucleus = Ellipse(width=2.85, height=1.16, stroke_color=GREY, stroke_width=2,
+                      fill_color=GREY, fill_opacity=.25).move_to(point(0, 1.40))
+    landscape = Rectangle(width=12.8, height=1.58, stroke_width=0,
+                          fill_color=ORANGE, fill_opacity=.16).move_to(point(0, -2.83))
+    matrix = VGroup(landscape, *[rope(y, .17, -6.38, 6.38, phase=i * .75, width=5)
+                                  for i, y in enumerate((-2.15, -2.76, -3.40))])
+    cell = VGroup(matrix, body, nucleus)
+    if many:
+        anchors = VGroup(*[block(x, -1.87 + .039 * x * x, .18, .49, PURPLE, .61)
+                           for x in np.linspace(-4.9, 4.9, 29)])
+        return cell, anchors
+    motors = VGroup(*[block(x, .33, .97, .36, CORAL, .76) for x in (-3.4, 0, 3.4)])
+    adhesions = VGroup()
+    for x, bend in ((-4.15, .38), (-2.67, -.44), (-.56, .41),
+                    (1.41, .23), (2.58, -.47), (4.39, .35)):
+        top = .60 - 2.39 * np.sqrt(1 - (x / 6.19) ** 2)
+        substrate = -2.15 + .17 * np.sin(1.55 * (x + bend - .21))
+        middle = (top + substrate) / 2
+        adhesions.add(VGroup(
+            cable(TEAL, (x, top), (x + bend, middle), (x + bend - .21, substrate), width=9),
+            block(x + bend * .52, (top + middle) / 2, .40, .28, opacity=.69),
+        ))
+    return cell, motors, adhesions
 
 
 class S11Mitochondria(SpokenScene):
     def construct(self):
-        cyto = motes(14, -6.6, 6.6, -3.4, 3.0, GREY, 17, 0.3)
-        title = label("mitochondrial test: no force", [0, 3.45, 0], TEXT, 34)
-        mL, mR = mito(-3.4), mito(3.4)
-        self.play(FadeIn(title), FadeIn(mL), FadeIn(mR), FadeIn(cyto), run_time=1.2)
+        header = label("Mitochondrial test: no force", -.35, 3.43, TEXT, 35)
+        panels = TwoPanel("Normal forms", "Autoinhibition released", colors=(GREY, TEAL),
+                          top=2.82, bottom=-2.88, size=31)
+        left, right = -3.3, 3.3
+        l_mito, r_mito = mitochondrion(left), mitochondrion(right)
+        self.add(panels.left_frame, l_mito)
+        self.at("Researchers tested")
+        self.play(FadeIn(panels.right_frame), GrowFromCenter(r_mito), run_time=1.55)
+        self.at("mouse fibroblasts")
+        self.play(FadeIn(header), run_time=.75)
         self.at("Normal auto inhibited")
-        nf = label("normal forms", [-3.4, -2.6, 0], TEXT, 30)
-        vL = ai_chip("wild-type vinculin", 26, False).move_to([-3.7, 1.0, 0])
-        tL = ai_chip("wild-type talin", 26, False).move_to([-3.7, 2.45, 0])
-        wobble(tL, 0.06, 1.0)
-        self.play(FadeIn(nf), FadeIn(vL), FadeIn(tL), run_time=1.0)
+        l_t, l_v, _, _, l_names = mitochondrial_pair(left, wild_type=True)
+        self.play(FadeIn(panels.left_head), FadeIn(l_v), FadeIn(l_t), run_time=1.01)
+        self.play(FadeIn(l_names), run_time=.69)
         self.at("did not bind")
-        self.play(tL.animate.shift(DOWN * 0.55), run_time=0.6)
-        self.play(tL.animate.shift(UP * 0.55), run_time=0.6, rate_func=rush_from)
+        self.play(l_t.animate.shift(DOWN * .23),
+                  run_time=.65)
+        unbound_label = label("no binding", left, -2.58, TEXT, 29)
+        self.play(l_t.animate.shift(UP * .23),
+                  FadeIn(unbound_label), run_time=.85)
+        self.at("at mitochondria")
+        mito_names = VGroup(*[label("mitochondrion", x, -1.47, GREY, 28) for x in (left, right)])
+        self.play(l_mito[0].animate.set_stroke(GREY, 5), FadeIn(mito_names), run_time=1.00)
         self.at("Releasing either")
-        ar = label("autoinhibition released", [3.4, -2.6, 0], TEXT, 30)
-        vR = ai_chip("wild-type vinculin", 26, False).move_to([3.1, 1.0, 0])
-        tR = ai_chip("wild-type talin", 26, False).move_to([3.1, 2.45, 0])
-        self.play(FadeIn(ar), FadeIn(vR), FadeIn(tR), run_time=1.0)
-        self.at("protein's autoinhibition")
-        self.play(latch_open(vR), run_time=0.7)
+        r_t, r_v, lid, pivot, r_names = mitochondrial_pair(right, wild_type=False)
+        self.play(FadeIn(panels.right_head), FadeIn(r_t), FadeIn(r_v), FadeIn(r_names),
+                  run_time=1.04)
+        self.at("auto inhibition", lead=.42)
+        self.play(Rotate(lid, .94, about_point=pivot), run_time=.73)
         self.at("enabled binding")
-        self.play(latch_open(tR), run_time=0.6)
-        self.play(tR.animate.move_to([3.1, 2.05, 0]), run_time=0.9)
-        self.play(Flash(Dot([3.1 - 0.1, 1.6, 0]), color=TEXT, flash_radius=0.5, line_length=0.18), run_time=0.5)
+        self.play(r_t.animate.shift(DOWN * .77),
+                  run_time=1.02)
+        self.at("without force")
+        bound_label = label("binding without force", right, -2.58, TEXT, 29)
+        self.play(Flash(r_v.get_top() + RIGHT * .29, color=TEXT, flash_radius=.28,
+                        line_length=.10), FadeIn(bound_label), run_time=.74)
         self.at("Those active forms")
-        old = VGroup(title, mL, mR, nf, vL, tL, ar, vR, tR, cyto)
-        # the fibroblast on fibronectin
-        haze = Rectangle(width=14.4, height=1.9, stroke_width=0, fill_color=ORANGE, fill_opacity=0.14).move_to([0, -3.05, 0])
-        ropes = VGroup(*[rope(y, 0.2, -7.1, 7.1, i * 0.8, ORANGE, 4) for i, y in enumerate((-2.3, -2.9, -3.5))])
-        cellb = Ellipse(width=10.5, height=3.2, stroke_color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.16).move_to([0, 0.6, 0])
-        nuc = Ellipse(width=2.6, height=1.1, stroke_color=GREY, stroke_width=2, fill_color=GREY, fill_opacity=0.3).move_to([0, 1.5, 0])
-        motors = VGroup(*[RoundedRectangle(corner_radius=0.08, width=0.8, height=0.24, stroke_color=CORAL, stroke_width=2,
-                                           fill_color=CORAL, fill_opacity=0.65).move_to([x, 0.3, 0]) for x in (-4, -2, 0, 2, 4)])
-        for i, m in enumerate(motors):
-            bob(m, 0.18, 1.5 + 0.15 * i)
-        fib = VGroup(haze, ropes, cellb, nuc, motors)
-        self.play(FadeOut(old), FadeIn(fib), run_time=1.4)
-        self.at("disorganized adhesions")
-        streaks = VGroup(*[VMobject(color=TEAL, stroke_width=7).set_points_as_corners(
-            [[x, -1.0, 0], [x + 0.35, -1.4, 0], [x - 0.1, -1.85, 0], [x + 0.25, -2.3, 0]]) for x in (-4.4, -2.2, 0.3, 2.5, 4.6)])
-        ac = chip("activated talin-vinculin", TEAL, size=26, pad=0.14).move_to([0, -0.5, 0])
-        self.play(Create(streaks), FadeIn(ac), run_time=1.6)
-        self.at("myosin 2 was blocked")
-        ml = label("myosin II blocked", [0, 2.75, 0], CORAL, 32)
-        for m in motors:
-            m.bamp = 0
-        self.play(*[m.animate.set_fill(GREY, opacity=0.5).set_stroke(GREY) for m in motors], FadeIn(ml), run_time=0.9)
-        self.at("was blocked")
-        ap = label("adhesions persist, not fully mature", [0, 3.45, 0], TEXT, 32)
-        self.play(FadeIn(ap), run_time=0.7)
+        self.clear()
+        cell, motors, adhesions = fibroblast()
+        self.play(FadeIn(cell), FadeIn(motors), run_time=1.07)
+        self.at("supported disorganized")
+        self.play(LaggedStart(*[Create(streak) for streak in adhesions], lag_ratio=.31),
+                  run_time=1.78)
+        self.at("when myosin 2")
+        blocked = label("myosin II blocked", 0, -.46, TEXT, 34)
+        persists = label("adhesions persist, not fully mature", -.22, 3.33, TEXT, 34)
+        self.play(*[m.animate.set_fill(GREY, opacity=.47).set_stroke(GREY, 3) for m in motors],
+                  FadeIn(blocked), run_time=.78)
+        self.play(FadeIn(persists), run_time=.77)
         self.finish()
+
+
+def bypass_pair(x, y, scale):
+    talin, cover, pivot = latch(x - 1.47 * scale, y, scale=scale)
+    vinculin, _, _ = latch(x + 1.47 * scale, y, scale=scale)
+    return talin, vinculin, cover, pivot
 
 
 class S12Hedge(SpokenScene):
     def construct(self):
-        iw = int_world()
-        iw.strand.become(rope(-3.3, 0.0, -7.1, 7.1, 0.7, ORANGE, 5))
-        myo = make_myo()
-        bgw = VGroup(*iw.parts, myo)
-        bgw.set_opacity(0.3)
-        pl = RoundedRectangle(corner_radius=0.15, width=6.5, height=3.2, stroke_color=GREY, stroke_width=3,
-                              fill_color=BG, fill_opacity=0.7).move_to([-3.45, 2.15, 0])
-        pr = RoundedRectangle(corner_radius=0.15, width=6.5, height=3.2, stroke_color=GREY, stroke_width=3,
-                              fill_color=BG, fill_opacity=0.7).move_to([3.45, 2.15, 0])
-        # left panel: pull stretches a talin bundle row and exposes a site
-        lx = [-5.0 + 0.7 * i for i in range(5)]
-        lblocks = VGroup(*[RoundedRectangle(corner_radius=0.1, width=0.5, height=0.7, stroke_color=TEAL, stroke_width=3,
-                                            fill_color=TEAL, fill_opacity=0.32).move_to([x, 2.0, 0]) for x in lx])
-        lline = Line([-5.3, 2.0, 0], [-1.9, 2.0, 0], color=TEAL, stroke_width=4)
-        for i, b in enumerate(lblocks):
-            jig(b, 2.0, 0.03, 2.4, i)
-        self.play(FadeIn(bgw), FadeIn(pl), FadeIn(lline), FadeIn(lblocks), run_time=0.6)
-        self.at("So force can")
-        pa = Arrow([-1.85, 2.0, 0], [-0.95, 2.0, 0], buff=0, color=GOLD, stroke_width=8)
-        pt = label("pull", [-1.1, 2.7, 0], GOLD, 30)
-        self.play(GrowArrow(pa), FadeIn(pt), run_time=0.6)
-        self.at("expose")
-        nx = [-5.0 + 0.86 * i for i in range(5)]
-        lline2 = Line([-5.3, 2.0, 0], [-1.3, 2.0, 0], color=TEAL, stroke_width=4)
-        b2 = lblocks[2]
-        self.play(Transform(lline, lline2), *[b.animate.set_x(x) for b, x in zip(lblocks, nx)], pa.animate.shift(RIGHT * 0.6),
-                  b2.animate.stretch_to_fit_height(1.3).stretch_to_fit_width(0.34).set_fill(TEAL, opacity=0.08), run_time=0.8)
-        sdot = Dot([b2.get_x(), 1.35, 0], radius=0.1, color=TEXT)
-        self.play(FadeIn(sdot), Flash(sdot, color=TEXT, flash_radius=0.4, line_length=0.15), run_time=0.6)
+        base = basal_context(straight=True)
+        context = VGroup(base.floor, base.strand, base.integrin).shift(DOWN * .68)
+        self.add(context)
+        panels = TwoPanel("Force can expose a site", "Engineered fibroblast test",
+                          colors=(GOLD, TEAL), top=3.30, bottom=-1.07, size=31)
+        self.at("force can expose")
+        bundle = block(-3.64, .76, 1.89, 1.53, opacity=.55)
+        pull = pull_arrow(-2.50, .76, -1.04, .76)
+        word_pull = label("pull", -1.62, .13, GOLD, 29)
+        self.add(panels.left_frame, panels.left_head, bundle)
+        self.play(GrowArrow(pull), FadeIn(word_pull), run_time=.58)
+        exposed = Dot(point(-3.43, .25), radius=.13, color=TEXT)
+        self.play(Transform(bundle, block(-3.70, .76, 2.40, .72, opacity=.27)),
+                  FadeIn(exposed, shift=DOWN * .31), run_time=1.32)
         self.at("while engineered")
-        self.play(FadeIn(pr), run_time=0.6)
-        ept = label("engineered fibroblast test", [3.45, 3.3, 0], TEXT, 28)
-        tc = ai_chip("talin", 26, False).move_to([1.9, 2.1, 0])
-        vc = ai_chip("vinculin", 26, False).move_to([5.1, 1.15, 0])
-        wobble(vc, 0.06, 1.0)
-        wobble(tc, 0.06, 1.0, 1.0)
-        self.play(FadeIn(ept), FadeIn(tc), FadeIn(vc), run_time=0.8)
-        self.at("auto inhibition")
-        al = label("autoinhibition", [2.2, 1.2, 0], TEAL, 26)
-        self.play(FadeIn(al), run_time=0.5)
-        self.at("can bypass")
-        self.play(latch_open(tc), run_time=0.7)
-        self.play(vc.animate.move_to([4.7, 2.1, 0]), run_time=1.0)
-        self.play(Flash(Dot([vc.c.get_left()[0], 2.1, 0]), color=TEXT, flash_radius=0.5, line_length=0.18), run_time=0.5)
-        self.at("not known")
-        tl = label("normal tissue signals: unknown", [-0.4, -0.2, 0], TEXT, 32)
-        qm = T("?", size=64, color=TEXT).move_to([4.2, -0.2, 0])
-        qm.add_updater(lambda m, dt: m.set_opacity(0.6 + 0.4 * np.sin(4 * self.renderer.time)))
-        self.play(FadeIn(VGroup(backing(tl, 0.15, 0.85), tl)), FadeIn(qm), run_time=0.8)
+        talin, vinculin, lid, pivot = bypass_pair(3.30, .75, .86)
+        site_names = VGroup(label("talin", 2.03, 1.94, TEAL, 28),
+                            label("vinculin", 4.57, 1.94, TEAL, 28))
+        self.play(FadeIn(panels.right_frame), FadeIn(panels.right_head),
+                  FadeIn(talin), FadeIn(vinculin), run_time=.73)
+        self.play(FadeIn(site_names), run_time=.52)
+        self.at("auto inhibition can")
+        explanation = label("autoinhibition released", 3.3, -.42, TEXT, 28)
+        self.play(Rotate(lid, .94, about_point=pivot), FadeIn(explanation), run_time=.74)
+        self.at("bypass force")
+        self.play(vinculin.animate.shift(LEFT * .60), site_names[1].animate.shift(LEFT * .60),
+                  run_time=1.46)
+        self.at("Whether a cell's")
+        mark = label("?", -5.68, -1.72, TEXT, 45)
+        self.play(FadeIn(mark, shift=UP * .20), run_time=.77)
+        self.at("at the same steps")
+        unknown = caption("Normal tissue signals: unknown", size=34, y=-1.72).shift(LEFT * .15)
+        self.play(FadeIn(unknown, shift=UP * .14), run_time=1.49)
         self.finish()
 
 
 class S13Scale(SpokenScene):
     def construct(self):
-        line, blocks = make_rod(False, mark=False)
-        bg = VGroup(line, *blocks)
-        lab = label("one molecule: a few pN", [0, 1.9, 0], TEXT, 34)
-        cyto = motes(10, -6.5, 6.5, -3.4, 3.4, TEAL, 21, 0.28)
-        self.play(FadeIn(bg), FadeIn(lab), FadeIn(cyto), run_time=0.9)
-        # the whole cell on its matrix
-        haze = Rectangle(width=14.4, height=2.9, stroke_width=0, fill_color=ORANGE, fill_opacity=0.14).move_to([0, -2.55, 0])
-        ropes = VGroup(*[rope(y, 0.2, -7.1, 7.1, i * 0.8, ORANGE, 4) for i, y in enumerate((-1.9, -2.5, -3.1, -3.7))])
-        cellb = Ellipse(width=12.4, height=3.8, stroke_color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.16).move_to([0, 0.9, 0])
-        xs = np.linspace(-5.6, 5.6, 29)
-        chains = VGroup(*[RoundedRectangle(corner_radius=0.06, width=0.28, height=0.6, stroke_color=PURPLE, stroke_width=3,
-                                           fill_color=PURPLE, fill_opacity=0.5).move_to([x, -1.2, 0]) for x in xs])
-        for i, c in enumerate(chains):
-            c._ph = i * 0.5
-            c.add_updater(lambda m, dt, self=self: m.set_stroke(PURPLE, 3, opacity=0.55 + 0.45 * np.sin(2.5 * self.renderer.time - m._ph) ** 2))
-        cell_all = VGroup(haze, ropes, cellb, chains)
-        self.at("not the pull")
-        for b in blocks:
-            b.clear_updaters()
-        marker = RoundedRectangle(corner_radius=0.06, width=0.28, height=0.6, stroke_color=TEAL, stroke_width=4,
-                                  fill_color=TEAL, fill_opacity=0.6).move_to([0, -1.2, 0])
-        self.play(Transform(bg, marker), FadeOut(lab), FadeIn(cell_all), run_time=1.4)
-        self.at("whole cell")
-        wl = label("whole cell: many chains", [0, 3.6, 0], TEXT, 34)
-        self.play(FadeIn(wl), run_time=0.6)
-        # pan to the adherens chain
-        d = chain_parts(y=0.35)
-        chain = chain_group(d)
-        chain.shift(UP * 8)
-        self.add(chain)
-        self.at("One more link")
-        old = VGroup(cell_all, bg, wl)
-        self.play(old.animate.shift(DOWN * 8), chain.animate.shift(DOWN * 8), run_time=1.5, rate_func=smooth)
-        self.remove(old)
+        model, _, _ = rod()
+        scene_a = VGroup(model, clamp(-5.13), pull_arrow(4.75, .20, 6.42, .20))
+        self.add(scene_a)
+        molecule = label("one molecule: a few pN", -.23, 2.60, TEXT, 35)
+        self.at("a few pico newtons")
+        self.play(FadeIn(molecule), run_time=.77)
+        self.at("on one molecule")
+        callout = SurroundingRectangle(model, buff=.16, stroke_color=TEAL, stroke_width=3,
+                                       corner_radius=.17)
+        self.play(Create(callout), run_time=1.23)
+        self.at("not the pull", lead=.29)
+        cell, anchors = fibroblast(many=True)
+        representative = anchors[len(anchors) // 2]
+        anchors.remove(representative)
+        self.play(FadeOut(molecule), FadeOut(callout), run_time=.24)
+        self.play(FadeIn(cell), ReplacementTransform(scene_a, representative), run_time=.68)
+        cell_title = label("whole cell: many chains", 0, 3.36, TEXT, 36)
+        self.play(LaggedStart(*[GrowFromCenter(a) for a in anchors], lag_ratio=.14, run_time=.75),
+                  FadeIn(cell_title, run_time=.38))
+        self.at("One more link", lead=0)
+        anatomy, links, actin, alpha, _ = adherens()
+        chart = VGroup(anatomy, links, actin, alpha)
+        switch(self, VGroup(cell, anchors, representative, cell_title), chart, .70)
         self.at("where the catenins")
-        ring = Circle(radius=0.38, stroke_color=TEXT, stroke_width=4).move_to([5.85, 0.35, 0])
-        self.play(Create(ring), run_time=0.7)
+        names = adherens_labels()
+        self.play(FadeIn(names), run_time=.63)
         self.at("behaves oddly")
-        qm = T("?", size=64, color=TEXT).move_to([5.85, 1.3, 0])
-        qm.add_updater(lambda m, dt: m.set_opacity(0.55 + 0.45 * np.sin(5 * self.renderer.time)))
-        self.play(FadeIn(qm), run_time=0.4)
-        self.play(Indicate(ring, color=TEXT, scale_factor=1.25), run_time=1.0)
-        self.at("text picks")
-        cl = label("catenin to actin: next", [3.6, -1.2, 0], TEXT, 32)
-        self.play(FadeIn(VGroup(backing(cl, 0.12, 0.7), cl)), run_time=0.6)
+        joint = Circle(radius=.66, color=TEXT, stroke_width=4, fill_color=GREEN,
+                       fill_opacity=.30).move_to(point(5.04, .45)).set_z_index(-1)
+        mark = label("?", 5.04, -.86, TEXT, 51)
+        pull = pull_arrow(4.60, 2.03, 6.55, 2.03)
+        self.play(GrowArrow(pull), GrowFromCenter(joint), FadeIn(mark, shift=DOWN * .17),
+                  run_time=1.70)
+        self.at("text picks that")
+        coming = caption("Catenin to actin: next", size=36, y=-3.10)
+        self.play(FadeIn(coming), run_time=.83)
         self.finish()
 
 
 class S14Return(SpokenScene):
     def construct(self):
-        W = build_world(motors=True)
-        zoom_in(W, 2)
-        self.add(W)
-        q = T("Can pull change a link?", size=40).move_to([0, 3.45, 0])
-        self.play(W.animate.scale(1 / 1.4, about_point=PC).shift(-ZS).scale(1 / ZK, about_point=WP),
-                  run_time=3.8, rate_func=smooth)
+        world = tissue()
+        question = question_card(HOOK, y=3.55, size=35, color=TEXT)
+        self.add(world)
+        self.at("a chain is more")
+        self.play(tissue_load(2.60))
         self.at("Some links do not")
-        qg = VGroup(backing(q, 0.15, 0.85), q)
-        self.play(FadeIn(qg), run_time=0.6)
+        self.play(FadeIn(question), run_time=.8)
+        self.at("they respond to pull")
+        self.play(tissue_load(1.9))
         self.at("Pulling can open")
-        ties = VGroup()
-        for x in (-4.5, -1.5, 1.5, 4.5):
-            ties.add(Line([x + 0.3, -1.2, 0], [x + 0.3, -0.62, 0], color=TEAL, stroke_width=6))
-        for gx in (-3.0, 0.0, 3.0):
-            ties.add(Line([gx - 0.55, 0.85, 0], [gx - 0.55, 0.25, 0], color=TEAL, stroke_width=6))
-        self.play(LaggedStart(*[Create(t) for t in ties], lag_ratio=0.18), run_time=2.6)
+        base, sides = tissue_ties()
+        self.play(tissue_load(2.35),
+                  LaggedStart(*[Create(t) for t in VGroup(*base, *sides)], lag_ratio=.34),
+                  run_time=2.50)
         self.at("Engineered release")
-        panel = RoundedRectangle(corner_radius=0.15, width=7.4, height=1.5, stroke_color=GREY, stroke_width=3,
-                                 fill_color=BG, fill_opacity=0.96).move_to([0, -2.9, 0])
-        pl = label("engineered test: no force", [0, -2.35, 0], TEXT, 24)
-        tc = ai_chip("talin", 28, False).move_to([-2.2, -3.35, 0])
-        vc = ai_chip("vinculin", 28, False).move_to([2.2, -3.35, 0])
-        self.play(FadeIn(panel), FadeIn(pl), FadeIn(tc), FadeIn(vc), run_time=0.9)
-        self.at("release from")
-        self.play(latch_open(tc), run_time=0.7)
-        self.play(vc.animate.move_to([0.75, -3.35, 0]), run_time=1.0)
-        self.play(Flash(Dot([vc.c.get_left()[0], -3.35, 0]), color=TEXT, flash_radius=0.5, line_length=0.18), run_time=0.4)
-        self.at("bypass force")
-        ans = label("Sometimes; engineered release bypasses force.", [0, 2.85, 0], TEXT, 32)
-        self.play(FadeIn(VGroup(backing(ans, 0.15, 0.85), ans)), run_time=0.8)
+        inset = RoundedRectangle(corner_radius=.17, width=6.0, height=2.15,
+                                 stroke_color=GREY, stroke_width=3, fill_color=BG,
+                                 fill_opacity=1).move_to(point(3.55, -2.51)).set_z_index(3)
+        inset_title = label("Engineered test: no force", 3.55, -1.85, TEXT, 30).set_z_index(4)
+        talin, vinculin, lid, pivot = bypass_pair(3.55, -2.95, .84)
+        talin.set_z_index(4)
+        vinculin.set_z_index(4)
+        self.add(inset)
+        self.play(FadeIn(inset_title), FadeIn(talin), FadeIn(vinculin), FadeOut(world.calcium),
+                  run_time=.51)
+        self.at("release from auto")
+        self.play(Rotate(lid, .94, about_point=pivot), run_time=.71)
+        self.at("can bypass force")
+        answer = label("Sometimes; engineered release bypasses force.", -.32, 2.95, TEXT, 32)
+        self.play(vinculin.animate.shift(LEFT * .60), FadeIn(answer),
+                  run_time=1.32)
         self.finish()
 
 
 class S15End(EndCard):
-    LINE = "Adhesion links do not just hold; pull opens sites that reinforce them."
+    LINE = "Pull can expose hidden sites; releasing autoinhibition can bypass force."

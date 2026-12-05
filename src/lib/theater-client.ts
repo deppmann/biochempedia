@@ -200,7 +200,8 @@ export function theater(): void {
       time.replaceWith(b);
     }
     // Not when the click ends a text selection: someone copying a sentence is not asking to seek.
-    li.addEventListener('click', () => { if (window.getSelection()?.isCollapsed !== false) playFrom(num(li, 't')); });
+    // Nor when it opens the folded answer: that press is "show me", not "play it" (the film would say it aloud).
+    li.addEventListener('click', (e) => { if ((e.target as Element).closest('.th-answer')) return; if (window.getSelection()?.isCollapsed !== false) playFrom(num(li, 't')); });
   }
 
   /* ---- the film */

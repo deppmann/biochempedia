@@ -1,480 +1,664 @@
-"""Chapter 2: DNA amount, built in the visual language of chapter 1.
+"""Does More DNA Mean More Complex?
 
-COLOR MAP (shared by both chapters)
-DNA sides BLUE; A/T YELLOW; C/G GREEN; gene TEAL; protein RED;
-trait GOLD; counts, chart furniture and axes GREY/WHITE.
+Chapter 1 color map: DNA sides BLUE, A/T YELLOW, C/G GREEN, genes TEAL,
+proteins RED, traits GOLD, and amounts, axes and supporting marks GREY/WHITE.
 """
+from runpy import run_path
+
 from bp_parts import *
+from bp_style import EndCard
 
 
-DATA = [
-    ("E. coli", "bacterium", 4.6, False),
-    ("Baker's yeast", "fungus", 12.1, False),
-    ("Thale cress", "plant", 157, True),
-    ("Fruit fly", "animal", 175, True),
-    ("Strawberry", "plant", 240, True),
-    ("Rice", "plant", 389, True),
-    ("Human", "animal", 3055, False),
-    ("Onion", "plant", 16400, True),
-]
+# Reuse the actual chapter 1 drawings so the recap and return match.
+_chapter_one = run_path(str(Path(__file__).resolve().parents[1] / "scenes.py"))
+arrow = _chapter_one["arrow"]
+chromosome_icon = _chapter_one["chromosome_icon"]
+dna_ladder = _chapter_one["dna_ladder"]
+person = _chapter_one["person"]
+protein_block = _chapter_one["protein_block"]
+sequence_strip = _chapter_one["sequence_strip"]
+strawberry = _chapter_one["strawberry"]
+
+LESSON_TITLE = "DNA: The Code of Life"
+CHAPTER_TITLE = "Does More DNA Mean More Complex?"
+HOOK = "Does more DNA have to mean a more complex organism?"
+PREDICTION = ("If amount ranked complexity,\n"
+              "where should the human bar end compared with the onion bar?")
+AMOUNT_LABEL = "base pairs in one set (millions)"
+
+# Base pairs in one chromosome set, in millions, from the lesson table.
+DATA = (
+    ("E. coli", 4.6, False),
+    ("Baker’s yeast", 12.1, False),
+    ("Thale cress", 157, True),
+    ("Fruit fly", 175, True),
+    ("Woodland strawberry", 240, True),
+    ("Rice", 389, True),
+    ("Human", 3055, False),
+    ("Onion", 16400, True),
+)
+HUMAN, ONION = DATA[-2:]
+FULL_MAX = 18000
+ZOOM_MAX = 420
+PLOT_LEFT, PLOT_RIGHT = -1.95, 3.88
+ROW_LEFT, ROW_RIGHT = -6.47, 6.46
+ROW_FILL = "#303745"
+ROW_FOCUS = "#455165"
 
 
-def dna_ladder(height=4.8, center=ORIGIN, sequence="ATCGTA", rung_w=2.5):
-    """The carried chapter-1 block ladder, always rebuilt at the same proportions."""
-    n = len(sequence)
-    ys = np.linspace(height / 2 - 0.32, -height / 2 + 0.32, n)
-    rails = VGroup(
-        Line([-rung_w / 2, height / 2, 0], [-rung_w / 2, -height / 2, 0], color=BLUE, stroke_width=10),
-        Line([rung_w / 2, height / 2, 0], [rung_w / 2, -height / 2, 0], color=BLUE, stroke_width=10),
-    )
-    partners = {"A": "T", "T": "A", "C": "G", "G": "C"}
-    blocks = VGroup()
-    for y, base in zip(ys, sequence):
-        partner = partners[base]
-        col = YELLOW if base in "AT" else GREEN
-        left = RoundedRectangle(width=0.92, height=0.48, corner_radius=0.08,
-                                stroke_color=col, stroke_width=3, fill_color=col, fill_opacity=0.2)
-        right = left.copy()
-        left.move_to([-0.48, y, 0]); right.move_to([0.48, y, 0])
-        lt = T(base, 28, col).move_to(left); rt = T(partner, 28, col).move_to(right)
-        # Deliberate: each letter is printed inside its own base block.
-        lt.layout_ok = True; rt.layout_ok = True
-        blocks.add(VGroup(left, lt, right, rt))
-    g = VGroup(rails, blocks).move_to(center)
-    g.rails, g.blocks = rails, blocks
-    return g
+def heading(text, y=3.18, size=31, color=TEXT):
+    return fit_text(text, max_w=11.7, size=size, min_size=28, color=color,
+                    weight=BOLD, max_lines=2).move_to([-.32, y, 0])
 
 
-def gene_path(scale=1.0, center=(0, 0.7, 0)):
-    """The chapter-1 gene → protein → trait path at one fixed scale and place."""
-    gene = chip("gene sequence", TEAL, 28)
-    protein = chip("protein", RED, 28)
-    trait = chip("trait", GOLD, 28)
-    VGroup(gene, protein, trait).arrange(RIGHT, buff=1.05)
-    a1 = Arrow(gene.get_right(), protein.get_left(), color=TEXT, stroke_width=4, buff=0.18)
-    a2 = Arrow(protein.get_right(), trait.get_left(), color=TEXT, stroke_width=4, buff=0.18)
-    g = VGroup(gene, a1, protein, a2, trait).scale(scale).move_to(center)
-    return g
+def band(y, height, left=ROW_LEFT, right=ROW_RIGHT, color=ROW_FILL):
+    return Rectangle(width=right - left, height=height, stroke_width=0,
+                     fill_color=color, fill_opacity=1).move_to([(left + right) / 2, y, 0])
 
 
-def organism_icon(kind, height=1.25):
-    """Simple labelled silhouettes—lesson pictures, not biological structures."""
-    if kind == "human":
-        head = Circle(0.22, color=TEXT, fill_color=TEXT, fill_opacity=0.12)
-        body = RoundedRectangle(width=0.72, height=1.05, corner_radius=0.28,
-                                color=TEXT, fill_color=TEXT, fill_opacity=0.1).next_to(head, DOWN, buff=0.06)
-        g = VGroup(head, body)
-    elif kind == "onion":
-        bulb = Ellipse(width=1.0, height=1.05, color=GOLD, fill_color=GOLD, fill_opacity=0.13)
-        roots = VGroup(*[Line([x, -0.48, 0], [x * 1.4, -0.75, 0], color=GOLD, stroke_width=3)
-                         for x in (-0.22, 0, 0.22)])
-        shoot = VGroup(ArcBetweenPoints([-0.08, 0.48, 0], [-0.2, 1.0, 0], angle=0.5),
-                       ArcBetweenPoints([0.08, 0.48, 0], [0.25, 1.0, 0], angle=-0.5)).set_color(GREEN)
-        g = VGroup(bulb, roots, shoot)
-    elif kind == "strawberry":
-        fruit = Polygon([-0.7, 0.45, 0], [0.7, 0.45, 0], [0, -0.75, 0], color=RED,
-                        fill_color=RED, fill_opacity=0.2)
-        leaves = VGroup(*[Line([0, 0.42, 0], [x, 0.75, 0], color=GREEN, stroke_width=5)
-                          for x in (-0.45, 0, 0.45)])
-        g = VGroup(fruit, leaves)
+def gene_path(y):
+    gene = chip("gene", TEAL, 30, fill_opacity=.27).move_to([-4.45, y, 0])
+    protein = protein_block("protein", [-1.1, y, 0])
+    protein[0].set_fill(opacity=.26)
+    trait = chip("trait", GOLD, 30, fill_opacity=.27).move_to([2.25, y, 0])
+    return VGroup(gene, arrow(gene.get_right(), protein.get_left()), protein,
+                  arrow(protein.get_right(), trait.get_left()), trait)
+
+
+def surroundings(y):
+    sun = Circle(radius=.16, color=YELLOW, fill_color=YELLOW, fill_opacity=.8)
+    rays = VGroup(*[Line(RIGHT * .23, RIGHT * .32, color=YELLOW, stroke_width=3)
+                    .rotate(i * TAU / 8, about_point=ORIGIN) for i in range(8)])
+    mark = VGroup(sun, rays).move_to([4.8, y + .21, 0])
+    label = T("surroundings", 28, GOLD).move_to([4.8, y - .31, 0])
+    return VGroup(mark, label)
+
+
+def onion_icon(height, center):
+    bulb = Ellipse(width=1.03, height=.92, color=GREY, stroke_width=3,
+                   fill_color=TEXT, fill_opacity=.34)
+    shoots = VGroup(*[ArcBetweenPoints([dx * .28, .37, 0], [dx, .95, 0],
+                                      angle=dx, color=GREEN, stroke_width=5)
+                      for dx in (-.31, .0, .31)])
+    roots = VGroup(*[Line([dx * .7, -.40, 0], [dx, -.60, 0], color=GREY, stroke_width=3)
+                     for dx in (-.22, 0, .22)])
+    return VGroup(bulb, shoots, roots).set_height(height).move_to(center)
+
+
+def plot_axis(bottom=-2.55, top=2.65, maximum=FULL_MAX, compact=False, right=PLOT_RIGHT):
+    values = (0, 100, 200, 300, 400) if maximum == ZOOM_MAX else (0, 6000, 12000, 18000)
+    labels = [(v, f"{v:,}") for v in values]
+    axis = Plot((PLOT_LEFT, right, bottom, top), (0, maximum), (0, 1),
+                xticks=labels, size=28, stroke=2.5)
+    label_y = -3.43 if compact else bottom - .79
+    unit = T(AMOUNT_LABEL, 28, TEXT).move_to([(PLOT_LEFT + right) / 2, label_y, 0])
+    axis.add(unit)
+    return axis
+
+
+def bar(axis, y, value, height=.32):
+    end = axis.pt(value, 0)[0]
+    return band(y, height, left=PLOT_LEFT, right=end, color=TEXT)
+
+
+def count_label(value, estimated, x, y):
+    prefix = "about " if estimated else ""
+    return T(f"{prefix}{value:,}", 28, TEXT).move_to([x, y, 0], aligned_edge=RIGHT)
+
+
+def chart_parts(maximum=FULL_MAX, compact=False):
+    """The overview and its explicitly rescaled low end, built from the same data."""
+    entries = DATA[:6] if maximum == ZOOM_MAX else DATA
+    top = .95 if compact else 2.36
+    bottom = -2.25
+    ys = np.linspace(top, bottom, len(entries))
+    axis = plot_axis(bottom=-2.60, top=top + .25, maximum=maximum, compact=compact)
+    rows, values, bars = VGroup(), VGroup(), VGroup()
+    for (name, value, estimated), y in zip(entries, ys):
+        row = band(y, .44 if compact else (.59 if len(entries) == 8 else .76)).set_z_index(-2)
+        name_label = T(name, 28).move_to([-6.24, y, 0], aligned_edge=LEFT)
+        rows.add(VGroup(row, name_label))
+        values.add(count_label(value, estimated, 6.25, y))
+        bars.add(bar(axis, y, value, .29 if compact else .41))
+    return axis, rows, values, bars
+
+
+def pair_parts():
+    ys = (1.28, -.83)
+    right = 3.62
+    axis = plot_axis(bottom=-2.30, top=2.10, right=right)
+    world, badges, bars = VGroup(), VGroup(), VGroup()
+    for index, ((name, value, estimated), y) in enumerate(zip((HUMAN, ONION), ys)):
+        icon = person(1.1).move_to([-5.28, y + .16, 0]) if index == 0 else onion_icon(1.07, [-5.28, y + .16, 0])
+        track = band(y, 1.65).set_z_index(-2)
+        label = T(name, 31, weight=BOLD).move_to([-3.37, y, 0])
+        bracket = VGroup(Line([-4.43, y - .38, 0], [-4.43, y + .38, 0], color=GREY),
+                         *[Line([-4.58, y + dy, 0], [-4.43, y + dy, 0], color=GREY)
+                           for dy in (-.38, .38)])
+        scope = T("one set", 28, TEXT).move_to([-5.28, y - .57, 0])
+        lane = band(y, .84, PLOT_LEFT, right, "#202632").set_z_index(-1)
+        world.add(VGroup(VGroup(track, lane), icon, label, VGroup(bracket, scope)))
+        badges.add(count_label(value, estimated, 6.25, y))
+        bars.add(bar(axis, y, value, .84))
+    return axis, world, badges, bars
+
+
+def prediction_question():
+    return question_card(PREDICTION, y=3.10, size=29, max_w=12)
+
+
+def pair_backdrop():
+    axis, rows, _, _ = pair_parts()
+    return VGroup(rows, axis.axes[1])
+
+
+def miniature_ladder(x):
+    y = .65
+    rails = VGroup(*[Line([x + dx, y - .97, 0], [x + dx, y + .97, 0], color=BLUE,
+                          stroke_width=8) for dx in (-.85, .85)])
+    rungs = VGroup(*[band(y + dy, .21, x - .75, x + .75, color)
+                     for dy, color in zip((.65, .22, -.22, -.65), (YELLOW, GREEN, GREEN, YELLOW))])
+    return VGroup(rails, rungs)
+
+
+def measurement_examples():
+    return VGroup(*[miniature_ladder(x) for x in (-4.15, 0, 4.15)])
+
+
+def row_mark(row, color=GOLD):
+    target = row[0]
+    return Line(target.get_corner(UL) + RIGHT * .04, target.get_corner(DL) + RIGHT * .04,
+                stroke_width=5, color=color)
+
+
+def group_icon(group, y):
+    if group == "Bacterium":
+        icon = RoundedRectangle(corner_radius=.30, width=.96, height=.6, color=GREEN,
+                                fill_color=GREEN, fill_opacity=.48, stroke_width=4).rotate(.25)
+    elif group == "Fungus":
+        cap = Arc(radius=.48, angle=PI, color=GREY, stroke_width=3,
+                  fill_color=GREY, fill_opacity=.85)
+        cap.close_path()
+        stem = RoundedRectangle(corner_radius=.08, width=.24, height=.51, color=TEXT,
+                                stroke_width=3, fill_color=TEXT, fill_opacity=.38).shift(DOWN * .255)
+        icon = VGroup(stem, cap).set_height(.76)
+    elif group == "Plant":
+        icon = onion_icon(1.08, ORIGIN)
     else:
-        g = Circle(0.55, color=GREY, fill_color=GREY, fill_opacity=0.12)
-    g.set_height(height)
-    return g
+        icon = person(.92)
+    return icon.move_to([-5.79, y, 0])
 
 
-def amount_chart(max_value=16400, show_bars=True, rows=DATA, bar_color=WHITE,
-                 box=(-2.0, 5.8, -2.35, 2.55), estimates=True):
-    """Computed horizontal bars on the one shared linear scale."""
-    x0, x1, y0, y1 = box
-    axis = Line([x0, y0, 0], [x1, y0, 0], color=GREY, stroke_width=3)
-    ticks = VGroup()
-    tick_values = [0, max_value / 2, max_value]
-    for value in tick_values:
-        x = x0 + (x1 - x0) * value / max_value
-        ticks.add(Line([x, y0, 0], [x, y0 - 0.11, 0], color=GREY, stroke_width=3))
-        label = f"{value:,.0f}" if value >= 10 else f"{value:g}"
-        ticks.add(M(label, 22, GREY).next_to([x, y0 - 0.11, 0], DOWN, buff=0.08))
-    title = T("base pairs in one set (millions)", 26, GREY).move_to([(x0 + x1) / 2, y0 - 0.65, 0])
-    labels, tracks, bars, badges = VGroup(), VGroup(), VGroup(), VGroup()
-    ys = np.linspace(y1, y0 + 0.42, len(rows))
-    for (name, _group, value, estimated), y in zip(rows, ys):
-        labels.add(fit_text(name, max_w=2.4, size=26, min_size=22, max_lines=1).move_to([x0 - 0.25, y, 0], aligned_edge=RIGHT))
-        row_h = 0.56 if len(rows) <= 2 else 0.30
-        tracks.add(RoundedRectangle(width=x1 - x0, height=row_h, corner_radius=0.08,
-                                    stroke_color=GREY, stroke_width=1.5, fill_color=GREY,
-                                    fill_opacity=0.52).move_to([(x0 + x1) / 2, y, 0]))
-        end = x0 + (x1 - x0) * min(value, max_value) / max_value
-        width = max(0.035, end - x0)
-        bar = Rectangle(width=width, height=row_h - 0.02, stroke_width=0, fill_color=bar_color, fill_opacity=0.9)
-        bar.move_to([x0 + width / 2, y, 0])
-        bars.add(bar)
-        if estimates and estimated:
-            badges.add(T("est.", 22, GOLD).move_to([x0 - 2.72, y, 0]))
-    g = VGroup(axis, ticks, title, labels, tracks)
-    if show_bars:
-        g.add(bars)
-    if estimates:
-        g.add(badges)
-    g.axis, g.ticks, g.title = axis, ticks, title
-    g.labels, g.tracks, g.bars, g.badges = labels, tracks, bars, badges
-    return g
+def group_rows():
+    specs = (
+        ("Bacterium", 2.16, .91, ((0, -1.74, 0),)),
+        ("Fungus", 1.01, .91, ((1, -1.74, 0),)),
+        ("Plant", -.48, 1.63, ((2, -1.74, .34), (4, 1.15, .34),
+                              (5, -1.74, -.34), (7, 1.15, -.34))),
+        ("Animal", -2.04, .96, ((3, -1.74, 0), (6, 1.15, 0))),
+    )
+    objects = []
+    for group, y, height, entries in specs:
+        labels = VGroup(*[T(DATA[index][0], 28).move_to([x, y + dy, 0], aligned_edge=LEFT)
+                          for index, x, dy in entries])
+        objects.append((band(y, height, right=5.78).set_z_index(-2), group_icon(group, y),
+                        T(group, 31, weight=BOLD).move_to([-4.84, y, 0], aligned_edge=LEFT), labels))
+    return objects
 
 
-def predict_backdrop():
-    """Exact frame shared by the predict scene and silent pause."""
-    q = question_card("Where should the human bar end compared with onion?", y=3.23, size=30, max_w=11.4)
-    rows = [("Human", "animal", 3055, False), ("Onion", "plant", 16400, True)]
-    chart = amount_chart(rows=rows, show_bars=False, box=(-1.2, 5.75, -1.55, 1.45), estimates=True)
-    chart.title.shift(DOWN * 0.05)
-    human = organism_icon("human", 1.05).move_to([-4.9, 1.15, 0])
-    onion = organism_icon("onion", 1.05).move_to([-4.9, -0.75, 0])
-    scopes = VGroup(T("one set", 25, TEAL).move_to([-3.25, 1.88, 0]),
-                    T("one set", 25, TEAL).move_to([-3.25, -1.72, 0]))
-    return VGroup(q, chart, human, onion, scopes)
+def sequence_cell(label, x, color):
+    # Same DNA layout and strip length in each cell. The panels depict cells schematically.
+    backdrop = RoundedRectangle(width=5.74, height=3.25, corner_radius=1.10,
+                                stroke_color=color, stroke_width=3,
+                                fill_color=ROW_FILL, fill_opacity=1).move_to([x, -.18, 0]).set_z_index(-2)
+    name = T(label, 30, weight=BOLD).move_to([x, 1.22, 0])
+    strip = sequence_strip(center=[x, -.15, 0], width=.69)
+    for block in strip:
+        block[0].set_fill(opacity=.23)
+    return VGroup(backdrop, name), strip
 
 
-def moving_row_highlight():
-    """A soft prediction cursor that travels between the two unrevealed rows."""
-    cursor = RoundedRectangle(width=7.15, height=0.72, corner_radius=0.12,
-                              stroke_color=GOLD, stroke_width=4, fill_opacity=0).move_to([2.28, 1.45, 0])
-    cursor._t = 0.0
-    def travel(mob, dt):
-        mob._t += dt
-        f = (1 - np.cos(0.55 * mob._t)) / 2
-        mob.set_y(1.45 * (1 - f) + (-1.13) * f)
-    cursor.add_updater(travel)
-    return cursor
+def gene_bracket(strip, start, stop):
+    return Brace(VGroup(*strip[start:stop]), DOWN, color=TEAL, buff=.12)
 
 
-class S00Hook(SpokenScene, TitleCard):
-    LESSON = "DNA: The Code of Life"
-    TITLE = "Does More DNA Mean More Complex?"
+def guide_rule():
+    return VGroup(heading("DNA sequence helps shape traits;", 2.15, 30, TEAL),
+                  heading("DNA amount does not rank organism complexity.", 1.65, 30))
 
+
+class S00Hook(SpokenScene):
     def construct(self):
-        path = gene_path(scale=1.03, center=(0, 0.55, 0))
-        self.play(FadeIn(path[0], shift=RIGHT * 0.2), run_time=1.0)
-        self.at("proteins and traits")
-        self.play(LaggedStart(FadeIn(path[1]), FadeIn(path[2]), FadeIn(path[3]), FadeIn(path[4]), lag_ratio=0.22), run_time=2.3)
-        ladder = dna_ladder(height=4.1, center=(-3.8, -0.35, 0), sequence="ATCGTA", rung_w=2.0)
-        human = organism_icon("human", 1.6).move_to([2.6, -0.4, 0])
-        onion = organism_icon("onion", 1.6).move_to([4.7, -0.4, 0])
-        self.at("Does more")
-        self.play(ReplacementTransform(path, ladder), FadeIn(human), FadeIn(onion), run_time=2.5)
-        question = fit_text("Does more DNA mean more complexity?", max_w=11.8, size=38, color=GOLD).move_to([0, 3.2, 0])
-        self.play(FadeIn(question, shift=DOWN * 0.15), run_time=1.0)
-        chart = amount_chart(show_bars=False, rows=[DATA[-2], DATA[-1]], box=(-1.1, 5.7, -1.65, 1.25), estimates=True)
-        self.at("counts from real")
-        self.play(ReplacementTransform(ladder, chart), human.animate.move_to([-4.8, 0.75, 0]).scale(0.7),
-                  onion.animate.move_to([-4.8, -0.75, 0]).scale(0.7), run_time=3.2)
-        bob(human, amp=0.035); bob(onion, amp=0.035, seed=2)
+        path = gene_path(2.95)
+        ladder = dna_ladder(center=[0, -.04, 0], width=2.8, height=4.9, block_width=.97)
+        for rung in ladder.pairs:
+            for block in rung[1:]:
+                block[0].set_fill(opacity=.24)
+        self.add(ladder)
+        self.at("sequence to proteins", lead=.72)
+        self.play(FadeIn(path[0]), run_time=.45)
+        self.play(LaggedStart(GrowArrow(path[1]), FadeIn(path[2]), GrowArrow(path[3]),
+                              FadeIn(path[4]), lag_ratio=.58), run_time=2.0)
+        self.at("Does more", lead=1.25)
+        self.play(FadeOut(path), run_time=.33)
+        self.play(FadeIn(heading(HOOK, size=31, color=GOLD)), run_time=.60)
+        drawings = VGroup(person(2.4).move_to([-4.65, -.22, 0]), onion_icon(2.4, [4.65, -.22, 0]))
+        self.play(LaggedStart(*[FadeIn(item) for item in drawings], lag_ratio=.7), run_time=1.75)
+        self.at("test that idea")
+        world = pair_backdrop()
+        self.play(FadeOut(ladder.pairs), FadeIn(VGroup(*[row[0] for row in world[0]])),
+                  run_time=.52)
+        self.play(FadeOut(drawings), ReplacementTransform(ladder.rails, world[1]),
+                  run_time=1.20)
+        self.play(LaggedStart(*[FadeIn(VGroup(row[1], row[2])) for row in world[0]],
+                              lag_ratio=.7), run_time=1.65)
         self.finish()
 
 
 class S01Title(TitleCard):
-    LESSON = "DNA: The Code of Life"
-    TITLE = "Does More DNA Mean More Complex?"
+    LESSON = LESSON_TITLE
+    TITLE = CHAPTER_TITLE
+
+    def construct(self):
+        world = pair_backdrop()
+        self.add(world[1], *[VGroup(*row[:3]) for row in world[0]])
+        title = T(self.TITLE, 43, font=TITLE_FONT).move_to([-.32, 3.18, 0])
+        lesson = T(self.LESSON, 28, GREY).move_to([-.32, 2.56, 0])
+        question = heading(HOOK, size=31, color=GOLD)
+        self.play(FadeIn(title), FadeIn(lesson), run_time=.35)
+        self.wait(1.02)
+        self.play(FadeOut(lesson), swap(title, question, .57), run_time=.57)
 
 
 class S02Measure(SpokenScene):
     def construct(self):
-        ladder = dna_ladder(height=5.2, center=(0, -0.1, 0), sequence="ATCGTAC", rung_w=3.2)
-        scope = scope_tag("schematic")
-        self.play(FadeIn(ladder.rails), run_time=0.8)
-        self.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.15) for r in ladder.blocks], lag_ratio=0.12), run_time=2.4)
-        chroms = VGroup(RoundedRectangle(width=1.0, height=2.0, corner_radius=0.35, color=BLUE),
-                        RoundedRectangle(width=1.0, height=2.0, corner_radius=0.35, color=BLUE)).arrange(RIGHT, buff=0.45).move_to([4.6, 1.25, 0])
-        self.at("full chromosome set")
-        self.play(FadeIn(chroms), run_time=1.2)
-        set_label = fit_text("one full chromosome set", max_w=3.2, size=28, color=TEAL, max_lines=2).next_to(chroms, DOWN, buff=0.2)
-        self.play(FadeIn(set_label), run_time=0.8)
-        rung_box = SurroundingRectangle(ladder.blocks[3], color=GOLD, buff=0.08, stroke_width=4)
+        ladder = dna_ladder(center=[-.7, 0, 0], width=3.5, height=5.0,
+                            block_width=1.25, block_height=.54)
+        for rung in ladder.pairs:
+            for block in rung[1:]:
+                block[0].set_fill(opacity=.24)
+        self.add(scope_tag(size=28), ladder.rails)
+        self.at("amount means total", lead=.65)
+        self.play(LaggedStart(*[FadeIn(rung) for rung in ladder.pairs], lag_ratio=.23), run_time=1.4)
+        chromosomes = VGroup(chromosome_icon([3.65, 1.27, 0], .65),
+                             chromosome_icon([5.04, 1.27, 0], .53))
+        self.at("full chromosome set", lead=.45)
+        self.play(FadeIn(chromosomes), run_time=.58)
+        bundle = VGroup(chromosome_icon([3.79, 1.27, 0], .52), chromosome_icon([4.91, 1.27, 0], .38))
+        self.play(Transform(chromosomes, bundle), run_time=.85)
+        set_label = fit_text("one full\nchromosome set", max_w=3.5, size=29, min_size=28,
+                             max_lines=2).move_to([4.35, -.12, 0])
+        self.play(FadeIn(set_label), run_time=.55)
         self.at("base pair is")
-        self.play(Create(rung_box), run_time=1.2)
-        bp = T("one base pair", 28, GOLD).move_to([-4.6, 0.0, 0])
-        self.play(FadeIn(bp), run_time=0.7)
-        count = ValueTracker(0)
-        read = counter("{:.0f} rungs counted", count, at=[-4.4, -1.0, 0], size=28, color=TEXT)
-        self.add(read, scope)
-        self.play(count.animate.set_value(7), run_time=2.0, rate_func=linear)
-        seq = chip("sequenced", TEAL, 28).move_to([3.85, -1.2, 0])
-        est = chip("estimated", GOLD, 28).move_to([3.85, -2.15, 0])
-        self.at("sequenced some")
-        self.play(FadeIn(seq), run_time=0.9)
+        n = ValueTracker(0)
+        number = counter("{:.0f} rungs", n, [-4.42, -.7, 0], size=32)
+        label = T("base pair", 30, TEXT).move_to([-4.42, .32, 0])
+        pointer = Triangle(color=TEXT, fill_color=TEXT, fill_opacity=1, stroke_width=0)
+        pointer.scale(.11).rotate(-PI / 2).move_to([-2.85, ladder.pairs[0].get_y(), 0])
+        self.play(FadeIn(VGroup(number, label, pointer)), run_time=.35)
+        for i, rung in enumerate(ladder.pairs, start=1):
+            self.play(pointer.animate.set_y(rung.get_y()), n.animate.set_value(i),
+                      rung[1][0].animate.set_fill(opacity=.44), rung[2][0].animate.set_fill(opacity=.44),
+                      run_time=.36)
+        sequenced = chip("sequenced", TEXT, 29).move_to([4.34, -1.36, 0])
+        estimated = chip("estimated", TEXT, 29).move_to([4.34, -2.42, 0])
+        self.at("Scientists sequenced")
+        summary_bar = VGroup(*[band(.15, .78, -5.25 + i * .73, -4.58 + i * .73, GREY)
+                              for i in range(len(ladder.pairs))])
+        letters = VGroup(*[block[1] for rung in ladder.pairs for block in rung[1:]])
+        silhouette = VGroup(ladder.rails, *[rung[0] for rung in ladder.pairs],
+                            *[block[0] for rung in ladder.pairs for block in rung[1:]])
+        self.play(FadeOut(VGroup(pointer, number, label, letters)), run_time=.34)
+        self.play(ReplacementTransform(silhouette, summary_bar), run_time=.70)
+        self.play(FadeIn(sequenced, shift=UP * .15), run_time=.70)
         self.at("estimated others")
-        self.play(FadeIn(est), run_time=0.9)
-        bar = Rectangle(width=6.2, height=0.48, fill_color=WHITE, fill_opacity=0.9, stroke_width=0).move_to([0, 0, 0])
-        self.at("methods count")
-        self.play(FadeOut(VGroup(bp, rung_box, read, chroms, set_label, seq, est, scope)), ReplacementTransform(ladder, bar), run_time=2.0)
-        no_score = caption("A count is not a complexity score.", color=GOLD)
-        self.at("do not score")
-        self.play(FadeIn(no_score), run_time=1.0)
+        self.play(FadeIn(estimated, shift=DOWN * .15), run_time=.70)
+        self.at("These methods count")
+        examples = measurement_examples()
+        self.play(FadeOut(VGroup(summary_bar, chromosomes, set_label, sequenced, estimated)),
+                  run_time=.65)
+        self.play(LaggedStart(*[FadeIn(ladder) for ladder in examples], lag_ratio=.5), run_time=1.55)
         self.finish()
 
 
 class S03Chart(SpokenScene):
     def construct(self):
-        ladders = VGroup(*[dna_ladder(height=1.2, center=(-4.9, y, 0), sequence=s, rung_w=0.8)
-                           for y, s in zip((1.7, 0.1, -1.5), ("ATC", "CGA", "TGC"))])
-        self.play(LaggedStart(*[FadeIn(x) for x in ladders], lag_ratio=0.25), run_time=1.5)
-        nums = VGroup(*[M(v, 28, TEXT).move_to([-2.8, y, 0]) for v, y in zip(("157", "3,055", "16,400"), (1.7, 0.1, -1.5))])
-        self.at("become a counter")
-        self.play(LaggedStart(*[ReplacementTransform(l, n) for l, n in zip(ladders, nums)], lag_ratio=0.2), run_time=2.0)
-        bars = VGroup(*[Rectangle(width=w, height=0.42, fill_color=WHITE, fill_opacity=0.9, stroke_width=0).move_to([-1.7 + w / 2, y, 0])
-                        for w, y in zip((0.35, 1.5, 6.2), (1.7, 0.1, -1.5))])
-        self.at("then a bar")
-        self.play(LaggedStart(*[ReplacementTransform(n, b) for n, b in zip(nums, bars)], lag_ratio=0.2), run_time=2.1)
-        chart = amount_chart(show_bars=False)
-        note = scope_tag("computed from lesson table")
-        self.at("published data")
-        self.play(FadeOut(bars), FadeIn(chart), FadeIn(note), run_time=2.0)
-        self.at("Every estimated")
-        self.play(LaggedStart(*[FadeIn(b, shift=RIGHT * 0.1) for b in chart.badges], lag_ratio=0.16), run_time=2.5)
+        ladders = measurement_examples()
+        schematic = scope_tag(size=28)
+        self.add(ladders, schematic)
+        # The preview uses other rows so it leaves the human/onion prediction open.
+        axis, rows, values, bars = chart_parts(ZOOM_MAX)
+        indices = (1, 2, 5)
+        counters = VGroup(*[values[i].copy().move_to([ladder.get_x(), 2.18, 0])
+                            for i, ladder in zip(indices, ladders)])
+        short_bars = VGroup(*[band(ladder.get_y(), .23, ladder.get_x() - .55,
+                                   ladder.get_x() + .55, TEXT) for ladder in ladders])
+        self.at("Watch each ladder", lead=0)
+        self.play(LaggedStart(*[FadeIn(label) for label in counters], lag_ratio=.27), run_time=.73)
+        self.at("then a bar", lead=.06)
+        self.play(*[ReplacementTransform(ladder, short) for ladder, short in zip(ladders, short_bars)],
+                  run_time=.60)
+        self.play(FadeOut(counters), FadeOut(schematic), run_time=.27)
+        self.play(FadeIn(VGroup(*[row[0] for row in rows])),
+                  *[Transform(short, bars[i].copy().stretch(.35, 0, about_edge=LEFT))
+                    for i, short in zip(indices, short_bars)], run_time=.69)
+        self.play(FadeIn(axis), *[FadeIn(row[1]) for row in rows],
+                  *[FadeIn(values[i]) for i in indices], run_time=.46)
+        heading_label = heading("Computed from lesson table")
+        self.play(LaggedStart(*[ReplacementTransform(short, bars[i])
+                                for i, short in zip(indices, short_bars)], lag_ratio=.36),
+                  FadeIn(heading_label), run_time=1.65)
+        self.at("Every estimated value")
+        estimated = (2, 5)
+        self.play(LaggedStart(*[Create(row_mark(rows[i])) for i in estimated], lag_ratio=.45),
+                  *[rows[i][0].animate.set_fill(ROW_FOCUS) for i in estimated], run_time=1.50)
+        self.play(*[rows[i][0].animate.set_fill(ROW_FILL) for i in estimated], run_time=.78)
         self.finish()
 
 
 class S04Groups(SpokenScene):
     def construct(self):
-        chart = amount_chart(show_bars=False, estimates=False)
-        self.add(chart.axis, chart.ticks, chart.title)
-        groups = [("bacterium", BLUE), ("fungus", GREEN), ("plants", TEAL), ("animals", GOLD)]
-        icons = VGroup(*[T(name, 25, col) for name, col in groups])
-        for icon, y in zip(icons, (2.55, 1.86, 0.47, -0.23)):
-            icon.move_to([-5.5, y, 0])
-        self.play(FadeIn(icons[0]), FadeIn(icons[1]), run_time=1.5)
-        self.at("then plant")
-        self.play(FadeIn(icons[2]), FadeIn(icons[3]), run_time=1.5)
-        self.play(LaggedStart(*[FadeIn(x, shift=RIGHT * 0.2) for x in chart.labels], lag_ratio=0.1), run_time=2.8)
-        bracket = Brace(chart.labels, LEFT, color=TEAL)
-        bracket_label = fit_text("groups represented in this table", max_w=4.0, size=24, color=TEAL).move_to([-4.4, 3.3, 0])
+        groups = group_rows()
+        self.add(*[group[0] for group in groups])
+        for cue, group in zip(("include a bacterium", "and fungus", "then plant", "and animal"), groups):
+            self.at(cue, lead=.32)
+            self.play(FadeIn(group[1]), run_time=.30)
+            self.play(FadeIn(group[2]), FadeIn(group[3], shift=LEFT * .23), run_time=.48)
         self.at("Every group represented")
-        self.play(GrowFromCenter(bracket), FadeIn(bracket_label), run_time=1.8)
-        claim = fit_text("This claim belongs to this table.", max_w=7.0, size=28, color=TEXT).move_to([1.4, 3.35, 0])
-        self.at("careful claim")
-        self.play(FadeIn(claim), run_time=1.0)
-        boundary = SurroundingRectangle(VGroup(icons, chart.labels), color=GREY, buff=0.12, stroke_width=2)
-        limit = T("8 living things", 24, GREY).move_to([4.9, 2.85, 0])
-        self.at("small set")
-        self.play(Create(boundary), FadeIn(limit), run_time=1.5)
+        boundary = VGroup(Line([6.15, -2.52, 0], [6.15, 2.62, 0], color=GREY),
+                          *[Line([5.95, y, 0], [6.15, y, 0], color=GREY) for y in (-2.52, 2.62)])
+        self.play(Create(boundary), run_time=1.45)
+        self.play(FadeIn(heading("Groups represented in this table")), run_time=.80)
+        self.at("supports a careful claim")
+        self.play(LaggedStart(*[group[0].animate.set_fill(ROW_FOCUS) for group in groups],
+                              lag_ratio=.30), run_time=1.75)
+        dna_note = T("All four groups include organisms with DNA", 31, TEXT).move_to([-.23, -3.2, 0])
+        self.play(FadeIn(dna_note), run_time=.60)
+        self.at("this small set")
+        limit = T("Eight examples", 31, TEXT).move_to([-.23, -3.2, 0])
+        self.play(swap(dna_note, limit, 1.05),
+                  LaggedStart(*[group[0].animate.set_fill(ROW_FILL) for group in groups],
+                              lag_ratio=.25), run_time=1.65)
         self.finish()
 
 
 class S05Predict(SpokenScene):
     def construct(self):
-        backdrop = predict_backdrop()
-        q, chart, human, onion, scopes = backdrop
-        bob(human, amp=0.08, speed=1.4); bob(onion, amp=0.08, speed=1.4, seed=3)
-        row_cursor = moving_row_highlight()
-        self.add(row_cursor)
-        self.play(FadeIn(human), FadeIn(onion), run_time=1.2)
-        self.play(FadeIn(chart.labels), FadeIn(chart.tracks), FadeIn(chart.axis), FadeIn(chart.ticks), FadeIn(chart.title), FadeIn(chart.badges), run_time=1.5)
-        self.at("where should the human")
-        self.play(FadeIn(q), run_time=1.0)
-        cursor = Triangle(color=GOLD, fill_color=GOLD, fill_opacity=0.8).scale(0.16).rotate(-PI / 2).move_to([-1.55, 1.45, 0])
+        world = pair_backdrop()
+        q = prediction_question()
+        self.add(world[1])
+        self.at("ranked complexity")
+        self.play(LaggedStart(*[FadeIn(VGroup(*row[:3])) for row in world[0]], lag_ratio=.65),
+                  run_time=1.55)
+        self.at("where should the human", lead=.45)
+        self.play(FadeIn(q), run_time=.7)
+        self.at("onion bar")
+        self.play(world[0][1][0][0].animate.set_fill(ROW_FOCUS), run_time=.85)
         self.at("Make your prediction")
-        self.play(FadeIn(cursor), cursor.animate.shift(DOWN * 3.0), run_time=2.4, rate_func=there_and_back)
-        self.at("full chromosome set")
-        self.play(LaggedStart(*[FadeIn(s) for s in scopes], lag_ratio=0.35), run_time=1.8)
+        self.play(world[0][1][0][0].animate.set_fill(ROW_FILL), run_time=.85)
+        self.at("before either bar")
+        self.play(world[0][0][0][0].animate.set_fill(ROW_FOCUS),
+                  world[0][1][0][0].animate.set_fill(ROW_FOCUS), run_time=.75)
+        self.at("this test compares")
+        self.play(world[0][0][0][0].animate.set_fill(ROW_FILL), FadeIn(world[0][0][3]), run_time=1.0)
+        self.at("with a full")
+        second = world[0][1][3]
+        self.play(Create(second[0]), run_time=.85)
+        self.play(FadeIn(second[1]), run_time=1.02)
+        self.play(world[0][1][0][0].animate.set_fill(ROW_FILL), run_time=.74, rate_func=linear)
         self.finish()
 
 
-class S06Pause(PredictPause):
-    QUESTION = "Where should the human bar end compared with onion?"
-    CARD = {"y": 3.23, "size": 30, "max_w": 11.4}
-    SECONDS = 4.5
-
-    def backdrop(self):
-        g = predict_backdrop()
-        return VGroup(*g[1:])
-
+class S06Pause(NarratedScene):
     def construct(self):
-        self.add(self.backdrop())
-        self.add(question_card(self.QUESTION, y=3.23, size=30, max_w=11.4))
-        self.add(moving_row_highlight())
-        ring, run = countdown(self.SECONDS, center=self.RING_AT)
-        self.add(ring)
-        self.play(run)
-        self.finish()
+        self.add(pair_backdrop(), prediction_question())
+        self.wait(self.narration_s)
 
 
 class S07Reveal(SpokenScene):
     def construct(self):
-        backdrop = predict_backdrop()
-        q, chart, human, onion, scopes = backdrop
-        self.add(q, chart, human, onion, scopes)
-        x0, x1 = -1.2, 5.75
-        hw, ow = (x1 - x0) * 3055 / 16400, x1 - x0
-        human_bar = Rectangle(width=hw, height=0.54, stroke_width=0, fill_color=WHITE, fill_opacity=0.95).move_to([x0 + hw / 2, 1.45, 0])
-        onion_bar = Rectangle(width=ow, height=0.54, stroke_width=0, fill_color=GOLD, fill_opacity=0.95).move_to([x0 + ow / 2, -1.13, 0])
-        human_number = M("3,055", 26, TEXT).next_to(human_bar, UP, buff=0.12).align_to(human_bar, RIGHT)
-        onion_number = M("16,400", 26, GOLD).move_to([5.15, -0.62, 0])
-        self.play(GrowFromEdge(human_bar, LEFT), FadeIn(human_number), run_time=2.0)
-        self.at("onion bar continues")
-        self.play(GrowFromEdge(onion_bar, LEFT), FadeIn(onion_number), run_time=3.0)
-        division = M("16,400 ÷ 3,055 = 5.37 ≈ 5 times", 28, GOLD).move_to([0, -2.65, 0])
-        self.at("division appears")
-        self.play(FadeIn(division, shift=UP * 0.1), run_time=1.3)
+        axis, rows, values, bars = pair_parts()
+        question = prediction_question()
+        rows[0][0][0].set_fill(ROW_FOCUS)
+        self.add(rows, axis.axes[1], question)
+        self.at("human bar grows", lead=.45)
+        self.play(GrowFromEdge(bars[0], LEFT), FadeIn(VGroup(axis.axes[0], axis.ticks,
+                  axis.tick_labels, axis[-1])), run_time=1.35)
+        self.play(FadeIn(values[0]), run_time=.45)
+        self.at("the onion bar")
+        estimate = T("estimated", 28, TEXT).move_to([6.25, rows[1].get_y(), 0], aligned_edge=RIGHT)
+        self.play(FadeIn(estimate), rows[0][0][0].animate.set_fill(ROW_FILL), run_time=.35)
+        self.play(GrowFromEdge(bars[1], LEFT), run_time=2.2)
+        self.play(swap(estimate, values[1], .65), FadeOut(question), run_time=.65)
+        self.at("table's division")
+        ratio = ONION[1] / HUMAN[1]
+        division = M(f"{ONION[1]:,} ÷ {HUMAN[1]:,}", 33).move_to([-2.30, 2.95, 0])
+        quotient = M(f"= {ratio:.2f}", 33).next_to(division, RIGHT, buff=.26)
+        result = M(f"≈ {ratio:.0f} times", 33, GOLD).next_to(quotient, RIGHT, buff=.26)
+        equation_backing = band(2.95, 1.13, -5.35, 5.15).set_z_index(-2)
+        self.play(FadeIn(equation_backing), FadeIn(division), run_time=.75)
+        self.play(FadeIn(quotient), run_time=.95)
+        self.at("onion chromosome set")
+        self.play(rows[1][0][0].animate.set_fill(ROW_FOCUS), run_time=1.22)
         self.at("several times")
-        self.play(Circumscribe(chart.tracks[1], color=GOLD, buff=0.08),
-                  Circumscribe(chart.tracks[0], color=WHITE, buff=0.08), run_time=2.0)
-        rule = caption("DNA amount does not rank organism complexity.", color=GOLD)
-        self.at("larger D")
-        self.play(FadeOut(division), FadeIn(rule), run_time=1.2)
+        self.play(FadeIn(result), run_time=.95)
+        self.at("A larger", lead=.25)
+        self.play(FadeOut(VGroup(equation_backing, division, quotient, result)),
+                  rows[1][0][0].animate.set_fill(ROW_FILL), run_time=.65)
+        self.at("rank organism complexity")
+        self.play(FadeIn(heading("DNA amount does not rank complexity", y=2.96, color=GOLD)),
+                  run_time=.9)
         self.finish()
 
 
 class S08Order(SpokenScene):
     def construct(self):
-        chart = amount_chart(show_bars=False)
-        self.add(chart)
-        self.at("reveal every bar")
-        self.play(LaggedStart(*[GrowFromEdge(b, LEFT) for b in chart.bars], lag_ratio=0.12), run_time=3.2)
-        self.add(chart.bars)
-        fly_i, rice_i, human_i, onion_i = 3, 5, 6, 7
+        axis, rows, values, bars = chart_parts()
+        full = heading("DNA amount across eight organisms")
+        self.add(rows, values, axis, full)
+        self.at("reveal every bar", lead=.45)
+        self.play(LaggedStart(*[GrowFromEdge(b, LEFT) for b in bars], lag_ratio=.29), run_time=1.80)
+        self.wait(.50)
+        zoom_axis, zoom_rows, zoom_values, zoom_bars = chart_parts(ZOOM_MAX)
+        zoom = heading("Zoom in · 0–420 million base pairs")
+        self.play(FadeOut(VGroup(axis, *rows[6:], *values[6:], *bars[6:])), FadeOut(full),
+                  run_time=.27)
+        self.play(*[Transform(old[i], new[i]) for old, new in
+                    ((rows, zoom_rows), (values, zoom_values), (bars, zoom_bars))
+                    for i in range(6)], FadeIn(zoom_axis), FadeIn(zoom), run_time=.78)
         self.at("Rice extends")
-        self.play(Indicate(chart.labels[fly_i], color=GOLD), Indicate(chart.bars[fly_i], color=GOLD), run_time=1.0)
-        self.play(Indicate(chart.labels[rice_i], color=GOLD), Indicate(chart.bars[rice_i], color=GOLD), run_time=1.0)
-        self.play(Indicate(chart.labels[human_i], color=GOLD), Indicate(chart.bars[human_i], color=GOLD), run_time=0.8)
-        self.play(Indicate(chart.labels[onion_i], color=GOLD), Indicate(chart.bars[onion_i], color=GOLD), run_time=0.8)
-        zoom_rows = DATA[:6]
-        zoom = amount_chart(max_value=500, show_bars=True, rows=zoom_rows, box=(-2.0, 5.8, -2.35, 2.55))
-        zoom_tag = scope_tag("zoom: 0–500 million")
-        self.at("pattern does not march")
-        self.play(FadeOut(chart), FadeIn(zoom), FadeIn(zoom_tag), run_time=2.2)
-        self.play(LaggedStart(*[Indicate(b, color=GOLD, scale_factor=1.02) for b in zoom.bars], lag_ratio=0.15), run_time=2.6)
-        rule = fit_text("Base count and complexity are different questions.", max_w=10.5, size=30, color=GOLD).move_to([0, 3.35, 0])
-        self.at("different questions")
-        self.play(FadeOut(zoom_tag), FadeIn(rule), run_time=1.0)
+        self.play(rows[5][0].animate.set_fill(ROW_FOCUS), run_time=.50)
+        self.at("beyond fruit fly")
+        self.play(rows[3][0].animate.set_fill(ROW_FOCUS), run_time=.7)
+        self.at("and onion", lead=.45)
+        self.play(FadeOut(VGroup(*rows[:6], *values[:6], *bars[:6], zoom_axis, zoom)), run_time=.20)
+        axis, rows, values, bars = chart_parts()
+        full = heading("DNA amount across eight organisms")
+        self.play(FadeIn(VGroup(rows, values, axis, full, bars)), run_time=.30)
+        self.at("onion extends", lead=0)
+        self.play(rows[7][0].animate.set_fill(ROW_FOCUS), run_time=.50)
+        self.at("beyond human")
+        self.play(rows[6][0].animate.set_fill(ROW_FOCUS), run_time=.80)
+        self.at("The pattern")
+        self.play(rows[6][0].animate.set_fill(ROW_FILL), rows[7][0].animate.set_fill(ROW_FILL),
+                  run_time=.8)
+        self.play(LaggedStart(*[Create(row_mark(rows[i], GREY)) for i in (3, 5, 6, 7)],
+                              lag_ratio=.48), run_time=1.35)
+        self.at("Total base count")
+        self.play(swap(full, heading("Base count and complexity are different questions", color=GOLD),
+                       1.25), run_time=1.25)
         self.finish()
-
-
-def information_strip(center=(0, 1.4, 0)):
-    blocks = VGroup(*[Rectangle(width=0.58, height=0.75, stroke_color=(TEAL if i in (2, 3, 9) else BLUE),
-                                     stroke_width=3, fill_color=(TEAL if i in (2, 3, 9) else BLUE), fill_opacity=0.14)
-                      for i in range(14)]).arrange(RIGHT, buff=0.04).move_to(center)
-    return blocks
 
 
 class S09Information(SpokenScene):
     def construct(self):
-        bar = Rectangle(width=10.5, height=0.72, fill_color=WHITE, fill_opacity=0.85, stroke_width=0).move_to([0, 1.5, 0])
-        self.play(GrowFromEdge(bar, LEFT), run_time=1.5)
-        strip = information_strip()
-        self.at("not only genes")
-        self.play(ReplacementTransform(bar, strip), run_time=2.0)
-        gene_bracket = Brace(VGroup(strip[2], strip[3]), DOWN, color=TEAL)
-        gene_label = T("a gene", 28, TEAL).next_to(gene_bracket, DOWN, buff=0.12)
-        self.play(GrowFromCenter(gene_bracket), FadeIn(gene_label), FadeIn(scope_tag("schematic—not to scale")), run_time=1.2)
-        skin = RoundedRectangle(width=5.3, height=2.2, corner_radius=0.3, color=BLUE).move_to([-3.1, -1.3, 0])
-        muscle = RoundedRectangle(width=5.3, height=2.2, corner_radius=0.3, color=RED).move_to([3.1, -1.3, 0])
-        labels = VGroup(T("skin cell", 28, BLUE).move_to([-3.1, -0.65, 0]), T("muscle cell", 28, RED).move_to([3.1, -0.65, 0]))
-        strips = VGroup(information_strip((-3.1, -1.45, 0)).scale(0.43), information_strip((3.1, -1.45, 0)).scale(0.43))
-        self.at("which genes a cell uses")
-        self.play(FadeIn(skin), FadeIn(muscle), FadeIn(labels), FadeIn(strips), run_time=2.0)
-        glows = VGroup(SurroundingRectangle(strips[0][2:4], color=TEAL, buff=0.05),
-                       SurroundingRectangle(strips[1][8:10], color=TEAL, buff=0.05))
-        self.play(Create(glows), run_time=1.5)
+        axis, rows, values, bars = chart_parts()
+        source = bars[-1]
+        self.add(rows, values, axis, bars)
+        self.at("counts all")
+        strip = sequence_strip(center=[0, .75, 0], width=.69)
+        for block in strip:
+            block[0].set_fill(opacity=.25)
+        body = VGroup(*[block[0] for block in strip])
+        letters = VGroup(*[block[1] for block in strip])
+        schematic = scope_tag("schematic · not to scale", size=28)
+        self.play(FadeOut(VGroup(rows, values, axis, *bars[:-1])),
+                  ReplacementTransform(source, body), run_time=1.39)
+        self.play(FadeIn(letters), FadeIn(schematic), run_time=.56)
+        self.at("genes carrying protein")
+        strip_backing = band(.51, 1.97, -2.95, 2.95).set_z_index(-2)
+        gene = gene_bracket(strip, 1, 4)
+        gene_label = T("gene", 29, TEAL).next_to(gene, DOWN, buff=.18)
+        self.play(FadeIn(strip_backing), GrowFromCenter(gene), run_time=.72)
+        self.play(FadeIn(gene_label), run_time=.58)
+        self.at("tell which genes")
+        skin, skin_strip = sequence_cell("Skin cell", -3.23, GOLD)
+        muscle, muscle_strip = sequence_cell("Muscle cell", 3.23, RED)
+        skin_body = VGroup(*[block[0] for block in skin_strip])
+        muscle_body = VGroup(*[block[0] for block in muscle_strip])
+        cell_letters = VGroup(*[block[1] for block in (*skin_strip, *muscle_strip)])
+        self.play(FadeOut(VGroup(strip_backing, letters, gene, gene_label)), run_time=.32)
+        self.play(ReplacementTransform(body, skin_body), FadeIn(skin[0]), run_time=.65)
+        self.play(TransformFromCopy(skin_body, muscle_body), FadeIn(muscle[0]), run_time=.67)
+        self.play(FadeIn(cell_letters), FadeIn(VGroup(skin[1], muscle[1])), run_time=.46)
         self.at("Sequence and gene use")
-        self.play(glows[0].animate.set_stroke(width=8), glows[1].animate.set_stroke(width=8), run_time=2.0, rate_func=there_and_back)
-        summary = caption("Length cannot replace sequence and gene-use information.", color=GOLD)
+        skin_gene = gene_bracket(skin_strip, 0, 2)
+        muscle_gene = gene_bracket(muscle_strip, 3, 5)
+        self.play(GrowFromCenter(skin_gene),
+                  *[block[0].animate.set_stroke(TEAL, width=5) for block in skin_strip[:2]],
+                  run_time=.85)
+        self.play(GrowFromCenter(muscle_gene),
+                  *[block[0].animate.set_stroke(TEAL, width=5) for block in muscle_strip[3:5]],
+                  run_time=.85)
+        self.play(FadeIn(heading("Different genes in use", size=31, color=TEAL)), run_time=.65)
         self.at("total length")
-        self.play(FadeOut(VGroup(skin, muscle, labels, strips, glows)), FadeIn(summary), run_time=1.4)
+        ends = VGroup(*[Brace(s, UP, color=GREY, buff=.14) for s in (skin_strip, muscle_strip)])
+        self.play(LaggedStart(*[GrowFromCenter(ending) for ending in ends], lag_ratio=.35),
+                  run_time=1.15)
+        self.play(FadeIn(heading("Same DNA length", y=-2.56, size=30)), run_time=.65)
         self.finish()
 
 
 class S10Rule(SpokenScene):
     def construct(self):
-        path = gene_path(scale=0.8, center=(0, 2.55, 0))
-        chart = amount_chart(show_bars=True, box=(-0.5, 5.7, -2.45, 0.6))
-        self.play(FadeIn(path), run_time=1.4)
+        axis, rows, values, bars = chart_parts(compact=True)
+        rule = guide_rule()
+        path = gene_path(3.10)
         self.at("both halves meet")
-        self.play(FadeIn(chart), run_time=1.5)
-        rule = fit_text("DNA sequence helps shape traits; DNA amount does not rank complexity.", max_w=12.0, size=32, color=GOLD).move_to([0, 1.2, 0])
-        self.at("sequence helps shape")
-        self.play(FadeIn(rule), run_time=1.2)
-        self.at("amount does not rank")
-        self.play(Indicate(chart, color=GOLD, scale_factor=1.01), run_time=1.6)
-        scope = chip("amount = base pairs in one chromosome set", TEAL, 25).move_to([0, -3.4, 0])
-        self.at("rule has scope")
-        self.play(FadeOut(chart.title), FadeIn(scope), run_time=1.2)
-        sun = VGroup(Circle(0.24, color=GOLD), *[Line(0.34 * np.array([np.cos(a), np.sin(a), 0]),
-                                                     0.55 * np.array([np.cos(a), np.sin(a), 0]), color=GOLD)
-                                                for a in np.linspace(0, TAU, 8, endpoint=False)]).move_to([5.8, 2.2, 0])
-        self.at("genes proteins")
-        self.play(LaggedStart(*[Indicate(m, color=TEAL if i == 0 else RED if i == 2 else GOLD) for i, m in enumerate((path[0], path[2], path[4]))], lag_ratio=0.25), run_time=2.6)
-        self.at("depend on the surroundings")
-        self.play(FadeIn(sun), path[4].animate.shift(RIGHT * 0.15), run_time=1.4)
+        self.play(FadeIn(VGroup(rows, axis, bars, values)), FadeIn(VGroup(path[0], path[2], path[4])),
+                  run_time=1.40)
+        self.at("sequence helps")
+        self.play(FadeIn(rule[0]), LaggedStart(GrowArrow(path[1]), GrowArrow(path[3]), lag_ratio=.45),
+                  run_time=1.45)
+        self.at("does not rank", lead=.55)
+        self.play(FadeIn(rule[1]), run_time=.90)
+        self.play(rows[7][0].animate.set_fill(ROW_FOCUS), run_time=1.45)
+        self.at("The rule has scope")
+        self.play(rows[7][0].animate.set_fill(ROW_FILL), run_time=.82)
+        self.at("base pairs in")
+        bracket = BraceBetweenPoints([PLOT_LEFT, -2.60, 0], [PLOT_RIGHT, -2.60, 0],
+                                     direction=DOWN, color=GREY)
+        self.play(FadeOut(VGroup(axis.ticks, axis.tick_labels, axis[-1])), run_time=.42)
+        self.play(GrowFromCenter(bracket), run_time=.77)
+        self.play(FadeIn(T("one chromosome set", 28).next_to(bracket, DOWN, buff=.16)),
+                  LaggedStart(*[row[0].animate.set_fill("#394655") for row in rows],
+                              lag_ratio=.2), run_time=1.18)
+        gene_focus = band(3.10, .87, -5.78, -3.11, "#334855").set_z_index(-2)
+        protein_focus = band(3.10, .87, -2.43, .23, "#48383D").set_z_index(-2)
+        self.at("through genes")
+        self.play(GrowFromEdge(gene_focus, LEFT), run_time=.88)
+        self.at("proteins and")
+        self.play(FadeOut(gene_focus), GrowFromEdge(protein_focus, LEFT), run_time=.68)
+        self.at("gene use")
+        self.play(FadeOut(protein_focus), FadeIn(gene_focus), run_time=.92)
+        self.at("depend on the")
+        env = surroundings(2.89)
+        connector = arrow(env.get_left() + LEFT * .07, path[4].get_right(), GREY, width=3.5, tip=.15)
+        self.play(FadeIn(env), GrowArrow(connector), FadeOut(gene_focus), run_time=.95)
         self.finish()
 
 
 class S11Limits(SpokenScene):
     def construct(self):
-        chart = amount_chart(show_bars=True, box=(-2.0, 3.7, -2.35, 2.55))
-        chart.shift(LEFT * 1.0)
-        self.add(chart)
-        cursor = RoundedRectangle(width=5.0, height=0.42, corner_radius=0.08,
-                                  stroke_color=GOLD, stroke_width=4, fill_opacity=0).move_to([-0.3, 2.55, 0])
-        cursor._t = 0.0
-        def scan(mob, dt):
-            mob._t += dt
-            mob.set_y(0.31 + 2.24 * np.sin(0.55 * mob._t))
-        cursor.add_updater(scan)
-        self.add(cursor)
-        tags = VGroup()
-        def tag(text, y, color=GREY):
-            return chip(text, color, 22).move_to([5.0, y, 0])
-        row_y = np.linspace(2.55, -1.93, 8)
-        lab = tag("lab study", row_y[0] + 0.29)
-        sample = tag("one strain/sample", row_y[1] + 0.11)
-        estimated = tag("estimated", row_y[2], GOLD)
-        human = tag("22 chr. + X; rounded", row_y[6] + 0.05, TEAL).shift(LEFT * 0.25)
-        onion = tag("earlier estimate", row_y[7] - 0.12, GOLD)
+        axis, rows, values, bars = chart_parts()
+        self.add(rows, axis, bars, values)
+        marks = VGroup(*[row_mark(row, GREY) for row in rows])
+        lab = heading("Published lab studies")
+        scope = T("Most rows: one strain/sample", 28).move_to([-2.9, 3.12, 0])
         self.at("published lab studies")
-        self.play(FadeIn(lab, shift=LEFT * 0.15), run_time=1.2); tags.add(lab)
-        self.at("one strain or sample")
-        self.play(FadeIn(sample, shift=LEFT * 0.15), run_time=1.2); tags.add(sample)
+        self.play(FadeIn(lab), LaggedStart(*[Create(m) for m in marks], lag_ratio=.23), run_time=1.75)
+        self.at("Most rows come from")
+        self.play(swap(lab, scope, 1.15), run_time=1.15)
         self.at("values are estimates")
-        self.play(FadeIn(estimated, shift=LEFT * 0.15), run_time=1.2); tags.add(estimated)
-        self.at("human row")
-        self.play(FadeIn(human, shift=LEFT * 0.15), run_time=1.2); tags.add(human)
-        self.at("onion uses")
-        self.play(FadeIn(onion, shift=LEFT * 0.15), run_time=1.2); tags.add(onion)
-        for t, idx in zip(tags, (0, 1, 2, 6, 7)):
-            self.play(FadeIn(Dot([2.85, row_y[idx], 0], radius=0.055,
-                                 color=t[1].get_color())), run_time=0.25)
-        self.at("limits attached")
-        self.play(LaggedStart(*[Indicate(t, scale_factor=1.02) for t in tags], lag_ratio=0.12), run_time=2.0)
+        estimate_rows = [i for i, row in enumerate(DATA) if row[2]]
+        estimated = T("about = estimated", 28).move_to([4.07, 3.12, 0])
+        self.play(FadeIn(estimated),
+                  LaggedStart(*[rows[i][0].animate.set_fill(ROW_FOCUS) for i in estimate_rows],
+                              lag_ratio=.40), run_time=1.48)
+        self.at("human row is")
+        human_tag = T("22 chromosomes + X; rounded", 28).move_to([-.68, rows[6].get_y(), 0],
+                                                               aligned_edge=LEFT)
+        self.play(FadeOut(values[6]), rows[6][0].animate.set_fill(ROW_FOCUS), run_time=.48)
+        self.play(FadeIn(human_tag, shift=LEFT * .18), run_time=.88)
+        self.at("onion uses an")
+        onion_tag = T("earlier estimate", 28).move_to([6.30, rows[7].get_y(), 0], aligned_edge=RIGHT)
+        self.play(FadeOut(values[7]), run_time=.45)
+        self.play(FadeIn(onion_tag, shift=LEFT * .12), run_time=.85)
+        self.at("evidence keeps limits")
+        self.play(LaggedStart(*[rows[i][0].animate.set_fill(ROW_FILL) for i in estimate_rows[:-1]],
+                              lag_ratio=.35), run_time=1.25)
         self.finish()
 
 
 class S13Answer(SpokenScene):
     def construct(self):
-        strawberry = organism_icon("strawberry", 2.0).move_to([-4.7, 0.9, 0])
-        person = organism_icon("human", 2.0).move_to([4.7, 0.9, 0])
-        ladder = dna_ladder(height=4.7, center=(0, 0.55, 0), sequence="ATCGTA", rung_w=2.4)
-        self.play(FadeIn(strawberry), FadeIn(person), FadeIn(ladder), FadeIn(scope_tag("schematic")), run_time=2.0)
-        self.at("answer is not")
-        cross = Cross(ladder, stroke_color=GOLD, stroke_width=6)
-        cross.layout_ok = True
-        self.play(Create(cross), run_time=1.4)
-        changed = dna_ladder(height=4.7, center=(0, 0.55, 0), sequence="CGTACG", rung_w=2.4)
+        berry = strawberry(3.60).move_to([-3.8, 0, 0])
+        student = person(3.60).move_to([3.8, 0, 0])
+        shared = dna_ladder(center=[0, .35, 0], width=2.5, height=4.65, block_width=.9,
+                            block_height=.49)
+        for rung in shared.pairs:
+            for block in rung[1:]:
+                block[0].set_fill(opacity=.26)
+        schematic = scope_tag(size=28)
+        self.add(berry)
+        self.at("films began with")
+        self.play(FadeIn(student, shift=LEFT * .25), run_time=1.8)
+        self.at("sharing D")
+        self.play(FadeIn(shared.rails), LaggedStart(*[FadeIn(r) for r in shared.pairs], lag_ratio=.2),
+                  FadeIn(schematic), run_time=1.6)
+        self.at("bigger ladder")
+        left = sequence_strip(center=[-3.63, .55, 0], width=.69)
+        right = sequence_strip(center=[3.63, .55, 0], width=.69)
+        for block in VGroup(*left, *right):
+            block[0].set_fill(opacity=.24)
+        self.play(FadeOut(shared), berry.animate.move_to([-3.63, 2.36, 0]).set_height(1.7),
+                  student.animate.move_to([3.63, 2.36, 0]).set_height(1.7), run_time=1.0)
+        self.play(FadeIn(left), FadeIn(right), run_time=.65)
         self.at("Different base orders")
-        self.play(FadeOut(cross), Transform(ladder, changed), run_time=2.2)
-        genes = VGroup(SurroundingRectangle(ladder.blocks[1:3], color=TEAL, buff=0.08),
-                       SurroundingRectangle(ladder.blocks[4:6], color=TEAL, buff=0.08))
+        self.play(Swap(right[0], right[1], path_arc=PI), Swap(right[3], right[4], path_arc=PI),
+                  run_time=1.03)
         self.at("different gene use")
-        self.play(LaggedStart(*[Create(g) for g in genes], lag_ratio=0.3), run_time=1.8)
-        proteins = VGroup(chip("protein A", RED, 26).move_to([-3.6, -1.65, 0]),
-                          chip("protein B", RED, 26).move_to([3.6, -1.65, 0]))
-        self.play(FadeIn(proteins[0], shift=DOWN * 0.15), FadeIn(proteins[1], shift=DOWN * 0.15), run_time=1.8)
-        bars = VGroup(Rectangle(width=2.5, height=0.34, fill_color=WHITE, fill_opacity=0.9, stroke_width=0),
-                      Rectangle(width=5.2, height=0.34, fill_color=WHITE, fill_opacity=0.9, stroke_width=0)).arrange(DOWN, aligned_edge=LEFT, buff=0.3).move_to([0, -2.65, 0])
-        schematic = T("amount bars: schematic", 24, GREY).next_to(bars, LEFT, buff=0.25)
-        self.at("amount does not rank")
-        self.play(FadeOut(VGroup(strawberry, person, ladder, genes, proteins)), FadeIn(bars), FadeIn(schematic), run_time=1.6)
-        ideas = VGroup(T("base order + gene use → different proteins", 30, TEAL),
-                       T("DNA amount ≠ complexity rank", 32, GOLD)).arrange(DOWN, buff=0.45).move_to([0, 0.5, 0])
-        self.play(FadeIn(ideas), run_time=1.3)
+        left_gene = gene_bracket(left, 0, 2)
+        right_gene = gene_bracket(right, 3, 5)
+        self.play(GrowFromCenter(left_gene), GrowFromCenter(right_gene),
+                  *[block[0].animate.set_stroke(TEAL, width=5)
+                    for block in (*left[:2], *right[3:5])], run_time=.95)
+        self.at("different proteins")
+        p1 = protein_block("protein", [-3.63, -.89, 0])
+        p2 = protein_block("protein", [3.63, -.89, 0])
+        p2[0].become(Ellipse(width=p2[0].width + .5, height=p2[0].height + .19,
+                             color=RED, fill_color=RED, fill_opacity=.37).move_to(p2[1]))
+        self.play(FadeIn(p1, shift=DOWN * .2), FadeIn(p2, shift=DOWN * .2), run_time=.85)
+        self.at("amount does", lead=.9)
+        # The schematic bars are deliberately separate from the organism cartoons.
+        self.play(FadeOut(VGroup(berry, student, left, right, left_gene, right_gene, p1, p2)),
+                  run_time=.56)
+        amount_bars = VGroup(band(-1.0, .60, -3.35, -.75, GREY),
+                             band(-1.86, .60, -3.35, 3.05, GREY))
+        self.play(*[GrowFromEdge(b, LEFT) for b in amount_bars], run_time=.85)
+        self.play(FadeIn(guide_rule()), run_time=.75)
+        self.at("rank organism complexity", lead=.22)
+        self.play(FadeOut(VGroup(amount_bars, schematic)), run_time=.90)
         self.finish()
 
 

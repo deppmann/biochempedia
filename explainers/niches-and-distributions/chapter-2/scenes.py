@@ -1,1155 +1,837 @@
-"""Planting Past the Edge  (Biochemistrypedia explainer, niches and distributions, chapter 2)
+"""Planting Past the Edge, chapter two of Distributions, Niches and Tolerances.
 
-Same COLOUR MAP and map world as chapter 1: niche TEAL; coast SAND, sea pale blue; found = DARK GREEN;
-sink GREY; immigrant arrows BLUE; neighbours ORANGE; cleared plots bare TAN; lambda bars YELLOW.
-All bar heights are schematic and say so.
+COLOUR MAP (chapter one): teal niche, sand coastline and soil, pale blue sea,
+dark green occurrence dots, green dune rosettes, orange neighbours, gold λ.
+The map, treatments and example λ heights are schematic.
 """
-import numpy as np
-from bp_style import *  # noqa: F401,F403
+import importlib.util
+from pathlib import Path
+
+from bp_parts import *
+from bp_style import EndCard
+
+# Load the sibling by path because both Manim entry points are named scenes.py.
+spec = importlib.util.spec_from_file_location(
+    "niches_chapter_one", Path(__file__).resolve().parents[1] / "scenes.py"
+)
+chapter_one = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(chapter_one)
+
+SAND, SEA = chapter_one.SAND, chapter_one.SEA
+DKG, ORANGE, LAMC = chapter_one.DKG, chapter_one.ORANGE, chapter_one.LAMC
+rosette, tuft = chapter_one.rosette, chapter_one.tuft
+MAP = chapter_one.View(sc=0.92, cs=(-3.9, 0.12))
+SITES = ((3.12, -2.2), (5.50, -2.05), (3.98, -0.85),
+         (5.65, chapter_one.EDGE_Y), (3.12, 1.58), (5.23, 1.85))
+INSIDE, EDGE, BEYOND = (0, 1, 2), (3,), (4, 5)
+BEYOND_X = 4.98
+QUESTION = "What is implicated?"
+QUESTION_CARD = {"size": 34, "y": -3.23}
+LAYOUT = (0.12, 6.35, -1.94, 2.38)
+BAR_X = (0.56, 1.57, 2.58, 3.63, 4.79, 5.85)
+NEUTRAL = (0,) * 12
+DISPERSAL = (1.30, 1.45, 1.20, 1.40, 1.28, 1.53, 1.19, 1.38, 1.28, 1.52, 1.19, 1.42)
+BIOTIC = DISPERSAL[:8] + (0.55, 1.48, 0.68, 1.38)
+CONDITIONS = DISPERSAL[:6] + (0.91, 1.10, 0.51, 0.62, 0.61, 0.73)
+FAILURE = (0.55, 0.66, 0.48, 0.70, 0.61, 0.74, 0.45, 0.60, 0.41, 0.55, 0.49, 0.58)
+
+
+def pos(x, y):
+    return np.array([x, y, 0])
+
+
+def label(words, x, y, color=TEXT, size=30, weight=NORMAL):
+    return T(words, size, color, weight=weight).move_to(pos(x, y))
+
+
+def map_scope():
+    return scope_tag(size=28, color=TEXT).move_to(pos(-3.90, -3.27))
+
+
+def coastline():
+    world = chapter_one.map_base(MAP, label=False)
+    edge = world["edge"][0]
+    edge.set_z_index(1)
+    edge_label = label("range edge", -4.18, 0.89, size=28).set_z_index(3)
+    dots = chapter_one.found_dots(MAP, r=0.08).set_z_index(2)
+    return world["base"], edge, edge_label, dots
+
+
+def map_picture(occurrences=False):
+    base, edge, edge_label, dots = coastline()
+    return VGroup(base, edge, edge_label, dots if occurrences else VGroup(), map_scope())
+
+
+def panel(width, height, color=GREY, opacity=0.16):
+    return RoundedRectangle(
+        width=width, height=height, corner_radius=0.16,
+        stroke_color=color, stroke_width=2.5, fill_color=color, fill_opacity=opacity,
+    )
+
+
+def seed(size=0.7, color=SAND):
+    return Ellipse(width=size * 0.52, height=size, stroke_width=2,
+                   stroke_color=TEXT, fill_color=color, fill_opacity=1).rotate(-PI / 5)
+
+
+def thermometer():
+    tube = RoundedRectangle(width=0.27, height=1.05, corner_radius=0.13,
+                            color=BLUE, stroke_width=4, fill_color=BG, fill_opacity=1).shift(UP * 0.13)
+    bulb = Circle(radius=0.24, stroke_width=3, color=BLUE, fill_color=BLUE,
+                  fill_opacity=1).shift(DOWN * 0.49)
+    stem = Line(DOWN * 0.49, UP * 0.16, color=BLUE, stroke_width=7)
+    ticks = VGroup(*[Line(pos(0.23, y), pos(0.37, y), color=BLUE, stroke_width=2)
+                     for y in (0.05, 0.27, 0.49)])
+    return VGroup(tube, bulb, stem, ticks).move_to(ORIGIN)
+
+
+def stop_seed():
+    mark = RegularPolygon(n=8, radius=0.30, color=RED, stroke_width=4,
+                          fill_color=BG, fill_opacity=1).move_to(pos(0.34, 0.1))
+    stop = Line(LEFT * 0.13, RIGHT * 0.13, color=RED, stroke_width=5).move_to(mark)
+    return VGroup(seed(1).shift(LEFT * 0.28), mark, stop).move_to(ORIGIN)
+
+
+def hypothesis_cards(terms=False):
+    words = ("abiotic limit", "biotic limit", "dispersal limit") if terms else (
+        "conditions", "neighbours", "never arrived"
+    )
+    result = []
+    for y, color, icon, word in zip(
+        (1.95, 0.10, -1.75), (BLUE, ORANGE, SAND),
+        (thermometer(), tuft(1.15), stop_seed()), words,
+    ):
+        plate = panel(5.9, 1.52, color).move_to(pos(3.18, y))
+        icon.move_to(pos(1.18, y))
+        name = label(word, 3.89, y, color, size=32, weight=BOLD)
+        result.append((plate, icon, name))
+    return result
+
+
+def niche_inset():
+    plot = Plot((0.85, 5.85, -1.66, 2.26), (0, 1), (0, 1),
+                xlabel="temperature", label_size=28, color=TEXT)
+    low = plot.pt(chapter_one.BOX_T[0], chapter_one.BOX_M[0])
+    high = plot.pt(chapter_one.BOX_T[1], chapter_one.BOX_M[1])
+    box = Rectangle(width=high[0] - low[0], height=high[1] - low[1],
+                    color=TEAL, stroke_width=5, fill_color=TEAL, fill_opacity=0.26)
+    box.move_to((low + high) / 2)
+    moisture = label("soil moisture", 2.02, 2.59, size=28)
+    rule = label("λ ≥ 1 without immigrants", 3.15, -2.87, TEAL, 32)
+    return VGroup(plot, moisture), box, rule
+
+
+def plot_tiles(paired=False, cleared=False, plants=True):
+    """Identical site centres in every scene, including the site on the range edge."""
+    result = []
+    for i, (x, y) in enumerate(SITES):
+        centre = MAP.P(x, y)
+        soil = Square(side_length=0.79, stroke_color=TEXT, stroke_width=2.2,
+                      fill_color=SAND, fill_opacity=0.98).move_to(centre)
+        split = Line(centre + DOWN * 0.37, centre + UP * 0.37, color=BG, stroke_width=2.5)
+        left = -1 if i % 2 else 1
+        neighbours = VGroup(*[
+            tuft(0.22).move_to(centre + pos(dx, 0.23))
+            for dx in ((0.21 * left,) if cleared else (-0.21, 0.21))
+        ])
+        crop = VGroup(*[
+            rosette(0.31, DKG).move_to(centre + pos(dx, -0.12 if paired else 0))
+            for dx in ((-0.20, 0.20) if paired else (0,))
+        ]) if plants else VGroup()
+        result.append(VGroup(soil, split if paired else VGroup(),
+                             neighbours if paired else VGroup(), crop).set_z_index(2))
+    return result
+
+
+def controls_label():
+    return label("inside controls", -3.84, -2.43, size=28).set_z_index(3)
+
+
+def glove():
+    hand = Polygon(
+        pos(-0.75, -0.66), pos(-0.72, -0.20), pos(-0.27, -0.01),
+        pos(-0.50, 0.45), pos(-0.41, 0.61), pos(-0.23, 0.59),
+        pos(0.12, 0.27), pos(0.56, 0.49), pos(0.71, 0.38),
+        pos(0.67, 0.22), pos(0.88, 0.26), pos(1.00, 0.1),
+        pos(0.91, -0.07), pos(0.38, -0.40), pos(0.12, -0.65),
+        color=TEXT, stroke_width=3, fill_color=BLUE, fill_opacity=1,
+    )
+    cuff = RoundedRectangle(width=0.47, height=0.42, corner_radius=0.07, color=TEXT,
+                            stroke_width=2.5, fill_color=SEA, fill_opacity=1)
+    cuff.move_to(pos(-0.74, -0.49))
+    return VGroup(hand, cuff).move_to(ORIGIN)
+
+
+def storm():
+    cloud = VGroup(*[Circle(radius=r, stroke_width=0, fill_color=GREY, fill_opacity=1)
+                     .move_to(pos(x, y)) for x, y, r in
+                     ((-0.36, 0.05, 0.32), (0.02, 0.2, 0.40), (0.40, 0.04, 0.31))])
+    rain = VGroup(*[Line(pos(x, -0.32), pos(x - 0.14, -0.62), color=BLUE, stroke_width=4)
+                    for x in (-0.22, 0.13, 0.48)])
+    return VGroup(cloud, rain).move_to(ORIGIN)
+
+
+def calendar():
+    page = RoundedRectangle(width=1.24, height=1.1, corner_radius=0.11,
+                            stroke_color=TEXT, stroke_width=3, fill_color=SEA, fill_opacity=0.65)
+    grid = VGroup(*[Dot(pos(x, y), radius=0.055, color=TEXT)
+                    for x in (-0.30, 0, 0.30) for y in (-0.22, 0.03)])
+    rule = Line(pos(-0.52, 0.22), pos(0.52, 0.22), color=TEXT, stroke_width=3)
+    rings = VGroup(*[Line(pos(x, 0.45), pos(x, 0.68), color=TEXT, stroke_width=3)
+                     for x in (-0.35, 0.35)])
+    return VGroup(page, grid, rule, rings).move_to(ORIGIN)
+
+
+def demonstration_soil(width, height, x, y):
+    return panel(width, height, SAND, 0.36).move_to(pos(x, y))
+
+
+def die():
+    plate = RoundedRectangle(width=0.64, height=0.64, corner_radius=0.11,
+                             color=TEXT, fill_color=BG, fill_opacity=1, stroke_width=3)
+    pips = VGroup(*[Dot(pos(x, y), radius=0.049, color=TEXT)
+                    for x, y in ((-0.15, 0.15), (0, 0), (0.15, -0.15))])
+    return VGroup(plate, pips)
+
+
+def treatment_demo(split=True):
+    if not split:
+        soil = demonstration_soil(5.95, 3.45, 3.18, 0.32)
+        plants = VGroup(rosette(1.0).move_to(pos(3.18, -0.25)))
+        neighbours = VGroup(*[tuft(0.90).move_to(pos(x, 0.80)) for x in (1.65, 3.18, 4.69)])
+        return soil, plants, neighbours
+    halves = []
+    for x in (1.66, 4.70):
+        soil = demonstration_soil(2.82, 3.45, x, 0.32)
+        plant = rosette(0.9).move_to(pos(x, -0.45))
+        neighbours = VGroup(*[tuft(0.84).move_to(pos(x + dx, 0.72)) for dx in (-0.58, 0.58)])
+        halves.append((soil, plant, neighbours))
+    return halves
+
+
+def vital_rates():
+    icons = (
+        rosette(1.16),
+        VGroup(rosette(0.57).shift(LEFT * 0.48 + DOWN * 0.2),
+               Arrow(LEFT * 0.15, RIGHT * 0.22, buff=0, color=GREEN, stroke_width=4),
+               rosette(0.95).shift(RIGHT * 0.66)).scale(0.78),
+        VGroup(*[seed(0.43).move_to(pos(x, y)) for x, y in ((-0.36, -0.17), (0, 0.20), (0.37, -0.17))]),
+    )
+    result = []
+    for x, name, icon in zip((1.03, 3.19, 5.33), ("survival", "growth", "seed production"), icons):
+        plate = panel(2.13 if name == "seed production" else 1.95, 2.84).move_to(pos(x, 0.61))
+        icon.move_to(pos(x, 0.95))
+        name = label(name.replace(" ", "\n"), x, -0.12, size=28)
+        result.append((plate, icon, name))
+    return result
+
+
+def data_bar(plot, x, value, width, color=LAMC, opacity=0.95):
+    floor, top = plot.pt(x, 0), plot.pt(x, max(value, 0.005))
+    return Rectangle(width=width, height=top[1] - floor[1], stroke_width=0,
+                     fill_color=color, fill_opacity=opacity).move_to((floor + top) / 2)
+
+
+def chart(values=NEUTRAL):
+    """Chart track positions and threshold remain fixed for every outcome."""
+    x0, x1, y0, y1 = LAYOUT
+    plot = Plot(LAYOUT, (x0, x1), (0, 1.8), color=GREY)
+    full = 0.25
+    tracks, columns = VGroup(), VGroup()
+    for i, x in enumerate(BAR_X):
+        for j, dx in enumerate((-0.16, 0.16)):
+            opacity = (0.96, 0.59)[j]
+            track = data_bar(plot, x + dx, 1.68, full, SAND, (0.15, 0.09)[j])
+            bar = data_bar(plot, x + dx, values[2 * i + j], full, opacity=opacity)
+            columns.add(bar)
+            tracks.add(track)
+    threshold = plot.hline(1, color=TEXT)
+    threshold.set_z_index(3)
+    limit = label("λ = 1", -0.60, plot.pt(x0, 1)[1], size=28)
+    heads = VGroup(label("λ (schematic)", 3.21, 3.26, LAMC),
+                   label("inside", 1.55, 2.60, SAND),
+                   label("edge", 3.62, 2.60, TEXT),
+                   label("beyond", BEYOND_X + 0.22, 2.60, SAND))
+    legends = VGroup()
+    for x, color, opacity, word in (
+        (1.16, LAMC, 0.96, "neighbours left"), (4.75, LAMC, 0.59, "neighbours cleared"),
+    ):
+        name = label(word, x, -2.42, size=28)
+        swatch = Square(side_length=0.19, stroke_width=0, fill_color=color,
+                        fill_opacity=opacity).next_to(name, LEFT, buff=0.11)
+        legends.add(VGroup(swatch, name))
+    frame = VGroup(plot, tracks, heads, legends, threshold, limit)
+    frame.legends = legends
+    return plot, frame, columns
+
+
+def change_bars(bars, plot, values, sites):
+    anims = []
+    for i in sites:
+        for j, dx in enumerate((-0.16, 0.16)):
+            index = 2 * i + j
+            target = data_bar(plot, BAR_X[i] + dx, values[index], 0.25,
+                              opacity=(0.96, 0.59)[j])
+            anims.append(Transform(bars[index], target))
+    return AnimationGroup(*anims, lag_ratio=0.10)
+
+
+def study_map(controls=False):
+    base = map_picture()
+    base.add(*plot_tiles(paired=True, cleared=True))
+    if controls:
+        base.add(controls_label())
+    return base
+
+
+def result_title(words, color=LAMC):
+    return fit_text(words, max_w=6.85, size=32, min_size=28, color=color).move_to(pos(3.16, -3.14))
+
+
+def dispersal_summary():
+    plate, icon, _ = hypothesis_cards()[2]
+    plate.stretch(2.25, 1).move_to(pos(3.19, 0.57))
+    icon.scale(1.17).move_to(pos(1.32, 0.57))
+    words = label("Seeds may not\nhave arrived", 4.07, 0.57, SAND, 34)
+    return VGroup(plate, icon, words)
+
+
+def result_outline(sites, y_top=2.25, y_bottom=-1.99, color=LAMC):
+    left, right = BAR_X[sites[0]] - 0.38, BAR_X[sites[-1]] + 0.38
+    return RoundedRectangle(width=right - left, height=y_top - y_bottom,
+                            corner_radius=0.11, stroke_color=color,
+                            stroke_width=3, fill_opacity=0).move_to(
+        pos((left + right) / 2, (y_top + y_bottom) / 2)
+    )
+
+
+def finished_prediction():
+    _, frame, bars = chart(CONDITIONS)
+    return VGroup(study_map(), frame, bars, result_outline(BEYOND))
+
+
+def field_icon(kind):
+    if kind == "grazer":
+        body = Ellipse(width=0.70, height=0.34, fill_color=SAND, fill_opacity=1,
+                       stroke_width=0).shift(LEFT * 0.12)
+        head = Circle(radius=0.18, stroke_width=0, fill_color=SAND, fill_opacity=1).shift(pos(0.29, 0.15))
+        legs = VGroup(*[Line(pos(x, -0.10), pos(x - 0.06, -0.36), color=SAND, stroke_width=4)
+                        for x in (-0.32, 0.11)])
+        ears = VGroup(*[Line(pos(x, 0.23), pos(x + 0.01, 0.43), color=SAND, stroke_width=4)
+                        for x in (0.24, 0.37)])
+        return VGroup(body, head, legs, ears)
+    if kind == "pathogens":
+        leaf = Ellipse(width=0.54, height=0.88, stroke_width=0,
+                       fill_color=GREEN, fill_opacity=0.92).rotate(-PI / 4)
+        spots = VGroup(*[Dot(pos(x, y), radius=0.075, color=BG)
+                         for x, y in ((-0.10, -0.16), (0.12, 0.06), (-0.09, 0.20))])
+        return VGroup(leaf, spots)
+    roots = VGroup(Line(pos(0, 0.29), pos(0, -0.36), color=SAND, stroke_width=4))
+    for side in (-1, 1):
+        for y in (0.10, -0.07, -0.22):
+            roots.add(Line(pos(0, y), pos(side * 0.28, y - 0.14), color=SAND, stroke_width=3))
+            roots.add(Dot(pos(side * 0.31, y - 0.13), radius=0.052, color=TEAL))
+    return roots
+
+
+def field_tests(x=(0.97, 3.20, 5.43), y=-0.62, compact=False):
+    cards = []
+    for at, kind, words in zip(x, ("grazer", "pathogens", "partners"),
+                               ("herbivores", "pathogens", "soil partners")):
+        icon = field_icon(kind).move_to(pos(at, y))
+        if compact:
+            cards.append(icon)
+        else:
+            plate = panel(2.07, 2.02).move_to(pos(at, y - 0.42))
+            words = words.replace(" ", "\n")
+            cards.append(VGroup(plate, icon, label(words, at, y - 0.76, size=28)))
+    return cards
+
+
+def comparison(values=(1.24, 1.16, 1.40, 1.34)):
+    """A two-by-two comparison at fixed positions for the rule and its applications."""
+    xs, bottoms = (3.33, 5.49), (0.78, -1.14)
+    heads = VGroup(label("inside", xs[0], 2.72, SAND), label("beyond", xs[1], 2.72, SAND))
+    rows = VGroup(label("neighbours\nleft", 0.41, 1.53, ORANGE, 28),
+                  label("neighbours\ncleared", 0.41, -0.39, SAND, 28))
+    cells, bars = VGroup(), VGroup()
+    for r, bottom in enumerate(bottoms):
+        for c, x in enumerate(xs):
+            p = Plot((x - 0.91, x + 0.91, bottom + 0.12, bottom + 1.43),
+                     (0, 1), (0, 1.8))
+            frame = panel(1.98, 1.60, SAND, 0.13).move_to(pos(x, bottom + 0.78))
+            line = p.hline(1, color=TEXT).set_z_index(3)
+            cells.add(VGroup(frame, line))
+            bars.add(data_bar(p, 0.5, values[2 * r + c], 0.47, opacity=(0.96, 0.59)[r]))
+    unit = label("Dashed line: λ = 1", 0.63, 2.72, size=28)
+    return heads, rows, cells, bars, unit
+
+
+def highlight_row(cells, row):
+    color, opacity = ((ORANGE, 0.31), (SAND, 0.28))[row]
+    return [cell[0].animate.set_fill(color, opacity) for cell in cells[2 * row:2 * row + 2]]
 
-ORANGE = "#F29E4C"
-SAND = "#C9B27C"
-SEA = "#4F86B8"
-DKG = "#2FB04F"
-SINK = "#9AA0A6"
-SHRUB = "#7BC96F"
-LAMC = "#E8C95A"
 
-MX0, MX1, MY0, MY1 = 0.9, 6.5, -3.3, 2.9
-EDGE_Y = 0.2
-OX, OY = -5.6, -2.8
-BOX_T, BOX_M = (0.25, 0.88), (0.45, 0.85)
-
-
-def coast_x(y):
-    return 1.95 + 0.14 * np.sin(2.2 * y)
-
-
-def tprof(y):
-    return 0.92 - 0.82 * (y + 3.3) / 6.2
-
-
-def mprof(y):
-    return 0.62 + 0.22 * np.sin(1.5 * y + 0.6)
-
-
-def inbox(t, m):
-    return BOX_T[0] <= t <= BOX_T[1] and BOX_M[0] <= m <= BOX_M[1]
-
-
-def teal_runs():
-    ys = np.arange(MY0, MY1 + 1e-6, 0.02)
-    runs, a = [], None
-    for y in ys:
-        ok = inbox(tprof(y), mprof(y))
-        if ok and a is None:
-            a = y
-        if not ok and a is not None:
-            runs.append((a, y))
-            a = None
-    if a is not None:
-        runs.append((a, MY1))
-    return runs
-
-
-RUNS = teal_runs()
-
-
-def px(t):
-    return OX + 4.5 * t
-
-
-def py(m):
-    return OY + 5.4 * m
-
-
-class View:
-    def __init__(s, sc=1.0, cm=(3.7, -0.2), cs=(3.7, -0.2), win=(MX0, MX1, MY0, MY1)):
-        s.sc, s.cm, s.cs, s.win = sc, cm, cs, win
-
-    def P(s, x, y):
-        return np.array([s.cs[0] + s.sc * (x - s.cm[0]), s.cs[1] + s.sc * (y - s.cm[1]), 0.0])
-
-    def inwin(s, x, y):
-        return s.win[0] <= x <= s.win[1] and s.win[2] <= y <= s.win[3]
-
-
-V0 = View()
-VZ = View(sc=1.7, cm=(4.3, -1.2), cs=(3.6, -0.3), win=(2.55, 6.1, -3.0, 0.2))
-
-
-def land_poly(v, ya, yb, color, op, stroke=0):
-    ya, yb = max(ya, v.win[2]), min(yb, v.win[3])
-    if yb <= ya:
-        return None
-    ys = np.linspace(ya, yb, max(2, int((yb - ya) / 0.05)))
-    a = [v.P(max(coast_x(y), v.win[0]), y) for y in ys]
-    b = [v.P(v.win[1], y) for y in ys[::-1]]
-    return Polygon(*(a + b), stroke_width=stroke, stroke_color=SAND, fill_color=color, fill_opacity=op)
-
-
-def sea_poly(v):
-    if v.win[0] >= 2.1:
-        return None
-    ys = np.linspace(v.win[2], v.win[3], 60)
-    a = [v.P(v.win[0], y) for y in ys]
-    b = [v.P(max(coast_x(y), v.win[0]), y) for y in ys[::-1]]
-    return Polygon(*(a + b), stroke_width=0, fill_color=SEA, fill_opacity=0.45)
-
-
-def tag(text, size=26, color=TEXT, pos=ORIGIN, bg=True):
-    t = T(text, size, color)
-    t.move_to(pos)
-    if not bg:
-        return VGroup(t)
-    r = BackgroundRectangle(t, color=BG, fill_opacity=0.85, buff=0.1)
-    return VGroup(r, t)
-
-
-def rosette(size=0.5, color=GREEN):
-    g = VGroup()
-    for k in range(6):
-        e = Ellipse(width=size * 0.3, height=size * 0.62, stroke_width=0, fill_color=color, fill_opacity=0.95)
-        e.shift(UP * size * 0.28).rotate(k * PI / 3, about_point=ORIGIN)
-        g.add(e)
-    g.add(Dot(radius=size * 0.08, color="#E8F5C8"))
-    return g
-
-
-def tuft(size=0.6, color=ORANGE):
-    g = VGroup()
-    for a in (-0.7, -0.35, 0, 0.35, 0.7):
-        g.add(Line(ORIGIN, UP * size * (1 - abs(a) * 0.3), color=color, stroke_width=5).rotate(a, about_point=ORIGIN))
-    return g.move_to(ORIGIN)
-
-
-def shrub(size=0.7, color=SHRUB):
-    g = VGroup(Line(DOWN * size * 0.5, DOWN * size * 0.1, color="#8A6B3F", stroke_width=6))
-    for dx, dy, r in ((-0.22, 0.1, 0.24), (0.22, 0.1, 0.24), (0, 0.3, 0.28)):
-        g.add(Circle(radius=r * size, stroke_width=0, fill_color=color, fill_opacity=0.95).shift(RIGHT * dx * size + UP * dy * size))
-    return g
-
-
-def dkdot(p, r=0.09, color=DKG):
-    return Dot(p, radius=r, color=color).set_stroke("#0B3D1A", 2.5, 1.0)
-
-
-# ---- dots (map coordinates) --------------------------------------------------------------------
-def make_found():
-    rng = np.random.RandomState(7)
-    out = []
-    for kind, y0, y1 in (("south", -2.9, -2.1), ("neigh", -0.85, 0.05)):
-        for y in np.arange(y0, y1 + 1e-6, 0.36):
-            for x in np.arange(2.6, 6.2, 0.62):
-                if rng.rand() < 0.25:
-                    continue
-                out.append((x + rng.uniform(-0.12, 0.12), y + rng.uniform(-0.08, 0.08), kind))
-    return out
-
-
-FOUND = make_found()
-POCKET = [(3.6 + 0.34 * i, -1.7 + 0.42 * j) for j in range(2) for i in range(6)]
-
-
-def map_base(v=V0, edge=True, label=True):
-    d = {}
-    d["sea"] = sea_poly(v)
-    d["land"] = land_poly(v, MY0, MY1, SAND, 0.38, 3)
-    parts = [d["sea"], d["land"]]
-    d["edge"] = VGroup()
-    if edge and v.win[2] < EDGE_Y < v.win[3]:
-        ln = DashedLine(v.P(coast_x(EDGE_Y) - 0.05, EDGE_Y), v.P(MX1, EDGE_Y), color=TEXT, stroke_width=5, dash_length=0.2)
-        d["edge"].add(ln)
-        if label:
-            d["edge"].add(tag("northern range edge", 24, TEXT, v.P(4.75, EDGE_Y + 0.27)))
-    d["base"] = VGroup(*[p for p in parts if p is not None])
-    return d
-
-
-def shade(v=V0, op=0.6):
-    g = VGroup()
-    for ya, yb in RUNS:
-        p = land_poly(v, ya, yb, TEAL, op)
-        if p is not None:
-            g.add(p)
-    return g
-
-
-def found_dots(v=V0, kinds=("south", "neigh"), pocket=True, r=0.09):
-    g = VGroup()
-    for x, y, k in FOUND:
-        if k in kinds and v.inwin(x, y):
-            g.add(dkdot(v.P(x, y), r))
-    if pocket:
-        for x, y in POCKET:
-            if v.inwin(x, y):
-                g.add(dkdot(v.P(x, y), r))
-    return g
-
-
-def ambient(scene):
-    """Waves drifting up through the sea strip, so a held map is never a dead frame."""
-    rip = VGroup()
-    for k in range(9):
-        w = ParametricFunction(lambda t: np.array([t, 0.07 * np.sin(11 * t), 0]), t_range=[-0.4, 0.4], color=WHITE, stroke_width=5).set_opacity(0.8)
-        w.move_to([1.4, MY0 + 0.75 * k, 0])
-        w.lo, w.hi, w.k = MY0, MY1, 1.0
-        w.add_updater(lambda o, dt: o.shift(UP * 0.6 * dt * o.k) if o.get_y() < o.hi else o.shift(DOWN * (o.hi - o.lo)))
-        rip.add(w)
-    scene.add(rip)
-    scene._rip = rip
-    return rip
-
-
-def header(text, x, color=TEXT, size=32):
-    return T(text, size, color, weight=BOLD).move_to([x, 3.4, 0])
-
-
-# ---- left panel -----------------------------------------------------------------------------
-def left_axes():
-    xax = Arrow([OX, OY, 0], [OX + 4.8, OY, 0], buff=0, color=GREY, stroke_width=4, tip_length=0.2)
-    yax = Arrow([OX, OY, 0], [OX, OY + 5.7, 0], buff=0, color=GREY, stroke_width=4, tip_length=0.2)
-    xl = T("temperature", 28, TEXT).move_to([OX + 2.4, OY - 0.45, 0])
-    yl = T("soil moisture", 28, TEXT).rotate(PI / 2).move_to([OX - 0.55, OY + 2.7, 0])
-    return VGroup(xax, yax, xl, yl)
-
-
-SPOTS = [(-2.8, 1), (-2.5, 3), (-1.6, 1), (-1.3, 1), (-0.6, 3), (-0.1, 1), (0.4, 1), (0.9, 1), (1.3, 1), (1.9, 1), (2.4, 1), (2.8, 1)]
-SPOT_X = [4.2, 3.4, 5.2, 4.0, 4.8, 4.0, 5.0, 3.6, 4.4, 5.0, 3.8, 4.6]
-
-
-def make_points():
-    rng = np.random.RandomState(11)
-    pts = []
-    for i, (y, n) in enumerate(SPOTS):
-        for k in range(n):
-            j = 0.015 if n == 1 else 0.05
-            t = tprof(y) + (rng.uniform(-j, j) if k else 0)
-            m = mprof(y) + (rng.uniform(-j, j) if k else 0)
-            pts.append(dict(spot=i, y=y, t=t, m=m, inside=inbox(t, m)))
-    return pts
-
-
-POINTS = make_points()
-HI = 5  # the spot used for the lambda close-up (y = -0.1)
-
-
-def pt_pos(p):
-    return np.array([px(p["t"]), py(p["m"]), 0])
-
-
-def spot_marker(i):
-    y = SPOTS[i][0]
-    return Circle(radius=0.11, stroke_color=TEXT, stroke_width=3, fill_color=BG, fill_opacity=1).move_to(V0.P(SPOT_X[i], y))
-
-
-def left_points(color_mode=False, r=0.1):
-    g = VGroup()
-    for p in POINTS:
-        c = TEXT
-        if color_mode:
-            c = TEAL if p["inside"] else SINK
-        g.add(Dot(pt_pos(p), radius=r, color=c))
-    return g
-
-
-def niche_box(c=TEAL):
-    x0, x1, y0, y1 = px(BOX_T[0]), px(BOX_T[1]), py(BOX_M[0]), py(BOX_M[1])
-    return Rectangle(width=x1 - x0, height=y1 - y0, stroke_color=c, stroke_width=6, fill_color=c, fill_opacity=0.18).move_to([(x0 + x1) / 2, (y0 + y1) / 2, 0])
-
-
-def divider():
-    return DashedLine([-0.1, -3.4, 0], [-0.1, 3.0, 0], color=GREY, stroke_width=3)
-
-
-
-
-# ================================================================================================
-# CHAPTER 2 helpers
-# ================================================================================================
-TAN = "#B89868"
-PX, PW, PH = 5.2, 1.1, 0.75
-SITE_Y = [-2.6, -1.7, -0.8, 0.2, 1.2, 2.2]      # three inside, one at the edge, two beyond
-CB, CU, CMAX = -1.9, 1.8, 3.2                    # chart baseline, height of lambda = 1, tube height
-GX = [-5.2 + 0.95 * i for i in range(6)]
-BW = 0.38
-
-
-def pc(i):
-    return V0.P(PX, SITE_Y[i])
-
-
-def sway(m, ph=0.0, amp=0.28):
-    m.t = ph
-
-    def up(o, dt):
-        o.t += dt
-        o.rotate(amp * dt * np.cos(2.2 * o.t), about_point=o.get_bottom())
-    m.add_updater(up)
-    return m
-
-
-def ch2_dots(hide=False, op=1.0):
-    rng = np.random.RandomState(7)
-    g = VGroup()
-    for y in np.arange(-2.9, 0.06, 0.36):
-        for x in np.arange(2.6, 6.2, 0.62):
-            if rng.rand() < 0.25:
-                continue
-            xx, yy = x + rng.uniform(-0.12, 0.12), y + rng.uniform(-0.08, 0.08)
-            if hide and 4.4 < xx < 6.0:
-                continue
-            g.add(dkdot(V0.P(xx, yy)))
-    g.set_opacity(op)
-    g.set_z_index(2)
-    return g
-
-
-def edge_line():
-    ln = DashedLine(V0.P(coast_x(EDGE_Y) - 0.05, EDGE_Y), V0.P(MX1, EDGE_Y), color=TEXT, stroke_width=5, dash_length=0.2)
-    ln.set_z_index(3)
-    return ln
-
-
-def edge_label():
-    lab = tag("northern range edge", 26, TEXT, ORIGIN)
-    lab.move_to([3.0, EDGE_Y + 0.33, 0])
-    lab.shift(RIGHT * (4.45 - lab.get_right()[0]))
-    lab.set_z_index(30)
-    return lab
-
-
-def world(scene, dots=True, hide=False, op=1.0, label=True, edge=True):
-    m = map_base(V0, label=False)
-    m["base"].set_z_index(0)
-    scene.add(m["base"])
-    d = ch2_dots(hide, op)
-    if dots:
-        scene.add(d)
-    ln = edge_line()
-    lab = edge_label()
-    if edge:
-        scene.add(ln)
-    if label and edge:
-        scene.add(lab)
-    ambient(scene)
-    return dict(m=m, dots=d, line=ln, label=lab)
-
-
-# ---- the six plots on the map --------------------------------------------------------------
-def plot_parts(i):
-    c = pc(i)
-    P = {}
-    P["bg"] = Rectangle(width=PW, height=PH, stroke_width=0, fill_color=BG, fill_opacity=0.95).move_to(c)
-    P["tan"] = Rectangle(width=PW / 2, height=PH, stroke_width=0, fill_color=TAN, fill_opacity=0.92).move_to(c + RIGHT * PW / 4)
-    P["out"] = Rectangle(width=PW, height=PH, stroke_color=TEXT, stroke_width=3, fill_opacity=0).move_to(c)
-    P["div"] = Line(c + UP * PH / 2, c + DOWN * PH / 2, color=TEXT, stroke_width=3)
-    P["tl"] = sway(tuft(0.3).move_to(c + LEFT * PW / 4 + DOWN * 0.15), ph=i)
-    P["tr"] = sway(tuft(0.3).move_to(c + RIGHT * PW / 4 + DOWN * 0.15), ph=i + 1.5)
-    P["rl"] = rosette(0.22).move_to(c + LEFT * PW / 4 + UP * 0.13)
-    P["rr"] = rosette(0.22).move_to(c + RIGHT * PW / 4 + UP * 0.13)
-    z = dict(bg=10, tan=11, tl=12, tr=12, rl=13, rr=13, div=14, out=15)
-    for k, v in P.items():
-        v.set_z_index(z[k])
-    return P
-
-
-def plot_group(P, keys):
-    return VGroup(*[P[k] for k in keys])
-
-
-STATES = dict(empty=("bg", "out"), whole=("bg", "rl", "rr", "out"), split=("bg", "tan", "tl", "rl", "rr", "div", "out"))
-
-
-def all_plots(scene, state="split", add=True):
-    parts = [plot_parts(i) for i in range(6)]
-    groups = [plot_group(P, STATES[state]) for P in parts]
-    if add:
-        scene.add(*groups)
-    return parts, groups
-
-
-def pulse_plots(scene, groups, idx, color=YELLOW, rt=1.0, sf=1.12):
-    return Indicate(VGroup(*[groups[i] for i in idx]), color=color, scale_factor=sf, run_time=rt)
-
-
-# ---- the lambda chart (left panel) ---------------------------------------------------------
-class Chart:
-    def __init__(self, vals=None, keys=True):
-        self.tr = [[ValueTracker(0.0) for _ in range(2)] for _ in range(6)]
-        if vals:
-            for i in range(6):
-                for j in range(2):
-                    self.tr[i][j].set_value(vals[i][j])
-        self.base = Line([-5.75, CB, 0], [0.0, CB, 0], color=GREY, stroke_width=3)
-        self.dash = DashedLine([-5.75, CB + CU, 0], [0.0, CB + CU, 0], color=TEXT, stroke_width=4, dash_length=0.15)
-        self.lam = T("λ = 1", 26, TEXT).move_to([-6.2, CB + CU + 0.3, 0])
-        self.tubes = VGroup()
-        self.fills = VGroup()
-        self.keys = VGroup()
-        for i in range(6):
-            for j in range(2):
-                x = GX[i] + (-0.22 if j == 0 else 0.22)
-                self.tubes.add(Rectangle(width=BW, height=CMAX, stroke_color=GREY, stroke_width=2.5, fill_opacity=0).move_to([x, CB + CMAX / 2, 0]))
-                f = Rectangle(width=BW, height=0.002, stroke_width=0, fill_color=LAMC, fill_opacity=0.92)
-                f.move_to([x, CB + 0.001, 0])
-
-                def up(o, tr=self.tr[i][j], x=x):
-                    h = max(tr.get_value() * CU, 0.002)
-                    o.stretch_to_fit_height(h)
-                    o.move_to([x, CB + h / 2, 0])
-                f.add_updater(up)
-                self.fills.add(f)
-                ic = tuft(0.28).move_to([x, CB - 0.32, 0]) if j == 0 else Square(0.26, stroke_width=0, fill_color=TAN, fill_opacity=0.95).move_to([x, CB - 0.32, 0])
-                self.keys.add(ic)
-        for a, b, name in ((0, 2, "inside"), (3, 3, "edge"), (4, 5, "beyond")):
-            x0, x1 = GX[a] - 0.45, GX[b] + 0.45
-            self.keys.add(Line([x0, CB - 0.62, 0], [x1, CB - 0.62, 0], color=GREY, stroke_width=3))
-            self.keys.add(T(name, 28, TEXT).move_to([(x0 + x1) / 2, CB - 1.05, 0]))
-        self.all = VGroup(self.base, self.dash, self.lam, self.tubes, self.fills, self.keys)
-        self.all.set_z_index(5)
-
-    def bar(self, i, j):
-        return self.tubes[2 * i + j]
-
-    def to(self, vals):
-        """vals: dict {(i, j): value} -> list of animations"""
-        return [self.tr[i][j].animate.set_value(v) for (i, j), v in vals.items()]
-
-    def groupvals(self, vv, sites=range(6)):
-        return {(i, j): vv[i][j] for i in sites for j in range(2)}
-
-    def tubes_of(self, sites, js=(0, 1)):
-        return VGroup(*[self.bar(i, j) for i in sites for j in js])
-
-
-R1 = [[1.3, 1.4], [1.4, 1.3], [1.3, 1.4], [1.2, 1.3], [1.5, 1.4], [1.6, 1.5]]
-R2 = [[1.3, 1.4], [1.4, 1.3], [1.3, 1.4], [0.9, 1.3], [0.55, 1.4], [0.5, 1.5]]
-R3 = [[1.3, 1.4], [1.4, 1.3], [1.3, 1.4], [0.8, 0.85], [0.55, 0.6], [0.5, 0.55]]
-RF = [[0.6, 0.7], [0.5, 0.6], [0.7, 0.5], [0.5, 0.6], [0.4, 0.5], [0.5, 0.4]]
-
-
-def ttl(text, y=3.45, color=TEXT, size=34, x=-3.4):
-    return T(text, size, color, weight=BOLD).move_to([x, y, 0])
-
-
-def schem(y=-3.55):
-    return T("bar heights schematic", 24, TEXT).move_to([-3.4, y, 0])
-
-
-# ---- icons -------------------------------------------------------------------------------
-def thermo(k=1.0):
-    bulb = Circle(radius=0.2 * k, stroke_width=0, fill_color=RED, fill_opacity=1).move_to([0, -0.4 * k, 0])
-    stem = RoundedRectangle(corner_radius=0.08 * k, width=0.16 * k, height=0.9 * k, stroke_width=0, fill_color=RED, fill_opacity=1).move_to([0, 0.0, 0])
-    ring = RoundedRectangle(corner_radius=0.12 * k, width=0.3 * k, height=1.15 * k, stroke_color=TEXT, stroke_width=3, fill_opacity=0).move_to([0, 0.05 * k, 0])
-    return VGroup(ring, stem, bulb)
-
-
-def seed_stop(k=1.0):
-    seed = Ellipse(width=0.3 * k, height=0.46 * k, stroke_color="#8A6B3F", stroke_width=2, fill_color="#E3C58B", fill_opacity=1).move_to([-0.3 * k, -0.05 * k, 0])
-    stop = RegularPolygon(8, color=RED, stroke_width=0, fill_opacity=1).scale(0.3 * k).move_to([0.25 * k, 0.05 * k, 0])
-    bar = Line([0.12 * k, 0.05 * k, 0], [0.38 * k, 0.05 * k, 0], color=WHITE, stroke_width=6 * k)
-    return VGroup(seed, stop, bar)
-
-
-def seed_icon(k=1.0):
-    return Ellipse(width=0.4 * k, height=0.62 * k, stroke_color="#8A6B3F", stroke_width=3, fill_color="#E3C58B", fill_opacity=1)
-
-
-def glove(s=1.0, col="#D8C9A8"):
-    g = VGroup()
-    g.add(RoundedRectangle(corner_radius=0.12 * s, width=0.7 * s, height=0.6 * s).move_to([0, 0, 0]))
-    for dx, h in ((-0.25, 0.45), (-0.083, 0.55), (0.083, 0.5), (0.25, 0.4)):
-        g.add(RoundedRectangle(corner_radius=0.07 * s, width=0.15 * s, height=h * s).move_to([dx * s, (0.27 + h / 2) * s, 0]))
-    g.add(RoundedRectangle(corner_radius=0.07 * s, width=0.15 * s, height=0.4 * s).rotate(-0.8).move_to([0.45 * s, 0.05 * s, 0]))
-    g.set_fill(col, 1).set_stroke("#8A7E65", 2.5)
-    cuff = Rectangle(width=0.8 * s, height=0.22 * s, stroke_color="#8A7E65", stroke_width=2.5, fill_color=GREY, fill_opacity=1).move_to([0, -0.4 * s, 0])
-    g.add(cuff)
-    return g
-
-
-def die(s=0.8):
-    sq = RoundedRectangle(corner_radius=0.12 * s, width=s, height=s, stroke_color=TEXT, stroke_width=4, fill_color=BG, fill_opacity=1)
-    pips = VGroup(*[Dot([dx * s * 0.27, dy * s * 0.27, 0], radius=0.07 * s, color=TEXT) for dx, dy in ((-1, 1), (1, 1), (0, 0), (-1, -1), (1, -1))])
-    return VGroup(sq, pips)
-
-
-def cloud(k=1.0):
-    g = VGroup()
-    for dx, dy, r in ((-0.35, 0, 0.3), (0.0, 0.18, 0.38), (0.38, 0, 0.3)):
-        g.add(Circle(radius=r * k, stroke_width=0, fill_color=GREY, fill_opacity=1).move_to([dx * k, dy * k, 0]))
-    g.add(Rectangle(width=1.0 * k, height=0.3 * k, stroke_width=0, fill_color=GREY, fill_opacity=1).move_to([0.02 * k, -0.1 * k, 0]))
-    for dx in (-0.3, 0.0, 0.3):
-        g.add(Line([dx * k, -0.35 * k, 0], [(dx - 0.08) * k, -0.62 * k, 0], color="#6FA8DC", stroke_width=5))
-    return g
-
-
-def bolt(k=1.0):
-    pts = [(0.05, 0.6), (-0.3, -0.05), (-0.02, -0.05), (-0.12, -0.6), (0.3, 0.1), (0.03, 0.1)]
-    return Polygon(*[[x * k, y * k, 0] for x, y in pts], stroke_width=0, fill_color=YELLOW, fill_opacity=1)
-
-
-def grazer(k=1.0):
-    c = "#C49A6C"
-    g = VGroup(Ellipse(width=0.7 * k, height=0.38 * k, stroke_width=0, fill_color=c, fill_opacity=1),
-               Circle(radius=0.14 * k, stroke_width=0, fill_color=c, fill_opacity=1).move_to([0.42 * k, 0.2 * k, 0]))
-    for dx in (-0.22, -0.1, 0.12, 0.24):
-        g.add(Line([dx * k, -0.12 * k, 0], [dx * k, -0.4 * k, 0], color=c, stroke_width=5))
-    return g
-
-
-def fungus(k=1.0):
-    leaf = Ellipse(width=0.9 * k, height=0.55 * k, stroke_width=0, fill_color=GREEN, fill_opacity=1)
-    spots = VGroup(*[Dot([dx * k, dy * k, 0], radius=0.07 * k, color="#7A3B1E") for dx, dy in ((-0.2, 0.05), (0.05, -0.1), (0.22, 0.08))])
-    return VGroup(leaf, spots)
-
-
-def soilp(k=1.0):
-    g = VGroup(Line([-0.45 * k, 0.15 * k, 0], [0.45 * k, 0.15 * k, 0], color="#8A6B3F", stroke_width=6))
-    for dx in (-0.25, 0.0, 0.25):
-        g.add(Line([dx * k, 0.15 * k, 0], [(dx * 1.4) * k, -0.3 * k, 0], color="#C49A6C", stroke_width=4))
-        g.add(Dot([(dx * 1.4) * k, -0.3 * k, 0], radius=0.07 * k, color=ORANGE))
-    return g
-
-
-def card_text(text, color, size=30):
-    t = T(text, size, color, weight=BOLD)
-    if t.width > 3.1:
-        t.scale_to_fit_width(3.1)
-    return t
-
-
-def card(icon, text, color, y, w=4.8, h=1.4, x=-3.4):
-    r = RoundedRectangle(corner_radius=0.18, width=w, height=h, stroke_color=color, stroke_width=4, fill_color=color, fill_opacity=0.14).move_to([x, y, 0])
-    icon.move_to([x - w / 2 + 0.85, y, 0])
-    t = card_text(text, color).move_to([x + 0.65, y, 0])
-    return VGroup(r, icon, t)
-
-
-CARD_Y = [1.0, -0.65, -2.3]
-
-
-def three_cards(labels=("conditions", "neighbours", "never arrived")):
-    return [card(thermo(0.8), labels[0], TEAL, CARD_Y[0]),
-            card(tuft(0.6).scale(1.0), labels[1], ORANGE, CARD_Y[1]),
-            card(seed_stop(1.0), labels[2], BLUE, CARD_Y[2])]
-
-
-def dune_id(scene=None, y=3.0):
-    ic = rosette(0.95).move_to([-3.4, y, 0])
-    lb = T("the dune plant", 30, GREEN, weight=BOLD).move_to([-3.4, y - 0.8, 0])
-    return ic, lb
-
-
-def ticker(pos, rate, start=1, cap=99, color=TEXT, size=44, prefix="year "):
-    m = M(f"{prefix}{start}", size, color).move_to(pos)
-    m.t = 0.0
-
-    def up(o, dt):
-        o.t += dt
-        n = min(cap, start + int(o.t * rate))
-        o.become(M(f"{prefix}{n}", size, color).move_to(pos))
-    m.add_updater(up)
-    return m
-
-
-# ================================================================================================
 class S00Title(TitleCard):
-    LESSON = "Niches and distributions"
+    LESSON = "Distributions, Niches and Tolerances"
     TITLE = "Planting Past the Edge"
 
     def construct(self):
-        m = map_base(V0, label=False)
-        m["base"].set_opacity(0.4)
-        self.add(m["base"], edge_line())
-        super().construct()
+        base, edge, name, _ = coastline()
+        self.add(base, edge, name, map_scope())
+        lesson = fit_text(self.LESSON, max_w=6.8, size=28, min_size=28).move_to(pos(3.14, 1.00))
+        title = T(self.TITLE.replace(" the ", "\nthe "), 54, TEXT, font=TITLE_FONT).move_to(pos(3.14, -0.08))
+        rule = Line(LEFT * 1.16, RIGHT * 1.16, color=GOLD, stroke_width=4).move_to(pos(3.14, -1.22))
+        self.play(FadeIn(lesson), Write(title), GrowFromCenter(rule), run_time=self.beat(0.49))
+        self.finish()
 
 
 class S01Hook(SpokenScene):
     def construct(self):
-        w = world(self, dots=False, label=False, edge=False)
-        ic, lb = dune_id()
-        dots = ch2_dots()
-        order = sorted(list(dots), key=lambda d: d.get_y())
-        self.play(FadeIn(ic, scale=0.5), FadeIn(lb), LaggedStart(*[FadeIn(d, scale=0.4) for d in order], lag_ratio=0.03), run_time=1.4)
-        self.at("headland")
-        el = edge_label()
-        self.play(Create(w["line"]), FadeIn(el), run_time=0.9)
-        self.at("why does it stop there")
-        q = T("?", 72, TEXT, weight=BOLD).move_to(V0.P(2.7, 1.0))
-        self.play(w["line"].animate.set_stroke(YELLOW, 8), FadeIn(q, scale=0.4), run_time=0.6)
-        self.play(Indicate(q, color=YELLOW, scale_factor=1.3), run_time=0.8)
-        cards = three_cards()
-        self.at("is it the cold")
-        self.play(FadeIn(cards[0], shift=RIGHT * 0.5), run_time=0.7)
-        self.at("the neighbors")
-        self.play(FadeIn(cards[1], shift=RIGHT * 0.5), run_time=0.7)
-        self.at("seeds never getting there")
-        self.play(FadeIn(cards[2], shift=RIGHT * 0.5), w["line"].animate.set_stroke(TEXT, 5), run_time=0.7)
-        self.play(cards[2].animate(rate_func=there_and_back).scale(1.04), Indicate(q, color=YELLOW), run_time=1.0)
+        base, edge, name, dots = coastline()
+        self.add(base, edge, name, map_scope())
+        self.at("a plant's range")
+        self.play(LaggedStart(*[GrowFromCenter(dot) for dot in sorted(dots, key=lambda m: m.get_y())],
+                              lag_ratio=0.09), run_time=1.9)
+        self.at("why does it stop")
+        question = boxed_label("Why does it stop there?", color=GOLD, size=36).move_to(pos(3.16, 0.40))
+        self.play(edge.animate.set_stroke(LAMC, 6), FadeIn(question), run_time=0.75)
+        self.play(edge.animate.set_stroke(TEXT, 5), run_time=0.48)
+        self.at("is it the cold", lead=0.76)
+        self.play(FadeOut(question), run_time=0.32)
+        cards = hypothesis_cards()
+        for cue, timing, (plate, icon, name) in zip(
+            ("the cold", "the neighbors", "or seeds never"), (0.65, 0.63, 1.15), cards,
+        ):
+            self.at(cue, lead=0.45)
+            self.play(Succession(FadeIn(VGroup(plate, icon)), FadeIn(name)), run_time=timing)
         self.finish()
 
 
 class S02Link(SpokenScene):
     def construct(self):
-        w = world(self, dots=False, label=False, edge=True)
-        self.add(ch2_dots(), edge_label())
-        ic, lb = dune_id()
-        cards = three_cards()
-        self.add(ic, lb, *cards)
-        self.play(FadeOut(VGroup(ic, lb, *cards)), run_time=0.5)
-        ax = left_axes()
-        self.play(Create(ax), run_time=1.2)
-        self.at("conditions where")
-        nb = niche_box()
-        self.play(FadeIn(nb, scale=0.9), run_time=1.0)
-        self.at("lambda stays")
-        lab = T("λ ≥ 1 without immigrants", 30, TEAL, weight=BOLD).move_to([-2.5, 2.5, 0])
-        self.play(FadeIn(lab, shift=UP * 0.15), run_time=0.9)
-        self.play(Indicate(nb, color=TEAL, scale_factor=1.05), run_time=1.2)
-        self.at("now we test an edge directly")
-        inset = VGroup(ax, nb, lab)
-        self.play(inset.animate.scale(0.25).move_to([-6.0, 3.1, 0]).set_opacity(0.0), w["line"].animate.set_stroke(YELLOW, 8), run_time=1.3)
-        self.play(Indicate(w["line"], color=YELLOW, scale_factor=1.0), run_time=1.0)
-        self.play(w["line"].animate.set_stroke(TEXT, 5), run_time=0.5)
+        base, edge, name, dots = coastline()
+        old = VGroup(*[VGroup(*card) for card in hypothesis_cards()])
+        self.add(base, edge, name, dots, map_scope(), old)
+        self.at("the first film")
+        self.play(FadeOut(old), run_time=0.46)
+        axes, box, rule = niche_inset()
+        self.at("drew a niche", lead=0.75)
+        self.play(Create(axes), run_time=0.7)
+        self.play(DrawBorderThenFill(box), run_time=1.05)
+        self.at("where lambda stays")
+        self.play(FadeIn(rule), run_time=0.62)
+        self.at("above one without immigrants")
+        self.play(box.animate.set_fill(TEAL, 0.54), run_time=1.25)
+        self.at("now we test")
+        self.play(FadeOut(VGroup(axes, box, rule), shift=RIGHT * 0.40),
+                  edge.animate.set_stroke(LAMC, 7), run_time=0.83)
+        target = Circle(radius=0.36, color=LAMC, stroke_width=4).move_to(MAP.P(*SITES[3]))
+        self.play(Create(target), run_time=0.62)
+        self.play(FadeOut(target), edge.animate.set_stroke(TEXT, 5), run_time=0.48)
         self.finish()
 
 
 class S03Three(SpokenScene):
     def construct(self):
-        w = world(self, dots=False, label=False)
-        self.add(ch2_dots(), edge_label())
-        ic, lb = dune_id()
-        cards = three_cards()
-        self.add(ic, lb, *cards)
-        self.play(LaggedStart(*[c.animate(rate_func=there_and_back).scale(1.05) for c in cards], lag_ratio=0.35), run_time=1.8)
-        names = ["abiotic limit", "biotic limit", "dispersal limit"]
-        cols = [TEAL, ORANGE, BLUE]
-        keys = ["conditions make an abiotic limit", "other species make a biotic limit", "never arriving makes a dispersal limit"]
-        for k in range(3):
-            self.at(keys[k], lead=0.0)
-            nt = card_text(names[k], cols[k]).move_to(cards[k][2].get_center())
-            old = cards[k][2]
-            cards[k].remove(old)
-            cards[k].add(nt)
-            self.play(FadeOut(old), FadeIn(nt), run_time=0.6)
-            self.play(*[an for j in range(3) for an in lit(cards[j], j == k, cols[j])], run_time=0.4)
-            self.play(cards[k].animate(rate_func=there_and_back).scale(1.05), run_time=0.8)
-        self.play(*[an for j in range(3) for an in lit(cards[j], True, cols[j])], run_time=0.6)
+        self.add(map_picture(occurrences=True))
+        cards = hypothesis_cards()
+        terms = hypothesis_cards(terms=True)
+        self.at("each answer")
+        self.play(LaggedStart(*[FadeIn(VGroup(*card)) for card in cards], lag_ratio=0.27), run_time=2.15)
+        for begin, named, card, term in zip(
+            ("conditions make", "other species", "never arriving"),
+            ("an abiotic limit", "a biotic limit", "a dispersal limit"), cards, terms,
+        ):
+            plate, icon, old = card
+            self.at(begin)
+            color = plate.get_stroke_color()
+            self.play(plate.animate.set_fill(color, 0.40).set_stroke(color, width=4), run_time=0.61)
+            self.at(named)
+            self.play(swap(old, term[2], run_time=0.70),
+                      plate.animate.set_fill(color, 0.22), run_time=0.70)
         self.finish()
-
-
-def bump(m, k=1.05):
-    return m.animate(rate_func=there_and_back).scale(k)
-
-
-def lit(m, on, color):
-    """Dim or light a card/chip without turning its tinted box solid."""
-    r = m[0]
-    out = [r.animate.set_fill(color, 0.45 if on else 0.06).set_stroke(opacity=1.0 if on else 0.35)]
-    out += [o.animate.set_opacity(1.0 if on else 0.35) for o in list(m)[1:]]
-    return out
-
-
-def sow(scene, i, rt=0.3):
-    c = pc(i)
-    ros = [rosette(0.22).move_to(c + np.array([dx, 0.13, 0])) for dx in (-PW / 4, PW / 4)]
-    for r in ros:
-        r.set_z_index(13)
-    scene.play(*[FadeIn(r, scale=0.3) for r in ros], run_time=rt)
-    return ros
 
 
 class S04Plant(SpokenScene):
     def construct(self):
-        w = world(self, hide=True, op=0.5)
-        parts = [plot_parts(i) for i in range(6)]
-        frames = [plot_group(P, STATES["empty"]) for P in parts]
-        hand = glove(1.5).move_to([-3.4, 0.9, 0])
-        hl = T("same planting", 34, TEXT, weight=BOLD).move_to([-3.4, -1.3, 0])
-        self.play(FadeIn(hand), FadeIn(hl), LaggedStart(*[FadeIn(f, scale=0.8) for f in frames], lag_ratio=0.2), run_time=1.4)
-        self.play(hand.animate.shift(UP * 0.2), run_time=0.2)
-        self.at("plant the species beyond the edge")
-        hand_at = lambda i: pc(i) + LEFT * 1.05 + DOWN * 0.1
-        self.play(hand.animate.scale(0.3).move_to(hand_at(5)), FadeOut(hl), run_time=0.5)
-        sown = {}
-        sown[5] = sow(self, 5)
-        self.play(hand.animate.move_to(hand_at(4)), run_time=0.3)
-        sown[4] = sow(self, 4)
-        self.play(hand.animate.move_to(hand_at(3)), run_time=0.3)
-        sown[3] = sow(self, 3)
+        base, edge, name, dots = coastline()
+        self.add(base, edge, name, dots, map_scope())
+        tiles = plot_tiles(plants=False)
+        plants = [tile[3] for tile in plot_tiles()]
+        demo = demonstration_soil(5.95, 3.42, 3.20, 0.29)
+        hand = glove().move_to(pos(3.72, 0.72))
+        planted = rosette(1.03).move_to(pos(2.88, -0.47))
+        name = label("the dune plant", 3.2, -2.22, GREEN, 32)
+        self.at("the direct test")
+        self.play(FadeOut(dots), FadeIn(demo), FadeIn(hand), run_time=1.13)
+        self.at("plant the species", lead=0.62)
+        self.play(hand.animate.shift(LEFT * 0.44 + DOWN * 0.69),
+                  LaggedStart(*[FadeIn(tiles[i]) for i in (*BEYOND, *EDGE)], lag_ratio=0.34), run_time=1.0)
+        self.play(hand.animate.shift(RIGHT * 0.44 + UP * 0.69),
+                  GrowFromCenter(planted),
+                  LaggedStart(*[GrowFromCenter(plants[i]) for i in (*BEYOND, *EDGE)], lag_ratio=0.24), run_time=0.94)
+        self.play(FadeIn(name), run_time=0.35)
         self.at("follow it for years")
-        yr = ticker([-3.4, 0.8, 0], 0.8, start=1, cap=9)
-        self.add(yr)
-        self.at("plant the same way inside")
-        for i in (2, 1, 0):
-            self.play(hand.animate.move_to(hand_at(i)), run_time=0.3)
-            sown[i] = sow(self, i)
-        br = Line(V0.P(4.42, -3.0), V0.P(4.42, -0.4), color=TEXT, stroke_width=3)
-        cl = T("controls", 28, TEXT, weight=BOLD).move_to(V0.P(3.55, -1.7))
-        cl = VGroup(BackgroundRectangle(cl, color=BG, fill_opacity=0.85, buff=0.08), cl)
-        br2 = Line(V0.P(4.42, 0.9), V0.P(4.42, 2.6), color=TEXT, stroke_width=3)
-        bl = T("beyond", 28, TEXT, weight=BOLD).move_to(V0.P(3.65, 1.75))
-        bl = VGroup(BackgroundRectangle(bl, color=BG, fill_opacity=0.85, buff=0.08), bl)
-        for o in (br, cl, br2, bl):
-            o.set_z_index(30)
-        self.play(FadeIn(br), FadeIn(cl), FadeIn(br2), FadeIn(bl), FadeOut(hand), run_time=0.7)
+        pages = VGroup(*[calendar().move_to(pos(x, 2.52)) for x in (1.57, 3.20, 4.82)])
+        self.play(LaggedStart(*[FadeIn(page, shift=UP * 0.10) for page in pages], lag_ratio=0.48), run_time=1.45)
+        self.at("plant the same way", lead=0.6)
+        self.play(FadeOut(pages), hand.animate.shift(LEFT * 0.44 + DOWN * 0.69),
+                  LaggedStart(*[FadeIn(tiles[i]) for i in INSIDE], lag_ratio=0.40), run_time=1.12)
+        self.play(hand.animate.shift(RIGHT * 0.44 + UP * 0.69),
+                  LaggedStart(*[GrowFromCenter(plants[i]) for i in INSIDE], lag_ratio=0.28), run_time=1.05)
+        self.play(FadeIn(controls_label()), run_time=0.5)
         self.at("transplanting itself")
-        yr.clear_updaters()
-        bz = bolt(1.6).move_to([-3.4, 1.7, 0])
-        bt = T("transplant shock", 34, YELLOW, weight=BOLD).move_to([-3.4, 0.5, 0])
-        self.play(FadeOut(yr), FadeIn(bz, scale=0.5), FadeIn(bt), run_time=0.7)
-        self.play(Indicate(VGroup(*[sown[i][k] for i in range(6) for k in range(2)]), color=YELLOW, scale_factor=1.2), run_time=1.0)
+        self.play(planted.animate.scale(0.70).stretch(0.72, 1),
+                  hand.animate.shift(UP * 0.15 + RIGHT * 0.40), run_time=1.2)
         self.at("a bad year")
-        cd = cloud(1.6).move_to([-3.4, -1.1, 0])
-        ct = T("a bad year", 34, GREY, weight=BOLD).move_to([-3.4, -2.6, 0])
-        self.play(FadeIn(cd, shift=DOWN * 0.3), FadeIn(ct), run_time=0.8)
-        self.at("kill plants anywhere")
-        self.play(LaggedStart(*[Indicate(frames[i], color=RED, scale_factor=1.15) for i in range(6)], lag_ratio=0.12), run_time=1.4)
+        cloud = storm().move_to(pos(1.61, 1.15))
+        self.play(FadeIn(cloud), run_time=0.45)
+        self.play(planted.animate.set_opacity(0.28), FadeOut(hand), run_time=1.05)
         self.finish()
-
-
-def big_plot():
-    """The enlarged example site in the left panel (neighbours = ORANGE tufts, the dune plant = rosettes)."""
-    cx, cy, W, H = -3.4, 0.9, 4.4, 2.4
-    bg = Rectangle(width=W, height=H, stroke_color=TEXT, stroke_width=4, fill_color=BG, fill_opacity=0.95).move_to([cx, cy, 0])
-    tan = Rectangle(width=W / 2, height=H, stroke_width=0, fill_color=TAN, fill_opacity=0.92).move_to([cx + W / 4, cy, 0])
-    dv = Line([cx, cy + H / 2, 0], [cx, cy - H / 2, 0], color=TEXT, stroke_width=4)
-    lt = VGroup(*[sway(tuft(0.7).move_to([x, y, 0]), ph=x) for x, y in ((-5.1, 0.4), (-4.3, 1.2), (-3.75, 0.45))])
-    rt = VGroup(*[sway(tuft(0.7).move_to([x, y, 0]), ph=x + 1) for x, y in ((-3.05, 0.4), (-2.3, 1.2), (-1.75, 0.45))])
-    rl = VGroup(*[rosette(0.42).move_to([x, y, 0]) for x, y in ((-4.85, 1.55), (-4.2, 0.35))])
-    rr = VGroup(*[rosette(0.42).move_to([x, y, 0]) for x, y in ((-2.85, 1.55), (-2.2, 0.35))])
-    return dict(bg=bg, tan=tan, dv=dv, lt=lt, rt=rt, rl=rl, rr=rr)
 
 
 class S05Neighbours(SpokenScene):
     def construct(self):
-        w = world(self, hide=True, op=0.5)
-        parts, groups = all_plots(self, "whole")
-        B = big_plot()
-        self.add(B["bg"], B["lt"], B["rt"], B["rl"], B["rr"])
-        for P in parts:
-            P["tl"].set_opacity(0)
-            P["tr"].set_opacity(0)
-        self.add(*[P["tl"] for P in parts], *[P["tr"] for P in parts])
-        self.play(*[P["tl"].animate.set_opacity(1) for P in parts], *[P["tr"].animate.set_opacity(1) for P in parts], run_time=0.5)
-        self.at("split every site in two")
-        self.play(Create(B["dv"]), LaggedStart(*[Create(P["div"]) for P in parts], lag_ratio=0.1), run_time=1.0)
-        self.at("randomly chosen")
-        d = die(0.9).move_to([-5.6, 2.95, 0])
-        dl = T("random", 32, TEXT, weight=BOLD).move_to([-4.2, 2.95, 0])
-        self.play(FadeIn(d, scale=0.5), FadeIn(dl), run_time=0.5)
-        self.play(Rotate(d, angle=TAU, run_time=1.0))
-        self.at("clear away")
-        B["tan"].set_opacity(0)
-        self.add(B["tan"])
-        for P in parts:
-            P["tan"].set_opacity(0)
-            self.add(P["tan"])
-        self.play(FadeOut(B["rt"], shift=RIGHT * 0.5), *[FadeOut(P["tr"], shift=RIGHT * 0.2) for P in parts],
-                  B["tan"].animate.set_opacity(0.92), *[P["tan"].animate.set_opacity(0.92) for P in parts], run_time=1.0)
-        self.bring_to_front(*B["rr"])
-        ct = VGroup(T("neighbours", 30, TEXT, weight=BOLD), T("cleared", 30, TAN, weight=BOLD)).arrange(DOWN, buff=0.05).move_to([-2.1, -0.75, 0])
-        self.play(FadeIn(ct, shift=UP * 0.1), run_time=0.7)
+        self.add(map_picture(), controls_label())
+        whole = plot_tiles()
+        divided = plot_tiles(paired=True)
+        cleared = plot_tiles(paired=True, cleared=True)
+        soil, plants, neighbours = treatment_demo(split=False)
+        self.add(*whole, soil, plants, neighbours)
+        left, right = treatment_demo()
+        self.at("then split every site")
+        self.play(FadeOut(VGroup(soil, plants, neighbours)),
+                  LaggedStart(*[ReplacementTransform(a, b) for a, b in zip(whole, divided)], lag_ratio=0.06),
+                  run_time=0.65)
+        self.play(LaggedStart(*[FadeIn(VGroup(*half)) for half in (left, right)], lag_ratio=0.12),
+                  run_time=1.35)
+        self.at("randomly chosen plots")
+        random_die = die().move_to(pos(2.5, 2.66))
+        random_label = label("random", 3.61, 2.66, size=28)
+        self.play(GrowFromCenter(random_die), run_time=0.46)
+        self.play(Rotate(random_die, PI / 2), FadeIn(random_label), run_time=0.87)
+        self.at("clear away the neighboring plants")
+        clear_label = label("neighbours cleared", 4.82, -1.86, SAND, 28)
+        self.play(FadeOut(right[2], shift=UP * 0.58),
+                  LaggedStart(*[ReplacementTransform(a[2], b[2]) for a, b in zip(divided, cleared)],
+                              lag_ratio=0.11), run_time=1.33)
+        self.play(FadeIn(clear_label), run_time=0.54)
         self.at("on the others")
-        lt = VGroup(T("neighbours", 30, TEXT, weight=BOLD), T("left", 30, ORANGE, weight=BOLD)).arrange(DOWN, buff=0.05).move_to([-4.7, -0.75, 0])
-        self.play(FadeIn(lt, shift=UP * 0.1), Indicate(B["lt"], color=ORANGE, scale_factor=1.15), run_time=1.0)
-        self.play(Indicate(VGroup(*[P["tl"] for P in parts]), color=ORANGE, scale_factor=1.3), run_time=1.0)
+        left_label = label("neighbours left", 1.54, -1.86, ORANGE, 28)
+        self.play(left[0].animate.set_stroke(ORANGE, 5), FadeIn(left_label), run_time=1.00)
         self.finish()
-
-
-def icon_row():
-    surv = VGroup(rosette(0.6), T("survival", 26, GREEN, weight=BOLD)).arrange(DOWN, buff=0.12)
-    grow = VGroup(Arrow([0, -0.3, 0], [0, 0.35, 0], buff=0, color=GREEN, stroke_width=8, tip_length=0.25), T("growth", 26, GREEN, weight=BOLD)).arrange(DOWN, buff=0.12)
-    sd = VGroup(*[seed_icon(0.5).move_to([dx, dy, 0]) for dx, dy in ((-0.25, 0), (0.0, 0.1), (0.25, 0))])
-    seeds = VGroup(sd, T("seed production", 26, GREEN, weight=BOLD)).arrange(DOWN, buff=0.12)
-    for g, x in ((surv, -5.5), (grow, -3.8), (seeds, -1.6)):
-        g.move_to([x, 2.7, 0])
-    return [surv, grow, seeds]
 
 
 class S06Lambda(SpokenScene):
     def construct(self):
-        w = world(self, hide=True, op=0.5)
-        parts, groups = all_plots(self, "split")
-        ch = Chart()
-        self.play(FadeIn(ch.all), run_time=0.8)
-        ic = icon_row()
-        self.at("survival")
-        self.play(FadeIn(ic[0], shift=DOWN * 0.2), run_time=0.6)
-        self.at("growth")
-        self.play(FadeIn(ic[1], shift=DOWN * 0.2), run_time=0.6)
-        self.at("seed production")
-        self.play(FadeIn(ic[2], shift=DOWN * 0.2), run_time=0.6)
+        self.add(study_map())
+        measures = vital_rates()
+        for cue, (plate, icon, name), timing in zip(
+            ("count survival", "growth and seed", "seed production"),
+            measures, (0.98, 0.52, 1.00),
+        ):
+            self.at(cue, lead=0.30)
+            self.play(ShowPassingFlash(plate.copy().set_stroke(LAMC, 4)),
+                      FadeIn(VGroup(plate, icon)), run_time=timing * 0.7)
+            self.play(FadeIn(name), run_time=timing * 0.3)
+        self.at("the whole life cycle")
+        self.play(LaggedStart(*[plate.animate.set_stroke(TEAL, 4) for plate, _, _ in measures],
+                              lag_ratio=0.40), run_time=1.38)
         self.at("from those")
-        ars = VGroup(*[Arrow([g.get_center()[0], 1.95, 0], [g.get_center()[0], 1.4, 0], buff=0, color=YELLOW, stroke_width=6, tip_length=0.2) for g in ic])
-        self.play(LaggedStart(*[GrowArrow(a) for a in ars], lag_ratio=0.25), run_time=1.0)
-        self.at("estimate lambda")
-        self.play(LaggedStart(*[Indicate(t, color=LAMC, scale_factor=1.0) for t in ch.tubes], lag_ratio=0.06), run_time=1.6)
-        self.at("every plot")
-        self.play(LaggedStart(*[Indicate(g, color=YELLOW, scale_factor=1.15) for g in groups], lag_ratio=0.1), run_time=1.3)
+        _, frame, bars = chart()
+        self.play(FadeOut(VGroup(*[item for plate, _, name in measures for item in (plate, name)])),
+                  LaggedStart(*[FadeOut(icon, target_position=pos(3.18, 0.66), scale=0.25)
+                                for _, icon, _ in measures], lag_ratio=0.15), run_time=0.80)
+        self.at("estimate lambda", lead=0.65)
+        self.play(FadeIn(frame), run_time=1.22)
+        self.add(bars)
         self.at("one season's survival")
-        sv = VGroup(rosette(0.6), T("first-year survival", 30, TEXT, weight=BOLD)).arrange(RIGHT, buff=0.25).move_to([-3.4, 2.7, 0])
-        x1 = Line(sv.get_corner(UL), sv.get_corner(DR), color=RED, stroke_width=5)
-        x2 = Line(sv.get_corner(UR), sv.get_corner(DL), color=RED, stroke_width=5)
-        self.play(FadeOut(VGroup(*ic, ars)), run_time=0.4)
-        self.play(FadeIn(sv), run_time=0.5)
-        self.play(Create(x1), Create(x2), run_time=0.6)
-        self.play(Indicate(VGroup(sv, x1, x2), color=RED, scale_factor=1.05), run_time=0.9)
+        plate = panel(5.87, 3.69, SAND, 0.20).move_to(pos(3.19, 0.30))
+        neg = label("First-year survival", 3.19, -0.81, size=34)
+        first_year = rosette(1.57).move_to(pos(3.19, 0.78))
+        slash = Line(pos(2.56, 0.15), pos(3.82, 1.41), color=RED, stroke_width=7)
+        back = Line(pos(2.56, 1.41), pos(3.82, 0.15), color=RED, stroke_width=7)
+        self.play(FadeOut(VGroup(frame, bars)), run_time=0.36)
+        self.play(FadeIn(plate), GrowFromCenter(first_year), run_time=0.55)
+        self.play(FadeIn(neg), run_time=0.33)
+        self.at("is not enough")
+        self.play(Create(slash), Create(back), run_time=0.73)
         self.finish()
-
-
-def state_world(scene, state="split", chart_vals=None):
-    w = world(scene, hide=True, op=0.5)
-    parts, groups = all_plots(scene, state)
-    ch = Chart(chart_vals)
-    scene.add(ch.all)
-    return w, parts, groups, ch
 
 
 class S07Dispersal(SpokenScene):
     def construct(self):
-        w, parts, groups, ch = state_world(self)
-        t = ttl("result 1")
-        sc = schem()
-        self.play(FadeIn(t), FadeIn(sc), run_time=0.5)
-        self.play(*ch.to(ch.groupvals(R1, range(4))), run_time=1.6)
+        plot, frame, bars = chart()
+        self.add(study_map(), frame, bars)
+        self.at("first possible result")
+        self.play(change_bars(bars, plot, DISPERSAL, (*INSIDE, *EDGE)), run_time=1.85)
         self.at("lambda beyond the edge")
-        self.play(*ch.to(ch.groupvals(R1, (4, 5))), pulse_plots(self, groups, (4, 5), YELLOW, 1.3), run_time=1.3)
+        self.play(change_bars(bars, plot, DISPERSAL, BEYOND), run_time=2.50)
         self.at("with or without neighbors")
-        self.play(Indicate(ch.tubes_of((4, 5)), color=LAMC, scale_factor=1.0), run_time=1.2)
+        outline = result_outline(BEYOND)
+        self.play(Create(outline), run_time=1.26)
         self.at("the species can live there")
-        cl = T("the species can live there", 30, GREEN, weight=BOLD).move_to([-3.4, 2.3, 0])
-        self.play(FadeIn(cl, shift=UP * 0.1), *[g[-1].animate.set_stroke(GREEN, 6) for g in groups[4:]], run_time=0.8)
-        self.play(Indicate(ch.tubes_of((4, 5)), color=GREEN, scale_factor=1.0), run_time=1.0)
+        beyond_sites = VGroup(*[
+            SurroundingRectangle(plot_tiles(paired=True, cleared=True)[i], buff=0.055,
+                                 color=GREEN, stroke_width=4).set_z_index(3) for i in BEYOND
+        ])
+        survives = result_title("Transplants can persist here", GREEN)
+        self.play(Create(beyond_sites), FadeIn(survives), run_time=1.34)
         self.at("seeds have not arrived")
-        t2 = VGroup(T("result 1:", 34, TEXT, weight=BOLD), T("dispersal limit (likely)", 34, TEXT, weight=BOLD)).arrange(DOWN, buff=0.08).move_to([-3.4, 3.2, 0])
-        ars = VGroup(*[Arrow(V0.P(x, -0.6), V0.P(x, 0.0), buff=0, color=BLUE, stroke_width=7, tip_length=0.2) for x in (2.9, 3.6)])
-        bars = VGroup(*[Line(V0.P(x - 0.3, 0.12), V0.P(x + 0.3, 0.12), color=BLUE, stroke_width=8) for x in (2.9, 3.6)])
-        for o in (ars, bars):
-            o.set_z_index(20)
-        self.play(FadeOut(cl), Transform(t, t2), FadeIn(ars), FadeIn(bars), run_time=1.0)
-        self.play(Indicate(ars, color=BLUE, scale_factor=1.1), run_time=1.0)
-        self.at("recolonized empty patches")
-        ps = VGroup(*[DashedVMobject(Circle(radius=0.22, color=BLUE, stroke_width=4)).move_to(V0.P(x, y)) for x, y in ((2.7, 1.1), (3.4, 1.6), (3.9, 1.0))])
-        ps.set_z_index(20)
-        self.play(LaggedStart(*[FadeIn(p, scale=0.5) for p in ps], lag_ratio=0.3), run_time=1.0)
-        self.play(Indicate(ps, color=BLUE, scale_factor=1.15), run_time=1.0)
+        cap = result_title("Result 1: dispersal limit (likely)")
+        self.play(swap(survives, cap, run_time=0.94),
+                  FadeOut(VGroup(frame, bars, outline, beyond_sites)), run_time=0.94)
+        self.play(FadeIn(dispersal_summary()), run_time=0.72)
         self.finish()
 
 
 class S08Dune(SpokenScene):
     def construct(self):
-        w = world(self, hide=False, op=1.0)
-        parts, groups, ch = None, None, None
-        cap = T("Cross and Eckert", 32, GOLD, weight=BOLD).move_to([-3.4, 3.4, 0])
-        ic = rosette(1.3).move_to([-3.4, 2.1, 0])
-        lb = T("the dune plant", 34, GREEN, weight=BOLD).move_to([-3.4, 1.05, 0])
-        self.play(FadeIn(cap), FadeIn(ic, scale=0.5), FadeIn(lb), run_time=0.8)
-        self.at("though its neighbors were never cleared")
-        note = chip("neighbours not tested", ORANGE, 30)
-        note.move_to([-3.4, 0.0, 0])
-        self.play(FadeIn(note, shift=UP * 0.1), run_time=0.8)
-        self.play(Indicate(note, color=ORANGE, scale_factor=1.05), run_time=0.8)
+        land = map_picture()
+        experiment = VGroup(*plot_tiles(paired=True, cleared=True))
+        previous = VGroup(dispersal_summary(), result_title("Result 1: dispersal limit (likely)"))
+        self.add(land, experiment, previous)
+        plot = demonstration_soil(5.88, 3.83, 3.20, 0.33)
+        heads = label("Cross and Eckert", 3.20, 2.63, SAND, 32)
+        scope = result_title("Neighbours not tested", TEXT)
+        pop = VGroup(*[
+            rosette(0.55).move_to(pos(x, y))
+            for x, y in (
+                (1.25, -0.65), (2.54, 0.39), (4.57, -0.31), (1.48, 0.75),
+                (3.94, 1.33), (3.70, -0.80), (5.12, 0.92), (1.85, 1.43),
+                (3.49, 0.26), (2.71, -0.89), (4.97, -0.90), (4.23, 0.50),
+            )
+        ])
+        self.at("the dune plant")
+        self.play(FadeOut(previous), FadeOut(experiment), run_time=0.43)
+        self.play(FadeIn(plot), FadeIn(heads), run_time=0.7)
+        self.at("its neighbors were never cleared")
+        self.play(FadeIn(scope),
+                  LaggedStart(*[GrowFromCenter(tuft(0.59).move_to(pos(x, y)))
+                                for x, y in ((1.07, 0.12), (2.8, 1.34), (5.4, 1.48), (5.56, -0.38))],
+                              lag_ratio=0.23), run_time=1.03)
         self.at("planted beyond its northern edge")
-        pos = [(3.45 + 0.3 * i, 0.9 + 0.3 * j) for j in range(3) for i in range(5)]
-        pl = [rosette(0.24).move_to(V0.P(*p)) for p in pos]
-        for p in pl:
-            p.set_z_index(20)
-        lab = tag("planted beyond the edge", 26, GREEN, V0.P(4.35, 2.5))
-        lab.set_z_index(30)
-        self.play(LaggedStart(*[FadeIn(r, scale=0.3) for r in pl[:4]], lag_ratio=0.15), FadeIn(lab), run_time=0.9)
+        site = plot_tiles()[5]
+        beyond = SurroundingRectangle(site, color=GREEN, stroke_width=4, buff=0.06).set_z_index(3)
+        self.play(FadeIn(site), Create(beyond),
+                  LaggedStart(*[GrowFromCenter(p) for p in pop[:3]], lag_ratio=0.23), run_time=1.7)
         self.at("the population")
-        yrs = ticker([-3.4, -1.0, 0], 12 / 2.4, start=0, cap=12, size=44)
-        yrs.t = 0.0
-        self.add(yrs)
-        tr = T("more than tripled", 40, GREEN, weight=BOLD).move_to([-3.4, -2.2, 0])
-        self.play(LaggedStart(*[FadeIn(r, scale=0.3) for r in pl[4:]], lag_ratio=0.2),
-                  Succession(Wait(0.9), FadeIn(tr, shift=UP * 0.2)), run_time=2.4, rate_func=linear)
-        yrs.clear_updaters()
-        fin = M("12 to 14 years", 40, TEXT).move_to([-3.4, -1.0, 0])
-        self.play(Transform(yrs, fin), run_time=0.4)
-        self.play(Indicate(VGroup(*pl), color=GREEN, scale_factor=1.1), run_time=1.0)
+        time = ValueTracker(0)
+        elapsed = counter("{:.0f} years", time, at=pos(1.38, -2.13), size=28, mono=False)
+        self.add(elapsed)
+        self.play(LaggedStart(*[GrowFromCenter(p) for p in pop[3:]], lag_ratio=0.31),
+                  time.animate.set_value(12), rate_func=linear, run_time=1.47)
+        self.at("12 to 14 years")
+        elapsed.clear_updaters()
+        years = label("12 to 14 years", 1.50, -2.13, TEXT, 28)
+        tripled = label("More than tripled", 4.93, -2.13, GREEN, 30, BOLD)
+        self.play(swap(elapsed, years, run_time=0.66), FadeIn(tripled), run_time=0.72)
         self.finish()
 
 
 class S09Biotic(SpokenScene):
     def construct(self):
-        w, parts, groups, ch = state_world(self)
-        t = ttl("result 2")
-        sc = schem()
-        self.play(FadeIn(t), FadeIn(sc), run_time=0.4)
-        self.play(*ch.to(ch.groupvals(R2, range(4))), run_time=1.4)
+        plot, frame, bars = chart(DISPERSAL)
+        self.add(study_map(), frame, bars)
+        self.at("second result")
+        self.play(change_bars(bars, plot, NEUTRAL, (*INSIDE, *EDGE, *BEYOND)), run_time=1.7)
         self.at("beyond the edge")
-        self.play(pulse_plots(self, groups, (4, 5), YELLOW, 1.0), run_time=1.0)
+        outline = result_outline(BEYOND)
+        self.play(Create(outline),
+                  change_bars(bars, plot, BIOTIC, (*INSIDE, *EDGE)), run_time=1.35)
         self.at("lambda falls below one")
-        self.play(*ch.to({(4, 0): R2[4][0], (5, 0): R2[5][0]}), run_time=1.3)
-        self.at("neighbors remain")
-        self.play(Indicate(VGroup(parts[4]["tl"], parts[5]["tl"]), color=ORANGE, scale_factor=1.5),
-                  Indicate(ch.tubes_of((4, 5), (0,)), color=ORANGE, scale_factor=1.0), run_time=1.2)
+        targets = [data_bar(plot, BAR_X[i] - 0.16, BIOTIC[2 * i], 0.25) for i in BEYOND]
+        self.play(LaggedStart(*[Transform(bars[2 * i], target) for i, target in zip(BEYOND, targets)],
+                              lag_ratio=0.35), run_time=2.18)
         self.at("cleared plots do fine")
-        self.play(*ch.to({(4, 1): R2[4][1], (5, 1): R2[5][1]}), Indicate(VGroup(parts[4]["tan"], parts[5]["tan"]), color=TAN, scale_factor=1.15), run_time=1.3)
+        targets = [data_bar(plot, BAR_X[i] + 0.16, BIOTIC[2 * i + 1], 0.25, opacity=0.59)
+                   for i in BEYOND]
+        self.play(LaggedStart(*[Transform(bars[2 * i + 1], target) for i, target in zip(BEYOND, targets)],
+                              lag_ratio=0.35), run_time=1.72)
         self.at("other species are setting")
-        t2 = VGroup(T("result 2:", 34, TEXT, weight=BOLD), T("biotic limit", 34, ORANGE, weight=BOLD)).arrange(DOWN, buff=0.08).move_to([-3.4, 3.2, 0])
-        self.play(Transform(t, t2), Indicate(VGroup(parts[4]["tl"], parts[5]["tl"]), color=ORANGE, scale_factor=1.5), run_time=1.2)
-        self.play(Indicate(ch.tubes_of((4, 5), (0,)), color=ORANGE, scale_factor=1.0), run_time=1.0)
+        self.play(outline.animate.set_stroke(ORANGE, 4),
+                  FadeIn(result_title("Result 2: biotic limit", ORANGE)), run_time=0.94)
         self.finish()
 
 
 class S10Predict(SpokenScene):
     def construct(self):
-        w, parts, groups, ch = state_world(self, chart_vals=R2)
-        t = ttl("result 3")
-        sc = schem()
-        self.play(*[tr.animate.set_value(0.0) for row in ch.tr for tr in row], FadeIn(sc), run_time=0.7)
-        self.play(FadeIn(t), run_time=0.4)
-        self.at("the plots inside the range")
-        self.play(*ch.to(ch.groupvals(R3, range(3))), pulse_plots(self, groups, (0, 1, 2), YELLOW, 1.4), run_time=1.4)
+        plot, frame, bars = chart(BIOTIC)
+        self.add(study_map(), frame, bars)
+        self.at("third result")
+        self.play(change_bars(bars, plot, NEUTRAL, (*INSIDE, *EDGE, *BEYOND)), run_time=1.57)
+        self.at("plots inside the range")
+        self.play(change_bars(bars, plot, CONDITIONS, (*INSIDE, *EDGE)), run_time=2.24)
         self.at("beyond the edge")
-        self.play(*ch.to(ch.groupvals(R3, (3, 4, 5))), run_time=1.5)
-        self.at("whether or not")
-        self.play(Indicate(ch.tubes_of((4, 5)), color=LAMC, scale_factor=1.0), pulse_plots(self, groups, (4, 5), YELLOW, 1.2), run_time=1.2)
+        outline = result_outline(BEYOND)
+        self.play(Create(outline), run_time=0.74)
+        self.at("plots shrink whether")
+        self.play(change_bars(bars, plot, CONDITIONS, BEYOND), run_time=1.88)
         self.at("what does that implicate")
-        q = chip("What is implicated?", YELLOW, 34).move_to([-3.4, 2.55, 0])
-        self.play(FadeIn(q, scale=0.7), run_time=0.7)
-        self.play(Indicate(q, color=YELLOW, scale_factor=1.06), run_time=0.8)
+        self.play(FadeIn(question_card(QUESTION, **QUESTION_CARD)), run_time=0.65)
         self.finish()
 
 
-class S11Pause(NarratedScene):
+class S11Pause(PredictPause):
+    QUESTION = QUESTION
+    CARD = QUESTION_CARD
+
+    def backdrop(self):
+        return finished_prediction()
+
     def construct(self):
-        w, parts, groups, ch = state_world(self, chart_vals=R3)
-        self.add(ttl("result 3"), schem(), chip("What is implicated?", YELLOW, 34).move_to([-3.4, 2.55, 0]))
-        trk = ValueTracker(1.0)
-        ring = always_redraw(lambda: Arc(radius=0.5, start_angle=PI / 2, angle=-TAU * trk.get_value(), color=YELLOW, stroke_width=8).move_to([-0.7, 2.55, 0]))
-        self.add(ring)
-        self.play(trk.animate.set_value(0.001), run_time=max(1.0, self.narration_s - 0.2), rate_func=linear)
-        self.finish()
+        ring, run = countdown(self.SECONDS, center=pos(6.02, -3.23), radius=0.40)
+        ring[1].add_updater(lambda arc: arc.set_stroke(width=24))
+        self.add(self.backdrop(), question_card(self.QUESTION, **self.CARD), ring)
+        self.play(run)
 
 
 class S12Reveal(SpokenScene):
     def construct(self):
-        w = world(self, hide=True, op=0.5)
-        parts, groups = all_plots(self, "split")
-        glow = Rectangle(width=1.5, height=2.1, stroke_color=YELLOW, stroke_width=6, fill_opacity=0).move_to(V0.P(PX, 1.7))
-        glow.set_z_index(25)
-        clk = ValueTracker(0)
-        clk.add_updater(lambda o, dt: o.increment_value(dt))
-        self.add(clk)
-        glow.add_updater(lambda o: o.set_stroke(opacity=0.45 + 0.45 * np.sin(3 * clk.get_value())))
-        t = VGroup(T("result 3:", 34, TEXT, weight=BOLD), T("conditions beyond the edge", 34, TEAL, weight=BOLD)).arrange(DOWN, buff=0.08).move_to([-3.4, 3.2, 0])
-        self.add(t, glow)
-        self.at("conditions beyond the edge", lead=0.0)
-        th = card(thermo(0.8), "conditions", TEAL, 1.7, h=1.3)
-        self.play(FadeIn(th, scale=0.9), run_time=0.7)
-        self.at("climate is a strong candidate")
-        tg = T("candidate, not proved", 32, YELLOW, weight=BOLD).move_to([-3.4, 0.75, 0])
-        self.play(th[0].animate.set_fill(TEAL, 0.45), FadeIn(tg), run_time=1.0)
-        icons = [(grazer(1.0), "herbivores", -5.4), (fungus(1.0), "pathogens", -3.5), (soilp(1.0), "soil partners", -1.4)]
-        objs = []
-        for (ic, name, x), key in zip(icons, ("herbivores", "pathogens", "missing soil partners")):
-            self.at(key)
-            ic.move_to([x, -0.45, 0])
-            lb = T(name, 24, TEXT).move_to([x, -1.3, 0])
-            self.play(FadeIn(ic, shift=UP * 0.2), FadeIn(lb), run_time=0.6)
-            objs += [ic, lb]
-        self.at("need their own tests first")
-        tt = T("test these too", 34, TEXT, weight=BOLD).move_to([-3.4, -2.4, 0])
-        self.play(FadeIn(tt, shift=UP * 0.1), LaggedStart(*[Indicate(o, color=YELLOW, scale_factor=1.15) for o in objs[::2]], lag_ratio=0.3), run_time=1.3)
+        picture = finished_prediction()
+        question = question_card(QUESTION, **QUESTION_CARD)
+        self.add(picture, question)
+        title = result_title("Result 3: conditions beyond the edge", BLUE)
+        self.at("the conditions beyond")
+        self.play(swap(question, title, run_time=0.82))
+        self.play(FadeOut(VGroup(*picture[1:])), run_time=0.71)
+        plate = panel(5.91, 2.13, BLUE).move_to(pos(3.17, 1.44))
+        icon = thermometer().move_to(pos(1.23, 1.44))
+        candidate = label("Climate", 3.79, 1.71, BLUE, 34, BOLD)
+        caveat = label("Candidate, not proved", 3.79, 1.15, TEXT, 28)
+        self.at("climate is a strong candidate", lead=0.67)
+        self.play(FadeIn(plate), Create(icon), run_time=0.63)
+        self.play(FadeIn(candidate), plate.animate.set_fill(BLUE, 0.27), run_time=0.76)
+        self.play(FadeIn(caveat), run_time=0.52)
+        for cue, card in zip(("but herbivores", "pathogens", "missing soil partners"), field_tests()):
+            self.at(cue)
+            self.play(FadeIn(card, shift=UP * 0.10), run_time=0.72)
+        self.at("need their own tests")
+        self.play(FadeIn(label("Test these too", 3.20, -2.33, size=30)), run_time=0.69)
         self.finish()
 
 
 class S13Fail(SpokenScene):
     def construct(self):
-        w, parts, groups, ch = state_world(self)
-        self.play(FadeIn(schem()), run_time=0.4)
+        plot, frame, bars = chart(CONDITIONS)
+        self.add(study_map(controls=True), frame, bars)
+        self.at("one more result")
+        self.play(change_bars(bars, plot, NEUTRAL, (*INSIDE, *EDGE, *BEYOND)), run_time=1.64)
         self.at("every plot fails")
-        self.play(*ch.to(ch.groupvals(RF)), run_time=1.4)
-        self.at("inside the range as well as beyond it")
-        self.play(Indicate(ch.tubes_of((0, 1, 2)), color=LAMC, scale_factor=1.0), run_time=0.9)
-        self.play(Indicate(ch.tubes_of((4, 5)), color=LAMC, scale_factor=1.0), pulse_plots(self, groups, (0, 1, 2, 4, 5), RED, 1.0), run_time=1.0)
-        self.at("then the test cannot")
-        bn = T("the edge cannot be singled out", 30, RED, weight=BOLD)
-        bn.scale_to_fit_width(min(bn.width, 6.0))
-        bn.move_to([-3.4, 3.4, 0])
-        self.play(FadeIn(bn, shift=DOWN * 0.15), run_time=0.8)
-        self.at("handling")
-        its = []
-        gl = glove(0.8).move_to([-5.4, 2.6, 0]); gt = T("handling?", 24, TEXT).move_to([-5.4, 1.8, 0])
-        self.play(FadeIn(gl, scale=0.6), FadeIn(gt), run_time=0.5)
-        self.at("the seed")
-        sd = seed_icon(1.0).move_to([-3.4, 2.6, 0]); st = T("the seed?", 24, TEXT).move_to([-3.4, 1.8, 0])
-        self.play(FadeIn(sd, scale=0.6), FadeIn(st), run_time=0.5)
-        self.at("bad year")
-        cd = cloud(0.9).move_to([-1.4, 2.6, 0]); ct = T("bad year?", 24, TEXT).move_to([-1.4, 1.8, 0])
-        self.play(FadeIn(cd, scale=0.6), FadeIn(ct), run_time=0.5)
-        grp = VGroup(gl, gt, sd, st, cd, ct)
+        self.play(change_bars(bars, plot, FAILURE, INSIDE), run_time=1.85)
+        self.at("as well as beyond")
+        self.play(change_bars(bars, plot, FAILURE, (*EDGE, *BEYOND)), run_time=1.45)
+        self.at("cannot single out the edge")
+        title = result_title("The edge cannot be singled out")
+        failed = result_outline((*INSIDE, *EDGE, *BEYOND), color=RED)
+        self.play(Create(failed), FadeIn(title), run_time=1.05)
+        self.at("handling the seed", lead=0.72)
+        self.play(FadeOut(VGroup(frame, bars, failed)), run_time=0.34)
+        for i, (x, icon, words) in enumerate(zip(
+            (1.02, 3.20, 5.38), (glove(), seed(), storm()), ("handling?", "seed?", "bad year?"),
+        )):
+            if i == 2:
+                self.at("a bad year")
+            card = panel(1.97, 2.65).move_to(pos(x, 0.68))
+            icon.set_width(min(1.30, icon.width)).move_to(pos(x, 1.00))
+            self.play(FadeIn(card), GrowFromCenter(icon), run_time=0.35)
+            self.play(FadeIn(label(words, x, -0.13, size=28)), run_time=0.23)
         self.at("check them")
-        self.play(LaggedStart(*[Indicate(o, color=YELLOW, scale_factor=1.2) for o in (gl, sd, cd)], lag_ratio=0.25), run_time=1.0)
-        self.at("repeat the study")
-        arr = Arc(radius=0.42, start_angle=0, angle=1.5 * PI, color=TEXT, stroke_width=8).add_tip(tip_length=0.24).move_to([-4.2, 2.25, 0])
-        rl = T("repeat", 34, TEXT, weight=BOLD).move_to([-2.7, 2.25, 0])
-        arr.add_updater(lambda o, dt: o.rotate(2.0 * dt))
-        self.play(FadeOut(grp), run_time=0.3)
-        self.play(FadeIn(arr), FadeIn(rl), run_time=0.4)
+        loop = CurvedArrow(pos(2.59, -1.38), pos(2.52, -2.32), angle=-4.55,
+                           stroke_width=5, color=LAMC)
+        self.play(Create(loop), run_time=1.03)
+        self.play(FadeIn(label("repeat", 5.03, -1.86, LAMC, 32)), run_time=0.60)
         self.finish()
-
-
-# ---- the two-by-two table ----------------------------------------------------------------
-TCX = [-3.6, -1.6]          # column centres (inside, beyond)
-TRY = [1.55, -0.15]         # row centres (neighbours left, cleared)
-CW, CH = 2.0, 1.7
-
-
-def table():
-    g = VGroup()
-    x0, x1, x2 = TCX[0] - CW / 2, TCX[0] + CW / 2, TCX[1] + CW / 2
-    yt, ym, yb = TRY[0] + CH / 2, (TRY[0] + TRY[1]) / 2, TRY[1] - CH / 2
-    for y in (yt, ym, yb):
-        g.add(Line([x0 - 1.9, y, 0], [x2, y, 0], color=GREY, stroke_width=3))
-    for x in (x0, x1, x2):
-        g.add(Line([x, yt, 0], [x, yb, 0], color=GREY, stroke_width=3))
-    heads = VGroup(T("inside", 32, TEXT, weight=BOLD).move_to([TCX[0], yt + 0.4, 0]), T("beyond", 32, TEXT, weight=BOLD).move_to([TCX[1], yt + 0.4, 0]))
-    rows = VGroup(*[VGroup(T("neighbours", 24, TEXT, weight=BOLD), T(w2, 24, c, weight=BOLD)).arrange(DOWN, buff=0.05).move_to([x0 - 1.15, TRY[r], 0])
-                    for r, (w2, c) in enumerate((("left", ORANGE), ("cleared", TAN)))])
-    return g, heads, rows
-
-
-class Cells:
-    def __init__(self, vals=None):
-        self.tr = [[ValueTracker(0.0) for _ in range(2)] for _ in range(2)]   # [row][col]
-        if vals:
-            for r in range(2):
-                for c in range(2):
-                    self.tr[r][c].set_value(vals[r][c])
-        self.tubes, self.fills, self.dash = VGroup(), VGroup(), VGroup()
-        for r in range(2):
-            for c in range(2):
-                x, yb = TCX[c], TRY[r] - CH / 2 + 0.15
-                self.tubes.add(Rectangle(width=0.6, height=1.4, stroke_color=GREY, stroke_width=2.5, fill_opacity=0).move_to([x, yb + 0.7, 0]))
-                f = Rectangle(width=0.6, height=0.002, stroke_width=0, fill_color=LAMC, fill_opacity=0.92)
-
-                def up(o, tr=self.tr[r][c], x=x, yb=yb):
-                    h = max(tr.get_value() * 0.8, 0.002)
-                    o.stretch_to_fit_height(h)
-                    o.move_to([x, yb + h / 2, 0])
-                f.add_updater(up)
-                self.fills.add(f)
-                self.dash.add(DashedLine([x - 0.55, yb + 0.8, 0], [x + 0.55, yb + 0.8, 0], color=TEXT, stroke_width=3, dash_length=0.1))
-        self.all = VGroup(self.tubes, self.fills, self.dash)
-
-    def to(self, vals):
-        return [self.tr[r][c].animate.set_value(vals[r][c]) for r in range(2) for c in range(2)]
 
 
 class S14Rule(SpokenScene):
     def construct(self):
-        w = world(self, hide=True, op=0.5)
-        parts, groups = all_plots(self, "split")
-        g, heads, rows = table()
-        cells = Cells()
-        self.play(Create(g), run_time=1.0)
-        self.play(FadeIn(heads), FadeIn(rows), FadeIn(cells.all), run_time=0.8)
-        self.at("compare lambda beyond the edge")
-        hb = Rectangle(width=CW, height=2 * CH, stroke_color=YELLOW, stroke_width=6).move_to([TCX[1], (TRY[0] + TRY[1]) / 2, 0])
-        hi = Rectangle(width=CW, height=2 * CH, stroke_color=BLUE, stroke_width=6).move_to([TCX[0], (TRY[0] + TRY[1]) / 2, 0])
-        self.play(Create(hb), pulse_plots(self, groups, (4, 5), YELLOW, 1.2), run_time=1.2)
-        self.at("with lambda inside the range")
-        self.play(Create(hi), FadeOut(hb), pulse_plots(self, groups, (0, 1, 2), BLUE, 1.2), run_time=1.2)
+        self.add(study_map(controls=True))
+        heads, rows, cells, bars, unit = comparison()
+        self.at("the reading rule")
+        self.play(LaggedStart(*[Create(cell) for cell in cells], lag_ratio=0.20), run_time=1.73)
+        self.at("compare lambda beyond")
+        self.play(FadeIn(heads[1]), FadeIn(unit),
+                  LaggedStart(GrowFromEdge(bars[1], DOWN), GrowFromEdge(bars[3], DOWN), lag_ratio=0.20), run_time=1.27)
+        self.at("lambda inside the range")
+        self.play(FadeIn(heads[0]),
+                  LaggedStart(GrowFromEdge(bars[0], DOWN), GrowFromEdge(bars[2], DOWN), lag_ratio=0.20), run_time=1.07)
         self.at("on plots with and without")
-        hr1 = Rectangle(width=CW * 2 + 1.9, height=CH, stroke_color=ORANGE, stroke_width=6).move_to([-3.55, TRY[0], 0])
-        hr2 = Rectangle(width=CW * 2 + 1.9, height=CH, stroke_color=TAN, stroke_width=6).move_to([-3.55, TRY[1], 0])
-        self.play(FadeOut(hi), Create(hr1), Indicate(VGroup(*[P["tl"] for P in parts]), color=ORANGE, scale_factor=1.3), run_time=1.1)
-        self.play(FadeOut(hr1), Create(hr2), Indicate(VGroup(*[P["tan"] for P in parts]), color=TAN, scale_factor=1.15), run_time=1.1)
-        self.play(FadeOut(hr2), run_time=0.4)
+        self.play(FadeIn(rows[0]), *highlight_row(cells, 0), run_time=0.70)
+        self.at("and without neighbors")
+        self.play(FadeIn(rows[1]), *highlight_row(cells, 1), run_time=0.72)
         self.finish()
 
 
 class S15Why(SpokenScene):
     def construct(self):
-        w = world(self, hide=True, op=0.5)
-        parts, groups = all_plots(self, "split")
-        g, heads, rows = table()
-        cells = Cells()
-        self.add(g, heads, rows, cells.all)
-        chips = [chip("access", BLUE, 24, pad=0.12), chip("neighbours", ORANGE, 24, pad=0.12), chip("conditions", TEAL, 24, pad=0.12)]
-        for c, x in zip(chips, (-5.6, -3.5, -1.2)):
-            c.move_to([x, -1.7, 0])
-            c[0].set_fill(c[0].get_stroke_color(), 0.06).set_stroke(opacity=0.35)
-            c[1].set_opacity(0.35)
-        self.play(FadeIn(VGroup(*chips)), run_time=0.5)
-        pats = dict(
-            a=[[1.3, 1.4], [1.3, 1.4]],
-            n=[[1.3, 0.5], [1.3, 1.4]],
-            c=[[1.3, 0.5], [1.3, 0.5]])
-        outl = [Rectangle(width=CW, height=2 * CH, stroke_color=BLUE, stroke_width=6).move_to([TCX[1], (TRY[0] + TRY[1]) / 2, 0]),
-                Rectangle(width=CW, height=CH, stroke_color=ORANGE, stroke_width=6).move_to([TCX[1], TRY[0], 0]),
-                Rectangle(width=CW, height=2 * CH, stroke_color=TEAL, stroke_width=6).move_to([TCX[1], (TRY[0] + TRY[1]) / 2, 0])]
-        ccol = [BLUE, ORANGE, TEAL]
-        cur = None
-        for k, (key, ph) in enumerate((("access", "a"), ("neighbors", "n"), ("conditions beyond", "c"))):
-            self.at(key)
-            anims = [an for j, c in enumerate(chips) for an in lit(c, j == k, ccol[j])]
-            if cur is not None:
-                anims.append(FadeOut(cur))
-            self.play(*anims, *cells.to(pats[ph]), Create(outl[k]), run_time=1.0)
-            cur = outl[k]
-        self.at("edge")
-        ics = [(grazer(0.7), "herbivores", -5.2), (fungus(0.7), "pathogens", -3.4), (soilp(0.7), "soil partners", -1.5)]
-        objs = []
-        for ic, nm, x in ics:
-            ic.move_to([x, -2.45, 0])
-            objs += [ic, T(nm, 22, TEXT).move_to([x, -2.95, 0])]
-        cap = T("need their own tests", 26, YELLOW, weight=BOLD).move_to([-3.4, -3.45, 0])
-        self.play(FadeOut(cur), *[an for j, c in enumerate(chips) for an in lit(c, False, ccol[j])], FadeIn(VGroup(*objs)), FadeIn(cap), run_time=0.8)
+        land = study_map(controls=True)
+        heads, rows, cells, bars, unit = comparison()
+        for cell, (color, opacity) in zip(cells, ((ORANGE, 0.31),) * 2 + ((SAND, 0.28),) * 2):
+            cell[0].set_fill(color, opacity)
+        self.add(land, heads, rows, cells, bars, unit)
+        outcomes = (
+            ("separates access", 0.35, "Access", SAND, (1.24, 1.36, 1.40, 1.40)),
+            ("neighbors and", 0.35, "Neighbours", ORANGE, (1.24, 0.51, 1.40, 1.38)),
+            ("conditions beyond the edge", 0, "Conditions", BLUE, (1.24, 0.51, 1.40, 0.62)),
+        )
+        chips = VGroup(*[boxed_label(word, color=color, size=30, pad=0.14)
+                         for _, _, word, color, _ in outcomes])
+        chips.arrange(RIGHT, buff=0.23).move_to(pos(3.14, -1.70))
+        for (cue, lead, _, _, vals), chip in zip(outcomes, chips):
+            self.at(cue, lead=lead)
+            _, _, _, target, _ = comparison(vals)
+            self.play(*[Transform(a, b) for a, b in zip(bars, target)], FadeIn(chip), run_time=0.40)
+        icons = field_tests(x=(2.81, 4.39, 5.96), y=-2.63, compact=True)
+        reminder = label("Need their own tests", 4.39, -3.35, size=28)
+        self.play(LaggedStart(*[GrowFromCenter(ic) for ic in icons], lag_ratio=0.17),
+                  FadeIn(reminder), run_time=1.05)
         self.at("a map of where")
-        occ = ch2_dots(hide=False, op=1.0)
-        occ.set_z_index(26)
-        ml = T("map alone: cannot tell", 30, SAND, weight=BOLD).move_to([3.7, 3.4, 0])
-        self.play(*[g2.animate.set_opacity(0.0) for g2 in groups], w["m"]["base"].animate.set_opacity(0.3), FadeIn(occ), FadeIn(ml), run_time=1.2)
-        self.at("cannot do it")
-        self.play(Indicate(ml, color=YELLOW, scale_factor=1.08), Indicate(occ, color=DKG, scale_factor=1.04), run_time=1.4)
+        occurrence_map = map_picture(occurrences=True)
+        self.remove(land)
+        self.add(occurrence_map)
+        self.play(occurrence_map[0].animate.set_opacity(0.36),
+                  occurrence_map[3].animate.set_color(GREY), run_time=1.22)
+        self.at("cannot do it on its own")
+        self.play(swap(occurrence_map[4], label("Map alone: cannot tell", -3.90, -3.27, size=30)),
+                  run_time=0.91)
         self.finish()
 
 
 class S16Takehome(SpokenScene):
     def construct(self):
-        w = world(self, hide=True, op=0.5)
-        parts, groups = all_plots(self, "empty")
-        ch = Chart()
-        self.play(FadeIn(ch.all), run_time=0.6)
-        self.at("plant beyond the edge", lead=0.0)
-        bl = tag("beyond", 26, TEXT, V0.P(3.65, 1.75)); bl.set_z_index(30)
-        ros = {}
-        def sow2(idx):
-            out = []
-            for i in idx:
-                c = pc(i)
-                for dx in (-PW / 4, PW / 4):
-                    r = rosette(0.22).move_to(c + np.array([dx, 0.13, 0])); r.set_z_index(13); out.append(r)
-            return out
-        self.play(*[FadeIn(r, scale=0.3) for r in sow2((4, 5))], FadeIn(bl), run_time=0.8)
-        self.at("with the same planting inside")
-        cl = tag("controls", 26, TEXT, V0.P(3.5, -1.7)); cl.set_z_index(30)
-        self.play(*[FadeIn(r, scale=0.3) for r in sow2((0, 1, 2, 3))], FadeIn(cl), run_time=0.9)
-        self.at("and measure lambda")
-        self.play(*ch.to(ch.groupvals(R1)), run_time=1.6)
-        self.play(Indicate(ch.tubes, color=LAMC, scale_factor=1.0), run_time=1.0)
+        map_view = study_map(controls=True)
+        plot, frame, bars = chart()
+        self.add(map_view)
+        outside = plot_tiles(paired=True, cleared=True)
+        out_box = VGroup(*[SurroundingRectangle(outside[i], color=GREEN, stroke_width=4,
+                                                buff=0.055).set_z_index(3) for i in BEYOND])
+        inside_box = VGroup(*[SurroundingRectangle(outside[i], color=TEXT, stroke_width=3,
+                                                   buff=0.055).set_z_index(3) for i in INSIDE])
+        self.at("plant beyond the edge")
+        self.play(Create(out_box), run_time=1.05)
+        self.at("the same planting inside")
+        self.play(Create(inside_box), run_time=1.13)
+        self.at("measure lambda")
+        self.play(FadeIn(frame), run_time=1.16)
+        self.add(bars)
         self.at("where it replaces itself")
-        lt = T("λ ≥ 1 beyond the edge", 32, YELLOW, weight=BOLD).move_to([-3.4, 2.7, 0])
-        self.play(FadeIn(lt, shift=UP * 0.1), Indicate(ch.tubes_of((4, 5)), color=YELLOW, scale_factor=1.0), pulse_plots(self, groups, (4, 5), YELLOW, 1.2), run_time=1.3)
+        self.play(change_bars(bars, plot, DISPERSAL, (*INSIDE, *EDGE, *BEYOND)), run_time=1.73)
         self.at("the range stops short")
-        sh = VGroup()
-        for ya, yb in RUNS:
-            if yb > EDGE_Y:
-                p = land_poly(V0, max(ya, EDGE_Y), yb, TEAL, 0.4)
-                if p is not None:
-                    sh.add(p)
-        sh.set_z_index(1)
-        nl = VGroup(T("niche continues", 24, TEAL, weight=BOLD), T("past the edge", 24, TEAL, weight=BOLD)).arrange(DOWN, buff=0.05).move_to(V0.P(3.3, 1.75))
-        nl = VGroup(BackgroundRectangle(nl, color=BG, fill_opacity=0.8, buff=0.08), nl); nl.set_z_index(30)
-        self.play(FadeOut(bl), FadeIn(sh), FadeIn(nl), run_time=1.2)
-        self.play(Indicate(sh, color=TEAL, scale_factor=1.02), run_time=1.2)
+        focus = result_outline(BEYOND)
+        self.play(Create(focus), run_time=0.52)
+        picture = VGroup(map_view, frame, bars, out_box, inside_box, focus)
+        smaller = picture.copy().scale(0.92, about_point=pos(0, 1.70))
+        for item in smaller.get_family():
+            if isinstance(item, Text) and item.font_size < 28:
+                item.font_size = 28
+        for swatch, name in smaller[1].legends:
+            swatch.next_to(name, LEFT, buff=0.11)
+        smaller[1].legends.arrange(RIGHT, buff=0.42).move_to(pos(3.05, -2.18))
+        smaller[0][2].shift(RIGHT * 0.10)  # range edge label
+        self.play(Transform(picture, smaller),
+                  FadeIn(result_title("The range stops short of the niche", TEAL)), run_time=1.04)
         self.finish()
 
 

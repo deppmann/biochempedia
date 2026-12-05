@@ -1,484 +1,704 @@
-"""How One Strand Specifies Another — chapter 2.
+"""How One Strand Specifies Another — DNA Is the Genetic Material, Chapter 2.
 
-COLOR MAP (continued from chapter 1)
-  BLUE   = DNA / old parental strands
-  GREEN  = newly built DNA / light-labelled strands
-  GOLD   = questions and the protein accent inherited from chapter 1
-  GREY   = schematic apparatus and de-emphasized marks
-  TEXT   = base letters and primary labels
-
-Every strand is a labelled block diagram, never a molecular structure.  The same
-builders place the carried DNA and density apparatus identically from scene to scene.
+COLOR MAP, carried from Chapter 1
+BLUE: DNA and the parental strands. GOLD: the question and emphasis (protein in Chapter 1).
+GREEN: outlines of newly built DNA. TEAL: the density apparatus and the hybrid band.
+GREY: the bench and neutral guides. Dark blue and pale green identify the density markers.
 """
-import numpy as np
 from bp_parts import *  # noqa: F401,F403
 
 
-# --------------------------------------------------------------------------- builders
-BASES = {"A": BLUE, "T": BLUE, "G": BLUE, "C": BLUE}
-COMP = {"A": "T", "T": "A", "G": "C", "C": "G"}
-SEQ = "GATTAC"
-NEW_SEQ = "CTAATG"
+LESSON_TITLE = "DNA Is the Genetic Material"
+CHAPTER_TITLE = "How One Strand Specifies Another"
+HOOK_QUESTION = "How can DNA make a copy?"
+PREDICT_QUESTION = "Which blocks fill the empty rail?"
+TEMPLATE = "GATTAC"
+COMPLEMENT = TEMPLATE.translate(str.maketrans("ATGC", "TACG"))
+HEAVY = "#397CAD"
+LIGHT = "#BBE6A8"
+GEN_X = (-4.18, 0, 4.18)
+OBS_X = (-1.6, 1.6)
+DAUGHTER_X = (-3.16, 3.16)
+BAND_Y = {"heavy": -2.27, "hybrid": -0.55, "light": 1.08}
+BAND_COLOR = {"heavy": HEAVY, "hybrid": TEAL, "light": LIGHT}
+SAMPLES = ((32, 32, 18, 18), (19, 19, 31, 31))
+BASE_NAMES = ("adenine", "thymine", "guanine", "cytosine")
 
 
-def arrow_rail(y, direction=1, color=BLUE, x0=-4.7, x1=4.7, width=12):
-    """A thick schematic strand rail with a small, unambiguous direction tip."""
-    a, b = ([x0, y, 0], [x1, y, 0]) if direction > 0 else ([x1, y, 0], [x0, y, 0])
-    return Arrow(a, b, buff=0, color=color, stroke_width=width, tip_length=0.28,
-                 max_tip_length_to_length_ratio=0.08)
+def bench():
+    """The softly lit Chapter 1 bench, with a fixed background."""
+    return RoundedRectangle(
+        corner_radius=0.28, width=13.0, height=6.25, stroke_width=0,
+        fill_color=GREY, fill_opacity=0.16,
+    ).set_z_index(-20)
 
 
-def base_tile(letter, center, color=BLUE, outline=False, size=34):
-    box = RoundedRectangle(corner_radius=0.12, width=1.05, height=0.78,
-                           stroke_color=color, stroke_width=4,
-                           fill_color=color, fill_opacity=0.08 if outline else 0.72)
-    txt = M(letter, size, TEXT, weight=BOLD)
-    return VGroup(box, txt).move_to(center)
+def schematic():
+    return scope_tag(size=28, color=TEXT)
 
 
-def empty_cup(center, color=GREEN):
-    """Three-sided receiving cup: a functional shape, not molecular geometry."""
-    x, y, _ = center
-    return VGroup(Line([x - .48, y + .35, 0], [x - .48, y - .35, 0]),
-                  Line([x - .48, y - .35, 0], [x + .48, y - .35, 0]),
-                  Line([x + .48, y - .35, 0], [x + .48, y + .35, 0])).set_stroke(color, 4)
+def heading(text, size=34, color=TEXT, y=3.26):
+    return fit_text(text, max_w=11.8, size=size, color=color).move_to([0, y, 0])
 
 
-def sequence_world(answer=False, question=False, loose=False):
-    """The exact prediction frame, reused by s05, s06 and s07."""
-    xs = np.linspace(-3.25, 3.25, 6)
-    old_rail = arrow_rail(1.55, 1, BLUE, -4.45, 4.45)
-    new_rail = arrow_rail(-1.15, -1, GREEN, -4.45, 4.45, 8).set_opacity(.75)
-    old = VGroup(*[base_tile(ch, [x, .72, 0]) for x, ch in zip(xs, SEQ)])
-    cups = VGroup(*[empty_cup([x, -.32, 0]) for x in xs])
-    ends = VGroup(T("5'", 28, BLUE).move_to([-5.0, 1.55, 0]),
-                  T("3'", 28, BLUE).move_to([5.0, 1.55, 0]),
-                  T("3'", 28, GREEN).move_to([-5.0, -1.15, 0]),
-                  T("5'", 28, GREEN).move_to([5.0, -1.15, 0]))
-    g = VGroup(old_rail, new_rail, old, cups, ends)
-    g.old_rail, g.new_rail, g.old, g.cups, g.ends = old_rail, new_rail, old, cups, ends
-    if answer:
-        ans = VGroup(*[base_tile(ch, [x, -.32, 0], GREEN, True) for x, ch in zip(xs, NEW_SEQ)])
-        g.add(ans)
-        g.answer = ans
-    if loose:
-        drifting = VGroup(base_tile("C", [-5.75, .1, 0], GREEN, True, 32).scale(.72),
-                          base_tile("T", [5.75, .15, 0], GREEN, True, 32).scale(.72),
-                          base_tile("A", [-5.55, -1.65, 0], GREEN, True, 32).scale(.72),
-                          base_tile("G", [5.55, -1.7, 0], GREEN, True, 32).scale(.72))
-        for i, b in enumerate(drifting):
-            bob(b, amp=.09, speed=1.4 + .12 * i, seed=i)
-        g.add(drifting)
-        g.loose = drifting
-    if question:
-        q = question_card("Which blocks fill the empty rail?", y=-3.12, size=32)
-        g.add(q)
-        g.question = q
-    g.add(scope_tag("schematic"))
-    return g
+def title_lines():
+    return VGroup(
+        T(LESSON_TITLE.upper(), 26, TEXT),
+        fit_text(CHAPTER_TITLE, max_w=11.8, size=47, font=TITLE_FONT),
+        Line(LEFT * 0.8, RIGHT * 0.8, color=GOLD, stroke_width=4),
+    ).arrange(DOWN, buff=0.18).move_to([0, 2.25, 0])
 
 
-def duplex(old_seq=SEQ, new_seq=NEW_SEQ, center=ORIGIN, scale=.72):
-    """A compact old-blue/new-green daughter duplex."""
-    xs = np.linspace(-2.45, 2.45, 6)
-    top = arrow_rail(.9, 1, BLUE, -3.25, 3.25, 10)
-    bot = arrow_rail(-.9, -1, GREEN, -3.25, 3.25, 7)
-    if scale >= .9:
-        old = VGroup(*[base_tile(c, [x, .28, 0], BLUE, False, 32).scale(.78) for x, c in zip(xs, old_seq)])
-        new = VGroup(*[base_tile(c, [x, -.28, 0], GREEN, True, 32).scale(.78) for x, c in zip(xs, new_seq)])
-    else:
-        # Overview cartoons keep the block count and strand colours, without unreadably tiny letters.
-        old = VGroup(*[RoundedRectangle(corner_radius=.1, width=.7, height=.42,
-                                        stroke_color=BLUE, stroke_width=3, fill_color=BLUE,
-                                        fill_opacity=.72).move_to([x, .28, 0]) for x in xs])
-        new = VGroup(*[RoundedRectangle(corner_radius=.1, width=.7, height=.42,
-                                        stroke_color=GREEN, stroke_width=3, fill_color=GREEN,
-                                        fill_opacity=.08).move_to([x, -.28, 0]) for x in xs])
-    g = VGroup(top, bot, old, new).scale(scale).move_to(center)
-    g.old, g.new, g.rails = old, new, VGroup(top, bot)
-    return g
+def block(base, width=1.35, height=1.20, color=BLUE, labelled=True, closed=True):
+    box = RoundedRectangle(
+        corner_radius=min(width, height) * 0.14, width=width, height=height,
+        stroke_color=color, stroke_width=3.6 if labelled else 3,
+        fill_color=color, fill_opacity=(0.33 if color == BLUE else 0.13) if closed else 0.04,
+    )
+    if labelled and base:
+        return VGroup(box, T(base, 42, TEXT, weight=BOLD).move_to(box))
+    return VGroup(box)
 
 
-def strand_bar(color, y, x=0, width=2.1, label=None):
-    r = RoundedRectangle(corner_radius=.13, width=width, height=.38,
-                         stroke_color=color, stroke_width=4,
-                         fill_color=color, fill_opacity=.72 if color == BLUE else .12).move_to([x, y, 0])
-    if label:
-        return VGroup(r, T(label, 24, color).next_to(r, RIGHT, buff=.16))
-    return r
+def rail(y, direction, x=0, span=9.95, color=BLUE, width=13):
+    left, right = x - span / 2, x + span / 2
+    a, b = (left, right) if direction == 1 else (right, left)
+    return Arrow([a, y, 0], [b, y, 0], buff=0, color=color,
+                 stroke_width=width, tip_length=0.30, max_stroke_width_to_length_ratio=12)
 
 
-def density_tube(x, title, bands=(), bars=()):
-    """Fixed schematic density tube. band levels: heavy=-1, hybrid=0, light=1."""
-    top, bottom, h = 1.55, -2.2, 3.75
-    body = RoundedRectangle(corner_radius=.5, width=2.35, height=h,
-                            stroke_color=GREY, stroke_width=4,
-                            fill_color=GREY, fill_opacity=.05).move_to([x, (top + bottom) / 2, 0])
-    lab = fit_text(title, max_w=2.7, size=28, min_size=24, max_lines=2).move_to([x, 2.55, 0])
-    level = {-1: bottom + .55, 0: (top + bottom) / 2, 1: top - .55}
-    band_mobs = VGroup()
-    for lev, color, frac in bands:
-        band_mobs.add(RoundedRectangle(corner_radius=.08, width=1.55 * frac, height=.22,
-                                       stroke_width=0, fill_color=color, fill_opacity=.95).move_to([x, level[lev], 0]))
-    bar_mobs = VGroup()
-    for i, (a, b) in enumerate(bars):
-        yy = 1.5 - i * .52
-        bar_mobs.add(strand_bar(a, yy, x - .53, .85), strand_bar(b, yy, x + .53, .85))
-    g = VGroup(body, lab, band_mobs, bar_mobs)
-    g.body, g.label, g.bands, g.bars = body, lab, band_mobs, bar_mobs
-    return g
+def strand(sequence, y, direction, *, color=BLUE, x=0, scale=1.0, labelled=True, ends=False):
+    """Tiles and their outward backbone, with fixed horizontal landmarks."""
+    backbone = rail(y + direction * 0.79 * scale, direction, x=x, span=9.95 * scale,
+                    color=color, width=13 if labelled else 7)
+    bases = VGroup(*[
+        block(sequence[i] if sequence else "", 1.35 * scale, 1.20 * scale,
+              color=color, labelled=labelled, closed=bool(sequence))
+        .move_to([x + (i - 2.5) * 1.57 * scale, y, 0])
+        for i in range(6)
+    ])
+    result = VGroup(backbone, bases)
+    marks = VGroup()
+    if ends:
+        left, right = ("5′", "3′") if direction == 1 else ("3′", "5′")
+        for edge, label in ((-1, left), (1, right)):
+            marks.add(T(label, 32, TEXT).move_to([x + edge * 5.56 * scale, y, 0]))
+        result.add(marks)
+    result.backbone, result.bases, result.marks = backbone, bases, marks
+    return result
 
 
-def three_tubes():
-    a = density_tube(-4.35, "before transfer", [(-1, BLUE, 1)], [(BLUE, BLUE)])
-    b = density_tube(0, "generation 1", [(0, TEAL, 1)], [(BLUE, GREEN)])
-    c = density_tube(4.35, "generation 2", [(0, TEAL, .5), (1, GREEN, .5)], [(BLUE, GREEN), (GREEN, GREEN)])
-    return VGroup(a, b, c)
+def duplex(gap=0.71, example=False, masked=False):
+    top, bottom = ("TACGGT", "ATGCCA") if example else (TEMPLATE, COMPLEMENT)
+    rows = VGroup(strand(top, gap, 1), strand(bottom, -gap, -1))
+    if masked:
+        for row in rows:
+            for i in (2, 3, 4, 5):
+                row.bases[i].remove(row.bases[i][1])
+    return rows
 
 
-def composition_bars(vals=(34, 34, 16, 16)):
-    base_y, max_h = -2.25, 4.55
-    xs = [-4.5, -1.5, 1.5, 4.5]
-    cols = [BLUE, BLUE, TEAL, TEAL]
-    bars, labels, nums = VGroup(), VGroup(), VGroup()
-    for x, ch, v, col in zip(xs, "ATGC", vals, cols):
-        h = max_h * v / 40
-        bars.add(RoundedRectangle(corner_radius=.12, width=1.55, height=h,
-                                  stroke_color=col, stroke_width=3, fill_color=col,
-                                  fill_opacity=.72).move_to([x, base_y + h / 2, 0]))
-        labels.add(M(ch, 42, TEXT, weight=BOLD).move_to([x, base_y - .48, 0]))
-        nums.add(M(f"{v}%", 28, col).next_to(bars[-1], UP, buff=.14))
-    g = VGroup(bars, labels, nums)
-    g.bars, g.labels, g.nums = bars, labels, nums
-    return g
+def prediction_strands(answer=False):
+    return VGroup(
+        strand(TEMPLATE, 1.03, 1, ends=True),
+        strand(COMPLEMENT if answer else "", -1.03, -1, color=GREEN, ends=True),
+    )
 
 
-def add_slow_sway(mob, angle=.018, speed=.8):
-    """Visible but quiet continuous movement during narrated holds."""
-    mob._sway_t, mob._sway_angle = 0.0, 0.0
-    center = mob.get_center().copy()
-    def update(m, dt):
-        m._sway_t += dt
-        target = angle * np.sin(speed * m._sway_t)
-        m.rotate(target - m._sway_angle, about_point=center)
-        m._sway_angle = target
-    mob.add_updater(update)
-    return mob
+def tile_boxes(row):
+    return VGroup(*(VGroup(tile[0]) for tile in row.bases))
 
 
-def diagram_field():
-    """A quiet full-frame drafting field with continuously moving scan marks.
-
-    It is scenery rather than a biological claim: the low-contrast blue board unifies the chapter,
-    while the moving marks keep long spoken holds visually alive.
-    """
-    board = RoundedRectangle(corner_radius=.24, width=12.45, height=6.45,
-                             stroke_width=0, fill_color=TEXT, fill_opacity=.119).set_z_index(-30)
-    scans = VGroup()
-    for i in range(12):
-        x = -6.0 + i * 1.05
-        mark = Line([x, -2.9, 0], [x, 2.9, 0], color=BLUE, stroke_width=8).set_opacity(.18)
-        mark.set_z_index(-29)
-        mark._field_speed = 1.35
-        def drift(m, dt):
-            m.shift(RIGHT * m._field_speed * dt)
-            if m.get_x() > 6.15:
-                m.shift(LEFT * 12.6)
-        mark.add_updater(drift)
-        scans.add(mark)
-    return VGroup(board, scans)
+def focus_cups(row):
+    for tile in row.bases:
+        tile[0].set_stroke(width=9).set_fill(GREEN, 0.16)
+    return row
 
 
-class Film(SpokenScene):
-    """Spoken scene on the chapter's shared, continuously moving diagram field."""
+def predict_question():
+    return question_card(PREDICT_QUESTION, size=34, y=-2.72).question
+
+
+def daughter(index, y=0.10, scale=0.53, x=None):
+    if x is None:
+        x = DAUGHTER_X[index]
+    return VGroup(
+        strand(TEMPLATE, y + 0.76 * scale, 1, color=BLUE if index == 0 else GREEN,
+               x=x, scale=scale, labelled=False),
+        strand(COMPLEMENT, y - 0.76 * scale, -1, color=GREEN if index == 0 else BLUE,
+               x=x, scale=scale, labelled=False),
+    )
+
+
+def scan_direction(row, color):
+    return ShowPassingFlash(
+        Line(row.backbone.get_start(), row.backbone.get_end(), color=color, stroke_width=17),
+        time_width=0.42,
+    )
+
+
+def emphasize(bases, width=8):
+    return [base[0].animate.set_stroke(width=width) for base in bases]
+
+
+def read_strand(scene, row, *, reverse, run_time):
+    """Read the bases from the 5′ end, highlighting adjacent blocks in order."""
+    color, resting, lit = (GREEN, 0.24, 0.57) if reverse else (BLUE, 0.33, 0.72)
+    halves = (row.bases[3:], row.bases[:3]) if reverse else (row.bases[:3], row.bases[3:])
+    first, second = ([b[0] for b in half] for half in halves)
+    scene.play(*[b.animate.set_fill(color, lit) for b in first], run_time=run_time * 0.28)
+    scene.play(*[b.animate.set_fill(color, resting) for b in first],
+               *[b.animate.set_fill(color, lit) for b in second], run_time=run_time * 0.44)
+    scene.play(*[b.animate.set_fill(color, resting) for b in second], run_time=run_time * 0.28)
+
+
+def composition_axes():
+    return Plot(box=(-5.3, 6.1, -2.23, 2.45), xr=(-0.62, 3.62), yr=(0, 38),
+                yticks=[(0, "0"), (10, "10"), (20, "20"), (30, "30")],
+                color=GREY, size=28)
+
+
+def composition_bar(index, value, axes):
+    bottom, top = axes.pt(index, 0), axes.pt(index, value)
+    return RoundedRectangle(
+        corner_radius=0.10, width=2.10, height=top[1] - bottom[1], color=BLUE,
+        stroke_width=4, fill_color=BLUE, fill_opacity=0.49,
+    ).move_to((bottom + top) / 2)
+
+
+def sample_tag(number):
+    return T(f"Sample {number} · schematic", 28, TEXT).move_to([0, -3.32, 0])
+
+
+def composition(sample):
+    axes = composition_axes()
+    bars = VGroup(*[composition_bar(i, value, axes) for i, value in enumerate(SAMPLES[sample - 1])])
+    names = VGroup(*[T(name, 28, TEXT).move_to(axes.pt(i, 0) + DOWN * 0.48)
+                     for i, name in enumerate(BASE_NAMES)])
+    numbers = VGroup(*[M(f"{value}%", 30, TEXT).next_to(bar, UP, buff=0.16)
+                       for value, bar in zip(SAMPLES[sample - 1], bars)])
+    labels = VGroup(heading("Base composition (%)"), names, numbers, sample_tag(sample))
+    return axes, bars, labels
+
+
+def compare_tops(bars, color=TEXT):
+    a, b = (bar.get_top() + DOWN * 0.17 for bar in bars)
+    return DashedLine(a, b, dash_length=0.13, dashed_ratio=0.63, color=color, stroke_width=4.2)
+
+
+def strand_pair(x, y, colors, width=2.0, height=0.24, gap=0.12):
+    """Bars represent a duplex, with its two strands always travelling together."""
+    return VGroup(*[
+        RoundedRectangle(corner_radius=height * 0.32, width=width, height=height,
+                         stroke_width=3, stroke_color=color, fill_color=color,
+                         fill_opacity=0.82 if color in (HEAVY, BLUE) else 0.40)
+        .move_to([x, y + offset * (height + gap) / 2, 0])
+        for offset, color in zip((1, -1), colors)
+    ])
+
+
+def tube(x, width=3.16):
+    return RoundedRectangle(
+        corner_radius=0.40, width=width, height=4.25, stroke_color=TEAL,
+        stroke_width=4, fill_color=TEAL, fill_opacity=0.34,
+    ).move_to([x, -0.72, 0])
+
+
+def band(x, level, share=1.0, width=2.34):
+    return RoundedRectangle(
+        corner_radius=0.095, width=width * share, height=0.48, stroke_width=0,
+        fill_color=BAND_COLOR[level], fill_opacity=1,
+    ).move_to([x, BAND_Y[level], 0])
+
+
+def tube_head(text, x, y=2.76):
+    return T(text, 29, TEXT).move_to([x, y, 0])
+
+
+def density_pattern(xs, start=0, width=3.16):
+    entries = (
+        ("Before transfer", (("heavy", 1.0),)),
+        ("Generation 1", (("hybrid", 1.0),)),
+        ("Generation 2", (("hybrid", 0.5), ("light", 0.5))),
+    )
+    return VGroup(*[
+        VGroup(tube(x, width), tube_head(name, x),
+               VGroup(*[band(x, level, share, width=width - 0.82) for level, share in levels]))
+        for x, (name, levels) in zip(xs, entries[start:])
+    ])
+
+
+def deposit(scene, pair, dest, run_time, slide=True):
+    """Let a strand pair settle, then resolve the pair into its density band."""
+    if slide:
+        scene.play(pair.animate.move_to(dest), run_time=run_time * 0.81, rate_func=smooth)
+    scene.play(ReplacementTransform(pair, dest), run_time=run_time * (0.19 if slide else 1))
+
+
+def predicted_tubes():
+    return VGroup(*(tube(x) for x in DAUGHTER_X))
+
+
+def marked_pairs(y=2.15):
+    return VGroup(strand_pair(DAUGHTER_X[0], y, (HEAVY, LIGHT)),
+                  strand_pair(DAUGHTER_X[1], y, (LIGHT, HEAVY)))
+
+
+class BenchScene(SpokenScene):
     def setup(self):
         super().setup()
-        self.add(diagram_field())
+        self.add(bench())
 
 
-class FilmPause(NarratedScene):
-    def setup(self):
-        super().setup()
-        self.add(diagram_field())
+class S01Hook(BenchScene, TitleCard):
+    LESSON = LESSON_TITLE
+    TITLE = CHAPTER_TITLE
 
-
-# --------------------------------------------------------------------------- scenes
-class S01Hook(Film):
     def construct(self):
-        paths = VGroup(*[Arrow([-6.7, y, 0], [-3.8, .4 * y, 0], buff=0, color=BLUE,
-                                  stroke_width=7, tip_length=.22) for y in (2.1, .7, -.7, -2.1)])
-        self.at("first film traced")
-        self.play(LaggedStart(*[GrowArrow(p) for p in paths], lag_ratio=.14), run_time=1.7)
-        d = duplex(center=[1.35, -.15, 0], scale=1.02)
-        self.play(ReplacementTransform(paths, d), run_time=1.5)
-        add_slow_sway(d.rails)
-        q = T("How can DNA make a copy?", 40, GOLD, font=TITLE_FONT).move_to([0, 3.05, 0])
+        paths = VGroup(
+            Arrow([-6.43, 0.65, 0], [-2.70, -0.15, 0], buff=0, color=BLUE, stroke_width=12),
+            Arrow([-6.43, -1.33, 0], [-2.70, -0.26, 0], buff=0, color=BLUE, stroke_width=12),
+        )
+        title = title_lines()
+        picture = duplex(example=True)
+        question = heading(HOOK_QUESTION, 42, GOLD, y=2.65)
+        self.add(title)
+        self.at("The first film")
+        self.play(AnimationGroup(*[GrowArrow(path) for path in paths], lag_ratio=0.24), run_time=1.22)
+        self.at("inherited information")
+        self.play(paths.animate.shift(RIGHT * 0.42), run_time=1.17)
+        self.play(ReplacementTransform(paths, VGroup(*(r.backbone for r in picture))), run_time=1.65)
         self.at("How can DNA")
-        self.play(Write(q), run_time=1.0)
-        shape = T("shape", 30, GREY).move_to([-3.0, -2.55, 0])
-        rule = T("matching rule", 34, GREEN, weight=BOLD).move_to([2.0, -2.55, 0])
-        self.at("not the helix")
-        self.play(FadeIn(shape), run_time=.6)
-        self.at("matching rule")
-        self.play(shape.animate.set_opacity(.25), FadeIn(rule, shift=UP * .15), run_time=.9)
-        self.at("labelled blocks")
-        self.play(LaggedStart(*[Indicate(b, color=GREEN, scale_factor=1.05) for b in d.new], lag_ratio=.1), run_time=1.7)
+        self.play(swap(title, question, run_time=0.78))
+        self.at("the clue is", lead=2.08)
+        self.play(
+            AnimationGroup(*[
+                FadeIn(VGroup(picture[0].bases[i][0], picture[1].bases[i][0]), scale=0.81)
+                for i in range(6)
+            ], lag_ratio=0.34), run_time=4.0,
+        )
+        self.at("matching rule", lead=0.2)
+        self.play(AnimationGroup(*[
+            AnimationGroup(*emphasize([picture[0].bases[i], picture[1].bases[i]], 8))
+            for i in range(6)
+        ], lag_ratio=0.42), run_time=3.12)
+        self.at("carry the first", lead=0)
+        self.play(FadeIn(schematic()), *emphasize([*picture[0].bases, *picture[1].bases], 3.6), run_time=0.78)
+        self.at("a picture made", lead=0.65)
+        self.play(AnimationGroup(*[
+            FadeIn(VGroup(picture[0].bases[i][1], picture[1].bases[i][1]))
+            for i in range(6)
+        ], lag_ratio=0.48), run_time=2.9)
         self.finish()
 
 
 class S02Title(TitleCard):
-    LESSON = "DNA Is the Genetic Material"
-    TITLE = "How One Strand Specifies Another"
+    LESSON = LESSON_TITLE
+    TITLE = CHAPTER_TITLE
 
     def construct(self):
-        rails = VGroup(arrow_rail(.75, 1, BLUE, -6.0, 6.0, 10),
-                       arrow_rail(-.75, -1, BLUE, -6.0, 6.0, 10)).set_opacity(.22)
-        add_slow_sway(rails, .025, .9)
-        lesson = T(self.LESSON.upper(), 22, GREY)
-        title = T(self.TITLE, 50, font=TITLE_FONT)
-        fit(title, max_w=11.5)
-        rule = Line(LEFT * 1.2, RIGHT * 1.2, color=GOLD, stroke_width=4)
-        card = VGroup(lesson, title, rule).arrange(DOWN, buff=.34)
-        self.add(rails)
-        self.play(FadeIn(card), run_time=.55)
-        self.wait(.9)
-        self.play(FadeOut(card), rails.animate.set_opacity(.75), run_time=.55)
-        self.finish()
+        picture = duplex(example=True)
+        question = heading(HOOK_QUESTION, 42, GOLD, y=2.65)
+        self.add(bench(), picture, schematic(), question)
+        card = title_lines()
+        self.play(swap(question, card, run_time=0.65),
+                  picture.animate.set_opacity(0.26), run_time=0.65)
+        self.wait(0.53)
+        self.play(FadeOut(card), Transform(picture, duplex(example=True)), run_time=0.82)
 
 
-class S03Composition(Film):
+class S03Composition(BenchScene):
     def construct(self):
-        blocks = VGroup(*[base_tile(c, [(i - 1.5) * 2.3, 2.35, 0], BLUE if c in "AT" else TEAL)
-                          for i, c in enumerate("ATGC")])
+        picture = duplex(example=True)
+        axes, bars, labels = composition(1)
+        title, names, numbers, sample = labels
+        tag = schematic()
+        self.add(picture, tag)
         self.at("Start with base composition")
-        self.play(LaggedStart(*[FadeIn(b, shift=DOWN * .2) for b in blocks], lag_ratio=.15), run_time=1.2)
-        bars1 = composition_bars()
-        self.play(LaggedStart(*[ReplacementTransform(blocks[i], bars1.bars[i]) for i in range(4)], lag_ratio=.12),
-                  FadeIn(bars1.labels), FadeIn(bars1.nums), run_time=1.8)
-        eq1 = T("A matches T", 30, BLUE).move_to([-2.7, 3.25, 0])
-        eq2 = T("G matches C", 30, TEAL).move_to([2.7, 3.25, 0])
+        self.play(FadeOut(VGroup(picture[0].bases, picture[1].bases, tag)), run_time=0.45)
+        self.play(ReplacementTransform(VGroup(picture[0].backbone, picture[1].backbone), axes),
+                  FadeIn(title), FadeIn(sample), run_time=1.05)
+        self.at("the percentages of")
+        seeds = VGroup(*[block(base).move_to(axes.pt(i, 10)) for i, base in enumerate("ATGC")])
+        self.play(AnimationGroup(*[FadeIn(seed, shift=UP * 0.42) for seed in seeds], lag_ratio=0.52),
+                  run_time=3.18)
+        self.at("Across double stranded", lead=0.45)
+        self.play(AnimationGroup(*[FadeOut(seed[1]) for seed in seeds], lag_ratio=0.24), run_time=0.58)
+        self.play(AnimationGroup(
+            AnimationGroup(*(ReplacementTransform(seeds[i][0], bars[i]) for i in (0, 1))),
+            AnimationGroup(*(ReplacementTransform(seeds[i][0], bars[i]) for i in (2, 3))),
+            lag_ratio=0.27), FadeIn(names), run_time=1.65)
         self.at("adenine lies close")
-        self.play(FadeIn(eq1), Indicate(VGroup(bars1.bars[0], bars1.bars[1]), color=BLUE), run_time=1.0)
+        matches = [compare_tops(bars[:2]), compare_tops(bars[2:])]
+        self.play(Create(matches[0]), FadeIn(numbers[:2]),
+                  *[b.animate.set_fill(BLUE, 0.77) for b in bars[:2]], run_time=1.55)
         self.at("guanine lies close")
-        self.play(FadeIn(eq2), Indicate(VGroup(bars1.bars[2], bars1.bars[3]), color=TEAL), run_time=1.0)
-        bars2 = composition_bars((22, 22, 28, 28))
-        tag1 = scope_tag("sample 1 · schematic")
-        self.add(tag1)
-        self.at("different samples")
-        self.play(*[ReplacementTransform(bars1.bars[i], bars2.bars[i]) for i in range(4)],
-                  *[ReplacementTransform(bars1.nums[i], bars2.nums[i]) for i in range(4)],
-                  run_time=2.2)
-        tag2 = scope_tag("sample 2 · schematic")
-        self.play(swap(tag1, tag2, .6))
+        self.play(Create(matches[1]), FadeIn(numbers[2:]),
+                  *[b.animate.set_fill(BLUE, 0.77) for b in bars[2:]], run_time=1.64)
+        self.at("explain both matches", lead=0.4)
+        self.play(*[b.animate.set_fill(BLUE, 0.49) for b in bars], run_time=0.92)
+        self.at("different samples", lead=0.5)
+        _, second, second_labels = composition(2)
+        self.play(FadeOut(numbers), FadeOut(VGroup(*matches)), FadeOut(sample), run_time=0.47)
+        self.play(*[ReplacementTransform(a, b) for a, b in zip(bars, second)],
+                  FadeIn(second_labels[3]), run_time=1.67)
+        self.play(FadeIn(second_labels[2]), run_time=0.60)
         self.finish()
 
 
-class S04Pairing(Film):
+class S04Pairing(BenchScene):
     def construct(self):
-        top = arrow_rail(1.7, 1, BLUE, -5.5, 5.5)
-        bottom = arrow_rail(-1.7, -1, BLUE, -5.5, 5.5)
+        axes, bars, labels = composition(2)
+        final = duplex(masked=True)
+        top, bottom = final
+        self.add(axes, bars, labels)
         self.at("Place two blue rails")
-        self.play(GrowArrow(top), GrowArrow(bottom), run_time=1.4)
-        pairs = [("A", "T"), ("G", "C"), ("T", "A"), ("C", "G")]
-        xs = [-4.1, -1.35, 1.35, 4.1]
-        upper = VGroup(*[base_tile(a, [x, .6, 0]) for x, (a, _) in zip(xs, pairs)])
-        cups = VGroup(*[empty_cup([x, -.55, 0], BLUE) for x in xs])
-        self.play(FadeIn(upper), FadeIn(cups), run_time=.9)
-        lower = VGroup(*[base_tile(b, [x, -.55, 0], BLUE, True) for x, (_, b) in zip(xs, pairs)])
-        starts = [[-6.0, -.4, 0], [-5.7, -1.0, 0], [5.7, -.4, 0], [6.0, -1.0, 0]]
-        for tile, p in zip(lower, starts): tile.move_to(p)
-        self.at("adenine pairs")
-        self.play(lower[0].animate.move_to(cups[0]), lower[2].animate.move_to(cups[2]), run_time=1.2)
-        self.at("guanine pairs")
-        self.play(lower[1].animate.move_to(cups[1]), lower[3].animate.move_to(cups[3]), run_time=1.2)
-        totals = VGroup(T("A = T", 34, BLUE), T("G = C", 34, TEAL)).arrange(RIGHT, buff=1.5).move_to([0, 2.75, 0])
-        self.at("explain the whole")
-        self.play(FadeIn(totals), run_time=.8)
-        self.at("rails are schematic")
-        self.play(FadeIn(scope_tag("schematic · labelled blocks")), run_time=.6)
+        self.play(FadeOut(labels), run_time=0.44)
+        self.play(FadeOut(axes), ReplacementTransform(bars[:2], top.backbone),
+                  ReplacementTransform(bars[2:], bottom.backbone), run_time=1.54)
+        self.at("running in opposite")
+        self.play(scan_direction(top, TEXT), run_time=0.86)
+        self.play(scan_direction(bottom, TEXT), run_time=0.86)
+        self.at("canonical Watson Crick", lead=0.25)
+        at, gc = 1, 0
+        cups = {i: block("", closed=False).move_to(bottom.bases[i]) for i in (at, gc)}
+        self.play(FadeIn(VGroup(*cups.values())), run_time=0.65)
+        for i, cue in ((at, "adenine pairs"), (gc, "guanine pairs")):
+            self.at(cue, lead=0.50)
+            self.play(FadeIn(top.bases[i], shift=LEFT * 0.17), run_time=0.62)
+            self.play(ReplacementTransform(cups[i], bottom.bases[i][0]), run_time=0.64)
+            self.play(FadeIn(bottom.bases[i][1]), run_time=0.46)
+        self.at("The paired blocks")
+        self.play(AnimationGroup(*[
+            FadeIn(VGroup(top.bases[i], bottom.bases[i]), shift=UP * 0.13)
+            for i in (2, 3, 4, 5)
+        ], lag_ratio=0.38), run_time=2.72)
+        self.at("rails are schematic", lead=0.46)
+        self.play(FadeIn(schematic()), run_time=0.63)
+        self.play(AnimationGroup(*[
+            AnimationGroup(*emphasize([top.bases[i], bottom.bases[i]], 7))
+            for i in range(6)
+        ], lag_ratio=0.50), run_time=1.63)
+        self.play(*emphasize([*top.bases, *bottom.bases], 3.6), run_time=0.50)
         self.finish()
 
 
-class S05Predict(Film):
+class S05Predict(BenchScene):
     def construct(self):
-        closed = duplex(center=ORIGIN, scale=1.0)
-        self.at("Now unzip")
-        self.play(FadeIn(closed), run_time=.7)
-        world = sequence_world()
-        self.play(ReplacementTransform(closed, VGroup(world.old_rail, world.new_rail, world.old, world.cups, world.ends)), run_time=1.8)
-        oldlab = T("old · blue", 28, BLUE).move_to([-4.9, 2.55, 0])
-        newlab = T("new · green outline", 28, GREEN).move_to([3.9, -2.05, 0])
-        self.at("old blocks remain blue")
-        self.play(FadeIn(oldlab), run_time=.6)
-        self.at("green outlines")
-        self.play(FadeIn(newlab), run_time=.6)
-        self.at("Predict the new partner")
-        self.play(LaggedStart(*[Indicate(b, color=GOLD, scale_factor=1.05) for b in world.old], lag_ratio=.12), run_time=1.5)
-        self.at("adenine selects thymine")
-        self.play(Indicate(world.old[1], color=GREEN), Indicate(world.cups[1], color=GREEN), run_time=.8)
-        self.at("guanine selects cytosine")
-        self.play(Indicate(world.old[0], color=GREEN), Indicate(world.cups[0], color=GREEN), run_time=.8)
-        q = question_card("Which blocks fill the empty rail?", y=-3.12, size=32)
+        original = duplex(masked=True)
+        top, empty = prediction_strands()
+        tag = schematic()
+        self.add(original, tag)
+        self.at("unzip one short", lead=0.8)
+        self.play(original[0].animate.shift(UP * 0.32), original[1].animate.shift(DOWN * 0.78),
+                  run_time=1.91)
+        self.at("leaving its partner")
+        self.play(FadeOut(original[1], shift=DOWN * 0.26), run_time=0.78)
+        self.remove(original[0])
+        self.add(top.backbone, *(b[0] for b in top.bases), top.bases[0][1], top.bases[1][1])
+        self.play(FadeIn(top.marks), run_time=0.66)
+        self.at("old blocks remain")
+        self.play(AnimationGroup(*[FadeIn(b[1]) for b in top.bases[2:]], lag_ratio=0.40),
+                  *[b[0].animate.set_fill(BLUE, 0.59) for b in top.bases], run_time=1.36)
+        self.at("New blocks will")
+        self.play(AnimationGroup(*[FadeIn(slot, shift=DOWN * 0.3) for slot in empty.bases],
+                                 lag_ratio=0.36),
+                  *[b[0].animate.set_fill(BLUE, 0.33) for b in top.bases], run_time=1.47)
+        self.play(GrowArrow(empty.backbone), FadeIn(empty.marks), run_time=0.85)
+        self.at("Predict the new")
+        self.play(FadeIn(predict_question()), run_time=0.54)
+        self.at("the sequence shown", lead=0.48)
+        read_strand(self, top, reverse=False, run_time=2.42)
+        self.at("adenine selects", lead=0.32)
+        a_tiles = [top.bases[i][0] for i, base in enumerate(TEMPLATE) if base == "A"]
+        self.play(*[b.animate.set_fill(BLUE, 0.72).set_stroke(width=9) for b in a_tiles], run_time=1.22)
+        self.at("guanine selects", lead=0.34)
+        self.play(*[b.animate.set_fill(BLUE, 0.33).set_stroke(width=3.6) for b in a_tiles],
+                  top.bases[0][0].animate.set_fill(BLUE, 0.72).set_stroke(width=9), run_time=1.41)
         self.at("Which blocks fill")
-        self.play(FadeOut(oldlab), FadeOut(newlab), FadeIn(q), FadeIn(scope_tag("schematic")), run_time=.7)
-        add_slow_sway(world.old_rail, .012, 1.1)
+        self.play(top.bases[0][0].animate.set_fill(BLUE, 0.33).set_stroke(width=3.6),
+                  scan_direction(empty, LIGHT), run_time=1.26)
+        self.at("the empty rail", lead=0.40)
+        self.play(AnimationGroup(*[b[0].animate.set_stroke(width=9).set_fill(GREEN, 0.16)
+                                   for b in empty.bases], lag_ratio=0.23),
+                  run_time=self.narration_s + 0.4 - self.elapsed(), rate_func=linear)
         self.finish()
 
 
-class S06Pause(FilmPause):
+class S06Pause(PredictPause):
+    QUESTION = PREDICT_QUESTION
+    SECONDS = 4.5
+
     def construct(self):
-        world = sequence_world(question=True, loose=True)
-        self.add(world)
-        self.play(world.loose.animate.shift(UP * .12), rate_func=there_and_back, run_time=2.25)
-        self.play(world.loose.animate.shift(DOWN * .12), rate_func=there_and_back, run_time=2.25)
-        self.finish()
+        self.add(self.backdrop(), predict_question())
+        self.wait(self.SECONDS)
+
+    def backdrop(self):
+        top, empty = prediction_strands()
+        return VGroup(bench(), top, focus_cups(empty), schematic())
 
 
-class S07Reveal(Film):
+class S07Reveal(BenchScene):
     def construct(self):
-        world = sequence_world()
-        self.add(world)
-        xs = np.linspace(-3.25, 3.25, 6)
-        answer = VGroup(*[base_tile(ch, [x, -3.0, 0], GREEN, True) for x, ch in zip(xs, NEW_SEQ)])
+        top, empty = prediction_strands()
+        answer = prediction_strands(answer=True)[1]
+        question = predict_question()
+        tag = schematic()
+        self.add(top, focus_cups(empty), question, tag)
+        for tile in answer.bases:
+            tile[0].set_fill(GREEN, 0.24)
         self.at("Each position admits")
-        self.play(LaggedStart(*[answer[i].animate.move_to(world.cups[i]) for i in range(6)], lag_ratio=.18), run_time=2.2)
-        result = T("3'-CTAATG-5'", 34, GREEN, weight=BOLD).move_to([0, -2.25, 0])
-        self.at("specified by the first")
-        self.play(FadeIn(result), run_time=.7)
-        direction = CurvedArrow([4.6, -1.35, 0], [-4.6, -1.35, 0], angle=-.35, color=GREEN, stroke_width=5)
-        self.at("Reverse the reading direction")
-        self.play(Create(direction), run_time=1.0)
-        one = VGroup(world.old_rail, world.new_rail, world.old, world.cups, world.ends, answer)
-        d1 = duplex(center=[-3.25, 0, 0], scale=.72)
-        d2 = duplex(center=[3.25, 0, 0], scale=.72)
-        d1.new.set_opacity(0)
-        d2.new.set_opacity(0)
-        self.at("both old rails separate")
-        self.play(FadeOut(result), FadeOut(direction), FadeOut(one), FadeIn(d1), FadeIn(d2), run_time=1.1)
-        self.at("each can guide")
-        self.play(LaggedStart(*[FadeIn(b, shift=DOWN * .15) for b in VGroup(*d1.new, *d2.new)], lag_ratio=.06), run_time=1.6)
-        cap = caption("one duplex → two matching duplexes", color=GREEN)
-        self.at("One duplex can")
-        self.play(FadeIn(cap), d1.animate.shift(LEFT * .2), d2.animate.shift(RIGHT * .2), run_time=1.0)
+        first = answer.bases[0]
+        self.remove(question)
+        self.play(ReplacementTransform(empty.bases[0][0], first[0]),
+                  FadeIn(first[1]), run_time=0.17, rate_func=linear)
+        self.play(AnimationGroup(*[
+            AnimationGroup(
+                ReplacementTransform(empty.bases[i][0], answer.bases[i][0]),
+                FadeIn(answer.bases[i][1], shift=DOWN * 0.46),
+            ) for i in range(1, 6)
+        ], lag_ratio=0.80), run_time=3.30)
+        self.at("The second rail")
+        compare = [
+            AnimationGroup(*emphasize([top.bases[i], answer.bases[i]], 8))
+            for i in range(6)
+        ]
+        self.play(AnimationGroup(*compare, lag_ratio=0.53), run_time=2.7)
+        self.play(*emphasize([*top.bases, *answer.bases], 3.6), run_time=0.75)
+        self.at("Reverse the reading", lead=0.3)
+        read_strand(self, answer, reverse=True, run_time=1.76)
+        self.at("the two strands", lead=0.1)
+        read_strand(self, top, reverse=False, run_time=1.29)
+        read_strand(self, answer, reverse=True, run_time=1.12)
+        self.at("both old rails", lead=0.66)
+        self.play(FadeOut(VGroup(empty.backbone, empty.marks, answer.bases)), FadeOut(top.marks),
+                  run_time=0.46)
+        parent = strand(COMPLEMENT, -1.03, -1)
+        self.play(FadeIn(parent), run_time=0.36)
+        children = (daughter(0), daughter(1))
+        self.play(FadeOut(VGroup(*(b[1] for b in top.bases), *(b[1] for b in parent.bases))),
+                  run_time=0.30)
+        self.play(
+            ReplacementTransform(VGroup(top.backbone, tile_boxes(top)), children[0][0]),
+            ReplacementTransform(VGroup(parent.backbone, tile_boxes(parent)), children[1][1]),
+            run_time=1.12,
+        )
+        self.at("each can guide", lead=0.2)
+        for child, i in zip(children, (1, 0)):
+            self.play(GrowArrow(child[i].backbone),
+                      AnimationGroup(*[FadeIn(b) for b in child[i].bases], lag_ratio=0.25),
+                      run_time=1.29)
+        self.at("two matching duplexes", lead=1.43)
+        self.play(AnimationGroup(*[
+            AnimationGroup(scan_direction(child[0], TEXT), scan_direction(child[1], TEXT))
+            for child in children
+        ], lag_ratio=0.75), run_time=2.48)
         self.finish()
 
 
-class S08Prediction(Film):
+class S08Prediction(BenchScene):
     def construct(self):
-        d1 = duplex(center=[-3.2, 1.55, 0], scale=.62)
-        d2 = duplex(center=[3.2, 1.55, 0], scale=.62)
-        self.at("copying proposal")
-        self.play(FadeIn(d1), FadeIn(d2), run_time=.9)
-        proposal = T("proposal", 32, GOLD).move_to([0, 3.1, 0])
-        self.play(FadeIn(proposal), run_time=.5)
-        old_badge = chip("old · heavy", BLUE, 28).move_to([-3.2, -.25, 0])
-        new_badge = chip("new · light", GREEN, 28).move_to([3.2, -.25, 0])
-        self.at("one old strand")
-        self.play(FadeIn(old_badge), Indicate(VGroup(d1.old, d2.old), color=BLUE), run_time=.9)
-        self.at("one new strand")
-        self.play(FadeIn(new_badge), Indicate(VGroup(d1.new, d2.new), color=GREEN), run_time=.9)
-        tubes = VGroup(density_tube(-3.2, "daughter 1", [(0, TEAL, 1)], [(BLUE, GREEN)]),
-                       density_tube(3.2, "daughter 2", [(0, TEAL, 1)], [(BLUE, GREEN)])).scale(.68).shift(DOWN * 1.18)
-        for tube in tubes:
-            tube.label.scale(1 / .68)
+        children = (daughter(0), daughter(1))
+        self.add(*children, schematic())
+        self.at("That is a copying")
+        bars = VGroup(strand_pair(DAUGHTER_X[0], 0.30, (BLUE, GREEN), width=4.45, height=0.66, gap=0.35),
+                      strand_pair(DAUGHTER_X[1], 0.30, (GREEN, BLUE), width=4.45, height=0.66, gap=0.35))
+        self.play(ReplacementTransform(children[0], bars[0]), ReplacementTransform(children[1], bars[1]),
+                  run_time=2.45)
+        self.at("It predicts that")
+        legend = VGroup(heading("Copying proposal", 34, y=2.73))
+        self.play(FadeIn(legend), run_time=0.6)
+        self.at("keeps one old")
+        self.play(bars[0][0].animate.set_fill(BLUE, 0.94), bars[1][1].animate.set_fill(BLUE, 0.94),
+                  run_time=1.4)
+        self.at("receives one new")
+        self.play(bars[0][1].animate.set_stroke(width=9), bars[1][0].animate.set_stroke(width=9),
+                  run_time=1.55)
         self.at("Give old strands")
-        self.play(FadeOut(proposal), FadeOut(old_badge), FadeOut(new_badge), run_time=.45)
-        self.play(FadeOut(d1), FadeOut(d2), FadeIn(tubes), run_time=.7)
-        self.at("combined density")
-        self.play(Indicate(VGroup(tubes[0].bands, tubes[1].bands), color=GOLD), run_time=1.4)
-        self.play(FadeIn(scope_tag("strand bars + bands · schematic")), run_time=.5)
+        heavy = chip("heavy", BLUE, size=30, pad=0.15)
+        heavy[0].set_fill(HEAVY, 0.45).set_stroke(HEAVY, 4)
+        heavy[1].set_color(TEXT)
+        place_label(heavy, bars[0][0], dirs=(UP,), buff=0.25)
+        self.play(FadeIn(heavy), bars[0][0].animate.set_color(HEAVY),
+                  bars[1][1].animate.set_color(HEAVY), run_time=1.56)
+        self.at("new strands a light")
+        light = chip("light", LIGHT, size=30, pad=0.15)
+        place_label(light, bars[1][0], dirs=(UP,), buff=0.25)
+        self.play(FadeIn(light), bars[0][1].animate.set_stroke(LIGHT, 4),
+                  bars[1][0].animate.set_stroke(LIGHT, 4), run_time=1.42)
+        self.at("Their combined density")
+        apparatus, pairs = predicted_tubes(), marked_pairs()
+        self.play(FadeOut(legend), FadeOut(VGroup(heavy, light)), run_time=0.45)
+        self.play(ReplacementTransform(bars[0], pairs[0]), ReplacementTransform(bars[1], pairs[1]),
+                  FadeIn(apparatus), run_time=1.58)
+        levels = VGroup(T("Light", 29, LIGHT).move_to([0, BAND_Y["light"], 0]),
+                        T("Heavy", 29, BLUE).move_to([0, BAND_Y["heavy"], 0]))
+        self.play(FadeIn(levels), run_time=0.86)
         self.finish()
 
 
-class S09Bands(Film):
+class S09Bands(BenchScene):
     def construct(self):
-        tubes = three_tubes()
-        # begin with empty apparatus, then reveal the data pattern in narration order
-        for t in tubes:
-            t.bands.set_opacity(0)
-            t.bars.set_opacity(0)
-        self.play(FadeIn(tubes), run_time=.9)
+        apparatus, pairs = predicted_tubes(), marked_pairs()
+        pattern = density_pattern(GEN_X)
+        levels = VGroup(T("Light", 29, LIGHT).move_to([0, BAND_Y["light"], 0]),
+                        T("Heavy", 29, BLUE).move_to([0, BAND_Y["heavy"], 0]))
+        self.add(apparatus, pairs, levels, schematic())
         self.at("Before transfer")
-        self.play(tubes[0].bands.animate.set_opacity(1), tubes[0].bars.animate.set_opacity(1), run_time=1.2)
+        self.play(FadeOut(pairs), FadeOut(levels), run_time=0.44)
+        self.play(ReplacementTransform(apparatus[0], pattern[0][0]),
+                  ReplacementTransform(apparatus[1], pattern[1][0]), FadeIn(pattern[2][0]),
+                  run_time=1.0)
+        labels = VGroup(*(p[1] for p in pattern))
+        heavy_pair = strand_pair(GEN_X[0], 2.14, (HEAVY, HEAVY))
+        self.play(FadeIn(labels), FadeIn(heavy_pair), run_time=0.6)
+        deposit(self, heavy_pair, pattern[0][2][0], 1.63)
         self.at("After one generation")
-        self.play(tubes[1].bars.animate.set_opacity(1), run_time=.8)
-        self.at("one hybrid band")
-        self.play(tubes[1].bands.animate.set_opacity(1), run_time=1.0)
+        old = strand_pair(GEN_X[1], 2.20, (HEAVY, HEAVY), width=2.63, height=0.28, gap=0.12)
+        self.play(TransformFromCopy(pattern[0][2][0], old, path_arc=-0.35), run_time=2.50)
+        self.at("every duplex should")
+        hybrid = strand_pair(GEN_X[1], 2.20, (HEAVY, LIGHT), width=2.63, height=0.28, gap=0.12)
+        self.play(FadeOut(old[1], shift=LEFT * 0.55), run_time=0.63)
+        self.at("one heavy", lead=0.26)
+        self.play(old[0].animate.set_stroke(TEXT, width=5), run_time=0.55)
+        self.at("and one light", lead=0.45)
+        hybrid[1].set_fill(LIGHT, 0.85)
+        self.play(FadeIn(hybrid[1], shift=RIGHT * 1.2),
+                  old[0].animate.set_stroke(HEAVY, width=3), run_time=1.34)
+        self.at("That gives one", lead=0.44)
+        deposit(self, VGroup(old[0], hybrid[1]), pattern[1][2][0], 2.14)
         self.at("After another generation")
-        self.play(tubes[2].bars.animate.set_opacity(1), run_time=1.0)
+        split = strand_pair(GEN_X[2], 2.23, (HEAVY, LIGHT), width=1.1).shift(LEFT * 0.64)
+        light = strand_pair(GEN_X[2], 2.23, (LIGHT, LIGHT), width=1.1).shift(RIGHT * 0.64)
+        self.play(TransformFromCopy(pattern[1][2][0], split, path_arc=-0.30), run_time=1.36)
         self.at("half the duplexes")
-        self.play(tubes[2].bands.animate.set_opacity(1), run_time=1.2)
-        levels = VGroup(T("light", 24, GREEN).move_to([6.15, .98, 0]),
-                        T("hybrid", 24, TEAL).move_to([6.15, -.33, 0]),
-                        T("heavy", 24, BLUE).move_to([6.15, -1.65, 0]))
-        self.play(FadeIn(levels), FadeIn(scope_tag("band positions · schematic")), run_time=.7)
+        deposit(self, split, pattern[2][2][0], 1.83)
+        self.at("while half contain", lead=0.32)
+        self.play(FadeIn(light, shift=UP * 0.28), run_time=0.48)
+        deposit(self, light, pattern[2][2][1], 1.68)
         self.finish()
 
 
-class S10Alternatives(Film):
+class S10Alternatives(BenchScene):
     def construct(self):
-        observed = VGroup(density_tube(-1.35, "generation 1", [(0, TEAL, 1)]),
-                          density_tube(1.35, "generation 2", [(0, TEAL, .5), (1, GREEN, .5)])).scale(.9)
-        observed.shift(RIGHT * 2.0)
-        self.add(observed)
-        alt1 = density_tube(-4.75, "parental together", [(-1, BLUE, .55), (1, GREEN, .55)]).scale(.78)
-        alt1.label.scale(1 / .78)
-        self.at("parental strands stayed")
-        self.play(FadeIn(alt1, shift=RIGHT * .2), run_time=.9)
-        alt2 = density_tube(-4.75, "material dispersed", [(-.0, TEAL, 1)]).scale(.78)
-        alt2.label.scale(1 / .78)
-        shift_arrow = Arrow([-4.75, -1.15, 0], [-4.75, .35, 0], color=TEAL, stroke_width=5, tip_length=.2)
-        self.at("old material dispersed")
-        self.play(ReplacementTransform(alt1, alt2), run_time=.8)
-        self.at("shift gradually")
-        self.play(GrowArrow(shift_arrow), run_time=1.0)
-        self.at("observed hybrid band")
-        self.play(FadeOut(alt2), FadeOut(shift_arrow), Indicate(observed[0].bands, color=GOLD), run_time=1.0)
-        self.at("hybrid and light bands")
-        self.play(Indicate(observed[1].bands, color=GOLD), run_time=1.0)
-        daughters = VGroup(VGroup(strand_bar(BLUE, 1.15, -5.15, 1.25), strand_bar(GREEN, .75, -5.15, 1.25)),
-                           VGroup(strand_bar(BLUE, -.25, -5.15, 1.25), strand_bar(GREEN, -.65, -5.15, 1.25)))
+        initial = density_pattern(GEN_X)
+        observed = density_pattern(OBS_X, start=1, width=2.60)
+        tag = schematic()
+        self.add(initial, tag)
+        self.at("If parental strands")
+        self.play(FadeOut(initial[0]), FadeOut(VGroup(initial[1][1], initial[2][1])), run_time=0.51)
+        self.play(ReplacementTransform(VGroup(initial[1][0], initial[1][2]), VGroup(observed[0][0], observed[0][2])),
+                  ReplacementTransform(VGroup(initial[2][0], initial[2][2]), VGroup(observed[1][0], observed[1][2])),
+                  run_time=0.77)
+        obs_labels = VGroup(observed[0][1], observed[1][1])
+        left_x, right_x = -4.86, 4.86
+        left = VGroup(tube(left_x, 2.60), tube_head("Strands stay\ntogether", left_x, y=2.58))
+        self.play(FadeIn(left, shift=LEFT * 0.26), FadeIn(obs_labels), run_time=0.78)
+        self.at("separate heavy and light", lead=0.22)
+        separate = VGroup(band(left_x, "heavy", share=0.5, width=1.78),
+                          band(left_x, "light", share=0.5, width=1.78))
+        self.play(GrowFromCenter(separate[0]), run_time=0.77)
+        self.play(GrowFromCenter(separate[1]), left[0].animate.set_fill(TEAL, 0.46),
+                  run_time=0.77)
+        first_gen = T("Generation 1", 28, TEXT).move_to([left_x, 1.81, 0])
+        self.at("after the first")
+        self.play(FadeIn(first_gen), run_time=0.75)
+        self.at("If old material")
+        right = VGroup(tube(right_x, 2.60), tube_head("Old material\ndisperses", right_x, y=2.58))
+        self.play(FadeOut(VGroup(left, separate, first_gen)), FadeIn(right, shift=RIGHT * 0.26), run_time=1.32)
+        blend = band(right_x, "hybrid", width=1.78)
+        self.at("one band would")
+        self.play(GrowFromCenter(blend), run_time=0.56)
+        self.play(blend.animate.shift(UP * 0.74).set_fill(interpolate_color(ManimColor(TEAL), ManimColor(LIGHT), 0.52)),
+                  run_time=2.25, rate_func=linear)
+        self.at("The observed hybrid", lead=0.22)
+        observed_label = heading("Observed", 28, y=3.53)
+        self.play(FadeOut(VGroup(right, blend)), FadeIn(observed_label), run_time=0.54)
+        self.play(observed[0][2][0].animate.set_stroke(TEXT, width=4), run_time=0.75)
+        self.at("followed by hybrid")
+        self.play(*[b.animate.set_stroke(TEXT, width=4) for b in observed[1][2]], run_time=1.27)
         self.at("matched strand retention")
-        self.play(FadeIn(daughters), run_time=.8)
-        cap = caption("the band pattern is the test", color=GOLD)
-        self.at("pattern, not exact density")
-        self.play(FadeIn(cap), FadeIn(scope_tag("schematic")), run_time=.8)
+        survivors = VGroup(
+            strand_pair(OBS_X[0], 2.14, (BLUE, GREEN), width=1.70),
+            strand_pair(OBS_X[1] - 0.53, 2.14, (BLUE, GREEN), width=0.88),
+            strand_pair(OBS_X[1] + 0.53, 2.14, (GREEN, GREEN), width=0.88),
+        )
+        self.play(FadeIn(survivors[0], shift=UP * 0.27), run_time=0.65)
+        self.play(FadeIn(survivors[1:], shift=UP * 0.27), run_time=0.80)
+        self.at("The pattern", lead=0)
+        self.play(observed[0][2][0].animate.set_stroke(width=0),
+                  *[b.animate.set_stroke(width=0) for b in observed[1][2]],
+                  run_time=0.56)
+        self.at("is the test", lead=0.56)
+        self.play(FadeOut(survivors), FadeOut(observed_label), run_time=0.83)
         self.finish()
 
 
-class S11Conclusion(Film):
+class S11Conclusion(BenchScene):
     def construct(self):
-        panels = TwoPanel("base totals", "copying rule", colors=(BLUE, GREEN), top=2.9, bottom=-1.8, width=12.0)
+        observed = density_pattern(OBS_X, start=1, width=2.60)
+        tag = schematic()
+        self.add(observed, tag)
         self.at("Pairing does two jobs")
-        self.play(FadeIn(panels), run_time=.8)
-        left = VGroup(T("A = T", 40, BLUE, weight=BOLD),
-                      T("G = C", 40, TEAL, weight=BOLD)).arrange(DOWN, buff=.65)
-        panels.put(left, "left")
-        right = VGroup(duplex(center=[0, .75, 0], scale=.48), duplex(center=[0, -.75, 0], scale=.48))
-        panels.put(right, "right")
-        self.at("complementary bases match")
-        self.play(FadeIn(left), run_time=1.0)
-        self.at("each old strand specify")
-        self.play(FadeIn(right), run_time=1.1)
-        connector = Arrow([-1.1, .55, 0], [1.1, .55, 0], color=GOLD, stroke_width=5, tip_length=.22)
-        self.play(GrowArrow(connector), run_time=.7)
-        inset_body = RoundedRectangle(corner_radius=.18, width=1.5, height=.72,
-                                      stroke_color=GREY, stroke_width=3).move_to([0, -2.4, 0])
-        inset_bands = VGroup(Line([-.5, -2.54, 0], [.05, -2.54, 0], color=TEAL, stroke_width=8),
-                             Line([.18, -2.26, 0], [.73, -2.26, 0], color=GREEN, stroke_width=8))
-        inset_label = T("density pattern", 24, TEAL).next_to(inset_body, LEFT, buff=.22)
-        inset = VGroup(inset_body, inset_bands, inset_label)
-        self.at("density bands test")
-        self.play(FadeIn(inset), run_time=.8)
-        limit = T("not every enzyme step", 28, GREY).move_to([0, -2.4, 0])
-        self.at("do not test every")
-        self.play(FadeOut(inset), FadeIn(limit), run_time=.7)
-        rule = caption("structure supplied a rule", color=BLUE, y=-2.4)
-        test = caption("experiment tested its consequence", color=GREEN, y=-2.95)
+        self.play(FadeOut(VGroup(*(p[1] for p in observed))), run_time=0.34)
+        inset = VGroup(*(VGroup(p[0], p[2]) for p in observed))
+        self.play(inset.animate.scale(0.24).move_to([3.5, -2.35, 0]), run_time=0.75)
+        central = duplex()
+        self.play(FadeIn(central, shift=UP * 0.35), run_time=0.84)
+        self.at("It explains why", lead=0.65)
+        panels = TwoPanel("Matching totals", "Copying a strand", colors=(BLUE, BLUE),
+                          top=3.05, bottom=-1.50, width=12.45, gap=0.56, size=32)
+        self.play(FadeOut(VGroup(*(tile[1] for row in central for tile in row.bases))), run_time=0.38)
+        tallies = VGroup()
+        for i, base in enumerate("ATGC"):
+            x = -5.16 + i * 1.32
+            height = (TEMPLATE.count(base) + COMPLEMENT.count(base)) * 0.68
+            tallies.add(VGroup(
+                RoundedRectangle(corner_radius=0.08, width=1.0, height=height, stroke_color=BLUE,
+                                 stroke_width=4, fill_color=BLUE, fill_opacity=0.50)
+                .move_to([x, -0.85 + height / 2, 0]),
+                T(base, 30, TEXT, weight=BOLD).move_to([x, -1.19, 0]),
+            ))
+        old_top, old_bottom = daughter(0, y=1.11, scale=0.44, x=3.25), daughter(1, y=-0.62, scale=0.44, x=3.25)
+        self.play(
+            FadeIn(panels),
+            ReplacementTransform(VGroup(*(tile_boxes(row) for row in central)),
+                                 VGroup(*(t[0] for t in tallies))),
+            ReplacementTransform(central[0].backbone, old_top[0].backbone),
+            ReplacementTransform(central[1].backbone, old_bottom[1].backbone),
+            run_time=0.97,
+        )
+        self.at("complementary bases match", lead=0.20)
+        matches = VGroup(compare_tops([tallies[0][0], tallies[1][0]]),
+                         compare_tops([tallies[2][0], tallies[3][0]]))
+        self.play(FadeIn(VGroup(*(t[1] for t in tallies))), Create(matches[0]), run_time=0.82)
+        self.play(Create(matches[1]), run_time=0.88)
+        self.at("lets each old", lead=0.33)
+        self.play(FadeIn(old_top[0].bases), FadeIn(old_bottom[1].bases), run_time=0.60)
+        self.play(AnimationGroup(
+            FadeIn(old_top[1], shift=DOWN * 0.14), FadeIn(old_bottom[0], shift=UP * 0.14),
+            lag_ratio=0.84), run_time=2.10)
+        connector = Line(LEFT * 0.18, RIGHT * 0.18, color=BLUE, stroke_width=4).shift(UP * 0.62)
+        self.play(GrowFromCenter(connector), run_time=0.44)
+        self.at("The density bands")
+        inset_title = T("Strand retention", 28, TEXT).move_to([0.0, -2.68, 0])
+        self.play(FadeIn(inset_title), inset.animate.scale(1.12), run_time=1.08)
+        self.at("each daughter keeps", lead=0.38)
+        for row in (old_top[0], old_bottom[1]):
+            self.play(scan_direction(row, TEXT), *[b[0].animate.set_fill(BLUE, 0.84) for b in row.bases],
+                      run_time=1.30)
+        self.at("They do not test")
+        scope = caption("Tests strand retention, not enzyme steps", size=26, y=-2.45).shift(LEFT * 1.1)
+        self.play(swap(inset_title, scope, run_time=1.20),
+                  *[b[0].animate.set_fill(BLUE, 0.33) for row in (old_top[0], old_bottom[1]) for b in row.bases],
+                  run_time=1.20)
+        self.play(inset[0][1][0].animate.set_stroke(TEXT, width=3),
+                  *[b.animate.set_stroke(TEXT, width=3) for b in inset[1][1]], run_time=1.22)
         self.at("Structure supplied")
-        self.play(FadeOut(limit), FadeIn(rule), run_time=.7)
-        self.at("Experiment tested")
-        self.play(FadeIn(test), Indicate(connector, color=GOLD), run_time=.8)
+        self.play(FadeOut(VGroup(inset, scope)),
+                  *[t[0].animate.set_stroke(width=8) for t in tallies], run_time=1.2)
+        self.at("Experiment tested", lead=0.32)
+        self.play(scan_direction(old_top[1], LIGHT), scan_direction(old_bottom[0], LIGHT), run_time=1.37)
         self.finish()
 
 

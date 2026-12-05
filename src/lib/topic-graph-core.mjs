@@ -280,7 +280,8 @@ export function makeTopicGraph(graph, site) {
    *   stages   [key, title]
    *   areas    [id, name]
    *   courses  [slug, title, stage index]
-   *   lessons  [slug, title, course index]                      (only lessons that have a record)
+   *   lessons  [slug, title, course index, time]                (only lessons that have a record; time is
+   *            the whole lesson in words, "about 34 min in all, films included", or '')
    *   films    [key, title, lesson index, seconds, film id or 0]  (0 = the lesson's first film)
    *   concepts { id, n name, h short display name (absent when the name is short), b blurb, a area index, s subject (absent = biology), q aliases,
    *              r rungs [lesson index, 0 core | 1 uses, note, anchor], f film indexes,
@@ -302,7 +303,7 @@ export function makeTopicGraph(graph, site) {
       return courseIdx.get(l.course);
     };
     const lesson = (l) => {
-      if (!lessonIdx.has(l.slug)) { lessonIdx.set(l.slug, lessonRows.length); lessonRows.push([l.slug, l.title, course(l)]); }
+      if (!lessonIdx.has(l.slug)) { lessonIdx.set(l.slug, lessonRows.length); lessonRows.push([l.slug, l.title, course(l), l.time ?? '']); }
       return lessonIdx.get(l.slug);
     };
     // Tables in a fixed order (level, course, lesson) so the file is stable between builds.
@@ -367,7 +368,7 @@ export function makeTopicGraph(graph, site) {
 
 /** Undo clientGraph(): the readable form of /graph.json, for a script that fetched it. */
 export function expandClientGraph(g) {
-  const lessons = g.lessons.map(([slug, title, ci]) => ({ slug, title, course: g.courses[ci][0], courseTitle: g.courses[ci][1], stage: g.stages[g.courses[ci][2]]?.[0] ?? null, rank: g.courses[ci][2] }));
+  const lessons = g.lessons.map(([slug, title, ci, time]) => ({ slug, title, course: g.courses[ci][0], courseTitle: g.courses[ci][1], stage: g.stages[g.courses[ci][2]]?.[0] ?? null, rank: g.courses[ci][2], ...(time ? { time } : {}) }));
   const films = g.films.map(([key, title, li, seconds, id]) => ({ key, title, lesson: lessons[li].slug, seconds, href: id ? `/watch/${lessons[li].slug}/${id}/` : `/watch/${lessons[li].slug}/` }));
   return g.concepts.map((c) => ({
     id: c.id, name: c.n, ...(c.h ? { short: c.h } : {}), blurb: c.b, area: g.areas[c.a]?.[0] ?? null, subject: c.s ?? 'biology', aliases: c.q,

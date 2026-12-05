@@ -49,7 +49,7 @@ const art = (kind, hex) => `<span class="hl-art" aria-hidden="true"><svg class="
  * The rows of a ladder, simplest first: one per level that has a lesson, and one short gap row
  * wherever a whole level (grade 7, high school, all of college) lies between two rungs with no lesson.
  * @param {number[]} [also] levels the page links by hand elsewhere: no gap is claimed there
- * @param {{ short?: string, name: string, rungs: Rung[] }} idea  rungs: { rank, slug, title, href, courseTitle, adds?, minutes?, film?, questions?, sol? }
+ * @param {{ short?: string, name: string, rungs: Rung[] }} idea  rungs: { rank, slug, title, href, courseTitle, adds?, minutes?, time?, film?, questions?, sol? }
  */
 export function ladderRows(idea, also = []) {
   const ranks = [...new Set(idea.rungs.map((r) => r.rank))].sort((a, b) => a - b);
@@ -107,7 +107,8 @@ export function ladderHtml(idea, o = {}) {
     const f = [];
     if (facts) {
       if (r.courseTitle) f.push(esc(r.courseTitle));
-      if (r.minutes) f.push(`about ${r.minutes} min`);
+      if (r.time) f.push(esc(r.time));
+      else if (r.minutes) f.push(`about ${r.minutes} min in all`);
       if (r.film) f.push(`<a href="${esc(r.film.href)}" aria-label="film ${mmss(r.film.seconds)}: ${esc(r.film.title)}">film ${mmss(r.film.seconds)}</a>`);
       if (r.questions) f.push(`<a href="/mcat/practice/?lesson=${esc(r.slug)}" aria-label="${r.questions} practice ${r.questions === 1 ? 'question' : 'questions'} on ${esc(r.title)}">${r.questions} practice ${r.questions === 1 ? 'question' : 'questions'}</a>`);
       if (r.sol?.length) f.push(`Virginia ${esc(r.sol.join(', '))}`);

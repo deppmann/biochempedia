@@ -42,7 +42,7 @@ const osmosis = await idea('osmosis');
 | `window` | full | Show the reader's rung and the rung below it first (on the lowest rung, the rung above), with a "Show all N levels" button that stays in place and toggles. Default: on when `here` is set. A phone then opens on the reader's own rung, never on a deeper one. |
 | `also` | full | Levels the page links by hand elsewhere (0 ages 5 to 10, 1 grade 7, 2 high school, 3 college, 4 graduate). The ladder does not say "no lesson" at those. |
 | `hereLabel` | full | Words after the level's name on the marked rung when there is no lesson, such as "the level you chose". |
-| `facts` | full | Course, minutes, film and practice questions under each lesson (default on). Turn off where space is tight. |
+| `facts` | full | Course, the whole lesson's time ("about 34 min in all, films included", from `src/lib/time-words.mjs`, the homepage staircase's words), film and practice questions under each lesson (default on). Turn off where space is tight. |
 | `play` | full | Show "Play the ladder" when `idea.play` exists: the idea has films a run can play at two or more levels. |
 
 ### From a client script
@@ -56,7 +56,7 @@ import { ladderHtml, ladderGlyph, wireLadders } from '../lib/hop-ladder.mjs';
 
 host.innerHTML = ladderHtml(
   { id: 'osmosis', name: 'Osmosis', short: 'osmosis',
-    rungs: [{ slug, title, href, rank, courseTitle, adds, minutes, film: { href, seconds, title }, questions, sol }] },
+    rungs: [{ slug, title, href, rank, courseTitle, adds, minutes, time, film: { href, seconds, title }, questions, sol }] },
   { here: null, hereRank: 2, hex: true, window: false, facts: true,
     play: { href, n: 4, minutes: 13, from: 1, to: 5 } },
 );
