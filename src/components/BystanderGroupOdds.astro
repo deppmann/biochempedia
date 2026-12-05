@@ -1,0 +1,282 @@
+---
+/**
+ * BystanderGroupOdds — individual chance versus group chance in a bystander crowd.
+ * Sketch: n bystanders decide independently; each helps with chance p(n) = p1 x (1 - f)^(n - 1), a fall
+ * that is this sketch's own choice. The chance that at least one helps is 1 - (1 - p)^n (college lesson's
+ * worked problem). Resample draws a batch of 100 simulated incidents. Original.
+ * level: 'grade7' (crowd size + Resample, no numbers), 'highschool' (adds a worded fall slider, no numbers),
+ * 'college' (adds the lone chance, shows percentages and the formula). The model is the same at all levels.
+ * College starts at n 5, p1 50%, f 8.5%, which gives the lesson's Predict 4 example (35.0% each, 88.4% group).
+ */
+interface Props { level?: 'grade7' | 'highschool' | 'college' }
+const { level = 'college' } = Astro.props;
+const showNums = level === 'college';
+const showFall = level !== 'grade7';
+const showP1 = level === 'college';
+---
+
+<figure class="bgo card" data-bgo data-level={level}>
+  <figcaption class="bgo-head">Bystanders: one person’s chance versus the crowd’s chance — a sketch<span class="bgo-chip">⚙ original · interactive</span></figcaption>
+
+  <svg class="bgo-svg" viewBox="0 0 340 226" role="img" data-chart
+    aria-label={showNums
+      ? 'Line chart over crowd sizes 1 to 12 with chance from 0 to 100 percent: each person’s chance of helping, and the chance that at least one person helps, with markers at the chosen crowd size'
+      : 'Line chart over crowd sizes 1 to 12 with chance from never to always: each person’s chance of helping, and the chance that at least one person helps, with markers at the chosen crowd size'}></svg>
+  <svg class="bgo-svg bgo-svg2" viewBox="0 0 340 184" role="img" data-crowd aria-label="Simulated people drawn as dots for one simulated incident, and a grid of 100 simulated incidents showing in how many at least one person helped"></svg>
+
+  <div class="bgo-controls">
+    <label class="bgo-slabel"><span>Number of bystanders <em data-out="n">5</em></span>
+      <input type="range" data-in="n" min="1" max="12" step="1" value="5" />
+    </label>
+    {showFall && showNums && (
+      <label class="bgo-slabel"><span>Relative fall in each person’s chance per added bystander <em data-out="f">8.5%</em></span>
+        <input type="range" data-in="f" min="0" max="30" step="0.5" value="8.5" />
+      </label>
+    )}
+    {showFall && !showNums && (
+      <label class="bgo-slabel"><span>How much each person’s chance falls <em data-out="f">Moderate fall</em></span>
+        <input type="range" data-in="f" data-worded min="0" max="3" step="1" value="2" />
+      </label>
+    )}
+    {showP1 && (
+      <label class="bgo-slabel"><span>Chance for a lone bystander <em data-out="p1">50%</em></span>
+        <input type="range" data-in="p1" min="10" max="90" step="5" value="50" />
+      </label>
+    )}
+    <button type="button" class="bgo-btn" data-resample>Resample</button>
+  </div>
+
+  <dl class="bgo-readout">
+    {showNums && (<div><dt>Each person’s chance, model value</dt><dd data-r-p>—</dd></div>)}
+    {showNums && (<div><dt>Chance at least one helps, model value</dt><dd data-r-g>—</dd></div>)}
+    <div><dt>Expected in this sketch: incidents where someone helps</dt><dd data-r-e>—</dd></div>
+    <div><dt>Observed in this simulated batch</dt><dd data-r-k>—</dd></div>
+    <div><dt>Incident 1: people who helped</dt><dd data-r-h>—</dd></div>
+  </dl>
+  <p class="bgo-why" data-why role="status">—</p>
+
+  <p class="bgo-assume" data-assume>—</p>
+  <p class="bgo-foot" data-foot>—</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const PERSON = '#e57200', GROUP = '#0e7c86', INK = '#4b4b55', FAINT = '#b9b9c2';
+  const BATCH = 100;
+  // Below 500 px the figures switch to a narrower viewBox and 12-unit labels, so text renders at 11.6 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+  let FS = 11;
+  // High-school fall steps: worded on screen, a fixed relative fall in the model.
+  const HS_F = [0, 0.05, 0.15, 0.3];
+  const HS_WORD = ['No fall', 'Small fall', 'Moderate fall', 'Steep fall'];
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function txt(parent: SVGElement, x: number, y: number, s: string, opts: Record<string, string | number> = {}): void {
+    const t = el('text', { x, y, 'font-size': FS, fill: INK, ...opts });
+    t.textContent = s;
+    parent.appendChild(t);
+  }
+  // A probability below 100% that would round to 100.0% is shown as "more than 99.9%".
+  const pct = (x: number) => { const s = (x * 100).toFixed(1); return s === '100.0' && x < 1 ? 'more than 99.9%' : s + '%'; };
+  const r10 = (x: number) => Math.round(x * 1000); // the 0.1% that is displayed
+  // exact tie, tie only at the displayed precision, or a real difference
+  const cmp = (a: number, b: number): 'same' | 'about' | 'hi' | 'lo' => (a === b ? 'same' : r10(a) === r10(b) ? 'about' : a > b ? 'hi' : 'lo');
+
+  document.querySelectorAll<HTMLElement>('[data-bgo]').forEach((root) => {
+    const level = (root.dataset.level ?? 'college') as 'grade7' | 'highschool' | 'college';
+    const nums = level === 'college';
+    const chart = root.querySelector<SVGSVGElement>('[data-chart]')!;
+    const crowd = root.querySelector<SVGSVGElement>('[data-crowd]')!;
+    const q = (s: string) => root.querySelector<HTMLElement>(s);
+    const nIn = root.querySelector<HTMLInputElement>('[data-in="n"]')!;
+    const fIn = root.querySelector<HTMLInputElement>('[data-in="f"]');
+    const p1In = root.querySelector<HTMLInputElement>('[data-in="p1"]');
+    const worded = !!fIn && fIn.hasAttribute('data-worded');
+    const nOut = q('[data-out="n"]')!, fOut = q('[data-out="f"]'), p1Out = q('[data-out="p1"]');
+    const rP = q('[data-r-p]'), rG = q('[data-r-g]'), rE = q('[data-r-e]')!, rK = q('[data-r-k]')!, rH = q('[data-r-h]')!;
+    const why = q('[data-why]')!, assume = q('[data-assume]')!, foot = q('[data-foot]')!;
+
+    // Fixed values where the level hides a control (the model itself is the same at every level).
+    const getF = () => (!fIn ? 0.1 : worded ? HS_F[Number(fIn.value)] : Number(fIn.value) / 100);
+    const getP1 = () => (p1In ? Number(p1In.value) / 100 : 0.5);
+    const indiv = (n: number, p1: number, f: number) => p1 * Math.pow(1 - f, n - 1);
+    const anyHelp = (n: number, p: number) => 1 - Math.pow(1 - p, n);
+
+    let batch: boolean[][] = []; // BATCH incidents, each an array of n booleans (helped or not)
+    let NW = false;
+
+    function resample(n: number, p: number): void {
+      batch = [];
+      for (let i = 0; i < BATCH; i++) {
+        const inc: boolean[] = [];
+        for (let j = 0; j < n; j++) inc.push(Math.random() < p);
+        batch.push(inc);
+      }
+    }
+
+    function drawChart(n: number, p1: number, f: number): void {
+      chart.replaceChildren();
+      chart.setAttribute('viewBox', NW ? '0 0 300 240' : '0 0 340 226');
+      const X0 = NW ? 50 : 46, X1 = NW ? 288 : 326, Y1 = NW ? 40 : 30, Y0 = NW ? 190 : 180;
+      const px = (k: number) => X0 + ((k - 1) / 11) * (X1 - X0);
+      const py = (c: number) => Y0 - c * (Y0 - Y1);
+      const yl = nums ? [['0%', 0], ['50%', 0.5], ['100%', 1]] as const : [['never', 0], ['always', 1]] as const;
+      for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+        chart.appendChild(el('line', { x1: X0, y1: py(t), x2: X1, y2: py(t), stroke: t === 0 ? INK : FAINT, 'stroke-width': t === 0 ? 1 : 0.6, 'stroke-dasharray': t === 0 ? '0' : '2 3' }));
+      }
+      for (const [s, v] of yl) txt(chart, X0 - 4, py(v) + 4, s, { 'text-anchor': 'end' });
+      for (const k of [1, 4, 8, 12]) {
+        chart.appendChild(el('line', { x1: px(k), y1: Y0, x2: px(k), y2: Y0 + 3, stroke: INK }));
+        txt(chart, px(k), Y0 + 16, String(k), { 'text-anchor': 'middle' });
+      }
+      txt(chart, (X0 + X1) / 2, NW ? 228 : 214, 'number of bystanders', { 'text-anchor': 'middle' });
+      const lx = NW ? 8 : X0, gx = NW ? 104 : 130;
+      chart.appendChild(el('circle', { cx: lx + 5, cy: 10, r: 4, fill: PERSON }));
+      txt(chart, lx + 14, 14, 'Each person');
+      chart.appendChild(el('circle', { cx: gx + 5, cy: 10, r: 5, fill: 'none', stroke: GROUP, 'stroke-width': 2 }));
+      txt(chart, gx + 14, 14, 'At least one person helps');
+      const dP: string[] = [], dG: string[] = [];
+      for (let k = 1; k <= 12; k++) {
+        const p = indiv(k, p1, f);
+        dP.push((k === 1 ? 'M' : 'L') + px(k).toFixed(1) + ' ' + py(p).toFixed(1));
+        dG.push((k === 1 ? 'M' : 'L') + px(k).toFixed(1) + ' ' + py(anyHelp(k, p)).toFixed(1));
+      }
+      chart.appendChild(el('path', { d: dP.join(' '), fill: 'none', stroke: PERSON, 'stroke-width': 2 }));
+      chart.appendChild(el('path', { d: dG.join(' '), fill: 'none', stroke: GROUP, 'stroke-width': 2 }));
+      chart.appendChild(el('line', { x1: px(n), y1: py(1), x2: px(n), y2: py(0), stroke: INK, 'stroke-width': 1, 'stroke-dasharray': '3 2' }));
+      const p = indiv(n, p1, f);
+      // group: larger teal ring; person: smaller orange dot, so both stay visible when they coincide (n = 1)
+      chart.appendChild(el('circle', { cx: px(n), cy: py(anyHelp(n, p)), r: 6.5, fill: '#fff', stroke: GROUP, 'stroke-width': 2.2 }));
+      chart.appendChild(el('circle', { cx: px(n), cy: py(p), r: 3.5, fill: PERSON }));
+    }
+
+    function drawCrowd(n: number): number {
+      crowd.replaceChildren();
+      crowd.setAttribute('viewBox', NW ? '0 0 300 350' : '0 0 340 184');
+      txt(crowd, 8, 16, 'Incident 1 (simulated)', { 'font-weight': 700 });
+      const inc = batch[0] ?? [];
+      let helped = 0;
+      for (let j = 0; j < n; j++) {
+        const cx = 20 + (j % 6) * 24, cy = 44 + Math.floor(j / 6) * 26;
+        const h = !!inc[j];
+        if (h) helped++;
+        crowd.appendChild(el('circle', { cx, cy, r: 9, fill: h ? PERSON : '#fff', stroke: PERSON, 'stroke-width': 2 }));
+      }
+      txt(crowd, 8, 112, 'filled dot: stepped in');
+      txt(crowd, 8, 128, 'open dot: did not');
+      txt(crowd, 8, 152, helped > 0 ? 'Someone helped.' : 'Nobody helped.', { 'font-weight': 700 });
+      const GX = NW ? 8 : 186, GY = NW ? 192 : 22, TY = NW ? 182 : 14, LY = NW ? 344 : 178;
+      txt(crowd, GX, TY, BATCH + ' simulated incidents', { 'font-weight': 700 });
+      let k = 0;
+      batch.forEach((b, i) => {
+        const any = b.some(Boolean);
+        if (any) k++;
+        const x = GX + (i % 10) * 14, y = GY + Math.floor(i / 10) * 14;
+        crowd.appendChild(el('rect', { x, y, width: 11, height: 11, fill: any ? GROUP : '#fff', stroke: GROUP, 'stroke-width': 1.2 }));
+      });
+      txt(crowd, GX, LY, 'filled: someone helped');
+      return helped;
+    }
+
+    function update(fresh: boolean): void {
+      NW = narrowMQ.matches; FS = NW ? 12 : 11;
+      const n = Number(nIn.value), f = getF(), p1 = getP1();
+      const p = indiv(n, p1, f), g = anyHelp(n, p);
+      if (fresh || batch.length === 0) resample(n, p);
+
+      nOut.textContent = String(n);
+      nIn.setAttribute('aria-valuetext', n + (n === 1 ? ' bystander' : ' bystanders'));
+      if (fIn && fOut) {
+        if (worded) {
+          const w = HS_WORD[Number(fIn.value)];
+          fOut.textContent = w;
+          fIn.setAttribute('aria-valuetext', w + ' in each person’s chance per added bystander');
+        } else {
+          fOut.textContent = fIn.value + '%';
+          fIn.setAttribute('aria-valuetext', fIn.value + ' percent relative fall in each person’s chance per added bystander');
+        }
+      }
+      if (p1In && p1Out) {
+        p1Out.textContent = p1In.value + '%';
+        p1In.setAttribute('aria-valuetext', p1In.value + ' percent chance for a lone bystander');
+      }
+
+      drawChart(n, p1, f);
+      const helpedHere = drawCrowd(n);
+      const k = batch.filter((b) => b.some(Boolean)).length;
+      const e = Math.round(g * BATCH);
+
+      if (rP) rP.textContent = pct(p);
+      if (rG) rG.textContent = pct(g);
+      rE.textContent = 'about ' + e + ' of ' + BATCH;
+      rK.textContent = k + ' of ' + BATCH;
+      rH.textContent = helpedHere + ' of ' + n;
+
+      const crowdWord = n === 1 ? '1 bystander' : n + ' bystanders';
+      const batchLine = ' This batch of ' + BATCH + ' simulated incidents had someone help in ' + k + ', where the sketch’s rule expects about ' + e + '; a batch can land off the expected count by chance.';
+      let s: string;
+      if (nums) {
+        const cmpWord = { same: 'the same as', about: 'about the same as', hi: 'higher than', lo: 'lower than' };
+        if (n === 1) {
+          s = 'Model value (this sketch): with 1 bystander, the one person’s chance of helping is ' + pct(p) + ', so the chance that at least one person helps is also ' + pct(g) + '.';
+        } else {
+          s = 'Model value (this sketch): with ' + crowdWord + ', each person’s chance of helping is ' + pct(p) + ', ' + cmpWord[cmp(p, p1)] + ' a lone bystander’s ' + pct(p1) + '. The chance that at least one helps is ' + pct(g) + ', ' + cmpWord[cmp(g, p1)] + ' the lone bystander’s ' + pct(p1) + '.';
+        }
+      } else {
+        const pWord = { same: 'just as likely to help as', about: 'about as likely to help as', hi: 'more likely to help than', lo: 'less likely to help than' };
+        const gWord = { same: 'the same as', about: 'about the same as', hi: 'higher than', lo: 'lower than' };
+        if (n === 1) {
+          s = 'With 1 bystander in this sketch, that one person’s chance of helping is also the chance that someone helps.';
+        } else {
+          s = 'In this sketch, with ' + crowdWord + ', each person is ' + pWord[cmp(p, p1)] + ' a lone bystander would be, and the chance that at least one person helps is ' + gWord[cmp(g, p1)] + ' with 1 bystander.';
+        }
+      }
+      why.textContent = s + batchLine;
+
+      if (level === 'college') {
+        assume.textContent = 'In this sketch: n bystanders decide independently, each helping with chance p(n) = p₁ × (1 − f)ⁿ⁻¹, where p₁ is a lone bystander’s chance and f is the relative fall per added bystander. That fall is this sketch’s choice (the lesson gives example values, not a rule); the starting 8.5% gives the illustrative 5-bystander example of 50% alone and 35% each. With a steep enough fall, the crowd’s chance can drop below one lone bystander’s. Incidents are simulated, an unclear and not dangerous emergency is assumed, and real bystanders are not strictly independent. Illustrative model, not CCTV data.';
+        foot.textContent = 'Rule to keep: if n bystanders each decide independently and have the same chance p of helping, the chance that at least one helps is 1 − (1 − p)ⁿ.';
+      } else if (level === 'highschool') {
+        assume.textContent = 'In this sketch: each simulated person decides on their own, and the fall slider sets how much each added bystander lowers every person’s chance (with no fall, it stays the same). That fall is this sketch’s choice, not a measured rate, and the lone bystander’s chance is a fixed illustrative value. At the steep setting, a large enough crowd makes the chance that someone helps drop below a lone bystander’s. An unclear, not dangerous, emergency is assumed.';
+        foot.textContent = 'Rule to keep: each person’s chance of helping can fall even when there is still a high chance that someone in the crowd helps.';
+      } else {
+        assume.textContent = 'In this sketch: each simulated person decides on their own, and each person is a little less likely to help the more people are watching. The size of that drop is a made-up choice, not a measurement. An unclear situation that is not dangerous is assumed.';
+        foot.textContent = 'Rule to keep: in a crowd each person may be less likely to step in, yet more witnesses also mean more people who could help.';
+      }
+    }
+
+    nIn.addEventListener('input', () => update(true));
+    fIn?.addEventListener('input', () => update(true));
+    p1In?.addEventListener('input', () => update(true));
+    root.querySelector('[data-resample]')!.addEventListener('click', () => update(true));
+    narrowMQ.addEventListener('change', () => update(false));
+    update(true);
+  });
+</script>
+
+<style is:global>
+  .bgo { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .bgo-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .bgo-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .bgo-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .bgo-svg2 { margin-top: var(--ddp-space-2); }
+  .bgo-controls { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-4); margin: var(--ddp-space-3) 0 var(--ddp-space-2); align-items: end; }
+  .bgo-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .bgo-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .bgo-slabel input { accent-color: var(--ddp-color-accent); }
+  .bgo-slabel input:focus-visible, .bgo-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .bgo-btn { justify-self: start; font: inherit; font-size: var(--ddp-text-xs); padding: 0.4rem 0.9rem; border: 1px solid var(--ddp-color-accent); background: #fff; color: var(--ddp-color-accent); border-radius: 6px; cursor: pointer; }
+  .bgo-btn:hover { background: color-mix(in srgb, var(--ddp-color-accent) 8%, #fff); }
+  .bgo-readout { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .bgo-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .bgo-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .bgo-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
+  .bgo-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 6em; }
+  .bgo-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .bgo-foot { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  @media (max-width: 560px) { .bgo-controls { grid-template-columns: 1fr; } }
+</style>

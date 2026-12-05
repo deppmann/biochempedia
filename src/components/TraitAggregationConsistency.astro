@@ -1,0 +1,272 @@
+---
+/**
+ * TraitAggregationConsistency — single moments vary widely, but averages over many occasions track a
+ * steady personal baseline. Ten simulated people, 20 simulated check-ins each over two weeks. The
+ * reader chooses how many occasions are averaged and how tight the situation is; the readout is the
+ * correlation (r) between each person's simulated trait score and their average of the first k
+ * occasions. Original sketch. Serves the high school lesson (Traits, Situations and Behavior
+ * Consistency). The college lesson does not make the aggregation claim, so it is not served.
+ */
+interface Props { level?: 'highschool'; }
+const { level = 'highschool' } = Astro.props;
+---
+
+<figure class="tac card" data-tac data-level={level}>
+  <figcaption class="tac-head">Single moments versus averages: ten simulated people<span class="tac-chip">⚙ original · interactive</span></figcaption>
+
+  <svg class="tac-svg" viewBox="0 0 480 350" role="img" aria-label="Ten simulated people, one row each, ordered by simulated trait score with the highest at the top. Each row shows 20 simulated check-ins on a talkativeness axis marked 1 to 7, with shaded bands for simulated values outside that scale and red rings at the edge for values beyond 0 to 8, an orange tick for the average of the first chosen number of check-ins, and a diamond for the sketch’s model baseline" data-plot></svg>
+
+  <div class="tac-controls">
+    <label class="tac-slabel"><span>Occasions averaged per person <em data-out="k">1</em></span>
+      <input type="range" data-in="k" min="1" max="20" step="1" value="1" aria-valuetext="1 occasion averaged per person" />
+    </label>
+    <label class="tac-slabel"><span>Situation strength, this sketch’s 0 to 100 scale <em data-out="s">0</em></span>
+      <input type="range" data-in="s" min="0" max="100" step="10" value="0" aria-valuetext="situation strength 0 on a 0 to 100 scale, where 0 is open and 100 is tight" />
+    </label>
+    <button type="button" class="tac-btn" data-resample>Resample the simulated moments</button>
+  </div>
+
+  <dl class="tac-readout">
+    <div><dt>Observed in this draw: r with k occasions</dt><dd data-r-obs>—</dd></div>
+    <div><dt>Observed in this draw: r with 1 occasion</dt><dd data-r-one>—</dd></div>
+    <div><dt>Reference r from the model with k occasions (formula)</dt><dd data-r-model>—</dd></div>
+  </dl>
+  <p class="tac-why" data-why role="status">—</p>
+
+  <p class="tac-assume">In this sketch: ten simulated people with fixed simulated trait scores, shown as dots against the 1 to 7 talkativeness scale, never as faces. Each simulated moment is 4 + (trait pull × 0.7 × the person’s trait score) + 1.0 × a random swing, and a tighter situation shrinks the trait pull by up to 80% (this sketch’s choice of scale). Trait scores are scaled to mean 0 and standard deviation 1, and the swings are independent bell-shaped draws with mean 0 and standard deviation 1. Simulated moments are not capped at 1 or 7, so a few can stray past the scale. There are no settings, no days and no trends. Each person keeps the same 20 random swings until Resample. Situation strength changes the baseline, and Occasions averaged changes how many of the resulting moments enter the average.</p>
+  <p class="tac-foot">Rule to keep: any one moment can sit far from a person’s typical level, while the average of many occasions settles near it. Across the Big Five traits in the lesson’s pooled data (Fleeson and Gallagher, 2009, 15 experience-sampling datasets, mostly US undergraduates), single self-reported states correlated r = 0.18 to 0.37 with trait scores, and mean self-reported states correlated r = 0.42 to 0.56. Every aggregated value stayed well below 1.00. The sketch has no source of unexplained variation beyond its random swings, so its r can climb nearer 1.00 than those published values.</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const ACCENT = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2', BAND = '#eceef2', RED = '#b3261e';
+  const N = 10, M = 20, SD_T = 0.7, SD_E = 1.0;
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function txt(parent: SVGElement, x: number, y: number, s: string, opts: Record<string, string | number> = {}): void {
+    const t = el('text', { x, y, 'font-size': 12, fill: INK, ...opts });
+    t.textContent = s;
+    parent.appendChild(t);
+  }
+  function mulberry(seed: number) {
+    let a = seed >>> 0;
+    return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  // inverse normal CDF (Acklam), used only to spread the ten trait scores evenly
+  function invNorm(p: number): number {
+    const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
+    const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+    const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+    const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+    const pl = 0.02425;
+    let q: number, r: number;
+    if (p < pl) { q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+    if (p > 1 - pl) { q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+    q = p - 0.5; r = q * q;
+    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+  }
+  function corr(x: number[], y: number[]): number | null {
+    const n = x.length;
+    const mx = x.reduce((s, v) => s + v, 0) / n, my = y.reduce((s, v) => s + v, 0) / n;
+    let sxy = 0, sxx = 0, syy = 0;
+    for (let i = 0; i < n; i++) { sxy += (x[i] - mx) * (y[i] - my); sxx += (x[i] - mx) ** 2; syy += (y[i] - my) ** 2; }
+    if (sxx < 1e-12 || syy < 1e-12) return null;
+    return sxy / Math.sqrt(sxx * syy);
+  }
+  // Round once to two decimals; a rounded zero shows without a minus sign.
+  const r2 = (v: number) => { const q = Number(v.toFixed(2)); return q === 0 ? 0 : q; };
+  const f2 = (v: number | null) => { if (v === null) return 'not defined'; const q = r2(v); return (q < 0 ? '−' : '') + Math.abs(q).toFixed(2); };
+
+  // Trait scores: ten evenly spread normal quantiles, rescaled to mean 0 and SD 1; highest first.
+  const raw = Array.from({ length: N }, (_, i) => invNorm((N - i - 0.5) / N));
+  const rm = raw.reduce((s, v) => s + v, 0) / N;
+  const rs = Math.sqrt(raw.reduce((s, v) => s + (v - rm) ** 2, 0) / N);
+  const TRAIT = raw.map((v) => (v - rm) / rs);
+
+  document.querySelectorAll<HTMLElement>('[data-tac]').forEach((root) => {
+    const svg = root.querySelector<SVGSVGElement>('[data-plot]')!;
+    const o = (s: string) => root.querySelector<HTMLElement>(s)!;
+    const kIn = root.querySelector<HTMLInputElement>('[data-in="k"]')!;
+    const sIn = root.querySelector<HTMLInputElement>('[data-in="s"]')!;
+    const kOut = o('[data-out="k"]'), sOut = o('[data-out="s"]');
+    const rObs = o('[data-r-obs]'), rOne = o('[data-r-one]'), rModel = o('[data-r-model]'), why = o('[data-why]');
+    const btn = o('[data-resample]');
+
+    let seed = 20240611;
+    let E: number[][] = [];
+    function draw(): void {
+      const rnd = mulberry(seed);
+      const gauss = () => Math.sqrt(-2 * Math.log(Math.max(rnd(), 1e-12))) * Math.cos(2 * Math.PI * rnd());
+      E = Array.from({ length: N }, () => Array.from({ length: M }, gauss));
+    }
+    draw();
+
+    // Below 500 px the plot switches to a narrower viewBox (300 wide) with 12-unit labels.
+    const narrowMQ = window.matchMedia('(max-width: 500px)');
+    const ROW = 26;
+    function update(): void {
+      const k = parseInt(kIn.value, 10), s = parseInt(sIn.value, 10);
+      kOut.textContent = String(k); sOut.textContent = String(s);
+      kIn.setAttribute('aria-valuetext', `${k} occasion${k === 1 ? '' : 's'} averaged per person`);
+      sIn.setAttribute('aria-valuetext', `situation strength ${s} on a 0 to 100 scale, where 0 is open and 100 is tight`);
+      const pull = 1 - 0.8 * (s / 100);
+      const a = pull * SD_T;
+      const base = TRAIT.map((t) => 4 + a * t);
+      const X = E.map((row, i) => row.map((e) => base[i] + SD_E * e));
+      const meanK = X.map((row) => row.slice(0, k).reduce((q, v) => q + v, 0) / k);
+      const one = X.map((row) => row[0]);
+      const r1 = corr(TRAIT, one), rk = corr(TRAIT, meanK);
+      const model = (kk: number) => a / Math.sqrt(a * a + (SD_E * SD_E) / kk);
+      const mk = model(k), m1 = model(1);
+
+      let outside = 0, beyond = 0;
+      X.forEach((row) => row.forEach((v) => { if (v < 1 || v > 7) outside++; if (v < 0 || v > 8) beyond++; }));
+
+      // ---- plot
+      const NW = narrowMQ.matches;
+      const W = NW ? 300 : 480;
+      const X0 = NW ? 40 : 44, X1 = NW ? 286 : 464;
+      const px = (v: number) => X0 + (v / 8) * (X1 - X0);
+      const pinned = meanK.filter((v) => v < 0 || v > 8).length;
+      const LH = 17;
+      // legend lines: wide puts the four symbols on one line; narrow splits them over two
+      const legendLines = (NW ? 3 : 2) + (beyond > 0 ? 1 : 0) + (pinned > 0 ? 1 : 0);
+      const TOP = 6 + legendLines * LH + 8;
+      const yTop = TOP - 6, yBot = TOP + N * ROW;
+      const H = yBot + (NW ? 50 : 36);
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.replaceChildren();
+      svg.appendChild(el('rect', { x: px(0), y: yTop, width: px(1) - px(0), height: yBot - yTop, fill: BAND }));
+      svg.appendChild(el('rect', { x: px(7), y: yTop, width: px(8) - px(7), height: yBot - yTop, fill: BAND }));
+      for (let v = 1; v <= 7; v++) {
+        svg.appendChild(el('line', { x1: px(v), y1: yTop, x2: px(v), y2: yBot, stroke: v === 4 ? INK : FAINT, 'stroke-width': v === 4 ? 0.8 : 0.5, 'stroke-dasharray': v === 4 ? '0' : '2 3' }));
+        txt(svg, px(v), yBot + 15, String(v), { 'text-anchor': 'middle' });
+      }
+      if (NW) {
+        txt(svg, (X0 + X1) / 2, yBot + 31, 'simulated talkativeness', { 'text-anchor': 'middle' });
+        txt(svg, (X0 + X1) / 2, yBot + 46, '1 (very quiet) to 7 (very talkative)', { 'text-anchor': 'middle' });
+      } else {
+        txt(svg, (X0 + X1) / 2, yBot + 31, 'simulated talkativeness, 1 (very quiet) to 7 (very talkative)', { 'text-anchor': 'middle' });
+      }
+      // legend
+      let ly = 6 + LH / 2;
+      const dotA = (x: number, y: number) => svg.appendChild(el('circle', { cx: x, cy: y, r: 3.5, fill: ACCENT }));
+      const dotN = (x: number, y: number) => svg.appendChild(el('circle', { cx: x, cy: y, r: 3.5, fill: 'none', stroke: FAINT, 'stroke-width': 1.2 }));
+      const tick = (x: number, y: number) => svg.appendChild(el('line', { x1: x, y1: y - 7, x2: x, y2: y + 7, stroke: ORANGE, 'stroke-width': 3 }));
+      const diamond = (x: number, y: number) => svg.appendChild(el('path', { d: `M${x} ${y - 6} L${x + 5} ${y} L${x} ${y + 6} L${x - 5} ${y} Z`, fill: INK }));
+      const ringA = (x: number, y: number) => svg.appendChild(el('circle', { cx: x, cy: y, r: 3.4, fill: RED, stroke: RED, 'stroke-width': 1.6 }));
+      const ringN = (x: number, y: number) => svg.appendChild(el('circle', { cx: x, cy: y, r: 3.4, fill: '#fff', stroke: RED, 'stroke-width': 1.6 }));
+      // pinned-average arrow: points outward, drawn in its own lane outside the plot edges
+      const arrow = (x: number, y: number, dir: number) => svg.appendChild(el('path', { d: `M${x + dir * 4} ${y} L${x - dir * 4} ${y - 6} L${x - dir * 4} ${y + 6} Z`, fill: ORANGE }));
+      if (NW) {
+        dotA(10, ly); txt(svg, 18, ly + 4, 'moments averaged');
+        dotN(150, ly); txt(svg, 158, ly + 4, 'not averaged');
+        ly += LH;
+        tick(10, ly); txt(svg, 18, ly + 4, 'average of k');
+        diamond(150, ly); txt(svg, 160, ly + 4, 'model baseline');
+      } else {
+        dotA(12, ly); txt(svg, 20, ly + 4, 'moments averaged');
+        dotN(142, ly); txt(svg, 150, ly + 4, 'not averaged');
+        tick(244, ly); txt(svg, 252, ly + 4, 'average of k');
+        diamond(346, ly); txt(svg, 356, ly + 4, 'model baseline');
+      }
+      ly += LH;
+      svg.appendChild(el('rect', { x: 4, y: ly - 6, width: 12, height: 12, fill: BAND }));
+      txt(svg, 20, ly + 4, 'shaded: outside the 1 to 7 scale');
+      if (beyond > 0) {
+        ly += LH;
+        ringA(10, ly); txt(svg, 18, ly + 4, 'averaged,', { fill: RED });
+        ringN(90, ly); txt(svg, 98, ly + 4, 'not: beyond 0 to 8, at edge', { fill: RED });
+      }
+      if (pinned > 0) {
+        ly += LH;
+        arrow(10, ly, 1); txt(svg, 20, ly + 4, 'average beyond the plotted range', { fill: ORANGE });
+      }
+      for (let i = 0; i < N; i++) {
+        const cy = TOP + i * ROW + ROW / 2;
+        txt(svg, 4, cy + 4, 'P' + (i + 1), {});
+        svg.appendChild(el('line', { x1: X0, y1: cy + ROW / 2, x2: X1, y2: cy + ROW / 2, stroke: BAND, 'stroke-width': 0.5 }));
+        X[i].forEach((v, j) => {
+          const jy = cy + ((j % 4) - 1.5) * 4;
+          const used = j < k;
+          const out = v < 0 || v > 8;
+          const x = px(Math.min(8, Math.max(0, v)));
+          if (out) {
+            (used ? ringA : ringN)(x, jy);
+          } else if (used) {
+            svg.appendChild(el('circle', { cx: x, cy: jy, r: 2.8, fill: ACCENT, 'fill-opacity': 0.8 }));
+          } else {
+            svg.appendChild(el('circle', { cx: x, cy: jy, r: 2.8, fill: 'none', stroke: FAINT, 'stroke-width': 1 }));
+          }
+        });
+        const m = meanK[i];
+        if (m < 0) arrow(X0 - 7, cy, -1);
+        else if (m > 8) arrow(X1 + 7, cy, 1);
+        else svg.appendChild(el('line', { x1: px(m), y1: cy - 10, x2: px(m), y2: cy + 10, stroke: ORANGE, 'stroke-width': 3 }));
+        const bx = px(base[i]);
+        svg.appendChild(el('path', { d: `M${bx} ${cy - 5} L${bx + 4.5} ${cy} L${bx} ${cy + 5} L${bx - 4.5} ${cy} Z`, fill: INK, stroke: '#fff', 'stroke-width': 0.8 }));
+      }
+
+      // ---- readouts
+      rObs.textContent = `r = ${f2(rk)}`;
+      rOne.textContent = `r = ${f2(r1)}`;
+      rModel.textContent = `r = ${f2(mk)}`;
+
+      const parts: string[] = [];
+      if (k === 1) {
+        parts.push(`Each simulated person is judged from one simulated moment. In this draw the correlation with the simulated trait scores is r = ${f2(r1)}; the model value for one moment is ${f2(m1)}.`);
+      } else {
+        // compare the two values as displayed (rounded to two decimals)
+        const d = (rk === null || r1 === null) ? null : Math.round(r2(rk) * 100) - Math.round(r2(r1) * 100);
+        const move = d === null ? 'could not be compared' : d === 0 ? 'stayed the same to two decimals' : d > 0 ? 'rose' : 'fell';
+        parts.push(`Each simulated person’s average of ${k} moments is compared with the simulated trait scores: in this draw r = ${f2(rk)}, which ${move} from r = ${f2(r1)} with one moment. The model value moves from ${f2(m1)} to ${f2(mk)}; with only ten simulated people a single draw can sit away from the model value.`);
+      }
+      parts.push(s === 0
+        ? `Situation strength is 0 on this sketch’s scale, so the trait pull on behavior is at its full value and the model baselines (diamonds) are spread out.`
+        : `Situation strength ${s} shrinks the trait pull to ${Math.round(pull * 100)}% of its full value on this sketch’s scale, so the model baselines (diamonds) sit closer together.`);
+      const inBand = outside - beyond;
+      if (outside === 0) {
+        parts.push(`All ${N * M} simulated moments fall inside the 1 to 7 scale in this draw.`);
+      } else {
+        const where = beyond === 0
+          ? (outside === 1 ? 'and is drawn in a shaded band' : 'and are drawn in the shaded bands')
+          : `: ${inBand === 0 ? 'none' : inBand} drawn in the shaded bands and ${beyond} beyond 0 to 8, drawn as ${beyond === 1 ? 'a red ring' : 'red rings'} at the edge`;
+        parts.push(`${outside} of the ${N * M} simulated moments ${outside === 1 ? 'falls' : 'fall'} outside the 1 to 7 scale in this draw ${where}. Averages use the original values of the selected moments, wherever they are drawn.`.replace(' draw :', ' draw:'));
+      }
+      if (pinned > 0) parts.push(`${pinned} ${pinned === 1 ? 'average lies' : 'averages lie'} beyond 0 to 8 and ${pinned === 1 ? 'is' : 'are'} shown as ${pinned === 1 ? 'an orange arrow' : 'orange arrows'} at the edge.`);
+      why.textContent = parts.join(' ');
+    }
+
+    kIn.addEventListener('input', update);
+    sIn.addEventListener('input', update);
+    narrowMQ.addEventListener('change', update);
+    btn.addEventListener('click', () => { seed = (seed * 1664525 + 1013904223) >>> 0; draw(); update(); });
+    update();
+  });
+</script>
+
+<style>
+  .tac { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .tac-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .tac-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .tac-svg { display: block; width: 100%; max-width: 600px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .tac-controls { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-4); margin: var(--ddp-space-3) 0 var(--ddp-space-2); align-items: end; }
+  .tac-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .tac-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .tac-slabel input { accent-color: var(--ddp-color-accent); }
+  .tac-btn { grid-column: 1 / -1; justify-self: start; font: inherit; font-size: var(--ddp-text-xs); padding: 0.4rem 0.8rem; border: 1px solid var(--ddp-color-accent); background: transparent; color: var(--ddp-color-accent); border-radius: 6px; cursor: pointer; }
+  .tac-btn:hover { background: color-mix(in srgb, var(--ddp-color-accent) 10%, transparent); }
+  .tac-btn:focus-visible, .tac-slabel input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .tac-readout { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .tac-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .tac-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .tac-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
+  .tac-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 9em; }
+  .tac-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .tac-foot { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  @media (max-width: 560px) { .tac-readout { grid-template-columns: 1fr; } .tac-controls { grid-template-columns: 1fr; } }
+</style>

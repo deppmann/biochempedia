@@ -115,7 +115,12 @@ const { level = 'college' } = Astro.props;
     draw();
 
     // ---- distribution panel
-    const DX0 = 14, DX1 = 326, DY1 = 150, EMIN = -3, EMAX = 6, HS = 300;
+    // Below 500 px the plots switch to a narrower viewBox with 12-unit labels (long labels wrap), so
+    // every SVG label renders at 11.6 px or more at a 375 px viewport.
+    const narrowMQ = window.matchMedia('(max-width: 500px)');
+    let NW = false;
+    const DX0 = 14, DY1 = 150, EMIN = -3, EMAX = 6, HS = 300;
+    let DX1 = 326;
     const dx = (e: number) => DX0 + ((e - EMIN) / (EMAX - EMIN)) * (DX1 - DX0);
     const dy = (p: number) => DY1 - p * HS;
     function area(mu: number, k: number, fill: string) {
@@ -140,6 +145,8 @@ const { level = 'college' } = Astro.props;
       return el('path', { d, fill: 'none', stroke: color, 'stroke-width': w });
     }
     function drawDist(dp: number, k: number) {
+      NW = narrowMQ.matches; DX1 = NW ? 276 : 326;
+      dist.setAttribute('viewBox', NW ? '0 0 290 236' : '0 0 340 214');
       dist.replaceChildren();
       const defs = el('defs', {});
       const pat = el('pattern', { id: hatchId, width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
@@ -151,8 +158,16 @@ const { level = 'college' } = Astro.props;
         dist.appendChild(el('line', { x1: dx(e), y1: DY1, x2: dx(e), y2: DY1 + 3, stroke: INK, 'stroke-width': 1 }));
         dist.appendChild(txt({ x: dx(e), y: DY1 + 16, 'text-anchor': 'middle', 'font-size': 12, fill: INK }, String(e)));
       }
-      dist.appendChild(txt({ x: (DX0 + DX1) / 2, y: DY1 + 33, 'text-anchor': 'middle', 'font-size': 12, fill: INK }, 'internal evidence (SD units of noise curve)'));
-      dist.appendChild(txt({ x: (DX0 + DX1) / 2, y: DY1 + 51, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: INK }, 'Say “yes” to the right of the dashed line'));
+      const mx = (DX0 + DX1) / 2;
+      if (NW) {
+        dist.appendChild(txt({ x: mx, y: DY1 + 33, 'text-anchor': 'middle', 'font-size': 12, fill: INK }, 'internal evidence'));
+        dist.appendChild(txt({ x: mx, y: DY1 + 48, 'text-anchor': 'middle', 'font-size': 12, fill: INK }, '(SD units of noise curve)'));
+        dist.appendChild(txt({ x: mx, y: DY1 + 66, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: INK }, 'Say “yes” to the right'));
+        dist.appendChild(txt({ x: mx, y: DY1 + 81, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: INK }, 'of the dashed line'));
+      } else {
+        dist.appendChild(txt({ x: mx, y: DY1 + 33, 'text-anchor': 'middle', 'font-size': 12, fill: INK }, 'internal evidence (SD units of noise curve)'));
+        dist.appendChild(txt({ x: mx, y: DY1 + 51, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: INK }, 'Say “yes” to the right of the dashed line'));
+      }
       dist.appendChild(area(dp, k, TEAL));
       dist.appendChild(faArea(k));
       dist.appendChild(line(0, GREY, 2));
@@ -182,10 +197,11 @@ const { level = 'college' } = Astro.props;
     }
     function drawRoc(dp: number, fa: number, h: number) {
       roc.replaceChildren();
+      const TF = narrowMQ.matches ? 12 : 11;
       roc.appendChild(el('rect', { x: RX0, y: RY0, width: RS, height: RS, fill: 'none', stroke: INK, 'stroke-width': 1 }));
       for (const t of [0, 0.5, 1]) {
-        roc.appendChild(txt({ x: rx(t), y: RY1 + 14, 'text-anchor': 'middle', 'font-size': 11, fill: INK }, String(t)));
-        roc.appendChild(txt({ x: RX0 - 5, y: ry(t) + 3, 'text-anchor': 'end', 'font-size': 11, fill: INK }, String(t)));
+        roc.appendChild(txt({ x: rx(t), y: RY1 + 14, 'text-anchor': 'middle', 'font-size': TF, fill: INK }, String(t)));
+        roc.appendChild(txt({ x: RX0 - 5, y: ry(t) + 3, 'text-anchor': 'end', 'font-size': TF, fill: INK }, String(t)));
       }
       roc.appendChild(txt({ x: rx(0.5), y: RY1 + 30, 'text-anchor': 'middle', 'font-size': 12, fill: INK }, 'false-alarm rate'));
       roc.appendChild(txt({ x: 12, y: ry(0.5), 'text-anchor': 'middle', 'font-size': 12, fill: INK, transform: `rotate(-90 12 ${ry(0.5)})` }, 'hit rate'));
@@ -269,6 +285,7 @@ const { level = 'college' } = Astro.props;
     cIn.addEventListener('input', () => { last = 'c'; render(); });
     prIn.addEventListener('input', () => { last = 'prev'; render(); });
     q('[data-resample]').addEventListener('click', () => { seed = (seed * 1103515245 + 12345) % 2147483647; draw(); last = 'prev'; render(); });
+    narrowMQ.addEventListener('change', render);
     render();
   });
 </script>

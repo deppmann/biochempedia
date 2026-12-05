@@ -393,12 +393,24 @@ simulations:
     title: "Significance is not size"
     caption: "Set d and n per group to see p, the overlap of two equal-spread normal curves and the chance a random member of one group scores higher, with a Resample for chance."
     attribution: "Original interactive — STEMhop (Deppmann Lab)."
+  - type: "local"
+    ref: "StandardScoreBell"
+    title: "From a raw score to a z-score"
+    caption: "A made-up raw score is converted to a z-score using a chosen test average and SD and placed on a bell curve."
+    attribution: "Original interactive — STEMhop (Deppmann Lab)."
+  - type: "local"
+    ref: "MultipleTestsFalsePositives"
+    title: "Many tests, no real effect"
+    caption: "Rows of simulated tests of an effect that does not exist show how the chance of at least one false positive grows with the number of tests."
+    attribution: "Original interactive — STEMhop (Deppmann Lab)."
 ---
 
 import LessonFilm from '../../../components/LessonFilm.astro';
 import SmallSampleSampler from '../../../components/SmallSampleSampler.astro';
 import ConfoundScatter from '../../../components/ConfoundScatter.astro';
 import EffectSizeOverlap from '../../../components/EffectSizeOverlap.astro';
+import StandardScoreBell from '../../../components/StandardScoreBell.astro';
+import MultipleTestsFalsePositives from '../../../components/MultipleTestsFalsePositives.astro';
 
 **In 2015, the Open Science Collaboration attempted to replicate 100 published psychology studies. Of 100 original effects, 97 were treated as positive by their authors (four had *p* slightly above 0.05), yet among those 97 only 35 replications (36.1%) produced *p* < 0.05 in the original direction, and the average effect size dropped roughly in half.**
 
@@ -447,6 +459,11 @@ Psychological tests rarely share units. To compare a person's standing across sc
 - Verbal test: *z* = (115 − 100) / 15 = **+1.00**
 
 Relative to other test takers, the spatial score sits half a standard deviation higher than the verbal score.
+
+Move the raw score, then change the test’s average and SD. The z-score counts the raw gap in SD units, so equal raw gaps on tests with different spreads are not equal standing.
+
+<StandardScoreBell level="college" view="z" />
+
 
 {/* FIGURE: Left, a symmetric bell curve of test scores with mean = median and plus or minus 1 and 2 SD bands; right, right-skewed made-up reaction times with the mean marker right of the median; data source: illustrative dataset and standard normal curve; alt="AI-generated illustration: A symmetric bell curve whose mean and median lines coincide, beside a right-skewed curve whose long tail pulls the mean line to the right of the median line."; caption="In a symmetric distribution the mean and median align, but a long tail of slow responses pulls the mean rightward past the median." */}
 
@@ -562,6 +579,11 @@ A second force multiplies false positives even when every researcher is honest: 
 - At *k* = 20 tests: 1 − 0.95²⁰ = **64.2%**
 
 Testing 20 exploratory outcomes without a stricter threshold (such as the Bonferroni correction in [Complex Traits, Heritability and GWAS](/lessons/complex-traits-and-gwas/)) gives nearly a two-in-three chance of a lucky *p* < 0.05. Combine low power, undisclosed multiple testing and publication bias, and unreliable findings enter textbooks without anyone fabricating a single number.
+
+In the sketch below, set k to 1, then 8, then 20 with α at 0.05, and press Resample. Compare the share of simulated runs with at least one significant result with the lesson’s 1 − 0.95^k.
+
+<MultipleTestsFalsePositives level="college" />
+
 
 ## The replication record in psychology
 

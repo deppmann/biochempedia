@@ -1,0 +1,218 @@
+---
+/**
+ * HabitAutomaticityCurve — a sketch of the lesson's "how long habits really take" section.
+ * Three simulated people, each with a curve that rises fast and levels off, drawn with the lesson's
+ * modeled times (18, 66 and 254 days; 66 is the median). Nothing is random. Original.
+ */
+interface Props { level?: 'grade7'; }
+const { level = 'grade7' } = Astro.props;
+---
+
+<figure class="hb card" data-hb data-level={level}>
+  <figcaption class="hb-head">Habit automaticity over the days — a sketch<span class="hb-chip">⚙ original · interactive</span></figcaption>
+
+  <svg class="hb-svg" viewBox="0 0 340 190" role="img" aria-label="Three simulated people’s automaticity curves, each rising fast and then leveling off, drawn against days since the start, with a dashed line at day 21 and markers on each curve at the chosen day" data-plot></svg>
+
+  <ul class="hb-legend" data-legend aria-label="Key to the three simulated people"></ul>
+
+  <div class="hb-controls">
+    <label class="hb-slabel"><span>Day <em data-out="n">30</em></span>
+      <input type="range" data-in="n" min="0" max="260" step="1" value="30" aria-valuetext="day 30, after 30 days of practice" />
+    </label>
+    <label class="hb-check"><input type="checkbox" data-in="miss" /> Skip one day (day 30)</label>
+  </div>
+
+  <table class="hb-table">
+    <caption class="hb-cap">Model values for three simulated people, as a share of each one’s own plateau, rounded to whole percents</caption>
+    <thead><tr><th scope="col">Simulated person</th><th scope="col">Modeled time with daily practice</th><th scope="col" data-th-n>On the chosen day</th><th scope="col">On day 21</th></tr></thead>
+    <tbody data-rows></tbody>
+  </table>
+
+  <p class="hb-why" data-why role="status">—</p>
+
+  <p class="hb-assume">The people in this sketch are made up. Each curve levels off at its own speed. The dashed part goes past the 84 days that were measured.</p>
+  <p class="hb-foot">Rule to keep: automaticity usually builds over weeks to months, at different speeds for different people, so day 21 is just one point on each curve, not a finish line.</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#4b4b55', FAINT = '#b9b9c2', ACCENT = '#0e7c86', ORANGE = '#e57200', PLUM = '#6b3fa0', RED = '#b3261e';
+  const PEOPLE = [
+    { id: 'A', t: 18, label: 'A: 18 days (shortest)', color: ORANGE, shape: 'circle' },
+    { id: 'B', t: 66, label: 'B: 66 days (median)', color: ACCENT, shape: 'square' },
+    { id: 'C', t: 254, label: 'C: 254 days (longest)', color: PLUM, shape: 'diamond' },
+  ];
+  const MISS_DAY = 30, MAXD = 260, TRACKED = 84, CUT = 0.95;
+  // Below 500 px the plot switches to a narrower viewBox and 12-unit labels, so text renders at 11.6 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  // share of a person's own plateau after e practised days; reaches 95% at day T with daily practice
+  const val = (t: number, e: number) => 1 - Math.exp((Math.log(1 - CUT) * e) / t);
+  // rounded readout that never shows the 95% mark before it is reached, nor a full plateau
+  const pct = (x: number) => {
+    if (x >= 0.995) return '>99%';
+    const r = Math.round(x * 100);
+    if (r === 95 && x < CUT - 1e-9) return '<95%';
+    return r + '%';
+  };
+
+  document.querySelectorAll<HTMLElement>('[data-hb]').forEach((root) => {
+    const svg = root.querySelector<SVGSVGElement>('[data-plot]')!;
+    const nIn = root.querySelector<HTMLInputElement>('[data-in="n"]')!;
+    const missIn = root.querySelector<HTMLInputElement>('[data-in="miss"]')!;
+    const nOut = root.querySelector<HTMLElement>('[data-out="n"]')!;
+    const rows = root.querySelector<HTMLElement>('[data-rows]')!;
+    const why = root.querySelector<HTMLElement>('[data-why]')!;
+    const thN = root.querySelector<HTMLElement>('[data-th-n]')!;
+    const legend = root.querySelector<HTMLElement>('[data-legend]')!;
+
+    let X0 = 40, X1 = 328, YT = 40, YB = 156, FS = 11;
+    function layout(): void {
+      const nw = narrowMQ.matches;
+      FS = nw ? 12 : 11;
+      X0 = nw ? 36 : 40; X1 = nw ? 288 : 328; YT = nw ? 42 : 40; YB = nw ? 160 : 156;
+      svg.setAttribute('viewBox', nw ? '0 0 300 200' : '0 0 340 190');
+    }
+    const px = (d: number) => X0 + (d / MAXD) * (X1 - X0);
+    const py = (v: number) => YB - v * (YB - YT);
+    function txt(x: number, y: number, s: string, opts: Record<string, string | number> = {}): void {
+      const t = el('text', { x, y, 'font-size': FS, fill: INK, stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', ...opts });
+      t.textContent = s;
+      svg.appendChild(t);
+    }
+
+    // days of practice actually done by calendar day d
+    const eff = (d: number, miss: boolean) => (miss && d >= MISS_DAY ? d - 1 : d);
+
+    function marker(p: typeof PEOPLE[number], x: number, y: number): SVGElement {
+      const a: Record<string, string | number> = { fill: p.color, stroke: '#fff', 'stroke-width': 1 };
+      if (p.shape === 'circle') return el('circle', { cx: x, cy: y, r: 4, ...a });
+      if (p.shape === 'square') return el('rect', { x: x - 3.5, y: y - 3.5, width: 7, height: 7, ...a });
+      return el('polygon', { points: `${x},${y - 5} ${x + 5},${y} ${x},${y + 5} ${x - 5},${y}`, ...a });
+    }
+
+    function draw(n: number, miss: boolean): void {
+      layout();
+      svg.replaceChildren();
+      for (const t of [0, 0.5, 1]) {
+        svg.appendChild(el('line', { x1: X0, y1: py(t), x2: X1, y2: py(t), stroke: t === 0 ? INK : FAINT, 'stroke-width': t === 0 ? 1 : 0.6, 'stroke-dasharray': t === 0 ? '0' : '2 3' }));
+        txt(X0 - 4, py(t) + 4, Math.round(t * 100) + '%', { 'text-anchor': 'end' });
+      }
+      txt(X0, 12, 'share of own plateau (relative units)', { 'text-anchor': 'start' });
+      for (const d of [0, 50, 100, 150, 200, 250]) {
+        svg.appendChild(el('line', { x1: px(d), y1: YB, x2: px(d), y2: YB + 3, stroke: INK }));
+        txt(px(d), YB + 14, String(d), { 'text-anchor': 'middle' });
+      }
+      txt((X0 + X1) / 2, YB + 28, 'days since the start', { 'text-anchor': 'middle' });
+      // tracked / projected divider
+      svg.appendChild(el('line', { x1: px(TRACKED), y1: YT, x2: px(TRACKED), y2: YB, stroke: FAINT, 'stroke-width': 1 }));
+      txt(px(TRACKED) + 4, YB - 18, 'after day 84:', { 'text-anchor': 'start' });
+      txt(px(TRACKED) + 4, YB - 6, 'projection', { 'text-anchor': 'start' });
+      // day 21
+      svg.appendChild(el('line', { x1: px(21), y1: YT, x2: px(21), y2: YB, stroke: INK, 'stroke-width': 1, 'stroke-dasharray': '4 3' }));
+      txt(px(21), YT - 6, 'day 21', { 'text-anchor': 'middle', 'font-weight': 700 });
+      // skipped day: a short red tick on the axis, explained in the key
+      if (miss) svg.appendChild(el('line', { x1: px(MISS_DAY), y1: YB, x2: px(MISS_DAY), y2: YB - 12, stroke: RED, 'stroke-width': 2 }));
+      for (const p of PEOPLE) {
+        const solid: string[] = [], dash: string[] = [];
+        for (let d = 0; d <= MAXD; d++) {
+          const pt = px(d).toFixed(1) + ' ' + py(val(p.t, eff(d, miss))).toFixed(1);
+          if (d <= TRACKED) solid.push((solid.length ? 'L' : 'M') + pt);
+          if (d >= TRACKED) dash.push((dash.length ? 'L' : 'M') + pt);
+        }
+        svg.appendChild(el('path', { d: solid.join(' '), fill: 'none', stroke: p.color, 'stroke-width': 2 }));
+        svg.appendChild(el('path', { d: dash.join(' '), fill: 'none', stroke: p.color, 'stroke-width': 2, 'stroke-dasharray': '5 3' }));
+      }
+      // chosen-day points only; day 21 is shown by its dashed line and its table column
+      svg.appendChild(el('line', { x1: px(n), y1: YT, x2: px(n), y2: YB, stroke: INK, 'stroke-width': 0.8, 'stroke-dasharray': '1 2' }));
+      for (const p of PEOPLE) svg.appendChild(marker(p, px(n), py(val(p.t, eff(n, miss)))));
+    }
+
+    function swatch(child: SVGElement): SVGSVGElement {
+      const sw = document.createElementNS(NS, 'svg') as SVGSVGElement;
+      sw.setAttribute('viewBox', '0 0 14 14'); sw.setAttribute('width', '14'); sw.setAttribute('height', '14'); sw.setAttribute('aria-hidden', 'true');
+      sw.appendChild(child);
+      return sw;
+    }
+    PEOPLE.forEach((p) => {
+      const li = document.createElement('li');
+      li.appendChild(swatch(marker(p, 7, 7))); li.appendChild(document.createTextNode(p.label));
+      legend.appendChild(li);
+    });
+    const missKey = document.createElement('li');
+    missKey.appendChild(swatch(el('line', { x1: 7, y1: 2, x2: 7, y2: 13, stroke: RED, 'stroke-width': 2 })));
+    missKey.appendChild(document.createTextNode('day 30 skipped'));
+    missKey.hidden = true;
+    legend.appendChild(missKey);
+
+    function update(): void {
+      const n = parseInt(nIn.value, 10), miss = missIn.checked;
+      const e = eff(n, miss);
+      const daysOf = (k: number) => k + ' day' + (k === 1 ? '' : 's') + ' of practice';
+      nOut.textContent = String(n);
+      nIn.setAttribute('aria-valuetext', 'day ' + n + ', after ' + daysOf(e));
+      thN.textContent = 'On day ' + n;
+      missKey.hidden = !miss;
+      draw(n, miss);
+
+      rows.replaceChildren();
+      const vals = PEOPLE.map((p) => val(p.t, e));
+      const noMiss = PEOPLE.map((p) => val(p.t, n));
+      PEOPLE.forEach((p, i) => {
+        const tr = document.createElement('tr');
+        const cells = ['Person ' + p.id, p.t + ' days', pct(vals[i]), pct(val(p.t, 21))];
+        cells.forEach((c, j) => { const td = document.createElement(j === 0 ? 'th' : 'td'); if (j === 0) td.setAttribute('scope', 'row'); td.textContent = c; tr.appendChild(td); });
+        rows.appendChild(tr);
+      });
+
+      const parts: string[] = [];
+      parts.push(`Model values, not measurements, rounded: on day ${n}, after ${daysOf(e)}, persons A, B and C are at ${pct(vals[0])}, ${pct(vals[1])} and ${pct(vals[2])} of their own plateaus.`);
+      parts.push(`On day 21 the same model puts them at ${pct(val(18, 21))}, ${pct(val(66, 21))} and ${pct(val(254, 21))}: day 21 is one point on each curve, and only A is already past this sketch’s 95% mark there.`);
+      if (miss) {
+        if (n < MISS_DAY) parts.push(`The skipped day (day ${MISS_DAY}) has not been reached yet, so nothing has changed so far.`);
+        else {
+          const gap = vals.map((v, i) => (noMiss[i] - v) * 100);
+          const g = (x: number) => (x < 0.05 ? 'under 0.1' : x.toFixed(1));
+          parts.push(`With day ${MISS_DAY} skipped, each curve resumes one day later and does not fall back toward zero: the values are ${g(gap[0])}, ${g(gap[1])} and ${g(gap[2])} percentage points below the no-skip curves.`);
+        }
+      }
+      why.textContent = parts.join(' ');
+    }
+
+    nIn.addEventListener('input', update);
+    missIn.addEventListener('change', update);
+    narrowMQ.addEventListener('change', update);
+    update();
+  });
+</script>
+
+<style is:global>
+  .hb { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .hb-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .hb-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .hb .hb-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .hb-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.2rem var(--ddp-space-4); margin: var(--ddp-space-2) 0 0; padding: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .hb .hb-legend li { display: inline-flex; align-items: center; gap: 0.3rem; margin: 0; line-height: 1.2; }
+  .hb .hb-legend svg { display: inline-block; flex: none; width: 14px; height: 14px; margin: 0; border: 0; background: none; }
+  .hb-controls { display: grid; grid-template-columns: 2fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-4); align-items: end; margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  .hb-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .hb-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .hb-slabel input { accent-color: var(--ddp-color-accent); }
+  .hb-check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); cursor: pointer; }
+  .hb-check input { accent-color: var(--ddp-color-accent); }
+  .hb-check input:focus-visible, .hb-slabel input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .hb-table { width: 100%; border-collapse: collapse; margin: var(--ddp-space-2) 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .hb-table th, .hb-table td { text-align: left; padding: 0.2rem 0.4rem; border-bottom: 1px solid var(--ddp-color-line); font-weight: 400; }
+  .hb-table thead th { color: var(--ddp-color-muted); }
+  .hb-table td { font-family: var(--ddp-font-mono); color: var(--ddp-color-primary); font-weight: 700; }
+  .hb-cap { text-align: left; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding-bottom: 0.2rem; }
+  .hb-why { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 7em; }
+  .hb-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .hb-foot { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  @media (max-width: 560px) { .hb-controls { grid-template-columns: 1fr; } }
+</style>
