@@ -43,14 +43,14 @@ const { level = 'college' } = Astro.props;
   </dl>
   <p class="bria-why" data-why role="status"></p>
 
-  <p class="bria-assume">In this sketch: 1,000 simulated adults take a made-up rapid test for a marker. The sliders set how many adults carry it and the flagging rate for each group. Expected flag counts are rounded to whole dots, so there is nothing to resample; the shares below describe the dots shown.</p>
+  <p class="bria-assume">In this sketch: 1,000 simulated adults take a made-up rapid test for a marker. The sliders set how many adults carry it and the flagging rate for each group. Expected flag counts are rounded to whole dots, so there is nothing to resample; the shares above describe the dots shown.</p>
   <p class="bria-foot">A test’s hit rate and the chance that a positive result is right are different quantities. Count both pools of positives, true and false, before dividing: when carriers are rare, false alarms from the much larger non-carrier group can outnumber the true detections.</p>
 </figure>
 
 <script>
   const NS = 'http://www.w3.org/2000/svg';
   const INK = '#4b4b55';
-  const C_TP = '#e57200', C_FN = '#f3d3b0', C_FP = '#a3195b', C_TN = '#a9dde0';
+  const C_TP = '#e57200', C_FN = '#eeb173', C_FP = '#a3195b', C_TN = '#a9dde0';
   const N = 1000;
   function el(name: string, attrs: Record<string, string | number>): SVGElement {
     const e = document.createElementNS(NS, name);
@@ -58,6 +58,8 @@ const { level = 'college' } = Astro.props;
     return e;
   }
   const pct = (x: number) => (100 * x).toFixed(1) + '%';
+  // "1 carrier dot", "2 carrier dots": a count with its noun in the right number.
+  const cnt = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
   // "r% × n = 0.6 → 1 dot": the product, then the rounding step when it is not whole.
   function prod(r: number, n: number, dots: number): string {
     const x = (r * n) / 100;
@@ -109,13 +111,13 @@ const { level = 'college' } = Astro.props;
       for (let i = 0; i < N; i++) {
         let fill = C_TN, op = 0.4;
         if (i < m.tp) { fill = C_TP; op = 1; }
-        else if (i < m.car) { fill = C_FN; op = 0.55; }
+        else if (i < m.car) { fill = C_FN; op = 0.85; }
         else if (i < m.car + m.fp) { fill = C_FP; op = 1; }
         plot.appendChild(el('circle', { cx: X0 + (i % COLS) * DX, cy: Y0 + Math.floor(i / COLS) * DX, r: 3.4, fill, opacity: op }));
       }
       const items: [string, number, string, number][] = [
         [C_TP, m.tp, 'true positive: carrier, flagged', 1],
-        [C_FN, m.fn, 'false negative: carrier, not flagged', 0.55],
+        [C_FN, m.fn, 'false negative: carrier, not flagged', 0.85],
         [C_FP, m.fp, 'false positive: non-carrier, flagged', 1],
         [C_TN, m.tn, 'true negative: non-carrier, not flagged', 0.4],
       ];
@@ -132,7 +134,7 @@ const { level = 'college' } = Astro.props;
       rCar.textContent = prod(b, N, m.car);
       rTp.textContent = prod(h, m.car, m.tp);
       rFp.textContent = prod(f, m.non, m.fp);
-      rPos.textContent = `${m.tp} + ${m.fp} = ${m.pos} dots`;
+      rPos.textContent = `${m.tp} + ${m.fp} = ${cnt(m.pos, 'dot')}`;
       if (m.pos === 0) {
         rPost.textContent = 'no positive dots, so nothing to divide';
         rFshare.textContent = 'no positive dots';
@@ -143,17 +145,19 @@ const { level = 'college' } = Astro.props;
       root.setAttribute('data-post', Number.isNaN(m.post) ? '' : String(m.post));
 
       let s = '';
-      const rule = `The sketch applies the ${h}% hit rate to ${m.car} carriers and the ${f}% false-alarm rate to ${m.non} non-carriers.`;
+      const rule = `The sketch applies the ${h}% hit rate to ${cnt(m.car, 'carrier')} and the ${f}% false-alarm rate to ${cnt(m.non, 'non-carrier')}.`;
+      const flagged = m.pos === 1 ? '1 dot is flagged' : `${m.pos} dots are flagged`;
+      const split = `${cnt(m.tp, 'carrier dot')} and ${cnt(m.fp, 'non-carrier dot')}`;
       if (m.pos === 0) {
         s = `No dots are flagged after rounding: ${m.tp} true-positive and ${m.fp} false-positive dots. With no positive dots there is no share to read; raise the hit rate or the false-alarm rate. ${rule}`;
       } else if (m.fp === 0) {
-        s = `In this sketch, all ${m.pos} flagged dots represent carriers (100%). The hit rate leaves ${m.fn} carrier dots unflagged. ${rule}`;
+        s = `In this sketch, ${m.pos === 1 ? 'the 1 flagged dot represents a carrier' : `all ${m.pos} flagged dots represent carriers`} (100%). The hit rate leaves ${cnt(m.fn, 'carrier dot')} unflagged. ${rule}`;
       } else if (m.fp > m.tp) {
-        s = `In this sketch ${m.pos} dots are flagged: ${m.tp} carrier dots and ${m.fp} non-carrier dots. False-alarm dots outnumber true-detection dots. Carriers make up ${pct(m.post)} of the positive dots. ${rule}`;
+        s = `In this sketch ${flagged}: ${split}. False-alarm dots outnumber true-detection dots. Carriers make up ${pct(m.post)} of the positive dots. ${rule}`;
       } else if (m.fp === m.tp) {
-        s = `In this sketch ${m.pos} dots are flagged: ${m.tp} carrier dots and ${m.fp} non-carrier dots. The positive dots are evenly split, with ${pct(m.post)} representing carriers. ${rule}`;
+        s = `In this sketch ${flagged}: ${split}. The positive dots are evenly split, with ${pct(m.post)} representing carriers. ${rule}`;
       } else {
-        s = `In this sketch ${m.pos} dots are flagged: ${m.tp} carrier dots and ${m.fp} non-carrier dots. True-detection dots outnumber false-alarm dots. Carriers make up ${pct(m.post)} of the positive dots. The hit rate of ${h}% gives the share flagged among carriers. ${rule}`;
+        s = `In this sketch ${flagged}: ${split}. True-detection dots outnumber false-alarm dots. Carriers make up ${pct(m.post)} of the positive dots. The hit rate of ${h}% gives the share flagged among carriers. ${rule}`;
       }
       if (b === 5 && h === 90 && f === 10) s += ' This is the lesson’s clinic: 45 true positives, 95 false positives, 45 / 140 = 32.1%.';
       why.textContent = s;

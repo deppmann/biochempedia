@@ -101,7 +101,7 @@ const { level = 'college' } = Astro.props;
   }
   const N = 500, COLS = 25;
 
-  document.querySelectorAll<HTMLElement>('[data-sdx]').forEach((root) => {
+  document.querySelectorAll<HTMLElement>('[data-sdx]').forEach((root, rootIdx) => {
     const q = <T extends Element>(s: string) => root.querySelector<T>(s)!;
     const dpIn = q<HTMLInputElement>('[data-in="dp"]'), cIn = q<HTMLInputElement>('[data-in="c"]'), prIn = q<HTMLInputElement>('[data-in="prev"]');
     const dpOut = q('[data-out="dp"]'), cOut = q('[data-out="c"]'), prOut = q('[data-out="prev"]');
@@ -125,6 +125,15 @@ const { level = 'college' } = Astro.props;
       d += 'L' + dx(EMAX).toFixed(1) + ' ' + DY1 + 'Z';
       return el('path', { d, fill, opacity: 0.35, stroke: 'none' });
     }
+    // False alarms: orange hatching with an orange outline, drawn over the teal hits area, so the
+    // shared region still reads as orange stripes on teal rather than a blended olive.
+    const hatchId = 'sdx-fa-hatch-' + rootIdx;
+    function faArea(k: number) {
+      const a = area(0, k, `url(#${hatchId})`);
+      a.setAttribute('opacity', '1');
+      a.setAttribute('stroke', ORANGE); a.setAttribute('stroke-width', '1.4'); a.setAttribute('stroke-linejoin', 'round');
+      return a;
+    }
     function line(mu: number, color: string, w: number) {
       let d = '';
       for (let e = EMIN; e <= EMAX + 1e-9; e += 0.1) d += (e === EMIN ? 'M' : 'L') + dx(e).toFixed(1) + ' ' + dy(pdf(e - mu)).toFixed(1);
@@ -132,6 +141,11 @@ const { level = 'college' } = Astro.props;
     }
     function drawDist(dp: number, k: number) {
       dist.replaceChildren();
+      const defs = el('defs', {});
+      const pat = el('pattern', { id: hatchId, width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+      pat.appendChild(el('rect', { x: 0, y: 0, width: 6, height: 6, fill: ORANGE, 'fill-opacity': 0.12 }));
+      pat.appendChild(el('line', { x1: 0, y1: 0, x2: 0, y2: 6, stroke: ORANGE, 'stroke-width': 2.4 }));
+      defs.appendChild(pat); dist.appendChild(defs);
       dist.appendChild(el('line', { x1: DX0, y1: DY1, x2: DX1, y2: DY1, stroke: INK, 'stroke-width': 1 }));
       for (let e = -3; e <= 6; e += 1.5 * 2 / 2) {
         dist.appendChild(el('line', { x1: dx(e), y1: DY1, x2: dx(e), y2: DY1 + 3, stroke: INK, 'stroke-width': 1 }));
@@ -139,8 +153,8 @@ const { level = 'college' } = Astro.props;
       }
       dist.appendChild(txt({ x: (DX0 + DX1) / 2, y: DY1 + 33, 'text-anchor': 'middle', 'font-size': 12, fill: INK }, 'internal evidence (SD units of noise curve)'));
       dist.appendChild(txt({ x: (DX0 + DX1) / 2, y: DY1 + 51, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: INK }, 'Say “yes” to the right of the dashed line'));
-      dist.appendChild(area(0, k, ORANGE));
       dist.appendChild(area(dp, k, TEAL));
+      dist.appendChild(faArea(k));
       dist.appendChild(line(0, GREY, 2));
       dist.appendChild(line(dp, TEAL, 2.4));
       // criterion line
@@ -280,7 +294,7 @@ const { level = 'college' } = Astro.props;
     .sdx-sw-n { background: #8a8a96; }
   .sdx-sw-s { background: #0e7c86; }
   .sdx-sw-h { background: rgba(14, 124, 134, 0.35); border: 1px solid #0e7c86; }
-  .sdx-sw-f { background: rgba(229, 114, 0, 0.35); border: 1px solid #e57200; }
+  .sdx-sw-f { background: repeating-linear-gradient(-45deg, #e57200 0 2px, rgba(229, 114, 0, 0.12) 2px 4.2px); border: 1px solid #e57200; }
   .sdx-readout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-3) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
   .sdx-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
   .sdx-wide { grid-column: 1 / -1; }

@@ -135,9 +135,16 @@ const heads: Record<string, string> = {
   function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
     const e = document.createElementNS(NS, name);
     for (const k in attrs) e.setAttribute(k, String(attrs[k]));
-    if (text !== undefined) e.textContent = text;
+    if (text !== undefined) {
+      // a newline in the label starts a second line under the first
+      const parts = text.split('\n');
+      if (parts.length === 1) e.textContent = text;
+      else parts.forEach((t, i) => { const sp = document.createElementNS(NS, 'tspan'); sp.setAttribute('x', String(attrs.x)); if (i) sp.setAttribute('dy', '1.15em'); sp.textContent = t; e.appendChild(sp); });
+    }
     return e;
   }
+  // Below 500 px the plots switch to a narrower viewBox and 12-unit labels, so text renders at 11 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
   const f1 = (x: number) => x.toFixed(1);
   const f2 = (x: number) => x.toFixed(2);
 
@@ -279,7 +286,8 @@ const heads: Record<string, string> = {
     drawLegend();
 
     // ----- plot -----
-    const X0 = 38, X1 = 306, Y0 = 12, Y1 = 128;
+    let X1 = 306;
+    const X0 = 38, Y0 = 12, Y1 = 128;
     const py = (v: number) => Y1 - v * (Y1 - Y0);
 
     function render() {
@@ -289,6 +297,9 @@ const heads: Record<string, string> = {
       const sims: Record<string, Sim> = {};
       cfg.plans.forEach((p) => { sims[p] = build(p, n, D); });
       const college = level === 'college';
+      const nw = narrowMQ.matches, FS = nw ? 12 : 10, BR = nw ? '\n' : ' ';
+      X1 = nw ? 290 : 306;
+      plot.setAttribute('viewBox', nw ? `0 0 300 ${college ? 182 : 196}` : '0 0 320 190');
 
       // x mapping
       let px: (t: number) => number;
@@ -305,8 +316,8 @@ const heads: Record<string, string> = {
       // axes
       plot.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: INK, 'stroke-width': 1 }));
       plot.appendChild(el('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: INK, 'stroke-width': 1 }));
-      plot.appendChild(el('text', { x: X0 - 4, y: Y0 + 4, 'text-anchor': 'end', 'font-size': 10, fill: INK }, 'high'));
-      plot.appendChild(el('text', { x: X0 - 4, y: Y1, 'text-anchor': 'end', 'font-size': 10, fill: INK }, 'low'));
+      plot.appendChild(el('text', { x: X0 - 4, y: Y0 + 4, 'text-anchor': 'end', 'font-size': FS, fill: INK }, 'high'));
+      plot.appendChild(el('text', { x: X0 - 4, y: Y1, 'text-anchor': 'end', 'font-size': FS, fill: INK }, 'low'));
 
       // college: log-time ticks at the lesson's five delays
       if (college) {
@@ -314,7 +325,7 @@ const heads: Record<string, string> = {
           const x = px(d.hours);
           plot.appendChild(el('line', { x1: x, y1: Y1, x2: x, y2: Y1 + 4, stroke: INK, 'stroke-width': 1 }));
           const t = d.id === 'd20m' ? '20 min' : d.id === 'd1h' ? '1 h' : d.id === 'd9h' ? '9 h' : d.id === 'd1d' ? '1 d' : '31 days';
-          plot.appendChild(el('text', { x, y: Y1 + 15, 'text-anchor': d.id === 'd31d' ? 'end' : 'middle', 'font-size': 10, fill: INK }, t));
+          plot.appendChild(el('text', { x, y: Y1 + 15, 'text-anchor': d.id === 'd31d' ? 'end' : 'middle', 'font-size': FS, fill: INK }, t));
         });
       }
 
@@ -360,7 +371,10 @@ const heads: Record<string, string> = {
       if (!separate) {
         const vm = finals.reduce((a, b) => a + b, 0) / finals.length;
         plot.appendChild(el('circle', { cx: xt, cy: py(vm), r: 4.2, fill: INK, stroke: '#fff', 'stroke-width': 1 }));
-        plot.appendChild(el('text', { x: xt - 8, y: py(vm) - 9, 'text-anchor': 'end', 'font-size': 10, fill: INK }, 'Three endpoints close together in this sketch'));
+        // above the dot unless that would run into the 'test' label, then below it
+        let ty = py(vm) - (nw ? 23 : 9);
+        if (ty - FS < Y0 + 10) ty = py(vm) + 16;
+        plot.appendChild(el('text', { x: xt - 8, y: ty, 'text-anchor': 'end', 'font-size': FS, fill: INK }, `Three endpoints close${BR}together in this sketch`));
       }
       // review marks for the selected plan
       const selSim = sims[plan];
@@ -371,22 +385,22 @@ const heads: Record<string, string> = {
           plot.appendChild(el('line', { x1: x, y1: Y1, x2: x, y2: Y1 + 7, stroke: PLANS[plan].color, 'stroke-width': 3 }));
           const txt = PLANS[plan].mark || `${n} reviews back to back`;
           const near = x < 90;
-          plot.appendChild(el('text', { x: near ? x - 4 : x, y: Y1 + 19, 'text-anchor': near ? 'start' : 'middle', 'font-size': 10, fill: INK }, txt));
+          plot.appendChild(el('text', { x: near ? x - 4 : x, y: Y1 + 19, 'text-anchor': near ? 'start' : 'middle', 'font-size': FS, fill: INK }, txt));
         } else {
           for (let i = 0; i < n; i++) {
             const x = px(selSim.ev[i]);
             plot.appendChild(el('line', { x1: x, y1: Y1, x2: x, y2: Y1 + 7, stroke: PLANS[plan].color, 'stroke-width': 3 }));
-            plot.appendChild(el('text', { x, y: Y1 + 19, 'text-anchor': 'middle', 'font-size': 10, fill: INK }, String(i + 1)));
+            plot.appendChild(el('text', { x, y: Y1 + 19, 'text-anchor': 'middle', 'font-size': FS, fill: INK }, String(i + 1)));
           }
-          plot.appendChild(el('text', { x: px(selSim.ev[0]) - 2, y: Y1 + 31, 'text-anchor': 'start', 'font-size': 10, fill: INK }, 'review marks'));
+          plot.appendChild(el('text', { x: px(selSim.ev[0]) - 2, y: Y1 + 31, 'text-anchor': 'start', 'font-size': FS, fill: INK }, 'review marks'));
         }
       }
       // test label
       const tStart = college && delay.id === 'd20m';
-      plot.appendChild(el('text', { x: tStart ? xt + 4 : xt - 4, y: Y0 + 8, 'text-anchor': tStart ? 'start' : 'end', 'font-size': 10, fill: INK, 'font-weight': 700 }, 'test'));
+      plot.appendChild(el('text', { x: tStart ? xt + 4 : xt - 4, y: Y0 + 8, 'text-anchor': tStart ? 'start' : 'end', 'font-size': FS, fill: INK, 'font-weight': 700 }, 'test'));
       // axis title
-      const xTitle = college ? 'time since learning (log scale, not to scale)' : `time, not to scale: test ${delay.long} after the last review`;
-      plot.appendChild(el('text', { x: (X0 + X1) / 2, y: college ? Y1 + 31 : Y1 + 46, 'text-anchor': 'middle', 'font-size': 10, fill: INK }, xTitle));
+      const xTitle = college ? `time since learning${BR}(log scale, not to scale)` : `time, not to scale: test ${delay.long}${BR}after the last review`;
+      plot.appendChild(el('text', { x: (X0 + X1) / 2, y: (college ? Y1 + 31 : Y1 + 46) + (nw ? 2 : 0), 'text-anchor': 'middle', 'font-size': FS, fill: INK }, xTitle));
 
       // legend emphasis
       legend.querySelectorAll<HTMLElement>('li[data-plan]').forEach((li) => {
@@ -398,16 +412,18 @@ const heads: Record<string, string> = {
         bars.textContent = '';
         const rows = cfg.plans.length;
         const H = 14 + rows * 30;
-        bars.setAttribute('viewBox', `0 0 320 ${H}`);
-        bars.appendChild(el('line', { x1: 120, y1: 4, x2: 120, y2: H - 6, stroke: INK, 'stroke-width': 1 }));
+        // narrow: 12-unit labels in a 300-wide viewBox, with the bars shortened so the value still fits
+        const BX = nw ? 128 : 120, BW = nw ? 130 : 170, BF = nw ? 12 : 11;
+        bars.setAttribute('viewBox', `0 0 ${nw ? 300 : 320} ${H}`);
+        bars.appendChild(el('line', { x1: BX, y1: 4, x2: BX, y2: H - 6, stroke: INK, 'stroke-width': 1 }));
         cfg.plans.forEach((p, i) => {
           const v = finalValue(p, n, D);
           const y = 10 + i * 30;
           const sel = p === plan;
-          bars.appendChild(el('text', { x: 114, y: y + 14, 'text-anchor': 'end', 'font-size': 11, fill: INK, 'font-weight': sel ? 700 : 400 }, PLANS[p].short));
-          bars.appendChild(el('rect', { x: 120, y, width: Math.max(1, v * 170), height: 20, fill: PLANS[p].color, 'fill-opacity': sel ? 1 : 0.4 }));
+          bars.appendChild(el('text', { x: BX - 6, y: y + 14, 'text-anchor': 'end', 'font-size': BF, fill: INK, 'font-weight': sel ? 700 : 400 }, PLANS[p].short));
+          bars.appendChild(el('rect', { x: BX, y, width: Math.max(1, v * BW), height: 20, fill: PLANS[p].color, 'fill-opacity': sel ? 1 : 0.4 }));
           if (level === 'highschool') {
-            bars.appendChild(el('text', { x: 120 + v * 170 + 5, y: y + 14, 'text-anchor': 'start', 'font-size': 11, fill: INK }, f2(v)));
+            bars.appendChild(el('text', { x: BX + v * BW + 5, y: y + 14, 'text-anchor': 'start', 'font-size': BF, fill: INK }, f2(v)));
           }
         });
       }
@@ -436,6 +452,7 @@ const heads: Record<string, string> = {
 
       why.textContent = status(level, plan, delay.id);
     }
+    narrowMQ.addEventListener('change', render);
     render();
   });
 </script>

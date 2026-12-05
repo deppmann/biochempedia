@@ -4,11 +4,18 @@
  * reward: delta(n) = r - V(n); V(n+1) = V(n) + alpha x delta(n), with r = 1 on every training trial.
  * Bars show the cue-onset response (drawn as V, the lesson's temporal-difference reading) and the
  * response at reward time (delta) for one probe trial after n training trials. Original.
+ *
+ * borrowed: set when the sim sits in a psychology lesson that is not its home. It drops the
+ * home-lesson references, the named rule and recordings (Rescorla-Wagner, temporal-difference,
+ * Schultz, the monkeys) and the dopamine, spikes and pleasure lines, and describes the cue-onset
+ * bar as sketch wording. The model and controls are unchanged.
  */
+interface Props { borrowed?: boolean }
+const { borrowed = false } = Astro.props;
 ---
 
-<figure class="rp card" data-rpe>
-  <figcaption class="rp-head">Reward prediction error over trials — a Rescorla-Wagner sketch<span class="rp-chip">⚙ original · interactive</span></figcaption>
+<figure class="rp card" data-rpe data-borrowed={borrowed ? '' : undefined}>
+  <figcaption class="rp-head">{borrowed ? 'Prediction error over trials — a learning-rule sketch' : 'Reward prediction error over trials — a Rescorla-Wagner sketch'}<span class="rp-chip">⚙ original · interactive</span></figcaption>
 
   <svg class="rp-svg" viewBox="0 0 340 180" role="img" aria-label="Two bars in model units: the response at cue onset, drawn as the learned value V, and the response at reward time, the prediction error delta, for the chosen probe trial" data-bars></svg>
   <svg class="rp-svg rp-svg2" viewBox="0 0 340 172" role="img" aria-label="Learned value V and the prediction error at the reward for the chosen probe, plotted against the number of training trials, with a marker at the chosen trial number" data-curves></svg>
@@ -36,8 +43,16 @@
   <p class="rp-first" data-first>—</p>
   <p class="rp-why" data-why role="status">—</p>
 
+  {borrowed ? (
+    <p class="rp-assume">In this sketch: one learning rule, one cue, a fixed reward of 1 unit, no timing within a trial, model units rather than a brain recording. Nothing is random, so every number follows from the rule and there is nothing to resample. The cue-onset bar is drawn as V, so the response moves to the cue as the cue’s learned value grows. On a no-cue trial the cue’s V is left unchanged.</p>
+  ) : (
   <p class="rp-assume">In this sketch: a Rescorla-Wagner rule (the trial-end temporal-difference error, with V(next) = 0), one cue, a fixed reward of 1 unit, no timing within a trial, model units rather than spikes per second. Nothing is random, so every number follows from the rule and there is nothing to resample. The cue-onset bar is drawn as V, as in the lesson’s temporal-difference reading. On a no-cue trial the cue’s V is left unchanged.</p>
+  )}
+  {borrowed ? (
+    <p class="rp-foot">Rule to keep: δ = r − V and V ← V + α × δ. As V grows the error at the reward shrinks and the response at the cue grows; an omission after long training gives a large negative error and a reward with no cue gives +1.</p>
+  ) : (
   <p class="rp-foot">Rule to keep: δ = r − V and V ← V + α × δ. As V grows the error at the reward shrinks and, in the temporal-difference reading, the cue response grows; an omission after long training gives a large dip and a reward with no cue gives +1. Not every dopamine neuron codes this error, and the model says nothing about pleasure.</p>
+  )}
 </figure>
 
 <script>
@@ -72,6 +87,7 @@
     const rV = o('[data-r-v]'), rD = o('[data-r-d]'), rNext = o('[data-r-next]');
     const first = o('[data-first]'), why = o('[data-why]');
     const probes = Array.from(root.querySelectorAll<HTMLInputElement>('input[name="rp-probe"]'));
+    const bor = root.hasAttribute('data-borrowed');
     const probe = () => (probes.find((p) => p.checked)?.value ?? 'given') as 'given' | 'omit' | 'nocue';
 
     // delta at the reward time for a probe, given the cue's value V
@@ -91,7 +107,7 @@
       }
       txt(bars, 4, 176, 'model units', { 'text-anchor': 'start' });
       const cols = [
-        { cx: 115, l1: 'Response at cue onset', l2: 'drawn as V', l3: p === 'nocue' ? '(no cue on this trial)' : v < 0.0005 ? '(no value yet)' : '(burst moves to the cue)' },
+        { cx: 115, l1: 'Response at cue onset', l2: 'drawn as V', l3: p === 'nocue' ? '(no cue on this trial)' : v < 0.0005 ? '(no value yet)' : bor ? '(response moves to the cue)' : '(burst moves to the cue)' },
         { cx: 245, l1: 'Response at reward time', l2: 'δ = r − V', l3: p === 'omit' ? '(reward omitted: r = 0)' : p === 'nocue' ? '(no cue: V = 0)' : '(reward delivered: r = 1)' },
       ];
       cols.forEach((c) => {
@@ -168,7 +184,18 @@
       first.textContent = `First three training trials at α = ${a.toFixed(2)} (r = 1, V starts at 0): ${rows.join('; ')}. The error left after n trials is ${(1 - a).toFixed(2)}^n.`;
 
       const parts: string[] = [];
-      if (p === 'given') {
+      if (bor) {
+        if (p === 'given') {
+          if (n === 0) parts.push(`In this sketch, with no training V = 0, so the reward is unpredicted and δ = 1 − 0 = +1.00, a large positive error. There is no response at the cue, because the cue has no value yet.`);
+          else parts.push(`In this sketch, after ${n} training trial${n === 1 ? '' : 's'} V = ${v.toFixed(3)}, so the reward is partly predicted and δ = 1 − ${v.toFixed(3)} = ${sgn3(d)}. The bar at the reward has shrunk and the bar at the cue has grown to V: the response moves from the reward to the cue.`);
+        } else if (p === 'omit') {
+          if (n === 0) parts.push(`In this sketch, with no training V = 0, so nothing was predicted and an omitted reward gives δ = 0 − 0 = 0: no negative error, because there was no expectation to violate.`);
+          else if (v < 0.9) parts.push(`In this sketch, the reward is omitted before long training: V = ${v.toFixed(3)}, so δ = 0 − ${v.toFixed(3)} = ${sgn3(d)}, a negative error at the expected time that is smaller than after long training, because less was expected.`);
+          else parts.push(`In this sketch, the reward is omitted after long training: V = ${v.toFixed(3)}, so δ = 0 − ${v.toFixed(3)} = ${sgn3(d)}, a large negative error at the expected time, and the update V + α × δ lowers the cue’s value.`);
+        } else {
+          parts.push(`In this sketch, a reward with no cue is unpredicted whatever the training: V = 0 for this trial, so δ = 1 − 0 = +1.00, a large positive error. The cue-onset bar is empty because no cue was shown.`);
+        }
+      } else if (p === 'given') {
         if (n === 0) parts.push(`In this sketch, with no training V = 0, so the reward is unpredicted and δ = 1 − 0 = +1.00; in Schultz’s monkey recordings an unwarned reward evoked a burst. There is no response at the cue, because the cue has no value yet.`);
         else parts.push(`In this sketch, after ${n} training trial${n === 1 ? '' : 's'} V = ${v.toFixed(3)}, so the reward is partly predicted and δ = 1 − ${v.toFixed(3)} = ${sgn3(d)}. The bar at the reward has shrunk and the bar at the cue has grown to V: in the temporal-difference reading the burst moves from reward to cue, as in the monkeys.`);
       } else if (p === 'omit') {
@@ -180,7 +207,7 @@
       }
       if (a >= 0.8) parts.push(`With α = ${a.toFixed(2)} the value moves most of the way to the reward in a single trial.`);
       else if (a <= 0.1 && n > 0 && v < 0.9) parts.push(`With α = ${a.toFixed(2)} learning is slow: V is only ${v.toFixed(2)} after ${n} trials.`);
-      parts.push(`These are model units, not spikes per second. Not every dopamine neuron codes this error, and the model says nothing about pleasure.`);
+      parts.push(bor ? `These are model units, not a recording from any brain.` : `These are model units, not spikes per second. Not every dopamine neuron codes this error, and the model says nothing about pleasure.`);
       why.textContent = parts.join(' ');
     }
 

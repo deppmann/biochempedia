@@ -80,6 +80,8 @@ const viewLabels = level === 'college' && numbers
   const COLORS = ['#0e7c86', '#e57200', '#6b4fa0'];
   const N = 60, BETA_ON = 0.5, C_MAX = 2.5;
   type Lv = 'grade7' | 'highschool' | 'college';
+  // Below 500 px the plot switches to a narrower viewBox and 12-unit labels, so text renders at 11 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
 
   function el(name: string, attrs: Record<string, string | number>): SVGElement {
     const e = document.createElementNS(NS, name);
@@ -145,10 +147,11 @@ const viewLabels = level === 'college' && numbers
           : 'Rule to keep: a strong correlation coefficient aids prediction, yet it never proves cause. A hidden third variable can drive both measured variables at once.';
 
     // Direction only. These phrases are this sketch's description of the fitted line, not a lesson category.
-    // "Nearly flat" below |r| 0.15 is this sketch's own choice, so a line that barely tilts is not called a trend.
-    const dir = (r: number) => (Math.abs(r) < 0.15 ? 'a nearly flat line' : r > 0 ? 'a rising trend' : 'a falling trend');
+    // "Nearly flat" below |r| 0.30 is this sketch's own choice: with 20 dots per group, chance alone often tilts
+    // a group's line by that much, so such a line is not called a trend. The sketch line says so.
+    const dir = (r: number) => (Math.abs(r) < 0.3 ? 'a nearly flat line' : r > 0 ? 'a rising trend' : 'a falling trend');
     const dirPop = (r: number) => (r > 1e-9 ? 'a rising trend' : r < -1e-9 ? 'a falling trend' : 'no trend');
-    const sign = (r: number) => (r > 0 ? 'positive' : r < 0 ? 'negative' : 'zero');
+    const sign = (r: number) => (Math.abs(r) < 0.1 ? 'about zero' : r > 0 ? 'positive' : 'negative');
     const rtxt = (r: number) => `r = ${f2(r)} (${sign(r)})`;
     const hi = g7 ? 'warmer weather' : 'a higher Z';
 
@@ -186,8 +189,8 @@ const viewLabels = level === 'college' && numbers
       const eAll = cov / Math.sqrt(vx * vy), eW = beta / Math.sqrt(1 + beta * beta);
 
       sketch.textContent = g7
-        ? 'in this sketch: 60 simulated weeks, 20 each of cool, mild and hot; weather raises both ice cream sales and pool visits on average, by the strength set; ice cream sales have no direct effect on pool visits; each measure also gets independent random variation; relative units, not real data.'
-        : `in this sketch: 60 simulated people, 20 at each of three levels of a third variable Z${lv === 'highschool' ? ' (for example, warm weather)' : ''}; a higher Z raises both X and Y on average, by the strength set; ${d ? 'with the direct effect added, Y also rises as X increases, alongside any effect of Z' : 'X has no direct effect on Y'}; X and Y each get independent random variation; relative units, not real data.`;
+        ? 'in this sketch: 60 simulated weeks, 20 each of cool, mild and hot; weather raises both ice cream sales and pool visits on average, by the strength set; ice cream sales have no direct effect on pool visits; each measure also gets independent random variation; each fitted line is described by its direction, and a line that tilts only slightly is called nearly flat, a cutoff chosen for this sketch; relative units, not real data.'
+        : `in this sketch: 60 simulated people, 20 at each of three levels of a third variable Z${lv === 'highschool' ? ' (for example, warm weather)' : ''}; a higher Z raises both X and Y on average, by the strength set; ${d ? 'with the direct effect added, Y also rises as X increases, alongside any effect of Z' : 'X has no direct effect on Y'}; X and Y each get independent random variation;${numbers ? '' : ' each fitted line is described by its direction, and a line that tilts only slightly is called nearly flat, a cutoff chosen for this sketch;'} relative units, not real data.`;
 
       // axes scaled to contain every point and every fitted endpoint
       const fitAll = fit(xs, ys);
@@ -203,15 +206,17 @@ const viewLabels = level === 'college' && numbers
       lines.forEach((l) => { allX.push(l.lo, l.hi); allY.push(l.f.m * l.lo + l.f.b, l.f.m * l.hi + l.f.b); });
       const xmin = Math.min(...allX), xmax = Math.max(...allX), ymin = Math.min(...allY), ymax = Math.max(...allY);
       const padX = (xmax - xmin) * 0.06 + 1e-6, padY = (ymax - ymin) * 0.06 + 1e-6;
-      const X0 = 34, X1 = 328, Y0 = 16, Y1 = 196;
+      const nw = narrowMQ.matches, FS = nw ? 12 : 10;
+      plot.setAttribute('viewBox', nw ? '0 0 300 230' : '0 0 340 230');
+      const X0 = 34, X1 = nw ? 290 : 328, Y0 = 16, Y1 = 196;
       const px = (x: number) => X0 + ((x - (xmin - padX)) / (xmax - xmin + 2 * padX)) * (X1 - X0);
       const py = (y: number) => Y1 - ((y - (ymin - padY)) / (ymax - ymin + 2 * padY)) * (Y1 - Y0);
 
       plot.replaceChildren();
       plot.appendChild(el('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: INK, 'stroke-width': 1 }));
       plot.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: INK, 'stroke-width': 1 }));
-      const xl = el('text', { x: (X0 + X1) / 2, y: Y1 + 20, 'text-anchor': 'middle', 'font-size': 10, fill: INK }); xl.textContent = xlab; plot.appendChild(xl);
-      const yl = el('text', { x: X0 + 4, y: Y0 - 4, 'text-anchor': 'start', 'font-size': 10, fill: INK }); yl.textContent = ylab; plot.appendChild(yl);
+      const xl = el('text', { x: (X0 + X1) / 2, y: Y1 + 20, 'text-anchor': 'middle', 'font-size': FS, fill: INK }); xl.textContent = xlab; plot.appendChild(xl);
+      const yl = el('text', { x: X0 + 4, y: Y0 - 4, 'text-anchor': 'start', 'font-size': FS, fill: INK }); yl.textContent = ylab; plot.appendChild(yl);
 
       const useColour = view !== 'all';
       for (let i = 0; i < N; i++) plot.appendChild(marker(useColour ? gi[i] : 0, px(xs[i]), py(ys[i]), useColour ? COLORS[gi[i]] : GREY));
@@ -237,8 +242,7 @@ const viewLabels = level === 'college' && numbers
       } else {
         readout.innerHTML =
           row(g7 ? 'All weeks together, this draw' : 'All dots, this draw', dir(rAll), `Model prediction: ${dirPop(eAll)}`) +
-          row(g7 ? 'Weeks of similar weather, this draw' : 'Each level of Z, this draw', rIn.map((r, g) => `${lvNames[g]}: ${dir(r)}`).join('<br>'), `Model prediction (each ${g7 ? 'weather group' : 'level'}): ${dirPop(eW)}`) +
-          row('Descriptions', 'direction of each fitted line; a line that barely tilts is called nearly flat', 'a description used by this sketch');
+          row(g7 ? 'Weeks of similar weather, this draw' : 'Each level of Z, this draw', rIn.map((r, g) => `${lvNames[g]}: ${dir(r)}`).join('<br>'), `Model prediction (each ${g7 ? 'weather group' : 'level'}): ${dirPop(eW)}`);
       }
 
       // status: what the settings predict, then what this draw shows
@@ -256,6 +260,7 @@ const viewLabels = level === 'college' && numbers
     }
 
     sIn.addEventListener('input', render);
+    narrowMQ.addEventListener('change', render);
     dIn?.addEventListener('change', render);
     views.forEach((v) => v.addEventListener('change', render));
     q('[data-resample]').addEventListener('click', () => { seed = (seed * 31 + 17) % 100000; render(); });

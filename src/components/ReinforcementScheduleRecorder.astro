@@ -33,7 +33,8 @@ const CFG: Record<string, any> = {
     combined: true,
     yLabel: 'tries so far (simulated, relative units)',
     showSize: false, showNumbers: true, showHold: false, size: 5, vrMin: 2,
-    rates: { crf: 3, vr: 3 },
+    // one try per time unit (relative units) spreads the two fade-start times far enough apart to see; the y-axis tops out at 80 tries
+    rates: { crf: 1, vr: 1 }, yMax: 80,
     compare: { crf: null, vr: 'crf' },
     compareLabel: { crf: '', vr: 'every-try player (dashed)' },
     names: { crf: 'every-try', vr: 'unpredictable' },
@@ -186,7 +187,10 @@ const cfgJson = JSON.stringify({ ...C, level, sizeLabels });
   const NS = 'http://www.w3.org/2000/svg';
   const ACCENT = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#9a9aa5';
   const TT = 40, TE = 70, DT = 0.05, YMAX = 240, PAUSE_SHARE = 0.8, FADE = 6, K = 1.5;
-  const X0 = 40, X1 = 330, Y0 = 36, Y1 = 204;
+  // Below 500 px the plot switches to a narrower, taller viewBox with 12-unit labels (11 px or more on screen).
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+  let X0 = 40, X1 = 330, Y0 = 36, Y1 = 204;
+  function setLayout(nw: boolean) { X0 = nw ? 50 : 40; X1 = nw ? 290 : 330; Y0 = nw ? 50 : 36; Y1 = nw ? 214 : 204; }
   const DEFAULT_RATES: Record<string, number> = { crf: 3, fr: 5, vr: 3.3, fi: 12.5, vi: 2.5 };
 
   function el(name: string, attrs: Record<string, string | number>): SVGElement {
@@ -231,7 +235,7 @@ const cfgJson = JSON.stringify({ ...C, level, sizeLabels });
       else if (kind === 'vr') rate = rates.vr;
       else if (kind === 'fi') rate = rates.fi * Math.pow(Math.min(1, since / size), 4);
       else rate = rates.vi;
-      if (stopped) rate *= Math.max(0, 1 - (t - tc) / FADE);
+      if (stopped && t >= tc) rate *= Math.max(0, 1 - (t - tc) / FADE);
       acc += rate * DT;
       const te = t + DT;
       if (acc >= 1) {
@@ -291,7 +295,8 @@ const cfgJson = JSON.stringify({ ...C, level, sizeLabels });
     let seed = 7, raf = 0;
 
     const px = (t: number) => X0 + (t / TE) * (X1 - X0);
-    const py = (c: number) => Y1 - (Math.min(c, YMAX) / YMAX) * (Y1 - Y0);
+    const yMax: number = cfg.yMax || YMAX;
+    const py = (c: number) => Y1 - (Math.min(c, yMax) / yMax) * (Y1 - Y0);
     // A true step plot: flat between responses, a vertical step at each response.
     const stepPath = (ev: number[][], upTo: number) => {
       let d = 'M' + px(0).toFixed(1) + ' ' + py(0).toFixed(1);
@@ -327,14 +332,22 @@ const cfgJson = JSON.stringify({ ...C, level, sizeLabels });
 
     function draw(main: Run, ghost: Run | null, stop: boolean, kind: string, upTo: number) {
       plot.replaceChildren();
+      const nw = narrowMQ.matches, FS = nw ? 12 : 9;
+      setLayout(nw);
+      // narrow: the legend sits under the time axis, one 15-unit row per entry
+      const nRows = stop ? 2 + (ghost ? 1 : 0) + ((main.tc > TE || (ghost && ghost.tc > TE)) ? 1 : 0) : 0;
+      plot.setAttribute('viewBox', nw ? `0 0 300 ${256 + nRows * 15 + (nRows ? 6 : 0)}` : '0 0 340 240');
       plot.appendChild(el('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: INK, 'stroke-width': 1 }));
       plot.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: INK, 'stroke-width': 1 }));
-      const yl = el('text', { x: X0, y: 12, 'font-size': 9, fill: INK }); yl.textContent = cfg.yLabel; plot.appendChild(yl);
-      const xl = el('text', { x: (X0 + X1) / 2, y: 234, 'text-anchor': 'middle', 'font-size': 9, fill: INK }); xl.textContent = 'time (relative units)'; plot.appendChild(xl);
-      const rl = el('text', { x: X0 - 2, y: Y1 + 16, 'text-anchor': 'end', 'font-size': 9, fill: INK }); rl.textContent = 'rewards'; plot.appendChild(rl);
+      const yl = el('text', { x: nw ? 6 : X0, y: nw ? 14 : 12, 'font-size': FS, fill: INK });
+      const yParts: string[] = nw ? (cfg.yLabel as string).split(' (').map((t, i) => (i ? '(' + t : t)) : [cfg.yLabel];
+      yParts.forEach((t, i) => { const sp = el('tspan', { x: nw ? 6 : X0 }); if (i) sp.setAttribute('dy', '1.2em'); sp.textContent = t; yl.appendChild(sp); });
+      plot.appendChild(yl);
+      const xl = el('text', { x: (X0 + X1) / 2, y: nw ? 250 : 234, 'text-anchor': 'middle', 'font-size': FS, fill: INK }); xl.textContent = 'time (relative units)'; plot.appendChild(xl);
+      const rl = el('text', { x: X0 - 2, y: Y1 + 16, 'text-anchor': 'end', 'font-size': FS, fill: INK }); rl.textContent = 'rewards'; plot.appendChild(rl);
       if (stop) {
         plot.appendChild(el('line', { x1: px(TT), y1: Y0 - 4, x2: px(TT), y2: Y1 + 10, stroke: INK, 'stroke-width': 1, 'stroke-dasharray': '3 3' }));
-        const st = el('text', { x: px(TT), y: 28, 'text-anchor': 'middle', 'font-size': 9, fill: INK }); st.textContent = 'rewards stop'; plot.appendChild(st);
+        const st = el('text', { x: px(TT), y: nw ? 42 : 28, 'text-anchor': 'middle', 'font-size': FS, fill: INK }); st.textContent = 'rewards stop'; plot.appendChild(st);
       }
       if (ghost) plot.appendChild(el('path', { d: stepPath(ghost.ev, upTo), fill: 'none', stroke: FAINT, 'stroke-width': 1.8, 'stroke-dasharray': '4 3' }));
       for (const r of main.rewards) {
@@ -345,12 +358,14 @@ const cfgJson = JSON.stringify({ ...C, level, sizeLabels });
       if (stop) {
         marker(main, ACCENT, upTo);
         if (ghost) marker(ghost, FAINT, upTo);
-        let ly = 50;
-        const row = (txt: string, draw: (y: number) => void) => { draw(ly); const t = el('text', { x: X0 + 28, y: ly + 3, 'font-size': 9, fill: INK }); t.textContent = txt; plot.appendChild(t); ly += 13; };
-        row('this record', (y) => plot.appendChild(el('line', { x1: X0 + 8, y1: y, x2: X0 + 24, y2: y, stroke: ACCENT, 'stroke-width': 2.2 })));
-        if (ghost) row(cfg.compareLabel[kind], (y) => plot.appendChild(el('line', { x1: X0 + 8, y1: y, x2: X0 + 24, y2: y, stroke: FAINT, 'stroke-width': 1.8, 'stroke-dasharray': '4 3' })));
-        row('▲ fading starts; bar = time held', () => {});
-        if (main.tc > TE || (ghost && ghost.tc > TE)) row('► still responding at the edge', () => {});
+        let ly = nw ? 270 : 50;
+        const lx = nw ? 6 : X0;
+        const row = (txt: string, draw: (y: number) => void) => { draw(ly); const t = el('text', { x: lx + 28, y: ly + (nw ? 4 : 3), 'font-size': FS, fill: INK }); t.textContent = txt; plot.appendChild(t); ly += nw ? 15 : 13; };
+        row('this record', (y) => plot.appendChild(el('line', { x1: lx + 8, y1: y, x2: lx + 24, y2: y, stroke: ACCENT, 'stroke-width': 2.2 })));
+        if (ghost) row(cfg.compareLabel[kind], (y) => plot.appendChild(el('line', { x1: lx + 8, y1: y, x2: lx + 24, y2: y, stroke: FAINT, 'stroke-width': 1.8, 'stroke-dasharray': '4 3' })));
+        // the fade-start markers point down, so the key shows a down-pointing triangle drawn the same way
+        row('fading starts; bar = time held', (y) => plot.appendChild(el('polygon', { points: `${lx + 16},${y + 4} ${lx + 12},${y - 4} ${lx + 20},${y - 4}`, fill: INK })));
+        if (main.tc > TE || (ghost && ghost.tc > TE)) row('still responding at the edge', (y) => plot.appendChild(el('polygon', { points: `${lx + 20},${y} ${lx + 12},${y - 5} ${lx + 12},${y + 5}`, fill: INK })));
       }
     }
 
@@ -420,6 +435,7 @@ const cfgJson = JSON.stringify({ ...C, level, sizeLabels });
 
     radios.forEach((r) => r.addEventListener('change', render));
     if (stopIn) stopIn.addEventListener('change', render);
+    narrowMQ.addEventListener('change', render);
     if (sizeIn) sizeIn.addEventListener('input', render);
     resample.addEventListener('click', () => { seed += 1; render(); });
     render();

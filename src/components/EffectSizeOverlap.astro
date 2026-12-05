@@ -66,6 +66,8 @@ const foot = groups
   const TEAL = '#0e7c86', PURPLE = '#6b3fa0', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2';
   const NS_LIST = [10, 20, 25, 50, 63, 100, 250, 500, 1000, 2500];
   const MAXN = 2500, DOTS = 24;
+  // Below 500 px the plot switches to a narrower viewBox and 12-unit labels, so text renders at 11 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
 
   function el(name: string, attrs: Record<string, string | number>): SVGElement {
     const e = document.createElementNS(NS, name);
@@ -148,7 +150,8 @@ const foot = groups
       for (let i = 0; i < m; i++) { zA.push(gauss()); zB.push(gauss()); }
     }
 
-    const X0 = 14, X1 = 346, LO = -4, HI = 4, BASE = 142, H = 96;
+    let X1 = 346, NW = false;
+    const X0 = 14, LO = -4, HI = 4, BASE = 142, H = 96;
     const px = (v: number) => X0 + ((v - LO) / (HI - LO)) * (X1 - X0);
     const pdf = (x: number, mu: number) => Math.exp(-0.5 * (x - mu) * (x - mu)) / Math.sqrt(2 * Math.PI);
     const py = (f: number) => BASE - (f / 0.3989) * H;
@@ -194,6 +197,16 @@ const foot = groups
 
       // ---- drawing
       plot.replaceChildren();
+      NW = narrowMQ.matches;
+      X1 = NW ? 286 : 346;
+      const FS = NW ? 12 : 9, CX = (X0 + X1) / 2;
+      plot.setAttribute('viewBox', NW ? '0 0 300 296' : '0 0 360 250');
+      // a newline in the label starts a second line under the first
+      const label = (x: number, y: number, s: string, a: Record<string, string | number>) => {
+        const t = el('text', { x, y, ...a });
+        s.split('\n').forEach((p, i) => { const sp = el('tspan', { x }); if (i) sp.setAttribute('dy', '1.2em'); sp.textContent = p; t.appendChild(sp); });
+        plot.appendChild(t);
+      };
       plot.appendChild(el('line', { x1: X0, y1: BASE, x2: X1, y2: BASE, stroke: INK, 'stroke-width': 1 }));
       let ov = `M${px(LO)} ${BASE}`;
       let pa = '', pb = '';
@@ -210,13 +223,13 @@ const foot = groups
       plot.appendChild(el('path', { d: pa, fill: 'none', stroke: TEAL, 'stroke-width': 2.4 }));
       for (const [mu, nm, anchor, dx, c] of [[muA, 'A', 'start', 4, TEAL], [muB, 'B', 'end', -4, PURPLE]] as [number, string, string, number, string][]) {
         plot.appendChild(el('line', { x1: px(mu), y1: 24, x2: px(mu), y2: BASE, stroke: c, 'stroke-width': 1, 'stroke-dasharray': '2 3' }));
-        const t = el('text', { x: px(mu) + dx, y: 21, 'text-anchor': anchor, 'font-size': 10, 'font-weight': 700, fill: c });
+        const t = el('text', { x: px(mu) + dx, y: 21, 'text-anchor': anchor, 'font-size': NW ? 12 : 10, 'font-weight': 700, fill: c });
         t.textContent = nm + ' curve mean'; plot.appendChild(t);
       }
-      const ax = el('text', { x: (X0 + X1) / 2, y: BASE + 14, 'text-anchor': 'middle', 'font-size': 9, fill: INK });
+      const ax = el('text', { x: CX, y: BASE + 14, 'text-anchor': 'middle', 'font-size': FS, fill: INK });
       ax.textContent = 'score (relative units, curve SD = 1)'; plot.appendChild(ax);
       // dots: DOTS of the simulated people, in two rows
-      const rows: [number[], number, string, string][] = [[sA.slice(0, m), 176, TEAL, 'A'], [sB.slice(0, m), 204, PURPLE, 'B']];
+      const rows: [number[], number, string, string][] = [[sA.slice(0, m), NW ? 182 : 176, TEAL, 'A'], [sB.slice(0, m), NW ? 214 : 204, PURPLE, 'B']];
       for (const [vals, y, c, nm] of rows) {
         plot.appendChild(el('line', { x1: X0, y1: y + 12, x2: X1, y2: y + 12, stroke: FAINT, 'stroke-width': 0.6 }));
         vals.forEach((v, i) => {
@@ -231,13 +244,11 @@ const foot = groups
           if (nm === 'A') plot.appendChild(el('circle', { cx: x, cy: jy, r: 3.2, fill: c, 'fill-opacity': 0.8 }));
           else plot.appendChild(el('circle', { cx: x, cy: jy, r: 3, fill: '#fff', stroke: c, 'stroke-width': 1.4 }));
         });
-        const t = el('text', { x: X0, y: y - 10, 'font-size': 9, 'font-weight': 700, fill: c });
+        const t = el('text', { x: X0, y: y - 10, 'font-size': FS, 'font-weight': 700, fill: c });
         t.textContent = 'Group ' + nm; plot.appendChild(t);
       }
-      const dl = el('text', { x: (X0 + X1) / 2, y: 230, 'text-anchor': 'middle', 'font-size': 9, fill: INK });
-      dl.textContent = `simulated people: ${m} of the ${fmtN(n)} per group are drawn as dots`; plot.appendChild(dl);
-      const dl2 = el('text', { x: (X0 + X1) / 2, y: 242, 'text-anchor': 'middle', 'font-size': 9, fill: INK });
-      dl2.textContent = 'edge triangles mark scores beyond the displayed range'; plot.appendChild(dl2);
+      label(CX, NW ? 244 : 230, `simulated people: ${m} of the ${fmtN(n)} per group${NW ? '\n' : ' '}are drawn as dots`, { 'text-anchor': 'middle', 'font-size': FS, fill: INK });
+      label(CX, NW ? 274 : 242, `edge triangles mark scores${NW ? '\n' : ' '}beyond the displayed range`, { 'text-anchor': 'middle', 'font-size': FS, fill: INK });
 
       // ---- numbers
       const ovl = 2 * Phi(-d / 2);
@@ -282,8 +293,8 @@ const foot = groups
 
       const ovTxt = college ? ` The curves overlap by ${pct(ovl)}, and a random member of A scores above a random member of B ${pct(beats)} of the time.` : (d <= 0.2 + 1e-9 ? ' The curves almost sit on top of each other.' : ' The curves share a wide central region.');
       const pTxt = `If the sample had the selected d of ${d.toFixed(2)} with ${fmtN(n)} people per group, its p would be ${pv}${pExp < 0.001 ? '' : sig ? ', below 0.05' : ', above 0.05'}`;
-      if (sig) status = `${pTxt}, so it would be statistically significant. The curve means are ${d.toFixed(2)} SD apart.${ovTxt} Significant does not mean large. ${college ? 'Never translate an average difference into an all-or-nothing group trait.' : 'A higher group average never means every person in that group outscores every person in the other.'}`;
-      else status = `${pTxt}, so it would not be statistically significant, even though the curve means are ${d.toFixed(2)} SD apart.${ovTxt} A p above 0.05 in a small sample does not show the true effect is zero, and for a fixed nonzero effect larger samples tend to give smaller p without changing d.`;
+      if (sig) status = `${pTxt}, so it would be statistically significant. The curve means are ${d.toFixed(2)} SD apart.${ovTxt}${d < 0.8 - 1e-9 ? ' Significant does not mean large.' : ''} ${college ? 'Never translate an average difference into an all-or-nothing group trait.' : 'A higher group average never means every person in that group outscores every person in the other.'}`;
+      else status = `${pTxt}, so it would not be statistically significant, even though the curve means are ${d.toFixed(2)} SD apart.${ovTxt} A p above 0.05${n <= 20 ? ' in a small sample' : ''} does not show the true effect is zero, and for a fixed nonzero effect larger samples tend to give smaller p without changing d.`;
       why.textContent = status;
     }
 
@@ -298,6 +309,7 @@ const foot = groups
     }
 
     dIn.addEventListener('input', render);
+    narrowMQ.addEventListener('change', render);
     nIn?.addEventListener('input', render);
     btn.addEventListener('click', () => { draw(); render(); });
     draw();

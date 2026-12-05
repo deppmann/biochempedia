@@ -64,6 +64,8 @@ const title = isG7
   const SIZES = [6, 10, 20, 40, 60];
   const MEAN = 50, SD = 15, CHOICE_NOISE = 10, CLEAR = 10, RUNS = 200;
   const SVGNS = 'http://www.w3.org/2000/svg';
+  // Below 500 px the plots switch to a narrower viewBox so 12-unit labels render at 11 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
 
   function normal(): number {
     let u = 0, v = 0;
@@ -92,7 +94,12 @@ const title = isG7
   function el(tag: string, attrs: Record<string, string | number>, text?: string): SVGElement {
     const e = document.createElementNS(SVGNS, tag);
     for (const k in attrs) e.setAttribute(k, String(attrs[k]));
-    if (text !== undefined) e.textContent = text;
+    if (text !== undefined) {
+      // a newline in the label starts a second line under the first
+      const parts = text.split('\n');
+      if (parts.length === 1) e.textContent = text;
+      else parts.forEach((t, i) => { const s = document.createElementNS(SVGNS, 'tspan'); s.setAttribute('x', String(attrs.x)); if (i) s.setAttribute('dy', '1.15em'); s.textContent = t; e.appendChild(s); });
+    }
     return e as SVGElement;
   }
 
@@ -124,20 +131,21 @@ const title = isG7
 
     function drawGroups(d: Draw, n: number) {
       svg.replaceChildren();
+      const nw = narrowMQ.matches, W = nw ? 300 : 420, pw = (W - 24) / 2;
       const panels = [
-        { x: 8, w: 198, g: d.A, name: g7 ? 'Group A (tested)' : 'Group A (experimental)' },
-        { x: 214, w: 198, g: d.B, name: 'Group B (control)' },
+        { x: 8, w: pw, g: d.A, name: g7 ? (nw ? 'Group A\n(tested)' : 'Group A (tested)') : (nw ? 'Group A\n(experimental)' : 'Group A (experimental)') },
+        { x: 16 + pw, w: pw, g: d.B, name: nw ? 'Group B\n(control)' : 'Group B (control)' },
       ];
       const cols = n <= 6 ? 3 : n <= 10 ? 5 : n <= 20 ? 5 : 10;
       const rows = Math.ceil(n / cols);
-      const top = 34, areaH = 190;
+      const top = nw ? 48 : 34, areaH = 190;
       const cell = Math.min(panels[0].w / cols, areaH / rows, 32);
       const r = Math.max(4.5, cell * 0.36);
       const H = Math.ceil(top + rows * cell + 16);
-      svg.setAttribute('viewBox', `0 0 420 ${H}`);
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
       for (const p of panels) {
         svg.appendChild(el('rect', { x: p.x, y: 4, width: p.w, height: H - 8, rx: 6, fill: '#f7f8fa', stroke: '#d5d9e0' }));
-        svg.appendChild(el('text', { x: p.x + p.w / 2, y: 22, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#243247' }, p.name));
+        svg.appendChild(el('text', { x: p.x + p.w / 2, y: nw ? 20 : 22, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#243247' }, p.name));
         const x0 = p.x + (p.w - cols * cell) / 2 + cell / 2;
         p.g.forEach((person, i) => {
           const c = i % cols, rr = Math.floor(i / cols);
@@ -153,7 +161,8 @@ const title = isG7
     // vals: the plotted quantity for each of the 200 draws; thisV and meanV: the two markers
     function drawHist(vals: number[], thisV: number, meanV: number, n: number) {
       hist.replaceChildren();
-      const L = 28, R = 408, T = 22, B = 130;
+      const nw = narrowMQ.matches, W = nw ? 300 : 420, C = W / 2, FS = 12;
+      const L = nw ? 20 : 28, R = W - 12, T = 22, B = 130;
       let lo: number, hi: number;
       const bars: { a: number; b: number; c: number; clear: boolean }[] = [];
       if (g7) {
@@ -176,42 +185,48 @@ const title = isG7
       const maxC = Math.max(...bars.map(x => x.c), 1);
       const X = (v: number) => L + ((v - lo) / (hi - lo)) * (R - L);
       const Y = (c: number) => B - (c / maxC) * (B - T);
-      hist.appendChild(el('rect', { x: 0, y: 0, width: 420, height: 230, fill: '#fff' }));
+      // narrow layout: two-line labels push the legend down
+      const extra = nw ? (g7 ? 12 : 26) : 0, HH = 230 + extra;
+      hist.setAttribute('viewBox', `0 0 ${W} ${HH}`);
+      hist.appendChild(el('rect', { x: 0, y: 0, width: W, height: HH, fill: '#fff' }));
       for (const bar of bars) {
         if (bar.c > 0) hist.appendChild(el('rect', { x: X(bar.a) + 0.5, y: Y(bar.c), width: Math.max(1, X(bar.b) - X(bar.a) - 1), height: B - Y(bar.c), fill: bar.clear ? '#c2562a' : '#8fa6c4' }));
       }
       hist.appendChild(el('line', { x1: L, y1: B, x2: R, y2: B, stroke: '#243247', 'stroke-width': 1 }));
       hist.appendChild(el('line', { x1: X(0), y1: T, x2: X(0), y2: B, stroke: '#9aa3b2', 'stroke-width': 1, 'stroke-dasharray': '2 3' }));
       if (g7) {
-        hist.appendChild(el('text', { x: L, y: B + 16, 'font-size': 11, fill: '#243247' }, 'B has more wide awake'));
-        hist.appendChild(el('text', { x: X(0), y: B + 16, 'font-size': 11, 'text-anchor': 'middle', fill: '#243247' }, 'equal'));
-        hist.appendChild(el('text', { x: R, y: B + 16, 'font-size': 11, 'text-anchor': 'end', fill: '#243247' }, 'A has more wide awake'));
-        hist.appendChild(el('text', { x: 210, y: B + 34, 'font-size': 11, 'text-anchor': 'middle', fill: '#243247' }, 'Wide-awake students in A minus in B'));
+        hist.appendChild(el('text', { x: L, y: B + 16, 'font-size': FS, fill: '#243247' }, nw ? 'B has more\nwide awake' : 'B has more wide awake'));
+        hist.appendChild(el('text', { x: X(0), y: B + 16, 'font-size': FS, 'text-anchor': 'middle', fill: '#243247' }, 'equal'));
+        hist.appendChild(el('text', { x: R, y: B + 16, 'font-size': FS, 'text-anchor': 'end', fill: '#243247' }, nw ? 'A has more\nwide awake' : 'A has more wide awake'));
+        hist.appendChild(el('text', { x: C, y: B + (nw ? 46 : 34), 'font-size': FS, 'text-anchor': 'middle', fill: '#243247' }, 'Wide-awake students in A minus in B'));
       } else {
         for (let t = Math.ceil(lo / 10) * 10; t <= hi; t += 10) {
           hist.appendChild(el('line', { x1: X(t), y1: B, x2: X(t), y2: B + 4, stroke: '#243247' }));
-          hist.appendChild(el('text', { x: X(t), y: B + 16, 'font-size': 11, 'text-anchor': 'middle', fill: '#243247' }, (t > 0 ? '+' : '') + t));
+          hist.appendChild(el('text', { x: X(t), y: B + 16, 'font-size': FS, 'text-anchor': 'middle', fill: '#243247' }, (t > 0 ? '+' : '') + t));
         }
-        hist.appendChild(el('text', { x: 210, y: B + 34, 'font-size': 11, 'text-anchor': 'middle', fill: '#243247' }, 'Gap in mean alertness, A minus B (relative units)'));
+        hist.appendChild(el('text', { x: C, y: B + 34, 'font-size': FS, 'text-anchor': 'middle', fill: '#243247' }, nw ? 'Gap in mean alertness, A minus B\n(relative units)' : 'Gap in mean alertness, A minus B (relative units)'));
       }
-      hist.appendChild(el('text', { x: 210, y: B + 48, 'font-size': 11, 'text-anchor': 'middle', fill: '#243247' }, '200 simulated draws'));
+      hist.appendChild(el('text', { x: C, y: B + 48 + (nw ? (g7 ? 14 : 16) : 0), 'font-size': FS, 'text-anchor': 'middle', fill: '#243247' }, '200 simulated draws'));
       hist.appendChild(el('line', { x1: X(meanV), y1: T - 4, x2: X(meanV), y2: B, stroke: '#2f7d4f', 'stroke-width': 2, 'stroke-dasharray': '5 3' }));
       hist.appendChild(el('line', { x1: X(thisV), y1: T - 4, x2: X(thisV), y2: B, stroke: '#243247', 'stroke-width': 2 }));
       const tx = X(thisV);
-      hist.appendChild(el('text', { x: tx, y: 12, 'font-size': 11, 'font-weight': 700, fill: '#243247', 'text-anchor': tx < 60 ? 'start' : tx > 360 ? 'end' : 'middle' }, 'this draw'));
+      hist.appendChild(el('text', { x: tx, y: 12, 'font-size': FS, 'font-weight': 700, fill: '#243247', 'text-anchor': tx < 60 ? 'start' : tx > W - 60 ? 'end' : 'middle' }, 'this draw'));
       // legend
-      let ly = 198;
+      let ly = 198 + (nw ? (g7 ? 14 : 16) : 0);
+      const lx = nw ? 20 : 28;
       if (!g7) {
-        hist.appendChild(el('rect', { x: 28, y: ly - 9, width: 10, height: 10, fill: '#c2562a' }));
-        hist.appendChild(el('text', { x: 42, y: ly, 'font-size': 11, fill: '#243247' }, 'More than 10 relative units from zero'));
+        hist.appendChild(el('rect', { x: lx, y: ly - 9, width: 10, height: 10, fill: '#c2562a' }));
+        hist.appendChild(el('text', { x: lx + 14, y: ly, 'font-size': FS, fill: '#243247' }, 'More than 10 relative units from zero'));
         ly += 16;
       }
-      hist.appendChild(el('line', { x1: 28, y1: ly - 4, x2: 50, y2: ly - 4, stroke: '#2f7d4f', 'stroke-width': 2, 'stroke-dasharray': '5 3' }));
-      hist.appendChild(el('text', { x: 55, y: ly, 'font-size': 11, fill: '#243247' }, 'average of these 200 draws'));
-      hist.appendChild(el('line', { x1: 250, y1: ly - 4, x2: 272, y2: ly - 4, stroke: '#243247', 'stroke-width': 2 }));
-      hist.appendChild(el('text', { x: 277, y: ly, 'font-size': 11, fill: '#243247' }, 'this draw'));
+      hist.appendChild(el('line', { x1: lx, y1: ly - 4, x2: lx + 22, y2: ly - 4, stroke: '#2f7d4f', 'stroke-width': 2, 'stroke-dasharray': '5 3' }));
+      hist.appendChild(el('text', { x: lx + 27, y: ly, 'font-size': FS, fill: '#243247' }, 'average of these 200 draws'));
+      const tlx = nw ? lx : 250, tly = nw ? ly + 16 : ly;
+      hist.appendChild(el('line', { x1: tlx, y1: tly - 4, x2: tlx + 22, y2: tly - 4, stroke: '#243247', 'stroke-width': 2 }));
+      hist.appendChild(el('text', { x: tlx + 27, y: tly, 'font-size': FS, fill: '#243247' }, 'this draw'));
     }
 
+    let lastDraw = () => {};
     function row(dt: string, dd: string): string { return `<div><dt>${dt}</dt><dd>${dd}</dd></div>`; }
 
     function run() {
@@ -220,6 +235,7 @@ const title = isG7
       if (sizeIn) sizeIn.setAttribute('aria-valuetext', `${n} people per group`);
       for (const b of modeBtns) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
       const d = draw(n, mode);
+      lastDraw = () => { drawGroups(d, n); if (g7) { const diffs = runs.map(r => r.wA - r.wB); drawHist(diffs, d.wA - d.wB, avg(diffs), n); } else drawHist(runs.map(r => r.gap), d.gap, avg(runs.map(r => r.gap)), n); };
       const runs: Draw[] = [];
       for (let i = 0; i < RUNS; i++) runs.push(draw(n, mode));
       const gaps = runs.map(r => r.gap);
@@ -274,6 +290,7 @@ const title = isG7
       }
     }
 
+    narrowMQ.addEventListener('change', () => lastDraw());
     modeBtns.forEach(b => b.addEventListener('click', () => { mode = b.dataset.mode as Mode; run(); }));
     sizeIn?.addEventListener('input', () => { sizeIdx = Number(sizeIn.value); run(); });
     root.querySelector('[data-resample]')?.addEventListener('click', run);

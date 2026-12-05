@@ -10,16 +10,23 @@
  * set by hand: it follows from VA and the number of loci. Observed values come from a random
  * sample of 500 people; the expected value is shown beside each. Labelled bars and lines only.
  * Self-contained vanilla-TS Astro island. Original.
+ *
+ * borrowed: set when the sim sits in a psychology lesson that is not its home. It drops the
+ * reference to the home lesson's worked problem and the untaught VD / VI terms, says "genes"
+ * for loci and "gene copies" for alleles, and defines VA, VE and VP in the footnote as sketch
+ * wording. The model and controls are unchanged.
  */
+interface Props { borrowed?: boolean }
+const { borrowed = false } = Astro.props;
 ---
 
-<figure class="vpe card" data-vpe>
-  <figcaption class="vpe-head">Variance partition: genes, environment and heritability<span class="vpe-chip">⚙ original · interactive</span></figcaption>
+<figure class="vpe card" data-vpe data-borrowed={borrowed ? '' : undefined}>
+  <figcaption class="vpe-head">{borrowed ? 'Genes, environment and heritability' : 'Variance partition: genes, environment and heritability'}<span class="vpe-chip">⚙ original · interactive</span></figcaption>
 
   <svg class="vpe-svg" viewBox="0 0 360 232" role="img" aria-label="Histogram of a trait in 500 simulated people in two environments, with the expected curves drawn dashed" data-plot></svg>
 
   <div class="vpe-controls">
-    <label class="vpe-slabel"><span>Number of loci <em data-out="n">3</em></span>
+    <label class="vpe-slabel"><span>{borrowed ? 'Number of genes' : 'Number of loci'} <em data-out="n">3</em></span>
       <input type="range" data-in="n" min="1" max="100" step="1" value="3" />
     </label>
     <label class="vpe-slabel"><span>Genetic variance V<sub>A</sub> <em data-out="va">40</em> cm²</span>
@@ -48,7 +55,11 @@
 
   <p class="vpe-why" data-why role="status"></p>
 
+  {borrowed ? (
+    <p class="vpe-foot">Heritability is a ratio of variances in one population in one environment: change V<sub>E</sub> and h² changes although no DNA did. In this sketch V<sub>A</sub> is the variance from genetic differences, V<sub>E</sub> the variance from environmental differences, V<sub>P</sub> = V<sub>A</sub> + V<sub>E</sub> and h² = V<sub>A</sub>/V<sub>P</sub>. Every gene has the same small effect, the effects simply add, each gene copy raises the trait with probability 1/2 and the environmental effect is bell-shaped; real effects are unequal. This is a sketch of the logic, not a model of a real trait.</p>
+  ) : (
   <p class="vpe-foot">Heritability is a ratio of variances in one population in one environment: change V<sub>E</sub> and h² changes although no DNA did. Here every effect is additive (V<sub>D</sub> = V<sub>I</sub> = 0), so h² = V<sub>A</sub>/V<sub>P</sub>. Unlike the lesson’s worked problem, V<sub>D</sub> = 0 here, so the numbers differ. In this sketch every locus has the same effect, each allele is a plus allele with probability 1/2, loci are unlinked and the environmental effect is bell-shaped; real effects are unequal. This is a sketch of the logic, not a model of a real trait.</p>
+  )}
 </figure>
 
 <script>
@@ -95,6 +106,7 @@
     const rows = root.querySelector<HTMLElement>('[data-rows]')!;
     const why = root.querySelector<HTMLElement>('[data-why]')!;
     const drawLbl = root.querySelector<HTMLElement>('[data-draw]')!;
+    const bor = root.hasAttribute('data-borrowed');
     let draw = 1;
     let bits = new Uint8Array(N * 2 * MAXL);
     let zA = new Float64Array(N), zB = new Float64Array(N);
@@ -200,7 +212,9 @@
       plot.appendChild(el('line', { x1: 270, y1: ly - 3, x2: 286, y2: ly - 3, stroke: '#a24f00', 'stroke-width': 1.3, 'stroke-dasharray': '4 3' }));
       plot.appendChild(el('text', { x: 290, y: ly, 'font-size': 9, fill: INK }, 'B expected'));
 
-      root.querySelector<HTMLElement>('[data-eff]')!.textContent = `each plus allele adds ${f(a, 2)} cm (set by VA and the number of loci, in this sketch)`;
+      root.querySelector<HTMLElement>('[data-eff]')!.textContent = bor
+        ? `each gene copy that raises the trait adds ${f(a, 2)} cm (set by VA and the number of genes, in this sketch)`
+        : `each plus allele adds ${f(a, 2)} cm (set by VA and the number of loci, in this sketch)`;
       // table
       rows.replaceChildren();
       stats.forEach((s) => {
@@ -219,8 +233,8 @@
       // status sentence
       const [A, B] = stats;
       let s = '';
-      const loci = n === 1 ? '1 locus' : `${n} loci`;
-      if (n <= 5) s += `With ${loci} there are only ${2 * n + 1} genotype classes; with little environmental variance the trait comes in steps, and more loci or more environmental variance blur them toward a curve. `;
+      const loci = bor ? (n === 1 ? '1 gene' : `${n} genes`) : n === 1 ? '1 locus' : `${n} loci`;
+      if (n <= 5) s += `With ${loci} there are only ${2 * n + 1} genotype classes; with little environmental variance the trait comes in steps, and more ${bor ? 'genes' : 'loci'} or more environmental variance blur them toward a curve. `;
       else s += `With ${loci} there are ${2 * n + 1} genotype classes; ` + (vea === 0 && veb === 0 ? 'with no environmental variance the classes stay separate. ' : 'environmental variance blurs them toward a smooth curve. ');
       if (vea === 0) s += 'With no environmental variance in A, all the variation is genetic and h² = 1. ';
       if (veb === vea) s += vea === 0 ? 'Both environments have no environmental variance, so the two are identical. ' : `Both environments have V<sub>E</sub> = ${vea}, so the expected h² is the same, ${f(A.he, 2)}; the observed values differ only by chance, since the environmental scatter is redrawn. `;
