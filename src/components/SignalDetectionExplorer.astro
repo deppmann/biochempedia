@@ -1,0 +1,301 @@
+---
+/**
+ * SignalDetectionExplorer — equal-variance Signal Detection Theory as a sketch. Two
+ * overlapping Gaussian curves (noise alone, signal plus noise) on an internal-evidence
+ * axis, a criterion line, and the hit and false-alarm rates they imply; an ROC panel
+ * where moving the criterion slides a point along one curve and raising d′ lifts the
+ * curve; and a screening panel where target prevalence changes the mix of simulated
+ * trials (with Resample, expected beside observed). One lesson serves it:
+ * psychophysics-and-signal-detection (college). Self-contained vanilla-TS island.
+ */
+interface Props { level?: 'college'; }
+const { level = 'college' } = Astro.props;
+---
+
+<figure class="sdx card" data-sdx data-level={level}>
+  <figcaption class="sdx-head">Signal detection — sensitivity versus criterion<span class="sdx-chip">⚙ original · interactive</span></figcaption>
+
+  <div class="sdx-controls">
+    <label class="sdx-slabel"><span>Sensitivity d′ <em data-out="dp">2.00</em> <small>(peak separation, SD units)</small></span>
+      <input type="range" data-in="dp" min="0" max="3" step="0.25" value="2" />
+    </label>
+    <label class="sdx-slabel"><span>Criterion c <em data-out="c">0.00</em> <small>(left = liberal, right = conservative)</small></span>
+      <input type="range" data-in="c" min="-2" max="2" step="0.25" value="0" />
+    </label>
+  </div>
+
+  <div class="sdx-panels">
+    <div class="sdx-panel">
+      <svg class="sdx-svg" viewBox="0 0 340 214" role="img" aria-label="Two overlapping bell curves, noise alone and signal plus noise, on an internal-evidence axis with a vertical criterion line" data-dist></svg>
+      <p class="sdx-key"><span data-bracket-note>The orange bracket marks d′.</span> <span class="sdx-sw sdx-sw-n"></span>noise only <span class="sdx-sw sdx-sw-s"></span>signal plus noise <span class="sdx-sw sdx-sw-h"></span>hits (signal curve right of the line) <span class="sdx-sw sdx-sw-f"></span>false alarms (noise curve right of the line)</p>
+    </div>
+    <div class="sdx-panel">
+      <svg class="sdx-svg sdx-roc" viewBox="0 0 260 230" role="img" aria-label="ROC plot of hit rate against false-alarm rate with a dashed chance diagonal, faint reference curves and the current curve with a moving point" data-roc></svg>
+      <p class="sdx-key">ROC: faint curves are d′ = 1, 2 and 3; the dashed diagonal is guessing (d′ = 0); <span data-roc-note>the bold curve and dot are the current setting.</span></p>
+    </div>
+  </div>
+
+  <dl class="sdx-readout">
+    <div><dt>Model hit rate H</dt><dd data-r="h">—</dd></div>
+    <div><dt>Model false-alarm rate FA</dt><dd data-r="fa">—</dd></div>
+    <div class="sdx-wide"><dt>z-scores from the unrounded model rates</dt><dd data-r="calc" class="sdx-calc">—</dd></div>
+  </dl>
+
+  <h4 class="sdx-sub">Screening when targets are rare</h4>
+  <div class="sdx-controls sdx-controls-one">
+    <label class="sdx-slabel"><span>Target prevalence <em data-out="prev">1%</em> <small>(chance that each simulated trial has a real target)</small></span>
+      <input type="range" data-in="prev" min="1" max="50" step="1" value="1" />
+    </label>
+    <button type="button" class="sdx-btn" data-resample>Resample</button>
+  </div>
+
+  <div class="sdx-panels sdx-panels-b">
+    <div class="sdx-panel">
+      <svg class="sdx-svg" viewBox="0 0 290 232" role="img" aria-label="A grid of 500 simulated trials drawn as small shapes: squares are trials with a target, circles are trials without; filled means the observer said yes" data-dots></svg>
+      <p class="sdx-key">500 simulated trials: ■ hit, □ miss, ● false alarm, ○ correct rejection. Squares had a target; filled means “yes”.</p>
+    </div>
+    <div class="sdx-panel">
+      <table class="sdx-table">
+        <caption>Simulated counts: observed (expected)</caption>
+        <thead><tr><th scope="col"></th><th scope="col">Says “yes”</th><th scope="col">Says “no”</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Target present</th><td data-t="hit">—</td><td data-t="miss">—</td></tr>
+          <tr><th scope="row">Noise only</th><td data-t="fa">—</td><td data-t="cr">—</td></tr>
+        </tbody>
+      </table>
+      <p class="sdx-obs" data-obs></p>
+    </div>
+  </div>
+
+  <p class="sdx-why" data-why role="status" aria-live="polite">—</p>
+
+  <p class="sdx-assume"><strong>in this sketch:</strong> equal-spread Gaussian curves for noise and signal plus noise; one fixed criterion; each of the 500 trials is <em>simulated</em>, with a chance of holding a target set by prevalence and a chance of “yes” set by the rates shown; no payoffs, learning or fatigue. Axis units are standard deviations, not measured data.</p>
+  <p class="sdx-foot">Read hit and false-alarm rates together, because moving the criterion changes both along one ROC curve at fixed d′, so a lower hit rate alone cannot establish poorer sensitivity.</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const TEAL = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2', GREY = '#8a8a96';
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function txt(attrs: Record<string, string | number>, s: string): SVGElement {
+    const t = el('text', attrs); t.textContent = s; return t;
+  }
+  // standard normal cdf (Abramowitz–Stegun 7.1.26) and pdf
+  function Phi(x: number): number {
+    const s = x < 0 ? -1 : 1, a = Math.abs(x) / Math.SQRT2;
+    const t = 1 / (1 + 0.3275911 * a);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a);
+    return 0.5 * (1 + s * y);
+  }
+  const pdf = (x: number) => Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+  const pct = (p: number) => (100 * p).toFixed(1) + '%';
+  // model rates: two decimals near 0 and 100 so a finite z is never printed beside 0.0% or 100.0%
+  const pctm = (p: number) => (p < 0.001 || p > 0.999 ? (100 * p).toFixed(2) : (100 * p).toFixed(1)) + '%';
+  const sgn = (v: number, d = 2) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(d);
+  function mulberry(a: number) {
+    return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  const N = 500, COLS = 25;
+
+  document.querySelectorAll<HTMLElement>('[data-sdx]').forEach((root) => {
+    const q = <T extends Element>(s: string) => root.querySelector<T>(s)!;
+    const dpIn = q<HTMLInputElement>('[data-in="dp"]'), cIn = q<HTMLInputElement>('[data-in="c"]'), prIn = q<HTMLInputElement>('[data-in="prev"]');
+    const dpOut = q('[data-out="dp"]'), cOut = q('[data-out="c"]'), prOut = q('[data-out="prev"]');
+    const dist = q<SVGSVGElement>('[data-dist]'), roc = q<SVGSVGElement>('[data-roc]'), dots = q<SVGSVGElement>('[data-dots]');
+    const rH = q('[data-r="h"]'), rFA = q('[data-r="fa"]'), rCalc = q('[data-r="calc"]');
+    const why = q('[data-why]'), obs = q('[data-obs]');
+    let last: 'dp' | 'c' | 'prev' | 'init' = 'init';
+    let seed = 7, prevDp = 2;
+    let u1: number[] = [], u2: number[] = [];
+    function draw() { const r = mulberry(seed); u1 = []; u2 = []; for (let i = 0; i < N; i++) { u1.push(r()); u2.push(r()); } }
+    draw();
+
+    // ---- distribution panel
+    const DX0 = 14, DX1 = 326, DY1 = 150, EMIN = -3, EMAX = 6, HS = 300;
+    const dx = (e: number) => DX0 + ((e - EMIN) / (EMAX - EMIN)) * (DX1 - DX0);
+    const dy = (p: number) => DY1 - p * HS;
+    function area(mu: number, k: number, fill: string) {
+      let d = 'M' + dx(k).toFixed(1) + ' ' + DY1;
+      const start = Math.max(k, EMIN);
+      for (let e = start; e <= EMAX + 1e-9; e += 0.1) d += 'L' + dx(e).toFixed(1) + ' ' + dy(pdf(e - mu)).toFixed(1);
+      d += 'L' + dx(EMAX).toFixed(1) + ' ' + DY1 + 'Z';
+      return el('path', { d, fill, opacity: 0.35, stroke: 'none' });
+    }
+    function line(mu: number, color: string, w: number) {
+      let d = '';
+      for (let e = EMIN; e <= EMAX + 1e-9; e += 0.1) d += (e === EMIN ? 'M' : 'L') + dx(e).toFixed(1) + ' ' + dy(pdf(e - mu)).toFixed(1);
+      return el('path', { d, fill: 'none', stroke: color, 'stroke-width': w });
+    }
+    function drawDist(dp: number, k: number) {
+      dist.replaceChildren();
+      dist.appendChild(el('line', { x1: DX0, y1: DY1, x2: DX1, y2: DY1, stroke: INK, 'stroke-width': 1 }));
+      for (let e = -3; e <= 6; e += 1.5 * 2 / 2) {
+        dist.appendChild(el('line', { x1: dx(e), y1: DY1, x2: dx(e), y2: DY1 + 3, stroke: INK, 'stroke-width': 1 }));
+        dist.appendChild(txt({ x: dx(e), y: DY1 + 16, 'text-anchor': 'middle', 'font-size': 12, fill: INK }, String(e)));
+      }
+      dist.appendChild(txt({ x: (DX0 + DX1) / 2, y: DY1 + 33, 'text-anchor': 'middle', 'font-size': 12, fill: INK }, 'internal evidence (SD units of noise curve)'));
+      dist.appendChild(txt({ x: (DX0 + DX1) / 2, y: DY1 + 51, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: INK }, 'Say “yes” to the right of the dashed line'));
+      dist.appendChild(area(0, k, ORANGE));
+      dist.appendChild(area(dp, k, TEAL));
+      dist.appendChild(line(0, GREY, 2));
+      dist.appendChild(line(dp, TEAL, 2.4));
+      // criterion line
+      dist.appendChild(el('line', { x1: dx(k), y1: 22, x2: dx(k), y2: DY1, stroke: INK, 'stroke-width': 1.6, 'stroke-dasharray': '4 3' }));
+      // d' bracket
+      if (dp >= 0.25) {
+        const y = 10;
+        dist.appendChild(el('line', { x1: dx(0), y1: y, x2: dx(dp), y2: y, stroke: ORANGE, 'stroke-width': 1.4 }));
+        dist.appendChild(el('line', { x1: dx(0), y1: y - 3, x2: dx(0), y2: y + 3, stroke: ORANGE, 'stroke-width': 1.4 }));
+        dist.appendChild(el('line', { x1: dx(dp), y1: y - 3, x2: dx(dp), y2: y + 3, stroke: ORANGE, 'stroke-width': 1.4 }));
+      }
+    }
+
+    // ---- ROC panel
+    const RX0 = 44, RY0 = 14, RS = 180, RY1 = RY0 + RS;
+    const rx = (f: number) => RX0 + f * RS, ry = (h: number) => RY1 - h * RS;
+    // z(FA) from the criterion position: FA = 1 − Φ(k); use k directly for curve points
+    function rocPath(dp: number) {
+      let d = 'M' + rx(0).toFixed(1) + ' ' + ry(0).toFixed(1);
+      for (let k = dp + 6; k >= -6; k -= 0.1) {
+        const f = 1 - Phi(k), h = 1 - Phi(k - dp);
+        d += 'L' + rx(f).toFixed(1) + ' ' + ry(h).toFixed(1);
+      }
+      return d + 'L' + rx(1).toFixed(1) + ' ' + ry(1).toFixed(1);
+    }
+    function drawRoc(dp: number, fa: number, h: number) {
+      roc.replaceChildren();
+      roc.appendChild(el('rect', { x: RX0, y: RY0, width: RS, height: RS, fill: 'none', stroke: INK, 'stroke-width': 1 }));
+      for (const t of [0, 0.5, 1]) {
+        roc.appendChild(txt({ x: rx(t), y: RY1 + 14, 'text-anchor': 'middle', 'font-size': 11, fill: INK }, String(t)));
+        roc.appendChild(txt({ x: RX0 - 5, y: ry(t) + 3, 'text-anchor': 'end', 'font-size': 11, fill: INK }, String(t)));
+      }
+      roc.appendChild(txt({ x: rx(0.5), y: RY1 + 30, 'text-anchor': 'middle', 'font-size': 12, fill: INK }, 'false-alarm rate'));
+      roc.appendChild(txt({ x: 12, y: ry(0.5), 'text-anchor': 'middle', 'font-size': 12, fill: INK, transform: `rotate(-90 12 ${ry(0.5)})` }, 'hit rate'));
+      roc.appendChild(el('line', { x1: rx(0), y1: ry(0), x2: rx(1), y2: ry(1), stroke: GREY, 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }));
+      for (const r of [1, 2, 3]) roc.appendChild(el('path', { d: rocPath(r), fill: 'none', stroke: FAINT, 'stroke-width': 1.2 }));
+      if (dp > 0) roc.appendChild(el('path', { d: rocPath(dp), fill: 'none', stroke: TEAL, 'stroke-width': 2.6 }));
+      roc.appendChild(el('line', { x1: rx(fa), y1: ry(h), x2: rx(fa), y2: RY1, stroke: ORANGE, 'stroke-width': 1, 'stroke-dasharray': '3 2' }));
+      roc.appendChild(el('line', { x1: RX0, y1: ry(h), x2: rx(fa), y2: ry(h), stroke: ORANGE, 'stroke-width': 1, 'stroke-dasharray': '3 2' }));
+      roc.appendChild(el('circle', { cx: rx(fa), cy: ry(h), r: 5, fill: ORANGE, stroke: '#fff', 'stroke-width': 1.2 }));
+    }
+
+    // ---- trials
+    function drawTrials(H: number, FA: number, p: number) {
+      dots.replaceChildren();
+      const cnt = { hit: 0, miss: 0, fa: 0, cr: 0 };
+      const SP = 11, OX = 9, OY = 9, R = 3.7;
+      for (let i = 0; i < N; i++) {
+        const sig = u1[i] < p, yes = u2[i] < (sig ? H : FA);
+        const cx = OX + (i % COLS) * SP + SP / 2, cy = OY + Math.floor(i / COLS) * SP + SP / 2;
+        let kind: 'hit' | 'miss' | 'fa' | 'cr';
+        if (sig) kind = yes ? 'hit' : 'miss'; else kind = yes ? 'fa' : 'cr';
+        cnt[kind]++;
+        const col = sig ? TEAL : (yes ? ORANGE : GREY);
+        if (sig) {
+          dots.appendChild(el('rect', { x: cx - R, y: cy - R, width: 2 * R, height: 2 * R, fill: yes ? col : '#fff', stroke: col, 'stroke-width': 1.4 }));
+        } else {
+          dots.appendChild(el('circle', { cx, cy, r: R, fill: yes ? col : '#fff', stroke: col, 'stroke-width': yes ? 1.4 : 0.8 }));
+        }
+      }
+      return cnt;
+    }
+
+    function render() {
+      const dp = parseFloat(dpIn.value), c = parseFloat(cIn.value), prev = parseInt(prIn.value, 10);
+      const p = prev / 100;
+      const k = dp / 2 + c;            // criterion position on the evidence axis
+      const H = 1 - Phi(k - dp), FA = 1 - Phi(k);
+      const zH = dp - k, zFA = -k;
+      dpOut.textContent = dp.toFixed(2); cOut.textContent = sgn(c);
+      prOut.textContent = prev + '%';
+      drawDist(dp, k); drawRoc(dp, FA, H);
+      rH.textContent = pctm(H); rFA.textContent = pctm(FA);
+      q<HTMLElement>('[data-bracket-note]').textContent = dp >= 0.25 ? 'The orange bracket marks d′.' : 'The two curves coincide at d′ = 0.';
+      q<HTMLElement>('[data-roc-note]').textContent = dp > 0 ? 'the bold curve and dot are the current setting.' : 'the dot on the dashed diagonal shows the current setting.';
+      rCalc.textContent = `z(H) = ${sgn(zH)}, z(FA) = ${sgn(zFA)}.  d′ = z(H) − z(FA) = ${dp.toFixed(2)};  c = −0.5 × [z(H) + z(FA)] = ${sgn(c)}`;
+
+      const cnt = drawTrials(H, FA, p);
+      const nSig = cnt.hit + cnt.miss, nNoise = cnt.fa + cnt.cr;
+      const eSig = N * p, eHit = eSig * H, eMiss = eSig * (1 - H), eNoise = N - eSig, eFA = eNoise * FA, eCR = eNoise * (1 - FA);
+      const set = (key: string, o: number, e: number) => { q('[data-t="' + key + '"]').textContent = `${o} (${e.toFixed(1)})`; };
+      set('hit', cnt.hit, eHit); set('miss', cnt.miss, eMiss); set('fa', cnt.fa, eFA); set('cr', cnt.cr, eCR);
+      obs.textContent = (nSig > 0
+        ? `In this simulated run: ${cnt.hit} hits in ${nSig} target trials (observed ${pct(cnt.hit / nSig)}; expected ${pctm(H)}). `
+        : 'In this simulated run: no target trials occurred, so no hit rate can be read. ')
+        + (nNoise > 0 ? `${cnt.fa} false alarm${cnt.fa === 1 ? '' : 's'} in ${nNoise} noise-only trials (observed ${pct(cnt.fa / nNoise)}; expected ${pctm(FA)}).` : '');
+
+      // status sentence
+      const biasWord = c > 0.05 ? 'a conservative (strict) cutoff that demands strong evidence'
+        : c < -0.05 ? 'a liberal (lenient) cutoff that says yes readily'
+        : 'an unbiased cutoff midway between the two peaks';
+      const rates = `Model hit rate ${pctm(H)}, false-alarm rate ${pctm(FA)}.`;
+      const eSigTxt = eSig.toFixed(eSig < 10 ? 1 : 0);
+      let s: string;
+      if (last === 'prev') {
+        s = `In this sketch, each of the 500 trials has a ${prev}% chance of containing a target, so the expected number of target trials is ${eSigTxt}. With d′ and c held fixed, the expected hit and false-alarm rates stay at ${pctm(H)} and ${pctm(FA)}. In the lesson’s screening evidence, rare targets went with a more conservative criterion. Here c stays at ${sgn(c)}. Resample to see how the observed counts vary.`;
+      } else if (dp === 0 && last === 'c') {
+        s = `c = ${sgn(c)} is ${biasWord}. With d′ = 0, the curves coincide and the hit and false-alarm rates are equal at every cutoff. The point moves along the chance diagonal. ${rates}`;
+      } else if (dp === 0) {
+        s = `With d′ = 0 the two curves coincide, so the hit and false-alarm rates are equal at every cutoff: pure guessing, the diagonal on the ROC plot. ${rates}`;
+      } else if (last === 'dp') {
+        s = `d′ = ${dp.toFixed(2)}: the peaks are ${dp.toFixed(2)} SD apart, and with c held at ${sgn(c)} the point moves onto a ${dp > prevDp ? 'higher' : 'lower'} ROC curve. Higher sensitivity lifts the whole curve toward the upper-left corner. ${rates}`;
+      } else if (last === 'c') {
+        s = `c = ${sgn(c)} is ${biasWord}. Sliding the criterion trades hits against false alarms along one ROC curve, and d′ stays ${dp.toFixed(2)}. ${rates}`;
+      } else {
+        s = `d′ = ${dp.toFixed(2)} sets how far apart the curves sit; c = ${sgn(c)} is ${biasWord}. ${rates}`;
+      }
+      why.textContent = s;
+      prevDp = dp;
+    }
+    dpIn.addEventListener('input', () => { last = 'dp'; render(); });
+    cIn.addEventListener('input', () => { last = 'c'; render(); });
+    prIn.addEventListener('input', () => { last = 'prev'; render(); });
+    q('[data-resample]').addEventListener('click', () => { seed = (seed * 1103515245 + 12345) % 2147483647; draw(); last = 'prev'; render(); });
+    render();
+  });
+</script>
+
+<style is:global>
+  .sdx { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .sdx-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .sdx-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .sdx-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--ddp-space-2) var(--ddp-space-4); margin: 0 0 var(--ddp-space-3); align-items: end; }
+  .sdx-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .sdx-slabel small { font-size: inherit; color: var(--ddp-color-muted); }
+  .sdx-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .sdx-slabel input { accent-color: var(--ddp-color-accent); width: 100%; }
+  .sdx-btn { justify-self: start; padding: 0.35rem 0.9rem; font-size: var(--ddp-text-xs); font-weight: 600; color: var(--ddp-color-primary); background: #fff; border: 1px solid var(--ddp-color-accent); border-radius: 6px; cursor: pointer; }
+  .sdx-btn:hover { background: color-mix(in srgb, var(--ddp-color-accent) 10%, transparent); }
+  .sdx-btn:focus-visible, .sdx-slabel input:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  .sdx-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--ddp-space-3); align-items: start; }
+  .sdx-panel { min-width: 0; }
+  .sdx-svg { display: block; width: 100%; max-width: 420px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .sdx-roc { max-width: 300px; }
+  .sdx-key { margin: 0.35rem 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.5; }
+  .sdx-sw { display: inline-block; width: 0.8em; height: 0.8em; margin: 0 0.25em 0 0.6em; vertical-align: -0.05em; border-radius: 2px; }
+    .sdx-sw-n { background: #8a8a96; }
+  .sdx-sw-s { background: #0e7c86; }
+  .sdx-sw-h { background: rgba(14, 124, 134, 0.35); border: 1px solid #0e7c86; }
+  .sdx-sw-f { background: rgba(229, 114, 0, 0.35); border: 1px solid #e57200; }
+  .sdx-readout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-3) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .sdx-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .sdx-wide { grid-column: 1 / -1; }
+  .sdx-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .sdx-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); font-weight: 700; }
+  .sdx-readout dd.sdx-calc { font-size: var(--ddp-text-xs); font-weight: 500; overflow-wrap: anywhere; }
+  .sdx-sub { margin: var(--ddp-space-4) 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); }
+  .sdx-controls-one { grid-template-columns: minmax(0, 1fr) auto; }
+  .sdx-table { width: 100%; border-collapse: collapse; font-size: var(--ddp-text-xs); }
+  .sdx-table caption { text-align: left; color: var(--ddp-color-muted); padding-bottom: 0.3rem; }
+  .sdx-table th, .sdx-table td { border: 1px solid var(--ddp-color-line); padding: 0.35rem 0.5rem; text-align: center; }
+  .sdx-table tbody th { text-align: left; font-weight: 600; }
+  .sdx-table td { font-family: var(--ddp-font-mono); color: var(--ddp-color-primary); font-weight: 700; }
+  .sdx-obs { margin: 0.5rem 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; }
+  .sdx-why { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 4.5em; }
+  .sdx-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.5; }
+  .sdx-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+</style>

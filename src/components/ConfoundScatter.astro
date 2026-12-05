@@ -1,0 +1,292 @@
+---
+/**
+ * ConfoundScatter: a hidden third variable (Z) can raise two measures (X, Y) together so a
+ * scatterplot shows a link although X has no effect on Y. One component, three levels
+ * (grade7 | highschool | college). The level changes wording, controls and whether numbers
+ * show; it never changes the model. Simulated seeded draw, Resample, model population shown
+ * beside the observed draw. Original sketch.
+ *
+ * Model (relative units): Z takes three levels (-1, 0, +1), 20 simulated cases each.
+ * X = c*Z + noise;  Y = c*Z + b*X + noise;  c from the strength slider, b = 0 (off) or 0.5 (on).
+ * Props: level; numbers (default true; false = qualitative, no r shown, used where the lesson
+ * does not teach r).
+ */
+interface Props {
+  level?: 'grade7' | 'highschool' | 'college';
+  numbers?: boolean;
+}
+const { level = 'college', numbers = true } = Astro.props;
+const g7 = level === 'grade7';
+const qual = g7 || !numbers;
+const titles = {
+  grade7: 'Weather, ice cream and pools: a hidden third variable',
+  highschool: 'A hidden third variable and the correlation coefficient',
+  college: numbers ? 'Confounding: a third variable behind r' : 'A third variable behind an association',
+};
+const lvNames = g7 ? ['cool weeks', 'mild weeks', 'hot weeks'] : ['low Z', 'middle Z', 'high Z'];
+const shapes = ['●', '■', '◆'];
+const colors = ['#0e7c86', '#e57200', '#6b4fa0'];
+const uid = 'cfs' + Math.random().toString(36).slice(2, 7);
+const viewLabels = level === 'college' && numbers
+  ? ['All dots, one colour', 'Colour the dots by level of Z', 'Hold Z fixed: compare only dots at the same level of Z']
+  : ['All dots, one colour', 'Colour the dots by level of Z', 'Show the simulated dots by level of Z, with a line for each level'];
+---
+
+<figure class="cfs card" data-confoundscatter data-level={level} data-numbers={numbers ? '1' : '0'}>
+  <figcaption class="cfs-head">{titles[level]}<span class="cfs-chip">⚙ original · interactive</span></figcaption>
+
+  <p class="cfs-sketch" data-sketch>in this sketch:</p>
+
+  <svg class="cfs-svg" viewBox="0 0 340 230" role="img" aria-label="Scatterplot of simulated data" data-plot></svg>
+
+  <p class="cfs-legend" aria-hidden="true">
+    <span class="cfs-sim">Simulated data. Axes rescale to fit each draw.</span>
+    {lvNames.map((n, i) => <span class="cfs-key" data-key={i}><b style={`color:${colors[i]}`}>{shapes[i]}</b> {n}</span>)}
+  </p>
+
+  <div class="cfs-controls">
+    <label class="cfs-slabel" for={uid + '-s'}>
+      <span>{g7 ? 'Strength of the effect of weather on both measures' : 'Strength of the effect of Z on both measures'} <em data-out="s">60</em> <small>(relative units)</small></span>
+      <input id={uid + '-s'} type="range" data-in="s" min="0" max="100" step="5" value="60" />
+    </label>
+
+    {!g7 && (
+      <label class="cfs-check" for={uid + '-d'}>
+        <input id={uid + '-d'} type="checkbox" data-in="d" />
+        <span>Add a direct effect of X on Y in this sketch: <em data-out="d">off</em></span>
+      </label>
+    )}
+
+    {!g7 && (
+      <fieldset class="cfs-view">
+        <legend>How to show the dots</legend>
+        <label><input type="radio" name={uid + '-v'} value="all" data-in="v" checked /> {viewLabels[0]}</label>
+        <label><input type="radio" name={uid + '-v'} value="colour" data-in="v" /> {viewLabels[1]}</label>
+        <label><input type="radio" name={uid + '-v'} value="hold" data-in="v" /> {viewLabels[2]}</label>
+      </fieldset>
+    )}
+
+    <button type="button" class="cfs-btn" data-resample>Resample (new simulated draw)</button>
+  </div>
+
+  <dl class="cfs-readout" data-readout></dl>
+  <p class="cfs-why" data-why role="status"></p>
+  <p class="cfs-foot" data-foot></p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#4b4b55', FAINT = '#b9b9c2', GREY = '#6a6a74';
+  const COLORS = ['#0e7c86', '#e57200', '#6b4fa0'];
+  const N = 60, BETA_ON = 0.5, C_MAX = 2.5;
+  type Lv = 'grade7' | 'highschool' | 'college';
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function mulberry(seed: number) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function gauss(r: () => number) {
+    const u = Math.max(r(), 1e-9), v = r();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+  function corr(xs: number[], ys: number[]) {
+    const n = xs.length, mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+    let sxy = 0, sxx = 0, syy = 0;
+    for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; }
+    return sxy / Math.sqrt(sxx * syy);
+  }
+  function fit(xs: number[], ys: number[]) {
+    const n = xs.length, mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+    let sxy = 0, sxx = 0;
+    for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; }
+    const m = sxy / sxx;
+    return { m, b: my - m * mx };
+  }
+  const f2 = (r: number) => (r >= 0 ? '+' : '−') + Math.abs(r).toFixed(2);
+
+  document.querySelectorAll<HTMLElement>('[data-confoundscatter]').forEach((root) => {
+    const lv = (root.dataset.level || 'college') as Lv;
+    const g7 = lv === 'grade7', numbers = root.dataset.numbers !== '0' && !g7;
+    const adjust = lv === 'college' && numbers; // adjustment wording only where the lesson teaches it
+    const q = <T extends Element>(s: string) => root.querySelector<T>(s)!;
+    const plot = q<SVGSVGElement>('[data-plot]');
+    const sIn = q<HTMLInputElement>('[data-in="s"]');
+    const dIn = root.querySelector<HTMLInputElement>('[data-in="d"]');
+    const sOut = q('[data-out="s"]');
+    const dOut = root.querySelector<HTMLElement>('[data-out="d"]');
+    const views = Array.from(root.querySelectorAll<HTMLInputElement>('[data-in="v"]'));
+    const why = q('[data-why]'), readout = q('[data-readout]'), sketch = q('[data-sketch]'), foot = q('[data-foot]');
+    let seed = 11;
+
+    const vHas = g7 ? 'have' : 'has';
+    const nx = g7 ? 'ice cream sales' : 'X', ny = g7 ? 'pool visits' : 'Y', nz = g7 ? 'weather' : 'Z';
+    const unitCase = g7 ? 'weeks' : 'people';
+    const xlab = g7 ? 'ice cream sales (relative units)' : 'X (relative units)';
+    const ylab = g7 ? 'pool visits (relative units)' : 'Y (relative units)';
+    const lvNames = g7 ? ['cool weeks', 'mild weeks', 'hot weeks'] : ['low Z', 'middle Z', 'high Z'];
+
+    foot.textContent = g7
+      ? 'Rule to keep: A pattern helps with prediction and can arise from a third factor, reverse direction, or chance.'
+      : adjust
+        ? 'Rule to keep: a correlation cannot tell whether X causes Y, Y causes X, or a third variable drives both, and adjusting observational data cannot by itself prove which factors caused the raw association.'
+        : lv === 'college'
+          ? 'Rule to keep: an unmeasured third variable can drive both measures, and a larger sample sharpens precision around the association without resolving that rival.'
+          : 'Rule to keep: a strong correlation coefficient aids prediction, yet it never proves cause. A hidden third variable can drive both measured variables at once.';
+
+    // Direction only. These phrases are this sketch's description of the fitted line, not a lesson category.
+    // "Nearly flat" below |r| 0.15 is this sketch's own choice, so a line that barely tilts is not called a trend.
+    const dir = (r: number) => (Math.abs(r) < 0.15 ? 'a nearly flat line' : r > 0 ? 'a rising trend' : 'a falling trend');
+    const dirPop = (r: number) => (r > 1e-9 ? 'a rising trend' : r < -1e-9 ? 'a falling trend' : 'no trend');
+    const sign = (r: number) => (r > 0 ? 'positive' : r < 0 ? 'negative' : 'zero');
+    const rtxt = (r: number) => `r = ${f2(r)} (${sign(r)})`;
+    const hi = g7 ? 'warmer weather' : 'a higher Z';
+
+    function marker(i: number, cx: number, cy: number, fill: string) {
+      const s = 3.4;
+      if (i === 1) return el('rect', { x: cx - s, y: cy - s, width: 2 * s, height: 2 * s, fill, 'fill-opacity': 0.85, stroke: '#fff', 'stroke-width': 0.6 });
+      if (i === 2) return el('polygon', { points: `${cx},${cy - s - 1} ${cx + s + 1},${cy} ${cx},${cy + s + 1} ${cx - s - 1},${cy}`, fill, 'fill-opacity': 0.85, stroke: '#fff', 'stroke-width': 0.6 });
+      return el('circle', { cx, cy, r: s, fill, 'fill-opacity': 0.85, stroke: '#fff', 'stroke-width': 0.6 });
+    }
+
+    function render() {
+      const S = parseInt(sIn.value, 10);
+      const d = !!dIn && dIn.checked;
+      const view = (g7 ? 'hold' : views.find((v) => v.checked)?.value || 'all') as 'all' | 'colour' | 'hold';
+      const beta = d ? BETA_ON : 0, c = (S / 100) * C_MAX;
+      sOut.textContent = String(S);
+      if (dOut) dOut.textContent = d ? 'on' : 'off';
+
+      const rnd = mulberry(seed);
+      const xs: number[] = [], ys: number[] = [], gi: number[] = [];
+      for (let i = 0; i < N; i++) {
+        const g = i % 3, z = g - 1;
+        const x = c * z + gauss(rnd);
+        const y = c * z + beta * x + gauss(rnd);
+        xs.push(x); ys.push(y); gi.push(g);
+      }
+      const rAll = corr(xs, ys);
+      const grp = [0, 1, 2].map((g) => ({ xs: xs.filter((_, i) => gi[i] === g), ys: ys.filter((_, i) => gi[i] === g) }));
+      const rIn = grp.map((p) => corr(p.xs, p.ys));
+      const rMean = rIn.reduce((a, b) => a + b, 0) / 3;
+
+      // model population values
+      const v = (c * c * 2) / 3;
+      const cov = (1 + beta) * v + beta, vx = v + 1, vy = (1 + beta) ** 2 * v + beta * beta + 1;
+      const eAll = cov / Math.sqrt(vx * vy), eW = beta / Math.sqrt(1 + beta * beta);
+
+      sketch.textContent = g7
+        ? 'in this sketch: 60 simulated weeks, 20 each of cool, mild and hot; weather raises both ice cream sales and pool visits on average, by the strength set; ice cream sales have no direct effect on pool visits; each measure also gets independent random variation; relative units, not real data.'
+        : `in this sketch: 60 simulated people, 20 at each of three levels of a third variable Z${lv === 'highschool' ? ' (for example, warm weather)' : ''}; a higher Z raises both X and Y on average, by the strength set; ${d ? 'with the direct effect added, Y also rises as X increases, alongside any effect of Z' : 'X has no direct effect on Y'}; X and Y each get independent random variation; relative units, not real data.`;
+
+      // axes scaled to contain every point and every fitted endpoint
+      const fitAll = fit(xs, ys);
+      const fitG = grp.map((p) => fit(p.xs, p.ys));
+      const lines: { lo: number; hi: number; f: { m: number; b: number }; col: string; w: number; dash: string }[] = [];
+      if (view === 'hold') {
+        lines.push({ lo: Math.min(...xs), hi: Math.max(...xs), f: fitAll, col: g7 ? '#1b1b22' : FAINT, w: g7 ? 2.2 : 1.6, dash: g7 ? '' : '4 3' });
+        grp.forEach((p, g) => lines.push({ lo: Math.min(...p.xs), hi: Math.max(...p.xs), f: fitG[g], col: COLORS[g], w: g7 ? 1.8 : 2.6, dash: '' }));
+      } else {
+        lines.push({ lo: Math.min(...xs), hi: Math.max(...xs), f: fitAll, col: '#1b1b22', w: 2.2, dash: '' });
+      }
+      const allX = [...xs], allY = [...ys];
+      lines.forEach((l) => { allX.push(l.lo, l.hi); allY.push(l.f.m * l.lo + l.f.b, l.f.m * l.hi + l.f.b); });
+      const xmin = Math.min(...allX), xmax = Math.max(...allX), ymin = Math.min(...allY), ymax = Math.max(...allY);
+      const padX = (xmax - xmin) * 0.06 + 1e-6, padY = (ymax - ymin) * 0.06 + 1e-6;
+      const X0 = 34, X1 = 328, Y0 = 16, Y1 = 196;
+      const px = (x: number) => X0 + ((x - (xmin - padX)) / (xmax - xmin + 2 * padX)) * (X1 - X0);
+      const py = (y: number) => Y1 - ((y - (ymin - padY)) / (ymax - ymin + 2 * padY)) * (Y1 - Y0);
+
+      plot.replaceChildren();
+      plot.appendChild(el('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: INK, 'stroke-width': 1 }));
+      plot.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: INK, 'stroke-width': 1 }));
+      const xl = el('text', { x: (X0 + X1) / 2, y: Y1 + 20, 'text-anchor': 'middle', 'font-size': 10, fill: INK }); xl.textContent = xlab; plot.appendChild(xl);
+      const yl = el('text', { x: X0 + 4, y: Y0 - 4, 'text-anchor': 'start', 'font-size': 10, fill: INK }); yl.textContent = ylab; plot.appendChild(yl);
+
+      const useColour = view !== 'all';
+      for (let i = 0; i < N; i++) plot.appendChild(marker(useColour ? gi[i] : 0, px(xs[i]), py(ys[i]), useColour ? COLORS[gi[i]] : GREY));
+      lines.forEach((l) => {
+        const e = el('line', { x1: px(l.lo), y1: py(l.f.m * l.lo + l.f.b), x2: px(l.hi), y2: py(l.f.m * l.hi + l.f.b), stroke: l.col, 'stroke-width': l.w, 'stroke-linecap': 'round' });
+        if (l.dash) e.setAttribute('stroke-dasharray', l.dash);
+        plot.appendChild(e);
+      });
+      root.querySelectorAll<HTMLElement>('[data-key]').forEach((k) => { k.style.visibility = useColour ? 'visible' : 'hidden'; });
+
+      const groupsText = rIn.map((r, g) => numbers ? `${lvNames[g]}: ${rtxt(r)}` : `${lvNames[g]}: ${dir(r)}`).join('; ');
+      plot.setAttribute('aria-label', `Scatterplot of ${N} simulated ${unitCase}, ${nx} on the horizontal axis and ${ny} on the vertical axis. This draw, overall: ${numbers ? rtxt(rAll) : dir(rAll)}. By group: ${groupsText}.`);
+
+      // readouts: this draw beside the model population
+      const row = (t: string, a: string, b: string) => `<div><dt>${t}</dt><dd>${a}<small>${b}</small></dd></div>`;
+      if (numbers) {
+        const r2 = lv === 'college' ? ` · r² = ${(rAll * rAll).toFixed(2)}` : '';
+        const r2e = lv === 'college' ? ` · r² = ${(eAll * eAll).toFixed(2)}` : '';
+        readout.innerHTML =
+          row('All dots, this draw', `${rtxt(rAll)}${r2}`, `Model population: r = ${f2(eAll)}${r2e}`) +
+          row('Each level of Z, this draw', rIn.map((r, g) => `${lvNames[g]}: ${rtxt(r)}`).join('<br>'), `Model population (each level): r = ${f2(eW)}`) +
+          row('Mean of the three within-group correlations', f2(rMean), 'this draw');
+      } else {
+        readout.innerHTML =
+          row(g7 ? 'All weeks together, this draw' : 'All dots, this draw', dir(rAll), `Model prediction: ${dirPop(eAll)}`) +
+          row(g7 ? 'Weeks of similar weather, this draw' : 'Each level of Z, this draw', rIn.map((r, g) => `${lvNames[g]}: ${dir(r)}`).join('<br>'), `Model prediction (each ${g7 ? 'weather group' : 'level'}): ${dirPop(eW)}`) +
+          row('Descriptions', 'direction of each fitted line; a line that barely tilts is called nearly flat', 'a description used by this sketch');
+      }
+
+      // status: what the settings predict, then what this draw shows
+      let model: string;
+      if (S === 0 && !d) model = `In this sketch, ${nz} has no effect on ${nx} or ${ny}, and ${nx} ${vHas} no effect on ${ny}, so the model predicts no overall trend.`;
+      else if (S === 0 && d) model = `In this sketch, ${nz} has no effect, and ${nx} raises ${ny} directly, so the model predicts ${ny} rises with ${nx}.`;
+      else if (!d) model = `In this sketch, ${hi} raises both ${nx} and ${ny} on average, and ${nx} ${vHas} no effect on ${ny}.`;
+      else model = `In this sketch, ${hi} raises both ${nx} and ${ny} on average, and ${nx} also raises ${ny} directly.`;
+      let draw = `In this draw, the overall dots ${numbers ? `have ${rtxt(rAll)}` : `show ${dir(rAll)}`}.`;
+      if (g7 || view === 'hold') {
+        draw += ` Within each ${g7 ? 'weather group' : 'level of Z'}: ${groupsText}.`;
+      }
+      draw += ' Press Resample: with 20 per group, the observed values move from draw to draw.';
+      why.textContent = `${model} ${draw}`;
+    }
+
+    sIn.addEventListener('input', render);
+    dIn?.addEventListener('change', render);
+    views.forEach((v) => v.addEventListener('change', render));
+    q('[data-resample]').addEventListener('click', () => { seed = (seed * 31 + 17) % 100000; render(); });
+    render();
+  });
+</script>
+
+<style is:global>
+  figure.cfs { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  figure.cfs .cfs-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-2); }
+  figure.cfs .cfs-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  figure.cfs .cfs-sketch { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); font-style: italic; }
+  figure.cfs .cfs-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  figure.cfs .cfs-legend { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  figure.cfs .cfs-sim { font-family: var(--ddp-font-mono); color: var(--ddp-color-muted); }
+  figure.cfs .cfs-controls { display: grid; grid-template-columns: 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  figure.cfs .cfs-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  figure.cfs .cfs-slabel small { font-size: inherit; color: var(--ddp-color-muted); }
+  figure.cfs .cfs-slabel em, figure.cfs .cfs-check em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  figure.cfs .cfs-slabel input, figure.cfs .cfs-check input, figure.cfs .cfs-view input { accent-color: var(--ddp-color-accent); }
+  figure.cfs .cfs-check { display: flex; align-items: center; gap: 0.5rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  figure.cfs .cfs-view { border: 1px solid var(--ddp-color-line); border-radius: 6px; padding: 0.3rem 0.6rem 0.5rem; margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+  figure.cfs .cfs-view legend { padding: 0 0.3rem; font-weight: 600; }
+  figure.cfs .cfs-view label { display: flex; align-items: flex-start; gap: 0.4rem; }
+  figure.cfs .cfs-btn { justify-self: start; font: inherit; font-size: var(--ddp-text-xs); padding: 0.35rem 0.8rem; border-radius: 6px; border: 1px solid var(--ddp-color-accent); background: #fff; color: var(--ddp-color-accent); cursor: pointer; }
+  figure.cfs .cfs-btn:hover, figure.cfs .cfs-btn:focus-visible { background: color-mix(in srgb, var(--ddp-color-accent) 10%, #fff); }
+  figure.cfs .cfs-readout { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  figure.cfs .cfs-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  figure.cfs .cfs-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  figure.cfs .cfs-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
+  figure.cfs .cfs-readout dd small { display: block; font-weight: 400; color: var(--ddp-color-muted); }
+  figure.cfs .cfs-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 4.5em; }
+  figure.cfs .cfs-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+</style>

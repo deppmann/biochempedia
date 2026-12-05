@@ -1,0 +1,35 @@
+---
+/* "This simulation also appears in …" (Chris, 2026-12-05: "For the reused sim we should note that it also
+   lives in another lesson and link to it"). Place it right under a simulation that more than one lesson
+   uses: <AlsoIn sim="CochlearPlaceMap" />. It finds every other live lesson whose frontmatter lists the
+   same local simulation, so the note stays true as lessons are added, drafted or released. With no other
+   live lesson it renders nothing. */
+import { getCollection } from '../lib/content';
+import { courseOf } from '../data/courses';
+
+interface Props { sim: string }
+const { sim } = Astro.props;
+const here = Astro.url.pathname.split('/').filter(Boolean)[1] ?? '';
+const lessons = await getCollection('lessons', ({ data }) => import.meta.env.DEV || !data.draft);
+const others = lessons
+  .filter((l) => l.data.slug !== here && l.data.simulations.some((s) => s.type === 'local' && s.ref === sim))
+  .map((l) => ({ slug: l.data.slug, title: l.data.title, course: courseOf(l.data.course ?? 'biochemistry').title }))
+  .sort((a, b) => a.course.localeCompare(b.course) || a.title.localeCompare(b.title));
+---
+
+{others.length > 0 && (
+  <p class="also-in">
+    <span class="also-in-k">Also in</span>
+    {others.map((o, i) => (
+      <>{i > 0 && <span aria-hidden="true"> · </span>}<a href={`/lessons/${o.slug}/`}>{o.title}</a>{' '}<span class="also-in-c">({o.course})</span></>
+    ))}
+  </p>
+)}
+
+<style>
+  .also-in { margin: 0.5rem 0 1.25rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+  .also-in-k { font-weight: 600; margin-right: 0.4em; }
+  .also-in-k::after { content: ':'; }
+  .also-in a { font-weight: 600; }
+  .also-in-c { color: var(--ddp-color-muted); }
+</style>

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 export const POLISHED = new Set([
   'biochemistry', 'neuroscience', 'physiology', 'developmental-neuroscience', 'sensory-systems', 'cell-biology', 'genetics', 'ecology-evolution', 'organismal-biology', 'high-school-biology', 'life-science', 'biology-together', 'signaling', 'ap-biology',
+  'minds-together', 'brain-and-behavior', 'psychology', 'introductory-psychology',
 ]);
 
 // Courses with a level-up under way. Their lessons not yet levelled (production-record stage other than

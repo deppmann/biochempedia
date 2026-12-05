@@ -1,0 +1,335 @@
+---
+/**
+ * EffectSizeOverlap — two equal-spread bell curves (Group A and Group B) whose gap is set by the
+ * standardized difference d. Shaded overlap, simulated people as dots, and (in the significance view)
+ * a p-value from d and the number of people per group, so a tiny gap in a huge sample can be
+ * "significant" while the curves still overlap almost completely. One component, two views and two
+ * levels:
+ *   level: 'highschool' | 'college' (default 'college'; grade 7 is not served)
+ *   focus: 'size'   = significance versus size (d and n controls; the default)
+ *          'groups' = how far two groups' averages sit apart, d control only
+ * Original; sketch of a principle, never a measurement.
+ */
+interface Props { level?: 'grade7' | 'highschool' | 'college'; focus?: 'size' | 'groups'; }
+const { level = 'college', focus = 'size' } = Astro.props;
+const lv = level === 'college' ? 'college' : 'highschool';
+const groups = focus === 'groups';
+const college = lv === 'college';
+const title = groups ? 'Overlap — a gap between averages is not a split' : 'Significant is not size — d, sample size and overlap';
+const inSketch = groups
+  ? 'in this sketch: two made-up groups, bell-shaped scores with the same spread; 24 simulated people per group; no real group is shown.'
+  : college
+    ? 'in this sketch: two independent simulated groups of equal size, normal scores with equal spread, a two-sided two-sample test. With d and n held fixed, the simulated sample’s d and p can vary from draw to draw.'
+    : 'in this sketch: two simulated groups of equal size, bell-shaped scores with equal spread, a standard two-group test of the chance-only (null hypothesis) model. With d and n held fixed, the simulated sample’s d and p can vary from draw to draw.';
+const foot = groups
+  ? 'Keep: d describes only the gap between the averages. Individual scores still overlap widely, so a small effect size cannot determine any one person’s score.'
+  : college
+    ? 'Keep: p depends on d and n through t = d × √(n/2), while the gap between averages and the overlap describe different features of the score distributions.'
+    : 'Keep: d measures the size of the gap, while p reflects how unusual a gap that large would be under the chance-only model and can change with sample size.';
+---
+
+<figure class="eso card" data-eso data-level={lv} data-focus={groups ? 'groups' : 'size'}>
+  <figcaption class="eso-head">{title}<span class="eso-chip">⚙ original · interactive</span></figcaption>
+
+  <svg class="eso-svg" viewBox="0 0 360 250" role="img" aria-label="Two bell curves for Group A and Group B with the shared area shaded, and rows of simulated people as dots" data-plot></svg>
+
+  <p class="eso-legend" aria-hidden="true">
+    <span><b class="eso-k eso-ka">━</b> Group A</span>
+    <span><b class="eso-k eso-kb">┅</b> Group B</span>
+    <span><b class="eso-k eso-ko">■</b> shared (overlap) area</span>
+  </p>
+
+  <div class="eso-controls">
+    <label class="eso-slabel"><span>Effect size d <em data-out="d">0.50</em> <small>(gap between the averages, in standard deviations)</small></span>
+      <input type="range" data-in="d" min="0.05" max={groups ? 1 : 0.8} step="0.05" value={groups ? 0.2 : 0.5} />
+    </label>
+    {!groups && (
+      <label class="eso-slabel"><span>People per group n <em data-out="n">100</em> <small>(simulated)</small></span>
+        <input type="range" data-in="n" min="0" max="9" step="1" value="5" />
+      </label>
+    )}
+  </div>
+  <div class="eso-btns">
+    <button type="button" class="eso-btn" data-resample>Resample</button>
+    <span class="eso-note">New random scores with the same curve settings.</span>
+  </div>
+
+  <dl class="eso-readout" data-readout></dl>
+  <p class="eso-why" data-why role="status" aria-live="polite">{groups ? 'Move the effect-size slider.' : 'Move the effect-size and sample-size sliders.'}</p>
+
+  <p class="eso-sketch">{inSketch}</p>
+  <p class="eso-foot">{foot}</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const TEAL = '#0e7c86', PURPLE = '#6b3fa0', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2';
+  const NS_LIST = [10, 20, 25, 50, 63, 100, 250, 500, 1000, 2500];
+  const MAXN = 2500, DOTS = 24;
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function gauss(): number {
+    let u = 0, v = 0;
+    while (u === 0) u = Math.random();
+    v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+  // standard normal CDF (Abramowitz-Stegun 7.1.26 on erf)
+  function Phi(x: number): number {
+    const s = x < 0 ? -1 : 1, z = Math.abs(x) / Math.SQRT2;
+    const t = 1 / (1 + 0.3275911 * z);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
+    return 0.5 * (1 + s * y);
+  }
+  function lgamma(x: number): number {
+    const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+    let y = x, tmp = x + 5.5;
+    tmp -= (x + 0.5) * Math.log(tmp);
+    let ser = 1.000000000190015;
+    for (let j = 0; j < 6; j++) ser += c[j] / ++y;
+    return -tmp + Math.log(2.5066282746310005 * ser / x);
+  }
+  function betacf(a: number, b: number, x: number): number {
+    const FP = 1e-300;
+    let qab = a + b, qap = a + 1, qam = a - 1, c = 1, d = 1 - qab * x / qap;
+    if (Math.abs(d) < FP) d = FP;
+    d = 1 / d;
+    let h = d;
+    for (let m = 1; m <= 300; m++) {
+      const m2 = 2 * m;
+      let aa = m * (b - m) * x / ((qam + m2) * (a + m2));
+      d = 1 + aa * d; if (Math.abs(d) < FP) d = FP;
+      c = 1 + aa / c; if (Math.abs(c) < FP) c = FP;
+      d = 1 / d; h *= d * c;
+      aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
+      d = 1 + aa * d; if (Math.abs(d) < FP) d = FP;
+      c = 1 + aa / c; if (Math.abs(c) < FP) c = FP;
+      d = 1 / d;
+      const del = d * c; h *= del;
+      if (Math.abs(del - 1) < 3e-12) break;
+    }
+    return h;
+  }
+  function ibeta(a: number, b: number, x: number): number {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    const bt = Math.exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+    return x < (a + 1) / (a + b + 2) ? bt * betacf(a, b, x) / a : 1 - bt * betacf(b, a, 1 - x) / b;
+  }
+  // two-sided p for a t statistic with df degrees of freedom
+  function pTwo(t: number, df: number): number {
+    return ibeta(df / 2, 0.5, df / (df + t * t));
+  }
+  const fmtP = (p: number) => (p < 0.001 ? '< 0.001' : p < 0.1 ? p.toFixed(3) : p.toFixed(2));
+  const fmtN = (n: number) => n.toLocaleString('en-US');
+  const pct = (x: number) => Math.round(x * 100) + '%';
+
+  document.querySelectorAll<HTMLElement>('[data-eso]').forEach((root) => {
+    const college = root.dataset.level === 'college';
+    const groups = root.dataset.focus === 'groups';
+    const plot = root.querySelector<SVGSVGElement>('[data-plot]')!;
+    const dIn = root.querySelector<HTMLInputElement>('[data-in="d"]')!;
+    const nIn = root.querySelector<HTMLInputElement>('[data-in="n"]');
+    const dOut = root.querySelector<HTMLElement>('[data-out="d"]')!;
+    const nOut = root.querySelector<HTMLElement>('[data-out="n"]');
+    const readout = root.querySelector<HTMLElement>('[data-readout]')!;
+    const why = root.querySelector<HTMLElement>('[data-why]')!;
+    const btn = root.querySelector<HTMLButtonElement>('[data-resample]')!;
+
+    // standard-normal draws, reused until Resample so sliders move the same simulated people
+    let zA: number[] = [], zB: number[] = [];
+    function draw() {
+      zA = []; zB = [];
+      const m = groups ? DOTS : MAXN;
+      for (let i = 0; i < m; i++) { zA.push(gauss()); zB.push(gauss()); }
+    }
+
+    const X0 = 14, X1 = 346, LO = -4, HI = 4, BASE = 142, H = 96;
+    const px = (v: number) => X0 + ((v - LO) / (HI - LO)) * (X1 - X0);
+    const pdf = (x: number, mu: number) => Math.exp(-0.5 * (x - mu) * (x - mu)) / Math.sqrt(2 * Math.PI);
+    const py = (f: number) => BASE - (f / 0.3989) * H;
+
+    function benchmark(d: number): string {
+      const e = 1e-9;
+      if (d < 0.2 - e) return 'below the 0.2 “small” benchmark';
+      if (Math.abs(d - 0.2) < e) return 'the small benchmark';
+      if (d < 0.5 - e) return 'between small (0.2) and medium (0.5)';
+      if (Math.abs(d - 0.5) < e) return 'the medium benchmark';
+      if (d < 0.8 - e) return 'between medium (0.5) and large (0.8)';
+      return 'the large benchmark';
+    }
+    function sizeRow(d: number): string {
+      if (d <= 0.1 + 1e-9) return 'very small';
+      if (d <= 0.35 + 1e-9) return 'small';
+      if (d <= 0.65 + 1e-9) return 'medium';
+      if (d <= 1.0 + 1e-9) return 'large';
+      return 'very large';
+    }
+    function overlapWords(d: number): string {
+      return d <= 0.2 + 1e-9 ? 'Nearly coincident' : 'Wide shared region';
+    }
+    function row(label: string, value: string): string {
+      return `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+    }
+
+    function render() {
+      const d = parseFloat(dIn.value);
+      const n = groups ? DOTS : NS_LIST[parseInt(nIn!.value, 10)];
+      dOut.textContent = d.toFixed(2);
+      if (nOut) nOut.textContent = fmtN(n);
+      const muA = d / 2, muB = -d / 2;
+      const m = Math.min(DOTS, n);
+      dIn.setAttribute('aria-valuetext', 'd = ' + d.toFixed(2));
+      if (nIn) nIn.setAttribute('aria-valuetext', fmtN(n) + ' simulated people per group');
+
+      // ---- samples
+      const sA = zA.slice(0, n).map((z) => z + muA);
+      const sB = zB.slice(0, n).map((z) => z + muB);
+      const mean = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
+      const sd = (a: number[], m: number) => Math.sqrt(a.reduce((s, v) => s + (v - m) * (v - m), 0) / (a.length - 1));
+
+      // ---- drawing
+      plot.replaceChildren();
+      plot.appendChild(el('line', { x1: X0, y1: BASE, x2: X1, y2: BASE, stroke: INK, 'stroke-width': 1 }));
+      let ov = `M${px(LO)} ${BASE}`;
+      let pa = '', pb = '';
+      for (let i = 0; i <= 160; i++) {
+        const x = LO + (i / 160) * (HI - LO);
+        const fa = pdf(x, muA), fb = pdf(x, muB);
+        ov += ` L${px(x).toFixed(1)} ${py(Math.min(fa, fb)).toFixed(1)}`;
+        pa += (i ? ' L' : 'M') + px(x).toFixed(1) + ' ' + py(fa).toFixed(1);
+        pb += (i ? ' L' : 'M') + px(x).toFixed(1) + ' ' + py(fb).toFixed(1);
+      }
+      ov += ` L${px(HI)} ${BASE} Z`;
+      plot.appendChild(el('path', { d: ov, fill: ORANGE, 'fill-opacity': 0.28, stroke: 'none' }));
+      plot.appendChild(el('path', { d: pb, fill: 'none', stroke: PURPLE, 'stroke-width': 2, 'stroke-dasharray': '5 3' }));
+      plot.appendChild(el('path', { d: pa, fill: 'none', stroke: TEAL, 'stroke-width': 2.4 }));
+      for (const [mu, nm, anchor, dx, c] of [[muA, 'A', 'start', 4, TEAL], [muB, 'B', 'end', -4, PURPLE]] as [number, string, string, number, string][]) {
+        plot.appendChild(el('line', { x1: px(mu), y1: 24, x2: px(mu), y2: BASE, stroke: c, 'stroke-width': 1, 'stroke-dasharray': '2 3' }));
+        const t = el('text', { x: px(mu) + dx, y: 21, 'text-anchor': anchor, 'font-size': 10, 'font-weight': 700, fill: c });
+        t.textContent = nm + ' curve mean'; plot.appendChild(t);
+      }
+      const ax = el('text', { x: (X0 + X1) / 2, y: BASE + 14, 'text-anchor': 'middle', 'font-size': 9, fill: INK });
+      ax.textContent = 'score (relative units, curve SD = 1)'; plot.appendChild(ax);
+      // dots: DOTS of the simulated people, in two rows
+      const rows: [number[], number, string, string][] = [[sA.slice(0, m), 176, TEAL, 'A'], [sB.slice(0, m), 204, PURPLE, 'B']];
+      for (const [vals, y, c, nm] of rows) {
+        plot.appendChild(el('line', { x1: X0, y1: y + 12, x2: X1, y2: y + 12, stroke: FAINT, 'stroke-width': 0.6 }));
+        vals.forEach((v, i) => {
+          const jy = y + ((i * 7) % 5) * 3 - 6;
+          if (v < LO + 0.1 || v > HI - 0.1) {
+            const right = v > 0;
+            const ex = right ? X1 - 2 : X0 + 2, dir = right ? 1 : -1;
+            plot.appendChild(el('polygon', { points: `${ex + dir * 4},${jy} ${ex - dir * 3},${jy - 4} ${ex - dir * 3},${jy + 4}`, fill: c, stroke: INK, 'stroke-width': 1 }));
+            return;
+          }
+          const x = px(v);
+          if (nm === 'A') plot.appendChild(el('circle', { cx: x, cy: jy, r: 3.2, fill: c, 'fill-opacity': 0.8 }));
+          else plot.appendChild(el('circle', { cx: x, cy: jy, r: 3, fill: '#fff', stroke: c, 'stroke-width': 1.4 }));
+        });
+        const t = el('text', { x: X0, y: y - 10, 'font-size': 9, 'font-weight': 700, fill: c });
+        t.textContent = 'Group ' + nm; plot.appendChild(t);
+      }
+      const dl = el('text', { x: (X0 + X1) / 2, y: 230, 'text-anchor': 'middle', 'font-size': 9, fill: INK });
+      dl.textContent = `simulated people: ${m} of the ${fmtN(n)} per group are drawn as dots`; plot.appendChild(dl);
+      const dl2 = el('text', { x: (X0 + X1) / 2, y: 242, 'text-anchor': 'middle', 'font-size': 9, fill: INK });
+      dl2.textContent = 'edge triangles mark scores beyond the displayed range'; plot.appendChild(dl2);
+
+      // ---- numbers
+      const ovl = 2 * Phi(-d / 2);
+      const beats = Phi(d / Math.SQRT2);
+      let html = '';
+      let status = '';
+
+      if (groups) {
+        const above = sB.filter((v) => v > muA).length;
+        const exp = DOTS * Phi(-d);
+        html += row('Gap between the curve means, d', d.toFixed(2) + ' SD');
+        html += row('Where this gap falls in the lesson’s size rows', sizeRow(d));
+        html += row('Group B dots above A’s curve mean: observed | expected', `${above} of ${DOTS} | about ${exp.toFixed(1)}`);
+        readout.innerHTML = html;
+        plot.setAttribute('aria-label', `Two bell curves for Group A and Group B, ${d.toFixed(2)} standard deviations apart; ${above} of ${DOTS} simulated Group B dots are above Group A’s curve mean, about ${exp.toFixed(1)} expected.`);
+        const lead = `Simulated: the curve means are ${d.toFixed(2)} SD apart. ` + (d >= 0.9 ? 'The middle of the two curves is still shared.' : 'The two curves overlap heavily.') + ` In this sample, ${above} of ${DOTS} Group B dots are above Group A’s curve mean, with about ${exp.toFixed(1)} expected.`;
+        if (d <= 0.35) status = lead + ' A small effect size cannot determine any one person’s score.';
+        else if (d < 0.9) status = lead + ' Individual scores still overlap widely.';
+        else status = lead + ' The gap describes the averages, not every individual.';
+        why.textContent = status;
+        return;
+      }
+
+      // significance view
+      const df = 2 * n - 2;
+      const tExp = d * Math.sqrt(n / 2);
+      const pExp = pTwo(tExp, df);
+      const mA = mean(sA), mB = mean(sB), sp = Math.sqrt((sd(sA, mA) ** 2 + sd(sB, mB) ** 2) / 2);
+      const dObs = (mA - mB) / sp;
+      const pObs = pTwo(dObs * Math.sqrt(n / 2), df);
+      const sig = pExp < 0.05;
+
+      html += row('Effect size d (selected)', d.toFixed(2));
+      if (!college) html += row('Cohen’s rough benchmarks (0.2, 0.5, 0.8)', benchmark(d));
+      html += row('Curve overlap', college ? pct(ovl) : overlapWords(d));
+      if (college) html += row('Chance a random member of A scores above one of B: expected | this sample', `${pct(beats)} | ${pct(rankProb(sA, sB))}`);
+      const pv = pExp < 0.001 ? 'below 0.001' : 'about ' + fmtP(pExp);
+      html += row('p if the sample matched the selected d (n = ' + fmtN(n) + ')', fmtP(pExp) + (sig ? ' (below 0.05)' : ' (above 0.05)'));
+      html += row(college ? 'This sample’s d | p' : 'This simulated sample: d | p', `${dObs.toFixed(2)} | ${fmtP(pObs)}`);
+      readout.innerHTML = html;
+      plot.setAttribute('aria-label', `Two bell curves for Group A and Group B, ${d.toFixed(2)} standard deviations apart${college ? ', overlapping by ' + pct(ovl) : ''}; ${fmtN(n)} simulated people per group; p if the sample matched the selected d is ${pv}.`);
+
+      const ovTxt = college ? ` The curves overlap by ${pct(ovl)}, and a random member of A scores above a random member of B ${pct(beats)} of the time.` : (d <= 0.2 + 1e-9 ? ' The curves almost sit on top of each other.' : ' The curves share a wide central region.');
+      const pTxt = `If the sample had the selected d of ${d.toFixed(2)} with ${fmtN(n)} people per group, its p would be ${pv}${pExp < 0.001 ? '' : sig ? ', below 0.05' : ', above 0.05'}`;
+      if (sig) status = `${pTxt}, so it would be statistically significant. The curve means are ${d.toFixed(2)} SD apart.${ovTxt} Significant does not mean large. ${college ? 'Never translate an average difference into an all-or-nothing group trait.' : 'A higher group average never means every person in that group outscores every person in the other.'}`;
+      else status = `${pTxt}, so it would not be statistically significant, even though the curve means are ${d.toFixed(2)} SD apart.${ovTxt} A p above 0.05 in a small sample does not show the true effect is zero, and for a fixed nonzero effect larger samples tend to give smaller p without changing d.`;
+      why.textContent = status;
+    }
+
+    // P(random A > random B) from the simulated sample, by ranks (no ties in continuous draws)
+    function rankProb(a: number[], b: number[]): number {
+      const all = a.map((v) => [v, 0] as [number, number]).concat(b.map((v) => [v, 1] as [number, number]));
+      all.sort((x, y) => x[0] - y[0]);
+      let rankSumA = 0;
+      all.forEach((e, i) => { if (e[1] === 0) rankSumA += i + 1; });
+      const na = a.length, nb = b.length;
+      return (rankSumA - na * (na + 1) / 2) / (na * nb);
+    }
+
+    dIn.addEventListener('input', render);
+    nIn?.addEventListener('input', render);
+    btn.addEventListener('click', () => { draw(); render(); });
+    draw();
+    render();
+  });
+</script>
+
+<style is:global>
+  .eso { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .eso-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .eso-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .eso-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .eso-legend { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; justify-content: center; margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .eso-k { font-weight: 700; }
+  .eso-ka { color: #0e7c86; }
+  .eso-kb { color: #6b3fa0; }
+  .eso-ko { color: #e57200; opacity: 0.6; }
+  .eso-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--ddp-space-2) var(--ddp-space-4); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  .eso-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .eso-slabel small { font-size: inherit; color: var(--ddp-color-muted); }
+  .eso-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .eso-slabel input { accent-color: var(--ddp-color-accent); width: 100%; }
+  .eso-btns { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ddp-space-2) var(--ddp-space-3); margin: var(--ddp-space-2) 0; }
+  .eso-btn { font: inherit; font-size: var(--ddp-text-xs); font-weight: 600; padding: 0.35rem 0.8rem; border-radius: 6px; border: 1px solid var(--ddp-color-accent); background: var(--ddp-color-accent-soft); color: var(--ddp-color-primary); cursor: pointer; }
+  .eso-btn:hover { background: color-mix(in srgb, var(--ddp-color-accent) 22%, #fff); }
+  .eso-btn:focus-visible, .eso-slabel input:focus-visible { outline: 2px solid var(--ddp-color-primary); outline-offset: 2px; }
+  .eso-note { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .eso-readout { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .eso-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .eso-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .eso-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
+  .eso-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 4.5em; }
+  .eso-sketch { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); font-style: italic; }
+  .eso-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+</style>

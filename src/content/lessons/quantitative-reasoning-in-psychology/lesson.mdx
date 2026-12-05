@@ -377,9 +377,28 @@ corpusTags:
   - "replication"
   - "preregistration"
   - "introductory-psychology"
+simulations:
+  - type: "local"
+    ref: "SmallSampleSampler"
+    title: "Small samples, scattered and inflated"
+    caption: "Simulated studies scatter around a true gap, and selecting significant positive gaps can pull the kept average above the truth in small studies."
+    attribution: "Original interactive — STEMhop (Deppmann Lab)."
+  - type: "local"
+    ref: "ConfoundScatter"
+    title: "Confounding: a third variable behind r"
+    caption: "Simulated cases show overall r and r² beside the correlations within each level of Z and the model population values."
+    attribution: "Original interactive — STEMhop (Deppmann Lab)."
+  - type: "local"
+    ref: "EffectSizeOverlap"
+    title: "Significance is not size"
+    caption: "Set d and n per group to see p, the overlap of two equal-spread normal curves and the chance a random member of one group scores higher, with a Resample for chance."
+    attribution: "Original interactive — STEMhop (Deppmann Lab)."
 ---
 
 import LessonFilm from '../../../components/LessonFilm.astro';
+import SmallSampleSampler from '../../../components/SmallSampleSampler.astro';
+import ConfoundScatter from '../../../components/ConfoundScatter.astro';
+import EffectSizeOverlap from '../../../components/EffectSizeOverlap.astro';
 
 **In 2015, the Open Science Collaboration attempted to replicate 100 published psychology studies. Of 100 original effects, 97 were treated as positive by their authors (four had *p* slightly above 0.05), yet among those 97 only 35 replications (36.1%) produced *p* < 0.05 in the original direction, and the average effect size dropped roughly in half.**
 
@@ -441,6 +460,11 @@ Squaring *r* gives the **coefficient of determination** (*r*², read "r squared"
 
 **Third variables and directionality.** Observing that *X* correlates with *Y* cannot tell you whether *X* causes *Y*, *Y* causes *X*, or an unmeasured **third variable** (a **confound**, detailed in [Psychology as Science: Design, Control and Validity](/lessons/psychological-science-validity/)) drives both. Classic follow-ups of the preschool delay-of-gratification ("marshmallow") task linked childhood waiting time to adolescent achievement. That interpretation is now **contested**. A large, diverse **conceptual replication**, one that tests the same idea with a new task, measure or population, found correlations with age-15 achievement roughly half the original size among children whose mothers had not completed college (Watts et al., 2018). Those correlations were largely attenuated (weakened) once family background, home environment and early cognitive skill were controlled. That attenuation is consistent with confounding by background factors, though adjusting observational data cannot by itself prove which factors caused the raw association.
 
+Change the strength of Z and compare the overall r and r² with the correlations within groups. Resample to see how the observed correlations vary.
+
+<ConfoundScatter level="college" />
+
+
 ## Significance is not size: p-values and standardized effect sizes
 
 {/* STD: AAMC SIRS: Statistical vs. practical significance */}
@@ -484,6 +508,11 @@ One equation explains why *p*-values and effect sizes come apart. For two equal-
 
 Because *t* (and therefore *p*) moves with both *d* and *n*, *p* < 0.05 alone never proves an effect is large or important. Equally, *p* > 0.05 in a small sample never proves the true effect is zero.
 
+Try d = 0.10 with 1,000 people per group, then d = 0.50 with 20 per group, and compare the p-value for a sample that matches the selected d, the overlap and the chance that a random member of one group beats one from the other. Press Resample to see how far this sample’s p can move from that reference p.
+
+<EffectSizeOverlap level="college" />
+
+
 {/* FILM: Chapter 2: "Power, Bias and What Replicates" (placed at the top of the second half; introduces Type I/II errors, statistical power, small-sample instability, multiple testing, and replication benchmarks). */}
 
 <LessonFilm film={frontmatter.films[0]} />
@@ -519,6 +548,11 @@ Four times as many: because *d* is squared in the denominator, 15.68 / (0.25)² 
 For a small effect of *d* = 0.20, the requirement jumps to 15.68 / 0.04 = **392 per group** (784 total).
 
 Running underpowered studies creates a subtle trap called the **winner's curse**. In a tiny sample, a modest true effect can cross *p* < 0.05 only when random sampling noise pushes the observed gap well above the truth. If journals mainly publish *p* < 0.05 papers (**publication bias**), the published literature fills up with overestimated effects that shrink sharply when larger teams repeat them.
+
+In the sketch below, try a small group size with a modest true gap, then tick the box that keeps only positive gaps with two-sided p < 0.05. Compare the kept mean with the true gap.
+
+<SmallSampleSampler level="college" />
+
 
 A second force multiplies false positives even when every researcher is honest: **multiple testing** (running many tests on the same question). Suppose no real effect exists and a lab runs *k* independent tests, each at *α* = 0.05. Each test has a 0.95 chance of staying non-significant, so the probability of **at least one false positive** is:
 
