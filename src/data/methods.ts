@@ -1803,3 +1803,10 @@ export const methodsFor = (lessonSlug: string) => listedMethods().filter((m) => 
 export const allMethodsFor = (lessonSlug: string) => METHODS.filter((m) => m.lessons.includes(lessonSlug));
 
 export const filmLength = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+
+/** The lessons a library film's examples come from, in the order the film uses them (2026-12-05, Chris:
+ *  "Link a method film's examples to their lessons"). A library film is written from lesson excerpts and
+ *  closes on the examples recorded in `unlocked`, each with the lesson it came from; that list is the
+ *  film's own source record. A film reused from a lesson has none (its lesson is named as `from`). */
+export const filmExampleLessons = (m: Method): string[] =>
+  m.film && !m.film.from ? [...new Set((m.unlocked ?? []).flatMap((u) => (u.lesson ? [u.lesson] : [])))] : [];
