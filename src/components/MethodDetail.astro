@@ -3,7 +3,7 @@ import { getCollection } from '../lib/content';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import FilmTranscript from './FilmTranscript.astro';
 import { COURSES, courseHref } from '../data/courses';
-import { CATEGORY_LABELS, filmLength, listedMethods, methodHref, type Method } from '../data/methods';
+import { CATEGORY_LABELS, filmExampleLessons, filmLength, listedMethods, methodHref, type Method } from '../data/methods';
 
 /* One page per method in the library: the film, what the method unlocked, and every
    lesson that teaches or relies on it, grouped by course. A method whose film is not made
@@ -22,6 +22,12 @@ const byCourse = COURSES.map((c) => ({
   ls: lessons.filter((l) => l.data.course === c.slug).sort((a, b) => (a.data.order ?? 999) - (b.data.order ?? 999)),
 })).filter((g) => g.ls.length > 0);
 const origin = film?.from ? bySlug.get(film.from) : undefined;
+/* "The examples in this film come from": the lessons the film's examples were taken from, from the
+   film's own record (filmExampleLessons), live lessons only, by title. Built here, so no script needed. */
+const exampleSlugs = filmExampleLessons(m);
+const exampleLessons = exampleSlugs.length
+  ? (await getCollection('lessons', ({ data }) => !data.draft && exampleSlugs.includes(data.slug))).sort((a, b) => exampleSlugs.indexOf(a.data.slug) - exampleSlugs.indexOf(b.data.slug))
+  : [];
 const related = listedMethods().filter((o) => o.slug !== m.slug && o.category === m.category).slice(0, 6);
 ---
 
@@ -50,6 +56,14 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
         </figcaption>
       </figure>
       <FilmTranscript captions={film.captions} title={film.title} id="method" />
+      {exampleLessons.length > 0 && (
+        <p class="film-src">
+          The examples in this film come from {exampleLessons.length === 1 ? 'the lesson' : 'the lessons'}{' '}
+          {exampleLessons.map((l, k) => (
+            <>{k > 0 && (k === exampleLessons.length - 1 ? (exampleLessons.length > 2 ? ', and ' : ' and ') : ', ')}<a href={`/lessons/${l.data.slug}/`}>{l.data.title}</a></>
+          ))}.
+        </p>
+      )}
     </section>
   ) : (
     <section class="wrap"><p class="soon">The film for this method is in production. Until then, the lessons below explain it where they use it.</p></section>
@@ -114,6 +128,8 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
     .kicker { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ddp-color-accent); margin-right: 0.4rem; }
     .len { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
     .soon { margin: var(--ddp-space-4) 0 var(--ddp-space-8); max-width: 62ch; padding: var(--ddp-space-4) var(--ddp-space-5); border: 1px dashed var(--ddp-color-border, #d6d3cc); border-radius: 10px; color: var(--ddp-color-muted); }
+    .film-src { margin: calc(-1 * var(--ddp-space-2)) 0 var(--ddp-space-5); max-width: 72ch; font-size: var(--ddp-text-sm); line-height: 1.55; color: var(--ddp-color-ink-soft); }
+    .film-src a { color: var(--ddp-color-accent); text-underline-offset: 3px; }
     .note { margin: 0; max-width: 72ch; font-size: var(--ddp-text-xs); line-height: 1.55; color: var(--ddp-color-muted); }
     .method-body { display: grid; gap: var(--ddp-space-8); padding-bottom: var(--ddp-space-12); max-width: 880px; }
     h2 { font-family: var(--ddp-font-serif); font-weight: 500; color: var(--ddp-color-primary); font-size: var(--ddp-text-xl); margin: 0 0 var(--ddp-space-3); }

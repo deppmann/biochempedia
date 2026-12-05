@@ -18,6 +18,14 @@ const beyondNames = BEYOND_COURSES.map((c) => courseOf(c).title).join(' and ');
 const byTopic = new Map<string, number>();
 for (const d of discrete) byTopic.set(d.topic, (byTopic.get(d.topic) ?? 0) + 1);
 const topics = [...byTopic.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+// Exam pace is said once, under the heading (2026-12-05, Chris: "Say the MCAT exam pace once, not ten
+// times"). The usual length is the most common question count; a passage of another length keeps its own
+// note on its row, so a row shows only its topic and, once finished here, the reader's own time.
+const lengthCount = new Map<number, number>();
+for (const set of SETS) lengthCount.set(set.questions.length, (lengthCount.get(set.questions.length) ?? 0) + 1);
+const usualQs = [...lengthCount.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 0;
+const allUsual = lengthCount.size <= 1;
+const paceLine = (qs: number) => `${qs} ${qs === 1 ? 'question' : 'questions'}, about ${examPace(qs)} ${examPace(qs) === 1 ? 'minute' : 'minutes'} at exam pace`;
 const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.section === s) })).filter((x) => x.sets.length);
 ---
 
@@ -51,6 +59,7 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
       <section id="passages">
         <h2>Practice passages</h2>
         <p class="intro">Read a study, interpret its data, then answer the questions.</p>
+        {SETS.length > 0 && <p class="pace-all">{allUsual ? 'Each passage' : 'Most passages'}: {paceLine(usualQs)}</p>}
         {sections.length === 0 && <p>The first passages are on their way.</p>}
         {sections.map(({ s, sets }) => (
           <section class="group">
@@ -60,7 +69,7 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
                 <li data-set={`mcat-${set.id}`}>
                   <a class="passage" href={`/mcat/${set.id}/`}>
                     <strong>{set.title}</strong>
-                    <small>{set.categories.map((c) => CATEGORY[c] ?? c).join(', ')} · {set.questions.length} questions · <span class="pace">about {examPace(set.questions.length)} min at exam pace</span><span class="mine" data-mine hidden></span> <b class="done" data-done hidden>✓ Done</b></small>
+                    <small>{set.categories.map((c) => CATEGORY[c] ?? c).join(', ')}{set.questions.length !== usualQs && <span class="pace"> · {paceLine(set.questions.length)}</span>}<span class="mine" data-mine hidden></span> <b class="done" data-done hidden>✓ Done</b></small>
                   </a>
                 </li>
               ))}
@@ -97,7 +106,7 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
       document.querySelectorAll<HTMLElement>('[data-set]').forEach((li) => {
         const tag = li.querySelector<HTMLElement>('[data-done]');
         if (tag) tag.hidden = !p.lessons[li.dataset.set!]?.d;
-        // The reader's own time, beside the exam pace, once they have finished the passage here.
+        // The reader's own time, beside the passage's topic, once they have finished it here.
         const mine = li.querySelector<HTMLElement>('[data-mine]');
         const t = times[li.dataset.set!];
         if (mine && typeof t === 'number') { mine.textContent = ` · your time ${clockOf(t)}`; mine.hidden = false; }
@@ -132,6 +141,7 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
     .tools span, .intro { color: var(--ddp-color-ink-soft); font-size: .9rem; }
     [data-due]:not(:empty)::before { content: ' · '; }
     .intro { margin-top: .4rem; }
+    .pace-all { margin: .35rem 0 0; font-family: var(--ddp-font-mono); font-size: .8rem; color: var(--ddp-color-muted); }
     ul { list-style: none; padding: 0; margin: 0; }
     .group, .topic-list { margin-top: 1.5rem; }
     .group h3 { font-size: 1.2rem; border-bottom: 2px solid var(--ddp-color-line); padding-bottom: .65rem; }
