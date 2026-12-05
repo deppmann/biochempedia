@@ -16,8 +16,9 @@
    Styled like the lesson page's Side Hop cards (LessonStories.astro): the same warm tint, mono kicker and AI pill.
 
    COMPACT UNTIL ASKED (2026-12-04, Chris: "keep the homepage clean"). With scripts the card starts as a
-   strip: a small square picture, the title, the picture's caption as a one-line take-home, Listen, and
-   "Read the whole hop". That button opens the full card in place (big picture, caption, the whole text).
+   strip: a small square picture, the title, the card's own first sentence as a three-line teaser (picked
+   at build time in side-hop-day.ts; 2026-12-05, the picture's caption read like a journal abstract to a
+   grade 7 reader), Listen, and "Read the whole hop". That button opens the full card in place (big picture, caption, the whole text).
    Once open it stays open as the reader flips, since they chose to read; "Show less" folds it back. It
    never grows on its own. Without scripts the full card shows, as before. */
 import Hex from '../Hex.astro';
@@ -60,9 +61,9 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
           <figcaption><span data-shc-cap>{h.image.caption}</span> <span class="shc-ai">AI-generated illustration</span></figcaption>
         </figure>
         <div class="shc-words">
-          <p class="shc-card-kicker" data-shc-kind>{h.kind}</p>
+          <p class="shc-card-kicker"><span data-shc-kind>{h.kind}</span> <span class="shc-ai shc-ai-strip">AI-generated illustration</span></p>
           <h3 class="shc-title" data-shc-title>{h.title}</h3>
-          <p class="shc-teaser"><span data-shc-teaser>{h.image.caption}</span> <span class="shc-ai">AI-generated illustration</span></p>
+          <p class="shc-teaser" data-shc-teaser>{h.teaser}</p>
           <p class="shc-text" id="shc-text" data-shc-text>{h.text}</p>
           <p class="shc-do">
             <button type="button" class="shc-more" data-shc-more aria-expanded="false" aria-controls="shc-text" hidden>Read the whole hop</button>
@@ -83,7 +84,7 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
 )}
 
 <script>
-  type DayHop = { i: number; kind: string; pose: string; title: string; text: string; image: { src: string; alt: string; caption: string; width: number; height: number }; audio: { src: string; seconds: number }; lesson: { title: string; href: string; course: string } };
+  type DayHop = { i: number; kind: string; pose: string; title: string; text: string; teaser?: string; image: { src: string; alt: string; caption: string; width: number; height: number }; audio: { src: string; seconds: number }; lesson: { title: string; href: string; course: string } };
   type Slot = { hop: DayHop; surprise: boolean };
 
   const root = document.querySelector<HTMLElement>('[data-shc]');
@@ -145,7 +146,7 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
       q('title').textContent = h.title;
       q('text').textContent = h.text;
       q('cap').textContent = h.image.caption;
-      q('teaser').textContent = h.image.caption;
+      q('teaser').textContent = h.teaser || h.text;
       const img = q<HTMLImageElement>('img');
       img.src = h.image.src; img.width = h.image.width; img.height = h.image.height; img.alt = h.image.alt;
       listen.href = h.audio.src;
@@ -346,13 +347,15 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
   .shc-course { font-weight: 400; color: var(--ddp-color-muted); }
 
   /* Compact until asked (scripts only; without them the full card shows). */
-  .shc-teaser { display: none; }
+  .shc-teaser, .shc-ai-strip { display: none; }
+  .shc-card-kicker .shc-ai-strip { text-transform: none; color: var(--ddp-color-muted); }
+  .shc[data-js]:not([data-open]) .shc-ai-strip { display: inline-block; }
   .shc[data-js]:not([data-open]) .shc-stage { margin-top: 0.6rem; }
   .shc[data-js]:not([data-open]) .shc-card { grid-template-columns: 112px minmax(0, 1fr); gap: 0.4rem 1.1rem; align-items: start; }
   .shc[data-js]:not([data-open]) .shc-fig img { aspect-ratio: 1; }
   .shc[data-js]:not([data-open]) .shc-fig figcaption, .shc[data-js]:not([data-open]) .shc-text { display: none; }
   .shc[data-js]:not([data-open]) .shc-title { font-size: var(--ddp-text-lg, 1.15rem); margin-bottom: 0.25rem; }
-  .shc[data-js]:not([data-open]) .shc-teaser { display: block; margin: 0; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink-soft); max-width: 70ch; }
+  .shc[data-js]:not([data-open]) .shc-teaser { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink-soft); max-width: 70ch; }
   .shc[data-js]:not([data-open]) .shc-do { margin-top: 0.55rem; }
   .shc-more {
     display: inline-flex; align-items: center; min-height: 44px; padding: 0 1rem; border-radius: 999px;
@@ -383,6 +386,5 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
     .shc-surprise { flex: 1; }
     .shc-bubble { left: 50px; }
     .shc[data-js]:not([data-open]) .shc-card { grid-template-columns: 76px minmax(0, 1fr); gap: 0.3rem 0.8rem; }
-    .shc[data-js]:not([data-open]) .shc-teaser { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   }
 </style>

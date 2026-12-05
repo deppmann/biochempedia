@@ -10,7 +10,10 @@
 
    The page is built with the card for the day it was built, which is what a reader without scripts
    sees. With scripts, the card for today is fetched from /hop-of-the-day/<i>.json (one small file
-   per card, written by src/pages/hop-of-the-day/[i].json.ts) when it is not already the one shown. */
+   per card, written by src/pages/hop-of-the-day/[i].json.ts) when it is not already the one shown.
+
+   The compact strip opens with teaserOf(text), the card's first sentence, picked here at build time;
+   the picture's caption stays under the picture when the card is opened (2026-12-05). */
 import { getCollection } from '../../lib/content';
 import { courseOf } from '../../data/courses';
 import { sideHopsFor, KIND_LOOK, type SideHopKind } from '../../lib/side-hops';
@@ -23,9 +26,43 @@ export interface DayHop {
   pose: string;
   title: string;
   text: string;
+  /** The compact strip's opening line: the card's own first sentence (two if the first is very short). */
+  teaser: string;
   image: { src: string; alt: string; caption: string; width: number; height: number };
   audio: { src: string; seconds: number };
   lesson: { title: string; href: string; course: string };
+}
+
+/** Abbreviations and initials whose full stop does not end a sentence. */
+const NOT_AN_END = /\b(?:Dr|Mr|Mrs|Ms|St|Prof|Sr|Jr|vs|etc|No|Fig|approx|Inc|Co|Ltd|Mt|al|ca|cf|i\.e|e\.g|U\.S|U\.K|a\.m|p\.m)\.$|(?:^|[\s(])[A-Z]\.$/;
+/** True while a quotation is still open, so a full stop inside it does not end the sentence. */
+const inQuote = (s: string) => (s.match(/"/g) || []).length % 2 === 1 || (s.match(/“/g) || []).length > (s.match(/”/g) || []).length;
+
+/** The text's sentences, in order (good enough for card prose: no sentence starts with a lower-case word). */
+function sentences(t: string): string[] {
+  const out: string[] = [];
+  const re = /[.!?]["”’)]*(?=\s+["“‘(]?[A-Z0-9])/g;
+  let start = 0;
+  for (let m; (m = re.exec(t)); ) {
+    const end = m.index + m[0].length;
+    const piece = t.slice(start, end);
+    if (NOT_AN_END.test(t.slice(start, m.index + 1)) || inQuote(piece)) continue;
+    out.push(piece.trim());
+    start = end;
+  }
+  const rest = t.slice(start).trim();
+  if (rest) out.push(rest);
+  return out;
+}
+
+/** Teaser for the compact strip (2026-12-05, Chris: "open the homepage Side Hop with its plain first line").
+    The card's own first sentence, not the picture's caption, which is often written for adults. A first
+    sentence under 60 characters ("Chili peppers burn.") takes the next one with it. */
+export function teaserOf(text: string): string {
+  const s = sentences(text);
+  let out = s[0] ?? '';
+  for (let k = 1; out.length < 60 && k < s.length; k++) out += ` ${s[k]}`;
+  return out;
 }
 
 const STORY_KINDS: SideHopKind[] = ['real-world-case', 'true-story', 'see-or-do', 'myth', 'analogy'];
@@ -50,6 +87,7 @@ export function dayHops(): Promise<DayHop[]> {
           pose: KIND_LOOK[h.kind].pose,
           title: h.title,
           text: h.text,
+          teaser: teaserOf(h.text),
           image: { src: `/${h.image.file}`, alt: h.image.alt, caption: h.image.caption, width: h.image.width, height: h.image.height },
           audio: { src: mediaHref(h.audio.file), seconds: Math.round(h.audio.durationSec) },
           lesson: { title: d.title, href: `/lessons/${d.slug}/#sh-${n + 1}`, course: c.title },
