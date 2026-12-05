@@ -42,10 +42,14 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
-  { date: '2026-12-04', kind: 'media', title: 'Method films corrected, and one on long reads', prs: [548, 554, 555, 556],
-    text: 'The PCR film in the methods library is now titled Real-time PCR; the RNA-seq, Cre-lox, short-read sequencing, optogenetics and Sanger sequencing films are remade; and five more no longer refer to an earlier film. A new entry and film explain long-read DNA sequencing, by nanopore and PacBio.' },
-  { date: '2026-12-03', kind: 'tools', title: 'Play the whole lesson', prs: [547, 549],
-    text: 'A Play the lesson button plays a lesson’s narration, films and Side Hops in page order, with a switch for each and a count of the time left. The bar also sets the speed of films, skips ten seconds either way, and Side Hops now play at the same volume as the narration.' },
+  { date: '2026-12-04', kind: 'site', title: 'Flip through Side Hops on the homepage', prs: [559, 563],
+    text: 'The homepage Side Hop is now a short strip you can flip through with arrows, dots, a swipe or Surprise me, and Read the whole hop opens the full card in place. With JavaScript off, the full card shows as before.' },
+  { date: '2026-12-04', kind: 'media', title: 'Film transcripts let you think first', prs: [560],
+    text: 'When a film asks a question and pauses for you to answer, its transcript now hides the answer behind Show the answer, so a reader can think before reading on. It works on phones and with JavaScript off.' },
+  { date: '2026-12-04', kind: 'media', title: 'Method films corrected, and one on long reads', prs: [548, 554, 555, 556, 561],
+    text: 'The PCR film in the methods library is now titled Real-time PCR; the RNA-seq, Cre-lox, short-read sequencing, optogenetics, Sanger sequencing and mass spectrometry films are remade; and five more no longer refer to an earlier film. A new entry and film explain long-read DNA sequencing, by nanopore and PacBio.' },
+  { date: '2026-12-04', kind: 'tools', title: 'Play the whole lesson', prs: [547, 549, 560],
+    text: 'A Play the lesson button plays a lesson’s narration, films and Side Hops in page order, with a switch for each and a count of the time left, and says before you start about how long the whole lesson runs. The bar also sets the speed of films, skips ten seconds either way, and Side Hops now play at the same volume as the narration.' },
   { date: '2026-12-03', kind: 'site', title: 'A Side Hop of the day, and exam pace for MCAT passages', prs: [547],
     text: 'Under the homepage steps, one Side Hop a day opens into its picture, card and recording. Lesson ladders say their minutes include films, and each MCAT passage says how long it should take at exam pace and, once you finish, how long you took.' },
   { date: '2026-12-03', kind: 'quality', title: 'Side Hops that say why they are there', prs: [550, 551, 553],
