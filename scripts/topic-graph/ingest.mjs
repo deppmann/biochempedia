@@ -179,12 +179,12 @@ export function ingest({ base, site, staging, maxUses = LIMITS.usesPerProposal, 
       }
       if (aliases.length > LIMITS.aliasMax) { for (const a of aliases.splice(LIMITS.aliasMax)) reject('propose', p.file, `${e.id} alias "${a}"`, `over the limit of ${LIMITS.aliasMax}`); }
       if (aliases.length < LIMITS.aliasMin) { R(`needs ${LIMITS.aliasMin} to ${LIMITS.aliasMax} valid aliases, has ${aliases.length}`); continue; }
-      const def = { name: n.name, ...(typeof n.short === 'string' && !shortProblem(n.short, n.name) ? { short: n.short } : {}), blurb: n.blurb, area: n.area, aliases, by: d.lesson };
+      const def = { name: n.name, ...(typeof n.short === 'string' && !shortProblem(n.short, n.name) ? { short: n.short } : {}), blurb: n.blurb, area: n.area, aliases, by: d.lesson, subject: l.subject ?? 'biology' };
       if (!pending.has(e.id)) pending.set(e.id, { defs: [def], area: n.area });
       else pending.get(e.id).defs.push(def);
     }
   }
-  for (const [id, pn] of pending) concepts[id] = { name: pn.defs[0].name, ...(pn.defs[0].short ? { short: pn.defs[0].short } : {}), blurb: pn.defs[0].blurb, area: pn.defs[0].area, subject: 'biology', aliases: [...pn.defs[0].aliases], rungs: [], films: [], near: [] };
+  for (const [id, pn] of pending) concepts[id] = { name: pn.defs[0].name, ...(pn.defs[0].short ? { short: pn.defs[0].short } : {}), blurb: pn.defs[0].blurb, area: pn.defs[0].area, subject: pn.defs[0].subject, aliases: [...pn.defs[0].aliases], rungs: [], films: [], near: [] };
   // 1b. the rungs
   for (const { p, d, l } of usable) {
     const slug = d.lesson;

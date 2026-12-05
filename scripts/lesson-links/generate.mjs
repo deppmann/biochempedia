@@ -36,7 +36,7 @@ const effort = opt('--effort', 'medium');
 const LOG = join(ROOT, 'node_modules', '.cache', 'lesson-links');
 mkdirSync(LOG, { recursive: true });
 
-const SYSTEM_RULES = `You link lessons on Biochemistrypedia, a free biology website. Its courses run from hands-on activities for ages 5 to 10 (written for the grown-up) through grade 7, high school, college and graduate school. The catalog below lists every live lesson and every method film. For ONE lesson, given in the user message, you choose four things.
+const SYSTEM_RULES = `You link lessons on STEMhop, a free science website. Its courses run from hands-on activities for ages 5 to 10 (written for the grown-up) through grade 7, high school, college and graduate school. The catalog below lists every live lesson and every method film. For ONE lesson, given in the user message, you choose four things.
 
 1. review_first: up to 3 lessons a student should know BEFORE this one: true prerequisites whose ideas this lesson uses and does not re-teach. Only lessons at the same level or a lower level. Inside the same course, only lessons that come earlier. At high school and below, prefer the lesson one level down that taught the same idea. An empty list is better than a weak link. Never more advanced material.
 
