@@ -1,0 +1,332 @@
+---
+/**
+ * RandomAssignmentBalancer — sorting simulated people into two groups, either by their own
+ * choice or by a coin flip, while a hidden trait (starting alertness) rides along. One model at
+ * three levels (prop `level`): the wording, the controls and the numbers change, never the model.
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+interface Props { level?: 'grade7' | 'highschool' | 'college' }
+const { level = 'college' } = Astro.props;
+const isG7 = level === 'grade7';
+const title = isG7
+  ? 'Sorting two groups: pick or coin flip'
+  : 'Random assignment balancer: self-chosen versus chance groups';
+---
+
+<figure class="rab card" data-rab data-level={level}>
+  <figcaption class="rab-head">{title}<span class="rab-chip">⚙ original · interactive</span></figcaption>
+
+  <div class="rab-controls">
+    <div class="rab-ctl" role="group" aria-labelledby="rab-assign-label">
+      <span class="rab-lab" id="rab-assign-label">How people end up in a group</span>
+      <div class="rab-seg">
+        <button type="button" data-mode="self" aria-pressed="true">Sort by preference</button>
+        <button type="button" data-mode="random" aria-pressed="false">{isG7 ? 'Coin flip' : 'Random assignment'}</button>
+      </div>
+    </div>
+    {!isG7 && (
+      <label class="rab-ctl rab-size">
+        <span class="rab-lab">Group size <em data-out="size">20</em> people per group</span>
+        <input type="range" data-in="size" min="0" max="4" step="1" value="2" aria-valuetext="20 people per group" aria-describedby="rab-size-hint" />
+        <small id="rab-size-hint">6, 10, 20, 40 or 60 simulated people in each group</small>
+      </label>
+    )}
+    <button type="button" class="rab-resample" data-resample>Resample</button>
+  </div>
+
+  <svg class="rab-svg" viewBox="0 0 420 232" role="img" data-groups
+    aria-label="Two groups of simulated people drawn as dots, shaded by starting alertness"></svg>
+  <p class="rab-key" data-key></p>
+
+  <dl class="rab-readout" data-readout></dl>
+
+  <svg class="rab-svg rab-hist" viewBox="0 0 420 230" role="img" data-hist
+    aria-label="How the difference between the two groups varied across 200 simulated draws"></svg>
+
+  <p class="rab-why" data-why role="status" aria-live="polite"></p>
+
+  <p class="rab-assume"><strong>In this sketch:</strong> all people are <em>simulated</em>.
+    {isG7
+      ? ' Each student has a starting alertness. The six most alert students in each set are shown as wide awake (dark) and the other six as tired (white). In preference mode, more alert students tend to prefer Group A, and each group has six places. This is a version with mixed preferences, so the wide-awake students may not all land together as they do in the lesson’s choice sort. A coin flip ignores alertness.'
+      : ' Starting alertness is the only trait modeled, drawn at random in relative units. In preference mode, preference for Group A depends on starting alertness and a random component; the strongest preferences fill Group A and the remaining people fill Group B. A coin flip ignores alertness. Groups are equal in size. The sketch counts a gap when the group averages differ by more than 10 relative units; that cutoff is a choice made for this sketch.'}
+    {level === 'college' && ' The sketch shows only traits present before the study starts.'}
+  </p>
+
+  <p class="rab-foot">
+    {isG7 && 'Rule to keep: letting people sort themselves can leave one group starting out more alert, while a coin flip tends to balance starting differences across many sorts.'}
+    {level === 'highschool' && 'Rule to keep: random assignment sorts volunteers by chance and tends to balance group traits on average. It decides who goes in which group, while random sampling decides who is in the study at all.'}
+    {level === 'college' && 'Rule to keep: random assignment tends to balance pre-existing traits on average, though chance imbalances can still happen in small samples. It does not by itself generalize results to a wider population.'}
+  </p>
+</figure>
+
+<script>
+  type Mode = 'self' | 'random';
+  const SIZES = [6, 10, 20, 40, 60];
+  const MEAN = 50, SD = 15, CHOICE_NOISE = 10, CLEAR = 10, RUNS = 200;
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  // Below 500 px the plots switch to a narrower viewBox so 12-unit labels render at 11 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+
+  function normal(): number {
+    let u = 0, v = 0;
+    while (u === 0) u = Math.random();
+    while (v === 0) v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+  function avg(a: number[]): number { return a.reduce((s, x) => s + x, 0) / a.length; }
+
+  interface Person { t: number; wide: boolean }
+  interface Draw { A: Person[]; B: Person[]; gap: number; wA: number; wB: number }
+
+  function draw(n: number, mode: Mode): Draw {
+    const people: (Person & { key: number })[] = [];
+    for (let i = 0; i < 2 * n; i++) people.push({ t: MEAN + SD * normal(), wide: false, key: 0 });
+    // wide awake = the more alert half of this draw (a median split)
+    [...people].sort((a, b) => b.t - a.t).forEach((p, i) => { p.wide = i < n; });
+    for (const p of people) p.key = mode === 'self' ? p.t + CHOICE_NOISE * normal() : Math.random();
+    people.sort((a, b) => b.key - a.key);
+    const A = people.slice(0, n), B = people.slice(n);
+    A.sort((a, b) => b.t - a.t); B.sort((a, b) => b.t - a.t);
+    const wA = A.filter(p => p.wide).length;
+    return { A, B, gap: avg(A.map(p => p.t)) - avg(B.map(p => p.t)), wA, wB: n - wA };
+  }
+
+  function el(tag: string, attrs: Record<string, string | number>, text?: string): SVGElement {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    if (text !== undefined) {
+      // a newline in the label starts a second line under the first
+      const parts = text.split('\n');
+      if (parts.length === 1) e.textContent = text;
+      else parts.forEach((t, i) => { const s = document.createElementNS(SVGNS, 'tspan'); s.setAttribute('x', String(attrs.x)); if (i) s.setAttribute('dy', '1.15em'); s.textContent = t; e.appendChild(s); });
+    }
+    return e as SVGElement;
+  }
+
+  function shade(t: number): string {
+    const z = Math.max(0, Math.min(1, (t - (MEAN - 2 * SD)) / (4 * SD)));
+    return `hsl(215 55% ${(90 - z * 62).toFixed(0)}%)`;
+  }
+
+  // one decimal; never "-0.0" or "+0.0"
+  function f1(x: number, signed = false): string {
+    const r = Math.round(x * 10) / 10;
+    if (r === 0) return '0.0';
+    return (signed && r > 0 ? '+' : '') + r.toFixed(1);
+  }
+
+  function init(root: HTMLElement) {
+    const level = (root.dataset.level || 'college') as 'grade7' | 'highschool' | 'college';
+    const g7 = level === 'grade7';
+    let mode: Mode = 'self';
+    let sizeIdx = g7 ? 0 : 2;
+    const svg = root.querySelector('[data-groups]') as SVGSVGElement;
+    const hist = root.querySelector('[data-hist]') as SVGSVGElement;
+    const key = root.querySelector('[data-key]') as HTMLElement;
+    const readout = root.querySelector('[data-readout]') as HTMLElement;
+    const why = root.querySelector('[data-why]') as HTMLElement;
+    const sizeIn = root.querySelector('[data-in="size"]') as HTMLInputElement | null;
+    const sizeOut = root.querySelector('[data-out="size"]') as HTMLElement | null;
+    const modeBtns = Array.from(root.querySelectorAll('[data-mode]')) as HTMLButtonElement[];
+
+    function drawGroups(d: Draw, n: number) {
+      svg.replaceChildren();
+      const nw = narrowMQ.matches, W = nw ? 300 : 420, pw = (W - 24) / 2;
+      const panels = [
+        { x: 8, w: pw, g: d.A, name: g7 ? (nw ? 'Group A\n(tested)' : 'Group A (tested)') : (nw ? 'Group A\n(experimental)' : 'Group A (experimental)') },
+        { x: 16 + pw, w: pw, g: d.B, name: nw ? 'Group B\n(control)' : 'Group B (control)' },
+      ];
+      const cols = n <= 6 ? 3 : n <= 10 ? 5 : n <= 20 ? 5 : 10;
+      const rows = Math.ceil(n / cols);
+      const top = nw ? 48 : 34, areaH = 190;
+      const cell = Math.min(panels[0].w / cols, areaH / rows, 32);
+      const r = Math.max(4.5, cell * 0.36);
+      const H = Math.ceil(top + rows * cell + 16);
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      for (const p of panels) {
+        svg.appendChild(el('rect', { x: p.x, y: 4, width: p.w, height: H - 8, rx: 6, fill: '#f7f8fa', stroke: '#d5d9e0' }));
+        svg.appendChild(el('text', { x: p.x + p.w / 2, y: nw ? 20 : 22, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#243247' }, p.name));
+        const x0 = p.x + (p.w - cols * cell) / 2 + cell / 2;
+        p.g.forEach((person, i) => {
+          const c = i % cols, rr = Math.floor(i / cols);
+          const dot = el('circle', { cx: x0 + c * cell, cy: top + cell / 2 + rr * cell + 6, r, fill: g7 ? (person.wide ? '#1f3f73' : '#ffffff') : shade(person.t), stroke: '#1f3f73', 'stroke-width': g7 ? 1.6 : 0.8 });
+          const title = document.createElementNS(SVGNS, 'title');
+          title.textContent = g7 ? (person.wide ? 'simulated student, wide awake' : 'simulated student, tired') : `simulated person, starting alertness ${person.t.toFixed(0)} (relative units)`;
+          dot.appendChild(title);
+          svg.appendChild(dot);
+        });
+      }
+    }
+
+    // vals: the plotted quantity for each of the 200 draws; thisV and meanV: the two markers
+    function drawHist(vals: number[], thisV: number, meanV: number, n: number) {
+      hist.replaceChildren();
+      const nw = narrowMQ.matches, W = nw ? 300 : 420, C = W / 2, FS = 12;
+      const L = nw ? 20 : 28, R = W - 12, T = 22, B = 130;
+      let lo: number, hi: number;
+      const bars: { a: number; b: number; c: number; clear: boolean }[] = [];
+      if (g7) {
+        lo = -n - 1; hi = n + 1;
+        for (let v = -n; v <= n; v += 2) {
+          bars.push({ a: v - 1, b: v + 1, c: vals.filter(x => x === v).length, clear: false });
+        }
+      } else {
+        // bins 4 wide, with edges at -10 and +10 so no bin straddles the cutoff
+        const all = [...vals, thisV, meanV];
+        const mn = Math.min(-34, Math.min(...all)), mx = Math.max(34, Math.max(...all));
+        const kLo = Math.floor((mn + CLEAR) / 4), kHi = Math.ceil((mx + CLEAR) / 4);
+        lo = kLo * 4 - CLEAR; hi = kHi * 4 - CLEAR;
+        for (let k = kLo; k < kHi; k++) {
+          const a = k * 4 - CLEAR, b = a + 4;
+          const c = vals.filter(x => x >= a && x < b).length;
+          bars.push({ a, b, c, clear: a >= CLEAR || b <= -CLEAR });
+        }
+      }
+      const maxC = Math.max(...bars.map(x => x.c), 1);
+      const X = (v: number) => L + ((v - lo) / (hi - lo)) * (R - L);
+      const Y = (c: number) => B - (c / maxC) * (B - T);
+      // narrow layout: two-line labels push the legend down
+      const extra = nw ? (g7 ? 12 : 26) : 0, HH = 230 + extra;
+      hist.setAttribute('viewBox', `0 0 ${W} ${HH}`);
+      hist.appendChild(el('rect', { x: 0, y: 0, width: W, height: HH, fill: '#fff' }));
+      for (const bar of bars) {
+        if (bar.c > 0) hist.appendChild(el('rect', { x: X(bar.a) + 0.5, y: Y(bar.c), width: Math.max(1, X(bar.b) - X(bar.a) - 1), height: B - Y(bar.c), fill: bar.clear ? '#c2562a' : '#8fa6c4' }));
+      }
+      hist.appendChild(el('line', { x1: L, y1: B, x2: R, y2: B, stroke: '#243247', 'stroke-width': 1 }));
+      hist.appendChild(el('line', { x1: X(0), y1: T, x2: X(0), y2: B, stroke: '#9aa3b2', 'stroke-width': 1, 'stroke-dasharray': '2 3' }));
+      if (g7) {
+        hist.appendChild(el('text', { x: L, y: B + 16, 'font-size': FS, fill: '#243247' }, nw ? 'B has more\nwide awake' : 'B has more wide awake'));
+        hist.appendChild(el('text', { x: X(0), y: B + 16, 'font-size': FS, 'text-anchor': 'middle', fill: '#243247' }, 'equal'));
+        hist.appendChild(el('text', { x: R, y: B + 16, 'font-size': FS, 'text-anchor': 'end', fill: '#243247' }, nw ? 'A has more\nwide awake' : 'A has more wide awake'));
+        hist.appendChild(el('text', { x: C, y: B + (nw ? 46 : 34), 'font-size': FS, 'text-anchor': 'middle', fill: '#243247' }, 'Wide-awake students in A minus in B'));
+      } else {
+        for (let t = Math.ceil(lo / 10) * 10; t <= hi; t += 10) {
+          hist.appendChild(el('line', { x1: X(t), y1: B, x2: X(t), y2: B + 4, stroke: '#243247' }));
+          hist.appendChild(el('text', { x: X(t), y: B + 16, 'font-size': FS, 'text-anchor': 'middle', fill: '#243247' }, (t > 0 ? '+' : '') + t));
+        }
+        hist.appendChild(el('text', { x: C, y: B + 34, 'font-size': FS, 'text-anchor': 'middle', fill: '#243247' }, nw ? 'Gap in mean alertness, A minus B\n(relative units)' : 'Gap in mean alertness, A minus B (relative units)'));
+      }
+      hist.appendChild(el('text', { x: C, y: B + 48 + (nw ? (g7 ? 14 : 16) : 0), 'font-size': FS, 'text-anchor': 'middle', fill: '#243247' }, '200 simulated draws'));
+      hist.appendChild(el('line', { x1: X(meanV), y1: T - 4, x2: X(meanV), y2: B, stroke: '#2f7d4f', 'stroke-width': 2, 'stroke-dasharray': '5 3' }));
+      hist.appendChild(el('line', { x1: X(thisV), y1: T - 4, x2: X(thisV), y2: B, stroke: '#243247', 'stroke-width': 2 }));
+      const tx = X(thisV);
+      hist.appendChild(el('text', { x: tx, y: 12, 'font-size': FS, 'font-weight': 700, fill: '#243247', 'text-anchor': tx < 60 ? 'start' : tx > W - 60 ? 'end' : 'middle' }, 'this draw'));
+      // legend
+      let ly = 198 + (nw ? (g7 ? 14 : 16) : 0);
+      const lx = nw ? 20 : 28;
+      if (!g7) {
+        hist.appendChild(el('rect', { x: lx, y: ly - 9, width: 10, height: 10, fill: '#c2562a' }));
+        hist.appendChild(el('text', { x: lx + 14, y: ly, 'font-size': FS, fill: '#243247' }, 'More than 10 relative units from zero'));
+        ly += 16;
+      }
+      hist.appendChild(el('line', { x1: lx, y1: ly - 4, x2: lx + 22, y2: ly - 4, stroke: '#2f7d4f', 'stroke-width': 2, 'stroke-dasharray': '5 3' }));
+      hist.appendChild(el('text', { x: lx + 27, y: ly, 'font-size': FS, fill: '#243247' }, 'average of these 200 draws'));
+      const tlx = nw ? lx : 250, tly = nw ? ly + 16 : ly;
+      hist.appendChild(el('line', { x1: tlx, y1: tly - 4, x2: tlx + 22, y2: tly - 4, stroke: '#243247', 'stroke-width': 2 }));
+      hist.appendChild(el('text', { x: tlx + 27, y: tly, 'font-size': FS, fill: '#243247' }, 'this draw'));
+    }
+
+    let lastDraw = () => {};
+    function row(dt: string, dd: string): string { return `<div><dt>${dt}</dt><dd>${dd}</dd></div>`; }
+
+    function run() {
+      const n = SIZES[sizeIdx];
+      if (sizeOut) sizeOut.textContent = String(n);
+      if (sizeIn) sizeIn.setAttribute('aria-valuetext', `${n} people per group`);
+      for (const b of modeBtns) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+      const d = draw(n, mode);
+      lastDraw = () => { drawGroups(d, n); if (g7) { const diffs = runs.map(r => r.wA - r.wB); drawHist(diffs, d.wA - d.wB, avg(diffs), n); } else drawHist(runs.map(r => r.gap), d.gap, avg(runs.map(r => r.gap)), n); };
+      const runs: Draw[] = [];
+      for (let i = 0; i < RUNS; i++) runs.push(draw(n, mode));
+      const gaps = runs.map(r => r.gap);
+      const meanGap = avg(gaps);
+      const beyond = gaps.filter(g => Math.abs(g) > CLEAR).length;
+      const meanWA = avg(runs.map(r => r.wA));
+      drawGroups(d, n);
+
+      const mA = avg(d.A.map(p => p.t)), mB = avg(d.B.map(p => p.t));
+      const wA = d.wA, wB = d.wB;
+
+      if (g7) {
+        const diffs = runs.map(r => r.wA - r.wB);
+        drawHist(diffs, wA - wB, avg(diffs), n);
+        key.textContent = 'Simulated students. Dark dot: wide awake. White dot: tired. The shading shows each simulated student’s starting alertness.';
+        const bench = mode === 'random' ? `chance sorting expects ${n / 2}` : `average of these 200 sorts: ${f1(meanWA)}`;
+        readout.innerHTML =
+          row('Wide awake in Group A', `${wA} of ${n} <small>(${bench})</small>`) +
+          row('Wide awake in Group B', `${wB} of ${n} <small>(${mode === 'random' ? `chance sorting expects ${n / 2}` : `average of these 200 sorts: ${f1(n - meanWA)}`})</small>`);
+        let counts: string;
+        if (wA === wB) counts = 'Both groups have the same number of wide-awake students.';
+        else if (wA === n) counts = 'All the wide-awake students landed in Group A.';
+        else if (wB === n) counts = 'All the wide-awake students landed in Group B.';
+        else counts = 'Both groups have some wide-awake and some tired students.';
+        counts += ` This sort put ${wA} of ${n} wide-awake students in Group A and ${wB} in Group B.`;
+        if (mode === 'self') {
+          why.textContent = `Simulated: in this sketch, students who are more alert tend to prefer Group A, and each group has ${n} places. ${counts} Over these 200 sorts, Group A averaged ${f1(meanWA)} wide-awake students. Starting differences could help explain a difference in scores.`;
+        } else {
+          why.textContent = `Simulated: a coin flip sorted the students. ${counts} Chance sorting expects ${n / 2} wide-awake students in each group; over these 200 sorts, Group A averaged ${f1(meanWA)}.` + (wA !== wB ? ' Small groups can still differ by chance in one sort.' : '');
+        }
+        return;
+      }
+
+      drawHist(gaps, d.gap, meanGap, n);
+      key.textContent = 'Simulated people. Darker dot: higher starting alertness (relative units). The shading shows each simulated person’s starting alertness.';
+      const inside = Math.abs(d.gap) > CLEAR ? 'beyond ±10' : 'within ±10';
+      readout.innerHTML =
+        row('Group A mean alertness', f1(mA)) +
+        row('Group B mean alertness', f1(mB)) +
+        row('Gap, this draw (A minus B)', `${f1(d.gap, true)} <small>(${inside})</small>`) +
+        row('Estimated expected gap (average of 200 simulated draws)', f1(meanGap, true)) +
+        row('Expected gap with random assignment', '0.0') +
+        row('Draws with a gap beyond ±10', `${beyond} of ${RUNS}`);
+      const common = `This draw’s gap in mean alertness was ${f1(d.gap, true)} (A minus B). The average of these 200 simulated draws was ${f1(meanGap, true)}, and ${beyond} of 200 draws had a gap beyond ±10 relative units.`;
+      if (mode === 'self') {
+        why.textContent = `Simulated: preference for Group A depends on starting alertness and a random component, and the strongest preferences fill Group A. ${common} In this sketch, simulated people with higher starting alertness tend to favor Group A. Starting differences could help explain a difference in scores.`;
+      } else {
+        const tail = level === 'college'
+          ? (n <= 10 ? ' Small groups can still be unbalanced by chance in one draw.' : ' Larger groups tend to show fewer large chance gaps.')
+          : ' Chance can still leave one draw unbalanced.';
+        why.textContent = `Simulated: chance sorted the people, ignoring alertness. ${common} Chance sorting has an expected gap of zero.${tail}`;
+      }
+    }
+
+    narrowMQ.addEventListener('change', () => lastDraw());
+    modeBtns.forEach(b => b.addEventListener('click', () => { mode = b.dataset.mode as Mode; run(); }));
+    sizeIn?.addEventListener('input', () => { sizeIdx = Number(sizeIn.value); run(); });
+    root.querySelector('[data-resample]')?.addEventListener('click', run);
+    run();
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-rab]').forEach(init);
+</script>
+
+<style is:global>
+  .rab { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .rab-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .rab-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .rab-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--ddp-space-2) var(--ddp-space-4); margin-bottom: var(--ddp-space-3); }
+  .rab-ctl { display: flex; flex-direction: column; gap: 0.2rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); min-width: 0; }
+  .rab-lab { font-weight: 600; }
+  .rab-lab em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .rab-ctl small { color: var(--ddp-color-muted); font-size: inherit; }
+  .rab-size input { accent-color: var(--ddp-color-accent); min-width: 150px; }
+  .rab-seg { display: inline-flex; border: 1px solid var(--ddp-color-line); border-radius: 6px; overflow: hidden; }
+  .rab-seg button { font: inherit; font-size: var(--ddp-text-xs); padding: 0.45rem 0.8rem; background: #fff; color: var(--ddp-color-ink-soft); border: 0; cursor: pointer; }
+  .rab-seg button + button { border-left: 1px solid var(--ddp-color-line); }
+  .rab-seg button[aria-pressed="true"] { background: var(--ddp-color-accent); color: #fff; }
+  .rab-seg button:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: -4px; box-shadow: inset 0 0 0 5px #fff; }
+  .rab-resample:focus-visible, .rab-size input:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  .rab-resample { font: inherit; font-size: var(--ddp-text-xs); font-weight: 600; padding: 0.45rem 0.9rem; border: 1px solid var(--ddp-color-accent); background: #fff; color: var(--ddp-color-accent); border-radius: 6px; cursor: pointer; }
+  .rab-resample:hover { background: color-mix(in srgb, var(--ddp-color-accent) 10%, #fff); }
+  .rab-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .rab-hist { margin-top: var(--ddp-space-3); }
+  .rab-key { margin: 0.35rem 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .rab-readout { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--ddp-space-2); margin: var(--ddp-space-3) 0 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .rab-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .rab-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .rab-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); font-weight: 700; }
+  .rab-readout dd small { font-weight: 400; color: var(--ddp-color-muted); }
+  .rab-why { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 5em; }
+  .rab-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; }
+  .rab-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+</style>

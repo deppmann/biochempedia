@@ -1,0 +1,189 @@
+---
+/**
+ * ProspectValueCurve — the value curve of prospect theory from the lesson on problem solving and
+ * judgment: outcomes are judged as gains or losses from a reference point; the curve is concave for
+ * gains, convex for losses and steeper below zero. Sketch: v(x) = x^A for x >= 0 and
+ * v(x) = -L * (-x)^A for x < 0, in model value units. A and the loss-aversion factor L are this
+ * sketch's choices (the lesson gives the shape only). Nothing is random. Original.
+ * Prop `level` is accepted for the house form; the only lesson that names this idea is college.
+ */
+interface Props { level?: 'grade7' | 'highschool' | 'college' }
+const { level = 'college' } = Astro.props;
+---
+
+<figure class="pv card" data-pv data-level={level}>
+  <figcaption class="pv-head">The value curve of prospect theory, gains and losses from a reference point<span class="pv-chip">⚙ original · interactive</span></figcaption>
+
+  <svg class="pv-svg" viewBox="0 0 340 250" role="img" aria-label="Model value plotted against the change from the reference point in money units. The curve bends downward for gains and upward for losses. A diamond marks the sure final total of 1,500." data-plot></svg>
+
+  <div class="pv-controls">
+    <label class="pv-slabel"><span>Amount gained or lost <em data-out="m">1,000</em></span>
+      <input type="range" data-in="m" min="0" max="2000" step="100" value="1000" />
+    </label>
+    <label class="pv-slabel"><span>Loss aversion factor (sketch’s choice) <em data-out="l">2.0</em></span>
+      <input type="range" data-in="l" min="1" max="3" step="0.25" value="2" />
+    </label>
+    <label class="pv-slabel"><span>Reference point (starting total) <em data-out="r">1,000</em></span>
+      <input type="range" data-in="r" min="0" max="3000" step="100" value="1000" />
+    </label>
+  </div>
+
+  <dl class="pv-readout">
+    <div><dt><span class="pv-key pv-key-gain" aria-hidden="true">●</span> Matched gain (dot)</dt><dd data-r-gain>—</dd></div>
+    <div><dt><span class="pv-key pv-key-loss" aria-hidden="true">●</span> Matched loss (dot)</dt><dd data-r-loss>—</dd></div>
+    <div><dt><span class="pv-key pv-key-sure" aria-hidden="true">◆</span> Sure final total of 1,500 (diamond)</dt><dd data-r-sure>—</dd></div>
+  </dl>
+  <p class="pv-dim" data-dim>—</p>
+  <p class="pv-why" data-why role="status">—</p>
+
+  <p class="pv-assume">In this sketch: money units (hypothetical, no currency); value v(x) = x<sup>0.7</sup> for a gain x and v(x) = −λ × |x|<sup>0.7</sup> for a loss, in model value units, not dollars or any measured scale. The exponent 0.7 and the factor λ between 1 and 3 are this sketch’s choices; the lesson gives only the shape. Probability weighting is left out. The model values in the readouts are rounded to whole units. All values are model values, nothing is simulated or random, so there is nothing to resample.</p>
+  <p class="pv-foot">Rule to keep: outcomes are judged as gains or losses from a reference point, the curve flattens farther from zero (diminishing sensitivity), and a loss is steeper than the matching gain (loss aversion). The curve is a model of group patterns, not a reading of any person.</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const ACCENT = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2', NEG = '#b3261e';
+  const EXP = 0.7, XMAX = 2000, SURE = 1500;
+  // Below 500 px the plot switches to a narrower viewBox and 12-unit labels, so text renders at 11.6 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+  let FS = 11;
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function txt(parent: SVGElement, x: number, y: number, s: string, opts: Record<string, string | number> = {}): void {
+    const t = el('text', { x, y, 'font-size': FS, fill: INK, stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', ...opts });
+    t.textContent = s;
+    parent.appendChild(t);
+  }
+  const fmt = (n: number) => n.toLocaleString('en-US');
+  const sg = (n: number, d = 0) => (n > 0.0005 ? '+' : n < -0.0005 ? '−' : '') + Math.abs(n).toFixed(d);
+  const sgm = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
+  const val = (x: number, lam: number) => (x >= 0 ? Math.pow(x, EXP) : -lam * Math.pow(-x, EXP));
+
+  document.querySelectorAll<HTMLElement>('[data-pv]').forEach((root) => {
+    const plot = root.querySelector<SVGSVGElement>('[data-plot]')!;
+    const o = (s: string) => root.querySelector<HTMLElement>(s)!;
+    const inp = (k: string) => root.querySelector<HTMLInputElement>(`[data-in="${k}"]`)!;
+    const mIn = inp('m'), lIn = inp('l'), rIn = inp('r');
+    const mOut = o('[data-out="m"]'), lOut = o('[data-out="l"]'), rOut = o('[data-out="r"]');
+    const rGain = o('[data-r-gain]'), rLoss = o('[data-r-loss]'), rSure = o('[data-r-sure]');
+    const dim = o('[data-dim]'), why = o('[data-why]');
+
+    function draw(m: number, lam: number, sureX: number): void {
+      plot.replaceChildren();
+      const NW = narrowMQ.matches;
+      FS = NW ? 12 : 11;
+      const W = NW ? 300 : 340, H = 250;
+      plot.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      const X0 = NW ? 46 : 48, X1 = W - 8, Y0 = 30, Y1 = 204;
+      const vmax = Math.ceil((lam * Math.pow(XMAX, EXP)) / 50) * 50;
+      const px = (x: number) => X0 + ((x + XMAX) / (2 * XMAX)) * (X1 - X0);
+      const py = (v: number) => (Y0 + Y1) / 2 - (v / vmax) * ((Y1 - Y0) / 2);
+      const ZX = px(0), ZY = py(0);
+      // grid and axes
+      for (const t of [vmax, vmax / 2, -vmax / 2, -vmax]) {
+        plot.appendChild(el('line', { x1: X0, y1: py(t), x2: X1, y2: py(t), stroke: FAINT, 'stroke-width': 0.6, 'stroke-dasharray': '2 3' }));
+        txt(plot, X0 - 8, py(t) + 4, sg(t), { 'text-anchor': 'end' });
+      }
+      plot.appendChild(el('line', { x1: X0, y1: ZY, x2: X1, y2: ZY, stroke: INK }));
+      plot.appendChild(el('line', { x1: ZX, y1: Y0, x2: ZX, y2: Y1, stroke: INK }));
+      txt(plot, X0 - 8, ZY + 4, '0', { 'text-anchor': 'end' });
+      for (const t of [-2000, -1000, 1000, 2000]) {
+        plot.appendChild(el('line', { x1: px(t), y1: ZY - 3, x2: px(t), y2: ZY + 3, stroke: INK }));
+        txt(plot, px(t) + (t === 2000 ? 4 : t === -2000 ? -4 : 0), Y1 + 16, sgm(t), { 'text-anchor': t === 2000 ? 'end' : t === -2000 ? 'start' : 'middle' });
+      }
+      txt(plot, ZX, Y1 + 16, '0', { 'text-anchor': 'middle' });
+      txt(plot, W / 2, H - 6, NW ? 'change from the reference (money units)' : 'change from the reference point (money units)', { 'text-anchor': 'middle' });
+      txt(plot, 4, 13, 'model value', { 'text-anchor': 'start' });
+      // side labels sit in the two empty quadrants: gains below the axis on the right, losses above it on the left
+      txt(plot, X1 - 2, ZY + 18, 'gains →', { 'text-anchor': 'end', fill: ACCENT, 'font-weight': 700 });
+      txt(plot, X0 + 4, ZY - 9, '← losses', { 'text-anchor': 'start', fill: NEG, 'font-weight': 700 });
+      // curve
+      const gd: string[] = [], ld: string[] = [];
+      for (let i = 0; i <= 100; i++) {
+        const x = (i / 100) * XMAX;
+        gd.push((i === 0 ? 'M' : 'L') + px(x).toFixed(1) + ' ' + py(val(x, lam)).toFixed(1));
+        ld.push((i === 0 ? 'M' : 'L') + px(-x).toFixed(1) + ' ' + py(val(-x, lam)).toFixed(1));
+      }
+      plot.appendChild(el('path', { d: gd.join(' '), fill: 'none', stroke: ACCENT, 'stroke-width': 2.5 }));
+      plot.appendChild(el('path', { d: ld.join(' '), fill: 'none', stroke: NEG, 'stroke-width': 2.5 }));
+      // matched pair (values are in the readout below the plot)
+      if (m > 0) {
+        const vg = val(m, lam), vl = val(-m, lam);
+        plot.appendChild(el('line', { x1: px(m), y1: ZY, x2: px(m), y2: py(vg), stroke: ACCENT, 'stroke-width': 1.5, 'stroke-dasharray': '3 2' }));
+        plot.appendChild(el('line', { x1: px(-m), y1: ZY, x2: px(-m), y2: py(vl), stroke: NEG, 'stroke-width': 1.5, 'stroke-dasharray': '3 2' }));
+        plot.appendChild(el('circle', { cx: px(m), cy: py(vg), r: 5, fill: ACCENT, stroke: '#fff', 'stroke-width': 1 }));
+        plot.appendChild(el('circle', { cx: px(-m), cy: py(vl), r: 5, fill: NEG, stroke: '#fff', 'stroke-width': 1 }));
+      }
+      // sure 1,500 as a diamond; drawn as an outline around a matched dot when they share a point
+      const sv = val(sureX, lam), cx = px(sureX), cy = py(sv);
+      if (m > 0 && Math.abs(sureX) === m) {
+        plot.appendChild(el('path', { d: `M${cx} ${cy - 10} L${cx + 10} ${cy} L${cx} ${cy + 10} L${cx - 10} ${cy} Z`, fill: 'none', stroke: ORANGE, 'stroke-width': 2.5 }));
+      } else {
+        plot.appendChild(el('path', { d: `M${cx} ${cy - 7} L${cx + 7} ${cy} L${cx} ${cy + 7} L${cx - 7} ${cy} Z`, fill: ORANGE, stroke: '#fff', 'stroke-width': 1 }));
+      }
+    }
+
+    function update(): void {
+      const m = parseInt(mIn.value, 10), lam = parseFloat(lIn.value), ref = parseInt(rIn.value, 10);
+      mOut.textContent = fmt(m); lOut.textContent = lam.toFixed(2).replace(/0$/, ''); rOut.textContent = fmt(ref);
+      mIn.setAttribute('aria-valuetext', `${fmt(m)} money units`);
+      lIn.setAttribute('aria-valuetext', `loss aversion factor ${lam.toFixed(2)}`);
+      rIn.setAttribute('aria-valuetext', `reference point, a starting total of ${fmt(ref)} money units`);
+      const sureX = SURE - ref;
+      draw(m, lam, sureX);
+
+      const vg = val(m, lam), vl = val(-m, lam), vs = val(sureX, lam);
+      rGain.textContent = m === 0 ? 'no change, value 0' : `+${fmt(m)} → value +${vg.toFixed(0)}`;
+      rLoss.textContent = m === 0 ? 'no change, value 0' : `−${fmt(m)} → value −${Math.abs(vl).toFixed(0)}`;
+      rSure.textContent = sureX === 0 ? 'equals the reference: change 0, value 0' : `${sgm(sureX)} from the reference → value ${sg(vs, 0)}`;
+
+      if (m === 0) dim.textContent = 'Diminishing sensitivity: with an amount of 0 there is no first half or second half to compare.';
+      else {
+        const h1 = Math.pow(m / 2, EXP), h2 = Math.pow(m, EXP) - h1;
+        dim.textContent = `Diminishing sensitivity in this sketch: the first ${fmt(m / 2)} of a gain adds ${h1.toFixed(1)} value units and the next ${fmt(m / 2)} adds ${h2.toFixed(1)}.`;
+      }
+
+      const p: string[] = [];
+      if (m === 0) p.push('In this sketch, an amount of 0 gives both matched outcomes a model value of 0.');
+      else if (lam === 1) p.push(`In this sketch, with a factor of 1 the loss side is the mirror image of the gain side, so a loss of ${fmt(m)} has the same size of value as a gain of ${fmt(m)}. This is a comparison case with no loss aversion; the lesson says losses hurt more.`);
+      else p.push(`In this sketch, a loss of ${fmt(m)} has a model value ${lam.toFixed(2).replace(/0$/, '')} times the size of a gain of ${fmt(m)}, the steeper slope below zero that the lesson calls loss aversion.`);
+      if (sureX > 0) p.push(`With the reference at ${fmt(ref)}, the sure final total of 1,500 is a gain of ${fmt(sureX)}: the curve gives it a positive value.`);
+      else if (sureX < 0) p.push(`With the reference at ${fmt(ref)}, the same final total of 1,500 is a loss of ${fmt(-sureX)}: the curve gives it a negative value.`);
+      else p.push('With the reference at 1,500, the same final total is neither a gain nor a loss, so its value is 0.');
+      p.push('The final total is the same at every reference point; only the reference point moves, which is the lesson’s point about Problems 11 and 12. Values are model units, not measured feelings.');
+      why.textContent = p.join(' ');
+    }
+    [mIn, lIn, rIn].forEach((i) => i.addEventListener('input', update));
+    narrowMQ.addEventListener('change', update);
+    update();
+  });
+</script>
+
+<style>
+  .pv { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .pv-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .pv-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .pv-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .pv-controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-4); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  .pv-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .pv-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .pv-slabel input { accent-color: var(--ddp-color-accent); }
+  .pv-slabel input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .pv-readout { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .pv-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .pv-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .pv-key { font-size: 0.95em; }
+  .pv-key-gain { color: #0e7c86; }
+  .pv-key-loss { color: #b3261e; }
+  .pv-key-sure { color: #e57200; }
+  .pv-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
+  .pv-dim { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); font-family: var(--ddp-font-mono); }
+  .pv-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 7em; }
+  .pv-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .pv-foot { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  @media (max-width: 560px) { .pv-readout { grid-template-columns: 1fr; } .pv-controls { grid-template-columns: 1fr; } }
+</style>

@@ -1,0 +1,281 @@
+---
+/**
+ * WeberJndExplorer — Weber's law as a sketch: the smallest noticeable change (the difference
+ * threshold, or just noticeable difference) is a constant fraction k of the starting level,
+ * ΔI = k × I. Two bars (standard and comparison), a threshold line, a plot of the threshold
+ * rising with the starting level, and a small table showing the same added amount at other
+ * starting levels. Nothing is random: every verdict follows from the rule. Two lessons serve it:
+ * sensory-thresholds-and-systems (highschool: 2%, 5%, 8%) and psychophysics-and-signal-detection
+ * (college: the lesson's table of Weber fractions). Self-contained vanilla-TS island.
+ */
+interface Props { level?: 'highschool' | 'college'; }
+const { level = 'college' } = Astro.props;
+
+// Fractions come only from the lesson of the level shown.
+const PRESETS = level === 'highschool'
+  ? [
+      { id: 'weight', label: 'Lifted weight', k: 0.02 },
+      { id: 'loud', label: 'Loudness', k: 0.05 },
+      { id: 'bright', label: 'Brightness or saltiness', k: 0.08 },
+    ]
+  : [
+      { id: 'weight', label: 'Lifted weight', k: 0.02 },
+      { id: 'line', label: 'Line length', k: 0.029 },
+      { id: 'loud', label: 'Sound intensity', k: 0.048 },
+      { id: 'bright', label: 'Light intensity', k: 0.079 },
+    ];
+const kText = (k: number) => level === 'highschool' ? `${Math.round(k * 100)}%` : `k = ${k}`;
+const nameTerm = level === 'highschool' ? 'difference threshold' : 'just noticeable difference';
+---
+
+<figure class="wje card" data-wje data-level={level} data-presets={JSON.stringify(PRESETS)}>
+  <figcaption class="wje-head">Weber’s law — how the smallest noticeable change grows<span class="wje-chip">⚙ original · interactive</span></figcaption>
+
+  <fieldset class="wje-sense">
+    <legend>Sense (the fraction k comes from the lesson{level === 'highschool' ? '’s lab averages' : '’s table'})</legend>
+    {PRESETS.map((p, i) => (
+      <label class="wje-radio"><input type="radio" name={`wje-sense-${level}`} value={p.id} checked={i === 0} data-sense /> {p.label} <small>({kText(p.k)})</small></label>
+    ))}
+  </fieldset>
+
+  <div class="wje-controls">
+    <label class="wje-slabel"><span>Starting level <em data-out="start">100</em> <small>(relative units)</small></span>
+      <input type="range" data-in="start" min="100" max="1000" step="50" value="100" />
+    </label>
+    <label class="wje-slabel"><span>Added amount <em data-out="add">0</em> <small>(same relative units)</small></span>
+      <input type="range" data-in="add" min="0" max="100" step="0.5" value="0" />
+    </label>
+  </div>
+
+  <div class="wje-panels">
+    <div class="wje-panel">
+      <svg class="wje-svg" viewBox="0 0 300 232" role="img" aria-label={`Two bars: a standard at the starting level and a comparison with the added amount stacked on top, with a dashed line at the standard plus the ${nameTerm}`} data-bars></svg>
+      <p class="wje-key"><span class="wje-sw wje-sw-b"></span>starting level <span class="wje-sw wje-sw-a"></span>added amount <span class="wje-sw wje-sw-t"></span>dashed line: standard plus the {nameTerm}. Both bars use one scale starting at zero.</p>
+    </div>
+    <div class="wje-panel">
+      <svg class="wje-svg" viewBox="0 0 330 232" role="img" aria-label="Plot of added amount against starting level: a straight rising line is the model threshold, a dashed horizontal line is the current added amount, and a dot marks the current setting. A teal dot marks the crossing when it falls within the modeled range." data-plot></svg>
+      <p class="wje-key"><span class="wje-sw wje-sw-l"></span>model threshold, ΔI = k × I <span class="wje-sw wje-sw-d"></span>current added amount. Orange dot: the current setting, filled when above the model threshold and open when at or below it. Teal dot: where the added amount meets the model threshold. Grey strip: starting levels below 100. The threshold line starts at 100 relative units, a plotting choice for this sketch. Weber’s law breaks down near very faint stimuli.</p>
+    </div>
+  </div>
+
+  <dl class="wje-readout">
+    <div><dt>Comparison</dt><dd data-r="cmp">—</dd></div>
+    <div><dt>Model {nameTerm}, ΔI = k × I</dt><dd data-r="jnd">—</dd></div>
+    <div><dt>Added ÷ start, beside k</dt><dd data-r="ratio">—</dd></div>
+    <div><dt>Model verdict</dt><dd data-r="verdict">—</dd></div>
+  </dl>
+
+  <table class="wje-table">
+    <caption>The same added amount at four starting levels (model values)</caption>
+    <thead><tr><th scope="col">Starting level</th><th scope="col">Threshold k × I</th><th scope="col">Added amount vs. threshold</th></tr></thead>
+    <tbody data-tbody></tbody>
+  </table>
+
+  <p class="wje-why" data-why role="status" aria-live="polite">—</p>
+
+  <p class="wje-assume"><strong>in this sketch:</strong> the threshold is exactly k × I with the fraction shown for the chosen sense (the lesson gives {level === 'highschool' ? 'lab averages “near” these values' : 'these as empirical fractions, roughly constant across middle intensities'}). The sketch compares the added amount with the model threshold in relative units, not grams or decibels, and nothing is random. {level === 'college' ? 'Departures at very high intensities vary by sense and are not modeled.' : 'Very faint levels are not modeled.'}</p>
+  <p class="wje-foot">Rule to keep: across middle intensities, Weber’s law describes how the smallest noticeable change grows in proportion to the starting level, so the same added amount can fall above the threshold at one starting level and below it at another.</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const TEAL = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2', GREY = '#8a8a96';
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function txt(attrs: Record<string, string | number>, s: string): SVGElement {
+    const t = el('text', attrs); t.textContent = s; return t;
+  }
+  const num = (x: number) => (Math.round(x * 1000) / 1000).toString();
+  const EPS = 1e-9;
+  // Below 500 px the two plots switch to narrower viewBoxes with 12-unit labels, so text renders at 11.6 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+  // The narrow viewBoxes are used at every width; label size in viewBox units grows if the SVG renders narrower than its viewBox, so text stays at 11.6 px or more.
+  const fontFor = (svg: SVGSVGElement) => { const w = svg.getBoundingClientRect().width; return w > 0 ? Math.min(14, Math.max(12, Math.ceil(11.8 * 280 / w * 10) / 10)) : 12; };
+
+  document.querySelectorAll<HTMLElement>('[data-wje]').forEach((root) => {
+    const q = <T extends Element>(s: string) => root.querySelector<T>(s)!;
+    const college = root.dataset.level === 'college';
+    const presets: { id: string; label: string; k: number }[] = JSON.parse(root.dataset.presets || '[]');
+    const term = college ? 'just noticeable difference' : 'difference threshold';
+    const kShow = (k: number) => college ? 'k = ' + k : Math.round(k * 100) + '%';
+    const pctShow = (r: number) => (100 * r).toFixed(2) + '%';
+    const sIn = q<HTMLInputElement>('[data-in="start"]'), aIn = q<HTMLInputElement>('[data-in="add"]');
+    const sOut = q('[data-out="start"]'), aOut = q('[data-out="add"]');
+    const bars = q<SVGSVGElement>('[data-bars]'), plot = q<SVGSVGElement>('[data-plot]');
+    const rCmp = q('[data-r="cmp"]'), rJnd = q('[data-r="jnd"]'), rRatio = q('[data-r="ratio"]'), rVer = q('[data-r="verdict"]');
+    const tbody = q('[data-tbody]'), why = q('[data-why]');
+    const senses = Array.from(root.querySelectorAll<HTMLInputElement>('[data-sense]'));
+    const X0 = 100, X1 = 1000, YMAX = 100;
+    let last: 'init' | 'start' | 'add' | 'sense' = 'init';
+    let prev = { k: presets[0].k, start: 100, jnd: presets[0].k * 100, label: presets[0].label };
+
+    // verdict of an added amount against a threshold (tolerance guards float products)
+    function verdict(a: number, jnd: number): 'none' | 'below' | 'at' | 'above' {
+      if (a <= EPS) return 'none';
+      if (Math.abs(a - jnd) < EPS) return 'at';
+      return a < jnd ? 'below' : 'above';
+    }
+    const vWord = (v: string) => v === 'none' ? 'no change' : v === 'below' ? 'below the model threshold' : v === 'at' ? 'at the model threshold' : 'above the model threshold';
+
+    // ---- bars
+    const BY1 = 176, BH = 150, BMAX = 1100;
+    const by = (v: number) => BY1 - (v / BMAX) * BH;
+    function drawBars(I: number, a: number, jnd: number) {
+      const NW = true, F = fontFor(bars), F2 = F;
+      bars.setAttribute('viewBox', NW ? '0 0 280 232' : '0 0 300 232');
+      bars.replaceChildren();
+      const bx0 = NW ? 14 : 24, bx1 = NW ? 266 : 286, tx0 = NW ? 26 : 36, tx1 = NW ? 254 : 270;
+      bars.appendChild(el('line', { x1: bx0, y1: BY1, x2: bx1, y2: BY1, stroke: INK, 'stroke-width': 1 }));
+      const w = 70, x1 = NW ? 38 : 52, x2 = NW ? 148 : 178;
+      bars.appendChild(el('rect', { x: x1, y: by(I), width: w, height: BY1 - by(I), fill: TEAL }));
+      bars.appendChild(el('rect', { x: x2, y: by(I), width: w, height: BY1 - by(I), fill: TEAL }));
+      if (a > 0) bars.appendChild(el('rect', { x: x2, y: by(I + a), width: w, height: by(I) - by(I + a), fill: ORANGE }));
+      // dashed line at the standard plus the threshold, across both bars
+      const ty = by(I + jnd);
+      bars.appendChild(el('line', { x1: tx0, y1: ty, x2: tx1, y2: ty, stroke: INK, 'stroke-width': 1.6, 'stroke-dasharray': '5 3' }));
+      bars.appendChild(txt({ x: x1 + w / 2, y: 194, 'text-anchor': 'middle', 'font-size': F2, 'font-weight': 700, fill: INK }, 'standard'));
+      bars.appendChild(txt({ x: x1 + w / 2, y: 210, 'text-anchor': 'middle', 'font-size': F, fill: INK }, num(I)));
+      bars.appendChild(txt({ x: x2 + w / 2, y: 194, 'text-anchor': 'middle', 'font-size': F2, 'font-weight': 700, fill: INK }, 'comparison'));
+      bars.appendChild(txt({ x: x2 + w / 2, y: 210, 'text-anchor': 'middle', 'font-size': F, fill: INK }, num(I + a)));
+      bars.appendChild(txt({ x: NW ? 140 : 150, y: 226, 'text-anchor': 'middle', 'font-size': F, fill: GREY }, 'relative units'));
+    }
+
+    // ---- plot
+    let PX0 = 50, PX1 = 318, PY0 = 14, PY1 = 176;
+    const px = (i: number) => PX0 + (i / 1000) * (PX1 - PX0);
+    const py = (a: number) => PY1 - (a / YMAX) * (PY1 - PY0);
+    function drawPlot(I: number, a: number, k: number, v: string) {
+      const NW = true, F = fontFor(plot), F2 = F;
+      if (NW) { PX0 = 44; PX1 = 268; PY0 = 12; PY1 = 196; } else { PX0 = 50; PX1 = 318; PY0 = 14; PY1 = 176; }
+      plot.setAttribute('viewBox', NW ? '0 0 280 244' : '0 0 330 232');
+      plot.replaceChildren();
+      plot.appendChild(el('rect', { x: PX0, y: PY0, width: PX1 - PX0, height: PY1 - PY0, fill: 'none', stroke: INK, 'stroke-width': 1 }));
+      // grey strip: starting levels below 100 are not drawn
+      plot.appendChild(el('rect', { x: PX0, y: PY0, width: px(X0) - PX0, height: PY1 - PY0, fill: FAINT, opacity: 0.55 }));
+      for (const t of [0, 250, 500, 750, 1000]) {
+        plot.appendChild(el('line', { x1: px(t), y1: PY1, x2: px(t), y2: PY1 + 3, stroke: INK, 'stroke-width': 1 }));
+        plot.appendChild(txt({ x: px(t), y: PY1 + 15, 'text-anchor': t === 0 ? 'start' : t === 1000 ? 'end' : 'middle', 'font-size': F, fill: INK }, String(t)));
+      }
+      for (const t of [0, 25, 50, 75, 100]) {
+        plot.appendChild(el('line', { x1: PX0 - 3, y1: py(t), x2: PX0, y2: py(t), stroke: INK, 'stroke-width': 1 }));
+        plot.appendChild(txt({ x: PX0 - 6, y: py(t) + 4, 'text-anchor': 'end', 'font-size': F, fill: INK }, String(t)));
+      }
+      plot.appendChild(txt({ x: (PX0 + PX1) / 2, y: NW ? 234 : 206, 'text-anchor': 'middle', 'font-size': F2, fill: INK }, 'starting level (relative units)'));
+      plot.appendChild(txt({ x: 11, y: (PY0 + PY1) / 2, 'text-anchor': 'middle', 'font-size': F, fill: INK, transform: `rotate(-90 11 ${(PY0 + PY1) / 2})` }, 'added amount (relative units)'));
+      // threshold line, drawn only over the sketch's range
+      plot.appendChild(el('line', { x1: px(X0), y1: py(k * X0), x2: px(X1), y2: py(k * X1), stroke: TEAL, 'stroke-width': 2.6 }));
+      // current added amount, as a dashed horizontal line
+      plot.appendChild(el('line', { x1: PX0, y1: py(a), x2: PX1, y2: py(a), stroke: ORANGE, 'stroke-width': 1.4, 'stroke-dasharray': '4 3' }));
+      plot.appendChild(el('line', { x1: px(I), y1: py(a), x2: px(I), y2: PY1, stroke: ORANGE, 'stroke-width': 1, 'stroke-dasharray': '2 2' }));
+      const filled = v === 'above';
+      plot.appendChild(el('circle', { cx: px(I), cy: py(a), r: 5.5, fill: filled ? ORANGE : '#fff', stroke: ORANGE, 'stroke-width': 2 }));
+      // where the same added amount would sit exactly on the line
+      if (a > 0) {
+        const xc = a / k;
+        if (xc >= X0 - EPS && xc <= X1 + EPS) {
+          plot.appendChild(el('circle', { cx: px(xc), cy: py(a), r: 3.5, fill: TEAL, stroke: '#fff', 'stroke-width': 1.2 }));
+        }
+      }
+    }
+
+    function render() {
+      const I = parseFloat(sIn.value), a = parseFloat(aIn.value);
+      const sel = senses.find((s) => s.checked) || senses[0];
+      const p = presets.find((x) => x.id === sel.value) || presets[0];
+      const k = p.k, jnd = k * I, v = verdict(a, jnd);
+      sOut.textContent = num(I); aOut.textContent = num(a);
+      sIn.setAttribute('aria-valuetext', `starting level ${num(I)} relative units`);
+      aIn.setAttribute('aria-valuetext', `added amount ${num(a)} relative units`);
+      drawBars(I, a, jnd); drawPlot(I, a, k, v);
+      rCmp.textContent = `${num(I)} + ${num(a)} = ${num(I + a)}`;
+      rJnd.textContent = `${college ? String(k) : kShow(k)} × ${num(I)} = ${num(jnd)}`;
+      rRatio.textContent = `${pctShow(a / I)} beside ${pctShow(k)}`;
+      rVer.textContent = vWord(v);
+
+      // other starting levels: the same added amount against each threshold
+      tbody.replaceChildren();
+      for (const lv of [100, 250, 500, 1000]) {
+        const j = k * lv, vv = verdict(a, j);
+        const tr = document.createElement('tr');
+        const cells = [num(lv), num(j), vWord(vv)];
+        cells.forEach((c, i) => { const td = document.createElement(i === 0 ? 'th' : 'td'); if (i === 0) td.setAttribute('scope', 'row'); td.textContent = c; tr.appendChild(td); });
+        tbody.appendChild(tr);
+      }
+
+      // status sentence: model statements only, true for every reachable state
+      let s = `${p.label}, ${kShow(k)}: with a start of ${num(I)}, the model ${term} is ${num(jnd)}. `;
+      const defn = college
+        ? 'The lesson defines the just noticeable difference as the smallest change an observer can reliably detect. '
+        : 'The lesson defines the difference threshold as the smallest change detected half the time. ';
+      if (v === 'none') s += `Nothing is added, so the comparison equals the standard and there is no change to notice. `;
+      else if (v === 'below') s += `The added amount of ${num(a)} is below the model threshold of ${num(jnd)}. ` + defn;
+      else if (v === 'at') s += `The added amount equals the model threshold of ${num(jnd)}. ` + defn;
+      else s += `The added amount of ${num(a)} is above the model threshold of ${num(jnd)}. ` + defn;
+      if (a > 0) {
+        const xc = a / k;
+        if (xc >= X0 - EPS && xc <= X1 + EPS) {
+          const xs = num(xc), approx = Math.abs(parseFloat(xs) - xc) > EPS ? 'about ' : '';
+          s += `The teal dot marks where the added amount of ${num(a)} meets the model threshold, at a starting level of ${approx}${xs}. `;
+          const lowSide = xc - X0 > EPS, highSide = X1 - xc > EPS;
+          if (lowSide) s += `From 100 up to that starting level, the dashed added-amount line is above the model threshold. `;
+          if (highSide) s += `From that starting level to 1000, the dashed added-amount line is below the model threshold. `;
+        }
+        else if (xc > X1) s += `The dashed added-amount line stays above the model threshold from 100 to 1000. `;
+        else s += `The dashed added-amount line stays below the model threshold from 100 to 1000. `;
+      }
+      if (last === 'start' && Math.abs(jnd - prev.jnd) > EPS) s += `Moving the start from ${num(prev.start)} to ${num(I)} moved the threshold from ${num(prev.jnd)} to ${num(jnd)}. `;
+      else if (last === 'sense' && Math.abs(k - prev.k) > EPS) s += `Switching from ${prev.label.toLowerCase()} to ${p.label.toLowerCase()} changed the fraction from ${kShow(prev.k)} to ${kShow(k)}. `;
+      why.textContent = s.trim();
+      prev = { k, start: I, jnd, label: p.label };
+    }
+    sIn.addEventListener('input', () => { last = 'start'; render(); });
+    aIn.addEventListener('input', () => { last = 'add'; render(); });
+    senses.forEach((s) => s.addEventListener('change', () => { last = 'sense'; render(); }));
+    narrowMQ.addEventListener('change', render);
+    render();
+  });
+</script>
+
+<style is:global>
+  .wje { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .wje-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .wje-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .wje-sense { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0 0 var(--ddp-space-3); padding: 0; border: 0; min-width: 0; }
+  .wje-sense legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); padding: 0; margin-bottom: 0.25rem; }
+  .wje-radio { font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); display: inline-flex; align-items: center; gap: 0.3rem; }
+  .wje-radio small { color: var(--ddp-color-muted); font-size: inherit; }
+  .wje-radio input { accent-color: var(--ddp-color-accent); }
+  .wje-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--ddp-space-2) var(--ddp-space-4); margin: 0 0 var(--ddp-space-3); align-items: end; }
+  .wje-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .wje-slabel small { font-size: inherit; color: var(--ddp-color-muted); }
+  .wje-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .wje-slabel input { accent-color: var(--ddp-color-accent); width: 100%; }
+  .wje-slabel input:focus-visible, .wje-radio input:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  .wje-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--ddp-space-3); align-items: start; }
+  .wje-panel { min-width: 0; }
+  .wje-svg { display: block; width: 100%; max-width: 420px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .wje-key { margin: 0.35rem 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.5; }
+  .wje-sw { display: inline-block; width: 0.8em; height: 0.8em; margin: 0 0.25em 0 0.6em; vertical-align: -0.05em; border-radius: 2px; }
+  .wje-sw:first-child { margin-left: 0; }
+  .wje-sw-b { background: #0e7c86; }
+  .wje-sw-a { background: #e57200; }
+  .wje-sw-t { background: none; border-top: 2px dashed #4b4b55; height: 0; vertical-align: 0.25em; border-radius: 0; }
+  .wje-sw-l { background: #0e7c86; height: 3px; vertical-align: 0.2em; }
+  .wje-sw-d { background: none; border-top: 2px dashed #e57200; height: 0; vertical-align: 0.25em; border-radius: 0; }
+  .wje-readout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-3) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .wje-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .wje-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .wje-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
+  .wje-table { width: 100%; border-collapse: collapse; font-size: var(--ddp-text-xs); margin: 0 0 var(--ddp-space-2); }
+  .wje-table caption { text-align: left; color: var(--ddp-color-muted); padding-bottom: 0.3rem; }
+  .wje-table th, .wje-table td { border: 1px solid var(--ddp-color-line); padding: 0.3rem 0.5rem; text-align: center; }
+  .wje-table tbody th { font-weight: 600; font-family: var(--ddp-font-mono); }
+  .wje-table td { font-family: var(--ddp-font-mono); color: var(--ddp-color-primary); }
+  .wje-why { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 6em; }
+  .wje-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.5; }
+  .wje-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  @media (max-width: 420px) { .wje-readout { grid-template-columns: 1fr; } }
+</style>

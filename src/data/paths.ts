@@ -5,6 +5,8 @@
    Keep notes factual and modest: say what is not built yet, never compare the
    site with any commercial test-prep product. */
 
+import { courseHidden } from './courses';
+
 export interface PathStep {
   course: string;
   /** Why this course sits here on the path (one line). */
@@ -30,8 +32,9 @@ export interface LearningPath {
 }
 
 /** What the MCAT path and the /mcat/ hub do not cover. One sentence, used in both places. */
-export const MCAT_SCOPE_NOTE =
-  'The exam also tests general and organic chemistry, physics, psychology and sociology, and critical reading (CARS). Those courses are not built here yet.';
+export const MCAT_SCOPE_NOTE = courseHidden('introductory-psychology')
+  ? 'The exam also tests general and organic chemistry, physics, psychology and sociology, and critical reading (CARS). Those courses are not built here yet.'
+  : 'The exam also tests general and organic chemistry, physics, sociology and critical reading (CARS). Sociology will come in a later Introductory Sociology course; the other courses are not built yet.';
 
 export const PATHS: LearningPath[] = [
   {
@@ -47,6 +50,7 @@ export const PATHS: LearningPath[] = [
       { course: 'organismal-biology', why: 'How whole organisms work: organ systems, physiology and homeostasis.' },
       { course: 'physiology', why: 'Each human organ system in depth, with the numbers: the heart, lungs, kidney, hormones, gut and reproduction.' },
       { course: 'neuroscience', why: 'Neurons, synapses and systems, for the biology and the psychology sections.' },
+      { course: 'introductory-psychology', why: 'Covers the psychology portion, Foundational Concepts 6 to 8. Sociology comes in a later Introductory Sociology course.' },
       { course: 'sensory-systems', why: 'Sensation and perception in depth, a topic the psychology section tests.', optional: true },
     ],
     notes: [

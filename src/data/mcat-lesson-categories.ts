@@ -1,5 +1,6 @@
-/* AAMC content category for each Genetics and Cell Biology lesson, used by src/lib/mcat.ts. */
-// Assigned by reading each lesson's title and summary on 2026-11-09.
+/* AAMC content category for lessons in courses that span several categories, used by src/lib/mcat.ts. */
+// Existing lessons were assigned by reading their title and summary; planned Introductory Psychology
+// lessons follow the approved 2026-12-01 outline and should be checked again when their questions exist.
 export const LESSON_CATEGORY: Record<string, string> = {
   // Genetics
   'mendels-peas': '1C',
@@ -55,4 +56,38 @@ export const LESSON_CATEGORY: Record<string, string> = {
   'stem-cells': '2C',
   'cell-state-and-disease': '2C',
   'cellbio-experimental-design': '2A',
+  // Introductory Psychology
+  'psychological-science-validity': '7A',
+  'quantitative-reasoning-in-psychology': '7A',
+  'brain-imaging-and-behavior': '7A',
+  'neurotransmitters-hormones-behavioral-genetics': '7A',
+  'brain-development-sensitive-periods': '7A',
+  'psychophysics-and-signal-detection': '6A',
+  'senses-behavioral-perspectives': '6A',
+  'perceptual-constancies-and-integration': '6A',
+  'consciousness-sleep-circadian-rhythms': '6C',
+  'drugs-reward-and-addiction': '6C',
+  'selective-and-divided-attention': '6B',
+  'memory-architecture-and-consolidation': '6B',
+  'retrieval-forgetting-memory-dysfunction': '6B',
+  'problem-solving-and-judgment': '6B',
+  'intelligence-and-its-measurement': '6B',
+  'language-structure-acquisition-pathways': '6B',
+  'habituation-and-classical-conditioning': '7A',
+  'operant-conditioning-and-observational-learning': '7A',
+  'motivation-homeostasis-drives-incentives': '7A',
+  'emotion-theories-and-physiology': '7A',
+  'stress-theories-and-coping': '7A',
+  'cognitive-moral-socioemotional-development': '7A',
+  'self-concept-and-social-identity': '8A',
+  'personality-biological-and-social-cognitive': '7A',
+  'attitudes-persuasion-and-dissonance': '7C',
+  'social-influence-and-group-dynamics': '7B',
+  'social-cognition-stereotypes-prejudice': '8B',
+  'interpersonal-behavior-and-self-presentation': '8C',
+  'psychopathology-diagnosis-and-stigma': '7A',
+  'anxiety-ocd-trauma-somatic-disorders': '7A',
+  'depressive-and-bipolar-disorders': '7A',
+  'schizophrenia-dissociation-personality-disorders': '7A',
+  'psychological-and-biomedical-therapies': '7A',
 };

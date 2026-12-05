@@ -5,10 +5,16 @@
  * x = log10(f/165.4 + 0.88)/2.1, x being the fraction of length from the apex. Shows the
  * lesson's worked steps for each tone, the separation in mm, and that an octave does not
  * span a constant distance. Self-contained vanilla-TS Astro island. Original.
+ *
+ * borrowed: set when the sim sits in a psychology lesson that is not its home. It drops the
+ * named people (Greenwood, von Békésy) and the outer-hair-cell line, glosses "octave" and says
+ * "flexible" for the apex. The equation, steps and controls are unchanged.
  */
+interface Props { borrowed?: boolean }
+const { borrowed = false } = Astro.props;
 ---
 
-<figure class="cpm card" data-cochlearplace>
+<figure class="cpm card" data-cochlearplace data-borrowed={borrowed ? '' : undefined}>
   <figcaption class="cpm-head">Placing a tone on the cochlea<span class="cpm-chip">⚙ original · interactive</span></figcaption>
 
   <svg class="cpm-svg" viewBox="0 0 360 276" role="img" aria-label="An uncoiled basilar membrane, assumed 35 millimetres long, base on the left and apex on the right, with a sketched travelling-wave envelope peaking at the place of each of two tones, and scales in millimetres from the base and from the apex" data-plot></svg>
@@ -21,7 +27,7 @@
       <input type="range" data-in="b" min="1.302" max="4.302" step="0.002" value="3.602" />
     </label>
   </div>
-  <p class="cpm-note">In this sketch the sliders are logarithmic in frequency, about 20 Hz to 20 kHz, the span of the Greenwood function as used here.</p>
+  <p class="cpm-note">{borrowed ? 'In this sketch the sliders are logarithmic in frequency, about 20 Hz to 20 kHz, roughly the range healthy young ears detect.' : 'In this sketch the sliders are logarithmic in frequency, about 20 Hz to 20 kHz, the span of the Greenwood function as used here.'}</p>
 
   <div class="cpm-steps">
     <div class="cpm-step cpm-a">
@@ -42,12 +48,12 @@
     <div><dt>Higher tone</dt><dd data-r-high></dd></div>
     <div><dt>Distance apart on the membrane</dt><dd data-r-sep></dd></div>
     <div><dt>Frequency ratio</dt><dd data-r-ratio></dd></div>
-    <div><dt>One octave up from A, from B (mm)</dt><dd data-r-oct></dd></div>
+    <div><dt>{borrowed ? 'One octave (frequency doubled) up from A, from B (mm)' : 'One octave up from A, from B (mm)'}</dt><dd data-r-oct></dd></div>
   </dl>
 
   <p class="cpm-why" data-why role="status"></p>
 
-  <p class="cpm-foot">In this sketch: the human Greenwood map, a 35 mm cochlea, peak place only; envelopes are not to scale. The rule to keep: x is measured from the apex, so the distance from the base is 35 mm minus the distance from the apex, and the higher tone peaks nearer the base.</p>
+  <p class="cpm-foot">In this sketch: {borrowed ? 'a standard place equation for a human cochlea' : 'the human Greenwood map'}, a 35 mm cochlea, peak place only; envelopes are not to scale. The rule to keep: x is measured from the apex, so the distance from the base is 35 mm minus the distance from the apex, and the higher tone peaks nearer the base.</p>
 </figure>
 
 <script>
@@ -88,6 +94,7 @@
     const o = (s: string) => root.querySelector<HTMLElement>(s)!;
     const outA = o('[data-out="a"]'), outB = o('[data-out="b"]');
     const why = o('[data-why]');
+    const bor = root.hasAttribute('data-borrowed');
     const rHigh = o('[data-r-high]'), rSep = o('[data-r-sep]'), rRatio = o('[data-r-ratio]'), rOct = o('[data-r-oct]');
 
     function envelope(pk: number, col: string, dashed: boolean) {
@@ -142,7 +149,7 @@
       plot.appendChild(txt({ x: X_BASE, y: 168, 'font-size': 10, 'font-weight': 700, fill: INK }, 'BASE'));
       plot.appendChild(txt({ x: X_BASE, y: 180, 'font-size': 10, fill: INK }, 'narrow, stiff; sound enters'));
       plot.appendChild(txt({ x: X_APEX, y: 168, 'text-anchor': 'end', 'font-size': 10, 'font-weight': 700, fill: INK }, 'APEX'));
-      plot.appendChild(txt({ x: X_APEX, y: 180, 'text-anchor': 'end', 'font-size': 10, fill: INK }, 'wide, compliant'));
+      plot.appendChild(txt({ x: X_APEX, y: 180, 'text-anchor': 'end', 'font-size': 10, fill: INK }, bor ? 'wide, flexible' : 'wide, compliant'));
       // rulers
       const ruler = (y: number, fromBase: boolean, title: string) => {
         plot.appendChild(el('line', { x1: X_BASE, y1: y, x2: X_APEX, y2: y, stroke: INK, 'stroke-width': 1 }));
@@ -205,7 +212,7 @@
       if (high) s += ' A very high tone peaks close to the base, where high frequencies peak.';
       const o1 = Number(oA), o2 = Number(oB);
       if (!isNaN(o1) && !isNaN(o2) && Math.abs(o1 - o2) > 0.04) s += ` An octave above A spans ${oA} mm but above B ${oB} mm, so equal frequency ratios do not take equal distances.`;
-      s += ' The envelope width is drawn, not computed: a living ear’s peaks are far sharper than von Békésy’s broad ones because outer hair cells amplify.';
+      s += bor ? ' The envelope width is drawn, not computed.' : ' The envelope width is drawn, not computed: a living ear’s peaks are far sharper than von Békésy’s broad ones because outer hair cells amplify.';
       why.textContent = s;
     }
     [inA, inB].forEach((i) => i.addEventListener('input', render));

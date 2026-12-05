@@ -28,24 +28,38 @@ import HeroLadder from '../components/home/HeroLadder.astro';
 import SideHopDay from '../components/home/SideHopDay.astro';
 import { fmt, homeData } from '../components/home/data';
 import { listedMethods } from '../data/methods';
+import { subjectOf } from '../data/courses';
+import { SUBJECTS, subjectHref } from '../data/subjects';
 import { feedbackUrl } from '../lib/feedback';
 import '../components/home/home.css';
 
 const d = await homeData();
-/* The Biology tile's numbers: facts about the library, counted here and shown once on the page. */
-const STATS = [
-  [d.lessonCount, d.lessonCount === 1 ? 'lesson' : 'lessons'],
-  [d.courseCount, d.courseCount === 1 ? 'course' : 'courses'],
-  [d.films, 'short films'],
-  [d.sims, 'simulations'],
-  [d.questions, 'practice questions'],
-] as const;
+/* One tile per subject that has a visible course. Hidden courses never reach d.cards in production. */
+const SUBJECT_TILES = SUBJECTS.map((subject) => {
+  const cards = d.cards.filter((k) => subjectOf(k.c) === subject.key);
+  const sum = (key: 'lessons' | 'films' | 'sims' | 'questions') => cards.reduce((n, k) => n + k[key], 0);
+  const lessons = sum('lessons');
+  return {
+    ...subject,
+    cards,
+    stats: [
+      [lessons, lessons === 1 ? 'lesson' : 'lessons'],
+      [cards.length, cards.length === 1 ? 'course' : 'courses'],
+      [sum('films'), 'short films'],
+      [sum('sims'), 'simulations'],
+      [sum('questions'), 'practice questions'],
+    ].filter(([n], i) => i < 2 || Number(n) > 0) as [number, string][],
+  };
+}).filter((subject) => subject.cards.length > 0);
+const psychologyIsLive = SUBJECT_TILES.some((subject) => subject.key === 'psychology');
 const methodFilms = listedMethods().length;
 ---
 
 <BaseLayout
   title="STEMhop — STEM, one short lesson at a time"
-  description="Free biology lessons, films and simulations, from age 5 to graduate school. No account needed, no ads."
+  description={psychologyIsLive
+    ? 'Free biology and psychology lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.'
+    : 'Free biology lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.'}
 >
   <div class="wrap home">
     {/* The hero, the same for every reader. */}
@@ -56,7 +70,7 @@ const methodFilms = listedMethods().length;
       </div>
       <div class="home-side">
         <p class="home-lede">
-          <strong>Free</strong> biology lessons, films and simulations, from age 5 to graduate school, no account,
+          <strong>Free</strong> {psychologyIsLive ? 'biology and psychology' : 'biology'} lessons, films and simulations, from age 5 to graduate school, no account,
           no ads.
         </p>
         <div class="home-search"><SiteSearch label="Search every lesson" placeholder="Try “osmosis” or “DNA”" startLink={false} /></div>
@@ -111,21 +125,19 @@ const methodFilms = listedMethods().length;
     <ParentsDoor d={d} />
     <TeachersDoor d={d} />
 
-    {/* Under every door: what is here (2026-12-01). The four "Coming" subjects came off the page: an
-        empty tile made a full biology library look unfinished. The roadmap sentence lives on /about/
-        ("Biology comes first"); src/data/subjects.ts keeps the list for when a second subject opens.
-        Beside Biology, the Methods Library: how scientists find things out, the part of the site
-        nothing else free does. Every number is counted. */}
+    {/* Under every door: one counted card per subject that has visible lessons, then the Methods Library. */}
     <section class="home-subjects" aria-labelledby="home-subj-h">
       <h2 class="home-sec-h" id="home-subj-h">What is here</h2>
       <div class="home-subj-grid">
-        <div class="home-bio">
-          <div class="home-bio-top"><h3>Biology</h3><span class="home-pill-live">Open now</span></div>
-          <ul class="home-stats" role="list">
-            {STATS.map(([n, label]) => <li><b>{fmt(n)}</b><span>{label}</span></li>)}
-          </ul>
-          <a class="home-go home-go-arc" href="/courses/">Start with biology <svg viewBox="0 0 26 12" aria-hidden="true"><path class="hop-arc" d="M1 11 Q13 -4 25 11" /></svg></a>
-        </div>
+        {SUBJECT_TILES.map((subject) => (
+          <div class="home-bio">
+            <div class="home-bio-top"><h3>{subject.name}</h3><span class="home-pill-live">Open now</span></div>
+            <ul class="home-stats" role="list">
+              {subject.stats.map(([n, label]) => <li><b>{fmt(n)}</b><span>{label}</span></li>)}
+            </ul>
+            <a class="home-go home-go-arc" href={subjectHref(subject.key)}>Start with {subject.name.toLowerCase()} <svg viewBox="0 0 26 12" aria-hidden="true"><path class="hop-arc" d="M1 11 Q13 -4 25 11" /></svg></a>
+          </div>
+        ))}
         <div class="home-methods">
           <div class="home-bio-top"><h3>The Methods Library</h3><Hex pose="cheer" size={44} class="home-methods-hex" /></div>
           <p>{fmt(methodFilms)} short films, one for every method the courses teach: what problem it solves, how it works, and what it made possible.</p>

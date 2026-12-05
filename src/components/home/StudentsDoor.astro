@@ -3,12 +3,15 @@
    for a reader who came for one thing (the idea at every level is the live ladder above), then
    the level rows Chris chose on 2026-11-15, open. Old links to /#stage, /#courses, /#lessons and
    /#goals land inside this door. */
-import { courseHref } from '../../data/courses';
+import LevelRows from './LevelRows.astro';
+import SubjectSwitch from './SubjectSwitch.astro';
+import { subjectHref } from '../../data/subjects';
 import { PATHS } from '../../data/paths';
 import { fmt, word, type HomeData } from './data';
 
 interface Props { d: HomeData }
 const { d } = Astro.props;
+const introductoryPsychologyLive = d.cards.some((k) => k.c.slug === 'introductory-psychology');
 
 for (const id of ['mcat', 'ap-biology', 'curious']) {
   if (!PATHS.some((p) => p.id === id)) throw new Error(`Homepage: path "${id}" is not in src/data/paths.ts.`);
@@ -33,7 +36,9 @@ for (const id of ['mcat', 'ap-biology', 'curious']) {
           <b>The MCAT</b>
           <p>
             Follow <a href="/paths/mcat/">the MCAT path</a> through the biology and biochemistry, or go straight to
-            <a href="/mcat/">practice passages</a>. The exam’s chemistry, physics, psychology and reading sections are not built yet.
+            <a href="/mcat/">practice passages</a>. {introductoryPsychologyLive
+              ? 'Introductory Psychology covers the psychology portion; chemistry, physics, sociology and reading are not built yet.'
+              : 'The exam’s chemistry, physics, psychology, sociology and reading sections are not built yet.'}
           </p>
         </li>
         <li>
@@ -60,45 +65,15 @@ for (const id of ['mcat', 'ap-biology', 'curious']) {
 
   {/* One row per level, its courses and the first lesson of each course. `courses` and `lessons` stay as anchors:
       older links point at /#courses and /#lessons. */}
-  <div class="home-levels" id="stage">
+  <div class="home-levels" id="stage" data-subject-scope>
     <span class="home-anchor" id="courses"></span><span class="home-anchor" id="lessons"></span>
-    <h3 class="home-h3">Or pick your level</h3>
-    <ul class="home-lv-list" role="list">
-      {d.rows.map((b) => (
-        <li class="home-lv">
-          <div>
-            <h4 class="home-lv-t">{b.title}</h4>
-            <p class="home-lv-d">{b.here}</p>
-          </div>
-          <ul class="home-lv-courses">
-            {b.cards.map((k) => (
-              <li>
-                <a class="home-bc" href={courseHref(k.c.slug)}>
-                  <span class="home-bc-t">{k.c.title}</span>
-                  <span class="home-bc-n">{k.lessons} {k.lessons === 1 ? 'lesson' : 'lessons'}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-          {/* One course: its first lesson. More than one: each course's own first lesson, named. */}
-          {b.starts.length > 1 ? (
-            <ul class="home-lv-starts" role="list" aria-label={`First lessons, ${b.title}`}>
-              {b.starts.map((x) => (
-                <li>
-                  <a class="home-lv-start" href={`/lessons/${x.first.slug}/`}>
-                    <small>{x.course} starts with</small> <b>{x.first.title} <span aria-hidden="true">→</span></b>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : b.first && (
-            <a class="home-lv-first" href={`/lessons/${b.first.slug}/`}>
-              <small>First lesson</small> <b>{b.first.title} <span aria-hidden="true">→</span></b>
-            </a>
-          )}
-        </li>
-      ))}
-    </ul>
-    <p class="home-small">Every level is open, and you need no account.</p>
+    <div class="home-lv-head">
+      <h3 class="home-h3">Or pick your level</h3>
+      <SubjectSwitch subjects={d.subjects} />
+    </div>
+    {d.subjects.map((s, i) => (
+      <LevelRows rows={s.rows} subject={s.key} hidden={i > 0} label={d.subjects.length > 1 ? `${s.name} courses by level` : undefined} />
+    ))}
+    <p class="home-small">Every level is open, and you need no account.{d.subjects.length > 1 && <> Each subject also has its own page: {d.subjects.map((s, i) => <>{i > 0 && ', '}<a href={subjectHref(s.key)}>{s.name}</a></>)}.</>}</p>
   </div>
 </section>

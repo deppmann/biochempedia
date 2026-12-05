@@ -1,0 +1,349 @@
+---
+/**
+ * TwoProcessSleepClock — a relative-units sketch of the two timers that set sleepiness: sleep pressure
+ * (builds while awake, drains in sleep) and the daily clock's alerting push (a 24-hour wave). Sleepiness
+ * is drawn as pressure minus push. One component, three levels (grade7 | highschool | college); the
+ * model is the same at every level, while the wording, the controls and whether numbers show change
+ * with `level`. Nothing is random, so there is nothing to resample. Original.
+ */
+interface Props {
+  level?: 'grade7' | 'highschool' | 'college';
+}
+const { level = 'college' } = Astro.props;
+const uid = Math.random().toString(36).slice(2, 8);
+const heads: Record<string, string> = {
+  grade7: 'Two timers for sleepiness: a sketch',
+  highschool: 'Sleep pressure against the daily clock: a sketch',
+  college: 'The two-process model: a sketch',
+};
+const g7 = level === 'grade7';
+const lostMax = g7 ? 4 : 8;
+const shiftHints: Record<string, string> = {
+  grade7: 'Bright evening light pushes the clock later; bright light in the body’s morning pulls it earlier. Here the shift is set directly.',
+  highschool: 'Evening light pushes the clock later; bright light soon after waking pulls it earlier. Here the shift is set directly.',
+  college: 'Bright light in the biological evening shifts the clock later; bright light in the biological morning shifts it earlier. Here the shift is set directly.',
+};
+---
+
+<figure class="tpc card" data-tpc data-level={level} data-uid={uid}>
+  <figcaption class="tpc-head">{heads[level] ?? heads.college}<span class="tpc-chip">⚙ original · interactive</span></figcaption>
+
+  <div class="tpc-controls">
+    {!g7 && (
+      <label class="tpc-slabel"><span>Wake-up time on day one <em data-out="wake">7 am</em></span>
+        <input type="range" data-in="wake" min="5" max="10" step="1" value="7" aria-valuetext="wake-up at 7 am" />
+      </label>
+    )}
+    <label class="tpc-slabel"><span>{g7 ? 'Sleep lost on the first night' : 'Sleep lost on the first night (one night)'} <em data-out="lost">0 hours</em></span>
+      <input type="range" data-in="lost" min="0" max={lostMax} step="1" value="0" aria-valuetext="0 hours of sleep lost" />
+    </label>
+    <label class="tpc-slabel"><span>Clock shift <em data-out="shift">none</em></span>
+      <span class="tpc-hint">{shiftHints[level] ?? shiftHints.college}</span>
+      <input type="range" data-in="shift" min="-3" max="3" step="1" value="0" aria-valuetext="clock not shifted" />
+    </label>
+  </div>
+
+  <p class="tpc-axis-note">Simulated curves over 48 hours from the first wake-up, in relative units (not measured data). In the lower plot, above 0 means pressure is bigger than the clock’s push and below 0 means the push is bigger.</p>
+  <svg class="tpc-svg" viewBox="0 0 484 380" role="img" aria-label="Two stacked plots over 48 hours. Top: sleep pressure, which rises while awake and falls during sleep, and the daily clock's push, a wave that rises and falls each day. Bottom: sleepiness, drawn as pressure minus the clock's push, only while awake." data-plot></svg>
+  <ul class="tpc-legend" aria-label="Key to the plot">
+    <li><span class="tpc-sw" style="background:#0e7c86"></span>{level === 'college' ? 'Process S: sleep pressure' : 'Sleep pressure'}</li>
+    <li><span class="tpc-sw" style="background:#e57200"></span>{level === 'college' ? 'Process C: the clock’s alerting push' : 'The daily clock’s alerting push'}</li>
+    <li><span class="tpc-sw" style="background:#5b4bb7"></span>Sleepiness (pressure minus push), awake only</li>
+    <li><span class="tpc-sw" style="background:#dfe3ee"></span>Asleep</li>
+  </ul>
+
+  {!g7 && (
+    <dl class="tpc-readout">
+      <div><dt>Pressure when first sleep ends</dt><dd data-r-s2>—</dd></div>
+      <div><dt>Sleepiness at 5 am, next day</dt><dd data-r-5>—</dd></div>
+      <div><dt>Sleepiness at 1 pm, next day</dt><dd data-r-13>—</dd></div>
+    </dl>
+  )}
+  {level === 'college' && (
+    <p class="tpc-formula"><span>In this sketch:</span><span>sleepiness = S − C</span><span>S rises 1 unit per 16 h awake,</span><span>and falls 1 unit per 8 h asleep</span><span>C = 0.5 × cos(2π × x ÷ 24 h),</span><span>where x = time − high point</span></p>
+  )}
+
+  <p class="tpc-why" data-why role="status">—</p>
+
+  <p class="tpc-assume" data-assume>—</p>
+  <p class="tpc-foot" data-foot>—</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const TEAL = '#0e7c86', ORANGE = '#e57200', PURPLE = '#5b4bb7', INK = '#4b4b55', FAINT = '#b9b9c2', SLEEP = '#dfe3ee';
+  // Below 500 px the plot switches to a narrower viewBox and 12-unit labels, so text renders at 11.6 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+  let NW = false;
+  let FS = 15; // text size in viewBox units
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function txt(parent: SVGElement, x: number, y: number, s: string, opts: Record<string, string | number> = {}): void {
+    const t = el('text', { x, y, 'font-size': FS, fill: INK, ...opts });
+    t.textContent = s;
+    parent.appendChild(t);
+  }
+
+  // Sketch constants (relative units, this sketch's choices).
+  const AWAKE_H = 16;   // first bedtime, 16 h after the first wake-up
+  const NIGHT_H = 8;    // a full night
+  const AMP = 0.5;      // the clock's push, +/- relative to one "16-hour day" of pressure
+  const PEAK = 17;      // clock-time of the clock's high point when unshifted
+  const SPAN = 48;      // hours plotted
+  const DAY2_NIGHT_START = 40; // second bedtime, hours after the first wake-up (16 + 8 awake + 16)
+
+  function hourLabel(T: number): string {
+    const h = ((T % 24) + 24) % 24;
+    if (h === 0) return 'midnight';
+    if (h === 12) return 'noon';
+    return (h % 12) + (h < 12 ? ' am' : ' pm');
+  }
+  const f2 = (x: number) => (Math.abs(x) < 0.005 ? '0.00' : x.toFixed(2).replace('-', '−'));
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  const hrs = (n: number) => n + (n === 1 ? ' hour' : ' hours');
+
+  document.querySelectorAll<HTMLElement>('[data-tpc]').forEach((root) => {
+    const level = (root.dataset.level || 'college') as 'grade7' | 'highschool' | 'college';
+    const g7 = level === 'grade7';
+    const uid = root.dataset.uid || 'x';
+    const svg = root.querySelector<SVGSVGElement>('[data-plot]')!;
+    const why = root.querySelector<HTMLElement>('[data-why]')!;
+    const assume = root.querySelector<HTMLElement>('[data-assume]')!;
+    const foot = root.querySelector<HTMLElement>('[data-foot]')!;
+    const inp = (n: string) => root.querySelector<HTMLInputElement>('[data-in="' + n + '"]');
+    const out = (n: string) => root.querySelector<HTMLElement>('[data-out="' + n + '"]');
+    const rS2 = root.querySelector<HTMLElement>('[data-r-s2]');
+    const r5 = root.querySelector<HTMLElement>('[data-r-5]');
+    const r13 = root.querySelector<HTMLElement>('[data-r-13]');
+
+    assume.textContent = g7
+      ? 'In this sketch: pressure starts at zero at the first wake-up. The first night starts 16 hours after that wake-up and lasts 8 hours minus the sleep lost; the second night starts 40 hours after the first wake-up. The daily clock is highest at 5 pm and lowest at 5 am before any shift. Pressure rises and falls at steady rates, the clock is a smooth wave, there are no naps, and the clock shift is set directly rather than worked out from light. The lower plot uses pressure minus the clock’s push as its sleepiness measure. Heights are relative units.'
+      : 'In this sketch: pressure starts at zero. The first sleep period starts 16 hours after the first wake-up and lasts 8 hours minus the sleep lost. The second starts 40 hours after the first wake-up and lasts 8 hours. Pressure rises 1 unit per 16 hours awake and falls 1 unit per 8 hours asleep; the clock’s push is a smooth 24-hour wave of ±0.5 that is highest at 5 pm and lowest at 5 am before any shift. The lower plot uses pressure minus the clock’s push as its sleepiness measure. No naps, no caffeine, and the clock shift is set directly rather than worked out from light. These numbers are this sketch’s choices, in relative units; the lesson gives the shapes, not the figures.';
+    foot.textContent = g7
+      ? 'Rule to keep: sleep pressure builds the longer you are awake, the daily clock rises and falls over about 24 hours, and the two together decide when sleep comes easily.'
+      : level === 'highschool'
+        ? 'Rule to keep: sleepiness does not simply climb with hours awake. Sleep pressure builds while awake, and the clock’s rising wake signal can partly offset that pressure.'
+        : 'Rule to keep: homeostatic pressure (Process S) builds with time awake and drains in sleep, while the circadian wake drive (Process C) rises and falls; sleep timing and alertness follow from the two together, not from time awake alone.';
+
+    // ---- model --------------------------------------------------------------
+    function model(W: number, L: number, s: number) {
+      const n = NIGHT_H - L; // hours slept on night one
+      const wake2 = AWAKE_H + n; // hours after first wake-up when the next day starts
+      const S = (h: number): number => {
+        if (h <= AWAKE_H) return h / AWAKE_H;
+        if (h < wake2) return 1 - (h - AWAKE_H) / NIGHT_H;
+        const atWake2 = 1 - n / NIGHT_H;
+        if (h <= DAY2_NIGHT_START) return atWake2 + (h - wake2) / AWAKE_H;
+        const atBed2 = atWake2 + (DAY2_NIGHT_START - wake2) / AWAKE_H;
+        return atBed2 - (h - DAY2_NIGHT_START) / NIGHT_H;
+      };
+      const C = (h: number): number => AMP * Math.cos((2 * Math.PI * (W + h - (PEAK + s))) / 24);
+      const asleep = (h: number): boolean => (h >= AWAKE_H && h < wake2) || h >= DAY2_NIGHT_START;
+      return { n, wake2, S, C, asleep, sleepy: (h: number) => S(h) - C(h) };
+    }
+
+    // ---- plot ---------------------------------------------------------------
+    let X0 = 32, X1 = 476;
+    const xs = (h: number) => X0 + (h / SPAN) * (X1 - X0);
+    const P1 = { top: 26, bot: 170, lo: -0.7, hi: 2.7 };
+    const P2 = { top: 214, bot: 334, lo: -0.7, hi: 3.1 };
+    function layout() {
+      NW = narrowMQ.matches; FS = NW ? 12 : 15;
+      X0 = NW ? 26 : 32; X1 = NW ? 292 : 476;
+      if (NW) { P1.top = 40; P1.bot = 190; P2.top = 252; P2.bot = 380; } else { P1.top = 26; P1.bot = 170; P2.top = 214; P2.bot = 334; }
+      svg.setAttribute('viewBox', NW ? '0 0 300 440' : '0 0 484 380');
+    }
+    const ys = (P: { top: number; bot: number; lo: number; hi: number }, v: number) => P.bot - ((v - P.lo) / (P.hi - P.lo)) * (P.bot - P.top);
+
+    function draw(W: number, L: number, s: number) {
+      layout();
+      const m = model(W, L, s);
+      svg.textContent = '';
+      // clip paths split the sleepiness fill at its zero line
+      const defs = el('defs', {});
+      const z2 = ys(P2, 0);
+      const cpU = el('clipPath', { id: 'tpc-u-' + uid });
+      cpU.appendChild(el('rect', { x: X0, y: P2.top, width: X1 - X0, height: z2 - P2.top }));
+      const cpD = el('clipPath', { id: 'tpc-d-' + uid });
+      cpD.appendChild(el('rect', { x: X0, y: z2, width: X1 - X0, height: P2.bot - z2 }));
+      defs.appendChild(cpU); defs.appendChild(cpD); svg.appendChild(defs);
+
+      // panel frames, titles
+      if (NW) {
+        txt(svg, X0, 14, 'Sleep pressure and the clock’s', { 'font-weight': 600 });
+        txt(svg, X0, 29, 'push (relative units)', { 'font-weight': 600 });
+        txt(svg, X0, 226, 'Sleepiness = pressure minus', { 'font-weight': 600 });
+        txt(svg, X0, 241, 'push (relative units)', { 'font-weight': 600 });
+      } else {
+        txt(svg, X0, 17, 'Sleep pressure and the clock’s push (relative units)', { 'font-weight': 600 });
+        txt(svg, X0, 203, 'Sleepiness = pressure minus push (relative units)', { 'font-weight': 600 });
+      }
+      [P1, P2].forEach((P) => svg.appendChild(el('rect', { x: X0, y: P.top, width: X1 - X0, height: P.bot - P.top, fill: '#fff', stroke: FAINT, 'stroke-width': 1 })));
+
+      // asleep shading (both panels)
+      const segs: Array<[number, number]> = [];
+      if (m.n > 0) segs.push([AWAKE_H, m.wake2]);
+      segs.push([DAY2_NIGHT_START, SPAN]);
+      segs.forEach(([a, b]) => [P1, P2].forEach((P) => svg.appendChild(el('rect', { x: xs(a), y: P.top, width: xs(b) - xs(a), height: P.bot - P.top, fill: SLEEP }))));
+
+      // x ticks at every 6 h of clock time
+      for (let T = Math.ceil(W / 6) * 6; T <= W + SPAN; T += 6) {
+        const x = xs(T - W);
+        [P1, P2].forEach((P) => svg.appendChild(el('line', { x1: x, y1: P.top, x2: x, y2: P.bot, stroke: '#e6e6ec', 'stroke-width': 1 })));
+        const hT = T - W;
+        if (hT < 1.5 || hT > 46) continue; // no label so close to an edge that it would collide
+        const lbl = NW ? (T % 24 === 0 ? '12 am' : T % 24 === 12 ? '12 pm' : hourLabel(T)) : hourLabel(T);
+        txt(svg, x, P2.bot + (NW ? 16 : 18), lbl, { 'text-anchor': 'middle' });
+      }
+      if (NW) {
+        txt(svg, X0, P2.bot + 34, 'Time of day over 48 hours', {});
+        txt(svg, X0, P2.bot + 49, '(shaded = asleep)', {});
+      } else txt(svg, X0, P2.bot + 38, 'Time of day over 48 hours (shaded = asleep)', {});
+
+      // zero lines
+      [P1, P2].forEach((P) => svg.appendChild(el('line', { x1: X0, y1: ys(P, 0), x2: X1, y2: ys(P, 0), stroke: FAINT, 'stroke-dasharray': '3 3' })));
+      txt(svg, X0 - 4, ys(P1, 0) + 4, '0', { 'text-anchor': 'end' });
+      txt(svg, X0 - 4, ys(P2, 0) + 4, '0', { 'text-anchor': 'end' });
+      txt(svg, X0 - 4, ys(P1, 1) + 4, '1', { 'text-anchor': 'end' });
+      txt(svg, X0 - 4, ys(P1, 2) + 4, '2', { 'text-anchor': 'end' });
+      txt(svg, X0 - 4, ys(P2, 1) + 4, '1', { 'text-anchor': 'end' });
+      txt(svg, X0 - 4, ys(P2, 2) + 4, '2', { 'text-anchor': 'end' });
+      txt(svg, X0 - 4, ys(P2, 3) + 4, '3', { 'text-anchor': 'end' });
+
+      // curves
+      const STEP = 0.25;
+      let dS = '', dC = '';
+      for (let h = 0; h <= SPAN + 1e-9; h += STEP) {
+        dS += (h === 0 ? 'M' : 'L') + xs(h).toFixed(1) + ' ' + ys(P1, m.S(h)).toFixed(1) + ' ';
+        dC += (h === 0 ? 'M' : 'L') + xs(h).toFixed(1) + ' ' + ys(P1, m.C(h)).toFixed(1) + ' ';
+      }
+      svg.appendChild(el('path', { d: dC, fill: 'none', stroke: ORANGE, 'stroke-width': 2.2 }));
+      svg.appendChild(el('path', { d: dS, fill: 'none', stroke: TEAL, 'stroke-width': 2.2 }));
+
+      // sleepiness, awake stretches only
+      const awakeRuns: Array<[number, number]> = [[0, AWAKE_H], [m.wake2, DAY2_NIGHT_START]];
+      awakeRuns.forEach(([a, b]) => {
+        if (b - a <= 0) return;
+        let pts = '';
+        for (let h = a; h <= b + 1e-9; h += STEP) pts += (pts ? 'L' : 'M') + xs(h).toFixed(1) + ' ' + ys(P2, m.sleepy(h)).toFixed(1) + ' ';
+        const area = pts + 'L' + xs(b).toFixed(1) + ' ' + z2.toFixed(1) + ' L' + xs(a).toFixed(1) + ' ' + z2.toFixed(1) + ' Z';
+        svg.appendChild(el('path', { d: area, fill: PURPLE, 'fill-opacity': 0.28, 'clip-path': 'url(#tpc-u-' + uid + ')' }));
+        svg.appendChild(el('path', { d: area, fill: TEAL, 'fill-opacity': 0.2, 'clip-path': 'url(#tpc-d-' + uid + ')' }));
+        svg.appendChild(el('path', { d: pts, fill: 'none', stroke: PURPLE, 'stroke-width': 2.2 }));
+      });
+
+      // markers for 5 am and 1 pm the next day (high school and college)
+      if (!g7) {
+        [29, 37].forEach((T) => {
+          const h = T - W;
+          const x = xs(h);
+          if (m.asleep(h)) {
+            svg.appendChild(el('line', { x1: x, y1: P2.top, x2: x, y2: P2.bot, stroke: INK, 'stroke-dasharray': '2 3' }));
+            return;
+          }
+          svg.appendChild(el('line', { x1: x, y1: P2.top, x2: x, y2: P2.bot, stroke: INK, 'stroke-dasharray': '2 3' }));
+          svg.appendChild(el('circle', { cx: x, cy: ys(P2, m.sleepy(h)), r: 4.5, fill: '#fff', stroke: PURPLE, 'stroke-width': 2 }));
+        });
+        const lab5 = 29 - W, lab13 = 37 - W;
+        txt(svg, xs(lab5) - 3, P2.top + 28, '5 am', { 'text-anchor': 'end', 'font-weight': 600 });
+        txt(svg, xs(lab13) + 3, P2.top + 28, '1 pm', { 'text-anchor': 'start', 'font-weight': 600 });
+      }
+    }
+
+    // ---- status -------------------------------------------------------------
+    function status(W: number, L: number, s: number): string {
+      const m = model(W, L, s);
+      const parts: string[] = [];
+      const shiftTxt = s === 0 ? 'The clock is not shifted.' : s > 0
+        ? 'The clock is shifted ' + hrs(s) + ' later, so its high and low points come ' + hrs(s) + ' later.'
+        : 'The clock is shifted ' + hrs(-s) + ' earlier, so its high and low points come ' + hrs(-s) + ' earlier.';
+      if (g7) {
+        parts.push(L === 0
+          ? 'After a full night in this sketch, pressure starts the next day drained.'
+          : 'A night ' + hrs(L) + ' shorter drains less pressure, so some is left over when the next day starts.');
+        parts.push(shiftTxt);
+        parts.push('Sleepiness is drawn as pressure minus the clock’s push, so it is larger when pressure is higher and the push is lower.');
+        return parts.join(' ');
+      }
+      const S2 = m.S(m.wake2);
+      if (L === 0) parts.push('A full 8-hour night drains the pressure to its low (0) in this sketch.');
+      else if (L === NIGHT_H) parts.push('With no sleep, nothing drains the pressure, so it keeps rising through the night.');
+      else parts.push('Night one is ' + hrs(m.n) + ' (' + hrs(L) + ' lost), so pressure when the first sleep ends is ' + f2(S2) + ' rather than 0.');
+      parts.push(shiftTxt);
+      const h5 = 29 - W, h13 = 37 - W;
+      const a5 = !m.asleep(h5), a13 = !m.asleep(h13);
+      if (a5 && a13) {
+        const v5 = m.sleepy(h5), v13 = m.sleepy(h13);
+        const p5 = m.S(h5), p13 = m.S(h13);
+        const c = r2(v13) - r2(v5);
+        if (c < 0) parts.push('Next day at 5 am sleepiness is ' + f2(v5) + '; by 1 pm it is ' + f2(v13) + ' even though pressure has grown from ' + f2(p5) + ' to ' + f2(p13) + '. In this sketch the clock’s push climbs by more than pressure does between those times, an afternoon second wind.');
+        else if (c === 0) parts.push('Next day at 5 am and at 1 pm sleepiness is the same at this rounding (' + f2(v5) + '): in this state the clock’s push climbs by about as much as pressure does.');
+        else parts.push('Next day at 5 am sleepiness is ' + f2(v5) + ' and at 1 pm it is ' + f2(v13) + ': in this state the clock’s push climbs by less than pressure grows (' + f2(p5) + ' to ' + f2(p13) + '), so simulated sleepiness is higher at 1 pm than at 5 am.');
+      } else if (!a5 && a13) {
+        parts.push('Asleep at 5 am next day; at 1 pm, sleepiness is ' + f2(m.sleepy(h13)) + '.');
+      } else if (a5 && !a13) {
+        parts.push('Next day at 5 am sleepiness is ' + f2(m.sleepy(h5)) + '; asleep at 1 pm.');
+      } else {
+        parts.push('Asleep at both 5 am and 1 pm next day.');
+      }
+      return parts.join(' ');
+    }
+
+    // ---- wiring -------------------------------------------------------------
+    const wakeIn = inp('wake'), lostIn = inp('lost'), shiftIn = inp('shift');
+    function update() {
+      const W = wakeIn ? Number(wakeIn.value) : 7;
+      const L = Number(lostIn!.value);
+      const s = Number(shiftIn!.value);
+      const wakeTxt = hourLabel(W);
+      const lostTxt = hrs(L);
+      const shiftTxt = s === 0 ? 'none' : (s > 0 ? hrs(s) + ' later' : hrs(-s) + ' earlier');
+      if (wakeIn) { out('wake')!.textContent = wakeTxt; wakeIn.setAttribute('aria-valuetext', 'wake-up at ' + wakeTxt); }
+      out('lost')!.textContent = lostTxt;
+      lostIn!.setAttribute('aria-valuetext', lostTxt + ' of sleep lost' + (L === NIGHT_H ? ', no sleep at all' : ''));
+      out('shift')!.textContent = shiftTxt;
+      shiftIn!.setAttribute('aria-valuetext', s === 0 ? 'clock not shifted' : 'clock shifted ' + shiftTxt);
+      draw(W, L, s);
+      why.textContent = status(W, L, s);
+      if (!g7) {
+        const m = model(W, L, s);
+        const h5 = 29 - W, h13 = 37 - W;
+        if (rS2) rS2.textContent = L === NIGHT_H ? 'No sleep that night' : f2(m.S(m.wake2));
+        if (r5) r5.textContent = m.asleep(h5) ? 'asleep' : f2(m.sleepy(h5));
+        if (r13) r13.textContent = m.asleep(h13) ? 'asleep' : f2(m.sleepy(h13));
+      }
+    }
+    [wakeIn, lostIn, shiftIn].forEach((i) => i && i.addEventListener('input', update));
+    narrowMQ.addEventListener('change', update);
+    update();
+  });
+</script>
+
+<style is:global>
+  .tpc { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .tpc-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .tpc-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .tpc-controls { display: grid; grid-template-columns: 1fr; gap: var(--ddp-space-2); margin-bottom: var(--ddp-space-3); }
+  .tpc-slabel { display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .tpc-slabel em { font-style: normal; font-family: var(--ddp-font-mono); font-weight: 700; color: var(--ddp-color-primary); }
+  .tpc-hint { color: var(--ddp-color-muted); }
+  .tpc-slabel input[type="range"] { width: 100%; accent-color: var(--ddp-color-accent); }
+  .tpc-axis-note { margin: 0 0 0.25rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .tpc-svg { display: block; width: 100%; max-width: 620px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .tpc-legend { list-style: none; margin: var(--ddp-space-2) 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .tpc-legend li { display: flex; align-items: center; gap: 0.35rem; }
+  .tpc-sw { display: inline-block; width: 14px; height: 4px; border-radius: 2px; flex: none; border: 1px solid rgba(0,0,0,0.12); }
+  .tpc-readout { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; }
+  .tpc-readout div { display: flex; flex-direction: column; gap: 0.1rem; }
+  .tpc-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .tpc-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); font-weight: 700; }
+  .tpc-formula span { display: block; margin-bottom: 0.2rem; }
+  .tpc-formula { margin: 0 0 0.3rem; font-family: var(--ddp-font-mono); font-size: 0.8125rem; color: var(--ddp-color-primary); overflow-wrap: anywhere; line-height: 1.4; }
+  .tpc-why { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 6em; }
+  .tpc-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.5; }
+  .tpc-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+</style>

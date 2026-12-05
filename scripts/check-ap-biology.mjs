@@ -61,10 +61,12 @@ async function definitions(text) {
 const dev = await definitions(source.replace('import.meta.env?.DEV', 'true'));
 assert(dev.COURSES.some((c) => c.slug === ap.slug));
 const released = await definitions(source.replace('hidden: true,', 'hidden: false,'));
-const position = released.COURSES.findIndex((c) => c.slug === ap.slug);
-assert.equal(released.COURSES[position - 1].slug, 'high-school-biology');
-assert.equal(released.COURSES[position + 1].slug, 'organismal-biology');
-assert(position < released.COURSES.findIndex((c) => c.tier === 'core'));
+// Neighbours within biology: the psychology ladder sits between biology courses in the same list.
+const bio = released.COURSES.filter((c) => (c.subject ?? 'biology') === 'biology');
+const position = bio.findIndex((c) => c.slug === ap.slug);
+assert.equal(bio[position - 1].slug, 'high-school-biology');
+assert.equal(bio[position + 1].slug, 'organismal-biology');
+assert(position < bio.findIndex((c) => c.tier === 'core'));
 assert.equal(COURSES.some((c) => c.slug === ap.slug), !ap.hidden);
 
 assert(existsSync('dist/index.html'), 'Run astro build before this check');

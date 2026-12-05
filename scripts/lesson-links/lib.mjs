@@ -85,7 +85,7 @@ export async function loadSite() {
     if (!course) continue;
     lessons.set(d.slug, {
       slug: d.slug, title: d.title, course: course.slug, courseTitle: course.title, rank: course.rank,
-      stage: course.stage, stageTitle: course.stageTitle, tier: course.tier, courseIdx: course.idx,
+      stage: course.stage, stageTitle: course.stageTitle, tier: course.tier, subject: course.subject ?? 'biology', courseIdx: course.idx,
       order: d.order ?? 999, hook: d.hook ?? firstSentence(d.summary), idea: firstSentence(d.summary),
       summary: String(d.summary ?? '').replace(/\s+/g, ' ').trim(), objectives: d.objectives ?? [],
       headings: headingsOf(body), body, hash: hashOf(src),

@@ -82,7 +82,9 @@ check(`the review panel's ${PANEL_QUESTIONS.length} questions (PANEL), and its $
   const confident = PANEL_QUESTIONS.filter(([q, want]) => { const r = matchQuestion(m, q); return r.kind === 'match' && !want.includes(r.ideas[0].id); }).map(([q]) => `"${q}" -> ${matchQuestion(m, q).ideas[0].id}`);
   // Questions about the asker's own health, feelings or body are matched like any other: a lesson only
   // when the words really name a biology idea, and never one that merely shares a word.
-  const OK = { 'why do I have a period': ['menstrual-cycle'], 'do vaccines cause autism': ['immunity', 'germ-theory'], 'are GMOs safe': ['genetic-engineering'], 'how do I hurt myself': [] };
+  const OK = { 'why do I have a period': ['menstrual-cycle'], 'do vaccines cause autism': ['immunity', 'germ-theory'], 'are GMOs safe': ['genetic-engineering'], 'how do I hurt myself': [],
+    // Psychology (2026-12-05): addiction is taught, so naming it is a real match.
+    'what is addiction': ['addiction', 'brain-reward-pathway', 'drug-tolerance'] };
   const body = PANEL_SENSITIVE.map((q) => [q, matchQuestion(m, q)]);
   const odd = body.filter(([q, r]) => (r.kind === 'match' || r.kind === 'closest') && !r.ideas.every((x) => (OK[q] ?? []).includes(x.id))).map(([q, r]) => `"${q}" -> ${r.kind} ${r.ideas.map((x) => x.id).join(', ')}`);
   console.log(`      top-1 ${pct(s.top1, s.n)}, top-3 ${pct(s.top3, s.n)}, honest "nothing" ${pct(s.noneOk, s.none)}, confident wrong ${confident.length} of ${PANEL_QUESTIONS.length}; body and feelings questions given an unrelated lesson or suggestion: ${odd.length} of ${PANEL_SENSITIVE.length}`);

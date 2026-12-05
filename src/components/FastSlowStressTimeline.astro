@@ -1,0 +1,279 @@
+---
+/**
+ * FastSlowStressTimeline — the stress response runs on two clocks. A fast signal (heart rate: nerves
+ * and adrenaline, seconds to minutes) and a slower hormone (cortisol, tens of minutes) answer the
+ * same on/off stressor. Both are first-order lags of the stressor; the hormone passes through two
+ * slower stages, so it peaks after the stressor ends and settles later. Repeating the stressor with
+ * little rest shows the slow signal still raised when the next one starts. Time constants are this
+ * sketch's choices, not measurements. Original.
+ *
+ * Props: level = 'grade7' | 'highschool' | 'college' (default 'college').
+ */
+interface Props { level?: 'grade7' | 'highschool' | 'college'; }
+const { level = 'college' } = Astro.props;
+const isG7 = level === 'grade7';
+const isCollege = level === 'college';
+const fastName = isCollege ? 'heart rate (fast clock, SAM pathway)' : 'heart rate (fast signals)';
+const slowName = isCollege ? 'cortisol (slow clock, HPA axis)' : 'cortisol (slow hormone)';
+---
+
+<figure class="fs card" data-fs data-level={level}>
+  <figcaption class="fs-head">Two clocks of the stress response on one timeline — a sketch<span class="fs-chip">⚙ original · interactive</span></figcaption>
+
+  <ul class="fs-legend" aria-label="Chart key">
+    <li><span class="fs-sw fs-sw-band" aria-hidden="true"></span>stressor is on</li>
+    <li><span class="fs-sw fs-sw-fast" aria-hidden="true"></span>{fastName}</li>
+    <li><span class="fs-sw fs-sw-slow" aria-hidden="true"></span>{slowName}</li>
+  </ul>
+
+  <svg class="fs-svg" viewBox="0 0 360 222" role="img" aria-label="Simulated timeline in relative units: a fast heart-rate curve and a slower cortisol curve answering one or more stressors" data-plot></svg>
+
+  <div class="fs-controls">
+    <label class="fs-slabel"><span>Stressor length <em data-out="len">10 min</em></span>
+      <input type="range" data-in="len" min="1" max="30" step="1" value="10" />
+    </label>
+    {!isG7 && (
+      <label class="fs-slabel"><span>Repeat the stressor <em data-out="rep">1 time</em></span>
+        <input type="range" data-in="rep" min="1" max="5" step="1" value="1" />
+      </label>
+    )}
+    <label class="fs-slabel"><span>Recovery time after each stressor <em data-out="rest">30 min</em></span>
+      <input type="range" data-in="rest" min="1" max="90" step="1" value="30" />
+    </label>
+  </div>
+
+  <dl class={isG7 ? 'fs-readout fs-readout-2' : 'fs-readout'}>
+    <div><dt>Heart-rate signal at the end of the recovery time</dt><dd data-r-h>—</dd></div>
+    <div><dt>Cortisol signal at the end of the recovery time</dt><dd data-r-c>—</dd></div>
+    {!isG7 && <div><dt>Last time each signal is at or above 0.05, counted from the end of the last stressor</dt><dd data-r-t>—</dd></div>}
+  </dl>
+  {!isG7 && <p class="fs-starts" data-starts>—</p>}
+  {isCollege && <p class="fs-formula">Rule in this sketch (not from the lesson): the stressor s is 1 while on and 0 while off. Heart rate: dh/dt = (s − h) / 1 min. Cortisol: dc₁/dt = (s − c₁) / 12 min, then dc₂/dt = (c₁ − c₂) / 12 min, and the cortisol curve is c₂.</p>}
+  <p class="fs-why" data-why role="status">—</p>
+
+  <p class="fs-assume" data-assume>—</p>
+  <p class="fs-foot">Rule to keep: a settled pulse does not by itself show that cortisol has settled, because the fast and slow clocks wind down on different schedules.</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const ACCENT = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2';
+  const TAU_H = 1;      // minutes, this sketch's choice for the fast clock
+  const TAU_C = 12;     // minutes per stage, this sketch's choice for the slow clock
+  const DT = 0.05;      // integration step, minutes
+  const NEAR = 0.05;    // this sketch's cutoff for "close to rest", relative units
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  // Below 500 px the plot switches to a narrower viewBox and 12-unit labels, so text renders at 11.6 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+  let FS = 11;
+  function txt(parent: SVGElement, x: number, y: number, s: string, opts: Record<string, string | number> = {}): void {
+    const t = el('text', { x, y, 'font-size': FS, fill: INK, ...opts });
+    t.textContent = s;
+    parent.appendChild(t);
+  }
+  const f2 = (x: number) => x.toFixed(2);
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const mins = (x: number) => (Math.round(x * 10) / 10).toFixed(1).replace(/\.0$/, '');
+
+  interface Run { h: number[]; c: number[]; T: number; tEnd: number; starts: number[]; ends: number[]; }
+  // Simulate n stressors of length L, each followed by r minutes of recovery, then keep going quietly.
+  function simulate(L: number, r: number, n: number): Run {
+    const cyc = L + r, T = n * cyc, tail = 900;
+    const steps = Math.round((T + tail) / DT);
+    const h: number[] = [0], c: number[] = [0];
+    let hv = 0, c1 = 0, c2 = 0;
+    for (let i = 1; i <= steps; i++) {
+      const t = (i - 1) * DT;
+      const s = t < T && (t % cyc) < L ? 1 : 0;
+      hv += DT * (s - hv) / TAU_H;
+      c1 += DT * (s - c1) / TAU_C;
+      c2 += DT * (c1 - c2) / TAU_C;
+      h.push(hv); c.push(c2);
+    }
+    const starts: number[] = [], ends: number[] = [];
+    for (let k = 0; k < n; k++) { starts.push(k * cyc); ends.push(k * cyc + L); }
+    return { h, c, T, tEnd: ends[n - 1], starts, ends };
+  }
+  const at = (a: number[], t: number) => a[Math.min(a.length - 1, Math.round(t / DT))];
+  // Minutes after tEnd of the last sample at or above NEAR; null if never at or above it.
+  function lastAbove(a: number[], tEnd: number): number | null {
+    for (let i = a.length - 1; i >= 0; i--) if (a[i] >= NEAR) return i * DT - tEnd;
+    return null;
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-fs]').forEach((root) => {
+    const level = root.dataset.level ?? 'college';
+    const isG7 = level === 'grade7';
+    const svg = root.querySelector<SVGSVGElement>('[data-plot]')!;
+    const o = (s: string) => root.querySelector<HTMLElement>(s);
+    const inp = (k: string) => root.querySelector<HTMLInputElement>(`[data-in="${k}"]`);
+    const lenIn = inp('len')!, restIn = inp('rest')!, repIn = inp('rep');
+    const lenOut = o('[data-out="len"]')!, restOut = o('[data-out="rest"]')!, repOut = o('[data-out="rep"]');
+    const rH = o('[data-r-h]')!, rC = o('[data-r-c]')!, rT = o('[data-r-t]');
+    const starts = o('[data-starts]');
+    const why = o('[data-why]')!, assume = o('[data-assume]')!;
+
+    assume.textContent = isG7
+      ? 'In this sketch: the curves are simulated from a simple rule, not recorded from people. The stressor is either on or off. Heart rate follows it within a few minutes; the cortisol curve follows more slowly, over tens of minutes, and keeps rising for a while after the stressor ends. Levels are relative units, where 1 is what a very long stressor would reach. The speeds are this sketch’s choices to show the idea, not measurements. Nothing is random, so there is nothing to resample.'
+      : `In this sketch: the curves are simulated from a simple rule, not recorded from people. The stressor is either on or off, and repeats are shown on a scale of minutes although chronic stress in the lesson lasts weeks or longer. The fast curve follows the stressor with a 1-minute time constant; the slow curve passes through two stages, each with a 12-minute time constant, so it peaks after the stressor ends. Levels are relative units, where 1 is what a very long stressor would reach. The speeds are this sketch’s choices to show seconds-to-minutes versus tens of minutes, not measurements. ${level === 'college' ? 'Negative feedback, the daily rhythm, and the body’s other stress systems are left out.' : 'Negative feedback and the body’s other stress systems are left out.'} Nothing is random, so there is nothing to resample.`;
+
+    function draw(run: Run, n: number, plotEnd: number, iPeak: number): void {
+      svg.replaceChildren();
+      const NW = narrowMQ.matches; FS = NW ? 12 : 11;
+      const W = NW ? 300 : 360, H = 222;
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      const X0 = 44, X1 = W - 12, Y0 = 36, Y1 = 176, T = run.T, E = plotEnd;
+      const px = (t: number) => X0 + (t / E) * (X1 - X0);
+      const py = (v: number) => Y1 - v * (Y1 - Y0);
+      // stressor bands
+      for (let k = 0; k < n; k++) {
+        const x = px(run.starts[k]), w = Math.max(1, px(run.ends[k]) - x);
+        svg.appendChild(el('rect', { x, y: Y0 - 22, width: w, height: Y1 - Y0 + 22, fill: INK, 'fill-opacity': 0.1 }));
+        if (w >= 56) txt(svg, x + w / 2, Y0 - 9, 'stressor', { 'text-anchor': 'middle' });
+      }
+      for (const v of [0, 0.5, 1]) {
+        svg.appendChild(el('line', { x1: X0, y1: py(v), x2: X1, y2: py(v), stroke: v === 0 ? INK : FAINT, 'stroke-width': v === 0 ? 1 : 0.6, 'stroke-dasharray': v === 0 ? '0' : '2 3' }));
+        txt(svg, X0 - 4, py(v) + 4, String(v), { 'text-anchor': 'end' });
+      }
+      txt(svg, 0, 0, 'relative units', { 'text-anchor': 'middle', transform: `translate(12 ${(Y0 + Y1) / 2}) rotate(-90)` });
+      // time ticks: pick a step that keeps about 5 labels
+      const steps = [5, 10, 15, 20, 30, 60, 120];
+      const step = steps.find((s) => E / s <= (NW ? 5 : 6)) ?? 120;
+      for (let t = 0; t <= E + 0.001; t += step) {
+        svg.appendChild(el('line', { x1: px(t), y1: Y1, x2: px(t), y2: Y1 + 4, stroke: INK }));
+        txt(svg, px(t), Y1 + 16, String(t), { 'text-anchor': t === 0 ? 'start' : 'middle' });
+      }
+      txt(svg, (X0 + X1) / 2, 212, 'minutes since first stressor (sketch time)', { 'text-anchor': 'middle' });
+      // curves, sampled every 0.5 min, plus the exact end-of-recovery, peak and final samples
+      const iT = Math.round(T / DT), iE = Math.round(E / DT);
+      const every = Math.round(0.5 / DT);
+      const idx = new Set<number>([iT, iPeak, iE]);
+      for (let i = 0; i <= iE; i += every) idx.add(i);
+      const order = [...idx].filter((i) => i <= iE).sort((a, b) => a - b);
+      const pf = order.map((i, j) => (j === 0 ? 'M' : 'L') + px(i * DT).toFixed(1) + ' ' + py(run.h[i]).toFixed(1));
+      const pc = order.map((i, j) => (j === 0 ? 'M' : 'L') + px(i * DT).toFixed(1) + ' ' + py(run.c[i]).toFixed(1));
+      svg.appendChild(el('path', { d: pf.join(' '), fill: 'none', stroke: ACCENT, 'stroke-width': 2 }));
+      svg.appendChild(el('path', { d: pc.join(' '), fill: 'none', stroke: ORANGE, 'stroke-width': 2, 'stroke-dasharray': '6 3' }));
+      // levels when the 2nd, 3rd... stressor starts (hormone), as hollow diamonds
+      for (let k = 1; k < n; k++) {
+        const cx = px(run.starts[k]), cy = py(at(run.c, run.starts[k]));
+        svg.appendChild(el('path', { d: `M${cx} ${cy - 4.5} L${cx + 4.5} ${cy} L${cx} ${cy + 4.5} L${cx - 4.5} ${cy} Z`, fill: '#fff', stroke: ORANGE, 'stroke-width': 1.5 }));
+      }
+      // check-in at the end of the last recovery time
+      const xT = px(T);
+      svg.appendChild(el('line', { x1: xT, y1: Y0 - 22, x2: xT, y2: Y1, stroke: INK, 'stroke-width': 1, 'stroke-dasharray': '3 2' }));
+      svg.appendChild(el('circle', { cx: xT, cy: py(at(run.h, T)), r: 3.5, fill: ACCENT, stroke: '#fff', 'stroke-width': 1 }));
+      svg.appendChild(el('circle', { cx: xT, cy: py(at(run.c, T)), r: 3.5, fill: ORANGE, stroke: '#fff', 'stroke-width': 1 }));
+      const leftHalf = xT < (X0 + X1) / 2;
+      txt(svg, leftHalf ? Math.max(X0, xT - 3) : Math.min(W - 2, xT + 3), 11, 'end of recovery time', { 'text-anchor': leftHalf ? 'start' : 'end' });
+    }
+    function update(): void {
+      const L = parseInt(lenIn.value, 10), r = parseInt(restIn.value, 10);
+      const n = repIn ? parseInt(repIn.value, 10) : 1;
+      lenOut.textContent = `${L} min`;
+      restOut.textContent = `${r} min`;
+      lenIn.setAttribute('aria-valuetext', `${plural(L, 'minute')} long`);
+      restIn.setAttribute('aria-valuetext', `${plural(r, 'minute')} of recovery time`);
+      if (repIn && repOut) {
+        repOut.textContent = n === 1 ? '1 time (once only)' : `${n} times`;
+        repIn.setAttribute('aria-valuetext', n === 1 ? 'the stressor happens once' : `the stressor happens ${n} times in a row`);
+      }
+
+      const run = simulate(L, r, n);
+      // cortisol peak (the last cycle holds the highest point); the chart runs on through it
+      let cp = 0, iPeak = 0;
+      for (let i = Math.round(run.starts[n - 1] / DT); i < run.c.length; i++) if (run.c[i] > cp) { cp = run.c[i]; iPeak = i; }
+      const cpT = iPeak * DT;
+      const plotEnd = cpT > run.T ? Math.ceil(cpT + 1) : run.T;
+      draw(run, n, plotEnd, iPeak);
+
+      const hEnd = at(run.h, run.T), cEnd = at(run.c, run.T);
+      const hS = f2(hEnd), cS = f2(cEnd);
+      rH.textContent = hS; rC.textContent = cS;
+      const lh = lastAbove(run.h, run.tEnd), lc = lastAbove(run.c, run.tEnd);
+      const fmtLast = (v: number | null) => v === null ? 'never reaches 0.05' : v <= 0 ? 'already under 0.05 when the last stressor ended' : `${mins(v)} min after`;
+      if (rT) rT.textContent = `heart rate: ${fmtLast(lh)}; cortisol: ${fmtLast(lc)}`;
+
+      // levels at the start of each stressor (hormone and heart)
+      if (starts) {
+        if (n === 1) starts.textContent = 'Level at the start of the stressor: heart rate 0.00, cortisol 0.00 (rest). Repeat the stressor to see whether a signal is still raised when the next one begins.';
+        else {
+          const cs = run.starts.map((t) => at(run.c, t)), hs = run.starts.map((t) => at(run.h, t));
+          starts.textContent = `Level when each stressor starts (diamonds on the cortisol curve): cortisol ${cs.map(f2).join(', ')}; heart rate ${hs.map(f2).join(', ')}.`;
+        }
+      }
+
+      // status
+      if (isG7) {
+        const hR = hS !== '0.00', cR = cS !== '0.00';
+        const s1 = !hR && !cR ? 'When recovery ends, both heart rate and cortisol are back at rest (0.00).'
+          : hR && cR ? (hS === cS ? `When recovery ends, both heart rate and cortisol are still raised, at ${hS}.` : `When recovery ends, both heart rate (${hS}) and cortisol (${cS}) are still raised.`)
+          : cR ? `When recovery ends, cortisol is still raised (${cS}) but heart rate is back at rest (${hS}).`
+          : `When recovery ends, heart rate is still raised (${hS}) but cortisol is back at rest (${cS}).`;
+        why.textContent = `${s1} Cortisol peaks ${mins(cpT - run.tEnd)} min after the stressor stops, so it keeps rising for a while after the stressor is over.`;
+        return;
+      }
+      const parts: string[] = [];
+      parts.push(`In this sketch (simulated, relative units), ${n === 1 ? 'one stressor' : plural(n, 'stressor') + ' of the same length'} lasting ${plural(L, 'minute')}${n === 1 ? '' : ' each'}, with ${plural(r, 'minute')} of recovery time after ${n === 1 ? 'it' : 'each'}.`);
+      const hp = Math.max(...run.h.slice(Math.round(run.starts[n - 1] / DT), Math.round(run.tEnd / DT) + 1));
+      parts.push(`The heart-rate signal is highest when the last stressor ends (${f2(hp)}); the cortisol signal is highest ${mins(cpT - run.tEnd)} min after it ends (${f2(cp)}), because the slow clock keeps rising for a while after the stressor stops.${plotEnd > run.T ? ' That peak comes after the recovery time ends, so the chart runs on past the dashed end-of-recovery line to show it.' : ''}`);
+      const cmp = hS === cS ? `both signals round to ${hS} relative units` : cEnd > hEnd ? `cortisol is at ${cS} while heart rate is at ${hS}` : `heart rate is still at ${hS}, above cortisol at ${cS}`;
+      parts.push(`At the end of the recovery time, ${cmp}.`);
+      if (cEnd > hEnd && hS !== cS) parts.push('Here heart rate has fallen further than cortisol: a slower heart rate alone does not show that the slow hormone has settled.');
+      if (lh !== null && lc !== null && lh > 0 && lc > 0) {
+        if (Math.abs(lc - lh) < 0.05) parts.push('By the 0.05 cutoff (this sketch’s choice for “close to rest”), both signals are last at or above 0.05 at about the same time here.');
+        else if (lc > lh) parts.push(`By the 0.05 cutoff (this sketch’s choice for “close to rest”), cortisol is last at or above 0.05 about ${mins(lc - lh)} min after heart rate is last at or above that cutoff.`);
+        else parts.push(`By the 0.05 cutoff (this sketch’s choice for “close to rest”), heart rate is last at or above 0.05 about ${mins(lh - lc)} min after cortisol is last at or above that cutoff.`);
+      } else if (lc === null) {
+        parts.push('A stressor this short never lifts the cortisol signal to 0.05 in this sketch, so the slow clock barely moves.');
+      }
+      if (n > 1) {
+        const c1 = at(run.c, run.starts[1]), cl = at(run.c, run.starts[n - 1]);
+        if (f2(cl) !== '0.00') parts.push(`In this sketch, the cortisol signal was above its starting level when the last stressor began: ${n === 2 ? `it was at ${f2(cl)} relative units` : `it was at ${f2(cl)} relative units at the last start and ${f2(c1)} at the second start`}. So the slow signal did not start that repeat from rest.`);
+        else parts.push('With this much recovery time the slow signal is back under 0.005 before each next stressor starts, so there is no visible carry-over here.');
+      }
+      parts.push('Curves are simulated from the sketch’s rule, not data from people, and the 0.05 cutoff and the speeds are this sketch’s choices.');
+      why.textContent = parts.join(' ');
+    }
+
+    lenIn.addEventListener('input', update);
+    restIn.addEventListener('input', update);
+    if (repIn) repIn.addEventListener('input', update);
+    narrowMQ.addEventListener('change', update);
+    update();
+  });
+</script>
+
+<style>
+  .fs { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .fs-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .fs-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .fs-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.2rem var(--ddp-space-4); margin: 0 0 var(--ddp-space-2); padding: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .fs-legend li { display: inline-flex; align-items: center; gap: 0.4rem; }
+  .fs-sw { display: inline-block; width: 22px; height: 0; border-top: 3px solid; }
+  .fs-sw-band { height: 10px; border: 0; background: rgba(75, 75, 85, 0.18); }
+  .fs-sw-fast { border-color: #0e7c86; }
+  .fs-sw-slow { border-top-style: dashed; border-color: #e57200; }
+  .fs-svg { display: block; width: 100%; max-width: 600px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .fs-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--ddp-space-2) var(--ddp-space-4); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  .fs-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .fs-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .fs-slabel input { accent-color: var(--ddp-color-accent); }
+  .fs-slabel input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .fs-readout { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .fs-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .fs-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .fs-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
+  .fs-starts { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); font-family: var(--ddp-font-mono); }
+  .fs-formula { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); font-family: var(--ddp-font-mono); }
+  .fs-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 8em; }
+  .fs-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .fs-foot { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  .fs-readout.fs-readout-2 { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 560px) { .fs-readout, .fs-readout.fs-readout-2 { grid-template-columns: 1fr; } }
+</style>

@@ -1,0 +1,265 @@
+---
+/**
+ * SynapseDrugActionBoard — one synapse, three ways a drug can change receptor activity: mimic the
+ * transmitter (agonist), block the receptor (antagonist), or slow clearing (reuptake blocker).
+ * Counts and the activity rule are this sketch's own, in relative units. Nothing is random.
+ * Levels: 'highschool' (counts and a bar, no formula) and 'college' (adds the sketch's rule with numbers;
+ * showRule={false} keeps college wording but drops the numbers and rule, for lessons that leave binding math elsewhere).
+ */
+interface Props { level?: 'highschool' | 'college'; showRule?: boolean; }
+const { level = 'college', showRule = true } = Astro.props;
+const uid = 'sd' + Math.random().toString(36).slice(2, 7);
+---
+
+<figure class="sd card" data-sd data-level={level} data-nums={level === 'college' && showRule ? '1' : '0'}>
+  <figcaption class="sd-head">How a drug changes signaling at one synapse — a sketch<span class="sd-chip">⚙ original · interactive</span></figcaption>
+
+  <svg class="sd-svg" viewBox="0 0 520 366" role="img" data-svg aria-label="Sketch of one synapse with a sending neuron, a transporter, a synaptic gap, eight receiving receptors, and a receptor activity bar"></svg>
+
+  <div class="sd-controls">
+    <fieldset class="sd-set">
+      <legend>Drug action</legend>
+      <label><input type="radio" name={uid + '-act'} value="none" checked /> No drug</label>
+      <label><input type="radio" name={uid + '-act'} value="agonist" /> Agonist</label>
+      <label><input type="radio" name={uid + '-act'} value="antagonist" /> Antagonist</label>
+      <label><input type="radio" name={uid + '-act'} value="blocker" /> Reuptake blocker</label>
+    </fieldset>
+    <fieldset class="sd-set">
+      <legend>Dose</legend>
+      <label><input type="radio" name={uid + '-dose'} value="low" checked /> Low</label>
+      <label><input type="radio" name={uid + '-dose'} value="high" /> High</label>
+      <span class="sd-hint" data-hint>Dose matters only once a drug is chosen.</span>
+    </fieldset>
+  </div>
+
+  <dl class="sd-readout">
+    <div><dt>Transmitter amount in the gap (sketch dots)</dt><dd data-r-t>—</dd></div>
+    <div><dt>Drug amount shown in the gap (sketch dots)</dt><dd data-r-d>—</dd></div>
+    <div><dt data-r-a-label>Receptor activity</dt><dd data-r-a>—</dd></div>
+  </dl>
+  <p class="sd-calc" data-calc hidden></p>
+  <p class="sd-why" data-why role="status">—</p>
+
+  <p class="sd-assume" data-assume>In this sketch: one synapse, one transmitter and eight receptors. The sending neuron releases the same amount each signal. A drug grips a receptor as well as the transmitter does, and an agonist switches a receptor on as fully as the transmitter does. Low and high doses, every count and the activity rule are this sketch’s own choices, in relative units. Other ways a drug can act, such as changing release, are not drawn. Nothing here is random, so there is nothing to resample.</p>
+  <p class="sd-foot">Rule to keep: with release held constant in this sketch, mimicking the transmitter (agonist) or slowing its reuptake (reuptake blocker) raises receptor activity, while blocking receptors (antagonist) lowers it.</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const ACCENT = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2', OFF = '#d9d9df';
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function txt(parent: SVGElement, x: number, y: number, s: string, opts: Record<string, string | number> = {}): void {
+    const t = el('text', { x, y, 'font-size': 12, fill: INK, ...opts });
+    t.textContent = s;
+    parent.appendChild(t);
+  }
+
+  // Sketch constants (relative units). K is the weight of an empty receptor site in the sharing rule.
+  const T0 = 6, K = 6, NREC = 8, SLOTS = 36, COLS = 12;
+  const AGO = { low: 4, high: 12 } as const;
+  const ANT = { low: 6, high: 18 } as const;
+  const CLEAR = { low: 2 / 3, high: 1 / 2 } as const; // clearing speed relative to normal
+
+  type Act = 'none' | 'agonist' | 'antagonist' | 'blocker';
+  type Dose = 'low' | 'high';
+  interface State { t: number; ago: number; ant: number; act: number; empty: number; }
+
+  function model(a: Act, d: Dose): State {
+    let t = T0, ago = 0, ant = 0;
+    if (a === 'agonist') ago = AGO[d];
+    if (a === 'antagonist') ant = ANT[d];
+    if (a === 'blocker') t = Math.round(T0 / CLEAR[d]);
+    const tot = K + t + ago + ant;
+    return { t, ago, ant, act: (100 * (t + ago)) / tot, empty: K };
+  }
+  // Whole-receptor allocation (largest remainder) for the icons only.
+  function allocate(s: State): { t: number; ago: number; ant: number; empty: number } {
+    const tot = s.empty + s.t + s.ago + s.ant;
+    const raw = [s.t, s.ago, s.ant, s.empty].map((v) => (NREC * v) / tot);
+    const fl = raw.map(Math.floor);
+    let left = NREC - fl.reduce((x, y) => x + y, 0);
+    const order = raw.map((r, i) => ({ i, f: r - Math.floor(r) })).sort((p, q) => q.f - p.f || p.i - q.i);
+    for (const o of order) { if (left <= 0) break; fl[o.i]++; left--; }
+    return { t: fl[0], ago: fl[1], ant: fl[2], empty: fl[3] };
+  }
+  // Fixed, repeatable slot order for the dots in the gap.
+  const slotOrder: number[] = (() => {
+    const a = Array.from({ length: SLOTS }, (_, i) => i);
+    let seed = 7;
+    for (let i = a.length - 1; i > 0; i--) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; const j = seed % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  })();
+  function slotXY(n: number): { c: number; r: number; jx: number; y: number } {
+    const s = slotOrder[n], c = s % COLS, r = Math.floor(s / COLS);
+    return { c, r, jx: ((s * 7) % 5) - 2, y: 118 + r * 28 + ((s * 3) % 5) - 2 };
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-sd]').forEach((root) => {
+    const level = root.dataset.level === 'highschool' ? 'highschool' : 'college';
+    const hs = root.dataset.nums !== '1';
+    const gap = level === 'highschool' ? 'synaptic gap' : 'cleft';
+    const svg = root.querySelector<SVGSVGElement>('[data-svg]')!;
+    const o = (s: string) => root.querySelector<HTMLElement>(s)!;
+    const acts = Array.from(root.querySelectorAll<HTMLInputElement>('input[name$="-act"]'));
+    const doses = Array.from(root.querySelectorAll<HTMLInputElement>('input[name$="-dose"]'));
+    const act = () => (acts.find((r) => r.checked)?.value ?? 'none') as Act;
+    const dose = () => (doses.find((r) => r.checked)?.value ?? 'low') as Dose;
+    const base = model('none', 'low');
+    const f1 = (x: number) => x.toFixed(1);
+
+    if (!hs) o('[data-calc]').hidden = false;
+    o('[data-r-a-label]').textContent = hs ? 'Receptor activity (relative to the no-drug mark)' : 'Receptor activity (0 to 100, this sketch’s units)';
+
+    let compact = false;
+    function draw(a: Act, d: Dose, s: State): void {
+      // Below 500 px of width the sketch switches to a narrower viewBox with 12-unit labels, so text renders at 11.6 px or more.
+      const W = compact ? 300 : 520, H = (compact ? 384 : 366) + (compact && !hs ? 16 : 0), L = compact ? 8 : 20, R = W - L, BW = R - L, sh = compact ? 18 : 0;
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.replaceChildren();
+      // sending neuron
+      svg.appendChild(el('rect', { x: L, y: 8, width: BW, height: 62, rx: 10, fill: '#eaf3f4', stroke: INK, 'stroke-width': 1 }));
+      txt(svg, W / 2, compact ? 27 : 29, 'Sending neuron (terminal)', { 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 700 });
+      txt(svg, W / 2, compact ? 47 : 49, compact ? 'same release of transmitter each signal' : 'releases the same amount of transmitter each signal', { 'text-anchor': 'middle', 'font-size': 12 });
+      // transporter
+      const blocked = a === 'blocker';
+      const bx = compact ? 10 : 24, bw = compact ? 130 : 140, ax = bx + bw / 2;
+      svg.appendChild(el('rect', { x: bx, y: 56, width: bw, height: 28, rx: 5, fill: blocked ? '#fbe3d0' : '#fff', stroke: blocked ? ORANGE : INK, 'stroke-width': blocked ? 2 : 1 }));
+      txt(svg, ax, 74, blocked ? 'transporter slowed' : 'transporter', { 'text-anchor': 'middle', 'font-size': compact ? 12 : 11 });
+      svg.appendChild(el('path', { d: `M${ax} 98 L${ax} 86`, stroke: blocked ? FAINT : ACCENT, 'stroke-width': blocked ? 1.5 : 3, 'stroke-dasharray': blocked ? '3 3' : '0', fill: 'none' }));
+      svg.appendChild(el('path', { d: `M${ax} 86 l-5 7 h10 z`, fill: blocked ? FAINT : ACCENT }));
+      txt(svg, ax + 12, 98, blocked ? 'clearing slowed' : 'clears the gap (reuptake)', { 'font-size': compact ? 12 : 11 });
+      txt(svg, R, compact ? 84 : 98, gap === 'cleft' ? 'synaptic cleft' : 'synaptic gap', { 'text-anchor': 'end', 'font-size': compact ? 12 : 11 });
+      // dots in the gap
+      const dr = compact ? 6 : 7, dd = compact ? 7 : 8;
+      const pos = (n: number) => { const q = slotXY(n); return compact ? { x: 16 + q.c * 23 + (q.r === 1 ? 6 : 0) + q.jx, y: q.y } : { x: 50 + q.c * 38 + (q.r === 1 ? 10 : 0) + q.jx, y: q.y }; };
+      let n = 0;
+      for (let i = 0; i < s.t; i++, n++) {
+        const p = pos(n);
+        svg.appendChild(el('circle', { cx: p.x, cy: p.y + 6, r: dr, fill: ACCENT, stroke: '#fff', 'stroke-width': 1 }));
+      }
+      const drugN = s.ago + s.ant;
+      for (let i = 0; i < drugN; i++, n++) {
+        const p = pos(n), c = p.y + 6;
+        svg.appendChild(el('path', { d: `M${p.x} ${c - dd} L${p.x + dd} ${c} L${p.x} ${c + dd} L${p.x - dd} ${c} Z`, fill: ORANGE, stroke: '#fff', 'stroke-width': 1 }));
+      }
+      // receiving neuron and receptors
+      svg.appendChild(el('rect', { x: L, y: 222, width: BW, height: 44, rx: 10, fill: '#f3f0ea', stroke: INK, 'stroke-width': 1 }));
+      if (compact) {
+        txt(svg, W / 2, 241, 'Receiving neuron: 8 icons showing', { 'text-anchor': 'middle', 'font-size': 12 });
+        txt(svg, W / 2, 257, 'rounded receptor occupancy', { 'text-anchor': 'middle', 'font-size': 12 });
+      } else {
+        txt(svg, W / 2, 250, 'Receiving neuron: 8 icons showing rounded receptor occupancy', { 'text-anchor': 'middle', 'font-size': 12 });
+      }
+      const al = allocate(s);
+      const kinds: string[] = [];
+      for (let i = 0; i < al.t; i++) kinds.push('t');
+      for (let i = 0; i < al.ago; i++) kinds.push('g');
+      for (let i = 0; i < al.ant; i++) kinds.push('n');
+      while (kinds.length < NREC) kinds.push('e');
+      const rw = compact ? 28 : 40, rs = compact ? 35 : 58, rx0 = compact ? 14 : 40;
+      for (let i = 0; i < NREC; i++) {
+        const x = rx0 + i * rs, k = kinds[i], on = k === 't' || k === 'g';
+        svg.appendChild(el('rect', { x, y: 202, width: rw, height: 22, rx: 5, fill: on ? ACCENT : OFF, stroke: INK, 'stroke-width': 1 }));
+        const cx = x + rw / 2;
+        if (k === 't') svg.appendChild(el('circle', { cx, cy: 196, r: 7, fill: ACCENT, stroke: '#fff', 'stroke-width': 1 }));
+        else if (k === 'g' || k === 'n') svg.appendChild(el('path', { d: `M${cx} 188 L${cx + 8} 196 L${cx} 204 L${cx - 8} 196 Z`, fill: ORANGE, stroke: k === 'n' ? INK : '#fff', 'stroke-width': k === 'n' ? 2 : 1 }));
+      }
+      // legend
+      const lg = compact
+        ? [[16, 283, 28], [160, 283, 172], [14, 301, 36], [150, 301, 176]]
+        : [[28, 283, 40], [178, 283, 192], [240, 283, 260], [366, 283, 386]];
+      const fs = 12;
+      svg.appendChild(el('circle', { cx: lg[0][0], cy: lg[0][1], r: 6, fill: ACCENT }));
+      txt(svg, lg[0][2], lg[0][1] + 4, 'natural transmitter', { 'font-size': fs });
+      svg.appendChild(el('path', { d: `M${lg[1][0]} ${lg[1][1] - 8} l8 8 l-8 8 l-8 -8 z`, fill: ORANGE }));
+      txt(svg, lg[1][2], lg[1][1] + 4, 'drug', { 'font-size': fs });
+      svg.appendChild(el('rect', { x: lg[2][0], y: lg[2][1] - 7, width: 14, height: 14, rx: 3, fill: ACCENT, stroke: INK }));
+      txt(svg, lg[2][2], lg[2][1] + 4, 'receptor on', { 'font-size': fs });
+      svg.appendChild(el('rect', { x: lg[3][0], y: lg[3][1] - 7, width: 14, height: 14, rx: 3, fill: OFF, stroke: INK }));
+      txt(svg, lg[3][2], lg[3][1] + 4, 'receptor off', { 'font-size': fs });
+      // activity bar
+      const vs = compact && !hs ? 16 : 0; // narrow view puts the number on its own line under the title
+      txt(svg, L, 316 + sh, compact ? 'Receptor activity (sketch model)' : 'Receptor activity (model value, this sketch)', { 'font-size': compact ? 12 : 13, 'font-weight': 700 });
+      if (!hs) txt(svg, compact ? L : R, 316 + sh + vs, `${f1(s.act)} of 100`, { 'text-anchor': compact ? 'start' : 'end', 'font-size': compact ? 12 : 13, 'font-weight': 700 });
+      const bk = BW / 100;
+      svg.appendChild(el('rect', { x: L, y: 324 + sh + vs, width: BW, height: 16, fill: '#fff', stroke: INK }));
+      svg.appendChild(el('rect', { x: L, y: 324 + sh + vs, width: bk * s.act, height: 16, fill: ACCENT }));
+      const tx = L + bk * base.act;
+      svg.appendChild(el('line', { x1: tx, y1: 320 + sh + vs, x2: tx, y2: 344 + sh + vs, stroke: ORANGE, 'stroke-width': 2.5 }));
+      txt(svg, L, 360 + sh + vs, hs ? 'low' : '0', { 'font-size': 12 });
+      txt(svg, R, 360 + sh + vs, hs ? 'high' : '100', { 'text-anchor': 'end', 'font-size': 12 });
+      txt(svg, Math.min(Math.max(tx, L + (compact ? 96 : 100)), R - (compact ? 104 : 100)), 360 + sh + vs, 'orange mark: no-drug level', { 'text-anchor': 'middle', 'font-size': 12 });
+    }
+
+    function dir(x: number, b: number): 'rises' | 'falls' | 'stays' {
+      return x > b + 0.05 ? 'rises' : x < b - 0.05 ? 'falls' : 'stays';
+    }
+
+    function update(): void {
+      const a = act(), d = dose();
+      const none = a === 'none';
+      doses.forEach((r) => (r.disabled = none));
+      o('[data-hint]').hidden = !none;
+      const s = model(a, d);
+      draw(a, d, s);
+
+      o('[data-r-t]').textContent = a === 'blocker' ? `${s.t} (the no-drug level is ${base.t})` : String(s.t);
+      o('[data-r-d]').textContent = a === 'blocker' ? 'none (the drug acts at the transporter)' : String(s.ago + s.ant);
+      o('[data-r-a]').textContent = hs ? (dir(s.act, base.act) === 'stays' ? 'at the no-drug mark' : `${dir(s.act, base.act) === 'rises' ? 'above' : 'below'} the no-drug mark`) : `${f1(s.act)} (no drug: ${f1(base.act)})`;
+      const tot = K + s.t + s.ago + s.ant;
+      o('[data-calc]').textContent = `This sketch’s rule, a model value: activity = 100 × (transmitter + agonist) ÷ (${K} + transmitter + agonist + antagonist) = 100 × (${s.t} + ${s.ago}) ÷ (${K} + ${s.t} + ${s.ago} + ${s.ant}) ${Math.abs(s.act * 10 - Math.round(s.act * 10)) < 1e-9 ? '=' : '≈'} ${f1(s.act)}. The ${K} is the weight of an empty receptor in this sketch.`;
+      void tot;
+
+      const dd = dir(s.act, base.act);
+      const doseWord = d === 'low' ? 'low' : 'high';
+      const num = hs ? '' : ` to ${f1(s.act)} from ${f1(base.act)}`;
+      let msg = '';
+      if (a === 'none') {
+        msg = `No drug: the sketch shows ${s.t} transmitter dots in the ${gap} with normal clearing, so receptor activity sits at the no-drug mark${hs ? '' : `, ${f1(s.act)} of 100`}. Choose a drug action to compare.`;
+      } else if (a === 'agonist') {
+        msg = `Agonist, ${doseWord} dose: ${s.ago} drug dots are shown in the ${gap}. Where the drug binds a receptor, it switches that receptor on as the transmitter does. The ${gap} still holds ${s.t} transmitter dots, none added, and receptor activity ${dd}${num}.`;
+      } else if (a === 'antagonist') {
+        msg = `Antagonist, ${doseWord} dose: ${s.ant} drug dots are shown in the ${gap}. Where the antagonist binds, it leaves that receptor off and keeps the transmitter from binding there. A drug was added and ${s.t} transmitter dots remain, yet receptor activity ${dd}${num}.`;
+      } else {
+        msg = `Reuptake blocker, ${doseWord} dose: the drug slows the transporter, so clearing is slower and the transmitter’s own dots linger, ${s.t} in the ${gap} instead of ${base.t}, from the same release. The drug does not act on the receptors, and receptor activity ${dd}${num}.`;
+      }
+      o('[data-why]').textContent = msg;
+    }
+
+    const setMode = () => { const c = svg.getBoundingClientRect().width < 500; if (c !== compact) { compact = c; update(); } };
+    compact = svg.getBoundingClientRect().width < 500;
+    if ('ResizeObserver' in window) new ResizeObserver(setMode).observe(svg);
+    acts.forEach((r) => r.addEventListener('change', update));
+    doses.forEach((r) => r.addEventListener('change', update));
+    update();
+  });
+</script>
+
+<style is:global>
+  .sd { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .sd-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .sd-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .sd-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .sd-controls { display: grid; grid-template-columns: 3fr 2fr; gap: var(--ddp-space-2) var(--ddp-space-3); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  .sd-set { display: flex; flex-wrap: wrap; gap: 0.3rem var(--ddp-space-3); border: 1px solid var(--ddp-color-line); border-radius: 6px; padding: var(--ddp-space-2) var(--ddp-space-3); margin: 0; min-width: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .sd-set legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.3rem; }
+  .sd-set label { display: inline-flex; align-items: center; gap: 0.3rem; cursor: pointer; }
+  .sd-set input { accent-color: var(--ddp-color-accent); }
+  .sd-set input:disabled { cursor: not-allowed; }
+  .sd-set input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .sd-hint { flex-basis: 100%; color: var(--ddp-color-muted); }
+  .sd-readout { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .sd-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .sd-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .sd-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
+  .sd-calc { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); font-family: var(--ddp-font-mono); }
+  .sd-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 5em; }
+  .sd-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .sd-foot { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  @media (max-width: 560px) { .sd-readout { grid-template-columns: 1fr; } .sd-controls { grid-template-columns: 1fr; } }
+</style>

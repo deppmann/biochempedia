@@ -5,7 +5,8 @@ import { existsSync } from 'node:fs';
 import { type CollectionEntry } from 'astro:content';
 import { getCollection } from '../../lib/content';
 import { courseOf, unitsFor } from '../../data/courses';
-import { STAGES, stageOf } from '../../data/stages';
+import { STAGES, stageOf, stageFor } from '../../data/stages';
+import { subjectsIn, gapLine } from '../../data/subjects';
 import { courseCards } from '../../lib/catalog';
 import { filmTotal } from '../../lib/film-catalog';
 import { concept, conceptsOf, ladder, type LadderRung } from '../../lib/topic-graph';
@@ -89,6 +90,30 @@ export async function homeData(now = new Date()) {
         ? b.cards.map((k) => ({ course: k.c.title, first: firstLesson(k.c.slug) })).filter((x): x is { course: string; first: { slug: string; title: string } } => !!x.first)
         : [],
     }));
+  /* The same ladder, one subject at a time (2026-12-05). Every subject shows the same levels: those that
+     have a course in any live subject. A level the subject has not built carries a gap line, so switching
+     subjects never moves the levels, only what sits on them. */
+  const spine = STAGES.filter((s) => cards.some((k) => stageOf(k.c) === s.key));
+  const subjects = subjectsIn(cards).map((subj) => {
+    const mine = cards.filter((k) => (k.c.subject ?? 'biology') === subj.key);
+    const lessons = mine.reduce((n, k) => n + k.lessons, 0);
+    return {
+      ...subj,
+      courses: mine.length,
+      lessons,
+      rows: spine.map((st) => {
+        const b = { ...stageFor(st, subj.key), cards: mine.filter((k) => stageOf(k.c) === st.key) };
+        return {
+          ...b,
+          gap: b.cards.length ? undefined : gapLine(subj.key, st.key),
+          first: b.cards.length ? firstLesson(b.cards[0].c.slug) : undefined,
+          starts: b.cards.length > 1
+            ? b.cards.map((k) => ({ course: k.c.title, first: firstLesson(k.c.slug) })).filter((x): x is { course: string; first: { slug: string; title: string } } => !!x.first)
+            : [],
+        };
+      }),
+    };
+  });
   const lessonsIn = (slug: string) => cards.find((k) => k.c.slug === slug)?.lessons ?? 0;
 
   /** One idea at every level it is taught, from the hop graph (src/data/topic-graph.json). */
@@ -163,6 +188,7 @@ export async function homeData(now = new Date()) {
   return {
     cards,
     rows,
+    subjects,
     lessonCount,
     courseCount: cards.length,
     films: await filmTotal(),
