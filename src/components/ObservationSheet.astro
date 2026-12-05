@@ -1,5 +1,6 @@
 ---
 import { PRIMARY_HOST } from '../lib/site-host.mjs';
+import { COURSES } from '../data/courses';
 /* =============================================================================
    ObservationSheet: the printable record sheet at the end of an Ages 5–10
    activity (Biology Together). Plain boxes and lines a child fills in with a
@@ -21,6 +22,9 @@ interface Props {
   lines?: string[];
 }
 const { title, intro, table, boxes = [], lines = [] } = Astro.props;
+// Footer names the guide's own course (Biology Together, Minds Together, ...), found from the page's lesson slug.
+const pageSlug = Astro.url.pathname.split('/').filter(Boolean)[1] ?? '';
+const courseName = COURSES.find((c) => c.units.some((u) => u.slugs.includes(pageSlug)))?.title ?? 'Biology Together';
 const rows = table ? (typeof table.rows === 'number' ? Array.from({ length: table.rows }, () => '') : table.rows) : [];
 ---
 <section class="obs-sheet" data-obs-sheet aria-label={`Observation sheet: ${title}`}>
@@ -49,7 +53,7 @@ const rows = table ? (typeof table.rows === 'number' ? Array.from({ length: tabl
   {lines.map((l) => (
     <div class="obs-lines"><p>{l}</p><span class="obs-rule"></span><span class="obs-rule"></span></div>
   ))}
-  <p class="obs-foot">{PRIMARY_HOST} · Biology Together</p>
+  <p class="obs-foot">{PRIMARY_HOST} · {courseName}</p>
 </section>
 
 <script>

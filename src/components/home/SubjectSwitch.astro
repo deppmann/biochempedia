@@ -1,0 +1,98 @@
+---
+/* The subject switch (2026-12-05). Shown only when two or more subjects are live. It sits above lists
+   marked data-subject-list (LevelRows) inside the same [data-subject-scope] element, and swaps them in
+   place: each level's courses slide out and the new subject's slide in, row by row down the ladder, while
+   the levels stay put. Going right along the switch slides left, going back slides right. With reduced
+   motion it is a plain swap; without JavaScript the buttons are hidden and `nojs` links stand in.
+
+   The choice is kept in the address (?subject=) so a link can share it. It is not written to the
+   visitor's stored preferences: a subject says nothing about the reader, and prefs.ts keeps only role,
+   level and time. */
+import { subjectHref } from '../../data/subjects';
+
+interface Props { subjects: { key: string; name: string }[]; current?: string }
+const { subjects, current = subjects[0]?.key } = Astro.props;
+---
+
+{subjects.length > 1 && (
+  <script is:inline>document.documentElement.setAttribute('data-subj-js', '');</script>
+  <div class="subj-switch" role="group" aria-label="Subject" data-subject-switch>
+    <span class="subj-pill" aria-hidden="true"></span>
+    {subjects.map((s) => (
+      <button type="button" class="subj-btn" data-subject={s.key} aria-pressed={s.key === current ? 'true' : 'false'}>{s.name}</button>
+    ))}
+  </div>
+  <p class="subj-nojs">Also: {subjects.filter((s) => s.key !== current).map((s, i) => <>{i > 0 && ', '}<a href={subjectHref(s.key)}>{s.name}</a></>)}</p>
+)}
+
+<script>
+  const OUT_MS = 170;
+  const STAGGER = 40;
+  const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function place(sw: HTMLElement) {
+    const on = sw.querySelector<HTMLElement>('[aria-pressed="true"]');
+    const pill = sw.querySelector<HTMLElement>('.subj-pill');
+    if (!on || !pill) return;
+    pill.style.left = `${on.offsetLeft}px`;
+    pill.style.width = `${on.offsetWidth}px`;
+  }
+
+  function show(scope: HTMLElement, sw: HTMLElement, key: string, animate: boolean) {
+    const btns = [...sw.querySelectorAll<HTMLButtonElement>('[data-subject]')];
+    const keys = btns.map((b) => b.dataset.subject!);
+    const was = scope.dataset.subject ?? keys[0];
+    if (!keys.includes(key) || key === was) return;
+    const dir = keys.indexOf(key) > keys.indexOf(was) ? 1 : -1;
+    btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.subject === key)));
+    scope.dataset.subject = key;
+    place(sw);
+    const from = scope.querySelector<HTMLElement>(`[data-subject-list="${was}"]`);
+    const to = scope.querySelector<HTMLElement>(`[data-subject-list="${key}"]`);
+    scope.querySelectorAll<HTMLElement>('[data-subject-only]').forEach((el) => { el.hidden = el.dataset.subjectOnly !== key; });
+    if (!from || !to) return;
+    if (!animate || reduce()) { from.hidden = true; to.hidden = false; return; }
+    // Hold the old list's height so the page does not jump while rows trade places.
+    const oldRows = [...from.querySelectorAll<HTMLElement>(':scope > .home-lv')];
+    oldRows.forEach((r, i) => {
+      r.style.setProperty('--subj-dx', `${-24 * dir}px`);
+      r.style.transitionDelay = `${i * STAGGER}ms`;
+      r.classList.add('subj-out');
+    });
+    window.setTimeout(() => {
+      from.hidden = true;
+      oldRows.forEach((r) => { r.classList.remove('subj-out'); r.style.transitionDelay = ''; });
+      const newRows = [...to.querySelectorAll<HTMLElement>(':scope > .home-lv')];
+      newRows.forEach((r, i) => {
+        r.style.setProperty('--subj-dx', `${24 * dir}px`);
+        r.style.transitionDelay = `${i * STAGGER}ms`;
+        r.classList.add('subj-out', 'subj-instant');
+      });
+      to.hidden = false;
+      requestAnimationFrame(() => requestAnimationFrame(() => newRows.forEach((r) => r.classList.remove('subj-out', 'subj-instant'))));
+      window.setTimeout(() => newRows.forEach((r) => { r.style.transitionDelay = ''; }), 400 + newRows.length * STAGGER);
+    }, OUT_MS + oldRows.length * STAGGER);
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-subject-switch]').forEach((sw) => {
+    const scope = sw.closest<HTMLElement>('[data-subject-scope]');
+    if (!scope) return;
+    const first = sw.querySelector<HTMLElement>('[data-subject]')?.dataset.subject;
+    scope.dataset.subject = scope.dataset.subject || first || '';
+    let want: string | null = null;
+    try { want = new URLSearchParams(location.search).get('subject'); } catch { /* no URL API */ }
+    if (want) show(scope, sw, want, false);
+    place(sw);
+    sw.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-subject]');
+      if (!b) return;
+      show(scope, sw, b.dataset.subject!, true);
+      try {
+        const u = new URL(location.href);
+        if (b.dataset.subject === first) u.searchParams.delete('subject'); else u.searchParams.set('subject', b.dataset.subject!);
+        history.replaceState(history.state, '', u);
+      } catch { /* address unchanged */ }
+    });
+    new ResizeObserver(() => place(sw)).observe(sw);
+  });
+</script>

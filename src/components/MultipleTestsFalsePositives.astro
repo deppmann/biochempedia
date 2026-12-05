@@ -1,0 +1,187 @@
+---
+/**
+ * MultipleTestsFalsePositives — with no real effect, more tests make "at least one significant" more likely.
+ * One model, one level served (college, `introductory-psychology`). Prop `formula` (default true) shows the
+ * lesson's arithmetic 1 - (1 - alpha)^k; set false where the lesson does not state it (then only the
+ * simulated shares are shown). Self-contained vanilla-TS Astro island. Original.
+ */
+interface Props { level?: 'grade7' | 'highschool' | 'college'; formula?: boolean }
+const { level = 'college', formula = true } = Astro.props;
+const uid = Math.random().toString(36).slice(2, 8);
+---
+
+<figure class="mtf card" data-mtf data-formula={formula ? '1' : '0'} data-level={level}>
+  <figcaption class="mtf-head">Many tests, no real effect<span class="mtf-chip">⚙ original · interactive</span></figcaption>
+
+  <svg class="mtf-svg" viewBox="0 0 420 384" role="img"
+    aria-label="Twenty simulated runs, one per row. Each row holds k simulated tests of an effect that does not exist; tests that came out significant are marked red." data-plot></svg>
+
+  <div class="mtf-controls">
+    <label class="mtf-slabel"><span>Number of tests per run, k <em data-out="k">10</em></span>
+      <input type="range" data-in="k" min="1" max="20" step="1" value="10" aria-describedby={`mtf-help-${uid}`} />
+    </label>
+    <label class="mtf-slabel"><span>{formula ? 'Cutoff α (this sketch lets it range from 0.01 to 0.10)' : 'Chance of a false positive per simulated test (a sketch setting, 0.01 to 0.10)'} <em data-out="a">0.05</em></span>
+      <input type="range" data-in="a" min="0.01" max="0.10" step="0.01" value="0.05" />
+    </label>
+    <button type="button" class="mtf-resample" data-resample>Resample</button>
+  </div>
+
+  <dl class="mtf-readout" data-readout></dl>
+
+  <p class="mtf-why" role="status" aria-live="polite" data-why></p>
+
+  <p class="mtf-assume"><strong>In this sketch:</strong> every test is of an effect that does not exist, so a test counts as significant only by chance, {formula ? 'with probability α each time' : 'with the chance per test set by the slider'}. The k tests in a run are independent. The 20 rows are simulated; a run is one row. Moving a slider reuses the same random draws; Resample draws new ones.</p>
+
+  {formula
+    ? <p class="mtf-foot">Rule to keep: with no real effect, each extra test is another chance for a lucky <i>p</i> &lt; α, so one significant result among many tests is not a discovery by itself.</p>
+    : <p class="mtf-foot">Rule to keep: with no real effect, each extra test is another chance for a false positive, so one significant result among many tests is not a discovery by itself.</p>}
+  <span id={`mtf-help-${uid}`} class="mtf-sr">The status sentence below updates when a control changes.</span>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  // Below 500 px the plot switches to a narrower viewBox and 12-unit labels, so text renders at 11.6 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+  let FS = 13;
+  const ACCENT = '#0e7c86', INK = '#4b4b55', FAINT = '#b9b9c2', RED = '#b3261e';
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function svgText(parent: SVGElement, x: number, y: number, s: string, opts: Record<string, string | number> = {}) {
+    const t = el('text', { x, y, 'font-size': FS, fill: INK, ...opts });
+    t.textContent = s; parent.appendChild(t); return t;
+  }
+  function rng(seed: number) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const RUNS = 20, MAXK = 20, BATCH = 2000;
+  const pct = (v: number) => (v * 100).toFixed(1) + '%';
+
+  document.querySelectorAll<HTMLElement>('[data-mtf]').forEach((root) => {
+    const showFormula = root.dataset.formula === '1';
+    const plot = root.querySelector<SVGSVGElement>('[data-plot]')!;
+    const readout = root.querySelector<HTMLElement>('[data-readout]')!;
+    const why = root.querySelector<HTMLElement>('[data-why]')!;
+    const kIn = root.querySelector<HTMLInputElement>('[data-in="k"]')!;
+    const aIn = root.querySelector<HTMLInputElement>('[data-in="a"]')!;
+    const kOut = root.querySelector<HTMLElement>('[data-out="k"]')!;
+    const aOut = root.querySelector<HTMLElement>('[data-out="a"]')!;
+    const resample = root.querySelector<HTMLButtonElement>('[data-resample]')!;
+
+    let seed = 11;
+    let U: number[][] = [];   // 20 runs x 20 uniform draws, reused when a slider moves
+    let B: number[][] = [];   // batch of runs for the estimate
+    function redraw() {
+      const r = rng(seed);
+      U = []; for (let i = 0; i < RUNS; i++) { const row: number[] = []; for (let j = 0; j < MAXK; j++) row.push(r()); U.push(row); }
+      B = []; for (let i = 0; i < BATCH; i++) { const row: number[] = []; for (let j = 0; j < MAXK; j++) row.push(r()); B.push(row); }
+    }
+    function row(dt: string, dd: string) { return `<div><dt>${dt}</dt><dd>${dd}</dd></div>`; }
+
+    function render() {
+      plot.replaceChildren();
+      const NW = narrowMQ.matches; FS = NW ? 12 : 13;
+      plot.setAttribute('viewBox', NW ? '0 0 300 416' : '0 0 420 384');
+      const k = parseInt(kIn.value, 10);
+      const alpha = Math.round(parseFloat(aIn.value) * 100) / 100;
+      kOut.textContent = String(k);
+      aOut.textContent = alpha.toFixed(2);
+      kIn.setAttribute('aria-valuetext', `${k} ${k === 1 ? 'test' : 'tests'} per run`);
+      aIn.setAttribute('aria-valuetext', showFormula ? `alpha ${alpha.toFixed(2)}` : `chance per test ${alpha.toFixed(2)}`);
+
+      const X0 = NW ? 14 : 30, X1 = NW ? 236 : 346, Y0 = 34, RH = 15, XR = NW ? 292 : 414;
+      const pitch = (X1 - X0) / Math.max(k, 1) > 16 ? 16 : (X1 - X0) / k;
+      const rad = Math.min(5, pitch / 2 - 1.2);
+      svgText(plot, X0, 14, NW ? `Each row: one run of ${k} ${k === 1 ? 'test' : 'tests'}` : `Each row: a simulated run of ${k} ${k === 1 ? 'test' : 'tests'}`, { 'font-weight': 700 });
+      svgText(plot, XR, 14, 'hit?', { 'text-anchor': 'end', 'font-weight': 700 });
+      let hitRuns = 0, hitTests = 0;
+      for (let i = 0; i < RUNS; i++) {
+        const y = Y0 + i * RH + RH / 2;
+        let hit = 0;
+        for (let j = 0; j < k; j++) if (U[i][j] < alpha) hit++;
+        if (hit > 0) { hitRuns++; plot.appendChild(el('rect', { x: X0 - 4, y: y - RH / 2 + 0.5, width: XR - X0 + 4, height: RH - 1, fill: RED, 'fill-opacity': 0.09 })); }
+        hitTests += hit;
+        for (let j = 0; j < k; j++) {
+          const cx = X0 + pitch * (j + 0.5);
+          if (U[i][j] < alpha) plot.appendChild(el('circle', { cx, cy: y, r: rad, fill: RED, stroke: '#7a1712', 'stroke-width': 1 }));
+          else plot.appendChild(el('circle', { cx, cy: y, r: Math.max(rad - 1.4, 1), fill: 'none', stroke: FAINT, 'stroke-width': 1 }));
+        }
+        svgText(plot, XR, y + 4, hit > 0 ? `yes (${hit})` : 'no', { 'text-anchor': 'end', fill: hit > 0 ? RED : INK, 'font-weight': hit > 0 ? 700 : 400 });
+      }
+      const yl = Y0 + RUNS * RH + 20;
+      plot.appendChild(el('circle', { cx: X0 + 5, cy: yl - 4, r: 4.5, fill: RED, stroke: '#7a1712', 'stroke-width': 1 }));
+      svgText(plot, X0 + 14, yl, showFormula ? 'significant by chance (p < α)' : 'significant by chance');
+      const nx = NW ? X0 + 5 : X0 + 250, ny = NW ? yl + 18 : yl;
+      plot.appendChild(el('circle', { cx: nx, cy: ny - 4, r: 3.2, fill: 'none', stroke: FAINT, 'stroke-width': 1 }));
+      svgText(plot, nx + 8 + (NW ? 1 : 0), ny, 'not significant');
+      if (NW) {
+        svgText(plot, X0, yl + 38, '“hit?”: yes = at least one red');
+        svgText(plot, X0, yl + 54, 'test in the run');
+      } else svgText(plot, X0, yl + 18, '“hit?”: yes = at least one red test in the run');
+
+      const share = hitRuns / RUNS;
+      let bh = 0; for (let i = 0; i < BATCH; i++) { for (let j = 0; j < k; j++) if (B[i][j] < alpha) { bh++; break; } }
+      const batch = bh / BATCH;
+      const model = 1 - Math.pow(1 - alpha, k);
+      const modelTxt = pct(model);
+      const batchTxt = `estimate from ${BATCH.toLocaleString('en-US')} simulated runs: ${pct(batch)}`;
+      let html = row('Runs with at least one false positive', `observed ${hitRuns} of ${RUNS} (${Math.round(share * 100)}%)`);
+      if (showFormula) {
+        html += row(`Model value, 1 − (1 − ${alpha.toFixed(2)})^${k}`, `${modelTxt} · about ${(model * RUNS).toFixed(1)} of ${RUNS} runs`);
+        html += row('Same share, estimated by simulation', batchTxt.replace('estimate from ', 'from ').replace('simulated runs: ', 'simulated runs: '));
+        html += row(`One test alone, 1 − (1 − ${alpha.toFixed(2)})^1`, pct(alpha));
+      } else {
+        html += row('Expected share in this sketch', `${modelTxt} · about ${(model * RUNS).toFixed(1)} of ${RUNS} runs`);
+        html += row('Same share, estimated by simulation', batchTxt.replace('estimate from ', 'from '));
+        html += row('Chance per test (sketch setting)', pct(alpha));
+      }
+      html += row('Red tests in all 20 runs', `${hitTests} of ${RUNS * k} tests`);
+      readout.innerHTML = html;
+
+      let s = `In these ${RUNS} simulated runs of ${k} ${k === 1 ? 'test' : 'tests'} with no real effect, ${hitRuns === 0 ? 'none' : hitRuns + ' of ' + RUNS} had at least one significant result${showFormula ? ' at α = ' + alpha.toFixed(2) : ', with a chance per test of ' + alpha.toFixed(2)}.`;
+      if (hitRuns === 0) s += ' That can happen by chance; Resample to see another draw.';
+      if (showFormula) s += ` The model value for the chance of at least one false positive is ${modelTxt}; the ${BATCH.toLocaleString('en-US')}-run estimate is ${pct(batch)}.`;
+      else s += ` The expected share of runs with at least one in this sketch is ${modelTxt}; a ${BATCH.toLocaleString('en-US')}-run estimate is ${pct(batch)}.`;
+      if (k === 1) s += showFormula ? ' With one test, the expected share equals α.' : ' With one test, the expected share equals the chance per test.';
+      else if (hitRuns > 0) s += ` Reporting only one red test from a run would hide that run’s other ${k - 1} ${k - 1 === 1 ? 'test' : 'tests'}; none of these hits is a real effect.`;
+      if (k < MAXK) s += ' Raising k gives each run more chances for a false positive; with the same draws, the observed share can stay the same but cannot fall.';
+      why.textContent = s;
+    }
+
+    [kIn, aIn].forEach((c) => c.addEventListener('input', render));
+    narrowMQ.addEventListener('change', render);
+    resample.addEventListener('click', () => { seed = Math.floor(Math.random() * 1e9); redraw(); render(); });
+    redraw(); render();
+  });
+</script>
+
+<style is:global>
+  .mtf { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .mtf-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-2); }
+  .mtf-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .mtf-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .mtf-controls { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-4); margin: var(--ddp-space-3) 0 var(--ddp-space-2); align-items: end; }
+  .mtf-slabel { display: flex; flex-direction: column; gap: 0.2rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .mtf-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .mtf-slabel input { accent-color: var(--ddp-color-accent); }
+  .mtf-resample { font: inherit; font-size: var(--ddp-text-xs); font-weight: 700; padding: 0.4rem 0.8rem; min-height: 2.2rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; background: #fff; color: var(--ddp-color-primary); cursor: pointer; justify-self: start; }
+  .mtf-resample:focus-visible, .mtf-slabel input:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  .mtf-readout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 6%, #fff); border-radius: 6px; }
+  .mtf-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .mtf-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .mtf-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
+  .mtf-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 6em; }
+  .mtf-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  .mtf-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  .mtf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (max-width: 520px) { .mtf-controls, .mtf-readout { grid-template-columns: 1fr; } }
+</style>

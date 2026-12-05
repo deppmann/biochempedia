@@ -86,6 +86,9 @@ export function ladderHtml(idea, o = {}) {
   const { here = null, hex = true, facts = true, play = null, also = [], hereLabel = '' } = o;
   const from = o.from === undefined ? here : o.from;
   const rows = ladderRows(idea, also);
+  // An idea taught in more than one subject names the subject on every lesson (2026-12-05).
+  const mixed = new Set(idea.rungs.map((r) => r.subjectName).filter(Boolean)).size > 1;
+  const subj = (r) => (mixed && r.subjectName ? ` <span class="hl-subj" data-subject-list="${esc(r.subject)}">${esc(r.subjectName)}</span>` : '');
   const levels = rows.filter((r) => r.kind === 'level');
   const hereRank = here ? idea.rungs.find((r) => r.slug === here)?.rank ?? null : o.hereRank ?? null;
   const onLadder = hereRank !== null && levels.some((r) => r.rank === hereRank);
@@ -111,7 +114,7 @@ export function ladderHtml(idea, o = {}) {
       if (r.sol?.length) f.push(`Virginia ${esc(r.sol.join(', '))}`);
     }
     return `<div class="hl-lesson${mine ? ' is-here' : ''}">`
-      + (mine ? `<p class="hl-title"><strong>${esc(r.title)}</strong> <span class="hl-this">· this lesson</span></p>` : `<p class="hl-title"><a href="${esc(href)}">${esc(r.title)}</a>${r.also ? ' <span class="hl-this">· also at this level, picked for this lesson</span>' : ''}</p>`)
+      + (mine ? `<p class="hl-title"><strong>${esc(r.title)}</strong>${subj(r)} <span class="hl-this">· this lesson</span></p>` : `<p class="hl-title"><a href="${esc(href)}">${esc(r.title)}</a>${subj(r)}${r.also ? ' <span class="hl-this">· also at this level, picked for this lesson</span>' : ''}</p>`)
       + (r.adds ? `<p class="hl-adds">${esc(r.adds)}</p>` : '')
       + (r.rank === 0 && !mine ? '<p class="hl-adds hl-grownup">A grown-up runs this one; its safety notes are in the guide.</p>' : '')
       + (f.length ? `<p class="hl-facts">${f.join(' · ')}</p>` : '')

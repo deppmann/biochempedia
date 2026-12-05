@@ -5,25 +5,31 @@
  * sensory axon time + 1.0 ms synaptic delay + motor axon time, each axon time = length / velocity.
  * A small inset reproduces the subtraction logic of a two-point velocity measurement,
  * v = difference in distance / difference in time. Illustrative numbers only. Original.
+ *
+ * borrowed: set when the sim sits in a lesson that is not its home (nervous-system-highway, grade 7).
+ * It swaps home-lesson references, named people and untaught terms (axon, synaptic delay, latency,
+ * monosynaptic, muscle spindle) for plain wording; the model and controls are unchanged.
  */
+interface Props { borrowed?: boolean }
+const { borrowed = false } = Astro.props;
 ---
 
-<figure class="rl card" data-rl>
-  <figcaption class="rl-head">Reflex latency as a sum of times<span class="rl-chip">⚙ original · interactive</span></figcaption>
+<figure class="rl card" data-rl data-borrowed={borrowed ? '' : undefined}>
+  <figcaption class="rl-head">{borrowed ? 'Reflex time as a sum of parts' : 'Reflex latency as a sum of times'}<span class="rl-chip">⚙ original · interactive</span></figcaption>
 
-  <svg class="rl-svg" viewBox="0 0 360 200" role="img" aria-label="Five labelled blocks of a reflex arc, receptor to effector, above a stacked bar of the model latency: sensory axon time, synaptic delay, motor axon time" data-main></svg>
+  <svg class="rl-svg" viewBox="0 0 360 200" role="img" aria-label={borrowed ? 'Five labelled blocks of a reflex arc, receptor to effector, above a stacked bar of the model time: sensory nerve time, handoff pause, motor nerve time' : 'Five labelled blocks of a reflex arc, receptor to effector, above a stacked bar of the model latency: sensory axon time, synaptic delay, motor axon time'} data-main></svg>
 
   <ul class="rl-legend" aria-hidden="true">
-    <li><span class="rl-sw rl-sw-s"></span>sensory axon time</li>
-    <li><span class="rl-sw rl-sw-y"></span>synaptic delay</li>
-    <li><span class="rl-sw rl-sw-m"></span>motor axon time</li>
+    <li><span class="rl-sw rl-sw-s"></span>{borrowed ? 'sensory nerve time' : 'sensory axon time'}</li>
+    <li><span class="rl-sw rl-sw-y"></span>{borrowed ? 'handoff pause' : 'synaptic delay'}</li>
+    <li><span class="rl-sw rl-sw-m"></span>{borrowed ? 'motor nerve time' : 'motor axon time'}</li>
   </ul>
 
   <div class="rl-controls">
-    <label class="rl-slabel"><span>Conduction velocity, both axons <em data-out="v">60</em> m per s</span>
+    <label class="rl-slabel"><span>{borrowed ? 'Conduction speed, both nerves' : 'Conduction velocity, both axons'} <em data-out="v">60</em> m per s</span>
       <input type="range" data-in="v" min="1" max="60" step="1" value="60" />
     </label>
-    <label class="rl-slabel"><span>Axon length, each <em data-out="len">0.5</em> m <small>(0.5 m is the lesson’s worked knee-jerk path; other values are illustrative)</small></span>
+    <label class="rl-slabel"><span>{borrowed ? 'Nerve length, each' : 'Axon length, each'} <em data-out="len">0.5</em> m <small>{borrowed ? '(illustrative values)' : '(0.5 m is the lesson’s worked knee-jerk path; other values are illustrative)'}</small></span>
       <input type="range" data-in="len" min="0.1" max="1" step="0.1" value="0.5" />
     </label>
     <label class="rl-slabel"><span>Inset: distance between stimulus points <em data-out="d">30</em> mm</span>
@@ -32,22 +38,30 @@
   </div>
 
   <dl class="rl-readout">
-    <div><dt>Each axon: time = length / velocity</dt><dd data-r="axon"></dd></div>
-    <div><dt>Total latency = sensory + synapse + motor</dt><dd data-r="total"></dd></div>
+    <div><dt>{borrowed ? 'Each nerve: time = length / speed' : 'Each axon: time = length / velocity'}</dt><dd data-r="axon"></dd></div>
+    <div><dt>{borrowed ? 'Total time = sensory + handoff + motor' : 'Total latency = sensory + synapse + motor'}</dt><dd data-r="total"></dd></div>
     <div><dt>Compared with the same path at 60 m per s</dt><dd data-r="ratio"></dd></div>
-    <div><dt>Share of the total taken by the synapse</dt><dd data-r="share"></dd></div>
+    <div><dt>{borrowed ? 'Share of the total taken by the handoff pause' : 'Share of the total taken by the synapse'}</dt><dd data-r="share"></dd></div>
   </dl>
 
-  <p class="rl-sub">Inset: a two-point velocity measurement (illustrative nerve at the velocity setting above, not Helmholtz’s value)</p>
+  <p class="rl-sub">{borrowed ? 'Inset: timing one nerve from two stimulus points (illustrative nerve at the speed setting above)' : 'Inset: a two-point velocity measurement (illustrative nerve at the velocity setting above, not Helmholtz’s value)'}</p>
   <svg class="rl-svg" viewBox="0 0 360 120" role="img" aria-label="Two timed trials, stimulating a nerve at a near point and a far point; the common delay cancels and the extra delay belongs to the extra length of nerve" data-inset></svg>
   <dl class="rl-readout">
-    <div><dt>Extra delay = distance / velocity</dt><dd data-r="extra"></dd></div>
-    <div><dt>Velocity from the subtraction: difference in distance / difference in time</dt><dd data-r="vback"></dd></div>
+    <div><dt>{borrowed ? 'Extra delay = distance / speed' : 'Extra delay = distance / velocity'}</dt><dd data-r="extra"></dd></div>
+    <div><dt>{borrowed ? 'Speed from the subtraction: difference in distance / difference in time' : 'Velocity from the subtraction: difference in distance / difference in time'}</dt><dd data-r="vback"></dd></div>
   </dl>
 
   <p class="rl-why" data-why role="status"></p>
+  {borrowed ? (
+    <p class="rl-assume">In this sketch: the same speed in both nerves, one handoff pause of 1.0 ms where one nerve cell passes the signal to the next, illustrative numbers. This is a model sum, not a measured knee-tap time; it leaves out the time the sensor and the muscle take. The inset’s numbers are illustrative too.</p>
+  ) : (
   <p class="rl-assume">In this sketch: the lesson’s 0.5 m adult path, the same velocity in both axons, one synapse of 1.0 ms, illustrative numbers. This is a model sum, not a measured knee-jerk latency; it ignores the time the sense organ, the nerve-muscle junction and the muscle take. Only the direct excitatory limb of the knee jerk is monosynaptic. The inset’s numbers are illustrative, not Helmholtz’s: his frog nerve at room temperature is not a human nerve at 37 degrees C.</p>
+  )}
+  {borrowed ? (
+    <p class="rl-foot">Rule to keep: time = distance / speed for each nerve, and the total is the sum of the nerve times and the handoff pause; timing from two points removes the delays common to both trials by subtraction.</p>
+  ) : (
   <p class="rl-foot">Rule to keep: time = distance / velocity for each axon, and the total is the sum of the axon times and the synaptic delay; a two-point measurement removes the delays common to both trials by subtraction.</p>
+  )}
 </figure>
 
 <script>
@@ -86,11 +100,18 @@
     const rExtra = root.querySelector<HTMLElement>('[data-r="extra"]');
     const rBack = root.querySelector<HTMLElement>('[data-r="vback"]');
     const why = root.querySelector<HTMLElement>('[data-why]');
+    const b = root.hasAttribute('data-borrowed');
     if (!main || !inset || !vIn || !lIn || !dIn || !vOut || !lOut || !dOut || !rAxon || !rTotal || !rRatio || !rShare || !rExtra || !rBack || !why) return;
 
     function blocks() {
       if (!main) return;
-      const names: [string, string, string][] = [
+      const names: [string, string, string][] = b ? [
+        ['Receptor', 'sensor', ''],
+        ['Sensory', 'pathway', ''],
+        ['Processing', 'center:', 'spinal cord,'],
+        ['Motor', 'pathway', ''],
+        ['Effector', 'thigh muscle', ''],
+      ] : [
         ['Receptor', 'muscle spindle', ''],
         ['Sensory', 'neuron', 'sensory axon'],
         ['Integrating', 'centre:', 'spinal cord,'],
@@ -108,7 +129,7 @@
           txt(main, x + W / 2, Y + 12, n[0], { 'font-weight': 700 });
           txt(main, x + W / 2, Y + 23, n[1]);
           txt(main, x + W / 2, Y + 34, n[2]);
-          txt(main, x + W / 2, Y + 45, '1 synapse');
+          txt(main, x + W / 2, Y + 45, b ? '1 handoff' : '1 synapse');
         } else {
           txt(main, x + W / 2, Y + 18, n[0], { 'font-weight': 700 });
           txt(main, x + W / 2, Y + 30, n[1]);
@@ -119,7 +140,7 @@
           main.appendChild(el('path', { d: `M${bx} ${ay} L${bx - 5} ${ay - 3} L${bx - 5} ${ay + 3} Z`, fill: INK }));
         }
       });
-      txt(main, 180, 12, 'the five parts of a reflex arc, labelled for the knee jerk (schematic blocks)', { 'font-size': 9, fill: GREY });
+      txt(main, 180, 12, b ? 'the five parts of a reflex arc, labelled for the knee tap (schematic blocks)' : 'the five parts of a reflex arc, labelled for the knee jerk (schematic blocks)', { 'font-size': 9, fill: GREY });
     }
 
     function render() {
@@ -149,7 +170,7 @@
       main.replaceChildren();
       blocks();
       const BX = 10, BW = 340, BY = 112, BH = 28;
-      txt(main, 180, 80, 'model latency (bar widths in proportion to time; the bar always fills the width)', { fill: GREY });
+      txt(main, 180, 80, (b ? 'model time' : 'model latency') + ' (bar widths in proportion to time; the bar always fills the width)', { fill: GREY });
       const wS = (tAx / total) * BW, wY = (SYN_S / total) * BW;
       main.appendChild(el('rect', { x: BX, y: BY, width: wS, height: BH, fill: 'rgba(14,124,134,0.55)', stroke: TEAL, 'stroke-width': 1 }));
       main.appendChild(el('rect', { x: BX + wS, y: BY, width: Math.max(wY, 1.2), height: BH, fill: GREY, stroke: INK, 'stroke-width': 1 }));
@@ -160,13 +181,13 @@
       }
       // synapse marker above the bar
       main.appendChild(el('line', { x1: 180, y1: BY - 14, x2: 180, y2: BY, stroke: INK, 'stroke-width': 1 }));
-      txt(main, 180, BY - 17, `synaptic delay ${fmtT(SYN_S, useSec)}`, { 'font-weight': 700 });
+      txt(main, 180, BY - 17, `${b ? 'handoff pause' : 'synaptic delay'} ${fmtT(SYN_S, useSec)}`, { 'font-weight': 700 });
       // total bracket
       main.appendChild(el('line', { x1: BX, y1: BY + BH + 8, x2: BX + BW, y2: BY + BH + 8, stroke: INK, 'stroke-width': 1 }));
       main.appendChild(el('line', { x1: BX, y1: BY + BH + 5, x2: BX, y2: BY + BH + 11, stroke: INK, 'stroke-width': 1 }));
       main.appendChild(el('line', { x1: BX + BW, y1: BY + BH + 5, x2: BX + BW, y2: BY + BH + 11, stroke: INK, 'stroke-width': 1 }));
-      txt(main, 180, BY + BH + 23, `total latency (model) ${fmtT(total, useSec)}`, { 'font-size': 10, 'font-weight': 700 });
-      txt(main, 180, BY + BH + 36, 'sensory axon + synapse + motor axon; times in proportion', { fill: GREY });
+      txt(main, 180, BY + BH + 23, `${b ? 'total time' : 'total latency'} (model) ${fmtT(total, useSec)}`, { 'font-size': 10, 'font-weight': 700 });
+      txt(main, 180, BY + BH + 36, b ? 'sensory nerve + handoff + motor nerve; times in proportion' : 'sensory axon + synapse + motor axon; times in proportion', { fill: GREY });
 
       // ---- inset
       const dm = dmm / 1000;
@@ -182,7 +203,7 @@
       rows.forEach((r) => {
         txt(inset, 4, r.y + 15, r.label, { 'text-anchor': 'start' });
         inset.appendChild(el('rect', { x: CX, y: r.y, width: CW, height: 26, fill: '#f0f0f3', stroke: GREY, 'stroke-width': 1 }));
-        txt(inset, CX + CW / 2, r.y + 11, 'junction + muscle', {});
+        txt(inset, CX + CW / 2, r.y + 11, b ? 'muscle response' : 'junction + muscle', {});
         txt(inset, CX + CW / 2, r.y + 21, '(same in both)', {});
         inset.appendChild(el('rect', { x: CX + CW, y: r.y, width: NW, height: 26, fill: 'rgba(14,124,134,0.4)', stroke: TEAL, 'stroke-width': 1 }));
         txt(inset, CX + CW + NW / 2, r.y + 16, 'near nerve', {});
@@ -199,11 +220,12 @@
       // ---- status
       const parts: string[] = [];
       const cmp = Math.abs(ratio - 1) < 0.0005 ? 'the same as the 60 m per s case' : ratio > 1 ? `${rs} times longer than the same path at 60 m per s` : `${rs} times as long as the same path at 60 m per s`;
-      parts.push(`With both axons at ${v} m per s and ${L.toFixed(1)} m long, each takes ${fmtT(tAx, useSec)}, and the model sum is ${fmtT(total, useSec)}, ${cmp}.`);
-      if (share >= 0.5) parts.push(`The 1.0 ms synaptic delay is now ${shareStr}% of the sum, so in this model the synapse takes a large share of the time.`);
-      else if (share < 0.05) parts.push(`The 1.0 ms synaptic delay is ${shareStr}% of the sum, so the axons account for almost all of it.`);
-      else parts.push(`The 1.0 ms synaptic delay is ${shareStr}% of the sum.`);
-      parts.push(`In the inset, ${dmm} mm more nerve at ${v} m per s adds ${dtMs.toPrecision(3)} ms, and dividing the difference in distance by the difference in time gives back ${v} m per s (illustrative numbers). Model sum, not a measured latency.`);
+      parts.push(`With both ${b ? 'nerves' : 'axons'} at ${v} m per s and ${L.toFixed(1)} m long, each takes ${fmtT(tAx, useSec)}, and the model sum is ${fmtT(total, useSec)}, ${cmp}.`);
+      const syn = b ? 'handoff pause' : 'synaptic delay';
+      if (share >= 0.5) parts.push(`The 1.0 ms ${syn} is now ${shareStr}% of the sum, so in this model the ${b ? 'handoff' : 'synapse'} takes a large share of the time.`);
+      else if (share < 0.05) parts.push(`The 1.0 ms ${syn} is ${shareStr}% of the sum, so the ${b ? 'nerves' : 'axons'} account for almost all of it.`);
+      else parts.push(`The 1.0 ms ${syn} is ${shareStr}% of the sum.`);
+      parts.push(`In the inset, ${dmm} mm more nerve at ${v} m per s adds ${dtMs.toPrecision(3)} ms, and dividing the difference in distance by the difference in time gives back ${v} m per s (illustrative numbers). Model sum, not a measured ${b ? 'reflex time' : 'latency'}.`);
       why.textContent = parts.join(' ');
     }
     [vIn, lIn, dIn].forEach((s) => s.addEventListener('input', render));

@@ -56,6 +56,14 @@ export const CATEGORY: Record<string, string> = {
   '5D': 'Biomolecule structure',
   '5E': 'Thermodynamics and kinetics',
   '6A': 'Sensation and perception',
+  '6B': 'Cognition and language',
+  '6C': 'Consciousness',
+  '7A': 'Individual influences on behavior',
+  '7B': 'Social processes and behavior',
+  '7C': 'Attitudes and behavior',
+  '8A': 'Self and identity',
+  '8B': 'Social thinking',
+  '8C': 'Social interaction',
 };
 
 export const SKILL: Record<number, string> = {
@@ -69,7 +77,7 @@ export const SKILL: Record<number, string> = {
    lesson; the other courses take one category each. */
 const BIOCHEM_1D = new Set(['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force', 'light-reactions', 'calvin-cycle', 'pentose-phosphate-pathway', 'fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism', 'nucleotide-metabolism', 'integration-of-metabolism', 'digestion']);
 const BIOCHEM_5D = new Set(['water-weak-bonds', 'amino-acids', 'carbohydrates', 'lipids']);
-const BY_LESSON = new Set(['genetics', 'cell-biology']);
+const BY_LESSON = new Set(['genetics', 'cell-biology', 'introductory-psychology']);
 const BY_COURSE: Record<string, string> = {
   'ecology-evolution': '1C', 'organismal-biology': '3B', physiology: '3B',
   neuroscience: '3A', 'sensory-systems': '6A',
@@ -88,7 +96,7 @@ export function topicFor(course: string, slug: string): string {
   if (course === 'biochemistry') return BIOCHEM_1D.has(slug) ? '1D' : BIOCHEM_5D.has(slug) ? '5D' : '1A';
   if (BY_LESSON.has(course)) {
     const t = LESSON_CATEGORY[slug];
-    // A new Genetics or Cell Biology lesson fails the build until someone reads it and adds it to the map.
+    // A new lesson in one of these courses fails the build until someone reads it and adds it to the map.
     if (!t || !CATEGORY[t]) throw new Error(`MCAT: lesson "${slug}" (${course}) has no content category in src/data/mcat-lesson-categories.ts.`);
     return t;
   }

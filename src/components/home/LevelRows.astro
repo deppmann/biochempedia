@@ -1,0 +1,60 @@
+---
+/* One subject's level rows: each level, its courses, and the first lesson of each course. A level the
+   subject has not built shows its gap line, so every subject shows the same levels (2026-12-05).
+   Used by the homepage's "Or pick your level" and by each subject's front page. Styles: home.css. */
+import { courseHref } from '../../data/courses';
+
+interface Row {
+  key: string;
+  title: string;
+  here: string;
+  cards: { c: { slug: string; title: string; tier?: string }; lessons: number }[];
+  gap?: string;
+  first?: { slug: string; title: string } | null;
+  starts: { course: string; first: { slug: string; title: string } }[];
+}
+interface Props { rows: Row[]; subject: string; hidden?: boolean; label?: string }
+const { rows, subject, hidden = false, label } = Astro.props;
+const count = (k: Row['cards'][number]) => `${k.lessons} ${k.c.tier === 'families' ? (k.lessons === 1 ? 'activity' : 'activities') : (k.lessons === 1 ? 'lesson' : 'lessons')}`;
+---
+
+<ul class="home-lv-list" role="list" data-subject-list={subject} hidden={hidden} aria-label={label}>
+  {rows.map((b) => (
+    <li class="home-lv" data-stage={b.key}>
+      <div>
+        <h4 class="home-lv-t">{b.title}</h4>
+        <p class="home-lv-d">{b.here}</p>
+      </div>
+      {b.gap ? (
+        <p class="home-lv-gap">{b.gap}</p>
+      ) : (
+        <ul class="home-lv-courses">
+          {b.cards.map((k) => (
+            <li>
+              <a class="home-bc" href={courseHref(k.c.slug)}>
+                <span class="home-bc-t">{k.c.title}</span>
+                <span class="home-bc-n">{count(k)}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      {/* One course: its first lesson. More than one: each course's own first lesson, named. */}
+      {b.starts.length > 1 ? (
+        <ul class="home-lv-starts" role="list" aria-label={`First lessons, ${b.title}`}>
+          {b.starts.map((x) => (
+            <li>
+              <a class="home-lv-start" href={`/lessons/${x.first.slug}/`}>
+                <small>{x.course} starts with</small> <b>{x.first.title} <span aria-hidden="true">→</span></b>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : b.first ? (
+        <a class="home-lv-first" href={`/lessons/${b.first.slug}/`}>
+          <small>First lesson</small> <b>{b.first.title} <span aria-hidden="true">→</span></b>
+        </a>
+      ) : <span></span>}
+    </li>
+  ))}
+</ul>

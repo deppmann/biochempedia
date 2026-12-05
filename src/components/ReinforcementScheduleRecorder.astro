@@ -1,0 +1,478 @@
+---
+/**
+ * ReinforcementScheduleRecorder — a cumulative record drawn live for one simulated
+ * player. The reward rule (consistent / fixed or variable ratio / fixed or variable
+ * interval) sets the response pattern; "stop rewards" starts extinction and a dashed
+ * comparison record shows how long responding lasts under another rule.
+ * One model, three wordings: level = 'grade7' | 'highschool' | 'college'.
+ * Original. Self-contained vanilla-TS Astro island.
+ */
+interface Props { level?: 'grade7' | 'highschool' | 'college' }
+const { level = 'college' } = Astro.props;
+const uid = 'rsr' + Math.random().toString(36).slice(2, 8);
+
+const sizeLabels: Record<string, string> = {
+  fr: 'Responses per reward',
+  vr: 'Responses per reward (average)',
+  fi: 'Wait until a response can earn a reward (relative time units)',
+  vi: 'Average wait until a response can earn a reward (relative time units)',
+};
+
+const COMMON_FOOT_HS = 'Rule to keep: a ratio schedule counts responses and an interval schedule measures time; a fixed rule stays constant and a variable rule changes unpredictably around an average. After rewards stop, how long responding lasts depends on the schedule, on how often rewards came, and on other conditions.';
+
+const CFG: Record<string, any> = {
+  grade7: {
+    title: 'Reward timing recorder: consistent versus unpredictable',
+    legend: 'Reward rule and what happens next',
+    schedules: [
+      { id: 'crf-on', label: 'Consistent reward, rewards continue' },
+      { id: 'crf-stop', label: 'Consistent reward, then rewards stopped' },
+      { id: 'vr-on', label: 'Unpredictable reward, rewards continue' },
+      { id: 'vr-stop', label: 'Unpredictable reward, then rewards stopped' },
+    ],
+    combined: true,
+    yLabel: 'tries so far (simulated, relative units)',
+    showSize: false, showNumbers: true, showHold: false, size: 5, vrMin: 2,
+    // one try per time unit (relative units) spreads the two fade-start times far enough apart to see; the y-axis tops out at 80 tries
+    rates: { crf: 1, vr: 1 }, yMax: 80,
+    compare: { crf: null, vr: 'crf' },
+    compareLabel: { crf: '', vr: 'every-try player (dashed)' },
+    names: { crf: 'every-try', vr: 'unpredictable' },
+    rewardsLabelOn: 'Rewards earned in the first part of the record (simulated)',
+    rewardsLabelOff: 'Rewards earned before rewards stop (simulated)',
+    sketch: 'in this sketch: two simulated players, both shown at the same made-up steady trying rate, so the line climbs the same way until rewards stop. The unpredictable player is rewarded after a random number of tries, from two to eight, about five on average. After rewards stop, the player keeps trying in the same pattern until the wait since the last reward is longer than one and a half times the longest wait between rewards seen before, then trying falls to zero over six time units; the triangle marks where fading starts and the bar shows how long trying held after the stop. Times and counts are relative units, not measurements.',
+    foot: 'Rule to keep: unpredictable rewards usually keep an established choice going longer after rewards stop. The picture is a sketch of that logic, not a measurement.',
+    texts: {
+      crf: {
+        off: 'A simulated player is rewarded after every try, so the orange marks along the bottom are packed together. A steeper climb means faster trying and a flat stretch means a pause.',
+        on: 'Rewards stopped at the dashed line. Players rewarded every try notice at once when the points stop, so the line flattens soon after.',
+      },
+      vr: {
+        off: 'A simulated player is rewarded only on some tries, after an unpredictable number, so the orange marks are uneven and there are unrewarded gaps between them.',
+        on: 'Rewards stopped at the dashed line. Players on unpredictable rewards expect gaps and keep checking, so they are more likely to keep trying longer than the every-try player (grey dashed line).',
+      },
+    },
+  },
+  highschool: {
+    title: 'Schedule recorder: how reward rules shape responding',
+    legend: 'Reinforcement schedule',
+    schedules: [
+      { id: 'fr', label: 'Fixed-ratio' },
+      { id: 'vr', label: 'Variable-ratio' },
+      { id: 'fi', label: 'Fixed-interval' },
+      { id: 'vi', label: 'Variable-interval' },
+    ],
+    stopLabel: 'Stop rewards (extinction)',
+    yLabel: 'responses so far (simulated, relative units)',
+    showSize: true, showNumbers: true, showHold: true, size: 10, vrMin: 1,
+    compare: { fr: 'vr', vr: 'fr', fi: 'vi', vi: 'fi' },
+    compareLabel: { fr: 'variable-ratio (dashed)', vr: 'fixed-ratio (dashed)', fi: 'variable-interval (dashed)', vi: 'fixed-interval (dashed)' },
+    names: { fr: 'fixed-ratio', vr: 'variable-ratio', fi: 'fixed-interval', vi: 'variable-interval' },
+    rewardsLabelOn: 'Rewards in the first part of the record (simulated)',
+    rewardsLabelOff: 'Rewards before the stop line (simulated)',
+    sketch: 'in this sketch: one simulated player with made-up response rates in relative units. Rewards follow the rule exactly, and variable rules are drawn at random around the average. Rewards stop at the dashed line. Responding then keeps its pattern until the wait since the last reward is longer than one and a half times the longest wait between rewards seen in training, then falls to zero over six time units; the triangle marks where fading starts, the bar shows the time held after the stop, and the readout gives that time. The graph is a schematic of the pattern, not data.',
+    foot: COMMON_FOOT_HS,
+    texts: {
+      fr: {
+        off: 'Fixed-ratio: a set number of responses earns each reward. The record shows high bursts with brief pauses after reward. A steeper slope means faster responding and a flat stretch means a pause.',
+        on: 'Rewards stopped at the dashed line. The variable-ratio record is the one that typically keeps going longer, because unpredictable schedules already include long dry spells. Time before fading starts (simulated, relative units): {a}, against {b} for variable-ratio.',
+      },
+      vr: {
+        off: 'Variable-ratio: an unpredictable count around an average earns each reward. The record shows a high, steady rate with almost no pauses. A steeper slope means faster responding and a flat stretch means a pause.',
+        on: 'Rewards stopped at the dashed line. Variable-ratio players typically keep playing longer than fixed-ratio players: unpredictable schedules already include long dry spells, so it takes longer to realize that payouts have stopped. Time before fading starts (simulated, relative units): {a}, against {b} for fixed-ratio.',
+      },
+      fi: {
+        off: 'Fixed-interval: the first response after a set time earns the reward. The record shows a slow start after each reward, speeding up near the deadline. A steeper slope means faster responding and a flat stretch means a pause.',
+        on: 'Rewards stopped at the dashed line. After rewards stop, how long responding lasts depends on the schedule, on how often rewards came, and on other conditions. Time before fading starts (simulated, relative units): {a}, against {b} for variable-interval.',
+      },
+      vi: {
+        off: 'Variable-interval: the first response after an unpredictable time around an average earns the reward. The record shows a moderate, steady rate over time. A steeper slope means faster responding and a flat stretch means a pause.',
+        on: 'Rewards stopped at the dashed line. After rewards stop, how long responding lasts depends on the schedule, on how often rewards came, and on other conditions. Time before fading starts (simulated, relative units): {a}, against {b} for fixed-interval.',
+      },
+    },
+  },
+  college: {
+    title: 'Schedule recorder: cumulative record and extinction',
+    legend: 'Reinforcement schedule',
+    schedules: [
+      { id: 'crf', label: 'Continuous' },
+      { id: 'fr', label: 'Fixed ratio (FR)' },
+      { id: 'vr', label: 'Variable ratio (VR)' },
+      { id: 'fi', label: 'Fixed interval (FI)' },
+      { id: 'vi', label: 'Variable interval (VI)' },
+    ],
+    stopLabel: 'Stop rewards (extinction)',
+    yLabel: 'cumulative responses (simulated, relative units)',
+    showSize: true, showNumbers: true, showHold: true, size: 10, vrMin: 1,
+    compare: { crf: null, fr: 'crf', vr: 'crf', fi: 'crf', vi: 'crf' },
+    compareLabel: { crf: '', fr: 'continuous (dashed)', vr: 'continuous (dashed)', fi: 'continuous (dashed)', vi: 'continuous (dashed)' },
+    names: { crf: 'continuous', fr: 'FR', vr: 'VR', fi: 'FI', vi: 'VI' },
+    rewardsLabelOn: 'Rewards in the first part of the record (simulated)',
+    rewardsLabelOff: 'Rewards before the stop line (simulated)',
+    sketch: 'in this sketch: one simulated player with made-up response rates in relative units (continuous reinforcement is drawn at an arbitrary steady rate). Rewards follow the rule exactly, and variable rules are drawn at random around the average. Rewards stop at the dashed line. Responding then keeps its pattern until the wait since the last reward is longer than one and a half times the longest wait between rewards seen in training, then falls to zero over six time units; the triangle marks where fading starts, the bar shows the time held after the stop, and the readout gives that time. The record is a schematic of the pattern, not data.',
+    foot: 'Rule to keep: when unrewarded runs are already part of training, a dry spell does not look like a broken machine, so behavior trained on partial schedules usually resists extinction longer than behavior trained on continuous reinforcement.',
+    texts: {
+      crf: {
+        off: 'Every response earns a reward (continuous reinforcement), so the record steps up with each response and the orange marks along the bottom are packed together.',
+        on: 'Rewards stopped at the dashed line. Under continuous reinforcement, zero payouts signal right away that rewards stopped, so responding declines quickly. Time before fading starts (simulated, relative units): {a}.',
+      },
+      fr: {
+        off: 'Fixed ratio: every set number of responses earns a reward. On the cumulative record, a high rate with a brief flat pause after each reward.',
+        on: 'Rewards stopped at the dashed line, and responding declines gradually (extinction). Behavior trained on partial schedules usually resists extinction longer than behavior trained on continuous reinforcement. Time before fading starts (simulated, relative units): {a}; continuous: {b}.',
+      },
+      vr: {
+        off: 'Variable ratio: an unpredictable count around an average earns each reward. On the cumulative record, a very high, steady rate with little pausing.',
+        on: 'Rewards stopped at the dashed line, and responding declines gradually (extinction). Because unrewarded runs already occur during variable-ratio training, a dry spell does not look like a broken machine, so responding usually resists extinction longer than under continuous reinforcement. Time before fading starts (simulated, relative units): {a}; continuous: {b}.',
+      },
+      fi: {
+        off: 'Fixed interval: the first response after a fixed wait earns a reward. On the cumulative record, a pause after each reward, then a scalloped rise as the wait ends.',
+        on: 'Rewards stopped at the dashed line, and responding declines gradually (extinction). Behavior trained on partial schedules usually resists extinction longer than behavior trained on continuous reinforcement. Time before fading starts (simulated, relative units): {a}; continuous: {b}.',
+      },
+      vi: {
+        off: 'Variable interval: the first response after an unpredictable wait earns a reward. On the cumulative record, a moderate, steady rate across time.',
+        on: 'Rewards stopped at the dashed line, and responding declines gradually (extinction). Behavior trained on partial schedules usually resists extinction longer than behavior trained on continuous reinforcement. Time before fading starts (simulated, relative units): {a}; continuous: {b}.',
+      },
+    },
+  },
+};
+const C = CFG[level] ?? CFG.college;
+const first = C.schedules[0].id;
+const firstKind = first.split('-')[0];
+const cfgJson = JSON.stringify({ ...C, level, sizeLabels });
+---
+
+<figure class="rsr card" data-rsr data-cfg={cfgJson}>
+  <figcaption class="rsr-head">{C.title}<span class="rsr-chip">⚙ original · interactive</span></figcaption>
+
+  <svg class="rsr-svg" viewBox="0 0 340 240" role="img" aria-label="A simulated cumulative record" data-plot></svg>
+
+  <div class="rsr-controls">
+    <fieldset class="rsr-fs">
+      <legend>{C.legend}</legend>
+      <div class="rsr-opts">
+        {C.schedules.map((s: any, i: number) => (
+          <label class="rsr-opt"><input type="radio" name={uid} value={s.id} checked={i === 0} data-sched /><span>{s.label}</span></label>
+        ))}
+      </div>
+    </fieldset>
+
+    {C.showSize && (
+      <label class="rsr-slabel" data-size-wrap hidden={firstKind === 'crf'}>
+        <span data-size-label><span data-size-text>{sizeLabels.fr}</span>: <em data-size-out>{C.size}</em></span>
+        <input type="range" min="3" max="15" step="1" value={C.size} data-size />
+      </label>
+    )}
+
+    <div class="rsr-row">
+      {!C.combined && (
+        <label class="rsr-check"><input type="checkbox" data-stop /><span>{C.stopLabel}</span></label>
+      )}
+      <button type="button" class="rsr-btn" data-resample>Resample</button>
+    </div>
+  </div>
+
+  <dl class="rsr-readout">
+    <div><dt data-r-rew-label>{C.rewardsLabelOff}</dt><dd data-r-rew>-</dd></div>
+    {C.showHold && (
+      <div data-r-ext-wrap><dt>Time from the stop until fading starts (simulated, relative units)</dt><dd data-r-ext>-</dd></div>
+    )}
+  </dl>
+
+  <p class="rsr-why" data-why role="status"></p>
+  <p class="rsr-sketch">{C.sketch}</p>
+  <p class="rsr-foot">{C.foot}</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const ACCENT = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#9a9aa5';
+  const TT = 40, TE = 70, DT = 0.05, YMAX = 240, PAUSE_SHARE = 0.8, FADE = 6, K = 1.5;
+  // Below 500 px the plot switches to a narrower, taller viewBox with 12-unit labels (11 px or more on screen).
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+  let X0 = 40, X1 = 330, Y0 = 36, Y1 = 204;
+  function setLayout(nw: boolean) { X0 = nw ? 50 : 40; X1 = nw ? 290 : 330; Y0 = nw ? 50 : 36; Y1 = nw ? 214 : 204; }
+  const DEFAULT_RATES: Record<string, number> = { crf: 3, fr: 5, vr: 3.3, fi: 12.5, vi: 2.5 };
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function rngFor(seed: number) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // One event list: each response is [time, cumulative count]; a reward shares its response's time.
+  type Run = { ev: number[][]; rewards: number[]; tc: number; trainResp: number; stopped: boolean };
+
+  function simulate(kind: string, size: number, stop: boolean, seed: number, vrMin: number, rates: Record<string, number>, tEnd = TE): Run {
+    const rng = rngFor(seed);
+    const needNext = () => (kind === 'fr' ? size : vrMin + Math.floor(rng() * (2 * size - 2 * vrMin + 1)));
+    const waitNext = () => (kind === 'fi' ? size : size * (0.2 + 1.6 * rng()));
+    let t = 0, cum = 0, acc = 0, count = 0, since = 0, pauseLeft = 0, lastReward = 0, gmax = 0;
+    let need = needNext(), wait = waitNext();
+    let stopped = false;
+    let tc = -1;
+    const ev: number[][] = [];
+    const rewards: number[] = [];
+    const steps = Math.round(tEnd / DT);
+    for (let s = 0; s < steps; s++) {
+      if (stop && !stopped && t >= TT - 1e-9) {
+        stopped = true;
+        // fading starts once the wait since the last reward (the unfinished wait included) is longer than one and a half times the longest wait between rewards seen in training
+        tc = Math.max(TT, lastReward + K * gmax);
+      }
+      let rate: number;
+      if (kind === 'crf') rate = rates.crf;
+      else if (kind === 'fr') rate = pauseLeft > 0 ? 0 : rates.fr;
+      else if (kind === 'vr') rate = rates.vr;
+      else if (kind === 'fi') rate = rates.fi * Math.pow(Math.min(1, since / size), 4);
+      else rate = rates.vi;
+      if (stopped && t >= tc) rate *= Math.max(0, 1 - (t - tc) / FADE);
+      acc += rate * DT;
+      const te = t + DT;
+      if (acc >= 1) {
+        acc -= 1; cum++;
+        let hit = false;
+        if (kind === 'crf') hit = true;
+        else if (kind === 'fr' || kind === 'vr') { count++; hit = count >= need; }
+        else hit = since >= wait;
+        if (hit) {
+          if (!stopped) { rewards.push(te); gmax = Math.max(gmax, te - lastReward); lastReward = te; }
+          count = 0; since = 0; need = needNext(); wait = waitNext();
+          if (kind === 'fr') pauseLeft = PAUSE_SHARE * size / rates.fr;
+        }
+        ev.push([te, cum]);
+      }
+      since += DT;
+      if (pauseLeft > 0) pauseLeft = Math.max(0, pauseLeft - DT);
+      t = te;
+    }
+    let trainResp = 0;
+    for (const e of ev) if (e[0] <= TT + 1e-9) trainResp = e[1];
+    return { ev, rewards, tc, trainResp, stopped };
+  }
+
+  const expCache: Record<string, number> = {};
+  function expectedRewards(kind: string, size: number, vrMin: number, rates: Record<string, number>): number {
+    const key = [kind, size, vrMin, JSON.stringify(rates)].join('|');
+    if (expCache[key] !== undefined) return expCache[key];
+    const count = (r: Run) => r.rewards.filter((x) => x <= TT + 1e-9).length;
+    let v: number;
+    if (kind === 'vr' || kind === 'vi') {
+      let sum = 0;
+      const n = 300;
+      for (let i = 0; i < n; i++) sum += count(simulate(kind, size, false, 5000 + i, vrMin, rates, TT));
+      v = sum / n;
+    } else v = count(simulate(kind, size, false, 1, vrMin, rates, TT));
+    expCache[key] = v;
+    return v;
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-rsr]').forEach((root) => {
+    const cfg = JSON.parse(root.dataset.cfg || '{}');
+    const rates = { ...DEFAULT_RATES, ...(cfg.rates || {}) };
+    const q = <T extends HTMLElement>(s: string) => root.querySelector<T>(s);
+    const plot = q<any>('[data-plot]') as SVGSVGElement;
+    const why = q('[data-why]')!;
+    const stopIn = q<HTMLInputElement>('[data-stop]');
+    const sizeIn = q<HTMLInputElement>('[data-size]');
+    const sizeWrap = q('[data-size-wrap]');
+    const sizeText = q('[data-size-text]');
+    const sizeOut = q('[data-size-out]');
+    const rRew = q('[data-r-rew]')!, rRewLabel = q('[data-r-rew-label]')!;
+    const rExt = q('[data-r-ext]'), rExtWrap = q('[data-r-ext-wrap]');
+    const resample = q<HTMLButtonElement>('[data-resample]')!;
+    const radios = Array.from(root.querySelectorAll<HTMLInputElement>('[data-sched]'));
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let seed = 7, raf = 0;
+
+    const px = (t: number) => X0 + (t / TE) * (X1 - X0);
+    const yMax: number = cfg.yMax || YMAX;
+    const py = (c: number) => Y1 - (Math.min(c, yMax) / yMax) * (Y1 - Y0);
+    // A true step plot: flat between responses, a vertical step at each response.
+    const stepPath = (ev: number[][], upTo: number) => {
+      let d = 'M' + px(0).toFixed(1) + ' ' + py(0).toFixed(1);
+      let prev = 0;
+      for (const e of ev) {
+        if (e[0] > upTo) break;
+        d += 'L' + px(e[0]).toFixed(1) + ' ' + py(prev).toFixed(1) + 'L' + px(e[0]).toFixed(1) + ' ' + py(e[1]).toFixed(1);
+        prev = e[1];
+      }
+      d += 'L' + px(Math.min(upTo, TE)).toFixed(1) + ' ' + py(prev).toFixed(1);
+      return d;
+    };
+    const cur = () => {
+      const r = radios.find((x) => x.checked) || radios[0];
+      if (cfg.combined) { const [k, m] = r.value.split('-'); return { kind: k, stop: m === 'stop' }; }
+      return { kind: r.value, stop: !!(stopIn && stopIn.checked) };
+    };
+    const isRandom = (k: string | null) => k === 'vr' || k === 'vi';
+
+    function marker(run: Run, color: string, upTo: number) {
+      if (!run.stopped) return;
+      const edge = run.tc > TE;
+      const end = Math.min(upTo, edge ? TE : run.tc);
+      if (end > TT) plot.appendChild(el('line', { x1: px(TT), y1: Y1 - 4, x2: px(end), y2: Y1 - 4, stroke: color, 'stroke-width': 3 }));
+      if (edge) {
+        if (upTo < TE - 1e-9) return;
+        plot.appendChild(el('polygon', { points: `${X1},${Y1 - 4} ${X1 - 8},${Y1 - 9} ${X1 - 8},${Y1 + 1}`, fill: color }));
+      } else if (run.tc <= upTo) {
+        const x = px(run.tc);
+        plot.appendChild(el('polygon', { points: `${x},${Y1 - 6} ${x - 4},${Y1 - 14} ${x + 4},${Y1 - 14}`, fill: color }));
+      }
+    }
+
+    function draw(main: Run, ghost: Run | null, stop: boolean, kind: string, upTo: number) {
+      plot.replaceChildren();
+      const nw = narrowMQ.matches, FS = nw ? 12 : 9;
+      setLayout(nw);
+      // narrow: the legend sits under the time axis, one 15-unit row per entry
+      const nRows = stop ? 2 + (ghost ? 1 : 0) + ((main.tc > TE || (ghost && ghost.tc > TE)) ? 1 : 0) : 0;
+      plot.setAttribute('viewBox', nw ? `0 0 300 ${256 + nRows * 15 + (nRows ? 6 : 0)}` : '0 0 340 240');
+      plot.appendChild(el('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: INK, 'stroke-width': 1 }));
+      plot.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: INK, 'stroke-width': 1 }));
+      const yl = el('text', { x: nw ? 6 : X0, y: nw ? 14 : 12, 'font-size': FS, fill: INK });
+      const yParts: string[] = nw ? (cfg.yLabel as string).split(' (').map((t, i) => (i ? '(' + t : t)) : [cfg.yLabel];
+      yParts.forEach((t, i) => { const sp = el('tspan', { x: nw ? 6 : X0 }); if (i) sp.setAttribute('dy', '1.2em'); sp.textContent = t; yl.appendChild(sp); });
+      plot.appendChild(yl);
+      const xl = el('text', { x: (X0 + X1) / 2, y: nw ? 250 : 234, 'text-anchor': 'middle', 'font-size': FS, fill: INK }); xl.textContent = 'time (relative units)'; plot.appendChild(xl);
+      const rl = el('text', { x: X0 - 2, y: Y1 + 16, 'text-anchor': 'end', 'font-size': FS, fill: INK }); rl.textContent = 'rewards'; plot.appendChild(rl);
+      if (stop) {
+        plot.appendChild(el('line', { x1: px(TT), y1: Y0 - 4, x2: px(TT), y2: Y1 + 10, stroke: INK, 'stroke-width': 1, 'stroke-dasharray': '3 3' }));
+        const st = el('text', { x: px(TT), y: nw ? 42 : 28, 'text-anchor': 'middle', 'font-size': FS, fill: INK }); st.textContent = 'rewards stop'; plot.appendChild(st);
+      }
+      if (ghost) plot.appendChild(el('path', { d: stepPath(ghost.ev, upTo), fill: 'none', stroke: FAINT, 'stroke-width': 1.8, 'stroke-dasharray': '4 3' }));
+      for (const r of main.rewards) {
+        if (r > upTo) break;
+        plot.appendChild(el('line', { x1: px(r), y1: Y1 + 3, x2: px(r), y2: Y1 + 9, stroke: ORANGE, 'stroke-width': 1 }));
+      }
+      plot.appendChild(el('path', { d: stepPath(main.ev, upTo), fill: 'none', stroke: ACCENT, 'stroke-width': 2.2 }));
+      if (stop) {
+        marker(main, ACCENT, upTo);
+        if (ghost) marker(ghost, FAINT, upTo);
+        let ly = nw ? 270 : 50;
+        const lx = nw ? 6 : X0;
+        const row = (txt: string, draw: (y: number) => void) => { draw(ly); const t = el('text', { x: lx + 28, y: ly + (nw ? 4 : 3), 'font-size': FS, fill: INK }); t.textContent = txt; plot.appendChild(t); ly += nw ? 15 : 13; };
+        row('this record', (y) => plot.appendChild(el('line', { x1: lx + 8, y1: y, x2: lx + 24, y2: y, stroke: ACCENT, 'stroke-width': 2.2 })));
+        if (ghost) row(cfg.compareLabel[kind], (y) => plot.appendChild(el('line', { x1: lx + 8, y1: y, x2: lx + 24, y2: y, stroke: FAINT, 'stroke-width': 1.8, 'stroke-dasharray': '4 3' })));
+        // the fade-start markers point down, so the key shows a down-pointing triangle drawn the same way
+        row('fading starts; bar = time held', (y) => plot.appendChild(el('polygon', { points: `${lx + 16},${y + 4} ${lx + 12},${y - 4} ${lx + 20},${y - 4}`, fill: INK })));
+        if (main.tc > TE || (ghost && ghost.tc > TE)) row('still responding at the edge', (y) => plot.appendChild(el('polygon', { points: `${lx + 20},${y} ${lx + 12},${y - 5} ${lx + 12},${y + 5}`, fill: INK })));
+      }
+    }
+
+    // time before fading starts: null tc = still going at the window edge
+    const hold = (r: Run) => (r.tc > TE ? null : r.tc - TT);
+    const fmtHold = (r: Run) => (r.tc > TE ? (TE - TT) + ' or more (still responding at the right edge of the window)' : (r.tc - TT).toFixed(1));
+
+    function outcome(main: Run, ghost: Run, kind: string): string {
+      const gk = cfg.compare[kind];
+      const a = hold(main), b = hold(ghost);
+      let res: number;
+      if (a === null && b === null) res = 0;
+      else if (a === null) res = 1;
+      else if (b === null) res = -1;
+      else res = Math.abs(a - b) < DT / 2 ? 0 : a > b ? 1 : -1;
+      if (res === 0) return a === null ? 'In this draw, both records are still responding at the right edge of the window.' : 'In this draw, the two records start fading at the same time.';
+      const longer = res > 0 ? cfg.names[kind] : cfg.names[gk];
+      return 'In this draw, the ' + longer + ' record keeps going longer before fading starts.';
+    }
+
+    function render() {
+      cancelAnimationFrame(raf);
+      const { kind, stop } = cur();
+      const size = sizeIn ? parseInt(sizeIn.value, 10) : cfg.size;
+      if (sizeWrap) {
+        (sizeWrap as HTMLElement).hidden = kind === 'crf';
+        if (sizeText) sizeText.textContent = cfg.sizeLabels[kind] || cfg.sizeLabels.fr;
+        if (sizeOut && sizeIn) sizeOut.textContent = sizeIn.value;
+      }
+      const main = simulate(kind, size, stop, seed, cfg.vrMin, rates);
+      const gk: string | null = stop ? cfg.compare[kind] : null;
+      const ghost = gk ? simulate(gk, size, true, seed + 1000, cfg.vrMin, rates) : null;
+      const canResample = isRandom(kind) || (!!gk && isRandom(gk));
+      resample.disabled = !canResample;
+      resample.title = canResample ? 'Draw another random record' : 'Neither record uses a random rule, so there is nothing to resample';
+      plot.setAttribute('aria-label', 'A simulated cumulative record: total responses over time, with orange marks for each reward' + (stop ? ', a dashed vertical line where rewards stop, and triangles where fading starts' + (ghost ? ', and a dashed grey comparison record' : '') : '. Rewards continue through the whole record'));
+      rRewLabel.textContent = stop ? cfg.rewardsLabelOff : cfg.rewardsLabelOn;
+
+      const publish = () => {
+        why.removeAttribute('aria-busy');
+        const nRew = main.rewards.filter((r) => r <= TT + 1e-9).length;
+        const exp = expectedRewards(kind, size, cfg.vrMin, rates);
+        rRew.textContent = nRew + ' observed, ' + (Number.isInteger(exp) ? exp : 'about ' + exp.toFixed(1)) + ' expected';
+        if (rExtWrap && rExt) {
+          (rExtWrap as HTMLElement).hidden = !stop;
+          if (stop) rExt.textContent = fmtHold(main) + (ghost ? ' (' + cfg.names[gk!] + ': ' + fmtHold(ghost) + ')' : '');
+        }
+        let msg = (cfg.texts[kind][stop ? 'on' : 'off'] as string).replace('{a}', fmtHold(main)).replace('{b}', ghost ? fmtHold(ghost) : '');
+        if (stop && ghost) msg += ' ' + outcome(main, ghost, kind);
+        if (canResample) msg += ' Resample draws another record.';
+        why.textContent = msg;
+      };
+
+      if (reduce) { draw(main, ghost, stop, kind, TE); publish(); return; }
+      why.setAttribute('aria-busy', 'true');
+      why.textContent = 'Drawing the simulated record.';
+      rRew.textContent = '...';
+      if (rExt) rExt.textContent = '...';
+      const t0 = performance.now(), dur = 2200;
+      const tick = (now: number) => {
+        const p = Math.min(1, (now - t0) / dur);
+        draw(main, ghost, stop, kind, p * TE);
+        if (p < 1) raf = requestAnimationFrame(tick); else publish();
+      };
+      raf = requestAnimationFrame(tick);
+    }
+
+    radios.forEach((r) => r.addEventListener('change', render));
+    if (stopIn) stopIn.addEventListener('change', render);
+    narrowMQ.addEventListener('change', render);
+    if (sizeIn) sizeIn.addEventListener('input', render);
+    resample.addEventListener('click', () => { seed += 1; render(); });
+    render();
+  });
+</script>
+
+<style is:global>
+  .rsr { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .rsr-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .rsr-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .rsr-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .rsr-controls { display: flex; flex-direction: column; gap: var(--ddp-space-3); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  .rsr-fs { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .rsr-fs legend { padding: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); margin-bottom: 0.3rem; }
+  .rsr-opts { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .rsr-opt { position: relative; }
+  .rsr-opt input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .rsr-opt span { display: inline-block; padding: 0.3rem 0.65rem; border: 1px solid var(--ddp-color-line); border-radius: 999px; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); background: #fff; }
+  .rsr-opt input:checked + span { border-color: var(--ddp-color-accent); background: color-mix(in srgb, var(--ddp-color-accent) 12%, #fff); color: var(--ddp-color-primary); font-weight: 600; }
+  .rsr-opt input:focus-visible + span { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  .rsr-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .rsr-slabel[hidden] { display: none; }
+  .rsr-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .rsr-slabel input { accent-color: var(--ddp-color-accent); }
+  .rsr-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ddp-space-3); }
+  .rsr-check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .rsr-check input { accent-color: var(--ddp-color-accent); width: 1.05rem; height: 1.05rem; }
+  .rsr-btn { font: inherit; font-size: var(--ddp-text-xs); padding: 0.3rem 0.8rem; border: 1px solid var(--ddp-color-accent); border-radius: 6px; background: #fff; color: var(--ddp-color-primary); cursor: pointer; }
+  .rsr-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .rsr-btn:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  .rsr-readout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .rsr-readout div { display: flex; flex-direction: column; gap: 0.1rem; }
+  .rsr-readout div[hidden] { display: none; }
+  .rsr-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .rsr-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 700; }
+  .rsr-why { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 4.5em; }
+  .rsr-sketch { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  .rsr-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  @media (max-width: 480px) { .rsr-readout { grid-template-columns: 1fr; } }
+</style>

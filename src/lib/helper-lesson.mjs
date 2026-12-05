@@ -16,10 +16,11 @@ export function helperAllowed(course) {
 
 /** The level the lesson is written at, in words the model can aim for. */
 export function levelLabel(course) {
+  const subject = course?.subject === 'psychology' ? 'psychology' : 'biology';
   switch (course?.tier) {
-    case 'highschool': return 'high school biology (grades 9 to 10)';
-    case 'foundation': return 'first-year college biology';
-    case 'core': return 'second-year college biology';
+    case 'highschool': return `high school ${subject} (grades 9 to 10)`;
+    case 'foundation': return `first-year college ${subject}`;
+    case 'core': return `second-year college ${subject}`;
     case 'elective': return 'upper-level college course';
     case 'advanced': return 'advanced undergraduate or beginning graduate course';
     default: return 'college course';

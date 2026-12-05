@@ -18,10 +18,10 @@ import { AREAS, LIMITS } from './lib.mjs';
 
 // ------------------------------------------------------------------ shared blocks
 
-const SITE = `STEMhop (stemhop.com) is a free biology site. Its lessons run across seven levels:
+const SITE = `STEMhop (stemhop.com) is a free science site. Its lessons run across seven levels:
   0 ages-5-10        hands-on activities; the page is written for the GROWN-UP who runs them with a child
-  1 grade-7          middle school Life Science
-  2 high-school      high school Biology
+  1 grade-7          middle school
+  2 high-school      high school
   3 starting-college the first college course
   4 college-core     the core courses of a biology degree
   5 college-further  one subject taken further

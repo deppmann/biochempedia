@@ -4,13 +4,16 @@ import LessonIcon from '../../components/LessonIcon.astro';
 import SiteSearch from '../../components/SiteSearch.astro';
 import Drifters from '../../components/Drifters.astro';
 import Sprout from '../../components/Sprout.astro';
-import { courseHref } from '../../data/courses';
+import { courseHref, subjectOf } from '../../data/courses';
+import { subjectsIn, subjectHref } from '../../data/subjects';
 import { STAGES, stageOf } from '../../data/stages';
 import { courseCards, plural } from '../../lib/catalog';
 
 /* The full catalog: one card per course, grouped by the stage it starts from, in the
    order a reader would climb them. The homepage keeps only a compact chooser. */
 const { cards, lessonCount } = await courseCards();
+const subjects = subjectsIn(cards);
+const lessonsBy = Object.fromEntries(subjects.map((s) => [s.key, cards.filter((k) => subjectOf(k.c) === s.key).reduce((n, k) => n + k.lessons, 0)]));
 const bands = STAGES.map((s) => ({ ...s, cards: cards.filter((k) => stageOf(k.c) === s.key) })).filter((s) => s.cards.length > 0);
 ---
 
@@ -21,20 +24,30 @@ const bands = STAGES.map((s) => ({ ...s, cards: cards.filter((k) => stageOf(k.c)
   <Drifters />
   <section class="wrap cat-hero">
     <p class="eyebrow"><a href="/">Home</a> · courses</p>
-    <h1>All {cards.length} courses</h1>
+    <h1 data-courses-h data-all={`All ${cards.length} courses`}>All {cards.length} courses</h1>
     <p class="lede">
-      {lessonCount} lessons, in the order you would climb them: from activities a grown-up runs with a
-      child, up to courses that end at current research. Anyone can start on any rung.
+      <span data-lede-all>{lessonCount} lessons, in the order you would climb them: from activities a grown-up runs with a
+      child, up to courses that end at current research.</span><span data-lede-one hidden>In the order you would climb them.</span> Anyone can start on any rung.
       <a href="/paths/">Prefer a suggested order for your goal?</a>
       <a href="/start/">Not sure where to start?</a>
     </p>
   </section>
 
+  {subjects.length > 1 && (
+    <div class="wrap subj-filter" role="group" aria-label="Show courses in" data-subject-filter hidden>
+      <button type="button" data-filter="" aria-pressed="true">All subjects</button>
+      {subjects.map((s) => (
+        <button type="button" data-filter={s.key} aria-pressed="false" data-h={`${cards.filter((k) => subjectOf(k.c) === s.key).length} ${s.name.toLowerCase()} courses · ${lessonsBy[s.key]} lessons`}>{s.name}</button>
+      ))}
+      {subjects.map((s) => <a class="subj-filter-hub" data-hub={s.key} href={subjectHref(s.key)} hidden>{s.name}’s own page →</a>)}
+    </div>
+  )}
+
   <nav class="wrap jump" aria-label="Jump to a stage">
     <span class="jump-lab">Jump to</span>
     <ul>
       {bands.map((b) => (
-        <li><a href={`#${b.key === 'graduate' ? 'research' : `stage-${b.key}`}`}>{b.title}</a></li>
+        <li data-jump={b.key} data-subjects={[...new Set(b.cards.map((k) => subjectOf(k.c)))].join(' ')}><a href={`#${b.key === 'graduate' ? 'research' : `stage-${b.key}`}`}>{b.title}</a></li>
       ))}
     </ul>
   </nav>
@@ -45,12 +58,12 @@ const bands = STAGES.map((s) => ({ ...s, cards: cards.filter((k) => stageOf(k.c)
 
   <section class="wrap catalog" id="catalog">
     {bands.map((t) => (
-      <section class="tier" id={t.key === 'graduate' ? 'research' : `stage-${t.key}`} aria-labelledby={`tier-${t.key}`}>
+      <section class="tier" data-subjects={[...new Set(t.cards.map((k) => subjectOf(k.c)))].join(' ')} id={t.key === 'graduate' ? 'research' : `stage-${t.key}`} aria-labelledby={`tier-${t.key}`}>
         <h2 class="tier-h" id={`tier-${t.key}`}><Sprout step={STAGES.findIndex((s) => s.key === t.key)} total={STAGES.length} size={38} />{t.title}</h2>
         <p class="tier-note">{t.note}</p>
         <ul class="course-list" data-n={t.cards.length}>
           {t.cards.map((k) => (
-            <li>
+            <li data-subject={subjectOf(k.c)}>
               <a href={courseHref(k.c.slug)} class="course-card">
                 <span class="cc-ico"><LessonIcon slug={k.icon} size={56} /></span>
                 <span class="cc-body">
@@ -76,7 +89,48 @@ const bands = STAGES.map((s) => ({ ...s, cards: cards.filter((k) => stageOf(k.c)
     <p style="margin: var(--ddp-space-8) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft)">One idea at every level: <a href="/ideas/" style="font-weight: 600">Find an idea</a></p>
   </section>
 
+  <script>
+    /* The subject filter (2026-12-05): hides the other subjects' courses, the bands left empty and their
+       jump links. ?subject= opens it filtered and a choice updates the address. Without JavaScript the
+       buttons are hidden and the whole catalog shows. */
+    const box = document.querySelector<HTMLElement>('[data-subject-filter]');
+    if (box) {
+      box.hidden = false;
+      const h = document.querySelector<HTMLElement>('[data-courses-h]');
+      const btns = [...box.querySelectorAll<HTMLButtonElement>('[data-filter]')];
+      const apply = (key: string) => {
+        btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === key)));
+        document.querySelectorAll<HTMLElement>('.course-list > li[data-subject]').forEach((li) => { li.hidden = !!key && li.dataset.subject !== key; });
+        document.querySelectorAll<HTMLElement>('.tier[data-subjects], [data-jump]').forEach((el) => { el.hidden = !!key && !(el.dataset.subjects ?? '').split(' ').includes(key); });
+        document.querySelectorAll<HTMLElement>('.course-list').forEach((ul) => { ul.dataset.n = String(ul.querySelectorAll(':scope > li:not([hidden])').length); });
+        box.querySelectorAll<HTMLElement>('[data-hub]').forEach((a) => { a.hidden = a.dataset.hub !== key; });
+        document.documentElement.dataset.catSubject = key;
+        document.querySelectorAll<HTMLElement>('[data-lede-all]').forEach((el) => { el.hidden = !!key; });
+        document.querySelectorAll<HTMLElement>('[data-lede-one]').forEach((el) => { el.hidden = !key; });
+        if (h) h.textContent = key ? (btns.find((b) => b.dataset.filter === key)?.dataset.h ?? '') : (h.dataset.all ?? '');
+      };
+      let want = '';
+      try { want = new URLSearchParams(location.search).get('subject') ?? ''; } catch { /* no URL API */ }
+      if (btns.some((b) => b.dataset.filter === want)) apply(want);
+      box.addEventListener('click', (e) => {
+        const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-filter]');
+        if (!b) return;
+        apply(b.dataset.filter ?? '');
+        try {
+          const u = new URL(location.href);
+          if (b.dataset.filter) u.searchParams.set('subject', b.dataset.filter); else u.searchParams.delete('subject');
+          history.replaceState(history.state, '', u);
+        } catch { /* address unchanged */ }
+      });
+    }
+  </script>
+
   <style>
+    .subj-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ddp-space-2) var(--ddp-space-3); padding: var(--ddp-space-2) var(--ddp-space-6); }
+    .subj-filter[hidden] { display: none; }
+    .subj-filter button { min-height: 44px; padding: 0 var(--ddp-space-4); border: 1px solid var(--ddp-color-line); border-radius: 999px; background: var(--ddp-color-surface); font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); cursor: pointer; }
+    .subj-filter button[aria-pressed="true"] { background: var(--ddp-color-primary); border-color: var(--ddp-color-primary); color: var(--ddp-color-bg, #fff); }
+    .subj-filter-hub { font-size: var(--ddp-text-sm); font-weight: 600; }
     .cat-hero { padding: var(--ddp-space-12) var(--ddp-space-6) var(--ddp-space-4); display: flex; flex-direction: column; gap: var(--ddp-space-3); }
     .eyebrow { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ddp-color-accent); margin: 0; }
     .eyebrow a { color: inherit; text-underline-offset: 3px; }

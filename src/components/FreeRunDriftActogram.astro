@@ -5,16 +5,22 @@
  * Marker offset after n cycles = n x [(P - 24.00) x 60 - shift] min, wrapped onto a 24-h axis.
  * Lesson values: Czeisler et al. 1999 mean 24.18 h (study mean; individuals vary).
  * Self-contained vanilla-TS Astro island. Original.
+ *
+ * borrowed: set when the sim sits in a psychology lesson that is not its home. It drops the
+ * home-lesson references, the named study and the phase-response-curve wording, and says
+ * "clock period with no light cues" for intrinsic period. The model and controls are unchanged.
  */
+interface Props { borrowed?: boolean }
+const { borrowed = false } = Astro.props;
 ---
 
-<figure class="frd card" data-frd>
-  <figcaption class="frd-head">Free-running drift — a 30-cycle actogram of one clock marker<span class="frd-chip">⚙ original · interactive</span></figcaption>
+<figure class="frd card" data-frd data-borrowed={borrowed ? '' : undefined}>
+  <figcaption class="frd-head">{borrowed ? 'Clock drift with no light cues — 30 cycles of one daily marker' : 'Free-running drift — a 30-cycle actogram of one clock marker'}<span class="frd-chip">⚙ original · interactive</span></figcaption>
 
   <svg class="frd-svg" viewBox="0 0 340 300" role="img" aria-label="Raster with one row per internal cycle for 30 cycles. A tick in each row marks where an idealized clock's daily marker falls on a 24-hour axis; a dashed line marks the 24.00-hour day." data-plot></svg>
 
   <div class="frd-controls">
-    <label class="frd-slabel"><span>Intrinsic period <em data-out="p">24.18</em> h</span>
+    <label class="frd-slabel"><span>{borrowed ? 'Clock period with no light cues' : 'Intrinsic period'} <em data-out="p">24.18</em> h</span>
       <input type="range" data-in="p" min="23.5" max="24.7" step="0.01" value="24.18" />
     </label>
     <label class="frd-slabel"><span>Net light-driven shift per day (+ advance, − delay) <em data-out="s">0</em> min</span>
@@ -25,8 +31,8 @@
     </label>
   </div>
 
-  <div class="frd-presets" role="group" aria-label="Set values from the lesson">
-    <button type="button" class="frd-btn" data-preset="lesson">Lesson values (24.18 h, no light, cycle 7)</button>
+  <div class="frd-presets" role="group" aria-label={borrowed ? 'Set starting values' : 'Set values from the lesson'}>
+    <button type="button" class="frd-btn" data-preset="lesson">{borrowed ? 'Start values (24.18 h, no light, cycle 7)' : 'Lesson values (24.18 h, no light, cycle 7)'}</button>
     <button type="button" class="frd-btn" data-preset="hold">Shift that holds the marker at 24.00 h</button>
     <button type="button" class="frd-btn" data-preset="zero">Cycle 0</button>
   </div>
@@ -39,7 +45,11 @@
     <div><dt>To stay at 24.00 h this clock needs</dt><dd data-r-need>—</dd></div>
   </dl>
   <p class="frd-why" data-why role="status">—</p>
+  {borrowed ? (
+    <p class="frd-assume">In this sketch: an idealized clock with a constant period, no time cues, starting in phase with a 24.00-h day; light is a fixed net shift per day whatever time it falls, although real bright light shifts the clock earlier or later depending on when in the biological day it arrives. 24.18 h is an illustrative period close to the human average of about 24.2 h; individuals vary.</p>
+  ) : (
   <p class="frd-assume">In this sketch: an idealized clock with a constant period, no time cues, starting in phase with a 24.00-h day; light is a fixed net shift per day, with no phase-response curve. The lesson names the timing of light but does not give it as a rule this sketch uses: in controlled human studies, bright light before the core-body-temperature minimum delayed the clock and light after it advanced it. 24.18 h is a study mean (Czeisler and colleagues, 1999, healthy young and older adults, controlled dim light); individuals vary.</p>
+  )}
 
   <p class="frd-foot">Offset after n cycles = n × (period − 24.00 h); with a 24.18-h period that is 10.8 min per cycle, 75.6 min after 7 cycles (7 × 24.18 = 169.26 h against 7 × 24.00 = 168.00 h), and an average net advance of 10.8 min per day holds the marker at 24.00 h.</p>
 </figure>
@@ -100,6 +110,7 @@
       }
     }
 
+    const bor = root.hasAttribute('data-borrowed');
     function render() {
       const P100 = Math.round(parseFloat(pIn.value) * 100);
       const S10 = Math.round(parseFloat(sIn.value) * 10);
@@ -122,10 +133,10 @@
         const intT = d * P, extT = d * 24;
         rChk.textContent = `${d} × ${P.toFixed(2)} = ${intT.toFixed(2)} h; ${d} × 24.00 = ${extT.toFixed(2)} h; difference ${sgn(intT - extT, 2)} h`;
       } else {
-        rChk.textContent = 'shown for no light (shift 0), as in the lesson’s check';
+        rChk.textContent = bor ? 'shown for no light (shift 0)' : 'shown for no light (shift 0), as in the lesson’s check';
       }
       const needMin = exMin; // advance positive
-      rNeed.textContent = needMin === 0 ? 'no net shift (period is 24.00 h)' : `an average net ${needMin > 0 ? 'advance' : 'delay'} of ${perDayWord(needMin)} per day` + (needMin < 0 ? ' (by the same arithmetic; not worked in the lesson)' : '');
+      rNeed.textContent = needMin === 0 ? 'no net shift (period is 24.00 h)' : `an average net ${needMin > 0 ? 'advance' : 'delay'} of ${perDayWord(needMin)} per day` + (needMin < 0 ? (bor ? ' (by the same arithmetic)' : ' (by the same arithmetic; not worked in the lesson)') : '');
 
       let s: string;
       const later = net10 > 0;
@@ -139,7 +150,7 @@
         const dirWord = later ? 'later' : 'earlier';
         if (S10 === 0) {
           s = `With a ${P.toFixed(2)}-h period and no time cues, the marker falls ${perDayWord(netMin)} ${dirWord} each cycle; after ${d} cycle${d === 1 ? '' : 's'} it is ${perDayWord(offMin)} ${dirWord} than on the 24-h day. `;
-          s += later ? 'A period above 24 h drifts later.' : 'By the same arithmetic, a period below 24 h would drift earlier and would need a net delay of ' + perDayWord(exMin) + ' a day (not worked in the lesson).';
+          s += later ? 'A period above 24 h drifts later.' : 'By the same arithmetic, a period below 24 h would drift earlier and would need a net delay of ' + perDayWord(exMin) + (bor ? ' a day.' : ' a day (not worked in the lesson).');
         } else if (ex10 === 0 || (ex10 > 0) !== (S10 > 0) || Math.abs(S10) > Math.abs(ex10)) {
           if (ex10 !== 0 && (ex10 > 0) === (S10 > 0) && Math.abs(S10) > Math.abs(ex10)) s = `The net ${shift > 0 ? 'advance' : 'delay'} of ${perDayWord(shift)} a day is larger than the ${perDayWord(exMin)} excess, so it overcorrects: the marker drifts ${dirWord}, ${perDayWord(netMin)} a day. `;
           else s = `The net ${shift > 0 ? 'advance' : 'delay'} of ${perDayWord(shift)} a day ${ex10 === 0 ? 'moves the marker away from' : 'adds to the drift away from'} 24.00 h: it drifts ${dirWord}, ${perDayWord(netMin)} a day. `;

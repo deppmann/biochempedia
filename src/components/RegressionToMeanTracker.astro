@@ -1,0 +1,286 @@
+---
+/**
+ * RegressionToMeanTracker — why feeling better after starting care is not proof the care worked.
+ * Simulated people each have a steady level plus chance on every test. Only the worst first scores are
+ * enrolled, then split by chance into a treated arm and an untreated control, and tested again.
+ * Score model (this sketch's choice): score = steady level + chance, independent normal draws, a fresh
+ * chance term on each test, total SD 1; the chance share sets the share of score variance due to chance. Model value of an untreated retest average = (1 - chance share)
+ * x first average (the regression line of a normal model); the first average of the worst p share is
+ * pdf(z) / p. Observed values come from one random draw and scatter around those model values.
+ * One level only: college (the intro lesson names regression to the mean; the HS lesson does not).
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+interface Props { level?: 'college' }
+const { level = 'college' } = Astro.props;
+const uid = Math.random().toString(36).slice(2, 8);
+---
+
+<figure class="rm card" data-rm data-level={level}>
+  <figcaption class="rm-head">Regression to the mean: why a control group matters<span class="rm-chip">⚙ original · interactive</span></figcaption>
+
+  <svg class="rm-svg" viewBox="0 0 420 316" role="img" aria-label="Simulated symptom scores before and after, for a treated arm and an untreated control arm" data-plot></svg>
+  <p class="rm-legend">Bars: this draw’s average score (simulated, relative units; 0 is the population average; lower is milder). Dots: simulated people. Dashed line: the model value (a formula, not a measurement). Triangles at the edge: scores beyond the axis.</p>
+
+  <div class="rm-controls">
+    <label class="rm-slabel"><span>Share of score variation due to chance <em data-out="c">40%</em></span>
+      <input type="range" data-in="c" min="0" max="100" step="10" value="40" aria-valuetext="40 percent of score variation due to chance" aria-describedby={`rm-help-${uid}`} />
+    </label>
+    <label class="rm-slabel"><span>Enrol only the worst scores: worst <em data-out="p">20%</em></span>
+      <input type="range" data-in="p" min="10" max="100" step="10" value="20" aria-valuetext="enrol the worst 20 percent of first scores" />
+    </label>
+    <label class="rm-slabel"><span>Treatment effect (score lowered) <em data-out="e">0.0</em></span>
+      <input type="range" data-in="e" min="0" max="1" step="0.1" value="0" aria-valuetext="treatment effect 0.0 relative units, none" />
+    </label>
+    <button type="button" class="rm-resample" data-resample>Resample</button>
+  </div>
+  <p class="rm-help" id={`rm-help-${uid}`}>Each simulated person has a steady level plus chance on every test. Resample draws a new set of 600 simulated people and a new random split into arms.</p>
+
+  <dl class="rm-readout" data-readout></dl>
+
+  <div class="rm-why" role="status" aria-live="polite" data-why></div>
+
+  <p class="rm-assume">In this sketch: 600 simulated people, each with a steady level plus a fresh chance part on every test, both drawn from normal distributions; scores have a standard deviation of 1 and a population average of 0. The worst share on the first test is enrolled (the cutoff share is this sketch’s choice) and split by chance into two equal arms; only the treated arm gets the treatment effect, a fixed drop in score. The control’s change is regression toward the mean plus chance variation in this draw. The model leaves out natural recovery and expectancy. Model values are formulas for a very large group; observed values are one draw and scatter around them. Changes use the unrounded averages.</p>
+  <p class="rm-foot">Rule to keep: feeling better after starting care does not prove the care worked, and in this sketch the difference in average change between the arms estimates the built-in treatment effect.</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const ACCENT = '#0e7c86', ORANGE = '#b45300', INK = '#4b4b55', FAINT = '#b9b9c2', GREY = '#6b6b78';
+  const N = 600;
+  // Below 500 px the plot switches to a narrower viewBox (300 wide) with 12-unit labels, so text renders at 11.6 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function txt(parent: SVGElement, x: number, y: number, s: string, opts: Record<string, string | number> = {}): void {
+    const t = el('text', { x, y, 'font-size': 12, fill: INK, ...opts });
+    t.textContent = s;
+    parent.appendChild(t);
+  }
+  const sg = (x: number, d = 2) => {
+    const s = x.toFixed(d);
+    return Number(s) === 0 ? (0).toFixed(d) : (x > 0 ? '+' : '−') + Math.abs(x).toFixed(d);
+  };
+  const f2 = (x: number) => (Number(x.toFixed(2)) === 0 ? '0.00' : x.toFixed(2).replace('-', '−'));
+
+  // standard normal helpers
+  function phi(z: number): number { return Math.exp(-0.5 * z * z) / Math.sqrt(2 * Math.PI); }
+  function Phi(z: number): number {
+    const t = 1 / (1 + 0.2316419 * Math.abs(z));
+    const d = phi(z);
+    const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return z >= 0 ? 1 - p : p;
+  }
+  function zUpper(p: number): number { // z such that P(Z > z) = p
+    if (p >= 1) return -Infinity;
+    let lo = -8, hi = 8;
+    for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (1 - Phi(m) > p) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  }
+  function gauss(): number {
+    let u = 0, v = 0;
+    while (u === 0) u = Math.random();
+    v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-rm]').forEach((root) => {
+    const plot = root.querySelector<SVGSVGElement>('[data-plot]')!;
+    const o = (s: string) => root.querySelector<HTMLElement>(s)!;
+    const cIn = root.querySelector<HTMLInputElement>('[data-in="c"]')!;
+    const pIn = root.querySelector<HTMLInputElement>('[data-in="p"]')!;
+    const eIn = root.querySelector<HTMLInputElement>('[data-in="e"]')!;
+    const cOut = o('[data-out="c"]'), pOut = o('[data-out="p"]'), eOut = o('[data-out="e"]');
+    const readout = o('[data-readout]'), why = o('[data-why]');
+    const btn = o('[data-resample]');
+
+    // one draw of base values; sliders reuse them so changing a control changes only what it should
+    let T: number[] = [], E1: number[] = [], E2: number[] = [], RK: number[] = [], JX: number[] = [];
+    function draw(): void {
+      T = []; E1 = []; E2 = []; RK = []; JX = [];
+      for (let i = 0; i < N; i++) { T.push(gauss()); E1.push(gauss()); E2.push(gauss()); RK.push(Math.random()); JX.push(Math.random() - 0.5); }
+    }
+
+    const VMAX = 3.5, VMIN = -3.5;
+    // wide and narrow layouts; the narrow one is 300 units wide so 12-unit labels stay legible on a phone
+    const WIDE = { vb: '0 0 420 316', ax0: 34, ax1: 412, Y0: 30, Y1: 250, slot: [66, 156, 262, 352], BW: 44, labY: 268, meanY: 284, armY: 304, armY2: 304, div: 209 };
+    const NARROW = { vb: '0 0 300 336', ax0: 28, ax1: 294, Y0: 30, Y1: 246, slot: [62, 122, 200, 260], BW: 34, labY: 264, meanY: 280, armY: 300, armY2: 316, div: 161 };
+    let L = WIDE;
+    const py = (v: number) => L.Y0 + ((VMAX - v) / (VMAX - VMIN)) * (L.Y1 - L.Y0);
+
+    function update(): void {
+      const c = parseInt(cIn.value, 10) / 100, p = parseInt(pIn.value, 10) / 100, e = parseFloat(eIn.value);
+      cOut.textContent = Math.round(c * 100) + '%';
+      pOut.textContent = Math.round(p * 100) + '%';
+      eOut.textContent = e.toFixed(1);
+      cIn.setAttribute('aria-valuetext', `${Math.round(c * 100)} percent of score variation due to chance`);
+      pIn.setAttribute('aria-valuetext', p >= 1 ? 'enrol everyone, with no cutoff' : `enrol the worst ${Math.round(p * 100)} percent of first scores`);
+      eIn.setAttribute('aria-valuetext', e === 0 ? 'treatment effect 0.0 relative units, none' : `treatment effect ${e.toFixed(1)} relative units, a drop in score`);
+
+      // scores
+      const sT = Math.sqrt(1 - c), sE = Math.sqrt(c);
+      const s1 = T.map((t, i) => sT * t + sE * E1[i]);
+      const order = s1.map((_, i) => i).sort((a, b) => s1[b] - s1[a]);
+      const k = Math.max(2, Math.round(N * p));
+      const enrolled = order.slice(0, k).sort((a, b) => RK[a] - RK[b]);
+      const half = Math.floor(k / 2);
+      const treated = enrolled.slice(0, half), control = enrolled.slice(half, half * 2);
+      const before = (i: number) => s1[i];
+      const afterT = (i: number) => sT * T[i] + sE * E2[i] - e;
+      const afterC = (i: number) => sT * T[i] + sE * E2[i];
+      const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+      const bT = mean(treated.map(before)), aT = mean(treated.map(afterT));
+      const bC = mean(control.map(before)), aC = mean(control.map(afterC));
+      const dT = aT - bT, dC = aC - bC, gap = dT - dC;
+
+      // model values
+      const m1 = p >= 1 ? 0 : phi(zUpper(p)) / p;
+      const m2 = (1 - c) * m1;
+      const m2T = m2 - e;
+      const modelDrift = m2 - m1; // untreated model change (zero or negative)
+
+      // ---- plot ----
+      const NW = narrowMQ.matches;
+      L = NW ? NARROW : WIDE;
+      plot.setAttribute('viewBox', L.vb);
+      const slot = L.slot, BW = L.BW;
+      plot.replaceChildren();
+      for (const t of [3, 2, 1, 0, -1, -2, -3]) {
+        plot.appendChild(el('line', { x1: L.ax0 + 2, y1: py(t), x2: L.ax1, y2: py(t), stroke: t === 0 ? INK : FAINT, 'stroke-width': t === 0 ? 1.2 : 0.6, 'stroke-dasharray': t === 0 ? '0' : '2 3' }));
+        txt(plot, L.ax0 - 2, py(t) + 4, (t < 0 ? '−' : '') + Math.abs(t), { 'text-anchor': 'end' });
+      }
+      txt(plot, 6, 16, NW ? 'Score (0 = population average)' : 'Score (relative units; 0 = population average)', { 'text-anchor': 'start' });
+      const bars = [
+        { cx: slot[0], v: bT, model: m1, col: ACCENT, op: 0.22, arm: 'treated', ids: treated, f: before, lab: 'before' },
+        { cx: slot[1], v: aT, model: m2T, col: ACCENT, op: 0.5, arm: 'treated', ids: treated, f: afterT, lab: 'after' },
+        { cx: slot[2], v: bC, model: m1, col: GREY, op: 0.22, arm: 'control', ids: control, f: before, lab: 'before' },
+        { cx: slot[3], v: aC, model: m2, col: GREY, op: 0.5, arm: 'control', ids: control, f: afterC, lab: 'after' },
+      ];
+      const offs: string[] = [];
+      // bars first, so the dots for simulated people are drawn on top and stay visible
+      bars.forEach((b) => {
+        const v = b.v;
+        const vv = Math.max(VMIN, Math.min(VMAX, v));
+        const top = Math.min(py(vv), py(0)), h = Math.abs(py(vv) - py(0));
+        plot.appendChild(el('rect', { x: b.cx - BW / 2, y: top, width: BW, height: Math.max(h, 1), fill: b.col, 'fill-opacity': b.op, stroke: b.col, 'stroke-width': 1.2 }));
+      });
+      bars.forEach((b) => {
+        let off = 0;
+        b.ids.forEach((i) => {
+          const v = b.f(i);
+          const x = b.cx + JX[i] * (BW + 8);
+          if (v > VMAX || v < VMIN) {
+            off++;
+            const top = v > VMAX;
+            const y = top ? L.Y0 + 1 : L.Y1 - 1;
+            plot.appendChild(el('path', { d: top ? `M${x - 3} ${y + 5} L${x + 3} ${y + 5} L${x} ${y - 1} Z` : `M${x - 3} ${y - 5} L${x + 3} ${y - 5} L${x} ${y + 1} Z`, fill: b.col, opacity: 0.8 }));
+          } else {
+            plot.appendChild(el('circle', { cx: x, cy: py(v), r: 1.6, fill: b.col, opacity: 0.45 }));
+          }
+        });
+        if (off > 0) offs.push(`${off} in ${b.arm} ${b.lab}`);
+      });
+      bars.forEach((b) => {
+        const v = b.v;
+        if (v > VMAX) txt(plot, b.cx, L.Y0 + 14, NW ? '▲ off' : '▲ off scale', { 'text-anchor': 'middle', fill: '#b3261e' });
+        else if (v < VMIN) txt(plot, b.cx, L.Y1 - 4, NW ? '▼ off' : '▼ off scale', { 'text-anchor': 'middle', fill: '#b3261e' });
+        // model tick
+        const my = py(Math.max(VMIN, Math.min(VMAX, b.model)));
+        plot.appendChild(el('line', { x1: b.cx - BW / 2 - 5, y1: my, x2: b.cx + BW / 2 + 5, y2: my, stroke: ORANGE, 'stroke-width': 2, 'stroke-dasharray': '4 3' }));
+        txt(plot, b.cx, L.labY, b.lab, { 'text-anchor': 'middle' });
+        txt(plot, b.cx, L.meanY, (NW ? '' : 'mean ') + f2(v), { 'text-anchor': 'middle', 'font-weight': 700 });
+      });
+      if (NW) {
+        txt(plot, (slot[0] + slot[1]) / 2, L.armY, 'Treated arm', { 'text-anchor': 'middle', 'font-weight': 700, fill: ACCENT });
+        txt(plot, (slot[0] + slot[1]) / 2, L.armY2, `n = ${treated.length}`, { 'text-anchor': 'middle', fill: ACCENT });
+        txt(plot, (slot[2] + slot[3]) / 2, L.armY, 'Untreated control', { 'text-anchor': 'middle', 'font-weight': 700, fill: GREY });
+        txt(plot, (slot[2] + slot[3]) / 2, L.armY2, `n = ${control.length}`, { 'text-anchor': 'middle', fill: GREY });
+      } else {
+        txt(plot, (slot[0] + slot[1]) / 2, L.armY, `Treated arm (n = ${treated.length})`, { 'text-anchor': 'middle', 'font-weight': 700, fill: ACCENT });
+        txt(plot, (slot[2] + slot[3]) / 2, L.armY, `Untreated control (n = ${control.length})`, { 'text-anchor': 'middle', 'font-weight': 700, fill: GREY });
+      }
+      plot.appendChild(el('line', { x1: L.div, y1: L.labY - 12, x2: L.div, y2: L.armY2 + 4, stroke: FAINT }));
+      plot.setAttribute('aria-label', `Simulated scores, lower is milder. Treated arm average ${f2(bT)} before and ${f2(aT)} after. Untreated control average ${f2(bC)} before and ${f2(aC)} after. Model values: first average ${f2(m1)}, untreated retest ${f2(m2)}, treated retest ${f2(m2T)}.${offs.length ? ' Some scores lie beyond the axis and are drawn as triangles at its edge.' : ''}`);
+
+      // ---- readout ----
+      // rounded values drive every displayed direction, so words and numbers always agree
+      const r2 = (x: number) => { const v = Number(x.toFixed(2)); return v === 0 ? 0 : v; };
+      const dCr = r2(dC), dTr = r2(dT), gr = r2(gap);
+      const m1s = m1.toFixed(3);
+      readout.innerHTML = '';
+      const rows: [string, string][] = [
+        ['Untreated control: before → after', `${f2(bC)} → ${f2(aC)}, change ${sg(dC)}`],
+        ['Treated arm: before → after', `${f2(bT)} → ${f2(aT)}, change ${sg(dT)}`],
+        ['Treated change minus control change', `${sg(gap)} (model value ${sg(-e)})`],
+        ['Model value, untreated retest average: (1 − chance share) × model first average', `(1 − ${c.toFixed(1)}) × ${m1s} ≈ ${f2(m2)}`],
+      ];
+      rows.forEach(([a, b]) => {
+        const d = document.createElement('div');
+        const dt = document.createElement('dt'); dt.textContent = a;
+        const dd = document.createElement('dd'); dd.textContent = b;
+        d.append(dt, dd); readout.appendChild(d);
+      });
+
+      // ---- status ----
+      const ps: string[] = [];
+      // model
+      if (p >= 1) ps.push(`Model: everyone is enrolled, so nobody is picked for an extreme score and the model value for the untreated retest average is the same as the first average, ${f2(m1)}. No drift back is predicted.`);
+      else if (c === 0) ps.push(`Model with no chance in the scores. Each untreated score stays the same on retest, so the model predicts no drift back toward average; the model value for the untreated retest average equals the first average, ${f2(m1)}.`);
+      else {
+        const shift = r2(m1) === r2(m2) ? 'a move toward the population average of 0 that is too small to show at two decimals' : `a move toward the population average of 0, from ${f2(m1)} to ${f2(m2)}`;
+        ps.push(`Model: the worst ${Math.round(p * 100)}% on the first test have a model first average of ${f2(m1)}. With chance making up ${Math.round(c * 100)}% of score variation, the model value for their untreated retest average is (1 − ${c.toFixed(1)}) × the unrounded first average ≈ ${f2(m2)}: ${shift}, with no treatment at all.`);
+      }
+      // this draw: control and treated arm in one paragraph
+      const ctrlWord = dCr === 0 ? 'showed a change that rounds to 0.00' : dCr < 0 ? `fell by ${f2(Math.abs(dC))}` : `rose by ${f2(dC)}`;
+      const trWord = dTr === 0 ? 'showed a change that rounds to 0.00' : dTr < 0 ? `fell by ${f2(Math.abs(dT))}` : `rose by ${f2(dT)}`;
+      let dr = `This draw: the untreated control averaged ${f2(bC)} on the first test and ${f2(aC)} on the retest; calculated from the unrounded averages, its average ${ctrlWord}. The treated arm went from ${f2(bT)} to ${f2(aT)} and ${trWord}. `;
+      if (e === 0) dr += 'No treatment effect is built in, so any change in either arm reflects regression toward the mean and chance variation in this draw.';
+      else dr += `A treatment effect of ${e.toFixed(1)} is built in.`;
+      if (dTr < 0) dr += ` The treated arm’s fall alone does not show how much the treatment contributed: with no treatment, the untreated control’s average ${ctrlWord}.`;
+      dr += ' Differences from the model values come from chance in a finite group; press Resample to see other draws.';
+      ps.push(dr);
+      const gapWord = gr < 0
+        ? 'the treated arm’s change was lower than the control’s (a bigger fall or a smaller rise; lower is milder)'
+        : gr > 0
+          ? 'the treated arm’s change was higher than the control’s (a smaller fall or a bigger rise)'
+          : 'the gap rounds to 0.00, so the two changes were equal at the displayed precision';
+      ps.push(`Treated change minus control change is ${sg(gap)} in this draw, calculated from the unrounded averages (model value ${sg(-e)}): ${gapWord}.`);
+      if (offs.length) ps.push(`Scores beyond the axis, drawn as triangles at its edge: ${offs.join(', ')}.`);
+      why.innerHTML = '';
+      ps.forEach((s) => { const q = document.createElement('p'); q.textContent = s; why.appendChild(q); });
+    }
+
+    [cIn, pIn, eIn].forEach((x) => x.addEventListener('input', update));
+    narrowMQ.addEventListener('change', update);
+    btn.addEventListener('click', () => { draw(); update(); });
+    draw();
+    update();
+  });
+</script>
+
+<style is:global>
+  .rm { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .rm-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .rm-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .rm-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .rm-legend { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .rm-controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-4); margin: var(--ddp-space-3) 0 var(--ddp-space-1); align-items: end; }
+  .rm-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .rm-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .rm-slabel input { accent-color: var(--ddp-color-accent); }
+  .rm-resample { font: inherit; font-size: var(--ddp-text-xs); font-weight: 700; padding: 0.4rem 0.8rem; min-height: 2.2rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; background: #fff; color: var(--ddp-color-primary); cursor: pointer; justify-self: start; }
+  .rm-resample:focus-visible, .rm-slabel input:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  .rm-help { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .rm-readout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
+  .rm-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .rm-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .rm-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
+  .rm-why { font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; }
+  .rm-why p { margin: 0 0 0.4rem; }
+  .rm-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .rm-foot { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  @media (max-width: 560px) { .rm-readout { grid-template-columns: 1fr; } .rm-controls { grid-template-columns: 1fr; } }
+</style>

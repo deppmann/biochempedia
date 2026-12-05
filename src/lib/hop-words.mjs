@@ -266,7 +266,9 @@ export function lessonSentence(hops, lesson) {
   const sameCut = down && up && cut(down.near.title) === cut(up.near.title);
 
   const build = (tight) => {
-    const name = (near) => ((tight >= 2 && !sameCut) || tight >= 6 ? cut(near.title) : near.title);
+    // Last resort (tight 7): a title with no subtitle is cut at its first comma, so a long list title
+    // ("States of Consciousness, Sleep Architecture and …") still fits four phone lines.
+    const name = (near) => (tight >= 7 ? cut(near.title).split(', ')[0] : (tight >= 2 && !sameCut) || tight >= 6 ? cut(near.title) : near.title);
     const what = main ? inSentence(main.id, main.label ?? main.name) : '';
     const out = {};
     if (!main) return out;
@@ -307,7 +309,7 @@ export function lessonSentence(hops, lesson) {
   // the level word in "a short … version". The levels of the lessons and the short version stay.
   let lines = build(0), tight = 0;
   // (only if all that is not enough are two lessons with one main title both cut to it)
-  while (tight < 6 && length(lines) > SENTENCE_MAX) lines = build(++tight);
+  while (tight < 7 && length(lines) > SENTENCE_MAX) lines = build(++tight);
   return { lines, more, quickDown, ideas, also, length: length(lines), tight };
 }
 

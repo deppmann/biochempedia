@@ -8,10 +8,16 @@
  * unmyelinated fibres conduct at about a metre per second or less. The lesson gives no
  * coefficient for bare axons, so that curve is a shape-only sketch and carries no m/s values.
  * Nothing is drawn as a molecular structure. Self-contained vanilla-TS Astro island. Original.
+ *
+ * borrowed: set when the sim sits in a psychology lesson that is not its home. It drops the
+ * home-lesson references and the node and membranes-in-series wording, and labels the scaling
+ * rules and the 6 m/s per µm figure as this sketch's choices. The model and controls are unchanged.
  */
+interface Props { borrowed?: boolean }
+const { borrowed = false } = Astro.props;
 ---
 
-<figure class="csp card" data-csp>
+<figure class="csp card" data-csp data-borrowed={borrowed ? '' : undefined}>
   <figcaption class="csp-head">Conduction speed: diameter and myelin<span class="csp-chip">⚙ original · interactive</span></figcaption>
 
   <svg class="csp-svg" viewBox="0 0 360 230" role="img" aria-label="Plot of conduction velocity against diameter: a straight line for myelinated fibres and a flatter square-root curve for unmyelinated axons" data-plot></svg>
@@ -29,7 +35,11 @@
   </dl>
   <p class="csp-why" data-why role="status"></p>
 
+  {borrowed ? (
+    <p class="csp-foot">Rule to keep: myelin makes signals much faster. In this sketch velocity rises with the square root of diameter in a bare axon and in proportion to diameter once it is myelinated, so the gap widens as diameter grows. The bare-axon curve is in arbitrary units, not a measurement, and is not read against the m/s axis.</p>
+  ) : (
   <p class="csp-foot">Rule to keep: velocity rises roughly with the square root of diameter in a bare axon and roughly in proportion to diameter once it is myelinated, so the gap widens as diameter grows. The bare-axon curve is a sketch in arbitrary units, not a measurement, and is not read against the m/s axis.</p>
+  )}
 </figure>
 
 <script>
@@ -50,6 +60,7 @@
     const rVal = root.querySelector<HTMLElement>('[data-r-val]')!;
     const rDbl = root.querySelector<HTMLElement>('[data-r-dbl]')!;
     const why = root.querySelector<HTMLElement>('[data-why]')!;
+    const bor = root.hasAttribute('data-borrowed');
 
     const X0 = 46, X1 = 346, Y0 = 22, Y1 = 188, DMAX = 16, VMAX = 100;
     const px = (d: number) => X0 + (d / DMAX) * (X1 - X0);
@@ -104,18 +115,22 @@
 
       // readouts
       if (my) {
-        rLabel.textContent = 'Myelinated fibre, lesson estimate (6 m/s per µm)';
+        rLabel.textContent = bor ? 'Myelinated fibre, sketch value (6 m/s per µm)' : 'Myelinated fibre, lesson estimate (6 m/s per µm)';
         rVal.textContent = `about ${vMy(d)} m/s`;
         rDbl.textContent = '2';
       } else {
-        rLabel.textContent = 'Unmyelinated axon (no coefficient in the lesson)';
+        rLabel.textContent = bor ? 'Unmyelinated axon (shape only in this sketch)' : 'Unmyelinated axon (no coefficient in the lesson)';
         rVal.textContent = 'rises with √diameter';
         rDbl.textContent = '1.4';
       }
 
       // status sentence: every statement is a lesson rule
       const cmp = `Doubling the diameter multiplies velocity by about ${my ? '2' : '1.4'}`;
-      if (my) {
+      if (bor) {
+        why.textContent = my
+          ? `Myelin insulates the axon, so less current leaks out and the signal travels faster. In this sketch velocity rises in proportion to diameter, at an illustrative 6 m/s per µm, which gives about ${vMy(d)} m/s at ${d} µm. ${cmp}.`
+          : `Without myelin, current leaks out along the axon and the signal travels more slowly. In this sketch velocity rises only with the square root of diameter, and the curve shows shape only, not m/s. ${cmp}.`;
+      } else if (my) {
         why.textContent = `Myelin stacks membranes in series and the signal is regenerated only at the nodes; velocity rises roughly in proportion to diameter. The lesson's estimate for large mammalian fibres, 6 m/s per µm, extended here to ${d} µm, gives about ${vMy(d)} m/s${vMy(d) > 90 ? ', near the top of the range, up to around 100 m/s' : ''}. ${cmp}.`;
       } else {
         why.textContent = `A bare axon leaks current and must rebuild the action potential on every patch it reaches, so velocity rises only roughly with the square root of diameter. Thin unmyelinated fibres conduct at about a metre per second or less; the lesson gives no coefficient, so the curve shows shape only. ${cmp}.`;

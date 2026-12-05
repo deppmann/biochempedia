@@ -1,0 +1,217 @@
+---
+/**
+ * ConformityGroupSizeReader — a data reader, not a model. Bars are the critical-trial error rates that
+ * each lesson reports for Asch-style line judgments: how many unanimous opponents, and one correct
+ * partner. Every number comes from the lesson of the chosen level. Original.
+ */
+interface Props { level?: 'grade7' | 'highschool' | 'college' }
+const { level = 'college' } = Astro.props;
+const uid = Math.random().toString(36).slice(2, 8);
+---
+
+<figure class="cg card" data-cg data-level={level}>
+  <figcaption class="cg-head">Conformity and group size — reading the reported rates<span class="cg-chip">⚙ original · interactive</span></figcaption>
+
+  <svg class="cg-svg" viewBox="0 0 340 240" role="img" aria-label="Bar chart of reported error rates" data-svg></svg>
+
+  <div class="cg-controls">
+    <label class="cg-slabel"><span data-size-label>Majority size <em data-size-out>3</em></span>
+      <input type="range" min="0" max="3" step="1" value="2" data-size aria-valuetext="3" />
+    </label>
+    <fieldset class="cg-mode">
+      <legend>Who else is in the group</legend>
+      <label><input type="radio" name={`cg-mode-${uid}`} value="unanimous" checked /> Everyone names the same wrong line</label>
+      <label><input type="radio" name={`cg-mode-${uid}`} value="partner" /> One partner names the right line</label>
+    </fieldset>
+  </div>
+
+  <p class="cg-why" data-why role="status">—</p>
+  <p class="cg-assume" data-assume>—</p>
+  <p class="cg-foot" data-foot>—</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const ORANGE = '#e57200', INK = '#4b4b55', MUTED = '#9fc7cb';
+  // Below 500 px the chart switches to a narrower viewBox and 12-unit labels, so text renders at 11.6 px or more.
+  const narrowMQ = window.matchMedia('(max-width: 500px)');
+  let FS = 11;
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+  function txt(parent: SVGElement, x: number, y: number, s: string, opts: Record<string, string | number> = {}): void {
+    const t = el('text', { x, y, 'font-size': FS, fill: INK, ...opts });
+    t.textContent = s;
+    parent.appendChild(t);
+  }
+
+  type Level = 'grade7' | 'highschool' | 'college';
+  // Rows: only values that the lesson of that level prints.
+  type Row = { key: string; label: string; v: number | null; kind: 'alone' | 'size' | 'main' | 'partner'; n?: string };
+
+  function rowsFor(level: Level): Row[] {
+    const w = level === 'grade7' ? 'opponent' : 'confederate';
+    const W = (n: string) => `${n} ${w}${n === '1' ? '' : 's'}`;
+    if (level === 'grade7') {
+      return [
+        { key: 'alone', label: 'Written alone', v: 0.7, kind: 'alone' },
+        { key: 's1', label: W('1'), v: 3.6, kind: 'size', n: '1' },
+        { key: 's3', label: W('3'), v: 31.8, kind: 'size', n: '3' },
+        { key: 's7', label: W('7'), v: 37.1, kind: 'size', n: '7' },
+        { key: 's15', label: W('15'), v: 31.2, kind: 'size', n: '15' },
+        { key: 'main', label: '1956 main study', v: 36.8, kind: 'main' },
+        { key: 'partner', label: 'One supporting partner', v: null, kind: 'partner' },
+      ];
+    }
+    return [
+      { key: 'alone', label: 'Written alone', v: 0.7, kind: 'alone' },
+      { key: 's1', label: W('1'), v: 3.6, kind: 'size', n: '1' },
+      { key: 's2', label: W('2'), v: 13.6, kind: 'size', n: '2' },
+      { key: 's3', label: W('3'), v: 31.8, kind: 'size', n: '3' },
+      { key: 's4', label: W('4'), v: 35.1, kind: 'size', n: '4' },
+      { key: 'main', label: '6 to 8 (1956 baseline)', v: 36.8, kind: 'main' },
+      { key: 's15', label: W('15'), v: 31.2, kind: 'size', n: '15' },
+      { key: 'partner', label: 'Majority + 1 partner', v: 5.5, kind: 'partner' },
+    ];
+  }
+
+  const f1 = (x: number) => x.toFixed(1);
+
+  document.querySelectorAll<HTMLElement>('[data-cg]').forEach((root) => {
+    const level = (root.dataset.level ?? 'college') as Level;
+    const svg = root.querySelector<SVGSVGElement>('[data-svg]')!;
+    const slider = root.querySelector<HTMLInputElement>('[data-size]')!;
+    const sizeOut = root.querySelector<HTMLElement>('[data-size-out]')!;
+    const sizeLabel = root.querySelector<HTMLElement>('[data-size-label]')!;
+    const why = root.querySelector<HTMLElement>('[data-why]')!;
+    const assume = root.querySelector<HTMLElement>('[data-assume]')!;
+    const foot = root.querySelector<HTMLElement>('[data-foot]')!;
+    const modes = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+    const mode = () => (modes.find((m) => m.checked)?.value ?? 'unanimous') as 'unanimous' | 'partner';
+
+    const rows = rowsFor(level);
+    // The slider steps through the rows a reader can pick as a majority size (size rows and the 1956 baseline).
+    const pickable = rows.filter((r) => r.kind === 'size' || (r.kind === 'main' && level !== 'grade7'));
+    slider.max = String(pickable.length - 1);
+    slider.value = String(pickable.findIndex((r) => r.key === 's3'));
+    const noun = level === 'grade7' ? 'opponents' : 'confederates';
+    const three = rows.find((r) => r.key === 's3')!.v as number;
+
+    assume.textContent =
+      level === 'grade7'
+        ? 'In this sketch: each bar is a rate printed in the lesson, taken from Asch’s spoken line-judgment tests with university students; the bars come from separate setups. Nothing is simulated or random, so there is nothing to resample and no expected value. The partner test gives no percentage in the lesson, only a comparison with the unanimous rate in that same test, so it is shown as a note, not a bar.'
+        : level === 'highschool'
+          ? 'In this sketch: each bar is a rate printed in the lesson’s Table 2 from Asch’s line-judgment tests (rows 2 to 6 from 1955, the 6 to 8 baseline from 1956, the partner result from 1951). The bars come from separate setups. Nothing is simulated or random, so there is nothing to resample and no expected value.'
+          : 'In this sketch: each bar is a rate printed in the lesson’s table from Asch (1951, 1955, 1956) line-judgment tests; the bars come from separate setups. Nothing is simulated or random, so there is nothing to resample and no expected value.';
+    foot.textContent =
+      level === 'grade7'
+        ? 'Rule to keep: in these reports errors jumped by 3 opponents and then stayed in a similar range, and one supporting partner cut errors sharply. Even the tallest bar is below 40%, so most critical answers were still right. These are lab line tests with university students, not every real-world choice.'
+        : level === 'highschool'
+          ? 'Rule to keep: in these line tasks errors level off after 3 confederates rather than climbing toward 100%, and one correct partner cut them to single digits, so unanimity mattered more than sheer size. Both sets of tables come from European and US university students, so rates can differ across cultures.'
+          : 'Rule to keep: line-judgment conformity levels off past three opponents and drops sharply when one partner breaks unanimity. Most responses stayed independent, and rates vary across cultures, eras and incentives.';
+
+    function draw(selKey: string, m: 'unanimous' | 'partner'): void {
+      svg.replaceChildren();
+      const NW = narrowMQ.matches;
+      FS = NW ? 12 : 11;
+      const VW = NW ? 300 : 340;
+      const maxV = Math.max(40, ...rows.map((r) => r.v ?? 0));
+      const axisMax = Math.ceil(maxV / 10) * 10;
+      const X0 = NW ? 148 : 150, X1 = NW ? 244 : 290, RH = 24, TOP = 8;
+      const YB = TOP + rows.length * RH; // x-axis line
+      svg.setAttribute('viewBox', `0 0 ${VW} ${YB + 38}`);
+      const px = (v: number) => X0 + (v / axisMax) * (X1 - X0);
+      const unanimousRef = 32; // high school and college: the 1951 series rate printed with the partner result
+      // Axis below the bars: short ticks only, so no line crosses a value label.
+      svg.appendChild(el('line', { x1: X0, y1: TOP, x2: X0, y2: YB, stroke: INK, 'stroke-width': 1 }));
+      svg.appendChild(el('line', { x1: X0, y1: YB, x2: X1, y2: YB, stroke: INK, 'stroke-width': 1 }));
+      for (let t = 0; t <= axisMax; t += 10) {
+        svg.appendChild(el('line', { x1: px(t), y1: YB, x2: px(t), y2: YB + 4, stroke: INK, 'stroke-width': 1 }));
+        if (!NW || t % 20 === 0) txt(svg, px(t), YB + 4 + FS, t + '%', { 'text-anchor': 'middle' }); // narrow: label every other tick so labels do not touch
+      }
+      txt(svg, NW ? VW / 2 : (X0 + X1) / 2, YB + 8 + 2 * FS, 'critical answers that were errors', { 'text-anchor': 'middle' });
+      rows.forEach((r, i) => {
+        const y = TOP + i * RH;
+        const on = r.key === selKey;
+        txt(svg, X0 - 6, y + 16, r.label, { 'text-anchor': 'end', 'font-weight': on ? 700 : 400, fill: on ? '#000' : INK });
+        if (r.kind === 'partner' && level === 'grade7') {
+          // No percentage is given for this test, so a note sits here instead of a bar on the % axis.
+          const note = NW ? '1/4 of unanimous rate' : 'about 1/4 of the unanimous rate';
+          const w = (NW ? 136 : 180);
+          svg.appendChild(el('rect', { x: X0 + 2, y: y + 3, width: w, height: 18, rx: 3, fill: on ? 'rgba(229,114,0,0.15)' : '#fff', stroke: on ? ORANGE : MUTED, 'stroke-width': 1.5 }));
+          txt(svg, X0 + 6, y + 16, note, { 'font-weight': on ? 700 : 400, fill: on ? '#000' : INK });
+          return;
+        }
+        const v = r.v as number;
+        svg.appendChild(el('rect', { x: X0, y: y + 4, width: Math.max(px(v) - X0, 1), height: 14, fill: on ? ORANGE : MUTED }));
+        txt(svg, px(v) + 4, y + 16, f1(v) + '%', { 'font-weight': on ? 700 : 400, fill: on ? '#000' : INK });
+        if (r.kind === 'partner' && m === 'partner' && level !== 'grade7') {
+          svg.appendChild(el('line', { x1: px(unanimousRef), y1: y + 2, x2: px(unanimousRef), y2: y + 20, stroke: INK, 'stroke-width': 1.5, 'stroke-dasharray': '2 2' }));
+          txt(svg, px(unanimousRef) + 4, y + 16, 'about 32%', { fill: INK });
+        }
+      });
+    }
+
+    function update(): void {
+      const m = mode();
+      const sel = pickable[parseInt(slider.value, 10)];
+      const selKey = m === 'partner' ? 'partner' : sel.key;
+      const sizeText = sel.kind === 'main' ? `6 to 8 ${noun}` : `${sel.n} ${sel.n === '1' ? noun.slice(0, -1) : noun}`;
+      slider.setAttribute('aria-valuetext', sizeText);
+      sizeOut.textContent = sizeText;
+      slider.disabled = m === 'partner';
+      sizeLabel.setAttribute('data-off', m === 'partner' ? '1' : '0');
+      draw(selKey, m);
+
+      let s: string;
+      if (m === 'partner') {
+        if (level === 'grade7') {
+          s = 'In Asch’s 1955 partner test, one supporting partner named the right line and cut errors to about one-fourth of the unanimous rate in that test. The lesson gives no percentage for this test, so it appears as a note, not a bar. The size slider is unavailable for this condition.';
+        } else {
+          s = `In Asch’s 1951 series, participants made errors on ${f1(5.5)}% of critical trials with one correct partner, compared with about 32% under unanimous pressure. The dashed tick shows that series’ approximate unanimous rate. The size slider is unavailable for this condition.`;
+        }
+      } else {
+        const v = sel.v as number;
+        const d = v - three;
+        const cmp = sel.key === 's3'
+          ? 'This is the reference rate for comparing the selectable majority sizes.'
+          : Math.abs(d) < 0.05
+            ? `That equals the 3-${noun.slice(0, -1)} rate (${f1(three)}%).`
+            : `That is ${f1(Math.abs(d))} percentage points ${d > 0 ? 'above' : 'below'} the 3-${noun.slice(0, -1)} rate (${f1(three)}%).`;
+        const extra = sel.kind === 'main' ? ' This is the 1956 main study, where every confederate named the same wrong line.' : '';
+        s = `With ${sizeText} ${sel.n === '1' ? 'naming' : 'all naming'} the same wrong line, ${f1(v)}% of critical answers were errors in the lesson’s data (reported rates, not simulated). ${cmp}${extra}`;
+      }
+      why.textContent = s;
+      svg.setAttribute('aria-label', `Bar chart of reported error rates on critical trials. Highlighted: ${m === 'partner' ? 'one partner names the right line' : sizeText + ', unanimous'}. ${m === 'partner' ? (level === 'grade7' ? 'In Asch’s 1955 partner test, one supporting partner named the right line and cut errors to about one-fourth of the unanimous rate in that test.' : f1(5.5) + ' percent, compared with about 32 percent under unanimous pressure in that series.') : f1(sel.v as number) + ' percent.'}`);
+    }
+
+    slider.addEventListener('input', update);
+    modes.forEach((r) => r.addEventListener('change', update));
+    narrowMQ.addEventListener('change', update);
+    update();
+  });
+</script>
+
+<style>
+  .cg { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .cg-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .cg-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .cg-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .cg-controls { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-4); margin: var(--ddp-space-3) 0 var(--ddp-space-2); align-items: start; }
+  .cg-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .cg-slabel[data-off="1"] { opacity: 0.55; }
+  .cg-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .cg-slabel input { accent-color: var(--ddp-color-accent); }
+  .cg-mode { display: flex; flex-direction: column; gap: 0.3rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; padding: var(--ddp-space-2) var(--ddp-space-3); margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .cg-mode legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.3rem; }
+  .cg-mode label { display: inline-flex; align-items: center; gap: 0.3rem; cursor: pointer; }
+  .cg-mode input { accent-color: var(--ddp-color-accent); }
+  .cg-mode input:focus-visible, .cg-slabel input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .cg-why { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 6em; }
+  .cg-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .cg-foot { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  @media (max-width: 560px) { .cg-controls { grid-template-columns: 1fr; } }
+</style>

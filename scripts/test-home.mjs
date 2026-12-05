@@ -54,7 +54,11 @@ for (const row of students.match(/<li class="home-lv"[\s\S]*?(?=<li class="home-
 ok((students.match(/<li class="home-lv"/g) ?? []).length > 0, 'the students\u2019 door must have its level rows');
 ok(/<h1[^>]*id="home-h1"/.test(main) && /aria-label="STEMhop"|>STEMhop</.test(main.match(/<h1[\s\S]*?<\/h1>/)?.[0] ?? ''), 'the wordmark must be the page h1, named STEMhop');
 ok(/role="search"[^>]*action="\/search\/"/.test(main) && main.includes('Search every lesson'), 'the hero must carry the search box, labelled "Search every lesson"');
-ok(count(/href="\/courses\/"/g) === 1, `the page body must link the catalog (/courses/) exactly once (found ${count(/href="\/courses\/"/g)})`);
+// 2026-12-05: with two subjects open, each subject card links its own front page (/biology/, /psychology/)
+// in place of the one catalog link; with one subject the card links the catalog as before.
+const liveSubjects = ((await readFile('dist/index.html', 'utf8')).match(/class="home-bio-top"><h3>[^<]+/g) ?? []).filter((h) => !h.includes('Methods Library')).length;
+if (liveSubjects > 1) ok(main.includes('href="/biology/"') && main.includes('href="/psychology/"'), 'each open subject card must link its subject page');
+else ok(count(/href="\/courses\/"/g) === 1, `the page body must link the catalog (/courses/) exactly once (found ${count(/href="\/courses\/"/g)})`);
 // Chris, 2026-11-21: his name is not on the homepage; the credit is on /contributors/ with everyone else.
 ok(!main.includes('Deppmann') && main.includes('href="/contributors/"'), 'the homepage must not name its maker; it links /contributors/ instead');
 ok(main.includes('href="/methods/"'), 'the homepage must link the Methods Library');
@@ -86,7 +90,8 @@ ok(main.includes('href="/teach/match/"') && !main.includes('<textarea'), 'the te
 ok(!main.includes('href="/start/'), 'the homepage must not link /start/');
 
 // Coming subjects are named, never links.
-ok(!/href="\/(chemistry|physics|mathematics|psychology)/.test(main), 'a coming subject must not be a link');
+// Psychology opened 2026-12-05; it is a coming subject only while its courses are hidden.
+ok(!new RegExp(`href="/(chemistry|physics|mathematics${liveSubjects > 1 ? '' : '|psychology'})`).test(main), 'a coming subject must not be a link');
 // Calm: the homepage says what was done, never what is left or due.
 const scripts = (await Promise.all((existsSync('dist/_astro') ? await readdir('dist/_astro') : [])
   .filter((f) => /^index\.astro.*\.js$|client.*\.js$/.test(f)).map((f) => readFile(`dist/_astro/${f}`, 'utf8')))).join('\n');

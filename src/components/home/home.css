@@ -239,6 +239,38 @@
   .home-activity { break-inside: auto; }
 }
 
+/* The idea picks under the homepage ladder. */
+.home-idea-picks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ddp-space-2) var(--ddp-space-3); margin-top: var(--ddp-space-4); }
+.home-idea-picks a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.9em; border: 1px solid var(--ddp-color-line); border-radius: 999px; color: var(--ddp-color-accent); text-decoration: none; }
+.home-idea-picks a[aria-current] { border-color: var(--ddp-color-primary); background: var(--ddp-color-primary); color: var(--ddp-color-surface); }
+
+/* ---- Subjects (2026-12-05): one accent per subject on its courses, the switch, gap lines ---- */
+:root { --subj-biology: var(--ddp-color-accent); --subj-psychology: #b8492b; }
+@media (prefers-color-scheme: dark) { :root { --subj-psychology: #ff8f70; } }
+[data-subject-scope] { --subj: var(--subj-biology); }
+[data-subject-scope][data-subject="psychology"], [data-subject-list="psychology"] { --subj: var(--subj-psychology); }
+[data-subject-list] .home-bc { border-left: 3px solid var(--subj); }
+[data-subject-list] .home-bc:hover, [data-subject-list] .home-bc:focus-visible { border-color: var(--subj); }
+[data-subject-list] .home-lv-first b, [data-subject-list] .home-lv-start b { color: var(--subj); }
+.home-lv-gap { margin: 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); border: 1px dashed var(--ddp-color-line); border-radius: 22px; padding: 0.55rem 0.9rem; }
+.home-lv-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.6rem 1.5rem; }
+.subj-switch { position: relative; display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--ddp-color-line); border-radius: 999px; background: var(--ddp-color-surface); }
+.subj-btn { position: relative; z-index: 1; min-height: 44px; padding: 0 1.1rem; border: 0; border-radius: 999px; background: none; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); cursor: pointer; transition: color 0.25s ease; }
+.subj-btn[aria-pressed="true"] { color: #fff; }
+@media (prefers-color-scheme: dark) { .subj-btn[aria-pressed="true"] { color: #0f1522; } }
+.subj-btn:focus-visible { outline: 2px solid var(--subj); outline-offset: 2px; }
+.subj-pill { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 0; border-radius: 999px; background: var(--subj); transition: left 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.32s ease; }
+.subj-nojs { display: none; margin: 0; font-size: var(--ddp-text-sm); }
+html:not([data-home-js]):not([data-subj-js]) .subj-switch { display: none; }
+html:not([data-home-js]):not([data-subj-js]) .subj-nojs { display: block; }
+.home-lv { transition: opacity 0.17s ease, transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.home-lv.subj-out { opacity: 0; transform: translateX(var(--subj-dx, -24px)); }
+.home-lv.subj-instant { transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .subj-pill, .home-lv { transition: none; }
+  .home-lv.subj-out { transform: none; }
+}
+
 /* "Here for one thing?" on its own (2026-12-01): the ladder beside it moved up to the hero, so the four
    ways in sit in two columns instead of one long, wide one. */
 .home-goals-only { margin-top: 1.6rem; }
