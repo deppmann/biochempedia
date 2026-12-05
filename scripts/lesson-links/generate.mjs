@@ -8,6 +8,11 @@
  *   node scripts/lesson-links/generate.mjs --only <slug>[,<slug>…]   refresh named lessons (direct call)
  *   node scripts/lesson-links/generate.mjs --all                      every lesson that is missing or whose
  *                                                                      file changed (Message Batches, half price)
+ *   node scripts/lesson-links/generate.mjs --only <slugs> --emit <dir>     no API: write each lesson's exact prompt
+ *                                                                      (system.txt once, <slug>.user.txt each) for
+ *                                                                      any capable model to answer as <slug>.json
+ *   node scripts/lesson-links/generate.mjs --only <slugs> --answers <dir>  read those <slug>.json answers and clean
+ *                                                                      and write them exactly as API answers are
  *   options: --force (ignore the hash), --part elsewhere (replace only that list, keep the rest), --sync / --batch (choose the API), --skim (send a Skim-level
  *            digest instead of the whole text), --effort low|medium (default low), --mock (no API:
  *            a deterministic stand-in, for testing the pipeline), --dry (print what would run),
@@ -164,8 +169,24 @@ const tally = (u, batch, slug) => {
   appendFileSync(ledger, JSON.stringify({ at: stamp, slug, batch, usd: +d.toFixed(5), usage: u }) + '\n');
 };
 
+if (opt('--emit')) {
+  const dir = opt('--emit'); mkdirSync(dir, { recursive: true });
+  for (const s of targets) {
+    const p = params(site.lessons.get(s), site, catalog);
+    if (s === targets[0]) writeFileSync(join(dir, 'system.txt'), p.system[0].text + '\n\nAnswer with ONE JSON object matching this schema, and nothing else:\n' + JSON.stringify(SCHEMA) + '\n');
+    writeFileSync(join(dir, `${s}.user.txt`), p.messages[0].content + '\n');
+  }
+  console.log(`Wrote ${targets.length} prompt(s) and system.txt to ${dir}.`);
+  process.exit(0);
+}
 if (flag('--mock')) {
   for (const s of targets) answers.set(s, { json: mockAnswer(site.lessons.get(s), site) });
+} else if (opt('--answers')) {
+  for (const s of targets) {
+    const f = join(opt('--answers'), `${s}.json`);
+    try { answers.set(s, { json: JSON.parse(readFileSync(f, 'utf8').replace(/^```(?:json)?\s*|\s*```\s*$/g, '')) }); }
+    catch (e) { answers.set(s, { error: `no readable answer at ${f}: ${e.message.slice(0, 120)}` }); }
+  }
 } else if (opt('--resume') || (!flag('--sync') && (flag('--batch') || targets.length > 3))) {
   let id = opt('--resume');
   if (!id) {
@@ -227,7 +248,7 @@ writeFileSync(join(LOG, `report-${stamp}.txt`), report.join('\n') + '\n');
 const lessons = Object.fromEntries(Object.keys(data.lessons).sort().map((k) => [k, data.lessons[k]]));
 const out = {
   version: 1,
-  model: flag('--mock') ? 'mock' : MODEL,
+  model: flag('--mock') ? 'mock' : opt('--answers') ? 'offline answers (' + MODEL + ' prompt)' : MODEL,
   updated: today,
   about: 'Written once per lesson, offline, by scripts/lesson-links/generate.mjs and cleaned by its rules (scripts/lesson-links/lib.mjs); checked in CI by scripts/check-lesson-links.mjs. A record is tied to its lesson file by hash: refresh with --only <slug> after the lesson changes.',
   lessons,

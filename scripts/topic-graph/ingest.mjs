@@ -159,7 +159,7 @@ export function ingest({ base, site, staging, maxUses = LIMITS.usesPerProposal, 
     usable.push({ p, d, l });
   }
   // 1a. definitions of new concepts, first valid one wins (lessons in slug order)
-  for (const { p, d } of usable) {
+  for (const { p, d, l } of usable) {
     for (const e of d.concepts) {
       if (!isObj(e) || !isObj(e.new) || typeof e.id !== 'string') continue;
       const R = (reason) => reject('propose', p.file, `new concept ${e.id}`, reason);
