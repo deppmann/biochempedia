@@ -34,3 +34,32 @@ export const SUBJECTS: Subject[] = [
 ];
 
 export const COMING_SUBJECTS = SUBJECTS.filter((s) => !s.live);
+
+/* ---- Subject-aware browsing (2026-12-05, Chris: "subject buttons next to the pick your level part").
+   The seven levels in stages.ts are the fixed spine of the site. A subject fills some of them; a level it
+   has not built shows a gap line instead of disappearing, so the spine reads the same in every subject.
+   The homepage switch, /courses/ filter and the /<subject>/ front pages all read from here. */
+
+/** The front page of each subject. */
+export const subjectHref = (key: string) => `/${key}/`;
+
+/** A short line for a subject's front page and the homepage hero. */
+export const SUBJECT_LINES: Record<string, string> = {
+  biology: 'Cells, bodies, genes, ecosystems and the brain, from age 5 to current research.',
+  psychology: 'Minds, brains and behaviour, from age 5 to introductory college psychology.',
+};
+
+/** Shown on a level where a subject has no course yet. A level missing here gets a plain "Not built yet." */
+export const SUBJECT_GAPS: Record<string, Record<string, string>> = {
+  psychology: {
+    'college-core': 'Not built for psychology yet.',
+    'college-further': 'Not built for psychology yet. Neuroscience, under Biology, covers the brain side.',
+    graduate: 'Not built for psychology yet. Sensory Systems, under Biology, is the nearest.',
+  },
+};
+export const gapLine = (subject: string, stage: string) => SUBJECT_GAPS[subject]?.[stage] ?? 'Not built yet.';
+
+/** The keys of subjects with at least one course in `cards`, in SUBJECTS order. */
+export function subjectsIn<T extends { c: { subject?: string } }>(cards: T[]): Subject[] {
+  return SUBJECTS.filter((s) => cards.some((k) => (k.c.subject ?? 'biology') === s.key));
+}

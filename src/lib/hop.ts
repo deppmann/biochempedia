@@ -7,7 +7,8 @@
 
    The words are in hop-words.mjs; this file only gathers facts. */
 import { getCollection } from './content';
-import { COURSES, courseOf } from '../data/courses';
+import { COURSES, courseOf, subjectOf } from '../data/courses';
+import { SUBJECTS } from '../data/subjects';
 import { stageOf } from '../data/stages';
 import { SETS as MCAT_SETS } from './mcat';
 import { wholeMinutes } from './reading-time';
@@ -22,6 +23,9 @@ export interface Rung {
   href: string;
   course: string;
   courseTitle: string;
+  /** The course's subject, and its name, so a ladder that crosses subjects can say so. */
+  subject: string;
+  subjectName: string;
   rank: number;
   /** What this level adds, from the graph. */
   adds?: string;
@@ -90,6 +94,7 @@ async function toRung(r: Pick<LadderRung, 'slug' | 'title' | 'href' | 'course' |
   const film = r.films?.[0];
   return {
     slug: r.slug, title: r.title, href: r.href, course: r.course, courseTitle: r.courseTitle, rank: r.rank, adds: r.adds,
+    subject: subjectOf(courseOf(r.course)), subjectName: SUBJECTS.find((s) => s.key === subjectOf(courseOf(r.course)))?.name ?? 'Biology',
     minutes: f?.minutes, questions: f?.questions ?? 0, sol: f?.sol ?? [],
     ...(film ? { film: { href: film.href, seconds: Math.round(film.durationSec), title: film.title } } : {}),
   };

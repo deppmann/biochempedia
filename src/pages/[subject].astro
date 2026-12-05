@@ -1,0 +1,126 @@
+---
+/* A subject's front page: /biology/, /psychology/ (2026-12-05). The homepage's level rows for one
+   subject, with its counts, the ideas it teaches at more than one level, and the ideas it shares with
+   another subject. A page exists only for a subject with a visible course, so psychology's page is
+   built in production only once its courses are released (astro dev shows it with the drafts).
+   Everything is counted or read from the data; nothing is typed but the subject's one-line description. */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Ladder from '../components/hop/Ladder.astro';
+import LevelRows from '../components/home/LevelRows.astro';
+import { homeData, fmt } from '../components/home/data';
+import { courseOf, subjectOf } from '../data/courses';
+import { SUBJECTS, SUBJECT_LINES, subjectHref } from '../data/subjects';
+import { allIdeas } from '../lib/hop';
+import '../components/home/home.css';
+import '../styles/hop.css';
+
+export async function getStaticPaths() {
+  const d = await homeData();
+  return d.subjects.map((s) => ({ params: { subject: s.key } }));
+}
+
+const { subject } = Astro.params as { subject: string };
+const d = await homeData();
+const me = d.subjects.find((s) => s.key === subject)!;
+const others = d.subjects.filter((s) => s.key !== subject);
+const mine = d.cards.filter((k) => subjectOf(k.c) === subject);
+const sum = (key: 'films' | 'sims' | 'questions') => mine.reduce((n, k) => n + k[key], 0);
+const stats: [number, string][] = [
+  [me.lessons, me.lessons === 1 ? 'lesson' : 'lessons'],
+  [me.courses, me.courses === 1 ? 'course' : 'courses'],
+  [sum('films'), 'short films'],
+  [sum('sims'), 'simulations'],
+  [sum('questions'), 'practice questions'],
+].filter(([n], i) => i < 2 || Number(n) > 0) as [number, string][];
+const subjOfRung = (r: { course: string }) => subjectOf(courseOf(r.course));
+
+/* Ideas this subject teaches at two or more levels, most levels first; the first gets the full ladder. */
+const ideas = await allIdeas();
+const ranks = (i: (typeof ideas)[number], s: string) => new Set(i.rungs.filter((r) => subjOfRung(r) === s).map((r) => r.rank)).size;
+const climbs = ideas.filter((i) => ranks(i, subject) >= 2).sort((a, b) => ranks(b, subject) - ranks(a, subject) || a.name.localeCompare(b.name));
+const lead = climbs.find((i) => i.id === 'osmosis') ?? climbs[0];
+const moreClimbs = climbs.filter((i) => i !== lead).slice(0, 12);
+/* Ideas with lessons in this subject and another one: where the subjects meet. */
+const shared = ideas
+  .map((i) => ({ i, subs: [...new Set(i.rungs.map(subjOfRung))] }))
+  .filter((x) => (x.subs as string[]).includes(subject) && x.subs.length > 1)
+  .map((x) => ({
+    ...x,
+    here: x.i.rungs.filter((r) => subjOfRung(r) === subject),
+    there: x.i.rungs.filter((r) => subjOfRung(r) !== subject),
+  }));
+const nameOf = (key: string) => SUBJECTS.find((s) => s.key === key)?.name ?? key;
+---
+
+<BaseLayout title={`${me.name} — STEMhop`} description={`Free ${me.name.toLowerCase()} lessons, films and simulations: ${SUBJECT_LINES[subject] ?? ''} No account, no ads.`}>
+  <div class="wrap home subj-page" data-subject-scope data-subject={subject}>
+    <section class="subj-hero">
+      <p class="subj-crumb"><a href="/">Home</a> · {me.name}</p>
+      <h1>{me.name}</h1>
+      <p class="subj-line">{SUBJECT_LINES[subject]}</p>
+      <ul class="home-stats" role="list">
+        {stats.map(([n, label]) => <li><b>{fmt(n)}</b><span>{label}</span></li>)}
+      </ul>
+      {others.length > 0 && (
+        <p class="subj-also">Also on STEMhop: {others.map((s, i) => <>{i > 0 && ', '}<a href={subjectHref(s.key)}>{s.name}</a></>)}.</p>
+      )}
+    </section>
+
+    <section class="home-levels" aria-labelledby="subj-lv-h">
+      <h2 class="home-h3" id="subj-lv-h">Pick your level</h2>
+      <LevelRows rows={me.rows} subject={subject} />
+      <p class="home-small">Every level is open, and you need no account. <a href="/courses/">All courses, every subject →</a></p>
+    </section>
+
+    {lead && (
+      <section class="subj-ideas" aria-labelledby="subj-idea-h">
+        <h2 class="home-h3" id="subj-idea-h">One idea, every level: {lead.short.toLowerCase()}</h2>
+        <p class="home-small">Down a level is the same idea, told more simply. Up a level adds the detail.</p>
+        <Ladder idea={lead} hex={false} facts={false} />
+        {moreClimbs.length > 0 && (
+          <>
+            <h3 class="subj-h4">More {me.name.toLowerCase()} ideas taught at several levels</h3>
+            <ul class="subj-chips" role="list">
+              {moreClimbs.map((i) => <li><a href={`/ideas/${i.id}/`}>{i.name}</a></li>)}
+            </ul>
+          </>
+        )}
+      </section>
+    )}
+
+    {shared.length > 0 && (
+      <section class="subj-shared" aria-labelledby="subj-shared-h">
+        <h2 class="home-h3" id="subj-shared-h">Where {me.name.toLowerCase()} meets {others.length === 1 ? others[0].name.toLowerCase() : 'other subjects'}</h2>
+        <p class="home-small">The same idea, taught in more than one subject. Each side tells it its own way.</p>
+        <ul class="subj-pairs" role="list">
+          {shared.slice(0, 12).map(({ i, here, there }) => (
+            <li>
+              <a class="subj-pair-name" href={`/ideas/${i.id}/`}>{i.name}</a>
+              <span class="subj-pair-side" data-subject-list={subject}><small>{me.name}</small> {here.slice(0, 2).map((r, n) => <>{n > 0 && ' · '}<a href={r.href}>{r.title}</a></>)}</span>
+              <span class="subj-pair-side" data-subject-list={subjOfRung(there[0])}><small>{nameOf(subjOfRung(there[0]))}</small> {there.slice(0, 2).map((r, n) => <>{n > 0 && ' · '}<a href={r.href}>{r.title}</a></>)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+  </div>
+
+  <style>
+    .subj-hero { padding: var(--ddp-space-10, 2.5rem) 0 var(--ddp-space-4); display: grid; gap: var(--ddp-space-3); }
+    .subj-crumb { margin: 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
+    .subj-crumb a { color: inherit; }
+    .subj-hero h1 { margin: 0; font-family: var(--ddp-font-serif); font-weight: 600; font-size: var(--ddp-text-3xl); line-height: 1.08; color: var(--subj); }
+    .subj-line { margin: 0; max-width: 60ch; font-size: var(--ddp-text-lg); color: var(--ddp-color-ink-soft); }
+    .subj-also { margin: 0; font-size: var(--ddp-text-sm); }
+    .subj-ideas, .subj-shared { margin-top: var(--ddp-space-10, 2.5rem); }
+    .subj-h4 { margin: var(--ddp-space-6) 0 var(--ddp-space-2); font-size: var(--ddp-text-base); }
+    .subj-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.45rem; }
+    .subj-chips a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.9rem; border: 1px solid var(--ddp-color-line); border-left: 3px solid var(--subj); border-radius: 22px; background: var(--ddp-color-surface); font-size: var(--ddp-text-sm); font-weight: 600; text-decoration: none; }
+    .subj-pairs { list-style: none; margin: var(--ddp-space-3) 0 0; padding: 0; border-top: 1px solid var(--ddp-color-line); }
+    .subj-pairs li { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0.4rem 1.2rem; padding: 0.7rem 0; border-bottom: 1px solid var(--ddp-color-line); align-items: baseline; }
+    .subj-pair-name { font-weight: 700; }
+    .subj-pair-side { font-size: var(--ddp-text-sm); border-left: 3px solid var(--subj); padding-left: 0.6rem; }
+    .subj-pair-side small { display: block; color: var(--ddp-color-muted); }
+    @media (max-width: 700px) { .subj-pairs li { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</BaseLayout>

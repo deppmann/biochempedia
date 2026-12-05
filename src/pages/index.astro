@@ -27,7 +27,7 @@ import TeachersDoor from '../components/home/TeachersDoor.astro';
 import { fmt, homeData } from '../components/home/data';
 import { listedMethods } from '../data/methods';
 import { subjectOf } from '../data/courses';
-import { SUBJECTS } from '../data/subjects';
+import { SUBJECTS, subjectHref } from '../data/subjects';
 import { PLANNER_TILE } from '../data/site-flags';
 import { feedbackUrl } from '../lib/feedback';
 import '../components/home/home.css';
@@ -47,7 +47,7 @@ const SUBJECT_TILES = SUBJECTS.map((subject) => {
       [sum('films'), 'short films'],
       [sum('sims'), 'simulations'],
       [sum('questions'), 'practice questions'],
-    ] as const,
+    ].filter(([n], i) => i < 2 || Number(n) > 0) as [number, string][],
   };
 }).filter((subject) => subject.cards.length > 0);
 const psychologyIsLive = SUBJECT_TILES.some((subject) => subject.key === 'psychology');
@@ -132,7 +132,7 @@ const methodFilms = listedMethods().length;
             <ul class="home-stats" role="list">
               {subject.stats.map(([n, label]) => <li><b>{fmt(n)}</b><span>{label}</span></li>)}
             </ul>
-            <a class="home-go home-go-arc" href="/courses/">Start with {subject.name.toLowerCase()} <svg viewBox="0 0 26 12" aria-hidden="true"><path class="hop-arc" d="M1 11 Q13 -4 25 11" /></svg></a>
+            <a class="home-go home-go-arc" href={subjectHref(subject.key)}>Start with {subject.name.toLowerCase()} <svg viewBox="0 0 26 12" aria-hidden="true"><path class="hop-arc" d="M1 11 Q13 -4 25 11" /></svg></a>
           </div>
         ))}
         <div class="home-methods">
