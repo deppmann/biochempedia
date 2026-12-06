@@ -280,7 +280,10 @@ const videosLd = [
           the hook says what you will do, and the card with time, place and what to gather follows it
           at once, before the checks badge and the controls. The same card is in the lesson body (for the
           Markdown copy); that one is hidden on the page. */}
-      {isGuide && lesson.activity && <div class="act-top"><ActivityCard activity={lesson.activity} headingId="act-card-top-h" /></div>}
+      {isGuide && lesson.activity && <div class="act-top"><ActivityCard activity={lesson.activity} headingId="act-card-top-h" />
+        {/* Heartbeat 2026-12-06: the checks, levels, short versions, share box and film sit between this card
+            and the guide itself, so a plain anchor (no script) jumps straight to the guide's first section. */}
+        <p class="act-skip"><a href="#the-activity">Skip to the activity <span aria-hidden="true">↓</span></a></p></div>}
       {isGuide && (<>
       {!lesson.draft && <VerificationLadder slug={lesson.slug} title={lesson.title} noun={time.noun} />}
       {lesson.underReview.length > 0 && (
@@ -421,7 +424,7 @@ const videosLd = [
             that id is what a search result links to, and the script below opens the dialog or fold that
             holds it. The nav, rail, 3D viewers, sources and footer are not indexed. Worked
             answers (bare <details>) and the answer boxes are skipped by exclude_selectors in pagefind.yml. */}
-        <div class="prose-col" data-pagefind-body data-pagefind-meta="title[data-lesson-title]" data-pagefind-filter="course[data-lesson-course]"
+        <div class="prose-col" id={isGuide ? 'the-activity' : undefined} data-pagefind-body data-pagefind-meta="title[data-lesson-title]" data-pagefind-filter="course[data-lesson-course]"
           data-lesson-title={lesson.title} data-lesson-course={lesson.course}><span hidden data-pagefind-filter="type:lesson"></span><Content /></div>{sideHops && <LessonStories data={sideHops} headings={headings} idea={idea} ideaIsQuestion={ideaIsQuestion} />}
         <div data-lt-only="lesson"><HighlightLayer slug={entry.data.slug} title={lesson.title} /></div>
         {/* The Predict questions once more, answers folded: after the text, before the self-test and flashcards offers. */}
@@ -1044,6 +1047,9 @@ const videosLd = [
     .about-rewritten, .foot-rewritten { margin: var(--ddp-space-5) 0 0; font-size: var(--ddp-text-xs); line-height: 1.5; color: var(--ddp-color-muted); }
     .lesson-foot { max-width: 46rem; margin-top: var(--ddp-space-6); }
     .act-top { margin-bottom: var(--ddp-space-2); }
+    .act-skip { margin: calc(-1 * var(--ddp-space-2)) 0 var(--ddp-space-4); font-size: var(--ddp-text-sm); }
+    .act-skip a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+    #the-activity { scroll-margin-top: 4.5rem; }
     .act-top :global(.act-card) { margin-bottom: var(--ddp-space-4); }
     .guide-head ~ .lesson-layout :global(.prose-col[data-lesson-title] > .act-card) { display: none; }
     .act-top { max-width: 46rem; margin-top: var(--ddp-space-4); }

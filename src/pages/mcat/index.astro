@@ -5,7 +5,8 @@ import { hexFor } from '../../data/hex';
 const hex = hexFor('mcat');
 import { SETS, SECTION, CATEGORY, discreteItems, BEYOND_COURSES, BEYOND_LABEL, DIAGNOSTIC_LENGTH } from '../../lib/mcat';
 import { examPace } from '../../lib/mcat-times';
-import { courseOf } from '../../data/courses';
+import { courseOf, courseHref, unitsFor } from '../../data/courses';
+import { getCollection } from '../../lib/content';
 import { MCAT_SCOPE_NOTE } from '../../data/paths';
 
 // Every number on this page is counted here. Questions from the graduate courses do not count as
@@ -26,6 +27,11 @@ for (const set of SETS) lengthCount.set(set.questions.length, (lengthCount.get(s
 const usualQs = [...lengthCount.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 0;
 const allUsual = lengthCount.size <= 1;
 const paceLine = (qs: number) => `${qs} ${qs === 1 ? 'question' : 'questions'}, about ${examPace(qs)} ${examPace(qs) === 1 ? 'minute' : 'minutes'} at exam pace`;
+// Psychology on the exam (heartbeat 2026-12-06): the course marked MCAT in psychology and its first lesson
+// in unit order, read at build time so the line works with scripts off. No line if the course is not live.
+const PSY = 'introductory-psychology';
+const psyLessons = await getCollection('lessons', ({ data }) => data.course === PSY && (import.meta.env.DEV || !data.draft));
+const psyFirst = psyLessons.length ? unitsFor(courseOf(PSY), psyLessons).flatMap((u) => u.entries)[0]?.l : undefined;
 const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.section === s) })).filter((x) => x.sets.length);
 ---
 
@@ -76,6 +82,9 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
             </ul>
           </section>
         ))}
+        {psyFirst && (
+          <p class="psy-line"><strong>Psychology on the exam.</strong> <a href={courseHref(PSY)}>{courseOf(PSY).title}</a> covers the exam's psychology content, Foundational Concepts 6 to 8. Start with <a href={`/lessons/${psyFirst.data.slug}/`}>{psyFirst.data.title}</a>.</p>
+        )}
       </section>
       <section id="topics">
         <h2>Browse topics</h2>
@@ -145,6 +154,7 @@ const sections = ['bb', 'cp'].map((s) => ({ s, sets: SETS.filter((x) => x.sectio
     ul { list-style: none; padding: 0; margin: 0; }
     .group, .topic-list { margin-top: 1.5rem; }
     .group h3 { font-size: 1.2rem; border-bottom: 2px solid var(--ddp-color-line); padding-bottom: .65rem; }
+    .psy-line { margin: 1rem 0 0; font-size: .95rem; }
     .passage { display: grid; gap: .3rem; padding: .85rem .25rem; }
     .passage small { font-family: var(--ddp-font-sans); font-size: .84rem; }
     .passage strong, .topic-list strong { font-weight: 550; }
