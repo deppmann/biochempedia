@@ -240,7 +240,7 @@ const videosLd = [
   ogImage={ex?.poster ?? lesson.films[0]?.poster}
   alternates={[{ type: 'text/markdown', href: `/lessons/${lesson.slug}.md`, title: 'This lesson as plain Markdown' }]}>
   <article id="top" data-course-title={course.title} data-cards-lesson={deck ? lesson.slug : undefined}>
-    <header class="lesson-hero wrap">
+    <header class:list={["lesson-hero wrap", isGuide && lesson.activity && "guide-head"]}>
       <ClassBar slug={lesson.slug} />
       <DesignAnswer />
       <SubSupEnhancer />
@@ -257,6 +257,7 @@ const videosLd = [
       {rewritten && (
         <p class="rewritten-note" data-lt-rewritten hidden>Rewritten on <time datetime={rewritten.date}>{rewritten.label}</time>: {rewritten.note}. Your notes and highlights stay, but the text around them may have moved.</p>
       )}
+      {!isGuide && (<>
       {!lesson.draft && <VerificationLadder slug={lesson.slug} title={lesson.title} noun={time.noun} />}
       {lesson.underReview.length > 0 && (
         <div class="under-review" role="note">
@@ -270,10 +271,31 @@ const videosLd = [
           </details>
         </div>
       )}
+      </>)}
       {/* Only the hook shows here (2026-11-08, "get to the material quicker"). */}
       <p class="summary">
         {question ? <><strong>{question}</strong>{finding && <span class="hook-finding">{finding}</span>}</> : hook}
       </p>
+      {/* Ages 5 to 10 guides (Chris 2026-12-05: "Parents are busy and they shouldn't have to hunt"):
+          the hook says what you will do, and the card with time, place and what to gather follows it
+          at once, before the checks badge and the controls. The same card is in the lesson body (for the
+          Markdown copy); that one is hidden on the page. */}
+      {isGuide && lesson.activity && <div class="act-top"><ActivityCard activity={lesson.activity} headingId="act-card-top-h" /></div>}
+      {isGuide && (<>
+      {!lesson.draft && <VerificationLadder slug={lesson.slug} title={lesson.title} noun={time.noun} />}
+      {lesson.underReview.length > 0 && (
+        <div class="under-review" role="note">
+          {/* Folded (2026-11-23): the tag and one line stay in view at every stop; what is being
+              checked, the report link and the full list open in a plain <details>, no script. */}
+          <p><span class="under-review-tag">Under review</span> {lesson.underReview.length === 1 ? 'One part' : `${say(lesson.underReview.length).replace(/^./, (c) => c.toUpperCase())} parts`} of this {time.noun} {lesson.underReview.length === 1 ? 'is' : 'are'} still being checked.</p>
+          <details class="under-review-more">
+            <summary>What is being checked</summary>
+            <ul>{lesson.underReview.map((r) => <li>{r}</li>)}</ul>
+            <p>The text stays up while the check is done. If you spot a problem, <a href={feedbackUrl(lesson.title)} target="_blank" rel="noopener">report it</a>. <a href="/under-review/">All lessons under review</a>.</p>
+          </details>
+        </div>
+      )}
+      </>)}
 
       {/* One question, one row (2026-11-20). Listen and "Play all films" are unchanged components;
           each sits on the line of the stop it plays. */}
@@ -326,11 +348,6 @@ const videosLd = [
       </details>
     </header>
 
-    {/* Ages 5 to 10 guides: what to gather, how long and where come before the film, at every stop.
-        The same card is in the lesson body (for the Markdown copy); that one is hidden on the page. */}
-    {isGuide && lesson.activity && (
-      <div class="wrap act-top"><div class="prose-col"><ActivityCard activity={lesson.activity} headingId="act-card-top-h" /></div></div>
-    )}
 
     {/* The Skim stop leads with the lesson's main idea (the first sentence of its summary). */}
     <div class="wrap" data-lt-only="skim"><p class="lt-idea"><span class="lt-idea-k">{ideaLabel}</span> {idea}</p></div>
@@ -1028,7 +1045,8 @@ const videosLd = [
     .lesson-foot { max-width: 46rem; margin-top: var(--ddp-space-6); }
     .act-top { margin-bottom: var(--ddp-space-2); }
     .act-top :global(.act-card) { margin-bottom: var(--ddp-space-4); }
-    .act-top ~ .lesson-layout :global(.prose-col[data-lesson-title] > .act-card) { display: none; }
+    .guide-head ~ .lesson-layout :global(.prose-col[data-lesson-title] > .act-card) { display: none; }
+    .act-top { max-width: 46rem; margin-top: var(--ddp-space-4); }
     .explainer-cap { font-family: var(--ddp-font-serif); font-size: var(--ddp-text-base); color: var(--ddp-color-primary); }
     .film-takes-fold > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-primary); }
     .film-takes-fold > summary { list-style: none; gap: 0.45em; }
