@@ -20,7 +20,7 @@ Each lesson can have a deck at `src/data/flashcards/<slug>.json`. If a deck exis
 2. **Draft (Sonnet)** from `digest.md` and `extract.json`, following `AUTHOR_BRIEF.md`. Validate with `validate.mjs`.
 3. **Arbiter (Opus)** following `ARBITER_BRIEF.md`. It checks every card, re-derives the numbers, and tightens the levels and goal tags.
 4. `node scripts/flashcards/finalize.mjs <slug> <deck.json> '<generation record>'` installs the deck. It adds sections and stable ids and records the section hashes.
-5. `node scripts/check-flashcards.mjs` runs in CI. It fails on schema errors and warns on drift.
+5. `node scripts/check-flashcards.mjs` runs in CI. It fails on schema errors, and on a lost quote (a card whose quote is no longer in the lesson, which the page hides) in any lesson or deck the change touched. Lost quotes in untouched lessons and changed sections only warn. So a PR that edits lesson text carries its card fixes in the same PR.
 
 The author, arbiter and judge briefs, and the pilot A/B results, are kept with the private build notes.
 

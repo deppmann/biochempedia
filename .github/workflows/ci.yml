@@ -22,6 +22,8 @@ jobs:
           # The brand/ submodule (pinned, detached) carries the design tokens;
           # without it the build fails to resolve the shared CSS.
           submodules: true
+          # Two commits, so check-flashcards can see what this change touched (HEAD^1 is the base).
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -40,6 +42,8 @@ jobs:
       # Scoped CSS must never target elements a component builds at runtime.
       - run: node scripts/check-scoped-styles.mjs
       - run: node scripts/check-flashcards.mjs
+      # Every crisis-support box must be the canonical text, word for word.
+      - run: node scripts/check-crisis-box.mjs
       - run: node scripts/check-listen.mjs
       # Side Hops: schema, placement in the lesson, sources, and audio on disk or in R2.
       - run: node scripts/check-side-hops.mjs
