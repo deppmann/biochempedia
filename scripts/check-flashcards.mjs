@@ -12,34 +12,23 @@
  * written always only warns: run `node scripts/flashcards/stale.mjs <slug>`.
  * The fix is to redraft the listed cards (scripts/flashcards/README.md).
  *
- * "Touched" = lessons or decks changed against FLASHCARD_BASE if set, else the
- * first parent (HEAD^1) in CI (checkout fetch-depth 2: the PR merge ref's base
- * tip, or the previous main on a push), else the merge-base with origin/main.
- * If no base resolves it says so and falls back to warning only.
+ * "Touched" comes from scripts/touched-lessons.mjs (base: TOUCHED_BASE, HEAD^1
+ * in CI, else the merge-base with origin/main). If no base resolves it says so
+ * and falls back to warning only.
  *
  * Run: node scripts/check-flashcards.mjs   (also run by CI on every push)
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
+import { touchedLessons } from './touched-lessons.mjs';
 import { splitMdx, checkDeck } from './flashcards/lib.mjs';
 
 const DIR = join(process.cwd(), 'src', 'data', 'flashcards');
 const failures = [];
 const warnings = [];
-const git = (cmd) => { try { return execSync(`git ${cmd}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return ''; } };
-const base = process.env.FLASHCARD_BASE
-  || (process.env.GITHUB_ACTIONS ? git('rev-parse --verify -q HEAD^1') : git('merge-base origin/main HEAD'));
-const touched = new Set();
-if (base) {
-  for (const path of git(`diff --name-only ${base} -- src/content/lessons src/data/flashcards`).split('\n')) {
-    const m = path.match(/^src\/content\/lessons\/([^/]+)\//) ?? path.match(/^src\/data\/flashcards\/([^/]+)\.json$/);
-    if (m) touched.add(m[1]);
-  }
-} else {
-  console.log('check-flashcards: NOTE no git base found (set FLASHCARD_BASE); lost quotes only warn this run.');
-}
+const { base, slugs: touched } = touchedLessons();
+if (!base) console.log('check-flashcards: NOTE no git base found (set TOUCHED_BASE); lost quotes only warn this run.');
 const files = existsSync(DIR) ? (await readdir(DIR)).filter((f) => f.endsWith('.json')).sort() : [];
 for (const f of files) {
   const deck = JSON.parse(await readFile(join(DIR, f), 'utf8'));
