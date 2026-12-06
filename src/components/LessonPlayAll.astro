@@ -32,6 +32,7 @@ const { minutes } = Astro.props;
 </div>
 
 <script>
+  import { unlockMedia, isPriming } from '../lib/media-unlock';
   const box = document.querySelector<HTMLElement>('[data-play-all]');
   const films = Array.from(document.querySelectorAll<HTMLVideoElement>('video[data-listen-film]'));
   if (box && films.length >= 2) {
@@ -72,13 +73,14 @@ const { minutes } = Astro.props;
       });
     };
 
-    go.addEventListener('click', () => start(0));
+    // Inside the press: let Safari start the later films by themselves (media-unlock.ts).
+    go.addEventListener('click', () => { unlockMedia(films.slice(1)); start(0); });
     cont.addEventListener('click', () => start(cur));
     stop.addEventListener('click', () => end('The films will stop after this one.'));
 
     // Starting any other film by hand cancels the chain. (Media events do not bubble; capture them.)
     document.addEventListener('play', (e) => {
-      if (cur >= 0 && e.target !== films[cur] && films.includes(e.target as HTMLVideoElement)) end();
+      if (cur >= 0 && !isPriming(e.target) && e.target !== films[cur] && films.includes(e.target as HTMLVideoElement)) end();
     }, true);
 
     document.addEventListener('ended', (e) => {
