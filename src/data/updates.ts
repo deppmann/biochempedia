@@ -42,6 +42,18 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-05', kind: 'site', title: 'Psychology beside biology', prs: [566],
+    text: 'The homepage and the course list now switch between biology and psychology, and a new Psychology page lays out the four psychology courses from ages 5 to 10 up to college. Each psychology lesson links to simpler and deeper lessons on the same idea at the other levels.' },
+  { date: '2026-12-05', kind: 'course', title: 'Minds Together, ages 5 to 10', prs: [566, 567], course: 'minds-together',
+    text: 'Hands-on psychology activities a parent or teacher can run with children aged 5 to 10, on perception, attention, memory, habits and fair tests, using household materials. The guides are short and warm, with “Before you start” right after the opening, and each can be read aloud with Listen.' },
+  { date: '2026-12-05', kind: 'course', title: 'Brain and Behavior', prs: [566], course: 'brain-and-behavior',
+    text: 'A middle school psychology course about signals, memory, learning, stress and social behavior, with Listen on every lesson.' },
+  { date: '2026-12-05', kind: 'course', title: 'Psychology', prs: [566], course: 'psychology',
+    text: 'High school psychology aligned to the APA national standards, from research methods and the brain through cognition, development and learning to social behavior and mental health care, with Listen on every lesson.' },
+  { date: '2026-12-05', kind: 'course', title: 'Introductory Psychology', prs: [566], course: 'introductory-psychology',
+    text: 'A first college psychology course, from research methods and biological bases to disorders and treatment, covering the psychology part of the MCAT, with Listen on every lesson.' },
+  { date: '2026-12-05', kind: 'media', title: 'Method films name their lessons', prs: [565],
+    text: 'Method film transcripts now end by linking the lessons the film’s examples come from. The homepage Side Hop strip opens with the card’s own first sentence, and the MCAT page states the exam pace once, above the passages.' },
   { date: '2026-12-04', kind: 'site', title: 'Flip through Side Hops on the homepage', prs: [559, 563],
     text: 'The homepage Side Hop is now a short strip you can flip through with arrows, dots, a swipe or Surprise me, and Read the whole hop opens the full card in place. With JavaScript off, the full card shows as before.' },
   { date: '2026-12-04', kind: 'media', title: 'Film transcripts let you think first', prs: [560],
