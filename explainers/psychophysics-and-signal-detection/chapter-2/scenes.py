@@ -449,7 +449,7 @@ class S04Predict(SpokenScene):
         self.play(Create(guide), run_time=1.01)
         self.at("Could it get")
         self.play(FadeIn(question, shift=UP * 0.12), run_time=0.68)
-        self.at("under one cut off", lead=0.25)
+        self.at("under one cutoff", lead=0.25)
         self.play(FadeIn(sockets[0], shift=UP * 0.18), run_time=0.64)
         self.at("under another", lead=-0.05)
         self.play(FadeIn(sockets[1], shift=UP * 0.18), run_time=0.51)
@@ -529,19 +529,54 @@ class S07ZScore(SpokenScene):
             filled_curve(previous, lambda x: bell(x, NOISE_PEAK), -0.28, previous.xr[1], BLUE, 0.54),
             filled_curve(previous, lambda x: bell(x, SIGNAL_PEAK), -0.28, previous.xr[1], GOLD, 0.54),
         )
+        spread_blue = DoubleArrow(
+            previous.pt(NOISE_PEAK, 0.242), previous.pt(NOISE_PEAK + SPREAD, 0.242),
+            buff=0, color=BLUE, stroke_width=3.5, max_tip_length_to_length_ratio=0.18,
+        )
+        spread_gold = DoubleArrow(
+            previous.pt(SIGNAL_PEAK, 0.242), previous.pt(SIGNAL_PEAK + SPREAD, 0.242),
+            buff=0, color=GOLD, stroke_width=3.5, max_tip_length_to_length_ratio=0.18,
+        )
+        same_spread_label = T("Same spread", 30).move_to(at_point(TRAY_X, 1.38))
+        spread_ticks = VGroup(*[
+            Line(previous.pt(k, 0), previous.pt(k, 0) + DOWN * 0.16, color=WHITE, stroke_width=3.2)
+            for k in range(-4, 5)
+        ])
+        scale_label = T("Shared spread scale", 30).move_to(at_point(PANEL_X, -2.91))
         self.add(bench(), previous, curves, tails, labels, legend, bracket, sensitivity, gate)
-        self.at("With equally wide")
-        self.play(FadeOut(VGroup(bracket, sensitivity, gate, legend, labels[0], tails)), run_time=0.57)
-        self.play(Transform(curves[0][1], standard[0]), FadeOut(VGroup(curves[0][0], curves[1])),
-                  FadeIn(standard[1]), run_time=1.20)
+
+        self.at("Assume both curves")
+        self.play(FadeOut(VGroup(bracket, sensitivity, gate, tails)), run_time=0.45)
+        self.play(GrowFromCenter(spread_blue), GrowFromCenter(spread_gold), FadeIn(same_spread_label), run_time=0.90)
+
+        self.at("put both rates")
+        self.play(Create(spread_ticks), swap(labels[0], scale_label), run_time=0.80)
+
+        self.at("a z score")
+        self.play(
+            FadeOut(VGroup(legend, spread_blue, spread_gold, same_spread_label, spread_ticks, scale_label,
+                           curves[0][0], curves[1])),
+            run_time=0.45,
+        )
+        self.play(
+            Transform(curves[0][1], standard[0]),
+            FadeIn(standard[1]),
+            run_time=0.95,
+        )
         self.remove(previous, labels[1], curves[0][1], standard[1])
         self.add(plot, share, *standard, locator)
-        self.at("convert each rate")
-        self.play(FadeIn(lane, shift=RIGHT * 0.23), run_time=0.85)
-        self.play(FadeIn(tag), run_time=0.53)
-        self.at("Find the point")
-        self.play(z.animate.set_value(NORMAL_BELL.inv_cdf(4 / 6)), run_time=2.18)
-        self.play(FadeIn(share_tag), run_time=0.48)
+        self.play(FadeIn(tag), run_time=0.35)
+
+        self.at("A z score", nth=1)
+        self.play(FadeIn(lane, shift=RIGHT * 0.23), run_time=0.55)
+
+        self.at("standard bell")
+        self.play(z.animate.set_value(NORMAL_BELL.inv_cdf(4 / 6)), run_time=1.05)
+
+        self.at("that share to its left")
+        share_dots = lane[:4].copy()
+        self.add(share_dots)
+        self.play(ReplacementTransform(share_dots, share), FadeIn(share_tag), run_time=0.90)
         self.finish()
 
 
@@ -592,41 +627,47 @@ class S09BalancedMath(SpokenScene):
         hits = score_slot("z(H)   +1", GOLD, -0.42)
         false_alarms = score_slot("z(FA)   −1", BLUE, 2.77)
         d_formula = math_rows("d′ = z(H) − z(FA)", 1.21)
-        d_terms = equation_terms([("1", GOLD), ("−", WHITE), ("(−1)", BLUE), ("= 2", WHITE)], y=-0.10)
+        d_terms = equation_terms([("1", GOLD), ("−", WHITE), ("(−1)", BLUE), ("=", WHITE), ("2", WHITE)], y=-0.10)
         c_formula = math_rows("c = −0.5 × [z(H) + z(FA)]", 1.21, size=37)
         c_terms = equation_terms([("−0.5 × [", WHITE), ("1", GOLD), ("+", WHITE), ("(−1)", BLUE),
                                   ("]", WHITE)], y=-0.10, size=41)
-        sum_zero = math_rows("1 + (−1) = 0", -1.34, size=42)
+        c_zero = math_rows("c = 0", -1.15, size=42)
         working = surface(PANEL_X, -0.52, 7.88, 2.49, SLATE, BEZEL)
         evidence, labels, legend, curves = evidence_world()
         gate = cutoff(evidence, 0)
-        result = math_rows("c = 0", 2.36, x=TRAY_X, size=38)
+        d_result = math_rows("d′ = 2", -1.95, x=TRAY_X, size=36)
+        c_result = math_rows("c = 0", -2.55, x=TRAY_X, size=36)
         self.add(bench(), baggage_scan(), rule_label("Balanced\nerror costs"), plot, share, *standard, locator,
                  hits, false_alarms)
-        # The worked rule still sits above the scan. The graph's lower-left slot holds the result.
-        result.move_to(at_point(TRAY_X, -2.18))
 
-        self.at("Subtract the false alarm")
+        self.at("Those two z")
         self.remove(share, locator)
-        self.play(FadeOut(VGroup(plot, standard)), run_time=0.53)
-        self.play(FadeIn(d_formula, shift=UP * 0.23), run_time=1.05)
-        self.at("One minus negative")
-        self.play(FadeIn(working), FadeIn(d_terms[0]), FadeIn(d_terms[1]), run_time=0.43)
-        self.play(FadeIn(d_terms[2]), run_time=0.62)
-        self.at("sensitivity of two")
-        self.play(FadeIn(d_terms[3]), run_time=0.57)
-        self.at("For criterion")
-        self.play(FadeOut(d_terms), working.animate.set_fill(PANEL_FILL, 1), run_time=0.46)
-        self.play(swap(d_formula, c_formula), run_time=0.66)
-        self.at("add the scores")
-        self.play(FadeIn(VGroup(*c_terms[1:4])), run_time=0.66)
-        self.at("multiply by negative")
-        self.play(FadeIn(c_terms[0]), FadeIn(c_terms[4]), run_time=0.82)
-        self.at("The sum is zero")
-        self.play(FadeIn(sum_zero), run_time=0.52)
-        self.at("so criterion is zero")
-        self.play(FadeOut(VGroup(working, c_formula, c_terms, sum_zero, hits, false_alarms)), FadeIn(result), run_time=0.49)
-        self.play(FadeIn(VGroup(evidence, curves, labels, legend)), Create(gate), run_time=0.94)
+        self.play(FadeOut(VGroup(plot, standard)), run_time=0.40)
+        self.play(ReplacementTransform(VGroup(hits, false_alarms), d_formula), run_time=0.65)
+        self.play(FadeIn(working), run_time=0.25)
+
+        self.at("sensitivity")
+        self.play(FadeIn(d_terms[0]), FadeIn(d_terms[1]), run_time=0.50)
+        self.play(FadeIn(d_terms[2]), run_time=0.60)
+
+        self.at("of 2", lead=0.05)
+        self.play(FadeIn(VGroup(d_terms[3], d_terms[4])), FadeIn(d_result), run_time=0.42)
+
+        self.at("a criterion", lead=0.10)
+        self.play(FadeOut(d_terms), working.animate.set_fill(PANEL_FILL, 1), run_time=0.35)
+        self.play(swap(d_formula, c_formula), run_time=0.45)
+        self.play(FadeIn(VGroup(*c_terms[1:4])), run_time=0.35)
+        self.play(FadeIn(c_terms[0]), FadeIn(c_terms[4]), run_time=0.35)
+
+        self.at("0", lead=0.05)
+        self.play(FadeIn(c_zero), FadeIn(c_result), run_time=0.40)
+
+        self.at("unbiased cutoff", lead=-0.12)
+        self.play(FadeOut(VGroup(working, c_formula, c_terms, c_zero)), run_time=0.40)
+        self.play(FadeIn(VGroup(evidence, curves, labels, legend)), run_time=0.40)
+
+        self.at("halfway between")
+        self.play(Create(gate), run_time=0.90)
         self.finish()
 
 
@@ -636,49 +677,64 @@ class S10StrictMath(SpokenScene):
         gate = cutoff(plot, 0)
         old_rule = rule_label("Balanced\nerror costs")
         strict_rule = rule_label("Strict false-alarm\npenalty")
-        old_result = math_rows("c = 0", -2.18, x=TRAY_X, size=38)
+        d_old = math_rows("d′ = 2", -1.95, x=TRAY_X, size=36)
+        c_old = math_rows("c = 0", -2.55, x=TRAY_X, size=36)
         hits = score_slot("Hits 50%", GOLD, -0.42)
         false_alarms = score_slot("False alarms 2.3%", BLUE, 2.77)
         hz = score_slot("z(H)    0", GOLD, -0.42)
         faz = score_slot("z(FA)   −2", BLUE, 2.77)
-        sensitivity = equation_terms([("0", GOLD), ("−", WHITE), ("(−2)", BLUE), ("= 2", WHITE)], y=0.75)
+        d_formula = math_rows("d′ = z(H) − z(FA)", 0.90, size=42)
+        sensitivity = equation_terms([("0", GOLD), ("−", WHITE), ("(−2)", BLUE), ("=", WHITE), ("2", WHITE)], y=-0.35)
+        c_formula = math_rows("c = −0.5 × [z(H) + z(FA)]", 0.90, size=37)
         criterion = equation_terms([("−0.5 × [", WHITE), ("0", GOLD), ("+", WHITE), ("(−2)", BLUE),
-                                     ("]", WHITE)], y=-0.43, size=42)
+                                     ("]", WHITE), ("=", WHITE), ("+1", WHITE)], y=-0.35, size=38)
         new_result = math_rows("c = +1", -2.18, x=TRAY_X, size=38)
-        label = heading("Sensitivity", 34, y=1.82)
-        criterion_label = heading("Criterion", 34, y=1.82)
-        working = surface(PANEL_X, 0.0, 7.8, 2.96, PANEL_FILL, BEZEL)
-        self.add(bench(), baggage_scan(), old_rule, old_result, plot, curves, labels, legend, gate)
+        label = heading("Sensitivity", 34, y=2.15)
+        criterion_label = heading("Criterion", 34, y=2.15)
+        working = surface(PANEL_X, -0.10, 7.8, 3.10, PANEL_FILL, BEZEL)
+        self.add(bench(), baggage_scan(), old_rule, d_old, c_old, plot, curves, labels, legend, gate)
 
         self.at("Penalize false alarms")
-        self.play(FadeOut(VGroup(old_result, gate)), swap(old_rule, strict_rule), run_time=0.93)
+        self.play(FadeOut(VGroup(d_old, c_old, gate)), swap(old_rule, strict_rule), run_time=0.90)
         self.at("on the same scans")
-        self.play(FadeOut(labels), run_time=0.47)
-        self.at("50 hits", lead=-0.12)
-        self.play(FadeIn(hits), run_time=0.36)
-        self.at("give 0")
-        self.play(swap(hits, hz), run_time=0.59)
-        self.at("2 .3 false alarms", lead=-0.15)
-        self.play(FadeIn(false_alarms), run_time=0.24)
-        self.at(".3 false alarms", lead=-0.05)
-        self.play(swap(false_alarms, faz), run_time=0.45)
-        self.at("0 minus negative 2")
+        self.play(FadeOut(labels), run_time=0.45)
+
+        self.at("50", lead=0.05)
+        self.play(FadeIn(hits), run_time=0.35)
+        self.at("0", lead=0.05)
+        self.play(swap(hits, hz), run_time=0.55)
+
+        self.at("2", lead=0.05)
+        self.play(FadeIn(false_alarms), run_time=0.35)
+        self.at("minus 2", lead=0.05)
+        self.play(swap(false_alarms, faz), run_time=0.50)
+
+        self.at("Sensitivity stays")
         self.play(FadeOut(VGroup(plot, curves, legend)), run_time=0.40)
-        self.play(FadeIn(working), FadeIn(sensitivity[0]), FadeIn(sensitivity[1]), run_time=0.50)
-        self.play(FadeIn(sensitivity[2]), run_time=0.72)
-        self.at("sensitivity of 2")
-        self.play(FadeIn(label), FadeIn(sensitivity[3]), run_time=0.72)
-        self.at("0 plus negative 2")
-        self.play(swap(label, criterion_label), FadeOut(sensitivity),
-                  working.animate.set_fill(SLATE, 1), run_time=0.57)
-        self.play(FadeIn(VGroup(*criterion[1:4])), run_time=0.60)
-        self.at("times negative 1 half")
-        self.play(FadeIn(criterion[0]), FadeIn(criterion[4]), run_time=0.80)
-        self.at("gives a stricter")
-        self.play(FadeOut(VGroup(working, criterion_label, criterion, hz, faz)), run_time=0.52)
-        self.play(FadeIn(VGroup(plot, curves, labels, legend, gate)), run_time=0.60)
-        self.at("plus 1")
-        self.play(Transform(gate, cutoff(plot, 1)), FadeIn(new_result), run_time=1.13)
+        self.play(FadeIn(working), FadeIn(label), FadeIn(d_formula), run_time=0.45)
+        self.play(FadeIn(sensitivity[0]), FadeIn(sensitivity[1]), run_time=0.45)
+        self.play(FadeIn(sensitivity[2]), run_time=0.55)
+
+        self.at("still 2", lead=0.0)
+        self.play(FadeIn(VGroup(sensitivity[3], sensitivity[4])), run_time=0.35)
+
+        self.at("moves", lead=0.0)
+        self.play(
+            swap(label, criterion_label),
+            swap(d_formula, c_formula),
+            FadeOut(sensitivity),
+            working.animate.set_fill(SLATE, 1),
+            run_time=0.55,
+        )
+        self.play(FadeIn(VGroup(*criterion[:5])), run_time=0.60)
+
+        self.at("plus 1", lead=0.0)
+        self.play(FadeIn(VGroup(criterion[5], criterion[6])), FadeIn(new_result), run_time=0.40)
+
+        self.at("means", lead=0.15)
+        self.play(FadeOut(VGroup(working, criterion_label, c_formula, criterion, hz, faz)), run_time=0.30)
+        self.play(FadeIn(VGroup(plot, curves, labels, legend, gate)), run_time=0.35)
+        self.play(Transform(gate, cutoff(plot, 1)), run_time=0.85)
         self.finish()
 
 
@@ -768,54 +824,66 @@ class S12Mammograms(SpokenScene):
         self.finish()
 
 
+def _setting_card(title, subtitle):
+    label = Paragraph(title, subtitle, font=FONT, font_size=30, color=TEXT, alignment="center", line_spacing=0.8)
+    box = RoundedRectangle(
+        corner_radius=0.14, width=4.15, height=1.55,
+        stroke_color=TEXT, stroke_width=2.5, fill_color=TEXT, fill_opacity=0.14,
+    )
+    label.move_to(box)
+    card = VGroup(box, label)
+    card.box = box
+    return card
+
+
 class S13Interpret(SpokenScene):
     def construct(self):
-        scans = scan_stack(PANEL_X, -0.22).move_to(at_point(PANEL_X, -0.17))
-        misses = heading("More misses in clinic", 42)
-        inconclusive = heading("False-alarm difference inconclusive", 36)
-        control = heading("Controlled visual search", 35, y=2.84)
-        plot, labels, legend, curves = evidence_world()
-        gate = cutoff(plot, -0.20)
-        qualifier = rule_label("Little average\nsensitivity change")
-        settings = setting_board()
-        clinic_scan = scan_stack(settings.left_frame.get_x(), -0.12, scale=0.77)
-        lab_scan = scan_stack(settings.right_frame.get_x(), -0.12, scale=0.77)
-        clinic_position = clinic_scan.get_center()
-        # Qualitative miss markers sit below the scans, outside the images.
-        miss_markers = VGroup(*[
-            Circle(radius=radius, color=GOLD, stroke_width=4, fill_color=GOLD, fill_opacity=0.32)
-            .move_to(at_point(stack.get_x(), -1.84))
-            for stack, radius in ((clinic_scan, 0.35), (lab_scan, 0.17))
-        ])
-        uncertainty = T("?", 46).move_to(at_point(PANEL_X, -2.92))
-        self.add(bench(), scans, misses)
+        scans = scan_stack(TRAY_X, -0.22).move_to(at_point(PANEL_X, -0.17))
+        lab = heading("Laboratory session", 43, y=2.77)
+        six = T("6 radiologists", 36).move_to(at_point(PANEL_X, -2.46))
+        half = T("50% of cases", 38).move_to(at_point(PANEL_X, 1.87))
+        left_setting = _setting_card("Routine screening:", "about 1%")
+        right_setting = _setting_card("Laboratory session:", "50%")
+        VGroup(left_setting, right_setting).arrange(RIGHT, buff=0.45).move_to(at_point(PANEL_X, 1.05))
+        question = question_card("Which way should the cutoff move?", color=TEXT, y=-1.35, size=38, max_w=7.8)
+        question.move_to(at_point(PANEL_X, -1.35))
+        self.add(bench(), scans, lab, six, half)
 
-        self.at("Routine screening had")
-        self.play(ReplacementTransform(scans, lab_scan), run_time=0.36)
-        self.play(FadeIn(settings), FadeIn(clinic_scan), run_time=0.42)
-        self.play(FadeIn(miss_markers), run_time=0.47)
-        self.at("The false alarm difference")
-        self.play(swap(misses, inconclusive), swap(miss_markers, uncertainty), run_time=0.52)
-        self.at("statistically inconclusive")
-        self.play(Indicate(inconclusive, color=TEXT, scale_factor=1.025), run_time=0.96)
-        self.at("Controlled searches")
-        self.play(FadeOut(VGroup(inconclusive, uncertainty, settings, lab_scan)),
-                  clinic_scan.animate.move_to(at_point(TRAY_X, -0.23)), run_time=0.53)
-        self.play(FadeIn(VGroup(plot, labels, control)), FadeIn(curves), run_time=1.13)
-        self.at("raise the cutoff")
-        self.add(gate)
-        self.play(Transform(gate, cutoff(plot, 0.88)), run_time=1.57)
-        self.at("average sensitivity change")
-        self.play(FadeIn(qualifier), run_time=0.77)
-        self.at("The clinic comparison alone")
-        self.play(FadeOut(VGroup(plot, labels, curves, gate, control, qualifier)), run_time=0.53)
-        self.play(FadeIn(settings), run_time=0.61)
-        self.play(clinic_scan.animate.move_to(clinic_position), FadeIn(lab_scan), run_time=1.41)
+        self.at("Same scans")
+        self.play(FadeOut(VGroup(lab, six, half)), scans.animate.move_to(at_point(TRAY_X, -0.22)), run_time=0.85)
+        self.at("different odds")
+        self.play(FadeIn(left_setting, shift=UP * 0.14), FadeIn(right_setting, shift=UP * 0.14), run_time=0.75)
+
+        self.at("identical between clinic")
+        self.play(
+            left_setting.box.animate.set_fill(TEXT, opacity=0.24),
+            right_setting.box.animate.set_fill(TEXT, opacity=0.24),
+            run_time=0.75,
+        )
+        self.play(
+            left_setting.box.animate.set_fill(TEXT, opacity=0.14),
+            right_setting.box.animate.set_fill(TEXT, opacity=0.14),
+            run_time=0.75,
+        )
+
+        self.at("targets are rare")
+        self.play(left_setting.box.animate.set_stroke(GOLD, width=3.5), run_time=0.55)
+        self.play(left_setting.box.animate.set_stroke(TEXT, width=2.5), run_time=0.55)
+
+        self.at("which way should")
+        self.play(FadeIn(question, shift=UP * 0.12), run_time=0.70)
         self.finish()
 
 
 class S14Return(SpokenScene):
     def construct(self):
+        scans = scan_stack(TRAY_X, -0.22)
+        left_setting = _setting_card("Routine screening:", "about 1%")
+        right_setting = _setting_card("Laboratory session:", "50%")
+        VGroup(left_setting, right_setting).arrange(RIGHT, buff=0.45).move_to(at_point(PANEL_X, 1.05))
+        question = question_card("Which way should the cutoff move?", color=TEXT, y=-1.35, size=38, max_w=7.8)
+        question.move_to(at_point(PANEL_X, -1.35))
+
         plot, labels, legend, curves = evidence_world()
         handset, _ = phone()
         handset.set_height(2.56).move_to(at_point(TRAY_X, 0.63))
@@ -828,14 +896,31 @@ class S14Return(SpokenScene):
             always_redraw(lambda: filled_curve(plot, noise, c.get_value(), plot.xr[1], BLUE, 0.51)),
             always_redraw(lambda: filled_curve(plot, tone, c.get_value(), plot.xr[1], GOLD, 0.51)),
         )
-        self.add(bench(), handset, listeners, plot, curves, tails, labels, legend, gate)
+        self.add(bench(), scans, left_setting, right_setting, question)
+
+        self.at("Hold that question")
+        self.play(
+            FadeOut(VGroup(scans, left_setting, right_setting, question)),
+            Create(plot),
+            FadeIn(curves),
+            FadeIn(labels),
+            FadeIn(legend),
+            run_time=1.10,
+        )
+
+        self.at("Back to the two")
+        self.play(FadeIn(handset, shift=DOWN * 0.16), FadeIn(listeners, shift=UP * 0.16), run_time=0.95)
 
         self.at("More yeses can")
-        self.play(FadeIn(listeners), run_time=0.54)
+        self.play(Create(gate), run_time=0.75)
+        self.add(tails)
+        self.bring_to_front(gate)
+
         self.at("lower bar")
-        self.play(c.animate.set_value(-0.70), run_time=1.87)
+        self.play(c.animate.set_value(-0.70), run_time=1.80)
+
         self.at("Compare hits with")
-        self.play(FadeOut(VGroup(handset, listeners, legend)), run_time=0.48)
+        self.play(FadeOut(VGroup(handset, listeners, legend)), run_time=0.45)
         hit = T("Hit rate", 31, GOLD).move_to(at_point(TRAY_X, 1.47))
         false_alarm = T("False-alarm rate", 31, BLUE).move_to(at_point(TRAY_X, -0.67))
         hi_track = surface(TRAY_X, 0.82, 2.56, 0.32, PANEL_FILL, BEZEL, radius=0.09)
@@ -850,16 +935,29 @@ class S14Return(SpokenScene):
 
         rates = VGroup(always_redraw(lambda: bar(hi_track, SIGNAL_PEAK, GOLD)),
                        always_redraw(lambda: bar(fa_track, NOISE_PEAK, BLUE)))
-        gold = trial(GOLD, 0.13).move_to(plot.pt(1.35, 0.18))
-        blue = trial(BLUE, 0.13).move_to(plot.pt(-0.48, 0.11))
-        self.play(FadeIn(boxes), FadeIn(hit), FadeIn(false_alarm), run_time=0.60)
+        gold_dots = VGroup(
+            trial(GOLD, 0.13).move_to(plot.pt(1.05, 0.18)),
+            trial(GOLD, 0.13).move_to(plot.pt(1.75, 0.12)),
+        )
+        blue_dots = VGroup(
+            trial(BLUE, 0.13).move_to(plot.pt(-0.42, 0.11)),
+            trial(BLUE, 0.13).move_to(plot.pt(0.20, 0.06)),
+        )
+        self.play(FadeIn(boxes), FadeIn(hit), FadeIn(false_alarm), run_time=0.55)
+        self.play(
+            gold_dots[0].animate.move_to(hi_track),
+            gold_dots[1].animate.move_to(hi_track),
+            blue_dots[0].animate.move_to(fa_track),
+            blue_dots[1].animate.move_to(fa_track),
+            run_time=0.85,
+        )
+        self.remove(*gold_dots, *blue_dots)
         self.add(rates)
-        self.play(gold.animate.move_to(hi_track), blue.animate.move_to(fa_track), run_time=0.88)
-        self.remove(gold, blue)
+
         self.at("how clearly the signal")
-        self.play(c.animate.set_value(-1.15), run_time=1.38)
+        self.play(c.animate.set_value(-1.15), run_time=1.20)
         self.remove(tails, rates, gate)
-        self.play(FadeOut(VGroup(hit, false_alarm, boxes, labels)), run_time=0.53)
+        self.play(FadeOut(VGroup(hit, false_alarm, boxes, labels)), run_time=0.50)
         self.finish()
 
 

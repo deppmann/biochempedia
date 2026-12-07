@@ -27,7 +27,7 @@ VISION = (0.0, -1.61, 0.63)
 SCAN = (-0.85, -0.12, 0.92)
 FINGERS = (-4.37, -1.02)
 GRIP = (-4.06, -0.78)
-QUESTION = "Can touch reach the brain?"
+QUESTION = "Can speech learn the object?"
 
 
 def point(x, y):
@@ -247,16 +247,19 @@ def screen():
     return VGroup(front, side, foot)
 
 
-def speech_bubble():
+def speech_bubble(tail=(-1.10, 2.22), body=(-2.55, 2.82)):
+    bx, by = body
+    tx, ty = tail
+    rx, ry = 1.05, 0.50
     return anatomy_path(
-        (3.50, 0.99),
+        (bx + 0.65, by - 0.42),
         [
-            ((3.38, 0.86), (3.26, 0.82), (3.10, 0.81)),
-            ((3.26, 0.95), (3.29, 1.08), (3.28, 1.22)),
-            ((2.96, 1.68), (3.35, 2.10), (3.92, 2.16)),
-            ((4.80, 2.29), (5.37, 2.03), (5.40, 1.58)),
-            ((5.43, 1.15), (5.01, 0.91), (4.57, 0.88)),
-            ((4.16, 0.83), (3.76, 0.90), (3.50, 0.99)),
+            ((bx + 0.80, by - 0.50), (tx - 0.15, ty + 0.12), (tx, ty)),
+            ((tx - 0.05, ty + 0.20), (bx + 0.88, by - 0.36), (bx + 0.90, by - 0.25)),
+            ((bx + 1.15, by + 0.10), (bx + 0.75, by + ry), (bx, by + ry)),
+            ((bx - 0.75, by + ry), (bx - rx, by + 0.35), (bx - rx, by)),
+            ((bx - rx, by - 0.35), (bx - 0.75, by - ry), (bx, by - ry)),
+            ((bx + 0.30, by - ry), (bx + 0.50, by - 0.46), (bx + 0.65, by - 0.42)),
         ], fill=BUBBLE_FILL, width=3.1,
     )
 
@@ -415,7 +418,8 @@ class S00Hook(SpokenScene):
         self.at("a hand")
         self.play(Rotate(item, 0.68, about_point=point(*GRIP)), run_time=1.42)
         self.at("cannot name")
-        self.play(GrowFromPoint(bubble, point(3.10, 0.81)), run_time=0.88)
+        self.play(Rotate(item, -0.35, about_point=point(*GRIP)),
+                  GrowFromPoint(bubble, point(-1.10, 2.22)), run_time=0.88)
         self.at("brain regions working")
         self.play(focus_halves(head, LEFT_FOCUS, RIGHT_FOCUS), run_time=1.5)
         self.at("different tests reveal")
@@ -520,39 +524,39 @@ class S04Predict(SpokenScene):
         self.play(forearm.animate.set_fill("#627087"), run_time=0.84)
         self.at("paths into the brain")
         self.play(forearm.animate.set_fill(ANATOMY_FILL), run_time=1.65)
-        self.at("surgery cuts")
+        self.at("cuts the bridge")
         self.play(Transform(head[1], cut_head[1]),
-                  focus_halves(head, LEFT_DIM, RIGHT_DIM), run_time=1.55)
+                  focus_halves(head, LEFT_DIM, RIGHT_DIM), run_time=1.35)
         self.at("between the hemispheres")
         self.play(focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=1.13)
-        self.at("a touch signal")
+        self.at("can the speaking")
         self.play(FadeIn(marker), run_time=0.56)
-        self.at("from the left hand")
-        self.play(FadeIn(question), forearm.animate.set_fill("#5D6B82"), run_time=1.14)
+        self.at("find out what")
+        self.play(FadeIn(question), forearm.animate.set_fill("#5D6B82"), run_time=0.95)
         self.at("where the cut lies", lead=0.05)
         self.play(Indicate(head[1][-1], color=CORAL, scale_factor=1.45),
-                  forearm.animate.set_fill(ANATOMY_FILL), run_time=1.42)
+                  forearm.animate.set_fill(ANATOMY_FILL), run_time=1.10)
         self.play(focus_halves(head, LEFT_DIM, RIGHT_DIM), rate_func=linear,
-                  run_time=self.narration_s + 0.37 - self.elapsed())
+                  run_time=max(0.15, self.narration_s + 0.37 - self.elapsed()))
         self.remove(head)
         self.add(cut_head)
         self.finish()
 
 
-class S05PredictPause(Scene):
+class S05PredictPause(MovingCameraScene):
     def construct(self):
         self.camera.background_color = BG
         self.add(*predicted_view(), schematic())
-        self.wait(4.5)
+        self.play(self.camera.frame.animate.scale(0.985),
+                  rate_func=there_and_back, run_time=4.5)
 
 
 class S06Touch(SpokenScene):
     def construct(self):
         setup, head, marker, question = predicted_view()
         self.add(setup, head, marker, question, schematic())
-        self.at("yes", lead=0)
-        self.remove(question)
-        color_halves(head, LEFT_FILL, RIGHT_FILL)
+        self.at("not directly", lead=0)
+        self.play(FadeOut(question), focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=0.50)
         self.at("fine touch", lead=0.44)
         route = touch_route()
         self.play(travel(route, marker, 2.7),
@@ -569,7 +573,7 @@ class S06Touch(SpokenScene):
         speech = cortex_patch(INSET, SPEECH_REGION, TEAL)
         self.play(Create(speech[0]), FadeIn(speech[1]),
                   focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=0.86)
-        self.at("lead spoken language", lead=0.42)
+        self.at("spoken language", lead=0.85)
         self.play(FadeIn(speech_label(INSET)), run_time=0.54)
         self.finish()
 
@@ -606,7 +610,7 @@ class S07SplitBrain(SpokenScene):
         self.play(Rotate(grip, -0.105, about_point=point(0.14, -0.64),
                          rate_func=there_and_back), run_time=1.65)
         self.at("could not name them")
-        self.play(GrowFromPoint(speech_bubble(), point(3.10, 0.81)), run_time=0.85)
+        self.play(GrowFromPoint(speech_bubble(), point(-1.10, 2.22)), run_time=0.85)
         self.finish()
 
 
@@ -616,42 +620,53 @@ class S08Lateralization(SpokenScene):
         shield, item, bubble = screen(), object_in_hand("brush"), speech_bubble()
         item.rotate(-1.05, about_point=point(*GRIP))
         self.add(setup, head, shield, item, bubble, schematic())
-        self.at("one hemisphere", lead=0)
         zoom = (0, -0.46, 0.83)
-        self.play(FadeOut(VGroup(setup, shield, item, bubble)), Transform(head, brain(zoom, cut=True)),
-                  run_time=1.27)
+        right_patch = cortex_patch(zoom, TOUCH_REGION, VIOLET, 0.65, radius=0.89)
+        touch_end = registration(zoom, *TOUCH_REGION)
+        violet_path = anatomy_path(
+            (-0.35, -3.10),
+            [
+                ((0.25, -2.40), (1.05, -2.05), (1.45, -1.55)),
+                ((1.80, -1.15), (1.98, -1.00), (touch_end[0], touch_end[1])),
+            ],
+            VIOLET, 8.0,
+        ).set_z_index(4)
+        speech = cortex_patch(zoom, SPEECH_REGION, TEAL)
+        speech_pt = registration(zoom, *SPEECH_REGION)
+        speech_lab = T("Speech", 30, TEAL).move_to(point(-4.65, speech_pt[1]))
+        speech_link = Line(
+            speech_lab.get_right() + RIGHT * 0.12,
+            speech[0].get_left() + LEFT * 0.08,
+            color=TEAL, stroke_width=2.5,
+        ).set_z_index(3)
+        self.at("one hemisphere", lead=0)
+        self.play(FadeOut(VGroup(setup, shield, item, bubble)),
+                  Transform(head, brain(zoom, cut=True)),
+                  FadeIn(VGroup(right_patch, violet_path, speech, speech_lab, speech_link)),
+                  run_time=1.30)
         self.at("take a stronger role")
-        self.play(focus_halves(head, LEFT_FILL, RIGHT_FOCUS), run_time=1.90)
+        self.play(focus_halves(head, LEFT_FILL, RIGHT_FOCUS), run_time=1.60)
         concept = T("Lateralization", 40, TEXT).move_to(point(0, 2.83))
-        self.at("we call that")
+        self.at("is called")
         self.play(FadeIn(concept), run_time=0.67)
         self.at("results vary by task")
-        self.play(FadeOut(concept),
-                  focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=0.63)
+        self.play(FadeOut(VGroup(concept, right_patch, violet_path)),
+                  focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=0.50)
         field, divider, gaze, _ = fixation_field(y=2.82)
-        self.play(FadeIn(field), FadeIn(divider), FadeIn(gaze), run_time=1.0)
+        self.play(FadeIn(VGroup(field, divider, gaze)), run_time=0.75)
         gap = head[1][-1]
         self.at("after a complete cut")
         self.play(Indicate(gap, color=CORAL, scale_factor=1.45),
-                  focus_halves(head, LEFT_DIM, RIGHT_DIM), run_time=1.19)
+                  focus_halves(head, LEFT_DIM, RIGHT_DIM), run_time=1.15)
         flash = Dot(point(-1.91, 2.82), radius=0.16, color=FIXATION)
-        output = speech_bubble().shift(RIGHT * 0.70 + DOWN * 1.48)
-        reported_location = Dot(output.get_center() + LEFT * 0.42, radius=0.10, color=FIXATION)
-        self.at("patients located flashes", lead=0.64)
-        self.play(FadeIn(flash, scale=1.8), run_time=0.22)
+        output = speech_bubble(tail=(-2.65, 0.70), body=(-4.55, 2.25))
+        reported_location = Dot(point(-4.85, 2.25), radius=0.11, color=FIXATION)
+        self.at("located flashes", lead=0.25)
+        self.play(FadeIn(flash, scale=1.8), run_time=0.25)
         self.play(FadeOut(flash), run_time=0.30)
-        self.play(FadeIn(output), focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=0.68)
-        self.play(FadeIn(reported_location), run_time=0.48)
-        replication = T("Direct replication pending", 31, TEXT).move_to(point(0, -3.12))
-        self.at("awaits direct replication", lead=0.45)
-        self.play(FadeOut(VGroup(output, reported_location)), FadeIn(replication), run_time=0.91)
-        self.at("in new patients")
-        self.play(FadeOut(VGroup(field, divider, gaze)),
-                  focus_halves(head, LEFT_DIM, RIGHT_DIM), run_time=1.07)
-        self.at("still debate")
-        unknown = T("?", 75, TEXT).move_to(point(0, 2.58))
-        self.play(swap(replication, unknown, run_time=0.95),
-                  focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=0.95)
+        self.play(GrowFromPoint(output, point(-2.65, 0.70)),
+                  focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=0.65)
+        self.play(FadeIn(reported_location), run_time=0.45)
         self.finish()
 
 
@@ -730,32 +745,50 @@ class S10Connections(SpokenScene):
         mid = (first + second) / 2
         self.play(Transform(traces[0], edge(first, mid, width=9)),
                   Transform(traces[1], edge(second, mid, width=9)),
-                  focus_halves(head, LEFT_FILL, RIGHT_FOCUS), run_time=2.07)
+                  focus_halves(head, LEFT_FILL, RIGHT_FOCUS), run_time=2.0)
         linkage = edge(first, second, width=9)
         self.remove(traces)
         self.add(linkage)
-        self.at("how strongly each")
-        preference = T("Side preference", 31, AMBER).move_to(lab)
-        self.play(swap(lab, preference, run_time=0.86),
-                  focus_halves(head, LEFT_DIM, RIGHT_FILL), run_time=0.86)
-        self.at("favored one side")
+        self.at("suppose one hemisphere")
+        self.play(FadeOut(lab), focus_halves(head, LEFT_DIM, RIGHT_FOCUS), run_time=0.90)
+        pulse_bead = pulse_dot(first, radius=0.16)
+        self.add(pulse_bead)
+        self.play(MoveAlongPath(pulse_bead, linkage), run_time=1.30)
+        self.play(FadeOut(pulse_bead), run_time=0.30)
+        self.at("favoring one side")
+        preference = T("Side preference", 31, AMBER).move_to(point(*REST_TAG))
+        pref_link = Line(preference.get_left() + LEFT * 0.12, mid + RIGHT * 0.16,
+                         color=AMBER, stroke_width=2.5).set_z_index(4)
+        self.play(FadeIn(preference), Create(pref_link),
+                  focus_halves(head, LEFT_DIM, RIGHT_FILL),
+                  *[p[0].animate(rate_func=there_and_back).set_fill(AMBER, opacity=0.95) for p in patches],
+                  run_time=1.30)
+        self.play(Indicate(linkage, color=GOLD, scale_factor=1.08),
+                  focus_halves(head, LEFT_DIM, RIGHT_FOCUS), run_time=1.10)
+        self.at("on others", lead=0.45)
         third_patch = cortex_patch(SCAN, REGIONS[2], AMBER, 0.62, radius=0.81)
         second_linkage = edge(second, third, width=9)
-        self.play(FadeIn(third_patch), Create(second_linkage), run_time=1.18)
-        self.at("across people")
         bracket = comparison_bracket()
-        self.play(Create(bracket), FadeOut(preference),
-                  focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=0.92)
-        participant_a = seated_body()[3].scale(0.46).move_to(point(4.83, -0.07))
-        participant_b = participant_a.copy().flip(UP).stretch(0.86, 0)
-        participant_a.set_fill("#4C566B")
-        participant_b.set_fill("#626E84")
-        self.play(FadeIn(participant_a), run_time=0.56)
-        self.at("checked whether high scores")
-        self.play(swap(participant_a, participant_b, run_time=1.68))
-        self.at("went with high scores")
-        self.play(Indicate(bracket, color=FIXATION, scale_factor=1),
-                  FadeOut(participant_b), run_time=1.58)
+        self.play(FadeIn(third_patch), Create(second_linkage), Create(bracket),
+                  focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=0.75)
+
+        def scan_outline(dx, dy):
+            outline = brain(SCAN)
+            for m in outline.family_members_with_points():
+                m.set_fill(opacity=0)
+                m.set_stroke(ANATOMY, width=2.5, opacity=0.45)
+            return outline.shift(point(dx, dy)).set_z_index(-2)
+
+        scan_a = scan_outline(-0.22, 0.06)
+        scan_b = scan_outline(0.22, -0.06)
+        closed_head_parts = (head[0][0][0], head[0][1][0], head[1][0][0])
+        dim_head = [
+            m.animate.set_opacity(0.35) if m in closed_head_parts else m.animate.set_stroke(opacity=0.35)
+            for m in head.family_members_with_points()
+        ]
+        self.play(FadeOut(VGroup(preference, pref_link)),
+                  *dim_head, FadeIn(scan_a), run_time=0.55)
+        self.play(FadeOut(scan_a), FadeIn(scan_b), run_time=0.55)
         self.finish()
 
 
@@ -781,30 +814,45 @@ def cluster(side):
 class S11LocalNetworks(SpokenScene):
     def construct(self):
         head = brain(SCAN)
-        self.add(head, schematic())
+        patches = rest_patches()
+        third_patch = cortex_patch(SCAN, REGIONS[2], AMBER, 0.62, radius=0.81)
+        first, second, third = network_positions()
+        comp = VGroup(patches, third_patch, edge(first, second, width=9),
+                      edge(second, third, width=9), comparison_bracket())
+        self.add(head, comp, schematic())
         left, right = cluster(-1), cluster(1)
-        self.at("networks showed")
+        left_core = VGroup(left[2], left[3], left[0][0], left[0][2], left[0][4])
+        right_core = VGroup(right[2], right[3], right[0][0], right[0][2], right[0][4])
+        left_bound = RoundedRectangle(
+            corner_radius=0.45, width=left_core.width + 0.36, height=left_core.height + 0.36,
+            stroke_color=TEAL, stroke_width=3.0, fill_color=TEAL, fill_opacity=0.16,
+        ).move_to(left_core).set_z_index(2)
+        right_bound = RoundedRectangle(
+            corner_radius=0.45, width=right_core.width + 0.36, height=right_core.height + 0.36,
+            stroke_color=VIOLET, stroke_width=3.0, fill_color=VIOLET, fill_opacity=0.16,
+        ).move_to(right_core).set_z_index(2)
+        self.at("some networks", lead=0)
+        self.play(FadeOut(comp, scale=0.85), run_time=0.80)
+        self.at("strong specialization on each side")
         self.play(FadeIn(left[0]), Create(left[1]),
-                  focus_halves(head, LEFT_FOCUS, RIGHT_DIM), run_time=1.04)
-        self.at("specialization on each side")
-        self.play(FadeIn(right[0]), Create(right[1]),
-                  focus_halves(head, LEFT_FOCUS, RIGHT_FOCUS), run_time=1.04)
-        self.at("within either hemisphere")
-        self.play(Create(left[2]), focus_halves(head, LEFT_FILL, RIGHT_FOCUS), run_time=1.24)
-        self.at("minority of connection pairs")
-        self.play(Create(right[2]), focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=1.24)
-        self.at("sharing one region")
-        self.play(FadeIn(left[3]), FadeIn(right[3]), run_time=0.89)
+                  FadeIn(right[0]), Create(right[1]), run_time=1.30)
+        self.at("stayed local to particular networks")
+        self.play(Create(left[2]), FadeIn(left_bound), FadeIn(left[3]), run_time=1.05)
+        self.play(Create(right[2]), FadeIn(right_bound), FadeIn(right[3]), run_time=1.05)
+        self.at("did not spread across")
+        self.play(left_bound.animate(rate_func=there_and_back).set_fill(TEAL, opacity=0.36),
+                  right_bound.animate(rate_func=there_and_back).set_fill(VIOLET, opacity=0.36),
+                  Indicate(left[2], color=TEAL, scale_factor=1.05),
+                  Indicate(right[2], color=VIOLET, scale_factor=1.05), run_time=1.40)
         age = boxed_label("Ages 7 to 29", TEXT, size=34, pad=0.34, fill_opacity=0.26)
         age.move_to(point(4.85, 0.64))
-        self.at("spanned ages 7")
-        self.play(FadeIn(age), run_time=0.93)
+        self.at("ages 7 to 29")
+        self.play(FadeIn(age), run_time=0.80)
         self.at("in that sample")
         self.play(FadeOut(age), run_time=0.63)
         conclusion = caption("Specific networks specialize", y=-3.16, size=34)
         self.at("no support for an overall")
-        self.play(FadeIn(conclusion), focus_halves(head, LEFT_FILL, RIGHT_FILL),
-                  FadeOut(left[1]), FadeOut(right[1]), run_time=1.27)
+        self.play(FadeIn(conclusion), FadeOut(left[1]), FadeOut(right[1]), run_time=1.20)
         self.finish()
 
 
@@ -813,34 +861,36 @@ class S12Return(SpokenScene):
         setup, small_brain = cutaway()
         head = brain(SCAN)
         shield, bubble = screen(), speech_bubble()
+        speech = cortex_patch(INSET, SPEECH_REGION, TEAL)
+        speech_lab = speech_label(INSET)
         item = object_in_hand("unknown").rotate(0.68, about_point=point(*GRIP))
         self.add(head, schematic())
         self.at("back at the hand", lead=0)
-        self.play(Transform(head, small_brain), FadeIn(VGroup(setup, shield, item, bubble)),
-                  run_time=1.12)
+        self.play(Transform(head, small_brain),
+                  FadeIn(VGroup(setup, shield, item, speech, speech_lab)), run_time=1.05)
         self.at("using an object")
         self.play(Rotate(item, -0.68, about_point=point(*GRIP)), run_time=0.73)
         self.at("saying its name")
-        speech = cortex_patch(INSET, SPEECH_REGION, TEAL)
-        self.play(FadeIn(speech), focus_halves(head, LEFT_FOCUS, RIGHT_FILL), run_time=0.87)
+        self.play(focus_halves(head, LEFT_FOCUS, RIGHT_FILL), run_time=0.87)
         source = cortex_patch(INSET, TOUCH_REGION, VIOLET, 0.54, radius=0.86)
         self.at("different pathways")
         self.play(FadeIn(source), focus_halves(head, LEFT_FOCUS, RIGHT_FOCUS), run_time=0.84)
         self.at("labels like left")
-        self.play(FadeOut(VGroup(speech, source)),
-                  focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=0.94)
+        self.play(FadeOut(source), focus_halves(head, LEFT_FILL, RIGHT_FILL), run_time=0.85)
+        self.at("which networks contribute")
+        self.play(Indicate(speech[0], color=TEAL, scale_factor=1.15), run_time=0.80)
         route = touch_route()
         marker = pulse_dot(route.get_start())
-        self.at("which networks contribute", lead=0.75)
+        self.at("how the two sides share", lead=0.50)
         self.add(marker)
-        self.play(travel(route, marker, 2.14),
-                  setup[1][0].animate.set_fill("#475365"), run_time=2.14)
+        self.play(travel(route, marker, 0.95),
+                  setup[1][0].animate.set_fill("#475365"), run_time=0.95)
         transfer = transfer_route(INSET)
-        self.at("the two sides share")
-        self.play(FadeIn(source), travel(transfer, marker, 1.33),
-                  focus_halves(head, LEFT_FOCUS, RIGHT_FILL), run_time=1.33)
-        self.play(FadeIn(speech), run_time=0.31)
-        self.play(FadeOut(VGroup(route, transfer, marker)), run_time=0.56)
+        self.play(FadeIn(source), setup[1][0].animate.set_fill(ANATOMY_FILL),
+                  travel(transfer, marker, 0.85),
+                  focus_halves(head, LEFT_FOCUS, RIGHT_FILL), run_time=0.85)
+        self.play(GrowFromPoint(bubble, point(-1.10, 2.22)), run_time=0.45)
+        self.play(FadeOut(VGroup(route, transfer, marker)), run_time=0.40)
         self.finish()
 
 

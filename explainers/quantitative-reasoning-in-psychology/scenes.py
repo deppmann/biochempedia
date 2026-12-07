@@ -185,29 +185,49 @@ class S00Hook(SpokenScene, TitleCard):
 
     def construct(self):
         plot, ruler, lane_teal, lane_gold, teal, gold = hook_board()
-        dot = teal[9]
-        origin = dot.get_center()
-        dot.shift(UP * 0.65)
+        dot = teal[4]
+        origin = dot.get_center().copy()
         self.add(board(), ruler, lane_teal, lane_gold, teal, gold, schematic())
 
-        self.at("these scores overlap")
-        overlap = strip_overlap(plot)
-        self.play(LaggedStart(*[FadeIn(band) for band in overlap], lag_ratio=0.55), run_time=2.3)
-        self.at("how different")
-        self.play(FadeOut(overlap), run_time=0.7)
-        self.at("each dot")
-        self.play(dot.animate.move_to(origin), lane_gold.animate.set_fill(GOLD, 0.10), run_time=1.05)
-        landing = tick(origin[0], BASE, 0.26, TEAL)
-        self.play(GrowFromPoint(landing, [origin[0], BASE, 0]), run_time=0.85)
-        self.at("gold group scores higher")
+        self.at("scores higher")
         left = mean_mark(plot, TEAL_MEAN)
         right = mean_mark(plot, INITIAL_GOLD)
-        self.play(FadeOut(landing), lane_gold.animate.set_fill(GOLD, 0.36),
-                  LaggedStart(Create(left), Create(right), lag_ratio=0.5),
-                  run_time=1.6)
+        self.play(lane_gold.animate.set_fill(GOLD, 0.36),
+                  LaggedStart(GrowFromPoint(left, left.get_start()),
+                              GrowFromPoint(right, right.get_start()),
+                              lag_ratio=0.4),
+                  run_time=1.1)
+
+        self.at("p below")
+        p_tag = boxed_label("p < 0.05", VIOLET, size=28, fill_opacity=0.28).move_to([4.40, 2.98, 0])
+        self.play(FadeIn(p_tag), run_time=0.6)
+
+        self.at("how big is that difference")
+        diff_span = DashedLine(
+            [left.get_x(), BASE + 0.42, 0],
+            [right.get_x(), BASE + 0.42, 0],
+            color=WHITE, stroke_width=3.2, dash_length=0.14,
+        )
+        self.play(Create(diff_span), run_time=1.0)
+
+        self.at("each dot")
+        drop_pos = np.array([origin[0], BASE + 0.14, 0.0])
+        self.play(FadeOut(p_tag), FadeOut(diff_span),
+                  dot.animate.move_to(drop_pos),
+                  lane_gold.animate.set_fill(GOLD, 0.14),
+                  run_time=1.05)
+        landing = tick(origin[0], BASE, 0.26, TEAL)
+        self.play(GrowFromPoint(landing, [origin[0], BASE, 0]), run_time=0.60)
+
         self.at("many people from both groups")
+        overlap = strip_overlap(plot)
+        self.play(FadeOut(landing), lane_gold.animate.set_fill(GOLD, 0.29),
+                  LaggedStart(*[FadeIn(band) for band in overlap], lag_ratio=0.4),
+                  run_time=1.8)
+
+        self.at("same stretch")
         reach = interval(*overlap_limits(plot), -2.72)
-        self.play(Create(reach), FadeIn(overlap), run_time=2.85, rate_func=linear)
+        self.play(Create(reach), run_time=1.6, rate_func=linear)
         self.finish()
 
 
@@ -385,46 +405,48 @@ class S04CompareTests(SpokenScene):
         eq_t = formula(["(85 − 70)", "÷ 10", "= +1.50"], size=43)
         eq_g = formula(["(115 − 100)", "÷ 15", "= +1.00"], size=43)
 
-        self.at("on the spatial test")
+        self.at("Spatial", lead=0.0)
         self.add(t)
         self.play(LaggedStart(Create(tm[0]), FadeIn(tm[1]), FadeIn(VGroup(*tm[2:])),
-                              lag_ratio=0.44), run_time=1.40)
-        self.at("85 minus 70")
-        self.play(Create(gap_t), FadeIn(eq_t[0]), run_time=0.70)
-        self.at("divided by 10")
+                              lag_ratio=0.3), run_time=0.28)
+        self.play(Create(gap_t), FadeIn(eq_t[0]), run_time=0.30)
         spatial_sd = study_unit(t, unit_t, TEAL)
-        self.play(FadeIn(eq_t[1]), GrowFromEdge(spatial_sd, LEFT), run_time=0.72)
-        self.at("gives 1 5", lead=-0.42)
+        self.play(FadeIn(eq_t[1]), GrowFromEdge(spatial_sd, LEFT), run_time=0.30)
+        self.at("plus 1", lead=0.0)
         spatial_result = formula_tile(eq_t[2], TEAL)
-        self.play(FadeIn(eq_t[2]), FadeIn(spatial_result), run_time=0.67)
+        self.play(FadeIn(eq_t[2]), FadeIn(spatial_result), run_time=0.35)
 
-        self.at("on the verbal test")
-        self.play(FadeOut(VGroup(t, tm, gap_t, eq_t, spatial_sd, spatial_result)), run_time=0.35)
-        self.play(FadeIn(g), Create(gm[0]), run_time=0.37)
-        self.play(FadeIn(VGroup(*gm[1:])), run_time=0.41)
-        self.at("115 minus 100")
-        self.play(Create(gap_g), FadeIn(eq_g[0]), run_time=0.74)
-        self.at("divided by 15")
+        self.at("Verbal", lead=0.20)
+        self.play(FadeOut(VGroup(t, tm, gap_t, eq_t, spatial_sd, spatial_result)), run_time=0.20)
+        self.play(FadeIn(g), Create(gm[0]), FadeIn(VGroup(*gm[1:])), run_time=0.20)
+        self.play(Create(gap_g), FadeIn(eq_g[0]), run_time=0.20)
         verbal_sd = study_unit(g, unit_g, GOLD)
-        self.play(FadeIn(eq_g[1]), GrowFromEdge(verbal_sd, LEFT), run_time=0.70)
-        self.at("15 gives 1", lead=-0.78)
+        self.play(FadeIn(eq_g[1]), GrowFromEdge(verbal_sd, LEFT), run_time=0.20)
+        self.at("plus", nth=1, lead=0.0)
         verbal_result = formula_tile(eq_g[2], GOLD)
-        self.play(FadeIn(eq_g[2]), FadeIn(verbal_result), run_time=0.59)
+        self.play(FadeIn(eq_g[2]), FadeIn(verbal_result), run_time=0.28)
 
-        self.at("the spatial score sits farther")
-        t2, tm2, _, _ = test_track(SPATIAL, 0.91, scale=0.244)
-        g2, gm2, _, _ = test_track(VERBAL, -1.34, scale=0.244)
+        self.at("15 points above", lead=0.12)
+        t2, tm2, gap_t2, _ = test_track(SPATIAL, 0.91, scale=0.244)
+        g2, gm2, gap_g2, _ = test_track(VERBAL, -1.34, scale=0.244)
+        gap_lab_t = T("15 pts", 24, WHITE).next_to(gap_t2, UP, buff=0.04)
+        gap_lab_g = T("15 pts", 24, WHITE).next_to(gap_g2, UP, buff=0.04)
         _, tm_z, _, unit_t = test_track(SPATIAL, 0.91, scale=0.26)
         _, gm_z, _, unit_g = test_track(VERBAL, -1.34, scale=2.60 / 15)
-        self.play(FadeOut(VGroup(gap_g, eq_g, verbal_sd, verbal_result, *gm[2:])), run_time=0.32)
+        self.play(FadeOut(VGroup(gap_g, eq_g, verbal_sd, verbal_result, *gm[2:])), run_time=0.25)
         gold_marks = VGroup(*gm[:2])
         self.play(Transform(g, g2), Transform(gold_marks, gm2), FadeIn(t2), FadeIn(tm2),
-                  run_time=0.77)
+                  run_time=0.65)
+        self.play(Create(gap_t2), Create(gap_g2), FadeIn(gap_lab_t), FadeIn(gap_lab_g),
+                  run_time=0.55)
+
+        self.at("narrower spread")
+        self.play(FadeOut(VGroup(gap_t2, gap_g2, gap_lab_t, gap_lab_g)), run_time=0.28)
         self.play(Transform(tm2, tm_z), Transform(gold_marks, gm_z),
                   Create(unit_t[0]), Create(unit_g[0]),
                   GrowFromEdge(study_unit(t2, unit_t, TEAL), LEFT),
-                  GrowFromEdge(study_unit(g2, unit_g, GOLD), LEFT), run_time=1.21)
-        self.play(FadeIn(unit_t[1]), FadeIn(unit_g[1]), run_time=0.34)
+                  GrowFromEdge(study_unit(g2, unit_g, GOLD), LEFT), run_time=1.80)
+        self.play(FadeIn(unit_t[1]), FadeIn(unit_g[1]), run_time=0.45)
         self.finish()
 
 
@@ -809,6 +831,17 @@ def test_readout(text, x, y, width=4.65):
     return chip.move_to([x, y, 0]).set_z_index(6)
 
 
+def null_inset():
+    card = RoundedRectangle(width=4.35, height=3.30, corner_radius=0.16,
+                            stroke_color="#61708A", stroke_width=2,
+                            fill_color="#202837", fill_opacity=1).move_to([INSET_X, 1.85, 0])
+    plot = Plot((INSET_X - 1.93, INSET_X + 1.93, 1.24, 3.04), (-3.45, 3.45), (0, 1.14),
+                xticks=[(0, "0")], size=28, color=TEXT, stroke=2.1)
+    plot.axes[1].set_opacity(0)
+    null = label("If true gap were zero", INSET_X, 0.48, TEXT, 28)
+    return card, plot, null
+
+
 class S11Significance(SpokenScene):
     def construct(self):
         plot, ruler, teal, gold, tm, gm = group_plot(FINAL_GOLD)
@@ -827,55 +860,45 @@ class S11Significance(SpokenScene):
                   Transform(ruler, compact_ruler), Transform(teal, compact_teal),
                   Transform(gold, compact_gold), Transform(tm, compact_tm), Transform(gm, compact_gm),
                   Transform(shade, common_area(compact, FINAL_GOLD, opacity=0.37).set_z_index(1)),
-                  run_time=0.62)
-        card, test, title, null = sampling_inset()
+                  run_time=0.60)
+        card, test, null = null_inset()
         card.set_z_index(4)
         test.set_z_index(5)
-        title.set_z_index(6)
         null.set_z_index(6)
         shape = test.curve(null_height, color=WHITE, width=3.5).set_z_index(6)
         null_fill = filled_area(test, null_height, *test.xr, WHITE, 0.32).set_z_index(5)
-        self.play(FadeIn(card), Create(test), FadeIn(title), Create(shape), FadeIn(null_fill), run_time=1.24)
+        self.play(FadeIn(card), Create(test), Create(shape), FadeIn(null_fill),
+                  run_time=1.10)
 
         self.at("a p value gives")
-        threshold = ValueTracker(P_THRESHOLD)
-        markers = extreme_markers(test, threshold.get_value()).set_z_index(7)
-        tails = extreme_tails(test, threshold.get_value()).set_z_index(5)
+        markers = extreme_markers(test, P_THRESHOLD).set_z_index(7)
+        tails = extreme_tails(test, P_THRESHOLD).set_z_index(5)
         tails_text = test_readout("p-value", INSET_X, P_READOUT_Y, width=2.85)
-        self.play(LaggedStart(*[Create(mark) for mark in markers], lag_ratio=0.31),
-                  run_time=1.12)
+        self.play(LaggedStart(*[Create(mark) for mark in markers], lag_ratio=0.25),
+                  run_time=0.80)
         self.add(markers)
-        self.at("a result this extreme")
-        self.play(FadeIn(tails), null_fill.animate.set_fill(WHITE, 0.05), run_time=1.20)
-        self.play(FadeIn(tails_text), run_time=0.47)
+        self.play(FadeIn(tails), null_fill.animate.set_fill(WHITE, 0.05),
+                  FadeIn(tails_text), run_time=0.90)
 
         self.at("here the model assumes")
         center = Line(test.pt(0, 0.05), test.pt(0, 0.99),
-                      stroke_width=2.5, color=TEXT, stroke_opacity=0.63).set_z_index(5)
-        self.play(Create(center), null_fill.animate.set_fill(WHITE, 0.20), run_time=1.11)
-        self.play(FadeIn(null), run_time=0.72)
+                      stroke_width=2.5, color=TEXT, stroke_opacity=0.85).set_z_index(5)
+        self.play(Create(center), null_fill.animate.set_fill(WHITE, 0.22),
+                  FadeIn(null), run_time=1.10)
 
         self.at("below a chosen cutoff")
+        self.play(Indicate(markers, color=VIOLET, scale_factor=1.16),
+                  tails.animate.set_fill(VIOLET, 0.95), run_time=0.85)
+
+        self.at("statistically significant")
         cutoff = test_readout("p < cutoff", INSET_X, P_READOUT_Y, width=2.85)
-        self.play(swap(tails_text, cutoff, run_time=0.76))
-        self.at("the result is statistically")
         sig = test_readout("Statistically significant", -2.75, -2.99)
-        self.play(FadeIn(sig, shift=LEFT * 0.36), run_time=1.36)
+        self.play(FadeIn(sig, shift=LEFT * 0.36),
+                  swap(tails_text, cutoff, run_time=0.65), run_time=0.65)
 
         self.at("significant is not large")
         meaning = test_readout("Significant is not large", -2.75, -2.99)
-        self.play(swap(sig, meaning, run_time=0.84))
-        self.at("sample size also moves", lead=0.65)
-        self.play(FadeOut(meaning), run_time=0.28)
-        sample_size = test_readout(SAMPLE_SIZE_LABEL, -2.75, -2.99)
-        markers.add_updater(lambda m: m.become(extreme_markers(test, threshold.get_value()).set_z_index(7)))
-        tails.add_updater(lambda m: m.become(extreme_tails(test, threshold.get_value()).set_z_index(5)))
-        # With a fixed effect and equal group sizes, the statistic scales with sqrt(n).
-        self.play(FadeIn(sample_size, run_time=0.40), swap(cutoff, tails_text, run_time=0.76),
-                  threshold.animate(run_time=1.95).set_value(P_THRESHOLD * np.sqrt(LARGER_SAMPLE_FACTOR)),
-                  null_fill.animate(run_time=1.95).set_fill(WHITE, 0.07))
-        markers.clear_updaters()
-        tails.clear_updaters()
+        self.play(swap(sig, meaning, run_time=0.70))
         self.finish()
 
 
@@ -883,24 +906,22 @@ class S12Return(SpokenScene):
     def construct(self):
         compact, ruler, teal, gold, tm, gm = group_plot(FINAL_GOLD, INSET_SCORE_BOUNDS)
         shade = common_area(compact, FINAL_GOLD, opacity=0.37).set_z_index(1)
-        card, test, title, null = sampling_inset()
+        card, test, null = null_inset()
         card.set_z_index(4)
         test.set_z_index(5)
-        title.set_z_index(6)
         null.set_z_index(6)
         shape = test.curve(null_height, color=WHITE, width=3.5).set_z_index(6)
         center = Line(test.pt(0, 0.05), test.pt(0, 0.99),
-                      stroke_width=2.5, color=TEXT, stroke_opacity=0.63).set_z_index(5)
-        threshold = P_THRESHOLD * np.sqrt(LARGER_SAMPLE_FACTOR)
-        inset = VGroup(card, test, title, null, shape, center,
-                       extreme_tails(test, threshold).set_z_index(5),
-                       extreme_markers(test, threshold).set_z_index(7),
-                       filled_area(test, null_height, *test.xr, WHITE, 0.07).set_z_index(5),
-                       test_readout("p-value", INSET_X, P_READOUT_Y, width=2.85),
-                       test_readout(SAMPLE_SIZE_LABEL, -2.75, -2.99))
+                      stroke_width=2.5, color=TEXT, stroke_opacity=0.85).set_z_index(5)
+        inset = VGroup(card, test, null, shape, center,
+                       extreme_tails(test, P_THRESHOLD).set_z_index(5),
+                       extreme_markers(test, P_THRESHOLD).set_z_index(7),
+                       filled_area(test, null_height, *test.xr, WHITE, 0.22).set_z_index(5),
+                       test_readout("p < cutoff", INSET_X, P_READOUT_Y, width=2.85),
+                       test_readout("Significant is not large", -2.75, -2.99))
         self.add(board(), ruler, teal, gold, tm, gm, shade, inset, schematic())
 
-        self.at("their averages differ")
+        self.at("a small")
         self.play(FadeOut(VGroup(*inset[1:])), run_time=0.36)
         self.play(FadeOut(inset[0], shift=RIGHT * 0.12), FadeOut(shade), run_time=0.44)
         plot, full_ruler, full_teal, full_gold, full_tm, full_gm = group_plot()
@@ -909,25 +930,25 @@ class S12Return(SpokenScene):
                   run_time=1.15)
         t_dots = score_strip(plot, TEAL_MEAN, TEAL, 0.96)
         g_dots = score_strip(plot, INITIAL_GOLD, GOLD, 3.03)
-        self.play(LaggedStart(FadeIn(t_dots), FadeIn(g_dots), lag_ratio=0.42), run_time=1.31)
+        self.play(LaggedStart(FadeIn(t_dots), FadeIn(g_dots), lag_ratio=0.42), run_time=1.30)
 
-        self.at("check each group's shape", lead=0.64)
+        self.at("check each group's shape")
         for strip, mean in ((t_dots, TEAL_MEAN), (g_dots, INITIAL_GOLD)):
             points = [plot.pt(x, normal_height(x, mean)) for x in score_values(mean)]
             self.play(LaggedStart(*[dot.animate.move_to(p) for dot, p in zip(strip, points)],
-                                  lag_ratio=0.036), run_time=1.10)
-        self.play(FadeOut(VGroup(t_dots, g_dots)), run_time=0.35)
+                                  lag_ratio=0.036), run_time=1.05)
+        self.play(FadeOut(VGroup(t_dots, g_dots)), run_time=0.32)
 
-        self.at("measure the distance")
+        self.at("gap in spread units")
         gap = gap_bracket(plot, INITIAL_GOLD)
         spread = spread_bracket(plot)
         sd = interval_label("Pooled SD", spread, -0.10)
-        self.play(Create(gap), run_time=1.16)
-        self.play(Create(spread), run_time=0.94)
-        self.play(FadeIn(sd), run_time=0.40)
+        self.play(Create(gap), run_time=0.85)
+        self.play(Create(spread), run_time=0.80)
+        self.play(FadeIn(sd), run_time=0.35)
 
-        self.at("then see where")
-        self.play(FadeIn(common_area(plot, INITIAL_GOLD).set_z_index(1)), run_time=1.47)
+        self.at("still mix")
+        self.play(FadeIn(common_area(plot, INITIAL_GOLD).set_z_index(1)), run_time=1.35)
         self.finish()
 
 
