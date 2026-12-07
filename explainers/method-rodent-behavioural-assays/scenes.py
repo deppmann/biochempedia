@@ -6,6 +6,18 @@ YELLOW: movement and movement readouts. PURPLE: neurons and circuits.
 TEAL: arterial pressure and acesulfame K. ORANGE: sugar.
 GREEN: a preserved response or an active control. RED: shock, lesion or loss.
 GOLD: study dates and prediction. TEXT: labels.
+
+The chamber on the left and the readout on the right carry through the film.
+s01: Paw contact opens the question; a schematic meter tracks the trial.
+s02: Schematic filament stiffness and a withdrawal threshold set the curve.
+s03: A tone and floor flash become a tone-only freezing and pressure readout.
+s04: Two response paths become a schematic prediction with one path damaged.
+s06: The pressure trace falls, then a schematic paw-lift meter shows a reflex.
+s07: Schematic neural tests and timelines distinguish recording, activating,
+     silencing and when a change took effect.
+s08: Schematic freezing and pressure readouts separate the lesions' effects.
+s09: Schematic scratching and pain bars show which response falls after ablation.
+s10: Equal schematic preference bars shift at the reported 24 h and 48 h beats.
 """
 
 from bp_parts import *
@@ -21,6 +33,9 @@ FUR_DARK = "#637892"
 EAR = "#D1A9BB"
 BED = "#334457"
 LEFT_X, RIGHT_X = -3.45, 3.45
+STUDY_COLUMNS = (RIGHT_X - 1.36, RIGHT_X + 1.36)
+STUDY_ROWS = (.21, -1.47)
+STUDY_WIDTH = 5.56
 PAW_X = -1.83
 CIRCUIT_JUNCTION_Y = 1.38
 PREDICTION = "What happens to freezing?"
@@ -54,8 +69,8 @@ def ellipse(x, y, width, height, color):
                    fill_opacity=1).move_to(point(x, y))
 
 
-def rodent(mouse=False, lifted=False):
-    """Side view with independent paw, head and breathing torso."""
+def rodent(mouse=False):
+    """Static side view with an independently animatable forepaw."""
     tail = CubicBezier(point(-4.68, -1.33), point(-5.43, -1.46),
                       point(-5.10, -2.03), point(-6.32, -1.72),
                       stroke_color=EAR, stroke_width=7)
@@ -74,9 +89,6 @@ def rodent(mouse=False, lifted=False):
                        point(-2.08, -1.89), stroke_color=FUR_DARK, stroke_width=18)
     paw = VGroup(limb, ellipse(PAW_X - 0.11, -1.94, 0.61, 0.17, EAR))
     pivot = point(-2.81, -0.89)
-    if lifted:
-        paw.rotate(0.59, about_point=pivot)
-
     ear_size = 0.83 if mouse else 0.69
     ear = ellipse(-2.19, 0.11, ear_size, ear_size, FUR).rotate(0.20)
     inner_ear = ellipse(-2.16, 0.13, ear_size * .65, ear_size * .65, EAR).rotate(0.20)
@@ -97,24 +109,22 @@ def rodent(mouse=False, lifted=False):
     head = VGroup(ear, inner_ear, head_shape, eye, glint, nose, whiskers)
     animal = VGroup(tail, haunch, rear_paw, body, paw, head)
     if mouse:
-        animal.scale(0.83, about_point=point(LEFT_X, -2.02))
+        origin = point(LEFT_X, -2.02)
+        animal.scale(.83, about_point=origin)
+        pivot = origin + .83 * (pivot - origin)
 
-    animal.torso, animal.paw, animal.head = body, paw, head
+    animal.paw = paw
     animal.shoulder = pivot
     return animal
 
 
-def breathe(animal, amp=0.135):
-    bob(animal.torso, amp=amp, speed=2.3)
-
-
-def world(mouse=False, lifted=False):
+def world(mouse=False):
     """The carried chamber, animal, readout housing, and schematic scope."""
     chamber = panel(LEFT_X, SLATE)
     display = panel(RIGHT_X, DISPLAY)
     floor = path([(-6.23, -2.05), (-2.03, -2.05)], FLOOR, 4)
     other_edge = path([(-1.69, -2.05), (-.68, -2.05)], FLOOR, 4)
-    animal = rodent(mouse=mouse, lifted=lifted)
+    animal = rodent(mouse=mouse)
     return VGroup(chamber, display, floor, other_edge), animal, scope_tag(size=28, color=TEXT)
 
 
@@ -171,7 +181,7 @@ def question_badge(x, y, radius, size, fill="#745831"):
 
 
 def lift(animal, angle):
-    return Rotate(animal.paw, angle=angle, about_point=animal.shoulder)
+    return Rotate(animal.paw, angle=angle, about_point=animal.shoulder, rate_func=there_and_back)
 
 
 def withdrawal_plot(threshold):
@@ -326,16 +336,14 @@ class S01Hook(SpokenScene, TitleCard):
     TITLE = "Reading Behaviour Without Words"
 
     def construct(self):
-        animal = add_world(self)
-        breathe(animal)
+        add_world(self)
         arrow = Arrow(point(PAW_X, -2.52), point(PAW_X, -2.00), buff=0,
                       color=BLUE, stroke_width=5, tip_length=.11)
         self.at("a touch")
-        nod = point(-2.63, -.54)
-        self.play(GrowArrow(arrow), Rotate(animal.head, -.14, about_point=nod), run_time=.58)
+        self.play(GrowArrow(arrow), run_time=.58)
         q = question_badge(-1.98, 1.32, .76, 66, fill=BG)
         self.at("How do scientists")
-        self.play(FadeIn(q, shift=UP * .14), Rotate(animal.head, .14, about_point=nod), run_time=.51)
+        self.play(FadeIn(q, shift=UP * .14), run_time=.51)
         title = T(self.TITLE, 42, TEXT, font=TITLE_FONT).move_to(point(-.7, 3.22))
         self.at("fear or choice")
         self.play(FadeIn(title), run_time=.28)
@@ -356,7 +364,6 @@ class S01Hook(SpokenScene, TitleCard):
 class S02Vonfrey(SpokenScene):
     def construct(self):
         animal = add_world(self)
-        breathe(animal)
         trial = trial_meter(ValueTracker(.97))
         arrow = Arrow(point(PAW_X, -2.52), point(PAW_X, -2.00), buff=0,
                       color=BLUE, stroke_width=5, tip_length=.11)
@@ -382,12 +389,12 @@ class S02Vonfrey(SpokenScene):
         self.play(ReplacementTransform(second, third), FadeIn(probes[2], shift=UP * .34),
                   probes[1].animate.set_opacity(.47), run_time=.40)
         self.play(third.animate.shift(UP * .20), run_time=1.05)
-        self.play(lift(animal, .59), third.animate.shift(DOWN * .18), run_time=.50)
+        self.play(third.animate.shift(DOWN * .18), run_time=.50)
 
         threshold = ValueTracker(.64)
         plot, names, curve, criterion = withdrawal_plot(threshold)
         self.at("Repeating the test")
-        self.play(FadeOut(VGroup(name, *probes)), lift(animal, -.59), run_time=.37)
+        self.play(FadeOut(VGroup(name, *probes)), run_time=.37)
         self.play(Create(plot), FadeIn(names), run_time=.49)
         self.play(Create(curve), run_time=.75)
         self.at("withdrawal threshold")
@@ -399,7 +406,7 @@ class S02Vonfrey(SpokenScene):
         self.at("Many labs use")
         self.play(FadeIn(criterion[0]), run_time=1.1)
         self.at("half the time")
-        self.play(FadeIn(criterion[1]), FadeIn(criterion[2]), lift(animal, -.59), run_time=1.1)
+        self.play(FadeIn(criterion[1]), FadeIn(criterion[2]), run_time=1.1)
         self.at("A fall in that threshold")
         thin = filament(4, -2.10)
         self.play(threshold.animate.set_value(.33), ReplacementTransform(third, thin), run_time=2.05)
@@ -413,14 +420,13 @@ class S02Vonfrey(SpokenScene):
 
 class S03Conditioning(SpokenScene):
     def construct(self):
-        animal = add_world(self, lifted=True)
-        breathe(animal)
+        animal = add_world(self)
         plot, names, curve, half = withdrawal_plot(ValueTracker(.33))
         previous = VGroup(plot, names, curve, half, label("Allodynia", LEFT_X, 1.62, YELLOW, 35))
         probe = filament(4, -2.18)
         self.add(previous, probe)
         self.at("Assays also measure")
-        self.play(FadeOut(previous), FadeOut(probe, shift=DOWN * .12), lift(animal, -.59), run_time=.9)
+        self.play(FadeOut(previous), FadeOut(probe, shift=DOWN * .12), run_time=.9)
         horn = speaker()
         self.play(FadeIn(horn), run_time=.76)
         self.at("In Pavlovian threat conditioning")
@@ -430,31 +436,23 @@ class S03Conditioning(SpokenScene):
         tone = boxed_label("Conditioned stimulus", BLUE, size=33, pad=.26, fill_opacity=.31)
         tone.move_to(point(RIGHT_X, .62))
         tone.label.set_color(TEXT)
-        head_pivot = point(-2.62, -.50)
+        self.play(FadeIn(tone, scale=.95), run_time=.49)
+        self.at("like a tone")
         paired_tone = sound_rings()
         self.add(paired_tone)
-        self.play(Rotate(animal.head, .16, about_point=head_pivot), run_time=.80)
-        self.play(FadeIn(tone, scale=.95), run_time=.49)
 
         self.at("a brief foot shock")
         flash = Rectangle(width=4.74, height=.23, stroke_width=0, fill_color=RED,
                           fill_opacity=.6).move_to(point(-3.45, -1.87))
-        self.play(FadeIn(flash), lift(animal, .36),
-                  Rotate(animal.head, .11, about_point=head_pivot), run_time=.21)
+        self.play(FadeIn(flash), lift(animal, .36), run_time=.36)
         self.play(FadeOut(flash), FadeOut(paired_tone), run_time=.30)
         self.at("That shock is")
         shock = boxed_label("Unconditioned stimulus", RED, size=32, pad=.26, fill_opacity=.26)
         shock.move_to(point(RIGHT_X, -.76))
         shock.label.set_color(TEXT)
         self.play(FadeIn(shock), run_time=.65)
-        self.at("an unlearned reaction")
-        self.play(lift(animal, -.36),
-                  Rotate(animal.head, -.27, about_point=head_pivot), run_time=1.0)
 
         self.at("Later the tone alone", lead=.60)
-        animal.torso.clear_updaters()
-        animal.torso.move_to(rodent().torso)
-        breathe(animal, amp=.068)
         self.play(FadeOut(VGroup(conditioning, tone, shock)), run_time=.43)
         sound_wave(self, .72)
         f, p = ValueTracker(0), ValueTracker(0)
@@ -470,9 +468,7 @@ class S03Conditioning(SpokenScene):
 
 class S04PredictQ(SpokenScene):
     def construct(self):
-        animal = add_world(self)
-        rest = animal.torso.get_center().copy()
-        breathe(animal)
+        add_world(self)
         horn = speaker()
         f, p = ValueTracker(1), ValueTracker(1)
         free, pressure = response_panel(f, p)
@@ -512,8 +508,7 @@ class S04PredictQ(SpokenScene):
         ring.set_z_index(1)
         self.play(FadeIn(question), FadeIn(mark), FadeOut(pressure_focus),
                   FadeIn(freezing_emphasis()), run_time=.59)
-        animal.torso.clear_updaters()
-        self.play(FadeIn(ring, scale=.82), animal.torso.animate.move_to(rest), run_time=.51)
+        self.play(FadeIn(ring, scale=.82), run_time=.51)
         self.finish()
 
 
@@ -549,7 +544,6 @@ def reflex_comparison():
 class S06Controls(SpokenScene):
     def construct(self):
         animal = add_world(self)
-        breathe(animal)
         circuit = VGroup(*control_circuit(lesioned=True))
         horn = speaker(low=True)
         freeze, pressure, f, p = prediction_gauges()
@@ -625,14 +619,13 @@ def neural_timeline():
 
 class S07Limits(SpokenScene):
     def construct(self):
-        animal = add_world(self, lifted=True)
-        breathe(animal)
+        animal = add_world(self)
         split, reflex, missing, value = reflex_comparison()
         value.set_value(1)
         probe = filament(5, -2.13)
         self.add(split, reflex, missing, probe)
         self.at("Behavior alone cannot")
-        self.play(FadeOut(VGroup(split, reflex, missing, probe)), lift(animal, -.59), run_time=1.0)
+        self.play(FadeOut(VGroup(split, reflex, missing, probe)), run_time=1.0)
         cell = cell_icon(RIGHT_X, .66).scale(1.16)
         self.play(FadeIn(cell, scale=.65), run_time=.67)
         self.at("which circuit mechanism")
@@ -677,8 +670,7 @@ class S07Limits(SpokenScene):
         self.at("Conditions matter too")
         self.play(FadeOut(VGroup(top, bottom, whole, part, toggle)), run_time=.49)
         mouse = rodent(mouse=True)
-        self.play(ReplacementTransform(animal, mouse), run_time=.50)
-        breathe(mouse)
+        self.play(FadeOut(animal), FadeIn(mouse), run_time=.50)
         males = boxed_label("Male mice", PURPLE, size=30, pad=.24).move_to(point(RIGHT_X, 1.43))
         females = boxed_label("Female mice", PURPLE, size=30, pad=.24).move_to(point(RIGHT_X, -.10))
         self.at("Male and female")
@@ -687,28 +679,39 @@ class S07Limits(SpokenScene):
         self.finish()
 
 
-def outcome_cards():
-    left_title = "Lateral\nhypothalamus\nlesion"
-    right_title = "Caudal PAG\nlesion"
-    split = TwoPanel(left_title, right_title, colors=(PURPLE, PURPLE), top=1.77,
-                     bottom=-2.27, width=5.72, gap=.25, size=28).shift(RIGHT * RIGHT_X)
-    split.left_head.become(T(left_title, 28, PURPLE, line_spacing=.56).move_to(point(1.96, 1.04)))
-    split.right_head.become(label(right_title, 4.94, 1.18, PURPLE, 28, 2.41))
-
-    def channels(x):
-        f, p = ValueTracker(1), ValueTracker(1)
-        return (
-            VGroup(label("Freezing", x, .035, YELLOW, 28, 2.30), gauge(f, x, -.48, YELLOW, width=2.05, height=.41)),
-            VGroup(label("Pressure", x, -.97, TEAL, 28, 2.30),
-                   *pressure_trace(p, (x - 1.02, x + 1.02, -2.03, -1.39))),
-            f, p,
-        )
-
-    return split, channels(1.96), channels(4.94)
+def study_header(citation, left, right):
+    columns = [label(name, x, 1.43, color, 30, 2.95)
+               for (name, color), x in zip((left, right), STUDY_COLUMNS)]
+    return VGroup(label(citation, RIGHT_X, 2.27, GOLD, 30), *columns)
 
 
-def study(text):
-    return label(text, RIGHT_X, 2.27, GOLD, 30)
+def study_row(y, title, color=TEXT):
+    return VGroup(study_band(y, 1.43),
+                  label(title, RIGHT_X, y + .38, color, 30, STUDY_WIDTH - .32))
+
+
+def study_band(y, height):
+    return RoundedRectangle(
+        width=STUDY_WIDTH, height=height, corner_radius=.15,
+        stroke_width=0, fill_color=SLATE, fill_opacity=.53,
+    ).move_to(point(RIGHT_X, y))
+
+
+def study_bars(y, left, right, colors):
+    return VGroup(*(gauge(value, x, y - .24, color, width=2.28, height=.54)
+                    for value, x, color in zip((left, right), STUDY_COLUMNS, colors)))
+
+
+def threat_readouts(y, freezing, pressure):
+    x, p = STUDY_COLUMNS
+    return VGroup(
+        gauge(freezing, x, y - .24, YELLOW, width=2.28, height=.54),
+        *pressure_trace(pressure, (p - 1.14, p + 1.14, y - .48, y + .10)),
+    )
+
+
+def threat_header():
+    return study_header("LeDoux et al., 1988", ("Freezing", YELLOW), ("Pressure", TEAL))
 
 
 def circuit_legend():
@@ -727,44 +730,49 @@ class S08UnlockedA(SpokenScene):
         self.add(ending)
         self.at("Those controls let")
         rat = rodent()
-        self.play(FadeOut(ending), ReplacementTransform(animal, rat), run_time=.67)
-        breathe(rat)
+        self.play(FadeOut(ending), FadeOut(animal), FadeIn(rat), run_time=.67)
         node, stem, left, right = control_circuit()
         self.play(FadeIn(node), Create(stem), run_time=.66)
         self.play(Create(left), Create(right), run_time=1.25)
         names = circuit_legend()
         self.play(FadeIn(names), run_time=.60)
+        reference = threat_header()
+        upper, lower = STUDY_ROWS
+        first_freeze, first_pressure = ValueTracker(0), ValueTracker(0)
+        first = threat_readouts(upper, first_freeze, first_pressure)
+        setup = study_row(upper, "Tone alone", BLUE)
         self.at("In 1988")
-        reference = study("LeDoux et al., 1988")
-        self.play(FadeIn(reference), run_time=.74)
+        self.play(FadeIn(reference), FadeIn(setup), FadeIn(first), run_time=.74)
         self.at("tested threat conditioning")
         horn = speaker(low=True).shift(DOWN * .21)
         self.play(FadeIn(horn), run_time=.56)
-        self.play(Indicate(horn[1], color=BLUE, scale_factor=1.25), run_time=1.45)
+        self.play(Indicate(horn[1], color=BLUE, scale_factor=1.25),
+                  first_freeze.animate.set_value(1), first_pressure.animate.set_value(1), run_time=1.45)
         self.at("Lateral hypothalamic lesions")
-        cards, first, second = outcome_cards()
-        lf, lp, lfv, lpv = first
-        rf, rp, rfv, rpv = second
         damaged = control_circuit(lesioned=True)[2]
-        self.play(FadeOut(left), FadeIn(cards.left_frame), run_time=.37)
-        self.play(FadeIn(damaged), FadeIn(cards.left_head), FadeIn(lf), FadeIn(lp), run_time=.59)
+        first_lesion = study_row(upper, "Lateral hypothalamus lesion", PURPLE)
+        self.play(FadeOut(left), swap(setup[1], first_lesion[1]), run_time=.37)
+        self.play(FadeIn(damaged), run_time=.59)
         self.at("impaired the pressure")
-        self.play(lpv.animate.set_value(0), run_time=1.51)
+        self.play(first_pressure.animate.set_value(0), run_time=1.51)
         self.at("while sparing freezing")
-        self.play(highlight_gauge(lf[1], YELLOW), run_time=1.2)
+        self.play(highlight_gauge(first[0], GREEN), run_time=1.2)
         self.at("Lesions in a midbrain")
-        self.play(FadeOut(damaged), FadeIn(cards.right_frame), run_time=.43)
-        self.play(FadeIn(left), FadeIn(rf), FadeIn(rp), run_time=.70)
+        second_lesion = study_row(lower, "Caudal PAG lesion", PURPLE)
+        second_freeze, second_pressure = ValueTracker(1), ValueTracker(1)
+        second = threat_readouts(lower, second_freeze, second_pressure)
+        self.play(FadeOut(damaged), run_time=.43)
+        self.play(FadeIn(left), run_time=.70)
         self.at("the caudal")
-        self.play(FadeIn(cards.right_head), run_time=.75)
+        self.play(FadeIn(second_lesion), FadeIn(second), run_time=.75)
         broken_right = damaged.copy().flip(UP, about_point=point(LEFT_X, CIRCUIT_JUNCTION_Y))
         broken_right[0].set_stroke(YELLOW)
         broken_right[1].set_stroke(YELLOW)
         self.at("disrupted freezing")
         self.play(FadeOut(right), run_time=.22)
-        self.play(FadeIn(broken_right), rfv.animate.set_value(0), run_time=.81)
+        self.play(FadeIn(broken_right), second_freeze.animate.set_value(0), run_time=.81)
         self.at("while sparing pressure")
-        self.play(Indicate(rp[2], color=TEAL, scale_factor=1.015), run_time=.94)
+        self.play(Indicate(second[2], color=TEAL, scale_factor=1.015), run_time=.94)
         self.at("Measuring both responses")
         self.play(FadeOut(broken_right), run_time=.26)
         self.play(FadeIn(right), FadeOut(horn), run_time=.45)
@@ -800,12 +808,19 @@ def ablation_marks(selected):
     ])
 
 
-def itch_pain_panel(scratching, pain):
+def itch_header():
+    return study_header("Sun et al., 2009", ("Scratching", YELLOW), ("Pain behaviours", YELLOW))
+
+
+def itch_rows(scratching):
+    upper, lower = STUDY_ROWS
+    baseline_scratch, baseline_pain = ValueTracker(.88), ValueTracker(.77)
+    colors = (YELLOW, YELLOW)
     return (
-        VGroup(label("Scratching", RIGHT_X, 1.16, YELLOW, 33),
-               gauge(scratching, RIGHT_X, .55, YELLOW, height=.57)),
-        VGroup(label("Pain behaviours", RIGHT_X, -.64, YELLOW, 33),
-               gauge(pain, RIGHT_X, -1.24, YELLOW, height=.57)),
+        VGroup(study_row(upper, "No ablation"),
+               study_bars(upper, baseline_scratch, baseline_pain, colors)),
+        VGroup(study_row(lower, "After ablation", PURPLE),
+               study_bars(lower, scratching, baseline_pain, colors)),
     )
 
 
@@ -814,23 +829,21 @@ class S09UnlockedB(SpokenScene):
         animal = add_world(self)
         previous_circuit = VGroup(*control_circuit(), circuit_legend())
         self.add(previous_circuit)
-        cards, (lf, lp, _, lpv), (rf, rp, rfv, _) = outcome_cards()
-        lpv.set_value(0)
-        rfv.set_value(0)
-        previous = VGroup(cards, lf, lp, rf, rp, study("LeDoux et al., 1988"),
+        upper, lower = STUDY_ROWS
+        previous = VGroup(threat_header(),
+                          study_row(upper, "Lateral hypothalamus lesion", PURPLE),
+                          threat_readouts(upper, ValueTracker(1), ValueTracker(0)),
+                          study_row(lower, "Caudal PAG lesion", PURPLE),
+                          threat_readouts(lower, ValueTracker(0), ValueTracker(1)),
                           caption("Two output routes", size=34, color=GREEN))
         self.add(previous)
         self.at("In 2009")
         mouse = rodent(mouse=True)
         self.play(FadeOut(previous), FadeOut(previous_circuit),
-                  ReplacementTransform(animal, mouse), run_time=.75)
-        breathe(mouse)
-        citation = study("Sun et al., 2009")
-        self.play(FadeIn(citation), run_time=.58)
-        scratch, pain = ValueTracker(.88), ValueTracker(.77)
-        scratch_row, pain_row = itch_pain_panel(scratch, pain)
-        self.at("separated itch from pain")
-        self.play(FadeIn(scratch_row), FadeIn(pain_row), run_time=.76)
+                  FadeOut(animal), FadeIn(mouse), run_time=.75)
+        scratch = ValueTracker(.88)
+        before, after = itch_rows(scratch)
+        self.play(FadeIn(itch_header()), FadeIn(before), run_time=.76)
         inset, cells, selected = cord_inset()
         self.at("They ablated")
         self.play(FadeIn(inset, scale=.85), run_time=.66)
@@ -842,10 +855,12 @@ class S09UnlockedB(SpokenScene):
         self.play(FadeIn(named), run_time=.48)
         marks = ablation_marks(selected)
         self.play(*[FadeOut(c) for c in selected], FadeIn(marks), run_time=.45)
+        self.at("Scratching to tested")
+        self.play(FadeIn(after), run_time=.67)
         self.at("stimuli dropped sharply")
         self.play(scratch.animate.set_value(.17), run_time=1.42)
         self.at("measured pain behaviors")
-        self.play(highlight_gauge(pain_row[1], GREEN), run_time=1.75)
+        self.play(highlight_gauge(before[1][1], GREEN), highlight_gauge(after[1][1], GREEN), run_time=1.75)
         self.finish()
 
 
@@ -860,20 +875,24 @@ def spout(x, color, backwards=False):
     return VGroup(head, tank, neck, tip)
 
 
-def choice_timeline(clock):
+def choice_timeline(clock, y):
     start, end = 1.02, 5.88
-    y = -1.82
     base = path([(start, y), (end, y)], EDGE, 3)
     ticks = VGroup(*[
         path([(x, y - .07), (x, y + .07)], EDGE, 3)
         for x in [start, (start + end) / 2, end]
     ])
-    labels = VGroup(label("Start", start + .17, -2.26, TEXT, 28, 1.04),
-                    label("24 h", (start + end) / 2, -2.26, TEXT, 28, 1.04),
-                    label("48 h", end - .05, -2.26, TEXT, 28, 1.04))
+    labels = VGroup(label("Start", start + .17, y - .36, TEXT, 28, 1.04),
+                    label("24 h", (start + end) / 2, y - .36, TEXT, 28, 1.04),
+                    label("48 h", end - .12, y - .36, TEXT, 28, 1.04))
+
+    def elapsed_x():
+        return start + (end - start) * clock.get_value() / 48
+
+    progress = always_redraw(lambda: path([(start, y), (max(start + .001, elapsed_x()), y)], GOLD, 5))
     marker = Dot(point(start, y), radius=.102, color=GOLD)
-    marker.add_updater(lambda dot: dot.move_to(point(start + (end - start) * clock.get_value() / 48, y)))
-    return VGroup(base, ticks, labels, marker)
+    marker.add_updater(lambda dot: dot.move_to(point(elapsed_x(), y)))
+    return VGroup(base, progress, ticks, labels, marker)
 
 
 def taste_icon():
@@ -886,63 +905,65 @@ def taste_icon():
     return VGroup(frame, mouth, tongue, strike)
 
 
+def closing_badge(y, citation, finding, color):
+    return VGroup(study_band(y, 1.24), label(citation, RIGHT_X, y + .28, GOLD, 30),
+                  label(finding, RIGHT_X, y - .26, color, 30))
+
+
 class S10UnlockedCClose(SpokenScene):
     def construct(self):
-        animal = add_world(self, mouse=True)
-        breathe(animal)
+        add_world(self, mouse=True)
         inset, cells, selected = cord_inset()
-        old_rows = itch_pain_panel(ValueTracker(.17), ValueTracker(.77))
         previous = VGroup(inset, cells[::2], ablation_marks(selected),
                           label("GRPR spinal neurons", LEFT_X, 2.26, PURPLE, 29),
-                          *old_rows, study("Sun et al., 2009"))
+                          *itch_rows(ValueTracker(.17)), itch_header())
         self.add(previous)
-        self.at("In 2020")
-        self.play(FadeOut(previous), run_time=.57)
-        citation = study("Tan et al., 2020")
-        self.play(FadeIn(citation), run_time=.57)
-        sugar_spout, ace_spout = spout(-4.76, ORANGE), spout(-2.21, TEAL, backwards=True)
-        sugar_name = label("Sugar", -4.76, 2.20, ORANGE, 31, 2.52)
-        ace_name = label("Acesulfame K", -2.21, 2.20, TEAL, 30, 2.52)
-        self.at("colleagues offered mice")
-        self.play(FadeIn(sugar_spout, shift=DOWN * .37), run_time=.58)
-        self.play(FadeIn(sugar_name), FadeIn(ace_spout, shift=DOWN * .37), run_time=.73)
-        self.play(FadeIn(ace_name), run_time=.53)
-
+        header = study_header("Tan et al., 2020", ("Sugar", ORANGE), ("Acesulfame K", TEAL))
+        spouts = VGroup(
+            spout(-4.76, ORANGE), spout(-2.21, TEAL, backwards=True),
+            label("Sugar", -4.76, 2.20, ORANGE, 30, 2.52),
+            label("Acesulfame K", -2.21, 2.20, TEAL, 30, 2.52),
+        )
+        upper, lower = STUDY_ROWS
         clock = ValueTracker(0)
         # A qualitative time scrubber. The displayed fills encode the reported
         # equal start, a shift by 24 h and near-exclusive sugar by 48 h.
-        s = ValueTracker(.50)
-        a = ValueTracker(.50)
-
-        sugar = VGroup(label("Sugar", RIGHT_X, 1.48, ORANGE, 34),
-                       gauge(s, RIGHT_X, .85, ORANGE, height=.51))
-        ace = VGroup(label("Acesulfame K", RIGHT_X, .08, TEAL, 32),
-                     gauge(a, RIGHT_X, -.54, TEAL, height=.51))
-        timeline = choice_timeline(clock)
+        sugar, acesulfame = ValueTracker(.50), ValueTracker(.50)
+        bars = study_bars(upper, sugar, acesulfame, (ORANGE, TEAL))
+        preference = study_row(upper, "Preference")
+        time_row = study_row(lower, "Time offered")
+        timeline = choice_timeline(clock, lower - .09)
+        self.at("In 2020")
+        self.play(FadeOut(previous), run_time=.57)
+        self.at("colleagues offered mice", lead=.68)
+        self.play(FadeIn(spouts, shift=DOWN * .31), FadeIn(header),
+                  FadeIn(preference), FadeIn(bars), FadeIn(time_row), FadeIn(timeline), run_time=.68)
         self.at("equally attractive at first")
-        self.play(FadeIn(sugar), FadeIn(ace), run_time=.67)
-        self.play(FadeIn(timeline), run_time=.81)
+        self.play(highlight_gauge(bars[0], ORANGE), highlight_gauge(bars[1], TEAL), run_time=1.12)
         self.at("Preference shifted within")
-        self.play(clock.animate.set_value(24), s.animate.set_value(.70), a.animate.set_value(.30),
+        self.play(clock.animate.set_value(24), sugar.animate.set_value(.70), acesulfame.animate.set_value(.30),
                   run_time=2.10, rate_func=linear)
         self.at("By 48 hours")
-        self.play(clock.animate.set_value(48), s.animate.set_value(.96), a.animate.set_value(.04),
+        self.play(clock.animate.set_value(48), sugar.animate.set_value(.96), acesulfame.animate.set_value(.04),
                   run_time=1.18, rate_func=linear)
         self.at("even mice unable")
-        self.play(FadeOut(VGroup(sugar_spout, ace_spout, sugar_name, ace_name)), run_time=.52)
+        self.play(FadeOut(spouts), run_time=.52)
         taste = taste_icon()
         self.play(FadeIn(taste), run_time=.66)
         self.at("In this assay")
         learned = label("Learned preference", LEFT_X, 2.23, GREEN, 32)
-        self.play(FadeIn(learned), highlight_gauge(sugar[1], ORANGE), run_time=1.58)
+        self.play(FadeIn(learned), highlight_gauge(bars[0], ORANGE), run_time=1.58)
         self.at("sweet taste signaling")
-        self.play(Indicate(taste[3], color=RED, scale_factor=1.09), run_time=1.12)
+        taste_result = label("Sweet taste unnecessary", RIGHT_X, lower + .38, GREEN, 30)
+        self.play(swap(time_row[1], taste_result),
+                  Indicate(taste[3], color=RED, scale_factor=1.09), run_time=.86)
         self.at("Across every test")
-        self.play(FadeOut(VGroup(learned, taste, citation, sugar, ace, timeline)), run_time=.46)
+        self.play(FadeOut(VGroup(learned, taste, header, preference, bars, time_row[0],
+                                taste_result, timeline)), run_time=.46)
         badges = [
-            boxed_label("Two threat outputs", PURPLE, size=28, pad=.14).move_to(point(RIGHT_X, 1.55)),
-            boxed_label("Itch and pain", YELLOW, size=28, pad=.14).move_to(point(RIGHT_X, .48)),
-            boxed_label("Learned sugar preference", ORANGE, size=28, pad=.14).move_to(point(RIGHT_X, -.59)),
+            closing_badge(1.64, "LeDoux et al., 1988", "Two threat outputs", PURPLE),
+            closing_badge(.18, "Sun et al., 2009", "Itch and pain separated", YELLOW),
+            closing_badge(-1.28, "Tan et al., 2020", "Learned sugar preference", ORANGE),
         ]
         self.play(LaggedStart(*[FadeIn(b, shift=UP * .15) for b in badges], lag_ratio=.52), run_time=2.36)
         self.at("trustworthy evidence")
