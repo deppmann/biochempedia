@@ -47,6 +47,8 @@ const { subjects, current = subjects[0]?.key } = Astro.props;
     btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.subject === key)));
     scope.dataset.subject = key;
     place(sw);
+    // Other parts of the page that follow the subject (the homepage ladder, HeroLadder.astro).
+    document.dispatchEvent(new CustomEvent('stemhop:subject', { detail: key }));
     const from = scope.querySelector<HTMLElement>(`[data-subject-list="${was}"]`);
     const to = scope.querySelector<HTMLElement>(`[data-subject-list="${key}"]`);
     scope.querySelectorAll<HTMLElement>('[data-subject-only]').forEach((el) => { el.hidden = el.dataset.subjectOnly !== key; });

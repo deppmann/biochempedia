@@ -13,6 +13,10 @@ import { timeWords, filmCount } from '../../lib/time-words.mjs';
 /** Osmosis first: the students' story below names its grade 7 lesson. */
 export const HERO_IDEAS = ['osmosis', 'photosynthesis', 'inheritance', 'immunity', 'natural-selection', 'cellular-respiration'];
 
+/** Shown when the homepage's subject switch is on Psychology (heartbeat 2026-12-07): ideas the four
+ *  psychology courses teach at every level, from Minds Together up, joined by the same hop graph. */
+export const PSY_HERO_IDEAS = ['reconstructive-memory', 'classical-conditioning', 'observational-learning'];
+
 export interface HeroLevel {
   rank: number;
   label: string;
@@ -25,7 +29,7 @@ export interface HeroLevel {
   film?: { href: string; poster: string; seconds: number; title: string };
   sims: number;
 }
-export interface HeroIdea { id: string; name: string; short: string; blurb: string; /** "from grade 7 up": the idea's first step. */ from: string; levels: HeroLevel[] }
+export interface HeroIdea { id: string; subject: 'biology' | 'psychology'; name: string; short: string; blurb: string; /** "from grade 7 up": the idea's first step. */ from: string; levels: HeroLevel[] }
 
 
 export async function heroIdeas(): Promise<HeroIdea[]> {
@@ -33,7 +37,8 @@ export async function heroIdeas(): Promise<HeroIdea[]> {
   const simsOf = new Map(lessons.map((l) => [l.data.slug, l.data.simulations.length]));
   const filmsOf = new Map(lessons.map((l) => [l.data.slug, filmCount(l.data)]));
   const out: HeroIdea[] = [];
-  for (const id of HERO_IDEAS) {
+  const ids = [...HERO_IDEAS.map((id) => [id, 'biology'] as const), ...PSY_HERO_IDEAS.map((id) => [id, 'psychology'] as const)];
+  for (const [id, subject] of ids) {
     const h = await idea(id);
     if (!h) continue;
     const ranks = [...new Set(h.rungs.map((r) => r.rank))].sort((a, b) => a - b);
@@ -54,7 +59,7 @@ export async function heroIdeas(): Promise<HeroIdea[]> {
         sims: simsOf.get(r.slug) ?? 0,
       };
     });
-    out.push({ id, name: h.name, short: h.short, blurb: h.blurb, from: `from ${LEVEL_SHORT[ranks[0]]} up`, levels });
+    out.push({ id, subject, name: h.name, short: h.short, blurb: h.blurb, from: `from ${LEVEL_SHORT[ranks[0]]} up`, levels });
   }
   if (!out.length || out[0].id !== 'osmosis') throw new Error('Homepage hero: osmosis must lead the live ladder (the students’ story names its grade 7 lesson).');
   return out;

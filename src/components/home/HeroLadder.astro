@@ -8,11 +8,20 @@
    climb is visible before anyone clicks.
 
    Without scripts the first idea shows and the idea picks are links to /ideas/<id>/.
-   On a phone the steps become a row to swipe. Data: hero-ladder.ts. */
+   On a phone the steps become a row to swipe. Data: hero-ladder.ts.
+
+   Psychology ideas (heartbeat 2026-12-07): when the subject switch further down the page (SubjectSwitch,
+   in the students' door) is on Psychology, or the address says ?subject=psychology, the picks and steps
+   swap to ideas the psychology courses teach at every level. Without scripts the biology ideas show. */
 import Hex from '../Hex.astro';
 import { heroIdeas, clock, type HeroLevel } from './hero-ladder';
 
 const ideas = await heroIdeas();
+const SUBJ = ['biology', 'psychology'] as const;
+const bySubject = SUBJ.map((s) => ideas.filter((it) => it.subject === s)).filter((list) => list.length);
+// The first idea of each subject is the one shown when that subject is picked.
+const firstOf = new Set(bySubject.map((list) => list[0].id));
+
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const facts = (l: HeroLevel) => [l.time, l.sims > 0 && (l.sims === 1 ? 'a simulation' : `${l.sims} simulations`)].filter(Boolean).join(' · ');
 ---
@@ -22,11 +31,13 @@ const facts = (l: HeroLevel) => [l.time, l.sims > 0 && (l.sims === 1 ? 'a simula
     <h2 class="hh-h" id="hh-h">One idea, every level</h2>
     {ideas.map((it, i) => <p class="hh-sub" data-hh-idea={it.id} hidden={i > 0}>The same idea, {it.from}. Start on any step.</p>)}
   </div>
-  <p class="hh-picks">
-    {ideas.map((it, i) => (
-      <a href={`/ideas/${it.id}/`} data-hh-pick={it.id} aria-current={i === 0 ? 'true' : undefined}>{cap(it.short)}</a>
-    ))}
-  </p>
+  {bySubject.map((list, k) => (
+    <p class="hh-picks" data-hh-subject={list[0].subject} hidden={k > 0}>
+      {list.map((it) => (
+        <a href={`/ideas/${it.id}/`} data-hh-pick={it.id} aria-current={firstOf.has(it.id) ? 'true' : undefined}>{cap(it.short)}</a>
+      ))}
+    </p>
+  ))}
 
   {ideas.map((it, i) => (
     <div class="hh-idea" data-hh-idea={it.id} hidden={i > 0}>
@@ -56,13 +67,27 @@ const facts = (l: HeroLevel) => [l.time, l.sims > 0 && (l.sims === 1 ? 'a simula
 <script>
   // Swap the idea in place; without this script each pick is a link to the idea's page.
   document.querySelectorAll<HTMLElement>('[data-hh]').forEach((root) => {
-    const picks = root.querySelectorAll<HTMLAnchorElement>('[data-hh-pick]');
-    picks.forEach((a) => a.addEventListener('click', (e) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      root.querySelectorAll<HTMLElement>('[data-hh-idea]').forEach((p) => { p.hidden = p.dataset.hhIdea !== a.dataset.hhPick; });
-      picks.forEach((b) => (b === a ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
-    }));
+    const showIdea = (id: string) => root.querySelectorAll<HTMLElement>('[data-hh-idea]').forEach((p) => { p.hidden = p.dataset.hhIdea !== id; });
+    root.querySelectorAll<HTMLElement>('[data-hh-subject]').forEach((row) => {
+      const picks = row.querySelectorAll<HTMLAnchorElement>('[data-hh-pick]');
+      picks.forEach((a) => a.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        showIdea(a.dataset.hhPick!);
+        picks.forEach((b) => (b === a ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
+      }));
+    });
+    // Follow the subject switch: show that subject's picks and its current idea. A subject with no
+    // ideas here (or an unknown one) leaves the ladder as it is.
+    const toSubject = (key: string) => {
+      const row = root.querySelector<HTMLElement>(`[data-hh-subject="${key}"]`);
+      if (!row) return;
+      root.querySelectorAll<HTMLElement>('[data-hh-subject]').forEach((r) => { r.hidden = r !== row; });
+      const on = row.querySelector<HTMLAnchorElement>('[aria-current]') ?? row.querySelector<HTMLAnchorElement>('[data-hh-pick]');
+      if (on) showIdea(on.dataset.hhPick!);
+    };
+    document.addEventListener('stemhop:subject', (e) => toSubject((e as CustomEvent<string>).detail));
+    try { const want = new URLSearchParams(location.search).get('subject'); if (want) toSubject(want); } catch { /* no URL API */ }
   });
 </script>
 
@@ -72,6 +97,7 @@ const facts = (l: HeroLevel) => [l.time, l.sims > 0 && (l.sims === 1 ? 'a simula
   .hh-h { margin: 0; font-family: var(--ddp-font-serif); font-size: var(--ddp-text-2xl); font-weight: 600; color: var(--ddp-color-ink); }
   .hh-sub { margin: 0; color: var(--ddp-color-ink-soft); }
   .hh-picks { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.9rem 0 0; }
+  .hh-picks[hidden] { display: none; }
   .hh-picks a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 0.95em; border: 1px solid var(--ddp-color-line); border-radius: 999px; color: var(--ddp-color-accent); text-decoration: none; font-weight: 600; font-size: var(--ddp-text-sm); }
   .hh-picks a:hover { border-color: var(--ddp-color-accent); }
   .hh-picks a[aria-current] { border-color: var(--ddp-color-primary); background: var(--ddp-color-primary); color: var(--ddp-color-surface); }

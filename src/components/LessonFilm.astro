@@ -15,10 +15,12 @@ interface Props {
   transcript?: boolean;
 }
 const { film, transcript = true } = Astro.props;
+// The figure's id is what the lesson's "the film above" links point to (src/lib/rehype-film-links.mjs).
+const fid = film.id ?? film.src.split('/').slice(-2, -1)[0] + '-' + film.src.split('/').pop()!.replace(/\.mp4$/, '');
 const len = `${Math.floor(film.durationSec / 60)}:${String(Math.round(film.durationSec % 60)).padStart(2, '0')}`;
 ---
 
-<figure class="lf">
+<figure class="lf" id={`film-${fid}`}>
   <video controls preload="none" playsinline poster={film.poster} width="1920" height="1080" data-listen-film={film.title} data-listen-film-sec={film.durationSec}>
     <source src={film.src} type="video/mp4" />
     <track kind="captions" src={film.captions} srclang="en" label="English" />
@@ -32,7 +34,7 @@ const len = `${Math.floor(film.durationSec / 60)}:${String(Math.round(film.durat
   )}
 </figure>
 {/* The captions as readable text, closed until asked for (and searchable). */}
-{transcript && <FilmTranscript captions={film.captions} title={film.title} id={film.id ?? film.src.split('/').slice(-2, -1)[0] + '-' + film.src.split('/').pop()!.replace(/\.mp4$/, '')} />}
+{transcript && <FilmTranscript captions={film.captions} title={film.title} id={fid} />}
 {film.takeaways && film.takeaways.length > 0 && (
   <div class="lf-takeaways" aria-label="Key points from the film">
     <p class="lf-takeaways-h">From the film</p>
@@ -41,7 +43,7 @@ const len = `${Math.floor(film.durationSec / 60)}:${String(Math.round(film.durat
 )}
 
 <style>
-  .lf { margin: var(--ddp-space-5) 0; max-width: 880px; }
+  .lf { margin: var(--ddp-space-5) 0; max-width: 880px; scroll-margin-top: 5rem; }
   .lf video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #0f1117; border-radius: 10px; }
   .lf figcaption { margin-top: var(--ddp-space-2); font-family: var(--ddp-font-serif); font-size: var(--ddp-text-base); color: var(--ddp-color-primary); }
   .lf-kicker { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ddp-color-accent); margin-right: 0.4rem; }
