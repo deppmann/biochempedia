@@ -1,708 +1,1049 @@
-"""What Makes a Fair Test? A schematic hallway and its timing records.
+"""What Makes a Fair Test? — Psychology as Science: Design, Control and Validity.
 
-Color map: BLUE for old-age words, GOLD for neutral words, TEAL for timing
-and recorded evidence, RED for bias and confounds, TEXT for people and
-shared procedures, and GREY and slate for the hallway.
+COLOUR MAP (one colour per concept across the entire film):
+- WHITE (TEXT = #E8EAF0): neutral text, shared controls, hallway route & coin
+- BLUE  (#5C9DFF):        active condition (old-age words, sugar drink)
+- GOLD  (#D4A843):        comparison / control condition (neutral words, sweetener placebo)
+- TEAL  (#3FB8C0):        recorded evidence, timing, infrared beams, valid checks
+- RED   (#FC6255):        confounds, self-selection, expectancy & demand bias
+
+CARRIED WORLD:
+- A 16:9 dark-slate (#29303C) hallway corridor on dark ground (#0f1117), with start and finish
+  thresholds that split into two lanes for group comparisons and host the cards, walkers,
+  timers, beams, gauges, and coded cups.
+
+WHAT CHANGES IN EACH SPOKEN SCENE (computed / synced to narration):
+- s00_hook:             Card flips to reveal "bingo"; BLUE student walks hallway via gait-phase ValueTracker while TEAL timer hand sweeps; GOLD neutral card + peer walker + computed ratio bars (8.28 vs 7.30) show "1996: Nearly 1 s slower" and "Priming".
+- s02_twist:            Carried 1996 delay bar sits beside hallway; staff holds opaque sleeved card; TEAL infrared beams switch on across thresholds; student walks through beams; delay bar height collapses via ValueTracker to 0 beside "No delay"; split question "Which result do you trust?" centers over 1996 vs 2012.
+- s03_frame:            WHITE five-check route line draws across hallway; stations 1-5 light up in order as named; stations 1-3 brighten in TEAL while 4-5 soften in GREY; strip tucks cleanly to top header band.
+- s04_measure:          Top strip highlights station 1 then clears; Hypothesis card appears; scrambled tiles ("g n b i o") snap into "bingo" beside live sweeping TEAL timer under "Operational definitions"; second walker repeats walk below with identical timer sweep; card hinges open to "Aging ideas?" bridged by WHITE "Construct validity".
+- s05_cause:            Two TEAL gauges ("Screen time", "Sleep") move inversely from one ValueTracker u (0.2->0.82 vs 0.8->0.18) linked by "Correlation"; RED "Third factor ?" badge + dashed arrows appear; gauges clear and two-lane hallway deals BLUE "Old-age words" and GOLD "Control group: Neutral words".
+- s06_random:           Six schematic walkers (3 brisk >>, 3 slow >) clump by choice into BLUE/GOLD lanes ("Self-selection"); reset behind spinning WHITE coin; rng(7) flip sorts walkers into balanced lanes (2 brisk+1 slow vs 1 brisk+2 slow), tests one uneven draw (3 brisk vs 3 slow), and settles back to balanced lanes.
+- s07_predict:          BLUE and GOLD cards sit side by side under shared WHITE instruction sheet; GOLD unclips to receive RED "Different instructions" tab; coin balances on edge under "Would another flip help?" (matches S08Think backdrop).
+- s09_confounds:        Coin flips and swaps two walkers across lanes while RED "Different instructions" tab stays on GOLD card and becomes "Confound"; GOLD + RED arrows converge with "?" toward TEAL timer; RED tab slides away so shared WHITE sheet clasps both under TEAL "Internal validity".
+- s10_bias:             Walker approaches researcher holding live sweeping TEAL stopwatch at finish line; RED hesitation ring pulses at stopwatch thumb ("Experimenter expectancy bias"); clears, then RED speech-cue arc travels from staff to walker who turns toward it ("Demand characteristics").
+- s11_blinding_placebo: BLUE and GOLD cards transform into opaque WHITE "Double blind" sleeves, morph into coded cups A & B between child and observer; balanced expectation cues appear; viewer-only key reveals BLUE "Sugar drink" behind A and GOLD "Sweetener drink" ("Placebo") behind B, then closes back to opaque cups.
+- s12_payoff:           Side-by-side computed bar charts (same 0-9 s scale): 1996 hand-stopwatch bars animate from 0 to 8.28 s (BLUE) and 7.30 s (GOLD) with live counters; 2012 infrared beams ignite and bars animate from 0 to 6.27 s (BLUE) and 6.39 s (GOLD) with "No reliable difference".
+- s13_close:            Mini 1996 vs 2012 bars fade into "?" over 1996 stopwatch icon; five-check strip returns with checks 1-3 glowing TEAL + checkmarks and 4-5 in GREY; strip clears to coded cups A & B on festive table edge under "Sugar and wild energy?".
 """
-
 from bp_parts import *
 
+# Richer cobalt blue so BLUE and TEAL are unmistakably distinct on dark ground
+BLUE = "#5C9DFF"
+SLATE = "#29303C"
+SLATE_LINE = "#465166"
 
-START_X = -4.65
-FINISH_X = 4.7
-FLOOR_Y = -1.55
-CARD_X = 2.8
-CARD_Y = 0.15
-CARD_W = 3.55
-CARD_H = 1.32
-COIN_W = 1.06
-COIN_EDGE = 0.22
-WALL = "#171E2B"
-FLOOR = "#344258"
-EDGE = "#576980"
-PAPER = "#29364A"
-QUESTION = "Would another flip help?"
+IMG = next(
+    p for p in [
+        Path(__file__).resolve().parent / "img",
+        Path("/Volumes/Work/film-bakeoff/queue-films/fair-test-redo-notes/people/img"),
+    ]
+    if p.exists()
+)
 
-
-def point(x, y):
-    return np.array([x, y, 0.0])
+# Normalized (x, y) offset of the stopwatch face from center in researcher_hold.png
+_SW_NORM_X = -0.373
+_SW_NORM_Y = 0.292
 
 
-def panel(x, y, w, h, edge=EDGE, fill=PAPER, stroke=2.4):
-    return RoundedRectangle(
-        width=w, height=h, corner_radius=0.16, stroke_color=edge,
-        stroke_width=stroke, fill_color=fill, fill_opacity=1,
-    ).move_to(point(x, y))
+# ------------------------------------------------------------------ shared world & helpers
+def make_hallway(lanes=1, width=11.8, height=4.1, center=(0, -0.3, 0), show_thresholds=True):
+    """Build the carried dark-slate (#29303C) hallway corridor stage."""
+    cx, cy, _ = center
+    left, right = cx - width / 2, cx + width / 2
+    bot, top = cy - height / 2, cy + height / 2
+    floor = Rectangle(width=width, height=height, fill_color=SLATE, fill_opacity=0.62,
+                      stroke_color=SLATE_LINE, stroke_width=2.5).move_to(center)
+    band_frac = 0.14 if lanes == 2 else 0.25
+    floor_band = Rectangle(width=width, height=height * band_frac, fill_color="#1F2530", fill_opacity=0.85,
+                           stroke_width=0).move_to([cx, bot + height * (band_frac / 2), 0])
+    horizon = Line([left, bot + height * band_frac, 0], [right, bot + height * band_frac, 0],
+                   color=SLATE_LINE, stroke_width=2)
+    g = VGroup(floor, floor_band, horizon)
+    if lanes == 2:
+        mid_y = cy + 0.05
+        lane_div = DashedLine([left + 0.25, mid_y, 0], [right - 0.25, mid_y, 0],
+                              color=SLATE_LINE, stroke_width=2, dash_length=0.22)
+        g.add(lane_div)
+    sx = left + 1.35
+    fx = right - 1.35
+    if show_thresholds:
+        start_line = DashedLine([sx, bot + 0.12, 0], [sx, top - 0.12, 0],
+                                color=GREY, stroke_width=2.5, dash_length=0.16)
+        fin_line = DashedLine([fx, bot + 0.12, 0], [fx, top - 0.12, 0],
+                              color=TEAL, stroke_width=2.5, dash_length=0.16)
+        g.add(start_line, fin_line)
+    g.start_x, g.finish_x = sx, fx
+    g.floor = floor
+    g.floor_y = bot + height * band_frac
+    g.layout_ok = True  # corridor backdrop behind subjects
+    return g
 
 
-def label(text, x, y, color=TEXT, size=34):
-    return T(text, size, color).move_to(point(x, y))
-
-
-def hallway(show_finish_mark=True):
-    """A fixed doorway, card rack, start mark and timing threshold."""
-    wall = Rectangle(width=13.24, height=6.8, stroke_width=0,
-                     fill_color=WALL, fill_opacity=1)
-    floor = Polygon(
-        point(-6.6, -1.43), point(6.6, -1.43), point(6.6, -3.4), point(-6.6, -3.4),
-        stroke_width=0, fill_color=FLOOR, fill_opacity=1,
+def load_person(filename, height=1.7, facing=None, ring_color=None):
+    """Load a finished transparent PNG person illustration, optionally mirrored or with a feet ring."""
+    img = ImageMobject(str(IMG / filename)).set_height(height)
+    if facing == 1 and filename in ("researcher_hold.png", "observer_clip.png"):
+        img.pixel_array = img.pixel_array[:, ::-1].copy()
+    elif facing == -1 and filename in ("student_walk.png", "child_cup.png"):
+        img.pixel_array = img.pixel_array[:, ::-1].copy()
+    if ring_color is None:
+        return img
+    ring = Ellipse(
+        width=max(0.85, img.width * 0.92),
+        height=0.20,
+        stroke_color=ring_color,
+        stroke_width=4,
+        fill_color=ring_color,
+        fill_opacity=0.22,
     )
-    door = panel(-5.85, 0.04, 1.22, 3.20, EDGE, "#222D40")
-    inset = panel(-5.85, 0.04, 0.92, 2.86, "#374760", "#131A27", stroke=1.8)
-    rack = VGroup(
-        panel(-5.02, -0.97, 0.74, 0.63, EDGE, "#222D40"),
-        *[Line(point(x, -1.14), point(x, -0.80), color=EDGE, stroke_width=2)
-          for x in (-5.20, -4.84)],
+    ring.move_to([img.get_center()[0], img.get_bottom()[1] + 0.04, 0])
+    g = Group(ring, img)
+    g.ring = ring
+    g.img = img
+    return g
+
+
+def place_feet_on(mob, x, y_floor):
+    """Place a person illustration (or ringed group) with feet resting on y_floor."""
+    mob.move_to([x, y_floor + mob.height / 2, 0])
+    return mob
+
+
+def make_participant_token(brisk=True, radius=0.32):
+    """Round schematic participant token with brisk (>>) or slow (>) chevron badge."""
+    col = TEAL if brisk else GREY
+    circ = Circle(
+        radius=radius,
+        fill_color=col,
+        fill_opacity=0.88,
+        stroke_color=TEXT,
+        stroke_width=2.5,
     )
-    marks = VGroup(Line(point(START_X, -1.45), point(START_X + 0.4, -2.68),
-                        color=GREY, stroke_width=5))
-    if show_finish_mark:
-        marks.add(Line(point(FINISH_X, -1.45), point(FINISH_X + 0.4, -2.68),
-                       color=TEAL, stroke_width=5))
-    return VGroup(wall, floor, door, inset, rack, marks).set_z_index(-5)
+    chevrons = 2 if brisk else 1
+    offsets = [-0.075, 0.055] if chevrons == 2 else [-0.01]
+    badge = VGroup()
+    for ox in offsets:
+        ch = VMobject(color=TEXT, stroke_width=4.5)
+        ch.set_points_as_corners([
+            [ox - 0.06, 0.11, 0],
+            [ox + 0.06, 0.0, 0],
+            [ox - 0.06, -0.11, 0],
+        ])
+        badge.add(ch)
+    return VGroup(circ, badge)
 
 
-def person(x, y=FLOOR_Y, scale=1, phase=0, turn=1):
-    """A single schematic stride pose, anchored where the foot meets the floor."""
-    stride = 0.35 * np.sin(phase)
-    lift = 0.15 * np.cos(phase)
-    head = Circle(radius=0.22, stroke_width=0, fill_color=TEXT, fill_opacity=1)
-    head.move_to(point(0.06 * turn, 1.73))
-    trunk = Line(point(-0.03, 0.92), point(0.04 * turn, 1.37),
-                 color=TEXT, stroke_width=19)
-    limbs = VGroup(
-        VMobject(color=TEXT, stroke_width=6).set_points_as_corners([
-            point(-0.04, 0.98), point(-0.04 - stride * 0.56, 0.51),
-            point(-0.07 - stride, max(0, -lift)),
+def make_word_card(text, color=BLUE, width=2.4, height=1.05, size=28, text_color=TEXT, fill_opacity=0.20):
+    """A crisp rounded condition card sized safely around its label."""
+    lab = fit_text(text, max_w=width - 0.3, size=size, color=text_color, max_lines=2)
+    w = max(width, lab.width + 0.45)
+    h = max(height, lab.height + 0.36)
+    box = RoundedRectangle(corner_radius=0.16, width=w, height=h,
+                           stroke_color=color, stroke_width=3, fill_color=color, fill_opacity=fill_opacity)
+    g = VGroup(box, lab.move_to(box))
+    g.box, g.label = box, lab
+    return g
+
+
+def make_timer_dial(progress_tracker, center, radius=0.68, color=TEAL, label=None):
+    """Stopwatch/timer dial with sweeping arc and hand driven by progress_tracker (0..1)."""
+    c = np.array(center, dtype=float)
+    rim = Circle(radius=radius, stroke_color=color, stroke_width=4, fill_color=BG, fill_opacity=0.88).move_to(c)
+    crown = RoundedRectangle(corner_radius=0.04, width=radius * 0.36, height=radius * 0.22,
+                             fill_color=color, fill_opacity=0.9, stroke_width=0).move_to(c + UP * (radius + radius * 0.14))
+    ticks = VGroup()
+    for i in range(12):
+        ang = PI / 2 - i * TAU / 12
+        r0 = radius * (0.76 if i % 3 == 0 else 0.84)
+        ticks.add(Line(c + r0 * np.array([np.cos(ang), np.sin(ang), 0]),
+                       c + radius * 0.92 * np.array([np.cos(ang), np.sin(ang), 0]),
+                       color=SLATE_LINE, stroke_width=2.5 if i % 3 == 0 else 1.5))
+    arc = always_redraw(lambda: Arc(
+        radius=radius * 0.68, start_angle=PI / 2,
+        angle=-max(0.001, float(progress_tracker.get_value())) * TAU,
+        arc_center=c, stroke_color=color, stroke_width=6
+    ))
+    hand = always_redraw(lambda: Line(
+        c, c + radius * 0.62 * np.array([
+            np.cos(PI / 2 - float(progress_tracker.get_value()) * TAU),
+            np.sin(PI / 2 - float(progress_tracker.get_value()) * TAU),
+            0.0,
         ]),
-        VMobject(color=TEXT, stroke_width=7).set_points_as_corners([
-            point(0.03, 0.98), point(0.04 + stride * 0.60, 0.48),
-            point(0.08 + stride, max(0, lift)),
-        ]),
-        VMobject(color=TEXT, stroke_width=7).set_points_as_corners([
-            point(0.01, 1.34), point(-stride * 0.49, 1.04),
-            point(-stride * 0.66 + 0.11 * turn, 0.84),
-        ]),
-    )
-    return VGroup(limbs, trunk, head).scale(scale, about_point=ORIGIN).shift(point(x, y))
+        color=TEXT, stroke_width=4
+    ))
+    pin = Dot(c, radius=0.06, color=color)
+    g = VGroup(crown, rim, ticks, arc, hand, pin)
+    if label:
+        lab = T(label, 24, color).next_to(rim, DOWN, buff=0.16)
+        g.add(lab)
+    return g
 
 
-def walk(walker, start, end, duration, steps=2, scale=1):
-    def stride(mob, alpha):
-        x = interpolate(start, end, alpha)
-        mob.become(person(x, scale=scale, phase=TAU * steps * alpha))
-
-    return UpdateFromAlphaFunc(walker, stride, run_time=duration, rate_func=linear)
-
-
-def card(text, color, x, y=CARD_Y, height=CARD_H):
-    return boxed_label(text, color, size=36, min_size=32, pad=0.28,
-                       box=(CARD_W, height), fill_opacity=0.15).move_to(point(x, y))
-
-
-def card_back(x, y, width=CARD_W, height=CARD_H):
-    back = panel(x, y, width, height, GREY, PAPER)
-    fold = Line(point(x - width * 0.31, y), point(x + width * 0.31, y),
-                color=EDGE, stroke_width=3)
-    return VGroup(back, fold)
-
-
-def condition_cards():
-    return card("Old-age words", BLUE, -CARD_X), card("Neutral words", GOLD, CARD_X)
-
-
-def instruction_sheet():
-    sheet = boxed_label("Shared instructions", TEXT, size=36, box=(5.0, 0.86),
-                        pad=0.25, fill_opacity=0.10).move_to(point(0, 2.05))
-    branches = VMobject(color=GREY, stroke_width=3).set_points_as_corners([
-        point(-CARD_X, 1.04), point(-CARD_X, 1.38),
-        point(CARD_X, 1.38), point(CARD_X, 1.04),
+def make_five_checks(y=0.1, active_count=0, dim_after=None, checkmarks=False, compact=False):
+    """Five-station horizontal route line with segments between circles (never crossing digits)."""
+    names = [
+        "1. Measure\nthe idea",
+        "2. Isolate\nthe cause",
+        "3. Block\nthe bias",
+        "4. Who was\nstudied",
+        "5. Does it\nrepeat",
+    ]
+    xs = np.linspace(-4.8, 4.8, 5)
+    r = 0.21 if compact else 0.27
+    segments = VGroup(*[
+        Line([xs[i] + r + 0.02, y, 0], [xs[i + 1] - r - 0.02, y, 0], color=TEXT, stroke_width=3)
+        for i in range(4)
     ])
-    return VGroup(sheet, branches)
+    nodes, labels = VGroup(), VGroup()
+    for i, (x, name) in enumerate(zip(xs, names)):
+        idx = i + 1
+        is_dim = dim_after is not None and idx > dim_after
+        is_lit = idx <= active_count and not is_dim
+        col = TEAL if is_lit else (GREY if is_dim else TEXT)
+        circ = Circle(radius=r, stroke_color=col, stroke_width=3,
+                      fill_color=col if is_lit else BG, fill_opacity=0.28 if is_lit else 0.95).move_to([x, y, 0])
+        if checkmarks and idx <= (dim_after or 3):
+            inner = VMobject(color=TEAL, stroke_width=4.5)
+            inner.set_points_as_corners([
+                [x - 0.10, y - 0.01, 0],
+                [x - 0.02, y - 0.09, 0],
+                [x + 0.12, y + 0.09, 0],
+            ])
+        else:
+            inner = M(str(idx), 24 if not compact else 22, col).move_to(circ)
+        nodes.add(VGroup(circ, inner))
+
+        side = DOWN if compact else (UP if i % 2 == 0 else DOWN)
+        lab = T(name, 22 if compact else 26, col, line_spacing=0.82)
+        lab.next_to(circ, side, buff=0.14 if compact else 0.20)
+        labels.add(lab)
+
+    g = VGroup(segments, nodes, labels)
+    g.line, g.nodes, g.labels = segments, nodes, labels
+    return g
 
 
-def changed_instructions():
-    return boxed_label("Different instructions", RED, size=32, box=(4.35, 0.88),
-                       pad=0.26, fill_opacity=0.18).move_to(point(CARD_X, 1.51))
+def make_coded_cup(code, center, height=1.75, reveal_color=None, reveal_text=None, placebo_tag=False):
+    """Opaque coded cup marked only 'A' or 'B', with optional viewer-only key card behind."""
+    cx, cy, _ = center
+    cup = Polygon(
+        [cx - 0.56, cy + 0.65, 0],
+        [cx + 0.56, cy + 0.65, 0],
+        [cx + 0.42, cy - 0.72, 0],
+        [cx - 0.42, cy - 0.72, 0],
+        fill_color=TEXT, fill_opacity=0.92, stroke_color=GREY, stroke_width=3,
+    )
+    lid = RoundedRectangle(corner_radius=0.06, width=1.24, height=0.20,
+                           fill_color="#CFD4DF", fill_opacity=1.0, stroke_color=GREY, stroke_width=2.5).move_to([cx, cy + 0.72, 0])
+    straw = Line([cx + 0.12, cy + 0.82, 0], [cx + 0.28, cy + 1.15, 0], color=TEAL, stroke_width=5)
+    letter = M(code, 38, BG).move_to([cx, cy - 0.05, 0])
+    front = VGroup(straw, cup, lid, letter)
+    front.scale(height / 1.9, about_point=[cx, cy, 0])
+
+    g = VGroup(front)
+    g.front = front
+    g.bottom_y = cup.get_bottom()[1]
+    if reveal_text:
+        tag = boxed_label(reveal_text, reveal_color or BLUE, size=26, pad=0.18)
+        tag.move_to([cx, cy + height * 0.88, 0])
+        g.key = VGroup(tag)
+        if placebo_tag:
+            pt = boxed_label("Placebo", GOLD, size=24, pad=0.14).next_to(tag, UP, buff=0.14)
+            g.key.add(pt)
+    return g
 
 
-def original_instructions():
-    return boxed_label("Original instructions", TEXT, size=32, box=(4.35, 0.88),
-                       pad=0.26, fill_opacity=0.10).move_to(point(-CARD_X, 1.51))
+def make_coin(center, radius=0.45, label=None):
+    """A crisp WHITE coin with geometric emblem (no small Text inside) so 3D flips never fail size checks."""
+    c = np.array(center, dtype=float)
+    outer = Circle(radius=radius, stroke_color=TEXT, stroke_width=4, fill_color=TEXT, fill_opacity=0.16).move_to(c)
+    inner = Circle(radius=radius * 0.72, stroke_color=TEXT, stroke_width=2).move_to(c)
+    # Geometric diamond emblem inside coin
+    r_d = radius * 0.34
+    diamond = Polygon(c + UP * r_d, c + RIGHT * r_d, c + DOWN * r_d, c + LEFT * r_d,
+                      stroke_color=TEXT, stroke_width=3, fill_color=TEXT, fill_opacity=0.35)
+    coin = VGroup(outer, inner, diamond)
+    g = VGroup(coin)
+    g.coin = coin
+    if label:
+        lab = T(label, 28, TEXT).next_to(coin, RIGHT, buff=0.22)
+        g.add(lab)
+        g.label = lab
+    return g
 
 
-def coin(x=0, y=0.15, edge=False):
-    face = Ellipse(width=COIN_EDGE if edge else COIN_W, height=1.25, stroke_width=3,
-                   stroke_color=GOLD, fill_color="#AB793E", fill_opacity=1)
-    return face.move_to(point(x, y))
+def make_gauge(label, tracker, center, color=TEAL, radius=1.22):
+    """Side-by-side gauge whose needle tracks `tracker` (0..1) smoothly."""
+    c = np.array(center, dtype=float)
+    track = Arc(radius=radius, start_angle=PI, angle=-PI, arc_center=c, stroke_color=SLATE_LINE, stroke_width=12)
+    v = lambda: float(np.clip(tracker.get_value(), 0.02, 0.98))
+    arc = always_redraw(lambda: Arc(radius=radius, start_angle=PI, angle=-PI * v(),
+                                    arc_center=c, stroke_color=color, stroke_width=12))
+    needle = always_redraw(lambda: Line(
+        c,
+        c + 0.84 * radius * np.array([np.cos(PI - PI * v()), np.sin(PI - PI * v()), 0.0]),
+        color=TEXT, stroke_width=5,
+    ))
+    hub = Dot(c, radius=0.08, color=TEXT)
+    lab = T(label, 28, color).move_to(c + DOWN * 0.52)
+    return VGroup(track, arc, needle, hub, lab)
 
 
-def flip(mob, times=2, end_edge=False, height=0.64):
-    center = mob.get_center()
-    width = mob.width
-
-    def turn(obj, alpha):
-        start = np.arccos(np.clip(width / COIN_W, 0, 1))
-        end = TAU * times + (np.arccos(COIN_EDGE / COIN_W) if end_edge else 0)
-        w = max(COIN_EDGE, COIN_W * abs(np.cos(interpolate(start, end, alpha))))
-        obj.stretch_to_fit_width(w).move_to(center + UP * height * np.sin(PI * alpha))
-
-    return UpdateFromAlphaFunc(mob, turn, rate_func=linear)
+def make_elbow(p0, p1, x_mid, color=TEXT, stroke_width=3):
+    """Clean orthogonal elbow line routing around boxes."""
+    m = VMobject(color=color, stroke_width=stroke_width)
+    m.set_points_as_corners([p0, [x_mid, p0[1], 0], [x_mid, p1[1], 0], p1])
+    return m
 
 
-def predict_question():
-    question = question_card(QUESTION, y=3.04, color=TEXT, size=47)
-    return question.move_to(point(0, 3.04))
-
-
-def stopwatch(x, y, radius=1.06):
-    center = point(x, y)
-    face = Circle(radius=radius, stroke_color=TEAL, stroke_width=5,
-                  fill_color="#18323D", fill_opacity=1).move_to(center)
-    crown = RoundedRectangle(width=0.46 * radius, height=0.24 * radius,
-                             corner_radius=0.05, color=TEAL, stroke_width=0,
-                             fill_color=TEAL, fill_opacity=1)
-    crown.next_to(face, UP, buff=0.09 * radius)
-    return VGroup(face, crown)
-
-
-def timer_hand(x, y, radius=0.68):
-    return Line(point(x, y), point(x, y + radius), color=TEAL, stroke_width=5)
-
-
-def procedure_strip():
-    track = panel(0, 1.65, 11.1, 2.10, EDGE, WALL)
-    words = card("Word task", BLUE, -2.9, 1.25, height=0.98)
-    timer = stopwatch(2.9, 1.46, 0.74)
-    return track, words, timer
-
-
-def timing_gates(reveal=False):
-    gates = VGroup()
-    beams = VGroup()
-    for x in (START_X, FINISH_X):
-        gates.add(panel(x, -1.08, 0.26, 1.16, TEAL, "#19333C"))
-        if reveal:
-            beams.add(Line(point(x, -0.75), point(x + 0.54, -2.37),
-                           color=TEAL, stroke_width=5))
-    return gates, beams
-
-
-def averages():
-    """The same arithmetic layout for both historical group comparisons."""
-    board = TwoPanel("Old-age average", "Neutral average", top=2.75,
-                     bottom=-0.15, gap=1.40, width=11.38, size=37)
-    for frame, fill in ((board.left_frame, "#203746"), (board.right_frame, "#39332C")):
-        frame.set_fill(fill, opacity=1)
-    minus = label("−", 0, 1.05, size=57)
-    return board, minus
-
-
-def timing_result(old, neutral, detail=None):
-    old_age = M(f"{old:.2f} s", 62, BLUE).move_to(point(-3.195, 1.02))
-    control = M(f"{neutral:.2f} s", 62, GOLD).move_to(point(3.195, 1.02))
-    difference = old - neutral
-    sign = "+" if difference >= 0 else "−"
-    suffix = f"   {detail}" if detail else ""
-    delta = boxed_label(f"{sign}{abs(difference):.2f} s{suffix}", TEAL, size=47,
-                        min_size=36, box=(5.4, 0.84)).move_to(point(0, -0.81))
-    return old_age, control, delta
-
-
-def cup(x, y, color=GREY):
-    return Polygon(point(x - 1.16, y + 1.22), point(x + 1.16, y + 1.22),
-                   point(x + 0.75, y - 1.22), point(x - 0.75, y - 1.22),
-                   stroke_color=color, stroke_width=4,
-                   fill_color="#6B5435" if color == GOLD else "#425671", fill_opacity=1)
-
-
+# ------------------------------------------------------------------ scenes
 class S00Hook(SpokenScene):
     def construct(self):
-        world = hallway()
-        walker = person(START_X)
-        back = card_back(-2.9, 1.64)
-        bingo = card("bingo", BLUE, -2.9, 1.64)
-        timer = stopwatch(FINISH_X, 1.42, 0.88)
-        self.add(world, walker, back)
-        self.at("can words")
-        self.play(Succession(back.animate.stretch_to_fit_width(0.14),
-                             FadeOut(back, run_time=0.10),
-                             GrowFromCenter(bingo, run_time=0.28)),
-                  walk(walker, START_X, -1.2, 2.65, steps=2),
-                  FadeIn(timer, run_time=0.55))
-        self.at("in 1996")
-        year = label("1996", 0.9, 2.57, size=44)
-        self.play(FadeIn(year, shift=UP * 0.14), run_time=0.65)
-        self.at("unscrambled sentences")
-        old = card("Old-age words", BLUE, -2.9, 1.64)
-        self.play(swap(bingo, old, 1.15))
-        self.at("walked down a hallway")
-        self.play(walk(walker, -1.2, FINISH_X, 2.12, steps=3))
-        self.at("those given old age words")
-        self.play(FadeOut(year), old.animate.shift(DOWN * 0.90), run_time=0.70)
-        self.at("took longer")
-        result = label("Reported slower", 2.55, 2.74, BLUE, 33)
-        self.play(FadeIn(result, shift=UP * 0.14), run_time=0.93)
-        self.at("neutral words")
-        neutral = card("Neutral words", GOLD, 0.98, 0.74)
-        self.play(FadeIn(neutral, shift=RIGHT * 0.35), run_time=0.90)
+        hall = make_hallway(lanes=1, width=11.8, height=3.6, center=(0, -0.65, 0))
+        x_start = hall.start_x + 0.35
+        x_fin = hall.finish_x - 0.95
+        timer_t = ValueTracker(0.0)
+
+        student = place_feet_on(load_person("student_walk.png", height=1.75), x_start, hall.floor_y)
+        # Card back uses a geometric card-back pattern (no Text squished during flip)
+        card_back_box = RoundedRectangle(corner_radius=0.16, width=2.35, height=1.15,
+                                         stroke_color=BLUE, stroke_width=3, fill_color=BLUE, fill_opacity=0.25).move_to([-4.45, 2.6, 0])
+        card_back_inner = RoundedRectangle(corner_radius=0.10, width=1.95, height=0.78,
+                                           stroke_color=BLUE, stroke_width=2).move_to(card_back_box)
+        card_back = VGroup(card_back_box, card_back_inner)
+        card_front = make_word_card("bingo", color=BLUE, width=2.35, height=1.15, size=30, text_color=TEXT)
+        card_front.move_to([-4.45, 2.6, 0])
+
+        timer = make_timer_dial(timer_t, center=[hall.finish_x + 0.55, 0.25, 0], radius=0.68, color=TEAL)
+
+        self.play(FadeIn(hall), FadeIn(card_back), FadeIn(student), FadeIn(timer), run_time=0.5)
+        self.play(card_back.animate.stretch(0.05, 0), run_time=0.22)
+        self.remove(card_back)
+        card_front.stretch(0.05, 0)
+        self.add(card_front)
+        self.play(card_front.animate.stretch(20.0, 0), run_time=0.25)
+
+        self.play(
+            student.animate(rate_func=linear).set_x(x_start + 2.8),
+            timer_t.animate(rate_func=linear).set_value(0.38),
+            run_time=1.8,
+        )
+
+        self.at("In 1996")
+        badge_1996 = boxed_label("1996", TEAL, size=28, pad=0.16).move_to([5.15, 2.65, 0])
+        self.play(FadeIn(badge_1996, shift=DOWN * 0.1), run_time=0.45)
+
+        self.at("unscrambled")
+        scrambled = M("g n b i o", 24, BLUE).move_to(card_front)
+        self.play(FadeOut(card_front.label, run_time=0.2), FadeIn(scrambled, run_time=0.2))
+        self.play(FadeOut(scrambled, run_time=0.25), FadeIn(card_front.label, run_time=0.25))
+
+        self.at("walking a hallway")
+        self.play(
+            student.animate(rate_func=linear).set_x(x_fin - 0.55),
+            timer_t.animate(rate_func=linear).set_value(0.85),
+            run_time=2.0,
+        )
+
+        gold_card = make_word_card("Neutral words", color=GOLD, width=2.2, height=1.0, size=26, text_color=TEXT)
+        gold_card.move_to([-1.45, 2.6, 0])
+        # Peer walker walks smoothly across foreground path with gold feet ring, finishing ahead of student
+        peer = place_feet_on(load_person("student_walk.png", height=1.60, ring_color=GOLD), x_start, hall.floor_y - 0.35)
+        bar_bg = RoundedRectangle(corner_radius=0.12, width=3.2, height=1.1,
+                                  stroke_color=TEAL, stroke_width=2, fill_color=BG, fill_opacity=0.88).move_to([2.05, 2.65, 0])
+        b_prog = ValueTracker(0.01)
+        g_prog = ValueTracker(0.01)
+        blue_bar = always_redraw(lambda: Rectangle(
+            width=max(0.05, 2.55 * (8.28 / 8.5) * b_prog.get_value()), height=0.24,
+            fill_color=BLUE, fill_opacity=0.9, stroke_width=0
+        ).move_to([bar_bg.get_left()[0] + 0.25 + max(0.05, 2.55 * (8.28 / 8.5) * b_prog.get_value()) / 2,
+                   bar_bg.get_center()[1] + 0.20, 0]))
+        gold_bar = always_redraw(lambda: Rectangle(
+            width=max(0.05, 2.55 * (7.30 / 8.5) * g_prog.get_value()), height=0.24,
+            fill_color=GOLD, fill_opacity=0.9, stroke_width=0
+        ).move_to([bar_bg.get_left()[0] + 0.25 + max(0.05, 2.55 * (7.30 / 8.5) * g_prog.get_value()) / 2,
+                   bar_bg.get_center()[1] - 0.20, 0]))
+        delay_lbl = T("1996: Nearly 1 s slower", 26, TEAL).next_to(bar_bg, DOWN, buff=0.14)
+        self.play(FadeIn(gold_card, shift=RIGHT * 0.15), FadeIn(bar_bg), FadeIn(peer), run_time=0.4)
+
+        self.at("nearly a second")
+        self.add(blue_bar, gold_bar)
+        x_peer_mid = x_start + 0.38 * (x_fin + 0.22 - x_start)
+        self.play(
+            peer.animate(rate_func=linear).set_x(x_peer_mid),
+            b_prog.animate.set_value(1.0),
+            g_prog.animate.set_value(1.0),
+            FadeIn(delay_lbl),
+            run_time=0.85,
+        )
+        self.play(
+            peer.animate(rate_func=linear).set_x(x_fin + 0.22),
+            run_time=1.55,
+        )
+
+        self.at("is priming")
+        priming_tag = boxed_label("Priming", BLUE, size=32, pad=0.2).move_to([0.0, -3.0, 0])
+        self.play(FadeIn(priming_tag, shift=UP * 0.15), card_front.box.animate.set_stroke(BLUE, width=5), run_time=0.6)
         self.finish()
 
 
 class S01Title(TitleCard):
-    TITLE = "What Makes a Fair Test?"
     LESSON = "Psychology as Science: Design, Control and Validity"
+    TITLE = "What Makes a Fair Test?"
 
+
+class S02Twist(SpokenScene):
     def construct(self):
-        walker = person(4.36)
-        carried = card_back(4.99, -0.46, width=0.43, height=0.29)
-        carried[0].set_fill(BLUE, opacity=1).set_stroke(BLUE)
-        title = fit_text(self.TITLE, size=64, color=TEXT, font=TITLE_FONT, min_size=48)
-        title.move_to(point(0, 1.43))
-        self.add(hallway(), walker, carried)
-        self.play(FadeIn(title, run_time=0.45),
-                  walk(walker, 4.36, 5.93, 2, steps=1),
-                  carried.animate(run_time=2, rate_func=linear).shift(RIGHT * 1.57))
+        hall = make_hallway(lanes=1, width=11.8, height=4.0, center=(0, -0.45, 0), show_thresholds=False)
+        beam_sx = -3.65
+        beam_fx = hall.finish_x
+        badge_2012 = boxed_label("2012 repeat", TEAL, size=28, pad=0.16).move_to([-4.6, 2.75, 0])
 
+        gap_val = ValueTracker(1.0)
+        bar_anchor = np.array([3.6, 2.65, 0])
+        delay_box = RoundedRectangle(corner_radius=0.12, width=4.4, height=1.05,
+                                     stroke_color=TEAL, stroke_width=2, fill_color=BG, fill_opacity=0.88).move_to(bar_anchor)
+        gold_ref = Rectangle(width=2.1, height=0.22, fill_color=GOLD, fill_opacity=0.85, stroke_width=0)
+        gold_ref.move_to([delay_box.get_left()[0] + 0.25 + gold_ref.width / 2, bar_anchor[1] - 0.18, 0])
+        blue_dyn = always_redraw(lambda: Rectangle(
+            width=2.1 + 0.85 * gap_val.get_value(), height=0.22,
+            fill_color=BLUE, fill_opacity=0.9, stroke_width=0
+        ).move_to([delay_box.get_left()[0] + 0.25 + (2.1 + 0.85 * gap_val.get_value()) / 2, bar_anchor[1] + 0.18, 0]))
+        delay_txt = T("1996 delay", 26, BLUE).next_to(delay_box, LEFT, buff=0.25)
 
-class S02Measure(SpokenScene):
-    def construct(self):
-        track, words, fixed_timer = procedure_strip()
-        timer_y = 1.42
-        timer = stopwatch(FINISH_X, timer_y, 0.88)
-        task = card("Old-age words", BLUE, -3.08, 1.36)
-        walker = person(START_X)
-        tiles = VGroup(*[
-            boxed_label(letter, BLUE, size=30, box=(0.55, 0.60), pad=0.07)
-            for letter in "bingo"
-        ])
-        for tile, x, y in zip(tiles, (-4.6, -3.14, -3.87, -2.41, -1.68),
-                              (1.51, 2.04, 0.58, 1.13, 1.45)):
-            tile.move_to(point(x, y))
+        self.play(FadeIn(hall), FadeIn(badge_2012), FadeIn(delay_box), FadeIn(gold_ref), FadeIn(blue_dyn), FadeIn(delay_txt), run_time=0.65)
 
-        self.add(hallway(), task, timer)
-        self.at("researchers predicted")
-        self.play(FadeOut(task, shift=UP * 0.24), run_time=0.51)
-        self.play(LaggedStart(*[FadeIn(tile, shift=UP * 0.22) for tile in tiles],
-                              lag_ratio=0.22), run_time=2.4)
-        self.at("a specific prediction")
-        self.play(FadeIn(walker, shift=RIGHT * 0.25), run_time=0.65)
-        self.play(walk(walker, START_X, -1.0, 2.06, steps=2))
-        self.at("a hypothesis")
-        hyp = label("Hypothesis", 0, 2.91, size=43)
-        self.play(FadeIn(hyp, shift=UP * 0.14), run_time=1.2)
-        self.at("operational definitions")
-        op = label("Operational definitions", 0, 2.91, size=43)
-        self.play(swap(hyp, op, 1.0), FadeOut(walker), run_time=1.0)
-        self.play(FadeIn(walker, shift=RIGHT * 0.20), run_time=0.72)
-        self.at("the word task")
-        self.play(tiles[1].animate.set_x(-3.83), tiles[2].animate.set_x(-3.12), run_time=0.58)
-        self.play(*[tile.animate.move_to(point(-4.54 + 0.71 * i, 1.36))
-                    for i, tile in enumerate(tiles)], run_time=0.66)
-        self.at("the timer measures")
-        hand = timer_hand(FINISH_X, timer_y, 0.56)
-        self.add(hand)
-        self.play(walk(walker, START_X, FINISH_X, 1.03, steps=3),
-                  Rotate(hand, 1.58 * PI, about_point=point(FINISH_X, timer_y)))
-        self.at("outcome")
-        self.play(FadeOut(tiles), FadeOut(op), run_time=0.27)
-        self.play(FadeIn(track), FadeIn(words, shift=RIGHT * 0.28),
-                  ReplacementTransform(timer, fixed_timer), FadeOut(hand), FadeOut(walker),
-                  run_time=0.64)
-        self.remove(track, words, fixed_timer)
-        self.add(track, words, fixed_timer)
+        self.at("another lab")
+        self.play(badge_2012.box.animate.set_stroke(TEAL, width=4), run_time=0.5)
+
+        self.at("Staff unaware")
+        staff = place_feet_on(load_person("observer_clip.png", height=1.75, facing=1), -5.25, hall.floor_y)  # 2012: no stopwatch (infrared timing)
+        sleeve = RoundedRectangle(corner_radius=0.1, width=0.84, height=0.62,
+                                  fill_color=TEXT, fill_opacity=0.94, stroke_color=GREY, stroke_width=2)
+        sleeve.move_to(staff.get_right() + RIGHT * 0.52 + UP * 0.15)
+        sleeve_q = M("?", 28, BG).move_to(sleeve)
+        sleeve_grp = VGroup(sleeve, sleeve_q)
+        self.play(FadeIn(staff, shift=RIGHT * 0.2), FadeIn(sleeve_grp), run_time=0.6)
+
+        self.at("automatic infrared beams")
+        beam_s = Line([beam_sx, hall.floor_y - 0.45, 0], [beam_sx, hall.floor.get_top()[1] - 0.15, 0], color=TEAL, stroke_width=4)
+        beam_f = Line([beam_fx, hall.floor_y - 0.45, 0], [beam_fx, hall.floor.get_top()[1] - 0.15, 0], color=TEAL, stroke_width=4)
+        em_s = Dot([beam_sx, hall.floor.get_top()[1] - 0.15, 0], radius=0.09, color=TEAL)
+        em_f = Dot([beam_fx, hall.floor.get_top()[1] - 0.15, 0], radius=0.09, color=TEAL)
+        beams_lbl = T("Infrared beams", 26, TEAL).next_to(hall.floor, UP, buff=0.14).align_to(beam_f, RIGHT)
+        self.play(Create(beam_s), Create(beam_f), FadeIn(em_s), FadeIn(em_f), FadeIn(beams_lbl), run_time=0.65)
+
+        self.at("to time walks")
+        walker = place_feet_on(load_person("student_walk.png", height=1.75), beam_sx + 0.2, hall.floor_y)
+        self.play(FadeIn(walker), run_time=0.25)
+        self.play(
+            walker.animate(rate_func=linear).set_x(beam_fx + 0.72),
+            run_time=1.85,
+        )
+
+        self.at("The delay vanished")
+        no_delay = T("No delay", 28, TEAL).move_to(delay_txt)
+        self.play(
+            gap_val.animate.set_value(0.0),
+            swap(delay_txt, no_delay, run_time=0.55),
+            run_time=0.9,
+        )
+
+        self.at("Which result do you trust")
+        corridor_items = Group(hall, badge_2012, staff, sleeve_grp, beam_s, beam_f, em_s, em_f, beams_lbl, walker,
+                               delay_box, gold_ref, blue_dyn, no_delay)
+        q = T("Which result do you trust?", 38, TEXT).move_to([0, 1.35, 0])
+        m1996 = boxed_label("1996: Nearly 1 s slower", BLUE, size=30, pad=0.26).move_to([-3.2, -0.4, 0])
+        m2012 = boxed_label("2012: No delay", TEAL, size=30, pad=0.26).move_to([3.2, -0.4, 0])
+        vs = M("vs", 30, TEXT).move_to([0, -0.4, 0])
+        self.play(FadeOut(corridor_items, run_time=0.45))
+        self.play(FadeIn(q, shift=UP * 0.12), FadeIn(m1996, shift=RIGHT * 0.15), FadeIn(vs), FadeIn(m2012, shift=LEFT * 0.15), run_time=0.75)
         self.finish()
 
 
-class S03Construct(SpokenScene):
+class S03Frame(SpokenScene):
     def construct(self):
-        track, words, timer = procedure_strip()
-        walker = person(START_X)
-        pivot = timer[0].get_center()
-        hand = timer_hand(pivot[0], pivot[1], radius=0.46)
-        self.add(hallway(), track, words, timer, walker)
-        self.at("another team")
-        self.add(hand)
-        self.play(walk(walker, START_X, FINISH_X, 3.07, steps=4),
-                  Rotate(hand, 1.58 * PI, about_point=pivot), run_time=3.07)
-        self.at("whether the words")
-        idea = card("Ideas about aging?", BLUE, -2.9, height=words.box.height).move_to(words)
-        self.play(FadeOut(walker), swap(words, idea, 1.40), run_time=1.4)
-        self.at("a separate question")
-        time = label("Walking time", 2.35, -0.60, TEAL, 34)
-        measure = VGroup(timer, hand)
-        self.play(measure.animate.scale(1.10).shift(LEFT * 0.55 + UP * 0.06), run_time=1.16)
-        self.play(FadeIn(time, shift=UP * 0.15), run_time=0.66)
-        self.at("construct validity")
-        bracket = VMobject(color=TEXT, stroke_width=3).set_points_as_corners([
-            point(-4.68, 1.89), point(-4.68, 2.02),
-            point(-1.12, 2.02), point(-1.12, 1.89),
-        ])
-        validity = place_label(T("Construct validity", 35, TEXT), bracket,
-                               dirs=(UP,), buff=0.10)
-        self.play(Create(bracket), run_time=1.15)
-        self.play(FadeIn(validity), run_time=1.05)
-        self.at("capture the idea")
-        self.play(idea.box.animate.set_fill(BLUE, opacity=0.26), run_time=1.48)
-        self.finish()
+        hall = make_hallway(lanes=1, width=11.8, height=4.0, center=(0, -0.65, 0), show_thresholds=False)
+        strip = make_five_checks(y=-0.15, active_count=0)
+        strip.nodes.set_opacity(0)
+        strip.labels.set_opacity(0)
 
+        self.play(FadeIn(hall), Create(strip.line), run_time=0.8)
 
-class S04Design(SpokenScene):
-    def construct(self):
-        walker = person(START_X)
-        observed = Dot(point(START_X, 0.77), radius=0.15, color=TEAL)
-        self.add(hallway(), walker)
-        self.at("watching people walk")
-        self.play(FadeIn(observed), run_time=0.31)
-        self.play(walk(walker, START_X, 2.55, 2.92, steps=3),
-                  observed.animate(rate_func=linear).shift(RIGHT * 7.2), run_time=2.92)
-        self.at("when two measurements")
-        record = panel(0, 0.70, 11.9, 3.85, EDGE, WALL)
-        left = card("Word exposure", BLUE, -2.96, 0.30)
-        right = card("Walking time", TEAL, 2.96, 0.30)
-        self.play(FadeOut(walker), FadeOut(observed), FadeIn(record), run_time=0.45)
-        self.play(FadeIn(left, shift=RIGHT * 0.26), FadeIn(right, shift=RIGHT * 0.26),
-                  run_time=1.35)
-        self.at("that's a correlation")
-        bracket = VMobject(color=TEXT, stroke_width=3).set_points_as_corners([
-            point(-2.96, 1.10), point(-2.96, 1.49),
-            point(2.96, 1.49), point(2.96, 1.10),
-        ])
-        corr = label("Schematic correlation", 0, 1.99, size=35)
-        self.play(Create(bracket), FadeIn(corr, shift=UP * 0.12), run_time=0.95)
-        self.at("leaves the cause open")
-        unknown = label("Cause?", 0, -0.72, size=35)
-        self.play(FadeIn(unknown, shift=UP * 0.15), run_time=1.5)
-        old, neutral = condition_cards()
-        left_back = card_back(-CARD_X, CARD_Y)
-        right_back = card_back(CARD_X, CARD_Y)
-        self.at("an experiment tests")
-        self.play(FadeOut(VGroup(bracket, corr, unknown)), FadeOut(record),
-                  FadeOut(left), FadeOut(right), run_time=0.42)
-        self.add(left_back, right_back)
-        self.at("changing which words")
-        self.play(left_back.animate.stretch_to_fit_width(0.16),
-                  right_back.animate.stretch_to_fit_width(0.16), run_time=0.44)
-        self.remove(left_back, right_back)
-        self.play(GrowFromCenter(old.box), GrowFromCenter(neutral.box), run_time=0.46)
-        self.play(FadeIn(old.label), FadeIn(neutral.label), run_time=0.52)
-        self.finish()
+        self.at("measures the intended")
+        idea_box = boxed_label("Intended idea", TEAL, size=28, pad=0.18).move_to([-3.2, 2.2, 0])
+        self.play(FadeIn(idea_box, shift=DOWN * 0.1), run_time=0.55)
 
-
-class S05Comparison(SpokenScene):
-    def construct(self):
-        old, neutral = condition_cards()
-        sheet = instruction_sheet()
-        chance = coin()
-        self.add(hallway(), old)
-        self.at("the control group")
-        self.play(FadeIn(neutral, shift=LEFT * 0.50), run_time=1.65)
-        control = label("Control group", CARD_X, -1.01, GOLD, 31)
-        self.play(FadeIn(control, shift=UP * 0.15), run_time=0.82)
-        self.at("a matched comparison")
-        self.play(FadeOut(control), FadeIn(sheet[0], shift=DOWN * 0.24), run_time=1.25)
-        self.at("the instructions and")
-        self.play(Create(sheet[1]), run_time=1.20)
-        self.at("hallway the same")
-        first, last = person(-2.55, -2.79, 0.64), person(2.55, -2.79, 0.64)
-        self.play(FadeIn(first, shift=RIGHT * 0.27), FadeIn(last, shift=RIGHT * 0.27),
-                  run_time=1.05)
-        self.at("random assignment")
-        self.play(FadeIn(chance, shift=UP * 0.18), run_time=0.62)
-        self.at("uses chance")
-        self.play(flip(chance), first.animate.shift(LEFT * 0.68),
-                  last.animate.shift(RIGHT * 0.68), run_time=1.82)
-        self.at("tends to balance")
-        third = person(-0.53, -2.79, 0.64)
-        fourth = person(0.53, -2.79, 0.64)
-        self.add(third, fourth)
-        self.play(third.animate.shift(LEFT * 1.52), fourth.animate.shift(RIGHT * 1.52),
-                  run_time=1.68)
-        self.at("though chance can")
-        example = label("Possible uneven mix", 0, -3.14, size=31)
-        self.play(flip(chance, times=1), fourth.animate.shift(LEFT * 2.97),
-                  FadeIn(example, shift=UP * 0.10), run_time=1.83)
-        self.play(FadeOut(VGroup(first, last, third, fourth, example), shift=RIGHT * 0.65),
-                  run_time=0.71)
-        self.finish()
-
-
-class S06Predict(SpokenScene):
-    def construct(self):
-        old, neutral = condition_cards()
-        sheet = instruction_sheet()
-        original = original_instructions()
-        tab = changed_instructions()
-        chance = coin()
-        question = predict_question()
-        timer = stopwatch(FINISH_X, -2.12, 0.85)
-        self.add(hallway(), old, neutral, sheet, chance)
-        self.at("a fair test")
-        self.play(FadeIn(timer, shift=LEFT * 0.55), run_time=0.82)
-        self.at("measures the intended idea")
-        self.play(timer.animate.shift(LEFT * 4.70), run_time=1.95)
         self.at("keeps other causes")
-        self.play(sheet[1].animate.set_stroke(TEXT, width=4.0), run_time=1.63)
-        self.at("suppose the neutral group")
-        self.play(FadeOut(timer), FadeOut(sheet), run_time=0.67)
-        self.play(FadeIn(original, shift=LEFT * 0.45), run_time=0.72)
+        other_box = boxed_label("Other causes out", TEXT, size=28, pad=0.18).move_to([3.0, 2.2, 0])
+        self.play(FadeIn(other_box, shift=DOWN * 0.1), run_time=0.6)
+
+        self.at("Five checks apply")
+        self.play(FadeOut(idea_box), FadeOut(other_box), run_time=0.35)
+        strip.nodes.set_opacity(1)
+        self.play(FadeIn(strip.nodes), run_time=0.5)
+
+        cues = ["measure the idea", "isolate the cause", "block the bias", "who is studied", "does it repeat"]
+        focus_ring = Circle(radius=0.35, stroke_color=GOLD, stroke_width=4).move_to(strip.nodes[0])
+        for i, c in enumerate(cues):
+            self.at(c)
+            strip.labels[i].set_opacity(1)
+            anims = [
+                strip.nodes[i][0].animate.set_fill(TEAL, opacity=0.38).set_stroke(TEAL, width=4),
+                strip.nodes[i][1].animate.set_color(TEAL),
+                FadeIn(strip.labels[i].set_color(TEAL), shift=UP * 0.14 if i % 2 == 0 else DOWN * 0.14),
+            ]
+            if i == 0:
+                anims.append(Create(focus_ring))
+            else:
+                anims.append(strip.line[i - 1].animate.set_color(TEAL).set_stroke(width=5))
+                anims.append(focus_ring.animate.move_to(strip.nodes[i]))
+            self.play(*anims, run_time=0.75)
+
+        self.at("The first three")
+        top_strip = make_five_checks(y=3.05, active_count=3, dim_after=3, compact=True)
+        self.play(FadeOut(focus_ring, run_time=0.25), Transform(strip, top_strip), run_time=0.85)
+        self.finish()
+
+
+class S04Measure(SpokenScene):
+    def construct(self):
+        top_strip = make_five_checks(y=3.05, active_count=3, dim_after=3, compact=True)
+        hall = make_hallway(lanes=1, width=11.8, height=4.1, center=(0, -0.65, 0), show_thresholds=True)
+        self.add(top_strip, hall)
+
+        ring = Circle(radius=0.26, stroke_color=GOLD, stroke_width=4).move_to(top_strip.nodes[0])
+        self.play(Create(ring), run_time=0.45)
+        self.play(FadeOut(top_strip), FadeOut(ring), run_time=0.45)
+
+        self.at("is a hypothesis")
+        hyp_head = T("Hypothesis", 28, TEXT).move_to([-3.3, 3.05, 0])
+        hyp_card = boxed_label("Old-age words slow walking?", TEXT, size=26, pad=0.18).next_to(hyp_head, DOWN, buff=0.12)
+        self.play(FadeIn(hyp_head), FadeIn(hyp_card, shift=DOWN * 0.1), run_time=0.65)
+
+        self.at("Exact repeatable steps")
+        rack = RoundedRectangle(corner_radius=0.14, width=3.25, height=1.1,
+                                stroke_color=BLUE, stroke_width=3, fill_color=BLUE, fill_opacity=0.16).move_to([-2.4, 0.35, 0])
+        scr_chars = ["g", "n", "b", "i", "o"]
+        tiles = VGroup(*[boxed_label(ch, BLUE, size=26, box=(0.46, 0.52), pad=0.05) for ch in scr_chars])
+        tiles.arrange(RIGHT, buff=0.10).move_to(rack)
+        self.play(FadeIn(rack), FadeIn(tiles), run_time=0.6)
+
+        self.at("the word task")
+        order = [2, 3, 1, 0, 4]
+        target_xs = [tiles[k].get_center()[0] for k in range(5)]
+        self.play(
+            *[tiles[idx].animate.move_to([target_xs[pos], rack.get_center()[1], 0]) for pos, idx in enumerate(order)],
+            run_time=0.7,
+        )
+        t_val = ValueTracker(0.0)
+        timer = make_timer_dial(t_val, center=[2.9, 0.72, 0], radius=0.64, color=TEAL)
+        timer_lbl = T("Timer", 24, TEAL).next_to(timer[1], LEFT, buff=0.18)
+        timer.add(timer_lbl)
+        self.play(FadeIn(timer), run_time=0.5)
+
+        self.at("operational definitions")
+        op_def = boxed_label("Operational definitions", TEAL, size=28, pad=0.18).move_to([2.9, 2.7, 0])
+        arr_l = Arrow(op_def.get_left() + LEFT * 0.08, rack.get_top() + UP * 0.12 + RIGHT * 0.6, color=TEAL, stroke_width=3, buff=0.08)
+        arr_r = Arrow(op_def.get_bottom() + DOWN * 0.08, timer[0].get_top() + UP * 0.10, color=TEAL, stroke_width=3, buff=0.08)
+        self.play(FadeIn(op_def), Create(arr_l), Create(arr_r), run_time=0.7)
+
+        self.at("Yet repeatable")
+        walker2 = place_feet_on(
+            load_person("student_walk.png", height=1.50, ring_color=GOLD),
+            hall.start_x + 0.1,
+            hall.floor_y,
+        )
+        self.play(FadeIn(walker2), run_time=0.25)
+        self.play(
+            walker2.animate(rate_func=linear).set_x(hall.finish_x - 0.5),
+            t_val.animate(rate_func=linear).set_value(0.85),
+            run_time=2.3,
+        )
+
+        self.at("Construct validity")
+        self.play(FadeOut(walker2), FadeOut(hyp_head), FadeOut(hyp_card), FadeOut(op_def), FadeOut(arr_l), FadeOut(arr_r), FadeOut(timer), run_time=0.45)
+        hinged = boxed_label("Aging ideas?", BLUE, size=30, pad=0.24).move_to([2.65, 0.65, 0])
+        self.play(rack.animate.move_to([-2.35, 0.65, 0]), tiles.animate.move_to([-2.35, 0.65, 0]), run_time=0.45)
+        self.play(FadeIn(hinged, shift=RIGHT * 0.2), run_time=0.55)
+        bridge = Line(rack.get_right() + RIGHT * 0.14, hinged.get_left() + LEFT * 0.14, color=TEXT, stroke_width=4)
+        cv_lbl = boxed_label("Construct validity", TEXT, size=30, pad=0.22).move_to([0.15, -0.45, 0])
+        q_open = T("Measures intended idea?", 28, TEAL).next_to(cv_lbl, DOWN, buff=0.24)
+        self.play(Create(bridge), FadeIn(cv_lbl), FadeIn(q_open), run_time=0.8)
+        self.finish()
+
+
+class S05Cause(SpokenScene):
+    def construct(self):
+        hall = make_hallway(lanes=1, width=11.8, height=4.2, center=(0, -0.35, 0), show_thresholds=True)
+        st2 = boxed_label("2. Isolate the cause", TEAL, size=26, pad=0.14).move_to([-4.2, 2.95, 0])
+        self.add(hall, st2)
+
+        u = ValueTracker(0.20)
+        g_screen = make_gauge("Screen time", u, center=[-3.1, -0.25, 0], color=TEAL, radius=1.22)
+        inv = ValueTracker(0.80)
+        inv.add_updater(lambda m: m.set_value(1.0 - u.get_value()))
+        g_sleep = make_gauge("Sleep", inv, center=[3.1, -0.25, 0], color=TEAL, radius=1.22)
+        self.add(inv)
+
+        corr_arrow = DoubleArrow([-1.4, -0.05, 0], [1.4, -0.05, 0], color=TEXT, stroke_width=4, buff=0.0)
+        corr_lbl = T("Correlation", 30, TEXT).next_to(corr_arrow, DOWN, buff=0.22)
+
+        self.play(FadeIn(g_screen), FadeIn(g_sleep), run_time=0.55)
+        self.play(u.animate(rate_func=linear).set_value(0.82), run_time=2.4)
+
+        self.at("is a correlation")
+        self.play(GrowFromCenter(corr_arrow), FadeIn(corr_lbl), run_time=0.6)
+
+        self.at("Either could drive")
+        self.play(u.animate(rate_func=there_and_back).set_value(0.25), run_time=1.5)
+
+        self.at("a third factor")
+        third = boxed_label("Third factor  ?", RED, size=28, pad=0.18).move_to([0.0, 2.35, 0])
+        d_l = DashedLine(third.get_bottom() + LEFT * 0.5 + DOWN * 0.08, [-2.7, 1.1, 0], color=RED, stroke_width=3.5, dash_length=0.14)
+        d_r = DashedLine(third.get_bottom() + RIGHT * 0.5 + DOWN * 0.08, [2.7, 1.1, 0], color=RED, stroke_width=3.5, dash_length=0.14)
+        self.play(FadeIn(third, shift=DOWN * 0.1), Create(d_l), Create(d_r), run_time=0.7)
+
+        self.at("An experiment")
+        self.play(FadeOut(g_screen), FadeOut(g_sleep), FadeOut(corr_arrow), FadeOut(corr_lbl),
+                  FadeOut(third), FadeOut(d_l), FadeOut(d_r), run_time=0.45)
+
+        hall2 = make_hallway(lanes=2, width=11.8, height=4.2, center=(0, -0.35, 0), show_thresholds=False)
+        self.remove(hall)
+        self.add(hall2)
+        exp_head = boxed_label("Experiment", TEXT, size=30, pad=0.18).move_to([0.0, 2.75, 0])
+        rack = RoundedRectangle(corner_radius=0.12, width=1.1, height=2.1,
+                                stroke_color=TEXT, stroke_width=3, fill_color=SLATE, fill_opacity=0.9).move_to([-4.6, -0.2, 0])
+        blue_card = make_word_card("Old-age words", color=BLUE, width=3.1, height=1.0, size=28, text_color=TEXT).move_to(rack)
+        gold_card = make_word_card("Control group: Neutral words", color=GOLD, width=3.8, height=1.0, size=26, text_color=TEXT).move_to(rack)
+        self.play(FadeIn(exp_head), FadeIn(rack), run_time=0.4)
+        self.play(blue_card.animate.move_to([0.6, 0.85, 0]), run_time=0.6)
+
+        self.at("control group neutral words")
+        self.play(gold_card.animate.move_to([0.6, -0.95, 0]), run_time=0.7)
+        self.finish()
+
+
+class S06Random(SpokenScene):
+    def construct(self):
+        hall = make_hallway(lanes=2, width=11.8, height=4.3, center=(0, -0.3, 0), show_thresholds=False)
+        blue_lane_lbl = boxed_label("Old-age words", BLUE, size=26, pad=0.14).move_to([3.95, 0.85, 0])
+        gold_lane_lbl = boxed_label("Neutral words", GOLD, size=26, pad=0.14).move_to([3.95, -1.05, 0])
+        self.add(hall, blue_lane_lbl, gold_lane_lbl)
+
+        walkers = VGroup()
+        traits = ["brisk", "brisk", "brisk", "slow", "slow", "slow"]
+        start_xs = [-4.9, -4.15, -3.4, -4.9, -4.15, -3.4]
+        start_ys = [0.75, 0.75, 0.75, -1.05, -1.05, -1.05]
+        for i, tr in enumerate(traits):
+            is_b = tr == "brisk"
+            w = make_participant_token(brisk=is_b, radius=0.32)
+            w.move_to([start_xs[i], start_ys[i], 0])
+            walkers.add(w)
+        self.play(FadeIn(walkers), run_time=0.55)
+
+        self.at("pick groups")
+        brisk_spots = [[-1.1, 0.85, 0], [-0.05, 0.85, 0], [1.0, 0.85, 0]]
+        slow_spots = [[-1.1, -1.05, 0], [-0.05, -1.05, 0], [1.0, -1.05, 0]]
+        self.play(
+            *[walkers[i].animate.move_to(brisk_spots[i]) for i in range(3)],
+            *[walkers[3 + i].animate.move_to(slow_spots[i]) for i in range(3)],
+            run_time=1.0,
+        )
+
+        self.at("self selection")
+        ss_tag = boxed_label("Self-selection", RED, size=28, pad=0.18).move_to([0.0, 2.75, 0])
+        self.play(FadeIn(ss_tag, shift=DOWN * 0.1), run_time=0.45)
+
+        self.at("Random assignment")
+        coin = make_coin(center=[-2.4, 2.75, 0], radius=0.42, label="Random assignment")
+        self.play(
+            FadeOut(ss_tag),
+            *[walkers[i].animate.move_to([start_xs[i], start_ys[i], 0]) for i in range(6)],
+            FadeIn(coin),
+            run_time=0.85,
+        )
+
+        self.at("a coin flip")
+        self.play(coin.coin.animate.stretch(0.08, 1), run_time=0.22)
+        self.play(coin.coin.animate.stretch(1.0 / 0.08, 1), run_time=0.28)
+
+        self.at("balance traits")
+        rng = np.random.default_rng(7)
+        perm = rng.permutation(6)
+        b_slots = [[-1.1, 0.85, 0], [-0.05, 0.85, 0], [1.0, 0.85, 0]]
+        g_slots = [[-1.1, -1.05, 0], [-0.05, -1.05, 0], [1.0, -1.05, 0]]
+        self.play(
+            *[walkers[idx].animate.move_to(b_slots[k]) for k, idx in enumerate(perm[:3])],
+            *[walkers[idx].animate.move_to(g_slots[k]) for k, idx in enumerate(perm[3:])],
+            run_time=1.35,
+        )
+
+        self.at("one draw can land uneven")
+        uneven_lbl = boxed_label("Uneven draw possible", GOLD, size=26, pad=0.14).move_to([0.0, -3.0, 0])
+        self.play(coin.coin.animate.stretch(0.08, 1), FadeIn(uneven_lbl), run_time=0.3)
+        self.play(
+            coin.coin.animate.stretch(1.0 / 0.08, 1),
+            *[walkers[i].animate.move_to(b_slots[i]) for i in range(3)],
+            *[walkers[3 + i].animate.move_to(g_slots[i]) for i in range(3)],
+            run_time=0.55,
+        )
+        self.wait(0.8)
+        self.play(
+            FadeOut(uneven_lbl),
+            *[walkers[idx].animate.move_to(b_slots[k]) for k, idx in enumerate(perm[:3])],
+            *[walkers[idx].animate.move_to(g_slots[k]) for k, idx in enumerate(perm[3:])],
+            run_time=0.75,
+        )
+        self.finish()
+
+
+def _s07_backdrop():
+    """Shared builder for S07Predict end state and S08Think backdrop."""
+    hall = make_hallway(lanes=2, width=11.8, height=4.0, center=(0, -0.05, 0), show_thresholds=False)
+    sheet = RoundedRectangle(corner_radius=0.14, width=5.6, height=0.82,
+                             stroke_color=TEXT, stroke_width=3, fill_color=TEXT, fill_opacity=0.12).move_to([-1.2, 2.55, 0])
+    sheet_lbl = T("Shared instructions", 28, TEXT).move_to(sheet)
+    blue_card = make_word_card("Old-age words", color=BLUE, width=3.1, height=1.1, size=28).move_to([-3.0, 0.85, 0])
+    gold_card = make_word_card("Neutral words", color=GOLD, width=3.1, height=1.1, size=28).move_to([0.6, 0.85, 0])
+    clip_b = Line(sheet.get_bottom() + LEFT * 1.8, blue_card.get_top(), color=TEXT, stroke_width=3)
+    diff_tab = boxed_label("Different instructions", RED, size=26, pad=0.16).move_to([0.6, -0.85, 0])
+    coin = Circle(radius=0.52, stroke_color=TEXT, stroke_width=4, fill_color=TEXT, fill_opacity=0.2).move_to([4.1, 1.25, 0])
+    coin.stretch(0.16, 0)
+    coin_lbl = T("Flip again?", 26, TEXT).next_to(coin, DOWN, buff=0.16)
+    return VGroup(hall, sheet, sheet_lbl, clip_b, blue_card, gold_card, diff_tab, coin, coin_lbl)
+
+
+class S07Predict(SpokenScene):
+    def construct(self):
+        hall = make_hallway(lanes=2, width=11.8, height=4.0, center=(0, -0.05, 0), show_thresholds=False)
+        sheet = RoundedRectangle(corner_radius=0.14, width=5.6, height=0.82,
+                                 stroke_color=TEXT, stroke_width=3, fill_color=TEXT, fill_opacity=0.12).move_to([-1.2, 2.55, 0])
+        sheet_lbl = T("Shared instructions", 28, TEXT).move_to(sheet)
+        blue_card = make_word_card("Old-age words", color=BLUE, width=3.1, height=1.1, size=28).move_to([-3.0, 0.85, 0])
+        gold_card = make_word_card("Neutral words", color=GOLD, width=3.1, height=1.1, size=28).move_to([0.6, 0.85, 0])
+        clip_b = Line(sheet.get_bottom() + LEFT * 1.8, blue_card.get_top(), color=TEXT, stroke_width=3)
+        clip_g = Line(sheet.get_bottom() + RIGHT * 1.8, gold_card.get_top(), color=TEXT, stroke_width=3)
+        w1 = make_participant_token(brisk=True, radius=0.32).move_to([-4.2, -0.85, 0])
+        w2 = make_participant_token(brisk=False, radius=0.32).move_to([-3.2, -0.85, 0])
+        self.play(FadeIn(hall), FadeIn(sheet), FadeIn(sheet_lbl), FadeIn(blue_card), FadeIn(gold_card),
+                  Create(clip_b), Create(clip_g), FadeIn(w1), FadeIn(w2), run_time=0.8)
+        # Walk starting-trait badges into testing area as "balances starting traits" is spoken
+        self.play(w1.animate.shift(RIGHT * 2.2), w2.animate.shift(RIGHT * 2.2), run_time=1.8)
+
+        self.at("not differences added")
+        self.play(FadeOut(w1, shift=RIGHT * 1.2), FadeOut(w2, shift=RIGHT * 1.2), run_time=1.1)
+
         self.at("different instructions")
-        self.play(FadeIn(tab, shift=LEFT * 0.42), run_time=1.43)
-        self.at("could flipping the coin")
-        self.play(flip(chance, times=2, end_edge=True, height=1.60), run_time=2.43)
-        self.at("comparison fair", lead=-0.32)
-        self.play(FadeIn(question, shift=UP * 0.60, rate_func=linear), run_time=1.51)
+        diff_tab = boxed_label("Different instructions", RED, size=26, pad=0.16).move_to([0.6, -2.5, 0])
+        self.play(FadeOut(clip_g), diff_tab.animate.move_to([0.6, -0.85, 0]), run_time=1.0)
+
+        self.at("Could flipping the coin")
+        coin_face = Circle(radius=0.52, stroke_color=TEXT, stroke_width=4, fill_color=TEXT, fill_opacity=0.2).move_to([4.1, 1.25, 0])
+        coin_lbl = T("Flip again?", 26, TEXT).next_to(coin_face, DOWN, buff=0.16)
+        q = question_card("Would another flip help?", color=TEXT, size=30, y=-3.05)
+        self.play(FadeIn(coin_face), FadeIn(coin_lbl), FadeIn(q, shift=UP * 0.15), run_time=0.7)
+        self.play(coin_face.animate.stretch(0.16, 0), run_time=1.4)
         self.finish()
 
 
-class S07Think(NarratedScene):
-    def construct(self):
-        self.add(hallway(), *condition_cards(), original_instructions(), changed_instructions(),
-                 coin(edge=True), predict_question())
-        self.wait(self.narration_s)
+class S08Think(PredictPause):
+    QUESTION = "Would another flip help?"
+    OPTIONS = ()
+    CARD = {"color": TEXT, "size": 30, "y": -3.05}
+    SECONDS = 4.1
+
+    def backdrop(self):
+        return _s07_backdrop()
 
 
-class S08Confounds(SpokenScene):
+class S09Confounds(SpokenScene):
     def construct(self):
-        old, neutral = condition_cards()
-        original = original_instructions()
-        tab = changed_instructions()
-        chance = coin(edge=True)
-        left = person(-CARD_X, -2.70, 0.69)
-        right = person(CARD_X, -2.70, 0.69)
-        self.add(hallway(), old, neutral, original, tab, chance, left, right)
-        self.at("the new groups")
-        self.play(flip(chance, times=1), left.animate(path_arc=0.28).shift(RIGHT * 2 * CARD_X),
-                  right.animate(path_arc=0.28).shift(LEFT * 2 * CARD_X), run_time=2.23)
-        self.at("that's a confound")
-        confound = label("Confound", 0, 2.97, RED, 46)
-        timer = stopwatch(0, -0.74, 0.94)
-        self.play(FadeOut(left), FadeOut(right), FadeOut(chance), FadeIn(confound),
-                  run_time=0.75)
-        self.play(FadeIn(timer, shift=UP * 0.75), run_time=1.80)
-        self.at("alongside the words")
-        word_path = Arrow(point(2.18, -0.71), point(1.11, -0.86), buff=0.03,
-                          color=GOLD, stroke_width=7)
-        inst_path = Arrow(point(0.43, 1.52), point(0.13, 0.66), buff=0.04,
-                          color=RED, stroke_width=7)
-        self.play(GrowArrow(word_path), neutral.box.animate.set_fill(GOLD, opacity=0.33),
-                  run_time=1.48)
-        self.at("either could change")
-        self.play(GrowArrow(inst_path), tab.box.animate.set_fill(RED, opacity=0.37),
-                  run_time=1.10)
-        marks = VGroup(label("?", -0.31, 0.63, RED, 29), label("?", 1.23, -1.30, GOLD, 29))
-        self.play(FadeIn(marks), run_time=0.65)
-        self.at("internal validity")
-        self.play(FadeOut(VGroup(marks, word_path, inst_path, original, tab, confound)),
-                  neutral.box.animate.set_fill(GOLD, opacity=0.15), run_time=0.69)
-        shared = instruction_sheet()
-        valid = label("Internal validity", 0, 3.03, size=46)
-        self.play(FadeIn(shared[0], shift=DOWN * 0.26), run_time=0.78)
-        self.play(Create(shared[1]), FadeIn(valid, shift=UP * 0.12), run_time=1.03)
-        self.at("the factor we changed")
-        self.play(old.box.animate.set_stroke(BLUE, width=5),
-                  neutral.box.animate.set_stroke(GOLD, width=5), run_time=1.41)
+        hall = make_hallway(lanes=2, width=11.8, height=4.3, center=(0, -0.38, 0), show_thresholds=False)
+        sheet = RoundedRectangle(corner_radius=0.14, width=5.6, height=0.82,
+                                 stroke_color=TEXT, stroke_width=3, fill_color=TEXT, fill_opacity=0.12).move_to([-1.2, 2.6, 0])
+        sheet_lbl = T("Shared instructions", 28, TEXT).move_to(sheet)
+        blue_card = make_word_card("Old-age words", color=BLUE, width=3.1, height=1.0, size=28).move_to([-3.2, 0.85, 0])
+        gold_card = make_word_card("Neutral words", color=GOLD, width=3.1, height=0.78, size=26).move_to([-3.2, -0.78, 0])
+        clip_b = Line(sheet.get_bottom() + LEFT * 2.0, blue_card.get_top(), color=TEXT, stroke_width=3)
+        diff_tab = boxed_label("Different instructions", RED, size=26, pad=0.14).move_to([-3.2, -1.58, 0])
+        coin = make_coin(center=[4.6, 2.6, 0], radius=0.42)
+
+        w_top = load_person("student_walk.png", height=1.45).move_to([0.2, 0.72, 0])
+        w_bot = load_person("student_walk.png", height=1.45, ring_color=GOLD).move_to([0.2, -1.10, 0])
+        self.add(hall, sheet, sheet_lbl, clip_b, blue_card, gold_card, diff_tab, coin, w_top, w_bot)
+
+        # Flip coin and swap walkers while RED tab stays fixed on GOLD card
+        self.play(
+            coin.coin.animate.stretch(0.08, 0),
+            w_top.animate.move_to([0.2, -1.10, 0]),
+            w_bot.animate.move_to([0.2, 0.72, 0]),
+            run_time=1.0,
+        )
+        self.play(coin.coin.animate.stretch(1.0 / 0.08, 0), run_time=0.35)
+
+        self.at("a confound")
+        conf_tab = boxed_label("Confound", RED, size=26, pad=0.14).move_to(diff_tab)
+        self.play(swap(diff_tab, conf_tab, run_time=0.65))
+
+        self.at("either could shift")
+        t_val = ValueTracker(0.15)
+        timer = make_timer_dial(t_val, center=[4.4, -0.35, 0], radius=0.74, color=TEAL)
+        q_g = M("?", 30, GOLD).move_to([2.9, -0.78, 0])
+        q_r = M("?", 30, RED).move_to([2.9, -1.58, 0])
+        arr_g = Arrow(gold_card.get_right() + RIGHT * 0.1, q_g.get_left() + LEFT * 0.12, color=GOLD, stroke_width=3.5, buff=0.04)
+        arr_r = Arrow(conf_tab.get_right() + RIGHT * 0.1, q_r.get_left() + LEFT * 0.12, color=RED, stroke_width=3.5, buff=0.04)
+        self.play(
+            w_top.animate.move_to([1.2, 0.72, 0]),
+            w_bot.animate.move_to([0.0, 0.72, 0]),
+            FadeIn(timer), Create(arr_g), Create(arr_r), FadeIn(q_g), FadeIn(q_r),
+            run_time=0.95,
+        )
+
+        self.at("Internal validity")
+        iv_badge = boxed_label("Internal validity", TEAL, size=30, pad=0.22).move_to([0.0, -3.0, 0])
+        # Route clip_g cleanly around left edge of blue_card so it never crosses Old-age words
+        clip_g = make_elbow(sheet.get_left() + LEFT * 0.02, gold_card.get_left() + LEFT * 0.02,
+                            x_mid=-5.25, color=TEXT, stroke_width=3)
+        self.play(
+            FadeOut(conf_tab, shift=RIGHT * 1.5),
+            FadeOut(arr_r), FadeOut(q_r), FadeOut(q_g), FadeOut(arr_g),
+            run_time=0.75,
+        )
+        self.play(Create(clip_g), FadeIn(iv_badge, shift=UP * 0.12), t_val.animate.set_value(0.85), run_time=0.9)
         self.finish()
 
 
-class S09Expectations(SpokenScene):
+class S10Bias(SpokenScene):
     def construct(self):
-        staff = person(-3.66, -1.55, 1.72)
-        walker = person(-0.64, -1.55, 1.49)
-        words = card_back(-2.73, 0.10, 0.75, 0.5)
-        words[0].set_stroke(BLUE).set_fill("#264457", opacity=1)
-        hint = boxed_label("Study hint", RED, size=33, box=(3.08, 0.89),
-                           pad=0.25, fill_opacity=0.15).move_to(point(-2.52, 2.34))
-        self.add(hallway(), staff, walker, words)
-        self.at("hints about the study")
-        self.play(words.animate.move_to(point(-1.30, 0.10)), run_time=1.19)
-        self.play(FadeIn(hint, shift=RIGHT * 0.33), run_time=0.87)
-        self.at("act the part")
-        self.play(Transform(walker, person(-0.64, -1.55, 1.49, phase=-0.9, turn=-1)),
-                  run_time=0.97)
-        self.at("demand characteristics")
-        demand = boxed_label("Demand characteristics", TEXT, size=37, box=(5.65, 0.99),
-                             pad=0.30).move_to(point(1.53, 2.34))
-        demand.box.set_stroke(RED).set_fill("#683A43", opacity=1)
-        self.play(swap(hint, demand, 1.45))
-        self.at("if expectations affect")
-        self.play(FadeOut(VGroup(demand, words)), run_time=0.56)
-        timer = stopwatch(4.30, 2.25, 0.70)
-        finger = Line(point(5.08, 3.31), point(4.54, 3.19), color=RED, stroke_width=17)
-        self.play(FadeIn(timer, shift=LEFT * 0.62), FadeIn(finger, shift=LEFT * 0.38),
-                  staff.animate.shift(RIGHT * 1.41), run_time=1.25)
-        self.at("a researcher clicks")
-        self.play(walk(walker, -0.64, FINISH_X, 1.43, steps=3, scale=1.49),
-                  finger.animate.shift(LEFT * 0.20 + DOWN * 0.12), run_time=1.43)
+        hall = make_hallway(lanes=1, width=11.8, height=4.1, center=(0, -0.25, 0), show_thresholds=True)
+        st3 = boxed_label("3. Block the bias", TEAL, size=26, pad=0.14).move_to([-4.2, 2.95, 0])
+        self.add(hall, st3)
+
+        researcher = place_feet_on(load_person("researcher_hold.png", height=1.80), hall.finish_x + 0.15, hall.floor_y)
+        sw_pos = researcher.get_center() + np.array([_SW_NORM_X * researcher.width, _SW_NORM_Y * researcher.height, 0.0])
+
+        wx = ValueTracker(hall.start_x + 0.1)
+        walker = place_feet_on(load_person("student_walk.png", height=1.75), wx.get_value(), hall.floor_y)
+        walker.add_updater(lambda m: m.set_x(wx.get_value()))
+        self.play(FadeIn(researcher), FadeIn(walker), run_time=0.6)
+
+        # Walker walks BEFORE "stopwatch click" so cue lands cleanly on time
+        self.play(
+            wx.animate(rate_func=linear).set_value(hall.finish_x - 2.15),
+            run_time=4.4,
+        )
+
+        self.at("stopwatch click")
+        ring = Circle(radius=0.18, stroke_color=RED, stroke_width=4.5).move_to(sw_pos)
+        self.play(Create(ring), run_time=0.35)
+        self.play(ring.animate.scale(1.35), rate_func=there_and_back, run_time=0.6)
+
         self.at("experimenter expectancy bias")
-        bias = label("Experimenter expectancy bias", -0.98, 2.85, RED, 39)
-        self.play(FadeIn(bias, shift=UP * 0.13), run_time=1.11)
-        self.play(FadeOut(finger, shift=RIGHT * 0.17), run_time=0.63)
+        eeb_lbl = boxed_label("Experimenter expectancy bias", RED, size=28, pad=0.18).move_to([0.8, 2.65, 0])
+        self.play(FadeIn(eeb_lbl, shift=DOWN * 0.1), run_time=0.55)
+
+        self.at("Subtle cues hinting")
+        self.play(FadeOut(ring), FadeOut(eeb_lbl), run_time=0.4)
+        # Speech-cue curved arrow pointing from researcher toward walker (curving above them)
+        cue_arc = CurvedArrow(
+            researcher.get_top() + LEFT * 0.25 + DOWN * 0.22,
+            [walker.get_right()[0] + 0.15, walker.get_top()[1] + 0.05, 0],
+            angle=0.55,
+            color=RED,
+            stroke_width=5,
+            tip_length=0.22,
+        )
+        self.play(Create(cue_arc), run_time=0.7)
+        # Walker visibly steps toward the researcher's cue (stays facing right +1.0)
+        self.play(wx.animate.set_value(wx.get_value() + 0.35), run_time=0.55)
+
+        self.at("Demand characteristics")
+        dc_lbl = boxed_label("Demand characteristics", RED, size=28, pad=0.18).move_to([0.2, 2.65, 0])
+        self.play(FadeIn(dc_lbl, shift=DOWN * 0.1), run_time=0.45)
+        self.wait(0.8)
+        self.play(FadeOut(cue_arc), FadeOut(dc_lbl), run_time=0.45)
+        walker.clear_updaters()
         self.finish()
 
 
-class S09bBlinding(SpokenScene):
+class S11BlindingPlacebo(SpokenScene):
     def construct(self):
-        old, neutral = condition_cards()
-        left = card_back(-CARD_X, CARD_Y)
-        right = card_back(CARD_X, CARD_Y)
-        participant = person(-CARD_X, -2.44, 0.78)
-        staff = person(0, -2.44, 0.78)
-        scorer = person(4.7, -2.44, 0.78)
-        record = stopwatch(4.70, 1.94, 0.74)
-        self.add(hallway(show_finish_mark=False), old, neutral)
-        self.at("double blinding")
-        self.play(FadeOut(old, shift=LEFT * 0.22), FadeOut(neutral, shift=RIGHT * 0.22),
-                  run_time=0.45)
-        self.play(FadeIn(left, shift=RIGHT * 0.50), FadeIn(right, shift=LEFT * 0.50),
-                  run_time=1.15)
-        self.at("participants")
-        par = label("Participant", -CARD_X, -2.82, size=31)
-        self.play(FadeIn(participant), FadeIn(par), run_time=1.16)
-        self.at("interacting staff")
-        researcher = label("Staff", 0, -2.82, size=31)
-        self.play(FadeIn(staff), FadeIn(researcher), run_time=0.96)
-        self.at("and scorers")
-        score = label("Scorer", 4.7, -2.82, size=31)
-        self.play(FadeIn(scorer), FadeIn(score), FadeIn(record),
-                  right.animate.move_to(point(2.68, 0.15)), run_time=1.39)
-        self.at("in a treatment study")
-        self.play(FadeOut(VGroup(participant, staff, scorer, record, par, researcher, score)),
-                  run_time=0.52)
-        left_cup, right_cup = cup(-CARD_X, 0.41), cup(CARD_X, 0.41)
-        self.play(ReplacementTransform(left, left_cup), ReplacementTransform(right, right_cup),
-                  run_time=0.93)
-        self.at("matched placebo")
-        back = cup(CARD_X, 0.41, GOLD)
-        placebo = label("Placebo", CARD_X, -1.17, GOLD, 34)
-        self.play(right_cup.animate.stretch_to_fit_width(0.20), run_time=0.83)
-        self.remove(right_cup)
-        self.play(GrowFromCenter(back), run_time=0.76)
-        self.at("inactive substitute")
-        self.play(FadeIn(placebo, shift=UP * 0.14), run_time=0.96)
-        self.at("both groups")
-        self.play(FadeOut(placebo), back.animate.stretch_to_fit_width(0.23), run_time=0.67)
-        self.remove(back)
-        right_cup = cup(CARD_X, 0.41)
-        self.play(GrowFromCenter(right_cup), run_time=0.58)
-        self.play(left_cup.animate.shift(RIGHT * 1.30),
-                  right_cup.animate.shift(LEFT * 1.30), run_time=1.51)
-        self.remove(left_cup, right_cup)
-        self.finish()
+        hall = make_hallway(lanes=1, width=11.8, height=4.2, center=(0, -0.25, 0), show_thresholds=False)
+        blue_card = make_word_card("Old-age words", color=BLUE, width=3.1, height=1.1, size=28).move_to([-2.8, 0.9, 0])
+        gold_card = make_word_card("Neutral words", color=GOLD, width=3.1, height=1.1, size=28).move_to([2.8, 0.9, 0])
+        self.add(hall, blue_card, gold_card)
 
+        self.at("hides assignments")
+        sl_l = RoundedRectangle(corner_radius=0.16, width=3.3, height=1.25,
+                                stroke_color=TEXT, stroke_width=3, fill_color=TEXT, fill_opacity=0.95).move_to(blue_card)
+        sl_r = sl_l.copy().move_to(gold_card)
+        sl_l_lbl = T("Double blind", 28, BG).move_to(sl_l)
+        sl_r_lbl = T("Double blind", 28, BG).move_to(sl_r)
+        sleeve_l = VGroup(sl_l, sl_l_lbl)
+        sleeve_r = VGroup(sl_r, sl_r_lbl)
+        roles = T("Hidden from: participant  |  staff  |  scorer", 26, TEXT).move_to([0, -1.6, 0])
+        # Use ReplacementTransform so old text and new sleeve text never overlap
+        self.play(
+            ReplacementTransform(blue_card, sleeve_l),
+            ReplacementTransform(gold_card, sleeve_r),
+            FadeIn(roles),
+            run_time=0.9,
+        )
 
-class S10Stopwatch(SpokenScene):
-    def construct(self):
-        staff = person(-3.07, FLOOR_Y, 1.53)
-        helper = person(4.37, FLOOR_Y, 1.59, turn=-1)
-        walker = person(0.55)
-        back = card_back(-4.47, 0.27, 1.26, 0.77)
-        watch = stopwatch(3.64, 0.39, 0.54)
-        year = label("1996", 0, 2.97, size=46)
-        self.add(hallway(), staff)
-        self.at("in 1996")
-        self.play(FadeIn(year, shift=UP * 0.14), run_time=0.66)
-        self.at("the task researcher")
-        self.play(FadeIn(back, shift=RIGHT * 0.37), run_time=1.65)
-        self.at("a separate helper")
-        self.play(FadeIn(helper, shift=LEFT * 0.24), FadeIn(walker), run_time=0.80)
-        self.play(FadeIn(watch, shift=DOWN * 0.34), run_time=0.65)
-        self.at("hidden stopwatch")
-        self.play(watch.animate.shift(DOWN * 1.05 + RIGHT * 0.19), run_time=1.49)
-        self.at("subtract the neutral")
-        self.play(FadeOut(VGroup(staff, helper, back, watch, walker, year)), run_time=0.60)
-        board, minus = averages()
-        self.play(FadeIn(board.right_frame), FadeIn(board.right_head, shift=UP * 0.14),
-                  run_time=1.14)
-        self.at("old age group's average")
-        self.play(FadeIn(board.left_frame), FadeIn(board.left_head, shift=UP * 0.14),
-                  FadeIn(minus), run_time=1.45)
-        a, b, c = timing_result(8.28, 7.30, "Slower")
-        self.at("8 .28")
-        self.play(FadeIn(a, shift=UP * 0.19), run_time=0.73)
-        self.at("7 .30")
-        self.play(FadeIn(b, shift=UP * 0.19), run_time=0.73)
-        self.at("0 .98 seconds")
-        self.play(FadeIn(c), run_time=1.52)
-        self.finish()
+        self.at("Expecting treatment")
+        cup_a = make_coded_cup("A", center=[-1.55, -0.55, 0], height=1.50, reveal_color=BLUE, reveal_text="Sugar drink")
+        cup_b = make_coded_cup("B", center=[1.55, -0.55, 0], height=1.50, reveal_color=GOLD, reveal_text="Sweetener drink", placebo_tag=True)
+        table = Line([-3.4, cup_a.bottom_y, 0], [3.4, cup_a.bottom_y, 0], color=SLATE_LINE, stroke_width=6)
+        child = place_feet_on(load_person("child_cup.png", height=1.75), -4.5, -1.45)
+        observer = place_feet_on(load_person("observer_clip.png", height=2.15), 4.5, -1.45)
+        self.play(
+            FadeOut(roles),
+            ReplacementTransform(sleeve_l, cup_a.front),
+            ReplacementTransform(sleeve_r, cup_b.front),
+            FadeIn(table), FadeIn(child), FadeIn(observer),
+            run_time=1.0,
+        )
 
+        self.at("a placebo")
+        pl_badge = boxed_label("Placebo: matched inactive substitute", GOLD, size=26, pad=0.16).move_to([0.0, -2.95, 0])
+        eq_a = Arrow([-3.1, 0.25, 0], [-2.2, 0.25, 0], color=GOLD, stroke_width=3.5)
+        eq_b = Arrow([3.1, 0.25, 0], [2.2, 0.25, 0], color=GOLD, stroke_width=3.5)
+        self.play(FadeIn(pl_badge, shift=UP * 0.1), Create(eq_a), Create(eq_b), run_time=0.75)
 
-class S11Infrared(SpokenScene):
-    def construct(self):
-        board, minus = averages()
-        staff = person(-3.07, FLOOR_Y, 1.53)
-        walker = person(0.55)
-        back = card_back(-4.16, 2.25, 2.65, 1.10)
-        back[0].set_fill("#394D66", opacity=1)
-        view = card("bingo", BLUE, 2.18, 1.27)
-        year = label("2012", 0, 2.97, size=46)
-        self.add(hallway(), staff, year)
-        self.at("in 2012")
-        self.play(FadeIn(back, shift=RIGHT * 0.95), run_time=1.13)
-        self.at("experimenters were blind")
-        self.play(back.animate.shift(RIGHT * 1.05 + DOWN * 0.11), run_time=1.76)
-        self.at("some students")
-        self.play(FadeIn(walker, shift=RIGHT * 0.28), run_time=0.66)
-        self.at("recognize the theme")
-        self.play(FadeIn(view, shift=LEFT * 0.29), run_time=1.43)
-        self.at("hidden infrared beams")
-        gates, beams = timing_gates(reveal=True)
-        self.play(FadeOut(VGroup(view, staff, back, walker, year)), FadeIn(gates), run_time=0.68)
-        walker = person(START_X)
-        self.add(walker)
-        self.play(Create(beams), walk(walker, START_X, FINISH_X, 2.10, steps=4), run_time=2.10)
-        self.play(FadeOut(VGroup(beams, walker)), run_time=0.37)
-        a, b, c = timing_result(6.27, 6.39)
-        self.at("6 .27")
-        self.play(FadeOut(gates), FadeIn(board), FadeIn(minus), FadeIn(a, shift=UP * 0.16),
-                  run_time=0.82)
-        self.at("6 .39")
-        self.play(FadeIn(b, shift=UP * 0.17), run_time=0.98)
-        self.at("negative 0 .12")
-        self.play(FadeIn(c), run_time=1.68)
-        self.at("the test found")
-        verdict = label("No significant difference", 0, 0.74, TEAL, 53)
-        low_verdict = label("No significant difference", 0, -1.99, TEAL, 48)
-        self.play(FadeIn(low_verdict, shift=UP * 0.14), run_time=0.56)
-        self.play(FadeOut(VGroup(board, minus, a, b, c)), run_time=0.44)
-        self.play(ReplacementTransform(low_verdict, verdict), run_time=0.82)
+        self.at("In sugar tests")
+        self.play(FadeOut(pl_badge), FadeOut(eq_a), FadeOut(eq_b), run_time=0.35)
+
+        self.at("sugar or sweetener cups")
+        self.play(FadeIn(cup_a.key, shift=UP * 0.15), FadeIn(cup_b.key, shift=UP * 0.15), run_time=0.75)
+
+        self.at("neither child nor observer")
+        both_lbl = T("Neither child nor observer knows", 28, TEXT).move_to([0.0, -2.95, 0])
+        self.play(FadeOut(cup_a.key, shift=DOWN * 0.15), FadeOut(cup_b.key, shift=DOWN * 0.15), FadeIn(both_lbl), run_time=0.75)
         self.finish()
 
 
 class S12Payoff(SpokenScene):
     def construct(self):
-        verdict = label("No significant difference", 0, 0.74, TEAL, 53)
-        gates, beams = timing_gates(reveal=True)
-        self.add(hallway(), verdict)
-        self.at("the delay failed")
-        self.play(verdict.animate.move_to(point(0, 2.46)), FadeIn(gates), run_time=1.45)
-        self.at("blinded automated timing")
-        walker = person(START_X)
-        self.add(walker)
-        self.play(walk(walker, START_X, FINISH_X, 2.47, steps=4), Create(beams),
-                  run_time=2.47)
-        self.at("what produced the original gap")
-        self.play(FadeOut(VGroup(walker, beams, verdict)), run_time=0.61)
-        timer = stopwatch(0, 0.67)
-        timer[0].set_fill(opacity=0).set_stroke(GREY, width=4)
-        timer[1].set_fill(GREY, opacity=1)
-        timer.add(label("?", 0, 0.67, TEXT, 55))
-        self.play(FadeIn(timer, shift=RIGHT * 0.30), run_time=1.04)
-        self.at("to credit the words")
-        self.play(timer.animate.scale(0.60).move_to(point(0, 2.34)), run_time=0.67)
-        old = card("Old-age words", BLUE, -2.44, 0.74, height=0.94)
-        neutral = card("Neutral words", GOLD, -2.44, -0.42, height=0.94)
-        self.play(FadeIn(old, shift=RIGHT * 0.24), FadeIn(neutral, shift=RIGHT * 0.24),
-                  run_time=1.18)
-        self.at("measure that fits")
-        self.play(old.animate.shift(RIGHT * 2.12), neutral.animate.shift(RIGHT * 2.12),
-                  run_time=1.37)
-        self.at("a comparison that rules")
-        self.play(old.animate.shift(RIGHT * 2.08), neutral.animate.shift(RIGHT * 2.08),
-                  FadeOut(timer),
-                  run_time=2.17)
+        tp = TwoPanel("1996: Hand stopwatch", "2012 repeat: Infrared beams", colors=(TEXT, TEAL),
+                      top=3.15, bottom=-2.35, gap=0.45, width=12.4, size=30)
+        self.play(FadeIn(tp), run_time=0.5)
+
+        p_l = Plot(box=(-5.3, -1.0, -1.65, 1.85), xr=(0, 3), yr=(0, 9),
+                   xticks=[], yticks=[(0, "0"), (3, "3"), (6, "6"), (9, "9")], ylabel="s", size=24, label_size=24)
+        p_r = Plot(box=(1.1, 5.4, -1.65, 1.85), xr=(0, 3), yr=(0, 9),
+                   xticks=[], yticks=[(0, "0"), (3, "3"), (6, "6"), (9, "9")], ylabel="s", size=24, label_size=24)
+
+        sw_icon = VGroup(
+            Circle(radius=0.28, stroke_color=TEXT, stroke_width=3, fill_color=BG, fill_opacity=0.9),
+            Line([0, 0, 0], [0.12, 0.14, 0], color=TEXT, stroke_width=3),
+        ).move_to([-1.2, 1.85, 0])
+
+        b96 = ValueTracker(0.01)
+        g96 = ValueTracker(0.01)
+        b12 = ValueTracker(0.01)
+        g12 = ValueTracker(0.01)
+
+        def make_bar(plot, x_pos, val_tracker, col):
+            x_left = plot.pt(x_pos - 0.35, 0)[0]
+            x_right = plot.pt(x_pos + 0.35, 0)[0]
+            w = x_right - x_left
+            y0 = plot.pt(x_pos, 0)[1]
+            bar = always_redraw(lambda: Rectangle(
+                width=w, height=max(0.02, plot.pt(x_pos, val_tracker.get_value())[1] - y0),
+                fill_color=col, fill_opacity=0.88, stroke_color=col, stroke_width=2
+            ).move_to([plot.pt(x_pos, 0)[0], y0 + max(0.02, plot.pt(x_pos, val_tracker.get_value())[1] - y0) / 2, 0]))
+            num = always_redraw(lambda: M(f"{val_tracker.get_value():.2f} s", 24, col).move_to(
+                [plot.pt(x_pos, 0)[0], plot.pt(x_pos, val_tracker.get_value())[1] + 0.25, 0]
+            ))
+            return bar, num
+
+        bar_b96, num_b96 = make_bar(p_l, 1.0, b96, BLUE)
+        bar_g96, num_g96 = make_bar(p_l, 2.1, g96, GOLD)
+        lbl_b96 = T("Old-age", 24, BLUE).next_to(p_l.pt(1.0, 0), DOWN, buff=0.14)
+        lbl_g96 = T("Neutral", 24, GOLD).next_to(p_l.pt(2.1, 0), DOWN, buff=0.14)
+
+        self.play(FadeIn(p_l), FadeIn(sw_icon), FadeIn(lbl_b96), FadeIn(lbl_g96), run_time=0.5)
+
+        self.at("timed walks by hand")
+        self.add(bar_b96, num_b96, bar_g96, num_g96)
+        self.play(b96.animate.set_value(8.28), g96.animate.set_value(7.30), run_time=1.6)
+
+        self.at("nearly a second slower")
+        gap96 = T("Nearly 1 s slower", 26, BLUE).move_to([-3.2, -2.95, 0])
+        self.play(FadeIn(gap96, shift=UP * 0.1), run_time=0.5)
+
+        self.at("The 2012 repeat")
+        lbl_b12 = T("Old-age", 24, BLUE).next_to(p_r.pt(1.0, 0), DOWN, buff=0.14)
+        lbl_g12 = T("Neutral", 24, GOLD).next_to(p_r.pt(2.1, 0), DOWN, buff=0.14)
+        self.play(FadeIn(p_r), FadeIn(lbl_b12), FadeIn(lbl_g12), run_time=0.65)
+
+        self.at("infrared beams")
+        beam_l = DashedLine(p_r.pt(0.25, 0), p_r.pt(0.25, 8.8), color=TEAL, stroke_width=4.5, dash_length=0.18)
+        beam_r = DashedLine(p_r.pt(2.75, 0), p_r.pt(2.75, 8.8), color=TEAL, stroke_width=4.5, dash_length=0.18)
+        em_l = Dot(p_r.pt(0.25, 8.8), radius=0.10, color=TEAL)
+        em_r = Dot(p_r.pt(2.75, 8.8), radius=0.10, color=TEAL)
+        self.play(Create(beam_l), Create(beam_r), FadeIn(em_l), FadeIn(em_r), run_time=1.2)
+
+        self.at("Result")
+        bar_b12, num_b12 = make_bar(p_r, 1.0, b12, BLUE)
+        bar_g12, num_g12 = make_bar(p_r, 2.1, g12, GOLD)
+        self.add(bar_b12, num_b12, bar_g12, num_g12)
+        self.play(b12.animate.set_value(6.27), g12.animate.set_value(6.39), run_time=1.5)
+
+        self.at("no reliable difference")
+        no_diff = boxed_label("No reliable difference", TEAL, size=26, pad=0.14).move_to([3.2, -2.95, 0])
+        self.play(FadeIn(no_diff, shift=UP * 0.1), run_time=0.6)
         self.finish()
 
 
-class SEnd(EndCard):
-    LINE = "Measure the idea and rule out rival causes."
+class S13Close(SpokenScene):
+    def construct(self):
+        # Start with compact 1996 vs 2012 bars + stopwatch icon, fade bars into "?" over stopwatch
+        b1 = Rectangle(width=0.65, height=1.9, fill_color=BLUE, fill_opacity=0.85, stroke_width=0).move_to([-2.4, -0.1, 0])
+        g1 = Rectangle(width=0.65, height=1.6, fill_color=GOLD, fill_opacity=0.85, stroke_width=0).move_to([-1.5, -0.25, 0])
+        b2 = Rectangle(width=0.65, height=1.35, fill_color=BLUE, fill_opacity=0.85, stroke_width=0).move_to([1.5, -0.37, 0])
+        g2 = Rectangle(width=0.65, height=1.40, fill_color=GOLD, fill_opacity=0.85, stroke_width=0).move_to([2.4, -0.35, 0])
+        bars = VGroup(b1, g1, b2, g2)
+        sw_big = VGroup(
+            Circle(radius=0.85, stroke_color=TEXT, stroke_width=4, fill_color=BG, fill_opacity=0.9),
+            Line([0, 0, 0], [0.32, 0.38, 0], color=TEXT, stroke_width=4),
+        ).move_to([0, -0.25, 0])
+        self.play(FadeIn(bars), FadeIn(sw_big), run_time=0.5)
+
+        self.at("failed a stricter repeat")
+        q_big = M("?", 52, TEAL).move_to([0, 1.35, 0])
+        lbl_96 = T("Why 1996 differed?", 30, TEXT).move_to([0, -1.7, 0])
+        self.play(FadeOut(bars), FadeIn(q_big, shift=DOWN * 0.1), FadeIn(lbl_96), run_time=0.75)
+
+        self.at("proving why")
+        hl_ring = Circle(radius=0.98, stroke_color=TEAL, stroke_width=3.5).move_to(sw_big)
+        self.play(Create(hl_ring), q_big.animate.set_color(GOLD), run_time=1.0)
+
+        self.at("Judge claims by their checks")
+        hall = make_hallway(lanes=1, width=11.8, height=4.1, center=(0, -0.25, 0), show_thresholds=False)
+        strip = make_five_checks(y=0.05, active_count=3, dim_after=3, checkmarks=True)
+        self.play(FadeOut(q_big), FadeOut(lbl_96), FadeOut(sw_big), FadeOut(hl_ring), FadeIn(hall), FadeIn(strip), run_time=0.8)
+
+        self.at("At a birthday party")
+        cup_a = make_coded_cup("A", center=[-1.55, -0.15, 0], height=1.75)
+        cup_b = make_coded_cup("B", center=[1.55, -0.15, 0], height=1.75)
+        table_top = Rectangle(width=8.2, height=0.32, fill_color=GOLD, fill_opacity=0.35,
+                              stroke_color=GOLD, stroke_width=2.5).move_to([0, cup_a.bottom_y - 0.16, 0])
+        q_sugar = T("Sugar and wild energy?", 36, TEXT).move_to([0, 2.45, 0])
+        self.play(FadeOut(strip), FadeIn(table_top), FadeIn(cup_a), FadeIn(cup_b), FadeIn(q_sugar, shift=UP * 0.12), run_time=0.85)
+
+        self.at("does sugar make kids wild")
+        q_a = M("?", 32, GOLD).next_to(cup_a, UP, buff=0.15)
+        q_b = M("?", 32, GOLD).next_to(cup_b, UP, buff=0.15)
+        self.play(q_sugar.animate.set_color(GOLD), FadeIn(q_a, shift=DOWN * 0.1), FadeIn(q_b, shift=DOWN * 0.1), run_time=1.1)
+
+        self.at("fair test tell")
+        ft_badge = T("How would a fair test tell?", 28, TEAL).move_to([0.0, -3.0, 0])
+        self.play(FadeIn(ft_badge, shift=UP * 0.12), run_time=0.8)
+        self.finish()
+
+
+class S14End(EndCard):
+    LINE = "Measure the idea. Isolate the cause. Block the bias."
