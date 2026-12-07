@@ -93,6 +93,15 @@ export function createWorker(cfg = HOSTS) {
     // Pages and every other file: the static assets, exactly as when the worker did not run first.
     if (!MEDIA.test(pathname)) {
       const page = await env.ASSETS.fetch(request);
+      // Retired film pages (Search Console 404s, 2026-12-07): /watch/<lesson>/<film>/ goes to the
+      // lesson's film page when that still exists.
+      const retired = page.status === 404 && (request.method === 'GET' || request.method === 'HEAD')
+        && /^\/watch\/([a-z0-9-]+)\/[a-z0-9-]+\/?$/.exec(pathname);
+      if (retired) {
+        const to = new URL(`/watch/${retired[1]}/`, request.url);
+        const head = await env.ASSETS.fetch(new Request(to, { method: 'HEAD' }));
+        if (head.status === 200) return redirectResponse(301, to.href);
+      }
       // After the switch only: the passkey way back for browsers without Related Origin Requests.
       return switched(cfg) && pathname === '/account/' && page.status === 200 ? accountNote(page, cfg) : page;
     }
