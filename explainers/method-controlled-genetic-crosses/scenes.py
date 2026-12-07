@@ -81,7 +81,7 @@ def arrow(x1, y1, x2, y2, color=GOLD):
 def pea_flower(x, y, scale=1, opened=False, petal_color=BLUE):
     """Schematic flower, with the enclosed anthers and stigma visible in cutaway."""
     stem = VMobject(stroke_color=GREEN, stroke_width=12).set_points_smoothly(
-        [p(-0.2, -2.0), p(0.02, -1.26), p(0, -0.38)]
+        [p(-0.2, -2.0), p(0, -1.26), p(0, -0.38)]
     )
     leaves = VGroup(*(
         Ellipse(width=1.21, height=0.45, fill_color=GREEN, fill_opacity=0.65, stroke_width=0)
@@ -207,8 +207,9 @@ class S01Hook(SpokenScene):
         self.at("Self pollinate")
         self_loop = CurvedArrow(p(0.61, -0.71), p(0.32, -1.45), angle=2.75, color=GOLD)
         self.play(Create(self_loop), FadeOut(hybrids[0]), FadeOut(hybrids[2]), run_time=1.10)
-        offspring_tray = tile(9.85, 1.13, 0, -2.50, fill="#314457")
-        offspring = VGroup(*(seed(x, -2.50, 0.43, i == 3)
+        tray_y = -2.35
+        offspring_tray = tile(9.85, 1.13, 0, tray_y, fill="#314457")
+        offspring = VGroup(*(seed(x, tray_y, 0.43, i == 3)
                              for i, x in enumerate((-3.55, -1.18, 1.18, 3.55))))
         schematic = scope_tag(size=28, color=TEXT).move_to(p(5.12, -3.33))
         self.play(FadeIn(offspring_tray), FadeIn(schematic), run_time=0.36)
@@ -218,7 +219,7 @@ class S01Hook(SpokenScene):
         self.play(FadeOut(unknown), GrowFromCenter(offspring[-1]), run_time=0.66)
         self.at("near one in four")
         ratio = num("≈ 1 in 4", 4.19, -1.47, 37, GOLD)
-        highlight = tile(2.17, 1.02, 3.55, -2.50, "#626151", GOLD, radius=0.15).set_z_index(1)
+        highlight = tile(2.17, 1.02, 3.55, tray_y, "#626151", GOLD, radius=0.15).set_z_index(1)
         offspring[-1].set_z_index(2)
         self.play(GrowFromCenter(highlight), run_time=0.95)
         self.play(FadeIn(ratio), run_time=0.63)
@@ -256,12 +257,12 @@ class S03CrossGametes(SpokenScene):
         self.play(LaggedStart(*(GrowFromCenter(s) for s in copies), lag_ratio=0.26),
                   FadeIn(selfed), run_time=1.29)
         self.at("Open by hand")
-        donor = pea_flower(3.13, 0.18, 1.15, opened=True, petal_color=PURPLE)
+        donor = pea_flower(3.13, 0.29, 1.37, opened=True, petal_color=PURPLE)
         self.play(FadeOut(selfed), FadeOut(copies), run_time=0.34)
         self.play(Transform(flower, pea_flower(-3.39, 0.29, 1.37, opened=True)),
                   FadeIn(donor), run_time=0.74)
         self.at("pure lines cross")
-        path = ArcBetweenPoints(p(2.67, 0.57), p(-3.39, 1.25), angle=-0.71)
+        path = ArcBetweenPoints(donor[4][0].get_center(), flower[3][1].get_center(), angle=-0.71)
         transfer(self, path, 1.64)
         self.at("Each plant carries")
         holder = tile(4.60, 2.38, 2.37, -0.13)
@@ -364,8 +365,9 @@ class S05MendelCounts(SpokenScene):
         counts = VGroup(*(num(f"{v:,}", b.get_x(), b.get_top()[1] + 0.27, 29, TEXT)
                            for v, b in zip(MENDEL, bars)))
         self.at("pollinated F1 hybrids")
-        source = VGroup(tile(3.23, 0.84, -4.33, 0.07, "#46627D", BLUE),
-                        label("Self-pollinated F1", -4.33, 0.07, 28))
+        source_label = label("From self-pollinated F1", -3.79, 0.07, 28)
+        source = VGroup(tile(source_label.width + 0.36, 0.84, -3.79, 0.07, "#46627D", BLUE),
+                        source_label)
         self.play(FadeIn(source), run_time=0.82)
         self.at("5 ,474")
         self.play(FadeOut(source), run_time=0.33)
@@ -412,9 +414,16 @@ def offspring_plot():
     for i, (x, obs, expect) in enumerate(zip(xs, OBSERVED, EXPECTED)):
         at = ax.pt(x, expect)
         ticks.add(Line(at + LEFT * 0.66, at + RIGHT * 0.68, color=GOLD, stroke_width=4.4))
-        observed_labels.add(num(obs, ax.pt(x, obs)[0], ax.pt(x, obs)[1] + 0.31, 33, BLUE))
-        expected_labels.add(num(f"{expect:.2f}", at[0] + 0.85, at[1] + 0.03, 28, GOLD)
-                             .align_to(at + RIGHT * 0.77, LEFT))
+        observed_label = num(obs, at[0], ax.pt(x, obs)[1] + 0.31, 33, BLUE)
+        expected_label = num(f"{expect:.2f}", at[0], at[1] + 0.03, 28, GOLD)
+        if i == 1:
+            expected_label.next_to(ticks[-1], RIGHT, buff=0.16)
+        elif i == 2:
+            expected_label.next_to(observed_label, UP, buff=0.17)
+        else:
+            expected_label.align_to(at + RIGHT * 0.77, LEFT)
+        observed_labels.add(observed_label)
+        expected_labels.add(expected_label)
         classes.add(VGroup(seed(at[0], -1.88, 0.19, i >= 2, GREEN if i % 2 else YELLOW),
                            label(("Round" if i < 2 else "Wrinkled") +
                                  (" green" if i % 2 else " yellow"), at[0], -2.34, 28)))
@@ -459,7 +468,7 @@ class S06Predict(SpokenScene):
                   FadeOut(VGroup(*(t for i, t in enumerate(tokens) if i not in exemplar_indices))),
                   run_time=0.95)
         self.at("from self pollinated")
-        origin = label("Self-pollinated F1 hybrids", -0.5, -3.04, 32, TEXT)
+        origin = label("From self-pollinated F1 hybrids", -0.5, -3.04, 32, TEXT)
         plaque = tile(origin.width + 0.63, 0.79, -0.5, -3.04, "#3E536A", EDGE)
         provenance = VGroup(plaque, origin)
         self.play(Create(ax), FadeIn(VGroup(*(c[1] for c in classes)), shift=DOWN * 0.11),
@@ -477,9 +486,8 @@ class S06Predict(SpokenScene):
         self.play(FadeIn(math_plate), Write(lhs), FadeIn(key[1]), run_time=1.55)
         self.at("312 .75")
         self.play(FadeIn(rhs), Create(ticks[0]), FadeIn(exp_labels[0]), run_time=1.18)
-        self.at("None matches")
-        self.play(LaggedStart(*(AnimationGroup(Create(ticks[i]), FadeIn(exp_labels[i]))
-                               for i in range(1, 4)), lag_ratio=0.38), run_time=1.53)
+        self.at("None matches", lead=0.88)
+        self.play(*(Create(tick) for tick in ticks[1:]), FadeIn(exp_labels[1:]), run_time=0.38)
         self.at("Do those misses")
         ground, q = prediction_card()
         self.play(swap(VGroup(math_plate, lhs, rhs), q, run_time=0.92))
@@ -545,7 +553,8 @@ class S08Chisquare(SpokenScene):
         chi = num("χ² =", -4.93, 2.63, 44, GOLD)
         example_plate = tile(8.20, 2.29, 0, 0.20, "#3C5067", EDGE)
         example_title = label("Round yellow", 0, 0.93, 33, YELLOW)
-        self.play(FadeIn(chi), GrowFromCenter(example_plate), FadeIn(example_title), run_time=0.50)
+        self.play(FadeIn(chi), GrowFromCenter(example_plate), run_time=0.44)
+        self.play(FadeIn(example_title), run_time=0.28)
         self.at("square observed minus")
         numerator = num("(observed − expected)²", 0.09, 2.72, 37)
         example_numerator = num(f"({OBSERVED[0]} − {EXPECTED[0]:.2f})²", -1.74, 0.14, 34)
@@ -561,7 +570,7 @@ class S08Chisquare(SpokenScene):
         self.at("When a ratio holds")
         self.play(FadeOut(VGroup(example_plate, example_title, example_numerator,
                                  example_denominator, example_term)), run_time=0.31)
-        ax2 = Plot(box=(-5.55, 5.68, -2.51, 0.76), xr=(0, 12), yr=(0, 0.29),
+        ax2 = Plot(box=(-5.55, 5.68, -2.04, 0.76), xr=(0, 12), yr=(0, 0.29),
                    color=GREY, stroke=2.5)
         cut = chi_tail_start()
         chance_area = area_under(ax2, 0, cut, TEAL)
@@ -584,19 +593,20 @@ class S08Chisquare(SpokenScene):
         sum_plate = tile(11.34, 0.76, -0.48, -3.12, "#40536B", EDGE)
         self.play(FadeIn(sum_plate), FadeIn(plus),
                   LaggedStart(*(FadeIn(term) for term in terms), lag_ratio=0.37), run_time=1.57)
-        result = num(f"≈ {sum(TERMS):.2f}", 4.22, -3.12, 33, GREEN)
-        self.at("zero point four")
-        self.play(Write(result), run_time=0.78)
-        cursor = ValueTracker(0)
-        point = ax2.dot(cursor.get_value, lambda: chi_density(cursor.get_value()),
-                        color=GREEN, ring=TEXT, radius=0.12)
-        self.add(point)
-        self.play(cursor.animate.set_value(sum(TERMS)), run_time=0.92)
+        statistic = sum(TERMS)
+        result = num(f"≈ {statistic:.2f}", 4.22, -3.12, 33, GREEN)
+        foot = ax2.pt(statistic, 0)
+        peak = ax2.pt(statistic, chi_density(statistic))
+        marker = Line(foot, peak, color=GREEN, stroke_width=4)
+        tick = Line(foot + LEFT * 0.11, foot + RIGHT * 0.11, color=GREEN, stroke_width=4)
+        point = Dot(peak, radius=0.10, color=GREEN).set_stroke(TEXT, width=2)
+        axis_label = M(f"{statistic:.2f}", 29, GREEN).next_to(tick, DOWN, buff=0.13)
+        self.at("zero point four seven")
+        self.play(Write(result), FadeIn(axis_label), FadeIn(tick), run_time=0.38)
+        self.play(Create(marker), FadeIn(point), run_time=0.57)
         self.at("well inside chance")
-        fit_note = VGroup(tile(2.48, 0.93, -4.15, -1.90, "#4B765B", GREEN),
-                          label("Fits chance", -4.15, -1.90, 31, TEXT))
-        self.play(GrowFromCenter(fit_note[0]), run_time=0.53)
-        self.play(FadeIn(fit_note[1]), run_time=0.27)
+        fit_note = boxed_label("Fits chance", GREEN, size=30).move_to(p(4.75, 1.30))
+        self.play(FadeIn(fit_note), run_time=0.64)
         self.at("Scores far above three")
         tail = area_under(ax2, cut, 12, RED)
         tail_curve = ax2.curve(chi_density, x0=cut, color=RED, width=5)
@@ -607,7 +617,7 @@ class S08Chisquare(SpokenScene):
                                   p(bound + width / 2, (ax2.y0 + ax2.y1) / 2)
                               ).set_z_index(-1)
         doubt = label("Doubt ratio", 3.58, -1.17, 32, RED)
-        self.play(GrowFromEdge(tail_zone, LEFT), FadeIn(tail), Create(tail_curve), run_time=0.87)
+        self.play(FadeIn(tail_zone), FadeIn(tail), Create(tail_curve), run_time=0.87)
         self.play(FadeIn(doubt), run_time=0.74)
         self.finish()
 
@@ -693,34 +703,40 @@ class S10UnlockedCuenot(SpokenScene):
         self.play(FadeIn(label("×", -3.64, 0.20, 46, GOLD)), run_time=0.53)
         self.at("3 to 1 ratio")
         self.play(Indicate(reference, color=GOLD, scale_factor=1.13), run_time=0.81)
-        self.at("Lucian")
-        self.play(FadeOut(VGroup(geno, peas, top, side, reference)),
-                  swap(pollen, label("Sperm", pollen.get_x(), pollen.get_y(), 29), run_time=0.52))
-        self.at("found why")
-        self.play(FadeIn(label("Lucien Cuénot", -3.65, 2.00, 37)), run_time=0.54)
         mouse_genes = VGroup(*(num(g, cell.get_x(), cell.get_y() + 0.68, 35, color)
                               for cell, g, color in zip(cells, ("AʸAʸ", "Aʸa", "Aʸa", "aa"),
                                                         (YELLOW, YELLOW, YELLOW, GREY))))
         alleles = VGroup(*(num(g, old.get_x(), old.get_y(), 34, c)
                           for headers in (top, side) for old, g, c in
                           zip(headers, ("Aʸ", "a"), (YELLOW, GREY))))
-        self.at("Two yellow alleles")
-        self.play(FadeIn(mouse_genes[0]), cells[0].animate.set_fill("#513638"), run_time=0.85)
-        dies = label("Dies", cells[0].get_x(), cells[0].get_y() - 0.22, 41, RED)
-        self.at("kill the embryo")
-        self.play(FadeIn(dies, shift=DOWN * 0.12), run_time=0.90)
-        self.at("Cross yellow to")
-        self.play(FadeIn(alleles), FadeIn(VGroup(*mouse_genes[1:])), run_time=0.83)
-        self.at("box drops out")
-        self.play(cells[0].animate.set_fill("#2E303B").set_stroke("#774B4F"),
-                  mouse_genes[0].animate.set_color(GREY), run_time=0.84)
+        self.at("Lucian")
+        sperm = label("Sperm", pollen.get_x(), pollen.get_y(), 29)
+        name = label("Lucien Cuénot", -3.65, 2.00, 37)
+        self.play(FadeOut(VGroup(geno, peas, top, side, reference, pollen)), FadeIn(name), run_time=0.43)
+        self.play(FadeIn(VGroup(sperm, alleles, mouse_genes)), run_time=0.54)
+        absent = label("Never\nappears", cells[0].get_x(), cells[0].get_y() - 0.22, 28, TEXT)
+        self.at("class missing")
+        self.play(cells[0].animate.set_fill("#3B3F49").set_stroke(GREY),
+                  mouse_genes[0].animate.set_color(GREY), FadeIn(absent), run_time=0.50)
+        self.at("He thought")
+        self.play(FadeOut(VGroup(cells[0], mouse_genes[0], absent), shift=DOWN * 0.08), run_time=0.42)
+        aside = tile(5.12, 1.46, -3.78, -1.50, "#343D4A", GOLD)
+        hypothesis = label("Cuénot 1905:\ngametes never paired", -3.78, -1.50, 30)
+        later_work = label("later work: the\ntwo-yellow embryos die", -3.78, -1.50, 30)
+        self.play(FadeIn(aside), FadeIn(hypothesis), run_time=0.40)
+        self.at("Later work")
+        self.play(swap(hypothesis, later_work, run_time=0.50),
+                  aside.animate.set_fill("#4B6980").set_stroke(BLUE), run_time=0.50)
+        self.at("Either way")
+        self.play(FadeOut(VGroup(aside, later_work)), run_time=0.40)
         survivors = Group(*(animal("yellow_mouse" if i < 3 else "gray_mouse", 1.64,
                                    cells[i].get_x(), cells[i].get_y() - 0.21)
                             for i in range(1, 4)))
-        self.at("leaving two yellow")
-        self.play(LaggedStart(*(FadeIn(m) for m in survivors), lag_ratio=0.40), run_time=1.20)
         result = num("2 yellow : 1 non-yellow", GRID_X, -2.92, 34, GOLD)
-        self.play(FadeIn(result), run_time=0.72)
+        self.at("box drops out")
+        self.play(LaggedStart(*(FadeIn(m) for m in survivors), lag_ratio=0.40), run_time=1.08)
+        self.at("leaving 2 yellow")
+        self.play(FadeIn(result), run_time=0.62)
         self.at("every live yellow")
         outlines = VGroup(*(SurroundingRectangle(mouse_genes[i], color=YELLOW, buff=0.15,
                                                   corner_radius=0.12) for i in (1, 2)))
@@ -768,34 +784,28 @@ class S11UnlockedMorgan(SpokenScene):
         self.play(swap(recessive, second_cross, run_time=0.81))
         tag2 = label("F2", -4.95, -1.85, 35, BLUE)
         self.play(FadeIn(rows[2]), FadeIn(tag2), run_time=0.77)
-        f2 = Group(fly_specimen("red_fly", "Female", -1.80, -1.85),
-                   fly_specimen("red_fly", "Male", 0.87, -1.85),
-                   fly_specimen("white_fly", "Male", 3.54, -1.85))
+        f2 = Group(fly_specimen("red_fly", "Female", -2.24, -1.85),
+                   fly_specimen("red_fly", "Female", 0.00, -1.85),
+                   fly_specimen("red_fly", "Male", 2.24, -1.85),
+                   fly_specimen("white_fly", "Male", 4.48, -1.85))
         self.at("brought white back")
         self.play(LaggedStart(*(FadeIn(f) for f in f2), lag_ratio=0.40), run_time=1.48)
         self.at("Morgan's science paper")
         journal = label("Morgan lab, Columbia University — Science", -0.50, 3.08, 35)
         self.play(swap(title, journal, run_time=0.89))
-        inset = tile(2.09, 1.50, 3.54, -1.85, "#435D72", TEAL, radius=0.15)
+        inset = tile(2.09, 1.50, f2[-1].get_x(), -1.85, "#435D72", TEAL, radius=0.15)
         inset.set_z_index(1)
         f2[-1].set_z_index(2)
         self.play(FadeIn(inset), run_time=0.70)
-        self.at("his students")
-        sex_linked = VGroup(tile(7.50, 0.68, -0.50, -3.07, "#3E5967", TEAL),
-                            label("Sex-linked: white rides on the X", -0.50, -3.07, 34))
+        self.at("the X chromosome")
+        sex_linked = VGroup(tile(7.50, 0.60, -0.50, -3.17, "#3E5967", TEAL),
+                            label("Sex-linked: white rides on the X", -0.50, -3.17, 34))
         self.play(FadeIn(sex_linked), run_time=0.60)
         self.at("Control the parents")
-        self.play(FadeOut(rows), FadeOut(parents), FadeOut(f1), FadeOut(f2), FadeOut(inset),
-                  FadeOut(sex_linked), FadeOut(schematic), FadeOut(journal), FadeOut(pair_cross), FadeOut(second_cross),
-                  FadeOut(parent_tag), FadeOut(tag1), FadeOut(tag2), run_time=0.67)
-        ax, bars, ticks, obs, expected, classes = offspring_plot()
-        self.play(FadeIn(ax), FadeIn(classes), FadeIn(mendel_heading()), run_time=0.69)
-        self.at("test counts against")
-        self.play(LaggedStart(*(GrowFromEdge(b, DOWN) for b in bars), lag_ratio=0.14),
-                  run_time=1.22)
-        self.play(FadeIn(ticks), FadeIn(mendel_key()), run_time=0.56)
+        self.play(rows[0].animate.set_stroke(GOLD, width=4), FadeOut(schematic), run_time=0.67)
         self.at("hidden rules emerge")
-        self.play(FadeIn(obs), FadeIn(expected), run_time=0.63)
+        self.play(rows[0].animate.set_stroke(EDGE, width=2),
+                  rows[2].animate.set_stroke(TEAL, width=4), run_time=0.63)
         self.finish()
 
 
