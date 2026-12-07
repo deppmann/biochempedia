@@ -514,34 +514,49 @@ class S04Measure(SpokenScene):
         self.add(top_strip, hall)
 
         ring = Circle(radius=0.26, stroke_color=GOLD, stroke_width=4).move_to(top_strip.nodes[0])
-        self.play(Create(ring), run_time=0.45)
-        self.play(FadeOut(top_strip), FadeOut(ring), run_time=0.45)
+        self.play(Create(ring), run_time=0.40)
+        self.play(FadeOut(top_strip), FadeOut(ring), run_time=0.40)
+
+        blue_card = make_word_card("Old-age words", color=BLUE, width=3.25, height=1.1, size=28, text_color=TEXT)
+        blue_card.move_to([-2.35, 0.55, 0])
+        t_val = ValueTracker(0.0)
+        timer = make_timer_dial(t_val, center=[2.9, 0.72, 0], radius=0.64, color=TEAL)
+        timer_lbl = T("Timer", 24, TEAL).next_to(timer[1], LEFT, buff=0.18)
+        timer.add(timer_lbl)
+        self.play(FadeIn(blue_card, shift=UP * 0.1), FadeIn(timer, shift=UP * 0.1), run_time=0.45)
 
         self.at("is a hypothesis")
-        hyp_head = T("Hypothesis", 28, TEXT).move_to([-3.3, 3.05, 0])
-        hyp_card = boxed_label("Old-age words slow walking?", TEXT, size=26, pad=0.18).next_to(hyp_head, DOWN, buff=0.12)
+        hyp_head = T("Hypothesis", 28, TEXT).move_to([-3.0, 3.05, 0])
+        hyp_card = boxed_label("Old-age words slow walking", TEXT, size=26, pad=0.18).next_to(hyp_head, DOWN, buff=0.12)
         self.play(FadeIn(hyp_head), FadeIn(hyp_card, shift=DOWN * 0.1), run_time=0.65)
 
         self.at("Exact repeatable steps")
-        rack = RoundedRectangle(corner_radius=0.14, width=3.25, height=1.1,
-                                stroke_color=BLUE, stroke_width=3, fill_color=BLUE, fill_opacity=0.16).move_to([-2.4, 0.35, 0])
+        rack = RoundedRectangle(corner_radius=0.14, width=3.55, height=1.1,
+                                stroke_color=BLUE, stroke_width=3, fill_color=BLUE, fill_opacity=0.16).move_to([-2.35, 0.55, 0])
         scr_chars = ["g", "n", "b", "i", "o"]
-        tiles = VGroup(*[boxed_label(ch, BLUE, size=26, box=(0.46, 0.52), pad=0.05) for ch in scr_chars])
+        tiles = VGroup(*[boxed_label(ch, BLUE, size=26, box=(0.54, 0.56), pad=0.06) for ch in scr_chars])
         tiles.arrange(RIGHT, buff=0.10).move_to(rack)
-        self.play(FadeIn(rack), FadeIn(tiles), run_time=0.6)
+        self.play(FadeOut(blue_card.label), run_time=0.12)
+        self.remove(blue_card)
+        flip_box = blue_card.box
+        self.add(flip_box)
+        self.play(flip_box.animate.stretch(0.05, 0), run_time=0.20)
+        self.remove(flip_box)
+        rack_only = rack.copy().stretch(0.05, 0)
+        self.add(rack_only)
+        self.play(rack_only.animate.stretch(20.0, 0), run_time=0.22)
+        self.remove(rack_only)
+        self.add(rack)
+        self.play(FadeIn(tiles), run_time=0.20)
 
         self.at("the word task")
         order = [2, 3, 1, 0, 4]
         target_xs = [tiles[k].get_center()[0] for k in range(5)]
         self.play(
             *[tiles[idx].animate.move_to([target_xs[pos], rack.get_center()[1], 0]) for pos, idx in enumerate(order)],
+            t_val.animate(rate_func=linear).set_value(0.25),
             run_time=0.7,
         )
-        t_val = ValueTracker(0.0)
-        timer = make_timer_dial(t_val, center=[2.9, 0.72, 0], radius=0.64, color=TEAL)
-        timer_lbl = T("Timer", 24, TEAL).next_to(timer[1], LEFT, buff=0.18)
-        timer.add(timer_lbl)
-        self.play(FadeIn(timer), run_time=0.5)
 
         self.at("operational definitions")
         op_def = boxed_label("Operational definitions", TEAL, size=28, pad=0.18).move_to([2.9, 2.7, 0])
@@ -550,27 +565,57 @@ class S04Measure(SpokenScene):
         self.play(FadeIn(op_def), Create(arr_l), Create(arr_r), run_time=0.7)
 
         self.at("Yet repeatable")
+        t_val.set_value(0.0)
         walker2 = place_feet_on(
             load_person("student_walk.png", height=1.50, ring_color=GOLD),
             hall.start_x + 0.1,
             hall.floor_y,
         )
-        self.play(FadeIn(walker2), run_time=0.25)
+        self.play(FadeIn(walker2), run_time=0.15)
         self.play(
             walker2.animate(rate_func=linear).set_x(hall.finish_x - 0.5),
             t_val.animate(rate_func=linear).set_value(0.85),
-            run_time=2.3,
+            run_time=1.05,
         )
 
+        self.at("the same as valid")
+        hinged = boxed_label("Aging ideas?", BLUE, size=30, pad=0.22).move_to([2.2, 0.85, 0])
+        self.play(
+            FadeOut(walker2), FadeOut(hyp_head), FadeOut(hyp_card),
+            FadeOut(op_def), FadeOut(arr_l), FadeOut(arr_r), FadeOut(timer),
+            rack.animate.move_to([-2.2, 0.35, 0]),
+            tiles.animate.move_to([-2.2, 0.35, 0]),
+            run_time=0.45,
+        )
+        bracket = VMobject(color=TEXT, stroke_width=3.5)
+        bracket.set_points_as_corners([
+            [-2.2, 1.05, 0],
+            [-2.2, 1.78, 0],
+            [2.2, 1.78, 0],
+            [2.2, 1.42, 0],
+        ])
+        cv_tick = Line([0.0, 1.78, 0], [0.0, 2.05, 0], color=TEXT, stroke_width=3.5)
+        cv_lbl = boxed_label("Construct validity", TEXT, size=30, pad=0.20).move_to([0.0, 2.52, 0])
+        self.play(FadeIn(hinged, shift=RIGHT * 0.2), Create(bracket), Create(cv_tick), FadeIn(cv_lbl), run_time=0.75)
+
         self.at("Construct validity")
-        self.play(FadeOut(walker2), FadeOut(hyp_head), FadeOut(hyp_card), FadeOut(op_def), FadeOut(arr_l), FadeOut(arr_r), FadeOut(timer), run_time=0.45)
-        hinged = boxed_label("Aging ideas?", BLUE, size=30, pad=0.24).move_to([2.65, 0.65, 0])
-        self.play(rack.animate.move_to([-2.35, 0.65, 0]), tiles.animate.move_to([-2.35, 0.65, 0]), run_time=0.45)
-        self.play(FadeIn(hinged, shift=RIGHT * 0.2), run_time=0.55)
-        bridge = Line(rack.get_right() + RIGHT * 0.14, hinged.get_left() + LEFT * 0.14, color=TEXT, stroke_width=4)
-        cv_lbl = boxed_label("Construct validity", TEXT, size=30, pad=0.22).move_to([0.15, -0.45, 0])
-        q_open = T("Measures intended idea?", 28, TEAL).next_to(cv_lbl, DOWN, buff=0.24)
-        self.play(Create(bridge), FadeIn(cv_lbl), FadeIn(q_open), run_time=0.8)
+        self.play(cv_lbl.box.animate.set_stroke(TEXT, width=4.5), run_time=0.5)
+
+        self.at("aging ideas")
+        self.play(hinged.box.animate.set_stroke(BLUE, width=5), rate_func=there_and_back, run_time=0.8)
+
+        self.at("boredom")
+        bored_lbl = boxed_label("Or boredom?", RED, size=28, pad=0.20).move_to([2.2, -0.45, 0])
+        rival_branch = DashedVMobject(
+            VMobject(color=RED, stroke_width=3).set_points_as_corners([
+                [2.2, 1.78, 0],
+                [3.75, 1.78, 0],
+                [3.75, -0.45, 0],
+                [bored_lbl.get_right()[0] + 0.08, -0.45, 0],
+            ]),
+            num_dashes=16,
+        )
+        self.play(Create(rival_branch), FadeIn(bored_lbl, shift=DOWN * 0.1), run_time=0.45)
         self.finish()
 
 
@@ -581,33 +626,40 @@ class S05Cause(SpokenScene):
         self.add(hall, st2)
 
         u = ValueTracker(0.20)
-        g_screen = make_gauge("Screen time", u, center=[-3.1, -0.25, 0], color=TEAL, radius=1.22)
-        inv = ValueTracker(0.80)
-        inv.add_updater(lambda m: m.set_value(1.0 - u.get_value()))
-        g_sleep = make_gauge("Sleep", inv, center=[3.1, -0.25, 0], color=TEAL, radius=1.22)
-        self.add(inv)
+        g_ice = make_gauge("Ice-cream sales", u, center=[-2.75, -0.25, 0], color=TEAL, radius=1.15)
+        g_sun = make_gauge("Sunburns", u, center=[2.75, -0.25, 0], color=TEAL, radius=1.15)
 
-        corr_arrow = DoubleArrow([-1.4, -0.05, 0], [1.4, -0.05, 0], color=TEXT, stroke_width=4, buff=0.0)
+        corr_arrow = DoubleArrow([-1.25, -0.05, 0], [1.25, -0.05, 0], color=TEXT, stroke_width=4, buff=0.0)
         corr_lbl = T("Correlation", 30, TEXT).next_to(corr_arrow, DOWN, buff=0.22)
 
-        self.play(FadeIn(g_screen), FadeIn(g_sleep), run_time=0.55)
-        self.play(u.animate(rate_func=linear).set_value(0.82), run_time=2.4)
+        self.play(FadeIn(g_ice), FadeIn(g_sun), run_time=0.55)
+        self.play(u.animate(rate_func=linear).set_value(0.84), run_time=2.2)
+        self.play(u.animate(rate_func=linear).set_value(0.28), run_time=1.4)
 
         self.at("is a correlation")
         self.play(GrowFromCenter(corr_arrow), FadeIn(corr_lbl), run_time=0.6)
 
-        self.at("Either could drive")
-        self.play(u.animate(rate_func=there_and_back).set_value(0.25), run_time=1.5)
+        self.at("direction open")
+        self.play(
+            u.animate(rate_func=there_and_back).set_value(0.84),
+            corr_arrow.animate.set_stroke(width=5.5),
+            run_time=1.35,
+        )
 
         self.at("a third factor")
-        third = boxed_label("Third factor  ?", RED, size=28, pad=0.18).move_to([0.0, 2.35, 0])
-        d_l = DashedLine(third.get_bottom() + LEFT * 0.5 + DOWN * 0.08, [-2.7, 1.1, 0], color=RED, stroke_width=3.5, dash_length=0.14)
-        d_r = DashedLine(third.get_bottom() + RIGHT * 0.5 + DOWN * 0.08, [2.7, 1.1, 0], color=RED, stroke_width=3.5, dash_length=0.14)
-        self.play(FadeIn(third, shift=DOWN * 0.1), Create(d_l), Create(d_r), run_time=0.7)
+        third = boxed_label("?", RED, size=36, pad=0.22).move_to([0.0, 2.35, 0])
+        d_l = DashedLine(third.get_bottom() + LEFT * 0.25 + DOWN * 0.08, [-2.7, 1.15, 0], color=RED, stroke_width=3.5, dash_length=0.14)
+        d_r = DashedLine(third.get_bottom() + RIGHT * 0.25 + DOWN * 0.08, [2.7, 1.15, 0], color=RED, stroke_width=3.5, dash_length=0.14)
+        tip_l = Triangle(fill_color=RED, fill_opacity=1.0, stroke_width=0).scale(0.11).rotate(-155 * DEGREES).move_to([-2.7, 1.15, 0])
+        tip_r = Triangle(fill_color=RED, fill_opacity=1.0, stroke_width=0).scale(0.11).rotate(155 * DEGREES).move_to([2.7, 1.15, 0])
+        self.play(FadeIn(third, shift=DOWN * 0.1), Create(d_l), Create(d_r), FadeIn(tip_l), FadeIn(tip_r), run_time=0.65)
 
         self.at("An experiment")
-        self.play(FadeOut(g_screen), FadeOut(g_sleep), FadeOut(corr_arrow), FadeOut(corr_lbl),
-                  FadeOut(third), FadeOut(d_l), FadeOut(d_r), run_time=0.45)
+        self.play(
+            FadeOut(g_ice), FadeOut(g_sun), FadeOut(corr_arrow), FadeOut(corr_lbl),
+            FadeOut(third), FadeOut(d_l), FadeOut(d_r), FadeOut(tip_l), FadeOut(tip_r),
+            run_time=0.45,
+        )
 
         hall2 = make_hallway(lanes=2, width=11.8, height=4.2, center=(0, -0.35, 0), show_thresholds=False)
         self.remove(hall)
@@ -617,11 +669,13 @@ class S05Cause(SpokenScene):
                                 stroke_color=TEXT, stroke_width=3, fill_color=SLATE, fill_opacity=0.9).move_to([-4.6, -0.2, 0])
         blue_card = make_word_card("Old-age words", color=BLUE, width=3.1, height=1.0, size=28, text_color=TEXT).move_to(rack)
         gold_card = make_word_card("Control group: Neutral words", color=GOLD, width=3.8, height=1.0, size=26, text_color=TEXT).move_to(rack)
-        self.play(FadeIn(exp_head), FadeIn(rack), run_time=0.4)
-        self.play(blue_card.animate.move_to([0.6, 0.85, 0]), run_time=0.6)
+        self.play(FadeIn(exp_head), FadeIn(rack), run_time=0.35)
+        self.play(Rotate(rack, -0.14), run_time=0.2)
+        self.play(Rotate(rack, 0.14), blue_card.animate.move_to([0.6, 0.85, 0]), run_time=0.6)
 
         self.at("control group neutral words")
-        self.play(gold_card.animate.move_to([0.6, -0.95, 0]), run_time=0.7)
+        self.play(Rotate(rack, -0.14), run_time=0.18)
+        self.play(Rotate(rack, 0.14), gold_card.animate.move_to([0.6, -0.95, 0]), run_time=0.65)
         self.finish()
 
 
@@ -831,22 +885,21 @@ class S10Bias(SpokenScene):
 
         # Walker walks BEFORE "stopwatch click" so cue lands cleanly on time
         self.play(
-            wx.animate(rate_func=linear).set_value(hall.finish_x - 2.15),
+            wx.animate(rate_func=linear).set_value(hall.finish_x - 1.45),
             run_time=4.4,
         )
 
         self.at("stopwatch click")
         ring = Circle(radius=0.18, stroke_color=RED, stroke_width=4.5).move_to(sw_pos)
         self.play(Create(ring), run_time=0.35)
-        self.play(ring.animate.scale(1.35), rate_func=there_and_back, run_time=0.6)
+        self.play(ring.animate.scale(1.35), rate_func=there_and_back, run_time=0.55)
 
         self.at("experimenter expectancy bias")
-        eeb_lbl = boxed_label("Experimenter expectancy bias", RED, size=28, pad=0.18).move_to([0.8, 2.65, 0])
+        eeb_lbl = boxed_label("Experimenter expectancy bias", RED, size=28, pad=0.18).move_to([1.2, 2.55, 0])
         self.play(FadeIn(eeb_lbl, shift=DOWN * 0.1), run_time=0.55)
 
-        self.at("Subtle cues hinting")
-        self.play(FadeOut(ring), FadeOut(eeb_lbl), run_time=0.4)
-        # Speech-cue curved arrow pointing from researcher toward walker (curving above them)
+        self.at("guess about the goal")
+        self.play(FadeOut(ring), FadeOut(eeb_lbl), run_time=0.3)
         cue_arc = CurvedArrow(
             researcher.get_top() + LEFT * 0.25 + DOWN * 0.22,
             [walker.get_right()[0] + 0.15, walker.get_top()[1] + 0.05, 0],
@@ -855,15 +908,12 @@ class S10Bias(SpokenScene):
             stroke_width=5,
             tip_length=0.22,
         )
-        self.play(Create(cue_arc), run_time=0.7)
-        # Walker visibly steps toward the researcher's cue (stays facing right +1.0)
-        self.play(wx.animate.set_value(wx.get_value() + 0.35), run_time=0.55)
+        self.play(Create(cue_arc), run_time=0.6)
+        self.play(wx.animate.set_value(wx.get_value() + 0.30), run_time=0.5)
 
         self.at("Demand characteristics")
-        dc_lbl = boxed_label("Demand characteristics", RED, size=28, pad=0.18).move_to([0.2, 2.65, 0])
-        self.play(FadeIn(dc_lbl, shift=DOWN * 0.1), run_time=0.45)
-        self.wait(0.8)
-        self.play(FadeOut(cue_arc), FadeOut(dc_lbl), run_time=0.45)
+        dc_lbl = boxed_label("Demand characteristics", RED, size=28, pad=0.18).move_to([0.4, 2.55, 0])
+        self.play(FadeOut(cue_arc, run_time=0.3), FadeIn(dc_lbl, shift=DOWN * 0.1, run_time=0.5))
         walker.clear_updaters()
         self.finish()
 
@@ -926,9 +976,10 @@ class S11BlindingPlacebo(SpokenScene):
 
 class S12Payoff(SpokenScene):
     def construct(self):
-        tp = TwoPanel("1996: Hand stopwatch", "2012 repeat: Infrared beams", colors=(TEXT, TEAL),
-                      top=3.15, bottom=-2.35, gap=0.45, width=12.4, size=30)
-        self.play(FadeIn(tp), run_time=0.5)
+        tp = TwoPanel("1996: Stopwatch, 30 students", "2012: Infrared beams, 120 students", colors=(TEXT, TEAL),
+                      top=3.15, bottom=-2.35, gap=0.45, width=12.4, size=26)
+        left_panel = VGroup(tp.left_frame, tp.left_head)
+        right_panel = VGroup(tp.right_frame, tp.right_head)
 
         p_l = Plot(box=(-5.3, -1.0, -1.65, 1.85), xr=(0, 3), yr=(0, 9),
                    xticks=[], yticks=[(0, "0"), (3, "3"), (6, "6"), (9, "9")], ylabel="s", size=24, label_size=24)
@@ -945,7 +996,7 @@ class S12Payoff(SpokenScene):
         b12 = ValueTracker(0.01)
         g12 = ValueTracker(0.01)
 
-        def make_bar(plot, x_pos, val_tracker, col):
+        def make_bar(plot, x_pos, val_tracker, final_val, col):
             x_left = plot.pt(x_pos - 0.35, 0)[0]
             x_right = plot.pt(x_pos + 0.35, 0)[0]
             w = x_right - x_left
@@ -954,47 +1005,63 @@ class S12Payoff(SpokenScene):
                 width=w, height=max(0.02, plot.pt(x_pos, val_tracker.get_value())[1] - y0),
                 fill_color=col, fill_opacity=0.88, stroke_color=col, stroke_width=2
             ).move_to([plot.pt(x_pos, 0)[0], y0 + max(0.02, plot.pt(x_pos, val_tracker.get_value())[1] - y0) / 2, 0]))
-            num = always_redraw(lambda: M(f"{val_tracker.get_value():.2f} s", 24, col).move_to(
-                [plot.pt(x_pos, 0)[0], plot.pt(x_pos, val_tracker.get_value())[1] + 0.25, 0]
-            ))
+            num = M(f"{final_val:.2f} s", 24, col).move_to(
+                [plot.pt(x_pos, 0)[0], plot.pt(x_pos, final_val)[1] + 0.25, 0]
+            )
             return bar, num
 
-        bar_b96, num_b96 = make_bar(p_l, 1.0, b96, BLUE)
-        bar_g96, num_g96 = make_bar(p_l, 2.1, g96, GOLD)
+        bar_b96, num_b96 = make_bar(p_l, 1.0, b96, 8.28, BLUE)
+        bar_g96, num_g96 = make_bar(p_l, 2.1, g96, 7.30, GOLD)
         lbl_b96 = T("Old-age", 24, BLUE).next_to(p_l.pt(1.0, 0), DOWN, buff=0.14)
         lbl_g96 = T("Neutral", 24, GOLD).next_to(p_l.pt(2.1, 0), DOWN, buff=0.14)
 
-        self.play(FadeIn(p_l), FadeIn(sw_icon), FadeIn(lbl_b96), FadeIn(lbl_g96), run_time=0.5)
+        self.at("1996")
+        self.play(FadeIn(left_panel), FadeIn(p_l), FadeIn(sw_icon), FadeIn(lbl_b96), FadeIn(lbl_g96), run_time=0.55)
 
-        self.at("timed walks by hand")
-        self.add(bar_b96, num_b96, bar_g96, num_g96)
-        self.play(b96.animate.set_value(8.28), g96.animate.set_value(7.30), run_time=1.6)
+        self.at("stopwatch")
+        self.play(Rotate(sw_icon[1], -0.45, about_point=sw_icon[0].get_center()), rate_func=there_and_back, run_time=0.6)
 
-        self.at("nearly a second slower")
-        gap96 = T("Nearly 1 s slower", 26, BLUE).move_to([-3.2, -2.95, 0])
-        self.play(FadeIn(gap96, shift=UP * 0.1), run_time=0.5)
+        self.at("30 students")
+        self.add(bar_b96, bar_g96)
+        self.play(b96.animate.set_value(8.28), g96.animate.set_value(7.30), run_time=1.0)
+        self.play(FadeIn(num_b96), FadeIn(num_g96), run_time=0.25)
 
-        self.at("The 2012 repeat")
+        self.at("2012")
         lbl_b12 = T("Old-age", 24, BLUE).next_to(p_r.pt(1.0, 0), DOWN, buff=0.14)
         lbl_g12 = T("Neutral", 24, GOLD).next_to(p_r.pt(2.1, 0), DOWN, buff=0.14)
-        self.play(FadeIn(p_r), FadeIn(lbl_b12), FadeIn(lbl_g12), run_time=0.65)
+        beam_l = DashedLine(p_r.pt(0.25, 0), p_r.pt(0.25, 8.8), color=TEAL, stroke_width=4, dash_length=0.18)
+        beam_r = DashedLine(p_r.pt(2.75, 0), p_r.pt(2.75, 8.8), color=TEAL, stroke_width=4, dash_length=0.18)
+        em_l = Dot(p_r.pt(0.25, 8.8), radius=0.09, color=TEAL)
+        em_r = Dot(p_r.pt(2.75, 8.8), radius=0.09, color=TEAL)
+        self.play(
+            FadeIn(right_panel), FadeIn(p_r), FadeIn(lbl_b12), FadeIn(lbl_g12),
+            Create(beam_l), Create(beam_r), FadeIn(em_l), FadeIn(em_r),
+            run_time=0.75,
+        )
 
         self.at("infrared beams")
-        beam_l = DashedLine(p_r.pt(0.25, 0), p_r.pt(0.25, 8.8), color=TEAL, stroke_width=4.5, dash_length=0.18)
-        beam_r = DashedLine(p_r.pt(2.75, 0), p_r.pt(2.75, 8.8), color=TEAL, stroke_width=4.5, dash_length=0.18)
-        em_l = Dot(p_r.pt(0.25, 8.8), radius=0.10, color=TEAL)
-        em_r = Dot(p_r.pt(2.75, 8.8), radius=0.10, color=TEAL)
-        self.play(Create(beam_l), Create(beam_r), FadeIn(em_l), FadeIn(em_r), run_time=1.2)
+        self.play(
+            beam_l.animate.set_stroke(width=6),
+            beam_r.animate.set_stroke(width=6),
+            rate_func=there_and_back,
+            run_time=0.7,
+        )
 
         self.at("Result")
-        bar_b12, num_b12 = make_bar(p_r, 1.0, b12, BLUE)
-        bar_g12, num_g12 = make_bar(p_r, 2.1, g12, GOLD)
-        self.add(bar_b12, num_b12, bar_g12, num_g12)
-        self.play(b12.animate.set_value(6.27), g12.animate.set_value(6.39), run_time=1.5)
+        bar_b12, num_b12 = make_bar(p_r, 1.0, b12, 6.27, BLUE)
+        bar_g12, num_g12 = make_bar(p_r, 2.1, g12, 6.39, GOLD)
+        self.add(bar_b12, bar_g12)
+        self.play(
+            tp.right_frame.animate(rate_func=there_and_back).set_stroke(TEAL, width=4),
+            b12.animate.set_value(6.27),
+            g12.animate.set_value(6.39),
+            run_time=0.85,
+        )
+        self.play(FadeIn(num_b12), FadeIn(num_g12), run_time=0.25)
 
         self.at("no reliable difference")
         no_diff = boxed_label("No reliable difference", TEAL, size=26, pad=0.14).move_to([3.2, -2.95, 0])
-        self.play(FadeIn(no_diff, shift=UP * 0.1), run_time=0.6)
+        self.play(FadeIn(no_diff, shift=UP * 0.1), run_time=0.45)
         self.finish()
 
 
