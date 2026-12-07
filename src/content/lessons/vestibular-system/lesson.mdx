@@ -427,57 +427,50 @@ In mammals both kinds fire at a high rate with the head still, so each can signa
 
 These are overlapping tendencies of two populations, not two exact channels.
 
-### The signature: two spike trains
+### Beyond the canals: frequency and held tilt
 
-Picture one canal fibre of each kind side by side through four conditions.
+The first film tracked regular and irregular canal fibres from rest and slow turns to sudden changes and a fading steady spin. Two angles remain: how the canal contrast shifts with frequency, and how otolith fibres handle a held tilt.
 
-| | Regular afferent | Irregular afferent |
-|---|---|---|
-| Head still | fires like a clock | a similar high rate, with uneven gaps |
-| Slow head turn | rate rises and falls smoothly with head velocity | rate changes more for the same turn (higher gain) |
-| Fast change in motion | keeps following velocity | responds more strongly, with spikes that lock to the fast event |
-| Long turn at steady speed | signal fades, with the canal | signal fades, and it adapts faster |
+In the canals, most of a regular fibre's information sits in its firing rate. During a long turn at steady speed, the canal signal fades in both populations, and irregular fibres adapt faster. An irregular fibre favours higher frequencies. As movements speed up, it responds more to *how quickly* velocity is changing, roughly the head's acceleration, and carries more information in precise spike timing (Eatock, 2018; Lacquaniti and colleagues, 2023).
 
-Read down the columns. Most of a regular canal fibre's information is in its rate. An irregular fibre favours higher frequencies: as movements get faster it responds more and more to *how quickly* the velocity is changing, roughly the head's acceleration, and it carries more information in the precise timing of its spikes (Eatock, 2018; Lacquaniti and colleagues, 2023).
-
-The fading in a long turn belongs to the canals, as Hearing and balance showed. A held tilt is different: it changes how gravity pulls along an otolith fibre's preferred direction, so regular otolith fibres keep reporting it for as long as it lasts.
+Otolith fibres share that regularity split, yet gravity changes what happens during a steady stimulus. Unlike a constant-speed spin in a canal, a held head tilt keeps pulling along an otolith fibre's preferred direction. Regular otolith fibres keep reporting that tilt for as long as it lasts. Irregular otolith fibres show higher gain for rapid changes and adapt faster to a held tilt.
 
 ### A paradox: lower gain, better detection
 
-Here is something that should puzzle you. In the canals, regular fibres have *lower* gain, yet recordings show they detect *small* rotations better.
+In real canal recordings, regular fibres have *lower* gain, yet they detect small rotations better than irregular fibres (Sadeghi, Chacron, Taylor and Cullen, 2007). The first film illustrated this with a made-up pair at 100 spikes per second: the irregular fibre had three times the gain (1.5 against 0.5 spikes per second per degree per second) and ten times the CV (0.5 against 0.05), so the quieter regular fibre won, and shrinking the counting window to 0.1 second narrowed its lead.
 
-**Predict.** Take two made-up fibres, each at rest near 100 spikes per second. The regular one has a gain of 0.5 spikes per second per degree per second, and a CV of 0.05. The irregular one has three times the gain, 1.5, but ten times the CV, 0.5. Which detects a slow, small head turn first? One hint: a rate measured over a stretch of time wobbles, and the wobble is bigger for a fibre with a bigger CV.
+Here are the formula and where the rough estimate bends. For a simple made-up decoder that counts spikes in a window, call the **detection threshold** the turn that shifts the mean rate by one standard deviation of resting wobble: threshold = noise / gain. A rough long-window rule puts that rate standard deviation at √(CV² × rate / time), giving the film's pair 0.5 against 5 spikes per second of noise over 1 second (thresholds of 1 against about 3.3 degrees per second). Counted exactly for model spike trains with a randomly placed window, 1-second noise is about 0.65 against 5.0 spikes per second, giving thresholds of **about 1.3 against 3.3 degrees per second** (a 2.6-fold regular lead). Over 0.1 second, holding about ten spikes, exact thresholds rise to **about 7.1 and 10.9 degrees per second** (a 1.5-fold lead). Other decoding strategies and real afferents' frequency-dependent gains can shift that trade-off.
+
+**Predict.** Test when the winner flips, using the rough rule over 1 second. Keep both made-up fibres resting at 100 spikes per second, and keep the regular fibre at CV = 0.05 and gain = 0.5 spikes per second per degree per second. Pair it with a new made-up irregular fibre that has CV = 0.20 (four times higher) and gain = 2.5 spikes per second per degree per second (five times higher). Which fibre now has the lower detection threshold?
 
 <details>
 <summary>Check your prediction</summary>
 
-A change in rate is useful only if it stands out from the rate's own wobble. For a simple made-up decoder that counts spikes in a window, call the **detection threshold** the turn that shifts the mean rate by one standard deviation of that wobble: threshold = noise / gain. A rough rule for long windows puts the rate's standard deviation at √(CV² × rate / time).
+The irregular fibre now wins. Over 1 second by the rough rule:
 
-- Regular, over 1 second, by the rough rule: √(0.05² × 100 / 1) = 0.5 spikes per second of noise, so the threshold is 0.5 / 0.5 = 1 degree per second.
-- Irregular, over 1 second: √(0.5² × 100 / 1) = 5 spikes per second of noise, so the threshold is 5 / 1.5 = about 3.3 degrees per second.
+- Regular: √(0.05² × 100 / 1) = 0.5 spikes per second of noise, so threshold = 0.5 / 0.5 = **1.0 degree per second**.
+- Irregular: √(0.20² × 100 / 1) = 2.0 spikes per second of noise, so threshold = 2.0 / 2.5 = **0.8 degrees per second**.
 
-The quiet, low-gain fibre wins, because its noise is far smaller and its gain only three times smaller. For so regular a fibre the rough rule is already off at 1 second: counted exactly, for model spike trains and a window placed at a random moment, the noise is about 0.65 against 5.0 spikes per second, and the thresholds are **about 1.3 against 3.3 degrees per second**. The ranking holds, with the regular fibre ahead about 2.6-fold.
-
-Now suppose our counting decoder must report a brief change within 0.1 second, so its window shrinks to 0.1 second and holds only about ten spikes. Counted exactly, the thresholds rise to **about 7.1 and 10.9 degrees per second**, and the regular fibre's lead shrinks to about 1.5-fold. In this toy, a fast local rate estimate is much less reliable, which leaves room for the irregular fibre's other strength; other decoding strategies, and real afferents' frequency-dependent gains, can shift the trade-off.
+At equal resting rates and window lengths, the rough threshold scales with CV divided by gain. Here gain rises fivefold while CV rises only fourfold, so the higher-gain fibre edges ahead. Counting window-edge effects exactly leaves that ranking unchanged, since the edge correction raises the very regular fibre's threshold more.
 
 </details>
 
 ### Irregular at rest, precise when it matters
 
-"Irregular" describes a fibre with nothing to report. Give it something fast and the picture changes. Researchers played the same noisy head motion, roughly like natural movement, again and again, and compared the spike trains from each repeat. A fibre whose spikes are locked to the motion fires at nearly the same moments on every repeat; one whose spikes are pure noise does not. Here **information** means how well a spike train tells one motion from another.
+"Irregular" describes a fibre at rest, when it has nothing to report. The first film showed that on repeats of the same jittery rotation, an irregular canal fibre's precisely timed spikes tell waveforms apart while a regular fibre carries more information in its rate (Lacquaniti and colleagues, 2023). Here **information** means how well a spike train tells one motion from another.
 
-**Predict.** If an irregular fibre's spikes were just noise, could their timing tell one motion waveform from another?
+**Predict.** In a made-up otolith recording, you test two fibres with a held head tilt and a repeated rapid vibration. Fibre X has evenly spaced resting spikes, keeps its rate shifted throughout the tilt, and locks weakly to the vibration. Fibre Y has uneven resting gaps, adapts quickly during the tilt, and fires at nearly the same moments on each vibration repeat. Which fibre is regular, which is irregular, and which code dominates in each stimulus?
 
 <details>
 <summary>Check your prediction</summary>
 
-It could not: their timing would carry nothing about the motion. Instead, an irregular afferent's precisely timed spikes told different waveforms apart, while a regular afferent carried more of its information in its rate (Lacquaniti and colleagues, 2023).
+Fibre X fits the regular otolith population, and Fibre Y fits the irregular population. During the held tilt, gravity keeps pulling along the organ's preferred direction, so the regular fibre carries sustained orientation in its firing rate while the irregular fibre adapts faster. During the repeated rapid vibration, the irregular fibre's higher gain for rapid changes makes it the fibre that responds, with spikes that stay locked to the stimulus, as the first film showed for canal fibres.
 
 </details>
 
-> **The one idea to carry through this lesson.** The vestibular nerve reports head motion on two overlapping channels, whoever caused it. In the canals, regular afferents follow how fast the head is turning in a steady, precise rate, and irregular afferents add higher gain, more response to how quickly the motion is changing, and precisely timed spikes; otolith afferents show the same contrast for linear acceleration and tilt. Centrally, in the head-posture neurons tested in monkeys, the response to a turn you make yourself is largely cancelled when neck feedback matches what the motor command predicts. They pass on the surprise.
+> **The one idea to carry through this lesson.** The vestibular nerve reports head motion on two overlapping channels, whoever caused it, and in the head-posture neurons tested in monkeys the brain passes on mainly the surprise.
 
-The idea covers mammalian afferents and the vestibular-only neurons recorded in monkeys later in this lesson; not every central vestibular neuron cancels self-generated motion. The next sections take it apart: where each channel comes from, how the fast one may be made fast, and what the brain subtracts.
+The idea covers mammalian afferents and the vestibular-only neurons recorded in monkeys later in this lesson; not every central vestibular neuron cancels self-generated motion. The rest of the lesson covers where each channel sits in the organ, how a calyx synapse may transmit without waiting for vesicles, how central neurons cancel matched self-motion and recalibrate, and what a vestibular implant can and cannot restore.
 
 ## Where each channel comes from
 
@@ -501,47 +494,45 @@ The fast channel can also be read in the clinic. Sound and bone-conducted vibrat
 
 <LessonFilm film={frontmatter.films[0]} />
 
-Many irregular fibres start at central-zone type I cells and their calyces, so the synapse there is one place to look for their speed, though not the only one. Begin with what the two cell types share. Both hair-cell types release glutamate by calcium-dependent **quantal** release, in packets of one vesicle each, at ribbon synapses, release sites where a protein ribbon tethers vesicles (Spaiardi and colleagues, 2022). The tempting shortcut, type I as the non-vesicular cell and type II as the vesicular one, is wrong.
+The film above showed that both hair-cell types release glutamate from vesicles, with far smaller sustained release in mature mouse type I cells, and introduced a non-vesicular route to the calyx. Both types use calcium-dependent **quantal** release, in packets of one vesicle each, at ribbon synapses, release sites where a protein ribbon tethers vesicles (Spaiardi and colleagues, 2022).
 
-<LessonFigure src="/figures/vestibular-system/type-i-vs-type-ii-hair-cells.webp" width={1200} height={776} alt="AI-generated illustration: two vestibular hair cells side by side, a flask-shaped type I cell wrapped by a cup-like calyx and a cylindrical type II cell touching several small boutons. Both have ribbon synapses with vesicles, with a larger vesicle cluster at the type II cell, and an inset shows vesicles releasing across the gap." caption="A type I vestibular hair cell is flask-shaped and its afferent calyx almost completely encloses the basolateral membrane; a type II cell is cylindrical and contacts several small afferent boutons. Both release glutamate from vesicles at ribbon synapses. In the mature mouse utricle studied, sustained calcium-evoked exocytosis was about tenfold smaller in type I cells. The large transient capacitance change in type I cells reflects potassium-channel gating, not vesicle fusion; the vesicle clusters shown are schematic." />
+<LessonFigure src="/figures/vestibular-system/type-i-vs-type-ii-hair-cells.webp" width={1200} height={776} alt="AI-generated illustration: two vestibular hair cells side by side, a flask-shaped type I cell wrapped by a cup-like calyx and a cylindrical type II cell touching several small boutons. Both have ribbon synapses with vesicles, with a larger vesicle cluster at the type II cell, and an inset shows vesicles releasing across the gap." caption="Left, a flask-shaped type I cell inside its calyx; right, a cylindrical type II cell with several boutons. Both release glutamate from vesicles at ribbon synapses, with a larger vesicle cluster at the type II cell, which released far more in the mature mouse utricle studied. The vesicle clusters shown are schematic." />
 
-What differs is how much each cell releases, and whether it has another route. Release can be counted from membrane capacitance, because each fusing vesicle adds membrane. In mature mouse utricles, sustained calcium-evoked exocytosis measured this way was about tenfold smaller in type I than in type II cells. For type II cells, the large vesicle pools would favour sustained, tonic or low-frequency transmission. Type I cells release fewer vesicles, and they may have a second route that needs none.
+How do researchers measure release in the two cell types? Each fusing vesicle adds membrane area, so exocytosis can be counted as a rise in membrane capacitance. Measured this way, type II cells have far larger vesicle pools that favour sustained, tonic or low-frequency transmission, while mature mouse type I cells show sparse sustained release.
 
-In **non-quantal transmission** the hair cell changes its calyx's voltage directly, through what it does to the cleft they share. Formally, it is a change in calyx potential without vesicular exocytosis and without gap junctions (Govindaraju and colleagues, 2023). Its appeal is speed. At a chemical synapse a vesicle has to fuse, glutamate has to cross the cleft, and receptors have to open, and each step adds delay. The fast electrical part of a non-quantal route skips those steps, while its potassium part builds more slowly, and reviews propose that it evolved to give the reflex pathways fast, reliable input (Eatock, 2018).
+Formally, **non-quantal transmission** is a change in calyx potential without vesicular exocytosis and without gap junctions (Govindaraju and colleagues, 2023). Reviews propose that its fast electrical part evolved to give reflex pathways fast, reliable input, while its potassium part builds more slowly (Eatock, 2018). In the mature mouse utricle knockouts the film described, removing otoferlin or the calcium channel CaV1.3 still left type I cells able to drive calyx action potentials in vitro, supporting a non-vesicular route without testing whether the signal is normal (Spaiardi and colleagues, 2022).
 
-**Predict.** Otoferlin and CaV1.3, a calcium channel, are two proteins that vesicle release in hair cells needs. Remove either one in mature mice. If vesicle release were a type I cell's only way to drive its calyx, what would the calyx do?
+**Predict.** In a made-up capacitance recording from an intact mature mouse utricle, a depolarizing step evokes a large transient capacitance jump followed by a small sustained rise in Cell A, and a much larger sustained rise in Cell B. Someone reads only the peak transient jump and concludes Cell A released more vesicles. Which cell fits type I, which fits type II, and what went wrong?
 
 <details>
 <summary>Check your prediction</summary>
 
-It would stop responding to the hair cell: the spikes the hair cell evokes would disappear, whatever firing the calyx makes on its own. Instead, in the mature mouse utricle, type I cells lacking otoferlin or CaV1.3 could still drive calyx action potentials (Spaiardi and colleagues, 2022). The authors took that to support a functional role for non-quantal transmission. The test was whether spikes survive, in vitro, not whether the signal is normal.
+Cell A fits a type I hair cell and Cell B fits a type II cell. In type I cells, the large transient capacitance jump reflects potassium-channel gating rather than vesicle fusion, so only the sustained rise counts as exocytosis. Reading the sustained rises reverses the conclusion: in the mature mouse utricles studied, sustained calcium-evoked exocytosis was about tenfold smaller in type I than in type II cells.
 
 </details>
 
 ### How the cleft can move the calyx
 
-The calyx wraps the type I cell so closely that the cleft between them is very narrow, and ions leave it only slowly. When the hair cell depolarizes, more potassium current flows out of it into that thin space. Potassium accumulates there, and the current, crossing the cleft's resistance on its way out, makes the cleft electrically positive. Two consequences follow. The [action potential](/lessons/action-potential/) lesson's balance-point rule explains the first: for a compartment with fixed conductances, one common outside voltage and no other net current, the steady voltage is the average of its reversal potentials, weighted by each conductance. The calyx breaks the common-outside condition, because its inner face sees the cleft and its outer face the bath, so here the rule gives the direction of a change, not the absolute voltage. The second consequence needs only a subtraction.
+The film above showed how potassium current into the narrow cleft can depolarize the calyx slowly through potassium buildup and quickly through a positive cleft potential, with that order predicted by the Govindaraju and colleagues model rather than measured in the cleft. Both effects can be checked quantitatively.
 
-**Predict.** The calyx's inner membrane, the one facing the cleft, has potassium channels, and potassium's reversal potential there (E_K, the voltage at which potassium stops flowing) depends on the potassium concentration in the cleft. With illustrative values of 140 mM potassium inside the calyx and 37 °C, a cleft at 7 mM gives an E_K of about −80 mV. Raise the cleft to 20 mM and E_K is about −52 mV. Which way does the calyx's voltage move?
+For potassium buildup, the [action potential](/lessons/action-potential/) lesson's balance-point rule says that for fixed conductances, one common outside voltage and no other net current, steady voltage is the conductance-weighted average of the reversal potentials. Because the calyx's inner face sees the cleft and its outer face sees the bath, it breaks that common-outside condition, so the rule gives direction rather than absolute voltage. With illustrative values of 140 mM internal potassium at 37 °C, raising the cleft from the model's resting 7 mM to a made-up 20 mM moves potassium's reversal potential (E_K, the voltage at which potassium stops flowing) from about −80 mV to about −52 mV, pushing the average up.
+
+The faster cleft-potential route uses a subtraction: across the calyx's inner face, potassium current is g_K × (V_calyx − V_cleft − E_K).
+
+**Predict.** In a made-up snapshot of the calyx's inner face before V_calyx shifts, suppose V_calyx = −70 mV and E_K = −80 mV. Using V_calyx − V_cleft − E_K, at what cleft potential V_cleft does outward potassium flow drop to zero, and which way does potassium flow if V_cleft rises higher? How does that compare with holding V_cleft at 0 mV while raising E_K by 10 mV?
 
 <details>
 <summary>Check your prediction</summary>
 
-Up. Raising cleft potassium moves E_K toward positive, so, with the other conductances fixed, the weighted average moves up and the calyx tends to depolarize. The 7 mM is the model's resting cleft value; the 20 mM is made up to show the direction.
+The driving force is (−70) − V_cleft − (−80) = 10 − V_cleft, so outward potassium flow drops to zero at V_cleft = +10 mV. Above +10 mV, the driving force turns negative and potassium enters the calyx across its inner face, tending to depolarize it without vesicle fusion.
 
-The second consequence is faster. Follow it in three steps.
-
-1. Current leaving the hair cell makes the cleft itself positive.
-2. The potassium current across the calyx's inner face is g_K × (V_calyx − V_cleft − E_K), so a more positive cleft, like a higher E_K, shrinks the driving force: less potassium leaves the calyx there, or some enters.
-3. The calyx depolarizes as the cleft potential changes, with no vesicle to fuse.
+Holding V_cleft at 0 mV and raising E_K by +10 mV (to −70 mV) gives the same result: (−70) − 0 − (−70) = 0 mV. Because V_cleft and E_K both enter with a minus sign, a positive cleft potential and a higher E_K shift the driving force the same way.
 
 </details>
 
-In the model of Govindaraju and colleagues, the electrical potential in the cleft changes first and gives the initial change in driving force on the calyx; potassium accumulation contributes later. That order is a model output, not a measurement in the cleft.
-
 ### Three kinds of evidence, three animals
 
-The evidence comes from different animals and methods.
+The film above separated the animal recordings from the model's prediction; the table pins down what each preparation tested and measured.
 
 | Preparation | What was done | What it showed | Measured or modelled |
 |---|---|---|---|
@@ -550,7 +541,7 @@ The evidence comes from different animals and methods.
 | Isolated turtle posterior-canal epithelium | dual voltage clamp of hair cell and calyx together | a slow component and a much faster one, each working in both directions | measured, in turtle |
 | Finite-element model with adult rat geometry | electrodiffusion computed in the cleft | cleft potential first, potassium accumulation later | predicted |
 
-In the turtle, the slow component fits potassium building up in the cleft. For the fast one, which accumulation cannot explain, Contini, Holstein and Art proposed potassium-sensitive resistive coupling: the two cells behave as if joined through a resistance, so current in one changes the other's voltage almost at once. In both directions means current or potassium from either cell changed the other. These are turtle recordings, not mammalian latencies.
+Contini, Holstein and Art proposed **potassium-sensitive resistive coupling** for the fast component, which potassium accumulation cannot explain. What does that mean in physical terms? The two cells behave as if joined through a resistance, without gap junctions, so current in one changes the other's voltage almost at once. In the turtle dual-patch figure below, both routes worked in either direction, though individual pairs varied widely: across 17 pairs, the spread in resistive coupling was larger than the mean (see Going deeper).
 
 <LessonFigure src="/figures/vestibular-system/turtle-dual-patch-cleft.webp" width={1200} height={800} alt="AI-generated illustration: a cutaway of isolated turtle posterior-canal epithelium shows a flask-shaped hair cell surrounded by an afferent calyx, with separate patch pipettes contacting the hair cell and calyx. A cleft inset identifies the hair-cell membrane and calyx inner membrane. Two dashed double-headed arrows summarize bidirectional slow coupling associated with potassium accumulation and bidirectional fast coupling proposed to be resistive." caption="Contini, Holstein and Art used dual voltage clamp to record a hair cell and its afferent calyx together in isolated turtle posterior-canal epithelium. They reported a slow component consistent with potassium accumulation in the cleft and a much faster component for which they proposed potassium-sensitive resistive coupling. Both routes operated in both directions: changes in either cell affected the other. These turtle recordings do not establish a mammalian latency." />
 
@@ -560,40 +551,46 @@ The fast channel is built during development. In mice, as low-voltage-activated 
 
 <LessonFilm film={frontmatter.films[1]} />
 
-Now the second puzzle: how can the head reflex spare your own turns? Does the ear itself tell a self-made turn from an imposed one? It does not. Semicircular-canal afferents in alert monkeys respond to head motion whether the animal causes it or something else does (Cullen and Minor, 2002). So any cancellation of your own movement must happen centrally.
+Now the second puzzle: how can the head reflex spare your own turns? The film above showed that canal afferents in alert monkeys respond to both active and passive turns (Cullen and Minor, 2002), ruling out a peripheral switch-off, while central **vestibular-only neurons** cancel active motion only when neck feedback matches the motor command's prediction, without erasing your sense of moving your own head.
 
-Roy and Cullen (2004) recorded **vestibular-only neurons**, neurons of the vestibular nuclei that respond to head motion but not to eye movements, in alert macaques. These neurons are thought to drive the vestibulocollic reflex, which turns the neck against an imposed head movement to steady the head. For a voluntary turn the brain has two signals to compare. It has an internal copy of the motor command sent to the neck muscles, called an efference copy, from which it can predict the neck's feedback. And it has the neck's actual sense of stretch and position (**neck proprioception**).
+Roy and Cullen (2004) recorded vestibular-only neurons, neurons of the vestibular nuclei that respond to head motion but not to eye movements, thought to drive the vestibulocollic reflex that steadies the head on the neck. The brain compares an **efference copy** (an internal copy of the neck motor command) with **neck proprioception** (the neck's actual sense of stretch and position). Neither signal alone cancels the response: in alert macaques, Roy and Cullen broke the match with manipulations such as head restraint and neck torque (see Going deeper).
 
-**Predict.** Compare one head turn in three conditions: the monkey is turned passively; the monkey turns its own head and the neck feedback matches the motor command; the monkey turns its own head but the neck feedback is made not to match. In which conditions does a vestibular-only neuron respond strongly?
+To compare cancellation across turns of different speeds, you compare vestibular sensitivity (modulation divided by peak head velocity), giving 1 − (active sensitivity / passive sensitivity).
+
+**Predict.** In a made-up vestibular-only neuron recording, a passive turn peaking at 15 degrees per second evokes a 30 spikes per second modulation. A faster voluntary turn peaking at 45 degrees per second evokes 18 spikes per second. Raw modulation (18 against 30) suggests 40 percent cancellation. How much vestibular sensitivity was actually cancelled, and why did the raw comparison mislead?
 
 <details>
 <summary>Check your prediction</summary>
 
-It responded strongly to the passive turn and to the active turn with mismatched feedback, and weakly to the active turn with matched feedback. In the neurons tested, cancellation of the response to active motion required neck proprioceptive activation that matched the feedback expected from the motor command. Neither the motor command nor neck feedback alone was enough.
+80 percent of the vestibular sensitivity was cancelled, not 40 percent.
+
+- Passive sensitivity: 30 / 15 = 2.0 spikes per second per degree per second.
+- Active sensitivity: 18 / 45 = 0.4 spikes per second per degree per second.
+- Sensitivity cancelled: 1 − (0.4 / 2.0) = 0.80, or **80 percent**.
+
+Comparing raw modulation ignored that the voluntary turn was three times faster; at passive sensitivity, a 45 degrees per second turn would evoke 90 spikes per second.
 
 </details>
 
-*Illustration with made-up numbers.* Suppose a passive turn peaking at 20 degrees per second evokes a 40 spikes per second modulation, a sensitivity of 2.0 spikes per second per degree per second. An active turn of the same size evokes 4 spikes per second, so sensitivity is 0.2 and the response is 1 - 0.2/2.0 = 90 percent cancelled. If neck feedback is made to mismatch the prediction, the sensitivity is expected to climb back toward 2.0.
+Use the meter below to compare passive, matched active and mismatched active turns at one shared speed (a separate made-up example at 20 degrees per second, 90 percent cancelled when feedback matches).
 
 <ReafferenceCancelMeter />
 
-Two points keep this accurate. The periphery did not switch off; the afferents kept firing. And the muting may help the head-steadying reflex spare a voluntary turn; it does not mean you stop sensing your own head movements. [Multisensory integration and prediction](/lessons/multisensory-and-prediction/) takes up this kind of prediction across the other senses.
+Two scope limits stay: not every central vestibular neuron cancels self-generated motion, and the comparator circuit has not been located. [Multisensory integration and prediction](/lessons/multisensory-and-prediction/) takes up this kind of prediction across the other senses.
 
 ## Keeping the prediction calibrated
 
-A prediction is only useful if it stays right, so it must be updated when the head or the world changes. Brooks, Carriot and Cullen (2015) recorded rostral fastigial neurons, neurons of a cerebellar output nucleus that also carry head-motion signals, in rhesus macaques turning their heads voluntarily against a resistive load. As the animals adapted, neuronal vestibular sensitivity fell. On catch trials, when the load was unexpectedly removed, sensitivity rose again.
+The film above showed the resistive-load experiment of Brooks, Carriot and Cullen (2015) in rhesus macaques, where **rostral fastigial neurons** (neurons of a cerebellar output nucleus carrying head-motion signals) lowered their vestibular sensitivity during adaptation and raised it again on unexpected load-removal catch trials.
 
-That is what a prediction-error signal should do: shrink as the new head becomes predictable, and return the moment the prediction is wrong, so the pattern is consistent with updating of an internal model. Neural and behavioural learning ran at statistically similar rates, and recordings alone cannot show that these neurons cause the learning.
+Why read that pattern as an updated prediction rather than peripheral fatigue? A prediction-error signal should shrink as the loaded head becomes predictable and rebound on a single catch trial when the prediction fails, consistent with updating of an internal model, though hair cells and afferents were not recorded. Even so, the rates of change leave cause and order open: in the two monkeys studied, the learning time constants for peak head velocity and neuronal sensitivity did not differ significantly, time constants measure rate rather than onset, and recordings alone cannot show that these neurons drive adaptation (numbers and test in Going deeper).
 
 Reflexes need calibration too. The VOR's gain, the size of the eye movement made for a given vestibular input, must be well calibrated to keep images stable on the retina, and visual error can drive it up or down through the cerebellum (Kimpo and colleagues, 2014). That is a different circuit with a different learning problem. Purkinje-cell circuitry belongs to [the cerebellum](/lessons/cerebellum/), and the reflex arcs to [motor units and reflexes](/lessons/motor-units-reflexes/).
 
 ## Rebuilding the signal: a vestibular implant
 
-A vestibular implant tries to restore the motion signal when both ears have lost it. Chow and colleagues (2021, New England Journal of Medicine) implanted one prosthesis in each of eight adults with adult-onset bilateral vestibular hypofunction, meaning weak or absent function in both balance organs. The device electrically stimulated the three semicircular-canal branches of the vestibular nerve, varying its pulse rate and amplitude to represent rotational head motion. Measured against the one idea, it supplies a motion-modulated signal for rotation that does not reproduce the nerve's natural regular and irregular code, and it encodes no otolith signal for linear acceleration or tilt.
+The film above summarized the unilateral canal implant of Chow and colleagues (2021, New England Journal of Medicine) in eight adults with adult-onset **bilateral vestibular hypofunction** (weak or absent function in both balance organs): electrically modulated rotation pulses without the natural two-channel code or otolith input, bringing some gains alongside a hearing cost.
 
-At six months, two of five posture and gait measures had within-participant change intervals that excluded zero, though the intervals were not adjusted for multiple comparisons. Self-reported dizziness handicap fell. Hearing in the implanted ear was reduced in all but one of the eight, severely in three.
-
-A cohort this small, in one age band and without an independent implantation control, establishes feasibility and a trade-off, not population efficacy.
+Look closer at the data behind that trade-off. At six months in this cohort aged 50 to 66, only two of five posture and gait measures had within-participant change intervals excluding zero, unadjusted for multiple comparisons. Self-reported dizziness handicap fell, and hearing loss in the implanted ear was severe in three of the eight. Because the single-arm design lacked an independent implantation control, surgery, device use and elapsed time are confounded at six months; a blinded same-day comparison with constant stimulation isolated an immediate effect of motion-modulated pulses, not months of adaptation (exact thresholds, the median-change quirk and design limits sit in Going deeper). In one age band and eight patients, this establishes feasibility and a trade-off, not population efficacy.
 
 ### Design problem
 
@@ -614,7 +611,7 @@ This section keeps the numbers, preparations and methods behind the main line.
 
 ### Thresholds and the averaging window
 
-The rough rule in the paradox treats a spike train as a renewal process, with independent, identically distributed intervals, in which the count variance approaches CV² times the mean count as the window grows. It needs a window long enough for edge effects to be negligible, and a large mean count is not enough for a very regular train. For made-up gamma-process spike trains with the lesson's rates and CVs, and a window placed at a random moment, the exact count variance gives the 1 s noise quoted in the paradox and, over 0.1 s, about 3.6 and 16 spikes per second. For the regular fibre at 1 s, with 100 spikes in the window, the count variance is about 0.42 against the rule's 0.25, because the long-window expansion carries an extra edge term of about (1 − CV⁴)/6, about 0.17 here. It comes from where the window edges fall between evenly spaced spikes, and at 0.1 s it supplies most of the regular fibre's noise. A simulation of 200,000 such windows agrees with these values to within about 1 percent. These are toy numbers: real thresholds also depend on the stimulus, on correlations between spikes and on how downstream neurons read the train. With real afferents, Sadeghi, Chacron, Taylor and Cullen (2007) reported lower angular-velocity detection thresholds for regular than for irregular canal afferents, despite the regular fibres' significantly lower gains.
+The rough rule in the paradox treats a spike train as a renewal process, with independent, identically distributed intervals, in which the count variance approaches CV² times the mean count as the window grows. It needs a window long enough for edge effects to be negligible, and a large mean count is not enough for a very regular train. For made-up gamma-process spike trains with the film's pair of rates and CVs (100 spikes per second, CV 0.05 and 0.5), and a window placed at a random moment, the exact count variance gives the 1 s noise quoted in the paradox and, over 0.1 s, about 3.6 and 16 spikes per second. For the regular fibre at 1 s, with 100 spikes in the window, the count variance is about 0.42 against the rule's 0.25, because the long-window expansion carries an extra edge term of about (1 − CV⁴)/6, about 0.17 here. It comes from where the window edges fall between evenly spaced spikes, and at 0.1 s it supplies most of the regular fibre's noise. A simulation of 200,000 such windows agrees with these values to within about 1 percent. These are toy numbers: real thresholds also depend on the stimulus, on correlations between spikes and on how downstream neurons read the train. With real afferents, Sadeghi, Chacron, Taylor and Cullen (2007) reported lower angular-velocity detection thresholds for regular than for irregular canal afferents, despite the regular fibres' significantly lower gains.
 
 ### Does the vestibulo-ocular reflex need the fast channel?
 
