@@ -5,7 +5,7 @@ course: "sensory-systems"
 courseChapter: "Sensory Systems · Unit 3: Temperature, pain and itch"
 order: 811
 summary: "A sodium-channel change can alter a nociceptor's spike initiation, so what the neuron does depends on how many channels are available at rest, not only on how easily they open. Human sodium-channel genetics gives pain biology its cleanest loss-of-function evidence: loss of SCN9A removes pain, and other variants in the same gene cause pain syndromes. The change can act through channel number, gating and availability, sometimes by shifting the resting potential. This lesson works through that genetics, including the Nav1.9 variants that break the rule that more channel current means more pain, and then takes a Nav1.8 blocker from a fitted channel curve to a phase 3 outcome. It also sorts molecular labels from conduction classes from functional states and reads two complementary mouse lesion experiments. You will be able to calculate residual channel current from a concentration curve, say why that is not neuronal silence, and weigh competing accounts of Nav1.7-null analgesia."
-hook: "Three families in which nobody could feel pain pointed to one sodium channel. Twenty years later, the drug that reached patients blocks a different one."
+hook: "Hold the same human Nav1.7 channel at two different resting voltages and one selective blocker loses nearly a thousandfold in potency. If losing Nav1.7 removes pain in people, what separates a genetic requirement from a drug that works?"
 
 estMinutes: 30
 objectives:
@@ -372,15 +372,6 @@ explainLevels:
       Cre pattern and recording site differ across those studies and have not been matched.
 
 anecdotes:
-  - title: "The gene was found in families, not in a dish"
-    source: "Cox JJ, Reimann F, Nicholas AK, et al., Nature 444:894 (2006)."
-    text: >-
-      The channel that became a major target for analgesic drug development in the 2010s was not nominated by
-      a screen. Three consanguineous families from northern Pakistan had members who had never
-      experienced pain; six affected children, aged 4 to 14, were examined clinically. Mapping and
-      sequencing found three different homozygous nonsense mutations in SCN9A. Expressed with
-      accessory subunits in HEK293 cells, the mutant channels passed no current above background.
-      Human genetics supplied both the gene and the direction of its effect.
   - title: "One participant, one infusion"
     source: "Minett MS, Pereira V, Sikandar S, et al., Nature Communications 6:8967 (2015)."
     text: >-
@@ -393,12 +384,11 @@ anecdotes:
   - title: "A blocker that does not silence the neuron"
     source: "Stewart RG, Osorno T, Fujita A, et al., PNAS 122:e2503570122 (2025)."
     text: >-
-      Stewart and colleagues recorded from dorsal root ganglion neurons taken from adult human
-      organ donors and held at 37 °C, where sodium-channel kinetics are faster than at room
-      temperature. Suzetrigine generally reduced but did not eliminate repetitive firing. At 10 nM
-      it lowered the action-potential peak and the shoulder on its falling phase while largely
-      sparing threshold and the initial upstroke. A concentration that nearly abolishes a
-      recombinant Nav1.8 current still leaves a human nociceptor firing.
+      Strong Nav1.8 block leaves a human nociceptor firing, and where that was measured matters. The
+      neurons came from adult human organ donors' dorsal root ganglia, held at 37 °C, where sodium-channel
+      kinetics are faster than at room temperature. At 10 nM the drug lowered the action-potential peak
+      and the shoulder on its falling phase while largely sparing threshold and the initial upstroke:
+      nearly abolishing a recombinant Nav1.8 current reshapes a human spike instead of stopping it.
 
 corpusTags:
   - "nociceptors"
@@ -413,15 +403,15 @@ import ResidualCurrentCurve from '../../../components/ResidualCurrentCurve.astro
 import LessonFigure from '../../../components/LessonFigure.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 
-**Three families in northern Pakistan contained people who had never experienced pain, and the cause was two broken copies of one sodium-channel gene. The sodium-channel blocker that reached patients in 2025 targets a different channel.**
+**Hold one recombinant human Nav1.7 channel at two different resting voltages, and the same selective blocker shifts from an IC50 (the concentration that blocks half the current) of 11 nM to about 10 μM. Voltage alone produces nearly a thousandfold loss of potency without changing a single amino acid.**
 
-Those two sentences set the problem. Human genetics nominated Nav1.7; the drug that worked blocks Nav1.8. Why the two came apart is the subject of this lesson: the end of the Nav1.8 section returns to this puzzle and explains why a genetic requirement does not guarantee that a particular inhibitor will relieve pain.
+The first film posed the clinical puzzle: congenital loss of Nav1.7 abolishes pain in people, yet the sodium-channel blocker that reached patients in 2025 targets Nav1.8 instead. Between a gene and a reported pain score sits a living neuron, and its resting potential, channel availability and other conductances shape what a channel change does. The end of the Nav1.8 section returns to this gap and shows why a genetic requirement does not guarantee that a given inhibitor will relieve pain.
 
 You have met the groundwork in [touch and pain](/lessons/touch-and-pain/), which separates nociception from pain, sorts fibres by diameter and velocity, follows the spinothalamic crossing, and takes TRPV1, TRPM8, TRPA1 and Piezo2 to the level of necessity. This lesson picks up where that one stops. Two questions run through everything that follows: which molecularly defined nociceptors do what, and what human sodium-channel genetics and pharmacology have actually shown.
 
 ## What a sodium-channel result can and cannot predict
 
-> **The one idea to carry through this lesson.** A sodium-channel change reaches behaviour through what it does to the neuron's spike initiation, and that depends on how many sodium channels are **available** at the resting potential — not sitting inactivated, and so free to open — and not only on how easily they open. So more current and less current do not predict more pain and less pain. Ask three questions in order: what did the change do to the channel, what did that do to the resting potential and to channel availability, and only then what did that do to firing.
+> **The one idea to carry through this lesson.** A sodium-channel change reaches behaviour through what it does to the neuron's spike initiation, and that depends on how many sodium channels are **available** at the resting potential (not sitting inactivated, and so free to open), and not only on how easily they open. So more current and less current do not predict more pain and less pain. Ask three questions in order: what did the change do to the channel, what did that do to the resting potential and to channel availability, and only then what did that do to firing.
 >
 > **Scope.** This is a statement about spike initiation in nociceptors carrying Nav1.7, Nav1.8 and Nav1.9, in the preparations this lesson reads, and it does not say what a person feels. Release at the central terminal is a second route from channel to behaviour. Keep the levels of evidence apart as you read: a channel recording measures current, a neuronal recording measures firing, a mouse withdrawal measures a reflex, and the human studies and clinical phenotypes include reports of pain, which the surgical trials quantify with SPID48. *Where the idea stops*, at the end, lists the rest of the limits.
 
@@ -429,69 +419,64 @@ You have met the groundwork in [touch and pain](/lessons/touch-and-pain/), which
 
 <LessonFilm film={frontmatter.films[0]} />
 
-Nociceptor spikes draw on three channels concentrated in these neurons: Nav1.7 (gene SCN9A), Nav1.8 (SCN10A) and Nav1.9 (SCN11A), the last two tetrodotoxin resistant, which is how their currents are isolated in a recording. Nav1.7 and Nav1.8 contribute to the spike itself, while Nav1.9 mainly sets the resting potential and subthreshold excitability. How sodium channels activate and inactivate is the business of [the action potential](/lessons/action-potential/) and [ion channels as receptors](/lessons/ion-channels-as-receptors/).
+The film above split the three nociceptor sodium channels by role, contrasted transient and persistent current, and introduced the trade-off between approaching threshold and losing availability. Those three channels map to three genes: **Nav1.7** (SCN9A) and **Nav1.8** (SCN10A) contribute to the spike itself, while **Nav1.9** (SCN11A) mainly sets resting potential and subthreshold excitability, with Nav1.8 and Nav1.9 tetrodotoxin resistant so their currents can be isolated from Nav1.7. Keep two short definitions on hand: a **transient current** rises on depolarization and inactivates within milliseconds to build spikes, whereas a **persistent current** stays appreciable while the membrane sits still because inactivation is slow or incomplete. What persists in Nav1.9 is a population current rather than permanently locked-open pores: individual channels keep opening, closing and inactivating under it. How sodium channels activate and inactivate is covered in [the action potential](/lessons/action-potential/) and [ion channels as receptors](/lessons/ion-channels-as-receptors/).
 
-Two kinds of sodium current matter here, and keeping them apart is most of the lesson. A **transient current** rises when the membrane depolarizes and then inactivates within milliseconds; that is the current a spike is built from. A **persistent current** stays appreciable while the membrane sits still, because its inactivation is slow or incomplete rather than absent. What persists is a population current: individual channels keep opening, closing and inactivating under it. Nav1.9 supplies a persistent current, which is why it pulls on the resting potential rather than on the upstroke.
-
-Now the quantity the rest of the lesson turns on. **Availability** is the fraction of voltage-gated sodium channels not sitting in the inactivated state, and so free to open when the membrane depolarizes. It depends on the voltage the membrane has been resting at, because inactivation accumulates while the membrane sits depolarized and channels recover from it only at negative voltages. Hold the voltage steady long enough and availability settles at a value read off a Boltzmann curve,
+To put an equation on the film's budget, define **availability** as the fraction of voltage-gated sodium channels not sitting in the inactivated state, and so free to open when the membrane depolarizes. Hold the voltage steady long enough and availability settles on a Boltzmann curve,
 
 > **h(V) = 1 / (1 + exp[(V − V½) / k])**
 
-with V½ the half-inactivation voltage and k about 7 mV for Nav1.7-like channels. Every voltage below is a held, steady-state one. The curve runs downhill: the more depolarized the rest, the fewer channels are left. So depolarization does two opposite things at once. It moves the membrane closer to threshold, which helps a neuron fire, and it costs availability, which removes the current the spike is built from.
+with V½ the half-inactivation voltage and k about 7 mV for Nav1.7-like channels. Every voltage below is a held, steady-state value. Because the curve is steepest near V½ and flattens toward either end, identical steps remove different fractions depending on where a neuron starts. One curve also does not cover the whole cell: Nav1.8 half-inactivates at far more depolarized voltages than Nav1.7, so a Nav1.7-like curve tracks the tetrodotoxin-sensitive pool that depolarization takes out first, not every sodium channel in the nociceptor.
 
-One curve does not cover the whole neuron. Nav1.8 half-inactivates at far more depolarized voltages than Nav1.7, so a curve drawn for Nav1.7-like channels describes the channels that depolarization takes out first, not every sodium channel in the cell.
-
-**Predict.** Two nociceptors carry the same channels. One rests at −70 mV, the other at −55 mV. Which has more sodium channels available, and which one stands to gain from a small depolarization? Commit to an answer before reading on.
+**Predict.** Consider a made-up nociceptor resting at −65 mV whose Nav1.7-like channels have k = 7 mV. Suppose you assume V½ = −65 mV without measuring it, when the neuron's real V½ is −72 mV. (1) What steady-state availability h(V) do you calculate at −65 mV under each midpoint? (2) If you then hyperpolarize the real neuron by 7 mV (to −72 mV) and hold it there, what happens to its Nav1.7-like availability, and does that number alone tell you whether the cell fires differently? Commit to an answer before reading on.
 
 <details>
 <summary>Check your prediction</summary>
 
-Take an illustrative V½ of −65 mV and k of 7 mV, a curve in the range reported for Nav1.7-like channels — the TTX-sensitive ones, not the whole mixture the neuron carries.
+Substitute into h(V) = 1 / (1 + exp[(V − V½) / k]) for the Nav1.7-like pool (not Nav1.8 or the cell's other conductances):
 
-- at −70 mV: h = 1/(1 + e^(−5/7)) = **0.67**, so about two-thirds of those channels are available;
-- at −55 mV: h = 1/(1 + e^(10/7)) = **0.19**, so about one-fifth are.
+- With the assumed V½ = −65 mV, at V = −65 mV: (V − V½) / k = 0, so h = 1 / (1 + e^0) = **0.50** (half available).
+- With the real V½ = −72 mV, at V = −65 mV: (V − V½) / k = (−65 − (−72)) / 7 = +1, so h = 1 / (1 + e^1) = **0.27** (just over a quarter available).
 
-Now give each neuron the same 5 mV depolarization and hold it there. The neuron starting at −70 mV keeps about three-quarters of the availability it had; the one starting at −55 mV keeps about half. So the same step costs the depolarized neuron proportionally more: it was already low on the curve, where there is less left to lose.
+Leaving V½ unmeasured by one slope factor (7 mV) nearly doubles the apparent Nav1.7-like reserve, which is why a real neuron's midpoint must be measured rather than assumed.
 
-Stop there. You have a cost, in one subtype, for each cell — not what either cell does, because both steps also close the gap to a threshold that can itself move, and firing draws on the rest of the neuron's conductances. The arithmetic says which neuron can better afford the step. Its direction holds whatever midpoint you assume; its size does not, because the midpoint for a real neuron is a measurement.
+Hyperpolarizing the real neuron by 7 mV to −72 mV moves it to its own V½, where h rises from **0.27** to **0.50**: availability nearly doubles as inactivated channels recover at the negative voltage. Even so, that number tracks only one subtype's steady-state reserve. Hyperpolarization also widens the gap to a threshold that can itself move, and firing still draws on Nav1.8 and the neuron's other conductances.
 
 </details>
 
 ## People who cannot feel pain, and people who feel too much
 
-Human sodium-channel genetics gives pain biology its cleanest loss-of-function evidence, because the mutations are inherited, the phenotypes are extreme, and the channel can be put in a recording rig.
+Human sodium-channel genetics gives pain biology its cleanest loss-of-function evidence, because the mutations are inherited, the phenotypes are extreme, and the channel can be put in a recording rig. The first film worked through Cox, Woods and colleagues (2006), whose mutant SCN9A constructs passed no current above background in HEK293 cells.
 
-Cox, Woods and colleagues (2006) mapped congenital inability to experience pain in three consanguineous families from northern Pakistan and found three different homozygous nonsense mutations in SCN9A.
+That heterologous assay is a specific test: wild-type and mutant cDNA constructs are compared against the recording background in control-transfected cells. Understanding what it proves also means knowing what it cannot rule out.
 
-**Predict.** You have the pedigrees and three different nonsense alleles in one gene. What measurement would you insist on before believing that this gene causes the phenotype?
+**Predict.** Consider a made-up family with recessive congenital pain insensitivity in which sequencing identifies a homozygous variant in a candidate channel gene. When that mutant cDNA is expressed with accessory subunits in HEK293 cells, the recorded currents are indistinguishable from wild type. Does that normal recording rule the variant out as the cause in the patients? Commit to an answer before reading on.
 
 <details>
 <summary>Check your prediction</summary>
 
-Put the mutant channel in a cell and look for current. Linkage and segregation tell you the variant travels with the phenotype; they cannot tell you the protein stopped working, and a nonsense allele is not by itself proof of a dead channel.
+No. Expressing mutant cDNA in HEK293 cells tests only whether that construct produces functional current in the heterologous expression system. It does not reproduce native transcript processing, and it does not measure transcript or protein abundance in the patient's own sensory neurons. A normal cDNA current in a dish therefore cannot exclude a variant that disrupts native transcript processing or lowers channel expression in vivo.
 
-The authors did exactly that. Expressed with accessory subunits in HEK293 cells — a heterologous system in which wild-type and mutant constructs are compared against the recording background in control-transfected cells — the mutant human channels produced currents no greater than background. Loss of this channel, loss of pain, with the genetic argument and the biophysical one pointing the same way.
-
-Note what the assay does and does not reach. No current above background means no measurable conduction; it does not distinguish an absent protein from a truncated, mislocalized or non-conducting one. Nor does a cDNA assay reproduce native SCN9A transcript processing or measure transcript and protein abundance in the patient's neurons: it tests whether the mutant construct produces functional current in the expression system.
+The mirror-image limit applies to the positive loss-of-function result in Cox and colleagues (2006). Finding no current above background proves no measurable conduction from the mutant construct in HEK293 cells; it does not distinguish an absent protein from a truncated, mislocalized or non-conducting one.
 
 </details>
 
-The phenotype is not pain alone: Weiss and colleagues (2011) showed that people with the same loss of function are also completely anosmic. The pedigree logic behind reading such families is covered in [pedigrees](/lessons/pedigrees/), and why common pain variants need a different design in [complex traits and GWAS](/lessons/complex-traits-and-gwas/).
+The human phenotype also reaches beyond pain: Weiss and colleagues (2011) showed that people with the same SCN9A loss of function are completely anosmic, and *Going deeper* notes how mouse studies later separated that olfactory loss from the analgesia. The pedigree logic behind reading such families is covered in [pedigrees](/lessons/pedigrees/), and why common pain variants need a different design in [complex traits and GWAS](/lessons/complex-traits-and-gwas/).
 
 ### The same gene, too much pain
 
 <LessonFilm film={frontmatter.films[1]} />
 
-Variants in the same gene run the other way. These ones alter how the channel gates, and the channel protein they alter is expressed and conducting — unlike the recessive nonsense constructs, which gave no current above background.
+The film above showed that gain-of-function SCN9A variants leave the channel expressed and conducting (unlike the recessive nonsense constructs) and split into three gating defects across **primary erythermalgia** (burning pain in the hands and feet) and **paroxysmal extreme pain disorder**. The primary studies name the variants: Cummins, Dib-Hajj and Waxman (2004) expressed **I848T** and **L858H** in HEK293 cells at about 21 °C, and Fertleman and colleagues (2006) tested three paroxysmal extreme pain disorder mutants in vitro.
 
-**Predict.** The person has burning pain in the hands and feet, a syndrome called primary erythermalgia. In gating terms, what would the channel have to be doing wrong?
+**Predict.** Suppose a made-up patient with episodic burning pain carries a new SCN9A missense variant. Expressed in HEK293 cells at about 21 °C, it shifts activation to more negative voltages while leaving deactivation and fast inactivation normal. A colleague claims (1) the patient's nociceptors must fire more spikes at body temperature, and (2) the variant cannot cause pain because deactivation is unchanged. Where does each claim break? Commit to an answer before reading on.
 
 <details>
 <summary>Check your prediction</summary>
 
-Three gating changes are each documented in pain-associated Nav1.7 variants: opening at voltages where the channel should be shut, closing too slowly once it has opened, and failing to inactivate so that current persists. Which ones travel together, and with which clinical pattern, is a separate question.
+Both claims go past what the recording supports.
 
-Yang and colleagues (2004) identified SCN9A missense variants in a Chinese primary erythermalgia family and a sporadic patient; Cummins, Dib-Hajj and Waxman then expressed two of them, I848T and L858H, in HEK293 cells at about 21 °C and found activation shifted toward more negative voltages **and** slowed deactivation. In these variants the first two changes came together: a channel that opens at voltages where it should be shut, and lingers. The third change belongs to a different clinical picture. In paroxysmal extreme pain disorder, Fertleman and colleagues (2006) tested three mutant Nav1.7 channels in vitro and found impaired fast inactivation with persistent sodium current. Same gene, distinct channel lesions, distinct phenotypes — and each of these is a measurement on a channel in a cell line, which still has to pass through a neuron before it reaches a symptom.
+1. **Cell-line kinetics at 21 °C do not establish firing at 37 °C.** The recording comes from a heterologous cell line rather than a native sensory neuron, so the gating change still has to pass through a whole neuron's resting potential, availability and other conductances before predicting firing. Recording at about 21 °C also slows sodium-channel kinetics relative to 37 °C.
+2. **Slowed deactivation is not required for a pain-associated variant.** Negative-shifted activation, slowed deactivation and impaired fast inactivation are each documented in pain-associated Nav1.7 variants, and which defects travel together with which clinical pattern is a separate question. I848T and L858H paired the first two changes, whereas the mutants in Fertleman and colleagues (2006) showed impaired fast inactivation with persistent sodium current.
 
 </details>
 
@@ -499,34 +484,23 @@ Yang and colleagues (2004) identified SCN9A missense variants in a Chinese prima
 
 <LessonFilm film={frontmatter.films[2]} />
 
-The tempting rule is that more sodium current means more pain. Nav1.9 breaks it, and watching it break is the most useful thing in this lesson.
+The film above showed how gain-of-function Nav1.9 variants can raise firing in one study and impair it in another through a standing inward current near rest. Biophysically, that standing current flows through the **window**, the voltage overlap where Nav1.9's activation and steady-state availability curves cross near the resting potential, generating the persistent depolarizing pull proposed to set subthreshold excitability.
 
-Nav1.9 is not built like its neighbours. Its activation and steady-state availability curves overlap near the resting potential, and in that overlap — the **window** — some channels are open at any moment, so the population carries a standing inward current. That window current is the persistent current from the last section: not a spike, but a steady depolarizing pull on the resting potential, which is proposed to set subthreshold excitability.
+The two studies contrasted in the film also differ in variant, species and expression method. Okuda and colleagues (2016) built knock-in mice carrying **R222S** (found in familial episodic pain) and recorded increased evoked firing in their dorsal root ganglion neurons. Huang and colleagues (2017) instead expressed two human insensitivity-to-pain variants, **L1302F** and **L811P**, in small dorsal root ganglion neurons from rats aged 4 to 6 weeks; both depolarized the neurons and impaired action-potential generation, with L1302F shifting the average resting potential by 11.5 mV relative to wild-type Nav1.9 and only a minority of the most depolarized cells failing to fire. Because neither study measured and matched starting availability across a knock-in mouse neuron and a transfected rat neuron, the calculation below tests how sensitive the film's four-fold estimate is to the assumed midpoint.
 
-Now two experiments on the same channel, pointing opposite ways.
-
-- Okuda and colleagues (2016) made knock-in mice carrying Nav1.9 **R222S**, a variant found in familial episodic pain. Their dorsal root ganglion neurons showed **increased** evoked firing.
-- Huang and colleagues (2017) expressed human Nav1.9 **L1302F** and **L811P**, variants associated with insensitivity to pain, in small dorsal root ganglion neurons from rats aged 4 to 6 weeks. Both **depolarized** the neurons and **impaired** action-potential generation; L1302F shifted the average resting potential by 11.5 mV relative to wild-type Nav1.9.
-
-Both are gain of channel function. One raises firing; the other impairs it, and in a minority of the most depolarized cells abolishes it. A proposed reconciliation, before you work for it: different amounts of depolarization, acting on subtype-specific availability and on the rest of the conductance system, can either raise or impair excitability. These preparations were not matched for availability, so the calculation below illustrates one possible cost rather than the measured cause of their difference.
-
-**Predict.** A variant increases a nociceptor's persistent sodium current, so the resting potential moves 11.5 mV in the positive direction. Does the neuron fire more, or less? Commit before you read on, and notice what you would need to know about the neuron to answer at all.
+**Predict.** Apply the Nav1.7-like Boltzmann curve (k = 7 mV) to two made-up nociceptors that both rest at −60 mV and undergo Huang and colleagues' 11.5 mV steady depolarization (to −48.5 mV). Cell A has a measured V½ of −60 mV, and Cell B has a measured V½ of −78 mV (the two ends of the plausible Nav1.7-like range). Which cell suffers the larger fold drop in Nav1.7-like availability, and why does that sensitivity keep the calculation from identifying the measured cause of the Okuda and Huang difference? Commit to an answer before reading on.
 
 <details>
 <summary>Check your prediction</summary>
 
-You cannot answer from the current alone. You need to know how many of the neuron's **other** sodium channels are still available.
+Substitute −60 mV and −48.5 mV into h(V) = 1 / (1 + exp[(V − V½) / 7]) at both ends of the plausible V½ range:
 
-Put a number on the cost. Take a nociceptor resting at −60 mV, with the same illustrative Nav1.7-like curve, V½ = −65 mV and k = 7 mV:
+- **Cell A (V½ = −60 mV):** h falls from 0.50 at −60 mV to 0.16 at −48.5 mV, a **3.1-fold** drop.
+- **Cell B (V½ = −78 mV):** h falls from 0.071 at −60 mV to 0.015 at −48.5 mV, a **4.9-fold** drop.
 
-- at −60 mV: h = 1/(1 + e^(5/7)) = **0.33**, so a third of those channels are available;
-- after an 11.5 mV depolarization, at −48.5 mV: h = 1/(1 + e^(16.5/7)) = **0.086**.
+Cell B (the more hyperpolarized midpoint) loses the larger fold factor of its starting reserve, even though it began with far less availability. At the intermediate midpoint used earlier (V½ = −65 mV), h falls from **0.33** at −60 mV to **0.086** at −48.5 mV, the roughly **four-fold** drop shown in the film.
 
-Availability falls about **four-fold**, and the exact factor depends on the midpoint assumed: across plausible V½ values from −60 to −78 mV the loss runs from 3.1-fold to 4.9-fold. The direction does not depend on the assumption; the size does, which is why this is a rough, back-of-envelope argument rather than a measurement. It is also a cost in one subtype only — Nav1.8 is not on this curve — which is one reason not every depolarized cell went silent.
-
-So both outcomes are open to the same channel. A neuron with availability to spare, as at −70 mV in the earlier prediction, can take a small depolarization, move closer to threshold and fire more; that is the pattern proposed for familial episodic pain, as in R222S. A neuron pushed 11.5 mV from −60 mV has given up three-quarters of the availability it had, and loses the current the upstroke is built from; that is the pattern proposed for insensitivity to pain, as in L1302F, where the most depolarized cells stopped firing. The channel gains; the neuron loses.
-
-None of this is a fixed number of millivolts: the arithmetic gives a direction, not a prediction. And the preparations differ in more than availability — a knock-in mouse neuron against a rat neuron transfected with a human channel.
+The direction holds across plausible midpoints, whereas the size runs from 3.1-fold to 4.9-fold depending on an unmeasured V½. That makes the arithmetic a rough, back-of-envelope reconciliation rather than a measured crossover: Nav1.8 sits on a far more depolarized curve not captured here, and the Okuda (2016) and Huang (2017) preparations differ in species, expression method and preparation as well as availability.
 
 </details>
 
@@ -538,15 +512,11 @@ A channel measurement fixes what the protein does; the neuron's operating point 
 
 <LessonFilm film={frontmatter.films[3]} />
 
-Here is the opening puzzle in its proper place. Suzetrigine blocks Nav1.8 and reduced pain after surgery versus placebo in both phase 3 trials, while PF-05089771, a selective Nav1.7 blocker, did not beat placebo in painful diabetic neuropathy. Those are different pain conditions, so the two results are not a head-to-head comparison of targets.
+The film above contrasted an unsuccessful Nav1.7 blocker with suzetrigine, a Nav1.8 blocker approved in the United States in January 2025, and showed what strong Nav1.8 block does to adult human sensory neurons. Filling in the exact pharmacology, trial designs and concentration-response arithmetic shows where each inference stops.
 
-Nav1.7 was the obvious target, and the compound tested here has not delivered. It had an IC50 of 11 nM against **half-inactivated** recombinant human Nav1.7 in HEK293 cells, meaning channels held at a voltage where much of the population has already inactivated, and about 10 μM against the same channels held at rest, nearly a thousandfold difference produced by voltage alone. That difference is the **state dependence of block**: how strongly the drug prefers one channel conformation over another, measured on one channel at two voltages.
+For the Nav1.7 programme, the compound is **PF-05089771**. In HEK293 cells it inhibited **half-inactivated** recombinant human Nav1.7 (channels held at a voltage where much of the population has already inactivated) with an IC50 of 11 nM, versus about 10 μM at rest. That voltage-driven gap defines **state dependence of block** (preference for one conformation of a single channel), as distinct from **selectivity** across subtypes, where PF-05089771 was only 11-fold selective over Nav1.2 in the pharmacology summarized by its healthy-volunteer study. In a randomized trial of 135 participants with painful diabetic peripheral neuropathy, it did not significantly improve weekly average pain versus placebo at week 4, a failure to separate drug from placebo on that endpoint rather than a measured absence of effect. How targets become drugs, and how often they do not, is covered in [drugs against a part](/lessons/drugs-against-a-part/).
 
-State dependence is not selectivity. Selectivity would mean comparing subtypes, and this compound was only 11-fold selective over Nav1.2 in the pharmacology summarized by its healthy-volunteer study. In a randomized trial of 135 participants with painful diabetic peripheral neuropathy it did not significantly improve weekly average pain versus placebo at week 4 — which is not a measured absence of effect, only a failure to separate drug from placebo on that endpoint. The authors of the healthy-volunteer study proposed insufficient dose and inadequate access to the central nervous system as candidate explanations, not settled ones. How targets become drugs, and how often they do not, is [drugs against a part](/lessons/drugs-against-a-part/).
-
-Nav1.8 went differently. Suzetrigine binds the Nav1.8 voltage-sensing domain 2 **allosterically**, at a site away from the pore, and stabilizes the closed state; it was highly selective over the other human Nav subtypes tested in a recombinant panel, and selectivity in a recombinant panel is not tissue selectivity in a patient. Two phase 3 trials randomized 1,118 adults after abdominoplasty and 1,073 after bunionectomy, with **SPID48** as the outcome: patients rate their pain repeatedly for 48 hours after surgery, and the baseline-relative improvement is summed over that window to give one number per patient, in point-hours. Note what that makes SPID48 — a measure of what patients reported, which is a different kind of evidence from channel, neuronal and animal-withdrawal measurements.
-
-Suzetrigine beat placebo in both trials. Neither trial demonstrated superiority over hydrocodone with acetaminophen, and in the bunionectomy trial's prespecified comparator analysis SPID48 favoured the opioid. Superiority, non-inferiority and equivalence are three separate hypotheses with separate margins, so a failed superiority test is not equivalence — and here one trial's comparator analysis ran the other way. United States regulatory approval followed in January 2025 for moderate-to-severe acute pain in adults, an indication broader than the two postoperative surgical models in which the pivotal trials tested it.
+For the Nav1.8 programme, **suzetrigine** binds the Nav1.8 voltage-sensing domain 2 **allosterically** (at a site away from the pore) to stabilize the closed state. Its two pivotal phase 3 trials randomized 1,118 adults after abdominoplasty and 1,073 after bunionectomy against placebo and **hydrocodone with acetaminophen**, using **SPID48** as the outcome: patients rate their pain repeatedly over 48 hours after surgery, and baseline-relative improvement is summed into one score in point-hours. SPID48 therefore measures integrated self-reported relief in that surgical setting, a distinct level of evidence from channel, neuronal or mouse-withdrawal assays. Because superiority, non-inferiority and equivalence are three separate hypotheses with separate margins, failing to beat the opioid comparator does not establish equivalence, and in the bunionectomy trial's prespecified comparator analysis SPID48 favoured hydrocodone with acetaminophen. The resulting indication (moderate-to-severe acute pain in adults) is also broader than the two postoperative surgical models tested in those trials.
 
 **Worked problem.** Stewart and colleagues (2025) fitted a 1:1 concentration-response model to recombinant human Nav1.8 with the beta-3 subunit expressed in CHO cells, obtaining a dissociation constant of 0.38 nM at 37 °C.
 
@@ -565,34 +535,34 @@ Both answers are ratios to the fitted maximum, so the fitted amplitude cancels.
 
 </details>
 
-**Predict.** Now predict what a human nociceptor does in a 10 nM bath.
+Recording temperature shifts that fit markedly: the same model gave a dissociation constant of 0.072 nM at 21 °C versus 0.38 nM at 37 °C, a difference of more than fivefold.
+
+**Predict.** Suppose a researcher uses the 21 °C recombinant fit (Kd = 0.072 nM) to pick a bath concentration of suzetrigine that gives 99% inhibition (1% residual current) at room temperature, and then applies that exact concentration to recombinant human Nav1.8 at 37 °C (Kd = 0.38 nM). What concentration did they pick, and what percentage of fitted maximal current remains at 37 °C? Commit to an answer before reading on.
 
 <details>
 <summary>Check your prediction</summary>
 
-Generally, it keeps firing. In dissociated dorsal root ganglion neurons from adult human organ donors recorded at 37 °C, suzetrigine generally reduced but did not eliminate repetitive firing, and at 10 nM it reduced the action-potential peak and shoulder while largely sparing threshold and the initial upstroke. Read the protocol with the result: the spikes were evoked by depolarizing current injection, in most of the neurons tested. The bath concentration on its own does not tell you what any individual neuron will do.
+At 21 °C, 99% inhibition requires C = 99 × 0.072 = **7.128 nM** (about 7.13 nM). Applying 7.128 nM to the 37 °C fit gives f = 0.38 / (0.38 + 7.128) = **0.0506**, leaving **5.06%** of fitted maximal current rather than 1%, roughly five times the residual current expected from the room-temperature curve. A fitted dissociation constant belongs to the temperature it was measured at, so a concentration chosen in a cool rig under-blocks at body temperature.
 
-The authors' voltage-clamp analysis suggested two possible reasons: many of these neurons carry such large Nav1.8 currents that even 99% inhibition leaves nanoampere-level current, and Nav1.7 current dominates the initial spikes in these recordings and could also contribute to repetitive firing.
+Neither percentage is neuronal silence. At 10 nM at 37 °C, where 3.66% of recombinant current remains, suzetrigine reduced rather than eliminated repetitive firing in human neurons, leaving nanoampere-level Nav1.8 current in high-current cells alongside Nav1.7-driven initial spikes. Read the protocol with that result: spikes were evoked by depolarizing current injection in most of the neurons tested, and bath concentration alone does not tell you what any individual neuron will do.
 
 </details>
 
-Slide the concentration yourself, and predict the residual current before you read it off.
+Slide the concentration yourself across both temperatures (37 °C and 21 °C), and predict the residual current before you read it off.
 
 <ResidualCurrentCurve />
 
-**Back to the opening puzzle.** These results illustrate the gap between genetic requirement and pharmacological efficacy; the causes of their different clinical outcomes remain unresolved. Human genetics names a channel the behaviour requires. That is a statement about the neuron, not a promise that a drug can occupy enough of that channel, in the right conformation, in the tissue where it matters — and, as the human recordings show, even strong occupancy of the right channel need not silence a nociceptor. A clean genetic requirement and a useful drug are two different achievements.
+**Back to the opening puzzle.** These results illustrate the gap between genetic requirement and pharmacological efficacy, though the causes of the different clinical outcomes for PF-05089771 and suzetrigine remain unresolved. Human genetics names a channel the behaviour requires. That is a statement about the neuron, not a promise that a drug can occupy enough of that channel, in the right conformation, in the tissue where it matters. As the human recordings show, even strong occupancy of Nav1.8 need not silence a nociceptor. A clean genetic requirement and a useful drug are two different achievements.
 
 ## Which nociceptors? Labels, classes and states
 
 <LessonFilm film={frontmatter.films[4]} />
 
-The same discipline applies one level up, to populations. Textbook figures still divide nociceptors into bins: peptidergic, non-peptidergic, Aδ, C. The experiments of the last fifteen years do not support bins, because the categories come from three unrelated kinds of measurement.
+The film above separated three independent axes that textbooks often collapse into exclusive bins: a **molecular label** (a gene whose expression marks a population and gives genetic access to it, not a function), a **conduction class** (a velocity measured from an axon) and a **functional state** (a property a neuron can change). The studies behind those axes supply these markers, preparations and protocols:
 
-A **molecular label** is a gene whose expression marks a population and gives genetic access to it. Cavanaugh and colleagues used CGRP as a marker of peptidergic afferents in mouse tissue, and the Mrgprd-positive population they studied binds the plant lectin IB4, the classical non-peptidergic stain. These are markers, not functions: CGRP is not a heat channel.
-
-A **conduction class** is a velocity measured from an axon. Ghitani and colleagues identified mouse Aδ high-threshold mechanonociceptors whose endings wrap circumferentially around hair follicles, and their medium-diameter neurons were Calca-labelled, with conduction velocity measured in vivo. Calca encodes alpha-CGRP (and calcitonin, by alternative splicing). So a mechanonociceptor carries a peptidergic label, and the two axes cross.
-
-A **functional state** is something a neuron can change. Prato and colleagues identified CHRNA3-positive mechanoinsensitive peptidergic C-fibre nociceptors in cultured lumbar dorsal root ganglion neurons from mice aged 8 to 12 weeks. Take the three conditions one at a time. Untreated, almost none of these neurons gave a mechanically activated current when the soma was indented. After 24 hours with 50 ng/ml nerve growth factor, the currents appeared. With the growth factor plus siRNA knockdown of PIEZO2, they did not. So in a dish, and in the soma rather than an intact ending, silence was a state rather than a property, and PIEZO2 was required for the change.
+- **Molecular labels in mouse tissue.** Cavanaugh and colleagues used **CGRP** to mark peptidergic afferents and studied an **Mrgprd-positive** population that binds the plant lectin **IB4**, the classical non-peptidergic stain.
+- **Label crossing conduction class.** In Ghitani and colleagues' in vivo recordings, the circumferential hair-follicle high-threshold mechanonociceptors were medium-diameter **Aδ** neurons labelled by **Calca**, which encodes alpha-CGRP (and calcitonin, by alternative splicing).
+- **Functional state in culture.** Prato and colleagues tested **CHRNA3-positive** mechanoinsensitive peptidergic **C-fibre** nociceptors in cultured lumbar dorsal root ganglion neurons from mice aged 8 to 12 weeks. Almost none responded to soma indentation untreated; currents appeared after 24 hours with 50 ng/ml nerve growth factor and failed to appear when combined with siRNA knockdown of PIEZO2, establishing PIEZO2's requirement in cultured somata rather than intact endings.
 
 <LessonFigure src="/figures/nociceptors-and-sodium-channels/silent-nociceptor-ngf-piezo2.webp" width={1200} height={450} alt="AI-generated illustration: three conditions in cultured mouse CHRNA3-positive dorsal root ganglion neuron somata. Indentation before treatment produces essentially no current, with a tiny response in one of fifteen tested cells. After 24 hours with NGF, indentation evokes inward current. With NGF and PIEZO2 siRNA knockdown, the induced current does not appear. The drawings show separate experimental conditions, not repeated measurements of one tracked neuron." caption="Soma-indentation experiments in cultured mouse dorsal root ganglion neurons show that mechanical silence can change. CHRNA3-positive peptidergic neurons were almost unresponsive before treatment; one of fifteen tested cells showed a tiny inward current. After 24 hours with nerve growth factor, mechanically activated currents appeared, and siRNA knockdown of PIEZO2 prevented their appearance. CHRNA3 marks a nicotinic receptor subunit and serves only as an identifying label for the population; these experiments establish a requirement for PIEZO2 in the induced current, not a mechanism demonstrated in intact nerve endings." />
 
@@ -600,15 +570,15 @@ The transcriptomic census that these labels came out of belongs to [the atlas le
 
 ## Ablate one population, lesion another
 
-The cleanest way to ask what a molecularly defined population does is to remove it in an adult and test behaviour. Cavanaugh and colleagues (2009) did this in mice carrying a diphtheria toxin receptor in Mrgprd-positive neurons, and they did the control that makes the result readable: histology showed that toxin treatment eliminated more than 98% of Mrgprd-positive dorsal root ganglion cell bodies.
+The film above laid out the mouse functional dissociation and the contrasting deletion-from-birth outcome. Reading **Cavanaugh and colleagues (2009)** closely shows the exact genetic tools, assays and anatomical sites that make those three arms interpretable.
 
-Behaviour then moved in one modality. Mechanical withdrawal threshold, measured with calibrated von Frey filaments, rose, while responses to heat and cold were spared within the tested stimulus ranges. The complementary experiment went the other way and used a different tool: a pharmacological lesion of TRPV1-positive central afferent branches abolished noxious heat sensitivity in those assays while baseline mechanical withdrawal thresholds were unchanged. Note that the lesion is defined by TRPV1 expression and placed at the central branches, which transmit the afferent signal rather than transduce heat at the skin. Read the two together and you have a functional dissociation in mice, in those stimulus ranges — not evidence that every individual fibre is unimodal, nor that mouse withdrawal reports human pain.
+For the adult mechanical arm, the authors expressed a **human diphtheria toxin receptor** in **Mrgprd-positive** neurons so injected toxin killed only that population, verified by histology showing loss of more than 98% of Mrgprd-positive dorsal root ganglion cell bodies, and measured mechanical withdrawal thresholds with **calibrated von Frey filaments**. For the complementary heat arm, they used a **pharmacological lesion** aimed at **TRPV1-positive central afferent branches**, which transmit the afferent signal rather than transduce heat at the skin. Both readouts stay at the level of mouse withdrawal reflexes within the tested stimulus ranges, not individual-fibre unimodality or human pain.
 
-The third arm is the one most often dropped. Mice whose Mrgprd-positive neurons were deleted from birth lacked a detectable mechanical deficit in the later assays, which the authors read as compensation. Every genetic result in this field inherits that problem: a germline deletion is a developmental experiment, while adult manipulations — induced gene deletion, cell ablation, reversible silencing, acute pharmacology — ask what the adult circuit needs, and the two can disagree completely about the same cells.
+Finally, the absence of a detectable mechanical deficit when Mrgprd-positive neurons were deleted from birth was read by the authors as **developmental compensation**. Adult manipulations (induced gene deletion, cell ablation, reversible silencing or acute pharmacology) ask what the mature circuit requires, whereas a germline deletion asks what a developing circuit can still build without those cells. That exact timing divide sits at the centre of the next problem.
 
 ### Design problem
 
-Mice lacking Nav1.7 are analgesic, and three groups explain it differently. Minett, Wood and colleagues (2015) found upregulation of Penk, the proenkephalin gene whose product yields endogenous opioid peptides, and substantial naloxone reversal in conditional nulls aged 8 to 12 weeks, plus one 39-year-old woman in whom naloxone raised detection of brief heat pulses from none to 80%. MacDonald and colleagues (2021) reported an opioid-dependent reduction of transmission at nociceptor central terminals, the second route: release rather than spike initiation. Deng and colleagues (2023) localized the enkephalin increase to C-low-threshold mechanoreceptors, the unmyelinated afferents that respond to gentle stroking rather than to noxious stimuli, found it unnecessary for the analgesia, and showed Nav1.7 is required for C-fibre spike initiation. Design experiments to separate these.
+Mice lacking Nav1.7 are analgesic, and three groups explain it differently. Minett, Wood and colleagues (2015) found upregulation of Penk, the proenkephalin gene whose product yields endogenous opioid peptides, and substantial naloxone reversal in conditional nulls aged 8 to 12 weeks. They also tested one woman with Nav1.7-null congenital pain insensitivity. MacDonald and colleagues (2021) reported an opioid-dependent reduction of transmission at nociceptor central terminals, the second route: release rather than spike initiation. Deng and colleagues (2023) localized the enkephalin increase to C-low-threshold mechanoreceptors, the unmyelinated afferents that respond to gentle stroking rather than to noxious stimuli, found it unnecessary for the analgesia, and showed Nav1.7 is required for C-fibre spike initiation. Design experiments to separate these.
 
 <details>
 <summary>One way to do it</summary>
@@ -637,7 +607,7 @@ The result that would settle most of it: an adult-induced, nociceptor-restricted
 
 ### Resting potential and spike threshold
 
-Huang and colleagues offer an account that reconciles the two directions of the Nav1.9 story. In non-transfected rat dorsal root ganglion neurons held at a range of membrane potentials, the minimum injected current needed to evoke a spike varied non-monotonically: it fell with a few millivolts of depolarization and rose again with more. That is the measured counterpart of the account above. Note what it was — the current needed to fire a cell in one preparation, not a universal relation between resting potential and voltage threshold. Where the bottom of that curve sits, and whether another neuron shows a useful dip, requires measurement or a model that includes the relevant conductances and the stimulation protocol; starting availability alone does not locate it.
+Huang and colleagues offer an account that reconciles the two directions of the Nav1.9 story. In non-transfected rat dorsal root ganglion neurons held at a range of membrane potentials, the minimum injected current needed to evoke a spike varied non-monotonically: it fell with a few millivolts of depolarization and rose again with more. That is the measured counterpart of the account above. Note what it was: the current needed to fire a cell in one preparation, not a universal relation between resting potential and voltage threshold. Where the bottom of that curve sits, and whether another neuron shows a useful dip, requires measurement or a model that includes the relevant conductances and the stimulation protocol; starting availability alone does not locate it.
 
 ### The suzetrigine trial numbers
 

@@ -2,28 +2,28 @@
  "slug": "vestibular-system",
  "title": "Balance: Two Codes for Every Head Movement",
  "generated": {
-  "date": "2026-11-04",
+  "date": "2026-12-07",
   "pipeline": "extract → Codex draft → Codex accuracy gate + fix (fresh context)",
   "models": {
    "draft": "OpenAI via Codex",
    "gate": "OpenAI via Codex"
   },
-  "mode": "Codex-heavy"
+  "mode": "Codex-heavy",
+  "requoted": "2026-12-06 film-redundancy rewrite"
  },
- "lessonHash": "f225501cc18c",
+ "lessonHash": "04bfac60af93",
  "sectionHashes": {
   "(opening)": "1668bdfc4bd5",
   "Two channels for one head movement": "e0dabab360fd",
-  "The signature: two spike trains": "4895a293ad0d",
-  "A paradox: lower gain, better detection": "218f73534fda",
-  "Irregular at rest, precise when it matters": "2bc297a35268",
+  "Beyond the canals: frequency and held tilt": "d9dcd2d61700",
+  "A paradox: lower gain, better detection": "0f970050e7f0",
+  "Irregular at rest, precise when it matters": "07ce96fe679c",
   "Where each channel comes from": "bcc7d5a29239",
-  "A synapse that need not wait for vesicles": "59aca0f2280f",
-  "How the cleft can move the calyx": "5fc790340643",
-  "Three kinds of evidence, three animals": "f0e7e7bd4597",
-  "Passing on the surprise": "14874d71cf5b",
-  "Keeping the prediction calibrated": "8fcd70ea757f",
-  "Rebuilding the signal: a vestibular implant": "a0a796b930f1",
+  "A synapse that need not wait for vesicles": "0cc65f0eb983",
+  "How the cleft can move the calyx": "5496c92c5fd1",
+  "Passing on the surprise": "14bf013b1e3c",
+  "Keeping the prediction calibrated": "2701c6750a11",
+  "Rebuilding the signal: a vestibular implant": "b43ff0ba7328",
   "Design problem": "4db641699b0a",
   "Does the vestibulo-ocular reflex need the fast channel?": "1dc02fb9cb76",
   "Counting vesicles from capacitance": "0766999a77ed",
@@ -110,8 +110,8 @@
    ],
    "front": "How do regular and irregular canal afferents differ in the information they carry?",
    "back": "Regular afferents mainly encode angular velocity in firing rate. Irregular afferents have higher gain and emphasize rapid changes through precise spike timing.",
-   "quote": "Most of a regular canal fibre's information is in its rate.",
-   "section": "The signature: two spike trains"
+   "quote": "an irregular canal fibre's precisely timed spikes tell waveforms apart while a regular fibre carries more information in its rate",
+   "section": "Irregular at rest, precise when it matters"
   },
   {
    "id": "vestibular-system-c07",
@@ -124,8 +124,8 @@
    ],
    "front": "A head rotation continues at steady speed, while a separate trial holds the head tilted relative to gravity. What happens to sustained canal versus regular otolith signalling, and why?",
    "back": "The canal signal fades; the regular otolith signal persists during the held tilt because gravity continues to act along its preferred direction.",
-   "quote": "so regular otolith fibres keep reporting it for as long as it lasts.",
-   "section": "The signature: two spike trains"
+   "quote": "Unlike a constant-speed spin in a canal, a held head tilt keeps pulling along an otolith fibre's preferred direction. Regular otolith fibres keep reporting that tilt for as long as it lasts.",
+   "section": "Beyond the canals: frequency and held tilt"
   },
   {
    "id": "vestibular-system-c08",
@@ -138,7 +138,7 @@
    ],
    "front": "Why can a low-gain regular canal afferent detect smaller slow rotations than a high-gain irregular afferent?",
    "back": "In the lesson’s toy spike-count decoder, threshold = noise/gain. Regular afferents can have sufficiently less rate noise to outweigh their lower gain.",
-   "quote": "The quiet, low-gain fibre wins, because its noise is far smaller and its gain only three times smaller.",
+   "quote": "the irregular fibre had three times the gain (1.5 against 0.5 spikes per second per degree per second) and ten times the CV (0.5 against 0.05), so the quieter regular fibre won",
    "section": "A paradox: lower gain, better detection"
   },
   {
@@ -151,7 +151,7 @@
    ],
    "front": "In a toy spike-count decoder, both fibres fire at 100 spikes/s. Regular: CV = 0.05, gain = 0.5 (spikes/s)/(degree/s). Irregular: CV = 0.5, gain = 1.5 in the same units. Using noise = √(CV² × rate/time), estimate noise/gain thresholds over 1 s.",
    "back": "Regular noise = √(0.05² × 100/1) = 0.5 spikes/s; threshold = 0.5/0.5 = 1 degree/s. Irregular noise = √(0.5² × 100/1) = 5 spikes/s; threshold = 5/1.5 ≈ 3.3 degrees/s. These are rough long-window estimates.",
-   "quote": "A rough rule for long windows puts the rate's standard deviation at √(CV² × rate / time).",
+   "quote": "A rough long-window rule puts that rate standard deviation at √(CV² × rate / time), giving the film's pair 0.5 against 5 spikes per second of noise over 1 second (thresholds of 1 against about 3.3 degrees per second).",
    "section": "A paradox: lower gain, better detection"
   },
   {
@@ -164,7 +164,7 @@
    ],
    "front": "A toy vestibular decoder must shorten its spike-count window to report rapid changes. Why might adding a spike-timing readout help, even if the regular fibre remains the better rate-based detector?",
    "back": "Rapid rate estimates become less reliable in short windows. Combining that rule with the irregular channel’s precise timing suggests a timing readout could add rapid-motion information. The rate-threshold ranking alone cannot rank all decoding strategies.",
-   "quote": "In this toy, a fast local rate estimate is much less reliable, which leaves room for the irregular fibre's other strength",
+   "quote": "Over 0.1 second, holding about ten spikes, exact thresholds rise to about 7.1 and 10.9 degrees per second (a 1.5-fold lead). Other decoding strategies and real afferents' frequency-dependent gains can shift that trade-off.",
    "section": "A paradox: lower gain, better detection"
   },
   {
@@ -178,7 +178,7 @@
    ],
    "front": "An afferent has uneven resting spike intervals. How would replaying an identical rapid head-motion waveform distinguish stimulus-locked timing from random spike noise?",
    "back": "Compare spike times across repeated presentations. Spikes recurring near the same stimulus moments support stimulus-locked timing; pure noise would not show that reproducibility.",
-   "quote": "A fibre whose spikes are locked to the motion fires at nearly the same moments on every repeat",
+   "quote": "on repeats of the same jittery rotation, an irregular canal fibre's precisely timed spikes tell waveforms apart",
    "section": "Irregular at rest, precise when it matters"
   },
   {
@@ -266,7 +266,7 @@
    ],
    "front": "What vesicular signalling mechanism do both vestibular hair-cell types share?",
    "back": "Both use calcium-dependent quantal glutamate release at ribbon synapses; each quantum is one vesicle.",
-   "quote": "Both hair-cell types release glutamate by calcium-dependent quantal release, in packets of one vesicle each, at ribbon synapses",
+   "quote": "Both types use calcium-dependent quantal release, in packets of one vesicle each, at ribbon synapses",
    "section": "A synapse that need not wait for vesicles"
   },
   {
@@ -279,7 +279,7 @@
    ],
    "front": "What defines non-quantal transmission from a vestibular type I hair cell to its calyx?",
    "back": "A change in calyx potential without vesicular exocytosis and without gap junctions.",
-   "quote": "Formally, it is a change in calyx potential without vesicular exocytosis and without gap junctions",
+   "quote": "Formally, non-quantal transmission is a change in calyx potential without vesicular exocytosis and without gap junctions",
    "section": "A synapse that need not wait for vesicles"
   },
   {
@@ -291,7 +291,7 @@
    ],
    "front": "Why could the fast electrical component of type I–calyx non-quantal transmission reduce synaptic delay?",
    "back": "It bypasses vesicle fusion, glutamate diffusion and receptor opening. The potassium-accumulation component builds more slowly.",
-   "quote": "a vesicle has to fuse, glutamate has to cross the cleft, and receptors have to open, and each step adds delay.",
+   "quote": "Formally, non-quantal transmission is a change in calyx potential without vesicular exocytosis and without gap junctions (Govindaraju and colleagues, 2023). Reviews propose that its fast electrical part evolved to give reflex pathways fast, reliable input, while its potassium part builds more slowly",
    "section": "A synapse that need not wait for vesicles"
   },
   {
@@ -304,7 +304,7 @@
    ],
    "front": "Mature mouse utricle type I cells lacking otoferlin or CaV1.3 still drove calyx action potentials in vitro. What does this support, and what does it leave untested?",
    "back": "It supports a functional route that does not require vesicle fusion. Survival of evoked spikes does not establish that transmission remains normal.",
-   "quote": "The test was whether spikes survive, in vitro, not whether the signal is normal.",
+   "quote": "removing otoferlin or the calcium channel CaV1.3 still left type I cells able to drive calyx action potentials in vitro, supporting a non-vesicular route without testing whether the signal is normal",
    "section": "A synapse that need not wait for vesicles"
   },
   {
@@ -318,7 +318,7 @@
    ],
    "front": "Why can potassium accumulate between a vestibular type I hair cell and its calyx during hair-cell depolarization?",
    "back": "The enclosing calyx creates a narrow cleft from which ions escape slowly. Depolarization increases potassium efflux from the hair cell into that space.",
-   "quote": "The calyx wraps the type I cell so closely that the cleft between them is very narrow, and ions leave it only slowly.",
+   "quote": "how potassium current into the narrow cleft can depolarize the calyx slowly through potassium buildup and quickly through a positive cleft potential",
    "section": "How the cleft can move the calyx"
   },
   {
@@ -331,7 +331,7 @@
    ],
    "front": "In an illustrative calyx, raising cleft potassium shifts E_K from about −80 to −52 mV. With other conductances fixed, what happens to calyx voltage and why?",
    "back": "It tends to depolarize. A more positive potassium reversal potential shifts the conductance-weighted balance toward a more positive voltage.",
-   "quote": "Raising cleft potassium moves E_K toward positive, so, with the other conductances fixed, the weighted average moves up and the calyx tends to depolarize.",
+   "quote": "raising the cleft from the model's resting 7 mM to a made-up 20 mM moves potassium's reversal potential (E_K, the voltage at which potassium stops flowing) from about −80 mV to about −52 mV, pushing the average up.",
    "section": "How the cleft can move the calyx"
   },
   {
@@ -343,7 +343,7 @@
    ],
    "front": "For the calyx inner membrane, potassium current is g_K × (V_calyx − V_cleft − E_K), with outward positive. Holding the other terms fixed, what happens immediately when V_cleft becomes more positive?",
    "back": "Outward-positive potassium current decreases: less potassium leaves the calyx, or some enters. The reduced outward current tends to depolarize the calyx.",
-   "quote": "a more positive cleft, like a higher E_K, shrinks the driving force: less potassium leaves the calyx there, or some enters.",
+   "quote": "Because V_cleft and E_K both enter with a minus sign, a positive cleft potential and a higher E_K shift the driving force the same way.",
    "section": "How the cleft can move the calyx"
   },
   {
@@ -355,7 +355,7 @@
    ],
    "front": "Why can a single conductance-weighted average of reversal potentials not give the absolute calyx voltage?",
    "back": "That rule assumes one common outside voltage. The calyx inner face sees the cleft and its outer face the bath, so it only gives directional guidance here.",
-   "quote": "The calyx breaks the common-outside condition, because its inner face sees the cleft and its outer face the bath",
+   "quote": "Because the calyx's inner face sees the cleft and its outer face sees the bath, it breaks that common-outside condition, so the rule gives direction rather than absolute voltage.",
    "section": "How the cleft can move the calyx"
   },
   {
@@ -367,7 +367,7 @@
    ],
    "front": "A type I hair cell depolarizes and its calyx follows. Why does recording calyx voltage alone fail to distinguish cleft-potassium accumulation from a cleft-potential change?",
    "back": "Both mechanisms reduce outward potassium driving force and can depolarize the calyx. Combining the two cleft rules means voltage alone cannot separate them; direct cleft potassium and potential measurements would test their contributions.",
-   "quote": "The second consequence needs only a subtraction.",
+   "quote": "Because V_cleft and E_K both enter with a minus sign, a positive cleft potential and a higher E_K shift the driving force the same way.",
    "section": "How the cleft can move the calyx"
   },
   {
@@ -379,8 +379,8 @@
    ],
    "front": "Fast bidirectional coupling was recorded in turtle hair-cell–calyx pairs, while an adult-rat-geometry model predicted cleft potential changing before potassium accumulated. Does this establish that sequence in mature mammals?",
    "back": "No. The evidence rule is to separate species-specific recordings from model outputs. Turtle coupling is measured, but the proposed mammalian cleft sequence remains a prediction requiring direct measurement.",
-   "quote": "These are turtle recordings, not mammalian latencies.",
-   "section": "Three kinds of evidence, three animals"
+   "quote": "with that order predicted by the Govindaraju and colleagues model rather than measured in the cleft",
+   "section": "How the cleft can move the calyx"
   },
   {
    "id": "vestibular-system-c28",
@@ -393,7 +393,7 @@
    ],
    "front": "The internal copy of a motor command used to predict neck feedback is called an {{c1::efference copy}}.",
    "back": "It can be compared with actual neck proprioception.",
-   "quote": "It has an internal copy of the motor command sent to the neck muscles, called an efference copy",
+   "quote": "The brain compares an efference copy (an internal copy of the neck motor command) with neck proprioception (the neck's actual sense of stretch and position).",
    "section": "Passing on the surprise"
   },
   {
@@ -407,7 +407,7 @@
    ],
    "front": "Why must cancellation of self-generated head-motion responses in the tested monkey vestibular-only neurons occur centrally?",
    "back": "Canal afferents still respond during both active and passive motion. The reduced active response therefore arises after the peripheral signal reaches the brain.",
-   "quote": "So any cancellation of your own movement must happen centrally.",
+   "quote": "canal afferents in alert monkeys respond to both active and passive turns (Cullen and Minor, 2002), ruling out a peripheral switch-off",
    "section": "Passing on the surprise"
   },
   {
@@ -420,7 +420,7 @@
    ],
    "front": "A macaque makes a voluntary head turn, but imposed neck torque makes proprioceptive feedback differ from the motor command’s prediction. What happens to the tested vestibular-only neurons’ responses, and why?",
    "back": "Responses become strong rather than largely cancelled. In the neurons tested, cancellation requires actual neck feedback to match predicted feedback; a motor command alone is insufficient.",
-   "quote": "Neither the motor command nor neck feedback alone was enough.",
+   "quote": "Neither signal alone cancels the response: in alert macaques, Roy and Cullen broke the match with manipulations such as head restraint and neck torque",
    "section": "Passing on the surprise"
   },
   {
@@ -433,7 +433,7 @@
    ],
    "front": "In a toy head-motion response, a passive turn peaking at 20 degrees/s evokes 40 spikes/s of modulation; an equally large active turn evokes 4 spikes/s. Calculate both sensitivities and cancellation, defined as 1 − active/passive sensitivity.",
    "back": "Passive sensitivity = 40/20 = 2.0 (spikes/s)/(degree/s). Active sensitivity = 4/20 = 0.2 in the same units. Cancellation = 1 − 0.2/2.0 = 0.90 = 90%.",
-   "quote": "An active turn of the same size evokes 4 spikes per second, so sensitivity is 0.2",
+   "quote": "you compare vestibular sensitivity (modulation divided by peak head velocity), giving 1 − (active sensitivity / passive sensitivity).",
    "section": "Passing on the surprise"
   },
   {
@@ -445,7 +445,7 @@
    ],
    "front": "A macaque adapts to turning its head against resistance. What should happen to rostral fastigial vestibular sensitivity when the load is unexpectedly removed, and why?",
    "back": "Sensitivity should rise again, as on catch trials. The learned prediction no longer matches feedback when the load unexpectedly disappears.",
-   "quote": "On catch trials, when the load was unexpectedly removed, sensitivity rose again.",
+   "quote": "lowered their vestibular sensitivity during adaptation and raised it again on unexpected load-removal catch trials.",
    "section": "Keeping the prediction calibrated"
   },
   {
@@ -458,7 +458,7 @@
    ],
    "front": "A candidate neural prediction-error signal decreases while behaviour adapts to a new load and rebounds on surprise load removal. What further experiment would test whether the signal causes adaptation?",
    "back": "Perturb the candidate signal while keeping load and sensory conditions comparable, and measure adaptation against a control. This follows the rule that matched neural and behavioural changes in recordings alone cannot establish causation.",
-   "quote": "recordings alone cannot show that these neurons cause the learning.",
+   "quote": "time constants measure rate rather than onset, and recordings alone cannot show that these neurons drive adaptation",
    "section": "Keeping the prediction calibrated"
   },
   {
@@ -471,7 +471,7 @@
    ],
    "front": "What motion signal did the described vestibular implant supply, and what natural vestibular coding did it omit?",
    "back": "It stimulated three canal-nerve branches to encode rotation, without natural regular/irregular coding or otolith signals for linear acceleration and tilt.",
-   "quote": "it encodes no otolith signal for linear acceleration or tilt.",
+   "quote": "electrically modulated rotation pulses without the natural two-channel code or otolith input",
    "section": "Rebuilding the signal: a vestibular implant"
   },
   {
