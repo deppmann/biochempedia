@@ -380,35 +380,23 @@ explainLevels:
       readout stays stable on top of a population that moves, and does behaviour drift with the code?
 
 anecdotes:
-  - title: "Dispersed, except in one place"
-    source: "Sosulski, Bloom, Cutforth, Axel & Datta, Nature (2011), Distinct representations of olfactory information in different cortical centres."
-    text: >-
-      When the labelled axons from one glomerulus were followed into piriform cortex, they spread
-      widely with no apparent spatial preference. It would have been easy to conclude that the bulb
-      projects at random. The same experiment imaged the cortical amygdala and found that the
-      axons from a single glomerulus formed stereotyped patches there. One tracer in one adult
-      mouse glomerulus therefore showed two different rules in two different targets. A diffuse
-      pattern is a fact about piriform cortex, and the cortical amygdala is a reminder that the
-      bulb is not wired as a single random projection.
   - title: "The three hundred neurons"
     source: "Choi, Stettler, Kallman, Bhaskar, Fleischmann & Axel, Cell (2011), Driving opposing behaviors with ensembles of piriform neurons."
     text: >-
-      In awake mice, activating ensembles of channelrhodopsin-expressing piriform neurons with light
-      was paired with a reward or a shock, and the animals learned opposite responses. The authors
-      reported that ensembles of as few as about 300 channelrhodopsin-expressing neurons supported a learned response, and that mice
-      could learn to tell separate activated subpopulations apart. They also withheld the
-      conclusion that their artificial network reproduced natural odour processing. The number is
-      the smallest effective ensemble tested in this artificial experiment, not a count of the neurons in a natural odour
-      representation.
+      The number 300 is the easiest part of this experiment to misread. About 300
+      channelrhodopsin-expressing neurons was the smallest ensemble that supported a learned response when
+      light was paired with a reward or a shock, and mice could also learn to tell separate activated
+      subpopulations apart. That figure belongs to an artificial pattern imposed by light, not to a count
+      of the neurons in a natural odour representation. The authors withheld the conclusion that their
+      artificial network reproduced natural odour processing.
   - title: "Fifty-three percent is not accuracy"
     source: "Lee, Mayhew et al., Science (2023), A principal odor map unifies diverse tasks in olfactory perception."
     text: >-
-      The headline number from the prospective test of the odour map is easy to misread. A panel
-      characterized 400 new molecules and 323 were retained after exclusions. For 53 percent of the
-      evaluated molecules, the frozen model's profile was closer to the panel mean than the median
-      individual panellist's profile was. That makes it a statement about being typical of a human
-      panel. It does not say the model named the right smell 53 percent of the time, and the large
-      published map of roughly half a million molecules plots predictions.
+      Fifty-three percent is a statement about being typical of a human panel: for that share of the
+      evaluated molecules, the frozen model's profile sat closer to the panel mean than the median
+      individual panellist's profile did. It does not say the model named the right smell 53 percent of
+      the time. One more caution travels with the map: the large published version, covering roughly half
+      a million molecules, plots predictions rather than ratings from a panel.
 
 corpusTags:
   - "olfactory-bulb"
@@ -430,105 +418,82 @@ import LessonFilm from '../../../components/LessonFilm.astro';
 
 ## What the bulb sends, and the puzzle
 
-Each olfactory receptor neuron makes one type of receptor, and neurons of one type send their axons to the same small knot of synapses in the bulb, a **glomerulus** (in mice, usually two per bulb for each receptor type). An odour binds some receptor types and not others, so it activates a set of glomeruli. That set is characteristic of the odour at a given concentration. Raising the concentration often recruits extra, less sensitive glomeruli, though recruitment can level off.
+The first film walked through how receptor neurons of one type converge on a **glomerulus** (in mice, usually two per bulb for each receptor type), turning an odour into a characteristic set of active glomeruli at a given concentration. Two limits in that bulb code matter for every experiment ahead: the layout is a **map of receptor identity** that is only coarsely related to chemistry, and an odour's active set shifts with concentration.
 
-The bulb's layout is therefore a **map of receptor identity**: where a glomerulus sits tells you which receptor feeds it. The layout is only coarsely related to chemistry, so it is not a fine chemical map.
-
-**Mitral and tufted cells** are the principal output neurons of the mouse main olfactory bulb. Each sends a primary dendrite into one glomerulus and an axon toward the cortex. Cells that send their dendrites into the same glomerulus are **sister cells**: they share one input. Around and beneath them sit interneurons: **periglomerular cells**, GABAergic cells that work in the glomerular layer, and **granule cells**, which lack axons and contact the lateral dendrites of mitral and tufted cells.
+Reading the schematic below separates the bulb's output lines from its local brakes. **Mitral and tufted cells** are the principal output neurons of the mouse main olfactory bulb; each sends one primary dendrite into a single glomerulus and an axon toward the cortex. Output neurons that send their primary dendrites into the same glomerulus are **sister cells**, sharing one input address. Around them sit two interneuron classes: **periglomerular cells**, GABAergic cells in the glomerular layer, and **granule cells**, which lack axons and contact the lateral dendrites of mitral and tufted cells. Whether sister cells also send the same output message is tested later in this lesson.
 
 <LessonFigure src="/figures/olfactory-bulb-and-cortex/bulb-sister-cell-circuit.webp" width={1200} height={800} alt="AI-generated illustration: a flat bulb schematic with two glomeruli. Two sister cells send dendrites into the gold glomerulus, a third into the other; a periglomerular cell sits beside the gold glomerulus, and a granule cell with no axon touches overlapping lateral dendrites. An inset shows glutamate going from an output dendrite to an interneuron dendrite and GABA coming back." caption="Mitral and tufted cells that send their primary dendrite into the same glomerulus are sister cells. Granule cells contact their lateral dendrites, and periglomerular cells their tufts inside the glomerulus, through reciprocal dendrodendritic synapses, which allow recurrent and lateral inhibition; granule cells alone do not account for all of the inhibition." />
 
-Mitral and tufted axons reach piriform cortex, the main olfactory area of the cortex, without a thalamic relay. There the tidy map seems to vanish: an odour switches on neurons scattered across the cortex. That raises four puzzles.
+Consider a made-up bulb imaging test before crossing into cortex. Suppose odour X at low concentration activates 6 glomeruli, and raising its concentration activates 10, including 2 sitting right beside glomeruli activated by an unrelated odour Y. Those neighbouring positions do not show that X and Y are chemically alike, because the bulb is not a fine chemical map. Nor is the 6-glomerulus set odour X's fixed code across concentrations, because stronger odours often recruit extra, less sensitive glomeruli.
 
-1. **Scatter.** Does the output of one glomerulus stay together in piriform cortex, or spread out?
-2. **Similarity.** If it spreads out, how can the cortex still carry which odours are chemically alike?
-3. **Meaning.** Can a scattered pattern acquire learned meaning, and what would that show?
-4. **Stability.** Does an odour's pattern in the cortex stay put from week to week?
+Mitral and tufted axons then run directly to piriform cortex, the main olfactory area of the cortex, without a thalamic relay. Each piriform neuron combines two input streams: its **glomerular inputs**, the glomeruli whose mitral and tufted axons reach it, and recurrent input from other cortical neurons. To answer the four questions the opening film raised about scatter, similarity, meaning and stability, the sections ahead separate four kinds of evidence: single-glomerulus anatomy, population similarity geometry, optogenetic cue learning and multi-week recordings.
 
-The first puzzle is anatomy, taken next. The second needs one term and one idea: a piriform neuron's **glomerular inputs** are the glomeruli whose mitral and tufted axons reach it. It also receives input from other cortical neurons.
-
-> **The one idea to carry through this lesson.** Where a piriform neuron sits tells you little about which odours excite it. In the simple feed-forward model used here, its glomerular inputs and its threshold decide its response: each neuron samples several glomeruli scattered across the bulb and fires only when enough of them are active together. So the more glomeruli two odours share, the more neurons they share, wherever those neurons sit. With sparse responses, this random wiring keeps the *order* of similarity on average, but related odours come out *less* alike than in the bulb. Real responses also depend on synaptic strengths, timing and inhibition. Anything tighter, such as related odours clustering more strongly, completion from partial input or learned meaning, is not explained by this model; the cortex's own network and experience are the candidates tested below.
+> **The one idea to carry through this lesson.** In the simple feed-forward model the first film introduced, a piriform neuron fires when enough of its scattered glomerular inputs are active together, wherever it sits. That gives a falsifiable baseline for real cortical data: related odours should come out *less* alike than in the bulb, not more. Real responses also depend on synaptic strengths, timing and inhibition. Any tighter clustering of related odours, completion from partial input or learned meaning goes beyond this feed-forward baseline, pointing to the cortex's own network and experience.
 
 ## Following one glomerulus
 
 <LessonFilm film={frontmatter.films[0]} />
 
-If piriform cortex kept the bulb's map, the output of one glomerulus should land in one patch of cortex, the way a [topographic map](/lessons/topographic-maps/) keeps neighbours together. Sosulski and colleagues (2011) labelled the output axons of a single glomerulus in adult mice with a tracer and imaged where they went, in piriform cortex and, for comparison, in a second target, the cortical amygdala.
+The film above showed Sosulski and colleagues' (2011) tracing split in adult mice: axons from a single glomerulus spread diffusely across piriform cortex yet formed stereotyped patches in the cortical amygdala, unlike a [topographic map](/lessons/topographic-maps/) (see Going deeper for the electroporation and fixed-tissue preparation).
 
-**Predict.** If the cortex kept the map, what would the labelled axons look like in piriform cortex? What would it mean if the two targets looked different?
+<LessonFigure src="/figures/olfactory-bulb-and-cortex/single-glomerulus-tracer-test.webp" width={1200} height={380} alt="AI-generated illustration: a three-step strip. A pipette delivers tracer into one gold glomerulus in a row; a box reads five days; two tissue rectangles show gold labelled axons scattered evenly in piriform cortex and gathered into separate patches in cortical amygdala." caption="Sosulski and colleagues put a tracer into one glomerulus of an adult mouse and imaged the labelled axons five days later. In piriform cortex they spread diffusely; in the cortical amygdala they formed stereotyped patches. The dots are schematic." />
+
+**Predict.** In a made-up extension of this experiment, two glomeruli that sit far apart in one bulb are labelled with two different colours in the same mouse. If piriform cortex kept the bulb's map, what should the two colours look like there? What should they look like if its projection is diffuse?
 
 <details>
 <summary>Check your prediction</summary>
 
-A kept map would show up as a patch of labelled axons. If the bulb sprayed its axons at random everywhere, both targets would look diffuse. If the two targets differ, the rule belongs to the target.
+A kept map would give two separate groups of labelled axons, one per colour, with little overlap and with their positions in the cortex mirroring the glomeruli's positions in the bulb. A diffuse projection would mix both colours across the whole area, so the two labels overlap wherever you look and neither colour marks a place. In the cortical amygdala, where one glomerulus gave spatially stereotyped patches, each colour should fall in its own patches, in the same places from mouse to mouse.
 
 </details>
 
-**What they found.** In piriform cortex the axons projected diffusely with no apparent spatial preference. In the cortical amygdala the same glomerulus gave spatially stereotyped patches. So dispersal belongs to one target, not to the whole bulb.
-
-<LessonFigure src="/figures/olfactory-bulb-and-cortex/single-glomerulus-tracer-test.webp" width={1200} height={380} alt="AI-generated illustration: a three-step strip. A pipette delivers tracer into one gold glomerulus in a row; a box reads five days; two tissue rectangles show gold labelled axons scattered evenly in piriform cortex and gathered into separate patches in cortical amygdala." caption="Sosulski and colleagues put a tracer into one glomerulus of an adult mouse and imaged the labelled axons five days later. In piriform cortex they spread diffusely; in the cortical amygdala they formed stereotyped patches. The dots are schematic." />
-
-Recordings of responses tell the same story. Stettler and Axel (2009) imaged odour responses in mouse piriform cortex in vivo and found that an odour activated a **dispersed** ensemble, neurons scattered across the area and not gathered in a patch. A single neuron could respond to chemically dissimilar odours: its **receptive field**, the set of odours that excite it, was discontinuous in chemical space. That does not mean piriform carries no chemical information, only that its arrangement is not a topographic map.
-
-Diffuse is also not the same as random: later projection mapping found spatial structure in how bulb neurons route their axons, though not a map of odour chemistry (Chen and colleagues, 2022). That settles the first puzzle. The second is harder.
+In vivo odour imaging matches that anatomy (Stettler and Axel, 2009): an odour activates a **dispersed** ensemble, neurons scattered across the area and not gathered in a patch, and a single neuron's **receptive field**, the set of odours that excite it, can be discontinuous in chemical space. Diffuse axons also do not prove random wiring: barcoded single-neuron projection mapping later found spatial structure in how bulb neurons route their axons, though not a map of odour chemistry (Chen and colleagues, 2022; see Going deeper).
 
 ## How a scatter keeps similarity
 
 <LessonFilm film={frontmatter.films[1]} />
 
-If one glomerulus spreads its axons all over piriform cortex, is the chemistry lost? First, what does "similar" mean for a whole population?
+The film above showed how a randomly wired coincidence-detector model preserves similarity order while shrinking overlap for related odours. In this framework, an odour's *population pattern* is the list of every recorded neuron's response to that odour, and two odours are represented similarly when many of the same neurons respond to both (real analyses correlate responses across many neurons, a related measure but not the same number).
 
-**A population pattern.** Record from many piriform neurons while a mouse smells odour A, and write down each neuron's response: this one fired, that one did not, a third fired a little. That list is A's *population pattern*. Do the same for odour B. Two odours are represented similarly if their lists overlap, that is if many of the same neurons respond to both. Real analyses correlate the responses of many neurons, a related measure but not the same number.
+Two experiments ground the wiring rules that the model assumes. Tracing back from single piriform neurons found that each receives input from mitral cells of several glomeruli spread across the bulb (Miyamichi and colleagues, 2011). In recordings from anterior piriform cortex, driving one glomerulus with light did not make the cells fire, while combinations of co-active glomeruli did (Davison and Ehlers, 2011), because one input alone does not bring a neuron to threshold (see [action potential](/lessons/action-potential/)).
 
-**How a piriform neuron is wired.** Tracing back from single piriform neurons found that each receives input from mitral cells of several glomeruli spread across the bulb (Miyamichi and colleagues, 2011). In recordings from anterior piriform cortex, driving one glomerulus with light did not make the cells fire, while combinations of co-active glomeruli did (Davison and Ehlers, 2011). The simple model used here keeps just those two facts: a neuron fires only when enough of its inputs are active together, because one input alone does not bring it to threshold (see [action potential](/lessons/action-potential/)).
+**Worked problem: scaling across degrees of overlap (made-up odours).** Apply the same two-input toy neuron, wired at random and firing only if both inputs are active, to a fresh made-up set of four odours that each activate 8 glomeruli. Odour P is the reference. A related odour, Q, shares 4 of P's 8 glomeruli (50 percent). A more distantly related odour, R, shares 2 (25 percent). An unrelated odour, S, shares none.
 
-**Worked problem: overlap after a scatter.** Take a toy neuron that listens to two glomeruli and fires only if both are active. Wiring is random, so every pair of glomeruli is equally likely to feed a neuron. Odour A activates 10 glomeruli. A related ester, B, also activates 10 and shares 6 of them with A. An unrelated amine, C, shares none (esters and amines are two different chemical families).
+*Step 1: which neurons respond to P?* Those whose two inputs both fall among P's 8 glomeruli: 8 × 7 / 2 = 28 input pairs.
 
-*Step 1: which neurons respond to A?* Those whose two inputs both fall among A's 10 glomeruli. There are 10 × 9 / 2 = 45 such input pairs.
+*Step 2: which of those also respond to Q?* Those whose two inputs both fall among the 4 shared glomeruli: 4 × 3 / 2 = 6 pairs. On average in a large population, 6 / 28 = 3/14 (about 21 percent) of P's neurons also respond to Q.
 
-*Step 2: which of those also respond to B?* Those whose two inputs both fall among the 6 shared glomeruli: 6 × 5 / 2 = 15 pairs.
+*Step 3: which also respond to R and S?* For R, only 2 × 1 / 2 = 1 pair lies among the 2 shared glomeruli, so the overlap is 1 / 28 (about 4 percent). For S, no glomeruli are shared, so the overlap is 0.
 
-*Step 3: overlap.* 15 / 45 = 1/3. On average, in a large randomly wired population, a third of the neurons that respond to A also respond to B. The odours share 60 percent of their glomeruli but only about 33 percent of their responsive neurons.
+*Check:* Similarity order survives (about 21 percent > about 4 percent > 0), and both inputs must match (4/8 × 3/7 = 3/14, close to 0.5² = 0.25; 2/8 × 1/7 = 1/28). Halving the shared glomeruli from 50 to 25 percent cuts cortical overlap sixfold.
 
-*Step 4: the unrelated odour.* No glomeruli are shared, so no A-responsive neuron can also respond to C. The overlap is 0.
+A further limit is sparseness. Random coincidence detection makes related odours less alike only while each odour activates a small fraction of cortical neurons; lower the firing threshold so most neurons respond to every odour, and cortical overlap rises above glomerular overlap, even for unrelated odours (calculated for a 1,000-glomerulus toy in Going deeper).
 
-*Check:* B is still far more like A than C is, so the order survives. The overlap has shrunk because both of a neuron's inputs must be shared: 6/10 × 5/9 = 1/3, close to squaring the shared fraction (0.6² = 0.36).
-
-Where the neurons sit never entered the calculation. A larger toy with 1,000 glomeruli gives the same two results: the order of similarity is kept, and related odours become *less* alike, not more, as long as responses stay sparse (see Going deeper).
-
-**Predict.** Pashkovski and colleagues (2020) imaged two things in mice breathing at a controlled sniff rate, with the same panel of odours for the comparison: the bulb's axon boutons inside piriform cortex (the terminals of mitral and tufted cells, so the cortex's input), and piriform neurons in layers 2 and 3, where its principal cells sit (its output). Which comparisons would test whether the scatter keeps chemistry, and adds anything? If piriform worked like the toy, how should the similarity of related odours compare between boutons and cortical neurons?
+**Predict.** To test this baseline in real mice, Pashkovski and colleagues (2020) imaged bulb axon boutons inside piriform cortex (the terminals of mitral and tufted cells, so the cortex's input) and piriform neurons in layers 2 and 3 (where its principal cells sit, its output) using the same odour panel at a controlled sniff rate. Which three separate comparisons on those data would test (1) whether piriform has a spatial map, (2) whether its population patterns still carry chemistry, and (3) whether the cortex's own circuitry adds anything beyond its input? And if nearby neurons share responses no more often than distant ones while related esters still yield correlated population patterns, does piriform have a spatial map?
 
 <details>
 <summary>Check your prediction</summary>
 
-Three comparisons do it. *Is there a spatial map?* Ask whether neurons near each other share responses more often than distant ones. If they do not, there is no spatial map. *Is there structure anyway?* Ask whether chemically related odours give more similar population patterns than unrelated ones. *Has the cortex added something?* Compare the boutons' similarity structure with the cortex's on the same panel.
-
-By the toy, piriform should largely keep the bulb's order of similarity, with related odours less alike than in the boutons, not more.
+Three comparisons separate those questions. *Is there a spatial map?* Ask whether neurons near each other share responses more often than distant ones. *Is there chemical structure anyway?* Ask whether chemically related odours give more similar population patterns than unrelated ones. *Has the cortex added something?* Compare the boutons' similarity structure with the cortical neurons' on the same panel. If physical distance does not predict shared responses, there is no spatial map, even when related esters evoke strongly correlated population patterns across scattered cells.
 
 </details>
-
-**What they found.** The first half held: in both the boutons and the piriform neurons, chemically related odours gave more similar patterns than unrelated ones, so the scattered cortex kept the chemistry. The second half did not: piriform neurons clustered related odours *more* tightly than their own input did. To picture it in made-up numbers, related pairs might correlate at about 0.4 in boutons and 0.7 in cortex. The authors also passed their bouton responses through a published random feed-forward model: it largely kept the relationships but made the patterns less alike, as the toy predicts, and the real cortex did not match it. Something in the cortex added structure that this random model did not give.
-
-This is a different kind of map. A *spatial map* says that similar odours activate nearby places. A *representational geometry* says that similar odours evoke similar population patterns, wherever the cells sit. Piriform cortex has the second without the first.
 
 ## What the cortex's network adds
 
 <LessonFilm film={frontmatter.films[2]} />
 
-What could add the structure? Piriform pyramidal cells, its main excitatory neurons, are linked to each other by association fibres, recurrent connections within the cortex, and reviews of the field treat those connections as a place where experience is stored. Strengthening the synapses among neurons that are active together is thought to bind a scattered ensemble into a familiar odour object. That would help an animal tell a familiar odour from similar ones, and let the whole ensemble respond even when part of the input is missing, a process called pattern completion (Wilson and Sullivan, 2011). The same network is a candidate for the extra clustering.
+The film above showed Pashkovski and colleagues' (2020) two core findings: piriform neurons cluster related odours more tightly than their bulb input, and blocking excitatory piriform output shifts cortical odour relationships back toward the boutons'. That result separates two concepts. A *spatial map* says that similar odours activate nearby places. A *representational geometry* says that similar odours evoke similar population patterns, wherever the cells sit. Piriform cortex has the second without the first.
 
-Pashkovski and colleagues tested the network directly. A genetically targeted silencing tool blocked transmitter release from excitatory piriform neurons, attenuating the cortex's associational network. Their input from the bulb still arrives, so they still respond to odours and can still be imaged, but they excite their neighbours, including inhibitory cells, much less.
+The authors also tested their bouton responses against a richer published feed-forward model with graded excitatory and inhibitory inputs (Schaffer and colleagues, 2018; see Going deeper), and real piriform still showed stronger clustering and selective regrouping of some pairs. Reviews treat **association fibres** (recurrent connections among piriform pyramidal cells) as a site where experience binds a scattered ensemble into a familiar odour object, supporting **pattern completion**, where the whole ensemble responds even when part of the input is missing (Wilson and Sullivan, 2011). Passive odour experience could also reshape the cortical relationships.
 
-**Predict.** If piriform's own network reshapes the odour relationships, what should silencing do to the cortical similarity structure?
+**Predict.** Blocking transmitter release from excitatory piriform neurons moved the cortical odour relationships toward the boutons'. Piriform also sends feedback to the bulb and connects to other olfactory areas. Which measurement in the same silenced mice would rule out the alternative that the cortical change was inherited from a changed input, and what would it have to show?
 
 <details>
 <summary>Check your prediction</summary>
 
-The relationships should move back toward the input's, closer to the structure in the boutons. That need not mean every correlation falls.
+Image the bulb's axon boutons inside piriform cortex, the cortex's input, with the same odour panel in the silenced mice. If the boutons' similarity structure stays as it was while the cortical structure moves, the shift cannot have been inherited from the input. If the boutons moved too, the experiment would say nothing about the cortex's own network.
 
 </details>
-
-**What they found.** Responses did not simply weaken: tuning broadened, more neurons responded and odour correlations rose overall, as expected if recurrent excitation normally recruits inhibition. Even so, which odours resembled which moved toward the boutons' pattern. Piriform also sends feedback to the bulb and connects to other olfactory areas, so this shows that piriform network activity is needed for the change, not that local connections alone produce it. Passive odour experience could also reshape the cortical relationships.
 
 | Recording | Odour relationships |
 | --- | --- |
@@ -539,59 +504,47 @@ The relationships should move back toward the input's, closer to the structure i
 
 **What stays unproven.** A fixed panel does not sample all odours, fluorescence is not a full record of spikes, and similar neural patterns do not show that the mouse perceives the odours as similar; that needs a behavioural test.
 
+Piriform also sends feedback to the bulb and connects to other olfactory areas, so the silencing result shows that piriform network activity is needed for the change, not that local connections alone produce it.
+
 ## Teaching an arbitrary ensemble
 
 <LessonFilm film={frontmatter.films[3]} />
 
-If an odour is an ensemble, what happens if you create one without an odour? Choi and colleagues (2011) expressed channelrhodopsin, a light-gated channel, in subsets of layer 2/3 piriform neurons in awake mice and activated them with light. Light drives those neurons whatever the nose is doing. In one group the activation was paired with a reward, and in another with a shock.
+The first half of the film above showed Choi and colleagues' (2011) optogenetic pairing test: driving layer 2/3 piriform neurons with **channelrhodopsin**, a light-gated channel, taught awake mice opposite behaviours without proving they smelled an odour or locating where the memory sits. (For optogenetic tools, see [hacking the cell](/lessons/hacking-the-cell/); for learned associations, [synaptic plasticity](/lessons/synaptic-plasticity/) and [memory consolidation](/lessons/memory-consolidation/).)
 
-**Predict.** What should each group learn? Would learning show that the mice smelled something?
+Two terms frame what such a design can show. An activity pattern is **sufficient** as a learned cue if, paired with an outcome, it is enough to support a learned association; piriform cortex is **necessary** if natural odour learning fails without it (see Going deeper for the cell counts, activity-marker check and light-pulse stimulus arithmetic).
+
+**Predict.** Suppose in a made-up follow-up you express channelrhodopsin in 500 layer 2/3 piriform neurons, pair light with a water reward until mice lick reliably, and draw two conclusions: (1) piriform cortex is required for mice to learn natural odour-reward tasks, and (2) 500 active piriform neurons is the size of a natural odour representation. Why do both conclusions fail, and what kind of experiment would test the first one?
 
 <details>
 <summary>Check your prediction</summary>
 
-If an arbitrary pattern can acquire meaning, the reward group should learn an appetitive response to the light and the shock group an aversive one. Learning would show that the pattern became a usable signal, not that it felt like an odour.
+Both conclusions overreach the design. Driving an ensemble with light tests whether a pattern is sufficient as a learned cue, not whether piriform cortex is necessary for natural odour learning; testing necessity would require silencing piriform during natural odour learning. Nor does counting 500 expressing neurons measure a natural odour representation, because expressing channelrhodopsin does not guarantee that every labelled neuron was driven by the light.
 
 </details>
 
-**What they found.** Pairing the activation with a water reward taught the mice to lick when the light came on, and pairing it with a shock taught them to flee: opposite learned behaviours from the same kind of pattern. Small ensembles were enough to drive a learned response, though a weaker one than larger ensembles, and mice could learn to discriminate different activated subpopulations. (For optogenetic tools, see [hacking the cell](/lessons/hacking-the-cell/); for learned associations, [synaptic plasticity](/lessons/synaptic-plasticity/) and [memory consolidation](/lessons/memory-consolidation/).)
-
-So activity in these neurons, even an arbitrary pattern, is **sufficient** as a learned cue: paired with an outcome, it was enough for the mouse to learn an association. It does not show that piriform is **necessary**, that is required, for natural odour learning, nor where the association is stored, in piriform's own synapses or in the areas that piriform feeds. The authors withheld the claim that their artificial network reproduced natural odour processing, and the ensemble sizes tested are not the size of a natural odour representation.
-
 ## A code that drifts
 
-The distributed code is also not fixed. Schoonover and colleagues (2021) recorded single units in mouse piriform cortex over days to weeks. To ask whether the responses stayed the same, they used a **decoder** (a classifier): a program trained to guess which odour was given from the recorded activity. Its score is compared with **chance**, the score of random guessing.
+The second half of the film above showed Schoonover and colleagues' (2021) single-unit recordings over weeks: piriform odour responses drifted so that a **decoder** (a classifier trained to guess which odour was given from recorded activity) trained on day 1 fell toward **chance** (the score of random guessing). Three specifics matter when reading that result. First, the day-1 classifier approached chance by 32 days, a measured end point rather than a time constant. Second, experience did not act uniformly: daily exposure to an odour slowed the drift, whereas fear conditioning did not stabilize the responses. Third, the meaning of drift remains an active question rather than a settled rule: a 2026 review reads drift on multiple timescales as a sign that piriform cortex may encode temporal context as well as odour identity (Friedrich and Zenke, 2026).
 
-Odour-evoked responses drifted: a classifier trained on the first recording day approached chance by 32 days, a measured end point rather than a time constant. Daily exposure to an odour slowed the drift; fear conditioning did not stabilize the responses. This is an active question rather than a settled rule; a 2026 review reads drift on multiple timescales as a sign that piriform cortex may encode temporal context as well as odour identity (Friedrich and Zenke, 2026).
-
-Drift does not mean that an animal's smell changed. A decoder is a tool the experimenter holds, and a downstream circuit may read a moving population consistently. The finding does change what a cortical ensemble can mean: the idea that an odour always lights the same set of cortical neurons is not what these recordings show. That reading assumes the recording itself stayed stable, which Going deeper shows how to check.
+Reading a failing day-1 decoder as a drifting code also depends on what happens when you retrain the decoder on later days. If daily-retrained decoders fail late as well, odour information is lost or hidden rather than merely remapped, pointing first to checks of recording quality, odour delivery and the animal's state (see Going deeper to design the full set of stability and behavioural controls).
 
 ## More than a map: inhibition and timing in the bulb
 
 <LessonFilm film={frontmatter.films[4]} />
 
-So far the bulb's output has been treated as a set of active glomeruli. What the cortex actually receives is richer: the bulb reshapes the pattern with inhibition, and the pattern carries timing.
+The film above stepped back to the olfactory bulb, where inhibition and respiration-locked timing reshape the output before it reaches cortex. Its key contact is a **reciprocal dendrodendritic synapse** (glutamate from a mitral or tufted dendrite onto an interneuron, GABA back onto the same dendrite), which permits recurrent and lateral inhibition (Burton, 2017; compare the lateral inhibition of [sensory coding](/lessons/sensory-coding/)). Timing is measured by **phase**, where in a sniff cycle a spike falls. Tufted and mitral cells lock to opposite phases (Fukunaga and colleagues, 2012), and relative timing in the bulb conveys odour information (Uchida and colleagues, 2014).
 
-The key contact is a **reciprocal dendrodendritic synapse**, one dendrite signalling to another and back. A mitral or tufted dendrite releases glutamate onto the interneuron, and the interneuron releases GABA onto the same dendrite. A reviewer of the rodent literature (Burton, 2017) summarized the consequences: the loop can inhibit the cell that excited it (recurrent inhibition), and because one interneuron touches many output cells, it can inhibit neighbours that share it (lateral inhibition). This resembles the lateral inhibition of [sensory coding](/lessons/sensory-coding/), built from dendrites, but the bulb is not a retina (see Going deeper).
+Dhawale and colleagues (2010) recorded sister cells in anaesthetized adult mice and found their responses correlated in mean spike rate, yet an odour shifted their timing against the breath differently, so a shared glomerulus is a shared address, not a shared message. Two preparation limits apply: the mice were anaesthetized, and mitral and tufted cells were pooled (see Going deeper for the preparation, awake M72 sister-cell responses, glomerular-layer inhibition and how mitral and tufted channels also split in latency, concentration range and cortical targets).
 
-A sniff is a cycle of inhalation and exhalation, and a spike's **phase** is where in that cycle it falls. A review of bulb coding concluded that the relative timing of activity in the bulb conveys odour information, although whether and how downstream circuits use it has been debated (Uchida and colleagues, 2014). The two output types already differ in timing: tufted and mitral cells lock to opposite phases of the sniff cycle (Fukunaga and colleagues, 2012). They are parallel channels, not copies.
-
-Sister cells make a sharp test of timing: do cells that share one glomerulus send the same message? Dhawale and colleagues (2010) recorded in adult anaesthetized mice and used a light-based method to find which recorded mitral and tufted cells received input from one parent glomerulus, so sisters were defined by their input and not by how they responded to odours.
-
-**Predict.** If the glomerulus fixed the message, what would their mean rates and their spike timing against the breath look like?
+**Predict.** Suppose in a made-up follow-up you remove both preparation limits of Dhawale and colleagues' study: you record two confirmed mitral sister cells of one glomerulus in an awake mouse, and odour A raises both cells' mean firing rates equally while shifting cell 1's spikes to early inhalation and cell 2's to late inhalation. (1) Does that cleaner awake, mitral-only recording now prove that reciprocal synapses with granule cells caused the timing split? (2) Does observing that odour-dependent phase split in the bulb prove that piriform cortex uses spike phase to identify odour A?
 
 <details>
 <summary>Check your prediction</summary>
 
-Both would match: similar rates and similar timing, like copies of one input line.
+No on both counts. Removing anaesthesia and tufted-cell pooling rules out those two confounds, yet spike recordings still do not identify which inhibitory synapses produced the timing shifts, and granule cells alone do not account for all odour-evoked inhibition in the bulb. Nor does finding odour-dependent timing in the bulb prove that downstream cortical circuits read it: relative timing conveys odour information in the bulb, while whether and how downstream circuits use it has been debated.
 
 </details>
-
-**What they found.** Counting mean spikes, sister responses were correlated. Looking at spike timing relative to the respiration cycle, odours changed the timing of sisters differently. A shared glomerulus is a shared address, not a shared message.
-
-Read the result within its limits. The units were pooled mitral and tufted cells, which fire at different sniff phases, and the mice were anaesthetized, so some timing differences may reflect cell type or state.
-
-So the cortex receives a timed map shaped by inhibition, and turns it into a distributed code that its own network reshapes and that drifts.
 
 ## Smell loss in people, and a learned odour map
 
@@ -619,7 +572,7 @@ Diffuse axons leave open how individual synapses are chosen, because a tracer im
 
 ### A larger toy, and a published model
 
-The worked problem's rule is a simplification of the tracing and recordings in the main text. In the larger binary toy, our own calculation, each odour activates 100 of 1,000 glomeruli, and each neuron samples 20 different glomeruli at random and fires if at least 5 of them are active. About 4 percent of neurons then respond to an odour. Two odours that share 60 percent of their glomeruli share about 31 percent of their responsive neurons, and two that share none share about 2 percent. The shrinking depends on that sparseness. If the same neurons needed only 2 active inputs, about 61 percent would respond to each odour, and related odours would share about 77 percent of their responders, more than their 60 percent of glomeruli (unrelated ones would still share about 58 percent). The model Pashkovski and colleagues used on their bouton data (from Schaffer and colleagues, 2018) is richer: each model neuron samples many excitatory and inhibitory bulb inputs and gives graded responses. The real cortex kept many of the relationships it predicted, but showed stronger correlation structure and selectively regrouped some pairs, which the model did not capture.
+The worked problem's rule is a simplification of the tracing and recordings in the main text. In the larger binary toy, a direct calculation, each odour activates 100 of 1,000 glomeruli, and each neuron samples 20 different glomeruli at random and fires if at least 5 of them are active. About 4 percent of neurons then respond to an odour. Two odours that share 60 percent of their glomeruli share about 31 percent of their responsive neurons, and two that share none share about 2 percent. The shrinking depends on that sparseness. If the same neurons needed only 2 active inputs, about 61 percent would respond to each odour, and related odours would share about 77 percent of their responders, more than their 60 percent of glomeruli (unrelated ones would still share about 58 percent). The model Pashkovski and colleagues used on their bouton data (from Schaffer and colleagues, 2018) is richer: each model neuron samples many excitatory and inhibitory bulb inputs and gives graded responses. The real cortex kept many of the relationships it predicted, but showed stronger correlation structure and selectively regrouped some pairs, which the model did not capture.
 
 ### Inhibition in the bulb is not a retina's
 
@@ -631,11 +584,11 @@ In mice, tufted cells respond with shorter latency over a wider range of odour c
 
 ### How small an artificial ensemble can be
 
-In Choi and colleagues' experiments, ensembles of as few as about 300 channelrhodopsin-expressing neurons could drive a learned response (flight in about 30 percent of aversive-task trials at about 300 cells and about 95 percent above 500). The figure of 300 counts cells that expressed channelrhodopsin, and only about 40 percent of such cells showed an activity marker after light, so the number of neurons actually driven is uncertain.
+In Choi and colleagues' experiments, flight occurred in about 30 percent of aversive-task trials at about 300 channelrhodopsin-expressing cells and about 95 percent above 500. The figure of 300 counts cells that expressed channelrhodopsin, and only about 40 percent of such cells showed an activity marker after light, so the number of neurons actually driven is uncertain.
 
 ### Worked problem, part a: the light-pulse train
 
-The aversive-conditioning photostimulus used 20 Hz pulses of 25 ms each. Suppose a train lasts 3 s (our assumption) with one pulse starting each period.
+The aversive-conditioning photostimulus used 20 Hz pulses of 25 ms each. Suppose a train lasts 3 s (for this worked example) with one pulse starting each period.
 
 *Step 1: period.* 1/20 s = 50 ms.
 *Step 2: pulses.* 20 s⁻¹ x 3 s = 60 pulses.
@@ -678,7 +631,7 @@ A human panel characterized 400 new odorants, and 323 were retained for the fina
 *Step 1: fraction retained.* 323/400 = 0.8075, or 80.75 percent.
 *Step 2: how many molecules.* The main text's just over half is 53 percent: 0.53 x 323 = about 171 molecules for which the model's profile beat the median panellist's. It is not classification accuracy.
 
-The map did not predict suprathreshold intensity as concentration varied, and the roughly 500,000-molecule picture plots predictions.
+The map did not predict suprathreshold intensity as concentration varied.
 
 ### Smell and later disease: the numbers
 

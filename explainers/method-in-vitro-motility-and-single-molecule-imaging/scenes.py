@@ -1,872 +1,721 @@
-"""Motility and single-molecule imaging, timed to the supplied narration.
+"""Microscope schematics for In Vitro Motility and Single-Molecule Imaging.
 
-BLUE = glass, TEAL = fluid, GREY = structure and population average,
-YELLOW = moving filaments, PURPLE = motors, ORANGE = ATP,
-GREEN = fluorescence recovery, RED = loss of contact or trypsin, GOLD = names and prompts.
+Colour map: blue glass and anchors, teal fluid, grey population and links,
+yellow filaments, purple motors, orange ATP, green fluorescence, red loss
+of contact and trypsin, gold questions and study names.
 """
 
 import os
 
-from bp_parts import *  # noqa: F401,F403
+from bp_parts import *
 from bp_style import EndCard
 
 
 PURPLE = "#B58CD9"
 ORANGE = "#F29E4C"
-LIQUID = "#172630"
+LIQUID = "#203440"
 GLASS = "#355873"
-TRACK_Y = -1.20
-TUBE_Y = 0.72
-TRACK_LENGTH = 9.4
-PREDICTION = "Can one myosin II walk?"
-MYOSIN_X = .10
-MYOSIN_SIZE = 1.32
-CONTROL_WALK_START = -3.2
+DARK_FIELD = "#17232D"
+TRACK_WIDTH = 9.6
+ACTIN_Y = 0.32
+TUBE_Y = -1.75
+PREDICT_UPPER = 1.20
+PREDICT_LOWER = -1.93
+QUESTION = "Could one myosin II molecule carry a vesicle along actin?"
+TITLE = "In Vitro Motility and Single-Molecule Imaging"
+LESSON = "In vitro motility and single-molecule fluorescence"
 
 
 def point(x, y):
     return np.array([x, y, 0.0])
 
 
-def slab(width, height, x, y, color, opacity=1):
-    return Rectangle(width=width, height=height, stroke_width=0,
-                     fill_color=color, fill_opacity=opacity).move_to(point(x, y))
-
-
-def heading(text, color=TEXT, size=34, x=0, y=2.70):
+def label(text, x=0, y=2.65, color=TEXT, size=34):
     return T(text, size, color).move_to(point(x, y))
 
 
-def chamber(still=False, overhead=False):
-    """The same microscope field, floor, and glass landmarks throughout."""
-    pane = slab(12.95, 6.48, 0, 0.05, LIQUID)
-    floor = slab(12.95, 1.54, 0, -2.42, GLASS)
-    if overhead:
-        floor.stretch_to_fit_height(pane.height).move_to(pane)
-        floor.set_fill("#233948")
-    rim = Line(point(-6.47, -1.65), point(6.47, -1.65), color=BLUE,
-               stroke_width=2.5, stroke_opacity=0.50)
-    if overhead:
-        rim.shift(DOWN * 1.40)
-    sides = VGroup(*[
-        Line(point(x, -3.19), point(x, 3.28), color=BLUE, stroke_width=2.5,
-             stroke_opacity=0.50)
-        for x in (-6.47, 6.47)
-    ])
-    lower = Line(point(-6.47, -3.18), point(6.47, -3.18), color=BLUE,
-                 stroke_width=3, stroke_opacity=0.55)
-    bevel = slab(12.95, 0.22, 0, -2.97, BLUE, 0.13)
-    glints = VGroup()
-    for x, y, r, phase in [(-5.8, 1.9, .08, 0.4), (5.7, 1.6, .06, 1.7),
-                            (-5.7, -0.55, .05, 2.5), (5.8, -0.25, .08, 3.8)]:
-        center = point(x, y)
-        speck = Dot(center, radius=r, color=TEAL).set_opacity(.38)
-        if not still:
-            bob(speck, amp=.19, speed=1.3, seed=phase)
-        glints.add(speck)
-    scope = scope_tag(size=28, color=TEXT)
-    scope.move_to(point(6.38 - scope.width / 2, -3.55))
-    return VGroup(pane, floor, bevel, rim, sides, lower, glints, scope)
-
-
-def track(y=TRACK_Y, x=0, length=TRACK_LENGTH, tube=False, light=1.0):
-    """Side view of a solid actin rod or a hollow microtubule."""
-    left, right = point(x - length / 2, y), point(x + length / 2, y)
-    halo = Line(left, right, color=YELLOW, stroke_width=21 if tube else 17,
-                stroke_opacity=.15 * light)
-    if not tube:
-        core = Line(left, right, color=YELLOW, stroke_width=9,
-                    stroke_opacity=.44 + .56 * light)
-        return VGroup(halo, core)
-    shell = slab(length, .31, x, y, YELLOW, .22 * light)
-    rails = VGroup(*[Line(left + dy * UP, right + dy * UP, color=YELLOW,
-                           stroke_width=3.8, stroke_opacity=.44 + .56 * light)
-                     for dy in (-.145, .145)])
-    opening = Ellipse(width=.25, height=.30, stroke_color=YELLOW, stroke_width=3,
-                      stroke_opacity=.44 + .56 * light,
-                      fill_color=LIQUID, fill_opacity=1).move_to(right)
-    return VGroup(halo, shell, rails, opening)
-
-
-def polarity(tube=False, x=0, y=TRACK_Y, length=TRACK_LENGTH):
-    minus, plus = ("−  Minus", "Plus  +") if tube else ("−  Pointed", "Barbed  +")
-    return VGroup(
-        T(minus, 28, YELLOW).move_to(point(x - length / 2 + .64, y + .50)),
-        T(plus, 28, YELLOW).move_to(point(x + length / 2 - .64, y + .50)),
+def bar(width, height, color, opacity=1):
+    return RoundedRectangle(
+        width=width, height=height, corner_radius=min(height / 2, .16),
+        stroke_width=0, fill_color=color, fill_opacity=opacity,
     )
 
 
-def motor(x, y=TRACK_Y, size=1.0, *, hip=0, feet=(-.57, .57),
-          lifts=(0, 0), cargo=False, color=PURPLE, anchor=False):
-    """Two contact pads, two legs and one body. y is the track's contact surface."""
+def chamber():
+    """Shared glass field, with a visible bottom edge and no moving background."""
+    pane = RoundedRectangle(
+        width=12.88, height=6.78, corner_radius=.30, stroke_color=TEAL,
+        stroke_width=2, stroke_opacity=.57, fill_color=LIQUID, fill_opacity=1,
+    )
+    edge = bar(12.60, .27, GLASS).move_to(point(0, -3.16))
+    rim = Line(point(-6.11, -3.07), point(6.11, -3.07),
+               color=BLUE, stroke_opacity=.4, stroke_width=2)
+    return VGroup(pane, edge, rim)
+
+
+def actin(y=ACTIN_Y, x=0, width=TRACK_WIDTH):
+    # Chevrons encode polarity across the entire actin track.
+    core = bar(width, .32, YELLOW, .86).move_to(point(x, y))
+    marks = VGroup(*[
+        VMobject(stroke_color=LIQUID, stroke_width=2.7).set_points_as_corners(
+            [point(cx - .09, y - .085), point(cx + .03, y), point(cx - .09, y + .085)])
+        for cx in np.linspace(x - width / 2 + .32, x + width / 2 - .27, max(2, int(width * 2.35)))
+    ])
+    return VGroup(core, marks)
+
+
+def microtubule(y=TUBE_Y, x=0, width=TRACK_WIDTH, height=.44):
+    left, right = x - width / 2, x + width / 2
+    body = bar(width, height, YELLOW, .25).move_to(point(x, y))
+    rails = VGroup(*[
+        Line(point(left + .07, y + sign * height / 2),
+             point(right, y + sign * height / 2), color=YELLOW, stroke_width=4)
+        for sign in (-1, 1)
+    ])
+    tip = Ellipse(width=height * .65, height=height, stroke_width=3,
+                  stroke_color=YELLOW, fill_color=LIQUID, fill_opacity=1).move_to(point(right, y))
+    return VGroup(body, rails, tip)
+
+
+def ends(y, tube, below=True):
+    dy = -.53 if below else .60
+    minus, plus = ("−", "+") if tube else ("− pointed", "+ barbed")
+    return VGroup(label(minus, -4.45, y + dy, YELLOW, 29),
+                  label(plus, 4.45, y + dy, YELLOW, 29))
+
+
+def motor(x, y, size=1, *, hip=0, feet=(-.61, .61), lifts=(0, 0), cargo=False):
+    """Two pads and a stalk. A planted pad stays at the same place on the track."""
     pivot = point(x + size * hip, y + 1.03 * size)
-    base = RoundedRectangle(width=.92 * size, height=.50 * size,
-                            corner_radius=.19 * size, stroke_width=0,
-                            fill_color=color, fill_opacity=1).move_to(pivot)
+    body = bar(.94 * size, .49 * size, PURPLE).move_to(pivot)
     legs = VGroup()
-    for offset, lift, sign in zip(feet, lifts, (-1, 1)):
-        toe = point(x + size * offset, y + size * (.13 + lift))
-        knee = (pivot + toe) / 2 + point(sign * .08 * size, .07 * size)
-        limb = VMobject().set_points_smoothly([pivot, knee, toe])
-        limb.set_stroke(color, 7 * size)
-        pad = Ellipse(width=.38 * size, height=.21 * size, stroke_width=0,
-                      fill_color=color, fill_opacity=1).move_to(toe)
-        legs.add(limb, pad)
-    picture = VGroup(legs, base)
-    if anchor:
-        picture.add(slab(.70 * size, .23 * size, pivot[0], pivot[1] + .27 * size, BLUE))
+    for sign, offset, lift in zip((-1, 1), feet, lifts):
+        toe = point(x + size * offset, y + size * (.12 + lift))
+        bend = (pivot + toe) / 2 + point(sign * .10 * size, .12 * size)
+        leg = VMobject(stroke_color=PURPLE, stroke_width=7 * size)
+        leg.set_points_as_corners([pivot, bend, toe])
+        colour = PURPLE if lift > .06 else "#DFC8F2"
+        pad = Ellipse(width=.41 * size, height=.24 * size, stroke_width=0,
+                      fill_color=colour, fill_opacity=1).move_to(toe)
+        legs.add(leg, pad)
+    picture = VGroup(legs, body)
     if cargo:
-        center = pivot + UP * .91 * size
-        tether = Line(pivot, center - UP * .56 * size, color=PURPLE, stroke_width=5)
-        vesicle = Circle(radius=.56 * size, color=TEXT, stroke_width=3.8,
-                         fill_color=BLUE, fill_opacity=.52).move_to(center)
+        center = pivot + UP * .87 * size
+        tether = Line(pivot, center, color=PURPLE, stroke_width=5)
+        vesicle = Circle(radius=.51 * size, color=BLUE, stroke_width=3.4,
+                         fill_color=GLASS, fill_opacity=.95).move_to(center)
         picture.add_to_back(tether)
         picture.add(vesicle)
     return picture
 
 
-def walk_pose(progress, start, y=TRACK_Y, size=1.0):
-    """One pad remains fixed as the other swings to the next landing site."""
+def walking(progress, start, y, size, direction=1):
+    """Advance one contact at a time, with continuous positions at the handoff."""
     index = int(progress)
     fraction = progress - index
-    stride = .85
+    stride = .92
     planted = index * stride
-    lifted = interpolate(planted - stride, planted + stride, smooth(fraction))
-    arch = .43 * np.sin(np.pi * fraction)
-    feet = (lifted, planted) if index % 2 == 0 else (planted, lifted)
+    swinging = interpolate(planted - stride, planted + stride, smooth(fraction))
+    arch = .58 * np.sin(np.pi * fraction)
+    feet = (swinging, planted) if index % 2 == 0 else (planted, swinging)
     lifts = (arch, 0) if index % 2 == 0 else (0, arch)
-    return motor(start, y, size, hip=planted + stride * (fraction - .5),
-                 feet=feet, lifts=lifts)
+    return motor(start, y, size, hip=direction * (planted + stride * (fraction - .5)),
+                 feet=tuple(direction * f for f in feet), lifts=lifts)
 
 
-def atp(x, y):
-    return VGroup(Dot(point(x, y), radius=.22, color=ORANGE).set_opacity(.20),
-                  Dot(point(x, y), radius=.115, color=ORANGE))
-
-
-def direction(x, y, color=PURPLE):
-    glow = Ellipse(width=2.14, height=.52, stroke_width=0, fill_color=color,
-                   fill_opacity=.42).move_to(point(x, y))
-    arrow = Arrow(point(x + .93, y), point(x - .93, y), buff=0, stroke_width=13,
-                  color=color, tip_length=.44, max_stroke_width_to_length_ratio=10)
-    return VGroup(glow, arrow)
-
-
-def crowded_cell():
-    cell = Ellipse(width=12.7, height=6.65, stroke_color=GREY, stroke_width=3,
-                   fill_color="#263E4B", fill_opacity=1)
-    filaments = VGroup()
+def hook_cell():
+    cell = Ellipse(width=12.18, height=6.40, color=GREY, stroke_width=2.8,
+                   fill_color="#2D4451", fill_opacity=1)
+    crowd = VGroup()
     rng = np.random.default_rng(11)
-    for index in range(27):
-        a = index * 2.39996
-        r = np.sqrt((index + .5) / 28)
-        x, y = 5.3 * r * np.cos(a), 1.90 * r * np.sin(a)
-        length = rng.uniform(.88, 1.65)
-        rod = track(y, x, length, light=.72)
-        walker = motor(x, y, .38, color=PURPLE)
-        piece = VGroup(rod, walker).rotate(rng.uniform(-.50, .50), about_point=point(x, y))
-        center = piece.get_center().copy()
-
-        def drift(mob, dt, center=center, phase=a, speed=rng.uniform(1.9, 3.4)):
-            mob.phase += dt * speed
-            mob.move_to(center + point(.27 * np.sin(mob.phase), .12 * np.cos(mob.phase + phase)))
-
-        piece.phase = a
-        piece.add_updater(drift)
-        filaments.add(piece)
-    return cell, filaments
+    for i in range(33):
+        theta = i * 2.39996
+        r = np.sqrt((i + .35) / 34)
+        x, y = 4.95 * r * np.cos(theta), 2.44 * r * np.sin(theta)
+        length = rng.uniform(1.08, 2.34)
+        rod = bar(length, rng.uniform(.12, .20), GREY, rng.uniform(.30, .73)).move_to(point(x, y))
+        walker = motor(x, y, .40).set_color(GREY).set_opacity(.56)
+        crowd.add(VGroup(rod, walker).rotate(rng.uniform(-1, 1), about_point=point(x, y)))
+    cell.stretch_to_fit_width(10.74).shift(LEFT * .80)
+    crowd.stretch_to_fit_width(crowd.width * .88).shift(LEFT * .80)
+    return cell, crowd
 
 
 class S01Hook(SpokenScene, TitleCard):
-    LESSON = "In Vitro Motility and Single-Molecule Imaging"
-    TITLE = "Watching Single Motors and Filaments Move"
+    TITLE = TITLE
+    LESSON = LESSON
 
     def construct(self):
-        cell, crowd = crowded_cell()
-        question = question_card("Watch one motor?", y=2.70, size=37).shift(RIGHT * .5)
-        backing = slab(question.width + .36, question.height + .16, 0, 2.70, "#16252F")
-        self.add(cell, crowd)
-        self.at("watch one motor")
-        self.play(FadeIn(backing), run_time=.18)
-        self.play(FadeIn(question), run_time=.32)
+        cell, crowd = hook_cell()
+        mark = label("?", 5.48, .13, GOLD, 136)
+        backing = Circle(radius=.86, color=GOLD, stroke_width=2,
+                         fill_color="#5C4C29", fill_opacity=1).move_to(mark)
+        prompt = VGroup(backing, mark)
+        self.at("how do you watch")
+        self.add(cell, crowd, prompt)
 
-        self.at("inside a cell")
-        self.play(FadeOut(question), FadeOut(backing), run_time=.30)
-        self.at("blur into one average")
-        crowd.clear_updaters()
-        average = slab(10.6, .72, 0, 0, GREY, .92)
-        self.play(FadeOut(crowd, scale=.86), GrowFromCenter(average), run_time=.65)
-        average_label = heading("One average", GREY, y=.83)
-        self.play(FadeIn(average_label), run_time=.33)
+        self.at("act at once", lead=.10)
+        self.play(FadeOut(prompt), run_time=.64)
+        self.at("blurs individual steps")
+        average = bar(9.18, .15, GREY).move_to(point(-.80, 0))
+        self.play(crowd.animate.set_opacity(.26), GrowFromCenter(average), run_time=1.27)
 
-        glass, filament, walker = chamber(), track(), motor(-.65, size=.86, lifts=(0, .26))
-        title = fit_text(self.TITLE, max_w=11.7, size=43, min_size=34, font=TITLE_FONT)
-        title.move_to(point(0, 2.64))
-        self.at("pull purified parts")
-        self.play(FadeOut(average_label), FadeOut(average), FadeOut(cell), run_time=.45)
-        self.play(FadeIn(glass), GrowFromCenter(filament), FadeIn(walker), run_time=.82)
-        self.play(FadeIn(title), run_time=.55)
-        self.wait(.50)
-        self.play(FadeOut(title), run_time=.38)
+        self.at("to see one machine")
+        glass = chamber()
+        self.play(FadeOut(VGroup(cell, crowd, average)), FadeIn(glass), run_time=.66)
+        track = actin()
+        isolated = motor(-.6, ACTIN_Y + .12, 1.46)
+        self.at("put its purified parts")
+        self.play(GrowFromCenter(track), run_time=.67)
+        self.play(FadeIn(isolated, shift=DOWN * .44), run_time=.74)
         self.finish()
 
 
-class S02Chamber(SpokenScene):
+class S02Title(TitleCard):
+    TITLE = TITLE
+    LESSON = LESSON
+
+    def construct(self):
+        title = T(self.TITLE.replace(" and ", "\nand "), 53, font=TITLE_FONT, line_spacing=.95)
+        self.add(chamber(), title)
+        self.wait(self.narration_s)
+
+
+class S03Setup(SpokenScene):
+    def construct(self):
+        track = actin().shift(UP * .54)
+        self.add(chamber(), track)
+        glass_label = label("In vitro chamber", y=2.63, color=BLUE, size=37)
+        self.at("build an")
+        self.play(FadeIn(glass_label), run_time=.72)
+        self.at("on glass outside")
+        self.play(FadeIn(label("Glass", y=-2.70, x=-4.95, color=BLUE, size=29)), run_time=.64)
+
+        self.at("lay down purified")
+        self.play(track.animate.shift(DOWN * .54), run_time=1.49)
+        self.at("with two different ends")
+        e1 = ends(ACTIN_Y, tube=False, below=False)
+        self.play(FadeIn(e1[0]), FadeIn(e1[1]), run_time=.58)
+
+        self.at("actin has")
+        actin_name = boxed_label("Actin", YELLOW, size=36, pad=.28, fill_opacity=.37)
+        actin_name.move_to(point(0, 1.09))
+        self.play(FadeIn(actin_name), run_time=.62)
+        self.at("pointed minus ends")
+        tube = microtubule()
+        self.wait(.65)
+        self.play(FadeIn(tube, shift=DOWN * .45), run_time=1.03)
+        self.at("microtubules also")
+        tube_name = label("Microtubule", y=-1.10, color=YELLOW)
+        self.play(FadeIn(tube_name), run_time=.62)
+        self.at("plus and minus")
+        self.play(FadeIn(ends(TUBE_Y, tube=True)), run_time=.60)
+        self.finish()
+
+
+class S04Cycle(SpokenScene):
+    def construct(self):
+        self.add(chamber(), microtubule())
+        x, y, size = -1.50, TUBE_Y + .22, 2.56
+        pose = motor(x, y, size, lifts=(0, .35))
+        self.at("add a purified")
+        self.play(FadeIn(pose, shift=DOWN * .33), run_time=1.12)
+        self.at("and a tp")
+        fuel = boxed_label("ATP", color=ORANGE, size=34)
+        fuel.move_to(point(4.66, 1.87))
+        self.play(FadeIn(fuel), run_time=.60)
+
+        self.at("each foot")
+        stage = label("One foot’s cycle", y=2.78, color=PURPLE, size=36)
+        self.play(FadeIn(stage), run_time=.88)
+
+        self.at("grip the track")
+        phase = label("Grip", 3.80, .18, size=36)
+        self.play(Transform(pose, motor(x, y, size)), FadeIn(phase), run_time=.68)
+        self.at("swing while gripping")
+        swing = label("Swing", 3.80, .18, size=36)
+        self.play(Transform(pose, motor(x, y, size, hip=.43)),
+                  swap(phase, swing, .52), run_time=.78)
+
+        self.at("let go")
+        release = label("Let go", 3.80, .18, size=36)
+        self.play(Transform(pose, motor(x, y, size, hip=.43, lifts=(.35, 0))),
+                  swap(swing, release, .38), run_time=.43)
+        self.at("re cock", lead=0)
+        reset = label("Re-cock", 3.80, .18, size=36)
+        self.play(Transform(pose, motor(x, y, size, hip=.75, feet=(1.43, .61), lifts=(.54, 0))),
+                  swap(release, reset, .54), run_time=.80)
+
+        self.at("one steps work")
+        formula = label("work = force × step", y=2.78, size=41)
+        self.play(swap(stage, formula, .75), FadeOut(reset), run_time=.75)
+        self.at("force times step")
+        self.play(Transform(pose, motor(x, y, size, hip=1.02, feet=(1.68, .61))),
+                  run_time=1.15)
+
+        self.at("at low load")
+        context = label("1 ATP · kinesin at low load", y=-2.67, color=ORANGE, size=30)
+        self.play(FadeIn(context), run_time=.77)
+        self.at("one atp caps")
+        self.play(FadeOut(fuel), run_time=.60)
+        self.at("about 80 to 100")
+        cap = label("≤ ~80–100 pN·nm", y=2.78, color=ORANGE, size=43)
+        self.play(swap(formula, cap, .82))
+        self.finish()
+
+
+def predict_lower():
+    line = actin(PREDICT_LOWER)
+    lone = motor(-.95, PREDICT_LOWER + .16, .91, lifts=(0, .23), cargo=True)
+    name = label("Muscle myosin II", 3.13, -.77, PURPLE, 31)
+    return line, lone, name
+
+
+def predict_question():
+    return question_card(QUESTION, y=-2.62, size=33, max_w=11.45, left=-5.45)
+
+
+class S05Predict(SpokenScene):
     def construct(self):
         glass = chamber()
-        actin = track()
-        walker = motor(-.65, size=.86, lifts=(0, .26))
-        self.add(glass, actin, walker)
-
-        self.at("in vitro")
-        title = heading("In vitro", BLUE, 39)
-        self.play(FadeIn(title), run_time=.55)
-        focus = slab(12.95, 3.1, 0, -.03, BLUE, .12).set_z_index(.5)
-        actin.set_z_index(1)
-        title.set_z_index(1)
-        walker.set_z_index(1)
-        self.play(FadeIn(focus, shift=UP * .55), run_time=1.3)
-        self.play(FadeOut(focus, shift=UP * .55), run_time=1.25)
-
-        self.at("add purified polar tracks")
-        tube = track(TUBE_Y, tube=True, light=.17)
-        self.play(FadeOut(title), FadeOut(walker), FadeIn(tube, shift=LEFT * .85),
-                  actin.animate.become(track(light=.17)), run_time=1.05)
-        self.at("actin or microtubules")
-        names = VGroup(heading("Actin", YELLOW, 29, y=-.54),
-                       heading("Microtubule", YELLOW, 29, y=1.41))
-        self.play(FadeIn(names), run_time=.54)
-        self.at("two distinct ends")
-        ends = VGroup(polarity(), polarity(tube=True, y=TUBE_Y))
-        end_marks = VGroup()
-        for y in (TRACK_Y, TUBE_Y):
-            end_marks.add(Circle(radius=.25, color=YELLOW, stroke_width=5.3,
-                                 fill_color=LIQUID, fill_opacity=1).move_to(point(-TRACK_LENGTH / 2, y)))
-            end_marks.add(Dot(point(TRACK_LENGTH / 2, y), radius=.25, color=YELLOW))
-        end_marks.set_z_index(2)
-        self.play(LaggedStart(*[GrowFromCenter(mark) for mark in end_marks], lag_ratio=.20),
-                  run_time=.68)
-        self.play(FadeIn(ends), run_time=.43)
-
-        self.at("use fluorescence")
-        method = heading("Fluorescence or dark-field", TEXT, 31)
-        sweep = VGroup(
-            slab(.72, 2.38, -5.35, -.24, TEXT, .12),
-            slab(.19, 2.38, -5.35, -.24, TEXT, .20),
-        )
-        self.play(FadeIn(method), FadeIn(sweep), run_time=.48)
-        self.play(sweep.animate.shift(RIGHT * 10.7), actin.animate.become(track()),
-                  tube.animate.become(track(TUBE_Y, tube=True)), run_time=2.65,
-                  rate_func=linear)
-        self.play(FadeOut(sweep), run_time=.40)
-
-        self.at("add a tp")
-        self.play(FadeOut(method), FadeOut(names), FadeOut(ends), FadeOut(end_marks), run_time=.35)
-        fuel = VGroup(atp(5.7, 1.11), atp(5.5, -.24), atp(5.8, -.78))
-        fuel_name = heading("ATP", ORANGE, 33, x=4.15, y=2.30)
-        self.play(FadeIn(fuel), FadeIn(fuel_name), run_time=.40)
-        self.at("watch motion begin")
-        step = ValueTracker(0)
-        mover = always_redraw(lambda: walk_pose(step.get_value(), -3.55, size=.86))
-        self.play(FadeIn(mover), run_time=.30)
-        self.play(fuel.animate.shift(LEFT * 3.0), step.animate.set_value(1),
-                  run_time=1.28, rate_func=linear)
-        self.finish()
-
-
-class S03Cycle(SpokenScene):
-    def construct(self):
-        glass, rail = chamber(), track()
-        tube = track(TUBE_Y, tube=True)
-        fuel = VGroup(atp(2.7, 1.11), atp(2.5, -.24), atp(2.8, -.78))
-        fuel_name = heading("ATP", ORANGE, 33, x=4.15, y=2.30)
-        walker = walk_pose(1, -3.55, size=.86)
-        self.add(glass, rail, tube, fuel, fuel_name, walker)
-        self.at("on its track")
-        anchor, scale = -1.45, 1.62
-        self.play(FadeOut(tube), FadeOut(fuel), FadeOut(fuel_name),
-                  Transform(walker, motor(anchor, size=scale, lifts=(.35, 0))),
-                  run_time=.90)
-
-        self.at("foot grips")
-        cue = heading("Grip", PURPLE, 36)
-        self.play(Transform(walker, motor(anchor, size=scale)), FadeIn(cue), run_time=.64)
-        self.at("swings while gripping")
-        new_cue = heading("Swing", PURPLE, 36)
-        self.play(Transform(walker, motor(anchor, size=scale, hip=.45)),
-                  swap(cue, new_cue), run_time=.80)
-        self.at("lets go")
-        cue = heading("Release", PURPLE, 36)
-        self.play(Transform(walker, motor(anchor, size=scale, hip=.45, lifts=(.35, 0))),
-                  swap(new_cue, cue), run_time=.53)
-        self.at("and recocks")
-        new_cue = heading("Re-cock", PURPLE, 36)
-        fuel = atp(-2.7, 1.52)
-        self.play(Transform(walker, motor(anchor, size=scale, hip=.5,
-                                        feet=(.28, .57), lifts=(.48, 0))),
-                  swap(cue, new_cue), FadeIn(fuel), run_time=.85)
-        self.play(FadeOut(fuel, scale=1.65), run_time=.40)
-
-        self.at("one step's work")
-        self.play(FadeOut(new_cue), run_time=.38)
-        low, high, width = 80, 100, 7.4
-        left = -width / 2
-        energy = ValueTracker(0)
-        meter = slab(width, .50, 0, 1.68, "#334A57")
-        ceiling = slab(width * (high - low) / high, .50,
-                       left + width * (low + high) / (2 * high), 1.68, ORANGE, .60)
-
-        def filled_meter():
-            length = max(.001, width * energy.get_value() / high)
-            return slab(length, .38, left + length / 2, 1.68, GREEN)
-
-        fill = always_redraw(filled_meter)
-        limit = heading("Energy from one ATP", ORANGE, 32)
-        self.play(FadeIn(meter), FadeIn(ceiling), FadeIn(limit), run_time=.7)
-        self.add(fill)
-        self.at("energy of 1 atp")
-        self.play(energy.animate.set_value(37), run_time=2.72, rate_func=linear)
-
-        self.at("force time step")
-        formula = heading("Force × step", TEXT, 37)
-        self.play(swap(limit, formula), energy.animate.set_value(53), run_time=1.05)
-        self.at("about 80 to 100")
-        bound = heading("Force × step ≤ about 80–100 pN·nm", TEXT, 37)
-        self.play(swap(formula, bound), energy.animate.set_value(low),
-                  rate_func=linear, run_time=.60)
-
-        self.at("watching purified parts")
-        fill.clear_updaters()
-        self.play(FadeOut(bound), FadeOut(fill), FadeOut(meter), FadeOut(ceiling),
-                  run_time=.6)
-        step = ValueTracker(0)
-        walker_target = always_redraw(lambda: walk_pose(step.get_value(), -2.6, size=1.42))
-        self.play(ReplacementTransform(walker, walker_target), run_time=.45)
-        self.play(step.animate.set_value(3), rate_func=linear, run_time=4.3)
-        self.finish()
-
-
-def myosin_question():
-    """The exact prediction frame, used before, during and after the pause."""
-    rail = track()
-    myosin = motor(MYOSIN_X, size=MYOSIN_SIZE, cargo=True)
-    identity = heading("Myosin II", PURPLE, 35, x=-3.44, y=1.05)
-    question = question_card(PREDICTION, y=2.70, size=39).shift(RIGHT * .5)
-    return rail, myosin, identity, question
-
-
-class S04Predict(SpokenScene):
-    def construct(self):
-        glass, rail = chamber(still=True), track()
-        step = ValueTracker(0)
-        walker = always_redraw(lambda: walk_pose(step.get_value(), -3.85, size=1.28))
-        self.add(glass, rail, walker)
-
-        self.at("one foot always grips")
-        self.play(step.animate.set_value(1.05), rate_func=linear, run_time=1.58)
-        self.at("kites in one")
-        walker_name = heading("Kinesin-1 / Myosin V", PURPLE, 35)
-        self.play(FadeIn(walker_name), step.animate.set_value(1.62), run_time=.72)
+        rail = bar(TRACK_WIDTH, .32, YELLOW, .86).move_to(point(0, PREDICT_UPPER))
+        divider = Line(point(-5.86, .60), point(5.86, .60), color=TEAL,
+                       stroke_opacity=.45, stroke_width=2)
+        progress = ValueTracker(0)
+        walker = always_redraw(lambda: walking(progress.get_value(), -3.7, PREDICT_UPPER + .16, .93))
+        self.add(glass, rail, divider, walker)
+        self.at("if one foot")
+        self.play(progress.animate.set_value(1.2), run_time=2.04, rate_func=linear)
+        self.at("or myosin 5", lead=.53)
+        processive = label("Kinesin-1 / myosin V", 2.10, 2.76, PURPLE, 34)
+        self.play(FadeIn(processive), progress.animate.set_value(2.0), run_time=1.1, rate_func=linear)
         self.at("walks alone")
-        self.play(step.animate.set_value(3.24), rate_func=linear, run_time=1.95)
+        self.play(progress.animate.set_value(4.0), run_time=1.78, rate_func=linear)
 
-        self.at("muscle myosin two")
-        walker.clear_updaters()
-        self.play(FadeOut(walker), FadeOut(walker_name), run_time=.50)
-        _, myosin, identity, question = myosin_question()
-        tether, legs, body, vesicle = myosin
-        # The body and heads arrive before the cargo is shown.
-        self.play(FadeIn(legs), FadeIn(body), run_time=.72)
-        self.play(FadeIn(identity), run_time=.50)
-        braced = motor(MYOSIN_X, size=MYOSIN_SIZE, hip=.62)
-        self.play(Transform(VGroup(legs, body), braced), run_time=2.35,
-                  rate_func=there_and_back)
-
+        self.at("muscle myosin 2")
+        track, lone, name = predict_lower()
+        self.play(GrowFromCenter(track), run_time=.75)
+        self.play(FadeIn(lone), run_time=.57)
+        self.at("yet spends most")
+        self.play(FadeIn(name), run_time=.65)
         self.at("could one myosin")
-        self.play(FadeIn(question), run_time=.68)
-        self.at("carry a vesicle")
-        target_center = vesicle.get_center()
-        pivot = tether.get_start()
-        radius = vesicle.width / 2
-        vesicle.shift(RIGHT * 2.35 + DOWN * .20)
-
-        def reach_rim(line):
-            center = vesicle.get_center()
-            line.put_start_and_end_on(pivot, center + radius * normalize(pivot - center))
-
-        reach_rim(tether)
-        self.play(FadeIn(tether), FadeIn(vesicle), run_time=.52)
-        tether.add_updater(reach_rim)
-        self.play(vesicle.animate.move_to(target_center),
-                  run_time=self.narration_s + .36 - self.elapsed(), rate_func=rush_into)
-        tether.clear_updaters()
+        self.play(FadeIn(predict_question()), run_time=.76)
+        self.at("along actin", lead=0)
+        walker.clear_updaters()
+        self.play(FadeOut(VGroup(rail, divider, processive, walker)),
+                  run_time=1.92, rate_func=linear)
         self.finish()
 
 
-class S05Pause(Scene):
+class S06Pause(Scene):
     def construct(self):
         self.camera.background_color = BG
-        self.add(chamber(still=True), *myosin_question())
-        self.wait(float(os.environ["KX_DURATION"]))
+        self.add(chamber(), *predict_lower(), predict_question())
+        self.wait(float(os.environ.get("KX_DURATION", "4.5")))
 
 
-class S06Reveal(SpokenScene):
+class S07Controls(SpokenScene):
     def construct(self):
-        rail, myosin, identity, question = myosin_question()
-        self.add(chamber(still=True), rail, myosin, identity, question)
-        self.at("no myosin 2")
-        answer = heading("Both feet can lift", RED, 34, x=-3.42, y=2.72)
-        self.play(FadeOut(question), run_time=.27)
-        lifted = motor(MYOSIN_X, size=MYOSIN_SIZE, cargo=True, lifts=(.39, .45))
-        self.play(FadeIn(answer), Transform(myosin, lifted), run_time=.43)
-        self.at("a lone molecule")
-        self.play(myosin.animate.shift(RIGHT * 1.64 + UP * .52),
-                  run_time=1.82, rate_func=linear)
-        self.at("works in a crowd")
-        self.play(FadeOut(myosin), FadeOut(answer), FadeOut(identity), run_time=.36)
-        crowd = VGroup()
-        for x in (-2.7, -1.35, 0, 1.35, 2.7):
-            anchored = motor(x, size=.56, lifts=(.36, 0), anchor=True).rotate(PI)
-            anchored.shift(UP * (TRACK_Y - .085 - anchored.get_top()[1]))
-            crowd.add(anchored)
-        ensemble = heading("Myosin II ensemble", PURPLE, 35)
-        self.play(FadeIn(crowd, shift=UP * .24), FadeIn(ensemble), run_time=.67)
-        self.play(rail.animate.shift(RIGHT * 1.05), run_time=1.36, rate_func=linear)
-        self.at("catch direction exceptions")
-        self.play(FadeOut(crowd), FadeOut(ensemble), run_time=.35)
-        tube = track(TUBE_Y, tube=True)
-        minus = VGroup(
-            heading("−  Pointed", YELLOW, 29, x=-4.05, y=-.69),
-            heading("−  Minus", YELLOW, 29, x=-4.05, y=1.25),
-        )
-        self.play(rail.animate.shift(LEFT * 1.05), FadeIn(tube, shift=LEFT * .6),
-                  run_time=.72)
-        self.play(FadeIn(minus), run_time=.43)
+        rail, lone, name = predict_lower()
+        question = predict_question()
+        self.add(chamber(), rail, lone, name, question)
 
-        self.at("purified myosin 6")
-        myosin_vi = heading("Myosin VI", PURPLE, 32, y=-.03)
-        actin_arrow = direction(3.78, -.77)
-        self.play(FadeIn(myosin_vi), FadeIn(actin_arrow), run_time=.55)
-        self.play(actin_arrow.animate.shift(LEFT * 5.25),
-                  Indicate(rail[1], color=YELLOW, scale_factor=1.06),
-                  run_time=2.38, rate_func=linear)
-        self.at("fruit fly kinesin")
-        ncd = heading("Fruit-fly kinesin ncd", PURPLE, 32, y=2.36)
-        tube_arrow = direction(3.78, 1.21)
-        self.play(FadeIn(ncd), FadeIn(tube_arrow), run_time=.51)
-        self.play(tube_arrow.animate.shift(LEFT * 5.81),
-                  tube[1].animate.set_fill(YELLOW, .43),
-                  run_time=4.65, rate_func=linear)
-        self.finish()
+        self.at("now")
+        answer = caption("No", color=RED, y=-2.62, size=36)
+        self.play(swap(question, answer, .52), lone.animate.shift(UP * .69),
+                  run_time=.48, rate_func=linear)
+        self.at("with feet mostly")
+        self.play(lone.animate.shift(UP * .70), run_time=1.58)
+        self.at("lets go")
+        self.play(FadeOut(lone), run_time=.73)
 
-
-def soft_spot(x, y, radius, color=GREEN, brightness=1.0):
-    """A soft microscope image built from concentric, translucent fills."""
-    return VGroup(*[
-        Dot(point(x, y), radius=radius * scale, color=color).set_opacity(alpha * brightness)
-        for scale, alpha in [(1.15, .07), (1, .22), (.83, .29), (.62, .38), (.36, .44)]
-    ])
-
-
-def cluster(x, y, size=1.0):
-    offsets = [(-.61, .28), (-.30, -.40), (-.21, .18),
-               (.08, .54), (.17, -.12), (.42, .26), (.53, -.38)]
-    return VGroup(*[
-        soft_spot(x + dx * size, y + dy * size, .30 * size)
-        for dx, dy in offsets
-    ])
-
-
-def droplet(x, y, width, height=None):
-    height = height if height is not None else width
-    body = Ellipse(width=width, height=height, color=GREEN, stroke_width=2.8,
-                   fill_color=GREEN, fill_opacity=.33).move_to(point(x, y))
-    core = soft_spot(x, y, min(width, height) * .49, brightness=.44)
-    return VGroup(body, core)
-
-
-class S07Illusions(SpokenScene):
-    def construct(self):
-        self.add(chamber())
-        self.at("still glowing spots")
-        left_spot, right_spot = soft_spot(-3.25, .4, 1.3), soft_spot(3.25, .4, 1.3)
-        self.play(FadeIn(left_spot, scale=.8), FadeIn(right_spot, scale=.8), run_time=1.05)
-        for spot, seed in ((left_spot, 1), (right_spot, 4)):
-            bob(spot, amp=.17, speed=2.2, seed=seed)
-        self.at("clusters below the microscope's")
-        left_spot.clear_updaters()
-        dots = cluster(-3.25, .4, 1.28)
-        self.play(FadeOut(left_spot), FadeIn(dots), run_time=1.05)
-        cluster_name = heading("Cluster", GREEN, 33, x=-3.25)
-        self.play(FadeIn(cluster_name), run_time=.40)
-        self.at("like liquid droplets")
-        right_spot.clear_updaters()
-        drop = droplet(3.25, .4, 2.21)
-        self.play(FadeOut(right_spot), FadeIn(drop), run_time=.81)
-        liquid_name = heading("Liquid droplet", GREEN, 33, x=3.25)
-        self.play(FadeIn(liquid_name), run_time=.40)
-
-        self.at("drifting clusters")
-        dots2, drop2 = cluster(-1.55, -.16, .91), droplet(5.05, -.16, 1.55)
-        self.play(FadeIn(dots2), FadeIn(drop2), run_time=.44)
-        self.play(dots.animate.shift(LEFT * .78), dots2.animate.shift(LEFT * 1.18 + UP * .16),
-                  drop.animate.shift(LEFT * .65), drop2.animate.shift(LEFT * 1.25 + UP * .30),
-                  run_time=1.38, rate_func=linear)
-        self.at("unless they relax")
-        joined = droplet(3.17, .38, 3.15, 1.76)
-        self.play(ReplacementTransform(VGroup(drop, drop2), joined), run_time=.60)
-        self.play(Transform(joined, droplet(3.17, .38, 2.60)), run_time=2.30, rate_func=smooth)
-
-        self.at("bleaching fluorescence")
-        self.play(FadeOut(dots), FadeOut(dots2), FadeOut(joined),
-                  FadeOut(cluster_name), FadeOut(liquid_name), run_time=.42)
-        full = soft_spot(0, .22, 1.65)
-        self.play(FadeIn(full), run_time=.36)
-        flash = Dot(point(0, .22), radius=1.63, color=TEXT).set_opacity(.74)
-        dark = Circle(radius=1.64, stroke_color=GREEN, stroke_width=2.0,
-                      stroke_opacity=.45, fill_color=LIQUID, fill_opacity=.96).move_to(point(0, .22))
-        self.play(FadeIn(flash), run_time=.15)
-        self.play(FadeOut(flash), FadeIn(dark), FadeOut(full), run_time=.28)
-        self.at("watching glow return")
-        recovery = soft_spot(0, .22, 1.53, brightness=.50)
-        self.play(FadeIn(recovery), run_time=.9)
-        self.at("called frap")
-        frap = heading("FRAP", GREEN, 39)
-        self.play(FadeIn(frap), run_time=.45)
-        self.at("measures turnover")
-        newcomers = VGroup(*[
-            Dot(point(x, y), radius=.13, color=GREEN)
-            for x, y in [(-3.8, .12), (3.8, -.14), (-3.6, 1.42), (3.5, 1.54)]
+        self.at("must work in", lead=.45)
+        crowd = VGroup(*[
+            motor(x, PREDICT_LOWER + .16, .91, lifts=lifts)
+            for x, lifts in zip((-3.72, -1.86, 0, 1.86, 3.72),
+                                ((0, .49), (.31, .12), (.17, 0), (.36, .36), (0, .29)))
         ])
-        self.play(FadeIn(newcomers), run_time=.34)
-        destinations = [(-.76, .32), (.74, -.15), (-.35, 1.13), (.41, .87)]
-        self.play(*[dot.animate.move_to(point(*xy)) for dot, xy in zip(newcomers, destinations)],
-                  Transform(recovery, soft_spot(0, .22, 1.53)), run_time=1.55, rate_func=linear)
-        self.at("unbinding also give")
-        self.play(newcomers[0].animate.shift(LEFT * 1.86),
-                  newcomers[3].animate.shift(RIGHT * 2.29 + UP * .50),
-                  run_time=1.38, rate_func=linear)
+        self.play(FadeOut(answer), FadeOut(name), run_time=.25)
+        self.play(LaggedStart(*[FadeIn(m, shift=DOWN * .46) for m in crowd], lag_ratio=.12),
+                  run_time=.85)
+
+        self.at("direction belongs")
+        self.play(FadeOut(crowd), FadeOut(rail), run_time=.43)
+        a_y, t_y = .66, -1.80
+        a_track, t_track = actin(a_y), microtubule(t_y)
+        self.play(GrowFromCenter(a_track), run_time=.66)
+        self.play(GrowFromCenter(t_track), run_time=.68)
+        self.at("measured motor by")
+        a_ends = ends(a_y, False)
+        t_ends = ends(t_y, True)
+        self.play(FadeIn(a_ends), FadeIn(t_ends), run_time=.74)
+
+        self.at("unlike most myosins")
+        normal_a = label("Most myosins → + barbed", y=.10, color=TEXT, size=28)
+        self.play(FadeIn(normal_a), run_time=.57)
+        a_step = ValueTracker(0)
+        a_motor = always_redraw(lambda: walking(a_step.get_value(), 2.05, a_y + .16, 1.02, -1))
+        self.play(FadeIn(a_motor), run_time=.52)
+        self.at("purified myosin 6")
+        a_name = label("Myosin VI", x=2.87, y=2.35, color=PURPLE)
+        self.play(FadeIn(a_name), a_step.animate.set_value(5.6),
+                  run_time=3.34, rate_func=linear)
+
+        self.at("fruit fly", lead=2.55)
+        normal_t = label("Most kinesins → +", y=-2.40, color=TEXT, size=28)
+        self.play(FadeIn(normal_t), run_time=.59)
+        t_step = ValueTracker(0)
+        t_motor = always_redraw(lambda: walking(t_step.get_value(), 2.05, t_y + .23, 1.12, -1))
+        self.play(FadeIn(t_motor), run_time=.70)
+        self.at("ncd moves to")
+        t_name = boxed_label("ncd", PURPLE, size=34, pad=.25, fill_opacity=.38)
+        t_name.move_to(point(3.67, -.76))
+        self.play(FadeIn(t_name), t_step.animate.set_value(2.3),
+                  run_time=1.95, rate_func=linear)
+        self.at("minus ends in")
+        toward_minus = Arrow(point(-.72, -2.80), point(-4.62, -2.80), buff=0,
+                             color=PURPLE, stroke_width=10, tip_length=.32)
+        self.play(GrowArrow(toward_minus), run_time=.48)
+        self.play(t_step.animate.set_value(5.4), run_time=1.61, rate_func=linear)
         self.finish()
 
 
-def half_frap():
-    center = point(0, .36)
-    radius = 1.82
-    boundary = Circle(radius=radius, color=GREEN, stroke_width=3,
-                      stroke_opacity=.72).move_to(center)
-    left = Sector(radius=radius, start_angle=PI / 2, angle=PI,
-                  fill_color=GREEN, fill_opacity=.5, stroke_width=0).shift(center)
-    right = Sector(radius=radius, start_angle=-PI / 2, angle=PI,
-                   fill_color=GREEN, fill_opacity=.5, stroke_width=0).shift(center)
-    particles = VGroup(*[
-        Dot(center + point(x, y), radius=.12, color=GREEN)
-        for x, y in [(-1.15, .40), (-.97, -.59), (-.44, .83), (-.62, -.18),
-                     (-1.36, -.25), (-.35, -.88)]
-    ])
-    return boundary, left, right, particles
-
-
-class S08Controls(SpokenScene):
+class S08Limits(SpokenScene):
     def construct(self):
         self.add(chamber())
-        self.at("bleaching half a large spot")
-        outline, lit, bleached, inside = half_frap()
-        self.add(outline, lit, bleached)
-        flash = bleached.copy().set_fill(TEXT, .74)
-        self.play(FadeIn(flash), run_time=.25)
-        self.play(FadeOut(flash), bleached.animate.set_fill(opacity=.035),
-                  FadeIn(inside), run_time=.60)
-        name = heading("Half-body FRAP", GREEN, 35)
-        self.play(FadeIn(name), run_time=.45)
+        comparison = TwoPanel("In vitro", "In cells", colors=(BLUE, TEXT),
+                              top=3.03, bottom=-2.78, width=11.96, size=36)
+        self.at("still an in")
+        self.play(Create(comparison.left_frame), run_time=.80)
+        left = microtubule(y=.25, x=-3.09, width=4.24, height=.66)
+        self.at("chamber has limits")
+        self.play(GrowFromCenter(left), run_time=1.23)
+        self.play(FadeIn(comparison.left_head), run_time=.48)
 
-        self.at("molecules mix inside")
-        targets = [(1.19, .59), (.67, -.69), (.58, 1.05),
-                   (.85, -.04), (-.42, .08), (-.6, -.76)]
-        self.play(*[dot.animate.move_to(point(x, y + .36)) for dot, (x, y) in zip(inside, targets)],
-                  lit.animate.set_fill(opacity=.42), bleached.animate.set_fill(opacity=.16),
-                  run_time=1.66, rate_func=linear)
-        self.at("cross its edge")
-        outside = VGroup(Dot(point(3.3, .82), radius=.12, color=GREEN),
-                         Dot(point(-3.22, -.17), radius=.12, color=GREEN))
-        self.play(FadeIn(outside), run_time=.42)
-        self.play(outside[0].animate.move_to(point(2.35, .74)),
-                  outside[1].animate.move_to(point(-2.69, -.10)), run_time=1.55, rate_func=linear)
-        self.at("faster inside mixing")
-        hedge = heading("Favours, not proof", GOLD, 33, x=-4.0, y=.88)
-        self.play(FadeIn(hedge), run_time=.55)
-        self.play(inside[0].animate.move_to(point(.79, .14)),
-                  inside[1].animate.move_to(point(-.18, .57)),
-                  inside[3].animate.move_to(point(-.69, -.16)),
-                  outside[0].animate.move_to(point(1.64, .60)),
-                  lit.animate.set_fill(opacity=.36), bleached.animate.set_fill(opacity=.36),
-                  run_time=3.40, rate_func=linear)
+        self.at("single motor rules")
+        walker = motor(-3.25, .58, 1.22)
+        self.play(FadeIn(walker, shift=DOWN * .34), run_time=.79)
+        self.at("at low load")
+        free = boxed_label("Low load, free ends", BLUE, 32, pad=.28, fill_opacity=.34)
+        free.move_to(point(-3.09, -1.30))
+        end_marks = VGroup(label("−", -5.04, -.37, YELLOW, 32),
+                           label("+", -1.14, -.37, YELLOW, 32))
+        self.play(FadeIn(free), FadeIn(end_marks), run_time=1.01)
 
-        self.at("motor chambers")
-        self.play(*[FadeOut(m) for m in (outline, lit, bleached, inside, outside, name, hedge)],
-                  run_time=.50)
-        rail = track()
-        step = ValueTracker(0)
-        walker = always_redraw(lambda: walk_pose(step.get_value(), CONTROL_WALK_START, size=1.42))
-        self.play(FadeIn(rail), FadeIn(walker), run_time=.70)
-        self.play(step.animate.set_value(1), run_time=1.42, rate_func=linear)
-        self.at("motors outside the cell")
-        location = heading("Outside the cell", TEXT, 35)
-        self.play(FadeIn(location), step.animate.set_value(1.9), run_time=1.41, rate_func=linear)
-        self.at("low load unless")
-        load = heading("Outside the cell, low load", TEXT, 35)
-        self.play(swap(location, load), step.animate.set_value(2.2), run_time=.50, rate_func=linear)
-        self.play(step.animate.set_value(3.35), run_time=1.92, rate_func=linear)
+        self.at("in cells")
+        boundary = RoundedRectangle(width=5.07, height=4.10, corner_radius=.78,
+                                    color=GREY, stroke_width=2.5, fill_color=GLASS,
+                                    fill_opacity=.30).move_to(point(3.09, -.43))
+        self.play(Create(comparison.right_frame), FadeIn(boundary), run_time=.74)
+        self.play(FadeIn(comparison.right_head), run_time=.34)
+
+        self.at("minus ends are")
+        capped = microtubule(y=.60, x=3.36, width=3.12)
+        center = Dot(point(1.69, .60), radius=.29, color=BLUE)
+        self.play(GrowFromCenter(capped), run_time=.58)
+        self.play(GrowFromCenter(center), run_time=.43)
+        self.at("the centrosome")
+        self.play(FadeIn(label("Centrosome", 2.49, 1.21, BLUE, 28)), run_time=.55)
+
+        self.at("intact bundles")
+        bundle = VGroup(*[
+            bar(3.90, .20, YELLOW, .78).move_to(point(3.07, y))
+            for y in (-.65, -1.04, -1.43)
+        ])
+        self.play(LaggedStart(*[GrowFromCenter(rod) for rod in bundle], lag_ratio=.28), run_time=1.65)
+        self.at("structures resisting")
+        links = VGroup(*[
+            Line(point(x, -.65), point(x, -1.43), color=GREY, stroke_width=4)
+            for x in (1.59, 2.25, 2.91, 3.57, 4.23, 4.66)
+        ])
+        resisting = label("Resisting structures", 3.09, -1.97, size=28)
+        self.play(LaggedStart(*[Create(link) for link in links], lag_ratio=.21, run_time=.83),
+                  FadeIn(resisting, run_time=.45))
         self.finish()
 
 
-def axoneme():
-    lanes = [-1.10, -.31, .48, 1.27]
-    pairs = VGroup(*[
-        VGroup(track(y - .11, -1.65, 6.75, light=.89),
-               track(y + .11, -1.65, 6.75, light=.89))
-        for y in lanes
+def purified_tube(length, x=-5.13, y=-.24):
+    """Magnified isolated tube with a visible end face and wall markings."""
+    height = .94
+    tube = microtubule(y, x + length / 2, length, height)
+    ribs = VGroup(*[
+        Line(point(i, y - .39), point(i, y + .39), color=YELLOW,
+             stroke_width=2.45, stroke_opacity=.42)
+        for i in np.arange(x + .37, x + length - .22, .39)
     ])
-    for pair in pairs:
-        for fiber in pair:
-            fiber[1].set_stroke(width=12)
-    bridges = []
-    for x in (-4.0, -2.9, -1.8, -.7, .4):
-        bridges.append(VGroup(*[
-            Line(point(x, a + .12), point(x + .13, b - .12),
-                 color=GREY, stroke_width=9.2)
-            for a, b in zip(lanes, lanes[1:])
-        ]))
-    return pairs, VGroup(*bridges)
+    return VGroup(*tube[:2], ribs, tube[2])
 
 
-def scissors(x, y):
-    tip = point(x, y)
-    handles = []
-    for dx in (-.16, .16):
-        handle = Circle(radius=.12, color=RED, stroke_width=3).move_to(tip + point(dx, .35))
-        blade = Line(tip + point(dx, .24), tip + point(-dx * .65, -.13),
-                     color=RED, stroke_width=4)
-        handles.extend([blade, handle])
-    return VGroup(*handles)
-
-
-class S09Axonemes(SpokenScene):
+class S09UnlockedMt(SpokenScene):
     def construct(self):
-        glass, rail = chamber(), track()
-        step = ValueTracker(3.35)
-        walker = always_redraw(lambda: walk_pose(step.get_value(), CONTROL_WALK_START, size=1.42))
-        prior = heading("Outside the cell, low load", TEXT, 35)
-        self.add(glass, rail, walker, prior)
-        self.at("microscope chambers")
-        walker.clear_updaters()
+        rng = np.random.default_rng(32)
+        population = VGroup(*[
+            bar(width, .11, GREY, rng.uniform(.26, .50)).move_to(point(x, y))
+            for y in np.linspace(-1.85, 1.43, 21)
+            for width, x in [(rng.uniform(4.0, 8.80), rng.uniform(-.92, .92))]
+        ])
+        self.add(chamber(), population)
+        self.at("removing the crowd")
+        summary = VGroup(*[
+            bar(9.70 - i * .17, .76 - i * .055, GREY, .12).move_to(point(0, -.24))
+            for i in range(9)
+        ])
+        self.play(ReplacementTransform(population, summary), run_time=2.48)
+        self.at("single filaments behave")
+        bulk_label = label("Microtubule population", y=-1.24, size=29)
+        self.play(FadeIn(bulk_label), run_time=.65)
+        self.at("in 1984")
+        author = label("Mitchison & Kirschner, 1984", y=2.53, color=GOLD, size=36)
+        self.play(FadeIn(author), run_time=.65)
+        self.at("inferred from populations")
+        self.play(FadeOut(summary), FadeOut(bulk_label), run_time=.48)
+        length = ValueTracker(4.65)
+        specimen = always_redraw(lambda: purified_tube(length.get_value()))
+        self.play(FadeIn(specimen), run_time=.75)
+
+        self.at("switch between steady")
+        growth = label("Steady growth", y=1.22, color=YELLOW, size=36)
+        self.play(FadeIn(growth), length.animate.set_value(9.12),
+                  run_time=1.94, rate_func=linear)
+        self.at("rapid shortening", lead=0)
+        shorter = label("Rapid shortening", y=1.22, color=YELLOW, size=36)
+        self.play(swap(growth, shorter, .54), length.animate.set_value(4.3),
+                  run_time=.63, rate_func=linear)
+
+        self.at("microscopy of single")
+        title = label("Dynamic instability", y=2.53, size=38)
+        self.play(swap(author, title, .85), FadeOut(shorter), run_time=.85)
+        self.at("purified ends")
+        self.play(FadeIn(growth), length.animate.set_value(9.65),
+                  run_time=3.38, rate_func=linear)
+        self.at("instability directly")
+        self.play(swap(growth, shorter, .54), length.animate.set_value(5.0),
+                  run_time=.65, rate_func=linear)
+        self.play(swap(shorter, growth, .65), length.animate.set_value(6.65),
+                  run_time=1.18, rate_func=linear)
+        self.finish()
+
+
+def axoneme(x=-2.0, y=-.16, width=6.15, scale=1):
+    """Paired rods and removable bridges, with independent lengthwise translation."""
+    lanes = [y + scale * dy for dy in (-1.48, -.74, 0, .74, 1.48)]
+    doublets = VGroup()
+    for lane in lanes:
+        doublets.add(VGroup(*[
+            bar(width, .14 * scale, TEXT, .98).move_to(point(x, lane + dy * scale))
+            for dy in (-.10, .10)
+        ]))
+    bridges = VGroup(*[
+        VGroup(*[
+            bar(.18 * scale, b - a - .29 * scale, GREY)
+            .move_to(point(x + dx * width, (a + b) / 2))
+            for a, b in zip(lanes, lanes[1:])
+        ])
+        for dx in (-.41, -.27, -.13, .01, .15, .29, .43)
+    ])
+    return doublets, bridges
+
+
+class S10UnlockedAxoneme(SpokenScene):
+    def construct(self):
+        glass = chamber()
+        end = purified_tube(6.65)
+        self.add(glass, end)
+        self.at("earlier it had")
         pairs, bridges = axoneme()
-        self.play(FadeOut(walker), FadeOut(prior), FadeOut(rail), run_time=.50)
-        self.play(LaggedStart(*[FadeIn(pair, shift=RIGHT * .56) for pair in pairs],
-                              lag_ratio=.35), run_time=1.18)
-        self.play(LaggedStart(*[FadeIn(bridge) for bridge in bridges], lag_ratio=.20), run_time=.9)
+        self.play(ReplacementTransform(end, pairs[2]), glass[0].animate.set_fill(DARK_FIELD),
+                  run_time=1.02)
+        self.play(LaggedStart(*[GrowFromCenter(pairs[i]) for i in (1, 3, 0, 4)], lag_ratio=.24),
+                  run_time=1.54)
+        self.at("does dienene shorten")
+        self.play(FadeIn(bridges), run_time=.49)
+        puzzle = boxed_label("Shorten?", GOLD, 34, pad=.30, fill_opacity=.36)
+        puzzle.move_to(point(3.78, .70))
+        self.play(FadeIn(puzzle), run_time=.53)
+        self.at("or slide them")
+        slide = boxed_label("Slide?", GOLD, 34, pad=.30, fill_opacity=.36)
+        slide.move_to(point(3.78, -.48))
+        self.play(FadeIn(slide), run_time=.62)
 
         self.at("summers and gibbons")
-        citation = heading("Summers & Gibbons", GOLD, 36)
-        self.play(FadeIn(citation), run_time=.54)
+        credit = label("Summers & Gibbons", y=2.62, color=GOLD, size=36)
+        self.play(FadeOut(puzzle), FadeOut(slide), FadeIn(credit), run_time=.74)
         self.at("sea urchin sperm")
-        bundle = heading("Sea-urchin sperm axoneme", TEXT, 30, y=1.96)
-        specimen = VGroup(pairs, bridges)
-        self.play(FadeIn(bundle), specimen.animate.scale(1.10, about_point=point(-1.65, .10)),
-                  run_time=1.22)
-        self.play(specimen.animate.scale(1 / 1.10, about_point=point(-1.65, .10)),
-                  run_time=1.23)
+        sample = boxed_label("Sea-urchin sperm axoneme", TEXT, 30, pad=.22, fill_opacity=.22)
+        sample.move_to(point(0, -2.35))
+        self.play(FadeIn(sample), run_time=.67)
+        self.at("bundles of microtubule")
+        focus = pairs[2]
+        self.play(*(pair.animate.set_opacity(.48) for pair in pairs if pair is not focus),
+                  run_time=.61)
+        self.play(*(pair.animate.set_opacity(1) for pair in pairs if pair is not focus),
+                  run_time=.77)
 
-        self.at("enzyme trypsin")
-        cutter = scissors(-4.2, 1.36).scale(1.72)
-        enzyme = heading("Trypsin", RED, 33, x=3.42, y=1.79)
-        self.play(FadeOut(bundle), FadeIn(cutter), run_time=.40)
-        self.play(FadeIn(enzyme), run_time=.50)
-        self.at("disrupted what resists")
-        for x, bridge in zip((-4.0, -2.9, -1.8, -.7, .4), bridges):
-            self.play(cutter.animate.move_to(point(x, 1.23)),
-                      FadeOut(bridge, scale=.66), run_time=.42)
-        self.remove(bridges)
-        self.play(FadeOut(cutter), FadeOut(enzyme), run_time=.37)
+        self.at("with trypsin")
+        enzyme = boxed_label("Trypsin", RED, size=32).move_to(point(3.67, .26))
+        self.play(FadeIn(enzyme), FadeOut(sample), run_time=.72)
+        self.at("protein cutting enzyme")
+        self.play(bridges.animate.set_color(RED), run_time=.56)
+        self.play(LaggedStart(*[FadeOut(bridge) for bridge in bridges], lag_ratio=.51),
+                  run_time=2.72)
+        self.remove(bridges, *bridges)
+        self.at("resisting sliding")
+        self.play(FadeOut(enzyme), run_time=.53)
 
-        self.at("with 0 .1")
-        fuel = VGroup(*[atp(x, y).scale(1.57) for x, y in
-                        [(5.4, 1.18), (5.69, .43), (5.45, -.40), (4.72, -.82)]])
-        amount = heading("0.1 mM ATP", ORANGE, 31, x=3.42, y=1.79)
-        self.play(FadeIn(fuel, shift=LEFT * .31), run_time=.48)
-        self.at("millimolar atp")
-        self.play(FadeIn(amount), fuel.animate.shift(LEFT * .70), run_time=1.20, rate_func=linear)
+        self.at("with 0")
+        fuel = boxed_label("0.1 mM ATP", ORANGE, size=32, fill_opacity=.36)
+        fuel.move_to(point(3.6, .26))
+        self.play(FadeIn(fuel), run_time=.93)
         self.at("darkfield microscopy")
-        self.play(fuel.animate.shift(LEFT * 2.20), run_time=1.58, rate_func=linear)
-        self.at("groups of microtubule")
-        self.play(FadeOut(fuel), *(p.animate.shift(RIGHT * dx)
-                   for p, dx in zip(pairs, (.0, 1.6, 2.05, .38))),
-                  run_time=2.72, rate_func=linear)
-
-        self.at("dynein slides microtubules")
-        result = heading("Dynein slides doublets", PURPLE, 34)
-        self.play(swap(citation, result), FadeOut(amount), run_time=.71)
-        self.play(*(p.animate.shift(RIGHT * dx)
-                   for p, dx in zip(pairs, (.0, .57, 1.56, .19))),
-                  run_time=2.02, rate_func=linear)
+        dark = label("Dark-field microscopy", y=2.62, color=GOLD, size=35)
+        self.play(swap(credit, dark, .78), FadeOut(fuel), run_time=.78)
+        self.at("groups of doublets")
+        self.play(*[pair.animate.shift(RIGHT * dx) for pair, dx in zip(pairs, (0, 0, 1.60, 2.85, 2.85))],
+                  run_time=2.37, rate_func=linear)
+        self.at("slides doublets")
+        result = caption("Dynein slides doublets", y=-2.63, size=34)
+        self.play(FadeIn(result), pairs[2].animate.shift(RIGHT * .89),
+                  pairs[3].animate.shift(RIGHT * 1.58), pairs[4].animate.shift(RIGHT * 1.58),
+                  run_time=2.13, rate_func=linear)
         self.finish()
 
 
-def dynamic_tube(length, peel=0.0):
-    left, y = -5.28, -.28
-    tip = left + length
-    shell = slab(length, .74, left + length / 2, y, YELLOW, .22)
-    rails = VGroup(*[
-        Line(point(left, y + sign * .36), point(tip, y + sign * .36),
-             color=YELLOW, stroke_width=6)
-        for sign in (-1, 1)
+ROTOR = point(-2.63, -.19)
+TURN = TAU / 3
+ARM_LENGTH = 2.45
+
+
+def fixed_head(center=ROTOR):
+    base = RoundedRectangle(width=3.04, height=2.18, corner_radius=.30,
+                            color=BLUE, stroke_width=3, fill_color="#457390",
+                            fill_opacity=.90).move_to(center)
+    bolts = VGroup(*[
+        Dot(center + point(dx, dy), radius=.094, color=BLUE)
+        for dx in (-1.24, 1.24) for dy in (-.83, .83)
     ])
-    segments = VGroup(*[
-        Line(point(x, y - .33), point(x, y + .33), color=YELLOW,
-             stroke_width=2, stroke_opacity=.31)
-        for x in np.arange(left + .34, tip - .12, .34)
-    ])
-    opening = Ellipse(width=.44, height=.74, stroke_color=YELLOW, stroke_width=4,
-                      fill_color=LIQUID, fill_opacity=1).move_to(point(tip, y))
-    tube = VGroup(shell, rails, segments, opening)
-    # Separating schematic rails make the shortening tip legible.
-    if peel > .01:
-        for sign in (-1, 1):
-            rail = VMobject().set_points_smoothly([
-                point(tip - .1, y + sign * .36),
-                point(tip + .37 * peel, y + sign * .46),
-                point(tip + .69 * peel, y + sign * (.46 + .37 * peel)),
-            ])
-            rail.set_stroke(YELLOW, 4.4)
-            tube.add(rail)
-    return tube
+    head = bar(1.84, 1.44, PURPLE).move_to(center)
+    return VGroup(base, bolts, head)
 
 
-class S10Dynamic(SpokenScene):
+def pointer(angle=0, center=ROTOR):
+    shaft = Dot(center, radius=.23, color=GREEN)
+    end = center + ARM_LENGTH * point(np.cos(angle), np.sin(angle))
+    glow = bar(ARM_LENGTH + .13, .49, GREEN, .30)
+    rod = bar(ARM_LENGTH, .29, "#B3F093")
+    for part in (glow, rod):
+        part.rotate(angle).move_to((center + end) / 2)
+    tip = Dot(end, radius=.145, color="#B3F093")
+    return VGroup(glow, rod, tip, shaft)
+
+
+def turn_arc(index):
+    return Arc(radius=2.58, start_angle=(index - 1) * TURN + .055,
+               angle=TURN - .11, arc_center=ROTOR, color=GREEN,
+               stroke_opacity=.55, stroke_width=3.4)
+
+
+class S11UnlockedAtp(SpokenScene):
     def construct(self):
-        self.add(chamber())
-        self.at("second in 1984")
-        population = VGroup(*[
-            track(y, x, length, tube=True, light=.25)
-            for y, x, length in [(-1.07, .22, 8.2), (-.63, .08, 9.2),
-                                 (.18, -.12, 8.0), (.65, -.43, 6.8),
-                                 (1.16, .15, 8.7), (1.58, -.61, 6.5)]
-        ])
-        length, curl = ValueTracker(7.7), ValueTracker(0)
-        specimen = always_redraw(lambda: dynamic_tube(length.get_value(), curl.get_value()))
-        self.play(LaggedStart(*[FadeIn(rod, shift=RIGHT * .58) for rod in population],
-                              lag_ratio=.18), run_time=1.54)
-        self.at("mitchison and kirchner")
-        credit = heading("Mitchison & Kirschner, 1984", GOLD, 35)
-        self.play(FadeIn(credit), run_time=.60)
-        self.play(LaggedStart(*[Indicate(rod, color=YELLOW, scale_factor=1.015) for rod in population],
-                              lag_ratio=.23), run_time=2.65)
-        self.at("microtubule populations")
-        self.play(FadeOut(population), FadeIn(specimen), run_time=1.03)
+        glass = chamber()
+        glass[0].set_fill("#243D4B")
+        self.add(glass)
+        head = fixed_head()
+        head[0].set_fill(GLASS)
+        self.at("for one spinning")
+        self.play(FadeIn(head[0]), run_time=1.25)
+        self.at("noji and")
+        credit = label("Noji & Yoshida", y=2.72, color=GOLD, size=38)
+        self.play(FadeIn(credit), run_time=.64)
+        self.at("used fluorescence")
+        self.play(LaggedStart(*[GrowFromCenter(bolt) for bolt in head[1]], lag_ratio=.27),
+                  run_time=1.11)
+        self.at("they fixed")
+        self.play(FadeIn(head[2]), run_time=1.02)
+        self.at("alpha 3 beta")
+        fixed = boxed_label("Fixed to glass\nα₃β₃γ head", PURPLE, size=34, pad=.25, fill_opacity=.33)
+        fixed.move_to(point(3.22, 1.40))
+        fixed.label.set_color(TEXT)
+        self.play(FadeIn(fixed), run_time=.78)
+        self.at("synthase to glass")
+        enzyme = label("ATP synthase", y=2.72, color=PURPLE, size=38)
+        self.play(swap(credit, enzyme, .82), head[0].animate.set_fill("#457390"),
+                  run_time=.82)
 
-        self.at("their ends switched")
-        title = heading("Dynamic instability", TEXT, 38)
-        self.play(swap(credit, title), run_time=.76)
-        self.at("steady growth")
-        growing = heading("Steady growth", YELLOW, 32, y=1.62)
-        self.play(FadeIn(growing), length.animate.set_value(8.53), run_time=.40, rate_func=linear)
-        self.play(length.animate.set_value(9.92), run_time=.67, rate_func=linear)
-        self.at("rapid shortening")
-        shortening = heading("Rapid shortening", YELLOW, 32, y=1.62)
-        self.play(swap(growing, shortening), length.animate.set_value(7.81),
-                  curl.animate.set_value(.48), run_time=.40, rate_func=linear)
-        self.play(length.animate.set_value(5.55), curl.animate.set_value(1),
-                  run_time=.43, rate_func=linear)
-        self.play(curl.animate.set_value(0), run_time=.40)
+        self.at("they attached")
+        rod = pointer()
+        self.play(GrowFromPoint(rod, ROTOR), run_time=2.48, rate_func=linear)
+        self.at("rotating gamma shaft")
+        turns = boxed_label("Turns with γ\nFluorescent actin", GREEN, size=34, pad=.25, fill_opacity=.30)
+        turns.move_to(point(3.22, -.22))
+        turns.label.set_color(TEXT)
+        self.play(FadeIn(turns), run_time=.78)
 
-        self.at("single purified ends")
-        self.play(swap(shortening, growing), length.animate.set_value(6.14),
-                  run_time=.40, rate_func=linear)
-        self.play(length.animate.set_value(8.9), run_time=1.88, rate_func=linear)
-        self.at("those switches directly")
-        self.play(swap(growing, shortening), length.animate.set_value(7.22),
-                  curl.animate.set_value(.59), run_time=.40, rate_func=linear)
-        self.play(length.animate.set_value(6.05), curl.animate.set_value(1),
-                  run_time=.28, rate_func=linear)
-        self.play(FadeOut(shortening), curl.animate.set_value(0),
-                  length.animate.set_value(6.65), run_time=.78, rate_func=linear)
+        self.at("with no proton")
+        fuel_text = boxed_label("No proton gradient", TEXT, size=30, pad=.25, fill_opacity=.23)
+        fuel_text.move_to(point(3.22, -2.16))
+        self.play(FadeIn(fuel_text), run_time=.74)
+        self.at("splitting a t p")
+        hydrolysis = boxed_label("ATP hydrolysis", ORANGE, size=32, pad=.28, fill_opacity=.35)
+        hydrolysis.move_to(point(3.22, -2.16))
+        self.play(swap(fuel_text, hydrolysis, .76))
+        fuel = Dot(point(.69, .57), radius=.191, color=ORANGE)
+        self.play(FadeIn(fuel), run_time=.28)
+        self.play(fuel.animate.move_to(ROTOR + point(.31, .20)), run_time=1.20, rate_func=linear)
+
+        self.at("gamma spins the")
+        for index, arrival, lead in ((1, None, 0), (2, "one per", .2), (3, "three steps", .6)):
+            if arrival:
+                self.at(arrival, lead=lead)
+                fuel = Dot(point(.69, .57), radius=.191, color=ORANGE)
+                self.play(FadeIn(fuel), run_time=.21)
+                self.play(fuel.animate.move_to(ROTOR + point(.31, .20)), run_time=.55, rate_func=linear)
+            self.play(Rotate(rod, angle=TURN, about_point=ROTOR),
+                      FadeOut(fuel), Create(turn_arc(index)), run_time=.39, rate_func=linear)
+            if index == 1:
+                self.at("in discrete 120")
+                per = label("120° per ATP", 3.17, -2.25, ORANGE, 34)
+                self.play(swap(hydrolysis, per, .65))
+
+        self.at("make one full", lead=.6)
+        total = label("3 × 120° = 360°\nOne full turn", 3.17, -2.20, ORANGE, 34)
+        self.play(swap(per, total, .45))
         self.finish()
 
 
-ROTOR_CENTER = point(-.76, -.13)
-ROTATION_STEP = TAU / 3
-
-
-def needle(angle, color=YELLOW, faded=False):
-    start = ROTOR_CENTER - .55 * point(np.cos(angle), np.sin(angle))
-    end = ROTOR_CENTER + 2.40 * point(np.cos(angle), np.sin(angle))
-    halo = Line(start, end, color=color, stroke_width=29, stroke_opacity=.12 if faded else .25)
-    core = Line(start, end, color=color, stroke_width=13, stroke_opacity=.24 if faded else 1)
-    return VGroup(halo, core)
-
-
-class S11Rotary(SpokenScene):
+class S12Return(SpokenScene):
     def construct(self):
-        self.add(chamber(overhead=True))
-        self.at("third noji and")
-        credit = heading("Noji & Yoshida", GOLD, 36)
-        base = VGroup(
-            Circle(radius=.79, color=BLUE, stroke_width=4,
-                   fill_color=BLUE, fill_opacity=.28).move_to(ROTOR_CENTER),
-            Dot(ROTOR_CENTER, radius=.55, color=PURPLE),
-        )
-        landing = ROTOR_CENTER + LEFT * 1.04 + UP * .31
-        base.move_to(landing)
-        self.play(FadeIn(base), run_time=.67)
-        self.play(FadeIn(credit), run_time=.50)
-        self.at("fixed a t p")
-        synthase = heading("ATP synthase", PURPLE, 33, x=3.71, y=-1.12)
-        self.play(base.animate.move_to(ROTOR_CENTER), run_time=1.54)
-        self.play(FadeIn(synthase), run_time=.51)
-        self.at("fluorescent actin filament")
-        rotation = ValueTracker(0)
-        active = always_redraw(lambda: needle(rotation.get_value()))
-        initial_rod = needle(0)
-        self.play(GrowFromPoint(initial_rod, ROTOR_CENTER), run_time=1.61)
-        self.remove(initial_rod)
-        self.add(active)
+        glass = chamber()
+        glass[0].set_fill("#243D4B")
+        self.add(glass)
+        head, rod = fixed_head(), pointer()
+        rotary = VGroup(head, rod)
+        rotary.add(*[turn_arc(i) for i in (1, 2, 3)])
+        self.add(rotary)
+        self.at("escape the cellular")
+        self.play(rotary.animate.scale(.58).move_to(point(4.03, .29)), run_time=1.38)
 
-        def turn(index, trace=False):
-            if trace:
-                self.add(needle((index - 1) * ROTATION_STEP, faded=True))
-                self.bring_to_front(active)
-            fuel = atp(3.76, .80)
-            self.play(FadeIn(fuel), run_time=.15)
-            self.play(rotation.animate.set_value(index * ROTATION_STEP),
-                      FadeOut(fuel, scale=1.7), run_time=.27, rate_func=linear)
+        self.at("purify the parts")
+        filament = purified_tube(3.32, x=-5.63, y=.24)
+        self.play(FadeIn(filament, shift=DOWN * .22), run_time=.91)
+        self.at("anchor one piece")
+        doublets, _ = axoneme(x=-.34, y=.26, width=2.37, scale=.63)
+        for pair, dx in zip(doublets, (0, 0, .27, .62, .62)):
+            pair.shift(RIGHT * dx)
+        self.play(FadeIn(doublets, shift=DOWN * .28), run_time=.94)
+        self.at("and add fuel")
+        badge = boxed_label("ATP", ORANGE, size=28).move_to(point(4.00, 2.36))
+        self.play(FadeIn(badge), run_time=.72)
 
-        self.at("the heads spun")
-        orbit = Circle(radius=2.40, color=BLUE, stroke_width=3.4, stroke_opacity=.57).move_to(ROTOR_CENTER)
-        self.play(Create(orbit), run_time=.75)
-        turn(1, trace=True)
-        self.at("120 degree steps")
-        steps = heading("120° steps", YELLOW, 37)
-        self.play(swap(credit, steps), run_time=.48)
-
-        one_per = heading("1 ATP per step", ORANGE, 32, x=3.76, y=1.41)
-        self.at("one per a t")
-        self.play(FadeIn(one_per), run_time=.26)
-        for index in (2, 3):
-            turn(index, trace=True)
-            self.wait(.23)
-
-        self.at("isolated on glass")
-        echoes = VGroup(*[
-            motor(x, y, .41, color=GREY).set_opacity(.14)
-            for x, y in [(-5.34, 1.13), (-4.38, -.84), (-5.24, -.34), (5.16, -.34), (4.96, .38)]
-        ])
-        self.play(FadeIn(echoes), run_time=.55)
-        for index in (4, 5, 6):
-            turn(index)
-            self.wait(.40)
-        self.at("the crowd's average")
-        self.play(FadeOut(echoes), run_time=.65)
+        self.at("under the microscope")
+        names = VGroup(label("Microtubule end", -4.0, -1.67, YELLOW, 28),
+                       label("Axoneme doublets", 0, -1.67, TEXT, 28),
+                       label("ATP synthase", 4.0, -1.67, PURPLE, 28))
+        self.play(LaggedStart(*[FadeIn(name) for name in names], lag_ratio=.57), run_time=1.72)
+        self.at("single steps")
+        close = caption("Single steps you can watch", size=34, y=-2.50)
+        self.play(FadeOut(badge), FadeIn(close), run_time=.78)
         self.finish()
 
 
-class S12End(EndCard):
-    LINE = "Watch purified parts under a microscope to see what averages hide."
+class S13End(EndCard):
+    LINE = "Purify filaments and motors on glass to watch single molecules work."

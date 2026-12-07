@@ -6,7 +6,7 @@ courseChapter: "Sensory Systems · Unit 2: Touch"
 order: 808
 summary: >-
   In mice, a touch reaches the gracile nucleus by two routes, a direct afferent axon that keeps precise timing and an indirect dorsal horn route, rebuilt by local circuits, that reports sustained pressure. Two routes, one patch of skin: the dorsal horn, with convergence and two kinds of inhibition, feedforward and presynaptic, rebuilds the signal before postsynaptic dorsal column neurons send it up, and both inputs reach the same brainstem neurons, with aligned receptive fields. You will be able to say what each route carries and how silencing one at a time showed it, compute the latency gap between the routes and use a jitter model to see what a relay could cost vibration timing, describe what the dorsal horn does to the signal and who sits where touch afferents end, and say what each of three recent papers did and did not show.
-hook: "The brainstem can hear about one touch of the paw twice: directly, and again by a route through the spinal cord that, in a simple conduction model, arrives a few milliseconds later. What does the second report add?"
+hook: "If a touch afferent already sends its own axon straight from the mouse hindpaw to the brainstem, why does the spinal cord spend a local circuit rebuilding that same touch into a second report that, in a simple conduction model, arrives a few milliseconds later?"
 
 estMinutes: 24
 objectives:
@@ -123,7 +123,7 @@ scientists:
       a touch signal while the animal is being stimulated, and found convergence plus two kinds
       of inhibition that change the size and timing of the output. The second 2022 study asked
       what the brainstem receives, and found that it receives both the afferent signal and the
-      spinal output, aligned on the same cells. The first 2022 study used genetic tools and methods from the atlas, and the second asked what the spinal output adds to the signal that reaches the brainstem, using its own tools. What the three do not yet supply is a recording of PSDC or gracile neurons in awake animals, or a measurement in people.
+      spinal output, aligned on the same cells. The first 2022 study used genetic tools and methods from the atlas; the second used its own tools. What the three do not yet supply is a recording of PSDC or gracile neurons in awake animals, or a measurement in people.
 
 techniques:
   - name: "Reporter lines and intersectional silencing"
@@ -353,35 +353,26 @@ import TwoRouteLatency from '../../../components/TwoRouteLatency.astro';
 import LessonFigure from '../../../components/LessonFigure.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 
-**When the skin of a mouse's hindpaw is pressed, the brainstem can hear about it twice.** Once from the touch afferent's own axon, which climbs the spinal cord without a synapse. And once from a neuron in the spinal cord that has already worked on the signal.
-
-What does the second report add? Three mouse studies, from 2017 and 2022, answer the question.
+**The first film showed that one touch on a mouse's hindpaw reaches the gracile nucleus by two routes.** One runs straight up the afferent's axon, while the other passes through a local dorsal horn circuit. That split raises a puzzle. If the brainstem already gets a direct report from the skin, why rebuild the same touch in the spinal cord? Three mouse studies, from 2017 and 2022, test what the second route adds, what its synapses could cost, and where the evidence stops.
 
 ## Two routes on one drawing
 
-[Touch and pain](/lessons/touch-and-pain/) draws the dorsal column-medial lemniscus pathway as a blue line. The first-order axon ascends on the same side and synapses in the gracile or cuneate nucleus (together, the dorsal column nuclei, DCN). The second-order axon crosses in the medulla and reaches the ventral posterolateral thalamus (VPL). That route is correct. This lesson starts below the drawing, in the cord, and follows touch from the hindlimb to the gracile nucleus.
+[Touch and pain](/lessons/touch-and-pain/) draws the dorsal column-medial lemniscus pathway as a single blue line. The first-order axon ascends on the same side and synapses in the gracile or cuneate nucleus (together, the dorsal column nuclei, DCN). The second-order axon crosses in the medulla and reaches the ventral posterolateral thalamus (VPL). That map is accurate as far as it goes, and this lesson zooms below it, following hindlimb touch from the lumbar cord to the gracile nucleus.
 
-Picture the cross-section of the cord again: the grey butterfly, with the dorsal horn at the top and the white-matter dorsal column above it. The touch afferents that matter here are **Aβ low-threshold mechanoreceptors** (Aβ-LTMRs; the LTMR classes are sorted in [the LTMR lesson](/lessons/ltmr-classes/)). As each one enters, it does two things.
+The first film traced how an entering **Aβ low-threshold mechanoreceptor** (Aβ-LTMR; sorted by class in [the LTMR lesson](/lessons/ltmr-classes/)) splits into a direct branch up the dorsal column with no spinal synapse and an indirect branch into the dorsal horn. In that indirect route, dorsal horn interneurons and direct afferent contacts drive a **postsynaptic dorsal column (PSDC) neuron**: a spinal neuron that receives input in the dorsal horn and sends an axon up the dorsal column to the DCN. One anatomical detail matters right away, and the prediction below tests it.
 
-- **The direct route.** Its main branch climbs the dorsal column to the gracile nucleus with no synapse on the way. Keep drawing this in blue.
-- **The indirect route.** Other branches end in the dorsal horn, a layered region where what happens is a circuit, not a handoff. There the afferent drives local interneurons and, through them and in places directly, a spinal neuron whose own axon climbs the same dorsal column to the same nucleus. Draw this in gold.
-
-Other LTMR classes have no direct branch to the gracile nucleus; they can contribute through spinal circuits.
-
-That spinal neuron is a **postsynaptic dorsal column (PSDC) neuron**: a spinal neuron that receives input in the dorsal horn and sends an axon up the dorsal column to the DCN. PSDC neurons are not a new discovery. Recordings in cats described their complex receptive fields by the early 1980s. What the mouse work adds is genetic access, and a test of what each route carries.
-
-In Touch and Pain the blue line was one axon to the medulla. Below that drawing there are two.
+By the early 1980s, recordings in cats had already shown that PSDC neurons have complex receptive fields (a receptive field is the patch of skin whose touch drives a neuron). Mouse work adds genetic access to defined dorsal horn populations and reversible tools to test what each route carries onto a single brainstem neuron.
 
 > **The one idea to carry through this lesson.** Two routes, one patch of skin. A touch reaches the gracile nucleus by two routes. The direct route is the afferent's own axon, and it keeps precise timing. The indirect route runs through the dorsal horn, where local circuits rebuild the signal; in the illustrative model below (equal cord-to-brainstem paths, matched final synapses, a PSDC axon no faster than the afferent) it arrives a few milliseconds later, and it reports sustained pressure, up to high forces. The two reports describe the same patch of skin and meet on single brainstem neurons.
 
-The lesson builds it in three steps, then marks its limits: the experiment that showed what each route carries, the arithmetic of what a slower route costs, and what the dorsal horn does to the signal on the way.
+The lesson builds this idea in three steps, then marks its limits: the silencing experiment that separated the two routes, the arithmetic of what a relayed route costs, and the dorsal horn circuit that reshapes the signal.
 
-**Predict.** You can record from one gracile neuron while you touch the paw, and both routes feed it. How would you find out what each route contributes?
+**Predict.** Suppose, in a made-up test, you record from one gracile neuron while activating an LTMR class that sends no direct branch up the dorsal column. If you then block synaptic transmission in the lumbar dorsal horn, what should happen to that neuron's response, and how would an Aβ-LTMR behave differently?
 
 <details>
 <summary>Check your prediction</summary>
 
-Take one route away at a time and see what the neuron loses: silence the afferent terminals in the gracile nucleus, or block the spinal synapses. The next section shows how that was done.
+Other LTMR classes have no direct branch to the gracile nucleus; they can contribute through spinal circuits. So blocking synapses in the lumbar dorsal horn should cut off their input to the gracile neuron. An Aβ-LTMR still sends a main branch straight up the dorsal column with no spinal synapse, so its direct signal can keep conducting past the block.
 
 </details>
 
@@ -389,19 +380,9 @@ Take one route away at a time and see what the neuron loses: silence the afferen
 
 <LessonFilm film={frontmatter.films[0]} />
 
-Turecek, Lehnert and Ginty (Nature, 2022) recorded single neurons in the hindlimb part of the gracile nucleus of adult, urethane-anaesthetized mice. They picked out the neurons that project to the thalamus (VPL) by **antidromic activation**: stimulating their axons there and testing for collision with a spontaneous spike, which proves the projection.
+The film above showed how Turecek, Lehnert and Ginty separated the two routes in single hindlimb gracile neurons, finding aligned receptive fields and showing that fast vibration rides the direct route, sustained pressure rides the indirect route, and gentle displacement uses both. Their study (Nature, 2022) supplies the exact tools, stimulus parameters and receptive-field structure behind that split.
 
-Then they took one route away at a time.
-
-- **To remove the direct route,** they silenced afferent terminals reversibly with a light-gated chloride channel, ACR1. The light was aimed at the gracile nucleus, sparing the afferents' branches in the cord.
-- **To remove the indirect route,** they applied glutamate receptor antagonists to the lumbar cord. That blocks the spinal synapses that drive PSDC neurons, while the afferents' ascending branches, which have no synapse on their way up the dorsal column, keep conducting.
-
-They tested three kinds of stimulus on the hindpaw: vibration, gentle displacement of the skin, and sustained indentation with a blunt probe 1 mm across, at forces from 1 to 300 mN.
-
-**Predict.** For each stimulus, which route do you expect to carry it? Use what you know: the direct route has no synapse before the brainstem, and the indirect route passes at least one synapse in the cord (two, through an interneuron).
-
-<details>
-<summary>Check your prediction</summary>
+Recordings were made in adult mice under urethane anaesthesia, and neurons projecting to the thalamus (VPL) were identified by **antidromic activation**: stimulating their axons there and testing for collision with a spontaneous spike, which proves the projection. The reversible light-gated chloride channel used to silence direct afferent terminals was ACR1, aimed at the gracile nucleus. The lumbar drug block used glutamate receptor antagonists, which also raised the **onset threshold** (the force needed to make the neuron fire at all), and the sustained-indentation stimulus used a blunt probe 1 mm across at forces from 1 to 300 mN.
 
 | Stimulus | Direct route (afferent axon) | Indirect route (through PSDC neurons) |
 | --- | --- | --- |
@@ -409,44 +390,45 @@ They tested three kinds of stimulus on the hindpaw: vibration, gentle displaceme
 | Gentle displacement | Contributes | Contributes |
 | Sustained indentation, up to high force | Not enough on its own (see the next column) | Carried: with the lumbar synapses blocked, leaving only the direct route, sustained-indentation firing almost disappeared in most units |
 
-If you gave fast vibration to the direct route, you were right, and the next section shows why a relay could struggle to keep that timing. If you gave all light touch to the direct route, the data say otherwise: both routes contributed to gentle displacement, so "direct means vibration and indirect means light touch" is too simple. Blocking the cord also raised the onset threshold, the force needed to make the neuron fire at all, so the indirect route is not only a late add-on.
+**Predict.** To silence the direct route, the light for the light-gated chloride channel was aimed at the gracile nucleus rather than at the lumbar cord. Why does that placement matter for reading what the gracile neuron still does?
+
+<details>
+<summary>Check your prediction</summary>
+
+The afferents' branches in the lumbar cord drive the dorsal horn circuit and the PSDC neurons, so they feed the indirect route. Light on the gracile nucleus silences only the terminals of the direct branches there and spares those cord branches, so any response the neuron keeps must arrive through the indirect route. Light aimed at the cord would risk silencing the indirect route's input as well, and could not isolate the direct one.
 
 </details>
 
-Now the result that gives the lesson its idea. On single VPL-projecting neurons, the direct and indirect inputs had **highly aligned receptive fields** (a receptive field is the patch of skin whose touch drives the neuron). These neurons had a small excitatory field surrounded by a larger suppressive region, where touch reduced their firing. So the two routes are not two maps but two reports on one spot, meeting on one neuron.
-
-One limit, said once. ACR1 silencing was validated only for gentle stimuli, about 20 to 30 mN or less, so the high-force conclusion rests on the lumbar drug, and that drug is not specific to PSDC neurons.
+Beyond the **highly aligned receptive fields** shown in the film, VPL-projecting neurons also had a spatial surround: a small excitatory field surrounded by a larger suppressive region, where touch reduced their firing. 
 
 ## What a slower route costs
 
 <LessonFilm film={frontmatter.films[1]} />
 
-What does a later report cost? Start by estimating how much later.
+The film above showed an illustrative mouse hindpaw model with a 4.5 ms lag and sketched how synaptic jitter hurts fast vibration far more than a sustained press. Here is the conduction arithmetic worked through on a different illustrative set of mouse numbers from Going deeper, followed by the locking formula and the target-neuron split.
 
-**Worked problem: how much later?** Suppose a gracile neuron receives both inputs from a mouse hindpaw. These are illustrative numbers, not measurements. The model assumes constant velocity, conduction plus synaptic delay only (see [the action potential lesson](/lessons/action-potential/)), one shared start at the paw, equal path lengths from cord to brainstem, and the same delay at each route's final synapse in the gracile nucleus, which then cancels.
+**Worked problem: a faster-afferent illustrative case.** Use these simplifying assumptions: constant velocity, conduction plus synaptic delay only (see [the action potential lesson](/lessons/action-potential/)), one shared start at the paw, equal path lengths from cord to brainstem, and the same delay at each route's final synapse in the gracile nucleus, which then cancels. These are illustrative numbers from the mouse ranges in Going deeper, not measurements.
 
 > **t = L / v**
 
-- Direct: 0.08 m at 16 m/s = 0.005 s = 5.0 ms.
-- Indirect, paw to lumbar cord: 0.04 m at 16 m/s = 2.5 ms.
-- Indirect, two spinal synapses at an assumed 1 ms each = 2.0 ms.
-- Indirect, PSDC axon: 0.04 m at an assumed 8 m/s = 5.0 ms.
-- Indirect total: 2.5 + 2.0 + 5.0 = 9.5 ms. Difference: 9.5 − 5.0 = 4.5 ms.
+- Direct: 0.050 m (paw to cord) plus 0.025 m (cord to gracile) = 0.075 m at 25 m/s = 0.003 s = 3.0 ms.
+- Indirect, paw to lumbar cord: 0.050 m at 25 m/s = 2.0 ms.
+- Indirect, two spinal synapses at an assumed 0.5 ms each = 1.0 ms.
+- Indirect, PSDC axon: 0.025 m at an assumed 5 m/s = 5.0 ms.
+- Indirect total: 2.0 + 1.0 + 5.0 = 8.0 ms. Difference: 8.0 − 3.0 = 5.0 ms.
 
-The indirect input arrives about 4.5 ms later in this model. Its size is not a measurement: other plausible path lengths, speeds and delays give lags from under 1 ms to about 12 ms (Going deeper). Its sign is firmer: the two routes make separate synapses onto the same gracile neuron, and under the stated assumptions, with a PSDC axon no faster than the afferent, the spinal synapses alone make the indirect input later. Whether two components that far apart can be told apart in a real recording depends on how much their timing varies and overlaps.
+Other plausible path lengths, speeds and delays give lags from under 1 ms to about 12 ms (Going deeper). The two routes make separate synapses onto the same gracile neuron, so whether two components that far apart can be told apart in a real recording depends on how much their timing varies and overlaps.
 
-**Predict.** Take the 4.5 ms lag. Does it matter more for a 300 ms press, or for a 500 Hz vibration?
+**Predict.** Take this fixed 5.0 ms lag, with no jitter, where both routes meet on one gracile neuron. How many cycles does 5.0 ms span during a 50 Hz vibration versus a 300 Hz vibration, and how does the indirect route's arrival phase compare with the direct route's at each frequency?
 
 <details>
 <summary>Check your prediction</summary>
 
-For a readout of average firing during the plateau of a 300 ms press, probably little: 4.5 ms is 1.5 percent of the press, though that fraction says nothing about onset detection, integration with other inputs or perception. For vibration at 500 Hz, the highest frequency tested, one cycle lasts 1/500 s = 2.0 ms, so the lag spans more than two whole cycles (2.25).
-
-A fixed delay does not blur one route's own locking: if every spike is late by the same amount, the spikes still share one phase. That phase moves, though. At 500 Hz, 2.25 cycles shifts the locked phase by a quarter cycle (90°), which matters where the two routes meet on one neuron. What blurs locking is variability: in the model below, each synapse adds a little random jitter to when the next spike fires.
+At 50 Hz, one cycle lasts 1/50 s = 20 ms, so a 5.0 ms lag spans 0.25 cycles, shifting the indirect route's locked phase by a quarter cycle (90°). At 300 Hz, one cycle lasts 1/300 s ≈ 3.3 ms, so 5.0 ms spans 1.5 cycles, shifting the arrival phase by half a cycle (180°). In this model, even with no jitter, the indirect spikes at 300 Hz arrive half a cycle out of phase with the direct spikes where the two routes meet on one neuron.
 
 </details>
 
-A toy model shows how much jitter could matter. **Vector strength** is a locking score: how tightly spikes lock to one phase of a vibration cycle, from 1 (every spike at the same phase) to 0 (no net phase preference, as when spikes spread evenly over the cycle, or split equally between opposite phases). If spike times scatter around one phase with a normal spread σ, vector strength = exp(−(2πfσ)²/2) at frequency f (f in Hz, σ in seconds). Assume the direct route has σ = 0.2 ms, and that each of two spinal synapses adds independent random jitter of σ = 0.5 ms. Independent spreads add as squares, so the indirect route has σ = √(0.2² + 0.5² + 0.5²) ≈ 0.73 ms.
+To put numbers on the jitter effect shown in the film, use a toy locking model. **Vector strength** is a locking score: how tightly spikes lock to one phase of a vibration cycle, from 1 (every spike at the same phase) to 0 (no net phase preference, as when spikes spread evenly over the cycle, or split equally between opposite phases). If spike times scatter around one phase with a normal spread σ, vector strength = exp(−(2πfσ)²/2) at frequency f (f in Hz, σ in seconds). Assume the direct route has σ = 0.2 ms, and that each of two spinal synapses adds independent random jitter of σ = 0.5 ms. Independent spreads add as squares, so the indirect route has σ = √(0.2² + 0.5² + 0.5²) ≈ 0.73 ms.
 
 | Vibration | One cycle | Vector strength, direct (σ 0.2 ms) | Vector strength, indirect (σ 0.73 ms) |
 | --- | --- | --- | --- |
@@ -454,7 +436,7 @@ A toy model shows how much jitter could matter. **Vector strength** is a locking
 | 300 Hz | 3.3 ms | 0.93 | 0.38 |
 | 500 Hz | 2.0 ms | 0.82 | 0.07 |
 
-The jitter values are assumptions, not Turecek and colleagues' measurements, and relays need not add this much, so the model shows a possibility, not the paper's explanation: if each spinal synapse adds even half a millisecond of independent jitter, locking at hundreds of hertz would be mostly lost on the relayed route, while locking at 50 Hz survives. It also fits some gracile neurons better than others. Most thalamus-projecting neurons entrained to vibration (fired in time with each cycle) only below 150 Hz, where the model predicts little cost; it was most inferior colliculus-projecting neurons, identified the same antidromic way, that phase-locked from 10 to 500 Hz.
+The jitter values are assumptions, not Turecek and colleagues' measurements, and relays need not add this much, so the table illustrates the film's possibility rather than the paper's explanation. That model also fits some gracile neurons better than others. Most thalamus-projecting neurons entrained to vibration (fired in time with each cycle) only below 150 Hz, where the model predicts little cost; it was most inferior colliculus-projecting neurons, identified the same antidromic way, that phase-locked from 10 to 500 Hz.
 
 Against a 300 ms press, the same 0.73 ms of scatter is small (0.25 percent), though small is not proven harmless. So for a plateau-rate readout the lag is probably cheap, and what the indirect route adds is what it carries. Whether onset timing or the relative arrival times matter is open.
 
@@ -464,27 +446,27 @@ Turecek and colleagues did not measure the lag; they measured something more tel
 
 ## What the dorsal horn does to the signal
 
-Start with one anatomical fact from the atlas in the next section: PSDC neurons received their excitatory input mainly from local interneurons of the zone where touch afferents end, rather than straight from the afferents. So most of what a PSDC neuron sends up is the output of a circuit, rebuilt rather than passed on.
+The second half of the film in the last section showed that PSDC neurons get most of their excitation from local interneurons (mapped in the atlas below), receive convergent input, and have their receptive fields shaped by two inhibitory motifs whose loss enlarged fields and, for presynaptic inhibition, left neurons firing after indentation ended. The study behind those computations is Chirila and colleagues (Cell, 2022), which adds the response profiles, the specific genetic knockouts, and what happened in awake cortex and behaviour.
 
-Chirila and colleagues (Cell, 2022) asked what that circuit does to a touch signal. They recorded from the dorsal horn of adult, urethane-anaesthetized mice while the skin was indented, and sorted the responses into six functional profiles. Those are response clusters, not six cell types. They found **convergence**, one neuron receiving input from more than one kind of afferent: individual neurons received input from both low-threshold and high-threshold mechanoreceptors. High-threshold mechanoreceptors are afferents that respond only to stronger, often damaging, stimuli.
+Chirila and colleagues recorded from the dorsal horn of adult, urethane-anaesthetized mice while the skin was indented, and sorted the responses into six functional profiles. Those are response clusters, not six cell types. The **convergence** shown in the film (one neuron receiving input from more than one kind of afferent) brought together low-threshold and **high-threshold mechanoreceptors** (afferents that respond only to stronger, often damaging, stimuli).
 
-Two inhibitory motifs shaped the output of PSDC neurons.
+To test the two inhibitory motifs, the authors used chronic conditional knockouts targeting distinct genes.
 
-- **Feedforward inhibition.** The same afferent input that excites a PSDC neuron also excites an interneuron that inhibits it, so excitation is followed by inhibition. Rorβ interneurons supplied glycinergic feedforward inhibition onto PSDC neurons.
-- **Presynaptic inhibition.** Inhibition is applied to the afferent terminal, scaling down the transmitter it releases. PVi neurons, the parvalbumin-expressing inhibitory population, form axo-axonic contacts on afferent terminals and take part in this GABA-A receptor dependent inhibition, but they are not its only source. Chirila and colleagues removed it in all sensory neurons, not by targeting PVi neurons.
+- **Feedforward inhibition** (the same afferent input that excites a PSDC neuron also excites an interneuron that inhibits it, so excitation is followed by inhibition): Rorβ interneurons supplied glycinergic feedforward inhibition onto PSDC neurons, and the authors disrupted it by deleting Vgat in Rorβ neurons.
+- **Presynaptic inhibition** (inhibition applied to the afferent terminal, scaling down the transmitter it releases): PVi neurons, the parvalbumin-expressing inhibitory population, form axo-axonic contacts on afferent terminals and take part in this GABA-A receptor dependent inhibition. The authors disrupted presynaptic inhibition by deleting the GABA-A β3 subunit gene, which also produced **after-discharge** (continued firing after the end of a step indentation).
 
-<LessonFigure src="/figures/dorsal-horn-touch/two-inhibitory-motifs.webp" width={1200} height={710} alt="AI-generated illustration: two cell-level diagrams. Left, an afferent excites both a gold PSDC neuron and a Rorβ interneuron, which then inhibits the PSDC neuron. Right, a PVi interneuron inhibits the afferent terminal itself through GABA-A receptors, so the afferent's excitatory arrow to the PSDC neuron is thinner." caption="Feedforward inhibition follows the same afferent input onto the PSDC neuron (Rorβ interneurons, glycinergic), while presynaptic inhibition acts on the afferent terminal and scales down its transmitter release (GABA-A dependent, with PVi neurons among its sources). Disrupting either enlarged PSDC receptive fields in Chirila and colleagues' mice; presynaptic inhibition was removed from all sensory neurons, not through PVi neurons." />
+<LessonFigure src="/figures/dorsal-horn-touch/two-inhibitory-motifs.webp" width={1200} height={710} alt="AI-generated illustration: two cell-level diagrams. Left, an afferent excites both a gold PSDC neuron and a Rorβ interneuron, which then inhibits the PSDC neuron. Right, a PVi interneuron inhibits the afferent terminal itself through GABA-A receptors, so the afferent's excitatory arrow to the PSDC neuron is thinner." caption="Feedforward inhibition follows the same afferent input onto the PSDC neuron (Rorβ interneurons, glycinergic), while presynaptic inhibition acts on the afferent terminal and scales down its transmitter release (GABA-A dependent, with PVi neurons involved). Disrupting either enlarged PSDC receptive fields in Chirila and colleagues' mice." />
 
-**Predict.** Remove either kind of inhibition. Will the PSDC neuron's receptive field shrink or grow? And what might happen at the end of a step indentation?
+**Predict.** Disrupting glycinergic feedforward inhibition by deleting Vgat in Rorβ neurons also altered touch responses in primary somatosensory cortex (S1) of awake mice, alongside tactile over-reactivity and a texture discrimination deficit. Does that show the dorsal column carried the cortical change? And for presynaptic inhibition, why does deleting the GABA-A β3 subunit gene in all sensory neurons leave open whether PVi neurons alone account for the enlarged fields and after-discharge?
 
 <details>
 <summary>Check your prediction</summary>
 
-It grows. Disrupting either motif enlarged PSDC receptive fields: a larger field means touches farther from its centre now drive the neuron. Loss of presynaptic inhibition also produced **after-discharge**, continued firing after the end of a step indentation.
+No: the study did not show that the dorsal column carried the cortical change, because it did not isolate the dorsal column for that S1 effect. And because PVi neurons are not the only source of GABA-A receptor dependent presynaptic inhibition onto afferent terminals, deleting the GABA-A β3 subunit in all sensory neurons removes presynaptic inhibition from every source rather than testing PVi neurons by themselves.
 
 </details>
 
-Disrupting feedforward inhibition also changed touch responses in primary somatosensory cortex (S1) of awake mice, and those mice showed tactile over-reactivity and a texture discrimination deficit. The study did not show that the dorsal column carried the cortical change. The limits are plain: the dorsal horn and PSDC recordings were made in anaesthetized mice, and both disruptions were chronic conditional knockouts (Vgat deleted in Rorβ neurons for feedforward inhibition, and the GABA-A β3 subunit gene deleted in sensory neurons for presynaptic inhibition), which cannot be assumed to isolate acute circuit function. The dorsal horn is therefore not a simple relay on the way to the dorsal column.
+Paired with the recording limits noted in the preceding film (anaesthetized dorsal horn and PSDC recordings, and chronic conditional knockouts that cannot be assumed to isolate acute circuit function), the circuit result still holds: the dorsal horn is not a simple relay on the way to the dorsal column.
 
 ## Who is in the zone: an atlas
 
@@ -496,24 +478,24 @@ Three facts set the scale. About 70 percent of the neurons intrinsic to the zone
 
 PVi and a second inhibitory population, Cdh3, formed **axo-axonic** contacts (synapses onto another neuron's axon terminal) on sensory terminals, consistent with presynaptic inhibition of the afferents (see [synaptic integration](/lessons/synaptic-integration/)).
 
-Did any of it matter for behaviour? The authors silenced spinal CCK or Rorβ lineages and tested a texture version of the novel object recognition test, in which a mouse that remembers an object explores a new one more. Both silenced groups lost the preference for the newly textured object.
+Did any of it matter for behaviour? The authors silenced the spinal CCK or Rorβ lineages and compared how mice explored objects that differed in texture against objects that differed in colour and shape.
 
-**Predict.** A mouse that no longer prefers a novel texture might have lost touch. What else could it have lost, and what control would rule that out?
+<LessonFigure src="/figures/dorsal-horn-touch/texture-vs-colour-object-recognition.webp" width={1200} height={750} alt="AI-generated illustration: a top-down mouse arena with two identical-shaped objects, one smooth and one ridged, and a smaller inset arena with a cube and a cylinder that differ in colour and shape. The new object in each is ringed in gold." caption="Abraira and colleagues tested a texture version of the novel object recognition test, in which a mouse that remembers an object explores a new one more. Mice with CCK or Rorβ lineages silenced lost the preference for the newly textured object but kept it when objects differed in colour and shape." />
+
+**Predict.** In the control test shown above, mice with spinal CCK or Rorβ lineages silenced still preferred a novel colour and shape even though they lost preference for a novel texture. What alternative explanations does that control rule out?
 
 <details>
 <summary>Check your prediction</summary>
 
-It might have stopped exploring, or lost memory, motivation or movement. The control is the same recognition task with objects that differ in colour and shape rather than texture. The silenced mice kept the preference, so the deficit is not a general failure to explore or recognize objects.
+A mouse that no longer prefers a novel texture might have stopped exploring, or lost memory, motivation or movement. Keeping the preference when objects differ in colour and shape rules out a general failure to explore or recognize objects.
 
 </details>
-
-<LessonFigure src="/figures/dorsal-horn-touch/texture-vs-colour-object-recognition.webp" width={1200} height={750} alt="AI-generated illustration: a top-down mouse arena with two identical-shaped objects, one smooth and one ridged, and a smaller inset arena with a cube and a cylinder that differ in colour and shape. The new object in each is ringed in gold." caption="Abraira and colleagues tested a texture version of the novel object recognition test, in which a mouse that remembers an object explores a new one more. Mice with CCK or Rorβ lineages silenced lost the preference for the newly textured object but kept it when objects differed in colour and shape." />
 
 One limit to keep in mind: a lineage includes every cell that ever expressed the marker, so the silencing is not acute and not one pure type. It shows these lineages contribute to the task, not that each subtype is needed.
 
 ## When inhibition fails
 
-If inhibition holds back touch from other circuits, loss of inhibition could let it reach them. Duan and colleagues (Cell, 2014) tested that idea for spinal pain circuits in mice and found that dynorphin-lineage inhibitory neurons gated Aβ input away from somatostatin-lineage neurons needed for mechanical pain behaviours; [spinal circuits that gate pain](/lessons/spinal-pain-circuits/) covers the work in full. This is a separate circuit from the PSDC experiments. An enlarged PSDC receptive field is not allodynia (pain from normally non-painful touch), and the blunt 300 mN indentations did not evoke pain behaviour in awake mice. A later lesson takes touch over-reactivity in [autism models](/lessons/touch-in-autism-models/) further.
+If inhibition holds back touch from other circuits, loss of inhibition could let it reach them. Duan and colleagues (Cell, 2014) tested that idea for spinal pain circuits in mice: ablating somatostatin-lineage excitatory spinal neurons in vivo impaired mechanical pain behaviours, and dynorphin-lineage inhibitory neurons gated Aβ input away from those somatostatin-lineage neurons (slice recordings from mice aged 23 to 30 days); [spinal circuits that gate pain](/lessons/spinal-pain-circuits/) covers the work in full. This is a separate circuit from the PSDC experiments. An enlarged PSDC receptive field is not allodynia (pain from normally non-painful touch), and the blunt 300 mN indentations did not evoke pain behaviour in awake mice. A later lesson takes touch over-reactivity in [autism models](/lessons/touch-in-autism-models/) further.
 
 ## Where the idea stops
 
@@ -521,9 +503,11 @@ Here is how far "two routes, one patch of skin" holds.
 
 - **Mouse hindlimb only.** The evidence is from the mouse lumbar dorsal horn and gracile nucleus, recorded mostly in urethane-anaesthetized adults. There are no human data.
 - **The hindlimb and gracile example only.** The cuneate nucleus also belongs to the dorsal column pathway but is not analysed here; the anterolateral and trigeminal systems are separate pathways.
-- **Rebuilt is not copied.** The indirect route is not a delayed duplicate: it supports sustained-intensity coding into the high-force range that direct input alone did not reproduce: blocking lumbar transmission nearly abolished sustained responses in most recorded units. Both routes contribute to gentle displacement, so neither is a single-submodality channel.
+- **Rebuilt is not copied.** As the silencing table shows, the indirect route is not a delayed duplicate of the direct axon, and neither route maps onto a single submodality.
 - **The direct route skips the dorsal horn, not processing.** It still ends at a synapse in the gracile nucleus, and the thalamus-projecting neurons there have suppressive surrounds. Silencing the direct afferent terminals reduced that surround suppression, which points to direct input acting mainly through local inhibitory neurons of the nucleus; the full microcircuit was not resolved.
 - **What reaches the brainstem, not what the animal perceives.** No study here recorded PSDC or gracile neurons in awake animals.
+
+Within those limits, the opening puzzle has an answer in mice: the dorsal horn circuit is not copying the direct report. It rebuilds it, and the rebuilt report carries sustained pressure up to high forces.
 
 ## Design problem
 
@@ -567,7 +551,3 @@ Turecek and colleagues could not detect a clear core-shell organization in the m
 ### How big is the lag?
 
 Under the worked problem's assumptions, the lag is L(cord to DCN) × (1/v(PSDC) − 1/v(afferent)) plus the number of spinal synapses times the synaptic delay. A sweep over illustrative mouse ranges (paw to cord 3 to 5 cm, cord to gracile nucleus 2.5 to 4.5 cm, afferent 10 to 25 m/s, PSDC axon 5 to 16 m/s and never faster than the afferent, one to three spinal synapses at 0.5 to 1.5 ms each), sampled on the grid paw to cord {3, 4, 5} cm, cord to gracile {2.5, 3.5, 4.5} cm, afferent {10, 16, 25} m/s, PSDC {5, 8, 12, 16} m/s, synapses {1, 2, 3} at {0.5, 1, 1.5} ms, with every admissible combination weighted equally (810 combinations), gave lags from 0.5 to 11.7 ms, with a median of about 4.0 ms. The median is a property of that grid, not a biological estimate. Every lag was positive. These ranges are assumptions for illustration, not measurements.
-
-### The Duan experiment
-
-Ablating somatostatin-lineage excitatory spinal neurons impaired mechanical pain behaviours, and dynorphin-lineage inhibitory neurons gated Aβ input from activating the somatostatin neurons (ablation in vivo; slice recordings from mice aged 23 to 30 days).

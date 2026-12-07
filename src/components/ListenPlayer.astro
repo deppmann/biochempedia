@@ -137,6 +137,7 @@ const lengthNote = length ? lengthSentence(length) : '';
 
 <script>
   import { withoutCitations } from '../lib/citations.mjs';
+  import { unlockMedia, isPriming } from '../lib/media-unlock';
   const RATE_KEY = 'biochempedia:listen:rate';
   const KEYS = {
     say: 'biochempedia:listen:narration',
@@ -464,6 +465,9 @@ const lengthNote = length ? lengthSentence(length) : '';
       if (nextIncluded(i) >= items.length) return;
       player.hidden = false;
       document.body.classList.add('bp-listening');
+      // Inside the press: let Safari start the narration and the later films by themselves (media-unlock.ts).
+      const first = items[nextIncluded(i)];
+      unlockMedia([audio, ...(on.film ? videos.filter((v) => v !== first?.video) : [])]);
       playAt(i, true);
     };
     const close = () => {
@@ -593,7 +597,7 @@ const lengthNote = length ? lengthSentence(length) : '';
 
     // Other media on the page: a film the playlist is on drives the bar; anything else pauses the playlist.
     document.addEventListener('play', (e) => {
-      if (e.target === audio || e.target === prefetch || !(e.target instanceof HTMLMediaElement) || byUs) return;
+      if (e.target === audio || e.target === prefetch || !(e.target instanceof HTMLMediaElement) || byUs || isPriming(e.target)) return;
       const it = items[idx];
       if (it?.video === e.target && !player.hidden) { window.clearTimeout(nextTimer); setPlaying(true); return; }
       // A lesson film started from its own controls while the bar is open becomes the playlist's current
@@ -623,7 +627,7 @@ const lengthNote = length ? lengthSentence(length) : '';
     }, true);
     document.addEventListener('pause', (e) => {
       const it = items[idx];
-      if (byUs || !it?.video || e.target !== it.video || it.video.ended) return;
+      if (byUs || isPriming(e.target) || !it?.video || e.target !== it.video || it.video.ended) return;
       setPlaying(false);   // paused from the film's own controls: the playlist waits
     }, true);
     // A film the playlist is on has ended: shrink it back, then after a short beat go on.
@@ -633,9 +637,13 @@ const lengthNote = length ? lengthSentence(length) : '';
       if (player.hidden || !it?.video || e.target !== it.video) return;
       const g = gen;
       setNow('Next', 'Picking up the lesson…');
-      shrink().then(() => {
-        nextTimer = window.setTimeout(() => { if (g === gen && document.visibilityState !== 'hidden') playAt(idx + 1); }, 900);
-      });
+      // With the page out of sight the browser may refuse to start the next clip: carry on when it is back.
+      const goOn = () => {
+        if (g !== gen) return;
+        if (document.visibilityState === 'hidden') { document.addEventListener('visibilitychange', goOn, { once: true }); return; }
+        playAt(idx + 1);
+      };
+      shrink().then(() => { nextTimer = window.setTimeout(goOn, 900); });
     }, true);
     // The time left ticks while something plays.
     window.setInterval(() => { if (playing && !player.hidden) sayLeft(); }, 1000);

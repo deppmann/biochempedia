@@ -42,6 +42,14 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-07', kind: 'quality', title: 'Lesson text that adds to the films', prs: [574, 575, 579, 581],
+    text: 'In 281 lessons and activity guides, across the four psychology courses, Biology Together, Developmental Neuroscience, Sensory Systems, Neuroscience and Physiology, the text no longer walks through the same example as the film. It names the film’s point in a few words and spends the room on the study behind it, its limits or a different case, and Listen reads the new text.' },
+  { date: '2026-12-07', kind: 'media', title: 'Clearer people in psychology films, and better method films', prs: [576, 577, 578, 580],
+    text: 'Eleven psychology films now draw their people with labels and arrows on top. In the methods library, the rodent behaviour film keeps its animals still, the phylogeny film shows how a tree is built from DNA, and four more (genetic crosses, DNA marker genotyping, motility assays and sequence alignment) are re-filmed with corrected science.' },
+  { date: '2026-12-06', kind: 'quality', title: 'Shorter, warmer psychology lessons', prs: [568],
+    text: 'The 91 lessons in Brain and Behavior, Psychology and Introductory Psychology are shorter and warmer, and say each point once, with their flashcards matched to the new text.' },
+  { date: '2026-12-06', kind: 'site', title: 'Psychology on the MCAT page, and a skip link for guides', prs: [570],
+    text: 'The MCAT page now points to Introductory Psychology for the exam’s psychology content. Minds Together and Biology Together guides have a Skip to the activity link near the top, and the Psychology page folds its unbuilt levels into one line.' },
   { date: '2026-12-05', kind: 'site', title: 'Psychology beside biology', prs: [566],
     text: 'The homepage and the course list now switch between biology and psychology, and a new Psychology page lays out the four psychology courses from ages 5 to 10 up to college. Each psychology lesson links to simpler and deeper lessons on the same idea at the other levels.' },
   { date: '2026-12-05', kind: 'course', title: 'Minds Together, ages 5 to 10', prs: [566, 567], course: 'minds-together',
@@ -60,8 +68,8 @@ export const MILESTONES: Milestone[] = [
     text: 'When a film asks a question and pauses for you to answer, its transcript now hides the answer behind Show the answer, so a reader can think before reading on. It works on phones and with JavaScript off.' },
   { date: '2026-12-04', kind: 'media', title: 'Method films corrected, and one on long reads', prs: [548, 554, 555, 556, 561],
     text: 'The PCR film in the methods library is now titled Real-time PCR; the RNA-seq, Cre-lox, short-read sequencing, optogenetics, Sanger sequencing and mass spectrometry films are remade; and five more no longer refer to an earlier film. A new entry and film explain long-read DNA sequencing, by nanopore and PacBio.' },
-  { date: '2026-12-04', kind: 'tools', title: 'Play the whole lesson', prs: [547, 549, 560],
-    text: 'A Play the lesson button plays a lesson’s narration, films and Side Hops in page order, with a switch for each and a count of the time left, and says before you start about how long the whole lesson runs. The bar also sets the speed of films, skips ten seconds either way, and Side Hops now play at the same volume as the narration.' },
+  { date: '2026-12-04', kind: 'tools', title: 'Play the whole lesson', prs: [547, 549, 560, 573],
+    text: 'A Play the lesson button plays a lesson’s narration, films and Side Hops in page order, with a switch for each and a count of the time left, and says before you start about how long the whole lesson runs. The bar also sets the speed of films, skips ten seconds either way, and Side Hops now play at the same volume as the narration. Play keeps going after a film in Safari, and citations are no longer read aloud.' },
   { date: '2026-12-03', kind: 'site', title: 'A Side Hop of the day, and exam pace for MCAT passages', prs: [547],
     text: 'Under the homepage steps, one Side Hop a day opens into its picture, card and recording. Lesson ladders say their minutes include films, and each MCAT passage says how long it should take at exam pace and, once you finish, how long you took.' },
   { date: '2026-12-03', kind: 'quality', title: 'Side Hops that say why they are there', prs: [550, 551, 553],

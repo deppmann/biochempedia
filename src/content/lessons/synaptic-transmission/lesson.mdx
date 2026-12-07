@@ -12,7 +12,7 @@ summary: >-
   have no packets. Afterwards you can estimate quantal content two ways, state the assumptions
   each needs, explain the steep calcium dependence of release, and locate a failure of
   transmission before or after the synapse.
-hook: "A resting frog muscle fibre shows small voltage blips at its endplate with no nerve impulse at all. Those blips are the units of the evoked response at this junction."
+hook: "When one nerve impulse merges dozens of transmitter packets into a single smooth muscle response, how can one electrode count the hidden packets and tell whether a failing junction lost packet count or packet size?"
 
 estMinutes: 34
 objectives:
@@ -409,12 +409,11 @@ anecdotes:
   - title: "A disease moved from patients to mice"
     source: "Toyka, Drachman, Pestronk & Kao, Science 190:397–399 (1975)."
     text: >-
-      Klaus Toyka and colleagues injected mice with an immunoglobulin fraction from the serum of
-      people with myasthenia gravis. The mice developed smaller miniature endplate potentials
-      and had fewer acetylcholine receptors at their junctions. The experiment showed that
-      something circulating in patients' blood, carried with the immunoglobulins, was enough to
-      reproduce the postsynaptic defect in another species, and it supported the view of
-      myasthenia gravis as an antibody-mediated disease of the receptor.
+      Klaus Toyka and colleagues injected an immunoglobulin fraction from the serum of people with myasthenia gravis into mice. Smaller miniatures and fewer acetylcholine receptors were the measurements; the
+      weight of the experiment lay in where the defect came from. Something circulating in the blood of
+      people with myasthenia gravis, carried with the immunoglobulin fraction, was enough to reproduce the
+      postsynaptic defect in another species. That supported the view of myasthenia gravis as an
+      antibody-mediated disease of the receptor.
   - title: "Two vesicles from one bouton"
     source: "Maschi & Klyachko, eLife 9:e55210 (2020)."
     text: >-
@@ -443,68 +442,48 @@ import LessonFigure from '../../../components/LessonFigure.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 import EquationCard from '../../../components/EquationCard.astro';
 
-**Put an electrode inside a resting frog muscle fibre at the point where the nerve ends, stimulate nothing, and you still see small depolarizations arriving at random, each about the same size and each far too small to fire the fibre.**
+**Two failing nerve-muscle junctions can leave the same silent fibre: the nerve impulse arrives, the endplate depolarizes too weakly to trigger a muscle impulse, and the fibre does nothing.**
 
-Paul Fatt and Bernard Katz reported these miniature endplate potentials in 1952. They turned out to be the bricks from which every nerve-evoked response at that junction is built.
+The first film showed how a chemical synapse relays a signal to a muscle fibre and how Paul Fatt and Bernard Katz (1952) recorded spontaneous blips from an unstimulated frog endplate. The rest of this page turns those blips into a measurement tool, so an intracellular trace can reveal how many packets one impulse released and which side of the synapse broke down.
 
 ## The relay and the blips
 
 A **synapse** is a site where one neuron passes a signal to another cell. At a chemical synapse the presynaptic terminal releases a transmitter that crosses a gap, the synaptic cleft, and acts on receptors of the postsynaptic cell. The vertebrate neuromuscular junction, where a motor axon meets a skeletal muscle fibre, is the best-studied example. How it is built during development belongs to [the neuromuscular junction](/lessons/neuromuscular-junction/) in Developmental Neuroscience, along with [central synapses](/lessons/cns-synapses/) and [synapse elimination](/lessons/synapse-elimination/).
 
-The sequence runs like a relay with five steps:
-
-1. An [action potential](/lessons/action-potential/) arrives at the nerve terminal.
-2. Calcium flows into the terminal.
-3. Synaptic vesicles fuse with the terminal's membrane and release their transmitter, acetylcholine.
-4. Acetylcholine crosses the cleft.
-5. Acetylcholine opens receptor channels on the muscle fibre, and the fibre depolarizes.
-
-That depolarization is the **endplate potential** (EPP), the muscle's version of an excitatory postsynaptic potential (EPSP), a depolarization caused by transmitter. The **endplate** is the region of the muscle fibre that lies under the nerve terminal.
+The first film walked through the five-step relay from an arriving [action potential](/lessons/action-potential/) and calcium entry through acetylcholine release to depolarization of the muscle fibre. That depolarization is the **endplate potential** (EPP), the muscle's version of an excitatory postsynaptic potential (EPSP), a depolarization caused by transmitter. The **endplate** is the region of the muscle fibre that lies under the nerve terminal.
 
 <LessonFigure src="/figures/synaptic-transmission/nmj-relay.webp" width={1200} height={800} alt="AI-generated illustration: schematic of a neuromuscular junction: an action potential reaches the nerve terminal, calcium enters through channels, a vesicle fuses and releases acetylcholine into the cleft, acetylcholine reaches receptors on the folded muscle endplate, and acetylcholinesterase sits in the cleft. An inset shows a docked vesicle held to the membrane by SNARE proteins with the calcium sensor synaptotagmin." caption="At the neuromuscular junction, calcium entry triggers vesicle fusion, released acetylcholine opens receptors on the endplate, and acetylcholinesterase ends its action." />
 
-Now picture the record that started the story. Fatt and Katz put a fine glass electrode inside a frog muscle fibre at the endplate. Voltage runs up the side and time along the bottom. With no stimulus to the nerve, the trace should be flat. It is flat most of the time, but blips rise from it at irregular moments. Move the electrode away from the endplate and the blips shrink and fade.
+Intracellular glass microelectrodes were still a new tool when Fatt joined University College London in 1948, and Fatt and Katz used one to record inside a frog muscle fibre at the endplate.
 
-Fatt and Katz called these **miniature endplate potentials**, or miniatures. They looked like scaled-down copies of the evoked endplate potential, so Fatt and Katz attributed them to spontaneous release of acetylcholine from the terminal.
+Fatt and Katz called the spontaneous resting blips shown in the first film **miniature endplate potentials**, or miniatures. The finding gave the field a unit to measure: once a single spontaneous event had a size, every evoked response could be asked how many such units it held.
 
-The record raises five puzzles, and this lesson answers them in order.
 
-1. **Units.** Is the nerve's evoked response built from blips like these?
-2. **Counting.** If it is, how can you count units that merge into one smooth response?
-3. **Calcium.** Why does release depend so steeply on calcium?
-4. **Size and safety.** What sets the size of one unit, and how far above threshold does a normal response sit?
-5. **Disease.** Two diseases both weaken muscle. How do you tell from a recording which side of the synapse is at fault?
+
+
+
+Each miniature is far too small to fire the muscle fibre, yet far larger than the signal from a single receptor channel opening. From here, the page tests whether evoked responses are built from those units, extracts the average packet count from data where bumps blur together, traces count to calcium and size to receptors and driving force, and applies the split to two neuromuscular diseases and to gap junctions that lack packets altogether.
 
 ## Packets: turning release down
 
 <LessonFilm film={frontmatter.films[0]} />
 
-Del Castillo and Katz asked whether the evoked response was made of the same units as the miniatures. In normal calcium that is hard to see. One impulse releases dozens of units or more at once, and they merge into one smooth response, like a downpour where you cannot count the drops. To count drops you need a drizzle.
-
-So they bathed the frog junction in a solution with less calcium and more magnesium, which cut release to a trickle. Now a nerve impulse often produced nothing at all, a **failure**. When it did produce a response, the response was small. Stimulate many times, and sort the response amplitudes into a histogram.
+The film above showed how José del Castillo and Bernard Katz (1954) used low calcium and high magnesium at the frog junction to separate evoked responses into **failures** (stimuli that produce no response at all) and bumps near whole-number multiples of the miniature.
 
 <LessonFigure src="/figures/synaptic-transmission/katz-quantal-prep.webp" width={1200} height={676} alt="AI-generated illustration: a frog nerve-muscle preparation in a dish of low-calcium, high-magnesium solution, with a stimulating electrode under the motor nerve and a glass microelectrode inside one muscle fibre at the endplate. A strip of three frames shows one impulse releasing no vesicle, another releasing one, and another releasing two." caption="With release cut to a trickle by low calcium and high magnesium, each impulse released nothing, one packet or a few, so del Castillo and Katz could count the packets." />
 
-**Predict.** Suppose release were a smooth flow that the low calcium simply turned down. What shape would the histogram of response amplitudes have?
+Each packet is a **quantum**, and its postsynaptic effect, the miniature amplitude, is the **quantal size**, q. A quantum is a multimolecular packet, thousands of acetylcholine molecules, later identified with the contents of one synaptic vesicle. It is not one molecule of acetylcholine: a receptor normally needs two acetylcholine molecules bound to open, and a single channel opening produces a signal far smaller than a miniature.
+
+Unit-to-unit variation and recording noise broaden each bump, so in most recordings the bumps blur together.
+
+**Predict.** Imagine a made-up low-calcium recording where spontaneous miniatures cluster near 0.4 mV, while evoked responses show a bar at 0 mV and evenly spaced bumps near 0.8 mV, 1.6 mV and 2.4 mV. What would that histogram support, and what would it rule out?
 
 <details>
 <summary>Check your prediction</summary>
 
-In one simple smooth-flow model, with sizes spreading around a small average and no all-or-none step, you would expect one smooth spread with no peaks at regular spacing. That is only one alternative: continuous release alone neither fixes the shape nor rules out failures. The telling evidence would be peaks spaced at multiples of one miniature.
+Evenly spaced bumps at whole-number multiples of 0.8 mV would still support quantal release, with failures at zero and responses arriving in discrete packets rather than a smooth flow. What it would rule out is that one evoked packet equals one spontaneous miniature: each evoked unit here would be twice the miniature size, which is why matching the first evoked bump to the spontaneous miniature histogram mattered in del Castillo and Katz's test.
 
 </details>
-
-That is what they found. Picture the histogram. Response amplitude runs along the bottom, and the number of trials with that amplitude runs up the side.
-
-- **A tall bar at zero.** These are the failures.
-- **A bump near the size of one miniature.** Lay the histogram of spontaneous miniatures over it, and the two line up.
-- **A smaller bump near twice that size**, and a smaller one again near three times.
-
-The bumps are broad, not sharp spikes, because one unit is not exactly the same size every time and the recording has noise. But the amplitudes cluster near whole-number multiples of the miniature. The evoked response came in packets.
-
-Each packet is a **quantum**, and its postsynaptic effect, the miniature amplitude, is the **quantal size**, q. A quantum is a multimolecular packet, thousands of acetylcholine molecules, later identified with the contents of one vesicle. It is not one molecule of acetylcholine.
-
-Think of coins dropped into a jar on a scale. You cannot see the coins, but if every reading is a multiple of one coin's weight, you can count them.
 
 > **The one idea to carry through this lesson.** Every evoked response is a whole number of near-identical packets, so each **response ≈ count × size**, and on average **EPP ≈ m × q**, where m is the average count. The nerve terminal sets the count, and calcium sets it steeply. One vesicle's transmitter acting on the receptors sets the size, q. So a change in transmission at this junction can be asked one question first: did the count change, the size, or both?
 >
@@ -514,11 +493,11 @@ Think of coins dropped into a jar on a scale. You cannot see the coins, but if e
 
 <LessonFilm film={frontmatter.films[1]} />
 
-The histogram shows packets, but in most recordings the bumps blur together. What you want is one number, m, the **mean quantal content**. (This is not the m of Hodgkin and Huxley's gates in the [action potential](/lessons/action-potential/) lesson; the two fields happen to use the same letter.) There are two ways to get it. They rest on different assumptions, so if the model is right, the two estimates should agree within sampling error.
+In most recordings the histogram bumps blur together, so you want one number, m, the **mean quantal content**. (This is not the m of Hodgkin and Huxley's gates in the [action potential](/lessons/action-potential/) lesson; the two fields happen to use the same letter.) The film introduced the two ways to estimate m and why their agreement tests the quantal model; below are the algebra and assumptions each estimate needs.
 
 ### The direct way: divide the average response by one packet
 
-If every response is count × size, then dividing the average response by the size of one packet gives the average count. Rearrange the rule EPP ≈ m × q (divide both sides by q), counting each failure as a response of zero when you take the average:
+Rearrange the rule EPP ≈ m × q by dividing both sides by q, with every failure counted as 0 mV in the average:
 
 <EquationCard
   title="Direct method"
@@ -543,13 +522,13 @@ This needs three things to be true. Evoked packets must be the same size, on ave
 
 ### The failure way: let the zeros tell you the average
 
-This one sounds like a trick, so build it step by step. Picture the terminal as many release sites, N of them. When an impulse arrives, each site, independently of the others, has a small chance p of releasing one packet. On average the impulse releases m = N × p packets.
+The film showed why independent non-release chances link failures to m. Here is the algebra behind that shortcut, treating the terminal as N release sites that each have a small chance p of releasing one packet on an impulse, so m = N × p:
 
-1. The chance that one site releases nothing is 1 − p.
-2. A failure means *every* site released nothing. The sites are independent, so multiply: the chance of a failure is (1 − p) × (1 − p) × ..., N times, which is (1 − p)^N.
-3. We want an answer that depends on N and p only through their product, m, and an exponential does that. When p is small, 1 − p is almost exactly e^(−p). Try p = 0.01: 1 − p = 0.99000, and e^(−0.01) = 0.99005.
-4. So the chance of a failure is about (e^(−p))^N = e^(−N × p) = e^(−m).
-5. Take the natural log of both sides (ln undoes e: ln of e^(−m) is −m), then flip the sign. The share of trials that fail, number of failures / number of trials, is your estimate of the failure chance:
+1. One site releases nothing with chance 1 − p.
+2. Because a failure means every site stayed silent and the sites act independently, the chance of a failure is (1 − p)^N.
+3. To write that product using m alone, use the small-p exponential approximation: 1 − p is close to e^(−p). At p = 0.01, 1 − p = 0.99000 and e^(−0.01) = 0.99005.
+4. Raising that to the Nth power gives (e^(−p))^N = e^(−N × p) = e^(−m).
+5. Take the natural log of both sides (ln undoes e, turning e^(−m) into −m), flip the sign, and estimate the failure chance from the observed share of failed trials:
 
 <EquationCard
   title="Failure method"
@@ -557,7 +536,7 @@ This one sounds like a trick, so build it step by step. Picture the terminal as 
   eq="m = −ln(number of failures / number of trials)"
   say="The mean quantal content is minus the natural log of the fraction of trials that failed."
   symbols={[
-    ["m", "m", "the mean quantal content: the average number of packets per impulse", "packets"],
+    ["m", "m", "the mean quantal content: the average number of packets released per impulse", "packets"],
     ["ln", "natural log", "the undo button for e^x: ln(x) answers “e to what power gives x?” Fractions below 1 have negative logs, so the minus sign makes m positive.", ""],
     ["number of failures", "number of failures", "trials with no response at all", ""],
     ["number of trials", "number of trials", "all stimuli given", ""],
@@ -575,7 +554,7 @@ This one sounds like a trick, so build it step by step. Picture the terminal as 
 
 The main assumptions are visible in those five lines. Sites must act independently (step 2), and each chance must be small (step 3). Small, not equal: sites with different small chances still give an approximately Poisson count, with m the sum of their chances (the exact failure chance is the product of the separate 1 − p values). Conditions must also stay the same across all the trials you pool, and you need failures that you can reliably tell apart from noise.
 
-**Why bother with two methods?** The failure method never uses q. Suppose evoked packets were twice the size of spontaneous ones. The direct method would then report twice the true m, and the failure method would not. So when the two estimates agree, that agreement supports two things at once: the evoked and spontaneous packets are the same units, and release behaves like many independent small chances. This is the check del Castillo and Katz made.
+**How disagreement separates two faults.** The film showed that a mismatch in packet size throws off only the direct ratio. The failure estimate has its own weak point: if release probability p is not small, it overestimates m (Going deeper puts numbers on that bias). Del Castillo and Katz made this two-method check.
 
 The same reasoning gives the chance of releasing exactly k packets, which predicts every bump of the histogram, not just the bar at zero:
 
@@ -604,17 +583,17 @@ The same reasoning gives the chance of releasing exactly k packets, which predic
 
 This is the **Poisson distribution**.
 
-**Where it stops working.** Restore normal calcium and failures vanish: with m in the tens, e^(−m) is effectively zero, and there is nothing to count. Whether each chance is still small (step 3) then has to be checked rather than assumed, because it depends on what counts as a release site and how likely each is to release. At the frog junction, low calcium and high magnesium are how you make release chances small and failures common, which is what the method needs.
+**Where it stops working.** Beyond failures vanishing in normal calcium, as the film showed (with m in the tens, e^(−m) is effectively zero), normal release also forces you to check step 3 rather than assume it: whether p is still small depends on what counts as a release site and how likely each is to release.
 
 ### Worked problem
 
-In this made-up recording, a frog junction sits in low calcium and high magnesium. You stimulate the nerve 200 times. The mean miniature is q = 0.40 mV. The mean EPP, counting failures as zero, is 0.40 mV. Seventy-four stimuli give no response.
+In this made-up recording, a frog junction sits in low calcium and high magnesium. You stimulate the nerve 250 times. The mean miniature is q = 0.40 mV. The mean EPP, counting failures as zero, is 0.60 mV. Fifty-five stimuli give no response.
 
-*Step 1: direct method.* m = 0.40 mV / 0.40 mV = 1.00 quantum per stimulus.
+*Step 1: direct method.* m = 0.60 mV / 0.40 mV = 1.50 quanta per stimulus.
 
-*Step 2: failure method.* P(0) = 74 / 200 = 0.37. m = −ln(0.37) = 0.99 (since e^−1 ≈ 0.37, ln 0.37 is close to −1). The two estimates agree, which supports the Poisson model for this recording. Notice that more than a third of impulses fail even though the average is a whole packet: e^(−1) = 0.37, and the average is pulled up by the trials that release two or three.
+*Step 2: failure method.* P(0) = 55 / 250 = 0.22. m = −ln(0.22) = 1.51. The two estimates agree closely, supporting the Poisson model for this recording. Even with an average of 1.5 packets per impulse, more than a fifth of trials still fail (e^(−1.5) = 0.223), because trials releasing two, three or more packets lift the average.
 
-*Step 3: predict the rest.* With m = 1.0, P(1) = e^(−1) × 1 = 0.368, so about 200 × 0.368 = 74 trials should show one quantum. P(2) = 0.368 / 2 = 0.184, so about 37 trials should show two. If the amplitude histogram has peaks near 0.40 and 0.80 mV with roughly those counts, the data are consistent with the model.
+*Step 3: predict the rest.* With m = 1.5, P(1) = e^(−1.5) × 1.5 = 0.335, so about 250 × 0.335 = 84 trials should show one quantum. P(2) = 0.223 × 2.25 / 2 = 0.251, so about 63 trials should show two. Matching those counts against histogram bumps near 0.40 and 0.80 mV tests the full distribution.
 
 Before you use the simulation, here is what to look for. Each run draws 200 stimuli. Watch the bar at zero: the failure estimate comes only from it, while the direct estimate comes from the average of all the bars. Raise the quantal content and see how few failures are left to count.
 
@@ -624,46 +603,32 @@ Before you use the simulation, here is what to look for. Each run draws 200 stim
 
 <LessonFilm film={frontmatter.films[2]} />
 
-The count, m, is set in the terminal, by step 2 and step 3 of the relay.
+The film above linked presynaptic calcium entry through voltage-gated calcium channels to a **synaptotagmin** sensor on docked, primed vesicles and **SNARE**-driven fusion. Three SNARE proteins do that mechanical work: synaptobrevin on the vesicle and syntaxin-1 and SNAP-25 on the plasma membrane, partly zipped into a four-helix bundle during priming, finish zipping to pull the two membranes into one. The sensor is synaptotagmin-1 at many central synapses, whereas at the mammalian neuromuscular junction it is synaptotagmin-2 together with synaptotagmin-1. The molecular mechanics of fusion are taught in [vesicle traffic](/lessons/vesicle-traffic/), and calcium handling in [calcium signaling](/lessons/calcium-signaling/).
 
-The action potential invades the terminal and opens voltage-gated calcium channels. Calcium flows in down a steep gradient. Synaptic vesicles near the membrane have already been docked and primed, made ready to fuse. Calcium binds a sensor protein, a synaptotagmin, and that triggers the last step of fusion. Three SNARE proteins (synaptobrevin on the vesicle, syntaxin-1 and SNAP-25 on the plasma membrane), already partly zipped during priming, finish zipping and pull the two membranes into one. The sensor is synaptotagmin-1 at many central synapses; at the mammalian neuromuscular junction it is synaptotagmin-2 together with synaptotagmin-1. The molecular mechanics of fusion are taught in [vesicle traffic](/lessons/vesicle-traffic/), and calcium handling in [calcium signaling](/lessons/calcium-signaling/).
+To put numbers on the log-log curve the film showed, F. A. Dodge and Rami Rahamimoff (1967) varied external calcium at the frog neuromuscular junction and plotted EPP amplitude against calcium on [log scales](/math-toolkit/#log-scales), axes where equal steps multiply the value by the same factor. Across 28 experiments, the low-calcium points fell on a straight line with a mean slope of 3.78 (standard deviation 0.2), before flattening near normal calcium. On a log-log line of slope n, release scales as external calcium raised to the power n.
 
-Release needs external calcium, and magnesium opposes it. F. A. Dodge and Rami Rahamimoff (1967) measured how strongly. At the frog neuromuscular junction they varied calcium step by step and plotted EPP amplitude against calcium concentration, both on logarithmic axes, where each equal step along an axis multiplies the value by the same factor ([log scales](/math-toolkit/#log-scales)).
-
-Picture their plot. At low calcium the points fall on a steep straight line with a slope near 4 (3.78, with a standard deviation of 0.2, across 28 experiments). As calcium approaches its normal level, the line bends over and becomes shallower.
-
-A slope of about 4 means that release rises roughly as the fourth power of calcium over that range.
-
-**Predict.** On the steep part of the line, you double the external calcium. Roughly how much more transmitter is released: twice as much, four times, or more?
+**Predict.** On the steep low-calcium part of Dodge and Rahamimoff's line (slope 3.78), suppose you lower external calcium by 20%, to 0.8 times its starting value. Does transmitter release drop by 20%, by less than half, or by more than half? And how would the same 20% drop compare near normal calcium, where the curve bends over?
 
 <details>
 <summary>Check your prediction</summary>
 
-Far more. If release rose exactly as the fourth power, doubling calcium would give 2^4 = 16 times more. With the measured slope of 3.78, it gives 2^3.78 (a calculator's power key), about 14 times.
+On the steep part of the line, release drops by more than half. Raising 0.8 to the measured slope of 3.78 gives 0.8^3.78 ≈ 0.43 (or 0.8^4 = 0.41 for an exact fourth power), so losing a fifth of the calcium cuts transmitter output by about 57%. Near normal calcium, where the curve bends over and its slope is shallower, the same 20% drop produces a smaller fractional loss of release.
 
 </details>
 
-Why would release be so steep, and why would the line bend over? A simple picture gives both.
+The film used a four-seat picture to illustrate cooperative calcium binding, saturation at higher calcium, and how magnesium lowered Dodge and Rahamimoff's EPP curve without changing its slope, as expected if it competes with calcium for the same seats. Two quantitative limits keep that slope from counting binding sites directly. Even a simple four-ion cooperative model gives a slope somewhat below 4 that falls further as calcium rises, and a real fitted slope is also shaped by how calcium spreads in the terminal. Treat 3.78 as a reading of one curve in one preparation, not a count of binding sites.
 
-- Suppose release at a site needs four calcium ions bound at once, like four seats that must all be filled.
-- At low calcium each seat is rarely filled. The chance that all four are filled at once is the chance for one seat multiplied four times, so it grows as calcium to the fourth power, a log-log slope of 4.
-- As calcium rises, the seats start to fill. Once most are already full, adding calcium cannot help much, and the curve bends over.
-
-The slope fits a model like this, in which several calcium ions act together to trigger release. In Dodge and Rahamimoff's data, adding magnesium lowered the EPP without changing the slope, as expected if magnesium competes with calcium for the same seats. But the slope does not count binding sites. Even the four-seat picture gives a slope somewhat below four that falls further as calcium rises, and a real fitted slope is also shaped by how calcium spreads in the terminal. A slope of 3.78 is a reading of one curve in one preparation, not a molecular fact.
-
-So calcium is a steep dial on the count. Lose some calcium entry, and you lose many packets. Keep that in mind for Lambert-Eaton syndrome.
+Because that steep dependence works in reverse, a partial loss of presynaptic calcium entry cuts quantal content sharply, which sets up Lambert-Eaton syndrome below.
 
 ## Where the size comes from: receptors and the balance point
 
 <LessonFilm film={frontmatter.films[3]} />
 
-The size, q, is what one vesicle's acetylcholine does to the muscle fibre.
+The film showed why packet size depends on vesicle contents and receptor density, and why big responses fall short of count × size. The electrical reason sits in the nicotinic receptor's **reversal potential** and the muscle fibre's **driving force**.
 
-Acetylcholine diffuses across the cleft and opens nicotinic acetylcholine receptors, whose gating belongs to [ion channels as receptors](/lessons/ion-channels-as-receptors/). A receptor normally needs two acetylcholine molecules bound to open. The channel passes both sodium and potassium, so its **reversal potential**, the voltage at which its current changes direction, sits near 0 mV, between the two ions' equilibrium potentials.
+Acetylcholine diffuses across the cleft and opens nicotinic acetylcholine receptors, whose gating belongs to [ion channels as receptors](/lessons/ion-channels-as-receptors/). Five subunits ring a central pore, and a receptor normally needs two acetylcholine molecules bound in its extracellular pockets to open. The open channel passes both sodium and potassium, so its **reversal potential**, the voltage at which its current changes direction, sits near 0 mV, between the two ions' equilibrium potentials.
 
-Now use the rule from the [action potential](/lessons/action-potential/) lesson. With no current injected through an electrode, the voltage moves toward a balance point: the average of the channels' reversal potentials, weighted by their conductances (how open each set of channels is). Opening nicotinic channels adds a conductance whose reversal potential sits near 0 mV. The balance point moves from rest toward 0 mV, and Vm follows: the endplate depolarizes. At a frog muscle fibre's resting potential, far more negative than the reversal potential, the **driving force** (Vm minus the reversal potential) is large, and the current it drives is inward.
-
-To see how far the endplate can move, treat the resting fibre as one conductance, G_rest, pulling toward the resting potential, V_rest, and the open acetylcholine channels as a second conductance, g_ACh, pulling toward about 0 mV. The weighted average gives the target:
+As the film recalled from the [action potential](/lessons/action-potential/) lesson, with no injected current, Vm moves toward a conductance-weighted balance point between channel reversal potentials. At a frog muscle fibre's negative resting potential, the **driving force** (Vm minus the reversal potential, about −90 mV at rest) is large and drives an inward current. Treating the resting fibre as one conductance, G_rest, pulling toward V_rest and the open acetylcholine channels as a second conductance, g_ACh, pulling toward 0 mV writes that target explicitly:
 
 > **V_balance = (G_rest × V_rest + g_ACh × 0 mV) / (G_rest + g_ACh)**
 
@@ -671,20 +636,11 @@ Check the ends: with no channels open (g_ACh = 0) the target is V_rest; with g_A
 
 Vm chases this target and reaches it only if the channels stay open long enough. An EPP is brief, so it never fully settles.
 
-Acetylcholinesterase in the cleft hydrolyzes acetylcholine and ends each quantum's action. Vesicle membrane is then retrieved: Heuser and Reese followed an extracellular tracer from the frog terminal's surface into internal cisternae and then into new vesicles, a story continued in [endocytosis](/lessons/endocytosis/) and in the anecdote "Following the tracer back into vesicles".
+Acetylcholinesterase in the cleft hydrolyzes acetylcholine by cutting its ester bond and ends each quantum's action. Vesicle membrane is then retrieved: Heuser and Reese followed an extracellular tracer from the frog terminal's surface into internal cisternae and then into new vesicles, a story continued in [endocytosis](/lessons/endocytosis/) and in the anecdote "Following the tracer back into vesicles".
 
 ### Why big responses fall short of count × size
 
-One packet adds a small g_ACh, and the balance point moves a fraction of a millivolt. Each further packet adds the same conductance, but it moves Vm less than the one before. As Vm climbs toward 0 mV, the driving force shrinks, so each newly opened channel pushes less hard. The same shrinking driving force helped keep the spike's peak short of E_Na, along with sodium inactivation and potassium current.
-
-Put numbers on it in a simple steady-state model. Take the fibre's resting potential about 90 mV below the reversal potential, near −90 mV; 80 mV gives nearly the same answers. Use q = 0.40 mV. These numbers show how much the model says big responses fall short, not measured EPP peaks.
-
-| Packets released | count × size | balance point (steady-state illustration) |
-| --- | --- | --- |
-| 4 (low calcium) | 1.6 mV | 1.6 mV (about 2% less) |
-| 60 (normal calcium) | 24 mV | about 19 mV (about 20% less) |
-
-The balance-point column comes from one formula (derived in Going deeper):
+The film showed why each added packet moves Vm less than the one before as the driving force shrinks toward 0 mV (the same shrinking push helped keep the action potential's peak short of E_Na, along with sodium inactivation and potassium current). One steady-state formula (derived in Going deeper) predicts how much any packet count k falls short of count × size:
 
 <EquationCard
   purpose="How big an EPP k packets really make, once the shrinking driving force is counted."
@@ -700,32 +656,33 @@ The balance-point column comes from one formula (derived in Going deeper):
   check="When k × q is small against DF, the bottom is close to 1 and EPP ≈ k × q. When k × q is huge, the EPP approaches DF: Vm can approach the reversal potential, never pass it."
 >
   <Fragment slot="example">
-    <p>Take the normal-calcium row: k = 60, q = 0.40 mV, DF = 90 mV.</p>
-    <p>Count × size: 60 × 0.40 = 24 mV.</p>
-    <p>Bottom: 1 + 24 / 90 = 1 + 0.267 = 1.267.</p>
-    <p>EPP ≈ 24 / 1.267 = 18.9 mV, about a fifth below 24 mV.</p>
+    <p>Take k = 35 packets, q = 0.40 mV, DF = 90 mV (round steady-state values).</p>
+    <p>Count × size: 35 × 0.40 = 14.0 mV.</p>
+    <p>Bottom: 1 + 14.0 / 90 = 1 + 0.156 = 1.156.</p>
+    <p>EPP ≈ 14.0 / 1.156 = 12.1 mV, about 13% below 14.0 mV.</p>
   </Fragment>
 </EquationCard>
 
-So the direct method needs no correction at low-calcium sizes, while at normal-calcium sizes the model comes out about a fifth below count × size.
+Take a resting potential about 90 mV below the reversal potential, near −90 mV (80 mV gives nearly the same answers), and q = 0.40 mV. Comparing three counts the film did not tabulate shows how the shortfall grows with release size (steady-state illustrations, not measured EPP peaks):
+
+| Packets released | count × size | balance point (steady-state illustration) |
+| --- | --- | --- |
+| 4 (low calcium) | 1.6 mV | 1.6 mV (about 2% less) |
+| 35 (threshold in this model) | 14.0 mV | 12.1 mV (about 13% less) |
+| 120 (very large release) | 48.0 mV | 31.3 mV (about 35% less) |
+
+So the direct method needs no correction at low-calcium sizes, whereas large responses fall increasingly short of simple multiplication.
 
 ### The safety factor
 
-Now restore normal calcium and suppose an impulse releases 60 packets of q = 0.40 mV and, as an illustration, that the fibre fires when the EPP reaches 12 mV. These round numbers keep the arithmetic simple; a real junction in normal calcium releases more quanta and the fibre needs a larger depolarization to fire.
+The **safety factor** is the ratio of the EPP to the depolarization needed to fire. In the film's round-number illustration (60 packets of q = 0.40 mV, DF = 90 mV, firing threshold 12 mV), simple multiplication gave 24 mV (safety factor 2.0), while the balance-point formula gave 18.9 mV (safety factor near 1.6), still comfortably above 1; a real junction in normal calcium releases more quanta and needs a larger depolarization to fire. The shrinking driving force also raises the minimum number of packets needed to cross 12 mV, from 30 under linear summation (12 / 0.40) to 35 in the balance-point row above. And while removing acetylcholine receptors shrinks q without changing m in this simple picture, a real terminal can partly compensate by releasing more.
 
-The **safety factor** is the ratio of the EPP to the depolarization needed to fire.
-
-- By simple count × size, EPP = 60 × 0.40 = 24 mV, and the safety factor is 24 / 12 = 2.0.
-- By the balance point, the EPP is about 19 mV, and the safety factor is about 19 / 12, nearer 1.6.
-
-Smaller, but still comfortably above 1. A normal junction fires its muscle fibre with margin to spare.
-
-**Predict.** Suppose antibodies remove some of the muscle's acetylcholine receptors. Which factor in count × size changes, and which stays the same?
+**Predict.** Stay with the 60-packet steady-state illustration above (q = 0.40 mV, DF = 90 mV, firing threshold 12 mV), where the balance-point EPP is 18.9 mV. Now suppose receptor loss cuts q in half, to 0.20 mV, while k stays at 60. Does the balance-point EPP fall by half, by more than half, or by less than half, and does the fibre still fire?
 
 <details>
 <summary>Check your prediction</summary>
 
-The size, q, falls: each packet's acetylcholine finds fewer receptors to open. In this simple picture the count, m, is set by the terminal and calcium, so it stays the same (a real terminal can partly compensate by releasing more).
+It falls by less than half, but the fibre no longer fires. With k × q = 60 × 0.20 = 12 mV, the balance-point formula gives 12 / (1 + 12 / 90) = 10.6 mV, down about 44% from 18.9 mV rather than 50%. Because the smaller depolarization stays farther from 0 mV, the driving force shrinks less, so each remaining packet pushes a bit harder than before. Even with that cushion, 10.6 mV sits below the 12 mV threshold.
 
 </details>
 
@@ -733,13 +690,13 @@ The size, q, falls: each packet's acetylcholine finds fewer receptors to open. I
 
 <LessonFilm film={frontmatter.films[4]} />
 
-Return to the rule: response ≈ count × size. A fibre fails to fire when its endplate potential falls below what it needs. Count × size approximates that potential for small responses; for big ones the steady-state balance-point model shows why it overestimates. Two diseases reach the threshold from opposite sides.
+The film contrasted how **myasthenia gravis** lowers packet size, how **Lambert-Eaton syndrome** cuts packet count, and why electrical synapses have neither. The antibody mechanisms, balance-point numbers and experimental tests below show how recordings separate those causes.
 
 ### Myasthenia gravis: the size falls
 
-In **myasthenia gravis**, antibodies in most patients target the muscle's acetylcholine receptors; others have antibodies against MuSK, a protein needed at the junction. Antibodies to the receptor can cross-link receptors and speed their removal, block them, or recruit complement that damages the postsynaptic membrane. Fewer receptors means a smaller q. Toyka and colleagues (1975) transferred an immunoglobulin fraction from patients' serum into mice, which then had smaller miniatures and fewer junctional receptors (see the anecdote "A disease moved from patients to mice").
+In **myasthenia gravis**, antibodies in most patients target the muscle's acetylcholine receptors, reducing q, while others have antibodies against MuSK, a protein needed at the junction. Receptor antibodies can cross-link receptors and speed their removal, block them, or recruit complement that damages the postsynaptic membrane. In the passive-transfer experiment mentioned in the film, Klaus Toyka and colleagues (1975) found that mice given an immunoglobulin fraction from patients' serum had smaller miniatures, quantal content similar to controls, and fewer junctional receptors (see the anecdote "A disease moved from patients to mice"). Pair the recordings with a receptor count: poorly filled vesicles would also shrink q, so a small miniature alone does not say which side is at fault.
 
-Return to the worked example and cut q from 0.40 to 0.24 mV. Release also runs down during repeated impulses, as ready vesicles are used faster than they are replaced. For a clean illustration, treat each row as one impulse releasing a fixed number of packets, k: 60 on the first impulse, a quarter fewer (45) after run-down.
+Putting steady-state balance-point numbers on the film's run-down scenario (fixed k = 60 on the first impulse and k = 45 after run-down, with q cut from 0.40 to 0.24 mV) adds two cases the film did not calculate: a made-up partial recovery of q (to 0.32 mV, illustrating an acetylcholinesterase inhibitor letting each packet reach more remaining receptors) and a low-count Lambert-Eaton row.
 
 | Junction | packets on this impulse, k | size, q | count × size | balance point (steady-state illustration) | fires at 12 mV? |
 | --- | --- | --- | --- | --- | --- |
@@ -747,30 +704,27 @@ Return to the worked example and cut q from 0.40 to 0.24 mV. Release also runs d
 | Normal, after run-down | 45 | 0.40 mV | 18.0 mV | 15.0 mV | yes |
 | Myasthenic, first impulse | 60 | 0.24 mV | 14.4 mV | 12.4 mV | yes, barely |
 | Myasthenic, after run-down | 45 | 0.24 mV | 10.8 mV | 9.6 mV | no |
+| Myasthenic, after run-down + partial q recovery | 45 | 0.32 mV | 14.4 mV | 12.4 mV | yes, barely |
 | Lambert-Eaton, low count | 20 | 0.40 mV | 8.0 mV | 7.3 mV | no |
 
-Only the myasthenic fibre fails after run-down. This is the fatigable weakness of myasthenia: muscles that work at first and weaken with use. Real counts fluctuate around their average, so a junction whose average sits just above threshold fails on some impulses even before run-down (Going deeper puts a number on it).
-
-Acetylcholinesterase inhibitors act by letting each quantum's acetylcholine last longer, so it survives long enough to reach more of the remaining receptors. That raises q partway back toward normal, the factor the disease lowered.
-
-One caution. Poorly filled vesicles would also shrink q, so a small miniature does not by itself say which side is at fault. Pair the recording with a receptor count before you blame the receptors.
+Because real packet counts fluctuate randomly around their average, a junction whose average sits at 12.4 mV fails on a substantial share of impulses even on the first stimulus (Going deeper puts a number on that failure rate).
 
 ### Lambert-Eaton syndrome: the count falls
 
-In **Lambert-Eaton syndrome** the fault is presynaptic. Antibodies against the terminal's voltage-gated calcium channels reduce calcium entry, so m is low while q is normal. An impulse releasing 20 packets of normal size gives about 7 to 8 mV, and the fibre fails.
+In **Lambert-Eaton syndrome**, antibodies target the nerve terminal's voltage-gated calcium channels, cutting calcium entry so m is low while q stays normal. Because release follows the steep calcium curve from earlier in this lesson, a partial loss of calcium channels drops the packet count sharply: in the table's 20-packet row, full-sized quanta give only 7.3 mV and fail to fire the fibre. The film showed why rapid 20 Hz stimulation raises m as residual calcium builds up between impulses, whereas slow stimulation lets calcium clear so run-down produces a decrement.
 
 <LessonFigure src="/figures/synaptic-transmission/mg-vs-lambert-eaton.webp" width={1200} height={800} alt="AI-generated illustration: three junctions side by side. In myasthenia gravis, antibodies bind acetylcholine receptors and fewer receptors remain while the number of vesicles released looks normal; in Lambert-Eaton syndrome, antibodies bind presynaptic calcium channels and fewer vesicles are released while receptors look normal." caption="Two weaknesses from opposite sides: in myasthenia gravis antibodies remove receptors, so each packet is smaller, and in Lambert-Eaton syndrome antibodies against calcium channels cut the count of packets released." />
 
-**Predict.** Now stimulate a Lambert-Eaton junction rapidly, at 20 Hz. What happens to the count during the train, and why?
+**Predict.** In the made-up Lambert-Eaton junction from the table (q = 0.40 mV, DF = 90 mV, threshold 12 mV), a single impulse releases 20 packets (balance-point EPP = 7.3 mV) and fails to fire the fibre. Suppose residual calcium during a rapid train lifts release to 32 packets per impulse, still well below the normal 60. Does quantal size q change during that train, and does the fibre now fire?
 
 <details>
 <summary>Check your prediction</summary>
 
-The count rises. At 20 Hz the calcium left over from one impulse adds to the calcium of the next, so calcium builds up in the terminal. Because release rises steeply with calcium, a little extra calcium brings a large rise in m. During the train the response can climb back toward what the fibre needs. Slow repeated stimulation can instead give a decrement, a response that shrinks with each impulse: calcium clears between slow impulses, so run-down wins.
+Quantal size q stays normal (0.40 mV), because residual calcium acts in the nerve terminal on packet count rather than on postsynaptic receptors. The fibre still does not fire: with k = 32 and q = 0.40 mV, count × size is 12.8 mV, above the 12 mV threshold, but the balance-point formula gives 12.8 / (1 + 12.8 / 90) = 11.2 mV, below it. Release has to climb to about 35 packets before the fibre fires, still well short of the normal 60.
 
 </details>
 
-So the two diseases leave opposite fingerprints, provided resting potential, membrane properties and recording site are unchanged (if those shift, q shifts too):
+Comparing the two patterns lets intracellular recordings separate count defects from size defects, provided resting potential, membrane properties and recording site are unchanged (if those shift, q shifts too):
 
 | Recording | Points to |
 | --- | --- |
@@ -794,7 +748,9 @@ These are mechanisms for interpreting data, not clinical advice.
 
 ### The contrast: a synapse with no packets
 
-Not every synapse uses a transmitter. At an **electrical synapse**, channels called gap junctions join the two cells' cytoplasm, and current passes directly with no transmitter step. There are no vesicles, so there is no quantal count or size and no release failures. The coupled response still has a size, and it can be too small to fire the next cell. Most electrical synapses are very fast and pass current both ways, which helps them synchronize cells. Some rectify, passing current more easily one way.
+As the film concluded, an **electrical synapse** uses channels called gap junctions to join the two cells' cytoplasm so current passes directly, with no vesicles, no quantal count or size and no release failures (though a coupled response can still sit below threshold). Two findings point to an electrical rather than a chemical synapse: the junctional current arrives with no measurable delay, and it persists after calcium is removed from the bath. Most electrical synapses pass current both ways, which helps them synchronize cells, while rectifying junctions pass current more easily one way (Going deeper gives one worm example).
+
+Return to the two silent muscle fibres from the opening. Both failed to cross threshold, yet an intracellular recording separated them once you split the response into count and size: smaller miniatures with normal quantal content point to receptor loss or vesicle filling, while normal miniatures with low quantal content point to calcium-driven release from the terminal. That split holds only for chemical synapses built from vesicles; across a gap junction, current flows directly with no packets to count at all.
 
 Next, [transmitter systems](/lessons/transmitter-systems/) asks where the brain's other transmitters are made and cleared, and [synaptic plasticity](/lessons/synaptic-plasticity/) asks how release changes from one impulse to the next.
 

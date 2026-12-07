@@ -391,64 +391,64 @@ import CueReliabilityWeigher from '../../../components/CueReliabilityWeigher.ast
 import LessonFigure from '../../../components/LessonFigure.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 
-**Your eyes and your hand disagree about the height of a bar. Which one do you believe? And why is it so hard to tickle yourself, when a stranger's finger on the same spot makes you squirm?**
+**What you see and what your inner ear reports disagree about which way you are moving. Which sense do you believe? And why is it so hard to tickle yourself, when a stranger's finger on the same spot makes you squirm?**
 
 Both questions ask what a signal is worth. When two senses report the same event, a nervous system has to decide how much to trust each one. When the animal moves, its receptors report that movement along with the world, and the nervous system has to decide how much of that input to discount. The full answer to the tickle question is not settled, but it belongs to the second problem. This lesson starts where [sensory coding](/lessons/sensory-coding/) stops: the spikes are already a code, and the question is what is done with several streams of them.
 
 ## Count each sense by its reliability
 
-### Two wobbly rulers, one bar
+### Turning reliability into weights
 
-Suppose you judge the height of a bar by looking at it and by gripping it. Each sense is like a ruler that wobbles: repeat the judgement and the answers scatter around the true height. The size of that scatter is the standard deviation (SD), and the SD squared is the **variance**. A sense with a small SD is **reliable**.
+The first film worked through reliability weighting on a bar judged by sight and touch, including the shift toward touch under heavy blur. Here is the formal rule, applied to a new pair of senses.
 
-Take illustrative numbers. Vision has an SD of 2 mm and touch an SD of 4 mm. On one trial vision says 50 mm and touch says 54 mm.
+Repeat a single-sense judgement and the answers scatter around the true value. The size of that scatter is the standard deviation (SD), and the SD squared is the **variance**. A sense with a small SD is **reliable**.
 
-**Predict.** You must give one answer. Should it land halfway, at 52 mm, or nearer one sense? And should the combined answer be more or less precise than vision alone?
+The rule behind the weights has three conditions. Each sense is right on average (its estimate is **unbiased**). The errors of the two senses are unrelated (**independent**). You had no expectation of the value before the trial (a **uniform prior**). Then give each sense a weight equal to its **precision**, one over its variance, divided by the sum of the precisions:
 
-<details>
-<summary>Check your prediction</summary>
+> **w_1 = (1/σ1²) / (1/σ1² + 1/σ2²), w_2 = 1 − w_1**
+> **combined estimate = w_1 × estimate_1 + w_2 × estimate_2**
+> **combined variance = σ1² σ2² / (σ1² + σ2²)**
 
-It lands much nearer vision, at 50.8 mm, and it is more precise than either sense alone.
+Take made-up numbers for judging heading direction from visual flow (cue 1) and from the vestibular system in the inner ear (cue 2). Visual flow has an SD of 2° and the vestibular cue has an SD of 6°. On one trial visual flow reports 10° right of straight ahead and the vestibular cue reports 20°.
 
-The rule behind it has three conditions. Each sense is right on average (its estimate is **unbiased**). The errors of the two senses are unrelated (**independent**). You had no expectation of the height before you looked (a **uniform prior**). Then give each sense a weight equal to its **precision**, one over its variance, divided by the sum of the precisions:
-
-> **w_V = (1/σV²) / (1/σV² + 1/σH²), w_H = 1 − w_V**
-> **combined estimate = w_V × estimate_V + w_H × estimate_H**
-> **combined variance = σV² σH² / (σV² + σH²)**
-
-Worked through:
-
-1. Variances: 4 mm² and 16 mm². Precisions: 1/4 and 1/16 per mm².
-2. Weights: w_V = (1/4)/(1/4 + 1/16) = 0.8 and w_H = 0.2.
-3. Combined estimate: 0.8 × 50 + 0.2 × 54 = 50.8 mm, which is vision moved a fraction w_H of the way toward touch, 50 + 0.2 × (54 − 50).
-4. Combined variance: (4 × 16)/(4 + 16) = 3.2 mm², so SD = 1.789 mm. Check: 0.8² × 4 + 0.2² × 16 = 2.56 + 0.64 = 3.2 mm².
-
-The halfway answer is the trap. An equal-weight average has variance 0.5² × 4 + 0.5² × 16 = 5 mm², worse even than vision alone at 4 mm². Weighting by reliability is what lets the weaker sense help.
-
-If the errors are independent, these weights give the least variance of any unbiased weighted average. With Gaussian (bell-shaped) errors, this combination is also the **maximum-likelihood** estimate, the height that makes both readings most probable, which is the model tested in people below. With correlated errors the best weights must take the correlation into account (Going deeper).
-
-</details>
-
-**Predict.** Now blur the picture until vision has an SD of 8 mm. Touch stays at 4 mm, and the two readings stay at 50 and 54 mm. Where does the combined answer go?
+**Predict.** You must give one combined heading. Should it land halfway, at 15°, or nearer one sense? And how does the combined SD compare with visual flow alone and with a halfway average?
 
 <details>
 <summary>Check your prediction</summary>
 
-It moves most of the way to touch. The variance of vision is now 64 mm², so w_V = (1/64)/(1/64 + 1/16) = 0.2 and w_H = 0.8. The estimate is 0.2 × 50 + 0.8 × 54 = 53.2 mm, and the variance is (64 × 16)/(64 + 16) = 12.8 mm², an SD of 3.58 mm. This is the blur reversal in miniature.
+It lands much nearer visual flow, at 11°, and its SD is smaller than either sense alone.
+
+1. Variances: 4 deg² and 36 deg². Precisions: 1/4 and 1/36 per deg².
+2. Weights: w_1 = (1/4)/(1/4 + 1/36) = 0.9 and w_2 = 0.1.
+3. Combined estimate: 0.9 × 10° + 0.1 × 20° = 11°, which is visual flow moved a fraction w_2 of the way toward the vestibular cue, 10° + 0.1 × (20° − 10°).
+4. Combined variance: (4 × 36)/(4 + 36) = 3.6 deg², so SD ≈ 1.90°. Check: 0.9² × 4 + 0.1² × 36 = 3.24 + 0.36 = 3.6 deg².
+
+The halfway answer is the trap. An equal-weight average has variance 0.5² × 4 + 0.5² × 36 = 10 deg² (SD ≈ 3.16°), much worse than visual flow alone at 4 deg². Weighting by reliability is what lets the weaker sense help.
+
+If the errors are independent, these weights give the least variance of any unbiased weighted average. With Gaussian (bell-shaped) errors, this combination is also the **maximum-likelihood** estimate, the value that makes both readings most probable, which is the model tested in people below. With correlated errors the best weights must take the correlation into account (Going deeper).
 
 </details>
 
-Alais and Burr (Current Biology, 2004) found the reversal for sound and sight in human localization. Vision usually dominates where a sound seems to come from, but when they blurred the visual stimulus severely, sound captured the perceived location of the visual one. So "vision wins" is a statement about typical reliability, not a law.
+**Predict.** Now degrade visual flow until its SD rises to 8°. The vestibular cue stays at 6°, and the two readings stay at 10° and 20°. Where does the combined heading land, what is its new SD, and what visual SD would give both senses equal weight?
+
+<details>
+<summary>Check your prediction</summary>
+
+The combined heading flips past the midpoint to 16.4°, with an SD of 4.8°. Visual variance is now 64 deg² against 36 deg², so w_1 = (1/64)/(1/64 + 1/36) = 0.36 and w_2 = 0.64. The estimate is 0.36 × 10° + 0.64 × 20° = 16.4°, and the combined variance is (64 × 36)/(64 + 36) = 23.04 deg² (SD = 4.8°, still tighter than the 6° vestibular cue alone). Both senses get equal weight of 0.5 when their variances match, at a visual SD of 6°, which puts the combined estimate at 15° with an SD of about 4.24°.
+
+</details>
+
+The first film noted Alais and Burr's (Current Biology, 2004) blur reversal for sound and sight in human localization. Beyond the capture reversal itself, bimodal localization in those experiments was usually more precise than either sense alone. So "vision wins" reflects typical reliability in the task at hand, not a fixed law; degrading one cue changes which sense dominates.
 
 <CueReliabilityWeigher />
 
 ### The test in people
 
-Ernst and Banks (Nature, 2002) tested this with four human observers who judged bar height by sight and by touch. A maximum-likelihood model, built from each observer's single-sense performance, closely resembled the combined judgements, including when noise made vision less reliable (figure). Read the scope: one task, four people, a behavioural fit. Agreement supports the model as a description of what observers do; it does not locate the weighting in the brain or show that every pair of cues is combined this way.
+The first film summarized Ernst and Banks's (Nature, 2002) four-observer bar-height fit and noted that behaviour alone cannot place the weighting in the brain. What makes the design a quantitative test is how the two cues were controlled (figure). Vision came from a random-dot stereogram and touch from force-feedback surfaces, so adding noise to the visual dot depths lowered visual reliability without altering the haptic cue. From each person's single-sense performance, the authors predicted how combined judgements should shift toward touch under independent Gaussian noise and a uniform prior. Agreement supports the model as a description of what observers do in this task; it neither locates the computation in the brain nor shows that every pair of cues combines this way.
 
 <LessonFigure src="/figures/multisensory-and-prediction/cue-combination-design.webp" width={1200} height={610} alt="AI-generated illustration: three simplified panels of a person judging the height of an object: by sight only, by touch only, and by both together, with visual noise shown in the last panel. The drawing is a schematic of the experiment, not its actual apparatus." caption="Schematic of the Ernst and Banks bar-height task with four observers. In the real experiment vision came from a random-dot stereogram and touch from force-feedback surfaces; adding noise to the visual dot depths made vision less reliable. Combined judgements were compared with predictions from each observer's single-sense performance. The drawing is simplified." />
 
-> **The one idea to carry through this lesson.** A signal is worth what it tells you about the world. When two senses report the same event, the more reliable one counts for more. When part of the input is the predictable result of your own movement, it tells you little that is new about the outside world, and some pathways subtract a prediction of it so that what the world adds stands out. In the monkey vestibular neurons tested, that subtraction ran only while the body's feedback matched the prediction.
+> **The one idea to carry through this lesson.** A signal is worth what it tells you about the world: when two senses report the same event, the more reliable one counts for more, and some pathways subtract the predictable result of your own movement so that what the world adds stands out. In the monkey vestibular neurons tested, that subtraction ran only while the body's feedback matched the prediction.
 
 The idea covers the human and monkey cue-combination results and, below, the fish and the monkey vestibular neurons. It assumes one event: the weighting applies when both signals are treated as coming from the same cause (Going deeper). It does not explain inverse effectiveness in collicular neurons, which describes the gain of single neurons, or the general change in cortical responses with running, which is not tied to a prediction. It does not say that all self-caused input is thrown away: gripping the bar is your own movement, and the touch it produces is how you measure the bar. Nor does it say where subtraction happens: in monkey vestibular nuclei and the fish's electrosensory lobe it is central. In larval zebrafish, efferent neurons inhibit lateral-line **afferents** (the sensory fibres carrying signals in from the lateral line, a row of water-flow sensors along the body) during swimming, a damping at the periphery. And the match condition belongs to the monkey: in the fish, input the prediction did not anticipate is simply left over after the subtraction.
 
@@ -484,87 +484,68 @@ Turecek and Ginty (Neuron, 2024) asked what touch receptors signal during natura
 
 <LessonFigure src="/figures/multisensory-and-prediction/pacinian-free-mouse-conditions.webp" width={1200} height={796} alt="AI-generated illustration: a freely moving mouse with a recording tether, plus two schematic insets: the mouse suspended with its paws touching nothing, and a mouse on a long branch with a vibration source up to 2.5 metres away, the furthest distance tested. The drawing is not to scale and does not show the true location of the recorded endings." caption="Turecek and Ginty recorded single units identified as Pacinian from freely moving mice. Units responded to the mouse's own movements; five of nine tested units also fired during limb movement while the mouse was suspended with its limbs touching no outside surface. A sensitive unit responded to vibration carried along a branch from 2.5 m, the furthest distance tested, not a measured limit. The conditions are schematic and not to scale." />
 
-The inner ear tells the same story. In alert macaques, semicircular-canal afferents encoded active and passive head-on-body rotation (the head turning on the neck) similarly (Cullen and Minor, 2002). The inner-ear basics are in [hearing and balance](/lessons/hearing-and-balance/) and [the vestibular system](/lessons/vestibular-system/).
-
-So in these two systems the receptors pass self-generated input on to the brain. In the monkey, comparing active and passive turns places the suppression that was found beyond the receptors. The mouse study did not test whether the input is damped further along, or compare self-generated vibration with matched external vibration (see the Design problem).
+Cullen and Minor (2002) found the same peripheral coding in the inner ear: in alert macaques, semicircular-canal afferents encoded active and passive head-on-body rotation (the head turning on the neck) similarly. Comparing matched active and passive turns is what places any later suppression beyond the receptors. Turecek and Ginty did not compare self-generated vibration with matched external vibration or record downstream (see the Design problem). Inner-ear basics are in [hearing and balance](/lessons/hearing-and-balance/) and [the vestibular system](/lessons/vestibular-system/).
 
 ## A fish that learns to cancel its own pulse
 
 <LessonFilm film={frontmatter.films[0]} />
 
-A mormyrid electric fish senses its surroundings with electricity. It emits a pulse from its electric organ, and each pulse also stimulates its own **passive electroreceptors**, the ones that detect weak fields from outside sources. That self-generated input is what gets cancelled. If nothing were done, every pulse could mask the signals the fish is listening for.
+The film above showed how a mormyrid electric fish turns a copy of its electric-organ command into a learned **negative image**, a response that mirrors expected input and cancels it when added back. 
 
-Now the wiring. The command that fires the electric organ is also copied to the central electrosensory pathway, whose first station is the **electrosensory lobe**. A copy of a motor command sent to sensory circuits is called an **efference copy** or **corollary discharge**. Bell (Science, 1981) found that the effect of that copy is not fixed: it changed to match variations in the afferent input, and he proposed that it probably reduces the central effects of the fish's own discharge.
+The command goes to the **electrosensory lobe** (the first central station of the pathway, receiving input from **passive electroreceptors** tuned to weak outside fields) as an **efference copy** or **corollary discharge**, a copy of a motor command sent to sensory circuits. Bell (Science, 1981) isolated that copy with a neuromuscular blocker: because the electric organ is modified muscle, blocking motor-neuron transmission stops the discharge and its reafference while the brain still issues the command. Pairing worked for inhibition too, producing excitation where the stimulus had inhibited the cells; Bell proposed that this effect probably reduces the central effects of the fish's own discharge.
 
-**Predict.** Follow Bell's 1981 design. Paralyse the fish with a neuromuscular blocker. The brain still issues the command, but the electric organ, which is modified muscle, no longer fires. Now pair each command with an artificial stimulus that mimics what a pulse would do to the receptors. Then switch the stimulus off and record the response in the lobe to the command alone. What do you expect to see?
+In awake, paralysed *Gnathonemus petersii*, Kennedy and colleagues (Nature Neuroscience, 2014) traced that learning to the lobe's **medium ganglion cells**, which receive a **temporal basis** (delayed signals each peaking at a different moment after the command) from **granule cells** responding at different delays and **unipolar brush cells** adding delayed responses. Two named rules set those weights: **anti-Hebbian timing-dependent depression** (the opposite of "fire together, wire together", where "depression" means a weaker synapse, unrelated to depressed collicular responses above) weakens a synapse followed shortly by a broad dendritic spike, whereas the cell's ordinary narrow output spikes do not teach; **non-associative potentiation** slightly strengthens every active synapse on each presynaptic spike, whether or not the cell fires. On average, a synapse weakens when broad dendritic spikes follow it often enough within the plasticity window to outweigh that boost, and strengthens when they follow too rarely.
+
+**Predict.** In a simplified made-up illustration, three independent time bins after the command have linear units and adjustable excitatory drive starting at 10, 10 and 10. A paired pulse adds +6 in the middle bin and −3 in the third, giving 10, 16 and 7. Using the two rules above, what must the command alone drive in each bin for a flat 10, 10 and 10 with the pulse, and must any synapse turn inhibitory?
 
 <details>
 <summary>Check your prediction</summary>
 
-The command alone now evokes a response that mirrors the paired input. Where the stimulus had excited the cells, the command alone inhibits them, and the reverse. This mirror is called a **negative image**: a response that mirrors the expected input and, added to it, cancels it. The image was learned, because it followed whatever stimulus had been paired with the command. In the lobe, the medium ganglion cells form these negative images.
+The command alone must drive 10, 4 and 13, and every synapse stays excitatory.
+
+In the middle bin, extra excitation drives more broad dendritic spikes, so anti-Hebbian depression outweighs non-associative potentiation until command drive drops to 4 (−6). In the third bin, inhibition makes broad spikes rarer, so non-associative potentiation raises it to 13 (+3). Without the pulse, the command gives 10, 4 and 13, a shift of 0, −6 and +3 from baseline rather than inhibitory synapses. These units are made up; the real model uses overlapping, filtered signals and shrinks predictable modulation.
 
 </details>
 
-How can a single command become a mirror with the right timing? Kennedy and colleagues (Nature Neuroscience, 2014) recorded the command response alone in awake, paralysed *Gnathonemus petersii*. **Granule cells** respond to the command at different delays, and **unipolar brush cells** contribute delayed responses. Together they give the medium ganglion cells a **temporal basis**: a set of signals, each peaking at a different moment after the command.
-
-Learning sets the strength of each signal in the set, by two rules:
-
-1. **Depression timed to the cell's spikes.** A synapse is weakened when its input is followed shortly by a broad spike in the medium ganglion cell's dendrites; the cell's ordinary narrow output spikes do not act as this teaching signal. This is **anti-Hebbian timing-dependent depression**, the opposite of "fire together, wire together". Here "depression" means a weaker synapse, unrelated to the depressed collicular responses above.
-2. **A small boost for every input.** Each presynaptic spike strengthens its synapse a little, whether or not the cell fires (**non-associative potentiation**).
-
-On average, a synapse weakens when broad dendritic spikes follow its input often enough within the plasticity window for depression to outweigh the boost, and strengthens when they follow too rarely. Where the pulse drives the cell harder, broad spikes follow the inputs active at that moment more often, so those inputs weaken. With enough differently timed inputs, learning shrinks the part of the response that the command predicts.
-
-A simplified illustration: three independent time bins after the command, a linear response in arbitrary units, and enough adjustable excitatory drive in each bin. Before learning, the command drives 10 in each bin. The pulse adds 6 in the middle bin, so the cell runs at 10, 16 and 10. Learning weakens the middle input until the command alone drives only 4 there. Now, with the pulse, the cell runs at 10, 10 and 10: flat. The command alone gives 10, 4 and 10, a change of 0, −6 and 0 from before learning, a dip exactly where the pulse excited the cell. Every synapse is still excitatory; the negative image is the change from the cell's response before learning. Where the pulse inhibits the cell, inputs strengthen by the same logic, which gives the mirror its raised parts. These are illustrative units, not measured firing rates: the real model uses overlapping, filtered signals, and learning reduces the predictable modulation rather than guaranteeing a flat line at every moment. In a model built on these recordings, this pair of rules learned to cancel the predicted input.
-
-The limit: a paralysed fish, plus a model; it is not a recording from a swimming fish. For timing-dependent rules in general, see [synaptic plasticity](/lessons/synaptic-plasticity/), and for the cerebellar relatives of this circuit, [the cerebellum](/lessons/cerebellum/).
+Keep the scope in view: these recordings and model come from paralysed fish, not freely swimming fish. For timing-dependent rules see [synaptic plasticity](/lessons/synaptic-plasticity/), and for cerebellar relatives, [the cerebellum](/lessons/cerebellum/).
 
 ## Only when the feedback matches: the monkey
 
 <LessonFilm film={frontmatter.films[1]} />
 
-The fish shows how a prediction can be learned. The monkey shows that using it has a condition attached.
+The film above showed that alert-monkey canal afferents encode active and passive turns alike, whereas central **vestibular-only neurons** (central neurons responding to head motion, not eye movement) cancel an active turn only when **neck proprioceptors** (neck-muscle sensors reporting head-on-body motion) match the command's prediction, encoding the total active-plus-passive input on a mismatch. 
 
-Two terms first. **Vestibular-only neurons** are central neurons that respond to head motion but not to eye movement. **Neck proprioceptors** are sensors in the neck muscles that report how the head is moving on the body; their signal is the proprioceptive feedback. These neurons fire all the time, and head motion **modulates** that firing, up or down depending on the direction each neuron prefers. In alert macaques, an active turn barely modulates vestibular-only neurons, while the same turn applied passively modulates them strongly, although the canal afferents report both alike (above). Roy and Cullen (2004) found that this cancellation occurred only when neck proprioceptive activation matched what the motor command predicted.
+Vestibular-only neurons fire continuously, and head motion **modulates** that firing up or down depending on each neuron's preferred direction. Roy and Cullen (2004) tied active-turn cancellation to matching neck proprioceptive activation. Brooks and Cullen (Journal of Neurophysiology, 2014) recorded in three awake rhesus monkeys and showed that matched self-generated motion from the axial muscles was cancelled too. Note two limits on their mismatch test: canal afferents were not recorded in the combined active-plus-passive condition (only expected to encode the total motion), and vestibular-only firing is not a direct measure of conscious self-motion perception.
 
-Brooks and Cullen (Journal of Neurophysiology, 2014) recorded in three awake rhesus monkeys. They found cancellation for matched self-generated motion produced by the axial muscles too. Then they combined active and passive motion so that both activated the same proprioceptors at once:
-
-| Condition | Canal afferents | Vestibular-only neurons |
-|---|---|---|
-| Active turn, feedback matches the prediction | encode the turn | weakly modulated by the turn |
-| The same turn applied passively | encode the turn | strongly modulated by the turn |
-| Active turn plus added passive motion, both activating the same proprioceptors | expected to encode the total motion (not recorded in this condition) | ? |
-
-**Predict.** In the third row the motor command still predicts the active part, but the added passive motion changes the proprioceptive signal, so it no longer matches what the command alone predicts. What do the vestibular-only neurons report?
+**Predict.** Take a made-up central neuron that fires 40 spikes/s at rest and adds 20 spikes/s for each unit of head motion it does not cancel. A 1-unit active turn alone leaves it near 40 spikes/s. Now an outside push adds 1 unit of passive motion during that active turn, activating the same neck proprioceptors, so the feedback no longer matches the command. Compare two models. In model 1 the brain always subtracts the predicted active part, whatever the feedback. In model 2 the subtraction runs only while the feedback matches. What rate does each model predict? And if the damping happened at the receptors instead, how would canal afferents fire during the active turn alone, compared with the same turn applied passively?
 
 <details>
 <summary>Check your prediction</summary>
 
-They robustly encoded the total vestibular input, active and passive parts together. In these neurons cancellation is central, and it fails without a match. The firing of these neurons is not a direct measure of conscious self-motion perception.
+Model 1 predicts 60 spikes/s: it still removes the predicted active unit and reports only the push (40 + 20). Model 2 predicts 80 spikes/s: the subtraction fails on the mismatch, so the neuron reports both units, active and passive together (40 + 2 × 20). The vestibular-only neurons behaved like model 2, so a mismatch switches the subtraction off rather than leaving only the push uncancelled. With damping at the receptors, canal afferents would fire less for the active turn than for the passive one. In alert monkeys they report both alike, which places the cancellation centrally.
 
 </details>
 
 ## What a person feels: the tickle
 
-The observation that you can hardly tickle yourself is old; Weiskrantz, Elliott and Darlington published preliminary observations on tickling oneself in Nature in 1971. In a functional imaging study of adult volunteers, Blakemore, Wolpert and Frith (Nature Neuroscience, 1998) found that self-produced tactile stimulation was rated less ticklish than the same stimulation applied externally, with less activity in somatosensory cortex. The authors suggested that the cerebellum predicts the sensory consequences of the movement.
+The film above showed the robot-arm test in which delaying or rotating a self-produced touch made it more ticklish. 
 
-The matching condition can be tested in people too. Blakemore, Frith and Wolpert (Journal of Cognitive Neuroscience, 1999) used a robotic setup. Participants moved a robot arm with the left hand, and a second robot produced a touch on the right palm. Because the robots linked the two, the experimenters could change how well the touch corresponded to the movement.
+Weiskrantz, Elliott and Darlington (Nature, 1971) published preliminary observations on tickling oneself. In a functional imaging study of adult volunteers, Blakemore, Wolpert and Frith (Nature Neuroscience, 1998) found lower somatosensory-cortex activity for self-produced than external touch and suggested that the cerebellum predicts a movement's sensory consequences. In the robot study (Blakemore, Frith and Wolpert, Journal of Cognitive Neuroscience, 1999), tickliness increased significantly with increasing delay and increasing trajectory perturbation between the left hand's motion and the straight touch across the right palm. The authors proposed that attenuation depends on the error between arriving feedback and the feedback predicted by an internal **forward model**, a computation that turns a motor command into a predicted sensory consequence. Their 2000 NeuroReport paper is a review framing these results, not a second imaging experiment.
 
-**Predict.** Insert a delay between the left hand's movement and the touch on the right palm, or rotate the direction of the left hand's movement relative to the direction of the touch, which still runs straight across the palm. What happens to how ticklish the self-produced touch feels?
+**Predict.** In a made-up human test, volunteers trace a straight line across a table with one fingertip while a hidden brush strokes their opposite forearm. In block A the brush matches the fingertip's speed and direction; in block B the fingertip repeats that exact movement while the brush runs at a different speed or angle. Compare (1) broad movement gating (fixed damping whenever the hand moves) and (2) an internal forward model. How should touch ratings compare across blocks under each, and would cerebellar imaging tracking that difference prove the cerebellum is needed?
 
 <details>
 <summary>Check your prediction</summary>
 
-It feels more ticklish. The tickliness rating increased significantly with increasing delay and with increasing trajectory perturbation. Attenuation was weaker the less the touch corresponded to the movement in time and space. The authors proposed that how strongly a self-produced touch is attenuated depends on the error between the feedback predicted by an internal **forward model**, a computation that turns a motor command into a predicted sensory consequence, and the feedback that arrives.
+Broad movement gating predicts equal attenuation in both blocks because the hand movement is identical; a forward model predicts stronger attenuation in block A than in block B because prediction error is smaller when the brush matches the movement. Imaging would not prove the cerebellum is needed, because functional imaging cannot show necessity, leaving the cerebellar account suggestive and a forward model one candidate explanation rather than a settled one.
 
 </details>
-
-The 2000 NeuroReport paper by the same group is a review, not a second experiment, that sets these results in that framework. Imaging cannot show that a region is needed, so the cerebellar account is suggestive. A forward model is one candidate explanation for the weak self-tickle, not a settled one.
 
 ## Mouse cortex: a movement signal and a mismatch signal
 
 A response that changes during movement is not by itself a prediction. In awake mice, running more than doubles the visually evoked firing of most neurons in primary visual cortex (Niell and Stryker, 2010). A copy of the motor command, reafference from the movement or a correlated change of state could each produce it, so it is not yet an efference-copy pathway.
 
-Two mouse results go further. Neurons in secondary motor cortex that project to auditory cortex drive suppression of auditory cortical responses during movement (Schneider, Nelson and Mooney, Nature, 2014). And neurons in primary visual cortex respond to mismatch between running and the visual flow it should produce (Keller, Bonhoeffer and Hübener, Neuron, 2012). The first is a movement signal reaching sensory cortex. The second is consistent with a failed prediction: the input did not match what the movement should have caused. It does not by itself identify the circuit that makes the prediction. For the visual pathway see [visual cortex](/lessons/visual-cortex/).
+Two mouse results go further. Neurons in secondary motor cortex projecting to auditory cortex drive suppression of auditory cortical responses during movement (Schneider, Nelson and Mooney, Nature, 2014), showing a movement signal reaching sensory cortex. And neurons in primary visual cortex respond to mismatch between running and the visual flow it should produce (Keller, Bonhoeffer and Hübener, Neuron, 2012). This is consistent with a failed prediction, but it does not by itself identify the circuit that makes the prediction. For the visual pathway see [visual cortex](/lessons/visual-cortex/).
 
 ### Design problem
 
@@ -589,7 +570,7 @@ A sound and a flash far apart may have two causes, and then averaging them would
 
 ### Why "independent" matters
 
-With independent errors a second cue always lowers the variance. With correlated errors the best weights depend on the **covariance**, c, the shared part of the two errors: w_V = (σH² − c)/(σV² + σH² − 2c). In the worked example (vision SD 2 mm, touch SD 4 mm), suppose the two errors had a correlation of 0.5. Then c = 0.5 × 2 × 4 = 4 mm², w_V = (16 − 4)/(4 + 16 − 2 × 4) = 1.0 and w_H = 0.0, and the combined variance is 4 mm², no better than vision alone. Touch then adds nothing. A negative correlation works the other way: at −0.5 the combined variance falls to 1.71 mm², below the 3.2 mm² of the independent case.
+With independent errors a second cue always lowers the variance. With correlated errors the best weights depend on the **covariance**, c, the shared part of the two errors: w_V = (σH² − c)/(σV² + σH² − 2c) (with V for vision and H for touch). Take the first film's bar-height numbers (vision SD 2 mm, touch SD 4 mm), where independent errors give a combined variance of (4 × 16)/(4 + 16) = 3.2 mm². Suppose instead the two errors had a correlation of 0.5. Then c = 0.5 × 2 × 4 = 4 mm², w_V = (16 − 4)/(4 + 16 − 2 × 4) = 1.0 and w_H = 0.0, and the combined variance is 4 mm², no better than vision alone. Touch then adds nothing. A negative correlation works the other way: at −0.5 the combined variance falls to 1.71 mm², below the 3.2 mm² of the independent case.
 
 ### Collicular details
 

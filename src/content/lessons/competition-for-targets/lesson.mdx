@@ -15,7 +15,7 @@ summary: >-
   Afterwards you can predict the result of removing the feedback or the punishment, explain why a
   surviving neuron need not have normal target innervation, and explain why blocking muscle activity
   saves chick motor neurons.
-hook: "If the target makes too little NGF for every neuron, which neurons get to live?"
+hook: "When two sympathetic neurons reach the same NGF-limited organ with nearly equal receptors, what turns a slight edge into survival for one and death for the other?"
 estMinutes: 32
 objectives:
   - "Explain why a limiting supply of target-derived NGF implies competition, why a first-come, first-served rule does not explain how winners are chosen, and why survival alone does not guarantee normal target innervation."
@@ -153,7 +153,7 @@ scientists:
       embryos with curare, which blocks the acetylcholine receptors of muscle, during the death
       period. The embryos were paralysed, and fewer motor neurons died, the opposite of what a
       simple "active connections win" rule predicts. That result set a puzzle the field has worked
-      on since. Oppenheim's 1991 review in the Annual Review of Neuroscience reviewed cell death in the developing nervous system and is widely cited for the statement that roughly
+      on since. Oppenheim's 1991 review in the Annual Review of Neuroscience surveyed cell death in the developing nervous system and is widely cited for the statement that roughly
       half of the neurons in many developing populations die. His 1996 commentary called motor
       neuron survival factors "an embarrassment of riches", because so many different factors
       could keep at least some motor neurons alive.
@@ -399,55 +399,44 @@ import TrkAFeedbackCompetition from '../../../components/TrkAFeedbackCompetition
 import LessonFigure from '../../../components/LessonFigure.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 
-**If every sympathetic neuron needs NGF, and the target makes too little for all of them, which neurons get to live?**
+**When two sympathetic neurons reach the same NGF-limited organ with nearly equal receptors, what turns a slight edge into survival for one and death for the other?**
 
-Earlier in this unit you met the neurotrophic hypothesis in its short form: "Neurons compete for a limiting amount of neurotrophic factor for survival." Targets such as the eye, the salivary gland and the heart release nerve growth factor (NGF). Sympathetic neurons, which live in small clusters of nerve cells called ganglia, send axons to those targets. Neurons that get enough NGF live; those that do not die through the pro-death gene *Bax*. In many developing populations roughly half the neurons die during normal development. When Margaret Hollyday and Viktor Hamburger grafted an extra limb onto chick embryos in 1976, fewer of the motor neurons supplying that side died: more target, more survivors, though they could not tell whether the limiting resource was a trophic factor or synaptic sites. See [that lesson](/lessons/neurotrophic-hypothesis/) for the evidence.
+The first film introduced the **neurotrophic hypothesis** ("Neurons compete for a limiting amount of neurotrophic factor for survival"): sympathetic neurons, grouped in clusters called ganglia, depend on target-derived nerve growth factor (NGF) and die through the pro-death gene *Bax* without enough of it. Classic target manipulations showed the scale of the contest without revealing its cellular mechanism. When Margaret Hollyday and Viktor Hamburger grafted an extra limb onto chick embryos in 1976, fewer motor neurons supplying that side died, yet an extra limb could not distinguish a limiting secreted trophic factor from available synaptic sites (see [that lesson](/lessons/neurotrophic-hypothesis/)). Ronald Oppenheim's 1991 review is widely cited for the statement that roughly half the neurons in many developing populations die normally, which leaves open how survival is allocated cell by cell.
 
 ## The contest and its open questions
 
-The hypothesis says there is a contest. It does not say how the contest is decided, or how the outcome sets the fit between a target and its neurons: both the number of neurons that survive and how densely the survivors cover the target have to be matched.
+To move from target size to a testable cellular circuit, researchers worked in mouse sympathetic neurons of the superior cervical ganglion, a neck ganglion supplying the head, together with cultured rat sympathetic neurons. Three mechanistic questions organize this lesson:
 
-This lesson follows one answer, worked out in the sympathetic neurons of the mouse superior cervical ganglion, a ganglion in the neck that supplies the head, studied in mice and in cultured rat neurons. Three puzzles organize it.
+1. **Amplification:** What intracellular feedback turns a slight early difference in NGF uptake into separation rather than a stalemate?
+2. **Elimination:** Do winning neurons merely outlast deprived neighbours, or do they actively accelerate their death?
+3. **Scope:** Does keeping a neuron alive guarantee normal target innervation, and why does paralysing a chick embryo with curare save motor neurons?
 
-1. **What turns a small, chance difference between neurons into life or death?** A limited supply makes a contest, but it does not pick the winners.
-2. **Do winners only outlast losers, or do they push them?**
-3. **Does surviving mean innervating?** And, in a different system, why does paralysing a chick embryo save motor neurons?
+> **The one idea to carry through this lesson.** In mouse sympathetic neurons, the target sets how many neurons survive, and the neurons' own feedback on NGF signaling decides which. Among otherwise alike neurons, a small lead can grow only if its NGF signal rises *faster than in proportion to* that lead, which in the published simulations required NGF to raise both TrkA and signal duration. In the proposed model, winners then speed the death of losers through BDNF, NT-4 and p75.
 
-> **The one idea to carry through this lesson.** The target sets how many; the neurons decide which. A limited supply of NGF makes a contest, and its size sets roughly how many neurons can win. Among neurons that are otherwise alike, a small lead can grow only if a neuron's NGF signal rises *faster than in proportion to* that lead. In the published simulations, neurons separated only when NGF raised both its receptor, TrkA, and how long each TrkA signal lasts; the toy arithmetic below suggests why. In the proposed model, winners then speed the death of losers through BDNF, NT-4 and the receptor p75.
-
-**What the rule covers.** NGF-dependent sympathetic neurons of the mouse superior cervical ganglion during the period of neuron death (late embryo to the first postnatal weeks), and the simulation in this lesson. It has three limits. It does not say where a neuron's first small lead comes from: arriving early, branching more and sitting closer are all candidates, and the rule amplifies a head start rather than replacing one. (A lasting advantage, such as better access to the target, is a different case: it can pull a neuron ahead even with proportional feedback.) "Faster than in proportion" is needed but not enough: the extra gain also has to beat basal synthesis, TrkA made at a steady rate whatever NGF does, which tops every neuron up equally and pulls neurons back together. And it does not cover chick motor neurons, which depend on several factors at once and whose muscle activity may change what the target offers (the last section).
+**Scope and technical limits.** This rule covers mouse superior cervical ganglion neurons during the developmental death window (late embryo through the first postnatal weeks) and the simulation below. The first film listed three limits; two matter here. A transient head start (arriving early, branching more, or sitting closer) differs from a lasting advantage in target access, which can pull a neuron ahead even under proportional feedback. Muscle activity may also change what a chick motor neuron's target offers (final section).
 
 ## Why a limited supply is not enough
 
 <LessonFilm film={frontmatter.films[0]} />
 
-Start with two neurons sharing one target. By chance, neuron A carries a little more TrkA, the receptor tyrosine kinase that binds NGF (see [that lesson](/lessons/receptor-tyrosine-kinases/)). It catches 52% of the NGF, and neuron B catches 48%.
+The film above showed why proportional sharing freezes a 52%/48% lead, why basal TrkA synthesis pulls shares back toward even, and why coupling TrkA level with signal duration lets a small lead compound. Structurally, two NGF chains form a long flat dimer, and one domain of **TrkA**, the receptor tyrosine kinase that binds NGF (see [that lesson](/lessons/receptor-tyrosine-kinases/)), grips each side. Because each dimer engages two receptors, the receptor count a neuron carries limits how much signal it captures. To test what proportional sharing can and cannot decide about survival itself, examine a made-up pair of neurons near a survival threshold.
 
-Suppose each neuron's catch is simply proportional to its TrkA, and each makes TrkA in proportion to the NGF it catches. Both neurons now make more TrkA, but B grows by the same *fraction* as A.
+In this made-up setup, neurons X and Y catch NGF in proportion to their TrkA and build new TrkA in proportion to their catch. X starts with 55% of the fixed NGF supply, Y starts with 45%, and survival requires at least 52% of the supply.
 
-**Predict.** After many rounds, what share does neuron A hold?
+**Predict.** Under proportional sharing with no basal synthesis, do X and Y share the same fate, or can one live while the other dies? Now turn on steady basal TrkA synthesis (an equal fixed top-up each round, as in the film): how does that change X's survival outcome over many rounds?
 
 <details>
 <summary>Check your prediction</summary>
 
-Still 52%. For every 52 parts of NGF that A catches, B catches 48, so A makes 52 parts of new TrkA for every 48 that B makes, and the ratio never moves. Add basal synthesis and both neurons get the same top-up, so the shares drift back toward even. In this setup, where the neurons differ only in TrkA, feedback on TrkA level alone does not make a winner.
+Without basal synthesis, X stays at 55% and Y at 45% in every round: proportional sharing never widens their ratio, yet X clears the 52% threshold and lives while Y dies. That corrects a tempting shortcut, that fair sharing forces every neuron to live or die together. That holds only for identical neurons; real neurons differ, so a small edge near threshold can still decide fates, even though proportional sharing cannot widen the gap.
 
-This also corrects a tempting shortcut, that fair sharing would make every neuron live or die together. That holds only for identical neurons. Real neurons differ, and under proportional sharing their starting differences persist: the contest never makes the ratio between them grow. Whether each lives still depends on whether its absolute support clears the survival threshold, so a small difference near that threshold can still decide a fate; what proportional sharing cannot do is widen the gap.
+Turn on steady basal synthesis, and adding an equal TrkA constant to both shrinks X's fractional edge until shares drift toward 50% each. So X falls below the 52% threshold and loses the edge that decided its fate.
 
 </details>
 
-Now let NGF do two things. It raises TrkA, so the neuron catches more, and it lengthens each signal, so every caught molecule counts for longer. A neuron's signal is then roughly the NGF it catches times how long each catch keeps signaling. For simple arithmetic, assume that duration also scales with the catch, and that each neuron makes next round's TrkA in proportion to its signal. Then each round squares the ratio of A's share to B's (52/48 is about 1.08, then 1.17, 1.38, 1.90), so the lead compounds:
+The film's squaring loop illustrates **positive feedback**, the motif from the Cell Signaling course in which a signal that boosts its own production creates a switch with two stable states (see [the lesson on signaling circuits](/lessons/signaling-circuits/)). Its condition is strict: **a lead can grow only when the reward rises faster than the lead.** One caution keeps the toy arithmetic honest: the squaring is an assumed update and its "rounds" are a teaching device, not a measured law, a measured time or the published equations.
 
-| Round | 1 | 2 | 3 | 4 | 5 | 6 |
-| --- | --- | --- | --- | --- | --- | --- |
-| A's share, proportional | 52% | 52% | 52% | 52% | 52% | 52% |
-| A's share, level × duration | 52% | 54% | 58% | 65% | 78% | 93% |
-
-The lead feeds itself. This is the positive feedback you met in the Cell Signaling course, where a signal that raises its own production can make a switch with two stable states (see [the lesson on signaling circuits](/lessons/signaling-circuits/)). The condition: **a lead can grow only when the reward rises faster than the lead.** The squaring is an assumed update and the "rounds" are a teaching device, not a measured law, a measured time or the published equations.
-
-What about the first axon to arrive? Arriving first may give a neuron its 52%. If the first axon simply took all the NGF, no amplifier would be needed, but nothing in that rule explains how a neuron already receiving some NGF could fall behind, and the target keeps releasing NGF throughout the death period. Arrival order alone cannot explain how a small lead grows instead of fading.
-
-In the simulation below, set the feedback strength and watch the neurons. It is not the two-neuron table: it tracks TrkA level only, and its neurons differ slightly in access to the target. It reaches "faster than in proportion" by a second route: each neuron's TrkA synthesis responds to its share of NGF in a switch-like way, so a neuron just above an even share gains much more than one just below. Turn feedback off and they stay together.
+Try the interactive below to test a different route to "faster than in proportion." Unlike the two-neuron arithmetic or the published two-loop equations, this toy simulation tracks TrkA level alone, with neurons differing slightly in target access, and uses a switch-like TrkA synthesis response to each neuron's NGF share (so a neuron just above an even share gains much more than one just below). Leave feedback off to see small access differences stay close together, then raise feedback strength to watch winners and losers separate.
 
 <TrkAFeedbackCompetition />
 
@@ -455,7 +444,7 @@ In the simulation below, set the feedback strength and watch the neurons. It is 
 
 <LessonFilm film={frontmatter.films[1]} />
 
-To find what NGF does to a neuron in a living animal, Deppmann, Ginty and colleagues needed ganglia that lack NGF yet still have neurons. Without NGF the neurons die, so they used mice lacking *Bax*, whose sympathetic neurons survive with or without NGF. Comparing ganglia from *Bax*-null mice with ganglia from mice lacking both *Bax* and *NGF* gave a list of NGF-dependent genes: transcription factors, synaptic genes, genes for metabolism and cell size, and genes for axon growth.
+The film above showed how Deppmann, Ginty and colleagues compared ganglia from *Bax*-null and *Bax*/*NGF* double-null mice on microarrays, finding that NGF raises and maintains its own receptor, *TrkA*, alongside *BDNF* and *NT-4*. With *Bax* intact, removing NGF kills most sympathetic neurons, so any drop in RNA or target axons reflects missing cells as much as altered gene expression or growth. The schematic and genotype table below lay out what the three-way comparison separates.
 
 <LessonFigure src="/figures/competition-for-targets/bax-null-ngf-null-design.webp" width={1200} height={600} alt="AI-generated illustration: three schematic sympathetic ganglia of ten neurons, each beside a target. Normal: five neurons die and the five survivors send axons to a target that releases NGF. Bax-null: all ten survive and all reach the NGF-releasing target. Bax and NGF null: all ten survive with no NGF, but most axons stop short and only two reach the target. A bracket compares the last two panels to give a list of NGF-dependent genes. Cell and axon numbers are schematic." caption="In mice lacking Bax, sympathetic neurons survive with or without NGF, but without NGF many targets are poorly innervated, so survival does not mean normal innervation. Comparing gene expression in Bax-null ganglia with Bax/NGF double-null ganglia gave a list of NGF-dependent genes. Cell and axon numbers are schematic." />
 
@@ -467,75 +456,56 @@ The genotypes this lesson uses ("-null" means the gene is deleted), with *Bax*-n
 | *Bax*-null | survive | maintained by NGF (the reference) | the reference |
 | *Bax*/*NGF* double null | survive | falls | missing from some targets (salivary glands), greatly reduced in others (heart), near normal in a few (trachea) |
 
-Now ask which gene on such a list could build the loop the last section needs: one whose product helps a neuron catch more NGF. One was the receptor itself. NGF raises and maintains TrkA: in newborn ganglia and in cultured neurons, TrkA fell without NGF and rose with it. In culture, 24 or 48 hours without NGF also greatly reduced signaling downstream of TrkA, read out as phosphorylated ERK (a MAPK) and AKT, while neurons deprived for only 12 hours could still sustain signaling when NGF returned.
-
-So a neuron that catches NGF makes more of the receptor that catches it. That is the first loop, and, by the two-neuron arithmetic, only half of the answer. Two other genes on the list matter later: *BDNF* and *NT-4*.
+Culture time courses put numbers and specific pathways on how fast deprivation erodes responsiveness. Removing NGF for 24 or 48 hours sharply reduced downstream phosphorylated **ERK** (a MAPK) and **AKT**, whereas neurons deprived for only 12 hours still sustained signaling when NGF returned. The loss of responsiveness takes time. By the previous section's arithmetic, that first loop is only half of the answer; *BDNF* and *NT-4* return in the punishment section.
 
 ## NGF lengthens its own signal
 
 <LessonFilm film={frontmatter.films[2]} />
 
-NGF also controls how long its own signal lasts. Much NGF signaling travels from axon tip to cell body inside endosomes (the subject of [that lesson](/lessons/retrograde-signal/)). In 2014 Deppmann's laboratory, with Dong Suo as first author, reported that NGF induces Coronin-1, a protein that associates with these signaling endosomes, prolongs their signaling and is required for normal competition in the mouse. It is one mechanism; there may be others.
+The film above introduced the second loop: NGF prolongs its own signal inside **signaling endosomes** (see [that lesson](/lessons/retrograde-signal/)), and in the published simulations only coupling receptor level with signal duration split the neurons into winners and losers. Earlier experiments in David Ginty's laboratory established how a signal caught at the axon tip reaches the nucleus. In 1997, Antonella Riccio applied NGF only to the distal axons of cultured sympathetic neurons and observed phosphorylation of the transcription factor **CREB** in the nucleus, showing that this retrograde signal required TrkA activity. Later, in 2014, Dong Suo in Deppmann's laboratory reported that NGF induces **Coronin-1**, a protein that associates with signaling endosomes and prolongs their signaling (one mechanism; there may be others).
 
-With the computational neuroscientists Stefan Mihalas and Ernst Niebur, the group simulated neurons competing for NGF that the target makes at a constant rate. They compared four conditions: no feedback, feedback on TrkA level alone, feedback on signal duration alone, and feedback on both.
+Yet activating TrkA at the axon tip is not automatically enough to keep a sympathetic neuron alive. Another neurotrophin, **NT-3**, also acts on TrkA in these neurons without supporting their survival.
 
-**Predict.** Which of the four conditions separated the neurons into a winning group and a losing group?
+**Predict.** NT-3 and NGF both activate TrkA at the distal axons of sympathetic neurons, yet only NGF keeps the neurons alive. Given where NGF is caught and where its effects on survival are made, what could explain the difference?
 
 <details>
 <summary>Check your prediction</summary>
 
-Only feedback on both; with either one alone, competition failed. The two-neuron arithmetic gives a toy reason. Level alone, with capture proportional to TrkA, keeps every ratio fixed. Duration alone makes the leader's signal larger once, but nothing feeds that back into the next catch, so the shares stay put. Only together do they close a loop with a step that rises faster than the lead. This is the toy model's reason, not the published equations.
+Whether the signal gets back to the cell body. NGF is caught at the axon tip, far from the nucleus, so to change which genes the nucleus turns on its signal has to travel back up the axon, much of it inside signaling endosomes. In 2004, Rejji Kuruvilla in Ginty's laboratory reported that NT-3 and NGF both act on TrkA in these neurons but differ in whether they can produce that retrograde signal, which helps explain why NGF supports survival while NT-3 does not. Activating the receptor at the tip is not enough; the signal has to reach the cell body.
 
 </details>
 
-The lab described the sequence as four stages.
-
-1. **Naive.** A young neuron responds poorly to NGF.
-2. **Sensitization.** A neuron that receives enough NGF crosses a threshold: from then on, NGF makes it more sensitive to NGF.
-3. **Competitive advantage.** It raises TrkA and strengthens the signaling downstream of it.
-4. **Selection.** It wins the supply, and neighbours that stayed behind lose.
+In the computational model built with Stefan Mihalas and Ernst Niebur, the lab described the sequence as four stages, from a **naive** neuron to **selection** of the winners, as the film showed.
 
 ## Punishment: winners push losers
 
 <LessonFilm film={frontmatter.films[3]} />
 
-Feedback explains how a winner pulls ahead. Does it need help? Before looking at the candidates, list what a punishment signal would have to do. It should come from strongly supported neurons, kill weak ones, spare strong ones, and start only after TrkA has risen.
+The film above outlined the proposed punishment arm: strongly supported sympathetic neurons express **BDNF** and **NT-4** (two other neurotrophins in NGF's protein family), which act on weakly supported neighbours through **p75**, a tumour necrosis factor receptor family member that can promote death (see [that lesson](/lessons/death-receptors-bcl2-caspases/) and [the course's lesson on the receptors](/lessons/trk-and-p75/)). Strong NGF-TrkA signaling likely cushions winners through survival pathways such as **AKT**. Structurally, NT-4 shares the same dimer shape as NGF, yet sympathetic neurons carry little of its usual receptor **TrkB**, so NT-4 engages p75 instead; inside the cell, p75's death domain forms a compact six-helix bundle matching TNF-family death receptors, providing a docking surface for adaptors that lead toward cell death. Finding *BDNF* and *NT-4* on the NGF-dependent gene list supports the requirement that punishment comes from well-supported neurons, though it does not by itself prove that they turn on only after TrkA has risen.
 
-The candidates were already on the list of NGF-dependent genes. Strongly supported sympathetic neurons make BDNF and NT-4, two other neurotrophins (members of NGF's protein family). Sympathetic neurons carry little of their receptor TrkB, but they do carry p75, a member of the tumour necrosis factor receptor family (see [that lesson](/lessons/death-receptors-bcl2-caspases/) and [the course's lesson on the receptors](/lessons/trk-and-p75/)). In this setting, p75 can promote death. Because BDNF and NT-4 are themselves NGF-dependent genes, a neuron makes them mainly when it is well supported, which fits the requirement that punishment come from strong neurons, though it does not by itself show that they appear only after TrkA has risen.
-
-**Predict.** BDNF and NT-4 released by strong neurons can act on neighbouring cell bodies, including other strong neurons. Why don't they kill the winners?
+**Predict.** Suppose a made-up mutation caused competing sympathetic neurons to release BDNF and NT-4 *early*, before any neuron raised its TrkA level above baseline. Which neurons would be at risk from p75 death signaling?
 
 <details>
 <summary>Check your prediction</summary>
 
-A neuron with strong NGF-TrkA signaling is protected; one with weak signaling is not. One likely reason is that strong TrkA signaling keeps survival pathways, such as AKT, high enough to outweigh a death signal from p75, while a weakly supported neuron has no such cushion. That protection is what makes the punishment selective.
+Before TrkA rises, no neuron has strong NGF-TrkA signaling to keep survival pathways, such as AKT, high enough to outweigh a death signal from p75. Without that cushion, the model's logic suggests early BDNF and NT-4 would put all competing neurons at risk, including neurons that would otherwise have won. That is why the model needs protection in the winners before punishment begins.
 
 </details>
 
-The lab tested three predictions in mouse superior cervical ganglia:
+The film summarised three in vivo tests of this model in the mouse superior cervical ganglion and noted the open endpoint between the 2008 study and Freda Miller's earlier counts. Three details add mechanistic precision to those results. First, unequal TrkA across competing neurons was tested in *Bax*-null ganglia. Second, the stress kinase downstream of p75 that helps activate the transcription factor **c-Jun** (read out as phosphorylated c-Jun in low-TrkA neurons) is **JNK**. Third, in the simulations, punishment hastened the killing of weak neurons more than ten-fold, a result of the model; however, speeding the loss does not by itself fix where the final count ends, which requires counts at later ages or a model that specifies the endpoint.
 
-1. Competing neurons differ in TrkA level (tested in *Bax*-null ganglia).
-2. Neurons with low TrkA show high p75 death signaling, read out by phosphorylated c-Jun, a transcription factor that JNK, a stress kinase downstream of p75, helps activate on the way to death.
-3. Removing punishment delays but does not prevent the loss (tested in p75-null mice).
-
-**Predict.** Sketch sympathetic neuron number against age, from before birth through the first weeks, for wild-type and p75-null ganglia.
+**Predict.** The film above sketched postnatal sympathetic neuron counts for wild-type and *p75*-null ganglia. Now add a third curve to that graph for *Bax*-null mice (with NGF intact). Why do the *p75*-null and *Bax*-null curves diverge after the first postnatal days?
 
 <details>
 <summary>Check your prediction</summary>
 
-In the model, p75 hastens the death of neurons that are already losing. It does not hand out NGF, and a starved neuron dies without it, through TrkA loss and *Bax*. So remove p75 and the winners still take the limited NGF, and the losers still die of trophic deprivation, only more slowly.
-
-Both curves start at similar numbers before birth. The wild-type curve falls steeply in the first postnatal days. The p75-null curve falls more slowly, so it has more neurons than wild-type in the first days after birth.
+Wild-type and *p75*-null start at similar neuron numbers before birth, and the *Bax*-null curve stays high because without *Bax* deprived neurons cannot execute the death program. The *p75*-null curve falls below *Bax*-null and diverges from it because p75 only hastens the death of neurons that are already losing; it does not hand out NGF. Without p75, losers still drop in TrkA and eventually die of trophic deprivation through *Bax*, only more slowly.
 
 </details>
-
-All three predictions held, including the delay. In the simulations, punishment hastened the killing of weak neurons more than ten-fold, a result of the model; without it weak neurons lingered.
-
-The endpoint is less settled, because speeding the loss does not by itself fix where the count ends; that takes counts at later ages, or a model that specifies it. In the 2008 study the p75-null ganglion reached the wild-type number by six months. An earlier study from Freda Miller's laboratory also reported delayed sympathetic neuron death in p75-null mice, but counted an excess that lasted into adulthood. So both found the loss delayed; they differ at the latest ages counted.
 
 ### Design problem
 
-How could you test the p75-null prediction you just sketched?
+How could you test the *p75*-null delay prediction and distinguish a longer delay from a lasting excess of neurons?
 
 <details>
 <summary>One way to do it</summary>
@@ -548,32 +518,32 @@ Count neurons in serial sections of the superior cervical ganglion at several ag
 
 <LessonFilm film={frontmatter.films[4]} />
 
-Survival is one part of tuning a developing circuit. The broader task is **systems matching**: each target gets a fitting number of neurons, amount of innervation, synapses and dendrite shapes. NGF acts on several of these.
+The film above showed NGF's second job in *Bax*/*NGF* double-null mice: surviving without NGF does not guarantee normal target innervation. Survival is only part of **systems matching**, in which each target gets a fitting number of neurons, amount of innervation, synapses and dendrite shapes.
 
-Look back at the last column of the genotype table. With *Bax* gone, neurons survive without NGF, yet innervation at birth ranges from missing to near normal depending on the target. So survival and innervation are separable, and NGF is needed for final innervation of some targets, such as the salivary glands and, in part, the heart, but not all, such as the trachea. Within a target, NGF promotes axon growth and branching, so the factor whose supply sets how many neurons live also helps decide how much of many targets each survivor covers.
+For the same reason, reduced target innervation cannot separate dead cell bodies from stunted axons (see the genotype table). Keeping neurons alive on a *Bax*-null background let David Ginty's laboratory isolate NGF's local growth role in vivo. Comparing the three target outcomes in the table's right-hand column rules out two extreme views at once: if every target looked like the trachea, NGF would appear unnecessary for innervation once neurons survive; if every target looked like the salivary glands, no sympathetic axon would appear able to innervate any target without NGF. Instead, the mixed pattern shows that NGF's requirement for final target innervation is target-dependent. Within a target, NGF promotes axon growth and branching, so the factor whose supply sets how many neurons live also helps decide how much of many targets each survivor covers.
 
 ## Activity: a different variable in a different system
 
-Now a different system and a different variable. In work published in 1978 and 1979, Robert Pittman and Ronald Oppenheim treated chick embryos with curare, a drug that blocks the acetylcholine receptors of muscle, during the period of motor neuron death. The muscles stopped responding to their nerves.
+The previous film closed on the curare paradox in chick embryos, reported by Robert Pittman and Ronald Oppenheim in 1978 and 1979: paralysing embryos with **curare** (d-tubocurarine, a bulky molecule with two positively charged nitrogens that sits in the muscle acetylcholine site without opening it) left more surviving lumbar motor neurons rather than fewer.
 
-**Predict.** If activity helps an axon win, as it does in many later forms of refinement, what should silencing the connection do to motor neuron death?
+Chick motor neurons do not depend on NGF. So many distinct proteins keep at least some motor neurons alive that Oppenheim's 1996 commentary called them **"an embarrassment of riches"**. Removing any single factor eliminates only a subset, because different motor neuron groups rely on different factors, which must be measured in each population rather than assumed from sympathetic ganglia.
+
+**Predict.** Someone argues that curare saves chick motor neurons by freeing them from their muscle altogether, much as deleting *Bax* frees sympathetic neurons from NGF. Imagine a made-up test: remove the limb on one side, then give curare during the death period. What would each account predict for the motor neurons on that side: this claim, or the common interpretation (held loosely) that paralysed muscle gives motor neurons more access to trophic support?
 
 <details>
 <summary>Check your prediction</summary>
 
-You might expect more death. Instead, fewer motor neurons died. That is why the result looked like a contradiction: silencing the connection saved neurons.
+If curare freed motor neurons from their target, they should survive even with no limb. If paralysed muscle saves them by allowing more nerve branching and more synapses, and so more access to trophic support, then with no muscle there is nothing to branch into, and curare should give little or no rescue. The standard reading is the second: curare blocks acetylcholine receptors on muscle, and most evidence places its rescue there, at the neuromuscular junction. Paralysis is read as a change in what the target offers, not as freedom from the target, though a minority of studies reported direct effects on motor neurons.
 
 </details>
 
-The usual explanations are interpretations, so hold them loosely. The most common one is that paralysed muscle may allow more nerve branching and more synapses, giving each motor neuron more access to trophic support. Chick motor neurons do not depend on NGF; they draw on several factors at once, which Oppenheim called "an embarrassment of riches."
-
 <LessonFigure src="/figures/competition-for-targets/curare-paradox.webp" width={1200} height={800} alt="AI-generated illustration: two schematic panels, each a column of eight chick motor neurons sending axons to a muscle. Normal: several neurons are dying, drawn dashed. Curare, with the muscle paralysed: fewer neurons are dying, and dashed gold extra branches and synapses marked with question marks show the proposed, unproven explanation. Cell counts are schematic." caption="In chick embryos paralysed with curare, fewer motor neurons died, the opposite of what an activity-helps-winners rule predicts. The most common explanation, still an interpretation, is that paralysed muscle allows more branching and synapses, giving each motor neuron more access to trophic support." />
 
-In other systems, activity helps a winner: active synapses can release more BDNF, which layers activity-dependent refinement on top of trophic competition. The two kinds of result need not conflict, because activity in the muscle and activity in the competing neurons are different variables.
+As the film noted, distinguishing muscle activity from presynaptic neuronal activity (where active synapses can release more BDNF in other circuits) avoids any contradiction between systems, though which explanation governs a given population remains to be settled.
 
 ## Putting it together
 
-The first two puzzles share the rule's answer: the target sets how many; the neurons decide which, through feedback on TrkA and its signal and, in the proposed model, punishment through p75. The third has two parts. NGF also shapes how much of many targets each survivor covers. And in chick motor neurons, which draw on several factors, muscle activity is a separate variable that needs its own account.
+Return to two sympathetic neurons reaching the same NGF-limited organ with nearly equal receptors. The target sets how many live, and feedback on TrkA level and signal duration decides which pulls ahead; in the proposed model, winners then speed losers' death through BDNF, NT-4 and p75. The same NGF supply shapes target innervation density, whereas in chick motor neurons, which draw on several factors, muscle activity is a separate variable needing its own account.
 
 ## Going deeper
 
@@ -583,7 +553,7 @@ A word-equation version of the feedback loop is
 
 > **change in TrkA = basal synthesis + k × (NGF signal) − decay × TrkA**
 
-where the NGF signal rises with both NGF and TrkA. Written this way it leaves out the ingredient that makes it a competition: a shared, finite supply, so that one neuron's gain is another's loss. With NGF held fixed outside every cell, nothing links one neuron's fate to another's: with a signal simply proportional to TrkA, identical neurons all settle toward the same TrkA level (or, with strong enough feedback, all grow without limit). Make the NGF signal each neuron's *share* of a fixed supply and you have a contest, but with shares proportional to TrkA the ratios freeze, as in the two-neuron table.
+where the NGF signal rises with both NGF and TrkA. Written this way it leaves out the ingredient that makes it a competition: a shared, finite supply, so that one neuron's gain is another's loss. With NGF held fixed outside every cell, nothing links one neuron's fate to another's: with a signal simply proportional to TrkA, identical neurons all settle toward the same TrkA level (or, with strong enough feedback, all grow without limit). Make the NGF signal each neuron's *share* of a fixed supply and you have a contest, but with shares proportional to TrkA the ratios freeze, as in the film's two-neuron example.
 
 ### Activity, muscle factors and axon pruning
 
