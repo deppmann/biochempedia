@@ -30,7 +30,8 @@ lesson. When in doubt, ask before adding a source.
 
 ## ⛔ Banned — never use
 
-- ❌ **The Tymoczko textbook** (*Biochemistry: A Short Course*) — any text or figure.
+- ❌ **Copyrighted textbooks** — any text or figure. Do not name a specific textbook anywhere on the
+  site or in this repository: the site stands on its own sources.
 - ❌ **Publisher slide decks** or instructor resources.
 - ❌ **Any copyrighted figure** — diagrams, photos, charts from textbooks, papers,
   or the open web (unless explicitly CC-licensed and attributed).

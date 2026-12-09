@@ -94,8 +94,8 @@ A lesson should be quick to get into and reachable in more than one way:
   non-empty `factCheckedBy`, or the build fails. Non-AI images need a `credit`.
 - **Every question needs an `answer` + `rationale`,** and the answer must point at a
   real choice, or the build fails.
-- **Only allowed sources.** See [LICENSING.md](LICENSING.md). No Tymoczko textbook,
-  no publisher figures, no real AAMC questions.
+- **Only allowed sources.** See [LICENSING.md](LICENSING.md). No copyrighted textbook
+  text, no publisher figures, no real AAMC questions.
 
 ## 6. Check it, then open a PR
 
