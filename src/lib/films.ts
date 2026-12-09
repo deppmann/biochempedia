@@ -33,6 +33,8 @@ export interface FilmEntry {
   predatesCorrection?: string;
   /** Short bullets shown under the film ("From the film"). */
   takeaways?: string[];
+  /** The lesson shows molecular structures (the film credit may then say it draws none). */
+  molecular: boolean;
 }
 
 export const watchHref = (lesson: string, id?: string | null) => (id ? `/watch/${lesson}/${id}/` : `/watch/${lesson}/`);
@@ -56,6 +58,7 @@ export async function allFilms(): Promise<FilmEntry[]> {
         lesson: d.slug, lessonTitle: d.title, course: d.course, order: d.order ?? 99,
         hook: d.hook ?? d.summary.split(/(?<=[.?!])\s+/)[0],
         summary: d.summary,
+        molecular: d.structures.length > 0,
       };
       const pick = (f: NonNullable<typeof d.explainer>) => ({
         src: f.src, captions: f.captions, poster: f.poster, title: f.title, durationSec: f.durationSec,

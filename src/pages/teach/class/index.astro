@@ -374,7 +374,7 @@ const MODES = [
             const q = el('div', { className: 'tc-quote' }, el('b', { textContent: s.student }), el('p', { style: 'margin:.3rem 0 0', textContent: s.text }));
             const sentNotes = (brief.feedback ?? []).filter((x) => x.studentId === s.studentId && x.lesson === slug && x.source === 'teacher');
             for (const n of sentNotes) q.append(el('p', { className: 'tc-legend', style: 'margin:.3rem 0 0', textContent: `You replied: ${n.final}` }));
-            if (owner()) q.append(replyForm(slug, s.studentId));
+            if (owner()) q.append(replyForm(slug, s.studentId, s.student, sentNotes.length > 0));
             det.append(q);
           }
         }
@@ -398,10 +398,14 @@ const MODES = [
       });
       return b;
     }
-    function replyForm(slug: string, studentId: number) {
-      const wrap = el('details', { style: 'margin-top:.4rem' });
-      wrap.append(el('summary', { textContent: 'Reply' }));
-      const ta = el('textarea', { rows: 3, style: 'width:100%;margin-top:.4rem' });
+    // A short reply box under each stuck note, always open (2026-12-09): plain text, free, no AI.
+    // The student sees it at the top of the lesson the next time they open it on their class device.
+    function replyForm(slug: string, studentId: number, nickname: string, replied: boolean) {
+      const wrap = el('div', { style: 'margin-top:.5rem' });
+      const taId = `tc-reply-${slug}-${studentId}`;
+      wrap.append(el('label', { htmlFor: taId, className: 'tc-legend', style: 'display:block;margin:0 0 .2rem',
+        textContent: replied ? `Reply again to ${nickname}` : `Reply to ${nickname}: they see it at the top of this lesson next time they open it` }));
+      const ta = el('textarea', { id: taId, rows: 2, maxLength: 3000, style: 'width:100%' });
       const row = el('p', { className: 'tc-row', style: 'margin:.4rem 0 0' });
       const send = el('button', { type: 'button', className: 'tc-btn small', textContent: 'Send to student' });
       const msg = el('span', { className: 'tc-ok' });
