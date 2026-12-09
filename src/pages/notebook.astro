@@ -3,13 +3,20 @@
    Read from src/lib/notebook.ts; the lesson pages write it (HighlightLayer.astro). */
 import { getCollection } from '../lib/content';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { courseOf } from '../data/courses';
+import { COURSES, courseOf, unitsFor } from '../data/courses';
 
 const lessons = await getCollection('lessons', ({ data }) => !data.draft);
+/* r: the lesson's place in the catalog (courses in catalog order, then each course's lessons in the
+   order it teaches them, units first), for the "By course, in lesson order" choice (2026-12-09). */
+const rank = new Map<string, number>();
+COURSES.forEach((c, ci) => {
+  const mine = lessons.filter((l) => l.data.course === c.slug);
+  for (const u of unitsFor(c, mine)) for (const { l, n } of u.entries) rank.set(l.data.slug, ci * 10000 + n);
+});
 const titles = Object.fromEntries(lessons.map((l) => {
   let course = '';
   try { course = courseOf(l.data.course)?.title ?? ''; } catch { /* unknown course */ }
-  return [l.data.slug, { t: l.data.title, c: course }];
+  return [l.data.slug, { t: l.data.title, c: course, r: rank.get(l.data.slug) ?? 1e9 }];
 }));
 
 /* The example an empty notebook shows (2026-11-23): one yellow highlight with a note, from a real
@@ -68,6 +75,7 @@ const example = exLesson && (exLesson.body ?? '').includes(EXAMPLE.quote)
         <select data-sort>
           <option value="new">Newest first</option>
           <option value="lesson">By lesson (A to Z)</option>
+          <option value="course">By course, in lesson order</option>
         </select>
       </label>
       <button type="button" class="btn-ghost" data-export>Export as Markdown</button>
@@ -113,7 +121,7 @@ const example = exLesson && (exLesson.body ?? '').includes(EXAMPLE.quote)
     import { allItems, upsertItem, deleteItem, loadNotebook, storageWorks, NOTEBOOK_EVENT, NOTEBOOK_KEY, type NotebookItem } from '../lib/notebook';
 
     const root = document.querySelector<HTMLElement>('.nb')!;
-    const titles: Record<string, { t: string; c: string }> = JSON.parse(root.dataset.titles || '{}');
+    const titles: Record<string, { t: string; c: string; r: number }> = JSON.parse(root.dataset.titles || '{}');
     const $ = <T extends Element>(s: string) => root.querySelector<T>(s)!;
     const list = $<HTMLElement>('[data-list]');
     const q = $<HTMLInputElement>('[data-q]');
@@ -179,21 +187,31 @@ const example = exLesson && (exLesson.body ?? '').includes(EXAMPLE.quote)
         groups.get(it.slug)!.push(it);
       }
       const byLesson = sortSel.value === 'lesson';
+      const byCourse = sortSel.value === 'course';
       const entries = Array.from(groups.entries());
-      for (const [, g] of entries) g.sort((a, b) => (byLesson ? a.created - b.created : b.updated - a.updated));
-      entries.sort((a, b) => byLesson
-        ? lessonTitle(a[1][0]).localeCompare(lessonTitle(b[1][0]))
-        : Math.max(...b[1].map((i) => i.updated)) - Math.max(...a[1].map((i) => i.updated)));
+      for (const [, g] of entries) g.sort((a, b) => (byLesson || byCourse ? a.created - b.created : b.updated - a.updated));
+      const rankOf = (slug: string) => titles[slug]?.r ?? 1e9;
+      entries.sort((a, b) => byCourse
+        ? rankOf(a[0]) - rankOf(b[0]) || lessonTitle(a[1][0]).localeCompare(lessonTitle(b[1][0]))
+        : byLesson
+          ? lessonTitle(a[1][0]).localeCompare(lessonTitle(b[1][0]))
+          : Math.max(...b[1].map((i) => i.updated)) - Math.max(...a[1].map((i) => i.updated)));
 
       const miss = missing();
+      let courseShown: string | null = null;
       for (const [slug, g] of entries) {
+        // By course: one heading per course, the lessons under it in teaching order.
+        if (byCourse) {
+          const c = titles[slug]?.c || 'Other lessons';
+          if (c !== courseShown) { list.append(el('h2', 'course-head', c)); courseShown = c; }
+        }
         const sec = el('section', 'lesson');
-        const h = el('h2');
+        const h = el(byCourse ? 'h3' : 'h2');
         const a = el('a', undefined, lessonTitle(g[0]));
         a.href = `/lessons/${slug}/`;
         h.append(a);
         sec.append(h);
-        if (titles[slug]?.c) sec.append(el('p', 'course', titles[slug].c));
+        if (titles[slug]?.c && !byCourse) sec.append(el('p', 'course', titles[slug].c));
         const ul = el('ul', 'items');
         for (const it of g) ul.append(row(it, !!miss[it.id]));
         sec.append(ul);
@@ -353,7 +371,9 @@ const example = exLesson && (exLesson.body ?? '').includes(EXAMPLE.quote)
     :global(.undo) { font-size: var(--ddp-text-sm); margin: 0 0 var(--ddp-space-4); }
 
     :global(.nb .lesson) { margin: 0 0 var(--ddp-space-8); }
-    :global(.nb .lesson h2) { font-size: var(--ddp-text-xl); margin: 0; }
+    :global(.nb .lesson h2), :global(.nb .lesson h3) { font-size: var(--ddp-text-xl); margin: 0; }
+    :global(.nb .course-head) { font-size: var(--ddp-text-sm); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ddp-color-muted); margin: var(--ddp-space-8) 0 var(--ddp-space-4); padding-bottom: var(--ddp-space-2); border-bottom: 1px solid var(--ddp-color-line); }
+    :global(.nb .course-head:first-child) { margin-top: 0; }
     :global(.nb .lesson .course) { margin: 0.1rem 0 0; color: var(--ddp-color-muted); font-size: var(--ddp-text-sm); }
     :global(.nb .items) { list-style: none; margin: var(--ddp-space-3) 0 0; padding: 0; display: grid; gap: var(--ddp-space-3); }
     :global(.nb .item) { padding: var(--ddp-space-3) var(--ddp-space-4); border: 1px solid var(--ddp-color-line); border-left-width: 5px; border-radius: 8px; background: var(--ddp-color-surface); }

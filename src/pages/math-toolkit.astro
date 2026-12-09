@@ -6,6 +6,14 @@
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Hex from '../components/Hex.astro';
+import { SAY } from '../data/math-say.mjs';
+
+/* "Hear it" clips (2026-12-09): one second each in the lessons' Kokoro af_heart voice, rendered by
+   scripts/math-say-render.mjs into /math-toolkit/say/. A plain <audio controls>, so it plays on a
+   phone with JavaScript off. */
+const sayOf = (symbol: string) => SAY.find((s) => s.symbol === symbol)!;
+const clip = (symbol: string) => `/math-toolkit/say/${sayOf(symbol).file}.mp3`;
+const hear = (symbol: string) => `Hear how to say “${sayOf(symbol).said}”`;
 ---
 <BaseLayout title="Math toolkit — STEMhop" description="Short, friendly refreshers on the math tools biology lessons use: e and ln, powers and roots, log scales, unit prefixes, Greek letters and subscripts, and how to read an equation.">
   <article class="wrap prose-col mt" style="padding-top: var(--ddp-space-12)" data-pagefind-body>
@@ -50,20 +58,24 @@ import Hex from '../components/Hex.astro';
         “E sub K”, the equilibrium potential <em>of potassium</em>. g<sub>Na</sub> is the conductance of sodium.
         A subscript is a name tag, not a number to multiply.
       </p>
+      <p class="mt-say-line">
+        <span>Hear “E sub K”:</span>
+        <audio class="mt-say" controls preload="none" src={clip('EK')} aria-label={hear('EK')}></audio>
+      </p>
       <p>
         A small raised number is a <strong>superscript</strong>, usually a power: 10<sup>3</sup> is
         “ten to the three”, 10 × 10 × 10 = 1,000. In genetics a superscript can also be part of a
         name: I<sup>A</sup> is the A allele of the I gene.
       </p>
-      <p>Greek letters you will meet, and how to say them:</p>
+      <p>Greek letters you will meet, and how to say them (press play to hear each one):</p>
       <dl class="mt-greek">
-        <div><dt>Δ</dt><dd>“delta”: a change, as in ΔV, the change in voltage</dd></div>
-        <div><dt>τ</dt><dd>“tau”: a time constant, how long something takes to change most of the way</dd></div>
-        <div><dt>λ</dt><dd>“lambda”: a length constant in a nerve, or a growth multiplier in ecology (lessons say which)</dd></div>
-        <div><dt>π</dt><dd>“pi”: 3.14…, or, in physiology, osmotic pressure (π<sub>c</sub>)</dd></div>
-        <div><dt>Ψ</dt><dd>“psi”: water potential in plants</dd></div>
-        <div><dt>Σ</dt><dd>“sigma”: add up all of these</dd></div>
-        <div><dt>μ</dt><dd>“mu”: the prefix micro (one millionth), as in μm or μM</dd></div>
+        <div><dt>Δ</dt><dd>“delta”: a change, as in ΔV, the change in voltage</dd><dd class="mt-say-dd"><audio class="mt-say" controls preload="none" src={clip('Δ')} aria-label={hear('Δ')}></audio></dd></div>
+        <div><dt>τ</dt><dd>“tau”: a time constant, how long something takes to change most of the way</dd><dd class="mt-say-dd"><audio class="mt-say" controls preload="none" src={clip('τ')} aria-label={hear('τ')}></audio></dd></div>
+        <div><dt>λ</dt><dd>“lambda”: a length constant in a nerve, or a growth multiplier in ecology (lessons say which)</dd><dd class="mt-say-dd"><audio class="mt-say" controls preload="none" src={clip('λ')} aria-label={hear('λ')}></audio></dd></div>
+        <div><dt>π</dt><dd>“pi”: 3.14…, or, in physiology, osmotic pressure (π<sub>c</sub>)</dd><dd class="mt-say-dd"><audio class="mt-say" controls preload="none" src={clip('π')} aria-label={hear('π')}></audio></dd></div>
+        <div><dt>Ψ</dt><dd>“psi”: water potential in plants</dd><dd class="mt-say-dd"><audio class="mt-say" controls preload="none" src={clip('Ψ')} aria-label={hear('Ψ')}></audio></dd></div>
+        <div><dt>Σ</dt><dd>“sigma”: add up all of these</dd><dd class="mt-say-dd"><audio class="mt-say" controls preload="none" src={clip('Σ')} aria-label={hear('Σ')}></audio></dd></div>
+        <div><dt>μ</dt><dd>“mu”: the prefix micro (one millionth), as in μm or μM</dd><dd class="mt-say-dd"><audio class="mt-say" controls preload="none" src={clip('μ')} aria-label={hear('μ')}></audio></dd></div>
       </dl>
     </section>
 
@@ -167,9 +179,17 @@ import Hex from '../components/Hex.astro';
   .mt section { margin: 2.2rem 0; }
   .mt-eq { text-align: center; font-family: var(--ddp-font-serif, Georgia, serif); font-size: 1.25rem; color: var(--ddp-color-primary); }
   .mt-greek { display: grid; gap: 0.35rem; margin: 0.6rem 0; }
-  .mt-greek div { display: grid; grid-template-columns: 2.4rem 1fr; gap: 0.6rem; align-items: baseline; }
+  .mt-greek div { display: grid; grid-template-columns: 2.4rem 1fr auto; gap: 0.6rem; align-items: center; }
+  /* A plain audio control, kept small: the clip is one word. */
+  .mt-say { width: 8.5rem; height: 2rem; }
+  .mt-say-line { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+  @media (max-width: 480px) {
+    .mt-greek div { grid-template-columns: 2.4rem 1fr; }
+    .mt-greek .mt-say-dd { grid-column: 2; }
+  }
   .mt-greek dt { font-family: var(--ddp-font-serif, Georgia, serif); font-size: 1.4rem; color: var(--ddp-color-primary); text-align: center; }
   .mt-greek dd { margin: 0; }
+  .mt-greek .mt-say-dd { line-height: 0; }
   .mt-table { width: 100%; border-collapse: collapse; margin: 0.8rem 0 1rem; font-size: 0.95em; }
   .mt-table th { text-align: left; font: 500 0.75rem var(--ddp-font-mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--ddp-color-muted); border-bottom: 2px solid var(--ddp-color-line); padding: 0.4em 0.6em; }
   .mt-table td { padding: 0.5em 0.6em; border-bottom: 1px solid var(--ddp-color-line); }

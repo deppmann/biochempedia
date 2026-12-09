@@ -1,4 +1,5 @@
 import { z } from 'astro:content';
+import { dropBuildingOn } from './lib/short-version.mjs';
 
 /* =============================================================================
    STEMhop lesson schema  (single source of truth for a lesson)
@@ -206,7 +207,9 @@ const explainLevel = z.object({
    *  previewed at Biology II level. On a grade 7 lesson, 'highschool' is the Biology preview. */
   level: z.enum(['eli5', 'highschool', 'college', 'grad', 'grade7', 'bio2']),
   label: z.string().min(1),
-  text: z.string().min(1),
+  /** A "Building on <lesson titles>, …" lead-in is dropped here, so the short version starts on its
+   *  first idea (src/lib/short-version.mjs). */
+  text: z.string().min(1).transform((t): string => dropBuildingOn(t)),
 });
 
 /** A fun, optional story/aside surfaced as a sidebar — kept OUT of the main text.

@@ -51,7 +51,18 @@ const { slug } = Astro.props;
         const p = document.createElement('p');
         p.className = 'cb-note-item';
         const b = document.createElement('strong');
-        b.textContent = `${d.teacherName}: `;
+        // A reply to the student's stuck note says so, and shows what they asked (2026-12-09).
+        if (n.kind === 'stuck') {
+          b.textContent = `${d.teacherName} replied to your stuck note: `;
+          if (d.stuck) {
+            const asked = document.createElement('span');
+            asked.className = 'cb-asked';
+            asked.textContent = `You asked: “${d.stuck.length > 160 ? d.stuck.slice(0, 157) + '…' : d.stuck}”`;
+            p.append(asked);
+          }
+        } else {
+          b.textContent = `${d.teacherName}: `;
+        }
         p.append(b, n.text);
         box.append(p);
       }
@@ -77,6 +88,7 @@ const { slug } = Astro.props;
   .cb-notes { margin-top: var(--ddp-space-2); }
   .cb-notes[hidden] { display: none; }
   .cb-notes :global(.cb-note-item) { margin: var(--ddp-space-1, .25rem) 0 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: var(--ddp-color-surface); border-radius: 6px; line-height: 1.5; }
+  .cb-notes :global(.cb-asked) { display: block; color: var(--ddp-color-ink-soft); font-size: var(--ddp-text-xs); margin-bottom: 0.15rem; }
   .cb-stuck { margin-top: var(--ddp-space-2); }
   .cb-stuck[hidden] { display: none; }
   .cb-stuck summary { cursor: pointer; color: var(--ddp-color-accent); font-weight: 600; }

@@ -30,6 +30,7 @@ import { filmDescription } from '../../lib/meta';
 import { feedbackUrl } from '../../lib/feedback';
 import { answerLine } from '../../lib/film-transcript';
 import { filmUploadDate } from '../../lib/film-dates';
+import { filmCredit, animationWords } from '../../lib/film-credit';
 import '../../styles/film-theater.css';
 
 /* Chris's standing rule (2026-11-10): the take-homes stay visible under the film. The other reading
@@ -373,8 +374,7 @@ const videoLd = {
     {/* The same disclosure the lesson's Sources & Integrity panel gives for this film. */}
     <p class="th-disclosure">
       <strong>How this film was made.</strong> Narration: {film.narration}. Animation:
-      <span class="th-ai">AI-generated</span> in code (Manim) by Claude, a schematic with no drawn molecular
-      structures{film.factCheckedBy && `; checked by ${film.factCheckedBy}`}. Captions come from the narration
+      <span class="th-ai">AI-generated</span> {animationWords(filmCredit(film.lesson, film.id, film.src), film.molecular)}{film.factCheckedBy && `; checked by ${film.factCheckedBy}`}. Captions come from the narration
       script. See something wrong? <a href={feedbackUrl(film.lessonTitle)} target="_blank" rel="noopener">Report it</a>.
     </p>
     <p class="visually-hidden" role="status" data-th-status></p>
