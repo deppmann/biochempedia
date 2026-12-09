@@ -243,12 +243,15 @@ def times_said(ws, narr):
 def merge_repeats(cues, scene):
     """The recognizer sometimes emits one spoken line as two consecutive identical cues. A cue that repeats the
     previous cue's text is merged into it (the earlier cue stretches to the later one's end) unless the
-    narration says that text at least twice. Returns the cues without the repeats."""
+    narration says that text at least twice. Also a cue that repeats the END of the previous cue: at a scene's
+    trailing silence the recognizer can invent its last sentence again with zero-length word times
+    (fluorescent-protein-tagging s11, "...in single cells." twice, 2026-12-09). Returns the cues without the repeats."""
     narrs = [toks(scene.get(f)) for f in ("narration", "tts")]
     out = []
     for c in cues:
         ws = toks(c[2])
-        if out and ws and ws == toks(out[-1][2]) and max(times_said(ws, nw) for nw in narrs) < 2:
+        prev = toks(out[-1][2]) if out else []
+        if out and ws and len(ws) <= len(prev) and ws == prev[-len(ws):] and max(times_said(ws, nw) for nw in narrs) < 2:
             print(f"  merged repeated cue in {scene['id']} at {c[0]:.1f}s: {c[2]!r}")
             out[-1][1] = max(out[-1][1], c[1])
         else:

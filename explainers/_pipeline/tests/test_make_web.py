@@ -45,6 +45,11 @@ fails += not ok; print(f"{'ok  ' if ok else 'FAIL'} said once, emitted twice: me
 sc2 = {"id": "s4", "narration": "Again and again. Again and again."}
 r = mw.keep_narrated([[0, 2, "Again and again."], [2, 4, "Again and again."]], sc2)
 fails += len(r) != 2; print(f"{'ok  ' if len(r) == 2 else 'FAIL'} said twice, emitted twice: both kept")
+T = "Fluorescent tags can also measure protein amounts in single cells."
+sc3 = {"id": "s5", "narration": "It follows calcium inside a cell. " + T}
+r = mw.keep_narrated([[0, 6, "inside a cell. " + T], [6, 7, T]], sc3)
+ok = len(r) == 1 and r[0][1] == 7
+fails += not ok; print(f"{'ok  ' if ok else 'FAIL'} tail of the previous cue invented again: merged ({len(r)} cues)")
 
 print("-- corner occupancy")
 H, W = 90, 160
