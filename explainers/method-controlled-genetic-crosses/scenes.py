@@ -50,7 +50,13 @@ def tile(width, height, x, y, fill=CELL, edge=EDGE, opacity=1, radius=0.18):
 
 
 def bench():
-    return tile(13.18, 7.18, 0, 0, TABLE, "#3A4B5D", radius=0.28).set_z_index(-10)
+    panel = tile(13.18, 7.18, 0, 0, TABLE, "#3A4B5D", radius=0.28).set_z_index(-10)
+    # 2026-12-09: a background-coloured notch keeps the top-right Hex stamp rectangle clear, so make_web
+    # stamps the brand mark (the full-frame panel there made it skip the stamp for the whole film).
+    notch = RoundedRectangle(width=1.2, height=1.2, corner_radius=0.2, fill_color=BG, fill_opacity=1,
+                             stroke_width=0).move_to(p(6.75, 3.62)).set_z_index(-9)
+    notch.layout_ok = "edge"   # invisible (background colour); it meets the frame corner on purpose
+    return VGroup(panel, notch)
 
 
 def seed(x=0, y=0, radius=0.5, wrinkled=False, color=GREEN):
