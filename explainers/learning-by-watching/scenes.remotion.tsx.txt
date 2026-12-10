@@ -1,0 +1,2826 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  TermCard,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Shared role color map matching input/g7-copycat/script.json */
+const STAGE_BG = "#29303C";
+const PURPLE = "#9B7EDE"; // watched models & watching sightlines
+const TEAL = "#2EC4B6"; // fair comparison & control groups
+const CORAL = "#E76F51"; // rough-adult group & copied assumption
+const BLUE = "#5C9EAD"; // 1961 study data & quiet-adult panel
+const GOLD = "#F4B942"; // outside causes (Spirit Day) & crossed-out prizes
+const WHITE = COLORS.ink;
+const MUTED = COLORS.inkMuted;
+
+/** Subtle radial edge feather so standalone cutouts blend seamlessly onto #29303C. */
+const CUTOUT_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "radial-gradient(ellipse 76% 86% at 50% 50%, #000 48%, transparent 94%)",
+  maskImage:
+    "radial-gradient(ellipse 76% 86% at 50% 50%, #000 48%, transparent 94%)",
+};
+
+/** Soft radial dissolve for scaled full-frame preschool artwork so zero edge seam shows on pull-back. */
+const PRESCHOOL_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "radial-gradient(ellipse 48% 52% at 50% 50%, #000 58%, transparent 94%)",
+  maskImage:
+    "radial-gradient(ellipse 48% 52% at 50% 50%, #000 58%, transparent 94%)",
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Subtle lower-right 'Illustration' tag (>= 38px, within 5% safe margins). */
+const IllustrationTag: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: 972,
+        opacity: opacity * 0.72,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Illustration
+    </div>
+  );
+};
+
+/** Crisp pill tag (<= 5 words) used for scene day tags, labels, and badges. */
+const PillTag: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y: number;
+  color?: string;
+  bgTint?: string;
+  borderColor?: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  width?: number;
+  centered?: boolean;
+}> = ({
+  text,
+  x,
+  right,
+  y,
+  color = WHITE,
+  bgTint = "rgba(245, 247, 250, 0.08)",
+  borderColor,
+  fontSize = FONT.size.label,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  width,
+  centered = false,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  const dy = animateEnter ? lerp(-10, 0, easeOutCubic(t)) : 0;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        width,
+        opacity: eff,
+        transform: centered ? `translate(-50%, ${dy}px)` : `translateY(${dy}px)`,
+        backgroundColor: COLORS.bgDeep,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${borderColor ?? color}`,
+        borderRadius: 999,
+        padding: "10px 28px",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        textAlign: "center",
+        lineHeight: 1.18,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Crossed-out GOLD prize ribbon icon for "without direct rewards" / "No rewards". */
+const CrossedPrizeIcon: React.FC<{ size?: number }> = ({ size = 68 }) => (
+  <svg width={size} height={size} viewBox="0 0 68 68" style={{ flexShrink: 0 }}>
+    {/* Medal circle & ribbons */}
+    <polygon points="24,42 18,62 29,56 33,64 36,44" fill={GOLD} opacity={0.78} />
+    <polygon points="44,42 50,62 39,56 35,64 32,44" fill={GOLD} opacity={0.78} />
+    <circle cx="34" cy="27" r="18" fill={COLORS.bgDeep} stroke={GOLD} strokeWidth="4" />
+    <polygon
+      points="34,16 37,23 45,23 39,28 41,35 34,31 27,35 29,28 23,23 31,23"
+      fill={GOLD}
+    />
+    {/* Crisp diagonal cross-out */}
+    <line
+      x1="10"
+      y1="10"
+      x2="58"
+      y2="58"
+      stroke={CORAL}
+      strokeWidth="6"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+/** Reusable 'Copied? YES / NO' dark-slate card with CORAL border (Scenes 2, 3, 11). */
+const CopiedCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  compact?: boolean;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  pulse?: number;
+}> = ({
+  x,
+  y,
+  width,
+  compact = false,
+  enterAtFrame = 0,
+  animateEnter = true,
+  pulse = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 10) : 1;
+  if (t <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity: t,
+        transform: animateEnter ? `translateY(${lerp(12, 0, easeOutCubic(t))}px)` : undefined,
+        backgroundColor: COLORS.bgDeep,
+        border: `4px solid ${CORAL}`,
+        borderRadius: 20,
+        padding: compact ? "16px 24px" : "30px 34px",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(30 * pulse)}px rgba(231, 111, 81, 0.55)`
+            : "0 12px 32px rgba(0, 0, 0, 0.34)",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: compact ? "row" : "column",
+        alignItems: "center",
+        justifyContent: compact ? "space-between" : "center",
+        gap: compact ? 16 : 26,
+      }}
+    >
+      <div
+        style={{
+          fontSize: compact ? 40 : 54,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Copied?
+      </div>
+      <div
+        style={{
+          display: "flex",
+          gap: compact ? 12 : 20,
+          width: compact ? "auto" : "100%",
+          justifyContent: "center",
+        }}
+      >
+        {["YES", "NO"].map((opt) => (
+          <div
+            key={opt}
+            style={{
+              flex: compact ? undefined : 1,
+              padding: compact ? "8px 20px" : "14px 24px",
+              borderRadius: 12,
+              backgroundColor: COLORS.surface,
+              border: `2.5px solid rgba(245, 247, 250, ${0.42 + 0.38 * pulse})`,
+              fontSize: compact ? 38 : 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.1,
+            }}
+          >
+            {opt}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/** Shared 3-column Bandura panel geometry for Scenes 7 and 8 (exact continuity). */
+const PANEL_SIZE = 512;
+const PANEL_Y = 204;
+const PANEL_XS = [112, 704, 1296] as const;
+const PANEL_CENTERS = [
+  PANEL_XS[0] + PANEL_SIZE / 2,
+  PANEL_XS[1] + PANEL_SIZE / 2,
+  PANEL_XS[2] + PANEL_SIZE / 2,
+] as const;
+
+/**
+ * Shared Panel 2 quiet-adult framing for Scenes 7 and 8:
+ * crops onto the quiet adult and watching child so the Bobo doll is not the
+ * focus, with a crisp >= 38 px 'builds quietly' caption bar anchored cleanly
+ * across the bottom edge (framing the adult chest-up rather than idle hands).
+ */
+const QuietAdultPanelContent: React.FC = () => (
+  <>
+    <Illustration
+      poses={[{ src: "bobo_quiet_adult.png", atFrame: 0 }]}
+      fullBleed
+      x={-10}
+      y={-64}
+      width={870}
+      height={870}
+    />
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backgroundColor: COLORS.bgDeep,
+        borderTop: `3px solid ${BLUE}`,
+        padding: "14px 20px",
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      builds quietly
+    </div>
+  </>
+);
+
+// =============================================================================
+// Scene 1: s01_monday (5.925s)
+// "Monday: one student wears mismatched socks. A neighbor looks right at them."
+// Two beats: Student A alone -> cross-fade to Student B looking straight down
+// at Student A's mismatched socks + PURPLE sightline arrow.
+// =============================================================================
+const s01_monday: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const neighborF = at("A neighbor");
+  const looksF = at("looks right at them");
+
+  const arrowT = easeOutCubic(progress(frame, looksF, 16));
+
+  // Sightline travels cleanly across the open gap from Student B's gaze toward Student A's socks
+  const x1 = 720;
+  const y1 = 365;
+  const x2 = 900;
+  const y2 = 815;
+  const curX = lerp(x1, x2, arrowT);
+  const curY = lerp(y1, y2, arrowT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration
+        poses={[
+          { src: "bus_stop_monday_a.png", atFrame: 0 },
+          { src: "bus_stop_monday_ab.png", atFrame: Math.max(1, neighborF) },
+        ]}
+        fullBleed
+        crossFadeFrames={6}
+      />
+
+      {/* Crisp white top tag 'Monday' */}
+      <PillTag
+        text="Monday"
+        x={FRAME.safeMarginX}
+        y={58}
+        color={WHITE}
+        borderColor="rgba(245, 247, 250, 0.72)"
+        fontSize={44}
+        animateEnter={false}
+      />
+
+      {/* Soft PURPLE sightline arrow from Student B's eyes straight toward Student A's socks */}
+      {arrowT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <marker
+              id="purple-arrow-s01"
+              viewBox="0 0 16 16"
+              refX="12"
+              refY="8"
+              markerWidth="10"
+              markerHeight="10"
+              orient="auto"
+            >
+              <path d="M 1 2 L 14 8 L 1 14 Z" fill={PURPLE} />
+            </marker>
+          </defs>
+          <line
+            x1={x1}
+            y1={y1}
+            x2={curX}
+            y2={curY}
+            stroke={PURPLE}
+            strokeWidth={6}
+            strokeDasharray="14 10"
+            strokeLinecap="round"
+            markerEnd={arrowT > 0.7 ? "url(#purple-arrow-s01)" : undefined}
+          />
+          {/* Subtle PURPLE ring highlighting the mismatched socks target */}
+          {arrowT > 0.8 ? (
+            <ellipse
+              cx={985}
+              cy={844}
+              rx={96}
+              ry={44}
+              fill="none"
+              stroke={PURPLE}
+              strokeWidth={4}
+              opacity={(arrowT - 0.8) * 5 * 0.85}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      <IllustrationTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_tuesday_premise (8.30s)
+// "Tuesday, the neighbor wears mismatched socks too. Did the neighbor copy?
+//  Decide yes or no."
+// =============================================================================
+const s02_tuesday_premise: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const didCopyF = at("Did the neighbor copy");
+  const decideF = at("Decide yes or no");
+  const decidePulse = pulseWave(frame, decideF, 26);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration poses={[{ src: "bus_stop_tuesday.png", atFrame: 0 }]} fullBleed />
+
+      {/* Switch crisp white top tag from 'Monday' to 'Tuesday' */}
+      <PillTag
+        text="Tuesday"
+        x={FRAME.safeMarginX}
+        y={58}
+        color={WHITE}
+        borderColor="rgba(245, 247, 250, 0.72)"
+        fontSize={44}
+        animateEnter={false}
+      />
+
+      {/* On "Did the neighbor copy?", CORAL-bordered card in open right third */}
+      <CopiedCard
+        x={1284}
+        y={280}
+        width={540}
+        enterAtFrame={Math.max(0, didCopyF - 4)}
+        pulse={decidePulse}
+      />
+
+      <IllustrationTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_commit_hold (5.00s silent — WITH visible countdown ring)
+// Viewer experience: be fooled, part 1. Hold Tuesday stop + 'Copied? YES / NO'
+// + crisp white circular countdown ring sweeping one full 5.0s revolution.
+// =============================================================================
+const s03_commit_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration poses={[{ src: "bus_stop_tuesday.png", atFrame: 0 }]} fullBleed />
+
+      <PillTag
+        text="Tuesday"
+        x={FRAME.safeMarginX}
+        y={58}
+        color={WHITE}
+        borderColor="rgba(245, 247, 250, 0.72)"
+        fontSize={44}
+        animateEnter={false}
+      />
+
+      <CopiedCard x={1284} y={280} width={540} animateEnter={false} />
+
+      {/* Crisp white circular countdown ring centered below the card */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1498}
+        y={576}
+        size={112}
+        strokeWidth={7}
+        color={WHITE}
+        opacity={0.95}
+      />
+
+      <IllustrationTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_spirit_day (15.875s)
+// "Pull back. Tuesday is spirit day. Kids across town, who never saw those
+//  socks, wear mismatched socks too. Matching actions alone don't prove copying.
+//  Something else can cause both."
+// =============================================================================
+const s04_spirit_day: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const spiritDayF = at("Tuesday is Spirit Day");
+  const kidsAcrossF = at("Kids across town");
+  const neverSawF = at("never saw those socks");
+  const wearSocksF = at("wear mismatched socks");
+  const matchAloneF = at("Matching actions alone");
+  const somethingElseF = at("Something else can cause both");
+
+  const cutT = easeInOutCubic(progress(frame, kidsAcrossF - 3, 6));
+  // Opaque-underlay cross-fade: Beat 1 stays solid at 1 until Beat 2 finishes fading in on top
+  const beat1Visible = cutT < 0.995;
+  const beat2Alpha = cutT;
+
+  const posterLineT = easeOutCubic(progress(frame, spiritDayF, 14));
+  const spiritLinkT = easeOutCubic(progress(frame, wearSocksF, 14));
+  const causeBoost = easeOutCubic(progress(frame, somethingElseF, 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 1: Pull back from bus stop bench to reveal school entrance door + GOLD poster */}
+      {beat1Visible ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, backgroundColor: STAGE_BG }}
+        >
+          <Illustration
+            poses={[{ src: "school_door_poster.png", atFrame: 0 }]}
+            fullBleed
+            initialScale={1.16}
+            pushIn={-0.16}
+            pushInRange={[0, Math.max(10, spiritDayF - 6)]}
+            pushInOrigin="24% 66%"
+          />
+
+          {/* GOLD callout leader line from door poster (940,502) to readable enlarged poster card */}
+          {posterLineT > 0.01 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <line
+                x1={942}
+                y1={502}
+                x2={lerp(942, 1244, posterLineT)}
+                y2={lerp(502, 412, posterLineT)}
+                stroke={GOLD}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+              <circle cx={942} cy={502} r={9} fill={GOLD} />
+            </svg>
+          ) : null}
+
+          {/* Bold GOLD poster card in open right third */}
+          {posterLineT > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1244,
+                top: 294,
+                width: 580,
+                opacity: posterLineT,
+                transform: `translateY(${lerp(12, 0, posterLineT)}px)`,
+                backgroundColor: GOLD,
+                borderRadius: 18,
+                padding: "28px 34px",
+                boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+                boxSizing: "border-box",
+                textAlign: "center",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 54,
+                  fontWeight: FONT.weight.bold,
+                  color: COLORS.bgDeep,
+                  lineHeight: 1.15,
+                }}
+              >
+                Spirit Day
+              </div>
+              <div
+                style={{
+                  marginTop: 12,
+                  fontSize: 42,
+                  fontWeight: FONT.weight.semibold,
+                  color: COLORS.bgDeep,
+                  lineHeight: 1.2,
+                }}
+              >
+                Mismatched socks
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Beat 2: Six pairs of mismatched-sock sneakers across town */}
+      {beat2Alpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: STAGE_BG,
+            opacity: beat2Alpha,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "across_town_socks.png", atFrame: 0 }]}
+            fullBleed
+          />
+
+          {/* Crisp white upper-left tag: 'Across town' -> 'Across town: never saw them' */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 64,
+              backgroundColor: COLORS.bgDeep,
+              border: "3px solid rgba(245, 247, 250, 0.72)",
+              borderRadius: 16,
+              padding: "14px 28px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span>Across town</span>
+            {frame >= neverSawF ? (
+              <span
+                style={{
+                  opacity: fadeIn(frame, neverSawF, 8),
+                  color: MUTED,
+                  fontWeight: FONT.weight.semibold,
+                }}
+              >
+                : never saw them
+              </span>
+            ) : null}
+          </div>
+
+          {/* GOLD Spirit Day cause pill & linking fan above the six pairs of legs */}
+          {spiritLinkT > 0.01 ? (
+            <>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 960,
+                  top: 194,
+                  transform: "translateX(-50%)",
+                  opacity: spiritLinkT,
+                  backgroundColor: GOLD,
+                  borderRadius: 999,
+                  padding: "10px 34px",
+                  boxShadow:
+                    causeBoost > 0.02
+                      ? `0 0 ${Math.round(32 * causeBoost)}px rgba(244, 185, 66, 0.65)`
+                      : "0 8px 20px rgba(0, 0, 0, 0.3)",
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: COLORS.bgDeep,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Spirit Day
+              </div>
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  opacity: spiritLinkT * lerp(0.72, 1, causeBoost),
+                  pointerEvents: "none",
+                }}
+              >
+                {/* Clean GOLD horizontal manifold linking Spirit Day down to all 6 pairs */}
+                <line
+                  x1={960}
+                  y1={264}
+                  x2={960}
+                  y2={304}
+                  stroke={GOLD}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={270}
+                  y1={304}
+                  x2={1650}
+                  y2={304}
+                  stroke={GOLD}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+                {[270, 546, 822, 1098, 1374, 1650].map((px) => (
+                  <g key={px}>
+                    <line
+                      x1={px}
+                      y1={304}
+                      x2={px}
+                      y2={346}
+                      stroke={GOLD}
+                      strokeWidth={3.5}
+                      strokeLinecap="round"
+                    />
+                    <polygon
+                      points={`${px},358 ${px - 8},342 ${px + 8},342`}
+                      fill={GOLD}
+                    />
+                  </g>
+                ))}
+              </svg>
+            </>
+          ) : null}
+
+          {/* On "Matching actions alone", CORAL-bordered badge in open upper right */}
+          <PillTag
+            text="A match alone can't tell."
+            right={FRAME.safeMarginX}
+            y={64}
+            color={WHITE}
+            borderColor={CORAL}
+            bgTint="rgba(231, 111, 81, 0.18)"
+            fontSize={40}
+            enterAtFrame={matchAloneF}
+          />
+        </div>
+      ) : null}
+
+      <IllustrationTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_terms_question (15.275s)
+// "Still, people do pick up behaviors by watching someone else, without direct
+//  rewards. That is observational learning. The person watched is a model. So
+//  how can anyone tell watching caused a copy?"
+// Example first, term second across 3 crisp visual beats.
+// =============================================================================
+const s05_terms_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const watchingF = at("by watching");
+  const noRewardsF = at("without direct rewards");
+  const obsLearnF = at("observational learning");
+  const personWatchedF = at("The person watched");
+  const modelF = at("a model");
+  const questionF = at("So how can anyone tell");
+
+  const beat1Out = fadeOut(frame, Math.max(0, personWatchedF - 8), 8);
+  const beat2In = fadeIn(frame, personWatchedF, 8);
+  const beat2Out = fadeOut(frame, Math.max(0, questionF - 8), 8);
+  const beat2Alpha = beat2In * beat2Out;
+  const beat3In = fadeIn(frame, questionF, 10);
+
+  // Bus stop illustration dims softly on Beat 3 for centered question card
+  const bgAlpha = lerp(0.88, 0.16, easeInOutCubic(progress(frame, questionF - 6, 12)));
+
+  const sightT = easeOutCubic(progress(frame, watchingF, 14)) * beat1Out;
+  const noRewAlpha = fadeIn(frame, noRewardsF, 8) * beat1Out;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration
+        poses={[{ src: "bus_stop_monday_ab.png", atFrame: 0 }]}
+        fullBleed
+        opacity={bgAlpha}
+      />
+
+      {/* Beat 1: PURPLE sightline labeled 'Watching' + crossed-out GOLD prize + TermCard */}
+      {sightT > 0.01 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: beat1Out }}
+          >
+            <defs>
+              <marker
+                id="purple-arrow-s05"
+                viewBox="0 0 16 16"
+                refX="12"
+                refY="8"
+                markerWidth="10"
+                markerHeight="10"
+                orient="auto"
+              >
+                <path d="M 1 2 L 14 8 L 1 14 Z" fill={PURPLE} />
+              </marker>
+            </defs>
+            <line
+              x1={720}
+              y1={365}
+              x2={lerp(720, 900, sightT)}
+              y2={lerp(365, 815, sightT)}
+              stroke={PURPLE}
+              strokeWidth={6}
+              strokeDasharray="14 10"
+              strokeLinecap="round"
+              markerEnd={sightT > 0.7 ? "url(#purple-arrow-s05)" : undefined}
+            />
+          </svg>
+          <PillTag
+            text="Watching"
+            x={640}
+            y={80}
+            color={PURPLE}
+            bgTint="rgba(155, 126, 222, 0.18)"
+            fontSize={42}
+            enterAtFrame={watchingF}
+            opacity={beat1Out}
+          />
+        </>
+      ) : null}
+
+      {/* Crossed-out GOLD prize icon for "without direct rewards" */}
+      {noRewAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1264,
+            top: 126,
+            opacity: noRewAlpha,
+            display: "flex",
+            alignItems: "center",
+            gap: 18,
+            backgroundColor: COLORS.bgDeep,
+            border: `3px solid ${GOLD}`,
+            borderRadius: 16,
+            padding: "14px 26px",
+          }}
+        >
+          <CrossedPrizeIcon size={58} />
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              whiteSpace: "nowrap",
+            }}
+          >
+            No direct rewards
+          </div>
+        </div>
+      ) : null}
+
+      {/* ONLY when "observational learning" is spoken: PURPLE term card in open right third */}
+      {beat1Out > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat1Out }}>
+          <TermCard
+            term="Observational learning"
+            definition="Picking up behaviors by watching, without direct rewards."
+            accent="purple"
+            enterAtFrame={obsLearnF}
+            x={1244}
+            y={284}
+            width={580}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 2: Highlight Student A with PURPLE frame; ONLY on "model" reveal PURPLE label */}
+      {beat2Alpha > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: beat2Alpha }}
+          >
+            <rect
+              x={838}
+              y={176}
+              width={296}
+              height={762}
+              rx={24}
+              fill="rgba(155, 126, 222, 0.07)"
+              stroke={PURPLE}
+              strokeWidth={5}
+            />
+          </svg>
+          {frame >= modelF ? (
+            <div style={{ position: "absolute", inset: 0, opacity: beat2Out }}>
+              <TermCard
+                term="Model"
+                definition="The person watched."
+                accent="purple"
+                enterAtFrame={modelF}
+                x={1244}
+                y={330}
+                width={580}
+              />
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {/* Beat 3: Clean centered white question card */}
+      {beat3In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 340,
+            top: 396,
+            width: 1240,
+            opacity: beat3In,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(beat3In))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            border: `4px solid ${WHITE}`,
+            borderRadius: 24,
+            padding: "46px 54px",
+            boxShadow: "0 18px 48px rgba(0, 0, 0, 0.42)",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 58,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Tell if watching caused copying?
+        </div>
+      ) : null}
+
+      <IllustrationTag opacity={1 - beat3In} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_bandura_matched (18.225s)
+// "In 1961, Bandura, Ross, and Ross studied 72 nursery-school children. An
+//  experimenter and a teacher first rated how rough children usually played.
+//  Then they matched children into three groups of 24 that started out alike."
+// 72 uniform BLUE dots -> cluster into 24 matched trios -> deal 1 per trio
+// into 3 equal columns of 24 aligned directly over Scene 7's 3 panels.
+// =============================================================================
+const s06_bandura_matched: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const banduraF = at("Bandura");
+  const seventyTwoF = at("72");
+  const experimenterF = at("experimenter");
+  const teacherF = at("teacher");
+  const howRoughF = at("how rough");
+  const matchedF = at("matched");
+  const threeGroupsF = at("three groups");
+  const twentyFourF = at("24");
+  const alikeF = at("started out alike");
+
+  // Stage transitions for the 72 uniform BLUE dots:
+  // 1) Grid (12x6) populated at seventyTwoF
+  // 2) Cluster into 24 matched trios (6 cols x 4 rows of trios) at howRoughF
+  // 3) Deal 1 dot from each trio into 3 equal columns of 24 (4x6 each) at matchedF
+  const trioT = easeInOutCubic(progress(frame, howRoughF, 36));
+  const dealT = easeInOutCubic(progress(frame, matchedF, 48));
+
+  const gridPopT = progress(frame, seventyTwoF, 24);
+  const beat12LabelsOut = fadeOut(frame, Math.max(0, matchedF - 6), 10);
+  const beat2TagsIn = fadeIn(frame, experimenterF, 10) * beat12LabelsOut;
+  const colFramesIn = fadeIn(frame, threeGroupsF, 12);
+  const label24In = fadeIn(frame, twentyFourF, 10);
+  const bracketIn = fadeIn(frame, alikeF, 12);
+
+  // Precompute all 72 dot positions across the 3 layouts
+  // Dot index i = trioIdx * 3 + memberIdx (trioIdx 0..23, memberIdx 0..2)
+  const dots = Array.from({ length: 72 }, (_, i) => {
+    const trioIdx = Math.floor(i / 3);
+    const memberIdx = i % 3;
+
+    // Layout 1: Unified 12x6 grid centered nicely on stage
+    const gCol = i % 12;
+    const gRow = Math.floor(i / 12);
+    const gx = 410 + gCol * 100;
+    const gy = 266 + gRow * 96;
+
+    // Layout 2: 24 matched trios (4 cols x 6 rows of trios) shifted right to clear left tags
+    const tCol = trioIdx % 4;
+    const tRow = Math.floor(trioIdx / 4);
+    const txBase = 636 + tCol * 310;
+    const ty = 248 + tRow * 108;
+    const tx = txBase + (memberIdx - 1) * 44;
+
+    // Layout 3: 3 equal columns of 24 (4 cols x 6 rows per column) aligned with PANEL_CENTERS
+    const cCenter = PANEL_CENTERS[memberIdx];
+    const cCol = trioIdx % 4;
+    const cRow = Math.floor(trioIdx / 4);
+    const cx = cCenter + (cCol - 1.5) * 84;
+    const cy = 294 + cRow * 84;
+
+    const midX = lerp(gx, tx, trioT);
+    const midY = lerp(gy, ty, trioT);
+    const x = lerp(midX, cx, dealT);
+    const y = lerp(midY, cy, dealT);
+
+    // Staggered appearance across the 72 dots when "72" is spoken
+    const appearDelay = (i / 72) * 14;
+    const dotAlpha = easeOutCubic(progress(frame, seventyTwoF + appearDelay, 8));
+
+    return { i, trioIdx, memberIdx, x, y, dotAlpha, txBase, ty };
+  });
+
+  // Trio pill outlines visible while clustered in Beat 2 (fade out cleanly as dealing begins)
+  const trioOutlineAlpha =
+    easeOutCubic(progress(frame, howRoughF + 14, 16)) *
+    (1 - easeOutCubic(progress(frame, matchedF, 14)));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* BLUE header: '1961' at "In 1961", full 'Bandura, Ross & Ross (1961)' at "Bandura" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 58,
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          lineHeight: 1.2,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {frame >= banduraF ? "Bandura, Ross & Ross (1961)" : "1961"}
+      </div>
+
+      {/* '72 children' badge in upper right on "72" (fades out once dealt into 3x24) */}
+      <PillTag
+        text="72 children"
+        right={FRAME.safeMarginX}
+        y={58}
+        color={WHITE}
+        borderColor={BLUE}
+        bgTint="rgba(92, 158, 173, 0.22)"
+        fontSize={42}
+        enterAtFrame={seventyTwoF}
+        opacity={beat12LabelsOut}
+      />
+
+      {/* Beat 2 left-side rating tags: 'Experimenter', 'Teacher', 'Starting roughness' */}
+      {beat2TagsIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 256,
+            width: 390,
+            opacity: beat12LabelsOut,
+            display: "flex",
+            flexDirection: "column",
+            gap: 24,
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              opacity: fadeIn(frame, experimenterF, 8),
+              backgroundColor: COLORS.bgDeep,
+              border: `3px solid ${BLUE}`,
+              borderRadius: 14,
+              padding: "16px 24px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Experimenter
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              opacity: fadeIn(frame, teacherF, 8),
+              backgroundColor: COLORS.bgDeep,
+              border: `3px solid ${BLUE}`,
+              borderRadius: 14,
+              padding: "16px 24px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Teacher
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              marginTop: 18,
+              opacity: fadeIn(frame, howRoughF, 10),
+              backgroundColor: "rgba(46, 196, 182, 0.14)",
+              border: `3px solid ${TEAL}`,
+              borderRadius: 14,
+              padding: "18px 24px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.2,
+            }}
+          >
+            Starting roughness
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 3: Three equal column frames aligned with Scene 7 panels */}
+      {colFramesIn > 0.005 ? (
+        <>
+          {PANEL_XS.map((px, colIdx) => (
+            <div
+              key={colIdx}
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: px,
+                top: 230,
+                width: PANEL_SIZE,
+                height: 564,
+                opacity: colFramesIn,
+                borderRadius: 20,
+                backgroundColor: "rgba(31, 37, 48, 0.65)",
+                border: `3px solid rgba(92, 158, 173, 0.65)`,
+                boxSizing: "border-box",
+              }}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {/* Column counts '24' ONLY when "24" is spoken */}
+      {label24In > 0.005
+        ? PANEL_CENTERS.map((cx, colIdx) => (
+            <div
+              key={`c24-${colIdx}`}
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: cx - 80,
+                top: 158,
+                width: 160,
+                textAlign: "center",
+                opacity: label24In,
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              24
+            </div>
+          ))
+        : null}
+
+      {/* SVG layer: 24 matched-trio pills + 72 uniform BLUE dots + TEAL bracket */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Matched trio visual capsules (no extra numerals, no score colors) */}
+        {trioOutlineAlpha > 0.01
+          ? Array.from({ length: 24 }, (_, tIdx) => {
+              const tCol = tIdx % 4;
+              const tRow = Math.floor(tIdx / 4);
+              const cx = 636 + tCol * 310;
+              const cy = 248 + tRow * 108;
+              return (
+                <rect
+                  key={`trio-${tIdx}`}
+                  x={cx - 76}
+                  y={cy - 30}
+                  width={152}
+                  height={60}
+                  rx={30}
+                  fill="rgba(46, 196, 182, 0.08)"
+                  stroke={TEAL}
+                  strokeWidth={2.5}
+                  opacity={trioOutlineAlpha * 0.8}
+                />
+              );
+            })
+          : null}
+
+        {/* 72 uniform BLUE dots (each a child, no faces, no shade bins) */}
+        {gridPopT > 0.001
+          ? dots.map((d) =>
+              d.dotAlpha > 0.01 ? (
+                <circle
+                  key={d.i}
+                  cx={d.x}
+                  cy={d.y}
+                  r={16}
+                  fill={BLUE}
+                  stroke="rgba(245, 247, 250, 0.28)"
+                  strokeWidth={2}
+                  opacity={d.dotAlpha}
+                />
+              ) : null
+            )
+          : null}
+
+        {/* TEAL bracket below all three matched columns */}
+        {bracketIn > 0.01 ? (
+          <path
+            d={`M ${PANEL_XS[0] + 24},814 L ${PANEL_XS[0] + 24},852 L ${
+              PANEL_XS[2] + PANEL_SIZE - 24
+            },852 L ${PANEL_XS[2] + PANEL_SIZE - 24},814`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={bracketIn}
+          />
+        ) : null}
+      </svg>
+
+      {/* TEAL bracket label below columns */}
+      {bracketIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 874,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            opacity: bracketIn,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+          }}
+        >
+          Matched on starting roughness.
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_three_groups (14.85s)
+// "One group watched an adult hit an inflatable Bobo doll with a mallet and
+//  shout. A second group watched a quiet adult. A third group skipped the
+//  demonstration. Nobody rewarded copying."
+// Three framed condition panels aligned directly with Scene 6's three columns.
+// =============================================================================
+const s07_three_groups: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const hitF = at("hit");
+  const shoutF = at("shout");
+  const secondGroupF = at("A second group");
+  const thirdGroupF = at("A third group");
+  const noRewardF = at("Nobody rewarded copying");
+
+  const p2In = fadeIn(frame, secondGroupF, 10);
+  const p3In = fadeIn(frame, thirdGroupF, 10);
+  const noRewIn = fadeIn(frame, noRewardF, 10);
+
+  // Spotlight dimming per beat, then all three balanced on "Nobody rewarded copying"
+  const p1Opacity =
+    frame >= noRewardF ? 0.9 : frame >= secondGroupF ? 0.42 : 1;
+  const p2Opacity =
+    p2In * (frame >= noRewardF ? 0.9 : frame >= thirdGroupF ? 0.42 : 1);
+  const p3Opacity = p3In * (frame >= noRewardF ? 0.9 : 1);
+
+  // Shout caption visible ONLY during Beat 1 shout phrase, clears cleanly before Beat 2
+  const shoutCapAlpha =
+    fadeIn(frame, Math.max(0, shoutF - 2), 6) *
+    fadeOut(frame, Math.max(0, secondGroupF - 8), 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Subtle unlabeled dark-slate frames carried from Scene 6 for upcoming groups (zero text/spoilers) */}
+      {frame < secondGroupF ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: PANEL_XS[1],
+            top: PANEL_Y,
+            width: PANEL_SIZE,
+            height: PANEL_SIZE,
+            borderRadius: 20,
+            backgroundColor: "rgba(31, 37, 48, 0.42)",
+            border: "3px solid rgba(92, 158, 173, 0.24)",
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+      {frame < thirdGroupF ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: PANEL_XS[2],
+            top: PANEL_Y,
+            width: PANEL_SIZE,
+            height: PANEL_SIZE,
+            borderRadius: 20,
+            backgroundColor: "rgba(31, 37, 48, 0.42)",
+            border: "3px solid rgba(92, 158, 173, 0.24)",
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+
+      {/* Panel 1: Rough adult (CORAL) — 3 distinct still poses cross-fading on cues */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: PANEL_XS[0],
+          top: 138,
+          width: PANEL_SIZE,
+          textAlign: "center",
+          opacity: p1Opacity,
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: CORAL,
+        }}
+      >
+        Rough adult
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: PANEL_XS[0],
+          top: PANEL_Y,
+          width: PANEL_SIZE,
+          height: PANEL_SIZE,
+          opacity: p1Opacity,
+          borderRadius: 20,
+          border: `5px solid ${CORAL}`,
+          backgroundColor: STAGE_BG,
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <Illustration
+          poses={[
+            { src: "bobo_rough_raised.png", atFrame: 0 },
+            { src: "bobo_rough_strike.png", atFrame: Math.max(1, hitF - 4) },
+            { src: "bobo_rough_shout.png", atFrame: Math.max(1, shoutF - 4) },
+          ]}
+          x={0}
+          y={0}
+          width={PANEL_SIZE - 10}
+          height={PANEL_SIZE - 10}
+          crossFadeFrames={6}
+        />
+      </div>
+
+      {/* Crisp white shout caption cleanly BELOW Panel 1 (zero overlap with artwork) */}
+      {shoutCapAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: PANEL_XS[0] - 12,
+            top: 744,
+            width: PANEL_SIZE + 24,
+            opacity: shoutCapAlpha,
+            backgroundColor: COLORS.bgDeep,
+            border: `3px solid ${CORAL}`,
+            borderRadius: 16,
+            padding: "16px 24px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          &ldquo;Sock him in the nose&rdquo;
+        </div>
+      ) : null}
+
+      {/* Panel 2: Quiet adult (BLUE) — enters on "A second group" */}
+      {p2Opacity > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: PANEL_XS[1],
+              top: 138,
+              width: PANEL_SIZE,
+              textAlign: "center",
+              opacity: p2Opacity,
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+            }}
+          >
+            Quiet adult
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: PANEL_XS[1],
+              top: PANEL_Y,
+              width: PANEL_SIZE,
+              height: PANEL_SIZE,
+              opacity: p2Opacity,
+              borderRadius: 20,
+              border: `5px solid ${BLUE}`,
+              backgroundColor: STAGE_BG,
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <QuietAdultPanelContent />
+          </div>
+        </>
+      ) : null}
+
+      {/* Panel 3: No model (TEAL) — clean empty demonstration frame ONLY */}
+      {p3Opacity > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: PANEL_XS[2],
+              top: 138,
+              width: PANEL_SIZE,
+              textAlign: "center",
+              opacity: p3Opacity,
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+            }}
+          >
+            No model
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: PANEL_XS[2],
+              top: PANEL_Y,
+              width: PANEL_SIZE,
+              height: PANEL_SIZE,
+              opacity: p3Opacity,
+              borderRadius: 20,
+              border: `5px solid ${TEAL}`,
+              backgroundColor: COLORS.bgDeep,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 32,
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                height: "100%",
+                borderRadius: 14,
+                border: `3px dashed rgba(46, 196, 182, 0.45)`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                textAlign: "center",
+              }}
+            >
+              No demonstration
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {/* On "Nobody rewarded copying", one crossed-out GOLD prize centered below all three panels */}
+      {noRewIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 740,
+            top: 768,
+            width: 440,
+            opacity: noRewIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(noRewIn))}px)`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 22,
+            backgroundColor: COLORS.bgDeep,
+            border: `4px solid ${GOLD}`,
+            borderRadius: 18,
+            padding: "18px 34px",
+            boxSizing: "border-box",
+          }}
+        >
+          <CrossedPrizeIcon size={64} />
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              whiteSpace: "nowrap",
+            }}
+          >
+            No rewards
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_control_group (19.20s)
+// "Why a quiet adult? Does just having an adult in the demonstration room, even
+//  a quiet one, change how the children play? The third group shows which of
+//  those acts happen without a model. A comparison group that never got the
+//  thing being tested is a control group."
+// =============================================================================
+const s08_control_group: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const questionF = at("Does just having");
+  const changePlayF = at("change how");
+  const thirdGroupF = at("The third group");
+  const withoutModelF = at("without a model");
+  const comparisonF = at("A comparison group");
+  const controlF = at("control group");
+
+  const isBeat1 = frame < thirdGroupF;
+  const isBeat2 = frame >= thirdGroupF && frame < comparisonF;
+
+  const p1Opacity = isBeat1 ? 0.34 : isBeat2 ? 0.34 : 0.92;
+  const p2Opacity = isBeat1 ? 1.0 : 0.34;
+  const p3Opacity = isBeat1 ? 0.34 : 1.0;
+
+  const qTagAlpha =
+    fadeIn(frame, questionF, 10) *
+    fadeOut(frame, Math.max(0, thirdGroupF - 8), 8);
+  const qPulse = pulseWave(frame, changePlayF, 24);
+  const actsTagAlpha =
+    fadeIn(frame, withoutModelF, 10) * fadeOut(frame, Math.max(0, comparisonF - 6), 8);
+  const bracketIn = easeOutCubic(progress(frame, comparisonF, 16));
+  const controlIn = fadeIn(frame, controlF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 1: BLUE question tag with '?' icon above Panel 2 */}
+      {qTagAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 590,
+            top: 56,
+            width: 740,
+            opacity: qTagAlpha,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 18,
+            backgroundColor: COLORS.bgDeep,
+            border: `3.5px solid ${BLUE}`,
+            borderRadius: 999,
+            padding: "10px 28px",
+            boxShadow:
+              qPulse > 0.02
+                ? `0 0 ${Math.round(24 * qPulse)}px rgba(92, 158, 173, 0.55)`
+                : undefined,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 24,
+              backgroundColor: BLUE,
+              color: COLORS.bgDeep,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              flexShrink: 0,
+            }}
+          >
+            ?
+          </div>
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Quiet adult: change play?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Panel 1: Rough adult (same exact geometry as Scene 7) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: PANEL_XS[0],
+          top: 138,
+          width: PANEL_SIZE,
+          textAlign: "center",
+          opacity: p1Opacity,
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: CORAL,
+        }}
+      >
+        Rough adult
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: PANEL_XS[0],
+          top: PANEL_Y,
+          width: PANEL_SIZE,
+          height: PANEL_SIZE,
+          opacity: p1Opacity,
+          borderRadius: 20,
+          border: `5px solid ${CORAL}`,
+          backgroundColor: STAGE_BG,
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "bobo_rough_raised.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={PANEL_SIZE - 10}
+          height={PANEL_SIZE - 10}
+        />
+      </div>
+
+      {/* Panel 2: Quiet adult */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: PANEL_XS[1],
+          top: 138,
+          width: PANEL_SIZE,
+          textAlign: "center",
+          opacity: p2Opacity,
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+        }}
+      >
+        Quiet adult
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: PANEL_XS[1],
+          top: PANEL_Y,
+          width: PANEL_SIZE,
+          height: PANEL_SIZE,
+          opacity: p2Opacity,
+          borderRadius: 20,
+          border: `5px solid ${BLUE}`,
+          backgroundColor: STAGE_BG,
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <QuietAdultPanelContent />
+      </div>
+
+      {/* Panel 3: No model */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: PANEL_XS[2],
+          top: 138,
+          width: PANEL_SIZE,
+          textAlign: "center",
+          opacity: p3Opacity,
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: TEAL,
+        }}
+      >
+        No model
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: PANEL_XS[2],
+          top: PANEL_Y,
+          width: PANEL_SIZE,
+          height: PANEL_SIZE,
+          opacity: p3Opacity,
+          borderRadius: 20,
+          border: `5px solid ${TEAL}`,
+          backgroundColor: COLORS.bgDeep,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 32,
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            width: "100%",
+            height: "100%",
+            borderRadius: 14,
+            border: `3px dashed rgba(46, 196, 182, 0.45)`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            textAlign: "center",
+          }}
+        >
+          No demonstration
+        </div>
+      </div>
+
+      {/* Beat 2: Soft TEAL tag 'Acts without a model' below Panel 3 */}
+      {actsTagAlpha > 0.005 ? (
+        <PillTag
+          text="Acts without a model"
+          x={1282}
+          y={752}
+          width={540}
+          color={TEAL}
+          bgTint="rgba(46, 196, 182, 0.18)"
+          fontSize={40}
+          animateEnter={false}
+          opacity={actsTagAlpha}
+        />
+      ) : null}
+
+      {/* Beat 3: Clean TEAL comparison bracket linking Panel 3 to Panel 1 */}
+      {bracketIn > 0.01 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: bracketIn }}
+          >
+            <path
+              d={`M ${PANEL_CENTERS[0]},736 L ${PANEL_CENTERS[0]},778 L ${PANEL_CENTERS[2]},778 L ${PANEL_CENTERS[2]},736`}
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Arrowheads pointing up to Panel 1 and Panel 3 */}
+            <polygon
+              points={`${PANEL_CENTERS[0]},726 ${PANEL_CENTERS[0] - 11},744 ${PANEL_CENTERS[0] + 11},744`}
+              fill={TEAL}
+            />
+            <polygon
+              points={`${PANEL_CENTERS[2]},726 ${PANEL_CENTERS[2] - 11},744 ${PANEL_CENTERS[2] + 11},744`}
+              fill={TEAL}
+            />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 770,
+              top: 798,
+              width: 380,
+              textAlign: "center",
+              opacity: bracketIn,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+            }}
+          >
+            Compare
+          </div>
+        </>
+      ) : null}
+
+      {/* ONLY on "control group": bold TEAL term card directly below Panel 3 */}
+      {controlIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1264,
+            top: 814,
+            width: 560,
+            opacity: controlIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(controlIn))}px)`,
+            backgroundColor: COLORS.surface,
+            border: `3px solid ${TEAL}`,
+            borderLeft: `10px solid ${TEAL}`,
+            borderRadius: 16,
+            padding: "18px 28px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+            }}
+          >
+            Control group
+          </div>
+          <div
+            style={{
+              marginTop: 10,
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: WHITE,
+              lineHeight: 1.2,
+            }}
+          >
+            Never saw a model
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_results_bars (26.50s)
+// "Next, each child spent 20 minutes in a playroom. Observers scored copied
+//  physical acts in 5-second intervals, 240 in all. The rough-adult group
+//  averaged about 13 intervals. The quiet-adult group averaged about 1. The
+//  no-model group averaged under 2. In this test, children who watched the
+//  rough adult copied more on average."
+// Every number appears ONLY when spoken.
+// =============================================================================
+const s09_results_bars: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const twentyMinF = at("20 minutes");
+  const observersF = at("Observers scored");
+  const fiveSecF = at("in 5");
+  const twoFortyF = at("240");
+  const roughF = at("The rough adult group");
+  const about13F = at("about 13");
+  const quietF = at("The quiet adult group");
+  const about1F = at("about 1");
+  const noModelF = at("The no model group");
+  const under2F = at("under 2");
+  const inThisTestF = at("In this test");
+  const copiedMoreF = at("copied more on average");
+
+  // Opaque-underlay beat cross-fades (ZERO luminance dip between beats)
+  const beat2In = fadeIn(frame, observersF, 8);
+  const beat3In = fadeIn(frame, roughF, 8);
+  const beat1Visible = beat2In < 0.995;
+  const beat2Visible = beat2In > 0.005 && beat3In < 0.995;
+
+  // Beat 1 clock reveal on "20 minutes"
+  const clockAlpha = fadeIn(frame, twentyMinF, 10);
+
+  // Beat 2: 240 interval grid (24 cols x 10 rows)
+  const fiveSecAlpha = fadeIn(frame, fiveSecF, 8);
+  const gridFillProgress = easeOutCubic(progress(frame, twoFortyF, 48));
+  const filledBoxes = Math.round(gridFillProgress * 240);
+
+  // Beat 3 & 4: Large 3-bar BLUE chart (plot height 520px, maxValue = 15)
+  const plotBottomY = 824;
+  const plotHeight = 520;
+  const maxVal = 15;
+  const barWidth = 240;
+  const barCenters = [420, 960, 1500] as const;
+
+  const roughGrow = easeOutCubic(progress(frame, Math.max(roughF, about13F - 8), 18));
+  const quietGrow = easeOutCubic(progress(frame, Math.max(quietF, about1F - 8), 16));
+  const noModelGrow = easeOutCubic(progress(frame, Math.max(noModelF, under2F - 8), 16));
+
+  const roughH = Math.round((12.7 / maxVal) * plotHeight * roughGrow);
+  const quietH = Math.round((1.1 / maxVal) * plotHeight * quietGrow);
+  const noModelH = Math.round((1.6 / maxVal) * plotHeight * noModelGrow);
+
+  const val127Alpha = fadeIn(frame, about13F, 8);
+  const val11Alpha = fadeIn(frame, about1F, 8);
+  const val16Alpha = fadeIn(frame, under2F, 8);
+
+  const bracketIn = easeOutCubic(progress(frame, inThisTestF, 16));
+  const moreGlow = pulseWave(frame, copiedMoreF, 36);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 1: Playroom with child seen from behind + untouched Bobo doll + clock '20 min' */}
+      {beat1Visible ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, backgroundColor: STAGE_BG }}
+        >
+          <Illustration
+            poses={[{ src: "playroom_child.png", atFrame: 0 }]}
+            fullBleed
+            pushIn={0.025}
+            pushInRange={[0, observersF]}
+            pushInOrigin="38% 55%"
+          />
+
+          {/* Crisp clock icon labeled '20 min' ONLY on "20 minutes" */}
+          {clockAlpha > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1320,
+                top: 256,
+                width: 440,
+                opacity: clockAlpha,
+                transform: `translateY(${lerp(12, 0, easeOutCubic(clockAlpha))}px)`,
+                backgroundColor: COLORS.bgDeep,
+                border: `4px solid ${BLUE}`,
+                borderRadius: 24,
+                padding: "36px 40px",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 24,
+              }}
+            >
+              <svg width={156} height={156} viewBox="0 0 156 156">
+                <circle
+                  cx={78}
+                  cy={78}
+                  r={68}
+                  fill={COLORS.surface}
+                  stroke={WHITE}
+                  strokeWidth={6}
+                />
+                {/* 20-minute (120-degree) shaded wedge from 12 o'clock to 4 o'clock */}
+                <path
+                  d="M 78,78 L 78,16 A 62,62 0 0,1 131.7,109 Z"
+                  fill={BLUE}
+                  opacity={0.82}
+                />
+                <line
+                  x1={78}
+                  y1={78}
+                  x2={78}
+                  y2={24}
+                  stroke={WHITE}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={78}
+                  y1={78}
+                  x2={122}
+                  y2={103}
+                  stroke={WHITE}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <circle cx={78} cy={78} r={7} fill={WHITE} />
+              </svg>
+              <div
+                style={{
+                  fontSize: 56,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                }}
+              >
+                20 min
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Beat 2: 240 five-second intervals tidy grid filling smoothly in BLUE */}
+      {beat2Visible ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: STAGE_BG,
+            opacity: beat2In,
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 64,
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Copied physical acts
+          </div>
+
+          {/* 'Every 5 s' ONLY on "5-second intervals" */}
+          <PillTag
+            text="Every 5 s"
+            x={FRAME.safeMarginX}
+            y={158}
+            color={WHITE}
+            borderColor={BLUE}
+            bgTint="rgba(92, 158, 173, 0.2)"
+            fontSize={42}
+            enterAtFrame={fiveSecF}
+          />
+
+          {/* '240 intervals' ONLY on "240" */}
+          <PillTag
+            text="240 intervals"
+            right={FRAME.safeMarginX}
+            y={158}
+            color={WHITE}
+            borderColor={BLUE}
+            bgTint="rgba(92, 158, 173, 0.25)"
+            fontSize={42}
+            enterAtFrame={twoFortyF}
+          />
+
+          {/* 24 x 10 grid of 240 crisp boxes filling left-to-right in BLUE */}
+          <svg
+            data-safe-check="true"
+            x={108}
+            y={268}
+            width={1704}
+            height={640}
+            viewBox="0 0 1704 640"
+            style={{ position: "absolute", left: 108, top: 268 }}
+          >
+            {Array.from({ length: 240 }, (_, idx) => {
+              const col = idx % 24;
+              const row = Math.floor(idx / 24);
+              const bx = col * 71 + 4;
+              const by = row * 64 + 4;
+              const isFirstHighlight = idx === 0 && frame >= fiveSecF && frame < twoFortyF;
+              const isFilled = frame >= twoFortyF && idx < filledBoxes;
+              return (
+                <rect
+                  key={idx}
+                  x={bx}
+                  y={by}
+                  width={60}
+                  height={52}
+                  rx={8}
+                  fill={isFilled ? BLUE : isFirstHighlight ? BLUE : COLORS.bgDeep}
+                  stroke={
+                    isFilled
+                      ? "rgba(245, 247, 250, 0.32)"
+                      : isFirstHighlight
+                      ? WHITE
+                      : "rgba(92, 158, 173, 0.42)"
+                  }
+                  strokeWidth={isFirstHighlight ? 3.5 : 2}
+                  opacity={frame >= fiveSecF ? 1 : 0.4}
+                />
+              );
+            })}
+          </svg>
+
+          {fiveSecAlpha > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: FRAME.safeMarginX,
+                top: 936,
+                width: FRAME.safeWidth,
+                textAlign: "center",
+                opacity: fiveSecAlpha,
+                fontSize: FONT.size.label,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                lineHeight: 1.2,
+              }}
+            >
+              20 minutes of play, checked every 5 seconds
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Beats 3 & 4: Large three-bar BLUE chart aligned under Rough / Quiet / No model */}
+      {beat3In > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: STAGE_BG,
+            opacity: beat3In,
+          }}
+        >
+          {/* Title & Subtitle */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 56,
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Intervals with copied physical acts.
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 124,
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+              lineHeight: 1.2,
+            }}
+          >
+            Average per child, out of 240.
+          </div>
+
+          {/* Chart SVG: baseline, subtle reference rules, 3 bars, TEAL floor-comparison bracket */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Subtle horizontal reference lines (unlabeled so no unspoken numbers appear) */}
+            {[0.33, 0.67, 1.0].map((frac) => {
+              const gy = Math.round(plotBottomY - plotHeight * frac);
+              return (
+                <line
+                  key={frac}
+                  x1={140}
+                  y1={gy}
+                  x2={1780}
+                  y2={gy}
+                  stroke="rgba(245, 247, 250, 0.09)"
+                  strokeWidth={2}
+                />
+              );
+            })}
+
+            {/* Chart baseline */}
+            <line
+              x1={140}
+              y1={plotBottomY}
+              x2={1780}
+              y2={plotBottomY}
+              stroke={COLORS.border}
+              strokeWidth={4}
+            />
+
+            {/* Bar 1: Rough adult (12.7) — BLUE with CORAL top accent */}
+            {roughH > 2 ? (
+              <g>
+                <rect
+                  x={barCenters[0] - barWidth / 2}
+                  y={plotBottomY - roughH}
+                  width={barWidth}
+                  height={roughH}
+                  rx={10}
+                  fill={BLUE}
+                  stroke={moreGlow > 0.05 ? CORAL : "none"}
+                  strokeWidth={moreGlow > 0.05 ? 4 : 0}
+                />
+                {/* Subtle CORAL top accent cap */}
+                <rect
+                  x={barCenters[0] - barWidth / 2}
+                  y={plotBottomY - roughH}
+                  width={barWidth}
+                  height={Math.min(20, roughH)}
+                  rx={8}
+                  fill={CORAL}
+                />
+              </g>
+            ) : null}
+
+            {/* Bar 2: Quiet adult (1.1) — BLUE */}
+            {quietH > 2 ? (
+              <rect
+                x={barCenters[1] - barWidth / 2}
+                y={plotBottomY - quietH}
+                width={barWidth}
+                height={quietH}
+                rx={8}
+                fill={BLUE}
+              />
+            ) : null}
+
+            {/* Bar 3: No model (1.6) — BLUE */}
+            {noModelH > 2 ? (
+              <rect
+                x={barCenters[2] - barWidth / 2}
+                y={plotBottomY - noModelH}
+                width={barWidth}
+                height={noModelH}
+                rx={8}
+                fill={BLUE}
+              />
+            ) : null}
+
+            {/* Beat 4: TEAL bracket linking the two low floor-level bars (1.1 and 1.6) */}
+            {bracketIn > 0.01 ? (
+              <path
+                d={`M ${barCenters[1]},676 L ${barCenters[1]},634 L ${barCenters[2]},634 L ${barCenters[2]},676`}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={bracketIn}
+              />
+            ) : null}
+          </svg>
+
+          {/* Bar values (each appears ONLY when spoken) */}
+          {val127Alpha > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: barCenters[0] - 110,
+                top: plotBottomY - Math.round((12.7 / maxVal) * plotHeight) - 70,
+                width: 220,
+                textAlign: "center",
+                opacity: val127Alpha,
+                fontSize: 52,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              12.7
+            </div>
+          ) : null}
+
+          {val11Alpha > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: barCenters[1] - 110,
+                top: plotBottomY - Math.round((1.1 / maxVal) * plotHeight) - 68,
+                width: 220,
+                textAlign: "center",
+                opacity: val11Alpha,
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              1.1
+            </div>
+          ) : null}
+
+          {val16Alpha > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: barCenters[2] - 110,
+                top: plotBottomY - Math.round((1.6 / maxVal) * plotHeight) - 68,
+                width: 220,
+                textAlign: "center",
+                opacity: val16Alpha,
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              1.6
+            </div>
+          ) : null}
+
+          {/* Beat 4 TEAL bracket label: 'About the same' */}
+          {bracketIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: barCenters[1],
+                top: 562,
+                width: barCenters[2] - barCenters[1],
+                textAlign: "center",
+                opacity: bracketIn,
+                fontSize: 46,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+              }}
+            >
+              About the same
+            </div>
+          ) : null}
+
+          {/* Bar x-axis labels (each appears right as its group is introduced) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: barCenters[0] - 190,
+              top: 848,
+              width: 380,
+              textAlign: "center",
+              opacity: fadeIn(frame, roughF, 8),
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+            }}
+          >
+            Rough adult
+          </div>
+          {frame >= quietF ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: barCenters[1] - 190,
+                top: 848,
+                width: 380,
+                textAlign: "center",
+                opacity: fadeIn(frame, quietF, 8),
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: BLUE,
+              }}
+            >
+              Quiet adult
+            </div>
+          ) : null}
+          {frame >= noModelF ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: barCenters[2] - 190,
+                top: 848,
+                width: 380,
+                textAlign: "center",
+                opacity: fadeIn(frame, noModelF, 8),
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+              }}
+            >
+              No model
+            </div>
+          ) : null}
+
+          {/* Small source line (>= 38px) in lower right */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              right: FRAME.safeMarginX,
+              top: 970,
+              fontSize: FONT.size.label,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+              opacity: 0.78,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Bandura, Ross &amp; Ross (1961)
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_limit (13.475s)
+// "All 72 children came from one preschool, ages 3 to nearly 6. Be careful
+//  applying this result to other groups. One study is a strong start, not the
+//  last word."
+// Dissolve the 3 groups back into 72 uniform BLUE dots gathering tightly into
+// one small preschool building, then pull camera back into wide empty slate.
+// =============================================================================
+const s10_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const onePreschoolF = at("one preschool");
+  const agesF = at("ages 3");
+  const beCarefulF = at("Be careful");
+  const oneStudyF = at("One study");
+
+  // 72 dots start in 3 columns (0..20) and gather into center preschool (20..64)
+  const gatherT = easeInOutCubic(progress(frame, 14, Math.max(24, onePreschoolF - 14)));
+  const dotsFadeOut = 1 - easeOutCubic(progress(frame, onePreschoolF - 4, 18));
+  const schoolIn = easeOutCubic(progress(frame, onePreschoolF - 10, 18));
+
+  // Pull camera back slowly on "Be careful..." so the single preschool sits tiny in wide dark slate
+  const pullBackT = easeInOutCubic(progress(frame, beCarefulF, Math.max(60, oneStudyF - beCarefulF + 40)));
+  const schoolScale = lerp(1.12, 0.58, pullBackT);
+
+  const label72In = fadeIn(frame, 0, 8);
+  const labelPreschoolIn = fadeIn(frame, onePreschoolF, 10);
+  const labelAgesIn = fadeIn(frame, agesF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Finished preschool building centered in wide empty dark-slate space */}
+      {schoolIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: schoolIn,
+            transform: `scale(${schoolScale})`,
+            transformOrigin: "50% 50%",
+            ...PRESCHOOL_MASK,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "preschool_building.png", atFrame: 0 }]}
+            fullBleed
+          />
+        </div>
+      ) : null}
+
+      {/* Subtle dashed scope ring shrinking with the single preschool during pull-back */}
+      {pullBackT > 0.05 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <circle
+            cx={960}
+            cy={540}
+            r={lerp(330, 195, pullBackT)}
+            fill="none"
+            stroke={BLUE}
+            strokeWidth={3}
+            strokeDasharray="12 10"
+            opacity={pullBackT * 0.55}
+          />
+        </svg>
+      ) : null}
+
+      {/* 72 uniform BLUE dots dissolving from 3 columns into the one preschool */}
+      {dotsFadeOut > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: dotsFadeOut }}
+        >
+          {Array.from({ length: 72 }, (_, i) => {
+            const colGroup = i % 3;
+            const localIdx = Math.floor(i / 3);
+            const cCol = localIdx % 4;
+            const cRow = Math.floor(localIdx / 4);
+            const sx = PANEL_CENTERS[colGroup] + (cCol - 1.5) * 80;
+            const sy = 310 + cRow * 78;
+
+            // Gather tightly inside the preschool footprint (centered at 960, 540)
+            const tCol = i % 12;
+            const tRow = Math.floor(i / 12);
+            const ex = 830 + tCol * 24;
+            const ey = 480 + tRow * 24;
+
+            return (
+              <circle
+                key={i}
+                cx={lerp(sx, ex, gatherT)}
+                cy={lerp(sy, ey, gatherT)}
+                r={lerp(15, 8, gatherT)}
+                fill={BLUE}
+              />
+            );
+          })}
+        </svg>
+      ) : null}
+
+      {/* Clean labels outside the building footprint (zero overlap) */}
+      <PillTag
+        text="72 children"
+        x={FRAME.safeMarginX}
+        y={84}
+        color={WHITE}
+        borderColor={BLUE}
+        bgTint="rgba(92, 158, 173, 0.2)"
+        fontSize={44}
+        animateEnter={false}
+        opacity={label72In}
+      />
+
+      {labelPreschoolIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 824,
+            width: 800,
+            textAlign: "center",
+            opacity: labelPreschoolIn,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          One preschool
+        </div>
+      ) : null}
+
+      {labelAgesIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 904,
+            width: 800,
+            textAlign: "center",
+            opacity: labelAgesIn,
+            fontSize: 44,
+            fontWeight: FONT.weight.semibold,
+            color: BLUE,
+          }}
+        >
+          Ages 3 to nearly 6
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close_payoff (18.10s)
+// "Back at the bus stop. The kids across town offered a comparison. They never
+//  saw those socks, and they matched anyway. So the neighbor's match alone
+//  proved nothing. Before saying someone copied, ask what happened to people
+//  who never watched."
+// =============================================================================
+const s11_close_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const acrossTownF = at("the kids across town");
+  const comparisonF = at("offered a comparison");
+  const neverSawF = at("They never saw");
+  const matchedAnywayF = at("matched anyway");
+  const provedNothingF = at("proved nothing");
+  const beforeSayingF = at("Before saying someone copied");
+  const neverWatchedF = at("people who never watched");
+
+  const rightPanelIn = fadeIn(frame, acrossTownF, 10);
+  const spiritLinkT = easeOutCubic(progress(frame, neverSawF, 16));
+  const matchPulse = pulseWave(frame, matchedAnywayF, 24);
+  const takeawayIn = fadeIn(frame, Math.max(beforeSayingF, neverWatchedF - 24), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left side: Student B Pose 2 standing in mismatched socks */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 88,
+          top: 170,
+          width: 470,
+          height: 626,
+          ...CUTOUT_MASK,
+        }}
+      >
+        <Illustration
+          poses={[{ src: "student_b_pose2.png", atFrame: 0 }]}
+          fullBleed
+          x={0}
+          y={0}
+          width={470}
+          height={626}
+        />
+      </div>
+
+      {/* Smaller intact 'Copied? YES / NO' card from Scene 3 directly below Student B */}
+      <CopiedCard
+        x={96}
+        y={824}
+        width={454}
+        compact
+        animateEnter={false}
+      />
+
+      {/* Right side: Framed row of six mismatched-sock sneakers from across town */}
+      {rightPanelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 636,
+            top: 320,
+            width: 1188,
+            height: 368,
+            opacity: rightPanelIn,
+            borderRadius: 22,
+            border: `4px solid ${frame >= comparisonF ? TEAL : COLORS.border}`,
+            backgroundColor: STAGE_BG,
+            overflow: "hidden",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Scale 1920x1080 across_town_socks (legs y=376..852, x=116..1812) cleanly inside panel */}
+          <div
+            style={{
+              position: "absolute",
+              left: -58,
+              top: -222,
+              width: 1304,
+              height: 734,
+            }}
+          >
+            <Illustration
+              poses={[{ src: "across_town_socks.png", atFrame: 0 }]}
+              fullBleed
+              x={0}
+              y={0}
+              width={1304}
+              height={734}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* On "offered a comparison": bold TEAL badge 'Comparison' directly above sneakers */}
+      <PillTag
+        text="Comparison"
+        x={1230}
+        y={224}
+        color={TEAL}
+        bgTint="rgba(46, 196, 182, 0.22)"
+        fontSize={42}
+        enterAtFrame={comparisonF}
+        centered
+      />
+
+      {/* Beat 2: Echo GOLD 'Spirit Day' tag linking both Student B and across-town sneakers */}
+      {spiritLinkT > 0.01 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 740,
+              top: 62,
+              width: 340,
+              opacity: spiritLinkT,
+              backgroundColor: GOLD,
+              borderRadius: 999,
+              padding: "10px 30px",
+              textAlign: "center",
+              boxShadow:
+                matchPulse > 0.02
+                  ? `0 0 ${Math.round(30 * matchPulse)}px rgba(244, 185, 66, 0.7)`
+                  : "0 8px 20px rgba(0, 0, 0, 0.28)",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: COLORS.bgDeep,
+              boxSizing: "border-box",
+            }}
+          >
+            Spirit Day
+          </div>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: spiritLinkT }}
+          >
+            {/* Left branch toward Student B */}
+            <path
+              d="M 740,98 L 324,98 L 324,162"
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <polygon points="324,174 314,156 334,156" fill={GOLD} />
+            {/* Right branch toward across-town sneakers */}
+            <path
+              d="M 1080,98 L 1540,98 L 1540,298"
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <polygon points="1540,310 1530,292 1550,292" fill={GOLD} />
+          </svg>
+        </>
+      ) : null}
+
+      {/* On "proved nothing": CORAL-bordered badge reading "A match alone can't tell." */}
+      <PillTag
+        text="A match alone can't tell."
+        x={636}
+        y={764}
+        width={560}
+        color={WHITE}
+        borderColor={CORAL}
+        bgTint="rgba(231, 111, 81, 0.18)"
+        fontSize={38}
+        enterAtFrame={provedNothingF}
+      />
+
+      {/* Beat 3: Crisp TEAL takeaway card reading 'Need: people who never watched' */}
+      {takeawayIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1228,
+            top: 734,
+            width: 596,
+            opacity: takeawayIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(takeawayIn))}px)`,
+            backgroundColor: COLORS.surface,
+            border: `3.5px solid ${TEAL}`,
+            borderLeft: `10px solid ${TEAL}`,
+            borderRadius: 18,
+            padding: "22px 30px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.25,
+            }}
+          >
+            Need: <span style={{ color: WHITE }}>people who never watched</span>
+          </div>
+        </div>
+      ) : null}
+
+      <IllustrationTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end (9.00s silent — NO countdown ring)
+// 0.0..3.0s: Centered take-home line alone.
+// 3.0..9.0s (6.0s hold): Four-row level strip with Middle school highlighted in
+// TEAL/GOLD and tagged 'this level', plus Graduate (proposed).
+// =============================================================================
+const s12_end: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        secondaryAccent="gold"
+        dividerAccent="gold"
+        hereBadge={true}
+        revealStripAtFrame={90}
+        startLiftAtReveal={true}
+        stripTop={252}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_monday,
+  s02_tuesday_premise,
+  s03_commit_hold,
+  s04_spirit_day,
+  s05_terms_question,
+  s06_bandura_matched,
+  s07_three_groups,
+  s08_control_group,
+  s09_results_bars,
+  s10_limit,
+  s11_close_payoff,
+  s12_end,
+};
