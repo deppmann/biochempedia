@@ -8,7 +8,6 @@ import {
   EndCard,
   fadeIn,
   fadeOut,
-  fadeWindow,
   FONT,
   FRAME,
   Illustration,
@@ -16,11 +15,9 @@ import {
   PredictCard,
   progress,
   SceneFrame,
-  StepStrip,
   useScene,
   type BarDatum,
   type SceneMap,
-  type StepItem,
 } from "../../engine/src";
 
 /** Deep-slate world color matching script.json and media illustrations. */
@@ -123,13 +120,243 @@ const BANDURA_PANELS = [
   {
     src: "bandura_p3c_punish.png",
     shortLabel: "Model punished",
-    s06Label: "Reprimand and punishment",
+    s06Label: "Reprimand and physical punishment",
     color: CORAL,
     x: 1268,
   },
 ] as const;
 
 const PANEL_WIDTH = 556;
+
+/**
+ * Compact vertical HELD step strip (`Attention` / `Retention`) placed cleanly in
+ * the open lower-right slate of the wide seminar room (`x=1330..1824`) so it never
+ * overlaps any person, chair, or table in `s14_viewer_reveal_steps` or `s15_seminar_payoff`.
+ */
+const HeldStepColumn: React.FC<{
+  lit: boolean;
+  enterAtFrame?: number;
+  attentionAtFrame?: number;
+  retentionAtFrame?: number;
+}> = ({ lit, enterAtFrame = 0, attentionAtFrame = 0, retentionAtFrame = 0 }) => {
+  const { frame } = useScene();
+  const containerAlpha = enterAtFrame > 0 ? fadeIn(frame, enterAtFrame, 10) : 1;
+  if (containerAlpha <= 0.005) return null;
+
+  const items = [
+    { label: "Attention", sublabel: "Noticing", atFrame: attentionAtFrame },
+    { label: "Retention", sublabel: "Storing", atFrame: retentionAtFrame },
+  ];
+
+  const MUTED_SLATE = "#64748B";
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 1330,
+        top: 644,
+        width: 494,
+        opacity: containerAlpha,
+        borderTop: `4px solid ${lit ? PURPLE : COLORS.border}`,
+        paddingTop: 10,
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        gap: 14,
+      }}
+    >
+      <div
+        style={{
+          fontSize: FONT.size.label,
+          fontWeight: FONT.weight.bold,
+          letterSpacing: "0.06em",
+          color: lit ? PURPLE : COLORS.inkSubtle,
+          textShadow: "0 2px 10px rgba(0, 0, 0, 0.7)",
+          lineHeight: 1.15,
+        }}
+      >
+        HELD
+      </div>
+      {items.map((item) => {
+        const tileAlpha = item.atFrame > 0 ? fadeIn(frame, item.atFrame, 10) : 1;
+        if (tileAlpha <= 0.005) return null;
+        return (
+          <div
+            key={item.label}
+            style={{
+              opacity: tileAlpha,
+              transform:
+                item.atFrame > 0
+                  ? `translateY(${lerp(10, 0, easeOutCubic(tileAlpha))}px)`
+                  : undefined,
+              backgroundColor: COLORS.bgDeep,
+              backgroundImage: lit
+                ? "linear-gradient(0deg, rgba(167, 139, 250, 0.16), rgba(167, 139, 250, 0.16))"
+                : "linear-gradient(0deg, rgba(100, 116, 139, 0.14), rgba(100, 116, 139, 0.14))",
+              border: `2.5px solid ${lit ? PURPLE : MUTED_SLATE}`,
+              borderRadius: 14,
+              padding: "16px 22px",
+              boxShadow: lit ? "0 0 24px rgba(167, 139, 250, 0.34)" : undefined,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              boxSizing: "border-box",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              <div
+                style={{
+                  width: 14,
+                  height: 14,
+                  borderRadius: 7,
+                  backgroundColor: lit ? PURPLE : MUTED_SLATE,
+                  flexShrink: 0,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: lit ? WHITE : "#8A97AB",
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {item.label}
+              </div>
+            </div>
+            <div
+              style={{
+                fontSize: FONT.size.label,
+                fontWeight: FONT.weight.regular,
+                color: lit ? COLORS.inkMuted : COLORS.inkSubtle,
+                lineHeight: 1.15,
+              }}
+            >
+              {item.sublabel}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/**
+ * Shared baker observable-behavior tags placed in the open upper-right dark slate
+ * (`x=1280..1824`, well clear of the watcher and counter) across `s16_baker_prompt`
+ * and `s17_baker_hold`. Includes a minimal three-strand fold-sequence icon (no numerals).
+ */
+const BakerCueTags: React.FC<{
+  describesAtFrame?: number;
+  neverBraidsAtFrame?: number;
+  animateEnter?: boolean;
+}> = ({ describesAtFrame = 0, neverBraidsAtFrame = 0, animateEnter = true }) => {
+  const { frame } = useScene();
+  const descAlpha = animateEnter ? fadeIn(frame, describesAtFrame, 10) : 1;
+  const neverAlpha = animateEnter ? fadeIn(frame, neverBraidsAtFrame, 10) : 1;
+
+  return (
+    <>
+      {descAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1280,
+            top: 64,
+            width: 544,
+            opacity: descAlpha,
+            transform: animateEnter ? `translateY(${lerp(10, 0, easeOutCubic(descAlpha))}px)` : undefined,
+            backgroundColor: COLORS.bgDeep,
+            border: `2.5px solid ${WHITE}`,
+            borderRadius: 16,
+            padding: "16px 20px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 16,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Minimal three-strand fold-sequence icon (zero numerals) */}
+          <svg
+            width={56}
+            height={38}
+            viewBox="0 0 56 38"
+            style={{ flexShrink: 0 }}
+            aria-hidden="true"
+          >
+            {/* Three interwoven dough strands: outer-over-center braid fold */}
+            <path
+              d="M 4 8 C 16 8, 18 20, 28 20 C 38 20, 40 8, 52 8"
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 4 30 C 16 30, 18 18, 28 18 C 38 18, 40 30, 52 30"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 4 19 C 14 19, 18 8, 28 8 C 38 8, 42 19, 52 19"
+              fill="none"
+              stroke={COLORS.inkMuted}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+              opacity={0.85}
+            />
+          </svg>
+          <div
+            style={{
+              fontSize: FONT.size.label,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Describes every fold
+          </div>
+        </div>
+      ) : null}
+
+      {neverAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1280,
+            top: 164,
+            width: 544,
+            opacity: neverAlpha,
+            transform: animateEnter ? `translateY(${lerp(10, 0, easeOutCubic(neverAlpha))}px)` : undefined,
+            backgroundColor: "rgba(31, 37, 48, 0.88)",
+            border: "2px solid #64748B",
+            borderRadius: 14,
+            padding: "14px 20px",
+            textAlign: "center",
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.medium,
+            color: COLORS.inkMuted,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Never braids a loaf
+        </div>
+      ) : null}
+    </>
+  );
+};
 
 /** Shared blank chalk-outline recall prompt card used in s12_viewer_test and s13_viewer_recall_hold. */
 const BoardRecallCard: React.FC<{
@@ -262,8 +489,9 @@ const TopSplitHeader: React.FC<{ opacity: number }> = ({ opacity }) => {
 };
 
 /* ============================================================================
- * s01_setup (11.75s)
- * Beat 1: wide seminar proposal (`seminar_wide_proposal.png`) with TEST FIRST visible.
+ * s01_setup (11.55s)
+ * Beat 1 ("In a seminar, a student interrupts to propose a new research method"):
+ * wide seminar proposal (`seminar_wide_proposal.png`) with TEST FIRST visible.
  * Beat 2 ("sharply rebuked"): cross-fade to `seminar_wide_rebuke.png` (posture carries rebuke).
  * Beat 3 ("A classmate watches silently" / "Did she learn it"): smooth push-in onto
  * silent classmate `watcher_p3_silent.png` filling left 90% height + right-third question.
@@ -488,49 +716,50 @@ const s04_commit_hold: React.FC = () => {
 };
 
 /* ============================================================================
- * s05_bandura_setup (10.5s)
- * Beat 1: large framed classroom viewing screen with "Bandura, 1965" above and
- * seated child rear-view in lower-left foreground; Pose 1 inside screen.
- * Beat 2 ("1965 film study"): cross-fade inside screen to Pose 2 (striking Bobo doll)
- * and fade in crisp white label "Filmed model" beneath the screen.
+ * s05_bandura_setup (10.55s)
+ * Beat 1 ("Learning from a model is observational learning."): plain framed viewing
+ * screen with Pose 1 inside and seated child rear-view in lower-left foreground;
+ * "Bandura, 1965" held off-screen until spoken on Beat 2 (Rule 17 sync).
+ * Beat 2 ("nineteen sixty-five" / "film study"): fade in "Bandura, 1965" right when
+ * "1965" is spoken, cross-fade inside screen to Pose 2, and fade in "Filmed model".
  * ============================================================================ */
 const s05_bandura_setup: React.FC = () => {
   const { frame, at } = useScene();
 
-  const fObs = at("observational learning");
-  const fBandura = at("Albert Bandura");
-  const fFilmStudy = at("1965 film study");
+  const f1965 = at("1965");
+  const fFilmStudy = at("film study");
 
-  const headerAlpha = fadeIn(frame, Math.max(0, fObs - 12), 10);
-  const headerGlow = fadeWindow(frame, fBandura - 6, fBandura + 24, 8, 12);
+  const headerAlpha = fadeIn(frame, f1965 - 4, 8);
   const filmedLabelAlpha = fadeIn(frame, fFilmStudy - 8, 10);
 
   return (
     <SceneFrame background={STAGE_BG}>
-      {/* Crisp white header */}
-      <div
-        data-safe-check="true"
-        style={{
-          position: "absolute",
-          left: FRAME.safeMarginX,
-          top: 54,
-          width: FRAME.safeWidth,
-          textAlign: "center",
-          fontSize: FONT.size.cardTitle,
-          fontWeight: FONT.weight.bold,
-          color: WHITE,
-          opacity: Math.max(0.92, headerAlpha),
-          textShadow: headerGlow > 0.02 ? `0 0 ${Math.round(20 * headerGlow)}px rgba(245, 247, 250, 0.55)` : undefined,
-        }}
-      >
-        Bandura, 1965
-      </div>
+      {/* Crisp white header: held off-screen in Beat 1, fades in right on "1965" */}
+      {headerAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 54,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            fontSize: FONT.size.cardTitle,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: headerAlpha,
+            transform: `translateY(${lerp(-8, 0, easeOutCubic(headerAlpha))}px)`,
+          }}
+        >
+          Bandura, 1965
+        </div>
+      ) : null}
 
-      {/* Large framed classroom viewing screen (72% of frame height, clear of seated child) */}
+      {/* Large plain framed viewing screen (72% of frame height, clear of seated child) */}
       <Illustration
         poses={[
           { src: "bandura_p1_stand.png", atFrame: 0 },
-          { src: "bandura_p2_tilt.png", atFrame: fFilmStudy - 8 },
+          { src: "bandura_p2_tilt.png", atFrame: f1965 - 8 },
         ]}
         crossFadeFrames={8}
         pushIn={0.03}
@@ -581,22 +810,28 @@ const s05_bandura_setup: React.FC = () => {
 };
 
 /* ============================================================================
- * s06_bandura_three_endings (10.225s)
- * Keep "Bandura, 1965" at top; three large side-by-side framed film screens across
- * upper area with identical neutral rear-view seated child before each screen.
- * Illuminate Rewarded (GOLD), No consequence (BLUE), and Punished (CORAL, with
- * required fact-check label "Reprimand and physical punishment") on exact cues.
+ * s06_bandura_three_endings (10.075s)
+ * Keep "Bandura, 1965" at top.
+ * Beat 1 ("Children watched a filmed adult hit an inflatable Bobo doll."): hold
+ * the single framed viewing screen and seated child silhouette showing Pose 2.
+ * Beats 2-4 ("Three endings followed:"): split cleanly into three side-by-side
+ * framed film screens with identical seated child silhouettes, lighting
+ * "Model rewarded" (GOLD), "No consequence" (BLUE), and "Reprimand and physical
+ * punishment" (CORAL, exact fact-check panel label) on their cues.
  * ============================================================================ */
 const s06_bandura_three_endings: React.FC = () => {
   const { frame, at } = useScene();
 
   const fThreeEndings = at("Three endings followed");
-  const fReward = at("praise and treats");
+  const fReward = at("praise and treats", { offsetSec: 0.7 });
   const fNone = at("no consequence");
   const fPunish = at("or punishment");
 
+  // Clean non-overlapping two-step transition: hold single viewing screen through Beat 1, split on "Three endings followed:"
+  const singleOpacity = fadeOut(frame, fThreeEndings - 10, 5);
+  const splitOpacity = fadeIn(frame, fThreeEndings - 5, 5);
+
   const panelCues = [fReward - 8, fNone - 8, fPunish - 8];
-  const readyBoost = fadeIn(frame, fThreeEndings - 8, 10);
 
   return (
     <SceneFrame background={STAGE_BG}>
@@ -617,71 +852,98 @@ const s06_bandura_three_endings: React.FC = () => {
         Bandura, 1965
       </div>
 
-      {BANDURA_PANELS.map((panel, idx) => {
-        const litT = fadeIn(frame, panelCues[idx], 10);
-        const isLit = litT > 0.1;
-        const borderCol = isLit
-          ? panel.color
-          : readyBoost > 0.1
-          ? "rgba(245, 247, 250, 0.42)"
-          : "rgba(245, 247, 250, 0.22)";
+      {/* Beat 1: Single framed viewing screen + seated child silhouette holding Pose 2 */}
+      {singleOpacity > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: singleOpacity }}>
+          <Illustration
+            poses={[{ src: "bandura_p2_tilt.png" }]}
+            x={444}
+            y={132}
+            width={1380}
+            height={776}
+            borderRadius={18}
+            border="3px solid rgba(245, 247, 250, 0.72)"
+            boxShadow="0 18px 44px rgba(0, 0, 0, 0.42)"
+          />
+          <Illustration
+            poses={[{ src: "bandura_child_rear.png" }]}
+            x={96}
+            y={590}
+            width={324}
+            height={432}
+            borderRadius={18}
+            border="2px solid rgba(245, 247, 250, 0.22)"
+            boxShadow="0 12px 32px rgba(0, 0, 0, 0.45)"
+          />
+        </div>
+      ) : null}
 
-        return (
-          <React.Fragment key={panel.src}>
-            {/* Framed film screen (large cover crop showing characters & Bobo doll clearly) */}
-            <Illustration
-              poses={[
-                { src: "bandura_p2_tilt.png", atFrame: 0 },
-                { src: panel.src, atFrame: panelCues[idx] },
-              ]}
-              crossFadeFrames={8}
-              fit="cover"
-              objectPosition="50% 50%"
-              x={panel.x}
-              y={132}
-              width={PANEL_WIDTH}
-              height={396}
-              opacity={lerp(0.45 + 0.15 * readyBoost, 1, litT)}
-              borderRadius={16}
-              border={`4px solid ${borderCol}`}
-              boxShadow={isLit ? `0 0 28px ${panel.color}44` : undefined}
-            />
+      {/* Beats 2-4: Three side-by-side framed ending screens */}
+      {splitOpacity > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: splitOpacity }}>
+          {BANDURA_PANELS.map((panel, idx) => {
+            const litT = fadeIn(frame, panelCues[idx], 10);
+            const isLit = litT > 0.1;
+            const borderCol = isLit ? panel.color : "rgba(245, 247, 250, 0.42)";
 
-            {/* Panel label (>= 36px, exact fact-check label on punished panel) */}
-            {litT > 0.01 ? (
-              <div
-                data-safe-check="true"
-                style={{
-                  position: "absolute",
-                  left: panel.x,
-                  top: 544,
-                  width: PANEL_WIDTH,
-                  opacity: litT,
-                  transform: `translateY(${lerp(8, 0, easeOutCubic(litT))}px)`,
-                  textAlign: "center",
-                  fontSize: FONT.size.label,
-                  fontWeight: FONT.weight.bold,
-                  color: panel.color,
-                  lineHeight: 1.2,
-                }}
-              >
-                {panel.s06Label}
-              </div>
-            ) : null}
+            return (
+              <React.Fragment key={panel.src}>
+                {/* Framed film screen */}
+                <Illustration
+                  poses={[
+                    { src: "bandura_p2_tilt.png", atFrame: 0 },
+                    { src: panel.src, atFrame: panelCues[idx] },
+                  ]}
+                  crossFadeFrames={8}
+                  fit="cover"
+                  objectPosition="50% 50%"
+                  x={panel.x}
+                  y={132}
+                  width={PANEL_WIDTH}
+                  height={396}
+                  opacity={lerp(0.58, 1, litT)}
+                  borderRadius={16}
+                  border={`4px solid ${borderCol}`}
+                  boxShadow={isLit ? `0 0 28px ${panel.color}44` : undefined}
+                />
 
-            {/* Identical neutral rear-view seated child silhouette beneath each screen */}
-            <Illustration
-              poses={[{ src: "bandura_child_rear.png" }]}
-              x={panel.x + Math.round((PANEL_WIDTH - 264) / 2)}
-              y={666}
-              width={264}
-              height={352}
-              borderRadius={14}
-              border="2px solid rgba(245, 247, 250, 0.14)"
-            />
-          </React.Fragment>
-        );
-      })}
+                {/* Panel label (>= 38px, exact fact-check label on punished panel) */}
+                {litT > 0.01 ? (
+                  <div
+                    data-safe-check="true"
+                    style={{
+                      position: "absolute",
+                      left: panel.x,
+                      top: 544,
+                      width: PANEL_WIDTH,
+                      opacity: litT,
+                      transform: `translateY(${lerp(8, 0, easeOutCubic(litT))}px)`,
+                      textAlign: "center",
+                      fontSize: FONT.size.label,
+                      fontWeight: FONT.weight.bold,
+                      color: panel.color,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    {panel.s06Label}
+                  </div>
+                ) : null}
+
+                {/* Identical neutral rear-view seated child silhouette beneath each screen */}
+                <Illustration
+                  poses={[{ src: "bandura_child_rear.png" }]}
+                  x={panel.x + Math.round((PANEL_WIDTH - 264) / 2)}
+                  y={666}
+                  width={264}
+                  height={352}
+                  borderRadius={14}
+                  border="2px solid rgba(245, 247, 250, 0.14)"
+                />
+              </React.Fragment>
+            );
+          })}
+        </div>
+      ) : null}
     </SceneFrame>
   );
 };
@@ -1352,25 +1614,6 @@ const s14_viewer_reveal_steps: React.FC = () => {
   const boardGlowAlpha = fadeIn(frame, fTestFirst - 8, 10);
   const stripEnter = fAttention - 8;
 
-  const heldSteps: StepItem[] = [
-    {
-      label: "Attention",
-      sublabel: "Noticing",
-      atFrame: fAttention - 8,
-      showSlotBefore: false,
-      accent: "purple",
-      visualState: "bright",
-    },
-    {
-      label: "Retention",
-      sublabel: "Storing",
-      atFrame: fRetention - 8,
-      showSlotBefore: false,
-      accent: "purple",
-      visualState: "bright",
-    },
-  ];
-
   return (
     <SceneFrame background={STAGE_BG}>
       {/* Full-bleed wide seminar room */}
@@ -1419,51 +1662,20 @@ const s14_viewer_reveal_steps: React.FC = () => {
         </>
       ) : null}
 
-      {/* Lower-left compact PURPLE HELD header + Attention / Retention tiles */}
-      {frame >= stripEnter ? (
-        <div
-          data-safe-check="true"
-          style={{
-            position: "absolute",
-            left: 96,
-            top: 786,
-            width: 860,
-            opacity: fadeIn(frame, stripEnter, 10),
-            borderTop: `4px solid ${PURPLE}`,
-            paddingTop: 10,
-            boxSizing: "border-box",
-          }}
-        >
-          <div
-            style={{
-              fontSize: FONT.size.label,
-              fontWeight: FONT.weight.bold,
-              letterSpacing: "0.06em",
-              color: PURPLE,
-              marginBottom: 12,
-              textShadow: "0 2px 10px rgba(0, 0, 0, 0.7)",
-            }}
-          >
-            HELD
-          </div>
-          <StepStrip
-            steps={heldSteps}
-            enterAtFrame={stripEnter}
-            compact={true}
-            opaqueBackdrop={true}
-            x={0}
-            y={66}
-            width={860}
-          />
-        </div>
-      ) : null}
+      {/* Open lower-right PURPLE HELD header + Attention / Retention tiles (zero overlap with people/chairs) */}
+      <HeldStepColumn
+        lit={true}
+        enterAtFrame={stripEnter}
+        attentionAtFrame={fAttention - 8}
+        retentionAtFrame={fRetention - 8}
+      />
     </SceneFrame>
   );
 };
 
 /* ============================================================================
  * s15_seminar_payoff (14.625s)
- * Hold wide seminar room (Attention & Retention dimmed neutral-slate at bottom left).
+ * Hold wide seminar room (Attention & Retention dimmed neutral-slate in open lower-right).
  * Beat 1: quiet seminar room (`seminar_wide_quiet.png`).
  * Beat 2 ("participation credit"): glowing GOLD badge "Participation credit" (no motivation tile).
  * Beat 3 ("She speaks up"): cross-fade to `seminar_wide_speaking.png`, clean TEAL speech arc
@@ -1481,21 +1693,6 @@ const s15_seminar_payoff: React.FC = () => {
   const speaksT = fadeIn(frame, fSpeaks - 8, 10);
   const answerT = fadeIn(frame, fAnswers - 8, 10);
   const tilesLit = frame >= fSpeaks - 8;
-
-  const heldSteps: StepItem[] = [
-    {
-      label: "Attention",
-      sublabel: "Noticing",
-      accent: "purple",
-      visualState: tilesLit ? "bright" : "muted",
-    },
-    {
-      label: "Retention",
-      sublabel: "Storing",
-      accent: "purple",
-      visualState: tilesLit ? "bright" : "muted",
-    },
-  ];
 
   return (
     <SceneFrame background={STAGE_BG}>
@@ -1608,52 +1805,30 @@ const s15_seminar_payoff: React.FC = () => {
         </>
       ) : null}
 
-      {/* Bottom-left HELD tiles: dimmed neutral-slate until she speaks, then brightened PURPLE */}
-      <div
-        data-safe-check="true"
-        style={{
-          position: "absolute",
-          left: 96,
-          top: 786,
-          width: 860,
-          borderTop: `4px solid ${tilesLit ? PURPLE : COLORS.border}`,
-          paddingTop: 10,
-          boxSizing: "border-box",
-        }}
-      >
-        <div
-          style={{
-            fontSize: FONT.size.label,
-            fontWeight: FONT.weight.bold,
-            letterSpacing: "0.06em",
-            color: tilesLit ? PURPLE : COLORS.inkSubtle,
-            marginBottom: 12,
-            textShadow: "0 2px 10px rgba(0, 0, 0, 0.7)",
-          }}
-        >
-          HELD
-        </div>
-        <StepStrip steps={heldSteps} compact={true} opaqueBackdrop={true} x={0} y={66} width={860} />
-      </div>
+      {/* Lower-right HELD tiles (zero overlap with people/chairs): dimmed until she speaks, then PURPLE */}
+      <HeldStepColumn lit={tilesLit} />
     </SceneFrame>
   );
 };
 
 /* ============================================================================
- * s16_baker_prompt (10.4s)
+ * s16_baker_prompt (9.35s)
  * Full-bleed kitchen scene (subjects in left two-thirds, clean slate right third).
- * Beat 1: baker Pose 1 (`baker_p1_strands.png`).
- * Beat 2 ("braid dough"): cross-fade to Pose 2 (`baker_p2_braiding.png`).
- * Beat 3 ("yet never tries the braid" / "Held or shown"): cross-fade to Pose 3
- * (`baker_p3_finished.png`) and slide white-bordered HELD (PURPLE) / SHOWN (TEAL)
- * card into open right third.
+ * Beat 1 ("Someone watches a baker braid dough,"): baker Pose 1 -> Pose 2.
+ * Beat 2 ("later describes every fold,"): crisp white callout tag "Describes every
+ * fold" with minimal three-strand fold-sequence icon (no numerals) in open right third.
+ * Beat 3 ("yet never braids a loaf. Is braiding held, or shown?"): baker Pose 3 /
+ * watcher Pose 2 + muted tag "Never braids a loaf" + choice card titled
+ * "Braiding: held or shown?" above unhighlighted HELD (PURPLE) and SHOWN (TEAL) pills.
  * ============================================================================ */
 const s16_baker_prompt: React.FC = () => {
   const { at } = useScene();
 
   const fBraid = at("braid dough");
-  const fNeverTries = at("yet never tries the braid");
-  const fHeldShown = at("Held or shown");
+  const fDescribes = at("describes every fold");
+  const fNeverBraids = at("yet never braids a loaf");
+  const fBraidingQ = at("Is braiding held or shown");
+  const fHeldShown = at("held or shown");
 
   return (
     <SceneFrame background={STAGE_BG}>
@@ -1661,22 +1836,28 @@ const s16_baker_prompt: React.FC = () => {
         poses={[
           { src: "baker_p1_strands.png", atFrame: 0 },
           { src: "baker_p2_braiding.png", atFrame: fBraid - 8 },
-          { src: "baker_p3_finished.png", atFrame: fNeverTries - 8 },
+          { src: "baker_p3_finished.png", atFrame: fNeverBraids - 8 },
         ]}
         crossFadeFrames={8}
         fullBleed={true}
       />
 
+      <BakerCueTags
+        describesAtFrame={fDescribes - 8}
+        neverBraidsAtFrame={fNeverBraids - 6}
+      />
+
       <PredictCard
+        question="Braiding: held or shown?"
         options={["HELD", "SHOWN"]}
         optionAccents={["purple", "teal"]}
         optionsLayout="column"
         borderColor={WHITE}
-        enterAtFrame={fNeverTries - 6}
+        enterAtFrame={fBraidingQ - 8}
         pulseAtFrames={[fHeldShown - 6]}
-        x={1312}
+        x={1280}
         y={270}
-        width={512}
+        width={544}
       />
     </SceneFrame>
   );
@@ -1684,29 +1865,33 @@ const s16_baker_prompt: React.FC = () => {
 
 /* ============================================================================
  * s17_baker_hold (3.0s silent)
- * Try-along 2: hold finished braided loaf + still watcher + unhighlighted HELD / SHOWN
- * pills + prominent crisp white 3-second countdown ring beside/below the card.
+ * Try-along 2: hold finished braided loaf + still watcher + observable tags +
+ * "Braiding: held or shown?" card with unhighlighted HELD / SHOWN pills +
+ * prominent crisp white 3-second countdown ring beneath the card.
  * ============================================================================ */
 const s17_baker_hold: React.FC = () => {
   return (
     <SceneFrame background={STAGE_BG}>
       <Illustration poses={[{ src: "baker_p3_finished.png" }]} fullBleed={true} />
 
+      <BakerCueTags animateEnter={false} />
+
       <PredictCard
+        question="Braiding: held or shown?"
         options={["HELD", "SHOWN"]}
         optionAccents={["purple", "teal"]}
         optionsLayout="column"
         borderColor={WHITE}
         animateEnter={false}
-        x={1312}
+        x={1280}
         y={270}
-        width={512}
+        width={544}
       />
 
       <CountdownRing
         durationSec={3.0}
-        x={1516}
-        y={624}
+        x={1500}
+        y={748}
         size={104}
         strokeWidth={7}
         color={WHITE}
@@ -1716,54 +1901,33 @@ const s17_baker_hold: React.FC = () => {
 };
 
 /* ============================================================================
- * s18_baker_reveal (11.975s)
+ * s18_baker_reveal (12.5s)
  * Baker and still watcher on upper left two-thirds (60% frame height, zero crop
- * of subjects). Beat 1 ("Held not shown"): light HELD pill PURPLE, dim SHOWN,
- * display "Held, not shown". Beat 2 ("reproduction"): reveal bottom 4-slot split
- * strip (Attention & Retention lit PURPLE under HELD; Reproduction muted TEAL
- * under SHOWN). Beat 3 ("motivation"): slide in fourth tile Motivation.
+ * of subjects).
+ * Beat 1 ("Held, not shown. Describing every fold reveals acquisition."): light
+ * HELD pill PURPLE, dim SHOWN gray, display "Held, not shown" in PURPLE, and
+ * reveal Attention & Retention lit PURPLE under HELD on the bottom left.
+ * Beat 2 ("What is missing could be reproduction, physical ability,"): draw the
+ * short vertical white divider and slide in muted TEAL-outlined Reproduction
+ * ("Physical ability") under SHOWN.
+ * Beat 3 ("or motivation, a reason to act."): slide in equally muted TEAL-outlined
+ * Motivation ("Reason to act") with identical visual weight to Reproduction.
  * ============================================================================ */
 const s18_baker_reveal: React.FC = () => {
-  const { at } = useScene();
+  const { frame, at } = useScene();
 
   const fHeld = at("Held not shown");
+  const fDescribing = at("describing every fold");
   const fRepro = at("reproduction");
   const fMotiv = at("motivation");
 
-  const fourSteps: StepItem[] = [
-    {
-      label: "Attention",
-      sublabel: "Noticing",
-      group: 0,
-      accent: "purple",
-      visualState: "lit",
-    },
-    {
-      label: "Retention",
-      sublabel: "Storing",
-      group: 0,
-      accent: "purple",
-      visualState: "lit",
-    },
-    {
-      label: "Reproduction",
-      sublabel: "Physical ability",
-      group: 1,
-      accent: "teal",
-      atFrame: fRepro - 8,
-      showSlotBefore: false,
-      visualState: "soft",
-    },
-    {
-      label: "Motivation",
-      sublabel: "Reason to act",
-      group: 1,
-      accent: "teal",
-      atFrame: fMotiv - 8,
-      showSlotBefore: false,
-      visualState: "soft",
-    },
-  ];
+  const leftHalfAlpha = fadeIn(frame, fDescribing - 6, 10);
+  const rightHalfAlpha = fadeIn(frame, fRepro - 8, 10);
+  const reproAlpha = fadeIn(frame, fRepro - 8, 10);
+  const motivAlpha = fadeIn(frame, fMotiv - 8, 10);
+
+  const MUTED_TEAL_BORDER = "rgba(46, 196, 182, 0.52)";
+  const MUTED_TEAL_DOT = "rgba(46, 196, 182, 0.65)";
 
   return (
     <SceneFrame background={STAGE_BG}>
@@ -1780,8 +1944,9 @@ const s18_baker_reveal: React.FC = () => {
         border="2px solid rgba(245, 247, 250, 0.16)"
       />
 
-      {/* Upper-right HELD / SHOWN card resolving to PURPLE "Held, not shown" */}
+      {/* Upper-right choice card resolving to PURPLE "Held, not shown" */}
       <PredictCard
+        question="Braiding: held or shown?"
         options={["HELD", "SHOWN"]}
         optionAccents={["purple", "teal"]}
         optionsLayout="column"
@@ -1792,25 +1957,207 @@ const s18_baker_reveal: React.FC = () => {
         revealAtFrame={fHeld - 8}
         revealLabel="Held, not shown"
         x={1132}
-        y={152}
+        y={136}
         width={692}
       />
 
-      {/* Four-slot horizontal strip along bottom split by short white vertical divider */}
-      <StepStrip
-        steps={fourSteps}
-        halves={[
-          { label: "HELD", accent: "purple" },
-          { label: "SHOWN", accent: "teal" },
-        ]}
-        showCenterDivider={true}
-        centerGap={28}
-        opaqueBackdrop={true}
-        enterAtFrame={fRepro - 8}
-        x={96}
-        y={732}
-        width={1728}
-      />
+      {/* Four-slot horizontal strip along bottom: left HELD appears in Beat 1, divider + equally muted right tiles on Beats 2-3 */}
+      {leftHalfAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 732,
+            width: 1728,
+            display: "flex",
+            alignItems: "stretch",
+            gap: 28,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Left half: HELD (Attention + Retention lit PURPLE) */}
+          <div
+            style={{
+              flex: 1,
+              opacity: leftHalfAlpha,
+              borderTop: `4px solid ${PURPLE}`,
+              paddingTop: 18,
+              display: "flex",
+              flexDirection: "column",
+              gap: 16,
+            }}
+          >
+            <div
+              style={{
+                fontSize: FONT.size.label,
+                fontWeight: FONT.weight.bold,
+                color: PURPLE,
+              }}
+            >
+              HELD
+            </div>
+            <div style={{ display: "flex", gap: 16 }}>
+              {[
+                { label: "Attention", sublabel: "Noticing" },
+                { label: "Retention", sublabel: "Storing" },
+              ].map((step) => (
+                <div
+                  key={step.label}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    backgroundColor: COLORS.bgDeep,
+                    backgroundImage:
+                      "linear-gradient(0deg, rgba(167, 139, 250, 0.16), rgba(167, 139, 250, 0.16))",
+                    border: `2.5px solid ${PURPLE}`,
+                    borderRadius: 14,
+                    minHeight: 124,
+                    padding: "26px 22px",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 10,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                    <div
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: 7,
+                        backgroundColor: PURPLE,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div
+                      style={{
+                        fontSize: 40,
+                        fontWeight: FONT.weight.bold,
+                        color: WHITE,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {step.label}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: FONT.size.label,
+                      fontWeight: FONT.weight.regular,
+                      color: COLORS.inkMuted,
+                      textAlign: "center",
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    {step.sublabel}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Short vertical white divider drawn on Beat 2 */}
+          <div
+            data-background="true"
+            style={{
+              width: 4,
+              alignSelf: "stretch",
+              marginTop: 8,
+              marginBottom: 8,
+              borderRadius: 2,
+              backgroundColor: "rgba(245, 247, 250, 0.78)",
+              opacity: rightHalfAlpha,
+              flexShrink: 0,
+            }}
+          />
+
+          {/* Right half: SHOWN (Reproduction + Motivation equally muted with identical visual weight) */}
+          <div
+            style={{
+              flex: 1,
+              opacity: rightHalfAlpha,
+              borderTop: `4px solid ${MUTED_TEAL_BORDER}`,
+              paddingTop: 18,
+              display: "flex",
+              flexDirection: "column",
+              gap: 16,
+            }}
+          >
+            <div
+              style={{
+                fontSize: FONT.size.label,
+                fontWeight: FONT.weight.bold,
+                color: "rgba(46, 196, 182, 0.78)",
+              }}
+            >
+              SHOWN
+            </div>
+            <div style={{ display: "flex", gap: 16 }}>
+              {[
+                { label: "Reproduction", sublabel: "Physical ability", alpha: reproAlpha },
+                { label: "Motivation", sublabel: "Reason to act", alpha: motivAlpha },
+              ].map((step) => (
+                <div
+                  key={step.label}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    opacity: step.alpha * 0.76,
+                    transform: `translateY(${lerp(10, 0, easeOutCubic(step.alpha))}px)`,
+                    backgroundColor: COLORS.bgDeep,
+                    border: `2.5px solid ${MUTED_TEAL_BORDER}`,
+                    borderRadius: 14,
+                    minHeight: 124,
+                    padding: "26px 22px",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 10,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                    <div
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: 7,
+                        backgroundColor: MUTED_TEAL_DOT,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div
+                      style={{
+                        fontSize: 40,
+                        fontWeight: FONT.weight.semibold,
+                        color: COLORS.inkMuted,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {step.label}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: FONT.size.label,
+                      fontWeight: FONT.weight.regular,
+                      color: COLORS.inkSubtle,
+                      textAlign: "center",
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    {step.sublabel}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </SceneFrame>
   );
 };

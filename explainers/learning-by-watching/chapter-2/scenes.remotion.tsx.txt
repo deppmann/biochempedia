@@ -822,26 +822,30 @@ const s06_obs_learning: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 9: s07_bobo_study (27.9s)
+// Scene 9: s07_bobo_study (31.45s)
 // 1961: Bandura, Ross, and Ross — 3 concrete visual sub-beats:
 // (1) Split finished illustrations: bobo_adult_demo.png + bobo_no_model.png
 // (2) Finished illustration: bobo_later_play.png (child standing calmly + one-way mirror scorer)
-// (3) Two-bar BLUE chart (12.7 vs 1.6) + exact title, provenance & caveat.
+// (3) Clean two-bar BLUE chart (12.7 vs 1.6), plain title, single source line & caveat.
 // =============================================================================
 const s07_bobo_study: React.FC = () => {
   const { frame, at } = useScene();
 
   const nurseryF = at("Nursery school children");
   const anotherF = at("Another group");
-  const noRewardF = at("Nobody rewarded copying");
   const laterF = at("In later play");
-  const copiedF = at("copied far more");
+  const withoutRewardsF = at("without rewards");
+  const chartF = at("The striking model group");
+  const thirteenF = at("about 13");
+  const underTwoF = at("under two");
   const caveatF = at("Hitting a toy");
 
   const sub1Out = fadeOut(frame, Math.max(0, laterF - 12), 6);
   const sub2In = fadeIn(frame, Math.max(0, laterF - 6), 6);
-  const sub2Out = fadeOut(frame, Math.max(0, copiedF - 12), 6);
-  const sub3In = fadeIn(frame, Math.max(0, copiedF - 6), 6);
+  const sub2Out = fadeOut(frame, Math.max(0, chartF - 12), 6);
+  const sub3In = fadeIn(frame, Math.max(0, chartF - 6), 6);
+  const headerOut = fadeOut(frame, Math.max(0, chartF - 12), 6);
+  const noRewardsIn = fadeIn(frame, withoutRewardsF, 8);
   const caveatIn = fadeIn(frame, Math.max(0, caveatF - 6), 10);
 
   const boboBars: BarDatum[] = [
@@ -849,12 +853,14 @@ const s07_bobo_study: React.FC = () => {
       label: "Watched striking adult",
       value: 12.7,
       valueLabel: "12.7",
+      enterAtFrame: Math.max(chartF, thirteenF - 6),
       color: "blue",
     },
     {
       label: "No model",
       value: 1.6,
       valueLabel: "1.6",
+      enterAtFrame: Math.max(chartF, underTwoF - 6),
       color: "blue",
     },
   ];
@@ -957,22 +963,10 @@ const s07_bobo_study: React.FC = () => {
               </div>
             </div>
           ) : null}
-
-          {/* Lower centered pill on "Nobody rewarded copying" */}
-          <TagPill
-            text="No rewards for copying"
-            x={640}
-            y={926}
-            width={640}
-            color={WHITE}
-            bgTint="rgba(245, 247, 250, 0.1)"
-            fontSize={40}
-            enterAtFrame={noRewardF}
-          />
         </div>
       ) : null}
 
-      {/* Sub-beat 2 ("In later play"): Finished bobo_later_play.png (child looking calmly + one-way mirror) */}
+      {/* Sub-beat 2 ("In later play without rewards"): bobo_later_play.png */}
       {sub2In * sub2Out > 0.005 ? (
         <div
           style={{
@@ -1026,63 +1020,63 @@ const s07_bobo_study: React.FC = () => {
           >
             One-way mirror
           </div>
+          {noRewardsIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1244,
+                top: 522,
+                width: 580,
+                opacity: noRewardsIn,
+                fontSize: 42,
+                fontWeight: FONT.weight.medium,
+                color: WHITE,
+                lineHeight: 1.25,
+              }}
+            >
+              No rewards
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {/* Sub-beat 3: Two-bar BLUE chart (Bandura, Ross & Ross 1961 Table 1) */}
+      {/* Sub-beat 3: Clean two-bar BLUE chart (only title, 2 bars + numbers + plain labels, 1 source line) */}
       {sub3In > 0.005 ? (
         <div style={{ position: "absolute", inset: 0, opacity: sub3In }}>
           <BarChart
             bars={boboBars}
             maxValue={15}
-            title="Copied physical aggression: average 5-second intervals (of 240)"
-            titleFontSize={42}
+            title="Copied physical actions"
+            titleFontSize={52}
             titleAlign="left"
             showValues={true}
             schematic={false}
-            enterAtFrame={copiedF}
+            enterAtFrame={Math.max(0, chartF - 6)}
             x={FRAME.safeMarginX}
-            y={128}
+            y={84}
             width={FRAME.safeWidth}
-            height={596}
-            barMaxWidth={320}
+            height={656}
+            barMaxWidth={340}
             barGap={180}
             horizontalPadding={180}
           />
 
-          {/* Provenance lines (strictly >= 38px) */}
+          {/* Single small source line (>= 38px) */}
           <div
             data-safe-check="true"
             style={{
               position: "absolute",
               left: FRAME.safeMarginX,
-              top: 742,
+              top: 764,
               width: FRAME.safeWidth,
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
+              fontSize: 38,
+              fontWeight: FONT.weight.regular,
+              color: COLORS.inkSubtle,
+              lineHeight: 1.2,
             }}
           >
-            <div
-              style={{
-                fontSize: 38,
-                fontWeight: FONT.weight.medium,
-                color: MUTED,
-                lineHeight: 1.2,
-              }}
-            >
-              24 children each · 2 of the study&apos;s 3 groups
-            </div>
-            <div
-              style={{
-                fontSize: 38,
-                fontWeight: FONT.weight.regular,
-                color: COLORS.inkSubtle,
-                lineHeight: 1.2,
-              }}
-            >
-              Bandura, Ross &amp; Ross (1961), calculated from Table 1
-            </div>
+            Bandura, Ross &amp; Ross, 1961
           </div>
 
           {/* Final sentence caveat bar */}
@@ -1092,7 +1086,7 @@ const s07_bobo_study: React.FC = () => {
               style={{
                 position: "absolute",
                 left: FRAME.safeMarginX,
-                top: 890,
+                top: 876,
                 width: FRAME.safeWidth,
                 opacity: caveatIn,
                 transform: `translateY(${lerp(10, 0, easeOutCubic(caveatIn))}px)`,
@@ -1114,23 +1108,26 @@ const s07_bobo_study: React.FC = () => {
         </div>
       ) : null}
 
-      {/* Persistent BLUE study header rendered on top of all 3 sub-beats */}
-      <div
-        data-safe-check="true"
-        style={{
-          position: "absolute",
-          left: FRAME.safeMarginX,
-          top: 56,
-          width: FRAME.safeWidth,
-          fontSize: 48,
-          fontWeight: FONT.weight.bold,
-          color: BLUE,
-          lineHeight: 1.15,
-          zIndex: 5,
-        }}
-      >
-        Bandura, Ross &amp; Ross (1961)
-      </div>
+      {/* BLUE study header on sub-beats 1 & 2 (sub-beat 3 carries the single source line) */}
+      {headerOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 56,
+            width: FRAME.safeWidth,
+            opacity: headerOut,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: BLUE,
+            lineHeight: 1.15,
+            zIndex: 5,
+          }}
+        >
+          Bandura, Ross &amp; Ross (1961)
+        </div>
+      ) : null}
     </SceneFrame>
   );
 };
@@ -1447,7 +1444,7 @@ const s10_vicarious: React.FC = () => {
         </div>
       </div>
 
-      {/* Right panel: Same Hallway Move poses -> hall_snicker.png + CORAL snicker */}
+      {/* Right panel: Consistently shows Model B (second_kid_pose1_chest -> hall_snicker) + CORAL snicker */}
       <div
         data-safe-check="true"
         style={{
@@ -1466,10 +1463,8 @@ const s10_vicarious: React.FC = () => {
       >
         <Illustration
           poses={[
-            { src: "mover_pose1_chest.png", atFrame: 0 },
-            { src: "mover_pose2_salute.png", atFrame: pose2F },
-            { src: "mover_pose3_point.png", atFrame: pose3F },
-            { src: "hall_snicker.png", atFrame: Math.max(pose3F + 12, teasedF - 8) },
+            { src: "second_kid_pose1_chest.png", atFrame: 0 },
+            { src: "hall_snicker.png", atFrame: Math.max(diffF, urgeF) },
           ]}
           x={0}
           y={0}
@@ -1555,23 +1550,25 @@ const s10_vicarious: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 14: s11_four_steps (19.775s)
-// Four steps of the locker shortcut: Attention, Memory, Physical ability, Motivation.
-// Uses all 3 locker poses shifted cleanly above the 4-step strip; each TEAL
-// checkpoint lights ONLY AFTER its pose is shown.
+// Scene 14: s11_four_steps (20.95s)
+// Bridge beat (~5.6s) pulsing 4 unlit checkpoint outlines on "four steps",
+// followed by 4 unhurried beats lighting one TEAL step at a time ONLY AFTER
+// its pose is shown: Attention, Memory, Physical ability, Motivation.
 // =============================================================================
 const s11_four_steps: React.FC = () => {
   const { frame, at } = useScene();
 
-  const passedFourF = at("The locker shortcut passed four");
-  const caughtF = at("She caught it");
-  const attentionF = at("attention");
-  const storedF = at("She stored it");
-  const memoryF = at("memory");
-  const handsF = at("Her hands could do it");
-  const abilityF = at("physical ability");
+  const fourStepsF = at("four steps");
+  const shortcutF = at("On the locker shortcut");
+  const watchedF = at("she watched the grip closely");
+  const attentionF = at("Attention");
+  const keptF = at("She kept it in mind");
+  // "Memory." sits in the pause right after "mind." (11.70s in audio; omitted by aligner)
+  const memoryF = at("mind", { end: true, offsetSec: 0.4 });
+  const handsF = at("Her hands could match it");
+  const abilityF = at("Physical ability");
   const wantedF = at("She wanted it open");
-  const motivationF = at("motivation");
+  const motivationF = at("Motivation");
 
   const steps: StepItem[] = [
     {
@@ -1601,9 +1598,9 @@ const s11_four_steps: React.FC = () => {
     },
   ];
 
-  // Clean PURPLE recall outline cue ONLY during the Memory beat (storedF..handsF)
+  // Clean PURPLE recall outline cue ONLY during the Memory beat (keptF..handsF)
   const recallAlpha =
-    fadeIn(frame, storedF, 8) * fadeOut(frame, Math.max(0, handsF - 4), 8);
+    fadeIn(frame, keptF, 8) * fadeOut(frame, Math.max(0, handsF - 6), 8);
 
   return (
     <SceneFrame background={STAGE_BG}>
@@ -1622,8 +1619,8 @@ const s11_four_steps: React.FC = () => {
         <Illustration
           poses={[
             { src: "hallway_empty.png", atFrame: 0 },
-            { src: "locker_friend_demo.png", atFrame: Math.max(1, passedFourF - 6) },
-            { src: "locker_girl_watches.png", atFrame: storedF },
+            { src: "locker_friend_demo.png", atFrame: Math.max(1, shortcutF - 6) },
+            { src: "locker_girl_watches.png", atFrame: Math.max(1, keptF - 6) },
             { src: "locker_girl_opens.png", atFrame: Math.max(1, wantedF - 6) },
           ]}
           fullBleed
@@ -1631,12 +1628,12 @@ const s11_four_steps: React.FC = () => {
           crossFadeFrames={6}
           initialScale={0.82}
           pushIn={0.025}
-          pushInRange={[caughtF, wantedF + 30]}
+          pushInRange={[watchedF, wantedF + 30]}
           pushInOrigin="34% 0%"
         />
       </div>
 
-      {/* Minimal PURPLE dashed recall outline during "She stored it: memory" */}
+      {/* Minimal PURPLE dashed recall outline during "She kept it in mind: memory" */}
       {recallAlpha > 0.005 ? (
         <div
           data-safe-check="true"
@@ -1662,9 +1659,14 @@ const s11_four_steps: React.FC = () => {
         </div>
       ) : null}
 
-      {/* Bottom 4-step checkpoint strip */}
+      {/* Bottom 4-step checkpoint strip — pulses all 4 unlit outlines together on "four steps" */}
       <StepStrip
         steps={steps}
+        groupOutline={{
+          color: WHITE,
+          startFrame: fourStepsF,
+          endFrame: fourStepsF + 40,
+        }}
         schematicLabel="Schematic"
         schematicPosition="bottom-right"
         opaqueBackdrop
@@ -1815,263 +1817,7 @@ const s12_spin_close: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 16: s13_clip_transfer (6.8s)
-// "Clips can keep the cheers and cut the downsides. Before copying, ask what got left out."
-// Phone playing mover_grins.png ('cheers' + GOLD hearts 'Likes') + dimmed CORAL
-// cropped clip sliding out showing hall_snicker.png ('snicker').
-// =============================================================================
-const s13_clip_transfer: React.FC = () => {
-  const { frame, at } = useScene();
-
-  const cheersF = at("cheers");
-  const cutF = at("cut the downsides");
-  const askF = at("ask what got left out");
-
-  const cutT = easeOutCubic(progress(frame, cutF, 18));
-  const phoneX = lerp(740, 170, cutT);
-  const clipX = lerp(520, 670, cutT);
-  const clipAlpha = fadeIn(frame, cutF, 10);
-  const askAlpha = fadeIn(frame, Math.max(0, askF - 6), 8);
-  const likesIn = fadeIn(frame, cheersF, 10);
-
-  return (
-    <SceneFrame background={STAGE_BG}>
-      {/* Upright smartphone frame playing the cheered Hallway Move (mover_grins.png) */}
-      <div
-        data-safe-check="true"
-        style={{
-          position: "absolute",
-          left: phoneX,
-          top: 96,
-          width: 450,
-          height: 830,
-          borderRadius: 46,
-          border: `5px solid ${GOLD}`,
-          backgroundColor: "#1B212B",
-          padding: "28px 24px",
-          boxSizing: "border-box",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "space-between",
-          zIndex: 3,
-        }}
-      >
-        <div
-          style={{
-            width: 112,
-            height: 10,
-            borderRadius: 5,
-            backgroundColor: COLORS.border,
-          }}
-        />
-
-        {/* Video screen inside phone: Model A grinning */}
-        <div
-          style={{
-            position: "relative",
-            width: "100%",
-            height: 660,
-            borderRadius: 24,
-            overflow: "hidden",
-            border: `2px solid ${COLORS.border}`,
-            backgroundColor: STAGE_BG,
-          }}
-        >
-          <Illustration
-            poses={[{ src: "mover_grins.png", atFrame: 0 }]}
-            x={0}
-            y={0}
-            width={394}
-            height={656}
-            fit="cover"
-            objectPosition="38% 50%"
-            initialScale={1.3}
-            pushInOrigin="50% 56%"
-          />
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              backgroundColor: "rgba(244, 185, 66, 0.14)",
-              pointerEvents: "none",
-            }}
-          />
-
-          {/* GOLD 'cheers' badge inside clip */}
-          <div
-            style={{
-              position: "absolute",
-              left: 20,
-              top: 20,
-              backgroundColor: COLORS.bgDeep,
-              border: `3px solid ${GOLD}`,
-              borderRadius: 999,
-              padding: "8px 26px",
-              fontSize: 44,
-              fontWeight: FONT.weight.bold,
-              color: GOLD,
-            }}
-          >
-            cheers
-          </div>
-
-          {/* Rising GOLD heart icons + 'Likes' label */}
-          <div
-            style={{
-              position: "absolute",
-              right: 18,
-              bottom: 20,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: 8,
-              opacity: likesIn,
-            }}
-          >
-            <svg width={76} height={150} viewBox="0 0 76 150">
-              {[0, 1, 2].map((i) => {
-                const rise = ((frame * 1.4 + i * 38) % 100) / 100;
-                const cy = 128 - rise * 98;
-                const op = Math.sin(rise * Math.PI);
-                return (
-                  <path
-                    key={i}
-                    d={`M 38,${cy + 14} C 38,${cy + 14} 18,${cy + 2} 18,${cy - 9} C 18,${cy - 17} 26,${cy - 21} 33,${cy - 15} L 38,${cy - 10} L 43,${cy - 15} C 50,${cy - 21} 58,${cy - 17} 58,${cy - 9} C 58,${cy + 2} 38,${cy + 14} 38,${cy + 14} Z`}
-                    fill={GOLD}
-                    opacity={op * 0.95}
-                  />
-                );
-              })}
-            </svg>
-            <div
-              style={{
-                backgroundColor: COLORS.bgDeep,
-                border: `2.5px solid ${GOLD}`,
-                borderRadius: 12,
-                padding: "6px 18px",
-                fontSize: 38,
-                fontWeight: FONT.weight.bold,
-                color: GOLD,
-              }}
-            >
-              Likes
-            </div>
-          </div>
-        </div>
-
-        <div
-          style={{
-            width: 140,
-            height: 8,
-            borderRadius: 4,
-            backgroundColor: COLORS.border,
-          }}
-        />
-      </div>
-
-      {/* Dimmed CORAL cropped frame sliding out showing Model B + smirking classmates (hall_snicker.png) */}
-      {clipAlpha > 0.005 ? (
-        <div
-          data-safe-check="true"
-          style={{
-            position: "absolute",
-            left: clipX,
-            top: 210,
-            width: 520,
-            height: 580,
-            opacity: clipAlpha * 0.92,
-            borderRadius: 24,
-            border: `4px dashed ${CORAL}`,
-            backgroundColor: STAGE_BG,
-            overflow: "hidden",
-            boxSizing: "border-box",
-            zIndex: 2,
-          }}
-        >
-          <Illustration
-            poses={[{ src: "hall_snicker.png", atFrame: 0 }]}
-            x={0}
-            y={0}
-            width={512}
-            height={572}
-            fit="cover"
-            objectPosition="40% 50%"
-            initialScale={1.24}
-            pushInOrigin="50% 58%"
-            opacity={0.82}
-          />
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              backgroundColor: "rgba(231, 111, 81, 0.2)",
-              pointerEvents: "none",
-            }}
-          />
-          <div
-            style={{
-              position: "absolute",
-              left: 22,
-              top: 20,
-              backgroundColor: COLORS.bgDeep,
-              border: `3px solid ${CORAL}`,
-              borderRadius: 999,
-              padding: "8px 26px",
-              fontSize: 44,
-              fontWeight: FONT.weight.bold,
-              color: CORAL,
-            }}
-          >
-            snicker
-          </div>
-          <div
-            style={{
-              position: "absolute",
-              left: 22,
-              bottom: 20,
-              backgroundColor: COLORS.bgDeep,
-              border: `2.5px solid ${CORAL}`,
-              borderRadius: 14,
-              padding: "8px 22px",
-              fontSize: 38,
-              fontWeight: FONT.weight.bold,
-              color: WHITE,
-            }}
-          >
-            Cut out
-          </div>
-        </div>
-      ) : null}
-
-      {/* Crisp white question beside the phone on "ask what got left out" */}
-      {askAlpha > 0.005 ? (
-        <div
-          data-safe-check="true"
-          style={{
-            position: "absolute",
-            left: 1244,
-            top: 340,
-            width: 580,
-            opacity: askAlpha,
-            transform: `translateY(${lerp(12, 0, easeOutCubic(askAlpha))}px)`,
-            fontSize: 60,
-            fontWeight: FONT.weight.bold,
-            color: WHITE,
-            lineHeight: 1.2,
-          }}
-        >
-          What got left out?
-        </div>
-      ) : null}
-
-      <SchematicTag />
-    </SceneFrame>
-  );
-};
-
-// =============================================================================
-// Scene 17: s14_end (9.0s silent — NO countdown ring)
+// Scene 16: s14_end (9.0s silent — NO countdown ring)
 // 0.0..3.0s: Centered take-home line alone.
 // 3.0..9.0s (6.0s hold): Four-row level strip with Middle school highlighted in TEAL/GOLD
 // and tagged 'this level', plus Graduate (proposed).
@@ -2108,6 +1854,5 @@ export const scenes: SceneMap = {
   s10_vicarious,
   s11_four_steps,
   s12_spin_close,
-  s13_clip_transfer,
   s14_end,
 };
