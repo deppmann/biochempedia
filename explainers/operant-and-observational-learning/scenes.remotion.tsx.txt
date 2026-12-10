@@ -1,0 +1,3191 @@
+import React from "react";
+import {
+  clamp,
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Carried role color map from input/hs-pause-rush/script.json */
+const STAGE_BG = "#29303C";
+const STAGE_DEEP = "#1C222B";
+const TEAL = "#2EC4B6";
+const GOLD = "#F4B942";
+const BLUE = "#5C9EAD";
+const WHITE = COLORS.ink;
+const MUTED = COLORS.inkMuted;
+
+/** Soft edge feather so shifted/scaled 16:9 illustrations dissolve seamlessly into #29303C with zero seam. */
+const SOFT_ART_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 5%, #000 81%, transparent 94%), linear-gradient(to right, transparent 0%, #000 4%, #000 62%, transparent 82%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 5%, #000 81%, transparent 94%), linear-gradient(to right, transparent 0%, #000 4%, #000 62%, transparent 82%)",
+  maskComposite: "intersect",
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 18): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Crisp lower-right "Schematic" tag (always >= 38 px, inside 5% safe margins). */
+const SchematicTag: React.FC<{
+  text?: string;
+  opacity?: number;
+  y?: number;
+}> = ({ text = "Schematic", opacity = 1, y = 972 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: y,
+        opacity: opacity * 0.78,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Places a 16:9 illustration shifted/scaled cleanly on the dark-slate stage
+ * with soft edge dissolve so its background blends invisibly into #29303C.
+ */
+const PositionedArt: React.FC<{
+  poses: { src: string; atFrame?: number }[];
+  scale?: number;
+  dx?: number;
+  dy?: number;
+  crossFadeFrames?: number;
+  pushIn?: number;
+  pushInOrigin?: string;
+  opacity?: number;
+}> = ({
+  poses,
+  scale = 1,
+  dx = 0,
+  dy = 0,
+  crossFadeFrames = 8,
+  pushIn = 0,
+  pushInOrigin = "32% 50%",
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
+          transformOrigin: "0 0",
+          ...SOFT_ART_MASK,
+        }}
+      >
+        <Illustration
+          poses={poses}
+          fullBleed
+          crossFadeFrames={crossFadeFrames}
+          pushIn={pushIn}
+          pushInOrigin={pushInOrigin}
+        />
+      </div>
+    </div>
+  );
+};
+
+/** Crisp pill badge (<= 5 words, always >= 38 px). */
+const PillBadge: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y: number;
+  width?: number;
+  color?: string;
+  bgTint?: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+}> = ({
+  text,
+  x,
+  right,
+  y,
+  width,
+  color = WHITE,
+  bgTint = "rgba(245, 247, 250, 0.10)",
+  fontSize = FONT.size.label,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 10) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        width,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(-8, 0, t)}px)` : undefined,
+        backgroundColor: COLORS.bgDeep,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "10px 28px",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Reusable schematic check-pattern timeline (Grade portal or Rain chat). */
+const CheckTimelineCard: React.FC<{
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  checks: number[]; // normalized 0..1 positions
+  checkProgress?: number; // 0..1 reveal across checks
+  goldPos?: number; // normalized 0..1 position of GOLD payoff tick
+  goldOpacity?: number;
+  goldLabel?: string;
+  goldPulse?: number;
+  trackProgress?: number; // 0..1 sweep of subtle active track underline
+  opacity?: number;
+}> = ({
+  title,
+  x,
+  y,
+  width,
+  height = 178,
+  checks,
+  checkProgress = 1,
+  goldPos,
+  goldOpacity = 1,
+  goldLabel,
+  goldPulse = 0,
+  trackProgress = 1,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const padX = 36;
+  const trackW = width - padX * 2;
+  const svgW = width;
+  const svgH = 74;
+  const trackY = 44;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: COLORS.bgDeep,
+        border: `2.5px solid ${COLORS.border}`,
+        borderRadius: 18,
+        padding: "18px 0 14px 0",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+    >
+      <div
+        style={{
+          padding: `0 ${padX}px`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: FONT.size.body,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          {title}
+        </div>
+        {goldLabel && goldOpacity > 0.05 ? (
+          <div
+            style={{
+              fontSize: FONT.size.label,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              opacity: goldOpacity,
+              lineHeight: 1.15,
+            }}
+          >
+            {goldLabel}
+          </div>
+        ) : null}
+      </div>
+
+      <svg
+        width={svgW}
+        height={svgH}
+        viewBox={`0 0 ${svgW} ${svgH}`}
+        style={{ display: "block" }}
+      >
+        {/* Full baseline track */}
+        <line
+          x1={padX}
+          y1={trackY}
+          x2={padX + trackW}
+          y2={trackY}
+          stroke="rgba(245, 247, 250, 0.25)"
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        {/* Active progress track */}
+        {trackProgress > 0.01 ? (
+          <line
+            x1={padX}
+            y1={trackY}
+            x2={padX + trackW * clamp(trackProgress)}
+            y2={trackY}
+            stroke="rgba(245, 247, 250, 0.72)"
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* TEAL voluntary check ticks */}
+        {checks.map((pos, idx) => {
+          const threshold = checks.length > 1 ? idx / checks.length : 0;
+          const localT = clamp((checkProgress - threshold) * Math.max(4, checks.length * 0.7));
+          if (localT <= 0.01) return null;
+          const cx = padX + pos * trackW;
+          const h = lerp(4, 34, easeOutCubic(localT));
+          return (
+            <line
+              key={idx}
+              x1={cx}
+              y1={trackY - h}
+              x2={cx}
+              y2={trackY + 10}
+              stroke={TEAL}
+              strokeWidth={7}
+              strokeLinecap="round"
+              opacity={localT}
+            />
+          );
+        })}
+
+        {/* GOLD payoff / news marker */}
+        {goldPos !== undefined && goldOpacity > 0.01 ? (
+          <g opacity={goldOpacity}>
+            {goldPulse > 0.02 ? (
+              <circle
+                cx={padX + goldPos * trackW}
+                cy={trackY}
+                r={lerp(14, 34, goldPulse)}
+                fill="none"
+                stroke={GOLD}
+                strokeWidth={4}
+                opacity={1 - goldPulse * 0.75}
+              />
+            ) : null}
+            <line
+              x1={padX + goldPos * trackW}
+              y1={trackY - 38}
+              x2={padX + goldPos * trackW}
+              y2={trackY + 18}
+              stroke={GOLD}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <circle cx={padX + goldPos * trackW} cy={trackY} r={11} fill={GOLD} />
+          </g>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+/** Shared check positions for Grade portal (bunched right before Friday) & Rain chat (steady all day). */
+const GRADE_PORTAL_CHECKS = [0.76, 0.80, 0.835, 0.865, 0.892, 0.916, 0.938, 0.956, 0.972];
+const RAIN_CHAT_CHECKS = [0.07, 0.16, 0.25, 0.34, 0.43, 0.52, 0.61, 0.70, 0.79, 0.88, 0.96];
+
+/** Shared unnumbered clock + dark viewing window for Scenes 4, 5, 6, and 7. */
+const FlashTrialStage: React.FC<{
+  roundLabel?: string;
+  roundOpacity?: number;
+  clockOpacity?: number;
+  clockHasTicks?: number; // 1 = full ticks + hand, 0 = completely blank markless ring
+  handAngleDeg?: number; // 0 = 12 o'clock, clockwise
+  activeBoldTickIndex?: number; // 0 = 4 o'clock, 1 = 8 o'clock, 2 = 12 o'clock
+  windowX?: number;
+  lightIntensity?: number; // 0 = dark, 1 = bright GOLD flash
+  rimHighlight?: number; // 0 = subtle slate rim, 1 = crisp white rim
+  bottomBanner?: string;
+  bottomBannerOpacity?: number;
+  largeFlash?: boolean;
+  remainingTimeProgress?: number; // 1 -> 0 remaining fraction (Round 2 only)
+  showSchematic?: boolean;
+}> = ({
+  roundLabel,
+  roundOpacity = 1,
+  clockOpacity = 1,
+  clockHasTicks = 1,
+  handAngleDeg = 0,
+  activeBoldTickIndex = -1,
+  windowX = 944,
+  lightIntensity = 0,
+  rimHighlight = 0,
+  bottomBanner,
+  bottomBannerOpacity = 1,
+  largeFlash = false,
+  remainingTimeProgress,
+  showSchematic = true,
+}) => {
+  const cx = 468;
+  const cy = 472;
+  const r = 248;
+
+  // Bold ticks at 120 deg (4 o'clock = 5s), 240 deg (8 o'clock = 10s), 0 deg (12 o'clock = 15s)
+  const boldAngles = [120, 240, 0];
+  const handRad = ((handAngleDeg - 90) * Math.PI) / 180;
+  const hx = cx + Math.cos(handRad) * (r - 58);
+  const hy = cy + Math.sin(handRad) * (r - 58);
+
+  return (
+    <>
+      {/* Top-left Round badge */}
+      {roundLabel && roundOpacity > 0.005 ? (
+        <PillBadge
+          text={roundLabel}
+          x={FRAME.safeMarginX}
+          y={64}
+          color={WHITE}
+          bgTint="rgba(245, 247, 250, 0.12)"
+          fontSize={44}
+          animateEnter={false}
+          opacity={roundOpacity}
+        />
+      ) : null}
+
+      {/* Left unnumbered circular clock face */}
+      {clockOpacity > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: clockOpacity,
+            pointerEvents: "none",
+          }}
+        >
+          {/* Dial body */}
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill={STAGE_DEEP}
+            stroke={clockHasTicks > 0.2 ? "rgba(245, 247, 250, 0.82)" : "#566277"}
+            strokeWidth={6}
+          />
+
+          {/* Radial ticks + 3 bold sector marks + sweeping white hand (erased cleanly in Round 2) */}
+          {clockHasTicks > 0.01 ? (
+            <g opacity={clockHasTicks}>
+              {Array.from({ length: 12 }).map((_, idx) => {
+                const deg = idx * 30;
+                const boldIdx = boldAngles.indexOf(deg);
+                const isBold = boldIdx !== -1;
+                const isLit = isBold && boldIdx === activeBoldTickIndex;
+                const rad = ((deg - 90) * Math.PI) / 180;
+                const outerR = r - 18;
+                const innerR = isBold ? r - 56 : r - 36;
+                return (
+                  <line
+                    key={idx}
+                    x1={cx + Math.cos(rad) * innerR}
+                    y1={cy + Math.sin(rad) * innerR}
+                    x2={cx + Math.cos(rad) * outerR}
+                    y2={cy + Math.sin(rad) * outerR}
+                    stroke={isLit ? GOLD : isBold ? WHITE : "rgba(245, 247, 250, 0.42)"}
+                    strokeWidth={isBold ? 10 : 4}
+                    strokeLinecap="round"
+                  />
+                );
+              })}
+
+              {/* Sweeping crisp white clock hand */}
+              <line
+                x1={cx}
+                y1={cy}
+                x2={hx}
+                y2={hy}
+                stroke={WHITE}
+                strokeWidth={9}
+                strokeLinecap="round"
+              />
+              <circle cx={cx} cy={cy} r={14} fill={WHITE} />
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Dark viewing window (#1C222B) containing single round light lens */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: windowX,
+          top: 182,
+          width: 880,
+          height: 580,
+          borderRadius: 28,
+          backgroundColor: STAGE_DEEP,
+          backgroundImage:
+            largeFlash && lightIntensity > 0.01
+              ? `radial-gradient(circle at 50% 50%, rgba(255, 247, 214, ${(0.58 * lightIntensity).toFixed(3)}) 0%, rgba(244, 185, 66, ${(0.46 * lightIntensity).toFixed(3)}) 48%, rgba(244, 185, 66, ${(0.18 * lightIntensity).toFixed(3)}) 100%)`
+              : undefined,
+          border: `${largeFlash && lightIntensity > 0.05 ? 6 : 3.5}px solid ${
+            lightIntensity > 0.1
+              ? largeFlash
+                ? "#FFF3C4"
+                : GOLD
+              : rimHighlight > 0.1
+              ? `rgba(245, 247, 250, ${lerp(0.35, 0.72, rimHighlight)})`
+              : COLORS.border
+          }`,
+          boxShadow:
+            largeFlash && lightIntensity > 0.02
+              ? `0 0 ${Math.round(76 * lightIntensity)}px rgba(244, 185, 66, ${(0.76 * lightIntensity).toFixed(3)}), 0 18px 46px rgba(0, 0, 0, 0.36)`
+              : "0 18px 46px rgba(0, 0, 0, 0.36)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Expanding crisp golden halo ring during large Round 2 flash */}
+        {largeFlash && lightIntensity > 0.02 ? (
+          <div
+            style={{
+              position: "absolute",
+              width: Math.round(lerp(360, 524, lightIntensity)),
+              height: Math.round(lerp(360, 524, lightIntensity)),
+              borderRadius: "50%",
+              border: `8px solid rgba(255, 247, 214, ${(0.9 * lightIntensity).toFixed(3)})`,
+              boxShadow: `0 0 ${Math.round(68 * lightIntensity)}px rgba(244, 185, 66, ${(0.88 * lightIntensity).toFixed(3)})`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        <div
+          style={{
+            width:
+              largeFlash && lightIntensity > 0.02
+                ? Math.round(lerp(232, 376, lightIntensity))
+                : 232,
+            height:
+              largeFlash && lightIntensity > 0.02
+                ? Math.round(lerp(232, 376, lightIntensity))
+                : 232,
+            borderRadius: "50%",
+            backgroundColor: lightIntensity > 0.02 ? GOLD : "#252D3A",
+            backgroundImage:
+              lightIntensity > 0.02
+                ? largeFlash
+                  ? `radial-gradient(circle at 46% 42%, #FFFFFF 0%, #FFF7D6 34%, ${GOLD} 72%, #E6A422 100%)`
+                  : `radial-gradient(circle at 42% 38%, #FFF7D6 0%, ${GOLD} 55%, #D9971E 100%)`
+                : "radial-gradient(circle at 40% 36%, #313B4B 0%, #222936 70%, #1A202B 100%)",
+            border: `${largeFlash && lightIntensity > 0.05 ? 10 : 7}px solid ${
+              lightIntensity > 0.05
+                ? largeFlash
+                  ? "#FFFFFF"
+                  : "#FFF3C4"
+                : rimHighlight > 0.05
+                ? `rgba(245, 247, 250, ${lerp(0.32, 0.94, rimHighlight)})`
+                : "#4D596E"
+            }`,
+            boxShadow:
+              lightIntensity > 0.02
+                ? largeFlash
+                  ? `0 0 ${Math.round(135 * lightIntensity)}px rgba(255, 243, 196, ${(0.96 * lightIntensity).toFixed(3)}), 0 0 ${Math.round(240 * lightIntensity)}px rgba(244, 185, 66, ${(0.8 * lightIntensity).toFixed(3)})`
+                  : `0 0 ${Math.round(90 * lightIntensity)}px rgba(244, 185, 66, ${0.85 * lightIntensity}), 0 0 ${Math.round(170 * lightIntensity)}px rgba(244, 185, 66, ${0.42 * lightIntensity})`
+                : rimHighlight > 0.05
+                ? `0 0 ${Math.round(28 * rimHighlight)}px rgba(245, 247, 250, ${0.28 * rimHighlight})`
+                : "inset 0 8px 24px rgba(0, 0, 0, 0.55)",
+          }}
+        />
+      </div>
+
+      {/* Instruction / status banner below the window */}
+      {bottomBanner && bottomBannerOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 826,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            opacity: bottomBannerOpacity,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          {bottomBanner}
+        </div>
+      ) : null}
+
+      {/* Thin remaining-time progress line (Round 2 silent hold only) */}
+      {remainingTimeProgress !== undefined ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 916,
+            width: FRAME.safeWidth,
+            height: 7,
+            borderRadius: 999,
+            backgroundColor: "rgba(245, 247, 250, 0.16)",
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              width: `${(clamp(remainingTimeProgress) * 100).toFixed(2)}%`,
+              height: "100%",
+              borderRadius: 999,
+              backgroundColor: "rgba(245, 247, 250, 0.78)",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {showSchematic ? <SchematicTag /> : null}
+    </>
+  );
+};
+
+/** Evaluates a 0.3 s (9-frame) bright GOLD flash intensity for a list of onset seconds. */
+function flashAtTimes(sec: number, onsetsSec: number[], durSec = 0.3): {
+  intensity: number;
+  activeIdx: number;
+} {
+  for (let i = 0; i < onsetsSec.length; i++) {
+    const dt = sec - onsetsSec[i];
+    if (dt >= 0 && dt <= durSec) {
+      // Crisp near-instant rise, bright hold, quick clean drop
+      const attack = clamp((dt + 0.01) / 0.03);
+      const decay = clamp((durSec - dt) / 0.055);
+      return { intensity: Math.min(attack, decay), activeIdx: i };
+    }
+  }
+  return { intensity: 0, activeIdx: -1 };
+}
+
+/**
+ * Reusable schematic cumulative record panel (Fixed interval scallop OR Variable interval steady slope).
+ * No axis numerals; GOLD food ticks sit strictly ON the first eligible TEAL peck at/after each interval guide.
+ */
+const CumulativeRecordPanel: React.FC<{
+  kind: "fi" | "vi";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  title?: string;
+  titleOpacity?: number;
+  tag?: string;
+  tagOpacity?: number;
+  guidesOpacity?: number;
+  drawProgress?: number; // 0..1 across X
+  highlightBorder?: boolean;
+  compact?: boolean;
+  opacity?: number;
+}> = ({
+  kind,
+  x,
+  y,
+  width,
+  height,
+  title,
+  titleOpacity = 1,
+  tag,
+  tagOpacity = 1,
+  guidesOpacity = 1,
+  drawProgress = 1,
+  highlightBorder = false,
+  compact = false,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const padL = compact ? 26 : 32;
+  const padR = compact ? 26 : 32;
+  const headerH = compact ? 58 : 76;
+  const footerH = tag ? (compact ? 58 : 78) : 10;
+  const plotW = width - padL - padR;
+  const plotH = Math.max(140, height - headerH - footerH - (compact ? 24 : 34));
+
+  // Build normalized (u, v) curve points where u in [0, 1] is time, v in [0, 1] is cumulative pecks
+  const guides = kind === "fi" ? [0.31, 0.62, 0.93] : [0.17, 0.49, 0.65, 0.93];
+  const samples = 150;
+
+  const evalCurve = (u: number): number => {
+    const cu = clamp(u);
+    if (kind === "fi") {
+      // 3 equal cycles of 0.31 each, plus small flat tail after 0.93
+      const cycleW = 0.31;
+      const cycleGain = 0.305;
+      const cIdx = Math.min(3, Math.floor(cu / cycleW));
+      const base = Math.min(3, cIdx) * cycleGain;
+      if (cu >= 0.93) {
+        return Math.min(0.96, 3 * cycleGain + (cu - 0.93) * 0.25);
+      }
+      const local = (cu - cIdx * cycleW) / cycleW;
+      // First 38% flat post-reinforcement pause, then steep accelerating scallop
+      const pauseFrac = 0.38;
+      if (local <= pauseFrac) {
+        return base + local * 0.02;
+      }
+      const riseT = (local - pauseFrac) / (1 - pauseFrac);
+      return base + pauseFrac * 0.02 + Math.pow(riseT, 2.5) * (cycleGain - pauseFrac * 0.02);
+    } else {
+      // Steady, moderate straight slope with subtle organic micro-variation
+      return clamp(cu * 0.88 + Math.sin(cu * 24) * 0.006, 0, 0.94);
+    }
+  };
+
+  const maxU = clamp(drawProgress);
+  const pts: string[] = [];
+  const axisFontPx = compact ? 36 : 38;
+  const originX = 68;
+  const originY = plotH - 52;
+  const usableW = plotW - originX - 24;
+  const usableH = originY - 22;
+  const yAxisMid = (14 + originY) / 2;
+  const xAxisMid = originX + usableW / 2;
+
+  for (let i = 0; i <= samples; i++) {
+    const u = (i / samples) * maxU;
+    const v = evalCurve(u);
+    const px = originX + u * usableW;
+    const py = originY - v * usableH;
+    pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)},${py.toFixed(1)}`);
+  }
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: STAGE_DEEP,
+        border: `3.5px solid ${highlightBorder ? BLUE : COLORS.border}`,
+        boxShadow: highlightBorder ? `0 0 28px rgba(92, 158, 173, 0.28)` : "none",
+        borderRadius: 22,
+        padding: compact ? "16px 26px 14px 26px" : "22px 32px 20px 32px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+    >
+      {/* Header slot */}
+      <div
+        style={{
+          height: headerH - 16,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: compact ? 44 : 50,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: title ? titleOpacity : 0,
+            lineHeight: 1.12,
+          }}
+        >
+          {title || " "}
+        </div>
+      </div>
+
+      {/* Plot SVG */}
+      <svg
+        width={plotW}
+        height={plotH}
+        viewBox={`0 0 ${plotW} ${plotH}`}
+        style={{ display: "block", alignSelf: "center" }}
+      >
+        {/* Subtle vertical dashed interval-end guides */}
+        {guidesOpacity > 0.01
+          ? guides.map((g, idx) => {
+              const gx = originX + g * usableW;
+              return (
+                <line
+                  key={idx}
+                  x1={gx}
+                  y1={12}
+                  x2={gx}
+                  y2={originY}
+                  stroke="rgba(244, 185, 66, 0.42)"
+                  strokeWidth={3}
+                  strokeDasharray="10 9"
+                  opacity={guidesOpacity}
+                />
+              );
+            })
+          : null}
+
+        {/* Crisp white axes (no numerals) */}
+        <line
+          x1={originX}
+          y1={10}
+          x2={originX}
+          y2={originY}
+          stroke="rgba(245, 247, 250, 0.72)"
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        <line
+          x1={originX}
+          y1={originY}
+          x2={originX + usableW + 8}
+          y2={originY}
+          stroke="rgba(245, 247, 250, 0.72)"
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        {/* Clean axis arrowheads */}
+        <polygon
+          points={`${originX},4 ${originX - 7},18 ${originX + 7},18`}
+          fill="rgba(245, 247, 250, 0.72)"
+        />
+        <polygon
+          points={`${originX + usableW + 14},${originY} ${originX + usableW},${originY - 7} ${originX + usableW},${originY + 7}`}
+          fill="rgba(245, 247, 250, 0.72)"
+        />
+
+        {/* Plain axis labels: 'Total pecks' up, 'Time' across (all >= 36 px) */}
+        <text
+          x={28}
+          y={yAxisMid}
+          transform={`rotate(-90, 28, ${yAxisMid.toFixed(1)})`}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill={MUTED}
+          fontFamily={FONT.family}
+          fontSize={axisFontPx}
+          fontWeight={FONT.weight.semibold}
+        >
+          Total pecks
+        </text>
+        <text
+          x={xAxisMid}
+          y={originY + 40}
+          textAnchor="middle"
+          dominantBaseline="auto"
+          fill={MUTED}
+          fontFamily={FONT.family}
+          fontSize={axisFontPx}
+          fontWeight={FONT.weight.semibold}
+        >
+          Time
+        </text>
+
+        {/* TEAL cumulative curve */}
+        {maxU > 0.004 ? (
+          <path
+            d={pts.join(" ")}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={compact ? 7 : 8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : null}
+
+        {/* GOLD food ticks placed strictly ON the first eligible TEAL peck at/after each interval end */}
+        {guides.map((g, idx) => {
+          const triggerU = g + 0.008;
+          if (maxU < triggerU) return null;
+          const popT = clamp((maxU - triggerU) / 0.03);
+          const v = evalCurve(triggerU);
+          const px = originX + triggerU * usableW;
+          const py = originY - v * usableH;
+          return (
+            <g key={idx} opacity={popT}>
+              {/* Classic diagonal food pip tick right off the curve */}
+              <line
+                x1={px}
+                y1={py}
+                x2={px + 14}
+                y2={py + 22}
+                stroke={GOLD}
+                strokeWidth={compact ? 5.5 : 6.5}
+                strokeLinecap="round"
+              />
+              <circle cx={px} cy={py} r={compact ? 8 : 10} fill={GOLD} />
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Bottom TEAL pattern tag */}
+      {tag ? (
+        <div
+          style={{
+            height: footerH - 8,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: tagOpacity,
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: "rgba(46, 196, 182, 0.14)",
+              border: `2.5px solid ${TEAL}`,
+              borderRadius: 999,
+              padding: "8px 28px",
+              fontSize: FONT.size.label,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {tag}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/** Shared Bakery storefront + unnumbered analog wall clock + morning-to-noon timeline (Scenes 11, 12, 13). */
+const BakeryStage: React.FC<{
+  minuteAngleDeg: number; // 240..360 (11:20 -> 12:00 Noon)
+  freshTagOpacity?: number;
+  noonTickOpacity?: number;
+  footprintProgress?: number; // 0 in s11/s12, 0..1 in s13 Beat 1
+  opacity?: number;
+}> = ({
+  minuteAngleDeg,
+  freshTagOpacity = 1,
+  noonTickOpacity = 1,
+  footprintProgress = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const cx = 330;
+  const cy = 152;
+  const r = 78;
+  const minRad = ((minuteAngleDeg - 90) * Math.PI) / 180;
+  // Hour hand nearly at 12 (345..360 deg)
+  const hourDeg = lerp(346, 360, clamp((minuteAngleDeg - 240) / 120));
+  const hrRad = ((hourDeg - 90) * Math.PI) / 180;
+
+  // Schematic footprint arrival positions (sparse early, tightly crowded near Noon)
+  const footprints = [0.11, 0.30, 0.56, 0.67, 0.74, 0.80, 0.85, 0.89, 0.925, 0.955];
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity }}>
+      {/* Warm bakery storefront illustration shifted gently left, leaving top, bottom, right open */}
+      <PositionedArt
+        poses={[{ src: "bakery_window.png", atFrame: 0 }]}
+        scale={0.98}
+        dx={-172}
+        dy={-8}
+      />
+
+      {/* Unnumbered analog wall clock above the bakery window */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r}
+          fill={STAGE_DEEP}
+          stroke={WHITE}
+          strokeWidth={5}
+        />
+        {Array.from({ length: 12 }).map((_, i) => {
+          const deg = i * 30;
+          const isTop = i === 0;
+          const rad = ((deg - 90) * Math.PI) / 180;
+          return (
+            <line
+              key={i}
+              x1={cx + Math.cos(rad) * (r - (isTop ? 22 : 13))}
+              y1={cy + Math.sin(rad) * (r - (isTop ? 22 : 13))}
+              x2={cx + Math.cos(rad) * (r - 6)}
+              y2={cy + Math.sin(rad) * (r - 6)}
+              stroke={isTop ? GOLD : "rgba(245, 247, 250, 0.55)"}
+              strokeWidth={isTop ? 7 : 3}
+              strokeLinecap="round"
+            />
+          );
+        })}
+        {/* Hour hand */}
+        <line
+          x1={cx}
+          y1={cy}
+          x2={cx + Math.cos(hrRad) * 38}
+          y2={cy + Math.sin(hrRad) * 38}
+          stroke={WHITE}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        {/* Sweeping minute hand */}
+        <line
+          x1={cx}
+          y1={cy}
+          x2={cx + Math.cos(minRad) * 56}
+          y2={cy + Math.sin(minRad) * 56}
+          stroke={GOLD}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <circle cx={cx} cy={cy} r={6} fill={WHITE} />
+      </svg>
+
+      {/* Crisp 'Noon' marker aligned directly with the 12 o'clock GOLD tick */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 146,
+          top: 66,
+          fontSize: FONT.size.label,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          lineHeight: 1.15,
+        }}
+      >
+        Noon
+      </div>
+
+      {/* 'Fresh rolls at noon' tag above the bakery window, right of clock */}
+      <PillBadge
+        text="Fresh rolls at noon"
+        x={448}
+        y={114}
+        color={GOLD}
+        bgTint="rgba(244, 185, 66, 0.16)"
+        fontSize={42}
+        animateEnter={false}
+        opacity={freshTagOpacity}
+      />
+
+      {/* Morning-to-Noon schematic timeline cleanly below the bakery window */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 816,
+          width: 896,
+          height: 150,
+          backgroundColor: STAGE_DEEP,
+          border: `2.5px solid ${COLORS.border}`,
+          borderRadius: 18,
+          padding: "16px 32px 14px 32px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        <svg width={832} height={70} viewBox="0 0 832 70" style={{ display: "block" }}>
+          <line
+            x1={20}
+            y1={46}
+            x2={796}
+            y2={46}
+            stroke="rgba(245, 247, 250, 0.72)"
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+
+          {/* Crisp TEAL schematic footprint icons (only in Scene 13 Beat 1) */}
+          {footprintProgress > 0.01
+            ? footprints.map((pos, idx) => {
+                const threshold = idx / footprints.length;
+                const localT = clamp((footprintProgress - threshold) * 5.5);
+                if (localT <= 0.01) return null;
+                const fx = 20 + pos * 760;
+                const fy = 26;
+                return (
+                  <g
+                    key={idx}
+                    opacity={localT}
+                    transform={`translate(${fx.toFixed(1)}, ${fy.toFixed(1)}) scale(${lerp(0.5, 1.15, easeOutCubic(localT)).toFixed(3)})`}
+                  >
+                    {/* Crisp twin-pad footprint silhouette */}
+                    <ellipse cx={0} cy={-6} rx={7.5} ry={10.5} fill={TEAL} />
+                    <ellipse cx={0} cy={10} rx={5.5} ry={6.5} fill={TEAL} />
+                  </g>
+                );
+              })
+            : null}
+
+          {/* GOLD 'Noon' payoff tick at right end */}
+          {noonTickOpacity > 0.01 ? (
+            <g opacity={noonTickOpacity}>
+              <line
+                x1={796}
+                y1={10}
+                x2={796}
+                y2={62}
+                stroke={GOLD}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+              <circle cx={796} cy={46} r={10} fill={GOLD} />
+            </g>
+          ) : null}
+        </svg>
+
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <span
+            style={{
+              fontSize: FONT.size.label,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED,
+              lineHeight: 1.1,
+            }}
+          >
+            Morning
+          </span>
+          <span
+            style={{
+              fontSize: FONT.size.label,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              opacity: noonTickOpacity,
+              lineHeight: 1.1,
+            }}
+          >
+            Noon
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_portal (10.05 s)
+// "Grades post every Friday afternoon. All week, this student never opens the portal.
+//  Friday, refresh after refresh."
+// =============================================================================
+const s01_portal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const friAfternoonF = at("Friday afternoon");
+  const allWeekF = at("All week");
+  const portalEndF = at("portal", { end: true });
+  const friRefreshF = at("Friday, refresh");
+  const refreshAfterF = at("refresh after refresh");
+
+  const days = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+  // Mon..Thu highlight progressively across "All week ... portal"
+  const weekSweep = clamp((frame - allWeekF) / Math.max(1, portalEndF - allWeekF));
+  const friLit = frame >= friRefreshF;
+  const friPreview = frame >= friAfternoonF;
+
+  const trackProg =
+    frame < allWeekF
+      ? 0
+      : frame < friRefreshF
+      ? lerp(0.05, 0.78, easeInOutCubic(weekSweep))
+      : lerp(0.78, 1, easeOutCubic(progress(frame, friRefreshF, 18)));
+
+  const checkProg = easeOutCubic(progress(frame, Math.max(0, refreshAfterF - 2), 34));
+  const goldPulse = Math.max(
+    pulseWave(frame, friAfternoonF, 24),
+    pulseWave(frame, friRefreshF, 26)
+  );
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose 1 (closed laptop) -> Pose 2 (leaning forward refreshing) */}
+      <PositionedArt
+        poses={[
+          { src: "student_desk_closed.png", atFrame: 0 },
+          { src: "student_desk_refresh.png", atFrame: Math.max(1, friRefreshF - 4) },
+        ]}
+        scale={1.06}
+        dx={-172}
+        dy={-52}
+        crossFadeFrames={8}
+        pushIn={0.02}
+        pushInOrigin="30% 50%"
+      />
+
+      {/* Open right half: Week Day Strip aligned directly above the Grade portal timeline */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 856,
+          top: 236,
+          width: 968,
+          display: "flex",
+          gap: 14,
+          boxSizing: "border-box",
+        }}
+      >
+        {days.map((day, idx) => {
+          const isFri = idx === 4;
+          const weekActive = !isFri && frame >= allWeekF && weekSweep >= idx * 0.24;
+          const borderColor =
+            isFri && friLit
+              ? GOLD
+              : isFri && friPreview
+              ? "rgba(244, 185, 66, 0.72)"
+              : weekActive
+              ? "rgba(245, 247, 250, 0.72)"
+              : COLORS.border;
+          const bg =
+            isFri && friLit
+              ? "rgba(244, 185, 66, 0.24)"
+              : isFri && friPreview
+              ? "rgba(244, 185, 66, 0.10)"
+              : weekActive
+              ? "rgba(245, 247, 250, 0.08)"
+              : STAGE_DEEP;
+          return (
+            <div
+              key={day}
+              style={{
+                flex: 1,
+                backgroundColor: bg,
+                border: `3px solid ${borderColor}`,
+                borderRadius: 16,
+                padding: "18px 8px",
+                textAlign: "center",
+                fontSize: 42,
+                fontWeight: isFri && friLit ? FONT.weight.bold : FONT.weight.semibold,
+                color: isFri && (friLit || friPreview) ? GOLD : weekActive ? WHITE : MUTED,
+                lineHeight: 1.1,
+              }}
+            >
+              {day}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Grade portal timeline directly beneath day strip (empty Mon-Thu, bunched TEAL clicks on Fri) */}
+      <CheckTimelineCard
+        title="Grade portal"
+        x={856}
+        y={384}
+        width={968}
+        height={210}
+        checks={GRADE_PORTAL_CHECKS}
+        checkProgress={checkProg}
+        goldPos={0.985}
+        goldOpacity={fadeIn(frame, friAfternoonF, 10)}
+        goldLabel="Fri afternoon"
+        goldPulse={goldPulse}
+        trackProgress={trackProg}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_rain_premise (11.75 s)
+// "On game day, rain delay news could post any minute. The student checks chat
+//  steadily all day. Same person, two patterns. Why?"
+// =============================================================================
+const s02_rain_premise: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const rainNewsF = at("rain delay news");
+  const checksChatF = at("checks chat");
+  const allDayEndF = at("all day", { end: true });
+  const samePersonF = at("Same person");
+  const twoPatternsF = at("two patterns");
+  const whyF = at("Why");
+
+  // Smoothly lift Student Pose 3 slightly upward in Beat 2
+  const liftT = easeInOutCubic(progress(frame, samePersonF, 18));
+  const artDy = lerp(-36, -68, liftT);
+
+  const rainCardIn = fadeIn(frame, rainNewsF, 10);
+  const rainChecksProg = easeOutCubic(
+    progress(frame, checksChatF, Math.max(24, allDayEndF - checksChatF + 12))
+  );
+  const newsDotFrame = Math.round(lerp(checksChatF, allDayEndF, 0.56));
+  const newsDotAlpha = fadeIn(frame, newsDotFrame, 8);
+  const newsDotPulse = pulseWave(frame, newsDotFrame, 24);
+
+  const portalIn = fadeIn(frame, twoPatternsF, 12);
+  const headingIn = fadeIn(frame, samePersonF, 10);
+  const whyIn = fadeIn(frame, whyF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose 3: Student on outdoor bench under soft gray clouds, completely still */}
+      <PositionedArt
+        poses={[{ src: "student_bench_phone.png", atFrame: 0 }]}
+        scale={1.02}
+        dx={-96}
+        dy={artDy}
+      />
+
+      {/* Beat 2 headline in open right half (enters strictly on "Same person" / "Why?") */}
+      {headingIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 832,
+            top: 110,
+            width: 992,
+            opacity: headingIn,
+            transform: `translateY(${lerp(10, 0, headingIn)}px)`,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          <span>Same person, two patterns.</span>
+          {whyIn > 0.01 ? (
+            <span style={{ color: GOLD, opacity: whyIn }}>{" "}Why?</span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Beat 2: Carried 'Grade portal' timeline placed directly above 'Rain chat' */}
+      {portalIn > 0.005 ? (
+        <CheckTimelineCard
+          title="Grade portal"
+          x={832}
+          y={246}
+          width={992}
+          height={196}
+          checks={GRADE_PORTAL_CHECKS}
+          checkProgress={1}
+          goldPos={0.985}
+          goldOpacity={1}
+          goldLabel="Fri afternoon"
+          trackProgress={1}
+          opacity={portalIn}
+        />
+      ) : null}
+
+      {/* Beat 1 -> 2: 'Rain chat' timeline with evenly spaced TEAL checks + mid-bar GOLD news dot */}
+      <CheckTimelineCard
+        title="Rain chat"
+        x={832}
+        y={496}
+        width={992}
+        height={196}
+        checks={RAIN_CHAT_CHECKS}
+        checkProgress={rainChecksProg}
+        goldPos={0.58}
+        goldOpacity={newsDotAlpha}
+        goldLabel="News"
+        goldPulse={newsDotPulse}
+        trackProgress={rainChecksProg}
+        opacity={rainCardIn}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_operant_bridge (14.825 s)
+// "Each check is voluntary. When news arrives, checking pays off and grows more likely.
+//  Reinforcement. In operant conditioning, consequences make a voluntary action
+//  more or less likely next time."
+// =============================================================================
+const s03_operant_bridge: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const voluntaryF = at("voluntary");
+  const newsArrivesF = at("When news arrives");
+  const paysOffF = at("pays off");
+  const moreLikelyF = at("more likely");
+  const reinforcementF = at("Reinforcement");
+  const operantF = at("operant conditioning");
+  const moreOrLessF = at("more or less likely");
+
+  const checkIn = fadeIn(frame, 0, 10);
+  const arrow1T = easeOutCubic(progress(frame, 8, 16));
+  const volTagIn = fadeIn(frame, voluntaryF, 8);
+  const newsIn = fadeIn(frame, newsArrivesF, 10);
+  const arrow2T = easeOutCubic(progress(frame, paysOffF, 14));
+  const meterIn = fadeIn(frame, paysOffF, 10);
+
+  // Meter bar rises smoothly on "more likely", then shows up-and-down movement on "more or less likely"
+  const riseT = easeOutCubic(progress(frame, moreLikelyF, 26));
+  const downT = easeInOutCubic(progress(frame, moreOrLessF + 6, 22));
+  const backUpT = easeInOutCubic(progress(frame, moreOrLessF + 30, 18));
+  const meterFill =
+    frame < moreOrLessF + 6
+      ? lerp(0.28, 0.86, riseT)
+      : lerp(lerp(0.86, 0.24, downT), 0.72, backUpT);
+
+  const reinfIn = fadeIn(frame, reinforcementF, 10);
+  const operantIn = fadeIn(frame, operantF, 12);
+  const moreLabelFadeOut = fadeOut(frame, moreOrLessF - 4, 8);
+  const moreOrLessIn = fadeIn(frame, moreOrLessF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose 3 calmly framed in the left third, completely still */}
+      <PositionedArt
+        poses={[{ src: "student_bench_phone.png", atFrame: 0 }]}
+        scale={1.02}
+        dx={-96}
+        dy={-68}
+      />
+
+      {/* Beat 3: Crisp white term card 'Operant conditioning' above enclosing bracket */}
+      {operantIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1002,
+            top: 86,
+            width: 644,
+            opacity: operantIn,
+            transform: `translateY(${lerp(-10, 0, operantIn)}px)`,
+            backgroundColor: STAGE_DEEP,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "18px 32px",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Operant conditioning
+        </div>
+      ) : null}
+
+      {/* Clean SVG connectors: Check -> News -> Meter + Beat 3 enclosing white bracket */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Enclosing top bracket for Beat 3 */}
+        {operantIn > 0.01 ? (
+          <path
+            d="M 848,266 L 848,236 L 1808,236 L 1808,266"
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={operantIn}
+          />
+        ) : null}
+
+        {/* TEAL arrow: Check -> News */}
+        {arrow1T > 0.01 ? (
+          <g opacity={arrow1T}>
+            <line
+              x1={1082}
+              y1={470}
+              x2={lerp(1082, 1152, arrow1T)}
+              y2={470}
+              stroke={TEAL}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            {arrow1T > 0.72 ? (
+              <polygon points="1168,470 1144,456 1144,484" fill={TEAL} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* GOLD->TEAL arrow: News -> Meter */}
+        {arrow2T > 0.01 ? (
+          <g opacity={arrow2T}>
+            <line
+              x1={1418}
+              y1={470}
+              x2={lerp(1418, 1492, arrow2T)}
+              y2={470}
+              stroke={GOLD}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            {arrow2T > 0.72 ? (
+              <polygon points="1508,470 1484,456 1484,484" fill={GOLD} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Upward (or Up-and-Down in Beat 3) indicator arrow right beside the vertical meter */}
+        {meterIn > 0.05 && frame >= moreLikelyF ? (
+          <g opacity={fadeIn(frame, moreLikelyF, 10)}>
+            <line
+              x1={1696}
+              y1={362}
+              x2={1696}
+              y2={560}
+              stroke={frame >= moreOrLessF ? WHITE : TEAL}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            {/* Top arrowhead (always present) */}
+            <polygon
+              points="1696,342 1680,372 1712,372"
+              fill={frame >= moreOrLessF ? WHITE : TEAL}
+            />
+            {/* Bottom arrowhead appears strictly on "more or less likely" */}
+            {moreOrLessIn > 0.02 ? (
+              <polygon
+                points="1696,580 1680,550 1712,550"
+                fill={WHITE}
+                opacity={moreOrLessIn}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Col 1: Crisp TEAL 'Check' card */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 848,
+          top: 406,
+          width: 224,
+          height: 128,
+          opacity: checkIn,
+          backgroundColor: "rgba(46, 196, 182, 0.16)",
+          border: `4px solid ${TEAL}`,
+          borderRadius: 18,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: TEAL,
+          boxSizing: "border-box",
+        }}
+      >
+        Check
+      </div>
+
+      {/* Subtle 'Voluntary' label beneath Check */}
+      {volTagIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 848,
+            top: 556,
+            width: 224,
+            textAlign: "center",
+            opacity: volTagIn,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+          }}
+        >
+          Voluntary
+        </div>
+      ) : null}
+
+      {/* Col 2: GOLD message icon + 'News' box */}
+      {newsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1178,
+            top: 374,
+            width: 230,
+            height: 192,
+            opacity: newsIn,
+            transform: `scale(${lerp(0.92, 1, newsIn)})`,
+            backgroundColor: "rgba(244, 185, 66, 0.16)",
+            border: `4px solid ${GOLD}`,
+            borderRadius: 20,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Crisp GOLD message-bubble icon */}
+          <svg width={76} height={58} viewBox="0 0 76 58">
+            <rect x={4} y={4} width={68} height={42} rx={12} fill={GOLD} />
+            <polygon points="18,44 34,44 18,56" fill={GOLD} />
+            <line x1={18} y1={19} x2={58} y2={19} stroke={STAGE_DEEP} strokeWidth={5} strokeLinecap="round" />
+            <line x1={18} y1={31} x2={46} y2={31} stroke={STAGE_DEEP} strokeWidth={5} strokeLinecap="round" />
+          </svg>
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              lineHeight: 1.1,
+            }}
+          >
+            News
+          </div>
+        </div>
+      ) : null}
+
+      {/* Col 3: Vertical TEAL likelihood meter */}
+      {meterIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1528,
+            top: 312,
+            width: 116,
+            height: 312,
+            opacity: meterIn,
+            backgroundColor: STAGE_DEEP,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 20,
+            padding: 12,
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "flex-end",
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              height: `${Math.round(meterFill * 100)}%`,
+              backgroundColor: TEAL,
+              borderRadius: 11,
+              boxShadow: "0 0 22px rgba(46, 196, 182, 0.35)",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Meter label: 'Checks: more likely' (Beat 2) -> 'More or less likely' (Beat 3) */}
+      {frame >= moreLikelyF && moreLabelFadeOut > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1456,
+            top: 646,
+            width: 368,
+            textAlign: "center",
+            opacity: fadeIn(frame, moreLikelyF, 10) * moreLabelFadeOut,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.2,
+          }}
+        >
+          Checks: more likely
+        </div>
+      ) : null}
+
+      {moreOrLessIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1456,
+            top: 646,
+            width: 368,
+            textAlign: "center",
+            opacity: moreOrLessIn,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          More or less likely
+        </div>
+      ) : null}
+
+      {/* ONLY when "Reinforcement" is spoken: bold TEAL/GOLD label cleanly below the flow */}
+      {reinfIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 938,
+            top: 766,
+            width: 500,
+            opacity: reinfIn,
+            transform: `translateY(${lerp(10, 0, reinfIn)}px)`,
+            backgroundColor: STAGE_DEEP,
+            border: `3.5px solid ${GOLD}`,
+            borderLeft: `12px solid ${TEAL}`,
+            borderRadius: 18,
+            padding: "18px 30px",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Reinforcement
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_try_intro (11.65 s)
+// "Try it. This light flashes now and then. Anticipate each flash: whisper 'check'
+//  right as it appears. Round one starts now."
+// =============================================================================
+const s04_try_intro: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const anticipateF = at("Anticipate each flash");
+  const round1F = at("Round 1");
+
+  const rimT = fadeIn(frame, anticipateF, 12);
+  const bannerT = fadeIn(frame, anticipateF, 12);
+  const round1T = easeInOutCubic(progress(frame, round1F, 16));
+  const windowX = lerp(520, 944, round1T);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <FlashTrialStage
+        roundLabel="Round 1"
+        roundOpacity={fadeIn(frame, round1F, 10)}
+        clockOpacity={round1T}
+        clockHasTicks={1}
+        handAngleDeg={0}
+        windowX={windowX}
+        lightIntensity={0}
+        rimHighlight={rimT}
+        bottomBanner='Anticipate each flash: whisper "check" right as it appears.'
+        bottomBannerOpacity={bannerT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_round1_do (16.0 s silent — NO countdown ring)
+// Sweeping white clock hand (3 equal 5.0 s sectors = 120 deg per 5 s).
+// Flashes bright GOLD for 0.3 s at 5.0 s, 10.0 s, and 15.0 s.
+// =============================================================================
+const s05_round1_do: React.FC = () => {
+  const { sec } = useScene();
+  const angleDeg = (sec / 15.0) * 360;
+  const { intensity, activeIdx } = flashAtTimes(sec, [5.0, 10.0, 15.0], 0.3);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <FlashTrialStage
+        roundLabel="Round 1"
+        roundOpacity={1}
+        clockOpacity={1}
+        clockHasTicks={1}
+        handAngleDeg={angleDeg}
+        activeBoldTickIndex={activeIdx}
+        windowX={944}
+        lightIntensity={intensity}
+        rimHighlight={0.85}
+        bottomBanner='Anticipate each flash: whisper "check" right as it appears'
+        bottomBannerOpacity={1}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_turn_round2 (3.775 s)
+// "Round two. New timing."
+// =============================================================================
+const s06_turn_round2: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const newTimingF = at("new timing");
+  // Cleanly erase clock hand & all tick marks as "New timing" is spoken
+  const ticksAlpha = fadeOut(frame, newTimingF, 12);
+  const bannerAlpha = fadeIn(frame, newTimingF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <FlashTrialStage
+        roundLabel="Round 2"
+        roundOpacity={1}
+        clockOpacity={1}
+        clockHasTicks={ticksAlpha}
+        handAngleDeg={24}
+        windowX={944}
+        lightIntensity={0}
+        rimHighlight={0.85}
+        bottomBanner="Round 2: new timing"
+        bottomBannerOpacity={bannerAlpha}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_round2_do (9.0 s silent — NO countdown ring)
+// Completely blank markless clock ring. Large unmistakable GOLD flashes at
+// 1.5 s, 6.0 s, and 8.0 s, plus a thin remaining-time progress line.
+// =============================================================================
+const s07_round2_do: React.FC = () => {
+  const { sec, durationSec } = useScene();
+  const { intensity } = flashAtTimes(sec, [1.5, 6.0, 8.0], 0.3);
+  const remainingFrac = clamp(1 - sec / Math.max(0.001, durationSec));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <FlashTrialStage
+        roundLabel="Round 2"
+        roundOpacity={1}
+        clockOpacity={1}
+        clockHasTicks={0}
+        windowX={944}
+        lightIntensity={intensity}
+        rimHighlight={0.85}
+        bottomBanner='Anticipate each flash: whisper "check" right as it appears'
+        bottomBannerOpacity={1}
+        largeFlash={true}
+        remainingTimeProgress={remainingFrac}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_payoff_schedule (11.6 s)
+// "In round one, could you relax between flashes, then brace near each mark?
+//  In round two, did you stay alert throughout? Notice when the light appears."
+// =============================================================================
+const s08_payoff_schedule: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const relaxF = at("relax between flashes");
+  const braceF = at("brace near each mark");
+  const round2F = at("In round two");
+  const stayAlertF = at("stay alert throughout");
+  const noticeF = at("Notice when the light appears");
+
+  const r1In = fadeIn(frame, 0, 10);
+  const waitIn = fadeIn(frame, relaxF, 10);
+  const braceIn = fadeIn(frame, braceF, 10);
+  const r2In = fadeIn(frame, round2F, 10);
+  const alertSweep = easeOutCubic(progress(frame, stayAlertF, 24));
+  const noticeIn = fadeIn(frame, noticeF, 10);
+
+  const trackX1 = 360;
+  const trackX2 = 1756;
+  const trackW = trackX2 - trackX1;
+  const r1Y = 276;
+  const r2Y = 584;
+
+  const r1Marks = [5 / 16, 10 / 16, 15 / 16];
+  const r2Marks = [1.5 / 9, 6.0 / 9, 8.0 / 9];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Row 1 label: 'Round 1' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: r1Y - 30,
+          opacity: r1In,
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Round 1
+      </div>
+
+      {/* Row 2 label: 'Round 2' */}
+      {r2In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: r2Y - 30,
+            opacity: r2In,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Round 2
+        </div>
+      ) : null}
+
+      {/* Main SVG for both aligned timelines, wait brackets, brace cues, alert band, and notice link */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Row 1 baseline */}
+        <g opacity={r1In}>
+          <line
+            x1={trackX1}
+            y1={r1Y}
+            x2={trackX2}
+            y2={r1Y}
+            stroke="rgba(245, 247, 250, 0.72)"
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+
+          {/* Calm slate gap brackets labeled 'Wait' between flashes */}
+          {waitIn > 0.01 ? (
+            <g opacity={waitIn}>
+              {[
+                [0.02, 5 / 16 - 0.055],
+                [5 / 16 + 0.03, 10 / 16 - 0.055],
+                [10 / 16 + 0.03, 15 / 16 - 0.055],
+              ].map(([a, b], idx) => {
+                const xA = trackX1 + a * trackW;
+                const xB = trackX1 + b * trackW;
+                return (
+                  <path
+                    key={idx}
+                    d={`M ${xA},${r1Y + 26} L ${xA},${r1Y + 46} L ${xB},${r1Y + 46} L ${xB},${r1Y + 26}`}
+                    fill="none"
+                    stroke="#6B788E"
+                    strokeWidth={4}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Brief white brace ramps immediately before each GOLD mark */}
+          {braceIn > 0.01 ? (
+            <g opacity={braceIn}>
+              {r1Marks.map((m, idx) => {
+                const mx = trackX1 + m * trackW;
+                return (
+                  <polygon
+                    key={idx}
+                    points={`${mx - 74},${r1Y - 4} ${mx - 14},${r1Y - 4} ${mx - 14},${r1Y - 44}`}
+                    fill="rgba(245, 247, 250, 0.30)"
+                    stroke={WHITE}
+                    strokeWidth={3}
+                    strokeLinejoin="round"
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Three evenly spaced GOLD flash ticks + TEAL whisper marks AT each GOLD flash */}
+          {r1Marks.map((m, idx) => {
+            const mx = trackX1 + m * trackW;
+            return (
+              <g key={idx}>
+                {noticeIn > 0.02 ? (
+                  <circle
+                    cx={mx}
+                    cy={r1Y}
+                    r={28}
+                    fill="none"
+                    stroke={GOLD}
+                    strokeWidth={4}
+                    opacity={noticeIn * 0.85}
+                  />
+                ) : null}
+                <line
+                  x1={mx}
+                  y1={r1Y - 56}
+                  x2={mx}
+                  y2={r1Y + 22}
+                  stroke={GOLD}
+                  strokeWidth={9}
+                  strokeLinecap="round"
+                />
+                <circle cx={mx} cy={r1Y} r={12} fill={GOLD} />
+                {/* Crisp TEAL whisper mark sitting right AT the GOLD flash tick */}
+                <circle
+                  cx={mx}
+                  cy={r1Y - 56}
+                  r={11}
+                  fill={TEAL}
+                  stroke={STAGE_BG}
+                  strokeWidth={3}
+                />
+              </g>
+            );
+          })}
+        </g>
+
+        {/* Row 2 baseline + steady highlight band + 3 unevenly spaced GOLD ticks + TEAL whisper marks */}
+        {r2In > 0.01 ? (
+          <g opacity={r2In}>
+            {/* Continuous steady highlight band spanning the entire Round 2 bar */}
+            {alertSweep > 0.01 ? (
+              <rect
+                x={trackX1}
+                y={r2Y - 26}
+                width={trackW * alertSweep}
+                height={52}
+                rx={12}
+                fill="rgba(46, 196, 182, 0.18)"
+                stroke="rgba(46, 196, 182, 0.72)"
+                strokeWidth={3}
+              />
+            ) : null}
+
+            <line
+              x1={trackX1}
+              y1={r2Y}
+              x2={trackX2}
+              y2={r2Y}
+              stroke="rgba(245, 247, 250, 0.72)"
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+
+            {r2Marks.map((m, idx) => {
+              const mx = trackX1 + m * trackW;
+              return (
+                <g key={idx}>
+                  {noticeIn > 0.02 ? (
+                    <circle
+                      cx={mx}
+                      cy={r2Y}
+                      r={28}
+                      fill="none"
+                      stroke={GOLD}
+                      strokeWidth={4}
+                      opacity={noticeIn * 0.85}
+                    />
+                  ) : null}
+                  <line
+                    x1={mx}
+                    y1={r2Y - 56}
+                    x2={mx}
+                    y2={r2Y + 22}
+                    stroke={GOLD}
+                    strokeWidth={9}
+                    strokeLinecap="round"
+                  />
+                  <circle cx={mx} cy={r2Y} r={12} fill={GOLD} />
+                  <circle
+                    cx={mx}
+                    cy={r2Y - 56}
+                    r={11}
+                    fill={TEAL}
+                    stroke={STAGE_BG}
+                    strokeWidth={3}
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Beat 3: Clean white unifying bracket connecting both GOLD flash timelines */}
+        {noticeIn > 0.01 ? (
+          <path
+            d={`M ${trackX1 + 20},730 L ${trackX1 + 20},762 L ${trackX2 - 20},762 L ${trackX2 - 20},730`}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={noticeIn}
+          />
+        ) : null}
+      </svg>
+
+      {/* 'Wait' labels under calm slate gap brackets */}
+      {waitIn > 0.005 ? (
+        <>
+          {[0.14, 0.45, 0.765].map((center, idx) => (
+            <div
+              key={idx}
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: Math.round(trackX1 + center * trackW - 70),
+                top: r1Y + 56,
+                width: 140,
+                textAlign: "center",
+                opacity: waitIn,
+                fontSize: FONT.size.label,
+                fontWeight: FONT.weight.semibold,
+                color: MUTED,
+              }}
+            >
+              Wait
+            </div>
+          ))}
+        </>
+      ) : null}
+
+      {/* 'Brace' label cleanly above the middle brace ramp */}
+      {braceIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: Math.round(trackX1 + (10 / 16) * trackW - 140),
+            top: r1Y - 122,
+            width: 180,
+            textAlign: "center",
+            opacity: braceIn,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Brace
+        </div>
+      ) : null}
+
+      {/* 'Stay alert' label cleanly below the Round 2 continuous highlight band */}
+      {alertSweep > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: trackX1,
+            top: r2Y + 46,
+            width: trackW,
+            textAlign: "center",
+            opacity: alertSweep,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+          }}
+        >
+          Stay alert
+        </div>
+      ) : null}
+
+      {/* Beat 3: Exact label 'When the light appears' beneath the unifying white bracket */}
+      {noticeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 718,
+            top: 794,
+            width: 680,
+            opacity: noticeIn,
+            transform: `translateY(${lerp(10, 0, noticeIn)}px)`,
+            backgroundColor: STAGE_DEEP,
+            border: `3.5px solid ${GOLD}`,
+            borderRadius: 18,
+            padding: "18px 34px",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          When the light appears
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_ferster_skinner (27.825 s)
+// "In 1957, Charles Ferster and B. F. Skinner published their pigeon experiments.
+//  Pigeons pecked a lit key for food. The rule setting which responses earn rewards
+//  is a reinforcement schedule. Each peck stepped a pen up on a paper strip between
+//  rollers. A steep slope means fast responding. A flat stretch means a pause.
+//  That line is a cumulative record."
+// =============================================================================
+const s09_ferster_skinner: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const y1957F = at("1957");
+  const pigeonsF = at("Pigeons");
+  const foodF = at("food");
+  const ruleSettingF = at("The rule setting");
+  const earnRewardsF = at("earn rewards");
+  const reinfSchedF = at("reinforcement schedule");
+  const eachPeckF = at("Each peck");
+  const steepSlopeF = at("steep slope");
+  const flatStretchF = at("flat stretch");
+  const cumRecordF = at("cumulative record");
+
+  const headerIn = fadeIn(frame, y1957F, 10);
+
+  // Beat 2 (rule connector + Reinforcement schedule card): retires cleanly before Beat 3 recorder enters
+  const beat2Out = fadeOut(frame, eachPeckF - 8, 8);
+  const ruleIn = fadeIn(frame, ruleSettingF, 10) * beat2Out;
+  const foodRuleIn = fadeIn(frame, earnRewardsF, 10) * beat2Out;
+  const reinfCardIn = fadeIn(frame, reinfSchedF, 10) * beat2Out;
+
+  // Beat 3 & 4 (Cumulative recorder with moving paper strip between rollers)
+  const recIn = fadeIn(frame, eachPeckF, 12);
+  const steepLabelIn = fadeIn(frame, steepSlopeF + 8, 10);
+  const flatLabelIn = fadeIn(frame, flatStretchF + 10, 10);
+  const cumLabelIn = fadeIn(frame, cumRecordF, 10);
+
+  // Build live cumulative recorder trace synchronized to Beat 3-4 narration:
+  // x runs left-to-right as paper feeds leftward past the right-side pen!
+  // Let tRec = elapsed frames since eachPeckF (0..364 frames)
+  const tRec = Math.max(0, frame - eachPeckF);
+  const steepDur = Math.max(40, flatStretchF - steepSlopeF);
+  const stepPhaseEnd = Math.max(60, steepSlopeF - eachPeckF);
+
+  // Cumulative height h(s) in [0..1] at recorder frame s:
+  const evalPenHeight = (s: number): number => {
+    if (s <= 0) return 0.06;
+    // Phase A (0..stepPhaseEnd): 5 distinct step-by-step pecks
+    if (s < stepPhaseEnd) {
+      const idx = Math.floor((s / stepPhaseEnd) * 5);
+      const frac = ((s / stepPhaseEnd) * 5) - idx;
+      const stepSmooth = clamp(frac / 0.22);
+      return 0.06 + (idx + stepSmooth) * 0.065;
+    }
+    const baseSteep = 0.06 + 5 * 0.065; // 0.385
+    // Phase B (stepPhaseEnd..stepPhaseEnd+steepDur): rapid steep climb ("steep slope = fast")
+    const steepEnd = stepPhaseEnd + steepDur;
+    if (s < steepEnd) {
+      const k = (s - stepPhaseEnd) / steepDur;
+      // Rapid discrete micro-steps
+      const steps = 11;
+      const idx = Math.floor(k * steps);
+      const frac = clamp((k * steps - idx) / 0.35);
+      return baseSteep + ((idx + frac) / steps) * 0.44;
+    }
+    // Phase C (steepEnd..end): completely flat pause ("flat stretch = pause")
+    return baseSteep + 0.44; // 0.825
+  };
+
+  // Paper strip geometry inside right panel (x=900, y=170, w=924, h=760)
+  const paperLeft = 72;
+  const paperRight = 852;
+  const paperTop = 140;
+  const paperBottom = 612;
+  const paperH = paperBottom - paperTop;
+  const penX = 768; // pen writes near the right roller as paper moves leftward
+  const pxPerFrame = 2.05; // smooth steady paper feed rate
+
+  // Build path of ink on the moving paper strip
+  const penPathPts: string[] = [];
+  if (recIn > 0.01) {
+    const startS = Math.max(0, Math.floor(tRec - (penX - paperLeft) / pxPerFrame));
+    for (let s = startS; s <= tRec; s += 2) {
+      const px = penX - (tRec - s) * pxPerFrame;
+      if (px < paperLeft + 4) continue;
+      const py = paperBottom - 36 - evalPenHeight(s) * (paperH - 78);
+      penPathPts.push(`${penPathPts.length === 0 ? "M" : "L"} ${px.toFixed(1)},${py.toFixed(1)}`);
+    }
+    // Ensure exact pen tip point
+    const tipY = paperBottom - 36 - evalPenHeight(tRec) * (paperH - 78);
+    penPathPts.push(`${penPathPts.length === 0 ? "M" : "L"} ${penX.toFixed(1)},${tipY.toFixed(1)}`);
+  }
+
+  const currentPenY = paperBottom - 36 - evalPenHeight(tRec) * (paperH - 78);
+
+  // Compute live anchor points on the moving paper for 'Steep = fast' and 'Flat = pause'
+  const steepMidS = stepPhaseEnd + steepDur * 0.55;
+  const steepAnchorX = clamp(penX - (tRec - steepMidS) * pxPerFrame, paperLeft + 90, penX - 30);
+  const steepAnchorY = paperBottom - 36 - evalPenHeight(steepMidS) * (paperH - 78);
+
+  const flatMidS = stepPhaseEnd + steepDur + 36;
+  const flatAnchorX = clamp(penX - (tRec - Math.min(tRec, flatMidS)) * pxPerFrame, paperLeft + 180, penX - 18);
+  const flatAnchorY = paperBottom - 36 - evalPenHeight(flatMidS) * (paperH - 78);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* BLUE study header: appears cleanly as "1957" is spoken */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 56,
+            opacity: headerIn,
+            backgroundColor: STAGE_DEEP,
+            border: `3px solid ${BLUE}`,
+            borderLeft: `12px solid ${BLUE}`,
+            borderRadius: 14,
+            padding: "12px 30px",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Ferster &amp; Skinner (1957)
+        </div>
+      ) : null}
+
+      {/* Left BLUE-framed operant chamber with finished realistic pigeon illustrations */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 170,
+          width: 760,
+          height: 760,
+          borderRadius: 22,
+          border: `4px solid ${BLUE}`,
+          backgroundColor: STAGE_BG,
+          overflow: "hidden",
+          boxShadow: "0 16px 42px rgba(0, 0, 0, 0.34)",
+          boxSizing: "border-box",
+        }}
+      >
+        <Illustration
+          poses={[
+            { src: "pigeon_peck_key.png", atFrame: 0 },
+            { src: "pigeon_eat_hopper.png", atFrame: Math.max(1, foodF - 4) },
+            { src: "pigeon_peck_key.png", atFrame: Math.max(1, eachPeckF - 4) },
+          ]}
+          x={0}
+          y={0}
+          width={752}
+          height={752}
+          crossFadeFrames={8}
+          fit="cover"
+        />
+
+        {/* Subtle non-overlapping key/food action tag inside top-left dark wall of chamber */}
+        {frame >= pigeonsF && frame < eachPeckF - 6 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 26,
+              top: 26,
+              backgroundColor: "rgba(28, 34, 43, 0.88)",
+              border: `3px solid ${frame >= foodF ? GOLD : TEAL}`,
+              borderRadius: 999,
+              padding: "8px 24px",
+              fontSize: FONT.size.label,
+              fontWeight: FONT.weight.bold,
+              color: frame >= foodF ? GOLD : TEAL,
+              opacity: fadeIn(frame, pigeonsF, 8),
+            }}
+          >
+            {frame >= foodF ? "Food hopper" : "Lit key"}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Beat 2 (Right Half): TEAL Peck -> GOLD Food rule connector + 'Reinforcement schedule' card */}
+      {ruleIn > 0.005 ? (
+        <div style={{ position: "absolute", left: 904, top: 240, width: 920, opacity: ruleIn }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 32,
+            }}
+          >
+            <div
+              data-safe-check="true"
+              style={{
+                width: 240,
+                padding: "24px 20px",
+                backgroundColor: "rgba(46, 196, 182, 0.16)",
+                border: `4px solid ${TEAL}`,
+                borderRadius: 18,
+                textAlign: "center",
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                boxSizing: "border-box",
+              }}
+            >
+              Peck
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 8,
+                opacity: foodRuleIn,
+              }}
+            >
+              <div
+                data-safe-check="true"
+                style={{
+                  fontSize: FONT.size.label,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                }}
+              >
+                Rule
+              </div>
+              <svg width={132} height={36} viewBox="0 0 132 36">
+                <line
+                  x1={6}
+                  y1={18}
+                  x2={106}
+                  y2={18}
+                  stroke={GOLD}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+                <polygon points="126,18 98,5 98,31" fill={GOLD} />
+              </svg>
+            </div>
+
+            <div
+              data-safe-check="true"
+              style={{
+                width: 240,
+                padding: "24px 20px",
+                opacity: foodRuleIn,
+                backgroundColor: "rgba(244, 185, 66, 0.16)",
+                border: `4px solid ${GOLD}`,
+                borderRadius: 18,
+                textAlign: "center",
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: GOLD,
+                boxSizing: "border-box",
+              }}
+            >
+              Food
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ONLY on "reinforcement schedule": bold white/GOLD term card */}
+      {reinfCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 924,
+            top: 472,
+            width: 880,
+            opacity: reinfCardIn,
+            transform: `translateY(${lerp(12, 0, reinfCardIn)}px)`,
+            backgroundColor: STAGE_DEEP,
+            border: `3.5px solid ${GOLD}`,
+            borderLeft: `12px solid ${GOLD}`,
+            borderRadius: 20,
+            padding: "32px 38px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              lineHeight: 1.15,
+            }}
+          >
+            Reinforcement schedule
+          </div>
+          <div
+            style={{
+              marginTop: 18,
+              fontSize: 42,
+              fontWeight: FONT.weight.medium,
+              color: WHITE,
+              lineHeight: 1.32,
+            }}
+          >
+            The rule setting which responses earn rewards.
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beats 3 & 4 (Right Half): Live animated cumulative recorder paper strip between rollers */}
+      {recIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 900,
+            top: 170,
+            width: 924,
+            height: 760,
+            opacity: recIn,
+            backgroundColor: STAGE_DEEP,
+            border: `3.5px solid ${COLORS.border}`,
+            borderRadius: 22,
+            overflow: "hidden",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Top header: ONLY revealed when "cumulative record" is spoken */}
+          {cumLabelIn > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 36,
+                top: 26,
+                right: 36,
+                textAlign: "center",
+                opacity: cumLabelIn,
+                fontSize: 50,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Cumulative record
+            </div>
+          ) : null}
+
+          <svg width={924} height={760} viewBox="0 0 924 760" style={{ display: "block" }}>
+            {/* Moving paper strip body */}
+            <rect
+              x={paperLeft}
+              y={paperTop}
+              width={paperRight - paperLeft}
+              height={paperH}
+              fill="#252D3A"
+              stroke="rgba(245, 247, 250, 0.24)"
+              strokeWidth={3}
+            />
+
+            {/* Subtle scrolling vertical feed lines on paper so viewer feels the paper rolling left */}
+            <clipPath id="paperClip">
+              <rect
+                x={paperLeft + 2}
+                y={paperTop + 2}
+                width={paperRight - paperLeft - 4}
+                height={paperH - 4}
+              />
+            </clipPath>
+            <g clipPath="url(#paperClip)">
+              {Array.from({ length: 14 }).map((_, idx) => {
+                const spacing = 74;
+                const offset = (tRec * pxPerFrame) % spacing;
+                const gx = paperLeft + idx * spacing - offset;
+                return (
+                  <line
+                    key={idx}
+                    x1={gx}
+                    y1={paperTop}
+                    x2={gx}
+                    y2={paperBottom}
+                    stroke="rgba(245, 247, 250, 0.08)"
+                    strokeWidth={2}
+                  />
+                );
+              })}
+
+              {/* Continuous TEAL cumulative pen trace */}
+              {penPathPts.length > 1 ? (
+                <path
+                  d={penPathPts.join(" ")}
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+            </g>
+
+            {/* Left & Right brushed-slate vertical rollers */}
+            {[paperLeft - 24, paperRight].map((rx, idx) => (
+              <g key={idx}>
+                <rect
+                  x={rx}
+                  y={paperTop - 20}
+                  width={26}
+                  height={paperH + 40}
+                  rx={12}
+                  fill="#59667A"
+                  stroke="#94A1B5"
+                  strokeWidth={2.5}
+                />
+                {/* Roller top/bottom caps */}
+                <rect x={rx + 6} y={paperTop - 32} width={14} height={14} rx={3} fill="#94A1B5" />
+                <rect x={rx + 6} y={paperBottom + 18} width={14} height={14} rx={3} fill="#94A1B5" />
+              </g>
+            ))}
+
+            {/* Vertical pen guide rail + moving TEAL/WHITE pen carriage */}
+            <line
+              x1={penX + 18}
+              y1={paperTop + 14}
+              x2={penX + 18}
+              y2={paperBottom - 14}
+              stroke="rgba(245, 247, 250, 0.25)"
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <polygon
+              points={`${penX},${currentPenY} ${penX + 26},${currentPenY - 12} ${penX + 26},${currentPenY + 12}`}
+              fill={WHITE}
+            />
+            <circle cx={penX} cy={currentPenY} r={8} fill={TEAL} />
+
+            {/* Leader lines to Steep = fast and Flat = pause callouts */}
+            {steepLabelIn > 0.02 ? (
+              <line
+                x1={230}
+                y1={666}
+                x2={steepAnchorX}
+                y2={steepAnchorY + 8}
+                stroke={WHITE}
+                strokeWidth={3.5}
+                strokeDasharray="8 6"
+                opacity={steepLabelIn}
+              />
+            ) : null}
+            {flatLabelIn > 0.02 ? (
+              <line
+                x1={694}
+                y1={666}
+                x2={flatAnchorX}
+                y2={flatAnchorY + 8}
+                stroke={WHITE}
+                strokeWidth={3.5}
+                strokeDasharray="8 6"
+                opacity={flatLabelIn}
+              />
+            ) : null}
+          </svg>
+
+          {/* Crisp white callout 'Steep = fast' below paper strip left */}
+          {steepLabelIn > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 92,
+                top: 668,
+                opacity: steepLabelIn,
+                backgroundColor: COLORS.surface,
+                border: `3px solid ${TEAL}`,
+                borderRadius: 14,
+                padding: "10px 26px",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Steep = fast
+            </div>
+          ) : null}
+
+          {/* Crisp white callout 'Flat = pause' below paper strip right */}
+          {flatLabelIn > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                right: 92,
+                top: 668,
+                opacity: flatLabelIn,
+                backgroundColor: COLORS.surface,
+                border: `3px solid ${WHITE}`,
+                borderRadius: 14,
+                padding: "10px 26px",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Flat = pause
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_two_schedules (26.925 s)
+// "Here, the first peck after a set wait earned food. The line typically started
+//  flat, then curved up. That is a fixed interval schedule. Now the first peck
+//  after a changing wait earned food. The line typically climbed at a steady,
+//  moderate pace. That is a variable interval schedule. Studies across several
+//  species found these same schedule patterns."
+// =============================================================================
+const s10_two_schedules: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const firstPeckF = at("first peck");
+  const setWaitF = at("set weight");
+  const startedFlatF = at("started flat");
+  const curvedUpF = at("curved up");
+  const fiLabelF = at("fixed interval schedule");
+
+  const nowF = at("Now");
+  const changingWaitF = at("changing weight");
+  const climbedF = at("climbed");
+  const viLabelF = at("variable interval schedule");
+  const acrossF = at("across", { offsetSec: -0.3 });
+
+  const fiGuidesIn = fadeIn(frame, setWaitF, 12);
+  // FI curve draws smoothly: cycle 1 starts on firstPeckF, accelerates through startedFlat/curvedUp, finishes before fiLabelF
+  const fiDraw =
+    frame < firstPeckF
+      ? 0
+      : frame < startedFlatF
+      ? lerp(0, 0.14, progress(frame, firstPeckF, Math.max(1, startedFlatF - firstPeckF)))
+      : frame < curvedUpF
+      ? lerp(0.14, 0.34, progress(frame, startedFlatF, Math.max(1, curvedUpF - startedFlatF)))
+      : lerp(0.34, 1, easeInOutCubic(progress(frame, curvedUpF, Math.max(24, fiLabelF - curvedUpF + 14))));
+
+  const fiHeaderIn = fadeIn(frame, fiLabelF, 10);
+
+  const viPanelIn = fadeIn(frame, nowF, 12);
+  const viGuidesIn = fadeIn(frame, changingWaitF, 12);
+  const viDraw =
+    frame < changingWaitF
+      ? 0
+      : frame < climbedF
+      ? lerp(0, 0.22, progress(frame, changingWaitF, Math.max(1, climbedF - changingWaitF)))
+      : lerp(0.22, 1, easeInOutCubic(progress(frame, climbedF, Math.max(24, viLabelF - climbedF + 12))));
+
+  const viHeaderIn = fadeIn(frame, viLabelF, 10);
+  const repBadgeIn = fadeIn(frame, acrossF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left Panel: Fixed-interval cumulative record */}
+      <CumulativeRecordPanel
+        kind="fi"
+        x={FRAME.safeMarginX}
+        y={70}
+        width={840}
+        height={748}
+        title="Fixed interval"
+        titleOpacity={fiHeaderIn}
+        tag="Slow start, speeds up"
+        tagOpacity={fiHeaderIn}
+        guidesOpacity={fiGuidesIn}
+        drawProgress={fiDraw}
+        highlightBorder={frame >= acrossF}
+      />
+
+      {/* Right Panel: Variable-interval cumulative record */}
+      <CumulativeRecordPanel
+        kind="vi"
+        x={984}
+        y={70}
+        width={840}
+        height={748}
+        title="Variable interval"
+        titleOpacity={viHeaderIn}
+        tag="Steady, moderate pace"
+        tagOpacity={viHeaderIn}
+        guidesOpacity={viGuidesIn}
+        drawProgress={viDraw}
+        highlightBorder={frame >= acrossF}
+        opacity={viPanelIn}
+      />
+
+      {/* Beat 4: BLUE/white footer badge 'Replicated across species' */}
+      {repBadgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 610,
+            top: 854,
+            width: 700,
+            opacity: repBadgeIn,
+            transform: `translateY(${lerp(10, 0, repBadgeIn)}px)`,
+            backgroundColor: STAGE_DEEP,
+            border: `3.5px solid ${BLUE}`,
+            borderRadius: 999,
+            padding: "12px 34px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Replicated across species
+        </div>
+      ) : null}
+
+      <SchematicTag text="After Ferster & Skinner, schematic, no values" y={972} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_bakery_predict (8.6 s)
+// "A bakery puts out fresh rolls at noon each day. Would regulars likely arrive
+//  steady all morning or crowd toward noon?"
+// =============================================================================
+const s11_bakery_predict: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const freshF = at("fresh rolls");
+  const noonF = at("noon");
+  const wouldF = at("Would regulars");
+
+  const minAngle = lerp(240, 344, easeInOutCubic(progress(frame, 0, durationInFrames)));
+  const cardIn = fadeIn(frame, wouldF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <BakeryStage
+        minuteAngleDeg={minAngle}
+        freshTagOpacity={fadeIn(frame, freshF, 10)}
+        noonTickOpacity={fadeIn(frame, noonF, 10)}
+        footprintProgress={0}
+      />
+
+      {/* Open right third: clean dark-slate question card (answer completely concealed) */}
+      {cardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1052,
+            top: 256,
+            width: 772,
+            opacity: cardIn,
+            transform: `translateY(${lerp(12, 0, cardIn)}px)`,
+            backgroundColor: STAGE_DEEP,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 24,
+            padding: "44px 44px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.28,
+              textAlign: "center",
+            }}
+          >
+            Steady all morning, or crowding toward noon?
+          </div>
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_predict_ring (4.0 s silent — WITH visible CountdownRing)
+// =============================================================================
+const s12_predict_ring: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <BakeryStage
+        minuteAngleDeg={344}
+        freshTagOpacity={1}
+        noonTickOpacity={1}
+        footprintProgress={0}
+      />
+
+      {/* Exact carried question card geometry from s11_bakery_predict */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1052,
+          top: 256,
+          width: 772,
+          backgroundColor: STAGE_DEEP,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 24,
+          padding: "44px 44px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.28,
+            textAlign: "center",
+          }}
+        >
+          Steady all morning, or crowding toward noon?
+        </div>
+      </div>
+
+      {/* Crisp white 4.0-second circular countdown ring cleanly beneath the question card */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1376}
+        y={608}
+        size={124}
+        strokeWidth={9}
+        color={WHITE}
+        opacity={0.96}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_close_transfer (14.975 s)
+// "Regulars might crowd toward noon. Fixed posting times can bunch grade checks.
+//  Irregular updates can keep chat checks steadier. To read a habit's pattern,
+//  ask what rule decides when it pays."
+// =============================================================================
+const s13_close_transfer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const crowdF = at("crowd toward noon");
+  const fixedTimesF = at("Fixed posting times");
+  const gradeChecksF = at("grade checks");
+  const irregularF = at("Irregular updates");
+  const chatSteadierF = at("chat checks steadier");
+  const habitPatternF = at("To read a habit's pattern");
+  const whatRuleF = at("what rule decides");
+
+  // Opaque-overlap beat fades strictly synced to narration cues
+  const beat1Alpha = fadeOut(frame, fixedTimesF - 2, 10);
+  const beat2Alpha =
+    fadeIn(frame, fixedTimesF, 10) * fadeOut(frame, habitPatternF - 2, 10);
+  const beat3Alpha = fadeIn(frame, habitPatternF, 12);
+
+  // Beat 1: Footprints populate rapidly toward Noon
+  const footProg = easeOutCubic(progress(frame, 4, 62));
+  const minAngle = lerp(344, 360, easeOutCubic(progress(frame, 0, 36)));
+  const crowdBadgeIn = fadeIn(frame, crowdF, 8);
+
+  // Beat 2: Mini FI + Grade portal left; Mini VI + Rain chat right
+  const gradeSlide = fadeIn(frame, gradeChecksF, 12);
+  const viColIn = fadeIn(frame, irregularF, 12);
+  const chatSlide = fadeIn(frame, chatSteadierF, 12);
+
+  // Beat 3: Student Pose 4 evening desk + 'Rule: when does it pay?'
+  const ruleCardIn = fadeIn(frame, whatRuleF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 1: Bakery timeline populated with sparse-then-crowded TEAL footprints */}
+      {beat1Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat1Alpha }}>
+          <BakeryStage
+            minuteAngleDeg={minAngle}
+            freshTagOpacity={1}
+            noonTickOpacity={1}
+            footprintProgress={footProg}
+          />
+          {crowdBadgeIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1052,
+                top: 380,
+                width: 772,
+                opacity: crowdBadgeIn,
+                backgroundColor: "rgba(46, 196, 182, 0.14)",
+                border: `4px solid ${TEAL}`,
+                borderRadius: 22,
+                padding: "32px 36px",
+                textAlign: "center",
+                fontSize: 52,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.2,
+                boxSizing: "border-box",
+              }}
+            >
+              Crowd toward noon
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Beat 2: Two mini schematic records aligned directly above Grade portal & Rain chat */}
+      {beat2Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat2Alpha }}>
+          {/* Left column: Fixed interval + Grade portal */}
+          <CumulativeRecordPanel
+            kind="fi"
+            x={FRAME.safeMarginX}
+            y={82}
+            width={840}
+            height={520}
+            title="Fixed interval"
+            titleOpacity={1}
+            guidesOpacity={1}
+            drawProgress={1}
+            compact
+          />
+          {gradeSlide > 0.005 ? (
+            <CheckTimelineCard
+              title="Grade portal"
+              x={FRAME.safeMarginX}
+              y={Math.round(lerp(668, 646, gradeSlide))}
+              width={840}
+              height={196}
+              checks={GRADE_PORTAL_CHECKS}
+              checkProgress={1}
+              goldPos={0.985}
+              goldOpacity={1}
+              goldLabel="Fri afternoon"
+              trackProgress={1}
+              opacity={gradeSlide}
+            />
+          ) : null}
+
+          {/* Right column: Variable interval + Rain chat */}
+          {viColIn > 0.005 ? (
+            <CumulativeRecordPanel
+              kind="vi"
+              x={984}
+              y={82}
+              width={840}
+              height={520}
+              title="Variable interval"
+              titleOpacity={1}
+              guidesOpacity={1}
+              drawProgress={1}
+              compact
+              opacity={viColIn}
+            />
+          ) : null}
+          {chatSlide > 0.005 ? (
+            <CheckTimelineCard
+              title="Rain chat"
+              x={984}
+              y={Math.round(lerp(668, 646, chatSlide))}
+              width={840}
+              height={196}
+              checks={RAIN_CHAT_CHECKS}
+              checkProgress={1}
+              goldPos={0.58}
+              goldOpacity={1}
+              goldLabel="News"
+              trackProgress={1}
+              opacity={chatSlide}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Beat 3: Student Pose 4 calmly at Friday evening desk in warm lamp light */}
+      {beat3Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat3Alpha }}>
+          <PositionedArt
+            poses={[{ src: "student_desk_evening.png", atFrame: 0 }]}
+            scale={1.06}
+            dx={-160}
+            dy={-42}
+          />
+
+          {ruleCardIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 932,
+                top: 376,
+                width: 892,
+                opacity: ruleCardIn,
+                transform: `translateY(${lerp(12, 0, ruleCardIn)}px)`,
+                backgroundColor: STAGE_DEEP,
+                border: `4px solid ${GOLD}`,
+                borderLeft: `14px solid ${TEAL}`,
+                borderRadius: 22,
+                padding: "38px 42px",
+                textAlign: "center",
+                fontSize: 56,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.2,
+                boxSizing: "border-box",
+              }}
+            >
+              Rule: when does it pay?
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <SchematicTag opacity={1 - beat3Alpha} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s14_end (9.0 s silent — NO countdown ring)
+// 0.0..3.0 s: Centered take-home line alone.
+// 3.0..9.0 s (6.0 s hold): Four-row level strip with High school highlighted
+// in TEAL/GOLD and tagged 'this level', plus Graduate (proposed).
+// =============================================================================
+const s14_end: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        secondaryAccent="gold"
+        dividerAccent="gold"
+        hereBadge={true}
+        revealStripAtFrame={90}
+        startLiftAtReveal={true}
+        stripTop={252}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_portal,
+  s02_rain_premise,
+  s03_operant_bridge,
+  s04_try_intro,
+  s05_round1_do,
+  s06_turn_round2,
+  s07_round2_do,
+  s08_payoff_schedule,
+  s09_ferster_skinner,
+  s10_two_schedules,
+  s11_bakery_predict,
+  s12_predict_ring,
+  s13_close_transfer,
+  s14_end,
+};

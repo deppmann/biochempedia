@@ -1,0 +1,3540 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Carried 16:9 dark-slate world and role color map from input/college-broken-yet/script.json */
+const STAGE_BG = "#29303C";
+const TEAL = "#2EC4B6"; // actions and trying curves
+const GOLD = "#F4B942"; // payoffs (fish, lit bulb, grain)
+const MUTED_GRAY = "#7A8699"; // unpaid tries
+const CORAL = "#E76F51"; // cutoff markers and stopped habits
+const BLUE = "#5C9EAD"; // Ferster & Skinner lab records
+const WHITE = COLORS.ink;
+const MUTED_TEXT = COLORS.inkMuted;
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Soft edge feather for lifted/scaled dock illustrations so edges dissolve seamlessly onto #29303C. */
+const DOCK_LIFT_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to right, #000 0%, #000 84%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 6%, #000 94%, transparent 100%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to right, #000 0%, #000 84%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 6%, #000 94%, transparent 100%)",
+  maskComposite: "intersect",
+};
+
+/** Soft edge feather for cropped upper-half switch illustration. */
+const SWITCH_UPPER_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%), linear-gradient(to right, #000 0%, #000 86%, transparent 100%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%), linear-gradient(to right, #000 0%, #000 86%, transparent 100%)",
+  maskComposite: "intersect",
+};
+
+/** Crisp lower-right muted tag ('Schematic', 'Illustration', etc.) >= 38px within 5% safe margins. */
+const CornerTag: React.FC<{ text: string; opacity?: number; y?: number }> = ({
+  text,
+  opacity = 1,
+  y = 972,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: y,
+        opacity: opacity * 0.82,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED_TEXT,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Clean high-contrast pill / header badge (<= 5 words) */
+const PillTag: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y: number;
+  width?: number;
+  color: string;
+  bgTint: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  centered?: boolean;
+}> = ({
+  text,
+  x,
+  right,
+  y,
+  width,
+  color,
+  bgTint,
+  fontSize = FONT.size.label,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  centered = false,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        width,
+        opacity: eff,
+        transform: centered
+          ? `translate(-50%, ${animateEnter ? lerp(-8, 0, easeOutCubic(t)) : 0}px)`
+          : animateEnter
+          ? `translateY(${lerp(-8, 0, easeOutCubic(t))}px)`
+          : undefined,
+        backgroundColor: COLORS.bgDeep,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "10px 28px",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Small crisp SVG fish icon (GOLD payoff mark) */
+const FishGlyph: React.FC<{ size?: number; color?: string }> = ({
+  size = 38,
+  color = COLORS.bgDeep,
+}) => (
+  <svg width={size} height={size * 0.62} viewBox="0 0 46 28" fill="none">
+    <path
+      d="M42 14C35 5.5 23 3.5 13 11L4 5.5L7.5 14L4 22.5L13 17C23 24.5 35 22.5 42 14Z"
+      fill={color}
+    />
+    <circle cx="33.5" cy="12" r="2.2" fill={GOLD} />
+  </svg>
+);
+
+/** Small crisp SVG light-bulb icon (GOLD payoff mark) */
+const BulbGlyph: React.FC<{ size?: number; color?: string }> = ({
+  size = 34,
+  color = COLORS.bgDeep,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 36 36" fill="none">
+    <path
+      d="M18 5C12.2 5 7.5 9.6 7.5 15.2C7.5 19.1 9.8 22.4 13 24.1V27.2C13 28.2 13.8 29 14.8 29H21.2C22.2 29 23 28.2 23 27.2V24.1C26.2 22.4 28.5 19.1 28.5 15.2C28.5 9.6 23.8 5 18 5Z"
+      fill={color}
+    />
+    <rect x="14.5" y="30.5" width="7" height="2.6" rx="1.3" fill={color} />
+  </svg>
+);
+
+/** Small clean wall-switch icon for schematic strip headers */
+const SwitchIcon: React.FC<{ size?: number; color?: string }> = ({
+  size = 56,
+  color = WHITE,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 56 56" fill="none">
+    <rect
+      x="11"
+      y="5"
+      width="34"
+      height="46"
+      rx="5"
+      fill={COLORS.bgDeep}
+      stroke={color}
+      strokeWidth="3"
+    />
+    <rect x="22" y="17" width="12" height="22" rx="2.5" stroke={color} strokeWidth="2.5" />
+    <path d="M25 28L28 19L31 28H25Z" fill={GOLD} />
+    <circle cx="28" cy="11.5" r="2" fill={color} opacity="0.7" />
+    <circle cx="28" cy="44.5" r="2" fill={color} opacity="0.7" />
+  </svg>
+);
+
+/** Small clean fishing-rod icon for schematic strip headers */
+const RodIcon: React.FC<{ size?: number; color?: string }> = ({
+  size = 56,
+  color = WHITE,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 56 56" fill="none">
+    <path
+      d="M8 46C18 32 30 18 46 10"
+      stroke={color}
+      strokeWidth="3.5"
+      strokeLinecap="round"
+    />
+    <circle cx="17" cy="39" r="4.5" fill={COLORS.bgDeep} stroke={TEAL} strokeWidth="2.5" />
+    <path d="M46 10V40" stroke={MUTED_TEXT} strokeWidth="2.2" strokeDasharray="3 3" />
+    <path
+      d="M46 40C46 44 41.5 45.5 39.5 42.5"
+      stroke={GOLD}
+      strokeWidth="2.8"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+/** Reusable single result square (unpaid muted gray or GOLD payoff with fish/bulb glyph) */
+const ResultBox: React.FC<{
+  kind: "empty" | "fish" | "bulb";
+  width: number;
+  height: number;
+  visible?: boolean;
+  enterT?: number;
+  pulse?: number;
+  coralX?: boolean;
+  dimmed?: boolean;
+}> = ({
+  kind,
+  width,
+  height,
+  visible = true,
+  enterT = 1,
+  pulse = 0,
+  coralX = false,
+  dimmed = false,
+}) => {
+  const isPayoff = kind !== "empty";
+  const op = visible ? enterT * (dimmed ? 0.35 : 1) : 0;
+  const scale = visible ? lerp(0.84, 1, easeOutCubic(enterT)) + pulse * 0.08 : 0.84;
+
+  return (
+    <div
+      style={{
+        width,
+        height,
+        borderRadius: 10,
+        boxSizing: "border-box",
+        backgroundColor: isPayoff ? GOLD : "#394354",
+        border: coralX
+          ? `3.5px solid ${CORAL}`
+          : isPayoff
+          ? `3px solid #FDE68A`
+          : `2.5px solid ${MUTED_GRAY}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: op,
+        transform: `scale(${scale})`,
+        boxShadow:
+          isPayoff && pulse > 0.02
+            ? `0 0 ${Math.round(24 * pulse)}px ${GOLD}`
+            : coralX
+            ? `0 0 18px rgba(231, 111, 81, 0.35)`
+            : undefined,
+        position: "relative",
+        flexShrink: 0,
+      }}
+    >
+      {kind === "fish" ? (
+        <FishGlyph size={Math.min(width * 0.62, 46)} />
+      ) : kind === "bulb" ? (
+        <BulbGlyph size={Math.min(height * 0.62, 38)} />
+      ) : coralX ? (
+        <svg width={Math.min(height * 0.6, 38)} height={Math.min(height * 0.6, 38)} viewBox="0 0 36 36">
+          <path
+            d="M8 8L28 28M28 8L8 28"
+            stroke={CORAL}
+            strokeWidth="5.5"
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : (
+        <div
+          style={{
+            width: Math.max(14, width * 0.28),
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: MUTED_GRAY,
+            opacity: 0.72,
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_angler_dock (7.875s)
+// "An angler casts again and again. Most casts bring nothing. Every so often, a fish."
+// 3 finished angler poses + 8-box result strip below dock (gray, gray, GOLD, gray x4, GOLD).
+// =============================================================================
+const s01_angler_dock: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const castsF = at("casts");
+  const againF = at("and again");
+  const mostF = at("Most casts");
+  const nothingF = at("nothing");
+  const everyF = at("Every so often");
+  const fishF = at("a fish");
+
+  const stripPattern: ("empty" | "fish")[] = [
+    "empty",
+    "empty",
+    "fish",
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    "fish",
+  ];
+
+  // Fill left-to-right synced with narration beats:
+  // 0,1 on "casts again and again"; 2 right before "Most"; 3..6 across "Most casts bring nothing";
+  // 7 (GOLD fish) right on "a fish" with a golden pulse on both fish squares.
+  const boxRevealFrames = [
+    Math.max(0, castsF - 2),
+    Math.max(0, againF - 2),
+    Math.round((againF + mostF) / 2),
+    Math.max(0, mostF - 2),
+    Math.round(lerp(mostF, nothingF, 0.33)),
+    Math.round(lerp(mostF, nothingF, 0.67)),
+    Math.max(0, nothingF - 2),
+    Math.max(everyF + 12, fishF - 4),
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Full-bleed 3-pose dock illustration; water band ends around y=902 leaving bottom band clean */}
+      <Illustration
+        poses={[
+          { src: "angler_dock_cast.png", atFrame: 0 },
+          { src: "angler_dock_wait.png", atFrame: Math.max(1, mostF - 6) },
+          { src: "angler_dock_fish.png", atFrame: Math.max(1, fishF - 6) },
+        ]}
+        fullBleed
+        crossFadeFrames={6}
+        pushIn={0.02}
+        pushInOrigin="34% 86%"
+      />
+
+      {/* Horizontal 8-box result strip cleanly below water in empty bottom band */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 932,
+          width: FRAME.safeWidth,
+          height: 76,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 18,
+          boxSizing: "border-box",
+        }}
+      >
+        {stripPattern.map((kind, idx) => {
+          const t = fadeIn(frame, boxRevealFrames[idx], 7);
+          const fishPulse =
+            kind === "fish" ? pulseWave(frame, Math.max(0, fishF - 2), 22) : 0;
+          return (
+            <ResultBox
+              key={idx}
+              kind={kind}
+              width={142}
+              height={70}
+              visible={frame >= boxRevealFrames[idx]}
+              enterT={t}
+              pulse={fishPulse}
+            />
+          );
+        })}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_switch_premise (9.675s)
+// "A light switch pays off every time. Now both stop: the bulb dies, the fish leave.
+//  Who keeps trying longer, and why?"
+// Split frame: angler + sparse strip left; hand/switch/bulb + solid GOLD strip right;
+// CORAL cutoff line 'Payoffs stop' on both strips; top question on "Who keeps trying longer".
+// =============================================================================
+const s02_switch_premise: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const paysOffF = at("pays off");
+  const everyTimeF = at("every time");
+  const bothStopF = at("Now both stop");
+  const bulbDiesF = at("bulb dies");
+  const fishLeaveF = at("fish leave");
+  const whoKeepsF = at("Who keeps trying longer");
+
+  const anglerPattern: ("empty" | "fish")[] = [
+    "empty",
+    "empty",
+    "fish",
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    "fish",
+  ];
+
+  // Four GOLD switch boxes fill cleanly during "pays off every time"
+  const switchBoxFrames = [
+    paysOffF,
+    Math.round(lerp(paysOffF, everyTimeF, 0.35)),
+    Math.round(lerp(paysOffF, everyTimeF, 0.72)),
+    everyTimeF + 4,
+  ];
+
+  const cutoffT = easeOutCubic(progress(frame, Math.max(0, bothStopF - 2), 12));
+  const fishDimT = fadeIn(frame, Math.max(0, fishLeaveF - 2), 10);
+  const questionT = fadeIn(frame, Math.max(0, whoKeepsF - 2), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Open top band question on "Who keeps trying longer, and why?" */}
+      {questionT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 62,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            opacity: questionT,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(questionT))}px)`,
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Who keeps trying longer?
+        </div>
+      ) : null}
+
+      {/* LEFT HALF: Angler on dock + sparse GOLD/gray strip */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 158,
+          width: 824,
+          height: 628,
+          borderRadius: 18,
+          border: `2.5px solid ${COLORS.border}`,
+          backgroundColor: STAGE_BG,
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "angler_dock_wait.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={820}
+          height={624}
+          fit="cover"
+          objectPosition="26% 62%"
+          initialScale={1.06}
+        />
+        {/* Water darkens cleanly on "the fish leave" */}
+        {fishDimT > 0.005 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 224,
+              background:
+                "linear-gradient(to bottom, rgba(16, 22, 31, 0) 0%, rgba(16, 22, 31, 0.72) 28%, rgba(16, 22, 31, 0.78) 100%)",
+              opacity: fishDimT,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Left strip: 8 sparse boxes */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 822,
+          width: 786,
+          height: 68,
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+        }}
+      >
+        {anglerPattern.map((kind, i) => (
+          <ResultBox key={i} kind={kind} width={88} height={64} />
+        ))}
+      </div>
+
+      {/* Center subtle split divider */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 164,
+          width: 2,
+          height: 730,
+          backgroundColor: COLORS.border,
+          opacity: 0.55,
+        }}
+      />
+
+      {/* RIGHT HALF: Cropped hand + wall switch + ceiling bulb */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1000,
+          top: 158,
+          width: 824,
+          height: 628,
+          borderRadius: 18,
+          border: `2.5px solid ${COLORS.border}`,
+          backgroundColor: STAGE_BG,
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <Illustration
+          poses={[
+            { src: "switch_hand_down.png", atFrame: 0 },
+            { src: "switch_hand_up_lit.png", atFrame: Math.max(1, paysOffF - 4) },
+            { src: "switch_hand_up_dark.png", atFrame: Math.max(2, bulbDiesF - 2) },
+          ]}
+          x={0}
+          y={0}
+          width={820}
+          height={624}
+          fit="cover"
+          objectPosition="26% 42%"
+          crossFadeFrames={4}
+        />
+      </div>
+
+      {/* Right strip: 4 solid GOLD bulb boxes */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1000,
+          top: 822,
+          width: 786,
+          height: 68,
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+        }}
+      >
+        {switchBoxFrames.map((f, i) => (
+          <ResultBox
+            key={i}
+            kind="bulb"
+            width={184}
+            height={64}
+            visible={frame >= f}
+            enterT={fadeIn(frame, f, 6)}
+          />
+        ))}
+      </div>
+
+      {/* Vertical CORAL cutoff lines across right edge of BOTH strips + symmetric 'Payoffs stop' bracket */}
+      {cutoffT > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Left cutoff bar (18px right of left strip end 870) */}
+            <line
+              x1={888}
+              y1={804}
+              x2={888}
+              y2={lerp(804, 916, cutoffT)}
+              stroke={CORAL}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {/* Right cutoff bar (18px right of right strip end 1778) */}
+            <line
+              x1={1796}
+              y1={804}
+              x2={1796}
+              y2={lerp(804, 916, cutoffT)}
+              stroke={CORAL}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {/* Clean symmetric horizontal bridge cleanly ABOVE the 'Payoffs stop' pill */}
+            <path
+              d="M 888 916 L 1796 916"
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={3}
+              strokeDasharray="10 8"
+              opacity={cutoffT * 0.72}
+            />
+            <line
+              x1={1342}
+              y1={916}
+              x2={1342}
+              y2={944}
+              stroke={CORAL}
+              strokeWidth={3.5}
+              opacity={cutoffT * 0.85}
+            />
+          </svg>
+          <PillTag
+            text="Payoffs stop"
+            x={1342}
+            y={944}
+            color={CORAL}
+            bgTint="rgba(231, 111, 81, 0.20)"
+            enterAtFrame={Math.max(0, bothStopF - 2)}
+            centered
+          />
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_reinforcement_bridge (11.375s)
+// "A payoff that makes an action more likely is reinforcement.
+//  When consequences change how often a voluntary action happens, that is operant conditioning."
+// Clean dark slate: two result strips side by side (switch left, rod right).
+// Beat 1: upward TEAL arrows 'More likely next time' + GOLD 'Reinforcement' on cue.
+// Beat 2: curved GOLD-to-TEAL causal arrows looping from payoffs to later TEAL action ticks +
+//         white 'Operant conditioning' along lower band on cue.
+// =============================================================================
+const s03_reinforcement_bridge: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const moreLikelyF = at("more likely");
+  const reinfF = at("reinforcement");
+  const consequencesF = at("consequences");
+  const voluntaryF = at("voluntary action");
+  const operantF = at("operant conditioning");
+
+  const upArrowT = easeOutCubic(progress(frame, moreLikelyF, 14));
+  const loopT = easeInOutCubic(progress(frame, consequencesF, 26));
+  const futureBrightT = easeOutCubic(progress(frame, voluntaryF, 14));
+  const upDim = lerp(1, 0.35, fadeIn(frame, consequencesF, 12));
+
+  const switchBoxes: ("bulb")[] = ["bulb", "bulb", "bulb", "bulb"];
+  const anglerBoxes: ("empty" | "fish")[] = [
+    "empty",
+    "empty",
+    "fish",
+    "empty",
+    "empty",
+    "empty",
+    "empty",
+    "fish",
+  ];
+
+  // Center coordinates for left strip (switch) and right strip (rod)
+  const leftX = 112;
+  const rightX = 1044;
+  const stripY = 472;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* ONLY on "reinforcement": GOLD-accented top label */}
+      <PillTag
+        text="Reinforcement"
+        x={960}
+        y={86}
+        color={GOLD}
+        bgTint="rgba(244, 185, 66, 0.18)"
+        fontSize={52}
+        enterAtFrame={Math.max(0, reinfF - 2)}
+        centered
+      />
+
+      {/* Beat 1: Upward TEAL arrows + 'More likely next time' cleanly above each strip */}
+      {upArrowT > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: upDim, pointerEvents: "none" }}
+          >
+            {/* Left upward TEAL arrow above switch strip */}
+            <line
+              x1={496}
+              y1={438}
+              x2={496}
+              y2={lerp(438, 326, upArrowT)}
+              stroke={TEAL}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+            {upArrowT > 0.7 ? (
+              <polygon points="496,304 476,338 516,338" fill={TEAL} />
+            ) : null}
+
+            {/* Right upward TEAL arrow above angler strip */}
+            <line
+              x1={1428}
+              y1={438}
+              x2={1428}
+              y2={lerp(438, 326, upArrowT)}
+              stroke={TEAL}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+            {upArrowT > 0.7 ? (
+              <polygon points="1428,304 1408,338 1448,338" fill={TEAL} />
+            ) : null}
+          </svg>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 246,
+              top: 238,
+              width: 500,
+              textAlign: "center",
+              opacity: upArrowT * upDim,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+            }}
+          >
+            More likely next time
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1178,
+              top: 238,
+              width: 500,
+              textAlign: "center",
+              opacity: upArrowT * upDim,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+            }}
+          >
+            More likely next time
+          </div>
+        </>
+      ) : null}
+
+      {/* LEFT STRIP: Wall switch icon + 4 GOLD light boxes + TEAL action ticks */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: leftX,
+          top: stripY,
+          width: 764,
+          height: 110,
+          display: "flex",
+          alignItems: "center",
+          gap: 18,
+          backgroundColor: COLORS.bgDeep,
+          border: `2.5px solid ${COLORS.border}`,
+          borderRadius: 16,
+          padding: "0 24px",
+          boxSizing: "border-box",
+        }}
+      >
+        <SwitchIcon size={56} />
+        <div style={{ display: "flex", gap: 16, flex: 1, justifyContent: "space-between" }}>
+          {switchBoxes.map((k, idx) => (
+            <div
+              key={idx}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <ResultBox kind={k} width={144} height={64} />
+              <div
+                style={{
+                  width: 36,
+                  height: 7,
+                  borderRadius: 4,
+                  backgroundColor: TEAL,
+                  opacity: idx >= 2 ? lerp(0.75, 1, futureBrightT) : 0.75,
+                  boxShadow:
+                    idx >= 2 && futureBrightT > 0.1
+                      ? `0 0 ${Math.round(14 * futureBrightT)}px ${TEAL}`
+                      : undefined,
+                }}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* RIGHT STRIP: Fishing rod icon + 8 sparse boxes + TEAL action ticks */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: rightX,
+          top: stripY,
+          width: 764,
+          height: 110,
+          display: "flex",
+          alignItems: "center",
+          gap: 18,
+          backgroundColor: COLORS.bgDeep,
+          border: `2.5px solid ${COLORS.border}`,
+          borderRadius: 16,
+          padding: "0 24px",
+          boxSizing: "border-box",
+        }}
+      >
+        <RodIcon size={56} />
+        <div style={{ display: "flex", gap: 8, flex: 1, justifyContent: "space-between" }}>
+          {anglerBoxes.map((k, idx) => (
+            <div
+              key={idx}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <ResultBox kind={k} width={72} height={64} />
+              <div
+                style={{
+                  width: 22,
+                  height: 7,
+                  borderRadius: 4,
+                  backgroundColor: TEAL,
+                  opacity: idx >= 4 ? lerp(0.7, 1, futureBrightT) : 0.7,
+                  boxShadow:
+                    idx >= 4 && futureBrightT > 0.1
+                      ? `0 0 ${Math.round(14 * futureBrightT)}px ${TEAL}`
+                      : undefined,
+                }}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Beat 2: Curved GOLD-to-TEAL arrows looping from payoff consequences to later TEAL action ticks */}
+      {loopT > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <linearGradient id="goldToTealL" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor={GOLD} />
+              <stop offset="100%" stopColor={TEAL} />
+            </linearGradient>
+            <linearGradient id="goldToTealR" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor={GOLD} />
+              <stop offset="100%" stopColor={TEAL} />
+            </linearGradient>
+          </defs>
+
+          {/* Left strip loop 1: box 1 -> box 3 tick */}
+          <path
+            d="M 284 592 C 284 716, 610 716, 610 604"
+            fill="none"
+            stroke="url(#goldToTealL)"
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeDasharray={460}
+            strokeDashoffset={460 * (1 - loopT)}
+          />
+          {loopT > 0.82 ? <polygon points="610,588 596,612 624,612" fill={TEAL} /> : null}
+
+          {/* Left strip loop 2: box 2 -> box 4 tick */}
+          <path
+            d="M 444 592 C 444 748, 772 748, 772 604"
+            fill="none"
+            stroke="url(#goldToTealL)"
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeDasharray={500}
+            strokeDashoffset={500 * (1 - Math.max(0, (loopT - 0.12) / 0.88))}
+          />
+          {loopT > 0.9 ? <polygon points="772,588 758,612 786,612" fill={TEAL} /> : null}
+
+          {/* Right strip loop: fish box #3 (idx 2, x≈1314) -> later cast ticks (x≈1580, 1660) */}
+          <path
+            d="M 1314 592 C 1314 726, 1594 726, 1594 604"
+            fill="none"
+            stroke="url(#goldToTealR)"
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeDasharray={440}
+            strokeDashoffset={440 * (1 - loopT)}
+          />
+          {loopT > 0.82 ? <polygon points="1594,588 1580,612 1608,612" fill={TEAL} /> : null}
+
+          <path
+            d="M 1314 592 C 1314 762, 1720 762, 1720 604"
+            fill="none"
+            stroke="url(#goldToTealR)"
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeDasharray={580}
+            strokeDashoffset={580 * (1 - Math.max(0, (loopT - 0.15) / 0.85))}
+          />
+          {loopT > 0.9 ? <polygon points="1720,588 1706,612 1734,612" fill={TEAL} /> : null}
+        </svg>
+      ) : null}
+
+      {/* ONLY on "operant conditioning": crisp white label along lower band */}
+      <PillTag
+        text="Operant conditioning"
+        x={960}
+        y={868}
+        color={WHITE}
+        bgTint="rgba(245, 247, 250, 0.10)"
+        fontSize={50}
+        enterAtFrame={Math.max(0, operantF - 2)}
+        centered
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s03a_strips_stretch (2.0s silent — NO countdown ring)
+// Clear arrows and labels, smoothly stack and stretch the two strips horizontally
+// across the full width into two long parallel rows of TEAL response ticks.
+// =============================================================================
+const s03a_strips_stretch: React.FC = () => {
+  const { frame } = useScene();
+
+  // Clear previous annotations in first 12 frames, then morph strips frames 8..54
+  const morphT = easeInOutCubic(progress(frame, 6, 48));
+  const ticksIn = fadeIn(frame, 26, 18);
+
+  // Top row (wall switch): starts at (112, 472, 764) -> ends at (104, 272, 1712)
+  const topX = lerp(112, 104, morphT);
+  const topY = lerp(472, 272, morphT);
+  const topW = lerp(764, 1712, morphT);
+
+  // Bottom row (angler rod): starts at (1044, 472, 764) -> ends at (104, 608, 1712)
+  const botX = lerp(1044, 104, morphT);
+  const botY = lerp(472, 608, morphT);
+  const botW = lerp(764, 1712, morphT);
+
+  const tickCount = 14;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top row: wall switch */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: topX,
+          top: topY,
+          width: topW,
+          height: 152,
+          backgroundColor: COLORS.bgDeep,
+          border: `3px solid ${COLORS.border}`,
+          borderRadius: 18,
+          padding: "0 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          gap: 28,
+        }}
+      >
+        <div style={{ flexShrink: 0 }}>
+          <SwitchIcon size={64} />
+        </div>
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            height: 92,
+            position: "relative",
+          }}
+        >
+          {/* Baseline rule */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 10,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: COLORS.border,
+              opacity: 0.65,
+            }}
+          />
+          {Array.from({ length: tickCount }).map((_, idx) => (
+            <div
+              key={idx}
+              style={{
+                width: 10,
+                height: 36,
+                borderRadius: 5,
+                backgroundColor: TEAL,
+                opacity: lerp(0.55, 1, ticksIn),
+                position: "relative",
+                zIndex: 1,
+              }}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Bottom row: fishing rod */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: botX,
+          top: botY,
+          width: botW,
+          height: 152,
+          backgroundColor: COLORS.bgDeep,
+          border: `3px solid ${COLORS.border}`,
+          borderRadius: 18,
+          padding: "0 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          gap: 28,
+        }}
+      >
+        <div style={{ flexShrink: 0 }}>
+          <RodIcon size={64} />
+        </div>
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            height: 92,
+            position: "relative",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 10,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: COLORS.border,
+              opacity: 0.65,
+            }}
+          />
+          {Array.from({ length: tickCount }).map((_, idx) => (
+            <div
+              key={idx}
+              style={{
+                width: 10,
+                height: 36,
+                borderRadius: 5,
+                backgroundColor: TEAL,
+                opacity: lerp(0.55, 1, ticksIn),
+                position: "relative",
+                zIndex: 1,
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s04_continuous_vs_partial (25.95s)
+// "Compare both rows side by side, starting with the wall switch on top.
+//  Every single flip brings a gold light mark. Zero blank spots appear anywhere along that top row.
+//  Rewarding every response is continuous reinforcement.
+//  Below, most casts stay blank, with only some fish.
+//  Rewarding only some responses is partial reinforcement."
+// Graphic alone carries continuous vs partial contrast across 3 beats.
+// =============================================================================
+const s04_continuous_vs_partial: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const topStartF = at("starting with the wall switch");
+  const everyFlipF = at("Every single flip");
+  const zeroBlankF = at("Zero blank spots");
+  const rewardEveryF = at("Rewarding every response");
+  const contReinfF = at("continuous reinforcement");
+  const belowF = at("Below");
+  const mostBlankF = at("most casts stay blank");
+  const onlySomeFishF = at("only some fish");
+  const partReinfF = at("partial reinforcement");
+
+  const tickCount = 14;
+  // Partial row: only 4 of 14 ticks bring GOLD fish (indices 2, 6, 11, 13)
+  const partialFishSet = new Set([2, 6, 11, 13]);
+
+  // Smoothly compress both rows' right edge when "Rewarding every response" starts,
+  // opening clean space on the right for the two term cards with zero overlap!
+  const makeRoomT = easeInOutCubic(progress(frame, rewardEveryF - 4, 18));
+  const rowWidth = lerp(1712, 1226, makeRoomT);
+
+  // Spotlight top row during Beat 1-2, brighten bottom row on "Below"
+  const botSoft = easeInOutCubic(progress(frame, topStartF, 12));
+  const botBright = easeInOutCubic(progress(frame, belowF, 12));
+  const botOpacity = lerp(1, 0.28, botSoft) + lerp(0, 0.72, botBright);
+
+  // Top row GOLD light marks fill left-to-right from "Every single flip" through "Zero blank spots"
+  const topFillStart = everyFlipF;
+  const topFillSpan = Math.max(40, zeroBlankF - everyFlipF + 40);
+
+  // Bottom row muted-gray blanks + scattered GOLD fish fill left-to-right from "most casts stay blank"
+  const botFillStart = mostBlankF;
+  const botFillSpan = Math.max(40, onlySomeFishF - mostBlankF + 28);
+
+  const everyRespIn = fadeIn(frame, Math.max(0, zeroBlankF - 2), 10);
+  const onlySomeIn = fadeIn(frame, Math.max(0, onlySomeFishF - 2), 10);
+  const contCardIn = fadeIn(frame, Math.max(0, contReinfF - 2), 10);
+  const partCardIn = fadeIn(frame, Math.max(0, partReinfF - 2), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Label 'Every response' above top row on "Zero blank spots" */}
+      {everyRespIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 204,
+            opacity: everyRespIn,
+            transform: `translateY(${lerp(-8, 0, easeOutCubic(everyRespIn))}px)`,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+          }}
+        >
+          Every response
+        </div>
+      ) : null}
+
+      {/* TOP ROW: Wall switch — solid GOLD light mark on EVERY tick */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 104,
+          top: 272,
+          width: rowWidth,
+          height: 152,
+          backgroundColor: COLORS.bgDeep,
+          border: `3.5px solid ${frame >= topStartF ? GOLD : COLORS.border}`,
+          borderRadius: 18,
+          padding: "0 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          gap: 28,
+        }}
+      >
+        <div style={{ flexShrink: 0 }}>
+          <SwitchIcon size={64} />
+        </div>
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            height: 114,
+            position: "relative",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 10,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: COLORS.border,
+              opacity: 0.65,
+            }}
+          />
+          {Array.from({ length: tickCount }).map((_, idx) => {
+            const dotStart = topFillStart + Math.round((idx / tickCount) * topFillSpan);
+            const dotT = fadeIn(frame, dotStart, 6);
+            const sweepPulse = pulseWave(
+              frame,
+              zeroBlankF + Math.round((idx / tickCount) * 28),
+              16
+            );
+            return (
+              <div
+                key={idx}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 10,
+                  position: "relative",
+                  zIndex: 1,
+                }}
+              >
+                {/* Bright GOLD light circle above each TEAL tick */}
+                <div
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 24,
+                    backgroundColor: GOLD,
+                    border: "3px solid #FDE68A",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: dotT,
+                    transform: `scale(${lerp(0.5, 1, easeOutCubic(dotT)) + sweepPulse * 0.14})`,
+                    boxShadow:
+                      dotT > 0.2
+                        ? `0 0 ${14 + Math.round(18 * sweepPulse)}px rgba(244, 185, 66, 0.55)`
+                        : undefined,
+                  }}
+                >
+                  <BulbGlyph size={28} />
+                </div>
+                <div
+                  style={{
+                    width: 10,
+                    height: 36,
+                    borderRadius: 5,
+                    backgroundColor: TEAL,
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* GOLD-accented term card 'Continuous reinforcement' at right of top row */}
+      {contCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1364,
+            top: 272,
+            width: 460,
+            height: 152,
+            opacity: contCardIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(contCardIn))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage: "linear-gradient(0deg, rgba(244, 185, 66, 0.15), rgba(244, 185, 66, 0.15))",
+            border: `3.5px solid ${GOLD}`,
+            borderRadius: 18,
+            padding: "20px 26px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            lineHeight: 1.18,
+          }}
+        >
+          Continuous reinforcement
+        </div>
+      ) : null}
+
+      {/* Label 'Only some' above bottom row on "with only some fish" */}
+      {onlySomeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 540,
+            opacity: onlySomeIn,
+            transform: `translateY(${lerp(-8, 0, easeOutCubic(onlySomeIn))}px)`,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Only some
+        </div>
+      ) : null}
+
+      {/* BOTTOM ROW: Angler's casts — mostly muted-gray blanks with occasional GOLD fish */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 104,
+          top: 608,
+          width: rowWidth,
+          height: 152,
+          opacity: botOpacity,
+          backgroundColor: COLORS.bgDeep,
+          border: `3.5px solid ${frame >= belowF ? WHITE : COLORS.border}`,
+          borderRadius: 18,
+          padding: "0 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          gap: 28,
+        }}
+      >
+        <div style={{ flexShrink: 0 }}>
+          <RodIcon size={64} />
+        </div>
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            height: 114,
+            position: "relative",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 10,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: COLORS.border,
+              opacity: 0.65,
+            }}
+          />
+          {Array.from({ length: tickCount }).map((_, idx) => {
+            const isFish = partialFishSet.has(idx);
+            const dotStart = botFillStart + Math.round((idx / tickCount) * botFillSpan);
+            const dotT = fadeIn(frame, dotStart, 6);
+            const fishPulse = isFish ? pulseWave(frame, onlySomeFishF, 22) : 0;
+            return (
+              <div
+                key={idx}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 10,
+                  position: "relative",
+                  zIndex: 1,
+                }}
+              >
+                {isFish ? (
+                  <div
+                    style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: 24,
+                      backgroundColor: GOLD,
+                      border: "3px solid #FDE68A",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      opacity: dotT,
+                      transform: `scale(${lerp(0.5, 1, easeOutCubic(dotT)) + fishPulse * 0.16})`,
+                      boxShadow:
+                        dotT > 0.2
+                          ? `0 0 ${14 + Math.round(20 * fishPulse)}px rgba(244, 185, 66, 0.55)`
+                          : undefined,
+                    }}
+                  >
+                    <FishGlyph size={30} />
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 10,
+                      backgroundColor: "#394354",
+                      border: `2.5px solid ${MUTED_GRAY}`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      opacity: dotT,
+                      transform: `scale(${lerp(0.6, 1, easeOutCubic(dotT))})`,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 14,
+                        height: 3.5,
+                        borderRadius: 2,
+                        backgroundColor: MUTED_GRAY,
+                        opacity: 0.75,
+                      }}
+                    />
+                  </div>
+                )}
+                <div
+                  style={{
+                    width: 10,
+                    height: 36,
+                    borderRadius: 5,
+                    backgroundColor: TEAL,
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* White term card 'Partial reinforcement' at right of bottom row */}
+      {partCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1364,
+            top: 608,
+            width: 460,
+            height: 152,
+            opacity: partCardIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(partCardIn))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(245, 247, 250, 0.08), rgba(245, 247, 250, 0.08))",
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "20px 26px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Partial reinforcement
+        </div>
+      ) : null}
+
+      <CornerTag text="Schematic" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s05_test1_switch (7.525s)
+// "First test. Flip. Nothing. Broken?"
+// Close-up wall switch + dark bulb; hand flips down -> up dark; 'Broken?' card in right third.
+// =============================================================================
+const s05_test1_switch: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const flipF = at("Flip");
+  const nothingF = at("Nothing");
+  const brokenF = at("Broken");
+
+  const cardIn = fadeIn(frame, Math.max(0, brokenF - 2), 10);
+  const darkPulse = pulseWave(frame, nothingF, 20);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration
+        poses={[
+          { src: "switch_hand_down.png", atFrame: 0 },
+          { src: "switch_hand_up_dark.png", atFrame: Math.max(1, flipF - 2) },
+        ]}
+        fullBleed
+        crossFadeFrames={4}
+      />
+
+      {/* Subtle cool-gray pulse ring around dark bulb on "Nothing" (no glow, reinforces unlit) */}
+      {darkPulse > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <circle
+            cx={960}
+            cy={312}
+            r={lerp(110, 146, darkPulse)}
+            fill="none"
+            stroke={MUTED_GRAY}
+            strokeWidth={4}
+            opacity={darkPulse * 0.6}
+          />
+        </svg>
+      ) : null}
+
+      {/* Clean dark-slate card 'Broken?' in open right third (exact geometry carried into s05a) */}
+      {cardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1244,
+            top: 392,
+            width: 540,
+            height: 156,
+            opacity: cardIn,
+            transform: `translateX(${lerp(24, 0, easeOutCubic(cardIn))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "0 44px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 60,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            Broken?
+          </div>
+          {/* Reserved slot for CORAL checkmark in s05a */}
+          <div style={{ width: 80, height: 80, flexShrink: 0 }} />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s05a_test1_beat (2.0s silent — NO countdown ring)
+// Hold dark bulb, flipped switch, and 'Broken?' card steady.
+// At 1.5s (frame 45), click a crisp CORAL checkmark cleanly beside 'Broken?'.
+// =============================================================================
+const s05a_test1_beat: React.FC = () => {
+  const { frame } = useScene();
+
+  const checkFrame = 45; // 1.5s at 30fps
+  const checkT = easeOutCubic(progress(frame, checkFrame, 6));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration poses={[{ src: "switch_hand_up_dark.png", atFrame: 0 }]} fullBleed />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1244,
+          top: 392,
+          width: 540,
+          height: 156,
+          backgroundColor: COLORS.bgDeep,
+          border: `3.5px solid ${frame >= checkFrame ? CORAL : WHITE}`,
+          borderRadius: 20,
+          padding: "0 44px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+          }}
+        >
+          Broken?
+        </div>
+
+        <div
+          style={{
+            width: 80,
+            height: 80,
+            borderRadius: 40,
+            backgroundColor: "rgba(231, 111, 81, 0.18)",
+            border: `4px solid ${CORAL}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: checkT,
+            transform: `scale(${lerp(0.65, 1, checkT)})`,
+            flexShrink: 0,
+          }}
+        >
+          <svg width={44} height={44} viewBox="0 0 44 44" fill="none">
+            <path
+              d="M9 23L18 32L35 13"
+              stroke={CORAL}
+              strokeWidth={6.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s05b_test1_instant (4.425s)
+// "That first miss breaks the old pattern: it never failed before."
+// Upper half: dark bulb, flipped switch, checked 'Broken?' card.
+// Lower half: switch's solid-GOLD prior strip ending at one abrupt muted-gray box
+// marked with a CORAL 'X' and crisp label 'First miss breaks pattern'.
+// =============================================================================
+const s05b_test1_instant: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const firstMissF = at("first miss");
+  const breaksF = at("breaks");
+  const neverFailedF = at("never failed before");
+
+  const stripSlideT = easeOutCubic(progress(frame, 0, 14));
+  const xRevealT = easeOutCubic(progress(frame, firstMissF, 8));
+  const labelT = fadeIn(frame, breaksF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper-left switch & dark bulb cleanly scaled into upper half so zero overlap with lower strip */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1220,
+          height: 640,
+          overflow: "hidden",
+          ...SWITCH_UPPER_MASK,
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: FRAME.width,
+            height: FRAME.height,
+            transform: "translate(32px, -6px) scale(0.66)",
+            transformOrigin: "0 0",
+          }}
+        >
+          <Illustration poses={[{ src: "switch_hand_up_dark.png", atFrame: 0 }]} fullBleed />
+        </div>
+      </div>
+
+      {/* Upper-right checked 'Broken?' card */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1244,
+          top: 224,
+          width: 540,
+          height: 152,
+          backgroundColor: COLORS.bgDeep,
+          border: `3.5px solid ${CORAL}`,
+          borderRadius: 20,
+          padding: "0 44px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+          }}
+        >
+          Broken?
+        </div>
+        <div
+          style={{
+            width: 78,
+            height: 78,
+            borderRadius: 39,
+            backgroundColor: "rgba(231, 111, 81, 0.18)",
+            border: `4px solid ${CORAL}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          <svg width={42} height={42} viewBox="0 0 44 44" fill="none">
+            <path
+              d="M9 23L18 32L35 13"
+              stroke={CORAL}
+              strokeWidth={6.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      </div>
+
+      {/* Lower half: solid-GOLD prior strip ending at 1 abrupt muted-gray blank box with CORAL 'X' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 688,
+          width: FRAME.safeWidth,
+          height: 146,
+          opacity: stripSlideT,
+          transform: `translateY(${lerp(28, 0, stripSlideT)}px)`,
+          backgroundColor: COLORS.bgDeep,
+          border: `3px solid ${COLORS.border}`,
+          borderRadius: 20,
+          padding: "0 32px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
+        }}
+      >
+        <SwitchIcon size={60} />
+        <div style={{ display: "flex", alignItems: "center", gap: 18, flex: 1, justifyContent: "space-between" }}>
+          {Array.from({ length: 7 }).map((_, idx) => {
+            const pWave = pulseWave(frame, neverFailedF + idx * 3, 14);
+            return (
+              <ResultBox
+                key={idx}
+                kind="bulb"
+                width={176}
+                height={88}
+                pulse={pWave}
+              />
+            );
+          })}
+          {/* Abrupt muted-gray miss box with CORAL X */}
+          <div style={{ position: "relative" }}>
+            <ResultBox
+              kind="empty"
+              width={176}
+              height={88}
+              coralX={frame >= firstMissF}
+              enterT={lerp(0.7, 1, xRevealT)}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Crisp label 'First miss breaks pattern' cleanly below the strip */}
+      <PillTag
+        text="First miss breaks pattern"
+        right={FRAME.safeMarginX}
+        y={886}
+        color={CORAL}
+        bgTint="rgba(231, 111, 81, 0.18)"
+        fontSize={44}
+        enterAtFrame={breaksF}
+        opacity={labelT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared geometry for s06_test2_setup, s07_test2_hold, and s08_test2_payoff_extinction
+// Last-hour pattern: 2, 6, 1, 4, 3 muted-gray empties separated by 4 GOLD fish = 20 boxes.
+// =============================================================================
+const LAST_HOUR_PATTERN: ("empty" | "fish")[] = [
+  "empty", "empty", "fish",
+  "empty", "empty", "empty", "empty", "empty", "empty", "fish",
+  "empty", "fish",
+  "empty", "empty", "empty", "empty", "fish",
+  "empty", "empty", "empty",
+];
+// Indices 3..8 are the 6-box empty stretch!
+const STRIP_BOX_W = 78;
+const STRIP_BOX_H = 58;
+const STRIP_GAP = 8;
+const STRIP_STEP = STRIP_BOX_W + STRIP_GAP; // 86px
+const STRIP_LEFT = 104; // total 20*78 + 19*8 = 1712 -> right edge = 1816 (safe <= 1824)
+const SIX_RUN_START_X = STRIP_LEFT + 3 * STRIP_STEP; // 362
+const SIX_RUN_WIDTH = 6 * STRIP_BOX_W + 5 * STRIP_GAP; // 508
+
+/** Shared lifted lower-left angler illustration for s06 & s07 so cut is pixel-locked */
+const LowerLeftAngler: React.FC<{
+  poses: { src: string; atFrame?: number }[];
+  waterDimOpacity: number;
+  crossFadeFrames?: number;
+}> = ({ poses, waterDimOpacity, crossFadeFrames = 6 }) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 344,
+      width: 1120,
+      height: 736,
+      overflow: "hidden",
+      ...DOCK_LIFT_MASK,
+    }}
+  >
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        transform: "translate(-36px, 0px) scale(0.68)",
+        transformOrigin: "0 0",
+      }}
+    >
+      <Illustration
+        poses={poses}
+        fullBleed
+        crossFadeFrames={crossFadeFrames}
+      />
+      {/* Water band darkening smoothly when fish leave (gradient top keeps dock planks clean) */}
+      {waterDimOpacity > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: 722,
+            height: 194,
+            background:
+              "linear-gradient(to bottom, rgba(12, 17, 25, 0) 0%, rgba(12, 17, 25, 0.64) 22%, rgba(12, 17, 25, 0.68) 100%)",
+            opacity: waterDimOpacity,
+          }}
+        />
+      ) : null}
+    </div>
+  </div>
+);
+
+// =============================================================================
+// Scene 9: s06_test2_setup (15.575s)
+// "Second test: the angler's last hour. Six empty casts once came before a fish.
+//  Now the fish leave; the angler doesn't know. Empty casts count one to nine.
+//  Raise your hand when you'd quit."
+// =============================================================================
+const s06_test2_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lastHourF = at("angler's last hour");
+  const sixEmptyF = at("Six empty casts");
+  const fishLeaveF = at("fish leave");
+  const countTrackF = at("Empty casts count");
+  const raiseHandF = at("Raise your hand");
+
+  const stripIn = fadeIn(frame, Math.max(0, lastHourF - 2), 12);
+  const sixOutlineIn = fadeIn(frame, Math.max(0, sixEmptyF - 2), 10);
+  const waterDim = fadeIn(frame, Math.max(0, fishLeaveF - 2), 12);
+  const trackIn = fadeIn(frame, Math.max(0, countTrackF - 2), 12);
+  const cardIn = fadeIn(frame, Math.max(0, raiseHandF - 2), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Lower-left angler Pose 2 waiting on dock */}
+      <LowerLeftAngler
+        poses={[{ src: "angler_dock_wait.png", atFrame: 0 }]}
+        waterDimOpacity={waterDim}
+      />
+
+      {/* Top band: '6 empty' label & white outline box ONLY around the 6-box empty stretch */}
+      {sixOutlineIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: SIX_RUN_START_X,
+              top: 58,
+              width: SIX_RUN_WIDTH,
+              textAlign: "center",
+              opacity: sixOutlineIn,
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            6 empty
+          </div>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: SIX_RUN_START_X - 8,
+              top: 120,
+              width: SIX_RUN_WIDTH + 16,
+              height: STRIP_BOX_H + 16,
+              border: `4px solid ${WHITE}`,
+              borderRadius: 14,
+              opacity: sixOutlineIn,
+              boxSizing: "border-box",
+              pointerEvents: "none",
+            }}
+          />
+        </>
+      ) : null}
+
+      {/* Top last-hour result strip (2, 6, 1, 4, 3 grays separated by GOLD fish; NO numerals on 2, 1, 4, 3) */}
+      {stripIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: STRIP_LEFT,
+            top: 128,
+            width: 1712,
+            height: STRIP_BOX_H,
+            opacity: stripIn,
+            display: "flex",
+            gap: STRIP_GAP,
+            alignItems: "center",
+          }}
+        >
+          {LAST_HOUR_PATTERN.map((kind, idx) => (
+            <ResultBox
+              key={idx}
+              kind={kind}
+              width={STRIP_BOX_W}
+              height={STRIP_BOX_H}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {/* Unnumbered 9-slot lower track opens on "Empty casts count one to nine" */}
+      {trackIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: STRIP_LEFT,
+            top: 238,
+            width: 9 * STRIP_BOX_W + 8 * STRIP_GAP + 24,
+            height: STRIP_BOX_H + 22,
+            opacity: trackIn,
+            backgroundColor: COLORS.bgDeep,
+            border: `2.5px dashed ${COLORS.border}`,
+            borderRadius: 14,
+            padding: "0 12px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            gap: STRIP_GAP,
+          }}
+        >
+          {Array.from({ length: 9 }).map((_, idx) => (
+            <div
+              key={idx}
+              style={{
+                width: STRIP_BOX_W,
+                height: STRIP_BOX_H,
+                borderRadius: 10,
+                border: `2px solid rgba(122, 134, 153, 0.35)`,
+                backgroundColor: "rgba(31, 37, 48, 0.55)",
+                boxSizing: "border-box",
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {/* CORAL banner over/along darkening water on "Now the fish leave; the angler doesn't know" */}
+      <PillTag
+        text="Fish gone (angler doesn't know)"
+        x={104}
+        y={946}
+        color={CORAL}
+        bgTint="rgba(231, 111, 81, 0.22)"
+        fontSize={38}
+        enterAtFrame={fishLeaveF}
+      />
+
+      {/* Crisp white card in open right third on "Raise your hand when you'd quit" */}
+      {cardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1170,
+            top: 454,
+            width: 654,
+            opacity: cardIn,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(cardIn))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "36px 40px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.22,
+          }}
+        >
+          Raise hand
+          <br />
+          when you&apos;d quit
+        </div>
+      ) : null}
+
+      <CornerTag text="Illustration" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s07_test2_hold (12.0s silent — VISIBLE COUNTDOWN RING)
+// Lower track ticks muted-gray boxes 1..9 (one every 1.3s = 39 frames),
+// incrementing crisp white label 'Empty casts: 1' .. 'Empty casts: 9'.
+// Left dock alternates Pose 1 (cast) and Pose 2 (wait) cleanly every ~2.6s.
+// White unnumbered circular countdown ring sweeps 1 full 12.0s revolution.
+// =============================================================================
+const s07_test2_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+
+  // 1 box every 1.3s (39 frames): 0, 39, 78, 117, 156, 195, 234, 273, 312
+  const intervalFrames = 39;
+  const filledCount = Math.min(9, Math.floor(frame / intervalFrames) + 1);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Alternating Angler Pose 1 (cast) and Pose 2 (wait) every ~2.6s (78 frames) */}
+      <LowerLeftAngler
+        poses={[
+          { src: "angler_dock_cast.png", atFrame: 0 },
+          { src: "angler_dock_wait.png", atFrame: 78 },
+          { src: "angler_dock_cast.png", atFrame: 156 },
+          { src: "angler_dock_wait.png", atFrame: 234 },
+          { src: "angler_dock_cast.png", atFrame: 312 },
+        ]}
+        waterDimOpacity={1}
+        crossFadeFrames={6}
+      />
+
+      {/* Carried '6 empty' label & white outline box */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: SIX_RUN_START_X,
+          top: 58,
+          width: SIX_RUN_WIDTH,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.1,
+        }}
+      >
+        6 empty
+      </div>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: SIX_RUN_START_X - 8,
+          top: 120,
+          width: SIX_RUN_WIDTH + 16,
+          height: STRIP_BOX_H + 16,
+          border: `4px solid ${WHITE}`,
+          borderRadius: 14,
+          boxSizing: "border-box",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Top last-hour result strip */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: STRIP_LEFT,
+          top: 128,
+          width: 1712,
+          height: STRIP_BOX_H,
+          display: "flex",
+          gap: STRIP_GAP,
+          alignItems: "center",
+        }}
+      >
+        {LAST_HOUR_PATTERN.map((kind, idx) => (
+          <ResultBox
+            key={idx}
+            kind={kind}
+            width={STRIP_BOX_W}
+            height={STRIP_BOX_H}
+          />
+        ))}
+      </div>
+
+      {/* Lower track filling 1..9 muted-gray empty boxes */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: STRIP_LEFT,
+          top: 238,
+          width: 9 * STRIP_BOX_W + 8 * STRIP_GAP + 24,
+          height: STRIP_BOX_H + 22,
+          backgroundColor: COLORS.bgDeep,
+          border: `2.5px solid ${COLORS.border}`,
+          borderRadius: 14,
+          padding: "0 12px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          gap: STRIP_GAP,
+        }}
+      >
+        {Array.from({ length: 9 }).map((_, idx) => {
+          const boxFrame = idx * intervalFrames;
+          const active = idx < filledCount;
+          return active ? (
+            <ResultBox
+              key={idx}
+              kind="empty"
+              width={STRIP_BOX_W}
+              height={STRIP_BOX_H}
+              enterT={fadeIn(frame, boxFrame, 6)}
+            />
+          ) : (
+            <div
+              key={idx}
+              style={{
+                width: STRIP_BOX_W,
+                height: STRIP_BOX_H,
+                borderRadius: 10,
+                border: `2px solid rgba(122, 134, 153, 0.35)`,
+                backgroundColor: "rgba(31, 37, 48, 0.55)",
+                boxSizing: "border-box",
+              }}
+            />
+          );
+        })}
+      </div>
+
+      {/* Incrementing crisp white label 'Empty casts: 1' .. 'Empty casts: 9' beside the track */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 932,
+          top: 251,
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Empty casts: {filledCount}
+      </div>
+
+      {/* Carried CORAL banner */}
+      <PillTag
+        text="Fish gone (angler doesn't know)"
+        x={104}
+        y={946}
+        color={CORAL}
+        bgTint="rgba(231, 111, 81, 0.22)"
+        fontSize={38}
+        animateEnter={false}
+      />
+
+      {/* Carried prompt card in open right third */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1170,
+          top: 454,
+          width: 654,
+          backgroundColor: COLORS.bgDeep,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 20,
+          padding: "36px 40px",
+          boxSizing: "border-box",
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.22,
+        }}
+      >
+          Raise hand
+          <br />
+          when you&apos;d quit
+        </div>
+
+      {/* Crisp white unnumbered circular countdown ring sweeping 1 full 12.0s revolution */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1420}
+        y={694}
+        size={154}
+        strokeWidth={10}
+        color={WHITE}
+        opacity={0.96}
+      />
+
+      <CornerTag text="Illustration" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s08_test2_payoff_extinction (15.95s)
+// "Not ready to quit before six? Six empty casts already happened while fish were biting.
+//  Nothing looks new yet. When payoffs stop and an action fades, that is extinction.
+//  Here, it comes slowly."
+// Beat 1: Only numeral on screen is '6'. Slide 9 new gray boxes directly under
+//         earlier outlined '6 empty' run (first 6 aligned 1-for-1, extra 3 right) +
+//         white comparison bracket tagged 'Nothing new yet'.
+// Beat 2: Cross-fade to dusk dock (angler_dock_dusk_cast.png) with slow gray blank row
+//         beneath; ONLY on "extinction", display CORAL 'Extinction' + 'Payoffs stop; action fades'.
+// =============================================================================
+const s08_test2_payoff_extinction: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sixAlreadyF = at("Six empty casts");
+  const nothingNewF = at("Nothing looks new yet");
+  const payoffsStopF = at("When payoffs stop");
+  const extinctionF = at("extinction");
+
+  // Beat 1 -> Beat 2 cross-fade
+  const beat2T = easeInOutCubic(progress(frame, payoffsStopF, 14));
+  const beat1Alpha = 1 - beat2T;
+
+  // Slide 9 new gray boxes from left (x=104) to align cleanly beneath '6 empty' (x=362)
+  const alignT = easeInOutCubic(progress(frame, 8, Math.max(24, sixAlreadyF - 6)));
+  const newRowX = lerp(STRIP_LEFT, SIX_RUN_START_X, alignT);
+
+  const bracketIn = fadeIn(frame, Math.max(0, nothingNewF - 2), 10);
+  const extCardIn = fadeIn(frame, Math.max(0, extinctionF - 2), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* BEAT 1: Aligned 6-box comparison (only numeral on screen is '6') */}
+      {beat1Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat1Alpha }}>
+          {/* '6 empty' label above earlier 6-box run */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: SIX_RUN_START_X,
+              top: 234,
+              width: SIX_RUN_WIDTH,
+              textAlign: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            6 empty
+          </div>
+
+          {/* Crisp white outline around earlier 6-box run */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: SIX_RUN_START_X - 8,
+              top: 306,
+              width: SIX_RUN_WIDTH + 16,
+              height: STRIP_BOX_H + 16,
+              border: `4px solid ${WHITE}`,
+              borderRadius: 14,
+              boxSizing: "border-box",
+            }}
+          />
+
+          {/* Top earlier last-hour strip */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: STRIP_LEFT,
+              top: 314,
+              width: 1712,
+              height: STRIP_BOX_H,
+              display: "flex",
+              gap: STRIP_GAP,
+              alignItems: "center",
+            }}
+          >
+            {LAST_HOUR_PATTERN.map((kind, idx) => (
+              <ResultBox
+                key={idx}
+                kind={kind}
+                width={STRIP_BOX_W}
+                height={STRIP_BOX_H}
+                dimmed={idx < 3 || idx > 8}
+              />
+            ))}
+          </div>
+
+          {/* Subtle vertical dashed alignment rails once aligned */}
+          {alignT > 0.85 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <line
+                x1={SIX_RUN_START_X - 4}
+                y1={382}
+                x2={SIX_RUN_START_X - 4}
+                y2={428}
+                stroke={WHITE}
+                strokeWidth={3}
+                strokeDasharray="6 6"
+                opacity={0.75}
+              />
+              <line
+                x1={SIX_RUN_START_X + SIX_RUN_WIDTH + 4}
+                y1={382}
+                x2={SIX_RUN_START_X + SIX_RUN_WIDTH + 4}
+                y2={428}
+                stroke={WHITE}
+                strokeWidth={3}
+                strokeDasharray="6 6"
+                opacity={0.75}
+              />
+            </svg>
+          ) : null}
+
+          {/* New row of 9 muted-gray boxes sliding directly under the earlier 6-box block */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: newRowX,
+              top: 432,
+              width: 9 * STRIP_BOX_W + 8 * STRIP_GAP,
+              height: STRIP_BOX_H,
+              display: "flex",
+              gap: STRIP_GAP,
+              alignItems: "center",
+            }}
+          >
+            {Array.from({ length: 9 }).map((_, idx) => (
+              <ResultBox
+                key={idx}
+                kind="empty"
+                width={STRIP_BOX_W}
+                height={STRIP_BOX_H}
+                dimmed={alignT > 0.85 && idx >= 6}
+              />
+            ))}
+          </div>
+
+          {/* Crisp white comparison bracket around aligned 6-box blocks + 'Nothing new yet' */}
+          {bracketIn > 0.005 ? (
+            <>
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: SIX_RUN_START_X - 8,
+                  top: 424,
+                  width: SIX_RUN_WIDTH + 16,
+                  height: STRIP_BOX_H + 16,
+                  border: `4px solid ${WHITE}`,
+                  borderRadius: 14,
+                  opacity: bracketIn,
+                  boxSizing: "border-box",
+                }}
+              />
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, opacity: bracketIn, pointerEvents: "none" }}
+              >
+                <path
+                  d={`M ${SIX_RUN_START_X} 516 L ${SIX_RUN_START_X} 550 L ${SIX_RUN_START_X + SIX_RUN_WIDTH} 550 L ${SIX_RUN_START_X + SIX_RUN_WIDTH} 516`}
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <line
+                  x1={SIX_RUN_START_X + SIX_RUN_WIDTH / 2}
+                  y1={550}
+                  x2={SIX_RUN_START_X + SIX_RUN_WIDTH / 2}
+                  y2={582}
+                  stroke={WHITE}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                />
+              </svg>
+              <PillTag
+                text="Nothing new yet"
+                x={SIX_RUN_START_X + SIX_RUN_WIDTH / 2}
+                y={592}
+                color={WHITE}
+                bgTint="rgba(245, 247, 250, 0.12)"
+                fontSize={46}
+                enterAtFrame={nothingNewF}
+                centered
+              />
+            </>
+          ) : null}
+
+          <CornerTag text="Illustration" />
+        </div>
+      ) : null}
+
+      {/* BEAT 2: Dusk dock with angler still casting + slow gray blank row + CORAL 'Extinction' card */}
+      {beat2T > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat2T }}>
+          <Illustration
+            poses={[{ src: "angler_dock_dusk_cast.png", atFrame: 0 }]}
+            fullBleed
+            pushIn={0.02}
+            pushInOrigin="34% 86%"
+          />
+
+          {/* Slow growing row of muted-gray blank casts beneath the dock (clean bottom band) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 936,
+              width: FRAME.safeWidth,
+              height: 64,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 14,
+            }}
+          >
+            {Array.from({ length: 12 }).map((_, idx) => {
+              const boxF = payoffsStopF + 6 + idx * 14;
+              const t = fadeIn(frame, boxF, 10);
+              return (
+                <ResultBox
+                  key={idx}
+                  kind="empty"
+                  width={122}
+                  height={58}
+                  visible={frame >= boxF}
+                  enterT={t * 0.85}
+                />
+              );
+            })}
+          </div>
+
+          {/* ONLY on "extinction": CORAL-accented term card in open right third */}
+          {extCardIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1124,
+                top: 250,
+                width: 700,
+                opacity: extCardIn,
+                transform: `translateY(${lerp(16, 0, easeOutCubic(extCardIn))}px)`,
+                backgroundColor: COLORS.bgDeep,
+                backgroundImage:
+                  "linear-gradient(0deg, rgba(231, 111, 81, 0.14), rgba(231, 111, 81, 0.14))",
+                border: `4px solid ${CORAL}`,
+                borderRadius: 20,
+                padding: "36px 44px",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 58,
+                  fontWeight: FONT.weight.bold,
+                  color: CORAL,
+                  lineHeight: 1.15,
+                }}
+              >
+                Extinction
+              </div>
+              <div
+                style={{
+                  marginTop: 18,
+                  fontSize: 44,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.25,
+                }}
+              >
+                Payoffs stop; action fades
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s09_ferster_skinner (22.45s)
+// "Charles Ferster and B. F. Skinner trained pigeons to peck lit keys for grain.
+//  Each peck stepped a pen up on rolling paper: steep meant fast, flat meant pause.
+//  Grain after an unpredictable count drew a steep, steady climb, with long unpaid runs inside.
+//  The next graph shows tries per minute over time."
+// (Note: words.json has "Furster", "peclet", "pec".)
+// 3 clean beats: (1) pigeon chamber peck->grain; (2) schematic rolling paper + pen;
+// (3) steep steady BLUE staircase with irregular GOLD grain ticks + 'Long unpaid runs',
+// then smooth fade-out of BLUE climb and header on "The next graph shows tries per minute over time".
+// Never name 'cumulative record' or schedule abbreviations!
+// =============================================================================
+const s09_ferster_skinner: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const grain1F = at("for grain");
+  const penUpF = at("stepped a pen up");
+  const steepFastF = at("Steep meant fast");
+  const flatPauseF = at("flat meant pause");
+  const unpredF = at("unpredictable count");
+  const unpaidRunsF = at("unpaid runs");
+  const nextGraphF = at("The next graph");
+
+  // Beat transition boundaries
+  const beat2Start = Math.max(0, penUpF - 14);
+  const beat3Start = Math.max(0, unpredF - 14);
+
+  const beat1Out = fadeOut(frame, beat2Start, 10);
+  const beat2In = fadeIn(frame, beat2Start, 10);
+  const beat2Out = fadeOut(frame, beat3Start, 10);
+  const beat2Alpha = beat2In * beat2Out;
+  const beat3Alpha = fadeIn(frame, beat3Start, 10);
+  const transitionOut = fadeOut(frame, nextGraphF + 4, 72);
+  const beat3Vis = beat3Alpha * transitionOut;
+
+  // Beat 2: Pace rolling-paper staircase piecewise-synced to exact narration cues:
+  //   beat2Start .. steepFastF  -> opening notches (indices 0..7)
+  //   steepFastF .. flatPauseF  -> steep rapid climb (indices 7..23)
+  //   flatPauseF .. beat3Start  -> flat horizontal pause + final notch (indices 23..28)
+  const recorderSteps: [number, number][] = [
+    [320, 740],
+    [390, 740], [390, 712],
+    [470, 712], [470, 684],
+    [540, 684], [540, 656],
+    // Steep fast section ("Steep meant fast") -> indices 7..23
+    [582, 656], [582, 616],
+    [618, 616], [618, 576],
+    [652, 576], [652, 536],
+    [686, 536], [686, 496],
+    [720, 496], [720, 456],
+    [754, 456], [754, 416],
+    [788, 416], [788, 376],
+    [822, 376], [822, 336],
+    // Flat pause section ("flat meant pause") -> indices 23..28
+    [980, 336],
+    [1160, 336],
+    [1210, 336], [1210, 304],
+    [1260, 304], [1260, 272],
+    [1380, 272],
+  ];
+
+  let activePtsCount = 2;
+  if (frame < steepFastF) {
+    const p1 = progress(frame, beat2Start + 2, Math.max(12, steepFastF - beat2Start - 2));
+    activePtsCount = Math.max(2, Math.round(lerp(2, 8, p1)));
+  } else if (frame < flatPauseF) {
+    const p2 = progress(frame, steepFastF, Math.max(12, flatPauseF - steepFastF));
+    activePtsCount = Math.round(lerp(8, 24, p2));
+  } else {
+    const p3 = progress(frame, flatPauseF, Math.max(18, beat3Start - flatPauseF - 12));
+    activePtsCount = Math.round(lerp(24, recorderSteps.length, p3));
+  }
+  const visibleRecorderPts = recorderSteps.slice(0, Math.min(recorderSteps.length, activePtsCount));
+  const penTip = visibleRecorderPts[visibleRecorderPts.length - 1];
+  const recorderPathD = visibleRecorderPts
+    .map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x} ${y}`)
+    .join(" ");
+
+  const steepTagIn = fadeIn(frame, Math.max(0, steepFastF - 2), 8);
+  const flatTagIn = fadeIn(frame, Math.max(0, flatPauseF - 2), 8);
+
+  // Beat 3: Steep steady BLUE staircase climb with irregular GOLD grain ticks
+  const climbProg = easeOutCubic(progress(frame, beat3Start + 6, 86));
+  const totalClimbSteps = 44;
+  const climbX0 = 220;
+  const climbY0 = 830;
+  const climbW = 1440;
+  const climbH = 590;
+
+  // Build crisp staircase coordinates from bottom-left to top-right
+  const climbPts: [number, number][] = [[climbX0, climbY0]];
+  for (let i = 0; i < totalClimbSteps; i++) {
+    const xNext = climbX0 + ((i + 1) / totalClimbSteps) * climbW;
+    const yPrev = climbY0 - (i / totalClimbSteps) * climbH;
+    const yNext = climbY0 - ((i + 1) / totalClimbSteps) * climbH;
+    climbPts.push([xNext, yPrev]);
+    climbPts.push([xNext, yNext]);
+  }
+  const activeClimbPtsCount = Math.max(2, Math.round(climbProg * climbPts.length));
+  const climbPathD = climbPts
+    .slice(0, activeClimbPtsCount)
+    .map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`)
+    .join(" ");
+
+  // Irregular GOLD grain pip step indices (long unpaid runs between pips: 6..18 and 24..38!)
+  const grainPipIndices = [6, 18, 24, 38, 42];
+  const unpaidHighlightT = easeOutCubic(progress(frame, Math.max(0, unpaidRunsF - 2), 14));
+
+  // Highlighted long unpaid run segment (steps 6..18 and 24..38)
+  const buildClimbSliceD = (startStep: number, endStep: number) => {
+    const slice = climbPts.slice(startStep * 2, endStep * 2 + 1);
+    return slice.map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+  };
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* BEAT 1: Pigeon inside operant chamber pecking lit key -> eating grain */}
+      {beat1Out > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat1Out }}>
+          <Illustration
+            poses={[
+              { src: "pigeon_chamber_peck.png", atFrame: 0 },
+              { src: "pigeon_chamber_grain.png", atFrame: Math.max(1, grain1F - 8) },
+            ]}
+            fullBleed
+            crossFadeFrames={6}
+          />
+        </div>
+      ) : null}
+
+      {/* BEAT 2: Schematic rolling paper between vertical rollers + BLUE pen stepping up */}
+      {beat2Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat2Alpha }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Dark-slate paper sheet between rollers */}
+            <rect
+              x={216}
+              y={210}
+              width={1448}
+              height={610}
+              rx={8}
+              fill="#1E2633"
+              stroke={COLORS.border}
+              strokeWidth={3}
+            />
+
+            {/* Subtle horizontal paper guide lines */}
+            {[310, 410, 510, 610, 710].map((gy) => (
+              <line
+                key={gy}
+                x1={230}
+                y1={gy}
+                x2={1650}
+                y2={gy}
+                stroke={COLORS.border}
+                strokeWidth={1.5}
+                strokeDasharray="6 10"
+                opacity={0.35}
+              />
+            ))}
+
+            {/* Left vertical roller */}
+            <rect
+              x={168}
+              y={184}
+              width={56}
+              height={662}
+              rx={26}
+              fill="#3A4557"
+              stroke="#7A8699"
+              strokeWidth={3.5}
+            />
+            <line x1={186} y1={204} x2={186} y2={826} stroke="#94A1B5" strokeWidth={4} opacity={0.45} />
+
+            {/* Right vertical roller */}
+            <rect
+              x={1656}
+              y={184}
+              width={56}
+              height={662}
+              rx={26}
+              fill="#3A4557"
+              stroke="#7A8699"
+              strokeWidth={3.5}
+            />
+            <line x1={1674} y1={204} x2={1674} y2={826} stroke="#94A1B5" strokeWidth={4} opacity={0.45} />
+
+            {/* Paper feed direction arrow (right-to-left) below paper */}
+            <line
+              x1={1160}
+              y1={862}
+              x2={760}
+              y2={862}
+              stroke={MUTED_TEXT}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <polygon points="736,862 768,848 768,876" fill={MUTED_TEXT} />
+
+            {/* Live BLUE staircase ink line */}
+            <path
+              d={recorderPathD}
+              fill="none"
+              stroke={BLUE}
+              strokeWidth={7}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+
+            {/* Mechanical BLUE pen guide rail & carriage at active pen tip */}
+            <line
+              x1={penTip[0]}
+              y1={212}
+              x2={penTip[0]}
+              y2={818}
+              stroke={BLUE}
+              strokeWidth={2}
+              strokeDasharray="5 7"
+              opacity={0.45}
+            />
+            <polygon
+              points={`${penTip[0]},${penTip[1]} ${penTip[0] + 24},${penTip[1] - 11} ${penTip[0] + 24},${penTip[1] + 11}`}
+              fill={BLUE}
+            />
+            <circle cx={penTip[0]} cy={penTip[1]} r={8} fill={WHITE} stroke={BLUE} strokeWidth={4} />
+          </svg>
+
+          {/* Paper feed label */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 720,
+              top: 882,
+              width: 480,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED_TEXT,
+            }}
+          >
+            Rolling paper
+          </div>
+
+          {/* Crisp white tag 'Steep = fast' beside sharp rise */}
+          <PillTag
+            text="Steep = fast"
+            x={280}
+            y={374}
+            color={WHITE}
+            bgTint="rgba(92, 158, 173, 0.22)"
+            fontSize={44}
+            enterAtFrame={Math.max(0, steepFastF - 2)}
+            opacity={steepTagIn}
+          />
+
+          {/* Crisp white tag 'Flat = pause' beside horizontal segment */}
+          <PillTag
+            text="Flat = pause"
+            x={856}
+            y={238}
+            color={WHITE}
+            bgTint="rgba(245, 247, 250, 0.12)"
+            fontSize={44}
+            enterAtFrame={Math.max(0, flatPauseF - 2)}
+            opacity={flatTagIn}
+          />
+        </div>
+      ) : null}
+
+      {/* BEAT 3: Schematic steep steady BLUE climb with irregular GOLD grain ticks; fades smoothly into next graph */}
+      {beat3Vis > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat3Vis }}>
+          {/* Main schematic record sheet */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 168,
+              top: 214,
+              width: 1536,
+              height: 664,
+              borderRadius: 14,
+              backgroundColor: "#1E2633",
+              border: `3px solid ${BLUE}`,
+              boxSizing: "border-box",
+            }}
+          />
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Clean unnumbered axes (NO axis values!) */}
+            <line x1={220} y1={246} x2={220} y2={834} stroke={COLORS.border} strokeWidth={4} />
+            <line x1={218} y1={834} x2={1668} y2={834} stroke={COLORS.border} strokeWidth={4} />
+
+            {/* Steep steady BLUE staircase climb */}
+            <path
+              d={climbPathD}
+              fill="none"
+              stroke={BLUE}
+              strokeWidth={7}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+
+            {/* Illuminated long unpaid runs between irregular GOLD grain ticks */}
+            {unpaidHighlightT > 0.01 ? (
+              <g opacity={unpaidHighlightT}>
+                <path
+                  d={buildClimbSliceD(6, 18)}
+                  fill="none"
+                  stroke="#9EE3F5"
+                  strokeWidth={11}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+                <path
+                  d={buildClimbSliceD(24, 38)}
+                  fill="none"
+                  stroke="#9EE3F5"
+                  strokeWidth={11}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+                {/* Crisp white bracket under the second long unpaid climb (steps 24..38) */}
+                {(() => {
+                  const x1 = climbX0 + (24 / totalClimbSteps) * climbW;
+                  const y1 = climbY0 - (24 / totalClimbSteps) * climbH + 34;
+                  const x2 = climbX0 + (38 / totalClimbSteps) * climbW;
+                  const y2 = climbY0 - (38 / totalClimbSteps) * climbH + 34;
+                  return (
+                    <path
+                      d={`M ${x1} ${y1 - 16} L ${x1} ${y1 + 14} L ${x2} ${y2 + 14} L ${x2} ${y2 - 16}`}
+                      fill="none"
+                      stroke={WHITE}
+                      strokeWidth={4}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  );
+                })()}
+                {/* Crisp white bracket above the first long unpaid climb (steps 6..18) */}
+                {(() => {
+                  const x1 = climbX0 + (6 / totalClimbSteps) * climbW;
+                  const y1 = climbY0 - (6 / totalClimbSteps) * climbH - 36;
+                  const x2 = climbX0 + (18 / totalClimbSteps) * climbW;
+                  const y2 = climbY0 - (18 / totalClimbSteps) * climbH - 36;
+                  return (
+                    <path
+                      d={`M ${x1} ${y1 + 16} L ${x1} ${y1 - 14} L ${x2} ${y2 - 14} L ${x2} ${y2 + 16}`}
+                      fill="none"
+                      stroke={WHITE}
+                      strokeWidth={4}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  );
+                })()}
+              </g>
+            ) : null}
+
+            {/* Irregularly spaced GOLD grain pips along the climb */}
+            {grainPipIndices.map((stepIdx) => {
+              const frac = stepIdx / totalClimbSteps;
+              if (climbProg < frac) return null;
+              const px = climbX0 + frac * climbW;
+              const py = climbY0 - frac * climbH;
+              return (
+                <g key={stepIdx}>
+                  {/* Short diagonal grain pip mark + bright GOLD dot */}
+                  <line
+                    x1={px}
+                    y1={py}
+                    x2={px + 18}
+                    y2={py + 22}
+                    stroke={GOLD}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                  />
+                  <circle cx={px} cy={py} r={10} fill={GOLD} stroke="#FFFBEB" strokeWidth={2.5} />
+                </g>
+              );
+            })}
+          </svg>
+
+          {/* Small legend for GOLD grain dots in upper-left inside chart (no numerals) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 256,
+              top: 242,
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+            }}
+          >
+            <div
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: 11,
+                backgroundColor: GOLD,
+                border: "2.5px solid #FFFBEB",
+              }}
+            />
+            Grain
+          </div>
+
+          {/* Crisp white tag 'Long unpaid runs' cleanly beside the illuminated brackets */}
+          <PillTag
+            text="Long unpaid runs"
+            x={1160}
+            y={640}
+            color={WHITE}
+            bgTint="rgba(92, 158, 173, 0.24)"
+            fontSize={44}
+            enterAtFrame={Math.max(0, unpaidRunsF - 2)}
+          />
+
+          {/* Lower-right schematic citation tag */}
+          <CornerTag text="After Ferster & Skinner (schematic)" />
+        </div>
+      ) : null}
+
+      {/* Persistent top-left BLUE header (no year numeral); fades out smoothly with Beat 3 */}
+      <PillTag
+        text="Ferster & Skinner"
+        x={FRAME.safeMarginX}
+        y={64}
+        color={BLUE}
+        bgTint="rgba(92, 158, 173, 0.22)"
+        fontSize={44}
+        animateEnter={false}
+        opacity={transitionOut}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s10_pree_comparison (15.875s)
+// "After payoffs stop, the switch habit fades fast; the angler keeps going.
+//  Habits trained with partial reinforcement usually outlast habits paid every time.
+//  That is the partial reinforcement extinction effect."
+// (Note: words.json has "After payoff stop".)
+// Unnumbered schematic axes ('Tries per minute', 'Time') + CORAL 'Payoffs stop' cutoff.
+// Smooth TEAL Continuous curve fades quickly (gradual, not vertical); Partial tail runs far.
+// Double-headed white span on "outlast"; title bar ONLY on "partial reinforcement extinction effect".
+// =============================================================================
+const s10_pree_comparison: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const stopF = at("After payoff stop");
+  const switchFadesF = at("switch habit fades fast");
+  const anglerKeepsF = at("angler keeps going");
+  const outlastF = at("outlast");
+  const preeTitleF = at("partial reinforcement extinction effect");
+
+  const cutoffT = easeOutCubic(progress(frame, stopF, 14));
+  const contDrawT = easeOutCubic(progress(frame, switchFadesF, 36));
+  const partDrawT = easeOutCubic(progress(frame, anglerKeepsF, 64));
+  const spanT = easeOutCubic(progress(frame, Math.max(0, outlastF - 2), 18));
+  const titleT = fadeIn(frame, Math.max(0, preeTitleF - 2), 10);
+
+  // Chart geometry (fills > 60% of frame height, well inside safe margins)
+  const plotLeft = 264;
+  const plotRight = 1764;
+  const plotTop = 230;
+  const plotBottom = 840;
+  const cutoffX = 450;
+  const startY = 330;
+
+  // Smooth Continuous curve (gradual decline, NOT instant vertical drop)
+  const contPathD = `M ${cutoffX} ${startY} C 520 ${startY + 26}, 580 735, 700 ${plotBottom - 8}`;
+  const contLen = 650;
+
+  // Smooth Partial curve (long fading tail staying cleanly above the bottom comparison span)
+  const partPathD = `M ${cutoffX} ${startY} C 760 ${startY + 18}, 1180 420, 1690 736`;
+  const partLen = 1480;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* ONLY on "partial reinforcement extinction effect": crisp white title bar across top */}
+      {titleT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 62,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            opacity: titleT,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(titleT))}px)`,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Partial reinforcement extinction effect
+        </div>
+      ) : null}
+
+      {/* CORAL 'Payoffs stop' label cleanly above the vertical cutoff line */}
+      <PillTag
+        text="Payoffs stop"
+        x={cutoffX}
+        y={156}
+        color={CORAL}
+        bgTint="rgba(231, 111, 81, 0.20)"
+        fontSize={38}
+        enterAtFrame={stopF}
+        centered
+      />
+
+      {/* Main schematic comparison chart SVG */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Clean unnumbered axes */}
+        <line
+          x1={plotLeft}
+          y1={plotTop}
+          x2={plotLeft}
+          y2={plotBottom}
+          stroke={COLORS.border}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <line
+          x1={plotLeft}
+          y1={plotBottom}
+          x2={plotRight}
+          y2={plotBottom}
+          stroke={COLORS.border}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+
+        {/* Pre-cutoff shared baseline stub showing both habits running actively before payoffs stop */}
+        <line
+          x1={plotLeft + 20}
+          y1={startY}
+          x2={cutoffX}
+          y2={startY}
+          stroke={TEAL}
+          strokeWidth={8}
+          strokeLinecap="round"
+          opacity={0.78}
+        />
+
+        {/* Vertical CORAL cutoff line */}
+        <line
+          x1={cutoffX}
+          y1={plotTop}
+          x2={cutoffX}
+          y2={lerp(plotTop, plotBottom, cutoffT)}
+          stroke={CORAL}
+          strokeWidth={5.5}
+          strokeDasharray="12 10"
+          strokeLinecap="round"
+        />
+
+        {/* Continuous curve (smooth brief decline) */}
+        {contDrawT > 0.005 ? (
+          <path
+            d={contPathD}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={8}
+            strokeLinecap="round"
+            strokeDasharray={contLen}
+            strokeDashoffset={contLen * (1 - contDrawT)}
+            opacity={0.72}
+          />
+        ) : null}
+
+        {/* Partial curve (long fading tail) */}
+        {partDrawT > 0.005 ? (
+          <path
+            d={partPathD}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={9}
+            strokeLinecap="round"
+            strokeDasharray={partLen}
+            strokeDashoffset={partLen * (1 - partDrawT)}
+          />
+        ) : null}
+
+        {/* Double-headed white span showing how much longer the Partial tail runs (cleanly below Partial curve) */}
+        {spanT > 0.005 ? (
+          <g opacity={spanT}>
+            <line
+              x1={714}
+              y1={792}
+              x2={lerp(714, 1656, spanT)}
+              y2={792}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {/* Left arrowhead */}
+            <polygon points="700,792 726,779 726,805" fill={WHITE} />
+            {/* Right arrowhead */}
+            {spanT > 0.85 ? (
+              <polygon points="1670,792 1644,779 1644,805" fill={WHITE} />
+            ) : null}
+            {/* Subtle vertical drop guides to both fade-out points */}
+            <line
+              x1={700}
+              y1={768}
+              x2={700}
+              y2={834}
+              stroke={WHITE}
+              strokeWidth={2.5}
+              strokeDasharray="5 6"
+              opacity={0.55}
+            />
+            <line
+              x1={1670}
+              y1={738}
+              x2={1670}
+              y2={834}
+              stroke={WHITE}
+              strokeWidth={2.5}
+              strokeDasharray="5 6"
+              opacity={0.55}
+            />
+          </g>
+        ) : null}
+
+        {/* Crisp short leader line from Continuous label cleanly to Continuous curve (zero overlap with cutoff line) */}
+        {contDrawT > 0.35 ? (
+          <line
+            x1={568}
+            y1={566}
+            x2={640}
+            y2={566}
+            stroke={TEAL}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={fadeIn(frame, switchFadesF + 12, 10) * 0.85}
+          />
+        ) : null}
+      </svg>
+
+      {/* Vertical axis label 'Tries per minute' (safely inside x >= 96) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 100,
+          top: 472,
+          width: 146,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED_TEXT,
+          lineHeight: 1.2,
+        }}
+      >
+        Tries per minute
+      </div>
+
+      {/* Horizontal axis label 'Time' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: plotLeft,
+          top: 862,
+          width: plotRight - plotLeft,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED_TEXT,
+        }}
+      >
+        Time
+      </div>
+
+      {/* Switch icon + 'Continuous' label placed in open slate cleanly right of Continuous curve (clear of CORAL cutoff line) */}
+      {contDrawT > 0.35 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 640,
+            top: 530,
+            opacity: fadeIn(frame, switchFadesF + 12, 10),
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            backgroundColor: COLORS.bgDeep,
+            border: `2.5px solid ${TEAL}`,
+            borderRadius: 14,
+            padding: "10px 22px",
+          }}
+        >
+          <SwitchIcon size={44} />
+          <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE }}>
+            Continuous
+          </div>
+        </div>
+      ) : null}
+
+      {/* Fishing-rod icon + 'Partial' label cleanly above the long tail */}
+      {partDrawT > 0.3 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1180,
+            top: 320,
+            opacity: fadeIn(frame, anglerKeepsF + 18, 10),
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            backgroundColor: COLORS.bgDeep,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 14,
+            padding: "12px 26px",
+          }}
+        >
+          <RodIcon size={46} />
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: TEAL }}>
+            Partial
+          </div>
+        </div>
+      ) : null}
+
+      {/* Crisp label above double-headed white span on "outlast" */}
+      {spanT > 0.25 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 940,
+            top: 716,
+            width: 490,
+            textAlign: "center",
+            opacity: fadeIn(frame, outlastF + 4, 10),
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Usually outlasts
+        </div>
+      ) : null}
+
+      <CornerTag text="Typical pattern (schematic)" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s11_close_transfer (13.25s)
+// "The switch quits on one dead flip; it never failed before.
+//  The angler keeps casting, because unpaid runs felt normal.
+//  Before calling a habit stubborn, ask how it was paid."
+// Dusk angler full frame + upper-right inset card (dark switch + single gray box + CORAL X);
+// inset fades on "keeps casting" while faint long gray row glows softly beneath dock;
+// crisp white 'Ask how it was paid.' in open upper right on cue.
+// =============================================================================
+const s11_close_transfer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const quitsF = at("quits on one dead flip");
+  const keepsCastingF = at("keeps casting");
+  const unpaidNormalF = at("unpaid runs felt normal");
+  const askPaidF = at("ask how it was paid");
+
+  const insetOut = fadeOut(frame, keepsCastingF, 14);
+  const insetPulse = pulseWave(frame, quitsF, 22);
+  const longRowIn = fadeIn(frame, keepsCastingF + 6, 16);
+  const normalGlow = pulseWave(frame, unpaidNormalF, 26);
+  const askIn = fadeIn(frame, Math.max(0, askPaidF - 2), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Full-bleed dusk angler Pose 4 */}
+      <Illustration
+        poses={[{ src: "angler_dock_dusk_cast.png", atFrame: 0 }]}
+        fullBleed
+        pushIn={0.02}
+        pushInOrigin="34% 86%"
+      />
+
+      {/* Beat 1: Small upper-right inset card (dark switch + single gray blank box beside CORAL X) */}
+      {insetOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1216,
+            top: 76,
+            width: 608,
+            opacity: insetOut,
+            backgroundColor: COLORS.bgDeep,
+            border: `4px solid ${insetPulse > 0.05 ? CORAL : COLORS.border}`,
+            borderRadius: 20,
+            padding: "20px 24px 24px 24px",
+            boxSizing: "border-box",
+            boxShadow:
+              insetPulse > 0.05
+                ? `0 0 ${Math.round(28 * insetPulse)}px rgba(231, 111, 81, 0.5)`
+                : "0 14px 36px rgba(0, 0, 0, 0.36)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 20,
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              width: "100%",
+              height: 276,
+              borderRadius: 12,
+              overflow: "hidden",
+              backgroundColor: STAGE_BG,
+            }}
+          >
+            <Illustration
+              poses={[{ src: "switch_hand_up_dark.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={560}
+              height={276}
+              fit="cover"
+              objectPosition="32% 40%"
+            />
+          </div>
+          {/* Single gray blank box beside a crisp CORAL 'X' (no numerals) */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 28,
+            }}
+          >
+            <ResultBox kind="empty" width={156} height={74} />
+            <svg width={56} height={56} viewBox="0 0 44 44">
+              <path
+                d="M9 9L35 35M35 9L9 35"
+                stroke={CORAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Faint long row of gray blank casts glowing softly beneath the dusk dock */}
+      {longRowIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 936,
+            width: FRAME.safeWidth,
+            height: 64,
+            opacity: longRowIn * (0.62 + 0.28 * normalGlow),
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 14,
+          }}
+        >
+          {Array.from({ length: 12 }).map((_, idx) => (
+            <ResultBox key={idx} kind="empty" width={122} height={56} />
+          ))}
+        </div>
+      ) : null}
+
+      {/* Beat 2: Crisp white text in open upper right on "ask how it was paid" */}
+      {askIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1124,
+            top: 256,
+            width: 700,
+            opacity: askIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(askIn))}px)`,
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Ask how it was paid.
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 15: s12_end (9.0s silent — NO countdown ring)
+// 0.0..3.0s: Centered take-home line alone.
+// 3.0..9.0s (6.0s hold): Four-row operant-conditioning level strip with College
+// highlighted in TEAL/GOLD + crisp 'this level' badge + Graduate (proposed).
+// =============================================================================
+const s12_end: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        secondaryAccent="gold"
+        dividerAccent="gold"
+        hereBadge={true}
+        revealStripAtFrame={90}
+        startLiftAtReveal={true}
+        stripTop={252}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_angler_dock,
+  s02_switch_premise,
+  s03_reinforcement_bridge,
+  s03a_strips_stretch,
+  s04_continuous_vs_partial,
+  s05_test1_switch,
+  s05a_test1_beat,
+  s05b_test1_instant,
+  s06_test2_setup,
+  s07_test2_hold,
+  s08_test2_payoff_extinction,
+  s09_ferster_skinner,
+  s10_pree_comparison,
+  s11_close_transfer,
+  s12_end,
+};
