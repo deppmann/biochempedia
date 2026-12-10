@@ -42,6 +42,78 @@ const CUTOUT_MASK: React.CSSProperties = {
     "radial-gradient(ellipse 84% 82% at 50% 47%, #000 62%, transparent 96%)",
 };
 
+/** Soft all-edge feather for scaled 16:9 floating illustrations so their edges dissolve seamlessly into #29303C. */
+const LIFTED_EDGE_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 3%, #000 95.5%, transparent 100%), linear-gradient(to right, transparent 0%, #000 10%, #000 66%, transparent 96%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 3%, #000 95.5%, transparent 100%), linear-gradient(to right, transparent 0%, #000 10%, #000 66%, transparent 96%)",
+  maskComposite: "intersect",
+};
+
+/** Soft bottom- and right-edge dissolve for cropped close-up / desk illustrations seated cleanly above a lower strip. */
+const BOTTOM_DISSOLVE_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to bottom, #000 0%, #000 83%, transparent 100%), linear-gradient(to right, #000 0%, #000 66%, transparent 95%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to bottom, #000 0%, #000 83%, transparent 100%), linear-gradient(to right, #000 0%, #000 66%, transparent 95%)",
+  maskComposite: "intersect",
+};
+
+/**
+ * Renders a 16:9 illustration scaled and shifted cleanly into the upper stage area
+ * so no person, chair, desk, music stand, or violin ever crosses a lower StepStrip or bar.
+ */
+const LiftedSceneArt: React.FC<{
+  src: string;
+  scale: number;
+  dx: number;
+  dy: number;
+  opacity?: number;
+  clipHeight?: number;
+  bottomDissolve?: boolean;
+}> = ({ src, scale, dx, dy, opacity = 1, clipHeight, bottomDissolve = false }) => {
+  if (opacity <= 0.005) return null;
+
+  const inner = (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
+        transformOrigin: "0 0",
+        ...(bottomDissolve ? undefined : LIFTED_EDGE_MASK),
+      }}
+    >
+      <Illustration poses={[{ src, atFrame: 0 }]} fullBleed />
+    </div>
+  );
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: clipHeight ?? FRAME.height,
+        overflow: "hidden",
+        opacity,
+        ...(bottomDissolve ? BOTTOM_DISSOLVE_MASK : undefined),
+      }}
+    >
+      {inner}
+    </div>
+  );
+};
+
 /** Clean editorial card frame for the tapping hand (anchors wrist edge cleanly with zero dark-square seam). */
 const TAPPING_HAND_FRAME: React.CSSProperties = {
   position: "absolute",
@@ -329,13 +401,13 @@ const PredictArrows: React.FC<{
 };
 
 // =============================================================================
-// Scene 1: s01_open (11.975s)
+// Scene 1: s01_open (11.8s)
 // =============================================================================
 const s01_open: React.FC = () => {
   const { frame, scene, at } = useScene();
 
   const garbledF = at("comes out garbled");
-  const stalledF = at("Which steps stalled");
+  const wrongF = at("What went wrong");
   const listenF = at("Listen");
 
   const sfxPattern = scene.sfxCues?.[0]?.patternFrames ?? [0, 4, 9, 26, 34, 49, 53, 62];
@@ -370,13 +442,13 @@ const s01_open: React.FC = () => {
         height={216}
       />
 
-      {/* Crisp white question overlay on "Which step stalled" */}
+      {/* Crisp white question overlay on "What went wrong" */}
       <PromptCard
-        text="Which step stalled?"
+        text="What went wrong?"
         x={1144}
         y={440}
         width={620}
-        enterAtFrame={stalledF}
+        enterAtFrame={Math.max(0, wrongF - 4)}
         opacity={exitEase}
       />
     </SceneFrame>
@@ -475,15 +547,16 @@ const s01b_listen: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 3: s02_watch_model (12.4s)
+// Scene 3: s02_watch_model (13.35s)
 // =============================================================================
 const s02_watch_model: React.FC = () => {
-  const { frame, durationInFrames, at } = useScene();
+  const { frame, at } = useScene();
 
   const modelF = at("a model");
   const obsLearnF = at("observational learning");
   const fourStepsF = at("Four steps turn watching into action");
   const failedCopyF = at("A failed copy alone");
+  const whichStepF = at("which steps stalled");
 
   const crossT = easeInOutCubic(progress(frame, fourStepsF - 4, 12));
   const proPairAlpha = 1 - crossT;
@@ -547,15 +620,14 @@ const s02_watch_model: React.FC = () => {
         </div>
       ) : null}
 
-      {/* Beat 2: Full-frame return to student struggling at her music stand (Pose 1 of 5) */}
+      {/* Beat 2: Student struggling at her music stand (Pose 1 of 5), seated cleanly above StepStrip */}
       {stalledAlpha > 0.005 ? (
-        <Illustration
-          poses={[{ src: "student_playing_stalled.png", atFrame: 0 }]}
-          fullBleed
+        <LiftedSceneArt
+          src="student_playing_stalled.png"
+          scale={0.84}
+          dx={60}
+          dy={-12}
           opacity={stalledAlpha}
-          pushIn={0.02}
-          pushInRange={[fourStepsF, durationInFrames]}
-          pushInOrigin="34% 48%"
         />
       ) : null}
 
@@ -590,6 +662,15 @@ const s02_watch_model: React.FC = () => {
       >
         Observational learning
       </div>
+
+      {/* Crisp white question overlay in open right third on "which step stalled?" */}
+      <PromptCard
+        text="Which step stalled?"
+        x={1144}
+        y={440}
+        width={620}
+        enterAtFrame={Math.max(0, whichStepF - 4)}
+      />
 
       {/* Four sleek unlabeled white step outlines + CORAL outline on "A failed copy alone" */}
       {frame >= fourStepsF - 2 ? (
@@ -638,7 +719,7 @@ const s02b_title: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 5: s03_two_clues (20.125s)
+// Scene 5: s03_two_clues (17.875s)
 // =============================================================================
 const s03_two_clues: React.FC = () => {
   const { frame, at } = useScene();
@@ -660,8 +741,12 @@ const s03_two_clues: React.FC = () => {
   const stripOpacity = frame < motivationF - 4 ? stripVisible1 : slide2In;
   const stripY =
     frame < motivationF - 4
-      ? lerp(882, 844, slide1In) + lerp(0, 38, slide1Out)
-      : lerp(882, 844, slide2In);
+      ? lerp(884, 872, slide1In) + lerp(0, 12, slide1Out)
+      : lerp(884, 872, slide2In);
+
+  const pose4T = easeInOutCubic(progress(frame, auditionF, 10));
+  const pose3Alpha = 1 - pose4T;
+  const pose4Alpha = pose4T;
 
   const attentionDimmed = frame >= pointsAway1F;
   const motivationDimmed = frame >= liftingF;
@@ -703,25 +788,29 @@ const s03_two_clues: React.FC = () => {
 
   return (
     <SceneFrame background={STAGE_BG}>
-      {/* Pose 3 of 5 -> Pose 4 of 5 on "Her audition" */}
-      <Illustration
-        poses={[
-          { src: "student_noting_score.png", atFrame: 0 },
-          { src: "student_lifting_bow.png", atFrame: auditionF },
-        ]}
-        fullBleed
-        crossFadeFrames={10}
-        pushIn={0.02}
-        pushInOrigin="35% 48%"
+      {/* Pose 3 of 5 (score-marking) -> Pose 4 of 5 (lifting bow), seated cleanly above StepStrip & badges */}
+      <LiftedSceneArt
+        src="student_noting_score.png"
+        scale={0.8}
+        dx={80}
+        dy={-60}
+        opacity={pose3Alpha}
+      />
+      <LiftedSceneArt
+        src="student_lifting_bow.png"
+        scale={0.74}
+        dx={110}
+        dy={-6}
+        opacity={pose4Alpha}
       />
 
       {/* Callout "bow hand" pointing to the gold-highlighted line on the score */}
       <Callout
         text="bow hand"
-        targetX={805}
-        targetY={446}
-        labelX={1060}
-        labelY={362}
+        targetX={724}
+        targetY={297}
+        labelX={990}
+        labelY={236}
         labelWidth={244}
         accent="gold"
         enterAtFrame={Math.max(0, bowHandF - 3)}
@@ -731,10 +820,10 @@ const s03_two_clues: React.FC = () => {
       {/* Callout "Audition" beside sheet music when Pose 4 arrives */}
       <Callout
         text="Audition"
-        targetX={965}
-        targetY={370}
-        labelX={1088}
-        labelY={320}
+        targetX={824}
+        targetY={268}
+        labelX={1020}
+        labelY={216}
         labelWidth={228}
         accent="gold"
         enterAtFrame={auditionF + 4}
@@ -778,11 +867,11 @@ const s03b_hold: React.FC = () => {
 
   return (
     <SceneFrame background={STAGE_BG}>
-      <Illustration
-        poses={[{ src: "student_lifting_bow.png", atFrame: 0 }]}
-        fullBleed
-        initialScale={1.02}
-        pushInOrigin="35% 48%"
+      <LiftedSceneArt
+        src="student_lifting_bow.png"
+        scale={0.74}
+        dx={110}
+        dy={-6}
       />
       <StepStrip
         steps={steps}
@@ -791,7 +880,7 @@ const s03b_hold: React.FC = () => {
         enterAtFrame={0}
         compact
         opaqueBackdrop
-        y={844}
+        y={872}
       />
     </SceneFrame>
   );
@@ -1254,7 +1343,7 @@ const s05c_tap_fast: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 12: s05d_tap_fast_hold (4.0s silent — WITH countdown ring + CORAL outer accent)
+// Scene 12: s05d_tap_fast_hold (6.0s silent — WITH countdown ring + CORAL outer accent)
 // =============================================================================
 const s05d_tap_fast_hold: React.FC = () => {
   return (
@@ -1277,7 +1366,7 @@ const s05d_tap_fast_hold: React.FC = () => {
       </div>
 
       <CountdownRing
-        durationSec={4.0}
+        durationSec={6.0}
         x={1470}
         y={156}
         size={96}
@@ -1457,9 +1546,15 @@ const s05f_hum_verdict: React.FC = () => {
   const verdictF = at("The evidence points to reproduction");
   const eachClueF = at("Each clue is evidence");
 
-  const stripSlide = easeOutCubic(progress(frame, 0, 14));
-  const stripY = lerp(792, 720, stripSlide);
+  // Smoothly lift humming student cleanly above the incoming StepStrip & badges
+  const liftT = easeOutCubic(progress(frame, 0, 12));
+  const stripSlide = easeOutCubic(progress(frame, 2, 12));
+  const stripY = lerp(890, 785, stripSlide);
   const humStripAlpha = fadeOut(frame, anotherClueF - 4, 10);
+
+  const pose6T = easeInOutCubic(progress(frame, anotherClueF, 10));
+  const pose5Alpha = 1 - pose6T;
+  const pose6Alpha = pose6T;
 
   const hasFingerClue = frame >= anotherClueF;
   const hasVerdict = frame >= verdictF;
@@ -1495,17 +1590,22 @@ const s05f_hum_verdict: React.FC = () => {
 
   return (
     <SceneFrame background={STAGE_BG}>
-      {/* Pose 5 (humming) -> Pose 6 (dramatic fingerboard close-up) on "Another clue" */}
-      <Illustration
-        poses={[
-          { src: "student_humming_cased.png", atFrame: 0 },
-          { src: "student_fingerboard_closeup.png", atFrame: anotherClueF },
-        ]}
-        fullBleed
-        crossFadeFrames={10}
-        initialScale={1.0}
-        pushIn={0.02}
-        pushInOrigin="34% 48%"
+      {/* Pose 5 (humming) lifted cleanly above StepStrip & badges -> Pose 6 (fingerboard close-up) on "Another clue" */}
+      <LiftedSceneArt
+        src="student_humming_cased.png"
+        scale={lerp(1.0, 0.8, liftT)}
+        dx={lerp(0, 70, liftT)}
+        dy={lerp(0, -62, liftT)}
+        opacity={pose5Alpha}
+      />
+      <LiftedSceneArt
+        src="student_fingerboard_closeup.png"
+        scale={0.78}
+        dx={0}
+        dy={-84}
+        clipHeight={738}
+        bottomDissolve
+        opacity={pose6Alpha}
       />
 
       {/* Settled PURPLE "Hummed" beat strip with gentle pulse during humming beat */}
@@ -1535,7 +1635,8 @@ const s05f_hum_verdict: React.FC = () => {
         steps={steps}
         schematicLabel="Schematic illustration"
         schematicPosition="top-right"
-        enterAtFrame={0}
+        enterAtFrame={2}
+        opacity={stripSlide}
         compact
         opaqueBackdrop
         y={stripY}
@@ -1545,7 +1646,7 @@ const s05f_hum_verdict: React.FC = () => {
       <PillBadge
         text="Follow where evidence points most"
         x={960}
-        y={936}
+        y={946}
         color={GOLD}
         bgTint="rgba(244, 201, 93, 0.14)"
         enterAtFrame={Math.max(0, eachClueF - 4)}
@@ -1556,10 +1657,10 @@ const s05f_hum_verdict: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 15: s06a_bowtie_try (16.1s)
+// Scene 15: s06a_bowtie_try (17.025s)
 // =============================================================================
 const BOWTIE_BADGE_POS = [
-  { text: "Named key loop", x: 1180, y: 262 },
+  { text: "Spotted, named key loop", x: 1180, y: 262 },
   { text: "Full tie when guided", x: 1180, y: 356 },
   { text: "Trying for dance", x: 1180, y: 450 },
 ] as const;
@@ -1567,14 +1668,18 @@ const BOWTIE_BADGE_POS = [
 const s06a_bowtie_try: React.FC = () => {
   const { frame, at } = useScene();
 
-  const loopF = at("names the loop");
+  const loopF = at("spots and names the key loop");
   const guidedF = at("Guided");
   const danceF = at("still trying");
   const aloneF = at("Alone");
   const whereF = at("Where does evidence point");
 
   const stripSlide = easeOutCubic(progress(frame, whereF - 2, 12));
-  const stripY = lerp(880, 824, stripSlide);
+  const stripY = lerp(884, 872, stripSlide);
+  const poseLiftT = easeOutCubic(progress(frame, whereF - 4, 12));
+
+  const pose3T = easeInOutCubic(progress(frame, aloneF, 10));
+  const prePoseAlpha = 1 - pose3T;
 
   const freshSteps: StepItem[] = [
     { label: "Attention", visualState: "white" },
@@ -1585,18 +1690,31 @@ const s06a_bowtie_try: React.FC = () => {
 
   return (
     <SceneFrame background={STAGE_BG}>
-      {/* Full-frame Bow-tie Pose 1 -> Pose 2 -> Pose 3 */}
-      <Illustration
-        poses={[
-          { src: "tie_student_watching_tablet.png", atFrame: 0 },
-          { src: "tie_student_guided_tie.png", atFrame: guidedF },
-          { src: "tie_student_puzzled_untied.png", atFrame: aloneF },
-        ]}
-        fullBleed
-        crossFadeFrames={10}
-        pushIn={0.02}
-        pushInOrigin="32% 45%"
-      />
+      {/* Full-frame Bow-tie Pose 1 -> Pose 2 before Pose 3 arrives */}
+      {prePoseAlpha > 0.005 ? (
+        <Illustration
+          poses={[
+            { src: "tie_student_watching_tablet.png", atFrame: 0 },
+            { src: "tie_student_guided_tie.png", atFrame: guidedF },
+          ]}
+          fullBleed
+          crossFadeFrames={10}
+          opacity={prePoseAlpha}
+        />
+      ) : null}
+
+      {/* Bow-tie Pose 3 lifts cleanly above the incoming StepStrip on "Where does evidence point?" */}
+      {pose3T > 0.005 ? (
+        <LiftedSceneArt
+          src="tie_student_puzzled_untied.png"
+          scale={lerp(1.0, 0.78, poseLiftT)}
+          dx={lerp(0, 60, poseLiftT)}
+          dy={lerp(0, -82, poseLiftT)}
+          clipHeight={poseLiftT > 0.01 ? Math.round(lerp(1080, 765, poseLiftT)) : undefined}
+          bottomDissolve={poseLiftT > 0.01}
+          opacity={pose3T}
+        />
+      ) : null}
 
       {/* Prompt at upper right ONLY on "Where does evidence point?" */}
       <PromptCard
@@ -1674,11 +1792,13 @@ const s06b_bowtie_hold: React.FC = () => {
 
   return (
     <SceneFrame background={STAGE_BG}>
-      <Illustration
-        poses={[{ src: "tie_student_puzzled_untied.png", atFrame: 0 }]}
-        fullBleed
-        initialScale={1.02}
-        pushInOrigin="32% 45%"
+      <LiftedSceneArt
+        src="tie_student_puzzled_untied.png"
+        scale={0.78}
+        dx={60}
+        dy={-82}
+        clipHeight={765}
+        bottomDissolve
       />
 
       <PromptCard
@@ -1727,7 +1847,7 @@ const s06b_bowtie_hold: React.FC = () => {
         enterAtFrame={0}
         compact
         opaqueBackdrop
-        y={824}
+        y={872}
       />
     </SceneFrame>
   );
@@ -1762,7 +1882,12 @@ const s06c_bowtie_reveal: React.FC = () => {
       label: "Attention",
       visualState: attDim ? "muted" : "white",
       badge: attDim
-        ? { text: "Named key loop", accent: "gold", enterAtFrame: attF }
+        ? {
+            text: "Spotted, named key loop",
+            accent: "gold",
+            enterAtFrame: attF,
+            align: "left",
+          }
         : undefined,
     },
     {
@@ -1790,11 +1915,13 @@ const s06c_bowtie_reveal: React.FC = () => {
 
   return (
     <SceneFrame background={STAGE_BG}>
-      <Illustration
-        poses={[{ src: "tie_student_puzzled_untied.png", atFrame: 0 }]}
-        fullBleed
-        initialScale={1.02}
-        pushInOrigin="32% 45%"
+      <LiftedSceneArt
+        src="tie_student_puzzled_untied.png"
+        scale={0.78}
+        dx={60}
+        dy={-82}
+        clipHeight={765}
+        bottomDissolve
       />
 
       {promptOut > 0.005 ? (
@@ -1854,22 +1981,21 @@ const s06c_bowtie_reveal: React.FC = () => {
         enterAtFrame={0}
         compact
         opaqueBackdrop
-        y={824}
+        y={872}
       />
     </SceneFrame>
   );
 };
 
 // =============================================================================
-// Scene 18: s07_close (20.3s)
+// Scene 18: s07_close (16.55s)
 // =============================================================================
 const s07_close: React.FC = () => {
-  const { frame, durationInFrames, scene, at } = useScene();
+  const { frame, scene, at } = useScene();
 
   const bowTieF = at("Bow tie clues pointed to retention");
   const humF = at("Humming showed stored rhythm");
   const fingersF = at("fingers not yet fast enough");
-  const diffProblemsF = at("Different problems");
   const blameF = at("Before blaming the move");
 
   const echoPattern = scene.sfxCues?.[0]?.patternFrames ?? [humF, humF + 6, humF + 11];
@@ -1880,8 +2006,8 @@ const s07_close: React.FC = () => {
   const studentAlpha = toViolinT;
   const violinStripY = lerp(586, 816, toViolinT);
 
-  // Beat 3: settle hum strip on "Different problems", clear violin strip cleanly ahead of "Before blaming the move"
-  const humStripAlpha = toViolinT * fadeOut(frame, diffProblemsF - 4, 12);
+  // Beat 3: settle highlights calmly and clear both strips cleanly ahead of "Before blaming the move"
+  const humStripAlpha = toViolinT * fadeOut(frame, blameF - 14, 10);
   const violinStripAlpha = fadeOut(frame, blameF - 14, 10);
 
   const bowSteps: StepItem[] = [
@@ -1923,15 +2049,14 @@ const s07_close: React.FC = () => {
 
   return (
     <SceneFrame background={STAGE_BG}>
-      {/* Full-frame violin student Pose 4 of 5 returns on "Humming showed stored rhythm" */}
+      {/* Violin student Pose 4 of 5 returns on "Humming showed stored rhythm", seated cleanly above the Violin strip and closing bar */}
       {studentAlpha > 0.005 ? (
-        <Illustration
-          poses={[{ src: "student_lifting_bow.png", atFrame: 0 }]}
-          fullBleed
+        <LiftedSceneArt
+          src="student_lifting_bow.png"
+          scale={0.74}
+          dx={110}
+          dy={-6}
           opacity={studentAlpha}
-          pushIn={0.02}
-          pushInRange={[humF, durationInFrames]}
-          pushInOrigin="34% 48%"
         />
       ) : null}
 
@@ -1940,6 +2065,7 @@ const s07_close: React.FC = () => {
         <StepStrip
           steps={bowSteps}
           stripLabel="Bow tie"
+          stripLabelInset={24}
           schematicLabel="Schematic illustration"
           schematicPosition="top-right"
           enterAtFrame={0}
@@ -1972,11 +2098,12 @@ const s07_close: React.FC = () => {
         />
       ) : null}
 
-      {/* Bottom strip: "Violin" (glides cleanly to lower quarter, clears on "Before blaming the move") */}
+      {/* Bottom strip: "Violin" (glides cleanly below the violin picture, clears on "Before blaming the move") */}
       {violinStripAlpha > 0.005 ? (
         <StepStrip
           steps={violinSteps}
           stripLabel="Violin"
+          stripLabelInset={24}
           schematicLabel={bowStripAlpha < 0.5 ? "Schematic illustration" : undefined}
           schematicPosition="bottom-right"
           enterAtFrame={0}
@@ -1991,7 +2118,7 @@ const s07_close: React.FC = () => {
       <PromptCard
         text="Weigh clues for each step"
         x={520}
-        y={892}
+        y={876}
         width={880}
         fontSize={44}
         enterAtFrame={Math.max(0, blameF - 4)}
