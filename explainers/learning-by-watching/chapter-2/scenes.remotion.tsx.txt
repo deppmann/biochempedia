@@ -271,13 +271,14 @@ const s02_spin_premise: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 3: s03_move_intro (6.1s)
-// "A new move. Watch once. Don't copy yet."
+// Scene 3: s03_move_intro (7.825s)
+// "A classmate shows off a move from a viral video. Watch once. Don't copy yet."
 // Introduces Model A standing calmly, big and clear, matching s03a_move_watch framing.
 // =============================================================================
 const s03_move_intro: React.FC = () => {
   const { frame, at } = useScene();
 
+  const viralF = at("from a viral video");
   const watchF = at("Watch once");
   const dontF = at("Don't copy yet");
 
@@ -292,6 +293,17 @@ const s03_move_intro: React.FC = () => {
         initialScale={1.2}
         pushIn={0.04}
         pushInOrigin="42% 68%"
+      />
+
+      {/* Small context tag beside the classmate, carried cleanly into s03a_move_watch */}
+      <TagPill
+        text="From a viral video"
+        x={1300}
+        y={208}
+        color={PURPLE}
+        bgTint="rgba(155, 126, 222, 0.18)"
+        fontSize={FONT.size.label}
+        enterAtFrame={Math.max(0, viralF - 4)}
       />
 
       {/* Crisp white large "Watch once" in open right third */}
@@ -382,6 +394,17 @@ const s03a_move_watch: React.FC = () => {
         Watch once
       </div>
 
+      {/* Small context tag beside the classmate, carried at identical geometry from s03_move_intro */}
+      <TagPill
+        text="From a viral video"
+        x={1300}
+        y={208}
+        color={PURPLE}
+        bgTint="rgba(155, 126, 222, 0.18)"
+        fontSize={FONT.size.label}
+        animateEnter={false}
+      />
+
       {/* Single clean PURPLE step badge (1 -> 2 -> 3) in open right third; nothing competing */}
       <div
         data-safe-check="true"
@@ -466,18 +489,18 @@ const s04_cheers: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 6: s05_ring1_prompt (6.575s)
-// "Want to try it? Small, under the desk, is fine. Or don't."
+// Scene 6: s05_ring1_prompt (6.675s)
+// "Want to try it? Small, with one hand, is fine. Or don't."
 // Empty hallway so viewer decides from memory.
 // =============================================================================
 const s05_ring1_prompt: React.FC = () => {
   const { frame, at } = useScene();
 
-  const deskF = at("Small under the desk");
+  const smallF = at("Small with one hand");
   const orDontF = at("Or don't");
 
   const cardIn = fadeIn(frame, 0, 10);
-  const subIn = fadeIn(frame, deskF, 10);
+  const subIn = fadeIn(frame, smallF, 10);
   const orPulse = pulseWave(frame, orDontF, 20);
 
   return (
@@ -527,7 +550,7 @@ const s05_ring1_prompt: React.FC = () => {
               lineHeight: 1.25,
             }}
           >
-            Notice any pull
+            Notice any urge
           </div>
         </div>
         {/* Reserved ring slot so s05a_ring1_hold cuts in with zero layout shift */}
@@ -592,7 +615,7 @@ const s05a_ring1_hold: React.FC = () => {
               lineHeight: 1.25,
             }}
           >
-            Notice the pull
+            Notice the urge
           </div>
         </div>
         <div style={{ width: 112, height: 112, flexShrink: 0 }} />
@@ -1197,17 +1220,17 @@ const s08_turn_laugh: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 11: s09_ring2_prompt (6.125s)
-// "Same move. Want to try it now? Notice the pull."
+// Scene 11: s09_ring2_prompt (6.25s)
+// "Same move. Want to try it now? Notice the urge."
 // Exact same uncluttered empty hallway as Ring 1, with subtle muted CORAL rim.
 // =============================================================================
 const s09_ring2_prompt: React.FC = () => {
   const { frame, at } = useScene();
 
-  const pullF = at("Notice the pull");
+  const urgeF = at("Notice the urge");
 
   const cardIn = fadeIn(frame, 0, 10);
-  const subIn = fadeIn(frame, pullF, 10);
+  const subIn = fadeIn(frame, urgeF, 10);
 
   return (
     <SceneFrame background={STAGE_BG}>
@@ -1257,7 +1280,7 @@ const s09_ring2_prompt: React.FC = () => {
               lineHeight: 1.25,
             }}
           >
-            Compare the pull
+            Compare the urge
           </div>
         </div>
         <div style={{ width: 112, height: 112, flexShrink: 0 }} />
@@ -1321,7 +1344,7 @@ const s09a_ring2_hold: React.FC = () => {
               lineHeight: 1.25,
             }}
           >
-            Compare the pull
+            Compare the urge
           </div>
         </div>
         <div style={{ width: 112, height: 112, flexShrink: 0 }} />
