@@ -426,10 +426,13 @@ class S01Hook(SpokenScene):
         arr_cow = clean_arrow(cow.get_right(), vial_old.get_left() + UP * 0.3, color=GREY, buff=0.14)
         arr_pig = clean_arrow(pig.get_right(), vial_old.get_left() + DOWN * 0.3, color=GREY, buff=0.14)
 
-        self.play(FadeIn(cow, shift=RIGHT * 0.3), FadeIn(pig, shift=RIGHT * 0.3), FadeIn(animals_lbl), run_time=1.1)
+        self.play(FadeIn(cow, shift=RIGHT * 0.3), FadeIn(pig, shift=RIGHT * 0.3), run_time=1.1)
 
         self.at("cattle and pig")
         self.play(Create(arr_cow), Create(arr_pig), FadeIn(vial_old), FadeIn(vial_old_lbl), run_time=1.1)
+
+        self.at("starting in the")
+        self.play(FadeIn(animals_lbl), run_time=0.5)
 
         self.at("Then bacteria carrying")
         self.play(
@@ -443,11 +446,14 @@ class S01Hook(SpokenScene):
         vial_new_lbl = T("human insulin", 30, GREEN).next_to(vial_new, DOWN, buff=0.22)
         make_arr = clean_arrow(bact.get_right(), vial_new.get_left(), color=GREEN, buff=0.18)
 
-        self.play(FadeIn(gene_in, shift=DOWN * 0.5), FadeIn(fda_lbl), run_time=0.9)
+        self.play(FadeIn(gene_in, shift=DOWN * 0.5), run_time=0.9)
 
         self.at("making the medicine")
         self.play(Create(make_arr), FadeIn(vial_new, shift=LEFT * 0.4), FadeIn(vial_new_lbl), run_time=0.9)
         self.play(vial_new.liquid.animate.stretch_to_fit_height(1.25, about_edge=DOWN), run_time=1.4)
+
+        self.at("In 1982")
+        self.play(FadeIn(fda_lbl), run_time=0.5)
         self.finish()
 
 
@@ -596,6 +602,9 @@ class S03Cut(SpokenScene):
         # Position enzyme cleanly above/left of the cut mark so handles never poke inside gene rectangle
         self.play(enzyme.animate.move_to(mark_gl.get_top() + UP * 0.35 + LEFT * 0.45), run_time=1.3)
 
+        self.at("a small piece")
+        self.play(Indicate(plasmid_ring, color=BLUE, scale_factor=1.04), run_time=3.3)
+
         self.at("The yellow tool cuts")
         self.play(enzyme.animate.rotate(-0.25), rate_func=there_and_back, run_time=0.4)
         self.play(FadeOut(gene_stub_l, shift=LEFT * 0.6), FadeOut(mark_gl), run_time=0.5)
@@ -613,7 +622,7 @@ class S03Cut(SpokenScene):
             run_time=0.6,
         )
 
-        self.at("and a blue plasmid")
+        self.at("blue plasmid")
         self.play(enzyme.animate.move_to(mark_p.get_center() + UP * 0.35 + LEFT * 0.45), run_time=0.85)
         self.play(enzyme.animate.rotate(-0.25), rate_func=there_and_back, run_time=0.4)
         opened_p = make_opened_plasmid(center=plasmid_c, radius=plasmid_r, thickness=0.44, gap_rad=1.25)

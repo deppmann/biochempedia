@@ -315,7 +315,7 @@ class S01Question(SpokenScene):
             run_time=0.75,
         )
 
-        self.at("threw one half")
+        self.at("half thrown away")
         self.play(FadeIn(bin_box, shift=UP * 0.2), FadeOut(hand_top), FadeOut(hand_bot), run_time=0.35)
         self.play(
             bot_half.animate.scale(0.32).move_to(bin_box[0].get_top() + DOWN * 0.15).set_opacity(0.0),
@@ -600,7 +600,7 @@ class S05Misfit(SpokenScene):
         c_blk = make_base("C", dir_sign=-1, w=big_w, h=big_h, font_size=big_fs, stroke_w=3.5).move_to([2.4, 0.78, 0])
         self.play(FadeIn(a_blk, shift=RIGHT * 0.3), FadeIn(c_blk, shift=LEFT * 0.3), run_time=0.65)
 
-        self.at("meet C")
+        self.at("meets C")
         self.play(a_blk.animate.move_to([-1.28, 0.78, 0]), c_blk.animate.move_to([1.28, 0.78, 0]), run_time=0.85)
 
         self.at("Their edges do not match")
@@ -1107,16 +1107,6 @@ class S12Rule(SpokenScene):
         rule2 = boxed_label("each strand\nfixes its partner", color=TEAL, size=32, pad=0.24, fill_opacity=0.24).move_to([0.0, 0.35, 0])
         self.play(swap(rule1, rule2, run_time=0.8), run_time=0.8)
 
-        self.at("Pairing does not yet explain")
-        acc_w = T("accuracy", size=30, color=TEXT, weight=BOLD)
-        acc_q = T("?", size=34, color=OLD_COL, weight=BOLD)
-        acc = VGroup(acc_w, acc_q).arrange(RIGHT, buff=0.18).move_to([0.0, -2.05, 0])
-        self.play(FadeIn(acc, shift=UP * 0.15), run_time=0.7)
-
-        self.at("almost every letter right")
-        self.play(acc_q.animate.set_color(GOLD), run_time=0.5)
-        self.wait(0.8)
-        self.play(FadeOut(acc), run_time=0.5)
         self.finish()
 
 
