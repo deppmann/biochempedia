@@ -150,14 +150,14 @@ class S01TimedSequence(SpokenScene):
             c.move_to([p[0], p[1], 0])
 
         self.play(LaggedStart(*[FadeIn(c, scale=0.8) for c in chips], lag_ratio=0.3), run_time=2.6)
-        self.at("whole time you read it")
+        self.at("going after")
         self.play(LaggedStart(*[Indicate(c, scale_factor=1.07, color=TEXT) for c in chips], lag_ratio=0.12),
                   run_time=1.2)
-        self.at("but at different")
+        self.at("meal", lead=0)
         self.play(*[a for i in (1, 2, 3, 5) for a in dim(chips[i])], run_time=0.8)
 
         # opposites: glycolysis and gluconeogenesis as two arrows between glucose and pyruvate
-        self.at("Many are opposites")
+        self.at("opposite directions")
         glc = chip("glucose", YELLOW, size=28).move_to([-3.7, 0.7, 0])
         pyr = chip("pyruvate", GREY, size=28).move_to([3.7, 0.7, 0])
         top = arr([-2.5, 1.25, 0], [2.5, 1.25, 0], YELLOW)
@@ -165,9 +165,9 @@ class S01TimedSequence(SpokenScene):
         self.play(*[FadeOut(chips[i]) for i in (2, 3, 4, 5)], *undim(chips[1]), run_time=0.3)
         self.play(chips[0].animate.move_to([0, 2.05, 0]), chips[1].animate.move_to([0, -0.55, 0]),
                   FadeIn(glc), FadeIn(pyr), run_time=0.7)
-        self.at("could waste energy")
+        self.at("both run flat out")
         self.play(GrowArrow(top), GrowArrow(bot), run_time=0.8)
-        self.at("both ran")
+        self.at("futile cycle")
         fc = T("futile cycle", 30, RED, weight=BOLD).move_to([0, 0.7, 0])
         loop = Polygon([-2.5, 1.25, 0], [2.5, 1.25, 0], [3.0, 0.7, 0], [2.5, 0.15, 0], [-2.5, 0.15, 0],
                        [-3.0, 0.7, 0], stroke_width=0)
@@ -508,6 +508,26 @@ class S04BrainProblem(SpokenScene):
 
 
 # ---------------------------------------------------------------------------------------------
+def predict_question():
+    return VGroup(
+        T("How could the brain use less glucose", 42, font=TITLE_FONT),
+        T("and spare muscle protein?", 42, font=TITLE_FONT),
+    ).arrange(DOWN, buff=0.24)
+
+
+class S04Predict(SpokenScene):
+    def construct(self):
+        self.add(predict_question())
+        self.finish()
+
+
+class S04PredictHold(NarratedScene):
+    def construct(self):
+        self.add(predict_question())
+        self.wait(self.narration_s)
+
+
+# ---------------------------------------------------------------------------------------------
 class S05Ketones(SpokenScene):
     """Ketones cross; liver makes them from fatty-acid acetyl-CoA; brain glucose need 120 -> 40 g."""
 
@@ -538,7 +558,8 @@ class S05Ketones(SpokenScene):
                              ).move_to(k_box.get_left() + RIGHT * (0.04 + w / 2))
         k_bar = always_redraw(kbar)
 
-        self.play(FadeIn(strip), FadeIn(heading), FadeIn(brain), Create(wl), FadeIn(g_lab), FadeIn(g_box),
+        self.add(heading)
+        self.play(FadeIn(strip), FadeIn(brain), Create(wl), FadeIn(g_lab), FadeIn(g_box),
                   run_time=1.4)
         self.add(g_num, g_bar)
         self.wait(0.1)
@@ -586,7 +607,7 @@ class S05Ketones(SpokenScene):
         self.play(gv.animate.set_value(40.0), run_time=2.2)
 
         # protein sparing
-        self.at("protein sparing effect")
+        self.at("that can spare")
         self.play(*[FadeOut(m) for m in (liver_r, liver_l, fa, ac, a1, a2, kb, ex)], run_time=0.5)
         cap = T("muscle protein used to make glucose", 24, RED).move_to([-2.75, 2.3, 0])
         blocksA, outA = pile([-4.3, 0.75, 0])
@@ -597,7 +618,7 @@ class S05Ketones(SpokenScene):
                                                                                         ).move_to([-1.2, -0.85, 0])
         self.play(FadeIn(cap), FadeIn(blocksA), FadeIn(outA), FadeIn(blocksB), FadeIn(outB), FadeIn(la),
                   FadeIn(lb), run_time=0.6)
-        self.at("decides whether")
+        self.at("muscle protein")
         drainA = [blocksA[i] for i in range(len(blocksA) - 1, -1, -1)]
         drainB = [blocksB[i] for i in range(len(blocksB) - 1, len(blocksB) - 5, -1)]
         self.play(LaggedStart(*[FadeOut(b, scale=0.3) for b in drainA], lag_ratio=0.12),
@@ -624,8 +645,7 @@ class S06Export(SpokenScene):
         self.at("cannot use them")
         aa = chip("acetoacetate", GREEN, size=24).move_to([-3.3, 0.55, 0])
         down = arr([-3.3, 0.18, 0], [-3.3, -0.35, 0], GREY, w=4, tip=0.16)
-        coa = chip("acetoacetyl-CoA", GREY, size=24).move_to([-3.3, -0.85, 0])
-        self.play(FadeIn(aa), GrowArrow(down), FadeIn(coa), run_time=0.9)
+        self.play(FadeIn(aa), GrowArrow(down), run_time=0.9)
         self.at("It lacks")
         sc = T("SCOT", 28, RED, weight=BOLD).move_to([-2.35, -0.08, 0])
         xm = xmark([-3.3, -0.08, 0], 0.17)

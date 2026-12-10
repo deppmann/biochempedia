@@ -424,13 +424,13 @@ class S03Gather(SpokenScene):
             closeup = picture(bean, .94, p(2.02 + 1.44 * index, 1.32))
             self.play(FadeIn(closeup, shift=LEFT * .23), run_time=.37)
             self.play(Transform(closeup, item), run_time=.72)
-        self.at("skip garden shop")
+        self.at("skip seed packets")
         packet = block(1.60, 1.69, "#31574A", GREEN).move_to(p(3.30, 1.82))
         seed_label = T("Seeds", 29, TEXT).move_to(p(3.30, 2.18))
         crossed = mark(False).scale(1.25).move_to(p(3.30, 1.54))
         self.play(FadeIn(packet), FadeIn(seed_label), run_time=.55)
         self.play(Create(crossed), run_time=.54)
-        self.wait(1.0)
+        self.at("with chemicals", lead=-.85)
         self.play(FadeOut(VGroup(packet, seed_label, crossed)), run_time=.49)
         self.finish()
 
@@ -661,10 +661,10 @@ class S09PredictReveal(SpokenScene):
         revised, flora, seed, former_leaf, twig, stone = final_sort()
         self.add(table(), sorting, dry, question)
         self.at("for this sort")
-        rule = caption("Virginia’s kindergarten sort", size=35, color=CREAM, y=2.91).set_x(0)
+        rule = caption("Living: alive now or before", size=35, color=CREAM, y=2.91).set_x(0)
         self.play(swap(question, rule), sorting[0][0].animate.set_fill("#48806E"),
                   run_time=.91)
-        self.at("kindergarten rule")
+        self.at("alive now or")
         self.play(sorting[0][0].animate.set_fill(LIVING), run_time=1.27)
         self.at("the dry leaf goes")
         self.play(dry.animate.scale(.72).move_to(p(-3.03, -.57)), run_time=1.82)
@@ -692,7 +692,7 @@ class S09PredictReveal(SpokenScene):
         self.play(FadeIn(revised[0][2]), FadeIn(revised[2][2]),
                   FadeIn(flora, shift=RIGHT * .31), FadeIn(seed, shift=UP * .29),
                   run_time=.62)
-        self.at("once alive", lead=.19)
+        self.at("and once alive", lead=.19)
         self.play(FadeIn(revised[1][2]), FadeIn(twig, shift=UP * .25), run_time=.70)
         self.finish()
 

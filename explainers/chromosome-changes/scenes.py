@@ -157,11 +157,14 @@ class S00Hook(SpokenScene):
         pulse(spindle, base=3.0, amp=0.8, speed=2.5)
         self.play(FadeIn(cell), FadeIn(blue), FadeIn(gold),
                   FadeIn(pole), Create(spindle), run_time=1.4)
-        self.at("one gamete extra")
+        self.at("gamete extra")
         self.play(FadeIn(gametes, shift=UP * 0.18), run_time=0.8)
-        self.at("another too little")
+        self.at("get too little")
         self.play(FadeIn(question, shift=DOWN * 0.12),
                   Indicate(VGroup(blue, gold), color=RED), run_time=0.9)
+        topic = T("NONDISJUNCTION", 50, TEXT, weight=BOLD).move_to(question)
+        self.at("non -disjunction", lead=0.35)
+        self.play(swap(question, topic, run_time=0.5))
         self.at("Watch one replicated")
         self.play(VGroup(blue, gold).animate.scale(1.07), rate_func=there_and_back,
                   run_time=1.1)
@@ -196,13 +199,13 @@ class S02Parts(SpokenScene):
         cent_lines = VGroup(*[Line(cent_lab.get_bottom() + DOWN * 0.1, c.centromere.get_top(), color=GREY,
                                    stroke_width=2) for c in (blue, gold)])
         self.play(FadeOut(blue_lab), FadeOut(gold_lab), FadeIn(cent_lab), Create(cent_lines), run_time=0.8)
-        self.at("meiosis one")
+        self.at("meiosis I")
         mi = chip("MEIOSIS I", TEAL, 28).move_to([-0.75, 3.15, 0])
         sp1 = spindle_lines(cells[0], DAUGHTERS)
         self.play(FadeOut(cent_lab), FadeOut(cent_lines), FadeIn(cells[1:3]), FadeIn(mi),
                   Create(sp1), blue.animate.move_to(DAUGHTERS[0]),
                   gold.animate.move_to(DAUGHTERS[1]), run_time=1.5)
-        self.at("meiosis two")
+        self.at("meiosis II")
         mii = chip("MEIOSIS II", TEAL, 28).move_to([2.55, 3.15, 0])
         sp2 = VGroup(spindle_lines(cells[1], GAMETES[:2]), spindle_lines(cells[2], GAMETES[2:]))
         self.play(FadeOut(cells[0]), FadeOut(sp1), FadeIn(cells[3:]), FadeIn(mii), Create(sp2), run_time=0.9)
@@ -325,14 +328,16 @@ class S07FirstReveal(SpokenScene):
                           SurroundingRectangle(VGroup(cells[5], cells[6]), color=RED, buff=0.12,
                                                corner_radius=0.12))
         self.play(Create(brackets), run_time=0.9)
-        self.at("carry both homologues")
+        self.at("carry both homologs")
         self.play(Indicate(VGroup(cells[3], cells[4], products), color=RED), run_time=0.9)
         self.at("carry neither")
         self.play(Indicate(VGroup(cells[5], cells[6]), color=RED), run_time=0.9)
-        self.at("counts appear")
-        labels = VGroup(chip("2 DISOMIC", RED, 28).move_to([1.85, 1.45, 0]),
-                        chip("2 NULLISOMIC", RED, 28).move_to([2.1, -1.45, 0]))
-        self.play(FadeOut(brackets), FadeOut(sp), FadeIn(labels), run_time=0.8)
+        disomic = chip("2 DISOMIC", RED, 28).move_to([1.85, 1.45, 0])
+        nullisomic = chip("2 NULLISOMIC", RED, 28).move_to([2.04, -1.575, 0])
+        self.at("are disomic", lead=0.4)
+        self.play(FadeOut(brackets), FadeOut(sp), FadeIn(disomic), run_time=0.55)
+        self.at("and two are", lead=0.05)
+        self.play(FadeIn(nullisomic), run_time=0.55)
         self.finish()
 
 
@@ -342,13 +347,13 @@ class S08SecondError(SpokenScene):
         pulse(cells, base=4.0, amp=1.1, speed=1.8)
         blue, gold = source_pair()
         self.play(FadeIn(cells), FadeIn(blue), FadeIn(gold), run_time=0.8)
-        self.at("normal meiosis I")
+        self.at("normal meiosis 1")
         sp1 = spindle_lines(cells[0], DAUGHTERS)
         self.play(Create(sp1), blue.animate.move_to(DAUGHTERS[0]),
                   gold.animate.move_to(DAUGHTERS[1]), run_time=1.3)
         self.at("different daughter cells")
         self.play(Indicate(VGroup(cells[1], cells[2]), color=GREEN), run_time=0.8)
-        self.at("meiosis II")
+        self.at("meiosis 2")
         sp2 = VGroup(spindle_lines(cells[1], GAMETES[:2]), spindle_lines(cells[2], GAMETES[2:]))
         self.play(FadeOut(cells[0]), FadeOut(sp1), Create(sp2), run_time=0.7)
         self.at("blue sisters fail")
@@ -396,6 +401,18 @@ class S09Compare(SpokenScene):
         self.at("DNA markers")
         note = caption("The product pattern leaves a readable fingerprint.", color=TEXT)
         self.play(FadeOut(extra), FadeOut(missing), FadeOut(normals), FadeIn(note), run_time=0.8)
+        other_gametes = VGroup(mi[0][1:], mi[1][2:], mii[0][1:], mii[1][2:])
+        self.at("Markers near the centromere")
+        self.play(FadeOut(bracket), other_gametes.animate.fade(0.6), run_time=0.6)
+        different_homologs = Brace(mi[0][0], DOWN, color=TEAL, buff=0.14)
+        matching_copies = Brace(mii[0][0], DOWN, color=TEAL, buff=0.14)
+        self.at("two different", lead=0.35)
+        self.play(GrowFromCenter(different_homologs),
+                  mi[0][0].animate.set_stroke(TEAL, width=5), run_time=0.5)
+        self.at("two copies of the same", lead=0.35)
+        self.play(swap(different_homologs, matching_copies, run_time=0.55),
+                  mi[0][0].animate.set_stroke(GREY, width=4),
+                  mii[0][0].animate.set_stroke(TEAL, width=5), run_time=0.55)
         self.finish()
 
 
@@ -458,6 +475,7 @@ class S11Dose(SpokenScene):
         self.at("Most aneuploid")
         timeline = Line([-4.6, -2.65, 0], [4.7, -2.65, 0], color=GREY, stroke_width=10)
         ticks = VGroup(*[Dot([x, -2.65, 0], radius=0.09, color=GREY) for x in (-4.0, -1.2, 1.6, 4.4)])
+        axis_label = fit_text("Pregnancy", size=28).next_to(timeline, DOWN, buff=0.24)
         vary = scope_tag("outcomes vary")
         paths = VGroup(*[Arrow([-3.8, -2.40 + 0.18 * i, 0], [0.4 + 0.45 * i, -2.40 + 0.18 * i, 0],
                                      buff=0, color=GREY, stroke_width=12, tip_length=0.18)
@@ -465,7 +483,7 @@ class S11Dose(SpokenScene):
         progress = RoundedRectangle(corner_radius=0.16, width=9.2, height=0.82,
                                     stroke_width=0, fill_color=TEAL, fill_opacity=0.24).move_to([0.05, -2.22, 0])
         self.play(chroms.animate.scale(0.58).move_to([-3.8, 0.7, 0]),
-                  FadeOut(gauge), Create(timeline), FadeIn(ticks), FadeIn(vary),
+                  FadeOut(gauge), Create(timeline), FadeIn(ticks), FadeIn(axis_label), FadeIn(vary),
                   *[GrowArrow(p) for p in paths], GrowFromEdge(progress, LEFT), run_time=2.0)
         self.at("do not survive pregnancy")
         self.play(paths[:3].animate.set_opacity(0.08).shift(LEFT * 0.35),
