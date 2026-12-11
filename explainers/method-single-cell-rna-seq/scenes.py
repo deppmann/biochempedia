@@ -1,871 +1,669 @@
-"""Single-cell RNA sequencing, staged against the supplied narration.
-
-Color map follows the patch-clamp palette: grey is structure, blue is the
-sequencing workflow, yellow highlights a measurement, green is a control,
-red flags loss, and gold marks the questions and dates. Teal, purple, and
-orange distinguish RNA patterns and their corresponding cell groups.
-"""
+"""Single-cell RNA sequencing, timed to the supplied word alignment."""
 
 from bp_parts import *
 from bp_style import EndCard
 
-PURPLE = "#B58CD9"
+# Color map: slate for structure, blue for sequencing, yellow for attention,
+# gold for questions and study dates, red for QC exclusions. Blue, orange and
+# green distinguish cell origins in the workflow. In expression plots only,
+# pale gray is zero detected signal and orange is high detected signal.
 ORANGE = "#F29E4C"
-PATTERNS = (TEAL, PURPLE, ORANGE)
-QUESTION = "Is every cluster a proven cell type?"
-CELL_SITES = (
-    (-5, 1.36), (-3, 1.45), (-1, 1.38), (1, 1.45), (3, 1.36),
-    (-5, -0.74), (-3, -0.83), (-1, -0.76), (1, -0.83), (3, -0.74),
-)
-TISSUE_TYPES = (2, 1, 0, 2, 1, 0, 2, 1, 0, 2)
-HOOK_TYPES = (0, 1, 2, 0, 1, 2, 0, 1, 2, 0)
-# Four illustrated reads from each of the three barcoded cells.
-COUNTS = np.array([[3, 1, 0], [0, 3, 1], [1, 0, 3]]).T
+ORIGINS = (BLUE, ORANGE, GREEN)
+ZERO = "#CFD7E2"
+SLATE = "#2A3648"
+EDGE = "#53647D"
+INK_BLUE = "#86ADCC"
+TALLY = ((2, 0, 0), (1, 1, 0), (0, 2, 1), (0, 0, 2))
+PREDICTION = "More Gene 1 signal per cell, or twice as many orange dots?"
 
 
 def xy(x, y):
-    return np.array([x, y, 0.0])
+    return np.array((x, y, 0.0))
 
 
-def heading(text, color=TEXT):
-    return fit_text(text, size=36, min_size=28, color=color, max_w=11).move_to(xy(0, 3.25))
-
-
-def footer(text, color=TEXT):
-    return caption(text, size=31, color=color, y=-3.03).set_x(0)
+def label(text, x, y, size=30, color=TEXT):
+    return T(text, size, color).move_to(xy(x, y))
 
 
 def schematic():
-    return scope_tag(size=28, color=TEXT)
+    return scope_tag("Schematic", size=28, color=TEXT)
 
 
-def organic(points, color=GREY, fill="#263344", stroke=2.6):
-    return VMobject().set_points_smoothly([xy(*p) for p in (*points, points[0])]).set_stroke(
-        color, stroke
-    ).set_fill(fill, 1)
+def panel(x, y, w, h, color=EDGE, fill=SLATE):
+    return RoundedRectangle(width=w, height=h, corner_radius=.19,
+                            stroke_color=color, stroke_width=2,
+                            fill_color=fill, fill_opacity=1).move_to(xy(x, y))
 
 
-def cell(kind, center=ORIGIN, scale=1, rna=True):
-    """Cartoon outlines and abstract RNA particles. Each profile has a fixed dot count."""
-    color = PATTERNS[kind]
-    paints = ("#1D4652", "#3D345B", "#594036")
-    if kind == 1:
-        edge = organic(((-.89, .31), (-.48, .14), (-.40, .41), (-.26, .91),
-                        (.03, .52), (.49, .48), (.84, .68), (.64, .28),
-                        (.64, -.23), (.86, -.71), (.44, -.56), (.11, -.69),
-                        (-.12, -.92), (-.30, -.54), (-.60, -.30), (-.94, -.30)),
-                       GREY, paints[kind])
+def organic(points, color, fill):
+    return VMobject(stroke_color=color, stroke_width=3, fill_color=fill,
+                    fill_opacity=1).set_points_smoothly([*points, points[0]])
+
+
+def cell(kind, at, radius):
+    color = ORIGINS[kind]
+    fill = interpolate_color(ManimColor(SLATE), ManimColor(color), .23)
+    if kind == 0:
+        silhouette = Circle(radius=radius, color=color, stroke_width=3,
+                            fill_color=fill, fill_opacity=1)
+    elif kind == 1:
+        silhouette = Ellipse(width=2.15 * radius, height=1.58 * radius,
+                             color=color, stroke_width=3, fill_color=fill,
+                             fill_opacity=1).rotate(-.22)
     else:
-        edge = Ellipse(width=(1.48, 1.6, 1.82)[kind], height=(1.64, 1.6, 1.88)[kind],
-                       color=GREY, stroke_width=2.6, fill_color=paints[kind], fill_opacity=1)
-    dots = VGroup()
-    for i in range((4, 7, 10)[kind] if rna else 0):
-        angle = i * 2.39996
-        radius = .135 * np.sqrt(i + 1)
-        point = xy(radius * np.cos(angle), radius * np.sin(angle))
-        dots.add(VGroup(Dot(point, radius=.106, color=color, fill_opacity=.24),
-                        Dot(point, radius=.052, color=color)))
-    group = VGroup(edge, dots).scale(scale, about_point=ORIGIN).shift(center)
-    group.edge, group.rna = edge, dots
-    return group
+        contour = ((-1, -.22), (-.63, .24), (-.76, .77), (-.22, .53),
+                   (.18, .92), (.37, .39), (.91, .37), (.59, -.04),
+                   (.83, -.60), (.27, -.48), (-.16, -.85), (-.44, -.44))
+        silhouette = organic([radius * xy(*p) for p in contour], color, fill)
+    return silhouette.move_to(at)
 
 
-def drift_rna(cells):
-    for row, sample in enumerate(cells):
-        for index, dot in enumerate(sample.rna):
-            bob(dot, amp=.08, speed=1.7 + .1 * (index % 3), seed=1.7 * row + index)
+def rna(center, width=.9, count=3):
+    # Abstract transcript marks. The wave is a glyph for RNA, not a data curve.
+    marks = []
+    for i in range(count):
+        y = (i - (count - 1) / 2) * .18
+        span = width * (1 - .15 * i)
+        points = [center + xy(t * span, y + .05 * np.sin(t * TAU * 1.35 + i))
+                  for t in np.linspace(-.5, .5, 17)]
+        marks.append(VMobject(stroke_color=TEXT, stroke_width=2.8)
+                     .set_points_smoothly(points))
+    return VGroup(*marks)
 
 
-def tissue(types=TISSUE_TYPES):
-    boundary = organic(((-6.08, 1.81), (-5.5, 2.44), (-3.4, 2.67), (-1, 2.54),
-                        (1.2, 2.66), (3.6, 2.47), (4.1, 1.29), (4.04, -.53),
-                        (3.76, -1.66), (2.3, -2.03), (.5, -1.94), (-1.8, -2.04),
-                        (-4.1, -1.91), (-5.8, -1.67), (-6.14, -.37)))
-    cells = VGroup(*(cell(kind, xy(*site)) for kind, site in zip(types, CELL_SITES)))
-    return VGroup(boundary, cells)
+TISSUE_SITES = ((-4.3, .62), (-2.25, 1.32), (.02, .8), (2.27, 1.28),
+                (4.45, .54), (-3.34, -1.12), (-1.04, -.95), (1.32, -.99),
+                (3.68, -1.05))
+TISSUE_KINDS = (0, 1, 2, 0, 1, 2, 1, 0, 2)
+SAMPLED = (0, 1, 2)
 
 
-def zoom_cells():
-    return VGroup(cell(1, xy(-2.85, .20), 2.62), cell(0, xy(2.85, .20), 2.62))
+def tissue():
+    contour = ((-5.9, .8), (-4.95, 2.05), (-2.4, 2.48), (0, 2.24),
+               (2.46, 2.5), (5.05, 1.98), (5.8, .85), (5.55, -1.3),
+               (4.14, -2.13), (1.21, -2.25), (-1.56, -2.28),
+               (-4.34, -2.12), (-5.68, -1.1))
+    section = organic([xy(*p) for p in contour], EDGE, SLATE)
+    cells = VGroup(*(cell(k, xy(*p), .83) for k, p in zip(TISSUE_KINDS, TISSUE_SITES)))
+    marks = VGroup(*(rna(c.get_center(), .84) for c in cells))
+    ring = Circle(radius=1.0, color=YELLOW, stroke_width=4).move_to(cells[0])
+    return section, cells, marks, ring
 
 
-def active_patterns():
-    return VGroup(strands(xy(-2.85, -.42), (1.52, .6, 1.0), PURPLE),
-                  strands(xy(2.85, -.42), (.56, 1.55, 1.1), TEAL))
-
-
-def strands(center, widths, color, gap=.27):
-    return VGroup(*(RoundedRectangle(width=w, height=.15, corner_radius=.07,
-                                      stroke_width=0, fill_color=color, fill_opacity=1)
-                    for w in widths)).arrange(DOWN, buff=gap, aligned_edge=LEFT).move_to(center)
-
-
-def pool():
-    """Color on the left end identifies the source cell of every abstract copy."""
-    reads = VGroup()
-    for i in range(12):
-        x, y = (i % 4 - 1.5) * 2.55, (1 - i // 4) * 1.54
-        body = RoundedRectangle(width=1.82, height=.36, corner_radius=.11,
-                                color=BLUE, stroke_width=2, fill_color="#28465A", fill_opacity=1)
-        tag = RoundedRectangle(width=.32, height=.29, corner_radius=.06,
-                               stroke_width=0, fill_color=PATTERNS[i % 3], fill_opacity=1)
-        tag.move_to(xy(-.69, 0))
-        reads.add(VGroup(body, tag).move_to(xy(x, y)))
-    return reads
-
-
-def read_current(reads):
-    for i, read in enumerate(reads):
-        bob(read, amp=.25, speed=1.5, seed=i)
-
-
-CLUSTER_CENTERS = (xy(-3.72, -.32), xy(0, .67), xy(3.74, -.57))
-CLUSTER_OFFSETS = ((-.68, .55), (.52, .66), (-.47, -.55), (.63, -.58))
-
-
-def cluster_world(highlight=False):
-    """The same schematic point positions before annotation, prediction, and resolution changes."""
-    stage = RoundedRectangle(width=12.0, height=5.16, corner_radius=.28,
-                             fill_color="#213043", fill_opacity=1, color="#465B72",
-                             stroke_width=2).move_to(xy(0, .04))
-    groups, halos = VGroup(), VGroup()
-    for i, (color, center) in enumerate(zip(PATTERNS, CLUSTER_CENTERS)):
-        halos.add(Ellipse(width=3.02, height=2.65, color=color, stroke_width=3,
-                          stroke_opacity=.85 if highlight and i == 1 else .5,
-                          fill_color=color, fill_opacity=.24 if highlight and i == 1 else .14
-                          ).move_to(center))
-        groups.add(VGroup(*(Dot(center + xy(*offset), radius=.19, color=color)
-                            for offset in CLUSTER_OFFSETS)))
-    return stage, halos, groups
-
-
-def cluster_motion(groups):
-    for i, group in enumerate(groups):
-        for j, dot in enumerate(group):
-            bob(dot, amp=.14, speed=1.55, seed=i + j)
-
-
-def count_matrix():
-    tiles, values = VGroup(), VGroup()
-    for column, profile in enumerate(COUNTS.T):
-        tile_column, value_column = VGroup(), VGroup()
-        for row, value in enumerate(profile):
-            p = xy((column - 1) * 2.44 + .42, (1 - row) * 1.42 - .16)
-            color = PATTERNS[column % 3]
-            tile_column.add(RoundedRectangle(width=2.34, height=1.33, corner_radius=.12,
-                                             color=color, stroke_width=1.5, stroke_opacity=.7,
-                                             fill_color=interpolate_color(ManimColor("#223044"),
-                                                                          ManimColor(color), value / 5.5),
-                                             fill_opacity=1).move_to(p))
-            value_column.add(M(str(value), 36).move_to(p))
-        tiles.add(tile_column)
-        values.add(value_column)
-    return tiles, values
+HOOK_QUESTION = "Which cells make up a tissue?"
 
 
 class S01Hook(SpokenScene):
     def construct(self):
-        world = tissue()
-        outline, cells = world
-        drift_rna(cells)
-        question = heading("How can you tell cells apart?", GOLD)
-        self.add(world, schematic())
-        self.at("can you tell")
-        self.play(FadeIn(question), run_time=.65)
-        self.at("averaging a whole", lead=.45)
-        frame = RoundedRectangle(width=1.04, height=2.60, corner_radius=.10,
-                                 color=BLUE, stroke_width=2, fill_color="#243648",
-                                 fill_opacity=1).move_to(xy(5.32, -.64))
-        measure = ValueTracker(np.mean([len(c.rna) for c in cells]))
-        bar = always_redraw(lambda: RoundedRectangle(
-            width=.78, height=2.32 * measure.get_value() / 10, corner_radius=.08,
-            stroke_width=0, fill_color=YELLOW, fill_opacity=1
-        ).align_to(xy(5.32, -1.80), DOWN).set_x(5.32))
-        name = T("Avg. RNA\nper cell", 28).move_to(xy(5.32, 1.26))
-        self.play(FadeOut(question), FadeIn(frame), FadeIn(bar), run_time=.5)
-        self.play(FadeIn(name), run_time=.4)
-        self.at("the average shifts")
-        visible = list(cells)
-        for indices, kind in (((2, 5, 8), 2), ((0, 3, 6, 9), 0)):
-            outgoing = [visible[i] for i in indices]
-            incoming = [cell(kind, xy(*CELL_SITES[i])) for i in indices]
-            for i, sample in zip(indices, incoming):
-                visible[i] = sample
-            new_count = np.mean([len(sample.rna) for sample in visible])
-            self.play(*(AnimationGroup(FadeOut(old, shift=DOWN * .22),
-                                       FadeIn(new, shift=UP * .22), lag_ratio=.44)
-                        for old, new in zip(outgoing, incoming)),
-                      measure.animate.set_value(new_count), run_time=1.32)
-            drift_rna(incoming)
-        self.at("read one cell", lead=.45)
-        ring = Circle(radius=1.04, color=YELLOW, stroke_width=5).move_to(xy(*CELL_SITES[1]))
-        self.play(Create(ring), FadeOut(frame), FadeOut(bar), FadeOut(name), run_time=.65)
-        pulse(ring, base=5.5, amp=1.5, speed=4)
+        section, cells, marks, ring = tissue()
+        self.add(section, cells, schematic())
+        self.at("which cells make")
+        self.play(FadeIn(label(HOOK_QUESTION, 0, 3.19, 39, GOLD)), run_time=.75)
+        self.at("which genes does", lead=.55)
+        self.play(LaggedStart(*(c.animate.set_fill(
+            interpolate_color(ManimColor(SLATE), ManimColor(ORIGINS[k]), .39))
+            for c, k in zip(cells, TISSUE_KINDS)), lag_ratio=.15), run_time=2.7)
+        self.at("cells make rna", lead=.55)
+        self.play(LaggedStart(*(Create(m) for m in marks), lag_ratio=.24), run_time=3.15)
+        self.at("single -cell rna sequencing", lead=.28)
+        self.play(Create(ring), cells[0].animate.set_fill("#406B82"), run_time=1.05)
+        self.at("rna captured from", lead=.36)
+        tag = label("Sampled cell", -4.24, -2.84, 32, YELLOW)
+        self.play(FadeIn(tag, shift=UP * .14), run_time=.5)
+        self.play(marks[0].animate.set_stroke(width=5),
+                  cells[0].animate.set_fill("#78A7BE"), section.animate.set_fill("#202A3A"),
+                  ring.animate.scale(1.14).set_stroke(width=6), run_time=2.7)
         self.finish()
 
 
 class S02Title(TitleCard):
-    LESSON = "Single-cell RNA sequencing"
-    TITLE = "Reading a Tissue One Cell at a Time"
+    TITLE = "Single-Cell RNA Sequencing"
+    LESSON = "Single-Cell RNA Sequencing"
 
     def construct(self):
-        world = tissue(HOOK_TYPES)
-        world.set_opacity(.32)
-        drift_rna(world[1])
-        title = fit_text(self.TITLE, size=53, min_size=42, max_w=11.8, font=TITLE_FONT)
-        title.move_to(xy(0, 3.24))
-        self.add(world)
-        self.play(FadeIn(title), run_time=.46)
-        self.wait(1.02)
-        self.play(FadeOut(title), run_time=.46)
+        section, cells, marks, ring = tissue()
+        backdrop = VGroup(section, cells, marks, ring).set_opacity(.14)
+        self.add(backdrop)
+        title = T(self.TITLE, size=54, font=TITLE_FONT)
+        fit(title, max_w=11.5)
+        rule = Line(LEFT * 1.15, RIGHT * 1.15, color=GOLD, stroke_width=3)
+        title_group = VGroup(title, rule).arrange(DOWN, buff=.3)
+        self.play(FadeIn(title_group), run_time=.4)
+        self.wait(1.2)
+        self.play(FadeOut(title_group), run_time=.4)
 
 
-class S03WhyRna(SpokenScene):
+LANES = (1.66, 0, -1.66)
+
+
+def dna_bar(at, color):
+    body = RoundedRectangle(width=.93, height=.13, corner_radius=.05,
+                            stroke_width=0, fill_color=TEXT, fill_opacity=1).move_to(at)
+    cap = Rectangle(width=.24, height=.13, stroke_width=0,
+                    fill_color=color, fill_opacity=1).align_to(body, RIGHT).set_y(at[1])
+    return VGroup(body, cap)
+
+
+def pipeline_lanes():
+    frames = VGroup(*(panel(-3.86, y, 4.8, 1.46, col)
+                      for y, col in zip(LANES, ORIGINS)))
+    cells = VGroup(*(cell(i, xy(-5.27, y), .56) for i, y in enumerate(LANES)))
+    rnas = VGroup(*(rna(c.get_center(), .67) for c in cells))
+    copies = VGroup(*(VGroup(*(dna_bar(xy(-2.65, y + j * .25), col)
+                              for j in (-1, 0, 1)))
+                      for y, col in zip(LANES, ORIGINS)))
+    arrows = VGroup(*(Arrow(xy(-4.49, y), xy(-3.52, y), buff=0, color=GREY,
+                            stroke_width=3, max_tip_length_to_length_ratio=.2)
+                      for y in LANES))
+    headers = VGroup(label("Captured RNA", -5.10, 3.0), label("DNA copies", -2.40, 3.24))
+    barcode = boxed_label("Cell barcode", size=30, color=BLUE).move_to(xy(.26, 2.62))
+    leader = Line(xy(-2.26, 2.00), barcode.get_bottom() + DOWN * .10,
+                  color=BLUE, stroke_width=2.3)
+    return frames, cells, rnas, copies, arrows, headers, barcode, leader
+
+
+class S03SeparateBarcode(SpokenScene):
     def construct(self):
-        world, pair = tissue(HOOK_TYPES), zoom_cells()
-        self.add(world, schematic())
-        self.at("every cell")
-        outline, cells = world
-        self.play(FadeOut(outline), *(FadeOut(c) for i, c in enumerate(cells) if i not in (1, 2)),
-                  ReplacementTransform(cells[1], pair[0]), ReplacementTransform(cells[2], pair[1]),
-                  run_time=1.45)
-        genome = VGroup(*(strands(c.edge.get_center(), (1.22, 1.22), BLUE) for c in pair))
-        self.at("essentially the same", lead=.64)
-        self.play(FadeIn(genome, shift=UP * .22), run_time=.55)
-        label = footer("Same genome", BLUE)
-        self.play(FadeIn(label), run_time=.35)
-        drift_rna(pair)
-        self.at("the genome alone", lead=.35)
-        comparison = VGroup(*(RoundedRectangle(width=1.72, height=1.18, corner_radius=.12,
-                                                stroke_width=4, color=YELLOW).move_to(g)
-                              for g in genome))
-        self.play(LaggedStart(*(Create(r) for r in comparison), lag_ratio=.32), run_time=.85)
-        scans = VGroup(*(RoundedRectangle(width=1.57, height=.35, corner_radius=.08,
-                                          stroke_width=0, fill_color=BLUE, fill_opacity=.40)
-                         .move_to(g.get_center() + UP * .35) for g in genome))
-        genome.set_z_index(1)
-        self.play(FadeIn(scans), run_time=.25)
-        self.play(scans.animate.shift(DOWN * .70), run_time=1.60, rate_func=linear)
-        self.play(FadeOut(scans), FadeOut(comparison), run_time=.45)
-        self.at("what differs is")
-        self.play(FadeOut(label), genome.animate.shift(UP * .99).set_opacity(.38), run_time=.62)
-        patterns = active_patterns()
-        self.at("actively transcribes", lead=.7)
-        self.play(LaggedStart(*(GrowFromEdge(s, LEFT) for p in patterns for s in p), lag_ratio=.18),
-                  run_time=1.68)
-        self.add(patterns)
-        rna = footer("Active RNA")
-        self.play(FadeIn(rna), run_time=.42)
-        self.play(patterns[0].animate.shift(LEFT * .64), patterns[1].animate.shift(RIGHT * .64),
-                  run_time=1.72)
-        self.at("sequencing reads")
-        inset = RoundedRectangle(width=2.15, height=1.52, corner_radius=.18, color=YELLOW,
-                                 stroke_width=4).move_to(patterns[1])
-        self.play(Create(inset), run_time=1.05)
-        self.play(inset.animate.move_to(patterns[0]), run_time=1.36)
-        pulse(inset, base=4.5, amp=1.6)
+        section, old_cells, old_marks, ring = tissue()
+        frames, cells, rnas, copies, arrows, headers, barcode, leader = pipeline_lanes()
+        tagged_bars = VGroup(*(bar[1] for group in copies for bar in group))
+        bare_bars = [[bar[0] for bar in group] for group in copies]
+        self.add(section, old_cells, old_marks, ring, schematic())
+        self.at("we separate tissue", lead=.60)
+        self.play(FadeOut(ring), FadeOut(section), FadeOut(old_cells[3:]), FadeOut(old_marks[3:]),
+                  LaggedStart(*(AnimationGroup(ReplacementTransform(old_cells[i], cells[i]),
+                                               ReplacementTransform(old_marks[i], rnas[i]))
+                                for i in SAMPLED), lag_ratio=.19), run_time=2.65)
+        self.play(FadeIn(frames.set_z_index(-1)), FadeIn(headers[0]), run_time=.72)
+        self.at("we copy each", lead=.45)
+        self.play(LaggedStart(*(AnimationGroup(Create(a), f.animate.set_fill("#3C4E66"))
+                                for a, f in zip(arrows, frames)), lag_ratio=.45), run_time=1.57)
+        self.play(LaggedStart(*(AnimationGroup(*(TransformFromCopy(mark, bar)
+                                                for mark, bar in zip(row, bars)))
+                               for row, bars in zip(rnas, bare_bars)), lag_ratio=.48),
+                  frames.animate.set_fill(SLATE), run_time=2.65)
+        self.play(FadeIn(headers[1]), run_time=.55)
+        self.at("each cell's dna copies", lead=.48)
+        self.play(LaggedStart(*(GrowFromEdge(cap, LEFT) for cap in tagged_bars),
+                              lag_ratio=.18),
+                  LaggedStart(*(f.animate.set_fill(interpolate_color(ManimColor(SLATE), ManimColor(c), .25))
+                                for f, c in zip(frames, ORIGINS)), lag_ratio=.35), run_time=2.6)
+        self.at("cell barcode", lead=.45)
+        self.play(Create(leader), FadeIn(barcode), run_time=.60)
         self.finish()
 
 
-class S04Barcode(SpokenScene):
+def result_tick(at, color, gene):
+    trace = VGroup(*(Rectangle(width=.055, height=h, stroke_width=0,
+                               fill_color=TEXT, fill_opacity=1).move_to(at + xy(i * .087, 0))
+                     for i, h in enumerate(np.roll((.13, .24, .17, .27), gene))))
+    tag = Square(side_length=.115, stroke_width=0, fill_color=color,
+                 fill_opacity=1).move_to(at + xy(-.14, 0))
+    return VGroup(trace, tag)
+
+
+def tally_world():
+    xcols = (1.30, 3.13, 4.96)
+    rows = (1.10, .19, -.72, -1.63)
+    board = panel(-.04, -.22, 12.35, 5.25)
+    cols = VGroup(*(panel(x, -.23, 1.55, 4.52, col,
+                           interpolate_color(ManimColor(SLATE), ManimColor(col), .13))
+                    for x, col in zip(xcols, ORIGINS)))
+    genes = Ledger([(f"Gene {i}", "—", TEXT) for i in range(1, 5)],
+                   top_left=(-2.80, rows[0]), row_h=.91, key_w=2.15, width=2.75)
+    row_labels = VGroup(*(row[0] for row in genes.rows))
+    dividers = VGroup(*(Line(xy(-2.93, y), xy(5.72, y), color=EDGE, stroke_width=1.5)
+                        for y in (1.60, .65, -.26, -1.17)))
+    counts = VGroup(*(VGroup(*(label(str(TALLY[i][j]), x, y, 38,
+                                    ORIGINS[j] if TALLY[i][j] else ZERO)
+                               for i, y in enumerate(rows))) for j, x in enumerate(xcols)))
+    cell_labels = VGroup(*(label(f"Cell {j + 1}", x, 1.82, 28, col)
+                          for j, (x, col) in enumerate(zip(xcols, ORIGINS))))
+    rows_label = fit_text("One row\nper gene", max_w=2.3, size=30, min_size=28).move_to(xy(-4.64, -.22))
+    cols_label = label("One column per cell", 2.92, 3.11, 34, GOLD)
+    return board, cols, row_labels, dividers, counts, cell_labels, rows_label, cols_label
+
+
+class S04PoolSort(SpokenScene):
     def construct(self):
-        world = tissue(HOOK_TYPES)
-        outline, cells = world
-        self.add(world, schematic())
-        drift_rna(cells)
-        self.at("enzymes usually separate", lead=.75)
-        for sample in cells:
-            for dot in sample.rna:
-                dot.clear_updaters()
-        loose = VGroup(*(cell(i, xy(x, .13), 1.98) for i, x in enumerate((-4.02, 0, 4.02))))
-        traced = (0, 1, 2)
-        self.play(FadeOut(outline),
-                  *(FadeOut(c, scale=.7) for i, c in enumerate(cells) if i not in traced),
-                  LaggedStart(*(ReplacementTransform(cells[i], loose[i]) for i in traced),
-                              lag_ratio=.20), run_time=3.18)
-        drift_rna(loose)
-        self.at("cell's captured rna", lead=.45)
-        lengths = (1.56, .91, 1.25, 1.12)
-        rna = VGroup(*(strands(xy(x, .80), lengths, color, gap=.17)
-                       for x, color in zip((-4.02, 0, 4.02), PATTERNS)))
-        self.play(FadeIn(rna, shift=UP * .22), run_time=.72)
-        self.at("copied into dna", lead=.45)
-        dna = VGroup(*(strands(xy(x, -.53), lengths, BLUE, gap=.17)
-                       for x in (-4.02, 0, 4.02)))
-        self.play(*(TransformFromCopy(a, b) for a, b in zip(rna, dna)), run_time=1.22)
-        copy_label = footer("RNA copied into DNA", BLUE)
-        self.play(FadeIn(copy_label), run_time=.42)
-        self.at("every copy from")
-        batches = VGroup(*(RoundedRectangle(width=2.10, height=1.41, corner_radius=.16,
-                                            stroke_color=BLUE, stroke_width=3, fill_color=BLUE,
-                                            fill_opacity=.18).move_to(g) for g in dna))
-        self.play(FadeOut(copy_label), LaggedStart(*(FadeIn(b) for b in batches),
-                                                  lag_ratio=.65), run_time=1.17)
-        stripes = VGroup(*(VGroup(*(RoundedRectangle(width=.24, height=.15, corner_radius=.046,
-                                                      stroke_width=0, fill_color=color, fill_opacity=1)
-                                    .move_to(s.get_left() + RIGHT * .12) for s in group))
-                           for color, group in zip(PATTERNS, dna)))
-        self.at("cell's unique barcode", lead=.65)
-        self.play(FadeOut(batches), LaggedStart(*(FadeIn(s, shift=RIGHT * .22)
-                                                 for g in stripes for s in g),
-                                                lag_ratio=.18), run_time=1.5)
-        self.add(stripes)
-        tag_label = footer("Cell barcode")
-        self.play(FadeIn(tag_label), run_time=.45)
-        self.at("with those tags")
-        self.play(FadeOut(loose), FadeOut(rna), FadeOut(tag_label), run_time=1.1)
-        reads = pool()
-        self.at("dna is pooled", lead=.52)
-        sources = VGroup(*(VGroup(dna[i % 3][i // 3].copy(), stripes[i % 3][i // 3].copy())
-                           for i in range(len(reads))))
-        self.remove(dna, *dna, stripes, *stripes)
-        self.add(sources)
-        self.play(LaggedStart(*(ReplacementTransform(a, b) for a, b in zip(sources, reads)),
-                              lag_ratio=.11), run_time=1.65)
-        self.add(reads)
-        read_current(reads)
-        self.play(FadeIn(footer("Pooled sequencing", BLUE)), run_time=.48)
+        frames, cells, rnas, copies, arrows, headers, barcode, leader = pipeline_lanes()
+        for f, col in zip(frames, ORIGINS):
+            f.set_fill(interpolate_color(ManimColor(SLATE), ManimColor(col), .25))
+        self.add(frames.set_z_index(-1), cells, rnas, copies, arrows, headers, barcode, leader, schematic())
+        self.at("tag tells us", lead=.40)
+        self.play(LaggedStart(*(AnimationGroup(row.animate.shift(RIGHT * .30),
+                                               f.animate.set_fill("#43556D"))
+                                for row, f in zip(copies, frames)),
+                              lag_ratio=.38), run_time=2.2)
+        self.at("we pool tagged", lead=.75)
+        self.play(FadeOut(barcode), FadeOut(leader), run_time=.45)
+        block = boxed_label("Sequencing", color=BLUE, size=30, box=(2.15, 1.21),
+                            fill_opacity=.35).move_to(xy(1.35, 0))
+        instrument = panel(1.25, 0, 3.24, 4.78, EDGE).set_z_index(-2)
+        routes = VGroup(*(VMobject(stroke_color=col, stroke_width=3).set_points_as_corners(
+            [xy(-1.38, y), xy(-.86, y), xy(-.20, 0), xy(.12, 0)])
+                          for y, col in zip(LANES, ORIGINS)))
+        self.play(FadeIn(instrument), FadeIn(block), LaggedStart(*(Create(route) for route in routes),
+                                             lag_ratio=.22), run_time=1.5)
+        reads = [(i, j) for j in range(3) for i in range(4) for _ in range(TALLY[i][j])]
+        self.play(LaggedStart(*(row.animate.scale(.43).move_to(xy(.02, .27-j*.27))
+                               for j, row in enumerate(copies)), lag_ratio=.29), run_time=2.2)
+        self.at("code of that pooled", lead=.15)
+        self.play(FadeOut(copies, shift=RIGHT * .35),
+                  instrument.animate.set_fill("#395771"),
+                  block.box.animate.set_fill(BLUE, opacity=.45),
+                  block.label.animate.set_color(TEXT), run_time=2.4)
+        pool_order = sorted(reads, key=lambda item: (item[0] + item[1]) % 3)
+        ticks = VGroup(*(result_tick(xy(3.18 + (n % 5) * .62, 1.10 - (n // 5) * .62),
+                                     ORIGINS[j], i)
+                         for n, (i, j) in enumerate(pool_order)))
+        self.at("resulting sequences", lead=.85)
+        self.play(LaggedStart(*(FadeIn(tick, shift=RIGHT * .38) for tick in ticks),
+                              lag_ratio=.11), instrument.animate.set_fill(SLATE), run_time=2.6)
+        self.at("group results by", lead=.38)
+        board, cols, genes, dividers, counts, cells_head, rows_note, cols_note = tally_world()
+        self.play(FadeOut(frames), FadeOut(cells), FadeOut(rnas), FadeOut(arrows),
+                  FadeOut(headers), FadeOut(block), FadeOut(routes), FadeOut(instrument), run_time=.53)
+        self.play(FadeIn(board.set_z_index(-2)), FadeIn(cols.set_z_index(-1)), run_time=.50)
+        offsets = np.zeros((4, 3), dtype=int)
+        moves = []
+        for tick, (i, j) in zip(ticks, pool_order):
+            n = offsets[i, j]
+            offsets[i, j] += 1
+            moves.append(tick.animate.move_to(counts[j][i].get_center() + xy((n - (TALLY[i][j] - 1) / 2) * .43, 0)))
+        self.play(LaggedStart(*moves, lag_ratio=.06), run_time=2.12)
+        self.at("we tally what", lead=.42)
+        self.play(FadeOut(ticks), FadeIn(counts), run_time=.6)
+        self.at("one row per", lead=.48)
+        self.play(FadeIn(dividers), FadeIn(genes), FadeIn(rows_note), run_time=.77)
+        self.at("one column per", lead=.48)
+        self.play(FadeIn(cells_head), FadeIn(cols_note), run_time=.76)
         self.finish()
 
 
-class S05Clusters(SpokenScene):
+def color_scale(x, bottom, height, title, size=28):
+    steps = 16
+    ramp = VGroup(*(Rectangle(width=.24, height=height / steps + .006, stroke_width=0,
+                              fill_opacity=1, fill_color=interpolate_color(
+                                  ManimColor(ZERO), ManimColor(ORANGE), i / (steps - 1)))
+                    .move_to(xy(x, bottom + height * (i + .5) / steps))
+                    for i in range(steps)))
+    high = label("High", x, bottom + height + .32, 28, ORANGE)
+    none = label("None", x, bottom - .26, 28, ZERO)
+    name = T(title, size, line_spacing=.82).move_to(xy(x, bottom + height + 1.05))
+    return VGroup(ramp, high, none, name)
+
+
+CLOUD_SPECS = ((-.55, .45, .25, .27, 112), (.49, .46, .24, .22, 72),
+               (.20, -.46, .32, .22, 55))
+
+
+def cloud_positions():
+    rng = np.random.default_rng(456)
+    for x, y, sx, sy, count in CLOUD_SPECS:
+        theta = rng.uniform(0, TAU, count)
+        r = np.sqrt(rng.uniform(0, 1, count))
+        yield [(x + sx * a * np.cos(t), y + sy * a * np.sin(t)) for a, t in zip(r, theta)]
+
+
+def cloud_world(bounds=(-6.08, 3.20, -2.56, 2.52), radius=.085):
+    x0, x1, y0, y1 = bounds
+    board = panel((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0 + .20, y1 - y0 + .20)
+    plot = Plot((x0 + .23, x1 - .22, y0 + .20, y1 - .24), (-1, 1), (-1, 1),
+                color=EDGE, stroke=2)
+    groups = VGroup(*(VGroup(*(Dot(plot.pt(x, y), radius=radius, color=INK_BLUE)
+                                for x, y in positions)) for positions in cloud_positions()))
+    return board, plot, groups
+
+
+class S05Readout(SpokenScene):
     def construct(self):
-        reads, tiles_values = pool(), count_matrix()
-        tiles, values = tiles_values
-        pooled = footer("Pooled sequencing", BLUE)
-        scope = schematic()
-        self.add(reads, pooled, scope)
-        read_current(reads)
-        self.at("software sorts")
-        for read in reads:
-            read.clear_updaters()
-        lanes = VGroup(*(VGroup(*reads[color::3]) for color in range(3)))
-        self.add(lanes)
-        lane_targets = [[xy(tiles[i].get_x(), 1.38 - .86 * row) for row in range(len(lane))]
-                        for i, lane in enumerate(lanes)]
-        self.play(FadeOut(pooled), LaggedStart(*(read.animate.move_to(target)
-                    for lane, targets in zip(lanes, lane_targets) for read, target in zip(lane, targets)),
-                    lag_ratio=.04), run_time=1.34)
-        self.play(*(ReplacementTransform(lane, col) for lane, col in zip(lanes, tiles)),
-                  run_time=.88)
-        title = heading("Count matrix", BLUE)
-        self.at("a count matrix")
-        self.play(FadeIn(title), run_time=.52)
-        self.at("rows are genes")
-        genes = T("Genes", 30).move_to(xy(-4.60, -.16))
-        self.play(FadeIn(genes), *(block.animate.set_fill(opacity=.44)
-                                  for col in tiles for row, block in enumerate(col) if row != 1),
-                  run_time=.52)
-        self.at("columns are cells")
-        cell_label = T("Cells", 30).move_to(xy(.42, 2.18))
-        self.play(FadeIn(cell_label), *(block.animate.set_fill(opacity=1 if column == 1 else .44)
-                                       for column, col in enumerate(tiles) for block in col),
-                  run_time=.46)
-        self.at("entries count reads")
-        self.play(LaggedStart(*(FadeIn(g) for g in values), lag_ratio=.15),
-                  *(block.animate.set_fill(opacity=1) for col in tiles for block in col),
-                  run_time=2.15)
-        self.at("software then groups", lead=.45)
-        stage, halos, groups = cluster_world()
-        stage.set_z_index(-1)
-        self.play(FadeOut(values), FadeOut(genes), FadeOut(cell_label), FadeOut(title),
-                  FadeIn(stage), run_time=.48)
-        self.play(LaggedStart(*(ReplacementTransform(column, group[0])
-                                for column, group in zip(tiles, groups)), lag_ratio=.13),
-                  run_time=1.28)
-        for halo in halos:
-            halo.set_z_index(-.5)
-        clusters_heading = heading("Clusters")
-        self.play(FadeIn(halos), FadeIn(clusters_heading),
-                  LaggedStart(*(FadeIn(dot, scale=.55) for group in groups for dot in group[1:]),
-                              lag_ratio=.08), run_time=.82)
-        cluster_motion(groups)
-        self.at("known profiles", lead=.62)
-        profiles = VGroup(*(strands(xy(c[0], -2.13), (.75, .36, .59), color).scale(.55)
-                            for c, color in zip(CLUSTER_CENTERS, PATTERNS)))
-        self.play(LaggedStart(*(FadeIn(p, shift=UP * .22) for p in profiles), lag_ratio=.38), run_time=1.16)
-        self.at("proposes an identity")
-        self.play(FadeOut(scope), run_time=.24)
-        tags = VGroup(*(boxed_label(f"Candidate {letter}", color=color, size=28,
-                                   pad=.16).move_to(xy(center[0], -3.00))
-                        for center, color, letter in zip(CLUSTER_CENTERS, PATTERNS, "ABC")))
-        self.play(FadeIn(tags, shift=UP * .17), run_time=.52)
-        self.at("called annotation")
-        self.play(swap(clusters_heading, heading("Annotation")), run_time=.7)
+        _, cols, _, _, counts, cells_head, _, _ = tally_world()
+        col = VGroup(cols[0], counts[0], cells_head[0])
+        board, plot, groups = cloud_world()
+        focus = groups[0][0]
+        ring = Circle(.21, color=YELLOW, stroke_width=3).move_to(focus)
+        self.add(col.set_z_index(1), schematic())
+        self.at("on this plot")
+        self.play(FadeIn(board.set_z_index(-2)), Create(plot), run_time=.83)
+        self.at("each dot represents", lead=.45)
+        self.play(ReplacementTransform(col, focus), Create(ring), run_time=1.1)
+        one = label("One dot = one cell", -1.34, 3.15, 34, YELLOW)
+        self.play(FadeIn(one), run_time=.5)
+        self.at("similar measured rna", lead=.55)
+        self.play(FadeOut(ring), FadeOut(one), run_time=.40)
+        rng = np.random.default_rng(60)
+        scattered = VGroup(*(VGroup(*(Dot(plot.pt(*rng.uniform(-.89, .89, 2)),
+                                            radius=.085, color=INK_BLUE) for _ in group))
+                             for group in groups))
+        self.play(LaggedStart(*(FadeIn(g) for g in scattered), lag_ratio=.28), run_time=1.1)
+        self.remove(focus)
+        self.play(ReplacementTransform(scattered, groups), run_time=2.75)
+        clusters = label("Clusters", -1.30, 3.13, 35)
+        self.at("called a cluster", lead=.12)
+        self.play(FadeIn(clusters), run_time=.48)
+        self.at("number of dots shows", lead=.24)
+        large = groups[0]
+        ellipse = Ellipse(width=large.width + .35, height=large.height + .29,
+                          color=YELLOW, stroke_width=3).move_to(large)
+        most = label("Most cells", large.get_x(), -1.64, 32, YELLOW)
+        pointer = Arrow(most.get_top() + UP * .12, ellipse.get_bottom() + DOWN * .12,
+                        buff=0, color=YELLOW, stroke_width=2.7, tip_length=.18)
+        region = ellipse.copy().set_fill("#556979", opacity=.90).set_stroke(width=0).set_z_index(-1)
+        self.play(Create(ellipse), FadeIn(region), run_time=1.20)
+        self.play(Create(pointer), FadeIn(most), run_time=1.15)
+        self.at("color shows how", lead=.57)
+        self.play(FadeOut(ellipse), FadeOut(region), FadeOut(pointer), FadeOut(most), run_time=.58)
+        scale = color_scale(5.02, -1.50, 2.50, "Detected RNA\none gene")
+        scale_back = panel(5.03, .10, 2.96, 5.40)
+        self.play(FadeIn(scale_back), FadeIn(scale[0]), FadeIn(scale[3]), run_time=1.8)
+        self.at("pale gray means", lead=.58)
+        self.play(LaggedStart(groups[0].animate.set_color(ZERO), groups[2].animate.set_color(ZERO),
+                              lag_ratio=.43), FadeIn(scale[2]), scale_back.animate.set_fill("#3B4759"), run_time=2.5)
+        self.at("bright orange means", lead=.66)
+        high = groups[1]
+        area = Ellipse(width=high.width+.30, height=high.height+.28,
+                       stroke_width=0, fill_color="#634E3B", fill_opacity=.95).move_to(high)
+        area.set_z_index(-1)
+        self.play(high.animate.set_color(ORANGE), FadeIn(scale[1]), FadeIn(area), run_time=2.95)
         self.finish()
 
 
-def predict_world():
-    stage, halos, groups = cluster_world(highlight=True)
-    ghost = tissue()[0].set_fill(opacity=0).set_stroke("#516275", width=3, opacity=.52)
-    question = question_card(QUESTION, y=3.27, size=37).set_x(0)
-    return stage, ghost, halos, groups, question
+def sample_world():
+    panels = TwoPanel("Sample 1: 100 cells", "Sample 2: 100 cells", colors=(ZERO, ZERO),
+                      width=12.70, gap=3.22, top=2.48, bottom=-2.82, size=32)
+    for frame in (panels.left_frame, panels.right_frame):
+        frame.set_fill(SLATE, opacity=1).set_z_index(-2)
+    heads = VGroup(panels.left_head, panels.right_head)
+    avg = label("Average: Gene 1", 0, 1.58, 28)
+    sampled = label("Same sampling", 0, 2.20, 28)
+    scale = color_scale(0, -2.10, .92, "Detected RNA\nGene 1")
+    # Highest-signal dots are nearest the shared scale in both panels.
+    lights, grays, plots, bars, folds = (VGroup() for _ in range(5))
+    for i, (x, sign, orange_count) in enumerate(((-3.98, 1, 10), (3.98, -1, 20))):
+        chart = Plot((x - 2.06, x + 2.06, .08, 1.48), (0, 1), (0, 2.2),
+                     color=EDGE, stroke=2)
+        baseline = chart.pt(.5, 0)
+        height = chart.pt(.5, i + 1)[1] - baseline[1]
+        bar = RoundedRectangle(width=1.25, height=height, corner_radius=.065,
+                               stroke_width=0, fill_color=ORANGE, fill_opacity=.86)
+        bar.move_to(baseline + UP * height / 2)
+        fold = label(f"{i + 1}x", x + 1.23, .71, 34, TEXT)
+        plots.add(chart)
+        bars.add(bar)
+        folds.add(fold)
+        positive = VGroup()
+        gray = VGroup()
+        for n in range(100):
+            row, column = divmod(n, 5)
+            if n < orange_count:
+                px = x + sign * (.73 + column * .21)
+                py = -.52 - row * .292
+                positive.add(Dot(xy(px, py), radius=.080, color=ORANGE))
+            else:
+                r, c = divmod(n - orange_count, 15)
+                px = x - sign * (1.87 - c * .168)
+                py = -.52 - r * .292
+                gray.add(Dot(xy(px, py), radius=.050, color=ZERO))
+        lights.add(positive)
+        grays.add(gray)
+    return (VGroup(panels.left_frame, panels.right_frame), heads, avg, sampled,
+            scale, lights, grays, plots, bars, folds)
+
+
+def sample_question():
+    words = question_card(PREDICTION.replace(", or", ",\nor"), y=3.17, size=30,
+                          color=TEXT, max_w=11.7).move_to(xy(0, 3.17))
+    backdrop = panel(0, 3.17, 11.78, 1.09, "#8A6D36", "#664A24")
+    return VGroup(backdrop, words)
 
 
 class S06Predict(SpokenScene):
     def construct(self):
-        stage, ghost, halos, groups, question = predict_world()
-        tags = VGroup(*(boxed_label(f"Candidate {letter}", color=color, size=28, pad=.16)
-                        .move_to(xy(c[0], -3.00)) for c, color, letter in
-                        zip(CLUSTER_CENTERS, PATTERNS, "ABC")))
-        title = heading("Annotation")
-        self.add(stage, halos, groups, tags, title)
-        cluster_motion(groups)
-        self.at("look closely")
-        self.play(FadeOut(tags), FadeOut(title), run_time=.62)
-        halos.set_z_index(1)
-        groups.set_z_index(2)
-        self.play(Create(ghost), run_time=2.15)
-        self.add(schematic())
-        self.at("by their rna")
-        self.play(halos[1].animate.scale(1.07), run_time=1.22)
-        self.play(halos[1].animate.scale(1 / 1.07), run_time=1.35)
-        self.at("predict if")
-        self.play(FadeIn(question), run_time=.72)
-        pulse(halos[1], base=3, amp=1.7, speed=2.8)
-        self.finish()
-
-
-class S07Pause(NarratedScene):
-    def construct(self):
-        stage, ghost, halos, groups, question = predict_world()
-        self.add(stage, ghost, halos, groups, question, schematic())
-        accent = VGroup(halos[1], groups[1])
-        self.play(accent.animate.stretch(1.13, 0), rate_func=there_and_back,
-                  run_time=self.narration_s)
-
-
-def resolution_control(value):
-    track = RoundedRectangle(width=3.6, height=.15, corner_radius=.07, stroke_width=0,
-                             fill_color="#506275", fill_opacity=1).move_to(xy(.64, -3.04))
-    thumb = Dot(xy(-.98, -3.04), radius=.15, color=YELLOW)
-    thumb.add_updater(lambda m: m.set_x(-.98 + 3.24 * value.get_value()))
-    return VGroup(T("Resolution", 28).move_to(xy(-2.66, -3.04)), track, thumb)
-
-
-class S08Limits(SpokenScene):
-    def construct(self):
-        stage, ghost, halos, groups, question = predict_world()
-        self.add(stage, ghost, halos, groups, question, schematic())
-        self.at("treat a cluster")
-        candidate = heading("Candidate type", GOLD)
-        self.play(swap(question, candidate), FadeOut(ghost), run_time=.86)
-        cluster_motion(groups)
-        self.at("finer settings")
-        setting = ValueTracker(0)
-        control = resolution_control(setting)
-        self.play(FadeIn(control), run_time=.56)
-        center = CLUSTER_CENTERS[1]
-        top, bottom = VGroup(*groups[1][:2]), VGroup(*groups[1][2:])
-        for dot in groups[1]:
-            dot.clear_updaters()
-        top_halo, bottom_halo = (
-            Ellipse(width=2.18, height=.92, color=PURPLE, stroke_width=3, fill_color=PURPLE,
-                    fill_opacity=.18).move_to(center + xy(shift, y))
-            for shift, y in ((-.28, 1.02), (.28, -1.02))
-        )
-        self.at("split one cluster", lead=.9)
-        self.play(setting.animate.set_value(1), FadeOut(halos[1]),
-                  top.animate.shift(xy(-.28, .39)), bottom.animate.shift(xy(.28, -.42)),
-                  FadeIn(top_halo), FadeIn(bottom_halo), run_time=2.13)
-        self.at("cells can enter")
-        state_label = footer("Temporary state", YELLOW)
-        dot = bottom[1]
-        self.play(FadeOut(control), dot.animate.set_color(YELLOW).scale(1.26), run_time=.95)
-        self.play(FadeIn(state_label), run_time=.55)
-        self.play(dot.animate.set_color(PURPLE).scale(1 / 1.26), run_time=2.05)
-        for j, d in enumerate(groups[1]):
-            bob(d, amp=.10, seed=j)
-        self.at("separating tissue")
-        world = tissue()
-        self.play(FadeOut(candidate), FadeOut(state_label), FadeOut(stage), FadeOut(halos),
-                  FadeOut(top_halo), FadeOut(bottom_halo), FadeOut(groups),
-                  FadeIn(world), run_time=.85)
-        outline, cells = world
-        markers = VGroup(*(Circle(radius=.34, stroke_width=2.8, color=GREY).move_to(xy(*site))
-                           for site in CELL_SITES))
-        self.at("erases locations", lead=.4)
-        self.play(FadeOut(outline), FadeIn(markers), *(sample.animate.scale(.67).shift(
-            xy(.32 if i % 2 else -.26, .43 if i < 5 else -.45))
-            for i, sample in enumerate(cells)), run_time=1.55)
-        locations_lost = footer("Locations lost")
-        self.play(FadeIn(locations_lost), run_time=.36)
-        self.at("probably depletes")
-        fragile = [sample for i, sample in enumerate(cells) if TISSUE_TYPES[i] in (1, 2)]
-        breaking = (fragile[1], fragile[2], fragile[4])
-        survivors = [sample for sample in cells if sample not in breaking]
-        fragments = [
-            VGroup(*(Line(sample.get_center() + xy(.32 * np.cos(a), .32 * np.sin(a)),
-                          sample.get_center() + xy(.68 * np.cos(a), .68 * np.sin(a)),
-                          color=RED, stroke_width=3)
-                     for a in np.linspace(0, TAU, 6, endpoint=False)))
-            for sample in breaking
-        ]
-        self.play(*(ReplacementTransform(a, b) for a, b in zip(breaking, fragments)),
-                  swap(locations_lost, footer("Possible loss of fragile neurons", RED), .86),
-                  run_time=1.3)
-        self.play(*(FadeOut(f, scale=1.5) for f in fragments), run_time=.78)
-        drift_rna(survivors)
-        self.finish()
-
-
-def location_map():
-    world = tissue()
-    grid = VGroup(*(Line(xy(x, -1.69), xy(x, 2.13), color="#728399",
-                         stroke_width=1.5, stroke_opacity=.45) for x in (-5, -3, -1, 1, 3)),
-                  *(Line(xy(-5.66, y), xy(3.58, y), color="#728399",
-                         stroke_width=1.5, stroke_opacity=.45) for y in (-.75, .32, 1.37)))
-    positions = VGroup(*(Circle(radius=.42, color=PATTERNS[kind], stroke_width=3.5)
-                         .move_to(xy(*site)) for kind, site in zip(TISSUE_TYPES, CELL_SITES)))
-    return world, grid, positions
-
-
-def response_plot():
-    plot = Plot((4.29, 6.27, -1.63, -.42), (0, 1), (0, 1), stroke=2)
-    # Stylized evoked transient, in arbitrary units with no measured amplitude.
-    def evoked(t):
-        elapsed = max(0.0, t - .20)
-        return .12 + 9.0 * elapsed * np.exp(-5.15 * elapsed)
-
-    return plot, plot.curve(evoked, color=YELLOW, width=3.4)
-
-
-class S09Controls(SpokenScene):
-    def construct(self):
-        stage, halos, groups = cluster_world()
-        bad = VGroup(*(Star(n=7, outer_radius=.17, inner_radius=.104, color=RED,
-                            stroke_width=1.8, fill_color=RED, fill_opacity=.5).move_to(xy(*p))
-                       for p in ((-2.0, 1.76), (-2.2, -1.58), (2.12, 1.13), (1.48, -1.44))))
-        self.add(stage, halos, groups, bad, schematic())
-        cluster_motion(groups)
-        self.at("experimenters guard")
-        for d in bad:
-            pulse(d, base=2, amp=1, speed=3.8)
-        self.at("quality control", lead=.50)
-        qc = heading("Quality control", GREEN)
-        self.play(FadeIn(qc), run_time=.52)
-        self.play(LaggedStart(*(FadeOut(d, shift=DOWN * .4) for d in bad), lag_ratio=.38),
-                  run_time=2.15)
-        world, grid, positions = location_map()
-        self.at("spatial transcriptomics", lead=.55)
-        self.play(FadeOut(qc), FadeOut(stage), FadeOut(halos), FadeIn(world),
-                  FadeIn(grid), run_time=1.05)
-        spot_dots = VGroup(*(Dot(xy(*site), radius=.21, color=PATTERNS[kind])
-                             for kind, site in zip(TISSUE_TYPES, CELL_SITES)))
-        for group in groups:
-            for dot in group:
-                dot.clear_updaters()
-        self.play(LaggedStart(*(TransformFromCopy(groups[kind][i % 4], target) for i, (kind, target)
-                                in enumerate(zip(TISSUE_TYPES, spot_dots))), lag_ratio=.12),
-                  FadeOut(groups), run_time=2.75)
-        self.remove(*spot_dots)
-        spatial = heading("Spatial map", GREEN)
-        self.play(FadeIn(positions), FadeIn(spatial), run_time=.55)
-        drift_rna(world[1])
-        self.at("candidate cluster")
-        self.play(FadeOut(spatial), positions.animate.set_stroke(opacity=.33), run_time=.75)
-        anchor_point = xy(*CELL_SITES[4])
-        ring = Circle(radius=.67, stroke_width=5, color=YELLOW).move_to(anchor_point)
-        self.at("when it recurs", lead=.45)
-        self.play(Create(ring), run_time=.60)
-        pulse(ring, base=5, amp=1.6)
-        self.at("and location")
-        leader = Line(anchor_point + RIGHT * .69, xy(4.33, 1.36), color=YELLOW, stroke_width=2.5)
-        location = T("Location", 28).move_to(xy(5.37, 1.36))
-        self.play(Create(leader), FadeIn(location), run_time=.58)
-        self.at("shape", lead=.22)
-        silhouette = cell(1, xy(5.4, .47), .36, rna=False)
-        shape = T("Shape", 28).move_to(xy(5.42, -.12))
-        shape_link = Line(xy(4.17, 1.36), xy(5.03, .50), color=YELLOW, stroke_width=2)
-        self.play(Create(shape_link), FadeIn(silhouette), FadeIn(shape), run_time=.48)
-        self.at("or response", lead=.27)
-        axes, curve = response_plot()
-        response_link = Line(xy(4.17, 1.36), xy(4.17, -.54), color=YELLOW, stroke_width=2)
-        self.play(Create(response_link), Create(axes), Create(curve), run_time=.70)
-        self.play(FadeIn(T("Response", 28).move_to(xy(5.28, -2.04))), run_time=.38)
-        self.finish()
-
-
-def olfactory_strip():
-    strip = organic(((-6, 1.41), (-5.34, 2.42), (-2.83, 2.57), (0, 2.55),
-                     (2.95, 2.51), (5.60, 2.44), (6.05, 1.48), (6.02, -.93),
-                     (5.58, -1.99), (3.2, -2.10), (0, -2.19), (-3.7, -2.15),
-                     (-5.57, -1.96), (-6.08, -.92)))
-    positions = [xy(x, .28) for x in (-4.65, -2.80, -1.0, 1.0, 2.80, 4.65)]
-    cells = VGroup(*(cell(1, p, .83, rna=False).stretch(2.48, 1, about_point=p)
-                     for p in positions))
-    return strip, cells, positions
-
-
-def mature_fill(color):
-    return interpolate_color(ManimColor("#233140"), ManimColor(color), .35)
-
-
-def receptor_particles(center, mature_color=None):
-    n = 15 if mature_color else 6
-    dots = VGroup()
-    for i in range(n):
-        y = (i % 5 - 2) * .42
-        x = .13 * np.sin(i * 2.39996) + (i // 5 - .8) * .16
-        color = mature_color or PATTERNS[i % 3]
-        point = center + xy(x, y)
-        dots.add(VGroup(Dot(point, radius=.19, color=color, fill_opacity=.30 if mature_color else .21),
-                        Dot(point, radius=.088, color=color, fill_opacity=1 if mature_color else .73)))
-    return dots
-
-
-class S10UnlockedOlfactory(SpokenScene):
-    def construct(self):
-        original, grid, positions = location_map()
-        strip, cells, centers = olfactory_strip()
-        self.add(original, grid, positions, schematic())
-        self.at("reading single cells")
-        self.play(ReplacementTransform(original[0], strip), FadeOut(grid), FadeOut(positions),
-                  LaggedStart(*(FadeOut(c) for c in original[1]), lag_ratio=.07),
-                  LaggedStart(*(FadeIn(c, shift=RIGHT * .30) for c in cells), lag_ratio=.11),
-                  run_time=3.1)
-        date = heading("Hanchate et al., 2015", GOLD)
-        self.at("and colleagues sequenced", lead=.7)
-        self.play(FadeIn(date), run_time=.6)
-        lenses = VGroup(*(Ellipse(width=1.55, height=3.72, color=YELLOW, stroke_width=3)
-                          .move_to(p) for p in centers[:2]))
-        self.at("single mouse", lead=.42)
-        self.play(LaggedStart(*(AnimationGroup(Create(l), c.edge.animate.set_fill("#574770"))
-                                for l, c in zip(lenses, cells)), lag_ratio=.57), run_time=1.7)
-        self.at("many immature neurons", lead=.45)
-        self.play(FadeOut(lenses), run_time=.41)
-        immature = VGroup(*(receptor_particles(p) for p in centers[:3]))
-        self.play(LaggedStart(*(AnimationGroup(FadeIn(d, shift=UP * .28),
-                                               c.edge.animate.set_fill("#554070"))
-                                for d, c in zip(immature, cells)), lag_ratio=.43), run_time=2.24)
-        for i, dots in enumerate(immature):
-            for j, dot in enumerate(dots):
-                bob(dot, amp=.10, seed=i + j)
-        imm = T("Immature", 30).move_to(xy(-2.80, -2.53))
-        self.play(FadeIn(imm), run_time=.45)
-        self.at("most mature ones", lead=.45)
-        mature = VGroup(*(receptor_particles(p, color) for p, color in zip(centers[3:], PATTERNS)))
-        self.play(LaggedStart(*(AnimationGroup(FadeIn(d, shift=UP * .28),
-                                               c.edge.animate.set_fill(mature_fill(color)))
-                                for d, c, color in zip(mature, cells[3:], PATTERNS)),
-                              lag_ratio=.56), run_time=2.1)
-        for i, dots in enumerate(mature):
-            for j, dot in enumerate(dots):
-                bob(dot, amp=.10, seed=i + j)
-        mat = T("Mature", 30).move_to(xy(2.8, -2.53))
-        self.play(FadeIn(mat), run_time=.46)
-        self.finish()
-
-
-DOPAMINE_COLORS = (ORANGE, TEAL, PURPLE, "#639BE6", "#E4BD6B", "#D78DB2",
-                   "#B0C879", "#D08871", "#7EBEB6", "#A6A6E6")
-MIDBRAIN_SITES = ((-3.01, -.75), (-3.80, .33), (-2.71, 1.04), (-1.71, .37),
-                  (-1.42, -1.06), (1.40, -1.04), (1.73, .40), (2.69, 1.04),
-                  (3.8, .33), (3.1, -.73))
-
-
-def midbrain():
-    edge = organic(((-5.2, 1.22), (-3.9, 2.12), (-2.1, 2.48), (-.56, 1.95),
-                    (0, 1.82), (.56, 1.95), (2.1, 2.48), (3.9, 2.12),
-                    (5.2, 1.22), (5.05, -.62), (3.67, -1.81), (1.65, -2.02),
-                    (0, -1.71), (-1.65, -2.02), (-3.67, -1.81), (-5.05, -.62)))
-    shapes = VGroup(*(organic(((-4.38, -.15), (-3.76, .98), (-2.5, 1.16), (-1.14, .56),
-                              (-.66, -.65), (-1.43, -1.40), (-2.86, -1.37), (-4.01, -.85)),
-                             "#6A7C95", "#303E57", stroke=2) for _ in range(2)))
-    shapes[1].flip(UP, about_point=ORIGIN)
-    return VGroup(edge, shapes)
-
-
-def population(color, point):
-    base = Circle(radius=.43, stroke_width=2.7, color=color, fill_color=color, fill_opacity=.24)
-    dots = VGroup(*(Dot(xy(x, y), radius=.067, color=color) for x, y in
-                    ((.13, .10), (.18, -.12), (-.09, -.16), (-.17, .05), (-.05, .17))))
-    return VGroup(base, dots).move_to(point)
-
-
-def dopamine_populations():
-    return VGroup(*(population(color, xy(*site)) for color, site in
-                    zip(DOPAMINE_COLORS, MIDBRAIN_SITES)))
-
-
-class S11UnlockedParkinson(SpokenScene):
-    def construct(self):
-        strip, cells, sites = olfactory_strip()
-        for sample, color in zip(cells[3:], PATTERNS):
-            sample.edge.set_fill(mature_fill(color))
-        for sample in cells[:3]:
-            sample.edge.set_fill("#554070")
-        particles = VGroup(*(receptor_particles(p) for p in sites[:3]),
-                           *(receptor_particles(p, color) for p, color in zip(sites[3:], PATTERNS)))
-        previous_labels = VGroup(heading("Hanchate et al., 2015", GOLD),
-                                 T("Immature", 30).move_to(xy(-2.8, -2.53)),
-                                 T("Mature", 30).move_to(xy(2.8, -2.53)))
-        section = midbrain()
-        date = heading("Kamath et al., 2022", GOLD)
-        self.add(strip, cells, particles, previous_labels, schematic())
-        self.at("2022 kamath")
-        self.play(ReplacementTransform(strip, section[0]), FadeOut(cells), FadeOut(particles),
-                  FadeOut(previous_labels), FadeIn(section[1]), run_time=1.55)
-        self.play(FadeIn(date), run_time=.55)
-        nuclei = VGroup(*(Circle(radius=.30, color=BLUE, stroke_width=2.6, fill_color=BLUE,
-                                 fill_opacity=.23).move_to(xy(*p)) for p in MIDBRAIN_SITES))
-        self.at("single nuclei", lead=.34)
-        self.play(LaggedStart(*(FadeIn(n, scale=.76) for n in nuclei), lag_ratio=.17), run_time=1.9)
-        for i, n in enumerate(nuclei):
-            bob(n, amp=.16, seed=i)
-        label = footer("Human substantia nigra")
-        self.at("human substantia", lead=.16)
-        self.play(FadeIn(label), run_time=.59)
-        self.at("a midbrain nucleus", lead=.42)
-        slices = section[1]
-        self.play(slices.animate.set_fill("#435978"), run_time=.72)
-        self.play(slices.animate.set_fill("#303E57"), run_time=.72)
-        self.at("they sorted dopamine", lead=.38)
-        sorted_groups = dopamine_populations()
-        for i, pop in enumerate(sorted_groups):
-            pop.move_to(xy((i % 5 - 2) * 1.56, .78 - (i // 5) * 1.78))
-        for n in nuclei:
-            n.clear_updaters()
-        self.play(section[0].animate.set_opacity(.55), section[1].animate.set_opacity(.27),
-                  LaggedStart(*(ReplacementTransform(n, pop) for n, pop in zip(nuclei, sorted_groups)),
-                              lag_ratio=.13), run_time=1.96)
-        ten = footer("10 dopamine populations")
-        self.play(swap(label, ten), run_time=.6)
-        self.at("and mapped them", lead=.44)
-        self.play(section[0].animate.set_fill(opacity=1).set_stroke(opacity=1),
-                  section[1].animate.set_fill(opacity=1).set_stroke(opacity=1),
-                  LaggedStart(*(p.animate.move_to(xy(*pos)) for p, pos
-                                in zip(sorted_groups, MIDBRAIN_SITES)), lag_ratio=.10),
+        frames, heads, avg, sampled, scale, lights, grays, plots, bars, folds = sample_world()
+        self.add(frames, plots, schematic())
+        self.at("bar averages all", lead=.65)
+        self.play(FadeIn(avg), GrowFromEdge(bars[0], DOWN), run_time=1.42)
+        self.at("some cells show", lead=.4)
+        self.play(LaggedStart(*(FadeIn(d, shift=DOWN*.12) for d in grays), lag_ratio=.3),
                   run_time=2.0)
-        mapped = footer("Macaque midbrain · Slide-seq")
-        self.play(swap(ten, mapped), run_time=.56)
-        self.at("one marked by")
-        marker = Circle(radius=.58, color=YELLOW, stroke_width=3.8).move_to(sorted_groups[0])
-        agtr = T("AGTR1", 29, YELLOW).move_to(xy(-5.57, -2.17))
-        pointer = Line(xy(-4.80, -1.95), xy(-3.52, -1.10), color=YELLOW, stroke_width=2.1)
-        self.play(Create(marker), Create(pointer), FadeIn(agtr), run_time=.86)
-        for i, pop in enumerate(sorted_groups[1:]):
-            for j, dot in enumerate(pop[1]):
-                bob(dot, amp=.075, seed=i + j)
-        self.at("highly susceptible")
-        loss = footer("Vulnerable in Parkinson disease", RED)
-        self.play(sorted_groups[0].animate.set_opacity(.16), marker.animate.set_stroke(RED),
-                  swap(mapped, loss, 1.2), run_time=2.0)
-        pulse(marker, base=4, amp=1.65, speed=3)
+        self.at("changing the mix", lead=.47)
+        self.play(LaggedStart(*(FadeIn(d, shift=UP * .12) for d in lights), lag_ratio=.45),
+                  FadeIn(scale), run_time=2.1)
+        self.at("collected 100 cells", lead=.55)
+        self.play(LaggedStart(*(FadeIn(h, shift=DOWN * .17) for h in heads), lag_ratio=.65),
+                  run_time=1.7)
+        self.at("same way for", lead=.15)
+        self.play(FadeIn(sampled), run_time=.78)
+        self.at("bar sets the baseline", lead=.49)
+        self.play(bars[0].animate.set_fill("#FFC084", opacity=.86), frames[0].animate.set_fill("#35445C"), run_time=1.52)
+        self.play(FadeIn(folds[0]), run_time=.49)
+        self.at("bar doubles it", lead=.57)
+        self.play(GrowFromEdge(bars[1], DOWN), frames[1].animate.set_fill("#35445C"),
+                  run_time=1.40)
+        self.play(frames.animate.set_fill(SLATE, opacity=1),
+                  bars[0].animate.set_fill(ORANGE, opacity=.86), run_time=.45)
+        self.play(FadeIn(folds[1]), run_time=.49)
+        self.at("do the orange", lead=.10)
+        question = sample_question()
+        question[0].set_fill("#282C36")
+        self.play(FadeIn(question), run_time=1.06)
+        self.play(question[0].animate.set_fill("#664A24"), run_time=4.00, rate_func=linear)
         self.finish()
 
 
-def whole_brain():
-    edge = organic(((-5.98, -.70), (-5.45, .51), (-4.55, 1.66), (-2.73, 2.43), (-.8, 2.57),
-                    (.83, 2.34), (2.03, 1.86), (2.99, 1.15), (3.66, .72), (3.67, -.31),
-                    (3.20, -1.27), (2.12, -1.64), (1.30, -2.1), (-.35, -2.07),
-                    (-1.37, -1.56), (-3.04, -1.60), (-4.38, -1.51), (-5.33, -1.23)))
-    regions = VGroup(
-        organic(((-4.92, -.64), (-4.14, .53), (-2.74, 1.71), (-.61, 2.02),
-                 (.79, 1.78), (1.54, 1.36), (.2, 1.38), (-1.05, .97),
-                 (-2.64, .14), (-3.36, -.8)), "#54697F", "#30465A", 2),
-        organic(((-3.16, -.79), (-2.13, .14), (-.52, .76), (.58, .65), (.95, .1),
-                 (.51, -.65), (-.55, -1.02), (-1.74, -.97)), "#596B82", "#35455E", 2),
-        organic(((1.49, .11), (2.45, .76), (3.23, .45), (3.25, -.43),
-                 (2.62, -.94), (1.63, -.84)), "#637088", "#3B465C", 2),
-        organic(((-.82, -1.46), (.09, -1.12), (1.33, -.95), (2.23, -1.07),
-                 (1.42, -1.70), (.52, -1.82)), "#596B82", "#34435A", 2),
-    )
-    return VGroup(edge, regions)
-
-
-def atlas_dots():
-    rng = np.random.default_rng(36)
-    zones = ((-3.66, -.19, .71, .50), (-2.23, 1.10, .66, .40),
-             (-.15, 1.65, .75, .32), (-1.2, -.27, .80, .45),
-             (.54, -.38, .59, .42), (2.42, .03, .59, .46), (.63, -1.50, .60, .20))
-    spots = []
-    for i, (x, y, w, h) in enumerate(zones):
-        for _ in range(21):
-            angle, radius = rng.uniform(0, TAU), np.sqrt(rng.uniform())
-            point = xy(x + w * radius * np.cos(angle), y + h * radius * np.sin(angle))
-            spots.append(Dot(point, radius=rng.uniform(.050, .088), color=DOPAMINE_COLORS[i],
-                             fill_opacity=rng.uniform(.55, .96)))
-    return VGroup(*sorted(spots, key=lambda point: point.get_x()))
-
-
-def atlas_label(text):
-    return T(text, 28).move_to(xy(5.24, -.31))
-
-
-class S12UnlockedAtlas(SpokenScene):
+class S07Pause(Scene):
     def construct(self):
-        section, brain = midbrain(), whole_brain()
-        date = heading("Yao, Zeng et al., 2023", GOLD)
-        populations = dopamine_populations()
-        populations[0].set_opacity(.16)
-        self.add(section, populations, schematic())
-        self.at("in 2023")
-        self.play(ReplacementTransform(section[0], brain[0]), FadeOut(section[1]),
-                  FadeOut(populations), FadeIn(brain[1]), run_time=2.12)
-        self.play(FadeIn(date), run_time=.65)
-        dots = atlas_dots().set_z_index(2)
-        self.at("profiled around")
-        total = ValueTracker(7_000_000)
-        number = counter("{:,.0f}", total, at=xy(5.24, .49), size=36, color=YELLOW)
-        profiled = atlas_label("Profiled\n(approx.)")
-        neutral = dots.copy().set_color(BLUE).set_opacity(.64)
-        number.suspend_updating()
-        self.add(number)
-        self.play(LaggedStart(*(FadeIn(neutral[i:i + 24]) for i in range(0, len(neutral), 24)),
-                              lag_ratio=.15), FadeIn(profiled), run_time=2.47)
-        regions = brain[1]
-        region_colors = [region.get_fill_color() for region in regions]
-        self.play(LaggedStart(*(region.animate.set_fill(interpolate_color(color, ManimColor(BLUE), .35))
-                                for region, color in zip(regions, region_colors)), lag_ratio=.12),
-                  run_time=1.57)
-        self.at("roughly 4")
-        self.play(FadeOut(profiled), run_time=.27)
-        total.set_value(4_000_000)
-        number.resume_updating().suspend_updating()
-        passed = atlas_label("Passed QC\n(approx.)")
-        retained = VGroup(*(d for i, d in enumerate(neutral) if i % 7 < 4))
-        excluded = VGroup(*(d for i, d in enumerate(neutral) if i % 7 >= 4))
-        self.add(retained, excluded)
-        self.play(FadeOut(excluded), FadeIn(passed),
-                  *(region.animate.set_fill(color) for region, color in zip(regions, region_colors)),
-                  run_time=1.32)
-        self.at("and formed")
-        self.play(FadeOut(passed), run_time=.30)
-        total.set_value(5_322)
-        number.resume_updating().suspend_updating()
-        atlas = atlas_label("Clusters")
-        representatives = VGroup(*(Dot(xy(x, y), radius=.15, color=DOPAMINE_COLORS[i])
-                                    for i, (x, y) in enumerate(((-3.66, -.19), (-2.23, 1.10),
-                                        (-.15, 1.65), (-1.2, -.27), (.54, -.38), (2.42, .03),
-                                        (.63, -1.50)))))
-        self.play(FadeOut(retained), LaggedStart(*(FadeIn(d, scale=.45) for d in representatives),
-                                               lag_ratio=.16), FadeIn(atlas), run_time=1.62)
-        for i, dot in enumerate(representatives):
-            pulse(dot, base=3.2, amp=1.3, speed=2.)
-        self.at("murfish in about")
-        map_label = T("MERFISH", 28, TEAL).move_to(xy(5.24, 1.15))
-        self.play(FadeOut(representatives), FadeOut(atlas), FadeOut(number), run_time=.56)
-        total.set_value(4_300_000)
-        number.resume_updating().suspend_updating()
-        self.play(FadeIn(number), FadeIn(map_label),
-                  FadeIn(atlas_label("Mapped cells\n(approx.)")), run_time=.56)
-        scan = Line(xy(-5.6, -.9), xy(-5.6, .37), color=TEAL, stroke_width=4)
-        self.play(FadeIn(scan), run_time=.35)
-        self.play(scan.animate.put_start_and_end_on(xy(3.36, -.66), xy(3.36, .74)),
-                  LaggedStart(*(FadeIn(dots[i:i + 14]) for i in range(0, len(dots), 14)),
-                              lag_ratio=.16), run_time=3.66, rate_func=linear)
-        self.play(FadeOut(scan), run_time=.34)
-        self.play(LaggedStart(*(region.animate.set_fill(interpolate_color(color, ManimColor(TEAL), .32))
-                                for region, color in zip(regions, region_colors)), lag_ratio=.17),
-                  run_time=1.25)
-        self.at("still not every", lead=.23)
-        caution = footer("Not every cluster may be a true type", GOLD)
-        self.play(FadeIn(caution), run_time=.6)
-        for i, dot in enumerate(dots[::3]):
-            bob(dot, amp=.07, seed=i)
+        self.camera.background_color = BG
+        self.add(*sample_world(), schematic(), sample_question())
+        self.wait(4.5)
+
+
+class S08Answer(SpokenScene):
+    def construct(self):
+        frames, heads, avg, sampled, scale, lights, grays, plots, bars, folds = sample_world()
+        question = sample_question()
+        self.add(frames, heads, avg, sampled, scale, lights, grays, plots, bars, folds,
+                 schematic(), question)
+        self.at("if you guessed")
+        self.play(FadeOut(question), frames.animate.set_fill("#35445C"), run_time=.62)
+        bar_rings = VGroup(*(SurroundingRectangle(b, buff=.10, color=YELLOW,
+                                                 stroke_width=3, corner_radius=.08) for b in bars))
+        self.play(LaggedStart(*(Create(r) for r in bar_rings), lag_ratio=.48), run_time=2.75)
+        self.at("blending all cells", lead=.50)
+        self.play(FadeOut(bar_rings), bars.animate.set_opacity(.40),
+                  frames.animate.set_fill(SLATE), run_time=2.2)
+        self.at("you matched the shade", lead=.70)
+        tick = scale[0][-1].get_center()
+        paths = VGroup(*(Line(xy(g.get_x() + s*.60, -.54), tick + xy(-s*.16, .0),
+                               color=ORANGE, stroke_width=3)
+                         for s, g in ((1, lights[0]), (-1, lights[1]))))
+        self.play(LaggedStart(*(Create(p) for p in paths), lag_ratio=.57),
+                  lights.animate.set_stroke(ORANGE, width=2), run_time=2.25)
+        brackets = VGroup(*(SurroundingRectangle(g, buff=.13, color=ORANGE,
+                                                  stroke_width=2.6, corner_radius=.09) for g in lights))
+        count_labels = VGroup(label("10 orange dots", -3.98, -2.50, 29, ORANGE),
+                              label("20 orange dots", 3.98, -2.50, 29, ORANGE))
+        self.at("counted 10 versus", lead=-.20)
+        self.play(LaggedStart(*(AnimationGroup(Create(b), FadeIn(t, shift=UP * .10),
+                                               f.animate.set_fill("#403A39"))
+                                for b, t, f in zip(brackets, count_labels, frames)),
+                              lag_ratio=.55), run_time=2.2)
+        self.at("show the same", lead=.38)
+        same = label("Same signal per orange dot", 0, 3.18, 34, GOLD)
+        self.play(FadeIn(same), scale[0][-1].animate.set_stroke(YELLOW, width=3),
+                  frames.animate.set_fill("#524238"), run_time=1.75)
+        self.at("the second sample has", lead=.55)
+        self.play(bars.animate.set_opacity(.86), frames.animate.set_fill(SLATE),
+                  brackets[1].animate.set_stroke(YELLOW, width=4), run_time=2.1)
         self.finish()
 
 
-class S13End(EndCard):
-    LINE = "Sort cells by RNA; anchor candidate types with location and function."
+def qc_world():
+    panels = TwoPanel("Most cells kept", "Few cells kept", colors=(BLUE, BLUE), top=2.86,
+                      bottom=-3.0, gap=.44, width=12.5)
+    for frame in (panels.left_frame, panels.right_frame):
+        frame.set_fill(SLATE, opacity=1)
+    positions = [(x, y) for group in cloud_positions() for x, y in group[::3]]
+    full, upper, retained = [], [], []
+    for side, x in enumerate((-3.24, 3.24)):
+        kept = {3, 39, 58, 70, 79} if side else set(range(len(positions))) - set(range(4, len(positions), 8))
+        bounds = ((x - 2.62, x + 2.62, -2.66, 2.49),
+                  (x - 2.62, x + 2.62, .37, 1.89),
+                  (x - 1.06, x + 2.68, -2.74, -1.22))
+        for stage, box in zip((full, upper, retained), bounds):
+            plot = Plot(box, (-1, 1), (-1, 1), color=EDGE, stroke=2)
+            included, excluded = VGroup(), VGroup()
+            for i, (u, v) in enumerate(positions):
+                if i in kept:
+                    included.add(Dot(plot.pt(u, v), radius=.061,
+                                     color=BLUE if stage is retained else INK_BLUE))
+                elif stage is not retained:
+                    dot = Dot(plot.pt(u, v), radius=.061, color=INK_BLUE)
+                    if stage is upper:
+                        dot.set_color(ZERO).set_opacity(.34)
+                    excluded.add(dot)
+            stage.append(VGroup(plot, included, excluded))
+    return panels, full, upper, retained
+
+
+class S09Qc(SpokenScene):
+    def construct(self):
+        panels, full, upper, retained = qc_world()
+        self.add(panels.left_frame, panels.right_frame, *full, schematic())
+        after = VGroup(*(label("Cells\nwe kept", x, -1.99, 28) for x in (-5.25, 1.23)))
+        self.at("set aside some", lead=.6)
+        self.play(LaggedStart(*(plot[2].animate.set_color(ZERO) for plot in full), lag_ratio=.72),
+                  panels.left_frame.animate.set_fill("#384A61"),
+                  panels.right_frame.animate.set_fill("#384A61"), run_time=2.85)
+        self.at("quality control", lead=0)
+        self.play(FadeIn(label("Quality control", 0, 3.27, 34, GOLD)),
+                  *(plot[2].animate.set_opacity(.34) for plot in full), run_time=1.45)
+        self.at("plots below show", lead=.62)
+        self.play(*(Transform(a, b) for a, b in zip(full, upper)), run_time=1.25)
+        self.play(*(Create(b[0]) for b in retained), FadeIn(after),
+                  *(TransformFromCopy(a[1], b[1]) for a, b in zip(full, retained)), run_time=1.85)
+        self.at("run on the left", lead=.63)
+        self.play(FadeIn(panels.left_head),
+                  retained[0][1].animate.set_color(INK_BLUE),
+                  panels.left_frame.animate.set_fill("#394E63"), run_time=3.7)
+        self.at("run on the right", lead=.67)
+        self.play(FadeIn(panels.right_head), retained[0][1].animate.set_color(BLUE),
+                  panels.left_frame.animate.set_fill(SLATE), run_time=1.5)
+        self.play(retained[1][1].animate.set_color(INK_BLUE),
+                  panels.right_frame.animate.set_fill("#394E63"), run_time=2.6)
+        self.finish()
+
+
+def receptor_cards():
+    panels = TwoPanel("Many immature cells", "Most mature cells", colors=(BLUE, ORANGE),
+                      top=2.56, bottom=-2.65, width=12.1, gap=.56, size=33)
+    for frame in (panels.left_frame, panels.right_frame):
+        frame.set_fill(SLATE, opacity=1)
+    cards, plots, diagrams, bars = (VGroup() for _ in range(4))
+    for side, x in enumerate((-3.16, 3.16)):
+        for i, y in enumerate((.79, -1.17)):
+            cards.add(panel(x, y, 5.07, 1.66, EDGE, "#35445B"))
+            mark = cell(0, xy(x - 1.76, y), .47)
+            mark.set_stroke(ORIGINS[0] if not side else ORANGE)
+            diagrams.add(mark)
+            plot = Plot((x - .97, x + 2.23, y - .52, y + .59), (0, 5), (0, 1),
+                        color=ZERO, stroke=1.7)
+            plots.add(plot)
+            heights = ((.25, .19, .30, .16), (.16, .30, .23, .19))[i] if not side else (1.0,)
+            slots = (1, 2, 3, 4) if not side else ((1,) if i == 0 else (4,))
+            bars.add(VGroup(*(Rectangle(width=.35, height=h * 1.0, stroke_width=0,
+                                         fill_color=ORANGE if side else INK_BLUE, fill_opacity=1)
+                              .move_to(plot.pt(j, 0) + UP * h / 2)
+                              for j, h in zip(slots, heights))))
+    return panels, cards, plots, diagrams, bars
+
+
+class S10Example(SpokenScene):
+    def construct(self):
+        panels, cards, plots, diagrams, bars = receptor_cards()
+        diagrams.set_z_index(1)
+        chart_positions = diagrams.copy()
+        for card, diagram in zip(cards, diagrams):
+            diagram.scale(1.42).set_x(card.get_x())
+        self.add(panels.left_frame, panels.right_frame, cards, diagrams)
+        self.at("mouse smell sensing")
+        self.play(LaggedStart(*(card.animate.set_fill("#43536B") for card in cards),
+                              lag_ratio=.37), run_time=2.32)
+        self.at("genes that make", lead=.27)
+        self.play(FadeIn(label("Smell-sensor gene RNA", 0, -3.10, 32)), run_time=1.75)
+        self.at("in 2015 han", lead=.27)
+        self.play(FadeIn(label("Hanchate et al., 2015 · Schematic", 0, 3.24, 36, GOLD)),
+                  run_time=1.2)
+        self.at("used single -cell", lead=.55)
+        self.play(LaggedStart(*(diagram.animate.set_stroke(width=4) for diagram in diagrams),
+                              lag_ratio=.46), run_time=3.0)
+        self.at("schematic charts sketch", lead=.48)
+        self.play(LaggedStart(*(Succession(Transform(diagram, target), Create(plot))
+                                for diagram, target, plot in zip(diagrams[:2], chart_positions[:2], plots[:2])),
+                              lag_ratio=.5),
+                  *(card.animate.set_fill("#35445B") for card in cards[:2]),
+                  run_time=3.2)
+        self.at("many immature cells", lead=.6)
+        self.play(FadeIn(panels.left_head), LaggedStart(
+            *(GrowFromEdge(bar, DOWN) for group in bars[:2] for bar in group),
+            lag_ratio=.52), panels.left_frame.animate.set_fill("#3B5873"), run_time=4.3)
+        self.at("in most mature", lead=.55)
+        self.play(FadeIn(panels.right_head),
+                  *(Transform(diagram, target) for diagram, target in zip(diagrams[2:], chart_positions[2:])),
+                  *(card.animate.set_fill("#35445B") for card in cards[2:]),
+                  panels.right_frame.animate.set_fill("#604A37"), run_time=1.4)
+        self.play(LaggedStart(*(AnimationGroup(Create(plot), GrowFromEdge(group[0], DOWN))
+                                for plot, group in zip(plots[2:], bars[2:])),
+                              lag_ratio=.55), run_time=2.4)
+        self.at("the contrast suggests", lead=.42)
+        picks = VGroup(*(SurroundingRectangle(g, buff=.10, corner_radius=.08,
+                                              color=YELLOW, stroke_width=3) for g in bars[2:]))
+        self.play(LaggedStart(*(Create(p) for p in picks), lag_ratio=.69),
+                  panels.left_frame.animate.set_fill(SLATE),
+                  panels.right_frame.animate.set_fill("#795739"), run_time=3.7)
+        self.finish()
+
+
+class S11Limit(SpokenScene):
+    def construct(self):
+        board, plot, groups = cloud_world(bounds=(-6.05, .72, -2.49, 2.33), radius=.060)
+        clusters = label("Clusters", -2.66, 3.12, 35)
+        self.add(board, plot, groups, clusters, schematic())
+        self.at("cluster group cells", lead=.60)
+        focus = groups[0]
+        ring = Ellipse(width=focus.width+.37, height=focus.height+.31,
+                       stroke_width=3.4, color=YELLOW).move_to(focus)
+        shade = ring.copy().set_fill("#655737", opacity=1).set_stroke(width=0)
+        board.set_z_index(-2)
+        shade.set_z_index(-1)
+        self.play(Create(ring), FadeIn(shade), focus.animate.set_color(YELLOW), run_time=2.9)
+        boundary = boxed_label("Similar RNA,\nnot measured function", size=29, color=YELLOW,
+                               pad=.28).move_to(xy(3.72, 2.24))
+        self.at("not measured function", lead=.60)
+        self.play(FadeIn(boundary), run_time=.85)
+        self.at("may mark real", lead=.45)
+        self.play(groups[1:].animate.set_opacity(.48),
+                  board.animate.set_fill("#3A4E66"), run_time=2.52)
+        self.at("other measurements can", lead=.43)
+        header = label("Other measurements", 3.72, .85, 34)
+        choices = VGroup(*(boxed_label(t, color=ZERO, size=29, box=(4.56, .72),
+                                       fill_opacity=.12).move_to(xy(3.72, y))
+                           for y, t in zip((-.04, -1.12, -2.20),
+                                           ("Where they are", "What they look like", "How they respond"))))
+        self.play(FadeIn(header, run_time=.65),
+                  LaggedStart(*(FadeIn(c, shift=UP * .12) for c in choices),
+                              lag_ratio=.75, run_time=4.8))
+        self.at("where the cells are", lead=.32)
+        self.play(choices[0].box.animate.set_stroke(YELLOW, width=4).set_fill("#62502E", opacity=1), run_time=.58)
+        self.at("what they look", lead=.24)
+        self.play(choices[0].box.animate.set_stroke(ZERO, width=2.5).set_fill(ZERO, opacity=.12),
+                  choices[1].box.animate.set_stroke(YELLOW, width=4).set_fill("#62502E", opacity=1), run_time=.62)
+        self.at("how they respond", lead=.25)
+        self.play(choices[1].box.animate.set_stroke(ZERO, width=2.5).set_fill(ZERO, opacity=.12),
+                  choices[2].box.animate.set_stroke(YELLOW, width=4).set_fill("#62502E", opacity=1), run_time=.65)
+        self.finish()
+
+
+class S12End(EndCard):
+    LINE = "Tag DNA copies to group counts by cell. Check proposed types."
