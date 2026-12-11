@@ -15,6 +15,7 @@ from bp_parts import *
 
 SLATE = "#344257"
 DISPLAY = "#222E40"
+FOCUSED_PANEL = "#304154"
 CHAMBER = "#344257"
 EDGE = "#526985"
 TONE_WINDOW = "#2D5870"
@@ -26,8 +27,10 @@ STUDY = "LeDoux, Iwata, Cicchetti, and Reis, 1988"
 LH = "Lesion: Lateral hypothalamus"
 QUESTION = "Which response did the lesion impair?"
 OPTION_A = "A: Learning failed\ncompletely"
-OPTION_B = "B: Weakened the conditioned rise in blood\npressure and spared conditioned freezing"
+OPTION_B = "B: Weakened the conditioned rise in blood\npressure, with conditioned freezing intact"
 LEFT_X, RIGHT_X = -3.38, 3.38
+QUESTION_Y = -2.08
+CHOICES_Y = -3.04
 
 
 def point(x, y):
@@ -97,18 +100,17 @@ def day_label(day):
 
 
 def paired_cues():
-    cue = boxed_label("Tone + Shock", BLUE, size=49, pad=.40, stroke=2, box=(5.62, 1.62))
-    return cue.move_to(point(RIGHT_X, -.10))
+    return T("Tone + Shock", size=34, t2c={"Tone": BLUE, "Shock": SHOCK}).move_to(point(-.66, 1.15))
 
 
 class ResponseCard(VGroup):
     """Schematic grouped bar charts of the levels before and during the tone."""
 
     def __init__(self, x, width, top, bottom, title, *, rows=2,
-                 baseline=True, compact=False):
+                 baseline="Before the tone", compact=False):
         super().__init__()
         self.shell = panel(x, top, bottom, width)
-        self.title = label(title, x, top - (.57 if compact else .43),
+        self.title = label(title, x, top - (.64 if compact else .43),
                            size=30 if compact else 33)
         self.add(self.shell, self.title)
         self.rows = []
@@ -118,19 +120,17 @@ class ResponseCard(VGroup):
 
         left = x - width / 2 + .19
         right = x + width / 2 - .19
-        label_width = 3.14 if width > 7 else 1.56
+        label_width = 3.14 if width > 7 else 1.99
         chart_left = left + label_width
         split = (chart_left + right) / 2
-        ticks_y = top - (1.36 if compact else 1.08)
+        ticks_y = top - (1.52 if compact else 1.08)
         row_top = ticks_y - .43
         row_floor = bottom + (.16 if compact else .24)
         row_h = (row_top - row_floor) / rows
-        pre = label("Before the tone", (chart_left + split) / 2, ticks_y, size=28)
+        pre = label(baseline, (chart_left + split) / 2, ticks_y, size=28)
         tone = label("Tone", (split + right) / 2, ticks_y, size=30, color=BLUE)
-        self.column_labels.add(tone)
-        if baseline:
-            self.column_labels.add(pre)
-        self.pre_label = pre
+        self.column_labels.add(tone, pre)
+        self.pre_label, self.tone_label = pre, tone
         self.add(self.column_labels)
 
         for index, color in enumerate((YELLOW, TEAL)[:rows]):
@@ -141,7 +141,7 @@ class ResponseCard(VGroup):
             baseline_window = fill_rect(pre.get_x(), upper, lower, split - chart_left, SLATE)
             tone_window = fill_rect(tone.get_x(), upper, lower, right - split, TONE_WINDOW)
             name = ("Freezing", "Blood\npressure" if width < 7 else "Blood pressure")[index]
-            name_x = left + label_width / 2 - (.02 if compact else 0)
+            name_x = left + label_width / 2
             row_label = label(name, name_x, y, size=28, color=color)
             bottom_y = lower + .20
             top_y = upper - .15
@@ -151,13 +151,17 @@ class ResponseCard(VGroup):
                 Line(point(axis_x, top_y), point(axis_x, bottom_y), stroke_width=2, color=GREY),
                 Line(point(axis_x, bottom_y), point(axis_right, bottom_y), stroke_width=2, color=GREY),
             )
+            tone_grid = VGroup()
             for fraction in (.33, .67):
                 grid_y = interpolate(bottom_y, top_y, fraction)
-                axes.add(Line(point(axis_x, grid_y), point(axis_right, grid_y),
+                axes.add(Line(point(axis_x, grid_y), point(split, grid_y),
                               stroke_width=1, color=EDGE))
-            row = VGroup(backing, baseline_window, tone_window, axes)
+                tone_grid.add(Line(point(split, grid_y), point(axis_right, grid_y),
+                                   stroke_width=1, color=EDGE))
+            row = VGroup(backing, baseline_window, tone_window, axes, tone_grid)
             row.name = row_label
             row.pre, row.tone = baseline_window, tone_window
+            row.tone_grid = tone_grid
             row.bar_base, row.bar_range = bottom_y, top_y - bottom_y
             self.rows.append(row)
             self.baseline.add(baseline_window)
@@ -181,8 +185,16 @@ def response_bars(card, tone_rises=(True, True)):
                     for i, rises in enumerate(tone_rises) for period in ("pre", "tone")))
 
 
-def full_graph():
-    return ResponseCard(0, 12.68, 2.84, -2.96, "Sketch")
+class GrowBar(GrowFromEdge):
+    def __init__(self, bar):
+        super().__init__(bar, DOWN)
+
+    def create_starting_mobject(self):
+        return self.mobject.copy().stretch(0, 1, about_point=self.point)
+
+
+def full_graph(title="Sketch", baseline="Before the tone"):
+    return ResponseCard(0, 12.68, 2.84, -2.96, title, baseline=baseline)
 
 
 def highlight(window, color=GOLD, inset=.08):
@@ -193,12 +205,15 @@ def highlight(window, color=GOLD, inset=.08):
 
 
 def study_card(x, title):
-    return ResponseCard(x, 6.46, 2.83, -1.65, title, compact=True)
+    return ResponseCard(x, 6.46, 2.83, -1.65, title, baseline="Baseline", compact=True)
 
 
-def study_world():
-    control = study_card(LEFT_X, "Sketch")
+def study_world(*, lesion_tone_grid=True):
+    control = study_card(LEFT_X, "Intact control")
     lesion = study_card(RIGHT_X, LH)
+    if not lesion_tone_grid:
+        for row in lesion.rows:
+            row.tone_grid.set_stroke(opacity=0)
     comparison = VGroup(label(STUDY, 0, 3.23, size=32), control, response_bars(control), lesion)
     comparison.control, comparison.lesion = control, lesion
     comparison.results = response_bars(lesion, (True, False))
@@ -207,14 +222,33 @@ def study_world():
 
 def choice_cards():
     left = boxed_label(OPTION_A, TEXT, size=28, pad=.18, stroke=2, min_size=28,
-                       fill_opacity=.08, box=(4.65, 1.20)).move_to(point(-4.23, -2.43))
+                       fill_opacity=.08, box=(4.25, 1.10)).move_to(point(-4.43, CHOICES_Y))
     right = boxed_label(OPTION_B, TEXT, size=28, pad=.18, stroke=2, min_size=28,
-                        fill_opacity=.08, box=(8.10, 1.20)).move_to(point(2.51, -2.43))
+                        fill_opacity=.08, box=(8.48, 1.10)).move_to(point(2.32, CHOICES_Y))
+    left.label.shift(LEFT * .30)
+    right.label.shift(LEFT * .17)
     return VGroup(left, right)
 
 
 def prediction_question():
-    return question_card(QUESTION, y=-3.46, size=33).move_to(point(0, -3.46))
+    return question_card(QUESTION, y=QUESTION_Y, size=33).set_x(0)
+
+
+def mark_reveal(choices):
+    cross = VGroup(
+        Line(UL * .14, DR * .14, color=TEXT, stroke_width=5),
+        Line(DL * .14, UR * .14, color=TEXT, stroke_width=5),
+    ).move_to(choices[0].box.get_right() + LEFT * .42)
+    check = VMobject(color=GREEN, stroke_width=6).set_points_as_corners(
+        [point(-.17, -.02), point(-.06, -.13), point(.17, .15)]
+    ).move_to(choices[1].box.get_right() + LEFT * .42)
+    return cross, check
+
+
+def tone_underline(card):
+    word = card.tone_label
+    return Line(word.get_corner(DL) + DOWN * .10, word.get_corner(DR) + DOWN * .10,
+                color=GOLD, stroke_width=4)
 
 
 def tone_focus(card, color=TONE_FOCUS):
@@ -222,7 +256,7 @@ def tone_focus(card, color=TONE_FOCUS):
 
 
 class S01NameAndQuestion(SpokenScene, TitleCard):
-    LESSON = "Rodent Behavioural Assays"
+    LESSON = "Rodent Behavioral Assays"
     TITLE = "Pavlovian Threat Conditioning"
 
     def construct(self):
@@ -241,10 +275,9 @@ class S01NameAndQuestion(SpokenScene, TitleCard):
         self.at("scientists pair")
         flash = center_rat_detail(shock_flash()).shift(UP * .30)
         self.play(Indicate(cue, color=BLUE, scale_factor=1.21), FadeIn(flash, scale=.55),
-                  world[0].animate.set_fill("#5F493E"), run_time=1.17)
+                  world[0].animate.set_fill("#263748"), run_time=1.17)
         self.at("then measure")
-        self.play(FadeOut(flash), world[0].animate.set_fill(CHAMBER),
-                  run_time=1.24)
+        self.play(FadeOut(flash), run_time=1.24)
         self.at("that is pavlovian", lead=.64)
         title = label(self.TITLE, 0, 3.22, size=54, font=TITLE_FONT)
         self.play(FadeIn(title, shift=UP * .14), run_time=1.0)
@@ -274,63 +307,54 @@ class S02PairingDay1(SpokenScene):
         self.at("harmless tone")
         self.play(FadeIn(tone), run_time=.55)
         self.at("brief foot shock", lead=.4)
-        self.play(FadeIn(flash, scale=.35), world[0].animate.set_fill("#5F493E"), run_time=.55)
+        self.play(FadeIn(flash, scale=.35), world[0].animate.set_fill(CHAMBER), run_time=.55)
         self.play(FadeIn(shock), run_time=.43)
-        self.at("that shock causes")
-        self.play(Indicate(flash, color=SHOCK, scale_factor=1.30), run_time=.96)
-        self.play(FadeOut(flash), world[0].animate.set_fill(CHAMBER), run_time=.65)
-        self.at("pairing links", lead=.50)
-        self.play(Transform(world, chambers()), Transform(day, day_label(1)),
-                  Transform(rings, sound_rings()), Transform(tone, sound_label()),
-                  FadeOut(shock), run_time=.88)
-        self.play(FadeIn(badge, scale=.85), run_time=.73)
+        self.at("unlearned reaction", lead=.45)
+        recoil = VGroup(
+            Line(point(1.82, -1.82), point(2.03, -1.70), color=SHOCK, stroke_width=5),
+            Line(point(1.90, -2.04), point(2.15, -2.02), color=SHOCK, stroke_width=5),
+        )
+        self.play(Create(recoil), Indicate(flash, color=SHOCK, scale_factor=1.18), run_time=.64)
+        self.play(FadeOut(recoil), FadeOut(flash), FadeOut(shock),
+                  world[0].animate.set_fill("#263748"), run_time=.43)
+        self.at("pairing links", lead=.24)
+        self.play(swap(tone, badge, .70))
         self.finish()
 
 
 class S03ToneOnlyFreezing(SpokenScene):
     def construct(self):
-        world = chambers()
+        world = center_rat_stage(chambers())
+        world[0].set_fill(CHAMBER)
         self.add(world)
-        day, cue, tone, badge = day_label(1), sound_rings(), sound_label(), paired_cues()
-        self.add(day, cue, tone, badge)
+        day = day_label(2).set_x(0)
+        cue, tone = center_rat_detail(sound_rings()), center_rat_detail(sound_label())
+        self.add(cue, tone)
         self.at("on day two")
-        next_day = day_label(2)
-        self.play(swap(day, next_day, .82), run_time=.86)
-        day = next_day
+        self.play(FadeIn(day), run_time=.58)
         self.at("hears the tone")
         self.play(Indicate(cue, color=BLUE, scale_factor=1.22),
                   world[0].animate.set_fill("#263748"), run_time=.72)
-        self.at("without shock")
-        self.play(FadeOut(badge), run_time=.43)
-        centered = center_rat_stage(chambers())
-        centered[0].set_fill("#263748")
-        self.play(Transform(world, centered), day.animate.set_x(0),
-                  Transform(cue, center_rat_detail(sound_rings())),
-                  Transform(tone, center_rat_detail(sound_label())), run_time=1.05)
+        self.at("removing shock tests")
+        self.play(cue.animate.set_stroke(opacity=.68), world[0].animate.set_fill(CHAMBER), run_time=.83)
         self.at("the sound alone")
-        self.play(Indicate(cue, color=BLUE, scale_factor=1.21),
+        self.play(cue.animate.set_stroke(opacity=1),
                   world[0].animate.set_fill("#354F66"), run_time=1.28)
         self.at("holds still except")
-        # Only the narrated breath is indicated, with a single chest overlay.
-        breath = Arc(radius=.39, start_angle=-.85, angle=1.7,
-                     arc_center=point(-3.0, -.76), color=TEXT, stroke_width=5)
-        center_rat_detail(breath)
-        self.play(Create(breath), world[0].animate.set_fill("#263748"), run_time=.92)
-        self.play(breath.animate.scale(1.48).set_stroke(opacity=0), run_time=1.17)
-        self.remove(breath)
+        self.play(world[0].animate.set_fill("#263748"), run_time=1.16)
         self.at("reaction is freezing")
         freezing = label("Freezing", 0, -2.65, color=YELLOW)
         self.play(FadeIn(freezing), run_time=.49)
-        self.at("in this sketch")
+        self.at("in this sketch", lead=.45)
+        self.play(FadeOut(freezing), run_time=.28)
         left = chambers()
         left[0].set_fill("#263748")
         self.play(Transform(world, left), Transform(day, day_label(2)),
-                  Transform(cue, sound_rings()), Transform(tone, sound_label()),
-                  FadeOut(freezing), run_time=.77)
+                  Transform(cue, sound_rings()), Transform(tone, sound_label()), run_time=.77)
         graph = opening_graph(rows=1)
-        self.play(FadeIn(graph), GrowFromEdge(graph.bar(0, "pre", False), DOWN), run_time=1.04)
+        self.play(FadeIn(graph), GrowBar(graph.bar(0, "pre", False)), run_time=1.04)
         self.at("freezes more during")
-        self.play(GrowFromEdge(graph.bar(0, "tone", True), DOWN), run_time=1.29)
+        self.play(GrowBar(graph.bar(0, "tone", True)), run_time=1.29)
         self.finish()
 
 
@@ -352,10 +376,10 @@ class S04BloodPressure(SpokenScene):
         self.at("blood pressure")
         self.play(FadeIn(row.name), run_time=.69)
         self.at("look at the lower row")
-        self.play(GrowFromEdge(graph.bar(1, "pre", False), DOWN),
+        self.play(GrowBar(graph.bar(1, "pre", False)),
                   row.pre.animate.set_fill(BASE_FOCUS), run_time=1.23)
         self.at("pressure is higher")
-        self.play(GrowFromEdge(graph.bar(1, "tone", True), DOWN), row.pre.animate.set_fill(SLATE),
+        self.play(GrowBar(graph.bar(1, "tone", True)), row.pre.animate.set_fill(SLATE),
                   run_time=1.44)
         self.at("measured both responses")
         self.play(*tone_focus(graph), run_time=1.38)
@@ -407,9 +431,7 @@ class S05BaselineAndControl(SpokenScene):
 
 class S06FailedRun(SpokenScene):
     def construct(self):
-        initial = full_graph()
-        initial.title.become(label("Intact control", 0, initial.title.get_y(), size=33))
-        initial.pre_label.become(label("Baseline", initial.pre_label.get_x(), initial.pre_label.get_y(), size=28))
+        initial = full_graph("Intact control", "Baseline")
         initial.baseline.set_fill(BASE_FOCUS)
         initial.baseline[0].set_fill("#202C37")
         initial.tone.set_fill(TONE_FOCUS)
@@ -417,29 +439,31 @@ class S06FailedRun(SpokenScene):
         outline = highlight(initial.tone)
         self.add(initial, first_bars, outline)
 
-        top = ResponseCard(0, 12.68, 3.34, -.26, "Intact control")
-        low = ResponseCard(0, 12.68, -.49, -3.41, "High baseline",
-                           rows=1, baseline=False)
-        low.column_labels.remove(*low.column_labels)
+        top = ResponseCard(0, 12.68, 2.94, -.25, "Intact control", rows=1, baseline="Baseline")
+        low = ResponseCard(0, 12.68, -.50, -3.69, "High baseline", rows=1, baseline="Baseline")
         self.at("why check the baseline")
         self.play(FadeOut(outline), run_time=.30)
         outline = highlight(initial.baseline)
         self.play(Create(outline), *tone_focus(initial, TONE_WINDOW), run_time=.96)
         self.at("compare that control")
-        self.play(FadeOut(initial), FadeOut(first_bars), FadeOut(outline), run_time=.53)
-        self.play(FadeIn(top, shift=UP * .14), FadeIn(response_bars(top), shift=UP * .14),
-                  run_time=.83)
+        self.play(FadeOut(initial.rows[1]), FadeOut(initial.rows[1].name),
+                  FadeOut(first_bars[2:]), FadeOut(outline), run_time=.40)
+        self.play(Transform(initial.shell, top.shell), Transform(initial.rows[0], top.rows[0]),
+                  initial.title.animate.move_to(top.title),
+                  initial.column_labels.animate.move_to(top.column_labels),
+                  initial.rows[0].name.animate.move_to(top.rows[0].name),
+                  Transform(first_bars[:2], response_bars(top, (True,))), run_time=.77)
         self.at("sketch of a high baseline")
         self.play(FadeIn(low, shift=DOWN * .19), run_time=1.18)
         row = low.rows[0]
         self.at("freezing is already high")
         before = highlight(row.pre)
-        self.play(GrowFromEdge(low.bar(0, "pre", True), DOWN), Create(before),
+        self.play(GrowBar(low.bar(0, "pre", True)), Create(before),
                   row.pre.animate.set_fill(BASE_FOCUS), run_time=1.59)
         self.at("with no clear rise")
         after = highlight(row.tone)
         self.play(FadeOut(before), run_time=.35)
-        self.play(GrowFromEdge(low.bar(0, "tone", True), DOWN), Create(after),
+        self.play(GrowBar(low.bar(0, "tone", True)), Create(after),
                   row.tone.animate.set_fill(TONE_FOCUS), run_time=1.54)
         self.at("with freezing already high")
         both = highlight(VGroup(row.pre, row.tone))
@@ -454,22 +478,21 @@ class S06FailedRun(SpokenScene):
 
 def study_routes():
     shell = panel(RIGHT_X, 2.83, -1.65, 6.46)
-    source = boxed_label("Central amygdala", BLUE, size=33, pad=.24).move_to(point(RIGHT_X, 1.94))
+    source = boxed_label("Central amygdala", TEXT, size=33, pad=.24).move_to(point(RIGHT_X, 1.93))
     readouts = VGroup(
-        label("Freezing", RIGHT_X - 1.56, -.76, size=28, color=YELLOW),
-        label("Blood pressure", RIGHT_X + 1.56, -.76, size=28, color=TEAL),
+        label("Freezing", RIGHT_X - 1.42, -.76, size=28, color=YELLOW),
+        label("Blood pressure", RIGHT_X + 1.42, -.76, size=28, color=TEAL),
     )
     source_y = source.get_bottom()[1] - .17
-    common = Line(point(RIGHT_X, source_y), point(RIGHT_X, .66), color=BLUE, stroke_width=5)
-    branch, separate = VGroup(), VGroup()
+    both = RoundedRectangle(width=5.95, height=.83, corner_radius=.14, color=GREY,
+                            stroke_width=2).move_to(point(RIGHT_X, -.76))
+    shared = Line(point(RIGHT_X, source_y), both.get_top() + UP * .08, color=GREY, stroke_width=5)
+    separate = VGroup()
     for direction, color in ((-1, YELLOW), (1, TEAL)):
-        x = RIGHT_X + direction * 1.56
-        finish = point(x, -.41)
-        branch.add(VMobject(color=color, stroke_width=5).set_points_as_corners(
-            [point(RIGHT_X, .66), point(x, .20), finish]))
+        x = RIGHT_X + direction * 1.42
         separate.add(VMobject(color=color, stroke_width=5).set_points_as_corners(
-            [point(RIGHT_X + direction * .39, source_y), point(x, .44), finish]))
-    return shell, source, readouts, common, branch, separate
+            [point(RIGHT_X + direction * .39, source_y), point(x, .44), point(x, -.40)]))
+    return shell, source, readouts, shared, both, separate
 
 
 class S07StudySetup1988(SpokenScene):
@@ -477,31 +500,41 @@ class S07StudySetup1988(SpokenScene):
         comparison = study_world()
         control, lesion = comparison.control, comparison.lesion
         header, reading = comparison[0], comparison[2]
-        opening = ResponseCard(0, 12.68, 2.83, -2.94, "Intact control")
-        opening_view = VGroup(opening, response_bars(opening))
-        shell, source, readouts, common, branch, separate = study_routes()
+        opening = full_graph("Intact control", "Baseline")
+        opening_view = VGroup(opening.shell, *opening.rows, response_bars(opening))
+        opening_labels = VGroup(opening.title, opening.column_labels, *(row.name for row in opening.rows))
+        control_view = VGroup(control.shell, *control.rows, reading)
+        control_labels = VGroup(control.title, control.column_labels, *(row.name for row in control.rows))
+        shell, source, readouts, shared, both, separate = study_routes()
         self.at("in 1988")
-        self.add(opening_view)
-        self.play(FadeIn(header), opening.shell.animate.set_fill("#304154"), run_time=1.78)
-        self.at("asked whether one root")
-        self.play(FadeOut(opening_view), run_time=.43)
-        self.play(FadeIn(control), FadeIn(reading), FadeIn(shell), FadeIn(source),
-                  run_time=.72)
-        self.play(Create(common), run_time=.52)
+        self.add(opening_view, opening_labels)
+        self.play(FadeIn(header), opening.shell.animate.set_fill(FOCUSED_PANEL), run_time=1.78)
+        self.at("asked whether one root", lead=.48)
+        self.play(FadeOut(opening_labels), run_time=.23)
+        self.play(ReplacementTransform(opening_view, control_view), run_time=.54)
+        self.play(FadeIn(control_labels), FadeIn(shell), run_time=.35)
+        self.at("central amygdala")
+        self.play(FadeIn(source), Create(shared), run_time=.70)
         self.at("carried both responses")
-        self.play(Create(branch), FadeIn(readouts),
-                  shell.animate.set_fill("#30475D"), run_time=1.36)
+        self.play(Create(both), FadeIn(readouts), shell.animate.set_fill(FOCUSED_PANEL), run_time=.83)
         self.at("whether each had")
-        self.play(FadeOut(common), ReplacementTransform(branch, separate),
-                  shell.animate.set_fill(DISPLAY), run_time=1.50)
+        self.play(FadeOut(shared), FadeOut(both), run_time=.34)
+        self.play(Create(separate), shell.animate.set_fill(DISPLAY), run_time=.95)
         self.at("before training")
-        step = boxed_label("Before training", IMPAIRED, size=37, pad=.25, box=(5.75, .84), fill_opacity=.24).move_to(point(RIGHT_X, -2.53))
-        self.play(FadeIn(step, shift=UP * .16), run_time=1.52)
+        step = boxed_label("Before training", TEXT, size=37, pad=.25, box=(5.75, .84)).move_to(point(RIGHT_X, -2.53))
+        spot = Circle(radius=.25, color=GREY, stroke_width=3).move_to(point(RIGHT_X, -.03))
+        stem = Line(source.get_bottom() + DOWN * .17, spot.get_top() + UP * .12,
+                    color=GREY, stroke_width=5)
+        self.play(FadeOut(separate), FadeOut(readouts), FadeIn(step), run_time=.50)
+        self.play(Create(stem), Create(spot), run_time=.43)
         self.at("damaged one spot")
-        self.play(step.box.animate.set_fill(RED, opacity=.25), run_time=1.21)
-        self.at("that damage is called")
+        damage = VGroup(Line(UL * .12, DR * .12, color=RED, stroke_width=5),
+                        Line(DL * .12, UR * .12, color=RED, stroke_width=5)).move_to(spot)
+        self.play(Create(damage), spot.animate.set_stroke(RED, width=4),
+                  shell.animate.set_fill(FOCUSED_PANEL), run_time=.60)
+        self.at("a lesion")
         lesion_step = boxed_label("Lesion", IMPAIRED, size=37, pad=.25, box=(5.75, .84), fill_opacity=.24).move_to(step)
-        self.play(swap(step, lesion_step, 1.23))
+        self.play(swap(step, lesion_step, 1.05), shell.animate.set_fill(DISPLAY), run_time=1.05)
         self.at("after training")
         test = boxed_label("Tone alone", BLUE, size=37, pad=.25, box=(5.75, .84), fill_opacity=.24).move_to(step)
         self.play(swap(lesion_step, test, 1.15))
@@ -510,11 +543,10 @@ class S07StudySetup1988(SpokenScene):
         self.at("the researchers checked")
         self.play(FadeOut(test), *tone_focus(control, TONE_WINDOW), run_time=1.42)
         self.at("lateral hypothalamus", lead=.35)
-        self.play(FadeOut(VGroup(source, readouts, separate)), run_time=.48)
+        self.play(FadeOut(VGroup(source, stem, spot, damage)), run_time=.48)
         self.remove(shell)
         self.add(lesion.shell)
-        self.play(FadeIn(VGroup(*lesion.submobjects[1:])),
-                  FadeIn(comparison.results[::2]), run_time=.76)
+        self.play(FadeIn(lesion.title), run_time=.64)
         self.at("weakened both responses")
         self.play(control.shell.animate.set_stroke(BLUE, width=4),
                   lesion.shell.animate.set_stroke(BLUE, width=4).set_fill("#304A60"), run_time=1.02)
@@ -525,113 +557,128 @@ class S07StudySetup1988(SpokenScene):
 
 class S08PredictPrompt(SpokenScene):
     def construct(self):
-        comparison = study_world()
-        results = comparison.results
+        comparison = study_world(lesion_tone_grid=False)
         choices = choice_cards()
-        self.add(comparison, results[::2])
-        self.at("appear beside the sketch", lead=.55)
-        self.play(*(GrowFromEdge(bar, DOWN) for bar in results[1::2]), run_time=1.18)
+        lesion = comparison.lesion
+        self.add(*comparison[:3], lesion.shell, lesion.title)
+        self.at("appear beside the sketch", lead=0)
+        self.add(lesion, comparison.results)
         self.at("look at both responses")
-        self.play(*tone_focus(comparison.control), *tone_focus(comparison.lesion), run_time=1.95)
+        underlines = prediction_focus(comparison)
+        self.play(*(Create(line) for line in underlines),
+                  *(card.shell.animate.set_fill(FOCUSED_PANEL) for card in (comparison.control, lesion)),
+                  run_time=.70)
         self.at("which response did")
-        self.play(FadeIn(prediction_question(), shift=UP * .11), run_time=1.08)
+        self.play(FadeIn(prediction_question(), shift=UP * .11),
+                  *(card.shell.animate.set_fill(DISPLAY) for card in (comparison.control, lesion)),
+                  run_time=1.08)
         self.at("option a says")
+        choices[0].box.set_fill(TEXT, opacity=.16)
         self.play(FadeIn(choices[0], shift=UP * .15), run_time=1.58)
         self.at("option b says")
-        self.play(FadeIn(choices[1], shift=UP * .15), run_time=1.50)
-        self.at("the conditioned rise")
-        self.play(*tone_focus(comparison.control, TONE_WINDOW),
-                  *tone_focus(comparison.lesion, TONE_WINDOW), run_time=2.85)
-        self.at("option fits")
-        self.play(*tone_focus(comparison.control), *tone_focus(comparison.lesion), run_time=1.02)
+        choices[1].box.set_fill(TEXT, opacity=.16)
+        self.play(FadeIn(choices[1], shift=UP * .15), choices[0].box.animate.set_fill(TEXT, opacity=.08),
+                  run_time=1.50)
+        self.at("and spared conditioned", lead=.48)
+        self.play(choices[1].box.animate.set_fill(TEXT, opacity=.08), run_time=.72)
+        self.at("which option fits", lead=-.24)
+        self.play(*(line.animate.set_stroke(width=6) for line in underlines),
+                  *(card.shell.animate.set_fill(FOCUSED_PANEL) for card in (comparison.control, lesion)),
+                  run_time=1.22)
         self.finish()
 
 
-def resolved_prediction():
-    comparison = study_world()
-    for card in (comparison.control, comparison.lesion):
-        card.tone.set_fill(TONE_FOCUS)
-    return comparison, comparison.results, choice_cards(), prediction_question()
+def prediction_focus(comparison):
+    return VGroup(tone_underline(comparison.control), tone_underline(comparison.lesion))
 
 
 class S09PredictPause(Scene):
     def construct(self):
         config.background_color = BG
         self.camera.background_color = BG
-        self.add(*resolved_prediction())
+        comparison = study_world(lesion_tone_grid=False)
+        for card in (comparison.control, comparison.lesion):
+            card.shell.set_fill(FOCUSED_PANEL)
+        underlines = prediction_focus(comparison).set_stroke(width=6)
+        self.add(comparison, comparison.results, underlines, choice_cards(), prediction_question())
         progress = Line(point(-6.55, -3.76), point(6.55, -3.76), color=GOLD, stroke_width=7)
         self.play(Create(progress), rate_func=linear, run_time=4.5)
 
 
 class S10PredictReveal(SpokenScene):
     def construct(self):
-        comparison, results, choices, question = resolved_prediction()
+        comparison = study_world(lesion_tone_grid=False)
+        results, choices, question = comparison.results, choice_cards(), prediction_question()
         control, lesion = comparison.control, comparison.lesion
-        self.add(comparison, results, choices, question)
+        for card in (control, lesion):
+            card.shell.set_fill(FOCUSED_PANEL)
+        underlines = prediction_focus(comparison).set_stroke(width=6)
+        self.add(comparison, results, underlines, choices, question)
+        cross, check = mark_reveal(choices)
         first = highlight(VGroup(lesion.rows[0].pre, lesion.rows[0].tone), GREEN)
         second = highlight(VGroup(lesion.rows[1].pre, lesion.rows[1].tone), RED)
         left = highlight(control.rows[0].tone, YELLOW)
-        spared = label("Freezing was spared", 0, -3.46, color=GREEN)
-        weakened = label("The damage weakened the blood pressure response", 0, -3.46, color=IMPAIRED)
+        spared = label("Freezing was spared", 0, QUESTION_Y, color=GREEN)
+        weakened = label("The damage weakened the blood pressure response", 0, QUESTION_Y, color=IMPAIRED)
         self.at("freezing was spared")
-        self.play(Create(first), swap(question, spared, 1.58),
-                  lesion.rows[0].tone.animate.set_fill(TONE_WINDOW), run_time=1.58)
+        self.play(Create(first), FadeOut(underlines),
+                  swap(question, spared, 1.34),
+                  lesion.rows[0].tone_grid.animate.set_stroke(opacity=1),
+                  *(card.shell.animate.set_fill(DISPLAY) for card in (control, lesion)), run_time=1.34)
         self.at("the damage weakened")
-        self.play(FadeOut(first), Create(second), swap(spared, weakened, 1.75),
-                  lesion.rows[0].tone.animate.set_fill(TONE_FOCUS),
-                  lesion.rows[1].tone.animate.set_fill(TONE_WINDOW), run_time=1.75)
+        self.play(FadeOut(first), Create(second),
+                  lesion.rows[1].tone_grid.animate.set_stroke(opacity=1),
+                  swap(spared, weakened, 1.54), run_time=1.54)
         self.at("if you chose a")
-        self.play(FadeOut(second), FadeOut(weakened), Create(left),
-                  lesion.rows[1].tone.animate.set_fill(TONE_FOCUS),
-                  control.rows[0].tone.animate.set_fill(TONE_WINDOW), run_time=1.08)
+        self.play(FadeOut(second), FadeOut(weakened), Create(left), run_time=1.08)
         self.at("check the freezing response")
-        self.play(Create(first), run_time=1.58)
+        self.play(Create(first), lesion.shell.animate.set_fill(FOCUSED_PANEL), run_time=1.58)
         self.at("if learning failed completely")
-        self.play(choices[0].box.animate.set_fill(RED, opacity=.17).set_stroke(RED),
-                  run_time=1.84)
+        self.play(FadeOut(left), FadeOut(first), lesion.shell.animate.set_fill(DISPLAY), run_time=.70)
         self.at("freezing would be weakened")
-        self.play(control.rows[0].tone.animate.set_fill(TONE_WINDOW),
-                  lesion.rows[0].tone.animate.set_fill(TONE_WINDOW), run_time=1.75)
-        self.at("preserved freezing rules out")
-        self.play(choices[0].box.animate.set_fill(RED, opacity=.32),
-                  choices[0].label.animate.set_color(IMPAIRED), run_time=1.55)
-        self.at("option b fits")
+        self.play(Create(left), Create(first),
+                  *(card.shell.animate.set_fill(FOCUSED_PANEL) for card in (control, lesion)), run_time=1.14)
+        self.at("rules out a", lead=0)
+        self.play(choices[0].box.animate.set_fill(GREY, opacity=.07).set_stroke(GREY),
+                  choices[0].label.animate.set_color(GREY), Create(cross), run_time=.59)
+        self.at("option b fits", lead=0)
         self.play(choices[1].box.animate.set_fill(GREEN, opacity=.19).set_stroke(GREEN),
-                  FadeOut(first), FadeOut(left),
-                  control.rows[0].tone.animate.set_fill(TONE_FOCUS), run_time=1.52)
+                  FadeOut(first), FadeOut(left), Create(check),
+                  *(card.shell.animate.set_fill(DISPLAY) for card in (control, lesion)), run_time=1.20)
         self.at("weakened the conditioned rise")
-        self.play(Create(second), lesion.rows[1].tone.animate.set_fill(TONE_WINDOW), run_time=1.57)
+        self.play(Create(second), run_time=1.57)
         self.at("and spared conditioned")
-        self.play(Create(first), lesion.rows[1].tone.animate.set_fill(TONE_FOCUS), run_time=1.02)
+        self.play(Create(first), run_time=1.02)
         self.finish()
 
 
 class S11ComplementarySite2(SpokenScene):
     def construct(self):
-        comparison, old_results, choices, _ = resolved_prediction()
+        comparison = study_world()
+        old_results, choices = comparison.results, choice_cards()
         right = study_card(RIGHT_X, "Lesion: Caudal\nperiaqueductal gray")
         results = response_bars(right, (False, True))
-        choices[0].box.set_fill(RED, opacity=.32).set_stroke(RED)
-        choices[0].label.set_color(IMPAIRED)
+        choices[0].box.set_fill(GREY, opacity=.07).set_stroke(GREY)
+        choices[0].label.set_color(GREY)
         choices[1].box.set_fill(GREEN, opacity=.19).set_stroke(GREEN)
-        comparison.lesion.rows[0].tone.set_fill(TONE_WINDOW)
+        marks = VGroup(*mark_reveal(choices))
         first = highlight(VGroup(comparison.lesion.rows[0].pre, comparison.lesion.rows[0].tone), GREEN)
         second = highlight(VGroup(comparison.lesion.rows[1].pre, comparison.lesion.rows[1].tone), RED)
-        self.add(comparison, old_results, choices, first, second)
+        self.add(comparison, old_results, choices, marks, first, second)
         self.at("in the same study")
         sketch_heading = label(f"{STUDY} · Sketch", 0, 3.23, size=32)
         self.play(FadeOut(comparison.control), FadeOut(comparison[2]),
-                  FadeOut(choices), FadeOut(first), FadeOut(second),
+                  FadeOut(choices), FadeOut(marks), FadeOut(first), FadeOut(second),
                   swap(comparison[0], sketch_heading, 1.10), run_time=1.1)
         right_lesion = Group(comparison.lesion, old_results)
         self.play(right_lesion.animate.shift(LEFT * (RIGHT_X - LEFT_X)), run_time=1.45)
         self.at("gray gave the opposite", lead=.72)
         self.play(FadeIn(right), FadeIn(results[::2]), run_time=1.76)
         self.at("freezing was disrupted")
-        self.play(GrowFromEdge(results[1], DOWN),
+        self.play(GrowBar(results[1]),
                   right.rows[0].tone.animate.set_fill(TONE_FOCUS), run_time=1.53)
         self.at("while the blood pressure")
-        self.play(GrowFromEdge(results[3], DOWN),
+        self.play(GrowBar(results[3]),
                   right.rows[1].tone.animate.set_fill(TONE_FOCUS), run_time=1.62)
 
         self.at("together these results")
@@ -648,23 +695,24 @@ class S11ComplementarySite2(SpokenScene):
 
 class S12HonestLimit(SpokenScene):
     def construct(self):
-        opening = full_graph()
-        graph = ResponseCard(LEFT_X, 6.46, 2.48, -2.76, "Actions and body changes")
+        opening = full_graph(baseline="Baseline")
+        graph = ResponseCard(LEFT_X, 6.46, 2.48, -2.76, "Actions and body changes", baseline="Baseline")
         data = response_bars(opening)
         right = panel(RIGHT_X, 2.48, -2.76, 6.46)
         head = label("Conscious feelings", RIGHT_X, 1.98, size=34)
         self.at("keep one clear limit")
-        opening_content = VGroup(*(item for item in opening if item is not opening.title))
-        self.add(opening_content, opening.title, data)
+        opening_content = VGroup(opening.shell, *opening.rows)
+        opening_labels = VGroup(opening.title, opening.column_labels, *(row.name for row in opening.rows))
+        self.add(opening_content, opening_labels, data)
         self.play(*tone_focus(opening), run_time=1.60)
         self.at("for these graphs")
         self.play(*tone_focus(opening, TONE_WINDOW), run_time=1.38)
         self.at("measures observable actions")
-        self.play(FadeOut(opening.title), run_time=.32)
-        graph.remove(graph.title)
-        self.play(ReplacementTransform(opening_content, graph),
-                  ReplacementTransform(data, response_bars(graph)), run_time=.96)
-        self.play(FadeIn(graph.title), run_time=.55)
+        self.play(FadeOut(opening_labels), run_time=.24)
+        self.play(ReplacementTransform(opening_content, VGroup(graph.shell, *graph.rows)),
+                  ReplacementTransform(data, response_bars(graph)), run_time=.78)
+        self.play(FadeIn(VGroup(graph.title, graph.column_labels, *(row.name for row in graph.rows))),
+                  run_time=.40)
         divider = Line(point(0, 2.50), point(0, -2.78), color=EDGE, stroke_width=4)
         self.at("what the rat consciously", lead=.50)
         cloud = Ellipse(width=3.88, height=2.28, color=GREY, stroke_width=5).move_to(point(3.49, .08))
@@ -676,9 +724,7 @@ class S12HonestLimit(SpokenScene):
 
 
 class S13End(EndCard):
-    LINE = ("In this example, the tone is played\n"
-            "alone to measure learned responses\n"
-            "like freezing and a rise in blood pressure.")
+    LINE = "After pairing with shock, the tone alone reveals learned responses."
 
 
 # Generated rat illustration (WebP with alpha).
