@@ -1,0 +1,2036 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/**
+ * Shared role color map for po-g7 ("The Hole You Never See"):
+ * - FIELD_BG (#DCEEFB): flat light blue test field & diagram background (zero gradients)
+ * - NAVY (#1B2A4A): test cross, dot, broken bar, primary text, eye outlines, end card bg
+ * - AMBER (#D97706): highlighted light sensors
+ * - TEAL (#0F766E): perceptual filling-in highlights and post-test brain-fill labels
+ * - SLATE (#475569): secondary schematic cues & low-contrast hold progress rings
+ */
+const FIELD_BG = "#DCEEFB";
+const NAVY = "#1B2A4A";
+const AMBER = "#D97706";
+const TEAL = "#0F766E";
+const SLATE = "#475569";
+const PANEL_WHITE = "#F4F9FE";
+const TEAL_SOFT = "#D0F0EC";
+
+/** Sacred blind-spot test coordinates (identical across s01, s03..s10). */
+const CROSS_X = 420;
+const CROSS_Y = 480;
+const CROSS_SPAN = 70; // 70 px total arm span (±35 px), 12 px stroke
+const CROSS_STROKE = 12;
+
+const DOT_X = 1476;
+const DOT_Y = 560;
+const DOT_DIAM = 96; // radius 48 px
+
+const BAR_X = 1476;
+const BAR_W = 36;
+const BAR_TOP = 110;
+const BAR_BOTTOM = 1010;
+const BAR_GAP_TOP = 500; // 120 px break centered at (1476, 560)
+const BAR_GAP_BOTTOM = 620;
+
+/** Tiny low-contrast bottom-left progress ring coordinates for Hold 1 & Hold 2. */
+const HOLD_RING_X = FRAME.safeMarginX; // 96
+const HOLD_RING_Y = 970; // bottom = 1026 = 1080 - 54 (exact 5% safe margin)
+const HOLD_RING_SIZE = 56;
+const HOLD_RING_STROKE = 5;
+const HOLD_RING_OPACITY = 0.35;
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 36): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Flat dark-navy fixation cross at exact (cx, cy). */
+const FixationCross: React.FC<{
+  cx?: number;
+  cy?: number;
+  span?: number;
+  stroke?: number;
+  color?: string;
+  opacity?: number;
+}> = ({
+  cx = CROSS_X,
+  cy = CROSS_Y,
+  span = CROSS_SPAN,
+  stroke = CROSS_STROKE,
+  color = NAVY,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const half = span / 2;
+  return (
+    <g opacity={opacity}>
+      <rect x={cx - half} y={cy - stroke / 2} width={span} height={stroke} fill={color} />
+      <rect x={cx - stroke / 2} y={cy - half} width={stroke} height={span} fill={color} />
+    </g>
+  );
+};
+
+/** Flat dark-navy test dot at exact (cx, cy). Zero gradients, zero shadow. */
+const TestDot: React.FC<{
+  cx?: number;
+  cy?: number;
+  diameter?: number;
+  color?: string;
+  opacity?: number;
+}> = ({ cx = DOT_X, cy = DOT_Y, diameter = DOT_DIAM, color = NAVY, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return <circle cx={cx} cy={cy} r={diameter / 2} fill={color} opacity={opacity} />;
+};
+
+/** Flat dark-navy broken vertical bar centered at BAR_X with 120 px break at (1476, 560). */
+const BrokenBar: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const x = BAR_X - BAR_W / 2;
+  return (
+    <g opacity={opacity}>
+      <rect x={x} y={BAR_TOP} width={BAR_W} height={BAR_GAP_TOP - BAR_TOP} fill={NAVY} />
+      <rect
+        x={x}
+        y={BAR_GAP_BOTTOM}
+        width={BAR_W}
+        height={BAR_BOTTOM - BAR_GAP_BOTTOM}
+        fill={NAVY}
+      />
+    </g>
+  );
+};
+
+/**
+ * Frozen 100%-complete tiny bottom-left ring — pixel-identical to the final frame
+ * of CountdownRing in Hold 1 (s06) and Hold 2 (s09), used during the critical
+ * pixel-identical hold at the start of s07 and s10.
+ */
+const FrozenHoldRing: React.FC = () => {
+  const r = (HOLD_RING_SIZE - HOLD_RING_STROKE * 2) / 2;
+  const cx = HOLD_RING_SIZE / 2;
+  const cy = HOLD_RING_SIZE / 2;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: HOLD_RING_X,
+        top: HOLD_RING_Y,
+        width: HOLD_RING_SIZE,
+        height: HOLD_RING_SIZE,
+        opacity: HOLD_RING_OPACITY,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={HOLD_RING_SIZE}
+        height={HOLD_RING_SIZE}
+        viewBox={`0 0 ${HOLD_RING_SIZE} ${HOLD_RING_SIZE}`}
+        style={{ overflow: "visible" }}
+      >
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r}
+          fill="none"
+          stroke="rgba(71, 85, 105, 0.28)"
+          strokeWidth={HOLD_RING_STROKE}
+        />
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r}
+          fill="none"
+          stroke={SLATE}
+          strokeWidth={HOLD_RING_STROKE}
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>
+  );
+};
+
+/** Subtle non-overlapping schematic tag on flat light blue (>= 38 px, inside 5% safe margins). */
+const SchematicTag: React.FC<{
+  text?: string;
+  top?: number;
+  right?: number;
+  centered?: boolean;
+  opacity?: number;
+}> = ({
+  text = "Schematic",
+  top = 60,
+  right = FRAME.safeMarginX,
+  centered = false,
+  opacity = 0.85,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        ...(centered
+          ? { left: FRAME.safeMarginX, width: FRAME.safeWidth, textAlign: "center" as const }
+          : { right }),
+        top,
+        opacity,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: SLATE,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Shared top-edge choice pills row for s03_demo_commit_question and s04_commit_hold. */
+const ChoicePillsRow: React.FC<{
+  opacities: [number, number, number];
+  pulses?: [number, number, number];
+}> = ({ opacities, pulses = [0, 0, 0] }) => {
+  const labels: [string, string, string] = [
+    "a dark hole",
+    "a white hole",
+    "the blue background",
+  ];
+  const pillW = 484;
+  const gap = 28;
+  const startX = 104;
+  const topY = 76;
+
+  return (
+    <>
+      {labels.map((label, idx) => {
+        const op = opacities[idx];
+        const pulse = pulses[idx];
+        if (op <= 0.005) return null;
+        const borderWidth = pulse > 0.05 ? 5 : 3;
+        const borderColor = pulse > 0.05 ? NAVY : SLATE;
+        return (
+          <div
+            key={label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: startX + idx * (pillW + gap),
+              top: topY,
+              width: pillW,
+              height: 86,
+              opacity: op,
+              backgroundColor: PANEL_WHITE,
+              border: `${borderWidth}px solid ${borderColor}`,
+              borderRadius: 999,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: NAVY,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+              boxSizing: "border-box",
+            }}
+          >
+            {label}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+/**
+ * Minimal flat schematic top-edge icon cues (ZERO drawn people/faces/lashes/skin,
+ * ZERO text, ZERO numerals) shared between s05_instructions_hold1 and s08_setup_hold2_bar.
+ */
+const TopEdgeEyeGazeCue: React.FC<{
+  opacity: number;
+  arrowProgress: number;
+}> = ({ opacity, arrowProgress }) => {
+  if (opacity <= 0.005) return null;
+  // Geometric schematic pair of outline ovals at top-center (left closed horizontal line,
+  // right open outline oval with dark-navy center circle), far above cross & dot.
+  const startX = 1020;
+  const startY = 196;
+  const endX = 484;
+  const endY = 416;
+  const curX = lerp(startX, endX, arrowProgress);
+  const curY = lerp(startY, endY, arrowProgress);
+  // Unit vector for arrowhead
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const len = Math.hypot(dx, dy);
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+  const headLen = 22;
+  const headW = 13;
+
+  return (
+    <g opacity={opacity}>
+      {/* Left closed-eye schematic oval (flat line across) */}
+      <ellipse
+        cx={840}
+        cy={136}
+        rx={62}
+        ry={34}
+        fill={FIELD_BG}
+        stroke={SLATE}
+        strokeWidth={5}
+        strokeDasharray="10 8"
+      />
+      <line
+        x1={772}
+        y1={136}
+        x2={908}
+        y2={136}
+        stroke={NAVY}
+        strokeWidth={8}
+        strokeLinecap="round"
+      />
+
+      {/* Right open-eye schematic oval (geometric oval + solid center circle) */}
+      <ellipse
+        cx={1048}
+        cy={136}
+        rx={62}
+        ry={34}
+        fill={PANEL_WHITE}
+        stroke={NAVY}
+        strokeWidth={6}
+      />
+      <circle cx={1048} cy={136} r={17} fill={NAVY} />
+
+      {/* Dashed straight gaze arrow from open right oval toward fixation cross */}
+      {arrowProgress > 0.02 ? (
+        <g opacity={Math.min(1, arrowProgress * 2)}>
+          <line
+            x1={startX}
+            y1={startY}
+            x2={curX}
+            y2={curY}
+            stroke={NAVY}
+            strokeWidth={6}
+            strokeDasharray="16 12"
+            strokeLinecap="round"
+          />
+          {arrowProgress > 0.18 ? (
+            <polygon
+              points={`${curX},${curY} ${curX - ux * headLen + px * headW},${
+                curY - uy * headLen + py * headW
+              } ${curX - ux * headLen - px * headW},${curY - uy * headLen - py * headW}`}
+              fill={NAVY}
+            />
+          ) : null}
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+/**
+ * Minimal flat screen-and-eye distance cue at top edge: vertical dark-navy screen
+ * line on left, double-headed horizontal arrow in the middle, and the established
+ * minimal open-eye schematic on the right gently sliding closer and farther.
+ */
+const TopEdgeDistanceCue: React.FC<{
+  opacity: number;
+  oscPhase: number;
+  offsetX?: number;
+}> = ({ opacity, oscPhase, offsetX = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const eyeShift = Math.sin(oscPhase) * 32;
+  const y = 136;
+  const screenX = 740 + offsetX;
+  const eyeCx = 1126 + offsetX + eyeShift;
+  const leftTip = screenX + 42;
+  const rightTip = eyeCx - 86;
+  return (
+    <g opacity={opacity}>
+      {/* Minimal vertical dark-navy screen line on the left */}
+      <rect x={screenX} y={88} width={14} height={96} rx={4} fill={NAVY} />
+
+      {/* Double-headed horizontal distance arrow between screen line and sliding open eye */}
+      <line
+        x1={leftTip + 14}
+        y1={y}
+        x2={rightTip - 14}
+        y2={y}
+        stroke={NAVY}
+        strokeWidth={7}
+        strokeLinecap="round"
+      />
+      <polygon
+        points={`${leftTip},${y} ${leftTip + 24},${y - 16} ${leftTip + 24},${y + 16}`}
+        fill={NAVY}
+      />
+      <polygon
+        points={`${rightTip},${y} ${rightTip - 24},${y - 16} ${rightTip - 24},${y + 16}`}
+        fill={NAVY}
+      />
+
+      {/* Established minimal open-eye schematic sliding closer and farther */}
+      <ellipse
+        cx={eyeCx}
+        cy={y}
+        rx={62}
+        ry={34}
+        fill={PANEL_WHITE}
+        stroke={NAVY}
+        strokeWidth={6}
+      />
+      <circle cx={eyeCx} cy={y} r={17} fill={NAVY} />
+    </g>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_question (11.0s)
+// "Each healthy eye has a spot with no light sensors. So what does your brain
+//  show you there? This is about the blind spot, and how your brain fills it in."
+// Move 1 (0..4.38s): neutral schematic eye (eye_hook_neutral.png) on #DCEEFB;
+//                    bottom-left clear for engine STEMhop mark (0..3s).
+// Move 2 (4.38..11.0s): transition eye away -> solid navy cross at (420, 480),
+//                       question beneath, and on "the blind spot" reveal large
+//                       "Blind spot" title + crisp teal underline (poster frame @ 9.50s).
+// =============================================================================
+const s01_hook_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const questionF = at("So what");
+  const titleF = at("the blind spot");
+  const fillsF = at("fills it in");
+
+  const eyeOut = fadeOut(frame, Math.max(0, questionF - 14), 10);
+  const crossIn = fadeIn(frame, Math.max(0, questionF - 4), 8);
+  const titleIn = easeOutCubic(progress(frame, Math.max(0, titleF - 8), 10));
+  const underlineT = easeOutCubic(progress(frame, Math.max(0, titleF - 4), 12));
+  const questionIn = fadeIn(frame, Math.max(0, questionF - 4), 8);
+  const fillsPulse = pulseWave(frame, fillsF, 24);
+
+  return (
+    <SceneFrame background={FIELD_BG}>
+      {/* Move 1: Neutral schematic eye cutaway on exact #DCEEFB */}
+      {eyeOut > 0.005 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: eyeOut }}
+        >
+          <Illustration poses={[{ src: "eye_hook_neutral.png", atFrame: 0 }]} fullBleed />
+          <SchematicTag opacity={eyeOut * 0.85} />
+        </div>
+      ) : null}
+
+      {/* Move 2: Fixation cross at exact (420, 480) */}
+      {crossIn > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <FixationCross opacity={crossIn} />
+        </svg>
+      ) : null}
+
+      {/* Large dark-navy title "Blind spot" + crisp DEEP TEAL underline (poster layout) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 780,
+            top: 312,
+            width: 960,
+            opacity: titleIn,
+            transform: `translateY(${lerp(14, 0, titleIn)}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 112,
+              fontWeight: FONT.weight.bold,
+              color: NAVY,
+              letterSpacing: -1.5,
+              lineHeight: 1.08,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Blind spot
+          </div>
+          <div
+            style={{
+              marginTop: 18,
+              width: Math.round(520 * underlineT),
+              height: 10,
+              borderRadius: 5,
+              backgroundColor: TEAL,
+              opacity: 0.92 + 0.08 * fillsPulse,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Core question cleanly beneath the title (smaller, readable even at thumbnail size) */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 780,
+            top: 492,
+            width: 960,
+            opacity: questionIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(questionIn))}px)`,
+            fontSize: 48,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE,
+            lineHeight: 1.25,
+          }}
+        >
+          What does your brain show you there?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_why_blind_spot (15.2s)
+// "Light sensors line the back of every healthy eye. Where the cable to your
+//  brain leaves the eye, there are no light sensors. That patch is the blind
+//  spot. It sits off to the side of where you look, toward your ear."
+// Pixel-locked 3-pose eye cutaway cross-fade + clean non-overlapping labels
+// + straight gaze line and off-to-the-side ear-side arrow (zero numerals).
+// =============================================================================
+const s02_why_blind_spot: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cableF = at("cable to your brain");
+  const noSensorsF = at("no light sensors");
+  const patchF = at("That patch");
+  const blindSpotF = at("blind spot");
+  const sideF = at("off to the side");
+  const earF = at("toward your ear");
+
+  const sensorsIn = fadeIn(frame, 0, 8);
+  const cableIn = fadeIn(frame, Math.max(0, cableF - 6), 8);
+  const noSensorsIn =
+    fadeIn(frame, Math.max(0, noSensorsF - 6), 8) * fadeOut(frame, Math.max(0, patchF - 6), 6);
+  const blindSpotRingIn = fadeIn(frame, Math.max(0, patchF - 4), 8);
+  const blindSpotIn = fadeIn(frame, Math.max(0, blindSpotF - 8), 8);
+  const gazeT = easeOutCubic(progress(frame, Math.max(0, sideF - 14), 14));
+  const earT = easeOutCubic(progress(frame, Math.max(0, earF - 14), 14));
+
+  // Dynamic moving tips for straight gaze arrow & angled ear-side arrow
+  const gazeTipX = lerp(1196, 1792, gazeT);
+  const earEndX = 1730;
+  const earEndY = 306;
+  const earCurX = lerp(1212, earEndX, earT);
+  const earCurY = lerp(540, earEndY, earT);
+  const earLen = Math.hypot(earEndX - 1212, earEndY - 540);
+  const earUx = (earEndX - 1212) / earLen;
+  const earUy = (earEndY - 540) / earLen;
+  const earPx = -earUy;
+  const earPy = earUx;
+
+  return (
+    <SceneFrame background={FIELD_BG}>
+      {/* Pixel-locked schematic eye cutaway (stays on cable pose so physical ring is drawn in NAVY, reserving TEAL for filling-in) */}
+      <Illustration
+        poses={[
+          { src: "eye_cutaway_sensors.png", atFrame: 0 },
+          { src: "eye_cutaway_cable.png", atFrame: Math.max(1, cableF - 4) },
+        ]}
+        fullBleed
+        crossFadeFrames={8}
+      />
+
+      <SchematicTag text="Top view (schematic)" />
+
+      {/* Clean SVG pointer lines & right-third gaze arrows (zero numerals or degrees) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Pointer from 'light sensors' label (top) to upper warm-amber sensor arc */}
+        {sensorsIn > 0.01 ? (
+          <g opacity={sensorsIn}>
+            <line
+              x1={660}
+              y1={144}
+              x2={660}
+              y2={216}
+              stroke={AMBER}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <circle cx={660} cy={220} r={7} fill={AMBER} />
+          </g>
+        ) : null}
+
+        {/* Pointer from 'cable to brain' (lower left) up to dark-navy exiting cable */}
+        {cableIn > 0.01 ? (
+          <g opacity={cableIn}>
+            <line
+              x1={276}
+              y1={812}
+              x2={316}
+              y2={714}
+              stroke={NAVY}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <circle cx={318} cy={708} r={7} fill={NAVY} />
+          </g>
+        ) : null}
+
+        {/* Pointer from 'no sensors' (mid left) to blank gap */}
+        {noSensorsIn > 0.01 ? (
+          <g opacity={noSensorsIn}>
+            <line
+              x1={232}
+              y1={460}
+              x2={420}
+              y2={606}
+              stroke={NAVY}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <circle cx={426} cy={610} r={7} fill={NAVY} />
+          </g>
+        ) : null}
+
+        {/* Physical blind-spot ring in solid dark NAVY (matching 'no sensors' ring in s10) */}
+        {blindSpotRingIn > 0.01 ? (
+          <circle
+            cx={455}
+            cy={622}
+            r={80}
+            fill="none"
+            stroke={NAVY}
+            strokeWidth={11}
+            opacity={blindSpotRingIn}
+          />
+        ) : null}
+
+        {/* Pointer from 'blind spot' (mid left) to dark-navy ring */}
+        {blindSpotIn > 0.01 ? (
+          <g opacity={blindSpotIn}>
+            <line
+              x1={232}
+              y1={460}
+              x2={390}
+              y2={567}
+              stroke={NAVY}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <circle cx={394} cy={570} r={8} fill={NAVY} />
+          </g>
+        ) : null}
+
+        {/* Straight gaze line forward from cornea front (1196, 540 -> 1792, 540) */}
+        {gazeT > 0.01 ? (
+          <g opacity={Math.min(1, gazeT * 1.6)}>
+            <line
+              x1={1196}
+              y1={540}
+              x2={Math.max(1196, gazeTipX - 20)}
+              y2={540}
+              stroke={NAVY}
+              strokeWidth={6}
+              strokeDasharray="16 12"
+              strokeLinecap="round"
+            />
+            {gazeT > 0.15 ? (
+              <polygon
+                points={`${gazeTipX},540 ${gazeTipX - 30},524 ${gazeTipX - 30},556`}
+                fill={NAVY}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Directional arrow branching off to the side toward ear side (SLATE, zero numerals/degrees) */}
+        {earT > 0.01 ? (
+          <g opacity={Math.min(1, earT * 1.6)}>
+            {/* Subtle schematic offset arc (plain curve, zero degree marks) */}
+            <path
+              d="M 1420,540 A 210,210 0 0,0 1396,442"
+              fill="none"
+              stroke={SLATE}
+              strokeWidth={4}
+              strokeDasharray="8 8"
+              opacity={earT * 0.75}
+            />
+            <line
+              x1={1212}
+              y1={540}
+              x2={earCurX - earUx * 16}
+              y2={earCurY - earUy * 16}
+              stroke={SLATE}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            {earT > 0.15 ? (
+              <polygon
+                points={`${earCurX},${earCurY} ${earCurX - earUx * 30 + earPx * 15},${
+                  earCurY - earUy * 30 + earPy * 15
+                } ${earCurX - earUx * 30 - earPx * 15},${earCurY - earUy * 30 - earPy * 15}`}
+                fill={SLATE}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Label 1: 'light sensors' (WARM AMBER) cleanly above top of eye */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 500,
+          top: 72,
+          width: 320,
+          textAlign: "center",
+          opacity: sensorsIn,
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        light sensors
+      </div>
+
+      {/* Label 2: 'cable to brain' (NAVY) cleanly below exiting cable */}
+      {cableIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 104,
+            top: 822,
+            width: 344,
+            textAlign: "center",
+            opacity: cableIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: NAVY,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          cable to brain
+        </div>
+      ) : null}
+
+      {/* Label 3a: 'no sensors' (NAVY) cleanly left of eye, fades out as 'blind spot' takes over */}
+      {noSensorsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 382,
+            width: 260,
+            textAlign: "center",
+            opacity: noSensorsIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: NAVY,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          no sensors
+        </div>
+      ) : null}
+
+      {/* Label 3b: 'blind spot' (NAVY physical anatomy pill) cleanly left of eye */}
+      {blindSpotIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 374,
+            width: 268,
+            padding: "10px 18px",
+            borderRadius: 999,
+            backgroundColor: PANEL_WHITE,
+            border: `3px solid ${NAVY}`,
+            textAlign: "center",
+            opacity: blindSpotIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: NAVY,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          blind spot
+        </div>
+      ) : null}
+
+      {/* Label 4: 'where you look' cleanly below straight gaze line in empty right third */}
+      {gazeT > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1320,
+            top: 572,
+            width: 440,
+            textAlign: "center",
+            opacity: gazeT,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: NAVY,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          where you look
+        </div>
+      ) : null}
+
+      {/* Label 5: 'toward your ear' cleanly above angled slate branch arrow */}
+      {earT > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1340,
+            top: 214,
+            width: 450,
+            textAlign: "center",
+            opacity: earT,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: SLATE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          toward your ear
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_demo_commit_question (10.3s)
+// "This quick demo is not an eye test. Picture this dot in your blind spot.
+//  Will you see a dark hole, a white hole, or the blue background?"
+// Static cross (420, 480) + static dot (1476, 560) on flat #DCEEFB.
+// Brief subtle ring around dot on "Picture this dot"; then three equal unselected
+// top-edge choice pills appearing & lighting neutrally as each option is spoken.
+// =============================================================================
+const s03_demo_commit_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pictureF = at("Picture this dot");
+  const darkF = at("a dark hole");
+  const whiteF = at("a white hole");
+  const blueF = at("the blue background");
+
+  const dotRing = pulseWave(frame, Math.max(0, pictureF - 10), 48);
+
+  const p1In = fadeIn(frame, Math.max(0, darkF - 6), 6);
+  const p2In = fadeIn(frame, Math.max(0, whiteF - 6), 6);
+  const p3In = fadeIn(frame, Math.max(0, blueF - 6), 6);
+
+  const p1Pulse = pulseWave(frame, Math.max(0, darkF - 4), 26);
+  const p2Pulse = pulseWave(frame, Math.max(0, whiteF - 4), 26);
+  const p3Pulse = pulseWave(frame, Math.max(0, blueF - 4), 26);
+
+  return (
+    <SceneFrame background={FIELD_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <FixationCross />
+        <TestDot />
+        {/* Brief subtle hollow ring around dot on "Picture this dot", fades completely away */}
+        {dotRing > 0.01 ? (
+          <circle
+            cx={DOT_X}
+            cy={DOT_Y}
+            r={68}
+            fill="none"
+            stroke={NAVY}
+            strokeWidth={4}
+            opacity={dotRing * 0.65}
+          />
+        ) : null}
+      </svg>
+
+      <ChoicePillsRow opacities={[p1In, p2In, p3In]} pulses={[p1Pulse, p2Pulse, p3Pulse]} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_commit_hold (3.0s silent — WITH visible unnumbered countdown ring)
+// Identical geometry to s03 end frame + dark-navy circular countdown ring beside pills.
+// =============================================================================
+const s04_commit_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={FIELD_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <FixationCross />
+        <TestDot />
+      </svg>
+
+      <ChoicePillsRow opacities={[1, 1, 1]} />
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={1666}
+        y={76}
+        size={86}
+        strokeWidth={7}
+        color={NAVY}
+        trackColor="rgba(27, 42, 74, 0.22)"
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_instructions_hold1 (18.95s)
+// "Make the video full screen. On a phone, turn it sideways. Close your left
+//  eye. Keep looking at the cross, not the dot. Slowly move closer to the
+//  screen, or farther away. Take your time. The dot will not move."
+// Static cross (420, 480) + static dot (1476, 560) on flat #DCEEFB.
+// Minimal flat schematic dark-navy top-edge icon cues ONLY (zero text, zero
+// numerals, zero drawn people, never a pause icon), all faded completely out
+// before Hold 1 begins.
+// =============================================================================
+const s05_instructions_hold1: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const phoneF = at("On a phone");
+  const closeEyeF = at("Close your left eye");
+  const lookCrossF = at("Keep looking");
+  const moveF = at("Slowly move");
+  const takeTimeF = at("Take your time");
+
+  // Move 1: full-screen corner-brackets + rotating sideways-phone icon
+  const fullScreenOp = fadeIn(frame, 0, 8) * fadeOut(frame, Math.max(0, closeEyeF - 14), 8);
+  const phoneOp = fadeIn(frame, Math.max(0, phoneF - 6), 6) * fadeOut(frame, Math.max(0, closeEyeF - 14), 8);
+  const phoneRotDeg = lerp(0, 90, easeInOutCubic(progress(frame, phoneF + 14, 24)));
+  const fsExpand = lerp(0, 8, easeOutCubic(progress(frame, 8, 22)));
+
+  // Move 2: schematic pair of outline ovals (left closed, right open) + dashed arrow to cross
+  const eyeCueOp =
+    fadeIn(frame, Math.max(0, closeEyeF - 6), 6) * fadeOut(frame, Math.max(0, moveF - 14), 8);
+  const gazeArrowT = easeOutCubic(progress(frame, Math.max(0, lookCrossF - 10), 12));
+
+  // Move 3: minimal double-headed horizontal distance-arrow icon (clears promptly on "Take your time")
+  const distCueOp =
+    fadeIn(frame, Math.max(0, moveF - 6), 6) * fadeOut(frame, Math.max(0, takeTimeF - 4), 10);
+  const oscPhase = Math.max(0, frame - moveF) * 0.14;
+
+  return (
+    <SceneFrame background={FIELD_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Sacred static cross & dot */}
+        <FixationCross />
+        <TestDot />
+
+        {/* Move 1a: Full-screen corner-brackets rectangle icon */}
+        {fullScreenOp > 0.005 ? (
+          <g opacity={fullScreenOp}>
+            <rect
+              x={770 - fsExpand}
+              y={94 - fsExpand * 0.5}
+              width={148 + fsExpand * 2}
+              height={92 + fsExpand}
+              rx={8}
+              fill={PANEL_WHITE}
+              stroke={SLATE}
+              strokeWidth={3}
+            />
+            {/* Top-left bracket */}
+            <path
+              d={`M ${770 - fsExpand},${118 - fsExpand * 0.5} L ${770 - fsExpand},${94 - fsExpand * 0.5} L ${796 - fsExpand},${94 - fsExpand * 0.5}`}
+              fill="none"
+              stroke={NAVY}
+              strokeWidth={7}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Top-right bracket */}
+            <path
+              d={`M ${892 + fsExpand},${94 - fsExpand * 0.5} L ${918 + fsExpand},${94 - fsExpand * 0.5} L ${918 + fsExpand},${118 - fsExpand * 0.5}`}
+              fill="none"
+              stroke={NAVY}
+              strokeWidth={7}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Bottom-left bracket */}
+            <path
+              d={`M ${770 - fsExpand},${162 + fsExpand * 0.5} L ${770 - fsExpand},${186 + fsExpand * 0.5} L ${796 - fsExpand},${186 + fsExpand * 0.5}`}
+              fill="none"
+              stroke={NAVY}
+              strokeWidth={7}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Bottom-right bracket */}
+            <path
+              d={`M ${892 + fsExpand},${186 + fsExpand * 0.5} L ${918 + fsExpand},${186 + fsExpand * 0.5} L ${918 + fsExpand},${162 + fsExpand * 0.5}`}
+              fill="none"
+              stroke={NAVY}
+              strokeWidth={7}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Move 1b: Rotating sideways-phone schematic rectangle icon */}
+        {phoneOp > 0.005 ? (
+          <g opacity={phoneOp}>
+            <g transform={`translate(1078, 140) rotate(${phoneRotDeg})`}>
+              <rect
+                x={-34}
+                y={-56}
+                width={68}
+                height={112}
+                rx={12}
+                fill={PANEL_WHITE}
+                stroke={NAVY}
+                strokeWidth={6}
+              />
+              <line
+                x1={-12}
+                y1={42}
+                x2={12}
+                y2={42}
+                stroke={NAVY}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+            </g>
+            {/* Subtle curved rotation arrow above-right of phone */}
+            <path
+              d="M 1132,84 A 46,46 0 0,1 1164,122"
+              fill="none"
+              stroke={SLATE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polygon points="1166,134 1152,114 1176,112" fill={SLATE} />
+          </g>
+        ) : null}
+
+        {/* Move 2: Schematic oval pair (left closed, right open) + dashed arrow toward cross */}
+        <TopEdgeEyeGazeCue opacity={eyeCueOp} arrowProgress={gazeArrowT} />
+
+        {/* Move 3: Double-headed horizontal distance-arrow icon */}
+        <TopEdgeDistanceCue opacity={distCueOp} oscPhase={oscPhase} />
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_hold1_dot (18.0s silent — WITH tiny bottom-left countdown ring)
+// Pure flat #DCEEFB, static cross (420, 480), static dot (1476, 560),
+// tiny low-contrast slate ring at far bottom-left corner (35% opacity).
+// =============================================================================
+const s06_hold1_dot: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={FIELD_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <FixationCross />
+        <TestDot />
+      </svg>
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={HOLD_RING_X}
+        y={HOLD_RING_Y}
+        size={HOLD_RING_SIZE}
+        strokeWidth={HOLD_RING_STROKE}
+        color={SLATE}
+        trackColor="rgba(71, 85, 105, 0.28)"
+        opacity={HOLD_RING_OPACITY}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_payoff1_filling_in (37.325s)
+// CRITICAL PIXEL-IDENTICAL HOLD AT START through the end of "with no hole".
+// Move 2 (after "no hole" finishes): clean top-edge label "same background, no hole"
+//   while cross & dot stay untouched.
+// Move 3 (after "a quick try can miss"): clean side-by-side comparison panels
+//   ("on screen" vs "in the blind spot"), softly framed in DEEP TEAL on
+//   "surrounding blue background".
+// Move 4 (on "perceptual filling-in"): crisp DEEP TEAL pill "perceptual filling-in"
+//   cleanly above the right panel.
+// =============================================================================
+const s07_payoff1_filling_in: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const afterNoHoleF = at("The dot never vanished"); // 9.02s (strictly after "no hole" @ 7.76s)
+  const missEndF = at("quick try can miss", { end: true, offsetSec: 0.45 }); // ~18.87s
+  const inBlindSpotF = at("In the blind spot"); // 26.74s
+  const surroundF = at("surrounding blue background"); // 30.18s
+  const isCalledF = at("is called"); // 35.00s (reveals pill earlier so viewers have longer to read it)
+
+  // Live test frame holds 100% pixel-identical through afterNoHoleF, then stays
+  // untouched with ONLY the top label until missEndF.
+  const liveOut = fadeOut(frame, missEndF, 12);
+  const topNoteOp = fadeIn(frame, afterNoHoleF, 10) * liveOut;
+
+  // Side-by-side comparison panels fade in smoothly after live test clears
+  const panelsIn = fadeIn(frame, missEndF + 10, 12);
+  const rightTealLabelT = easeOutCubic(progress(frame, inBlindSpotF, 12));
+  const rightTealFrameT = easeOutCubic(progress(frame, surroundF - 4, 14));
+  const termIn = easeOutCubic(progress(frame, Math.max(0, isCalledF - 3), 12));
+
+  const rightBorderColor = rightTealFrameT > 0.35 ? TEAL : NAVY;
+  const rightBorderWidth = Math.round(lerp(4, 7, rightTealFrameT));
+  const rightTitleColor = rightTealLabelT > 0.35 ? TEAL : NAVY;
+
+  return (
+    <SceneFrame background={FIELD_BG}>
+      {/* Moves 1 & 2: Exact live test frame (100% pixel-identical to Hold 1 through afterNoHoleF) */}
+      {liveOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: liveOut }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <FixationCross />
+            <TestDot />
+          </svg>
+          <FrozenHoldRing />
+        </div>
+      ) : null}
+
+      {/* Move 2 ONLY (strictly after "with no hole"): far top-edge label */}
+      {topNoteOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 74,
+            width: 800,
+            textAlign: "center",
+            opacity: topNoteOp,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: NAVY,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          same background, no hole
+        </div>
+      ) : null}
+
+      {/* Moves 3 & 4: Two large side-by-side comparison panels */}
+      {panelsIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: panelsIn }}>
+          {/* Left panel label: 'on screen' */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 104,
+              top: 178,
+              width: 824,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: NAVY,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            on screen
+          </div>
+
+          {/* Left panel: cross + solid navy dot on flat #DCEEFB */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 104,
+              top: 244,
+              width: 824,
+              height: 680,
+              backgroundColor: FIELD_BG,
+              border: `4px solid ${NAVY}`,
+              borderRadius: 22,
+              boxSizing: "border-box",
+              overflow: "hidden",
+            }}
+          >
+            <svg width={816} height={672} viewBox="0 0 816 672">
+              <FixationCross cx={180} cy={312} span={60} stroke={10} />
+              <TestDot cx={630} cy={352} diameter={84} />
+            </svg>
+          </div>
+
+          {/* Right panel label: 'in the blind spot' */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 992,
+              top: 178,
+              width: 824,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: rightTitleColor,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            in the blind spot
+          </div>
+
+          {/* Right panel: cross + uninterrupted flat #DCEEFB (zero dot, zero hole) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 992,
+              top: 244,
+              width: 824,
+              height: 680,
+              backgroundColor: FIELD_BG,
+              border: `${rightBorderWidth}px solid ${rightBorderColor}`,
+              borderRadius: 22,
+              boxSizing: "border-box",
+              overflow: "hidden",
+            }}
+          >
+            <svg width={816} height={672} viewBox="0 0 816 672">
+              <FixationCross cx={180} cy={312} span={60} stroke={10} />
+            </svg>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 4: 'perceptual filling-in' pill cleanly above right panel */}
+      {termIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1124,
+            top: 74,
+            width: 560,
+            padding: "12px 28px",
+            borderRadius: 999,
+            backgroundColor: TEAL_SOFT,
+            border: `4px solid ${TEAL}`,
+            textAlign: "center",
+            opacity: termIn,
+            transform: `translateY(${lerp(-10, 0, termIn)}px)`,
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          perceptual filling-in
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_setup_hold2_bar (10.3s)
+// "Now a tall bar with a small break sits where the dot was. Close your left
+//  eye and look at the cross. Slowly move until the break closes."
+// Static cross (420, 480) + broken vertical bar at x=1476 (break centered at 560).
+// Brief minimal schematic cues ONLY (zero text, zero numerals), cleared before Hold 2.
+// =============================================================================
+const s08_setup_hold2_bar: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const breakF = at("small break");
+  const closeEyeF = at("Close your left eye");
+  const lookCrossF = at("look at the cross");
+  const moveF = at("Slowly move");
+
+  // Move 1: subtle slate pointer beside the 120 px break, fades out before "Close your left eye"
+  const breakPtrOp =
+    fadeIn(frame, Math.max(0, breakF - 12), 10) * fadeOut(frame, Math.max(0, closeEyeF - 16), 8);
+
+  // Move 2: minimal top-edge closed-left-eye gaze-on-cross schematic cue
+  const eyeCueOp =
+    fadeIn(frame, Math.max(0, closeEyeF - 6), 6) * fadeOut(frame, Math.max(0, moveF - 14), 8);
+  const gazeArrowT = easeOutCubic(progress(frame, Math.max(0, lookCrossF - 10), 12));
+
+  // Move 3: minimal animated screen-and-eye distance cue, positioned centered-left well clear of the bar,
+  // cleared completely by ~9.67s (f290) before Hold 2 begins
+  const distCueOp = fadeIn(frame, Math.max(0, moveF - 6), 6) * fadeOut(frame, 280, 10);
+  const oscPhase = Math.max(0, frame - moveF) * 0.16;
+
+  return (
+    <SceneFrame background={FIELD_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <FixationCross />
+        <BrokenBar />
+
+        {/* Move 1: subtle slate pointer + clean bracket beside the 120 px break */}
+        {breakPtrOp > 0.005 ? (
+          <g opacity={breakPtrOp}>
+            {/* Subtle vertical bracket framing y=500..620 just left of the break */}
+            <path
+              d="M 1436,502 L 1422,502 L 1422,618 L 1436,618"
+              fill="none"
+              stroke={SLATE}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line
+              x1={1310}
+              y1={560}
+              x2={1402}
+              y2={560}
+              stroke={SLATE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polygon points="1414,560 1392,548 1392,572" fill={SLATE} />
+          </g>
+        ) : null}
+
+        {/* Move 2: minimal closed-left-eye gaze-on-cross icon */}
+        <TopEdgeEyeGazeCue opacity={eyeCueOp} arrowProgress={gazeArrowT} />
+
+        {/* Move 3: minimal screen-and-eye distance cue, centered-left away from the right-hand bar */}
+        <TopEdgeDistanceCue opacity={distCueOp} oscPhase={oscPhase} offsetX={-170} />
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_hold2_bar (12.0s silent — WITH tiny bottom-left countdown ring)
+// Pure flat #DCEEFB, static cross (420, 480), static broken vertical bar,
+// tiny low-contrast slate ring at far bottom-left corner (35% opacity).
+// =============================================================================
+const s09_hold2_bar: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={FIELD_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <FixationCross />
+        <BrokenBar />
+      </svg>
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={HOLD_RING_X}
+        y={HOLD_RING_Y}
+        size={HOLD_RING_SIZE}
+        strokeWidth={HOLD_RING_STROKE}
+        color={SLATE}
+        trackColor="rgba(71, 85, 105, 0.28)"
+        opacity={HOLD_RING_OPACITY}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_payoff2_bar (12.3s)
+// "If the break closed, sensors above and below the gap reported the bar. Your
+//  brain filled in the middle. If the break did not close, you may not have
+//  found the spot yet."
+// Move 1 (0..1.88s): CRITICAL 100% PIXEL-IDENTICAL HOLD to Hold 2 last frame.
+// Move 2a ("sensors above"): left 'on screen' broken bar + horizontally flipped
+//   eye_cutaway_inset.png + vertically inverted crossed schematic rays mapping
+//   upper bar -> lower AMBER sensors & lower bar -> upper AMBER sensors, with
+//   middle break -> blank 'no sensors' gap.
+// Move 2b ("Your brain filled"): right 'in the blind spot' panel with bridged
+//   DEEP TEAL middle segment labeled 'filled in by the brain'.
+// Move 3 ("did not close"): calm highlight on left 'on screen' broken bar.
+// =============================================================================
+const s10_payoff2_bar: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sensorsF = at("sensors above"); // 1.88s (f56)
+  const brainF = at("Your brain filled"); // 5.68s (f170)
+  const notCloseF = at("did not close"); // 8.90s (f267)
+
+  // Move 1: 100% pixel-identical hold through sensorsF
+  const liveOut = fadeOut(frame, sensorsF, 10);
+  const diagramIn = fadeIn(frame, sensorsF + 8, 10);
+  const raysT = easeOutCubic(progress(frame, sensorsF + 12, 22));
+  const rightIn = easeOutCubic(progress(frame, Math.max(0, brainF - 10), 10));
+  const leftCalmBoost = easeOutCubic(progress(frame, notCloseF, 14));
+  const arrowTipX = lerp(1224, 1362, rightIn);
+
+  // Optical ray endpoints (exact pixel-verified against horizontally flipped
+  // eye_cutaway_inset.png at left=640, top=256 (shifted up 48px for generous bottom safe margin),
+  // width=560, height=461):
+  // - Left broken bar at x=314 (width 40 -> x=294..334):
+  //   upper segment y=173..421, break y=421..541, lower segment y=541..789.
+  // - Lens center: (762, 486).
+  // - Upper bar (342, 287) -> through (762, 486) -> lower amber arc (1024, 608).
+  // - Lower bar (342, 667) -> through (762, 486) -> upper amber arc (1048, 364).
+  // - Break (342, 446) -> through (762, 486) -> blank 'no sensors' gap (1072, 515).
+  const uStartX = 342;
+  const uStartY = 287;
+  const uEndX = 1024;
+  const uEndY = 608;
+
+  const lStartX = 342;
+  const lStartY = 667;
+  const lEndX = 1048;
+  const lEndY = 364;
+
+  const gStartX = 342;
+  const gStartY = 446;
+  const gEndX = 1072;
+  const gEndY = 515;
+
+  return (
+    <SceneFrame background={FIELD_BG}>
+      {/* Move 1: 100% pixel-identical Hold 2 frame through "If the break closed," */}
+      {liveOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: liveOut }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <FixationCross />
+            <BrokenBar />
+          </svg>
+          <FrozenHoldRing />
+        </div>
+      ) : null}
+
+      {/* Moves 2 & 3: Three-zone optical projection & perceptual completion comparison */}
+      {diagramIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: diagramIn }}>
+          {/* Left panel label: 'on screen' */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 104,
+              top: 62,
+              width: 420,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: NAVY,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            on screen
+          </div>
+
+          {/* Left panel: actual broken vertical bar */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 104,
+              top: 124,
+              width: 420,
+              height: 706,
+              backgroundColor: FIELD_BG,
+              border: `${Math.round(lerp(4, 8, leftCalmBoost))}px solid ${NAVY}`,
+              borderRadius: 22,
+              boxSizing: "border-box",
+            }}
+          >
+            <svg width={412} height={698} viewBox="0 0 412 698">
+              {/* Bar centered at x=206 -> screen x=314; upper y=45..293 (screen 173..421),
+                  120px break y=293..413 (screen 421..541), lower y=413..661 (screen 541..789) */}
+              <rect x={186} y={45} width={40} height={248} fill={NAVY} />
+              <rect x={186} y={413} width={40} height={248} fill={NAVY} />
+            </svg>
+          </div>
+
+          {/* Center inset: horizontally flipped eye cutaway (cornea faces left toward bar) */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 640,
+              top: 256,
+              width: 560,
+              height: 461,
+              transform: "scaleX(-1)",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "eye_cutaway_inset.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={560}
+              height={461}
+              fit="contain"
+            />
+          </div>
+
+          {/* Vertically inverted crossed optical rays + schematic pointers */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Dashed ray from middle break -> lens -> blank 'no sensors' gap */}
+            <line
+              x1={gStartX}
+              y1={gStartY}
+              x2={lerp(gStartX, gEndX, raysT)}
+              y2={lerp(gStartY, gEndY, raysT)}
+              stroke={SLATE}
+              strokeWidth={4}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+              opacity={0.7}
+            />
+            {raysT > 0.85 ? (
+              <circle
+                cx={gEndX}
+                cy={gEndY}
+                r={14}
+                fill="none"
+                stroke={NAVY}
+                strokeWidth={4}
+              />
+            ) : null}
+
+            {/* Upper bar half -> crossed through lens -> LOWER warm-amber sensors */}
+            <line
+              x1={uStartX}
+              y1={uStartY}
+              x2={lerp(uStartX, uEndX, raysT)}
+              y2={lerp(uStartY, uEndY, raysT)}
+              stroke={AMBER}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {raysT > 0.85 ? <circle cx={uEndX} cy={uEndY} r={10} fill={AMBER} /> : null}
+
+            {/* Lower bar half -> crossed through lens -> UPPER warm-amber sensors */}
+            <line
+              x1={lStartX}
+              y1={lStartY}
+              x2={lerp(lStartX, lEndX, raysT)}
+              y2={lerp(lStartY, lEndY, raysT)}
+              stroke={AMBER}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {raysT > 0.85 ? <circle cx={lEndX} cy={lEndY} r={10} fill={AMBER} /> : null}
+
+            {/* Short clean pointer from 'sensors' label down to upper amber arc */}
+            <line
+              x1={964}
+              y1={226}
+              x2={964}
+              y2={304}
+              stroke={AMBER}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <circle cx={964} cy={308} r={7} fill={AMBER} />
+
+            {/* Short clean pointer from 'no sensors' label up to blank gap */}
+            <line
+              x1={1072}
+              y1={756}
+              x2={1072}
+              y2={534}
+              stroke={NAVY}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+
+            {/* Clean teal arrow from center eye inset toward right panel on Move 2b */}
+            {rightIn > 0.05 ? (
+              <g opacity={rightIn}>
+                <line
+                  x1={1224}
+                  y1={486}
+                  x2={Math.max(1224, arrowTipX - 24)}
+                  y2={486}
+                  stroke={TEAL}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+                {rightIn > 0.2 ? (
+                  <polygon
+                    points={`${arrowTipX},486 ${arrowTipX - 30},470 ${arrowTipX - 30},502`}
+                    fill={TEAL}
+                  />
+                ) : null}
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Center label: 'sensors' (WARM AMBER) cleanly above eye cutaway */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 844,
+              top: 166,
+              width: 240,
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            sensors
+          </div>
+
+          {/* Center label: 'no sensors' (NAVY) cleanly below eye cutaway */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 932,
+              top: 766,
+              width: 280,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: NAVY,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            no sensors
+          </div>
+
+          {/* Side-view schematic tag cleanly centered below eye cutaway */}
+          <SchematicTag text="Side view (schematic)" top={906} centered opacity={0.82} />
+
+          {/* Move 2b: Right panel 'in the blind spot' with unbroken solid NAVY bar + TEAL bracket */}
+          {rightIn > 0.005 ? (
+            <div style={{ opacity: rightIn }}>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 1384,
+                  top: 62,
+                  width: 420,
+                  textAlign: "center",
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                in the blind spot
+              </div>
+
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 1384,
+                  top: 124,
+                  width: 420,
+                  height: 706,
+                  backgroundColor: FIELD_BG,
+                  border: `6px solid ${TEAL}`,
+                  borderRadius: 22,
+                  boxSizing: "border-box",
+                }}
+              >
+                <svg width={408} height={694} viewBox="0 0 408 694">
+                  {/* One unbroken vertical bar in SOLID DARK NAVY throughout */}
+                  <rect x={184} y={43} width={40} height={616} fill={NAVY} />
+                  {/* Subtle DEEP TEAL side brackets marking the brain-filled middle span */}
+                  <path
+                    d="M 170,291 L 156,291 L 156,411 L 170,411"
+                    fill="none"
+                    stroke={TEAL}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M 238,291 L 252,291 L 252,411 L 238,411"
+                    fill="none"
+                    stroke={TEAL}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </div>
+
+              {/* Clean label 'filled in by the brain' comfortably inside bottom title-safe margin */}
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 1364,
+                  top: 850,
+                  width: 460,
+                  padding: "10px 20px",
+                  borderRadius: 999,
+                  backgroundColor: TEAL_SOFT,
+                  border: `3px solid ${TEAL}`,
+                  textAlign: "center",
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                  boxSizing: "border-box",
+                }}
+              >
+                filled in by the brain
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close (12.625s)
+// "With one eye closed, a small thing sitting only in the blind spot goes
+//  missing. That is why the test dot can vanish. Your brain fills the gap in
+//  your sight with what surrounds it."
+// Test 1 -> Test 2 order:
+//   LEFT panel ('dot: filled in'): cross + uninterrupted flat light-blue surround.
+//   RIGHT panel ('bar: filled in'): cross + unbroken solid dark-navy vertical bar
+//     with subtle DEEP TEAL side brackets marking the brain-filled middle.
+// Move 1 ("a small thing"): gently highlight left 'dot: filled in' panel and pulse
+//   the faint dashed target ring while right panel remains calm/neutral.
+// Move 2 ("test dot"): pulse the faint dashed target ring clearly once more.
+// Move 3 ("Your brain fills"): frame BOTH panels together in DEEP TEAL (#0F766E).
+// =============================================================================
+const s11_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const smallThingF = at("a small thing"); // 1.74s (f52)
+  const testDotF = at("test dot"); // 6.84s (f205)
+  const brainFillsF = at("Your brain fills"); // 9.22s (f277)
+
+  const panelsIn = fadeIn(frame, 0, 10);
+  const dotFocusT = easeOutCubic(progress(frame, Math.max(0, smallThingF - 6), 12));
+  const dotRingPulse1 = pulseWave(frame, Math.max(0, smallThingF - 4), 84);
+  const dotRingPulse2 = pulseWave(frame, Math.max(0, testDotF - 14), 60);
+  const dotRingPulse = Math.max(dotRingPulse1, dotRingPulse2);
+  const unifiedTealT = easeOutCubic(progress(frame, Math.max(0, brainFillsF - 10), 10));
+
+  const leftTitleColor = unifiedTealT > 0.35 ? TEAL : NAVY;
+  const leftBorderColor = unifiedTealT > 0.35 ? TEAL : NAVY;
+  const leftBorderWidth = unifiedTealT > 0.35 ? 4 : Math.round(lerp(4, 6, dotFocusT));
+
+  const rightTitleColor = unifiedTealT > 0.35 ? TEAL : SLATE;
+  const rightBorderColor = unifiedTealT > 0.35 ? TEAL : SLATE;
+  const rightBorderWidth = unifiedTealT > 0.35 ? 4 : 3;
+  const rightPanelOpacity = lerp(0.72, 1.0, unifiedTealT);
+
+  return (
+    <SceneFrame background={FIELD_BG}>
+      {/* Unified outer DEEP TEAL frame tying both panels together on Move 3 */}
+      {unifiedTealT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 100,
+            top: 96,
+            width: 1720,
+            height: 816,
+            borderRadius: 30,
+            border: `6px solid ${TEAL}`,
+            opacity: unifiedTealT,
+            boxSizing: "border-box",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      <div style={{ position: "absolute", inset: 0, opacity: panelsIn }}>
+        {/* Left panel label: 'dot: filled in' (Test 1 order, matches opening sentence) */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 132,
+            top: 132,
+            width: 800,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: leftTitleColor,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          dot: filled in
+        </div>
+
+        {/* Left panel: cross + uninterrupted flat light-blue surround (dot vanished) */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 132,
+            top: 200,
+            width: 800,
+            height: 676,
+            backgroundColor: FIELD_BG,
+            border: `${leftBorderWidth}px solid ${leftBorderColor}`,
+            borderRadius: 22,
+            boxSizing: "border-box",
+            overflow: "hidden",
+          }}
+        >
+          <svg width={792} height={668} viewBox="0 0 792 668">
+            <FixationCross cx={176} cy={304} span={60} stroke={10} />
+            {/* Moves 1 & 2: faint dashed dark-navy target ring pulsed on "a small thing..." and "test dot" */}
+            {dotRingPulse > 0.01 ? (
+              <circle
+                cx={613}
+                cy={344}
+                r={44}
+                fill="none"
+                stroke={NAVY}
+                strokeWidth={4}
+                strokeDasharray="11 9"
+                opacity={dotRingPulse * 0.78}
+              />
+            ) : null}
+          </svg>
+        </div>
+
+        {/* Right panel label: 'bar: filled in' (calm/neutral until Move 3) */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 988,
+            top: 132,
+            width: 800,
+            textAlign: "center",
+            opacity: rightPanelOpacity,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: rightTitleColor,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          bar: filled in
+        </div>
+
+        {/* Right panel: cross + unbroken solid dark-navy vertical bar with subtle DEEP TEAL brackets */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 988,
+            top: 200,
+            width: 800,
+            height: 676,
+            opacity: rightPanelOpacity,
+            backgroundColor: FIELD_BG,
+            border: `${rightBorderWidth}px solid ${rightBorderColor}`,
+            borderRadius: 22,
+            boxSizing: "border-box",
+            overflow: "hidden",
+          }}
+        >
+          <svg width={792} height={668} viewBox="0 0 792 668">
+            <FixationCross cx={176} cy={304} span={60} stroke={10} />
+            {/* One unbroken vertical bar in SOLID DARK NAVY throughout */}
+            <rect x={596} y={44} width={34} height={580} fill={NAVY} />
+            {/* Subtle DEEP TEAL side brackets marking the brain-filled middle region */}
+            <path
+              d="M 584,284 L 570,284 L 570,384 L 584,384"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M 642,284 L 656,284 L 656,384 L 642,384"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      </div>
+
+      {/* Clean unified DEEP TEAL label beneath the unified frame on Move 3 */}
+      {unifiedTealT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 938,
+            width: 800,
+            textAlign: "center",
+            opacity: unifiedTealT,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          filled from what surrounds it
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end (9.0s silent — NO countdown ring)
+// Deep navy #1B2A4A card with crisp white text (leaves bottom margin clear for
+// engine-added "STEMhop  stemhop.com" footer).
+// 0.0..3.0s: take-home line large & centered alone.
+// 3.0..9.0s (6.0s steady hold): take-home line at top + thin teal divider +
+// 3-rung level strip from ladder.json with 'Middle school' highlighted and
+// tagged 'this level'.
+// =============================================================================
+const s12_end: React.FC = () => {
+  return (
+    <SceneFrame background={NAVY}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereBadge={true}
+        revealStripAtFrame={90}
+        startLiftAtReveal={true}
+        stripTop={224}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question,
+  s02_why_blind_spot,
+  s03_demo_commit_question,
+  s04_commit_hold,
+  s05_instructions_hold1,
+  s06_hold1_dot,
+  s07_payoff1_filling_in,
+  s08_setup_hold2_bar,
+  s09_hold2_bar,
+  s10_payoff2_bar,
+  s11_close,
+  s12_end,
+};

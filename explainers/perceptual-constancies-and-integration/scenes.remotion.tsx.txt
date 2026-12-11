@@ -1,0 +1,1412 @@
+import React from "react";
+import {
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  FONT,
+  FRAME,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/**
+ * Carried role color map from input/po-col/script.json ("When the Rules Disagree"):
+ * - CANVAS_BG (#10141A): dark canvas carried across all 13 scenes
+ * - GRAY_DOT  (#CBD5E1): uniform starting dots and tight-columns inset
+ * - GOLD_DOT  (#E0A800): alternating columns 1, 3, 5, 7 (warm high-luminance gold)
+ * - SLATE_DOT (#5B7C99): alternating columns 2, 4, 6, 8 (deeper cool blue-slate)
+ * - WHITE     (#F8FAFC): titles, prompts, pills, countdown ring, guides, 'Common fate' label
+ */
+const CANVAS_BG = "#10141A";
+const GRAY_DOT = "#CBD5E1";
+const GOLD_DOT = "#E0A800";
+const SLATE_DOT = "#5B7C99";
+const WHITE = "#F8FAFC";
+const PANEL_BG = "#171D26";
+const PANEL_BORDER = "rgba(248, 250, 252, 0.34)";
+
+/** Main 8-column x 6-row dot grid geometry (exact specs from script.json). */
+const COLS = 8;
+const ROWS = 6;
+const DOT_DIAM = 40;
+const DOT_R = DOT_DIAM / 2;
+const DOT_SPACING = 100;
+const GRID_CX = 960;
+const GRID_CY = 510; // centers cleanly with room above for 'Common fate' and below for prompt/pills
+
+/** Anti-phase horizontal sinusoid parameters (30 px amplitude = 60 px peak relative offset, 2.5 s cycle at 30 fps). */
+const SWAY_PERIOD_FRAMES = 75;
+const SWAY_AMP = 30;
+/** Total continuous cycles across s07 (12.0s) -> s08 (8.05s) -> s09 (6.725s) -> s10 (3.425s) -> s11a (stops cleanly at 4.83s into s11 on 'the sway stops'). */
+const CONTINUOUS_SWAY_CYCLES = 14;
+/** Local start frame inside s11_toggle_compete for Beat 11b's 2-cycle sway (12.40 s, exact end of 'colored columns'), carried seamlessly into s12_close. */
+const TOGGLE_SWAY2_LOCAL_START = 372;
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 30): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Linearly interpolate two 6-digit hex colors (#RRGGBB). */
+function lerpHex(hexA: string, hexB: string, t: number): string {
+  const c = clamp(t);
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const ar = (a >> 16) & 255;
+  const ag = (a >> 8) & 255;
+  const ab = a & 255;
+  const br = (b >> 16) & 255;
+  const bg = (b >> 8) & 255;
+  const bb = b & 255;
+  const r = Math.round(ar + (br - ar) * c);
+  const g = Math.round(ag + (bg - ag) * c);
+  const bl = Math.round(ab + (bb - ab) * c);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
+}
+
+/**
+ * Pure anti-phase sinusoidal sway over an exact integer number of 2.5 s cycles (75 frames/cycle).
+ * Uses a gentle 8-frame ease-in and 10-frame ease-out strictly within the first/last quarter-cycle
+ * so motion starts and lands monotonically at exact zero offset without velocity jerk or flicker.
+ */
+function swayInterval(
+  elapsedFrames: number,
+  totalCycles: number,
+  amp = SWAY_AMP
+): { dx: number; velNorm: number; active: boolean } {
+  const totalFrames = totalCycles * SWAY_PERIOD_FRAMES;
+  if (elapsedFrames <= 0 || elapsedFrames >= totalFrames) {
+    return { dx: 0, velNorm: 0, active: false };
+  }
+  const phase = (2 * Math.PI * elapsedFrames) / SWAY_PERIOD_FRAMES;
+  const rampIn = easeOutCubic(clamp(elapsedFrames / 8));
+  const rampOut = easeOutCubic(clamp((totalFrames - elapsedFrames) / 10));
+  const env = Math.min(rampIn, rampOut);
+  return {
+    dx: amp * env * Math.sin(phase),
+    velNorm: env * Math.cos(phase),
+    active: true,
+  };
+}
+
+/** Returns base center X of column c (0..7) around cx. */
+function colCenterX(c: number, cx = GRID_CX): number {
+  return cx + (c - (COLS - 1) / 2) * DOT_SPACING;
+}
+
+/** Returns base center Y of row r (0..5) around cy. */
+function rowCenterY(r: number, cy = GRID_CY): number {
+  return cy + (r - (ROWS - 1) / 2) * DOT_SPACING;
+}
+
+/** Row horizontal offset: odd rows (r=0,2,4 -> rows 1,3,5) move +dx; even rows (r=1,3,5 -> rows 2,4,6) move -dx. */
+function rowOffsetX(r: number, dx: number): number {
+  return r % 2 === 0 ? dx : -dx;
+}
+
+/** Helper to read s07_sway_hold's exact global startFrame from timeline for zero-jump continuous sway across s07..s11a. */
+function useContinuousSway(): { dx: number; velNorm: number; active: boolean; elapsedFrames: number } {
+  const { globalFrame, timeline } = useScene();
+  const s07 = timeline.scenes.find((s) => s.id === "s07_sway_hold");
+  const startF = s07 ? s07.startFrame : 0;
+  const elapsedFrames = globalFrame - startF;
+  const res = swayInterval(elapsedFrames, CONTINUOUS_SWAY_CYCLES, SWAY_AMP);
+  return { ...res, elapsedFrames };
+}
+
+/** Shared global 2-cycle sway origin anchored in s11_toggle_compete Beat 11b so sway carries seamlessly across s11 -> s12 with zero jump. */
+function useToggleSway2(): { dx: number; velNorm: number; active: boolean; elapsedFrames: number } {
+  const { globalFrame, timeline } = useScene();
+  const s11 = timeline.scenes.find((s) => s.id === "s11_toggle_compete");
+  const startF = (s11 ? s11.startFrame : 0) + TOGGLE_SWAY2_LOCAL_START;
+  const elapsedFrames = globalFrame - startF;
+  const res = swayInterval(elapsedFrames, 2, SWAY_AMP);
+  return { ...res, elapsedFrames };
+}
+
+interface DotGridProps {
+  cx?: number;
+  cy?: number;
+  dx?: number;
+  opacity?: number;
+  /** Color mode: "gray" = all #CBD5E1; "colored" = gold/slate alternating columns; or per-column blend [0..1] per column. */
+  colorMode?: "gray" | "colored";
+  /** Optional per-column blend (0 = gray, 1 = gold/slate) for smooth recoloring in s03. */
+  columnColorProgress?: number[];
+  /** Optional per-dot brightness lift (0..1) callback for subtle shimmer/column highlight. */
+  dotLift?: (r: number, c: number) => number;
+  /** Optional subtle white halo ring opacity (0..1) callback for specific dots. */
+  dotHalo?: (r: number, c: number) => number;
+}
+
+/**
+ * Core 8x6 dot grid rendered cleanly inside an SVG <g>.
+ * Every dot has exact 40 px diameter and 100 px spacing, retaining its color as it sways.
+ */
+const DotGridSvg: React.FC<DotGridProps> = ({
+  cx = GRID_CX,
+  cy = GRID_CY,
+  dx = 0,
+  opacity = 1,
+  colorMode = "colored",
+  columnColorProgress,
+  dotLift,
+  dotHalo,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const dots: React.ReactNode[] = [];
+  for (let r = 0; r < ROWS; r++) {
+    const y = rowCenterY(r, cy);
+    const ox = rowOffsetX(r, dx);
+    for (let c = 0; c < COLS; c++) {
+      const x = colCenterX(c, cx) + ox;
+      const targetColor = c % 2 === 0 ? GOLD_DOT : SLATE_DOT;
+      const blend =
+        columnColorProgress !== undefined
+          ? clamp(columnColorProgress[c] ?? 0)
+          : colorMode === "colored"
+          ? 1
+          : 0;
+      let fill = blend <= 0.001 ? GRAY_DOT : blend >= 0.999 ? targetColor : lerpHex(GRAY_DOT, targetColor, blend);
+      const lift = dotLift ? clamp(dotLift(r, c)) : 0;
+      if (lift > 0.005) {
+        fill = lerpHex(fill, WHITE, lift * 0.42);
+      }
+      const halo = dotHalo ? clamp(dotHalo(r, c)) : 0;
+      dots.push(
+        <g key={`dot-${r}-${c}`}>
+          {halo > 0.01 ? (
+            <circle
+              cx={x}
+              cy={y}
+              r={DOT_R + 9}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={3}
+              opacity={halo * 0.72}
+            />
+          ) : null}
+          <circle cx={x} cy={y} r={DOT_R} fill={fill} />
+        </g>
+      );
+    }
+  }
+
+  return <g opacity={opacity}>{dots}</g>;
+};
+
+/**
+ * Faint crisp white horizontal double-ended sway arrows beside alternating rows (s04 & s05).
+ * Odd rows (r=0,2,4) emphasize pointing RIGHT first; even rows (r=1,3,5) emphasize pointing LEFT first.
+ */
+const RowSwayArrowsSvg: React.FC<{
+  oddOpacity: number;
+  evenOpacity: number;
+  cx?: number;
+  cy?: number;
+}> = ({ oddOpacity, evenOpacity, cx = GRID_CX, cy = GRID_CY }) => {
+  if (oddOpacity <= 0.005 && evenOpacity <= 0.005) return null;
+
+  const leftOuter = colCenterX(0, cx) - DOT_R;
+  const rightOuter = colCenterX(COLS - 1, cx) + DOT_R;
+
+  const renderDoubleArrow = (xStart: number, xEnd: number, y: number, primaryRight: boolean, op: number, key: string) => {
+    if (op <= 0.005) return null;
+    const headBig = 13;
+    const headSmall = 8;
+    const leftHead = primaryRight ? headSmall : headBig;
+    const rightHead = primaryRight ? headBig : headSmall;
+    const primaryStroke = 3.5;
+    return (
+      <g key={key} opacity={op}>
+        <line
+          x1={xStart + leftHead * 0.5}
+          y1={y}
+          x2={xEnd - rightHead * 0.5}
+          y2={y}
+          stroke={WHITE}
+          strokeWidth={primaryStroke}
+          strokeLinecap="round"
+        />
+        {/* Left arrowhead */}
+        <polyline
+          points={`${xStart + leftHead},${y - leftHead * 0.65} ${xStart},${y} ${xStart + leftHead},${y + leftHead * 0.65}`}
+          fill="none"
+          stroke={WHITE}
+          strokeWidth={primaryRight ? 2.5 : primaryStroke}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={primaryRight ? 0.58 : 1}
+        />
+        {/* Right arrowhead */}
+        <polyline
+          points={`${xEnd - rightHead},${y - rightHead * 0.65} ${xEnd},${y} ${xEnd - rightHead},${y + rightHead * 0.65}`}
+          fill="none"
+          stroke={WHITE}
+          strokeWidth={primaryRight ? primaryStroke : 2.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={primaryRight ? 1 : 0.58}
+        />
+      </g>
+    );
+  };
+
+  const items: React.ReactNode[] = [];
+  for (let r = 0; r < ROWS; r++) {
+    const isOddRow = r % 2 === 0; // rows 1, 3, 5
+    const op = isOddRow ? oddOpacity : evenOpacity;
+    if (op <= 0.005) continue;
+    const y = rowCenterY(r, cy);
+    // Left margin arrow & right margin arrow, cleanly outside the grid
+    items.push(renderDoubleArrow(leftOuter - 122, leftOuter - 38, y, isOddRow, op, `la-${r}`));
+    items.push(renderDoubleArrow(rightOuter + 38, rightOuter + 122, y, isOddRow, op, `ra-${r}`));
+  }
+
+  return <g>{items}</g>;
+};
+
+/**
+ * Shared prompt + identically styled, equally weighted 'Columns' and 'Rows' pills (s04 & s05).
+ */
+const CommitPromptBlock: React.FC<{
+  promptOpacity: number;
+  columnsOpacity: number;
+  rowsOpacity: number;
+  columnsPulse?: number;
+  rowsPulse?: number;
+}> = ({
+  promptOpacity,
+  columnsOpacity,
+  rowsOpacity,
+  columnsPulse = 0,
+  rowsPulse = 0,
+}) => {
+  return (
+    <>
+      {promptOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 822,
+            width: 800,
+            textAlign: "center",
+            opacity: promptOpacity,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Which will group?
+        </div>
+      ) : null}
+
+      {columnsOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 650,
+            top: 904,
+            width: 284,
+            height: 80,
+            opacity: columnsOpacity,
+            backgroundColor: columnsPulse > 0.05 ? "rgba(248, 250, 252, 0.14)" : PANEL_BG,
+            border: `${columnsPulse > 0.05 ? 4 : 3}px solid ${WHITE}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Columns
+        </div>
+      ) : null}
+
+      {rowsOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 986,
+            top: 904,
+            width: 284,
+            height: 80,
+            opacity: rowsOpacity,
+            backgroundColor: rowsPulse > 0.05 ? "rgba(248, 250, 252, 0.14)" : PANEL_BG,
+            border: `${rowsPulse > 0.05 ? 4 : 3}px solid ${WHITE}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Rows
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+/**
+ * Subtle crisp white alternating-row guides riding rigidly with each individual swaying row (s08, s09, s10 fadeout).
+ * Never outlines two contiguous upper/lower bands — marks odd rows (1,3,5) and even rows (2,4,6) separately.
+ */
+const AlternatingRowGuidesSvg: React.FC<{
+  dx: number;
+  velNorm: number;
+  guideOpacity: number;
+  ticksOpacity?: number;
+  cx?: number;
+  cy?: number;
+}> = ({ dx, velNorm, guideOpacity, ticksOpacity = 0, cx = GRID_CX, cy = GRID_CY }) => {
+  if (guideOpacity <= 0.005 && ticksOpacity <= 0.005) return null;
+
+  const spanW = (COLS - 1) * DOT_SPACING + DOT_DIAM + 34; // 774 px capsule width around 8 dots
+  const capH = 58;
+  const halfW = spanW / 2;
+
+  const elements: React.ReactNode[] = [];
+  for (let r = 0; r < ROWS; r++) {
+    const isOddRow = r % 2 === 0;
+    const ox = rowOffsetX(r, dx);
+    const y = rowCenterY(r, cy);
+    const xLeft = cx + ox - halfW;
+    const xRight = cx + ox + halfW;
+
+    if (guideOpacity > 0.005) {
+      elements.push(
+        <rect
+          key={`row-cap-${r}`}
+          x={xLeft}
+          y={y - capH / 2}
+          width={spanW}
+          height={capH}
+          rx={capH / 2}
+          fill={isOddRow ? "rgba(248, 250, 252, 0.045)" : "rgba(248, 250, 252, 0.02)"}
+          stroke={WHITE}
+          strokeWidth={isOddRow ? 3 : 2.5}
+          strokeDasharray={isOddRow ? undefined : "12 9"}
+          strokeOpacity={guideOpacity * (isOddRow ? 0.62 : 0.46)}
+        />
+      );
+    }
+
+    // Crisp directional motion chevrons/ticks riding rigidly alongside each row set,
+    // pointing in the row's instantaneous direction of motion with matched length (same direction + same speed).
+    if (ticksOpacity > 0.005) {
+      const signedVel = isOddRow ? velNorm : -velNorm;
+      const speedMag = Math.abs(signedVel);
+      // Keep directional ticks clearly visible even near turning points, scaling length with speed
+      const dir = signedVel >= 0 ? 1 : -1;
+      const tickVis = ticksOpacity * (0.32 + 0.68 * Math.min(1, speedMag * 1.25));
+      const stemLen = 24 + 26 * speedMag;
+      const chevronHalf = 10;
+
+      // Place one crisp motion arrow cleanly outside the leading edge AND trailing echo tick on the opposite side
+      const leadX = dir > 0 ? xRight + 22 : xLeft - 22;
+      const tipX = leadX + dir * stemLen;
+
+      elements.push(
+        <g key={`row-tick-${r}`} opacity={tickVis}>
+          <line
+            x1={leadX}
+            y1={y}
+            x2={tipX}
+            y2={y}
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+          <polyline
+            points={`${tipX - dir * 12},${y - chevronHalf} ${tipX},${y} ${tipX - dir * 12},${y + chevronHalf}`}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Matched secondary speed tick parallel to the stem */}
+          <line
+            x1={leadX - dir * 2}
+            y1={y - 12}
+            x2={leadX + dir * (stemLen * 0.45)}
+            y2={y - 12}
+            stroke={WHITE}
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            opacity={0.62}
+          />
+          <line
+            x1={leadX - dir * 2}
+            y1={y + 12}
+            x2={leadX + dir * (stemLen * 0.45)}
+            y2={y + 12}
+            stroke={WHITE}
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            opacity={0.62}
+          />
+        </g>
+      );
+    }
+  }
+
+  return <g>{elements}</g>;
+};
+
+/**
+ * Subtle crisp white zigzagged vertical column guides tracing all 8 gold & slate columns on the moving dots (s10).
+ */
+const ZigzagColumnGuidesSvg: React.FC<{
+  dx: number;
+  opacity: number;
+  cx?: number;
+  cy?: number;
+}> = ({ dx, opacity, cx = GRID_CX, cy = GRID_CY }) => {
+  if (opacity <= 0.005) return null;
+
+  const paths: React.ReactNode[] = [];
+  for (let c = 0; c < COLS; c++) {
+    const pts: string[] = [];
+    for (let r = 0; r < ROWS; r++) {
+      const x = colCenterX(c, cx) + rowOffsetX(r, dx);
+      const y = rowCenterY(r, cy);
+      pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+    }
+    const isGold = c % 2 === 0;
+    paths.push(
+      <polyline
+        key={`col-zz-${c}`}
+        points={pts.join(" ")}
+        fill="none"
+        stroke={WHITE}
+        strokeWidth={isGold ? 3.5 : 2.5}
+        strokeDasharray={isGold ? undefined : "10 8"}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={opacity * (isGold ? 0.68 : 0.48)}
+      />
+    );
+  }
+
+  return <g>{paths}</g>;
+};
+
+/** Centered 'Common fate' header cleanly above the grid (s09 & s10). */
+const CommonFateHeader: React.FC<{ opacity: number }> = ({ opacity }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: 94,
+        width: FRAME.safeWidth,
+        textAlign: "center",
+        opacity,
+        fontSize: 68,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        letterSpacing: -0.5,
+        lineHeight: 1.12,
+      }}
+    >
+      Common fate
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (17.40 s)
+// "These identical gray dots sit in an even grid. Neither rows nor columns stand out.
+//  When two grouping cues disagree about the same dots, which one wins?
+//  This is about common fate: things that move together are seen together."
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const rowsF = at("rows");
+  const colsF = at("columns");
+  const disagreeF = at("When two grouping cues");
+  const winsEndF = at("which one wins", { end: true });
+  const aboutF = at("This is about");
+  const topicF = at("common fate");
+
+  // Beat 1b: faint horizontal row ghost guides on "rows" (cleared cleanly before "columns"),
+  // then vertical column ghost guides on "columns" (matched opacity & equal 1.30 s duration, zero plaid overlap),
+  // clearing cleanly as "stand out." finishes so neither orientation visually dominates.
+  const guideFade = 7;
+  const guideHold = 25; // total visible window = 7 + 25 + 7 = 39 frames (1.30 s) each
+  const rowExitF = Math.max(rowsF + 12, colsF - guideFade - 1);
+  const rowEnterF = Math.max(0, rowExitF - guideFade - guideHold);
+  const colEnterF = colsF;
+  const colExitF = colEnterF + guideFade + guideHold;
+  const rowGuideOp = fadeWindow(frame, rowEnterF, rowExitF, guideFade, guideFade) * 0.5;
+  const colGuideOp = fadeWindow(frame, colEnterF, colExitF, guideFade, guideFade) * 0.5;
+
+  // Beat 1c: subtle opposing white column & row margin brackets pulsing beside the grid during the question
+  const contestWin = fadeWindow(frame, Math.max(0, disagreeF - 4), winsEndF + 14, 10, 14);
+  const colBracketPulse = contestWin * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(((frame - disagreeF) / 14) * Math.PI)));
+  const rowBracketPulse = contestWin * (0.45 + 0.55 * (0.5 - 0.5 * Math.sin(((frame - disagreeF) / 14) * Math.PI)));
+
+  // Beat 1d: smoothly shift gray grid slightly lower as large crisp white title 'Common fate' rises cleanly at top center
+  const shiftT = easeInOutCubic(progress(frame, aboutF, 22));
+  const cy = lerp(GRID_CY, 616, shiftT);
+  const titleT = fadeIn(frame, Math.max(0, topicF - 10), 10);
+
+  const leftEdge = colCenterX(0) - DOT_R;
+  const rightEdge = colCenterX(COLS - 1) + DOT_R;
+  const topEdge = rowCenterY(0, cy) - DOT_R;
+  const bottomEdge = rowCenterY(ROWS - 1, cy) + DOT_R;
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Beat 1b: faint horizontal row ghost guides */}
+        {rowGuideOp > 0.005 ? (
+          <g opacity={rowGuideOp}>
+            {Array.from({ length: ROWS }, (_, r) => {
+              const y = rowCenterY(r, cy);
+              return (
+                <rect
+                  key={`rg-${r}`}
+                  x={leftEdge - 16}
+                  y={y - 28}
+                  width={rightEdge - leftEdge + 32}
+                  height={56}
+                  rx={28}
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={2.5}
+                  strokeDasharray="10 8"
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Beat 1b: faint vertical column ghost guides */}
+        {colGuideOp > 0.005 ? (
+          <g opacity={colGuideOp}>
+            {Array.from({ length: COLS }, (_, c) => {
+              const x = colCenterX(c);
+              return (
+                <rect
+                  key={`cg-${c}`}
+                  x={x - 28}
+                  y={topEdge - 16}
+                  width={56}
+                  height={bottomEdge - topEdge + 32}
+                  rx={28}
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={2.5}
+                  strokeDasharray="10 8"
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Beat 1c: subtle opposing column (top) and row (left) margin brackets */}
+        {contestWin > 0.005 ? (
+          <>
+            {/* Top column brackets */}
+            <g opacity={colBracketPulse * 0.72}>
+              {Array.from({ length: COLS }, (_, c) => {
+                const x = colCenterX(c);
+                const yBase = topEdge - 24;
+                return (
+                  <path
+                    key={`cb-${c}`}
+                    d={`M ${x - 18},${yBase} L ${x - 18},${yBase - 14} L ${x + 18},${yBase - 14} L ${x + 18},${yBase}`}
+                    fill="none"
+                    stroke={WHITE}
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                );
+              })}
+            </g>
+            {/* Left row brackets */}
+            <g opacity={rowBracketPulse * 0.72}>
+              {Array.from({ length: ROWS }, (_, r) => {
+                const y = rowCenterY(r, cy);
+                const xBase = leftEdge - 24;
+                return (
+                  <path
+                    key={`rb-${r}`}
+                    d={`M ${xBase},${y - 18} L ${xBase - 14},${y - 18} L ${xBase - 14},${y + 18} L ${xBase},${y + 18}`}
+                    fill="none"
+                    stroke={WHITE}
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                );
+              })}
+            </g>
+          </>
+        ) : null}
+
+        {/* Main 8x6 uniform gray dot grid */}
+        <DotGridSvg cx={GRID_CX} cy={cy} colorMode="gray" />
+      </svg>
+
+      {/* Beat 1d: Large crisp white title 'Common fate' at top center (topic header & thumbnail/poster) */}
+      {titleT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 96,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            opacity: titleT,
+            transform: `translateY(${lerp(18, 0, titleT)}px)`,
+            fontSize: 108,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -1.5,
+            lineHeight: 1.08,
+          }}
+        >
+          Common fate
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_closeness_spacing (13.95 s)
+// "Vision uses simple grouping rules. Dots that sit close together group together,
+//  so tight columns read as vertical lists. On this grid, equal starting spacing gives closeness no say."
+// =============================================================================
+const s02_closeness_spacing: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const closeF = at("Dots that sit close");
+  const tightColsF = at("tight columns");
+  const thisGridF = at("On this grid");
+  const equalF = at("equal starting spacing");
+  const noSayF = at("no say");
+
+  // Beat 2a: smoothly glide main grid from s01's lowered position to left & dim softly;
+  // Beat 2c: glide cleanly back to exact center (960, 510) at full brightness
+  const toLeftT = easeInOutCubic(progress(frame, 0, 26));
+  const backCenterT = easeInOutCubic(progress(frame, thisGridF, 24));
+
+  const gridCx = lerp(lerp(GRID_CX, 540, toLeftT), GRID_CX, backCenterT);
+  const gridCy = lerp(lerp(616, GRID_CY, toLeftT), GRID_CY, backCenterT);
+  const gridOpacity = lerp(lerp(1, 0.42, toLeftT), 1, backCenterT);
+
+  // Beat 2b: compact dark-bordered inset on the right showing 4 tight vertical columns of gray dots
+  const insetOp = fadeWindow(frame, Math.max(0, closeF - 6), thisGridF - 6, 12, 12);
+  const insetListHighlight = fadeWindow(frame, Math.max(0, tightColsF - 4), thisGridF - 10, 12, 10);
+
+  // Beat 2c: matching white equal-spacing caliper ticks (zero numerals) comparing horizontal & vertical neighbor gaps
+  const tickOp = fadeWindow(frame, Math.max(0, equalF - 4), noSayF + 4, 10, 14);
+
+  // Caliper anchor dots on the centered 8x6 grid: (r=2, c=3), (r=2, c=4), (r=3, c=3)
+  const anchorX1 = colCenterX(3, gridCx);
+  const anchorX2 = colCenterX(4, gridCx);
+  const anchorY1 = rowCenterY(2, gridCy);
+  const anchorY2 = rowCenterY(3, gridCy);
+
+  // Inset geometry: 4 tight vertical columns x 6 dots with wide horizontal gaps
+  const insetX = 1040;
+  const insetY = 172;
+  const insetW = 736;
+  const insetH = 676;
+  const insetCols = 4;
+  const insetRows = 6;
+  const insetColPitch = 166; // wide horizontal separation
+  const insetRowPitch = 74; // tight vertical packing
+  const insetDotR = 19;
+  const insetOriginX = insetX + insetW / 2 - ((insetCols - 1) * insetColPitch) / 2;
+  const insetOriginY = insetY + insetH / 2 - ((insetRows - 1) * insetRowPitch) / 2;
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Main 8x6 gray dot grid */}
+        <DotGridSvg
+          cx={gridCx}
+          cy={gridCy}
+          colorMode="gray"
+          opacity={gridOpacity}
+          dotHalo={(r, c) =>
+            tickOp > 0.01 &&
+            ((r === 2 && c === 3) || (r === 2 && c === 4) || (r === 3 && c === 3))
+              ? tickOp
+              : 0
+          }
+        />
+
+        {/* Beat 2b: Tight-columns inset panel on the right (zero jargon label) */}
+        {insetOp > 0.005 ? (
+          <g opacity={insetOp}>
+            <rect
+              x={insetX}
+              y={insetY}
+              width={insetW}
+              height={insetH}
+              rx={24}
+              fill={PANEL_BG}
+              stroke={PANEL_BORDER}
+              strokeWidth={3}
+            />
+
+            {/* Subtle vertical list column outlines brightening on "tight columns" */}
+            {insetListHighlight > 0.01
+              ? Array.from({ length: insetCols }, (_, ic) => {
+                  const x = insetOriginX + ic * insetColPitch;
+                  const topY = insetOriginY - insetDotR - 14;
+                  const h = (insetRows - 1) * insetRowPitch + insetDotR * 2 + 28;
+                  return (
+                    <rect
+                      key={`ic-box-${ic}`}
+                      x={x - 32}
+                      y={topY}
+                      width={64}
+                      height={h}
+                      rx={32}
+                      fill="rgba(248, 250, 252, 0.04)"
+                      stroke={WHITE}
+                      strokeWidth={2.5}
+                      strokeOpacity={insetListHighlight * 0.45}
+                    />
+                  );
+                })
+              : null}
+
+            {/* 4 tight columns x 6 gray dots */}
+            {Array.from({ length: insetCols }, (_, ic) =>
+              Array.from({ length: insetRows }, (_, ir) => (
+                <circle
+                  key={`id-${ir}-${ic}`}
+                  cx={insetOriginX + ic * insetColPitch}
+                  cy={insetOriginY + ir * insetRowPitch}
+                  r={insetDotR}
+                  fill={GRAY_DOT}
+                />
+              ))
+            )}
+          </g>
+        ) : null}
+
+        {/* Beat 2c: Equal-spacing dimension ticks (horizontal vs vertical neighbor pair, zero numerals) */}
+        {tickOp > 0.005 ? (
+          <g opacity={tickOp}>
+            {/* Horizontal neighbor span between (r=2,c=3) and (r=2,c=4), centered in the 60 px corridor */}
+            {(() => {
+              const barY = anchorY1 - 50;
+              const midX = (anchorX1 + anchorX2) / 2;
+              return (
+                <g>
+                  <line x1={anchorX1} y1={barY} x2={anchorX2} y2={barY} stroke={WHITE} strokeWidth={4} strokeLinecap="round" />
+                  <line x1={anchorX1} y1={barY - 11} x2={anchorX1} y2={barY + 11} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+                  <line x1={anchorX2} y1={barY - 11} x2={anchorX2} y2={barY + 11} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+                  {/* Double congruence tick at midpoint */}
+                  <line x1={midX - 5} y1={barY - 9} x2={midX - 5} y2={barY + 9} stroke={WHITE} strokeWidth={3} strokeLinecap="round" />
+                  <line x1={midX + 5} y1={barY - 9} x2={midX + 5} y2={barY + 9} stroke={WHITE} strokeWidth={3} strokeLinecap="round" />
+                </g>
+              );
+            })()}
+
+            {/* Vertical neighbor span between (r=2,c=3) and (r=3,c=3), centered in the 60 px corridor */}
+            {(() => {
+              const barX = anchorX1 - 50;
+              const midY = (anchorY1 + anchorY2) / 2;
+              return (
+                <g>
+                  <line x1={barX} y1={anchorY1} x2={barX} y2={anchorY2} stroke={WHITE} strokeWidth={4} strokeLinecap="round" />
+                  <line x1={barX - 11} y1={anchorY1} x2={barX + 11} y2={anchorY1} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+                  <line x1={barX - 11} y1={anchorY2} x2={barX + 11} y2={anchorY2} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+                  {/* Matching double congruence tick at midpoint */}
+                  <line x1={barX - 9} y1={midY - 5} x2={barX + 9} y2={midY - 5} stroke={WHITE} strokeWidth={3} strokeLinecap="round" />
+                  <line x1={barX - 9} y1={midY + 5} x2={barX + 9} y2={midY + 5} stroke={WHITE} strokeWidth={3} strokeLinecap="round" />
+                </g>
+              );
+            })()}
+          </g>
+        ) : null}
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_shared_color (10.45 s)
+// "Dots that share a color group together, too.
+//  When alternating columns turn gold and slate, the same evenly spaced grid forms vertical stripes."
+// =============================================================================
+const s03_shared_color: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const shareF = at("share a color");
+  const altColsF = at("alternating columns");
+  const goldF = at("gold");
+  const slateF = at("slate");
+  const stripesF = at("vertical stripes");
+
+  // Beat 3a: gentle top-to-bottom column shimmer on the stationary gray grid
+  const shimmerP = progress(frame, shareF, 64);
+  const shimmerActive = frame >= shareF && frame <= shareF + 64;
+
+  // Beat 3b: recolor odd columns (1,3,5,7 -> c=0,2,4,6) to gold on "gold"
+  // and even columns (2,4,6,8 -> c=1,3,5,7) to slate on "slate", zero dot movement
+  const colBlend: number[] = Array.from({ length: COLS }, (_, c) => {
+    const isGold = c % 2 === 0;
+    const baseStart = isGold ? Math.max(altColsF, goldF - 14) : Math.max(altColsF + 10, slateF - 10);
+    const stagger = Math.floor(c / 2) * 3;
+    return easeInOutCubic(progress(frame, baseStart + stagger, 22));
+  });
+
+  // Subtle top-to-bottom vertical stripe confirmation sheen on "vertical stripes"
+  const stripeP = progress(frame, Math.max(0, stripesF - 4), 38);
+  const stripeActive = frame >= stripesF - 4 && frame <= stripesF + 36;
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <DotGridSvg
+          cx={GRID_CX}
+          cy={GRID_CY}
+          columnColorProgress={colBlend}
+          dotLift={(r, _c) => {
+            let lift = 0;
+            if (shimmerActive) {
+              const waveRow = lerp(-1.2, ROWS + 0.5, shimmerP);
+              const dist = Math.abs(r - waveRow);
+              lift = Math.max(lift, Math.max(0, 1 - dist / 1.6) * 0.72);
+            }
+            if (stripeActive) {
+              const waveRow = lerp(-1, ROWS + 0.5, stripeP);
+              const dist = Math.abs(r - waveRow);
+              lift = Math.max(lift, Math.max(0, 1 - dist / 1.4) * 0.52);
+            }
+            return lift;
+          }}
+        />
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_predict_setup (17.575 s)
+// "Make the video full screen. On a phone, turn it sideways.
+//  Every other row will sway one way, and then back. The rows in between will sway the opposite way.
+//  The dots keep their colors. Which will you see grouped, columns, or rows?"
+// =============================================================================
+const s04_predict_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fullScreenF = at("full screen");
+  const phoneF = at("On a phone");
+  const oddRowsF = at("Every other row");
+  const evenRowsF = at("The rows in between");
+  const keepColorsF = at("The dots keep");
+  const whichF = at("Which will you");
+  const columnsF = at("columns");
+  const orRowsF = at("or rows");
+
+  // Beat 4a: crisp white full-screen and landscape-phone icons in upper-right margin, cleared before Beat 4b
+  const iconClearF = Math.max(phoneF + 38, oddRowsF - 14);
+  const fullIconOp = fadeWindow(frame, Math.max(0, fullScreenF - 16), iconClearF, 10, 10);
+  const phoneIconOp = fadeWindow(frame, Math.max(0, phoneF - 6), iconClearF, 10, 10);
+  const phoneRotateDeg = lerp(0, 90, easeInOutCubic(progress(frame, phoneF + 14, 18)));
+
+  // Beat 4b: faint crisp white horizontal double-ended sway arrows beside alternating rows (dots stay still!)
+  const oddArrowOp = fadeIn(frame, Math.max(0, oddRowsF - 4), 12) * 0.78;
+  const evenArrowOp = fadeIn(frame, Math.max(0, evenRowsF - 4), 12) * 0.78;
+
+  // Beat 4c: brief gentle luminance highlight down one gold column (c=2) and one slate column (c=5)
+  const colorScanP = progress(frame, keepColorsF, 48);
+  const colorScanActive = frame >= keepColorsF && frame <= keepColorsF + 50;
+
+  // Beat 4d: prompt 'Which will group?' + identically styled, equally weighted 'Columns' & 'Rows' pills
+  const promptOp = fadeIn(frame, Math.max(0, whichF - 8), 8);
+  const colPillOp = fadeIn(frame, Math.max(0, columnsF - 8), 8);
+  const rowPillOp = fadeIn(frame, Math.max(0, orRowsF - 8), 8);
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Beat 4a: Crisp white full-screen and landscape-phone icons in upper-right margin */}
+        {fullIconOp > 0.005 ? (
+          <g transform="translate(1548, 86)" opacity={fullIconOp}>
+            {/* Full-screen corner brackets (86 x 58) */}
+            <path
+              d="M 0,18 L 0,0 L 18,0 M 68,0 L 86,0 L 86,18 M 86,40 L 86,58 L 68,58 M 18,58 L 0,58 L 0,40"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Outward corner arrows */}
+            <line x1={18} y1={18} x2={3} y2={3} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+            <line x1={68} y1={18} x2={83} y2={3} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+            <line x1={68} y1={40} x2={83} y2={55} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+            <line x1={18} y1={40} x2={3} y2={55} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+          </g>
+        ) : null}
+
+        {phoneIconOp > 0.005 ? (
+          <g transform="translate(1736, 115)" opacity={phoneIconOp}>
+            {/* Phone rotating smoothly from portrait to landscape */}
+            <g transform={`rotate(${phoneRotateDeg.toFixed(1)})`}>
+              <rect
+                x={-22}
+                y={-38}
+                width={44}
+                height={76}
+                rx={8}
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={4.5}
+              />
+              <line x1={-7} y1={-28} x2={7} y2={-28} stroke={WHITE} strokeWidth={3} strokeLinecap="round" />
+              <circle cx={0} cy={28} r={2.5} fill={WHITE} />
+            </g>
+            {/* Subtle rotation arc arrow */}
+            <path
+              d="M 32,-26 A 38,38 0 0,1 46,6"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={3}
+              strokeLinecap="round"
+              opacity={0.72}
+            />
+            <polyline
+              points="40,-1 46,8 53,0"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={0.72}
+            />
+          </g>
+        ) : null}
+
+        {/* Stationary 8x6 gold-and-slate dot grid at exact zero offset */}
+        <DotGridSvg
+          cx={GRID_CX}
+          cy={GRID_CY}
+          dx={0}
+          colorMode="colored"
+          dotLift={(r, c) => {
+            if (!colorScanActive || (c !== 2 && c !== 5)) return 0;
+            const waveRow = lerp(-0.8, ROWS + 0.4, colorScanP);
+            const dist = Math.abs(r - waveRow);
+            return Math.max(0, 1 - dist / 1.45) * 0.7;
+          }}
+          dotHalo={(r, c) => {
+            if (!colorScanActive || (c !== 2 && c !== 5)) return 0;
+            const waveRow = lerp(-0.8, ROWS + 0.4, colorScanP);
+            const dist = Math.abs(r - waveRow);
+            return Math.max(0, 1 - dist / 1.45) * 0.85;
+          }}
+        />
+
+        {/* Beat 4b: Faint crisp white alternating-row sway arrows */}
+        <RowSwayArrowsSvg oddOpacity={oddArrowOp} evenOpacity={evenArrowOp} />
+      </svg>
+
+      {/* Beat 4d: Prompt & identically styled, equally weighted pills (neither highlighted) */}
+      <CommitPromptBlock
+        promptOpacity={promptOp}
+        columnsOpacity={colPillOp}
+        rowsOpacity={rowPillOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_commit_hold (3.00 s silent — WITH visible unnumbered draining CountdownRing)
+// =============================================================================
+const s05_commit_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <DotGridSvg cx={GRID_CX} cy={GRID_CY} dx={0} colorMode="colored" />
+        <RowSwayArrowsSvg oddOpacity={0.78} evenOpacity={0.78} />
+      </svg>
+
+      <CommitPromptBlock promptOpacity={1} columnsOpacity={1} rowsOpacity={1} />
+
+      {/* Unnumbered crisp white circular countdown ring sweeping smoothly from full to empty over 3.0 s,
+          cleanly inline to the right of 'Which will group?' so both choice pills stay visually balanced */}
+      <CountdownRing
+        durationSec={durationSec}
+        direction="drain"
+        x={1208}
+        y={821}
+        size={58}
+        strokeWidth={5.5}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.22)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_watch_cue (2.525 s)
+// "Watch what groups as the dots sway."
+// Immediately clear all overlays so only the centered 8x6 gold-and-slate dot grid remains cleanly.
+// =============================================================================
+const s06_watch_cue: React.FC = () => {
+  const { at } = useScene();
+  // Anchor cue for stills/check coverage
+  void at("Watch what groups");
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <DotGridSvg cx={GRID_CX} cy={GRID_CY} dx={0} colorMode="colored" />
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_sway_hold (12.00 s silent — ZERO overlays, ZERO countdown ring)
+// Continuous anti-phase sinusoidal sway (30 px amplitude, 2.5 s cycle) seamlessly into s08.
+// =============================================================================
+const s07_sway_hold: React.FC = () => {
+  const { dx } = useContinuousSway();
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <DotGridSvg cx={GRID_CX} cy={GRID_CY} dx={dx} colorMode="colored" />
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_payoff_rows (8.05 s)
+// "If rows pulled free, you saw dots group into rows.
+//  In that case, your grouping shifted when the dots moved."
+// =============================================================================
+const s08_payoff_rows: React.FC = () => {
+  const { frame, at } = useScene();
+  const { dx, velNorm } = useContinuousSway();
+
+  const pulledFreeF = at("rows pulled free");
+  const intoRowsF = at("group into rows");
+  const shiftedF = at("your grouping shifted");
+
+  const guideEnter = fadeIn(frame, Math.max(0, pulledFreeF - 4), 14);
+  const guideBoost = easeInOutCubic(progress(frame, intoRowsF, 16)) * 0.14;
+  const shiftBoost = easeInOutCubic(progress(frame, shiftedF, 14)) * 0.12;
+  const guideOpacity = clamp(guideEnter * (0.74 + guideBoost + shiftBoost));
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <AlternatingRowGuidesSvg dx={dx} velNorm={velNorm} guideOpacity={guideOpacity} />
+        <DotGridSvg cx={GRID_CX} cy={GRID_CY} dx={dx} colorMode="colored" />
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_define_common_fate (6.725 s)
+// "Elements moving together in the same direction at the same speed group together,
+//  a rule called common fate."
+// =============================================================================
+const s09_define_common_fate: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const { dx, velNorm } = useContinuousSway();
+
+  const movingF = at("moving together");
+  const dirF = at("same direction");
+  const speedF = at("same speed");
+  const termF = at("common fate");
+
+  const ticksIn = fadeIn(frame, Math.max(0, movingF - 4), 12);
+  const ticksBoost =
+    easeInOutCubic(progress(frame, dirF, 12)) * 0.12 +
+    easeInOutCubic(progress(frame, speedF, 12)) * 0.12;
+  const ticksOpacity = clamp(ticksIn * (0.76 + ticksBoost));
+  // Reveal 'Common fate' on cue and fade it out cleanly as s09 ends (before s10 begins)
+  const labelOp =
+    fadeIn(frame, Math.max(0, termF - 10), 10) *
+    fadeOut(frame, Math.max(termF + 16, durationInFrames - 13), 12);
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <AlternatingRowGuidesSvg
+          dx={dx}
+          velNorm={velNorm}
+          guideOpacity={1}
+          ticksOpacity={ticksOpacity}
+        />
+        <DotGridSvg cx={GRID_CX} cy={GRID_CY} dx={dx} colorMode="colored" />
+      </svg>
+
+      <CommonFateHeader opacity={labelOp} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_payoff_columns (3.425 s)
+// "If you saw columns, the colored pattern held."
+// 'Common fate' label is completely absent (already cleared at end of s09).
+// Continuous sway continues seamlessly from s07-s09 into s11; zigzag vertical column guides
+// appear during 'If you saw columns, the colored pattern held.' and clear cleanly as it finishes.
+// =============================================================================
+const s10_payoff_columns: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const { dx, velNorm } = useContinuousSway();
+
+  const sawColsF = at("If you saw columns");
+  const heldF = at("colored pattern held");
+  const heldEndF = at("colored pattern held", { end: true });
+
+  // Immediately dim & clear the alternating-row guides and directional ticks at the start of s10
+  const rowGuidesOut = fadeOut(frame, sawColsF, 12);
+
+  // Reveal subtle crisp white zigzagged vertical column guides on the moving dots during s10,
+  // then clear them cleanly right as 'the colored pattern held.' finishes before entering s11
+  const colGuidesOp = fadeWindow(
+    frame,
+    Math.max(0, sawColsF + 5),
+    Math.min(durationInFrames - 13, heldEndF),
+    10,
+    12
+  );
+  const colGuidesLift = easeInOutCubic(progress(frame, heldF, 12)) * 0.14;
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <AlternatingRowGuidesSvg
+          dx={dx}
+          velNorm={velNorm}
+          guideOpacity={rowGuidesOut}
+          ticksOpacity={rowGuidesOut}
+        />
+        <ZigzagColumnGuidesSvg
+          dx={dx}
+          opacity={clamp(colGuidesOp * (0.86 + colGuidesLift))}
+        />
+        <DotGridSvg cx={GRID_CX} cy={GRID_CY} dx={dx} colorMode="colored" />
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_toggle_compete (14.20 s)
+// "The dots keep their colors and return to the same evenly spaced grid whenever the sway stops.
+//  Competing grouping cues can change which pattern stands out, shifting between colored columns and moving rows."
+// Pure centered 8x6 gold-and-slate dot grid, zero labels/overlays:
+//   0.00..4.83 s (0..145):   Seamless continuation of 14-cycle sway from s07-s10 -> stops cleanly on 'the sway stops'
+//   4.83..12.40 s (145..372): Still 1 — 7.57 s motionless (>= 3.0 s) through 'colored columns'
+//   12.40..14.20 s (372..427): Sway 2 begins (exact 2 cycles = 5.0 s), active across 'and moving rows',
+//                              carrying seamlessly into s12_close via shared global origin (finishes at 3.17 s into s12)
+// =============================================================================
+const s11_toggle_compete: React.FC = () => {
+  const { at } = useScene();
+  const contSway = useContinuousSway();
+  const sway2 = useToggleSway2();
+
+  // Anchor cues for stills/check coverage across both sway and still intervals
+  void at("sway stops");
+  void at("Competing grouping cues");
+  void at("colored columns");
+  void at("moving rows");
+
+  const dx = contSway.active ? contSway.dx : sway2.active ? sway2.dx : 0;
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <DotGridSvg cx={GRID_CX} cy={GRID_CY} dx={dx} colorMode="colored" />
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_close (16.30 s)
+// "Not every viewer sees that shift, and this one display does not mean motion always beats color.
+//  Vision does not work like a passive camera.
+//  Perception uses grouping rules to build unified figures from competing cues."
+// Exact same centered 8x6 gold-and-slate dot grid, zero labels, overlays, or border frames:
+//   0.00..3.17 s (0..95):    Finish carried-over 2-cycle sway from s11 smoothly at exact zero offset
+//   3.17..11.00 s (95..330): Calm motionless hold (7.83 s >= 3.0 s) across Beat 12a
+//   11.00..16.00 s (330..480): Final calm 2-cycle anti-phase sway (5.0 s) across Beat 12b,
+//                              landing smoothly at exact zero offset before s13_end_card
+// =============================================================================
+const s12_close: React.FC = () => {
+  const { frame, at } = useScene();
+  const carriedSway = useToggleSway2();
+
+  void at("Not every viewer");
+  void at("passive camera");
+  void at("Perception uses");
+  void at("competing cues");
+
+  const finalSway = swayInterval(frame - 330, 2, SWAY_AMP);
+  const dx = carriedSway.active ? carriedSway.dx : finalSway.active ? finalSway.dx : 0;
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <DotGridSvg cx={GRID_CX} cy={GRID_CY} dx={dx} colorMode="colored" />
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.00 s silent — ZERO countdown ring)
+// Seconds 0.0..3.0: centered take-home sentence alone.
+// Seconds 3.0..9.0 (6.0 s): take-home sentence at upper center + 3-rung level strip from ladder.json
+// with College highlighted prominently as 'this level'; single teal accent matching sibling films.
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereBadge={true}
+        revealStripAtFrame={90}
+        startLiftAtReveal={true}
+        stripTop={256}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_closeness_spacing,
+  s03_shared_color,
+  s04_predict_setup,
+  s05_commit_hold,
+  s06_watch_cue,
+  s07_sway_hold,
+  s08_payoff_rows,
+  s09_define_common_fate,
+  s10_payoff_columns,
+  s11_toggle_compete,
+  s12_close,
+  s13_end_card,
+};
