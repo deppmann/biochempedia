@@ -1,0 +1,3226 @@
+import React from "react";
+import {
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map from input/vi-hs/script.json
+// =============================================================================
+const STAGE_BG = "#29303C";
+const SURFACE_DARK = "#1F2633";
+const BORDER_SUBTLE = "#475569";
+
+const DUSK_INDIGO = "#1E293B";
+const NOON_SAND = "#FEF3C7";
+const GOLD = "#FACC15";
+const GOLD_GLOW = "rgba(250, 204, 21, 0.45)";
+const DIM_BAR = "#64748B";
+const BRIGHT_BAR = "#FDE68A";
+const AMBER = "#F59E0B";
+const AMBER_BRIGHT = "#FBBF24";
+const EMERALD = "#34D399";
+const EMERALD_SOFT = "rgba(52, 211, 153, 0.16)";
+const WHITE = "#F8FAFC";
+const MUTED = "#CBD5E1";
+const DARK_INK = "#1E293B";
+const EMERALD_DARK = "#059669";
+
+/**
+ * Unmistakably bright warm-lit sunlit room wall built from bright_room.png
+ * (preserving the room's architecture and baseboard while lifting the wall into
+ * a bright sunlit cream/pale-amber glow so it clearly reads brighter than the dim room).
+ */
+const BrightRoomBackdrop: React.FC<{
+  width?: number;
+  height?: number;
+  fit?: "contain" | "cover";
+}> = ({ width, height, fit }) => (
+  <>
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        filter: "brightness(2.22) contrast(0.86) saturate(1.06)",
+        pointerEvents: "none",
+      }}
+    >
+      <Illustration
+        poses={[{ src: "bright_room.png", atFrame: 0 }]}
+        fullBleed
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        fit={fit}
+      />
+    </div>
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        background:
+          "radial-gradient(ellipse at 50% 34%, rgba(255, 251, 235, 0.62) 0%, rgba(254, 243, 199, 0.40) 56%, rgba(253, 230, 138, 0.18) 100%)",
+        pointerEvents: "none",
+      }}
+    />
+  </>
+);
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 28): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Steady upper-right "made-up numbers" corner tag (s05 through s11), >= 38px & 5%-safe. */
+const MadeUpNumbersTag: React.FC<{ opacity?: number; pulse?: number }> = ({
+  opacity = 1,
+  pulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: 62,
+        opacity: opacity * lerp(0.86, 1, pulse),
+        backgroundColor: pulse > 0.08 ? "rgba(30, 41, 59, 0.94)" : "rgba(30, 41, 59, 0.90)",
+        border: `2px solid ${pulse > 0.08 ? GOLD : "rgba(248, 250, 252, 0.42)"}`,
+        borderRadius: 999,
+        padding: "6px 22px",
+        fontSize: 38,
+        fontWeight: pulse > 0.08 ? FONT.weight.bold : FONT.weight.medium,
+        color: pulse > 0.08 ? GOLD : WHITE,
+        boxShadow:
+          pulse > 0.08 ? `0 0 ${Math.round(24 * pulse)}px rgba(250, 204, 21, 0.45)` : undefined,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      made-up numbers
+    </div>
+  );
+};
+
+/** Clean lower-right schematic / model-assumption tag, >= 38px & 5%-safe. */
+const SchematicCornerTag: React.FC<{ text: string; opacity?: number }> = ({
+  text,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: 974,
+        opacity: opacity * 0.85,
+        fontSize: 38,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Single glowing GOLD lamp bulb (lit) or dim empty socket (unlit). */
+const LampBulb: React.FC<{
+  size: number;
+  lit?: boolean;
+  glowScale?: number;
+}> = ({ size, lit = true, glowScale = 1 }) => {
+  const glowR = Math.round(size * 0.48 * glowScale);
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: lit ? GOLD : "rgba(248, 250, 252, 0.10)",
+        border: lit
+          ? "2px solid rgba(254, 249, 195, 0.92)"
+          : "2px solid rgba(248, 250, 252, 0.30)",
+        boxShadow: lit
+          ? `0 0 ${glowR}px ${GOLD_GLOW}, inset 0 0 ${Math.max(4, Math.round(size * 0.25))}px #FEF9C3`
+          : "none",
+        boxSizing: "border-box",
+        flexShrink: 0,
+      }}
+    />
+  );
+};
+
+/**
+ * Reusable 20-lamp dim-room grid (2 rows x 10 columns = 10 equal 2-lamp vertical groups)
+ * cleanly partitioned by crisp subtle U-brackets underneath each 2-lamp column.
+ * ZERO numerals anywhere.
+ */
+const DimLampGrid20: React.FC<{
+  bulbSize: number;
+  colGap: number;
+  rowGap: number;
+  highlightLastGroup?: boolean;
+  highlightColor?: string;
+  opacity?: number;
+}> = ({
+  bulbSize,
+  colGap,
+  rowGap,
+  highlightLastGroup = false,
+  highlightColor = EMERALD,
+  opacity = 1,
+}) => {
+  const groupW = bulbSize + 14;
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: colGap,
+        opacity,
+      }}
+    >
+      {Array.from({ length: 10 }, (_, colIdx) => {
+        const isHi = highlightLastGroup && colIdx === 9;
+        const bracketColor = isHi ? highlightColor : "rgba(248, 250, 252, 0.56)";
+        const bracketW = isHi ? 4 : 2.5;
+        return (
+          <div
+            key={colIdx}
+            style={{
+              width: groupW,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: rowGap,
+              padding: "6px 0 0 0",
+              borderRadius: 12,
+              backgroundColor: isHi ? "rgba(52, 211, 153, 0.14)" : "transparent",
+              boxSizing: "border-box",
+            }}
+          >
+            <LampBulb size={bulbSize} lit />
+            <LampBulb size={bulbSize} lit />
+            {/* Crisp U-bracket grouping this 2-lamp column (NO numerals) */}
+            <svg
+              width={groupW}
+              height={16}
+              viewBox={`0 0 ${groupW} 16`}
+              style={{ display: "block", marginTop: 2 }}
+            >
+              <path
+                d={`M 4 2 L 4 12 L ${groupW - 4} 12 L ${groupW - 4} 2`}
+                fill="none"
+                stroke={bracketColor}
+                strokeWidth={bracketW}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/**
+ * Reusable 200-lamp bright-room grid (10 columns x 20 rows = 10 equal horizontal groups
+ * of 2 full rows each), cleanly partitioned along the left edge by crisp high-contrast
+ * horizontal brackets and clearly framed bands readable at a glance on the bright room wall.
+ * ZERO numerals anywhere.
+ */
+const BrightLampGrid200: React.FC<{
+  bulbSize: number;
+  colGap: number;
+  rowGap: number;
+  groupGap: number;
+  highlightGroupIndex?: number | null;
+  highlightColor?: string;
+  opacity?: number;
+}> = ({
+  bulbSize,
+  colGap,
+  rowGap,
+  groupGap,
+  highlightGroupIndex = null,
+  highlightColor = EMERALD,
+  opacity = 1,
+}) => {
+  const groupInnerH = bulbSize * 2 + rowGap + 10;
+  const bracketW = 20;
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: groupGap,
+        opacity,
+      }}
+    >
+      {Array.from({ length: 10 }, (_, grpIdx) => {
+        const isHi = highlightGroupIndex === grpIdx;
+        const isEmeraldHi = isHi && highlightColor === EMERALD;
+        const bColor = isEmeraldHi ? EMERALD_DARK : isHi ? DARK_INK : "rgba(30, 41, 59, 0.80)";
+        const bStroke = isHi ? 4.5 : 3;
+        return (
+          <div
+            key={grpIdx}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            {/* Left-edge crisp bracket grouping these 2 full rows (NO numerals) */}
+            <svg
+              width={bracketW}
+              height={groupInnerH}
+              viewBox={`0 0 ${bracketW} ${groupInnerH}`}
+              style={{ display: "block", flexShrink: 0 }}
+            >
+              {isEmeraldHi ? (
+                <path
+                  d={`M ${bracketW - 2} 3 L 5 3 L 5 ${groupInnerH - 3} L ${bracketW - 2} ${groupInnerH - 3}`}
+                  fill="none"
+                  stroke={DARK_INK}
+                  strokeWidth={7.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+              <path
+                d={`M ${bracketW - 2} 3 L 5 3 L 5 ${groupInnerH - 3} L ${bracketW - 2} ${groupInnerH - 3}`}
+                fill="none"
+                stroke={isEmeraldHi ? EMERALD : bColor}
+                strokeWidth={bStroke}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+
+            {/* 2 full rows x 10 brightly glowing GOLD lamps in a crisp framed fixture band */}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: rowGap,
+                padding: "3px 8px",
+                borderRadius: 10,
+                backgroundColor: isEmeraldHi
+                  ? "rgba(15, 36, 32, 0.92)"
+                  : isHi
+                  ? "rgba(30, 41, 59, 0.92)"
+                  : "rgba(30, 41, 59, 0.78)",
+                border: isEmeraldHi
+                  ? `2px solid ${EMERALD}`
+                  : isHi
+                  ? `2px solid ${WHITE}`
+                  : "2px solid rgba(30, 41, 59, 0.45)",
+                boxShadow: isEmeraldHi
+                  ? "0 0 12px rgba(52, 211, 153, 0.40)"
+                  : "0 2px 6px rgba(30, 41, 59, 0.16)",
+                boxSizing: "border-box",
+              }}
+            >
+              {[0, 1].map((r) => (
+                <div key={r} style={{ display: "flex", gap: colGap }}>
+                  {Array.from({ length: 10 }, (_, c) => (
+                    <LampBulb key={c} size={bulbSize} lit glowScale={0.95} />
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared side-by-side matched room comparison cards (s08_reveal_twenty, s09_match_hold, s11)
+// =============================================================================
+const MatchedRoomCards: React.FC<{
+  dimCardAlpha: number;
+  dimCardShiftX?: number;
+  dimAddedAlpha: number;
+  brightCardShiftX?: number;
+  brightAddedAlpha: number;
+  brightBracketAlpha: number;
+  dimBracketAlpha: number;
+}> = ({
+  dimCardAlpha,
+  dimCardShiftX = 0,
+  dimAddedAlpha,
+  brightCardShiftX = 0,
+  brightAddedAlpha,
+  brightBracketAlpha,
+  dimBracketAlpha,
+}) => {
+  // Exact pixel coordinates inside both 836x850 cards:
+  // 'one of ten groups' pill: centered width=410 -> x = 213..623, top = 636, height = 62 -> center y = 667
+  // 'just enough to notice': top = 708 -> bottom ~ 748 (clean ~30px breathing room above baseboard seam)
+  return (
+    <>
+      {/* LEFT CARD: Dim Room (20 lamps + 2 added lamps = one of ten groups) */}
+      {dimCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96 + dimCardShiftX,
+            top: 136,
+            width: 836,
+            height: 850,
+            opacity: dimCardAlpha,
+            borderRadius: 22,
+            border: `2.5px solid ${BORDER_SUBTLE}`,
+            backgroundColor: DUSK_INDIGO,
+            overflow: "hidden",
+            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.32)",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Dim room background illustration */}
+          <Illustration
+            poses={[{ src: "dim_room.png", atFrame: 0 }]}
+            fullBleed
+            x={0}
+            y={0}
+            width={836}
+            height={850}
+            fit="cover"
+          />
+
+          {/* Subtle brightening wash when 2 lamps are added */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: "rgba(250, 204, 21, 0.06)",
+              opacity: dimAddedAlpha,
+              pointerEvents: "none",
+            }}
+          />
+
+          {/* Header: twenty lamps */}
+          <div
+            style={{
+              position: "absolute",
+              left: 36,
+              top: 22,
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            twenty lamps
+          </div>
+
+          {/* Label directly ABOVE the 2 added lamps on the right (consistent with s05_dim_room) */}
+          {dimAddedAlpha > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 604,
+                top: 164,
+                width: 224,
+                textAlign: "center",
+                opacity: dimAddedAlpha,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.14,
+              }}
+            >
+              two added
+              <br />
+              lamps
+            </div>
+          ) : null}
+
+          {/* 20-lamp grid (10 vertical pairs) + matching 2-lamp added group right beside */}
+          <div
+            style={{
+              position: "absolute",
+              left: 34,
+              top: 274,
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 24,
+            }}
+          >
+            <DimLampGrid20
+              bulbSize={38}
+              colGap={12}
+              rowGap={14}
+              highlightLastGroup={dimBracketAlpha > 0.1}
+            />
+
+            {/* 2 added GOLD lamps as 1 matching 2-lamp vertical pair (x = 686..746, center = 716) */}
+            <div
+              style={{
+                opacity: dimAddedAlpha,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 14,
+                padding: "6px 8px 6px 8px",
+                borderRadius: 14,
+                backgroundColor: "rgba(52, 211, 153, 0.16)",
+                border: `3px solid ${EMERALD}`,
+                boxSizing: "border-box",
+              }}
+            >
+              <LampBulb size={38} lit />
+              <LampBulb size={38} lit />
+            </div>
+          </div>
+
+          {/* Crisp EMERALD matching bracket linking col 10 (cx=636) + added 2 (cx=716) directly to 'one of ten groups' */}
+          {dimBracketAlpha > 0.01 ? (
+            <svg
+              data-background="true"
+              width={836}
+              height={850}
+              viewBox="0 0 836 850"
+              style={{
+                position: "absolute",
+                inset: 0,
+                opacity: dimBracketAlpha,
+                pointerEvents: "none",
+              }}
+            >
+              {/* Matching bracket directly beneath col 10 (x=636) and added pair (x=716) */}
+              <path
+                d="M 636 402 L 636 436 L 716 436 L 716 402"
+                fill="none"
+                stroke={EMERALD}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Clean L-connector routed all the way into the right edge of 'one of ten groups' (623, 667) */}
+              <path
+                d="M 676 436 L 676 667 L 623 667"
+                fill="none"
+                stroke={EMERALD}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx={623} cy={667} r={7} fill={EMERALD} />
+            </svg>
+          ) : null}
+
+          {/* EMERALD matched-group badge + crisp white cue aligned identically with right card */}
+          {dimBracketAlpha > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 36,
+                top: 636,
+                width: 764,
+                opacity: dimBracketAlpha,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 10,
+              }}
+            >
+              <div
+                style={{
+                  width: 410,
+                  height: 62,
+                  backgroundColor: DARK_INK,
+                  border: `3px solid ${EMERALD}`,
+                  borderRadius: 999,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: EMERALD,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                  boxSizing: "border-box",
+                }}
+              >
+                one of ten groups
+              </div>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                just enough to notice
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* RIGHT CARD: Bright Room (200 lamps + 20 added lamps = one of ten groups) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 988 + brightCardShiftX,
+          top: 136,
+          width: 836,
+          height: 850,
+          borderRadius: 22,
+          border: "2.5px solid #E7D3A3",
+          backgroundColor: "#F5E7C4",
+          overflow: "hidden",
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.32)",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Visibly brighter sunlit warm-lit room wall */}
+        <BrightRoomBackdrop width={836} height={850} fit="cover" />
+
+        {/* Header: two hundred lamps (high-contrast dark slate on bright sunlit wall) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 36,
+            top: 22,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: DARK_INK,
+            lineHeight: 1.15,
+          }}
+        >
+          two hundred lamps
+        </div>
+
+        {/* 10x20 bright grid cleanly partitioned into 10 readable horizontal 2-row groups */}
+        {/* Group height = 15*2 + 4 + 10 = 44px; 10 groups + 9*5 = 485px -> y = 78..563; Group 10 = 519..563 (cy=541) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 78,
+          }}
+        >
+          <BrightLampGrid200
+            bulbSize={15}
+            colGap={22}
+            rowGap={4}
+            groupGap={5}
+            highlightGroupIndex={brightBracketAlpha > 0.1 ? 9 : null}
+          />
+        </div>
+
+        {/* Matching left-edge EMERALD bracket beside ONLY the 20 added lamps (y = 574..618) */}
+        {brightAddedAlpha > 0.01 ? (
+          <svg
+            data-background="true"
+            width={20}
+            height={44}
+            viewBox="0 0 20 44"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 574,
+              opacity: brightAddedAlpha,
+              pointerEvents: "none",
+            }}
+          >
+            <path
+              d="M 18 3 L 5 3 L 5 41 L 18 41"
+              fill="none"
+              stroke={DARK_INK}
+              strokeWidth={7.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M 18 3 L 5 3 L 5 41 L 18 41"
+              fill="none"
+              stroke={EMERALD}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ) : null}
+
+        {/* 20 added GOLD lamps (2 full rows of 10) directly below, exact same scale (y = 574..618, cy = 596) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 142,
+            top: 574,
+            opacity: brightAddedAlpha,
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            padding: "3px 8px",
+            borderRadius: 10,
+            backgroundColor: "rgba(15, 36, 32, 0.92)",
+            border: `2px solid ${EMERALD}`,
+            boxShadow: "0 0 14px rgba(52, 211, 153, 0.45)",
+            boxSizing: "border-box",
+          }}
+        >
+          {[0, 1].map((r) => (
+            <div key={r} style={{ display: "flex", gap: 22 }}>
+              {Array.from({ length: 10 }, (_, c) => (
+                <LampBulb key={c} size={15} lit glowScale={0.95} />
+              ))}
+            </div>
+          ))}
+        </div>
+
+        {/* Right-side horizontal leader tick strictly pointing to ONLY the 2 added rows (y = 596) */}
+        {brightAddedAlpha > 0.01 ? (
+          <svg
+            data-background="true"
+            width={836}
+            height={850}
+            viewBox="0 0 836 850"
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: brightAddedAlpha,
+              pointerEvents: "none",
+            }}
+          >
+            <line
+              x1={518}
+              y1={596}
+              x2={546}
+              y2={596}
+              stroke={DARK_INK}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <circle cx={518} cy={596} r={5.5} fill={DARK_INK} />
+          </svg>
+        ) : null}
+
+        {/* 'twenty added' anchored STRICTLY beside ONLY the 2 added rows (y = 572..620, never shifts upward) */}
+        {brightAddedAlpha > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 556,
+              top: 574,
+              height: 44,
+              opacity: brightAddedAlpha,
+              display: "flex",
+              alignItems: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: DARK_INK,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            twenty added
+          </div>
+        ) : null}
+
+        {/* EMERALD matching bracket on LEFT linking Group 10 (y=541) + added 20 (y=596) cleanly to 'one of ten groups' */}
+        {brightBracketAlpha > 0.01 ? (
+          <svg
+            data-background="true"
+            width={836}
+            height={850}
+            viewBox="0 0 836 850"
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: brightBracketAlpha,
+              pointerEvents: "none",
+            }}
+          >
+            {/* Dark-slate casing underneath EMERALD stroke for high contrast on the bright sunlit wall */}
+            <path
+              d="M 104 541 L 72 541 L 72 596 L 104 596"
+              fill="none"
+              stroke={DARK_INK}
+              strokeWidth={9}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M 72 596 L 72 667 L 213 667"
+              fill="none"
+              stroke={DARK_INK}
+              strokeWidth={9}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M 104 541 L 72 541 L 72 596 L 104 596"
+              fill="none"
+              stroke={EMERALD}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M 72 596 L 72 667 L 213 667"
+              fill="none"
+              stroke={EMERALD}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx={213} cy={667} r={7.5} fill={DARK_INK} />
+            <circle cx={213} cy={667} r={5.5} fill={EMERALD} />
+          </svg>
+        ) : null}
+
+        {/* EMERALD matched-group badge + high-contrast cue aligned identically with left card & padded above baseboard */}
+        {brightBracketAlpha > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 36,
+              top: 636,
+              width: 764,
+              opacity: brightBracketAlpha,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <div
+              style={{
+                width: 410,
+                height: 62,
+                backgroundColor: DARK_INK,
+                border: `3px solid ${EMERALD}`,
+                borderRadius: 999,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: EMERALD,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+                boxSizing: "border-box",
+                boxShadow: "0 4px 14px rgba(15, 23, 42, 0.22)",
+              }}
+            >
+              one of ten groups
+            </div>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: DARK_INK,
+                lineHeight: 1.2,
+                whiteSpace: "nowrap",
+              }}
+            >
+              just enough to notice
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+};
+
+// =============================================================================
+// Shared Flashlight Return Stage (s12_return_flashlight & s13_close_answer)
+// Left: stacked Dusk (Pose A) + Noon (Pose B) camper panels (camper + pool unobstructed).
+// Right: ONE shared unlabeled vertical brightness scale with exact-height GOLD beam blocks.
+// =============================================================================
+const BAR_BASELINE_Y = 824;
+const DUSK_BAR_X = 1076;
+const NOON_BAR_X = 1496;
+const BAR_W = 180;
+const DUSK_START_H = 96;
+const NOON_START_H = 560;
+const BEAM_BLOCK_H = 72;
+
+const FlashlightScaleStage: React.FC<{
+  duskPanelAlpha: number;
+  noonPanelAlpha: number;
+  scaleAlpha: number;
+  duskBarT: number;
+  duskBeamT: number;
+  noonBarT: number;
+  noonBeamT: number;
+  noonFrameAlpha?: number;
+  liftProgress?: number; // 0 = seated on dusk bar, 1 = lifted directly beside noon gold block
+  comparePulse?: number; // 0..1 synchronized pulse on both identical GOLD blocks
+}> = ({
+  duskPanelAlpha,
+  noonPanelAlpha,
+  scaleAlpha,
+  duskBarT,
+  duskBeamT,
+  noonBarT,
+  noonBeamT,
+  noonFrameAlpha = 0,
+  liftProgress = 0,
+  comparePulse = 0,
+}) => {
+  const duskStartH = Math.round(DUSK_START_H * duskBarT);
+  const duskStartTop = BAR_BASELINE_Y - duskStartH;
+  const duskBeamTop = duskStartTop - BEAM_BLOCK_H;
+
+  const noonStartH = Math.round(NOON_START_H * noonBarT);
+  const noonStartTop = BAR_BASELINE_Y - noonStartH;
+  const noonBeamTop = noonStartTop - BEAM_BLOCK_H;
+
+  // Lifted twin of the dusk GOLD beam block glides smoothly to sit right beside the noon GOLD block
+  const liftedX = lerp(DUSK_BAR_X, NOON_BAR_X - BAR_W - 22, liftProgress);
+  const liftedY = lerp(duskBeamTop, noonBeamTop, liftProgress);
+
+  return (
+    <>
+      {/* LEFT TOP: Dusk gravel path (hs_camper Pose A) */}
+      {duskPanelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 88,
+            width: 740,
+            height: 408,
+            opacity: duskPanelAlpha,
+            borderRadius: 20,
+            border: `3px solid ${BORDER_SUBTLE}`,
+            backgroundColor: DUSK_INDIGO,
+            overflow: "hidden",
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          <Illustration
+            poses={[{ src: "dusk_path.png", atFrame: 0 }]}
+            fullBleed
+            x={0}
+            y={0}
+            width={740}
+            height={408}
+            fit="cover"
+            objectPosition="75% 50%"
+          />
+        </div>
+      ) : null}
+
+      {/* LEFT BOTTOM: Sunny noon sidewalk (hs_camper Pose B) */}
+      {noonPanelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 526,
+            width: 740,
+            height: 408,
+            opacity: noonPanelAlpha,
+            borderRadius: 20,
+            border: "3px solid rgba(254, 243, 199, 0.52)",
+            backgroundColor: NOON_SAND,
+            overflow: "hidden",
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          <Illustration
+            poses={[{ src: "noon_sidewalk.png", atFrame: 0 }]}
+            fullBleed
+            x={0}
+            y={0}
+            width={740}
+            height={408}
+            fit="cover"
+            objectPosition="75% 50%"
+          />
+        </div>
+      ) : null}
+
+      {/* RIGHT: Single shared unlabeled vertical brightness scale */}
+      {scaleAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: scaleAlpha }}>
+          {/* Horizontal axis title cleanly above the y-axis arrow */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 904,
+              top: 70,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: MUTED,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            brightness
+          </div>
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Vertical brightness axis with upward arrow (ZERO numbers) */}
+            <line
+              x1={986}
+              y1={BAR_BASELINE_Y}
+              x2={986}
+              y2={136}
+              stroke={MUTED}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <polygon points="986,122 975,146 997,146" fill={MUTED} />
+            {/* Shared horizontal baseline */}
+            <line
+              x1={986}
+              y1={BAR_BASELINE_Y}
+              x2={1786}
+              y2={BAR_BASELINE_Y}
+              stroke={MUTED}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+
+            {/* Dashed guide rails when lifted dusk beam sits beside noon beam */}
+            {liftProgress > 0.65 ? (
+              <g opacity={(liftProgress - 0.65) / 0.35}>
+                <line
+                  x1={NOON_BAR_X - BAR_W - 36}
+                  y1={noonBeamTop}
+                  x2={NOON_BAR_X + BAR_W + 18}
+                  y2={noonBeamTop}
+                  stroke={GOLD}
+                  strokeWidth={3}
+                  strokeDasharray="10 8"
+                />
+                <line
+                  x1={NOON_BAR_X - BAR_W - 36}
+                  y1={noonBeamTop + BEAM_BLOCK_H}
+                  x2={NOON_BAR_X + BAR_W + 18}
+                  y2={noonBeamTop + BEAM_BLOCK_H}
+                  stroke={GOLD}
+                  strokeWidth={3}
+                  strokeDasharray="10 8"
+                />
+              </g>
+            ) : null}
+          </svg>
+
+          {/* DUSK BAR: short dark-slate starting bar + bold 72px GOLD beam block */}
+          {duskBarT > 0.01 ? (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  left: DUSK_BAR_X,
+                  top: duskStartTop,
+                  width: BAR_W,
+                  height: duskStartH,
+                  backgroundColor: DIM_BAR,
+                  border: "2.5px solid #94A3B8",
+                  borderBottom: "none",
+                  borderRadius: duskBeamT > 0.1 ? "0px" : "8px 8px 0 0",
+                  boxSizing: "border-box",
+                }}
+              />
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: DUSK_BAR_X - 40,
+                  top: BAR_BASELINE_Y + 18,
+                  width: BAR_W + 80,
+                  textAlign: "center",
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                dim path
+              </div>
+            </>
+          ) : null}
+
+          {duskBeamT > 0.01 ? (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  left: DUSK_BAR_X,
+                  top: lerp(duskBeamTop - 22, duskBeamTop, duskBeamT),
+                  width: BAR_W,
+                  height: BEAM_BLOCK_H,
+                  opacity: duskBeamT,
+                  backgroundColor: GOLD,
+                  border: "2.5px solid #FEF08A",
+                  borderRadius: "8px 8px 0 0",
+                  boxShadow: `0 0 ${Math.round(24 + 20 * comparePulse)}px ${GOLD_GLOW}`,
+                  boxSizing: "border-box",
+                }}
+              />
+              {/* Dusk 'same beam' label (stays cleanly above dusk block) */}
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: DUSK_BAR_X - 40,
+                  top: duskBeamTop - 60,
+                  width: BAR_W + 80,
+                  textAlign: "center",
+                  opacity: duskBeamT * (1 - clamp(liftProgress * 1.6)),
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: GOLD,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                same beam
+              </div>
+            </>
+          ) : null}
+
+          {/* NOON BAR: tall pale-cream starting bar + IDENTICAL 72px GOLD beam block */}
+          {noonBarT > 0.01 ? (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  left: NOON_BAR_X,
+                  top: noonStartTop,
+                  width: BAR_W,
+                  height: noonStartH,
+                  backgroundColor: BRIGHT_BAR,
+                  border: "2.5px solid #FEF3C7",
+                  borderBottom: "none",
+                  borderRadius: noonBeamT > 0.1 ? "0px" : "8px 8px 0 0",
+                  boxSizing: "border-box",
+                }}
+              />
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: NOON_BAR_X - 90,
+                  top: BAR_BASELINE_Y + 18,
+                  width: BAR_W + 180,
+                  textAlign: "center",
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                bright sidewalk
+              </div>
+            </>
+          ) : null}
+
+          {noonBeamT > 0.01 ? (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  left: NOON_BAR_X,
+                  top: lerp(noonBeamTop - 22, noonBeamTop, noonBeamT),
+                  width: BAR_W,
+                  height: BEAM_BLOCK_H,
+                  opacity: noonBeamT,
+                  backgroundColor: GOLD,
+                  border: "2.5px solid #FEF08A",
+                  borderRadius: "8px 8px 0 0",
+                  boxShadow:
+                    comparePulse > 0.05
+                      ? `0 0 ${Math.round(32 * comparePulse)}px ${GOLD}`
+                      : `0 0 18px ${GOLD_GLOW}`,
+                  boxSizing: "border-box",
+                }}
+              />
+              {/* Soft highlight frame around noon beam block in s13 Beat 1 */}
+              {noonFrameAlpha > 0.01 ? (
+                <div
+                  data-background="true"
+                  style={{
+                    position: "absolute",
+                    left: NOON_BAR_X - 14,
+                    top: noonBeamTop - 14,
+                    width: BAR_W + 28,
+                    height: BEAM_BLOCK_H + 28,
+                    opacity: noonFrameAlpha,
+                    border: `4px solid ${WHITE}`,
+                    borderRadius: 16,
+                    boxShadow: "0 0 24px rgba(248, 250, 252, 0.35)",
+                    boxSizing: "border-box",
+                    pointerEvents: "none",
+                  }}
+                />
+              ) : null}
+
+              {/* Noon 'same beam' label (centers across both twin blocks during s13 Beat 2) */}
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: lerp(NOON_BAR_X - 40, NOON_BAR_X - BAR_W - 22, liftProgress),
+                  top: noonBeamTop - 64,
+                  width: lerp(BAR_W + 80, BAR_W * 2 + 22, liftProgress),
+                  textAlign: "center",
+                  opacity: noonBeamT,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: GOLD,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                same beam
+              </div>
+            </>
+          ) : null}
+
+          {/* Lifted matched copy of the dusk GOLD block gliding beside the noon GOLD block */}
+          {liftProgress > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: liftedX,
+                top: liftedY,
+                width: BAR_W,
+                height: BEAM_BLOCK_H,
+                opacity: clamp(liftProgress * 2.5),
+                backgroundColor: GOLD,
+                border: `3px solid ${WHITE}`,
+                borderRadius: 8,
+                boxShadow: `0 0 ${Math.round(28 + 20 * comparePulse)}px ${GOLD}`,
+                boxSizing: "border-box",
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Steady lower-right model-assumption tag */}
+      <SchematicCornerTag text="schematic: equal added light" opacity={scaleAlpha} />
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_question (11.60 s)
+// "A camper shines a flashlight at dusk, then shines it again at noon.
+//  Why does the same flashlight beam blaze on a dusk path and nearly vanish on a sunny sidewalk?"
+// Bottom-left corner stays completely clear during 0..3 s for the engine-added STEMhop mark.
+// =============================================================================
+const s01_hook_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const noonF = at("then shines it again");
+  const whyF = at("Why does the same");
+  const blazeF = at("blaze on a dusk");
+  const vanishF = at("nearly vanish");
+
+  const cutToNoon = easeInOutCubic(progress(frame, Math.max(1, noonF - 3), 6));
+  const splitIn = easeInOutCubic(progress(frame, Math.max(1, whyF - 6), 12));
+  const questionIn = fadeIn(frame, Math.max(0, whyF - 2), 12);
+  const duskPulse = pulseWave(frame, blazeF, 30);
+  const noonPulse = pulseWave(frame, vanishF, 30);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beats 1 & 2: Full-bleed dusk path -> clean cut to sunny noon sidewalk */}
+      {splitIn < 0.995 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - splitIn }}>
+          <Illustration
+            poses={[
+              { src: "dusk_path.png", atFrame: 0 },
+              { src: "noon_sidewalk.png", atFrame: Math.max(1, noonF) },
+            ]}
+            fullBleed
+            crossFadeFrames={1}
+            pushIn={0.025}
+            pushInOrigin="68% 55%"
+          />
+          {/* Keep transition crisp with zero unintended dark dip */}
+          <div style={{ display: "none" }}>{cutToNoon}</div>
+        </div>
+      ) : null}
+
+      {/* Beat 3: Clean side-by-side split (left dusk, right noon) + bottom question ribbon */}
+      {splitIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: splitIn }}>
+          {/* Left Dusk Panel */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 68,
+              width: 846,
+              height: 774,
+              borderRadius: 22,
+              border: `4px solid ${duskPulse > 0.08 ? GOLD : BORDER_SUBTLE}`,
+              boxShadow:
+                duskPulse > 0.08
+                  ? `0 0 ${Math.round(30 * duskPulse)}px ${GOLD_GLOW}`
+                  : "0 14px 36px rgba(0, 0, 0, 0.34)",
+              backgroundColor: DUSK_INDIGO,
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "dusk_path.png", atFrame: 0 }]}
+              fullBleed
+              x={0}
+              y={0}
+              width={846}
+              height={774}
+              fit="cover"
+              objectPosition="75% 50%"
+            />
+            {/* Clean label in open upper-left sky, far clear of camper on right */}
+            <div
+              style={{
+                position: "absolute",
+                left: 26,
+                top: 24,
+                backgroundColor: "rgba(30, 41, 59, 0.86)",
+                border: `2.5px solid ${duskPulse > 0.08 ? GOLD : "rgba(248, 250, 252, 0.45)"}`,
+                borderRadius: 999,
+                padding: "6px 26px",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: duskPulse > 0.08 ? GOLD : WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              dusk
+            </div>
+          </div>
+
+          {/* Right Noon Panel */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 978,
+              top: 68,
+              width: 846,
+              height: 774,
+              borderRadius: 22,
+              border: `4px solid ${noonPulse > 0.08 ? WHITE : "rgba(254, 243, 199, 0.55)"}`,
+              boxShadow:
+                noonPulse > 0.08
+                  ? `0 0 ${Math.round(28 * noonPulse)}px rgba(248, 250, 252, 0.4)`
+                  : "0 14px 36px rgba(0, 0, 0, 0.34)",
+              backgroundColor: NOON_SAND,
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "noon_sidewalk.png", atFrame: 0 }]}
+              fullBleed
+              x={0}
+              y={0}
+              width={846}
+              height={774}
+              fit="cover"
+              objectPosition="75% 50%"
+            />
+            {/* Clean label in open upper-left sky, far clear of camper on right */}
+            <div
+              style={{
+                position: "absolute",
+                left: 26,
+                top: 24,
+                backgroundColor: "rgba(30, 41, 59, 0.86)",
+                border: `2.5px solid ${noonPulse > 0.08 ? WHITE : "rgba(248, 250, 252, 0.45)"}`,
+                borderRadius: 999,
+                padding: "6px 26px",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              noon
+            </div>
+          </div>
+
+          {/* Dark translucent question ribbon seated cleanly below both panels */}
+          {questionIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 340,
+                top: 874,
+                width: 1240,
+                opacity: questionIn,
+                transform: `translateY(${lerp(12, 0, easeOutCubic(questionIn))}px)`,
+                backgroundColor: "rgba(25, 31, 43, 0.92)",
+                border: "2.5px solid rgba(248, 250, 252, 0.32)",
+                borderRadius: 18,
+                padding: "20px 44px",
+                textAlign: "center",
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.18,
+                boxSizing: "border-box",
+              }}
+            >
+              Same beam. Why so different?
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_title (2.00 s silent — NO countdown ring; film poster/thumbnail)
+// Hold completely steady for the full 2.0 seconds (poster_time.txt = 12.60 s).
+// =============================================================================
+const s02_title: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 396,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 26,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 96,
+            fontWeight: FONT.weight.bold,
+            letterSpacing: "-0.02em",
+            lineHeight: 1.1,
+            color: WHITE,
+            textAlign: "center",
+          }}
+        >
+          Difference Threshold
+        </div>
+        <div
+          data-background="true"
+          style={{
+            width: 360,
+            height: 7,
+            borderRadius: 4,
+            background: `linear-gradient(90deg, ${GOLD} 0%, ${EMERALD} 100%)`,
+          }}
+        />
+        <div
+          style={{
+            fontSize: 46,
+            fontWeight: FONT.weight.semibold,
+            lineHeight: 1.25,
+            color: WHITE,
+            textAlign: "center",
+          }}
+        >
+          smallest change you notice half the time
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_topic (9.575 s)
+// "This is about the difference threshold, the smallest change you notice half the time.
+//  That noticeable change depends on where you start."
+// =============================================================================
+const s03_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const subF = at("the smallest change");
+  const dependsF = at("That noticeable change");
+  const startF = at("where you start");
+
+  // Smoothly glide title + subtitle from exact s02_title position up into upper third
+  const glideT = easeInOutCubic(progress(frame, 10, 42));
+  const titleBlockTop = lerp(396, 112, glideT);
+  const titleSize = lerp(96, 74, glideT);
+  const barW = lerp(360, 280, glideT);
+
+  const subPulse = pulseWave(frame, subF, 34);
+  const bandIn = fadeIn(frame, Math.max(0, dependsF - 4), 14);
+  const blocksIn = easeOutCubic(progress(frame, dependsF + 10, 18));
+  const startPulse = pulseWave(frame, startF, 30);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Carried title + subtitle gliding up together */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: titleBlockTop,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: lerp(26, 20, glideT),
+        }}
+      >
+        <div
+          style={{
+            fontSize: titleSize,
+            fontWeight: FONT.weight.bold,
+            letterSpacing: "-0.02em",
+            lineHeight: 1.1,
+            color: WHITE,
+            textAlign: "center",
+          }}
+        >
+          Difference Threshold
+        </div>
+        <div
+          data-background="true"
+          style={{
+            width: barW,
+            height: 7,
+            borderRadius: 4,
+            background: `linear-gradient(90deg, ${GOLD} 0%, ${EMERALD} 100%)`,
+          }}
+        />
+        <div
+          style={{
+            fontSize: 46,
+            fontWeight: FONT.weight.semibold,
+            lineHeight: 1.25,
+            color: WHITE,
+            textAlign: "center",
+            textShadow:
+              subPulse > 0.06 ? `0 0 ${Math.round(20 * subPulse)}px rgba(52, 211, 153, 0.55)` : undefined,
+          }}
+        >
+          smallest change you notice half the time
+        </div>
+      </div>
+
+      {/* Beat 2: Horizontal dim-to-bright glow band + two pixel-identical GOLD change blocks */}
+      {bandIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: bandIn }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 160,
+              top: 472,
+              width: 1600,
+              height: 256,
+              borderRadius: 26,
+              border: `3px solid ${BORDER_SUBTLE}`,
+              background: `linear-gradient(90deg, ${DUSK_INDIGO} 0%, #334155 34%, #94A3B8 62%, ${NOON_SAND} 100%)`,
+              boxShadow: "0 18px 44px rgba(0, 0, 0, 0.34)",
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Left identical GOLD block on deep dusk indigo (blazing contrast) */}
+            <div
+              style={{
+                position: "absolute",
+                left: 112,
+                top: 56,
+                width: 140,
+                height: 140,
+                borderRadius: 18,
+                backgroundColor: GOLD,
+                opacity: blocksIn,
+                transform: `scale(${lerp(0.86, 1 + 0.04 * startPulse, blocksIn)})`,
+                boxShadow: `0 0 ${Math.round(36 + 18 * startPulse)}px rgba(250, 204, 21, 0.65)`,
+              }}
+            />
+
+            {/* Right IDENTICAL GOLD block on pale sunlit cream (barely stands out) */}
+            <div
+              style={{
+                position: "absolute",
+                right: 112,
+                top: 56,
+                width: 140,
+                height: 140,
+                borderRadius: 18,
+                backgroundColor: GOLD,
+                opacity: blocksIn,
+                transform: `scale(${lerp(0.86, 1 + 0.04 * startPulse, blocksIn)})`,
+              }}
+            />
+          </div>
+
+          {/* Labels cleanly beneath each end — kept CRISP WHITE throughout so GOLD stays reserved for light */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 160,
+              top: 756,
+              width: 364,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              transform: `scale(${1 + 0.04 * startPulse})`,
+              textShadow:
+                startPulse > 0.06
+                  ? `0 0 ${Math.round(18 * startPulse)}px rgba(248, 250, 252, 0.55)`
+                  : undefined,
+              lineHeight: 1.2,
+            }}
+          >
+            dim start
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              right: 160,
+              top: 756,
+              width: 364,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              transform: `scale(${1 + 0.04 * startPulse})`,
+              textShadow:
+                startPulse > 0.06
+                  ? `0 0 ${Math.round(18 * startPulse)}px rgba(248, 250, 252, 0.55)`
+                  : undefined,
+              lineHeight: 1.2,
+            }}
+          >
+            bright start
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_light_signal (9.15 s)
+// "Light-catching cells in your eye turn light into signals.
+//  The question is how big a change in light you need before you notice it."
+// NO cone/rod/retina/receptor/transduction/spikes/staircases/meters/numbers.
+// =============================================================================
+const s04_light_signal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cellsF = at("Light catching cells");
+  const signalsF = at("into signals");
+  const questionF = at("The question is");
+  const changeF = at("how big a change");
+
+  const beamIn = lerp(0.45, 1, easeOutCubic(progress(frame, cellsF, 20)));
+  const cellsIn = 1;
+  const sigT = easeOutCubic(progress(frame, Math.max(0, signalsF - 12), 24));
+  const changeT = easeInOutCubic(progress(frame, Math.max(0, questionF - 6), 20));
+  const bracketIn = fadeIn(frame, Math.max(0, changeF - 8), 10);
+
+  // Subtle steady rightward wave phase for smooth outgoing AMBER stream (no spikes)
+  const waveShift = (frame * 3.5) % 120;
+
+  // Vertical coordinates for incoming light beam on left (baseline + upward added step in Beat 2):
+  // Steady baseline beam: x = 180..742, y = 500..584 (height = 84)
+  // Beat 2 brighter GOLD added-brightness step rises cleanly above the baseline on x = 440..742:
+  // y = 356..500 (height = 144), spanned directly by the crisp white bracket with 'how big a change?' beside it.
+  const baseTop = 500;
+  const baseH = 84;
+  const stepX = 440;
+  const beamEndX = 742;
+  const addedH = Math.round(144 * changeT);
+  const stepTop = baseTop - addedH;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Main left-to-right schematic SVG */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <linearGradient id="goldBeamGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={GOLD} stopOpacity="0.25" />
+            <stop offset="55%" stopColor={GOLD} stopOpacity="0.88" />
+            <stop offset="100%" stopColor="#FEF08A" stopOpacity="0.98" />
+          </linearGradient>
+          <linearGradient id="goldBrightAdded" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={GOLD} stopOpacity="0.82" />
+            <stop offset="55%" stopColor={GOLD} stopOpacity="0.98" />
+            <stop offset="100%" stopColor="#FEF9C3" stopOpacity="1" />
+          </linearGradient>
+          <linearGradient id="amberStreamGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={AMBER_BRIGHT} stopOpacity="0.98" />
+            <stop offset="75%" stopColor={AMBER} stopOpacity="0.92" />
+            <stop offset="100%" stopColor={AMBER} stopOpacity="0.35" />
+          </linearGradient>
+          <clipPath id="amberClip">
+            <rect x={1130} y={320} width={Math.round(660 * sigT)} height={440} />
+          </clipPath>
+        </defs>
+
+        {/* Incoming dimmer baseline GOLD beam + distinct brighter GOLD added-brightness step */}
+        <g opacity={beamIn}>
+          {/* Continuous baseline beam across x = 180..742 (dims into baseline reference in Beat 2) */}
+          <rect
+            x={180}
+            y={baseTop}
+            width={Math.round((beamEndX - 180) * beamIn)}
+            height={baseH}
+            rx={14}
+            fill="url(#goldBeamGrad)"
+            opacity={lerp(1, 0.44, changeT)}
+          />
+
+          {/* Brighter GOLD added-brightness step rising flush above the baseline from x = 440..742 */}
+          {addedH > 2 ? (
+            <path
+              d={`M ${stepX} ${baseTop} L ${stepX} ${stepTop + 14} Q ${stepX} ${stepTop} ${stepX + 14} ${stepTop} L ${beamEndX - 14} ${stepTop} Q ${beamEndX} ${stepTop} ${beamEndX} ${stepTop + 14} L ${beamEndX} ${baseTop} Z`}
+              fill="url(#goldBrightAdded)"
+              opacity={changeT}
+            />
+          ) : null}
+
+          {/* Crisp horizontal dashed baseline reference line separating baseline from added step */}
+          {changeT > 0.08 ? (
+            <line
+              x1={184}
+              y1={baseTop}
+              x2={beamEndX}
+              y2={baseTop}
+              stroke={GOLD}
+              strokeOpacity={0.85 * changeT}
+              strokeWidth={3}
+              strokeDasharray="12 8"
+            />
+          ) : null}
+
+          {/* Subtle step vertical highlight edge so the baseline-to-bright jump reads instantly */}
+          {addedH > 12 ? (
+            <line
+              x1={stepX}
+              y1={stepTop + 6}
+              x2={stepX}
+              y2={baseTop}
+              stroke="#FEF9C3"
+              strokeOpacity={0.9 * changeT}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+          ) : null}
+
+          {/* Rightward light chevron cues inside the beam */}
+          {beamIn > 0.7 ? (
+            <g opacity={0.78 * beamIn}>
+              <polyline
+                points="612,524 636,542 612,560"
+                fill="none"
+                stroke="#1E293B"
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={lerp(0.85, 0.42, changeT)}
+              />
+              {changeT > 0.5 ? (
+                <polyline
+                  points="612,406 636,428 612,450"
+                  fill="none"
+                  stroke="#1E293B"
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity={(changeT - 0.5) * 2}
+                />
+              ) : null}
+            </g>
+          ) : null}
+        </g>
+
+        {/* Crisp white bracket spanning STRICTLY the added-brightness step (stepTop..baseTop) */}
+        {bracketIn > 0.01 ? (
+          <g opacity={bracketIn}>
+            <path
+              d={`M ${stepX - 12} ${stepTop + 4} L ${stepX - 34} ${stepTop + 4} L ${stepX - 34} ${baseTop - 4} L ${stepX - 12} ${baseTop - 4}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line
+              x1={stepX - 34}
+              y1={(stepTop + baseTop) / 2}
+              x2={stepX - 54}
+              y2={(stepTop + baseTop) / 2}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Center cluster of simple schematic rounded light-catching cells */}
+        <g opacity={cellsIn}>
+          {/* Soft container halo */}
+          <ellipse
+            cx={940}
+            cy={520}
+            rx={190}
+            ry={218}
+            fill="#1F2633"
+            stroke="#475569"
+            strokeWidth={3}
+          />
+          {[
+            { cx: 882, cy: 392, rx: 64, ry: 40 },
+            { cx: 994, cy: 432, rx: 66, ry: 42 },
+            { cx: 868, cy: 520, rx: 68, ry: 44 },
+            { cx: 994, cy: 562, rx: 66, ry: 42 },
+            { cx: 892, cy: 646, rx: 64, ry: 40 },
+          ].map((cell, idx) => (
+            <g key={idx}>
+              <ellipse
+                cx={cell.cx}
+                cy={cell.cy}
+                rx={cell.rx}
+                ry={cell.ry}
+                fill="#334155"
+                stroke={idx % 2 === 0 ? GOLD : AMBER_BRIGHT}
+                strokeOpacity={0.62 + 0.25 * sigT}
+                strokeWidth={4}
+              />
+              {/* Soft inner nucleus dot (simple rounded cell form) */}
+              <circle
+                cx={cell.cx + 10}
+                cy={cell.cy}
+                r={12}
+                fill={AMBER_BRIGHT}
+                fillOpacity={0.35 + 0.45 * sigT}
+              />
+            </g>
+          ))}
+        </g>
+
+        {/* Smooth outgoing AMBER signal stream heading right (NO spikes or pulses) */}
+        {sigT > 0.01 ? (
+          <g clipPath="url(#amberClip)">
+            {[456, 520, 584].map((cy, idx) => (
+              <g key={idx}>
+                {/* Soft glowing stream band */}
+                <path
+                  d={`M 1136 ${cy} C 1320 ${cy - 18}, 1520 ${cy + 18}, 1742 ${cy}`}
+                  fill="none"
+                  stroke="url(#amberStreamGrad)"
+                  strokeWidth={idx === 1 ? 26 : 16}
+                  strokeLinecap="round"
+                  opacity={idx === 1 ? 0.92 : 0.72}
+                />
+                {/* Smooth flowing highlight sheen gliding gently right */}
+                <path
+                  d={`M 1136 ${cy} C 1320 ${cy - 18}, 1520 ${cy + 18}, 1742 ${cy}`}
+                  fill="none"
+                  stroke="#FEF3C7"
+                  strokeWidth={5}
+                  strokeDasharray="36 84"
+                  strokeDashoffset={-waveShift - idx * 35}
+                  strokeLinecap="round"
+                  opacity={0.55}
+                />
+              </g>
+            ))}
+            {/* Clean stream arrowhead at right */}
+            <polygon points="1784,520 1732,488 1732,552" fill={AMBER} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Beat 2 question label aligned directly beside the added-step bracket */}
+      {bracketIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 100,
+            top: 374,
+            width: 274,
+            opacity: bracketIn,
+            transform: `translateX(${lerp(-10, 0, easeOutCubic(bracketIn))}px)`,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "right",
+            lineHeight: 1.18,
+          }}
+        >
+          how big
+          <br />a change?
+        </div>
+      ) : null}
+
+      {/* Clean labels beneath cells and outgoing stream */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 710,
+          top: 768,
+          width: 460,
+          textAlign: "center",
+          opacity: cellsIn,
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        light-catching cells
+      </div>
+
+      {sigT > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1260,
+            top: 768,
+            width: 440,
+            textAlign: "center",
+            opacity: fadeIn(frame, Math.max(0, signalsF - 4), 12),
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: AMBER_BRIGHT,
+            lineHeight: 1.2,
+          }}
+        >
+          signals
+        </div>
+      ) : null}
+
+      {/* Lower-right schematic tag */}
+      <SchematicCornerTag text="schematic" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_dim_room (14.90 s)
+// "Picture a dim room with twenty lamps, using made-up numbers.
+//  Adding two lamps is just enough to notice.
+//  In a real test, the difference threshold is the smallest change people notice about half the time."
+// ZERO unspoken numerals (no '10', '10 groups', '1/10').
+// =============================================================================
+const s05_dim_room: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lamps20F = at("20 lamps");
+  const madeUpF = at("made-up numbers");
+  const addingTwoF = at("Adding two lamps");
+  const justEnoughF = at("just enough to notice");
+  const diffThreshF = at("difference threshold");
+  const smallestChangeF = at("smallest change");
+
+  const label20In = fadeIn(frame, Math.max(0, lamps20F - 4), 10);
+  const madeUpIn = fadeIn(frame, Math.max(0, madeUpF - 4), 10);
+  const addedIn = easeOutCubic(progress(frame, Math.max(0, addingTwoF - 4), 14));
+  const justEnoughIn = fadeIn(frame, Math.max(0, justEnoughF - 4), 10);
+  const diffThreshGlide = easeInOutCubic(progress(frame, Math.max(0, diffThreshF - 20), 12));
+  const diffThreshIn = fadeIn(frame, Math.max(0, diffThreshF - 8), 10);
+  // Fade 'just enough to notice' out cleanly before revealing 'noticed about half the time'
+  // right as the narrator says "smallest change people notice about half the time" (no ghost overlap, >= 3 s hold).
+  const justEnoughOut = fadeOut(frame, Math.max(0, smallestChangeF - 14), 7);
+  const halfTimeIn = fadeIn(frame, Math.max(0, smallestChangeF - 6), 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Full-bleed dim room illustration */}
+      <Illustration poses={[{ src: "dim_room.png", atFrame: 0 }]} fullBleed />
+
+      {/* Room wall visibly brightens by one clear step when 2 lamps are added */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: "rgba(250, 204, 21, 0.075)",
+          opacity: addedIn,
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Top-left label: twenty lamps */}
+      {label20In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 66,
+            opacity: label20In,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          twenty lamps
+        </div>
+      ) : null}
+
+      {/* Steady upper-right corner tag: made-up numbers */}
+      <MadeUpNumbersTag opacity={madeUpIn} />
+
+      {/* Main 20-lamp dim grid (2 rows x 10 cols = 10 equal 2-lamp vertical groups) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 120,
+          top: 416,
+        }}
+      >
+        <DimLampGrid20
+          bulbSize={56}
+          colGap={24}
+          rowGap={26}
+          highlightLastGroup={diffThreshIn > 0.1}
+        />
+      </div>
+
+      {/* Added 2-lamp matching group right beside the grid */}
+      {addedIn > 0.005 ? (
+        <>
+          {/* Crisp white label above the 2 added lamps */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1244,
+              top: 318,
+              width: 560,
+              textAlign: "center",
+              opacity: addedIn,
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            two added lamps
+          </div>
+
+          {/* 2 added GOLD lamps in 1 matching 2-lamp vertical bracketed group (pixel-centered at x=1524) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1478,
+              top: 412,
+              width: 92,
+              opacity: addedIn,
+              transform: `scale(${lerp(0.88, 1, addedIn)})`,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 26,
+              padding: "10px 14px 10px 14px",
+              borderRadius: 18,
+              backgroundColor:
+                diffThreshIn > 0.05 ? "rgba(52, 211, 153, 0.20)" : "rgba(250, 204, 21, 0.12)",
+              border: `4px solid ${diffThreshIn > 0.05 ? EMERALD : "rgba(248, 250, 252, 0.65)"}`,
+              boxShadow:
+                diffThreshIn > 0.05
+                  ? `0 0 28px rgba(52, 211, 153, 0.40)`
+                  : `0 0 24px ${GOLD_GLOW}`,
+              boxSizing: "border-box",
+            }}
+          >
+            <LampBulb size={56} lit glowScale={1.15} />
+            <LampBulb size={56} lit glowScale={1.15} />
+          </div>
+        </>
+      ) : null}
+
+      {/* Beat 3: 'difference threshold' seated directly beneath the 2 added lamps (NO blank gap above it) */}
+      {diffThreshIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1244,
+            top: 626,
+            width: 560,
+            textAlign: "center",
+            opacity: diffThreshIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(diffThreshIn))}px)`,
+            backgroundColor: "rgba(25, 31, 43, 0.90)",
+            border: `3px solid ${EMERALD}`,
+            borderRadius: 18,
+            padding: "16px 26px",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          difference threshold
+        </div>
+      ) : null}
+
+      {/* EMERALD tag 'just enough to notice' glides cleanly beneath 'difference threshold' before it enters, then fades out cleanly */}
+      {justEnoughIn * justEnoughOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1244,
+            top: lerp(632, 748, diffThreshGlide),
+            width: 560,
+            textAlign: "center",
+            opacity: justEnoughIn * justEnoughOut,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: EMERALD,
+            lineHeight: 1.2,
+          }}
+        >
+          just enough to notice
+        </div>
+      ) : null}
+
+      {/* Replacement crisp white cue 'noticed about half the time' in exact same slot beneath 'difference threshold' */}
+      {halfTimeIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1244,
+            top: 748,
+            width: 560,
+            textAlign: "center",
+            opacity: halfTimeIn,
+            fontSize: 40,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          noticed about half the time
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Bright Room Prompt Stage (s06_bright_room_prompt & s07_hold_pause)
+// Zero visual hint toward any pill!
+// =============================================================================
+const BrightPromptStage: React.FC<{
+  label200Alpha: number;
+  promptAlpha: number;
+  pillTwoAlpha: number;
+  pillTenAlpha: number;
+  pillTwentyAlpha: number;
+  showRingTrack?: boolean;
+  sweepRing?: boolean;
+  ringDurationSec?: number;
+}> = ({
+  label200Alpha,
+  promptAlpha,
+  pillTwoAlpha,
+  pillTenAlpha,
+  pillTwentyAlpha,
+  showRingTrack = false,
+  sweepRing = false,
+  ringDurationSec = 5.0,
+}) => {
+  const pills = [
+    { label: "two", alpha: pillTwoAlpha, left: 460 },
+    { label: "ten", alpha: pillTenAlpha, left: 790 },
+    { label: "twenty", alpha: pillTwentyAlpha, left: 1120 },
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Visibly brighter sunlit warm-lit room wall */}
+      <BrightRoomBackdrop />
+
+      {/* Top-left label: two hundred lamps (high-contrast dark slate on bright wall) */}
+      {label200Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 62,
+            opacity: label200Alpha,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: DARK_INK,
+            lineHeight: 1.15,
+          }}
+        >
+          two hundred lamps
+        </div>
+      ) : null}
+
+      {/* Steady upper-right corner tag: made-up numbers */}
+      <MadeUpNumbersTag />
+
+      {/* 10x20 bright grid (10 clearly readable horizontal 2-row groups, larger brightly glowing GOLD lamps) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 168,
+          top: 132,
+        }}
+      >
+        <BrightLampGrid200 bulbSize={19} colGap={34} rowGap={5} groupGap={7} />
+      </div>
+
+      {/* Neutral empty dashed addition bay beside the grid (generous height = ZERO hint to 2, 10, or 20) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1004,
+          top: 146,
+          width: 708,
+          height: 564,
+          borderRadius: 24,
+          border: "4px dashed rgba(30, 41, 59, 0.58)",
+          backgroundColor: "rgba(30, 41, 59, 0.08)",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 16,
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 84,
+            fontWeight: FONT.weight.bold,
+            color: "rgba(30, 41, 59, 0.78)",
+            lineHeight: 1,
+          }}
+        >
+          ?
+        </div>
+        <div
+          style={{
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: DARK_INK,
+            lineHeight: 1.2,
+          }}
+        >
+          added lamps
+        </div>
+      </div>
+
+      {/* Prompt line cleanly below the grid (high-contrast dark slate on bright sunlit wall) */}
+      {promptAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 758,
+            textAlign: "center",
+            opacity: promptAlpha,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: DARK_INK,
+            lineHeight: 1.18,
+          }}
+        >
+          How many added lamps?
+        </div>
+      ) : null}
+
+      {/* Three identically styled, equally weighted dark-slate-filled CRISP WHITE outlined choice pills */}
+      {pills.map((pill) =>
+        pill.alpha > 0.005 ? (
+          <div
+            key={pill.label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: pill.left,
+              top: 844,
+              width: 280,
+              height: 92,
+              opacity: pill.alpha,
+              backgroundColor: DARK_INK,
+              border: `3.5px solid ${WHITE}`,
+              borderRadius: 999,
+              boxShadow: "0 8px 22px rgba(15, 23, 42, 0.28)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            {pill.label}
+          </div>
+        ) : null
+      )}
+
+      {/* Unnumbered CRISP WHITE circular countdown ring on dark-slate disc for high contrast on bright wall */}
+      {sweepRing ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 1708,
+              top: 840,
+              width: 106,
+              height: 106,
+              borderRadius: 999,
+              backgroundColor: "rgba(30, 41, 59, 0.90)",
+              boxShadow: "0 6px 18px rgba(15, 23, 42, 0.25)",
+              pointerEvents: "none",
+            }}
+          />
+          <CountdownRing
+            durationSec={ringDurationSec}
+            x={1716}
+            y={848}
+            size={90}
+            strokeWidth={6}
+            color={WHITE}
+            trackColor="rgba(248, 250, 252, 0.30)"
+            opacity={0.98}
+          />
+        </>
+      ) : showRingTrack ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1708,
+            top: 840,
+            width: 106,
+            height: 106,
+            borderRadius: 999,
+            backgroundColor: "rgba(30, 41, 59, 0.85)",
+            opacity: pillTwentyAlpha * 0.92,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={90} height={90} viewBox="0 0 90 90">
+            <circle
+              cx={45}
+              cy={45}
+              r={39}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.38)"
+              strokeWidth={6}
+            />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_bright_room_prompt (12.225 s)
+// "Now, picture a bright room with two hundred lamps in the same model.
+//  How many added lamps make a jump just as noticeable?
+//  Would you predict two, ten, or twenty?"
+// =============================================================================
+const s06_bright_room_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lamps200F = at("200 lamps");
+  const promptF = at("How many added lamps");
+  const twoF = at("two");
+  const tenF = at("10");
+  const twentyF = at("20");
+
+  return (
+    <BrightPromptStage
+      label200Alpha={fadeIn(frame, Math.max(0, lamps200F - 4), 10)}
+      promptAlpha={fadeIn(frame, Math.max(0, promptF - 4), 10)}
+      pillTwoAlpha={fadeIn(frame, Math.max(0, twoF - 3), 8)}
+      pillTenAlpha={fadeIn(frame, Math.max(0, tenF - 3), 8)}
+      pillTwentyAlpha={fadeIn(frame, Math.max(0, twentyF - 3), 8)}
+      showRingTrack
+      sweepRing={false}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_hold_pause (5.00 s silent — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s07_hold_pause: React.FC = () => {
+  const { durationSec } = useScene();
+  return (
+    <BrightPromptStage
+      label200Alpha={1}
+      promptAlpha={1}
+      pillTwoAlpha={1}
+      pillTenAlpha={1}
+      pillTwentyAlpha={1}
+      sweepRing
+      ringDurationSec={durationSec}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_reveal_twenty (14.025 s)
+// "If you pick twenty, that matches this model.
+//  In the bright room, twenty added lamps fill one of the ten equal groups.
+//  In the dim room, two added lamps also fill one of the ten equal groups."
+// =============================================================================
+const s08_reveal_twenty: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pickTwentyF = at("pick 20");
+  const brightRoomF = at("In the bright room");
+  const twentyAddedF = at("20 added lamps");
+  const oneOfTen1F = at("one of the 10 equal groups");
+  const dimRoomF = at("In the dim room");
+  const twoAddedF = at("two added lamps");
+
+  const emeraldPillT = easeOutCubic(progress(frame, Math.max(0, pickTwentyF - 4), 10));
+  const slideToRightT = easeInOutCubic(progress(frame, Math.max(0, pickTwentyF + 14), 28));
+  const pillsOut = fadeOut(frame, Math.max(0, brightRoomF - 14), 10);
+
+  const brightAddedIn = easeOutCubic(progress(frame, Math.max(0, twentyAddedF - 4), 14));
+  const brightBracketIn = fadeIn(frame, Math.max(0, oneOfTen1F - 4), 12);
+
+  const dimCardT = easeInOutCubic(progress(frame, Math.max(0, dimRoomF - 4), 18));
+  const dimAddedIn = easeOutCubic(progress(frame, Math.max(0, twoAddedF - 4), 14));
+  const dimBracketIn = fadeIn(frame, Math.max(0, twoAddedF + 26), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Steady upper-right corner tag */}
+      <MadeUpNumbersTag />
+
+      {/* Top-left confirmed EMERALD 'twenty' pill during Beat 1 (retires once both cards sit side by side) */}
+      {pillsOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 58,
+            opacity: pillsOut,
+            display: "flex",
+            alignItems: "center",
+            gap: 20,
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: DARK_INK,
+              border: `3.5px solid ${emeraldPillT > 0.1 ? EMERALD : WHITE}`,
+              borderRadius: 999,
+              padding: "8px 34px",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: emeraldPillT > 0.1 ? EMERALD : WHITE,
+              boxShadow:
+                emeraldPillT > 0.1 ? `0 0 24px rgba(52, 211, 153, 0.40)` : undefined,
+              lineHeight: 1.15,
+            }}
+          >
+            twenty
+          </div>
+          {emeraldPillT > 0.2 ? (
+            <div
+              style={{
+                opacity: emeraldPillT,
+                fontSize: 40,
+                fontWeight: FONT.weight.semibold,
+                color: EMERALD,
+                lineHeight: 1.15,
+              }}
+            >
+              matches this model
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Matched side-by-side cards: Bright card slides from center -> right; Dim card slides in on left */}
+      <MatchedRoomCards
+        dimCardAlpha={dimCardT}
+        dimCardShiftX={lerp(-40, 0, dimCardT)}
+        dimAddedAlpha={dimAddedIn}
+        dimBracketAlpha={dimBracketIn}
+        brightCardShiftX={lerp(-446, 0, slideToRightT)}
+        brightAddedAlpha={brightAddedIn}
+        brightBracketAlpha={brightBracketIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_match_hold (2.00 s silent — NO countdown ring)
+// Steady visual comparison hold of both matched 10-group lamp grids side by side.
+// =============================================================================
+const s09_match_hold: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <MadeUpNumbersTag />
+      <MatchedRoomCards
+        dimCardAlpha={1}
+        dimAddedAlpha={1}
+        dimBracketAlpha={1}
+        brightAddedAlpha={1}
+        brightBracketAlpha={1}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_feedback_other_picks (17.875 s)
+// "If you picked two, that repeats the first room's added lamps, filling just a tiny corner here.
+//  If you picked ten, that fills one row, only halfway to a matching group.
+//  In this model, you need both rows so the step is the same share of the starting level."
+// =============================================================================
+const s10_feedback_other_picks: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pickTwoF = at("picked two");
+  const tinyCornerF = at("tiny corner");
+  const pickTenF = at("picked ten");
+  const halfwayF = at("halfway");
+  const bothRowsF = at("both rows");
+  const sameShareF = at("same share");
+
+  // Active stage: 2 lamps -> 10 lamps (1 row) -> 20 lamps (both rows, EMERALD match)
+  const stage: "two" | "ten" | "twenty" =
+    frame >= bothRowsF - 4 ? "twenty" : frame >= pickTenF - 4 ? "ten" : "two";
+
+  const litCount = stage === "twenty" ? 20 : stage === "ten" ? 10 : 2;
+  const tagText = stage === "twenty" ? "twenty" : stage === "ten" ? "ten" : "two";
+  const isMatched = stage === "twenty";
+
+  const tagPulse =
+    stage === "two"
+      ? pulseWave(frame, pickTwoF, 26)
+      : stage === "ten"
+      ? pulseWave(frame, pickTenF, 26)
+      : pulseWave(frame, bothRowsF, 28);
+
+  const subCueText =
+    stage === "twenty"
+      ? frame >= sameShareF - 4
+        ? "same share of start"
+        : ""
+      : stage === "ten"
+      ? frame >= halfwayF - 4
+        ? "only halfway"
+        : ""
+      : frame >= tinyCornerF - 4
+      ? "tiny corner"
+      : "";
+
+  const subCueAlpha =
+    stage === "twenty"
+      ? fadeIn(frame, Math.max(0, sameShareF - 4), 10)
+      : stage === "ten"
+      ? fadeIn(frame, Math.max(0, halfwayF - 4), 10)
+      : fadeIn(frame, Math.max(0, tinyCornerF - 4), 10);
+
+  const matchIn = fadeIn(frame, Math.max(0, bothRowsF - 4), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Visibly brighter sunlit warm-lit room wall */}
+      <BrightRoomBackdrop />
+
+      {/* Top-left header & steady upper-right 'made-up numbers' tag */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: 62,
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: DARK_INK,
+          lineHeight: 1.15,
+        }}
+      >
+        two hundred lamps
+      </div>
+      <MadeUpNumbersTag />
+
+      {/* Left: 200-lamp bright room grid (larger lamps, crisp 10 groups) with Group 5 highlighted */}
+      {/* Group height = 21*2 + 6 + 10 = 58px; Group 5 (idx 4) = 150 + 4*(58+10) = 422..480 */}
+      <div
+        style={{
+          position: "absolute",
+          left: 120,
+          top: 150,
+        }}
+      >
+        <BrightLampGrid200
+          bulbSize={21}
+          colGap={34}
+          rowGap={6}
+          groupGap={10}
+          highlightGroupIndex={4}
+          highlightColor={isMatched ? EMERALD : WHITE}
+        />
+      </div>
+
+      {/* Connector linking reference 2-row group (Group 5, y = 422..480) to enlarged 20-lamp addition bay */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {isMatched ? (
+          <>
+            <path d="M 692 422 L 964 406" fill="none" stroke={DARK_INK} strokeWidth={8.5} />
+            <path d="M 692 480 L 964 590" fill="none" stroke={DARK_INK} strokeWidth={8.5} />
+          </>
+        ) : null}
+        <path
+          d="M 692 422 L 964 406"
+          fill="none"
+          stroke={isMatched ? EMERALD : "rgba(30, 41, 59, 0.65)"}
+          strokeWidth={isMatched ? 4.5 : 3.5}
+          strokeDasharray={isMatched ? undefined : "10 8"}
+        />
+        <path
+          d="M 692 480 L 964 590"
+          fill="none"
+          stroke={isMatched ? EMERALD : "rgba(30, 41, 59, 0.65)"}
+          strokeWidth={isMatched ? 4.5 : 3.5}
+          strokeDasharray={isMatched ? undefined : "10 8"}
+        />
+      </svg>
+
+      {/* Solid dark-slate-backed pill above the addition bay ('two' -> 'ten' -> 'twenty') for high contrast */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 964,
+          top: 292,
+          width: 820,
+          display: "flex",
+          justifyContent: "center",
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: DARK_INK,
+            border: `4px solid ${isMatched ? EMERALD : WHITE}`,
+            borderRadius: 999,
+            padding: "10px 44px",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: isMatched ? EMERALD : WHITE,
+            boxShadow:
+              tagPulse > 0.06
+                ? `0 0 ${Math.round(28 * tagPulse)}px ${isMatched ? EMERALD : GOLD_GLOW}`
+                : "0 8px 22px rgba(15, 23, 42, 0.28)",
+            lineHeight: 1.15,
+          }}
+        >
+          {tagText}
+        </div>
+      </div>
+
+      {/* Right: Enlarged 20-lamp Addition Bay (2 rows x 10 columns) matching one 20-lamp group */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 964,
+          top: 406,
+          width: 820,
+          height: 184,
+          borderRadius: 22,
+          backgroundColor: isMatched ? "rgba(15, 36, 32, 0.94)" : "rgba(30, 41, 59, 0.92)",
+          border: `4.5px solid ${isMatched ? EMERALD : "#475569"}`,
+          boxShadow:
+            isMatched && matchIn > 0.1
+              ? `0 0 36px rgba(52, 211, 153, 0.42)`
+              : "0 14px 36px rgba(15, 23, 42, 0.30)",
+          padding: "28px 34px",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          boxSizing: "border-box",
+        }}
+      >
+        {[0, 1].map((row) => (
+          <div key={row} style={{ display: "flex", justifyContent: "space-between" }}>
+            {Array.from({ length: 10 }, (_, col) => {
+              const idx = row * 10 + col;
+              const lit = idx < litCount;
+              return <LampBulb key={col} size={46} lit={lit} glowScale={1.08} />;
+            })}
+          </div>
+        ))}
+      </div>
+
+      {/* High-contrast dark-slate-backed pill for feedback cue beneath the addition bay (CRISP WHITE text) */}
+      {subCueText && subCueAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 964,
+            top: 632,
+            width: 820,
+            opacity: subCueAlpha,
+            display: "flex",
+            justifyContent: "center",
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: DARK_INK,
+              border: `3.5px solid ${isMatched ? EMERALD : "rgba(248, 250, 252, 0.45)"}`,
+              borderRadius: 999,
+              padding: "10px 38px",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxShadow: "0 8px 22px rgba(15, 23, 42, 0.26)",
+              lineHeight: 1.18,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {subCueText}
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_webers_law (20.60 s)
+// "In both rooms, the added lamps match the same share of the lamps already on.
+//  That pattern is called Weber's law.
+//  For moderate starting levels, the difference threshold stays a steady share of where you start.
+//  These numbers are made up. Real shares differ from sense to sense."
+// ZERO numerals or '10x' text anywhere!
+// =============================================================================
+const s11_webers_law: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sameShareF = at("same share");
+  const webersLawF = at("Weber's law");
+  const steadyShareF = at("steady share");
+  const madeUpF = at("made up");
+  const senseToSenseF = at("differ from sense");
+
+  // Smooth morph from compact matched grids (0..45f) -> 10:1 comparison bars (45..105f)
+  const gridsOut = fadeOut(frame, Math.max(0, sameShareF - 46), 18);
+  const barsIn = easeInOutCubic(progress(frame, Math.max(0, sameShareF - 32), 28));
+  const slabsIn = easeOutCubic(progress(frame, Math.max(0, sameShareF - 8), 18));
+
+  const titleIn = fadeIn(frame, Math.max(0, webersLawF - 6), 10);
+  const steadyIn = fadeIn(frame, Math.max(0, steadyShareF - 8), 10);
+  const steadyPulse = pulseWave(frame, steadyShareF, 34);
+  const madeUpPulse = pulseWave(frame, madeUpF, 34);
+  const cautionIn = fadeIn(frame, Math.max(0, senseToSenseF - 8), 10);
+
+  // Exact 10:1 comparison bars symmetrically centered on ONE shared baseline (y = 852)
+  // Dim start = 54px, Dim EMERALD slab = 6px (exact ~1/10 share!)
+  // Bright start = 540px (exact 10x dim!), Bright EMERALD slab = 54px (exact 1/10 share = 10x dim slab!)
+  // Total bright bar + slab = 594px (55% of 1080p height!)
+  const baseY = 852;
+  const dimBarW = 210;
+  const brightBarW = 210;
+  const dimX = 360;
+  const brightX = 1350;
+
+  const dimStartH = Math.round(54 * barsIn);
+  const dimSlabH = Math.round(6 * slabsIn);
+  const brightStartH = Math.round(540 * barsIn);
+  const brightSlabH = Math.round(54 * slabsIn);
+
+  const dimSlabTop = baseY - dimStartH - dimSlabH;
+  const brightSlabTop = baseY - brightStartH - brightSlabH;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Steady upper-right 'made-up numbers' tag (pulses softly on "made up") */}
+      <MadeUpNumbersTag pulse={madeUpPulse} />
+
+      {/* Opening carry-over: compact matched lamp grids before compressing into the two bars */}
+      {gridsOut > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: gridsOut,
+            transform: `scale(${lerp(0.92, 1, gridsOut)})`,
+            transformOrigin: "50% 60%",
+          }}
+        >
+          <MatchedRoomCards
+            dimCardAlpha={1}
+            dimAddedAlpha={1}
+            dimBracketAlpha={1}
+            brightAddedAlpha={1}
+            brightBracketAlpha={1}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 2: Large CRISP WHITE title 'Weber's law' cleanly centered above both bars */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 400,
+            top: 66,
+            width: 1120,
+            textAlign: "center",
+            opacity: titleIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(titleIn))}px)`,
+            fontSize: 72,
+            fontWeight: FONT.weight.bold,
+            letterSpacing: "-0.015em",
+            color: WHITE,
+            lineHeight: 1.1,
+          }}
+        >
+          Weber&apos;s law
+        </div>
+      ) : null}
+
+      {/* Exact-proportion comparison bars on ONE shared baseline */}
+      {barsIn > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0 }}>
+          {/* Shared baseline & clean non-crossing connectors from center card to both EMERALD slabs */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <line
+              x1={240}
+              y1={baseY}
+              x2={1680}
+              y2={baseY}
+              stroke={MUTED}
+              strokeWidth={4}
+              strokeLinecap="round"
+              opacity={barsIn}
+            />
+
+            {/* Clean non-crossing EMERALD pointers from centered card to BOTH EMERALD threshold slabs */}
+            {steadyIn > 0.01 ? (
+              <g opacity={steadyIn}>
+                {/* Up-right pointer to bright EMERALD slab (never crosses any bar) */}
+                <path
+                  d={`M 1180 434 L 1252 434 L 1252 ${brightSlabTop + brightSlabH / 2} L ${brightX - 16} ${brightSlabTop + brightSlabH / 2}`}
+                  fill="none"
+                  stroke={EMERALD}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle
+                  cx={brightX - 14}
+                  cy={brightSlabTop + brightSlabH / 2}
+                  r={7}
+                  fill={EMERALD}
+                />
+
+                {/* Down-left pointer to dim EMERALD slab (never crosses any bar) */}
+                <path
+                  d={`M 740 434 L 465 434 L 465 ${dimSlabTop - 16}`}
+                  fill="none"
+                  stroke={EMERALD}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle cx={465} cy={dimSlabTop - 14} r={7} fill={EMERALD} />
+              </g>
+            ) : null}
+          </svg>
+
+          {/* LEFT BAR: Short slate-gray dim starting bar (54px) + small EMERALD threshold slab (6px) */}
+          <div
+            style={{
+              position: "absolute",
+              left: dimX,
+              top: baseY - dimStartH,
+              width: dimBarW,
+              height: dimStartH,
+              backgroundColor: DIM_BAR,
+              border: "2px solid #94A3B8",
+              borderBottom: "none",
+              boxSizing: "border-box",
+            }}
+          />
+          {dimSlabH > 0 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: dimX,
+                top: dimSlabTop,
+                width: dimBarW,
+                height: Math.max(6, dimSlabH),
+                backgroundColor: EMERALD,
+                borderRadius: "4px 4px 0 0",
+                boxShadow:
+                  steadyIn > 0.05
+                    ? `0 0 ${Math.round(24 + 18 * steadyPulse)}px ${EMERALD}`
+                    : `0 0 12px rgba(52, 211, 153, 0.55)`,
+              }}
+            />
+          ) : null}
+
+          {/* RIGHT BAR: Ten-times-taller warm-cream bright starting bar (540px, 10 subtle bands) + EMERALD slab (54px) */}
+          <div
+            style={{
+              position: "absolute",
+              left: brightX,
+              top: baseY - brightStartH,
+              width: brightBarW,
+              height: brightStartH,
+              backgroundColor: BRIGHT_BAR,
+              border: "2px solid #FEF3C7",
+              borderBottom: "none",
+              boxSizing: "border-box",
+              overflow: "hidden",
+            }}
+          >
+            {/* 9 subtle hairline dividers inside the bright bar showing the 10 equal starting shares */}
+            {Array.from({ length: 9 }, (_, idx) => (
+              <div
+                key={idx}
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: (idx + 1) * 54,
+                  height: 1.5,
+                  backgroundColor: "rgba(41, 48, 60, 0.22)",
+                }}
+              />
+            ))}
+          </div>
+          {brightSlabH > 0 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: brightX,
+                top: brightSlabTop,
+                width: brightBarW,
+                height: brightSlabH,
+                backgroundColor: EMERALD,
+                border: "2px solid #A7F3D0",
+                borderRadius: "6px 6px 0 0",
+                boxShadow:
+                  steadyIn > 0.05
+                    ? `0 0 ${Math.round(28 + 18 * steadyPulse)}px ${EMERALD}`
+                    : `0 0 16px rgba(52, 211, 153, 0.45)`,
+                boxSizing: "border-box",
+              }}
+            />
+          ) : null}
+
+          {/* Clean bar labels directly below baseline */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: dimX - 40,
+              top: baseY + 16,
+              width: dimBarW + 80,
+              textAlign: "center",
+              opacity: barsIn,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            dim room
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: brightX - 40,
+              top: baseY + 16,
+              width: brightBarW + 80,
+              textAlign: "center",
+              opacity: barsIn,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            bright room
+          </div>
+
+          {/* Beat 3: 'same share of start' callout card cleanly centered between both bars */}
+          {steadyIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 740,
+                top: 372,
+                width: 440,
+                opacity: steadyIn,
+                backgroundColor: SURFACE_DARK,
+                border: `3.5px solid ${EMERALD}`,
+                borderRadius: 18,
+                padding: "22px 26px",
+                textAlign: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxShadow:
+                  steadyPulse > 0.06
+                    ? `0 0 ${Math.round(28 * steadyPulse)}px rgba(52, 211, 153, 0.45)`
+                    : "0 12px 30px rgba(0, 0, 0, 0.32)",
+                lineHeight: 1.2,
+                boxSizing: "border-box",
+              }}
+            >
+              same share of start
+            </div>
+          ) : null}
+
+          {/* Beat 4: Clean caution line centered beneath the bars */}
+          {cautionIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: FRAME.safeMarginX,
+                width: FRAME.safeWidth,
+                top: 954,
+                textAlign: "center",
+                opacity: cautionIn,
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.18,
+              }}
+            >
+              shares differ by sense
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_return_flashlight (14.225 s)
+// "Now return to the flashlight.
+//  At dusk, the beam adds a big share to a dim path, so it stands out brightly.
+//  At noon, the same beam adds a tiny share to a bright sidewalk, so it barely shows."
+// =============================================================================
+const s12_return_flashlight: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const duskF = at("At dusk");
+  const bigShareF = at("big share");
+  const noonF = at("At noon");
+  const sameBeamF = at("the same beam");
+  const tinyShareF = at("tiny share");
+
+  const duskPanelIn = fadeIn(frame, 0, 12);
+  const scaleIn = fadeIn(frame, 6, 12);
+  const duskBarT = easeOutCubic(progress(frame, Math.max(0, duskF - 4), 18));
+  const duskBeamT = easeOutCubic(progress(frame, Math.max(0, bigShareF - 6), 16));
+
+  const noonPanelIn = fadeIn(frame, Math.max(0, noonF - 6), 14);
+  const noonBarT = easeOutCubic(progress(frame, Math.max(0, noonF - 2), 20));
+  const noonBeamT = easeOutCubic(progress(frame, Math.max(0, sameBeamF - 2), 16));
+  const tinyPulse = pulseWave(frame, tinyShareF, 28);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <FlashlightScaleStage
+        duskPanelAlpha={duskPanelIn}
+        noonPanelAlpha={noonPanelIn}
+        scaleAlpha={scaleIn}
+        duskBarT={duskBarT}
+        duskBeamT={duskBeamT}
+        noonBarT={noonBarT}
+        noonBeamT={noonBeamT}
+        comparePulse={tinyPulse}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_close_answer (11.35 s)
+// "So the beam fades at noon because it is a tiny change against a bright start.
+//  To tell if a change will stand out, compare what was added with what was already there."
+// =============================================================================
+const s13_close_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fadesNoonF = at("fades at noon");
+  const tinyChangeF = at("tiny change");
+  const standOutF = at("stand out");
+  const compareF = at("compare what was added");
+
+  const noonFrameIn = fadeIn(frame, Math.max(0, fadesNoonF - 4), 12);
+  const noonFrameOut = fadeOut(frame, Math.max(0, standOutF - 10), 10);
+  const noonFrameAlpha = noonFrameIn * noonFrameOut;
+
+  // Lift a glowing matched copy of the dusk GOLD block horizontally across the exact same scale
+  const liftT = easeInOutCubic(progress(frame, Math.max(0, standOutF - 4), 30));
+  const pulse =
+    Math.max(pulseWave(frame, tinyChangeF, 28), pulseWave(frame, compareF + 6, 36));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <FlashlightScaleStage
+        duskPanelAlpha={1}
+        noonPanelAlpha={1}
+        scaleAlpha={1}
+        duskBarT={1}
+        duskBeamT={1}
+        noonBarT={1}
+        noonBeamT={1}
+        noonFrameAlpha={noonFrameAlpha}
+        liftProgress={liftT}
+        comparePulse={pulse}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s14_end_card (9.00 s silent — NO countdown ring)
+// 0.0..3.0 s: Take-home line alone centered.
+// 3.0..9.0 s (6.0 s hold): Take-home line at top + thin EMERALD divider + 4-rung ladder strip
+// highlighting High school in EMERALD (#34D399) with 'this level' tag; bottom margin clear
+// for engine-added 'STEMhop  stemhop.com'.
+// =============================================================================
+const s14_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accentHex={EMERALD}
+        dividerHex={EMERALD}
+        hereBadge
+        headlineFontSize={52}
+        initialHeadlineY={416}
+        revealStripAtFrame={90}
+        startLiftAtReveal
+        stripTop={224}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question,
+  s02_title,
+  s03_topic,
+  s04_light_signal,
+  s05_dim_room,
+  s06_bright_room_prompt,
+  s07_hold_pause,
+  s08_reveal_twenty,
+  s09_match_hold,
+  s10_feedback_other_picks,
+  s11_webers_law,
+  s12_return_flashlight,
+  s13_close_answer,
+  s14_end_card,
+};
