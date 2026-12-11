@@ -1,0 +1,2281 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Fixed role color map from input/fe-g7/script.json */
+const STAGE_BG = "#29303C";
+const TEAL = "#2EC4B6";
+const GOLD = "#F59E0B";
+const BLUE = "#60A5FA";
+const CORAL = "#F87171";
+const WHITE = "#F8FAFC";
+const MUTED = "#CBD5E1";
+const CARD_LIGHT = "#D6DEE8";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+type SchoolSceneVariant = "plain" | "sun" | "math" | "backpack";
+
+/**
+ * Renders the illustrated left half (x = 0..976 of 1920) of one of the school
+ * background plates so the flat dark-slate right margin never appears inside a
+ * framed scene window.
+ */
+const CroppedScenePlate: React.FC<{
+  src: string;
+  width: number;
+  height: number;
+  opacity?: number;
+  verticalAlign?: number;
+}> = ({ src, width, height, opacity = 1, verticalAlign = 0.25 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const url = mediaSrc(src);
+  if (!url) return null;
+
+  let imgW = Math.ceil(width * (1920 / 972));
+  let imgH = Math.ceil(imgW * (1080 / 1920));
+  if (imgH < height) {
+    const scale = height / imgH;
+    imgW = Math.ceil(imgW * scale);
+    imgH = height;
+  }
+  const top = Math.round((height - imgH) * verticalAlign);
+
+  return (
+    <Img
+      src={url}
+      style={{
+        position: "absolute",
+        left: 0,
+        top,
+        width: imgW,
+        height: imgH,
+        opacity,
+        maxWidth: "none",
+      }}
+    />
+  );
+};
+
+/**
+ * Shared school-day scene window holding Student A's exact same pixel-for-pixel
+ * unchanged furrowed-brow portrait (student_a_furrowed.png) while only the
+ * surrounding school-day scene and shoulder/desk props swap or cross-fade.
+ */
+const SchoolSceneWindow: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Either a fixed single variant or per-variant opacities for smooth in-place swaps. */
+  variant?: SchoolSceneVariant;
+  sunOpacity?: number;
+  mathOpacity?: number;
+  mathDeskOpacity?: number;
+  backpackOpacity?: number;
+  /** Optional dark scrim over ONLY the background (Student A stays 100% bright). */
+  bgDim?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  glow?: number;
+  opacity?: number;
+  scale?: number;
+  checkSafe?: boolean;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  variant = "plain",
+  sunOpacity,
+  mathOpacity,
+  mathDeskOpacity,
+  backpackOpacity,
+  bgDim = 0,
+  borderColor = TEAL,
+  borderWidth = 5,
+  borderRadius = 22,
+  glow = 0,
+  opacity = 1,
+  scale = 1,
+  checkSafe = true,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const faceUrl = mediaSrc("student_a_furrowed.png");
+  const deskUrl = mediaSrc("student_a_math_desk_clean.png");
+  const strapsUrl = mediaSrc("student_a_backpack_straps.png");
+
+  const sunOp = sunOpacity ?? (variant === "sun" ? 1 : 0);
+  const mathOp = mathOpacity ?? (variant === "math" ? 1 : 0);
+  const deskOp = mathDeskOpacity ?? mathOp;
+  const packOp = backpackOpacity ?? (variant === "backpack" ? 1 : 0);
+
+  // Pixel-for-pixel locked portrait placement relative to window
+  const pH = Math.round(height * 0.91);
+  const pW = Math.round(pH * (1343 / 1171));
+  const pLeft = Math.round((width - pW) / 2);
+  const pTop = height - pH;
+
+  // Normal-sized classroom desk + open geometry notebook + yellow pencil
+  // seated low enough across the foreground that Student A's broad teal shoulders
+  // remain clearly visible and seamlessly aligned with Bright sun & Heavy backpack
+  const dW = Math.round(width * 0.94);
+  const dH = Math.round(dW * 0.23);
+  const dLeft = Math.round((width - dW) / 2);
+  const dTop = pTop + Math.round(pH * 0.765);
+
+  return (
+    <div
+      data-safe-check={checkSafe ? "true" : undefined}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: scale !== 1 ? `scale(${scale})` : undefined,
+        transformOrigin: "center center",
+        borderRadius,
+        border: borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : "none",
+        backgroundColor: CARD_LIGHT,
+        overflow: "hidden",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(36 * glow)}px rgba(46, 196, 182, ${(0.55 * glow).toFixed(2)}), 0 14px 36px rgba(0,0,0,0.38)`
+            : "0 14px 36px rgba(0, 0, 0, 0.36)",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Surrounding school-day backgrounds (ordered bottom-to-top for gapless direct crossfades) */}
+      <CroppedScenePlate
+        src="scene_bright_sun.png"
+        width={width}
+        height={height}
+        opacity={sunOp}
+        verticalAlign={0}
+      />
+      {/* Warm gold sunbeam sheen in upper-left for bright-sun scene (under math/backpack plates) */}
+      {sunOp > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: sunOp,
+            background:
+              "linear-gradient(132deg, rgba(245, 158, 11, 0.34) 0%, rgba(251, 191, 36, 0.14) 34%, rgba(245, 158, 11, 0) 60%)",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      <CroppedScenePlate
+        src="scene_hard_math.png"
+        width={width}
+        height={height}
+        opacity={mathOp}
+        verticalAlign={0.32}
+      />
+      <CroppedScenePlate
+        src="scene_heavy_backpack.png"
+        width={width}
+        height={height}
+        opacity={packOp}
+        verticalAlign={0.3}
+      />
+
+      {/* Optional background-only dimming scrim so Student A's face stays 100% locked & bright */}
+      {bgDim > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: `rgba(25, 31, 42, ${bgDim.toFixed(3)})`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Unchanged furrowed-brow portrait of Student A */}
+      {faceUrl ? (
+        <Img
+          src={faceUrl}
+          style={{
+            position: "absolute",
+            left: pLeft,
+            top: pTop,
+            width: pW,
+            height: pH,
+            maxWidth: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Classroom desk + open geometry notebook + yellow pencil in foreground */}
+      {deskUrl && deskOp > 0.005 ? (
+        <Img
+          src={deskUrl}
+          style={{
+            position: "absolute",
+            left: dLeft,
+            top: dTop,
+            width: dW,
+            height: dH,
+            opacity: deskOp,
+            maxWidth: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Heavy padded backpack straps aligned pixel-for-pixel to Student A's shoulders */}
+      {strapsUrl && packOp > 0.005 ? (
+        <Img
+          src={strapsUrl}
+          style={{
+            position: "absolute",
+            left: pLeft,
+            top: pTop,
+            width: pW,
+            height: pH,
+            opacity: packOp,
+            maxWidth: "none",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Neutral crisp white choice chip used identically in s02a, s02b, and s04. */
+const ChoiceChip: React.FC<{
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  fontSize?: number;
+  opacity?: number;
+}> = ({ label, x, y, width, height = 92, fontSize = 44, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: COLORS.bgDeep,
+        border: `3px solid ${WHITE}`,
+        borderRadius: 18,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        boxShadow: "0 8px 22px rgba(0, 0, 0, 0.28)",
+        boxSizing: "border-box",
+      }}
+    >
+      {label}
+    </div>
+  );
+};
+
+/** Crisp routine step pill ("First: check the scene" / "Still unclear? Ask"). */
+const RoutinePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  fontSize?: number;
+  opacity?: number;
+}> = ({ text, x, y, width, height = 104, fontSize = 44, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: COLORS.bgDeep,
+        border: `3.5px solid ${WHITE}`,
+        borderRadius: 20,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "0 24px",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        textAlign: "center",
+        boxShadow: "0 10px 26px rgba(0, 0, 0, 0.32)",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Shared inset Quiz-Bowl stage + Student A (two-layer hinged downward nod) +
+ * Student B (loud cheer) + cloth banner + upper-right 'Illustration' tag in
+ * dark-slate margin + identical GOLD 'both pleased' badges + 'quiet nod' /
+ * 'loud cheer' captions, carried pixel-for-pixel from s06 -> s07 with zero
+ * UI/artwork collisions.
+ */
+const QB_STAGE = {
+  x: 130,
+  y: 148,
+  w: 1660,
+  h: 876,
+  roomTop: -68,
+  roomH: 934,
+  tableLocalY: 695, // screen y = 148 + 695 = 843
+  divLocalY: 256,   // screen y = 148 + 256 = 404 (cleanly below cloth banner, above GOLD pills)
+};
+
+const QuizBowlStage: React.FC<{
+  showPleasedBadges: number;
+  showQuietNod: number;
+  showLoudCheer: number;
+  nodAmount?: number;
+  pleasedPulse?: number;
+  captionPulse?: number;
+  focusLeft?: number;
+  focusRight?: number;
+}> = ({
+  showPleasedBadges,
+  showQuietNod,
+  showLoudCheer,
+  nodAmount = 1,
+  pleasedPulse = 0,
+  captionPulse = 0,
+  focusLeft = 0,
+  focusRight = 0,
+}) => {
+  const { mediaSrc } = useScene();
+  const roomUrl = mediaSrc("scene_quiz_bowl_table.png");
+  const stuABodyUrl = mediaSrc("student_a_nodding_body.png");
+  const stuAHeadUrl = mediaSrc("student_a_nodding_head.png");
+  const stuBUrl = mediaSrc("student_b_cheering.png");
+
+  const badgeScale = 1 + 0.055 * pleasedPulse;
+  const captionScale = 1 + 0.045 * captionPulse;
+
+  const { x: sx, y: sy, w: sw, h: sh, roomTop, roomH, tableLocalY } = QB_STAGE;
+
+  // Student A downward head-nod transform pivoting cleanly at base of neck
+  const nodTx = (nodAmount * 5).toFixed(2);
+  const nodTy = (nodAmount * 14).toFixed(2);
+  const nodDeg = (nodAmount * 11.5).toFixed(2);
+
+  return (
+    <>
+      {/* Small muted CRISP WHITE corner label 'Illustration' cleanly in upper-right dark-slate margin */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.safeMarginX,
+          top: 56,
+          backgroundColor: "rgba(31, 37, 48, 0.88)",
+          border: "1.5px solid rgba(248, 250, 252, 0.28)",
+          borderRadius: 10,
+          padding: "4px 18px",
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          lineHeight: 1.12,
+        }}
+      >
+        Illustration
+      </div>
+
+      {/* Inset Quiz-Bowl classroom container with clean rounded corners and breathing room on #29303C */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: sx,
+          top: sy,
+          width: sw,
+          height: sh,
+          borderRadius: 20,
+          overflow: "hidden",
+          border: "2px solid rgba(248, 250, 252, 0.16)",
+          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Layer 1: Inset quiz-bowl room */}
+        {roomUrl ? (
+          <Img
+            data-background="true"
+            src={roomUrl}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: roomTop,
+              width: sw,
+              height: roomH,
+              maxWidth: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Layer 2: Student B (cheering, fingertips cleanly below GOLD badge, waist tucked behind tabletop) */}
+        {stuBUrl ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 1049,
+              top: 356,
+              width: 392,
+              height: 350,
+              overflow: "hidden",
+              transform: focusRight > 0 ? `scale(${(1 + 0.015 * focusRight).toFixed(4)})` : undefined,
+              transformOrigin: "center bottom",
+            }}
+          >
+            <Img
+              src={stuBUrl}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 392,
+                height: 359,
+                maxWidth: "none",
+              }}
+            />
+          </div>
+        ) : null}
+
+        {/* Layer 3: Wooden tabletop front overlay so Student B tucks cleanly behind the table */}
+        {roomUrl ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              top: tableLocalY,
+              width: sw,
+              height: sh - tableLocalY,
+              overflow: "hidden",
+            }}
+          >
+            <Img
+              src={roomUrl}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: roomTop - tableLocalY,
+                width: sw,
+                height: roomH,
+                maxWidth: "none",
+              }}
+            />
+          </div>
+        ) : null}
+
+        {/* Layer 4: Student A (body rock-steady with hands on tabletop + hinged downward head nod) */}
+        {stuABodyUrl && stuAHeadUrl ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 218,
+              top: 356,
+              width: 394,
+              height: 361,
+              transform: focusLeft > 0 ? `scale(${(1 + 0.015 * focusLeft).toFixed(4)})` : undefined,
+              transformOrigin: "center bottom",
+            }}
+          >
+            <Img
+              src={stuABodyUrl}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 394,
+                height: 361,
+                maxWidth: "none",
+              }}
+            />
+            <Img
+              src={stuAHeadUrl}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 394,
+                height: 361,
+                maxWidth: "none",
+                transform:
+                  nodAmount > 0.001
+                    ? `translate(${nodTx}px, ${nodTy}px) rotate(${nodDeg}deg)`
+                    : undefined,
+                transformOrigin: "49% 40%",
+              }}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      {/* Cloth banner label centered cleanly inside the hanging light-slate cloth (screen y=198..388) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 610,
+          top: 256,
+          width: 700,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          letterSpacing: 0.4,
+          color: "#1B2432",
+        }}
+      >
+        Quiz bowl win
+      </div>
+
+      {/* Two IDENTICAL bright GOLD 'both pleased' badges cleanly clear of banner, blue bar, & raised hands */}
+      {showPleasedBadges > 0.005 ? (
+        <>
+          {[
+            { cx: 545, key: "left" },
+            { cx: 1375, key: "right" },
+          ].map(({ cx, key }) => (
+            <div
+              key={key}
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: cx - 158,
+                top: 422,
+                width: 316,
+                height: 62,
+                opacity: showPleasedBadges,
+                transform: `scale(${badgeScale.toFixed(4)})`,
+                transformOrigin: "center center",
+                backgroundColor: GOLD,
+                border: "3px solid #FEF3C7",
+                borderRadius: 999,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: "#1B2432",
+                boxShadow:
+                  pleasedPulse > 0.02
+                    ? `0 0 ${Math.round(30 * pleasedPulse)}px ${GOLD}, 0 8px 20px rgba(0,0,0,0.34)`
+                    : "0 8px 20px rgba(0, 0, 0, 0.34)",
+                boxSizing: "border-box",
+              }}
+            >
+              both pleased
+            </div>
+          ))}
+        </>
+      ) : null}
+
+      {/* Crisp white caption beneath Student A: 'quiet nod' */}
+      {showQuietNod > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 375,
+            top: 924,
+            width: 340,
+            height: 74,
+            opacity: showQuietNod,
+            transform: `scale(${captionScale.toFixed(4)})`,
+            transformOrigin: "center center",
+            backgroundColor: COLORS.bgDeep,
+            border: `${captionPulse > 0.05 ? 4 : 3}px solid ${WHITE}`,
+            borderRadius: 16,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow:
+              captionPulse > 0.02
+                ? `0 0 ${Math.round(24 * captionPulse)}px rgba(248, 250, 252, 0.55), 0 8px 22px rgba(0,0,0,0.4)`
+                : "0 8px 22px rgba(0, 0, 0, 0.4)",
+            boxSizing: "border-box",
+          }}
+        >
+          quiet nod
+        </div>
+      ) : null}
+
+      {/* Crisp white caption beneath Student B: 'loud cheer' */}
+      {showLoudCheer > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1205,
+            top: 924,
+            width: 340,
+            height: 74,
+            opacity: showLoudCheer,
+            transform: `scale(${captionScale.toFixed(4)})`,
+            transformOrigin: "center center",
+            backgroundColor: COLORS.bgDeep,
+            border: `${captionPulse > 0.05 ? 4 : 3}px solid ${WHITE}`,
+            borderRadius: 16,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow:
+              captionPulse > 0.02
+                ? `0 0 ${Math.round(24 * captionPulse)}px rgba(248, 250, 252, 0.55), 0 8px 22px rgba(0,0,0,0.4)`
+                : "0 8px 22px rgba(0, 0, 0, 0.4)",
+            boxSizing: "border-box",
+          }}
+        >
+          loud cheer
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_question_topic (12.125s)
+// "Can a face alone tell you what someone feels? This is about reading faces:
+//  a face is a clue, not a label. The scene around a face helps decide what it means."
+// Left: Student A furrowed-brow portrait on plain light-slate card (bottom-left
+// clear 0..3s for STEMhop mark). Right: question -> large title 'Reading Faces'
+// + TEAL underline -> subline 'a clue, not a label' + traced TEAL border.
+// =============================================================================
+const s01_question_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const topicF = at("reading faces");
+  const clueF = at("a clue");
+  const sceneBorderF = at("scene around");
+
+  const questionOp = fadeOut(frame, Math.max(0, topicF - 8), 8);
+  const titleIn = fadeIn(frame, Math.max(0, topicF - 4), 10);
+  const underlineT = easeOutCubic(progress(frame, Math.max(0, topicF - 2), 14));
+  const sublineIn = fadeIn(frame, Math.max(0, clueF - 4), 10);
+  const borderTrace = easeInOutCubic(progress(frame, Math.max(0, sceneBorderF - 4), 24));
+
+  const cardX = 128;
+  const cardY = 128;
+  const cardW = 730;
+  const cardH = 740;
+  const perim = 2 * (cardW + cardH);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Unchanged furrowed-brow portrait of Student A on clean plain light-slate card */}
+      <SchoolSceneWindow
+        x={cardX}
+        y={cardY}
+        width={cardW}
+        height={cardH}
+        variant="plain"
+        borderColor="rgba(248, 250, 252, 0.16)"
+        borderWidth={2}
+        borderRadius={24}
+      />
+
+      {/* Animated TEAL scene border tracing softly around Student A's portrait on 'scene around' */}
+      {borderTrace > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <rect
+            x={cardX + 3}
+            y={cardY + 3}
+            width={cardW - 6}
+            height={cardH - 6}
+            rx={22}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={6}
+            strokeDasharray={perim}
+            strokeDashoffset={perim * (1 - borderTrace)}
+          />
+        </svg>
+      ) : null}
+
+      {/* Move 1: Crisp white question on upper right (0s .. reading faces) */}
+      {questionOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 950,
+            top: 340,
+            width: 820,
+            opacity: questionOp,
+            fontSize: 66,
+            fontWeight: FONT.weight.bold,
+            lineHeight: 1.2,
+            color: WHITE,
+          }}
+        >
+          Can a face alone tell?
+        </div>
+      ) : null}
+
+      {/* Move 2 & 3: Large crisp white title 'Reading Faces', TEAL underline, and subline */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 950,
+            top: 340,
+            width: 830,
+            opacity: titleIn,
+            transform: `translateY(${lerp(12, 0, titleIn)}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 88,
+              fontWeight: FONT.weight.bold,
+              letterSpacing: -0.5,
+              lineHeight: 1.1,
+              color: WHITE,
+            }}
+          >
+            Reading Faces
+          </div>
+
+          <div
+            style={{
+              marginTop: 22,
+              height: 6,
+              width: Math.round(460 * underlineT),
+              backgroundColor: TEAL,
+              borderRadius: 3,
+            }}
+          />
+
+          {sublineIn > 0.005 ? (
+            <div
+              style={{
+                marginTop: 28,
+                opacity: sublineIn,
+                transform: `translateY(${lerp(10, 0, sublineIn)}px)`,
+                fontSize: 50,
+                fontWeight: FONT.weight.semibold,
+                lineHeight: 1.22,
+                color: WHITE,
+              }}
+            >
+              a clue, not a label
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2a: s02a_hold_prompt (11.15s)
+// "Look at this face. What might this student feel: angry, worried, or focused?
+//  There is no right answer yet. Just pick one."
+// =============================================================================
+const s02a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const angryF = at("angry");
+  const worriedF = at("worried");
+  const focusedF = at("focused");
+  const noRightF = at("There is no right");
+  const pickF = at("Just pick one");
+
+  const angryIn = fadeIn(frame, Math.max(0, angryF - 3), 8);
+  const worriedIn = fadeIn(frame, Math.max(0, worriedF - 3), 8);
+  const focusedIn = fadeIn(frame, Math.max(0, focusedF - 3), 8);
+  const ringIn = fadeIn(frame, Math.max(0, noRightF - 3), 10);
+  const ringPulse = pulseWave(frame, pickF, 22);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Exact same unchanged furrowed-brow portrait centered in upper half */}
+      <SchoolSceneWindow
+        x={625}
+        y={84}
+        width={670}
+        height={620}
+        variant="plain"
+        borderColor="rgba(248, 250, 252, 0.18)"
+        borderWidth={2}
+        borderRadius={24}
+      />
+
+      {/* Three equally weighted neutral CRISP WHITE chips in sync with speech */}
+      <ChoiceChip label="angry" x={392} y={778} width={346} opacity={angryIn} />
+      <ChoiceChip label="worried" x={787} y={778} width={346} opacity={worriedIn} />
+      <ChoiceChip label="focused" x={1182} y={778} width={346} opacity={focusedIn} />
+
+      {/* Clean CRISP WHITE unnumbered countdown ring ready in upper-right (not yet sweeping) */}
+      {ringIn > 0.005 ? (
+        <CountdownRing
+          durationSec={6.0}
+          startFrame={99999}
+          x={1712}
+          y={84}
+          size={112}
+          strokeWidth={8}
+          color={WHITE}
+          trackColor={
+            ringPulse > 0.02
+              ? `rgba(248, 250, 252, ${(0.34 + 0.25 * ringPulse).toFixed(2)})`
+              : "rgba(248, 250, 252, 0.34)"
+          }
+          opacity={ringIn * 0.92}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2b: s02b_hold_silent (6.0s silent WITH visible unnumbered countdown ring)
+// Pixel-for-pixel identical card & chips from s02a; ring sweeps full 6.0s circle.
+// =============================================================================
+const s02b_hold_silent: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SchoolSceneWindow
+        x={625}
+        y={84}
+        width={670}
+        height={620}
+        variant="plain"
+        borderColor="rgba(248, 250, 252, 0.18)"
+        borderWidth={2}
+        borderRadius={24}
+      />
+
+      <ChoiceChip label="angry" x={392} y={778} width={346} />
+      <ChoiceChip label="worried" x={787} y={778} width={346} />
+      <ChoiceChip label="focused" x={1182} y={778} width={346} />
+
+      <CountdownRing
+        durationSec={6.0}
+        startFrame={0}
+        x={1712}
+        y={84}
+        size={112}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        direction="fill"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_three_scenes (15.4s)
+// "Here is that same face in three school moments. In bright sun, a brow can
+//  tighten against glare. At a hard math problem, it can tighten while you think.
+//  Under a heavy backpack, it can tighten while you carry it."
+// Student A's face stays pixel-for-pixel locked motionless while ONLY the
+// surrounding school-day scene swaps three times inside the TEAL scene window.
+// =============================================================================
+const s03_three_scenes: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sunF = at("In bright sun");
+  const mathF = at("At a hard math");
+  const packF = at("Under a heavy backpack");
+
+  const borderIn = fadeIn(frame, 4, 14);
+
+  // Direct gapless crossfades so outgoing background stays 100% opaque until
+  // incoming background completely covers it — zero bare light-slate dropout!
+  const sunIn = fadeIn(frame, Math.max(0, sunF - 2), 10);
+  const mathIn = fadeIn(frame, Math.max(0, mathF - 2), 10);
+  const packIn = fadeIn(frame, Math.max(0, packF - 2), 10);
+
+  const sunOp = sunIn * (mathIn >= 0.999 ? 0 : 1);
+  const mathOp = mathIn * (packIn >= 0.999 ? 0 : 1);
+  const mathDeskOp = mathIn * (1 - packIn);
+  const packOp = packIn;
+
+  // Tight label crossfades directly on each spoken phrase (zero empty-label frame)
+  const sunLblOp = fadeIn(frame, Math.max(0, sunF - 2), 8) * fadeOut(frame, Math.max(0, mathF - 2), 5);
+  const mathLblOp = fadeIn(frame, mathF + 1, 6) * fadeOut(frame, Math.max(0, packF - 2), 5);
+  const packLblOp = fadeIn(frame, packF + 1, 6);
+
+  const winX = 500;
+  const winY = 86;
+  const winW = 920;
+  const winH = 740;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SchoolSceneWindow
+        x={winX}
+        y={winY}
+        width={winW}
+        height={winH}
+        sunOpacity={sunOp}
+        mathOpacity={mathOp}
+        mathDeskOpacity={mathDeskOp}
+        backpackOpacity={packOp}
+        borderColor={TEAL}
+        borderWidth={Math.round(lerp(2, 6, borderIn))}
+        borderRadius={24}
+        glow={0.35 * borderIn}
+      />
+
+      {/* Crisp white scene labels cleanly beneath the window in sync with each swap */}
+      {sunLblOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: winX,
+            top: 874,
+            width: winW,
+            textAlign: "center",
+            opacity: sunLblOp,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Bright sun
+        </div>
+      ) : null}
+
+      {mathLblOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: winX,
+            top: 874,
+            width: winW,
+            textAlign: "center",
+            opacity: mathLblOp,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Hard math problem
+        </div>
+      ) : null}
+
+      {packLblOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: winX,
+            top: 874,
+            width: winW,
+            textAlign: "center",
+            opacity: packLblOp,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Heavy backpack
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_payoff (23.775s)
+// "A tight brow can come from many everyday things, not only from a feeling.
+//  If you picked angry, worried, or focused, look at what changed around the face.
+//  Each scene gives a different possible reason for that same tight brow.
+//  The face never changed, so the face alone could not settle your guess.
+//  The scene gave you another clue."
+// Three TEAL-framed scene windows side by side; top comparison bar links the
+// three identical faces cleanly WITHOUT crossing over any face.
+// =============================================================================
+const s04_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const angryF = at("angry");
+  const changedF = at("changed around");
+  const eachSceneF = at("Each scene");
+  const sameBrowF = at("same tight brow");
+  const neverChangedF = at("The face never changed");
+  const sceneGaveF = at("scene gave");
+
+  const settleT = easeOutCubic(progress(frame, 0, 16));
+  const rowScale = lerp(1.03, 1.0, settleT);
+
+  // Move 2: Neutral chips ('angry', 'worried', 'focused' + '?') above the row, fading out on 'changed around'
+  const chipsIn = fadeIn(frame, Math.max(0, angryF - 4), 10);
+  const chipsOut = fadeOut(frame, Math.max(0, changedF - 2), 14);
+  const chipsOp = chipsIn * chipsOut;
+
+  // Sweep highlighting the 3 changing scenes left-to-right on 'changed around'
+  const sweep1 = pulseWave(frame, changedF, 28);
+  const sweep2 = pulseWave(frame, changedF + 14, 28);
+  const sweep3 = pulseWave(frame, changedF + 28, 28);
+
+  // Move 3: Brighten scene labels sequentially on 'Each scene' + white comparison rail linking the 3 faces
+  const lbl1Bright = fadeIn(frame, Math.max(0, eachSceneF - 4), 10);
+  const lbl2Bright = fadeIn(frame, eachSceneF + 26, 10);
+  const lbl3Bright = fadeIn(frame, eachSceneF + 52, 10);
+
+  const railDraw = easeOutCubic(progress(frame, Math.max(0, sameBrowF - 6), 20));
+  const railLabelIn = fadeIn(frame, Math.max(0, neverChangedF - 4), 10);
+
+  // Move 4: Softly dim ONLY the surrounding backgrounds on 'The face never changed', then lift on 'scene gave'
+  const dimIn = fadeIn(frame, Math.max(0, neverChangedF - 4), 14);
+  const dimOut = fadeOut(frame, Math.max(0, sceneGaveF - 4), 12);
+  const bgDim = 0.52 * dimIn * dimOut;
+
+  // Move 5: Brighten all 3 TEAL scene windows together on 'scene gave'
+  const finalGlow = fadeIn(frame, Math.max(0, sceneGaveF - 4), 14);
+
+  const panelW = 548;
+  const panelH = 510;
+  const panelY = 258;
+  const xs = [96, 686, 1276];
+  const centers = xs.map((x) => x + panelW / 2);
+
+  const panels: {
+    variant: SchoolSceneVariant;
+    label: string;
+    x: number;
+    sweep: number;
+    lblBright: number;
+  }[] = [
+    { variant: "sun", label: "Bright sun", x: xs[0], sweep: sweep1, lblBright: lbl1Bright },
+    { variant: "math", label: "Hard math problem", x: xs[1], sweep: sweep2, lblBright: lbl2Bright },
+    { variant: "backpack", label: "Heavy backpack", x: xs[2], sweep: sweep3, lblBright: lbl3Bright },
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 2: Small neutral chips + '?' centered cleanly in upper band above the 3 panels */}
+      {chipsOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            top: 76,
+            width: 1200,
+            height: 86,
+            opacity: chipsOp,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 28,
+          }}
+        >
+          {["angry", "worried", "focused"].map((word) => (
+            <div
+              key={word}
+              style={{
+                backgroundColor: COLORS.bgDeep,
+                border: `3px solid ${WHITE}`,
+                borderRadius: 16,
+                padding: "12px 34px",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              {word}
+            </div>
+          ))}
+          <div
+            style={{
+              width: 72,
+              height: 72,
+              borderRadius: 999,
+              backgroundColor: COLORS.bgDeep,
+              border: `3px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            ?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 3 & 4: Clean CRISP WHITE horizontal connector rail ABOVE the 3 panels linking the 3 identical faces */}
+      {railDraw > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Horizontal rail spanning centers[0]..centers[2] */}
+            <line
+              x1={centers[0]}
+              y1={196}
+              x2={lerp(centers[0], centers[2], railDraw)}
+              y2={196}
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeOpacity={0.9}
+            />
+            {/* Three vertical ticks pointing cleanly to the top edge above each identical face */}
+            {centers.map((cx, i) => {
+              const tickOp = progress(railDraw, i * 0.35, 0.3);
+              return (
+                <g key={cx} opacity={tickOp}>
+                  <line
+                    x1={cx}
+                    y1={196}
+                    x2={cx}
+                    y2={236}
+                    stroke={WHITE}
+                    strokeWidth={4}
+                    strokeLinecap="round"
+                  />
+                  <circle cx={cx} cy={238} r={6} fill={WHITE} />
+                </g>
+              );
+            })}
+          </svg>
+
+          {railLabelIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 780,
+                top: 98,
+                width: 360,
+                height: 70,
+                opacity: railLabelIn,
+                backgroundColor: COLORS.bgDeep,
+                border: `3px solid ${WHITE}`,
+                borderRadius: 999,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              Same face
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {/* Three side-by-side TEAL-framed scene windows holding the exact same unchanged face */}
+      {panels.map((p) => {
+        const panelGlow = Math.max(p.sweep, finalGlow);
+        const isLit = p.lblBright > 0.05 || finalGlow > 0.05;
+        return (
+          <React.Fragment key={p.variant}>
+            <SchoolSceneWindow
+              x={p.x}
+              y={panelY}
+              width={panelW}
+              height={panelH}
+              variant={p.variant}
+              bgDim={bgDim}
+              borderColor={TEAL}
+              borderWidth={panelGlow > 0.2 ? 6 : 4}
+              borderRadius={20}
+              glow={panelGlow}
+              scale={rowScale}
+            />
+
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: p.x,
+                top: 800,
+                width: panelW,
+                padding: "14px 18px",
+                borderRadius: 16,
+                backgroundColor: isLit ? "rgba(46, 196, 182, 0.14)" : "transparent",
+                border: `2.5px solid ${
+                  isLit ? (finalGlow > 0.2 ? TEAL : "rgba(248, 250, 252, 0.5)") : "transparent"
+                }`,
+                textAlign: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: isLit ? WHITE : MUTED,
+                boxSizing: "border-box",
+              }}
+            >
+              {p.label}
+            </div>
+          </React.Fragment>
+        );
+      })}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_context (18.35s)
+// "The scene around a face is called context. Context includes the place,
+//  how the body is held, and what just happened. At a hard math problem, that
+//  tight brow could come from thinking hard. Check the scene first, and if the
+//  feeling is still unclear, ask."
+// =============================================================================
+const s05_context: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const contextF = at("context");
+  const placeF = at("place");
+  const bodyF = at("how the body is held");
+  const happenedF = at("what just happened");
+  const thinkingF = at("thinking hard");
+  const checkF = at("Check the scene");
+  const unclearF = at("still unclear");
+
+  const contextIn = fadeIn(frame, Math.max(0, contextF - 4), 10);
+
+  // Three callout tags fade in one by one, then softly fade out as routine pills arrive
+  const calloutsOut = fadeOut(frame, Math.max(0, checkF - 6), 12);
+  const placeOp = fadeIn(frame, Math.max(0, placeF - 3), 8) * calloutsOut;
+  const bodyOp = fadeIn(frame, Math.max(0, bodyF - 3), 8) * calloutsOut;
+  const happenedOp = fadeIn(frame, Math.max(0, happenedF - 3), 8) * calloutsOut;
+
+  // TEAL arrow + 'Thinking hard?' reread chip (tied to context; GOLD reserved strictly for 'both pleased')
+  const thinkingIn = fadeIn(frame, Math.max(0, thinkingF - 4), 10);
+  const arrowDraw = easeOutCubic(progress(frame, Math.max(0, thinkingF - 6), 14));
+
+  // Routine step pills across lower band
+  const step1In = fadeIn(frame, Math.max(0, checkF - 4), 10);
+  const step2In = fadeIn(frame, Math.max(0, unclearF - 4), 10);
+
+  const winX = 112;
+  const winY = 148;
+  const winW = 736;
+  const winH = 594;
+
+  // Cleanly routed, strictly non-crossing leader lines with dark casing so they
+  // bridge cleanly over the teal frame border and never visually merge or cross:
+  // 1) 'place' -> upper green classroom chalkboard (strictly above line 2)
+  // 2) 'how the body is held' -> Student A's visible teal-sleeved shoulder above the desk
+  // 3) 'what just happened' -> open math notebook geometry shapes on the desk
+  const callouts = [
+    { label: "place", y: 170, op: placeOp, bendX: 904, tx: 800, ty: 298 },
+    { label: "how the body is held", y: 286, op: bodyOp, bendX: 924, tx: 604, ty: 592 },
+    { label: "what just happened", y: 402, op: happenedOp, bendX: 952, tx: 632, ty: 682 },
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Enlarged 'Hard math problem' scene window inside bold TEAL outer frame */}
+      <SchoolSceneWindow
+        x={winX}
+        y={winY}
+        width={winW}
+        height={winH}
+        variant="math"
+        borderColor={TEAL}
+        borderWidth={Math.round(lerp(3, 7, contextIn))}
+        borderRadius={22}
+        glow={0.45 * contextIn}
+      />
+
+      {/* Crisp white header label 'context' along top edge of TEAL frame */}
+      {contextIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: winX + 24,
+            top: 64,
+            opacity: contextIn,
+            backgroundColor: COLORS.bgDeep,
+            border: `4px solid ${TEAL}`,
+            borderRadius: 999,
+            padding: "8px 34px",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          context
+        </div>
+      ) : null}
+
+      {/* Three TEAL-accented callout tags + SVG leader lines (pointing clear of Student A's face) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {callouts.map((c) => {
+          if (c.op <= 0.005) return null;
+          const startX = 1044;
+          const startY = c.y + 42;
+          const pts = `${startX},${startY} ${c.bendX},${startY} ${c.tx},${c.ty}`;
+          return (
+            <g key={c.label} opacity={c.op}>
+              <polyline
+                points={pts}
+                fill="none"
+                stroke={COLORS.bgDeep}
+                strokeWidth={9}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <polyline
+                points={pts}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx={c.tx} cy={c.ty} r={9} fill={TEAL} stroke={COLORS.bgDeep} strokeWidth={3.5} />
+            </g>
+          );
+        })}
+
+        {/* Crisp TEAL arrow from the hard-math 'context' frame to 'Thinking hard?' chip */}
+        {arrowDraw > 0.005 ? (
+          <g opacity={thinkingIn}>
+            <line
+              x1={winX + winW + 18}
+              y1={614}
+              x2={lerp(winX + winW + 18, 1026, arrowDraw)}
+              y2={614}
+              stroke={TEAL}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {arrowDraw > 0.7 ? (
+              <polygon
+                points="1038,614 1012,598 1012,630"
+                fill={TEAL}
+                opacity={progress(arrowDraw, 0.7, 0.3)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Crisp white rightward arrow between the two lower routine step pills */}
+        {step2In > 0.005 ? (
+          <g opacity={step2In}>
+            <line
+              x1={884}
+              y1={898}
+              x2={1012}
+              y2={898}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polygon points="1028,898 1002,882 1002,914" fill={WHITE} />
+          </g>
+        ) : null}
+      </svg>
+
+      {callouts.map((c) =>
+        c.op > 0.005 ? (
+          <div
+            key={c.label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1046,
+              top: c.y,
+              width: "fit-content",
+              height: 84,
+              opacity: c.op,
+              backgroundColor: COLORS.bgDeep,
+              backgroundImage: "linear-gradient(0deg, rgba(46,196,182,0.16), rgba(46,196,182,0.16))",
+              border: `3px solid ${TEAL}`,
+              borderRadius: 16,
+              padding: "0 32px",
+              display: "inline-flex",
+              alignItems: "center",
+              whiteSpace: "nowrap",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            {c.label}
+          </div>
+        ) : null
+      )}
+
+      {/* Move 3: TEAL-bordered reread chip 'Thinking hard?' (tied to context) */}
+      {thinkingIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1046,
+            top: 556,
+            width: 580,
+            height: 116,
+            opacity: thinkingIn,
+            transform: `translateX(${lerp(14, 0, thinkingIn)}px)`,
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage: "linear-gradient(0deg, rgba(46,196,182,0.18), rgba(46,196,182,0.18))",
+            border: `4px solid ${TEAL}`,
+            borderRadius: 20,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 50,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            boxShadow: "0 12px 28px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          Thinking hard?
+        </div>
+      ) : null}
+
+      {/* Move 4: Routine step pills across lower band */}
+      <RoutinePill
+        text="First: check the scene"
+        x={208}
+        y={846}
+        width={652}
+        opacity={step1In}
+      />
+      <RoutinePill
+        text="Still unclear? Ask"
+        x={1054}
+        y={846}
+        width={652}
+        opacity={step2In}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_quiz_bowl (12.95s)
+// "Later that school day, the same student and a classmate just won a quiz bowl
+//  round. Both feel pleased. One nods quietly. The other cheers out loud."
+// =============================================================================
+const s06_quiz_bowl: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pleasedF = at("Both feel pleased");
+  const nodsF = at("One nods quietly");
+  const cheersF = at("The other cheers");
+
+  const pleasedIn = fadeIn(frame, Math.max(0, pleasedF - 4), 10);
+  const nodIn = fadeIn(frame, Math.max(0, nodsF - 4), 10);
+  const cheerIn = fadeIn(frame, Math.max(0, cheersF - 4), 10);
+
+  // Single brief, gentle downward head-nod right on "One nods quietly" that settles cleanly
+  // into a clear chin-down nod pose (nodAmount = 1.0) with zero idle loop
+  const nodDip = easeInOutCubic(progress(frame, Math.max(0, nodsF - 2), 14));
+  const nodSettle = easeOutCubic(progress(frame, nodsF + 12, 12));
+  const nodAmount = nodDip * 1.25 - nodSettle * 0.25;
+
+  const focusLeft = pulseWave(frame, nodsF, 48);
+  const focusRight = pulseWave(frame, cheersF, 48);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <QuizBowlStage
+        showPleasedBadges={pleasedIn}
+        showQuietNod={nodIn}
+        showLoudCheer={cheerIn}
+        nodAmount={nodAmount}
+        focusLeft={focusLeft}
+        focusRight={focusRight}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_display_rules (20.575s)
+// "One reason these two pleased students look so different is the habits they
+//  have learned. People learn cultural habits for when, where, and how strongly
+//  to show feelings in public. Those habits are called display rules. Two people
+//  with the same feeling can show it in very different ways."
+// Holds exact quiz-bowl table scene from s06 steady; draws BLUE center divider
+// -> BLUE split frame -> BLUE 'display rules' pill -> pulses 'both pleased'
+// together -> brightens contrasting 'quiet nod' and 'loud cheer' captions.
+// =============================================================================
+const s07_display_rules: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const diffF = at("so different");
+  const learnF = at("People learn");
+  const rulesF = at("display rules");
+  const sameF = at("same feeling");
+  const waysF = at("very different ways");
+
+  // Move 1: Draw BLUE horizontal bar below banner + vertical BLUE center divider connected T-junction to bottom
+  const dividerT = easeOutCubic(progress(frame, Math.max(0, diffF - 8), 26));
+
+  // Move 2: Complete BLUE split frame outlining the inset scene cleanly clear of 'Illustration' & banner
+  const frameT = easeInOutCubic(progress(frame, Math.max(0, learnF - 4), 32));
+
+  // Move 3: Lock bold BLUE pill header 'display rules' cleanly ABOVE the frame and banner
+  const rulesIn = fadeIn(frame, Math.max(0, rulesF - 4), 10);
+
+  // Move 4: Gently pulse identical GOLD 'both pleased' badges, then brighten contrasting captions
+  const pleasedPulse = pulseWave(frame, sameF, 34);
+  const captionPulse = pulseWave(frame, waysF, 44);
+
+  const fx = QB_STAGE.x;
+  const fy = QB_STAGE.y;
+  const fw = QB_STAGE.w;
+  const fh = QB_STAGE.h;
+  const perim = 2 * (fw + fh);
+  // Horizontal blue bar runs cleanly below 'Quiz bowl win' banner (y=404); vertical divider connects T-junction to bottom
+  const hBarY = fy + QB_STAGE.divLocalY;
+  const divBottom = fy + fh;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <QuizBowlStage
+        showPleasedBadges={1}
+        showQuietNod={1}
+        showLoudCheer={1}
+        nodAmount={1}
+        pleasedPulse={pleasedPulse}
+        captionPulse={captionPulse}
+      />
+
+      {/* BLUE horizontal divider under banner + connected vertical center divider + complete outer BLUE split frame */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {dividerT > 0.005 ? (
+          <>
+            {/* Horizontal bar cleanly below cloth banner connecting left border to right border */}
+            <line
+              x1={lerp(960, fx, dividerT)}
+              y1={hBarY}
+              x2={lerp(960, fx + fw, dividerT)}
+              y2={hBarY}
+              stroke={BLUE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {/* Vertical center divider joining horizontal bar (y=404) cleanly to bottom border (y=1024) */}
+            <line
+              x1={960}
+              y1={hBarY}
+              x2={960}
+              y2={lerp(hBarY, divBottom, dividerT)}
+              stroke={BLUE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+          </>
+        ) : null}
+
+        {frameT > 0.005 ? (
+          <rect
+            x={fx}
+            y={fy}
+            width={fw}
+            height={fh}
+            rx={20}
+            fill="none"
+            stroke={BLUE}
+            strokeWidth={6}
+            strokeDasharray={perim}
+            strokeDashoffset={perim * (1 - frameT)}
+          />
+        ) : null}
+
+        {/* Short connector tick joining 'display rules' pill cleanly to top border of BLUE split frame */}
+        {rulesIn > 0.005 ? (
+          <line
+            x1={960}
+            y1={132}
+            x2={960}
+            y2={fy}
+            stroke={BLUE}
+            strokeWidth={5}
+            opacity={rulesIn}
+          />
+        ) : null}
+      </svg>
+
+      {/* Bold BLUE pill header 'display rules' centered cleanly ABOVE the split frame & cloth banner */}
+      {rulesIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 750,
+            top: 56,
+            width: 420,
+            height: 78,
+            opacity: rulesIn,
+            transform: `scale(${lerp(0.94, 1, rulesIn).toFixed(4)})`,
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage: "linear-gradient(0deg, rgba(96,165,250,0.22), rgba(96,165,250,0.22))",
+            border: `4px solid ${BLUE}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.42)",
+            boxSizing: "border-box",
+          }}
+        >
+          display rules
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_evidence (24.975s)
+// "Scientists still debate how much a face alone can show. In some tests, people
+//  pick one face from a few photos to fit a story. They often match the story
+//  better than guessing. Yet in 2019, scientists looked across many studies in
+//  one review. They found that everyday faces change a lot from person to person
+//  and scene to scene."
+// Strictly the fanned-scene evidence graphic around Student A's unchanged face
+// + BLUE left cue card + CORAL right cue card ('2019' appears ONLY when spoken).
+// =============================================================================
+const s08_evidence: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const debateF = at("still debate");
+  const testsF = at("In some tests");
+  const matchF = at("They often match");
+  const y2019F = at("2019");
+  const studiesF = at("many studies");
+  const foundF = at("They found");
+
+  const headerIn = fadeIn(frame, Math.max(0, debateF - 4), 10);
+  const leftCardIn = fadeIn(frame, Math.max(0, testsF - 4), 10);
+  const leftResultIn = fadeIn(frame, Math.max(0, matchF - 4), 10);
+  // '2019' appears ONLY right as '2019' is spoken
+  const rightCardIn = fadeIn(frame, Math.max(0, y2019F - 2), 8);
+  const rightSubIn = fadeIn(frame, Math.max(0, studiesF - 4), 10);
+  const bottomLabelIn = fadeIn(frame, Math.max(0, foundF - 4), 10);
+
+  // Smooth two-stage fan widening: gentle start on 2019 -> full open & bright on 'They found'
+  const fanStage1 = easeInOutCubic(progress(frame, y2019F, 36)) * 0.35;
+  const fanStage2 = easeInOutCubic(progress(frame, Math.max(0, foundF - 4), 34)) * 0.65;
+  const fanT = fanStage1 + fanStage2;
+  const fanBrightness = lerp(0.82, 1.0, fanT);
+
+  const qbUrl = mediaSrc("scene_quiz_bowl_table.png");
+  const deskUrl = mediaSrc("student_a_math_desk_clean.png");
+  const stuABodyUrl = mediaSrc("student_a_nodding_body.png");
+  const stuAHeadUrl = mediaSrc("student_a_nodding_head.png");
+  const stuBUrl = mediaSrc("student_b_cheering.png");
+
+  // 4 fanned everyday school scene cards tucked behind Student A's central card
+  // Safe inside x = [554..1366] so they NEVER touch left (x<=528) or right (x>=1392) cue cards!
+  const cardW = 264;
+  const cardH = 192;
+  const fanCards = [
+    {
+      id: "sun",
+      x: lerp(654, 558, fanT),
+      y: lerp(254, 198, fanT),
+      rot: lerp(-9, -15, fanT),
+      plate: "scene_bright_sun.png",
+      vAlign: 0,
+    },
+    {
+      id: "math",
+      x: lerp(654, 558, fanT),
+      y: lerp(520, 580, fanT),
+      rot: lerp(8, 14, fanT),
+      plate: "scene_hard_math.png",
+      vAlign: 0.3,
+    },
+    {
+      id: "backpack",
+      x: lerp(1002, 1098, fanT),
+      y: lerp(254, 198, fanT),
+      rot: lerp(9, 15, fanT),
+      plate: "scene_heavy_backpack.png",
+      vAlign: 0.3,
+    },
+    {
+      id: "quiz",
+      x: lerp(1002, 1098, fanT),
+      y: lerp(520, 580, fanT),
+      rot: lerp(-8, -14, fanT),
+      plate: "scene_quiz_bowl_table.png",
+      vAlign: 0.25,
+    },
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Neutral CRISP WHITE top header 'Still debated' (CORAL reserved strictly for '2019 review') */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 720,
+            top: 58,
+            width: 480,
+            height: 78,
+            opacity: headerIn,
+            backgroundColor: COLORS.bgDeep,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Still debated
+        </div>
+      ) : null}
+
+      {/* Four fanned everyday scene cards behind Student A's unchanged face */}
+      {fanCards.map((fc) => (
+        <div
+          key={fc.id}
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: fc.x,
+            top: fc.y,
+            width: cardW,
+            height: cardH,
+            borderRadius: 16,
+            border: `3.5px solid ${fanT > 0.4 ? TEAL : "rgba(46, 196, 182, 0.72)"}`,
+            overflow: "hidden",
+            transform: `rotate(${fc.rot.toFixed(2)}deg)`,
+            transformOrigin: "center center",
+            opacity: fanBrightness,
+            boxShadow:
+              fanT > 0.4
+                ? `0 0 ${Math.round(24 * fanT)}px rgba(46, 196, 182, 0.35), 0 10px 24px rgba(0,0,0,0.42)`
+                : "0 10px 24px rgba(0, 0, 0, 0.4)",
+            boxSizing: "border-box",
+            backgroundColor: COLORS.surface,
+          }}
+        >
+          {fc.id === "quiz" && qbUrl ? (
+            <>
+              {/* Reframed Quiz-Bowl mini scene showing banner + both contrasting students */}
+              <Img
+                src={qbUrl}
+                style={{
+                  position: "absolute",
+                  left: -24,
+                  top: -10,
+                  width: 320,
+                  height: 204,
+                  objectFit: "cover",
+                  objectPosition: "center 55%",
+                  maxWidth: "none",
+                }}
+              />
+              {/* Miniature 'Quiz bowl win' banner text (marked data-background so audit skips decorative mini-card text) */}
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: 40,
+                  top: 28,
+                  width: 196,
+                  textAlign: "center",
+                  fontSize: 15,
+                  fontWeight: FONT.weight.bold,
+                  color: "#1B2432",
+                  letterSpacing: 0.2,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Quiz bowl win
+              </div>
+              {/* Miniature Student A (nodding quietly) on left */}
+              {stuABodyUrl && stuAHeadUrl ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 34,
+                    top: 78,
+                    width: 96,
+                    height: 88,
+                  }}
+                >
+                  <Img
+                    src={stuABodyUrl}
+                    style={{ position: "absolute", inset: 0, width: 96, height: 88 }}
+                  />
+                  <Img
+                    src={stuAHeadUrl}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      width: 96,
+                      height: 88,
+                      transform: "translate(1.5px, 3.5px) rotate(11.5deg)",
+                      transformOrigin: "49% 40%",
+                    }}
+                  />
+                </div>
+              ) : null}
+              {/* Miniature Student B (cheering with both hands raised) on right */}
+              {stuBUrl ? (
+                <Img
+                  src={stuBUrl}
+                  style={{
+                    position: "absolute",
+                    left: 146,
+                    top: 74,
+                    width: 98,
+                    height: 90,
+                  }}
+                />
+              ) : null}
+            </>
+          ) : (
+            <CroppedScenePlate
+              src={fc.plate}
+              width={cardW}
+              height={cardH}
+              verticalAlign={fc.vAlign}
+            />
+          )}
+          {fc.id === "math" && deskUrl ? (
+            <Img
+              src={deskUrl}
+              style={{
+                position: "absolute",
+                left: 6,
+                bottom: -6,
+                width: cardW - 12,
+                height: Math.round((cardW - 12) * (528 / 1756)),
+              }}
+            />
+          ) : null}
+        </div>
+      ))}
+
+      {/* Central unchanged furrowed-brow portrait card of Student A */}
+      <SchoolSceneWindow
+        x={772}
+        y={278}
+        width={376}
+        height={410}
+        variant="plain"
+        borderColor={TEAL}
+        borderWidth={5}
+        borderRadius={22}
+        glow={0.3 + 0.3 * fanT}
+      />
+
+      {/* Move 2 & 3: Neutral CRISP WHITE-bordered cue card on the left (BLUE reserved strictly for display rules) */}
+      {leftCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 100,
+            top: 332,
+            width: 428,
+            minHeight: 276,
+            opacity: leftCardIn,
+            transform: `translateY(${lerp(12, 0, leftCardIn)}px)`,
+            backgroundColor: COLORS.bgDeep,
+            border: `4px solid ${WHITE}`,
+            borderRadius: 22,
+            padding: "34px 30px",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            gap: 24,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.36)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Story + few photos
+          </div>
+
+          {leftResultIn > 0.005 ? (
+            <div
+              style={{
+                opacity: leftResultIn,
+                transform: `translateY(${lerp(8, 0, leftResultIn)}px)`,
+                paddingTop: 16,
+                borderTop: "2px solid rgba(248, 250, 252, 0.28)",
+                fontSize: 40,
+                fontWeight: FONT.weight.semibold,
+                color: WHITE,
+                lineHeight: 1.22,
+              }}
+            >
+              Often beats guessing
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 4: Clean CORAL-bordered cue card on the right ('2019 review' + 'Many studies') */}
+      {rightCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1392,
+            top: 332,
+            width: 428,
+            minHeight: 276,
+            opacity: rightCardIn,
+            transform: `translateY(${lerp(12, 0, rightCardIn)}px)`,
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage: "linear-gradient(0deg, rgba(248,113,113,0.14), rgba(248,113,113,0.14))",
+            border: `4px solid ${CORAL}`,
+            borderRadius: 22,
+            padding: "34px 30px",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            gap: 24,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.36)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1.18,
+            }}
+          >
+            2019 review
+          </div>
+
+          {rightSubIn > 0.005 ? (
+            <div
+              style={{
+                opacity: rightSubIn,
+                transform: `translateY(${lerp(8, 0, rightSubIn)}px)`,
+                paddingTop: 16,
+                borderTop: "2px solid rgba(248, 113, 113, 0.32)",
+                fontSize: 42,
+                fontWeight: FONT.weight.semibold,
+                color: WHITE,
+                lineHeight: 1.22,
+              }}
+            >
+              Many studies
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 5: Crisp white graphic label 'Different people, different scenes' beneath fanned cluster */}
+      {bottomLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 420,
+            top: 892,
+            width: 1080,
+            textAlign: "center",
+            opacity: bottomLabelIn,
+            transform: `translateY(${lerp(10, 0, bottomLabelIn)}px)`,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Different people, different scenes
+        </div>
+      ) : null}
+
+      {/* Small muted on-screen source line (>= 38px) in lower right matching g7-copycat style */}
+      {rightCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 970,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            opacity: 0.78 * rightCardIn,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Barrett et al. (2019)
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_close (14.625s)
+// "So can a face alone tell you what someone feels? Usually, a face alone
+//  leaves room for doubt. A face is a clue, not a label. Check the scene first,
+//  and when you still cannot tell, ask."
+// =============================================================================
+const s09_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const doubtF = at("room for doubt");
+  const clueF = at("a clue");
+  const checkF = at("Check the scene");
+  const unclearF = at("still cannot tell");
+
+  const contextPulse = pulseWave(frame, doubtF, 34);
+  const badgeIn = fadeIn(frame, Math.max(0, clueF - 4), 10);
+  const step1In = fadeIn(frame, Math.max(0, checkF - 4), 10);
+  const step2In = fadeIn(frame, Math.max(0, unclearF - 4), 10);
+
+  const winX = 128;
+  const winY = 204;
+  const winW = 740;
+  const winH = 640;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Carrying TEAL 'context' hard-math scene window on the left half */}
+      <SchoolSceneWindow
+        x={winX}
+        y={winY}
+        width={winW}
+        height={winH}
+        variant="math"
+        borderColor={TEAL}
+        borderWidth={6}
+        borderRadius={24}
+        glow={0.35 + 0.5 * contextPulse}
+      />
+
+      {/* Crisp TEAL 'context' label cleanly beneath the context window */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: winX,
+          top: 874,
+          width: winW,
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: TEAL,
+        }}
+      >
+        context
+      </div>
+
+      {/* Crisp white badge 'clue, not a label' centered directly above the TEAL context window */}
+      {badgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: winX + 110,
+            top: 84,
+            width: 520,
+            height: 84,
+            opacity: badgeIn,
+            transform: `translateY(${lerp(-10, 0, badgeIn)}px)`,
+            backgroundColor: COLORS.bgDeep,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow: "0 10px 26px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          clue, not a label
+        </div>
+      ) : null}
+
+      {/* Reprised stacked routine step pills on the right with downward arrow */}
+      <RoutinePill
+        text="First: check the scene"
+        x={1010}
+        y={334}
+        width={740}
+        height={120}
+        fontSize={46}
+        opacity={step1In}
+      />
+
+      {step2In > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: step2In, pointerEvents: "none" }}
+        >
+          <line
+            x1={1380}
+            y1={470}
+            x2={1380}
+            y2={554}
+            stroke={WHITE}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+          <polygon points="1380,572 1362,544 1398,544" fill={WHITE} />
+        </svg>
+      ) : null}
+
+      <RoutinePill
+        text="Still unclear? Ask"
+        x={1010}
+        y={586}
+        width={740}
+        height={120}
+        fontSize={46}
+        opacity={step2In}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_end_card (9.0s silent — NO countdown ring)
+// 0.0..3.0s: Centered take-home line alone.
+// 3.0..9.0s (6.0s hold): Four-rung facial-expression level strip with Middle
+// school highlighted in TEAL and tagged 'this level' in larger clear type,
+// while High school, College, and Graduate (proposed) sit in muted optional rows.
+// Bottom margin stays clear above y=980 for STEMhop stemhop.com footer.
+// =============================================================================
+const s10_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        hereBadge={true}
+        headlineFontSize={56}
+        initialHeadlineY={420}
+        stripTop={174}
+        hereFontSize={40}
+        otherFontSize={36}
+        rowPadding="14px 28px 14px 34px"
+        rowGap={12}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_question_topic,
+  s02a_hold_prompt,
+  s02b_hold_silent,
+  s03_three_scenes,
+  s04_payoff,
+  s05_context,
+  s06_quiz_bowl,
+  s07_display_rules,
+  s08_evidence,
+  s09_close,
+  s10_end_card,
+};
