@@ -42,10 +42,12 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-11', kind: 'media', title: 'Seven methods films remade, and clearer popular films', prs: [602, 603, 607, 609],
+    text: 'In the methods library, seven films are remade: flow cytometry, calcium imaging, cre-lox, threat conditioning, single-cell RNA sequencing, long-read sequencing and CRISPR knockout. The patch clamp film now shows whole-cell recording before the patch that starts from it, and six popular lesson films are easier to follow, with misread words re-voiced and terms defined where they first appear.' },
+  { date: '2026-12-11', kind: 'media', title: 'New films for learning by watching', prs: [593, 594, 595, 596, 597, 598, 599, 604, 605, 606, 608],
+    text: 'The grade 7, high school and college lessons on learning by watching and learning from consequences each have new films, each built around one question, and each page is rewritten around its films with links to the same idea at the other levels. Three of those pages now read more easily. In the methods library, the fluorescent protein tagging film is re-animated without its stray movement.' },
   { date: '2026-12-10', kind: 'site', title: 'About the person who made it', prs: [600],
     text: 'The Who made it page now opens with a short About me section on Chris, with links to his book and his lab, and lists the other contributors in their own section below.' },
-  { date: '2026-12-10', kind: 'media', title: 'New films for learning by watching', prs: [593, 594, 595, 596, 597, 598, 599],
-    text: 'The grade 7, high school and college lessons on learning by watching and learning from consequences each have two new films, each built around one question, and each page is rewritten around its films with links to the same idea at the other levels. In the methods library, the fluorescent protein tagging film is re-animated without its stray movement.' },
   { date: '2026-12-09', kind: 'tools', title: 'Notebook by course, symbols you can hear, and replies to stuck notes', prs: [591, 592],
     text: 'The Notebook can group highlights by course, in the order each course teaches them, and the Math toolkit plays each Greek symbol’s name aloud. Teachers can reply under a student’s stuck note, and the student sees the reply at the top of that lesson. Short versions now start on the idea, and the Sources panel describes only what is on the page, credits each film’s own animator and names no textbook.' },
   { date: '2026-12-07', kind: 'quality', title: 'Lesson text that adds to the films', prs: [574, 575, 579, 581],
