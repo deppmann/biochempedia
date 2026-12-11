@@ -1,918 +1,587 @@
-"""Reading and Sorting Cells One by One, timed to the supplied narration.
+"""Flow cytometry: follow a fluorescent tag from the cell to the count."""
 
-Colour map (from the patch-clamp film): BLUE apparatus, GREY structure,
-YELLOW fluorescence from DNA, GREEN selective labels and counted cells,
-RED contamination, ORANGE added stain, PURPLE independent fluorescence,
-TEAL fluid and GOLD dates and the guiding rule.
-"""
-from bp_parts import *  # noqa: F403
+from bp_parts import *
 from bp_style import EndCard
 
-PURPLE = "#B58CD9"
+# Reference palette: BLUE apparatus, GREY structure and dim cells,
+# GREEN correct selection, RED unwanted counts, ORANGE missed targets.
+# The script specifies cyan fluorescence, so use the reference TEAL family for tags.
+SLATE = "#29303C"
+PANEL = "#414E60"
+CYAN = "#55D9E6"
+DIM = "#8B93A1"
+CELL_FILL = "#8293A7"
+TAG = "#45AEC2"
+BEAM = "#C9F7FC"
 ORANGE = "#F29E4C"
-SCREEN = "#243346"
-FLUID = "#204654"
-DYE = "#FFCE57"
-FLOW_Y = -0.8
-LASER_X = -3.65
-FORK_X = -2.65
-OUT_X = -0.82
-LESSON_TITLE = "Flow cytometry and cell sorting"
-FILM_TITLE = "Reading and Sorting Cells One by One"
-QUESTION = "Can DNA fluorescence alone\ntell these apart?"
-FLOW_PERIOD = 0.34
-FLOW_SPEED = 3.0
-CROSSING_TIME = (1.6 + LASER_X + 5.56) / FLOW_SPEED
-SURFACE_TAGS = (True, False, False, True, False, True, False, False, True)
-PACKET_DNA = np.array([2.02, 3.47, 3.91, 2.13, 1.94, 4.07, 2.03, 2.62, 3.97])
+
+LASER_X = -1.05
+FLOW_Y = -0.35
+DIM_COUNTS = {1: 4, 2: 11, 3: 5}
+BRIGHT_COUNTS = {6: 5, 7: 15, 8: 10}
+OVERLAP_DIM = {1: 3, 2: 10, 3: 15, 4: 8, 5: 4}
+OVERLAP_BRIGHT = {4: 2, 5: 4, 6: 8, 7: 10, 8: 5}
+GATE_A, GATE_B = 4, 6
+GOAL = "Keep dim untagged cells\nout of the count"
+QUESTION = "Dividing line at A or B?"
 
 
-def crossing_index(time):
-    return int(np.floor((time - CROSSING_TIME) / FLOW_PERIOD))
-
-
-def pos(x, y):
+def point(x, y):
     return np.array([x, y, 0.0])
 
 
-def label(text, x, y, size=30, color=TEXT):
-    return T(text, size, color).move_to(pos(x, y))
+def label(words, x, y, size=32, color=TEXT):
+    return T(words, size, color).move_to(point(x, y))
 
 
-def line(points, color=BLUE, width=3):
-    return VMobject().set_points_as_corners([pos(*p) for p in points]).set_stroke(color, width)
+def heading(words, x=3.28, y=2.59, size=34):
+    return fit_text(words, max_w=5.89, size=size, min_size=28, max_lines=1).move_to(point(x, y))
 
 
-def plate(x, y, width, height, color=SCREEN):
-    return RoundedRectangle(
-        width=width, height=height, corner_radius=0.22,
-        stroke_color="#415367", stroke_width=2, fill_color=color, fill_opacity=1,
-    ).move_to(pos(x, y))
+def histogram_heading(words):
+    return heading(words).align_to(point(6.08, 0), RIGHT)
 
 
-def screen():
-    return plate(3.02, 0.04, 7.20, 6.07)
+def card():
+    return RoundedRectangle(width=6.35, height=5.85, corner_radius=0.22,
+                            fill_color=PANEL, fill_opacity=1, stroke_width=0).move_to(point(3.28, -0.02))
 
 
-def cell(color=TEAL, radius=0.33, shape=0, nuclear=0, tagged=False, nucleus_only=False):
-    """Abstract cell and probe silhouettes, with no molecular geometry."""
-    outline = Circle(radius=radius, color=color, stroke_width=3, fill_opacity=0.56)
-    if shape == 1:
-        outline.stretch(0.76, 1).rotate(0.43)
-    if shape == 2:
-        outline.stretch(0.75, 0).rotate(-0.50)
-    if shape == 3:
-        outline.stretch(0.80, 0).rotate(0.52)
-    core = Circle(radius=radius * 0.55, stroke_width=0)
-    core.set_fill(DYE if nuclear else color, nuclear or 0.33)
-    if nucleus_only:
-        outline.stretch(0.84, 1)
-    g = VGroup(outline, core)
-    if tagged:
-        for angle in (0.35, 1.7, 3.25, 5.1):
-            g.add(Dot(pos(radius * np.cos(angle), radius * np.sin(angle)),
-                      radius=radius * 0.19, color=GREEN))
-    return g
+def tag_shape(radius):
+    tag = Triangle(color=TAG, stroke_width=0, fill_opacity=1)
+    return tag.set_height(radius * 0.56).rotate(-15 * DEGREES)
 
 
-def chamber_geometry():
-    """The reservoir, horizontal channel and orthogonal optical path share fixed landmarks."""
-    inlet = [(-6.68, 2.95), (-4.70, 2.95), (-4.70, 1.03), (-4.94, 0.25),
-             (-4.82, -0.34), (-2.83, -0.34), (-2.83, -1.26),
-             (-5.72, -1.26), (-6.68, 0.60)]
-    chamber = VGroup(
-        Polygon(*[pos(*p) for p in inlet], stroke_width=0, fill_color=FLUID, fill_opacity=1),
-        line(inlet[6:] + inlet[:6]),
-    )
-    fork_shape = [
-        (-2.83, -0.34), (-2.54, -0.33), (-1.78, 0.40), (-0.74, 0.40),
-        (-0.74, -0.30), (-1.52, -0.30), (-2.03, FLOW_Y),
-        (-1.52, -1.30), (-0.74, -1.30), (-0.74, -2.00), (-1.78, -2.00),
-        (-2.54, -1.27), (-2.83, -1.26),
-    ]
-    fork = VGroup(
-        Polygon(*[pos(*p) for p in fork_shape], stroke_width=0, fill_color=FLUID, fill_opacity=1),
-        line(fork_shape),
-    )
-    beam = VGroup(
-        line([(LASER_X, -2.42), (LASER_X, 1.34)], BLUE, 13).set_stroke(opacity=0.22),
-        line([(LASER_X, -2.42), (LASER_X, 1.34)], BLUE, 3.5),
-        RoundedRectangle(width=0.92, height=0.43, corner_radius=0.12,
-                         color=BLUE, stroke_width=3, fill_color=FLUID, fill_opacity=1)
-        .move_to(pos(LASER_X, -2.43)),
-    )
-    detector = plate(-3.65, 1.57, 1.22, 0.52, FLUID).set_stroke(BLUE, width=3)
-    channel = Polygon(pos(-2.87, -0.34), pos(OUT_X + 0.12, -0.34),
-                      pos(OUT_X + 0.12, -1.26), pos(-2.87, -1.26),
-                      stroke_width=0, fill_color=FLUID, fill_opacity=1)
-    straight = VGroup(channel, line([(-2.87, -0.34), (OUT_X + 0.12, -0.34)]),
-                      line([(-2.87, -1.26), (OUT_X + 0.12, -1.26)]))
-    return VGroup(chamber, straight), fork, beam, detector
+class SampleCell(VGroup):
+    """A flat matched marker and tag. Only the illuminated cell emits cyan."""
+
+    def __init__(self, radius, marker=False, tagged=False):
+        super().__init__()
+        self.radius = radius
+        self.tagged = tagged
+        self.body = Circle(radius=radius, stroke_color=DIM, stroke_width=2.5,
+                           fill_color=CELL_FILL, fill_opacity=1)
+        self.add(self.body)
+        self.marker = Triangle(color=DIM, fill_opacity=1, stroke_width=0)
+        self.marker.set_height(radius * 0.64).rotate(-15 * DEGREES)
+        self.marker.move_to(self.marker_position())
+        if marker:
+            self.add(self.marker)
+        self.tag = tag_shape(radius).move_to(self.marker_position())
+        if tagged:
+            self.add(self.tag)
+        self.rim = Circle(radius=1.12 * radius, stroke_color=CYAN, stroke_width=3)
+        self.rim.set_stroke(opacity=0)
+        self.add(self.rim)
+
+    def marker_position(self):
+        return self.body.get_center() + self.radius * point(0.70, 0.66)
+
+    def expose(self, level, visibility=1):
+        self.body.set_fill(interpolate_color(ManimColor(CELL_FILL), ManimColor(CYAN), level), visibility)
+        self.body.set_stroke(DIM if level == 0 else BEAM, opacity=visibility)
+        self.marker.set_fill(opacity=visibility)
+        self.tag.set_fill(opacity=visibility)
+        self.rim.set_stroke(opacity=level * visibility)
 
 
-def tube_opacity(tube, opacity):
-    tube[0].set_fill(opacity=opacity)
-    for wall in tube[1:]:
-        wall.set_stroke(opacity=opacity)
+def laser(x=LASER_X, y=FLOW_Y, half_height=1.47):
+    return Line(point(x, y - half_height), point(x, y + half_height),
+                color=BEAM, stroke_width=3)
 
 
-def flow(scene, mode="dna", sorting=False, laser=True, moving=True, phase=0.0,
-         probes=None, isolate_for_sort=False):
-    """Draw this film's hardware and animate packet crossings from one shared clock."""
-    passage, fork, beam, detector = chamber_geometry()
-    branch = ValueTracker(float(sorting))
-    clock = ValueTracker(phase)
-    if moving:
-        clock.add_updater(lambda m, dt: m.increment_value(dt))
-    kind = ValueTracker(0 if mode == "dna" else 1)
-    dna_cells = VGroup()
-    other_cells = VGroup()
-    nuclei = VGroup()
-    indices = range(len(SURFACE_TAGS))
-    probe_amount = probes.get_value if probes is not None else lambda: 1
-
-    for i in indices:
-        dna_cells.add(cell(YELLOW, 0.325, i % 3, nuclear=PACKET_DNA[i] / 5.4))
-        is_tagged = SURFACE_TAGS[i]
-        tint = GREEN if is_tagged else GREY
-        if mode == "mixed":
-            tint = (TEAL, PURPLE, ORANGE)[i % 3]
-        c = cell(tint, 0.32, i % 3,
-                 tagged=is_tagged and mode == "tagged",
-                 nuclear=0, nucleus_only=mode == "nuclei")
-        other_cells.add(c)
-        if isolate_for_sort:
-            nuclei.add(cell(tint, 0.275, i % 3, nucleus_only=True))
-
-    def relocate(c, i, variant):
-        entry_phase = (clock.get_value() + FLOW_PERIOD * i) % (FLOW_PERIOD * len(indices))
-        distance = entry_phase * FLOW_SPEED
-        x, y = -5.56 + max(0, distance - 1.6), FLOW_Y
-        if distance < 1.6:
-            y = 2.20 - distance * 1.875
-            x += 0.22 * np.sin(np.pi * distance / 1.6) * (1 if i % 2 else -1)
-        if x > FORK_X:
-            bend = np.clip((x - FORK_X) / 0.98, 0, 1)
-            y += branch.get_value() * 0.85 * bend * (1 if SURFACE_TAGS[i] else -1)
-        visibility = np.clip(min(distance / 0.4, (OUT_X - x) / 0.33), 0, 1)
-        mixes = (
-            1 - kind.get_value(),
-            kind.get_value() * (1 - branch.get_value() if isolate_for_sort else 1),
-            branch.get_value(),
-        )
-        c.move_to(pos(x if visibility else min(x, OUT_X), y))
-        for j, part in enumerate(c):
-            opacity = visibility * mixes[variant]
-            if variant == 1 and mode == "tagged" and SURFACE_TAGS[i]:
-                if j >= 2:
-                    opacity *= probe_amount()
-                else:
-                    part.set_color(interpolate_color(ManimColor(GREY), ManimColor(GREEN), probe_amount()))
-            part.set_stroke(opacity=opacity)
-            part.set_fill(opacity=part.flow_fill * opacity)
-
-    for variant, group in enumerate((dna_cells, other_cells, nuclei)):
-        for i, c in enumerate(group):
-            for part in c:
-                part.flow_fill = part.get_fill_opacity()
-            relocate(c, i, variant)
-            if moving:
-                c.add_updater(lambda m, i=i, variant=variant: relocate(m, i, variant))
-
-    tube_opacity(passage[1], 1 - branch.get_value())
-    if moving:
-        passage[1].add_updater(lambda m: tube_opacity(m, 1 - branch.get_value()))
-    flashes = VGroup()
-    for color, is_dna in ((DYE, True), (GREEN, False)):
-        light = Circle(radius=0.45, stroke_width=7, color=color).move_to(pos(LASER_X, FLOW_Y))
-        signal = Dot(pos(LASER_X, FLOW_Y + 0.54), radius=0.105, color=color)
-
-        def flash(group, is_dna=is_dna):
-            d = (clock.get_value() - CROSSING_TIME) % FLOW_PERIOD
-            i = -crossing_index(clock.get_value()) % len(indices)
-            mix = ((1 - kind.get_value()) if is_dna
-                   else kind.get_value() * SURFACE_TAGS[i] * probe_amount())
-            group[0].set_stroke(opacity=mix * max(0, 1 - d / 0.19))
-            group[1].move_to(pos(LASER_X, FLOW_Y + 0.55 + 1.72 * min(1, d / 0.29)))
-            group[1].set_opacity(mix if d < 0.29 else 0)
-
-        pair = VGroup(light, signal)
-        flash(pair)
-        if moving:
-            pair.add_updater(flash)
-        flashes.add(pair)
-
-    world = VGroup(passage)
-    tube_opacity(fork, float(sorting))
-    if moving:
-        fork.add_updater(lambda m: tube_opacity(m, branch.get_value()))
-    world.add(fork)
-    if laser:
-        world.add(beam, detector)
-    world.add(dna_cells, other_cells, nuclei)
-    if laser:
-        world.add(flashes)
-    scene.add(clock, world)
-    return branch, kind, clock
-
-
-def scope():
-    return scope_tag(size=24, color=TEXT).shift(LEFT * 0.20)
-
-
-def mixed_pool():
-    pool = VGroup(
-        RoundedRectangle(width=6.4, height=5.5, corner_radius=0.70, color=BLUE,
-                         stroke_width=4, fill_color=FLUID, fill_opacity=1).move_to(pos(-3.37, 0.28))
-    )
-    positions = [(-5.3, 1.78), (-3.12, 1.89), (-1.58, 1.23), (-4.4, 0.41),
-                 (-2.69, 0.25), (-5.27, -1.25), (-3.39, -1.27), (-1.53, -1.36)]
-    colors = (TEAL, PURPLE, ORANGE)
+def paused_stream():
+    """The shared arrangement for the title and the return to the opening image."""
+    beam = laser(half_height=1.72)
     cells = VGroup()
-    for i, (x, y) in enumerate(positions):
-        c = cell(colors[i % 3], 0.67, i % 4).move_to(pos(x, y))
-        cells.add(c)
-    return pool, cells
+    for x, tagged in [(-5.75, False), (-4.24, True), (-2.64, False), (LASER_X, True),
+                      (0.62, False), (2.26, True), (3.95, False), (5.62, True)]:
+        cell = SampleCell(0.41, tagged, tagged).shift(point(x, FLOW_Y))
+        cell.expose(float(x == LASER_X))
+        cells.add(cell)
+    return beam, cells
 
 
-def title_flow(scene, phase=0.0):
-    return flow(scene, mode="mixed", laser=False, phase=phase)
+def chart_plot():
+    """Both the control and the threshold exercise use these exact coordinates."""
+    plot = Plot((0.52, 6.08, -1.90, 1.75), (0, 10), (0, 18),
+                xlabel="Brightness", ylabel="Number of cells",
+                label_size=28, color=TEXT)
+    plot.add(label("Dim", 0.94, -2.23, 28), label("Bright", 5.65, -2.23, 28))
+    return plot
 
 
-def stain_cell(x, amount):
-    center = pos(x, 0.08)
-    shell = Circle(radius=1.64, color=TEAL, stroke_width=5, fill_color=FLUID,
-                   fill_opacity=1).move_to(center)
-    nucleus = Circle(radius=0.92, color=GREY, stroke_width=3,
-                     fill_color=SCREEN, fill_opacity=1).move_to(center)
-    # Identical mark sizes and twice the number of marks distinguish 2C from 4C.
-    dots = VGroup()
-    for i in range(amount):
-        angle = TAU * i / amount + PI / 4
-        dots.add(Dot(center + 0.44 * pos(np.cos(angle), np.sin(angle)),
-                     radius=0.17, color=DYE))
-    floaters = VGroup()
-    for i in range(7):
-        angle = TAU * i / 7
-        d = Dot(center + 1.27 * pos(np.cos(angle), np.sin(angle)), radius=0.10, color=ORANGE)
-        floaters.add(d)
-    return shell, nucleus, dots, floaters
+def bar(plot, bin_index, count, color, offset=0, width=0.86):
+    """As in the reference histogram, size each bar between its bin edges."""
+    baseline = plot.pt(bin_index + 0.5 + offset, 0)
+    top = plot.pt(bin_index + 0.5 + offset, count)
+    return Rectangle(width=plot.pt(width, 0)[0] - plot.pt(0, 0)[0],
+                     height=max(0.001, top[1] - baseline[1]), stroke_width=0,
+                     fill_color=color, fill_opacity=float(count > 0)).move_to((baseline + top) / 2)
 
 
-# The schematic histogram encodes a diploid population: 2C and 4C centers
-# with narrow measurement spread, and intermediate DNA values during S phase.
-BINS = np.linspace(1.57, 4.43, 28)
-DNA_SAMPLE = np.concatenate([
-    2 + 0.114 * np.random.default_rng(7).standard_normal(116),
-    4 + 0.120 * np.random.default_rng(8).standard_normal(61),
-    np.linspace(2.17, 3.83, 43),
-])
-DNA_COUNTS = np.histogram(DNA_SAMPLE, BINS)[0]
-def dna_plot(max_count=50):
-    p = Plot((0.04, 6.28, -1.39, 1.68), (1.56, 4.44), (0, max_count),
-             xticks=[(2, "2C"), (4, "4C")], xlabel="DNA fluorescence",
-             label_size=28, size=28, color=TEXT)
-    heading = label("Cell count", 1.19, 1.97)
-    return p, heading
+def bars(plot, counts, color, split=0):
+    width = 0.43 if split else 0.86
+    return VGroup(*(bar(plot, index, count, color, split * 0.24, width)
+                    for index, count in counts.items()))
 
 
-def hist_bars(plot, counts=DNA_COUNTS, opacity=0.89):
-    bars = VGroup()
-    for lo, hi, n in zip(BINS[:-1], BINS[1:], counts):
-        base = plot.pt((lo + hi) / 2, 0)
-        top = plot.pt((lo + hi) / 2, n)
-        color = YELLOW if hi < 2.31 or lo > 3.69 else ORANGE
-        bar = Rectangle(width=plot.pt(hi, 0)[0] - plot.pt(lo, 0)[0] - 0.018,
-                        height=max(0.004, top[1] - base[1]), stroke_width=0,
-                        fill_color=color, fill_opacity=opacity if n else 0)
-        bars.add(bar.move_to((base + top) / 2))
-    return bars
+def crossings(counts, start, period, tagged):
+    """Schedule exactly the events represented by the schematic histogram."""
+    remaining = counts.copy()
+    bins = []
+    while any(remaining.values()):
+        for index in remaining:
+            if remaining[index]:
+                bins.append(index)
+                remaining[index] -= 1
+    return [(start + i * period, tagged, index) for i, index in enumerate(bins)]
 
 
-def peak_groups():
-    p, header = dna_plot()
-    low = label("G0 + G1", p.pt(2, 0)[0] + 0.15, -2.64, color=TEXT)
-    high = label("G2 + M", p.pt(4, 0)[0] - 0.15, -2.64, color=TEXT)
-    return p, header, low, high
+def stream(clock, events, start_x=-5.9, stop_x=-0.48, radius=0.35, speed=5.4,
+           x=LASER_X, y=FLOW_Y):
+    """Drive the cell position and its brief laser flash from the crossing time."""
+    right_edge = stop_x if isinstance(stop_x, ValueTracker) else ValueTracker(stop_x)
+    cells = VGroup()
+    for when, tagged, _ in events:
+        cell = SampleCell(radius, tagged, tagged)
+
+        def update(m, when=when, tagged=tagged):
+            center = x + speed * (clock.get_value() - when)
+            edge = right_edge.get_value()
+            visibility = np.clip(min(center - start_x, edge - center) / 0.26, 0, 1)
+            m.shift(point(np.clip(center, start_x, edge), y) - m.body.get_center())
+            light = max(0, 1 - abs(center - x) / (radius * 0.90)) if tagged else 0
+            m.expose(light, visibility)
+
+        cell.add_updater(update, call_updater=True)
+        cells.add(cell)
+    return cells
 
 
-def predict_card():
-    return question_card(QUESTION, y=2.61, left=0.24, max_w=6.00, size=28)
+def live_bars(plot, clock, events):
+    group = VGroup()
+    for index in sorted({index for _, _, index in events}):
+        times = np.array([when for when, _, b in events if b == index])
+        color = CYAN if index in BRIGHT_COUNTS else DIM
+        rect = bar(plot, index, 0, color)
+
+        def update(m, times=times, index=index, color=color):
+            count = np.clip((clock.get_value() - times + 0.045) / 0.15, 0, 1).sum()
+            baseline = plot.pt(index + 0.5, 0)
+            height = max(0.001, plot.pt(index + 0.5, count)[1] - baseline[1])
+            m.stretch_to_fit_height(height)
+            m.move_to(baseline + UP * height / 2)
+            m.set_fill(color, opacity=min(1, count * 4))
+
+        rect.add_updater(update, call_updater=True)
+        group.add(rect)
+    return group
 
 
-def sorted_readout():
-    rows = VGroup()
-    for y, tagged, text, color in ((0.80, True, "Tagged", GREEN), (-0.95, False, "Untagged", TEXT)):
-        sample = VGroup(*(cell(GREEN if tagged else GREY, 0.31, i, tagged=tagged) for i in range(3)))
-        sample.arrange(RIGHT, buff=0.22).move_to(pos(1.40, y))
-        rows.add(VGroup(sample, label(text, 4.47, y, size=34, color=color)))
-    return rows
+def range_tint(plot, start, end, color, opacity=0.25):
+    """A filled region behind the bars shows which brightness bins are involved."""
+    lower = plot.pt(start, 0) + UP * 0.045
+    upper = plot.pt(end, 16.25)
+    return Rectangle(width=upper[0] - lower[0], height=upper[1] - lower[1],
+                     stroke_width=0, fill_color=color, fill_opacity=opacity).move_to((lower + upper) / 2)
+
+
+def gate(plot, x, name, color=TEXT):
+    lower = plot.pt(x, 0) + UP * 0.10
+    upper = plot.pt(x, 16.4)
+    line = DashedLine(upper, lower, color=color, stroke_width=3, dash_length=0.10)
+    text = T(name, 31, color).next_to(upper, UP, buff=0.11)
+    return VGroup(line, text)
 
 
 class S01Hook(SpokenScene):
     def construct(self):
-        pool, cells = mixed_pool()
-        card = question_card("How do you count or sort a mixture?", y=0.85, left=0.45, max_w=5.85, size=39)
-        self.add(pool, cells, scope())
-        for i, c in enumerate(cells):
-            bob(c, amp=0.13, speed=2.0, seed=i)
+        self.camera.background_color = SLATE
+        cluster = VGroup()
+        for x, y, tagged in [(-5.38, 1.16, False), (-3.59, 1.43, True),
+                             (-4.45, -0.30, False), (-2.62, -0.22, True),
+                             (-5.35, -1.71, True), (-3.34, -1.79, False)]:
+            cluster.add(SampleCell(0.70, tagged, tagged).shift(point(x, y)))
+        question = label("How do you count\njust one kind?", 2.80, 0.31, 52)
+        for cell in cluster:
+            cell.scale(0.88)
+        self.add(cluster)
+        self.at("a blood or tissue")
+        self.play(LaggedStart(*(cell.animate.scale(1 / 0.88) for cell in cluster), lag_ratio=0.12), run_time=1.42)
+        self.at("how do you count")
+        self.play(FadeIn(question), run_time=0.53)
+        self.at("flow cytometry", lead=0.58)
+        self.play(FadeOut(question), run_time=0.28)
+        beam = laser(half_height=1.72)
+        cluster.submobjects.sort(key=lambda cell: cell.body.get_x())
+        targets = [-5.73, -4.46, -3.17, -1.89, -0.57, 0.71]
+        self.play(Create(beam), *(cell.animate.scale(0.59).move_to(point(x, FLOW_Y))
+                                  for cell, x in zip(cluster, targets)), run_time=1.15)
 
-        self.at("How do you")
-        self.play(FadeIn(card), run_time=0.46)
+        def move_group(group, alpha):
+            for cell, start in zip(group, targets):
+                x = start + alpha * 4.05
+                cell.shift(point(x, FLOW_Y) - cell.body.get_center())
+                level = max(0, 1 - abs(x - LASER_X) / 0.32) if cell.tagged else 0
+                cell.expose(level)
 
-        self.at("Bulk tests")
-        positions = [pos(-5.51 + 0.62 * i, 0.46) for i in range(len(cells))]
-        for c in cells:
-            c.clear_updaters()
-        bar = RoundedRectangle(width=5.03, height=0.47, corner_radius=0.18,
-                               stroke_width=0, fill_color=GREY, fill_opacity=1).move_to(pos(-3.34, 0.46))
-        self.play(*(c.animate.move_to(p).stretch(0.31, 1).set_color(GREY)
-                    for c, p in zip(cells, positions)), run_time=0.65)
-        self.play(ReplacementTransform(cells, bar), FadeOut(card), run_time=0.42)
-        average = label("Bulk average", -3.34, 1.24, size=35)
-        self.play(FadeIn(average), run_time=0.32)
-        self.at("what single cells")
-        self.play(FadeOut(bar), FadeOut(pool), FadeOut(average), run_time=0.38)
-        title_flow(self)
+        self.at("count glowing cells", lead=0.52)
+        self.play(UpdateFromAlphaFunc(cluster, move_group), rate_func=linear, run_time=2.24)
         self.finish()
 
 
 class S02Title(TitleCard):
-    LESSON = LESSON_TITLE
-    TITLE = FILM_TITLE
+    LESSON = "Flow cytometry and cell sorting"
+    TITLE = "Flow Cytometry"
 
     def construct(self):
-        # The existing two-second silent slot follows the narrated hook.
-        _, _, beam, detector = chamber_geometry()
-        title_flow(self, phase=1.1)
-        lesson = label(self.LESSON, 0.72, 2.72, size=26, color=BLUE)
-        title = T(self.TITLE.replace("Sorting Cells", "Sorting\nCells"), 50, font=TITLE_FONT,
-                  line_spacing=0.70).move_to(pos(0.72, 1.37))
-        self.play(FadeIn(beam), FadeIn(detector), FadeIn(lesson), FadeIn(title), run_time=0.36)
-        self.wait(1.18)
-        self.play(FadeOut(lesson), FadeOut(title), run_time=0.40)
+        self.camera.background_color = SLATE
+        self.add(*paused_stream())
+        title = T(self.TITLE, size=63, font=TITLE_FONT).move_to(point(0, 2.26))
+        self.play(FadeIn(title), run_time=0.35)
+        self.wait(1.8)
+        self.play(FadeOut(title), run_time=0.35)
 
 
-class S03DnaStaining(SpokenScene):
+class S03Tagging(SpokenScene):
     def construct(self):
-        # A close-up of the inlet makes the DNA and RNA signals visible.
-        self.add(plate(0, 0.03, 12.82, 5.96, FLUID), scope())
-        left = stain_cell(-3.60, 2)
-        middle = stain_cell(0, 4)
-        right = stain_cell(3.60, 4)
-        zoom = VGroup(*left[:2]).scale(0.81).shift(LEFT * 0.5)
-        self.add(zoom)
-        self.at("DNA content")
-        self.play(zoom.animate.scale(1 / 0.81).shift(RIGHT * 0.5),
-                  FadeIn(left[2][0]), run_time=2.05)
-        pulse(left[0], base=5, amp=2.5, speed=2.6)
-        bob(left[2][0], amp=0.075, speed=2.1)
-        one = label("1C = one haploid genome", 0, 2.28, size=34, color=YELLOW)
-        self.at("1C is")
-        self.play(FadeIn(one), run_time=0.42)
+        self.camera.background_color = SLATE
+        centers = [(-5.15, 1.23), (-2.78, 1.23), (-5.15, -1.19), (-2.78, -1.19)]
+        cells = VGroup(*(SampleCell(0.89, marker=i in (0, 3)).shift(point(x, y))
+                         for i, (x, y) in enumerate(centers)))
+        for cell in cells:
+            cell.scale(0.84)
+        self.add(cells)
+        self.play(*(cell.animate.scale(1 / 0.84) for cell in cells), run_time=0.84)
+        tags = [tag_shape(0.95).move_to(point(0.45, 1.9)),
+                tag_shape(0.95).move_to(point(0.82, -0.48))]
+        self.at("add a tag")
+        self.play(FadeIn(tags[0]), run_time=0.7)
+        self.play(FadeIn(tags[1]), run_time=0.7)
+        self.at("our example drawing", lead=0.58)
+        self.play(tags[0].animate.move_to(cells[0].marker_position()),
+                  cells[0].body.animate.set_fill("#C1CBD6"), run_time=2.2)
+        self.play(tags[1].animate.move_to(cells[3].marker_position()),
+                  cells[3].body.animate.set_fill("#C1CBD6"), run_time=1.65)
+        for i, tag in zip((0, 3), tags):
+            self.remove(tag)
+            cell = cells[i]
+            cell.tagged = True
+            cell.tag.move_to(cell.marker_position())
+            cell.add(cell.tag)
+        self.at("in this drawing", lead=0.38)
+        beam = laser(half_height=1.69)
+        lane = [-6.25, -2.89, -5.13, -4.01]
+        # Set the spacing within each row before bringing the rows together.
+        self.play(Create(beam), *(cell.animate.scale(0.52).shift(RIGHT * (x - cell.body.get_x()))
+                                  for cell, x in zip(cells, lane)), run_time=0.62)
+        self.play(*(cell.animate.shift(UP * (FLOW_Y - cell.body.get_y())) for cell in cells), run_time=0.58)
+        starts = [cell.body.get_x() for cell in cells]
+        duration = 4.55
+        distance = LASER_X - starts[0]
+        tag_time = (self.t_of("glow cyan") - self.elapsed()) / duration
+        dim_time = (self.t_of("untagged cells") - self.elapsed()) / duration
+        tag_crossing = (LASER_X - starts[3]) / distance
+        dim_crossing = (LASER_X - starts[2]) / distance
 
-        self.at("S -phase between")
-        self.play(FadeOut(one), FadeIn(middle[0]), FadeIn(middle[1]), FadeIn(right[0]),
-                  FadeIn(right[1]), FadeIn(left[2][1]), run_time=0.51)
-        phase = label("S phase", 0, -2.12, size=32, color=YELLOW)
-        self.play(FadeIn(phase), FadeIn(middle[2][0]), FadeIn(middle[2][1]), run_time=0.42)
-        self.at("copies the DNA")
-        self.play(LaggedStart(*[TransformFromCopy(middle[2][i], middle[2][i + 2])
-                              for i in range(2)], lag_ratio=0.5), run_time=1.46)
-        self.play(TransformFromCopy(middle[2], right[2]), run_time=0.55)
-        left[2][0].clear_updaters()
-        for i, part in enumerate((left[2], middle[2], right[2])):
-            self.add(part)
-            bob(part, amp=0.10, speed=2.35, seed=i)
+        def pass_laser(group, alpha):
+            progress = np.interp(alpha, [0, tag_time, dim_time, 1], [0, tag_crossing, dim_crossing, 1])
+            for cell, start in zip(group, starts):
+                x = start + distance * progress
+                cell.shift(point(x, FLOW_Y) - cell.body.get_center())
+                light = max(0, 1 - abs(x - LASER_X) / 0.44) if cell.tagged else 0
+                cell.expose(light)
 
-        self.at("2C in G1")
-        g1 = label("G1 · 2C", -3.6, -2.12, 33)
-        self.play(FadeIn(g1), run_time=0.42)
-        self.at("4C in G2")
-        g2 = label("G2 / M · 4C", 3.6, -2.12, 33)
-        self.play(FadeIn(g2), run_time=0.42)
-
-        self.at("Stain fixed cells")
-        dye = label("Propidium iodide", 0, 2.32, 35, ORANGE)
-        for i, (shell, nucleus, dots, floaters) in enumerate((left, middle, right)):
-            bob(floaters, amp=0.14, speed=2.1, seed=i)
-        self.play(*(FadeIn(c[3], shift=DOWN * 0.25) for c in (left, middle, right)),
-                  *(c[1].animate.set_fill(DYE, a) for c, a in zip((left, middle, right), (0.25, 0.39, 0.57))),
-                  run_time=0.77)
-        self.at("propidium iodide")
-        self.play(FadeIn(dye), run_time=0.38)
-
-        self.at("Add RNase")
-        rnase = label("RNase removes RNA signal", 0, 2.32, 34, ORANGE)
-        self.play(swap(dye, rnase), *(FadeOut(c[3]) for c in (left, middle, right)), run_time=0.95)
+        self.play(UpdateFromAlphaFunc(cells, pass_laser), run_time=duration, rate_func=linear)
+        self.at("tag that glows")
+        example = cells[0]
+        self.play(FadeOut(VGroup(*cells[1:]), shift=RIGHT * 0.28), run_time=0.74)
+        example.expose(1)
+        tag_label = place_label(T("Fluorescent tag", 34, CYAN), example,
+                                dirs=(RIGHT,), buff=0.68)
+        self.play(FadeIn(tag_label), run_time=0.6)
         self.finish()
 
 
-class S04LaserHistogram(SpokenScene):
+class S04Histogram(SpokenScene):
     def construct(self):
-        branch, kind, clock = flow(self, phase=0.67)
-        raster = screen()
-        self.add(raster, scope())
-        self.at("past a laser")
-        laser = label("Laser", LASER_X, -3.02, size=28, color=BLUE)
-        self.play(FadeIn(laser), run_time=0.38)
+        self.camera.background_color = SLATE
+        clock = ValueTracker(0)
+        clock.add_updater(lambda tracker, dt: tracker.increment_value(dt))
+        plot = chart_plot()
+        count_events = crossings(DIM_COUNTS, 8.70, 0.29, False)
+        count_events += crossings(BRIGHT_COUNTS, 16.77, 0.217, True)
+        demo = [(0.68 + i * 0.65, i in (1, 4, 6, 9, 11), None) for i in range(12)]
+        edge = ValueTracker(5.9)
+        self.add(laser(), clock, edge, stream(clock, demo + count_events, stop_x=edge))
+        self.at("each measurement", lead=0.65)
+        self.play(edge.animate.set_value(-0.48), run_time=0.45)
+        self.play(FadeIn(card()), FadeIn(plot), run_time=0.45)
+        self.add(live_bars(plot, clock, count_events))
 
-        self.at("Each flash builds")
-        p, header = dna_plot(max_count=16)
-        initial_crossing = crossing_index(clock.get_value())
-        self.play(FadeIn(p), FadeIn(header), run_time=0.38)
-
-        def collected_bars():
-            latest = crossing_index(clock.get_value())
-            events = range(initial_crossing + 1, latest + 1)
-            sample = [PACKET_DNA[-i % len(PACKET_DNA)] for i in events]
-            return hist_bars(p, np.histogram(sample, BINS)[0])
-
-        bars = always_redraw(collected_bars)
-        self.add(bars)
-        self.at("2C peak")
-        low = label("G1", p.pt(2, 0)[0] + 0.15, -2.64, color=YELLOW)
-        self.play(FadeIn(low), run_time=0.30)
-        self.at("4C peak")
-        high = label("G2 / M", p.pt(4, 0)[0] - 0.15, -2.64, color=YELLOW)
-        self.play(FadeIn(high), run_time=0.30)
-        self.at("S phase between")
-        sp = label("S phase", p.pt(3, 0)[0], -0.21, color=ORANGE)
-        self.play(FadeIn(sp), run_time=0.35)
-
-        self.at("The rule")
-        rule = T("Read fluorescent tags on\nsingle cells to count or sort them.",
-                 29, color=GOLD, line_spacing=0.68).move_to(pos(3.12, 2.40))
-        self.play(FadeOut(header), FadeOut(low), FadeOut(high), run_time=0.36)
-        self.play(FadeIn(rule), run_time=0.40)
-
-        self.at("Swap in fluorescent")
-        bars.clear_updaters()
-        self.play(FadeOut(p), FadeOut(bars), FadeOut(sp), FadeOut(rule),
-                  kind.animate.set_value(1), branch.animate.set_value(0.25), run_time=0.62)
-        self.at("tagged cells separate")
-        labels = sorted_readout()
-        self.play(branch.animate.set_value(1), FadeIn(labels), run_time=0.69)
+        # During the introductory waits the stream advances on the scene clock.
+        self.at("dim cells stack")
+        self.at("bright cells form")
+        self.at("is a histogram", lead=0.45)
+        title = histogram_heading("Histogram (schematic)")
+        self.play(FadeIn(title), run_time=0.65)
         self.finish()
 
 
-class S05Predict(SpokenScene):
+class S05Control(SpokenScene):
     def construct(self):
-        branch, kind, _ = flow(self, mode="tagged", sorting=True, phase=20.87)
-        labels = sorted_readout()
-        p, header, low, high = peak_groups()
-        bars = hist_bars(p)
-        self.add(screen(), labels, scope())
-        self.at("Look at that histogram")
-        self.play(FadeOut(labels), branch.animate.set_value(0),
-                  kind.animate.set_value(0), run_time=0.48)
-        self.play(FadeIn(p), FadeIn(bars), FadeIn(header), run_time=0.54)
-        self.at("Resting G0 cells")
-        self.play(FadeIn(low, shift=RIGHT * 0.22), run_time=0.46)
-        self.at("mitotic cells hold")
-        self.play(FadeIn(high, shift=LEFT * 0.22), run_time=0.46)
-        self.at("Can DNA fluorescence")
-        self.play(FadeIn(predict_card()), run_time=0.52)
+        self.camera.background_color = SLATE
+        clock = ValueTracker(0)
+        clock.add_updater(lambda tracker, dt: tracker.increment_value(dt))
+        plot = chart_plot()
+        dim_events = crossings(DIM_COUNTS, 1.05, 0.308, False)
+        old_bars = VGroup(bars(plot, DIM_COUNTS, DIM), bars(plot, BRIGHT_COUNTS, CYAN))
+        old_title = histogram_heading("Histogram (schematic)")
+        self.add(laser(), card(), plot, old_bars, old_title, clock, stream(clock, dim_events))
+        self.at("before counting")
+        self.play(FadeOut(old_bars), FadeOut(old_title), run_time=0.52)
+        self.add(live_bars(plot, clock, dim_events))
+        self.at("one peak on the left", lead=0.31)
+        self.play(FadeIn(histogram_heading("Dim peak (schematic)")), run_time=0.62)
         self.finish()
 
 
-class S06PredictPause(NarratedScene):
+class S06Tally(SpokenScene):
     def construct(self):
-        flow(self, moving=False, phase=36.07)
-        p, header, low, high = peak_groups()
-        self.add(screen(), p, hist_bars(p), header, low, high, predict_card(), scope())
-        self.wait(self.narration_s)
-
-
-def extra_detector(x, color, clock, detects):
-    housing = plate(x, 1.58, 0.98, 0.51).set_stroke(color, width=3)
-    lamp = Dot(pos(x, 1.58), radius=0.14, color=color)
-
-    def update(dot):
-        t = clock.get_value() - 0.26
-        i = -crossing_index(t) % len(PACKET_DNA)
-        age = (t - CROSSING_TIME) % FLOW_PERIOD
-        dot.set_opacity(0.18 + 0.82 * detects(i) * max(0, 1 - age / 0.17))
-
-    lamp.add_updater(update)
-    return housing, lamp
-
-
-class S07AnswerStains(SpokenScene):
-    def construct(self):
-        _, _, clock = flow(self, phase=36.07)
-        p, header, low, high = peak_groups()
-        original = hist_bars(p)
-        question = predict_card()
-        self.add(screen(), p, original, header, low, high, question, scope())
-        self.at("DNA content alone")
-        self.play(FadeOut(question), run_time=0.42)
-
-        self.at("A short EDU pulse")
-        edu_sensor, edu_light = extra_detector(-2.33, GREEN, clock, lambda i: 2.25 < PACKET_DNA[i] < 3.75)
-        self.play(FadeIn(edu_sensor), run_time=0.36)
-        self.add(edu_light)
-        edu = label("EdU", -2.33, 2.30, size=32, color=GREEN)
-        self.play(FadeIn(edu), run_time=0.32)
-
-        self.at("lifting S -phase")
-        s_group = VGroup()
-        remaining = np.histogram(DNA_SAMPLE[:177], BINS)[0]
-        s_counts = DNA_COUNTS - remaining
-        for lo, hi, n in zip(BINS[:-1], BINS[1:], s_counts):
-            if n:
-                x = p.pt((lo + hi) / 2, 0)[0]
-                h = p.pt(2, n)[1] - p.pt(2, 0)[1]
-                s_group.add(Rectangle(width=0.18, height=h, stroke_width=0,
-                                      fill_color=GREEN, fill_opacity=0.90)
-                            .move_to(pos(x, p.y0 + h / 2)))
-        self.play(Transform(original, hist_bars(p, remaining)),
-                  FadeIn(s_group), run_time=0.40)
-        self.play(s_group.animate.shift(UP * 1.74), run_time=1.12)
-        sl = label("S phase", 3.11, 0.97, color=GREEN)
-        self.play(FadeIn(sl), run_time=0.34)
-
-        self.at("An antibody to")
-        ph_sensor, ph_light = extra_detector(-1.16, PURPLE, clock, lambda i: i in (2, 5))
-        self.play(FadeIn(ph_sensor), run_time=0.42)
-        self.add(ph_light)
-        self.at("phosphorylated histone H3")
-        histone = label("Phospho-H3", -2.10, 2.89, size=31, color=PURPLE)
-        self.play(FadeIn(histone), run_time=0.37)
-        self.at("marks mitotic chromosomes")
-        mitotic = np.histogram(DNA_SAMPLE[116:153], BINS)[0]
-        m_group = hist_bars(p, mitotic)
-        for bar in m_group:
-            bar.set_fill(PURPLE)
-        self.play(FadeOut(high), FadeIn(m_group),
-                  Transform(original, hist_bars(p, remaining - mitotic)), run_time=0.40)
-        self.play(m_group.animate.shift(UP * 1.74), run_time=0.94)
-        self.at("starting in late")
-        late_g2 = hist_bars(p, np.histogram(DNA_SAMPLE[153:155], BINS)[0], opacity=0.43)
-        late_g2.shift(UP * 1.74 + LEFT * 0.16)
-        for bar in late_g2:
-            bar.set_fill(PURPLE)
-        self.add(late_g2)
-        ml = label("M + late G2", 5.03, 2.42, 29, PURPLE)
-        self.play(FadeIn(ml), run_time=0.40)
-
-        self.at("Still no single stain")
-        overlap = label("G0 + G1 overlap", 2.04, 2.70, size=32, color=YELLOW)
-        self.play(swap(low, overlap), run_time=0.66)
+        self.camera.background_color = SLATE
+        clock = ValueTracker(0)
+        clock.add_updater(lambda tracker, dt: tracker.increment_value(dt))
+        events = [(0.24 + i * 0.36, i >= 5 and i % 3 != 0, None) for i in range(36)]
+        beam = laser()
+        flow = stream(clock, events, radius=0.44, speed=5.0)
+        plot = chart_plot()
+        dim = bars(plot, DIM_COUNTS, DIM)
+        bright = bars(plot, BRIGHT_COUNTS, CYAN)
+        control_title = histogram_heading("Dim peak (schematic)")
+        self.add(clock, beam, flow, card(), plot, dim, control_title)
+        self.at("bring back the", lead=0.45)
+        self.play(FadeOut(control_title), run_time=0.30)
+        self.play(LaggedStart(*(GrowFromEdge(rect, DOWN) for rect in bright), lag_ratio=0.18),
+                  FadeIn(histogram_heading("Tagged sample (schematic)")), run_time=2.0)
+        self.at("compare them with")
+        dim_label = label("Dim peak", -3.35, 1.53, 34)
+        self.play(FadeIn(dim_label), *(rect.animate.set_fill("#C1C9D6") for rect in dim), run_time=0.7)
+        self.at("drop a dividing line", lead=0.38)
+        divider = gate(plot, 5.15, "")
+        divider.remove(divider[1])
+        gate_label = label("Dividing line", -3.35, 1.53, 34)
+        self.play(Create(divider), FadeOut(dim_label), *(rect.animate.set_fill(DIM) for rect in dim), run_time=0.83)
+        self.play(FadeIn(gate_label), run_time=0.6)
+        self.at("add the cell counts")
+        accepted = range_tint(plot, 5.15, 9.85, CYAN, 0.34).set_z_index(1)
+        plot.set_z_index(2)
+        divider.set_z_index(2)
+        bright.set_z_index(3)
+        self.play(FadeOut(gate_label), GrowFromEdge(accepted, LEFT),
+                  *(rect.animate.set_fill("#A0F6FF") for rect in bright), run_time=0.75)
+        self.play(FadeOut(beam), FadeOut(flow), run_time=0.40)
+        counts = [T(str(count), size=35, color=TEXT).next_to(plot.pt(idx + 0.5, count), UP, buff=0.13)
+                  for idx, count in BRIGHT_COUNTS.items()]
+        values = VGroup(label("5", -5.30, -0.07, 52), label("15", -3.36, -0.07, 52),
+                        label("10", -1.42, -0.07, 52))
+        signs = VGroup(label("+", -4.34, -0.07, 38), label("+", -2.39, -0.07, 38))
+        counts_group = VGroup(*(VGroup(
+            SurroundingRectangle(text, corner_radius=0.045, buff=0.052,
+                                 fill_color=SLATE, fill_opacity=1, stroke_width=0),
+            text) for text in counts)).set_z_index(4)
+        focus = range_tint(plot, 6.03, 6.97, BEAM, 0.46).set_z_index(1)
+        step = plot.pt(1, 0) - plot.pt(0, 0)
+        self.at("those three bars hold")
+        self.play(FadeOut(accepted), FadeIn(focus), FadeIn(counts_group[0]),
+                  bright[0].animate.set_fill(BEAM), run_time=0.55)
+        self.at("15 and 10", lead=0.12)
+        self.play(FadeIn(counts_group[1]), focus.animate.shift(step),
+                  bright[1].animate.set_fill(BEAM), bright[0].animate.set_fill(CYAN), run_time=0.43)
+        self.at("10 cells", lead=0.12)
+        self.play(FadeIn(counts_group[2]), focus.animate.shift(step),
+                  bright[2].animate.set_fill(BEAM), bright[1].animate.set_fill(CYAN), run_time=0.48)
+        self.at("plus 15 plus", lead=0.56)
+        self.play(FadeOut(focus), GrowFromEdge(accepted, LEFT),
+                  LaggedStart(*(FadeIn(part) for part in (values[0], signs[0], values[1], signs[1], values[2])),
+                              lag_ratio=0.20), run_time=1.25)
+        self.at("equals 30")
+        self.play(FadeIn(label("= 30 bright cells", -3.35, -1.12, 49, CYAN),
+                         shift=UP * 0.12), run_time=0.60)
         self.finish()
 
 
-def peak(x, center):
-    """Schematic intensity distribution with a common instrumental spread."""
-    return np.exp(-0.5 * ((x - center) / 0.45) ** 2)
+def overlap_world():
+    plot = chart_plot()
+    dim = bars(plot, OVERLAP_DIM, DIM, split=-1)
+    bright = bars(plot, OVERLAP_BRIGHT, CYAN, split=1)
+    title = heading("Overlapping peaks (schematic)")
+    a = gate(plot, GATE_A, "A")
+    b = gate(plot, GATE_B, "B")
+    plot.set_z_index(2)
+    dim.set_z_index(3)
+    bright.set_z_index(3)
+    a.set_z_index(4)
+    b.set_z_index(4)
+    return card(), plot, dim, bright, title, a, b
 
 
-def matched_curves(plot, shift):
-    a = plot.curve(lambda x: peak(x, 2.35), color=BLUE, width=8)
-    b = plot.curve(lambda x: peak(x, shift), color=PURPLE, width=4)
-    return VGroup(a, b)
+def predict_labels():
+    goal = label(GOAL, -3.35, 0.43, 36)
+    question = question_card(QUESTION, y=-1.04, left=-6.22, max_w=5.72, size=32, color="#FFE09B")
+    return goal, question
 
 
-def lock():
-    hoop = Arc(radius=0.28, start_angle=0, angle=PI,
-               color=GOLD, stroke_width=5).move_arc_center_to(pos(4.9, 0.57))
-    body = plate(4.90, 0.42, 0.77, 0.58, "#493F2B").set_stroke(GOLD, width=3)
-    hole = Dot(pos(4.90, 0.44), color=GOLD, radius=0.062)
-    return VGroup(hoop, body, hole)
-
-
-class S08Controls(SpokenScene):
+class S07PredictQ(SpokenScene):
     def construct(self):
-        branch, _, clock = flow(self, mode="tagged", phase=0.75, isolate_for_sort=True)
-        self.add(screen(), scope())
-        controls = label("Controls", 3.1, 2.46, size=38, color=GOLD)
-        self.at("Controls keep")
-        self.play(FadeIn(controls), run_time=0.38)
-
-        self.at("Comparing two cell lines")
-        plot = Plot((0.15, 6.15, -1.17, 1.69), (0, 6), (0, 1.12),
-                    xlabel="Tagged protein fluorescence", label_size=29, color=TEXT)
-        match = ValueTracker(4.20)
-        curves = always_redraw(lambda: matched_curves(plot, match.get_value()))
-        keys = VGroup(label("Cell line A", 1.55, 1.91, size=29, color=BLUE),
-                      label("Cell line B", 4.53, 1.91, size=29, color=PURPLE))
-        self.play(FadeIn(plot), FadeIn(keys), run_time=0.47)
-        self.add(curves)
-
-        self.at("matched amounts of")
-        self.play(match.animate.set_value(2.35), run_time=1.31)
-        matched = label("Matched intensity", 4.49, 1.02, size=28, color=GREEN)
-        self.play(FadeIn(matched), run_time=0.36)
-
-        self.at("Amount alone")
-        curves.clear_updaters()
-        self.play(FadeOut(plot), FadeOut(keys), FadeOut(curves), FadeOut(matched), run_time=0.43)
-        clump = VGroup(*[
-            cell(GREEN, 0.47, tagged=True).move_to(pos(0.51 + 1.28 * i, -0.13 + 0.47 * (-1)**i))
-            for i in range(5)
-        ])
-        self.play(FadeIn(clump), run_time=0.43)
-        self.play(*(c.animate.move_to(pos(3.0 + 0.77 * np.cos(i * TAU / 5),
-                                         0.12 + 0.77 * np.sin(i * TAU / 5)))
-                    for i, c in enumerate(clump)), run_time=1.25)
-        for i, c in enumerate(clump):
-            bob(c, amp=0.078, speed=2.8, seed=i)
-
-        self.at("When nuclei are sorted")
-        meter = ValueTracker(0.75)
-        gauge = dial(meter, center=pos(3.18, 0.13), radius=1.75, color=GREEN, fmt="")
-        value = counter("{:.2f}", meter, pos(3.18, -0.52), size=31)
-        gauge_label = label("Bulk average", 3.18, -1.13, size=30, color=GREEN)
-        self.play(FadeOut(clump), branch.animate.set_value(1), run_time=0.48)
-        self.play(FadeIn(gauge), FadeIn(value), FadeIn(gauge_label), run_time=0.39)
-
-        self.at("stray nuclei skew")
-        stray = cell(RED, 0.27, nucleus_only=True).move_to(pos(FORK_X, FLOW_Y))
-        self.add(stray)
-        self.play(stray.animate.move_to(pos(-1.63, -0.04)), run_time=0.64)
-        self.play(stray.animate.move_to(pos(-0.98, -0.04)), meter.animate.set_value((4 * .75 + .10) / 5),
-                  run_time=0.66)
-        self.play(FadeOut(stray), run_time=0.21)
-
-        self.at("And counting immune cells")
-        value.clear_updaters()
-        self.play(FadeOut(gauge), FadeOut(value), FadeOut(gauge_label), FadeOut(controls),
-                  branch.animate.set_value(0), run_time=0.51)
-        immune = label("Immune cells", 1.50, 1.52, size=31, color=GREEN)
-        bar_bg = plate(1.50, -0.10, 0.72, 2.55, "#16222D").set_stroke(GREEN, width=3)
-        start_counting = crossing_index(clock.get_value())
-
-        def fill_count():
-            current = crossing_index(clock.get_value())
-            count = current - start_counting
-            height = min(2.35, 0.18 + 0.29 * count)
-            return RoundedRectangle(width=0.54, height=height, corner_radius=0.10,
-                                    stroke_width=0, fill_color=GREEN, fill_opacity=1
-                                    ).move_to(pos(1.50, -1.27 + height / 2))
-
-        bar = always_redraw(fill_count)
-        self.play(FadeIn(bar_bg), FadeIn(immune), run_time=0.37)
-        self.add(bar)
-        self.at("never measures protection")
-        locked = lock()
-        protection = label("Protection?", 4.90, 1.52, size=32, color=GOLD)
-        endpoint = label("Separate endpoint", 4.90, -0.61, size=28)
-        self.play(FadeIn(locked), FadeIn(protection), run_time=0.59)
-        self.play(FadeIn(endpoint), run_time=0.34)
+        self.camera.background_color = SLATE
+        panel, plot, dim, bright, title, a, b = overlap_world()
+        goal, question = predict_labels()
+        self.add(panel, plot, dim)
+        self.at("in this drawing")
+        self.play(*(GrowFromEdge(rect, DOWN) for rect in bright), run_time=1.65)
+        self.play(FadeIn(title), run_time=0.53)
+        self.at("keep dim untagged", lead=0.48)
+        self.play(FadeIn(goal), run_time=0.68)
+        self.at("place the dividing line", lead=0.6)
+        self.play(FadeIn(question), Create(a[0]), FadeIn(a[1]), Create(b[0]), FadeIn(b[1]), run_time=0.86)
         self.finish()
 
 
-# Northern Hemisphere summer means (Hua & Barbetti 2004, Table 7).
-# Sparse annual means are interpolated for the schematic, with no donor measurements plotted.
-CARBON_YEARS = [1955.5, 1956.5, 1957.5, 1958.5, 1959.5, 1960.5, 1961.5, 1962.5,
-                1963.5, 1964.5, 1966.5, 1967.5, 1970.5, 1975.5, 1979.5, 1980.5, 1985.5, 1987.5, 1990.5]
-CARBON_VALUES = [15, 20, 45, 148, 239, 222, 226, 337,
-                 686, 785, 668, 618, 534, 387, 295, 270, 204, 187, 149]
-BIRTH = 1967.5
-LATER = 1979.5
+class S08PredictPause(NarratedScene):
+    """Give both candidate lines the same brief neutral highlight."""
 
-
-def carbon(year):
-    return np.interp(year, CARBON_YEARS, CARBON_VALUES)
-
-
-def carbon_plot():
-    plot = Plot((0.17, 6.17, -1.23, 1.56), (1955, 1992), (0, 850),
-                xticks=[(1955.5, "1955"), (1975.5, "1975"), (1990.5, "1990")],
-                xlabel="Calendar year", label_size=28, size=28, color=TEXT)
-    heading = T("Atmospheric ¹⁴C", 32, color=GOLD).move_to(pos(3.08, 2.07))
-    return plot, heading
-
-
-def carbon_trace(plot):
-    return plot.curve(carbon, x0=CARBON_YEARS[0], x1=CARBON_YEARS[-1], color=GOLD, width=6)
-
-
-def time_pin(plot, year, color):
-    return VGroup(
-        DashedLine(plot.pt(year, 0.06), plot.pt(year, carbon(year)) + DOWN * 0.12,
-                   color=color, stroke_width=3, dash_length=0.12),
-        plot.dot(lambda: year, lambda: carbon(year), color=color, ring=TEXT, radius=0.12),
-    )
-
-
-def study(text):
-    return label(text, 3.55, -2.60, size=28, color=TEXT)
-
-
-def brain_stream(scene, sorting, phase):
-    return flow(scene, mode="nuclei", sorting=sorting, phase=phase)
-
-
-class S09UnlockedCortex(SpokenScene):
     def construct(self):
-        branch, _, _ = brain_stream(self, sorting=False, phase=0.65)
-        p, heading = carbon_plot()
-        self.add(screen(), scope())
-        sample = label("Brain nuclei", -4.36, 3.25, size=29)
-        self.at("Sorting unlocked cell ages")
-        self.play(FadeIn(sample), run_time=0.42)
+        self.camera.background_color = SLATE
+        panel, plot, dim, bright, title, a, b = overlap_world()
+        self.add(panel, plot, dim, bright, title, a, b, *predict_labels())
+        self.wait(0.80)
+        halos = VGroup(*(range_tint(plot, boundary - 0.43, boundary + 0.43, BEAM, 0.44)
+                         for boundary in (GATE_A, GATE_B))).set_z_index(1)
+        self.play(FadeIn(halos), run_time=0.55)
+        self.wait(0.80)
+        self.play(FadeOut(halos), run_time=0.55)
+        self.wait(self.narration_s - self.elapsed())
 
-        self.at("Weapons tests in")
-        scan = ValueTracker(CARBON_YEARS[0])
-        trace = p.live_curve(carbon, scan, color=GOLD, width=6, x0=CARBON_YEARS[0])
-        self.play(FadeIn(p), FadeIn(heading), run_time=0.45)
-        self.add(trace)
-        self.play(scan.animate.set_value(1964.5), run_time=2.2, rate_func=linear)
-        self.at("it later fell")
-        self.play(scan.animate.set_value(CARBON_YEARS[-1]), run_time=1.92, rate_func=linear)
 
-        self.at("A neuron stops dividing")
-        stamp = cell(GREEN, 0.46, nucleus_only=True).move_to(pos(-4.47, -3.06))
-        self.play(FadeIn(stamp), run_time=0.47)
-        self.at("DNA keeps that")
-        locked = label("¹⁴C held in DNA", -2.22, -3.08, size=28, color=GREEN)
-        self.play(FadeIn(locked), run_time=0.48)
-
-        self.at("In 2005")
-        citation = study("Spalding et al. 2005")
-        self.play(FadeIn(citation), FadeOut(stamp), FadeOut(locked), run_time=0.55)
-
-        self.at("sorted nuclei with")
-        self.play(branch.animate.set_value(1), run_time=1.15)
-        self.at("new N")
-        neuron = label("NeuN+", -1.64, 0.89, size=29, color=GREEN)
-        non_neuron = label("NeuN−", -1.64, -2.46, size=29)
-        self.play(FadeIn(neuron), FadeIn(non_neuron), run_time=0.41)
-
-        self.at("Occipital cortex neurons")
-        cortex = label("Occipital cortex", 3.62, 2.66, size=32, color=GREEN)
-        self.play(FadeIn(cortex), run_time=0.51)
-        self.at("as old as")
-        pin = time_pin(p, BIRTH, GREEN)
-        birth = label("Donor birth year", 3.81, 1.10, size=28, color=GREEN)
-        self.play(Create(pin[0]), FadeIn(pin[1]), run_time=0.53)
-        self.play(FadeIn(birth), run_time=0.33)
+class S09PredictReveal(SpokenScene):
+    def construct(self):
+        self.camera.background_color = SLATE
+        panel, plot, dim, bright, title, a, b = overlap_world()
+        goal, question = predict_labels()
+        overlap_note = label("Overlap prevents\na clean split", -3.35, 0.43, 40)
+        self.add(panel, plot, dim, bright, title, a, b, goal, question)
+        self.at("the overlap makes", lead=0.5)
+        overlap = range_tint(plot, 4.0, 6.0, "#BECBE1", 0.38).set_z_index(1)
+        self.play(swap(goal, overlap_note, run_time=0.85), FadeOut(question),
+                  FadeIn(overlap), run_time=0.85)
+        self.at("if you chose b")
+        accepted_b = range_tint(plot, GATE_B, 9.85, GREEN, 0.44).set_z_index(1)
+        self.play(b.animate.set_color(GREEN), FadeOut(overlap),
+                  GrowFromEdge(accepted_b, LEFT), run_time=0.60)
+        self.at("line b keeps")
+        kept = list(bright)[2:]
+        self.play(accepted_b.animate.set_fill(GREEN, opacity=0.70),
+                  *(rect.animate.set_fill("#A0F6FF") for rect in kept), run_time=0.73)
+        self.at("but misses dimmer")
+        missed_note = label("Target cells missed", -3.35, -1.03, 36, ORANGE)
+        missed = range_tint(plot, 4.44, GATE_B, ORANGE, 0.42).set_z_index(1)
+        self.play(bright[0].animate.set_fill(ORANGE), bright[1].animate.set_fill(ORANGE), FadeIn(missed),
+                  *(rect.animate.set_fill(CYAN) for rect in kept), FadeIn(missed_note), run_time=0.8)
+        self.at("line a is tempting")
+        accepted_a = range_tint(plot, GATE_A, 9.85, GREEN, 0.44).set_z_index(1)
+        self.play(a.animate.set_color(GREEN), b.animate.set_color(TEXT), FadeOut(missed_note),
+                  FadeOut(missed), ReplacementTransform(accepted_b, accepted_a),
+                  bright[0].animate.set_fill(CYAN), bright[1].animate.set_fill(CYAN), run_time=0.8)
+        self.at("it catches more")
+        self.play(accepted_a.animate.set_fill(GREEN, opacity=0.68),
+                  *(rect.animate.set_fill("#A0F6FF") for rect in bright), run_time=0.7)
+        self.at("some dim cells")
+        counted = label("Dim cells counted", -3.35, -1.03, 36, RED)
+        contamination = range_tint(plot, 4, 6, RED, 0.57).set_z_index(2)
+        self.play(dim[-2].animate.set_fill(RED), dim[-1].animate.set_fill(RED), FadeIn(contamination),
+                  FadeIn(counted), run_time=0.9)
         self.finish()
 
 
-class S10UnlockedHippocampus(SpokenScene):
+def comparison():
+    """Ordinal comparison from the narrated finding, with no numeric scale."""
+    panel = card().set_z_index(-1)
+    title = heading("Dan and colleagues · 2021", size=30)
+    subtitle = label("Memory B cells that\nbound spike antigen", 3.28, 1.84, 29)
+    axes = VMobject(color=TEXT, stroke_width=3).set_points_as_corners(
+        [point(0.95, 1.11), point(0.95, -1.79), point(5.61, -1.79)])
+    columns = VGroup()
+    for x, height in [(2.06, 1.16), (4.48, 2.46)]:
+        columns.add(Rectangle(width=1.31, height=height, stroke_width=0,
+                              fill_color=CYAN, fill_opacity=1).move_to(point(x, -1.79 + height / 2)))
+    times = VGroup(label("1 month", 2.06, -2.19, 29), label("6 months", 4.48, -2.19, 29))
+    scale_note = label("Schematic", 3.28, -2.65, 28)
+    more = label("More at 6 months", 4.37, 1.16, 29, BEAM)
+    return VGroup(panel, title, subtitle, axes, times, scale_note), columns, more
+
+
+class S10ExampleDan(SpokenScene):
     def construct(self):
-        brain_stream(self, sorting=True, phase=28.25)
-        p, heading = carbon_plot()
-        trace = carbon_trace(p)
-        pin = time_pin(p, BIRTH, GREEN)
-        birth = label("Donor birth year", 3.81, 1.10, size=28, color=GREEN)
-        sample = label("Brain nuclei", -4.36, 3.25, size=29)
-        neuron = label("NeuN+", -1.64, 0.89, size=29, color=GREEN)
-        non_neuron = label("NeuN−", -1.64, -2.46, size=29)
-        cortex = label("Occipital cortex", 3.62, 2.66, size=32, color=GREEN)
-        previous = study("Spalding et al. 2005")
-        self.add(screen(), p, heading, trace, pin, birth, sample, neuron,
-                 non_neuron, cortex, previous, scope())
-
-        self.at("in the hippocampus")
-        region = label("Hippocampus", 3.62, 2.66, size=32, color=GREEN)
-        self.play(swap(cortex, region), run_time=0.50)
-
-        self.at("In 2013")
-        citation = study("Spalding et al. 2013")
-        self.play(swap(previous, citation), run_time=0.55)
-        self.at("fitted hippocampal carbon")
-        y = ValueTracker(BIRTH)
-        fitted = p.dot(y.get_value, lambda: carbon(y.get_value()),
-                       color=PURPLE, ring=TEXT, radius=0.14)
-        self.add(fitted)
-        self.play(y.animate.set_value(LATER), pin.animate.set_opacity(0.35),
-                  run_time=2.23, rate_func=linear)
-        model = label("Turnover model", 4.73, 0.61, size=29, color=PURPLE)
-        self.play(FadeIn(model), run_time=0.49)
-
-        self.at("They estimated about")
-        self.play(*(FadeOut(m) for m in (p, heading, trace, pin, fitted, birth, model)),
-                  run_time=0.47)
-        ratio = VGroup(*[
-            plate(1.38 + 1.6 * i, 0.92, 1.39, 0.74, "#1D2A38").set_stroke(GREEN, width=3)
-            for i in range(3)
-        ])
-        self.play(FadeIn(ratio), run_time=0.44)
-        self.at("one -third of")
-        fraction = label("≈ 1/3 renewing", 3.00, 0.15, size=34, color=GREEN)
-        self.play(ratio[0].animate.set_fill(GREEN, 0.83), run_time=0.67)
-        self.play(FadeIn(fraction), run_time=0.42)
-
-        self.at("700 new ones")
-        daily = label("≈ 700 new neurons/day", 3.0, -0.72, size=34, color=GREEN)
-        per_region = label("per hippocampus", 3.0, -1.25, size=28)
-        self.play(FadeIn(daily), run_time=0.48)
-        self.at("per hippocampus per")
-        self.play(FadeIn(per_region), run_time=0.39)
-
-        self.at("The estimate rests")
-        assumptions = label("Estimate depends on", 3.02, 1.17, size=31, color=GOLD)
-        self.play(FadeOut(ratio), FadeOut(fraction), FadeOut(daily), FadeOut(per_region),
-                  run_time=0.56)
-        self.play(FadeIn(assumptions), run_time=0.35)
-        self.at("pure sorting")
-        purity = label("Pure sorting", 2.95, 0.43, size=30)
-        self.play(FadeIn(purity), run_time=0.31)
-        self.at("the model and")
-        model_tag = label("Turnover model", 2.95, -0.30, size=30)
-        self.play(FadeIn(model_tag), run_time=0.31)
-        self.at("little DNA repair")
-        repair = label("Little DNA repair", 2.95, -1.03, size=30)
-        self.play(FadeIn(repair), run_time=0.32)
+        self.camera.background_color = SLATE
+        clock = ValueTracker(0)
+        clock.add_updater(lambda tracker, dt: tracker.increment_value(dt))
+        events = [(0.28 + i * 0.45 + (i % 3) * 0.045, i >= 34 and i % 3 != 0, None)
+                  for i in range(62)]
+        beam = laser()
+        edge = ValueTracker(5.9)
+        flow = stream(clock, events, stop_x=edge, radius=0.54, speed=4.72)
+        panel, columns, more = comparison()
+        title = panel[1]
+        title_position = title.get_center()
+        title.move_to(point(0, 2.59))
+        self.add(clock, edge, beam, flow)
+        self.at("2021 dan", lead=0)
+        self.play(FadeIn(title), run_time=0.65)
+        self.at("memory b cells")
+        memory = label("Memory B cells", -3.22, 1.53, 40)
+        self.play(FadeIn(memory), run_time=0.68)
+        self.at("used fluorescent spike")
+        tag_label = label("Fluorescent spike\nantigen", -3.28, -1.75, 34, CYAN)
+        tag = tag_shape(0.86).next_to(tag_label, LEFT, buff=0.25)
+        self.play(FadeIn(tag), FadeIn(tag_label), run_time=0.62)
+        self.at("bound the spike", lead=0)
+        self.play(edge.animate.set_value(-0.48), memory.animate.shift(UP * 0.72),
+                  title.animate.move_to(title_position), run_time=0.88)
+        self.at("they found more", lead=0.2)
+        self.play(FadeIn(VGroup(panel[0], *panel[2:])), FadeOut(tag), FadeOut(tag_label),
+                  *(GrowFromEdge(column, DOWN) for column in columns), run_time=1.13)
+        self.at("six months than", lead=0.07)
+        self.play(FadeIn(more), run_time=0.55)
         self.finish()
 
 
-def immune_stream(scene, phase, probes=None):
-    return flow(scene, mode="tagged", phase=phase, probes=probes)
-
-
-def dan_study():
-    return study("Dan et al. 2021")
-
-
-class S11UnlockedImmunity(SpokenScene):
+class S11Limit(SpokenScene):
     def construct(self):
-        spike = ValueTracker(0)
-        _, _, clock = immune_stream(self, 0.57, probes=spike)
-        self.add(screen(), scope())
-        self.at("In blood")
-        blood = label("Blood cells", -4.60, 3.27, size=30, color=TEAL)
-        self.play(FadeIn(blood), run_time=0.41)
-        self.at("fluorescent viral spike")
-        self.play(spike.animate.set_value(1), run_time=0.87)
-        probe = label("Fluorescent spike probe", 3.03, 2.12, size=31, color=GREEN)
-        self.play(FadeIn(probe), run_time=0.42)
-        self.at("memory B cells")
-        first_crossing = crossing_index(clock.get_value())
-
-        def tally():
-            current = crossing_index(clock.get_value())
-            return sum(SURFACE_TAGS[-i % len(SURFACE_TAGS)] for i in range(first_crossing + 1, current + 1))
-
-        readout = Readout([("Memory B cells", tally, "{:02.0f}", GREEN)], at=pos(3.03, 0.64),
-                          size=34, widest=[99], color=GREEN)
-        self.play(FadeIn(readout), run_time=0.52)
-        self.at("In 2021")
-        self.play(FadeIn(dan_study()), run_time=0.49)
-        self.at("188 people")
-        people = label("188 people", 3.03, -0.65, size=35)
-        self.play(FadeIn(people), run_time=0.45)
-        self.at("eight months after")
-        months = label("Up to 8 months", 3.03, -1.37, size=31)
-        self.play(FadeIn(months), run_time=0.45)
-        self.finish()
-
-
-def immunity_plots():
-    upper = Plot((0.20, 6.03, 0.61, 1.78), (1, 6), (0, 1.30), color=TEXT)
-    lower = Plot((0.20, 6.03, -1.44, -0.13), (1, 6), (0, 1.30),
-                 xticks=[(1, "1"), (6, "6")], xlabel="Months after symptoms",
-                 label_size=28, size=28, color=TEXT)
-    return upper, lower
-
-
-def antibody_trend(month):
-    # Dan et al. 2021, Fig. 1A: cross-sectional exponential fit, 140-day half-life.
-    return 2 ** (-30.44 * (month - 1) / 140)
-
-
-def memory_trend(month):
-    # A qualitative endpoint comparison from Dan et al. 2021, Fig. 2D.
-    # The vertical placement is schematic and does not encode the fold change.
-    return np.interp(month, [1, 6], [0.21, 1.15])
-
-
-class S11bUnlockedImmunityResult(SpokenScene):
-    def construct(self):
-        immune_stream(self, 16.66)
-        upper, lower = immunity_plots()
-        scan = ValueTracker(1)
-        antibody = upper.live_curve(antibody_trend, scan, color=BLUE, width=7)
-        old = label("Plasma spike antibody", 2.96, 2.21, size=30, color=BLUE)
-        citation = dan_study()
-        self.add(screen(), upper, old, antibody, citation, scope(),
-                 label("Blood cells", -4.60, 3.27, size=30, color=TEAL))
-        self.at("Plasma spike antibody")
-        self.play(scan.animate.set_value(6), run_time=4.34, rate_func=linear)
-
-        self.at("Yet spike -specific")
-        month = ValueTracker(1)
-        memory = lower.live_curve(memory_trend, month, color=GREEN, width=7)
-        heading = label("Spike-specific memory B cells", 3.1, 0.25, size=29, color=GREEN)
-        self.play(FadeIn(lower), FadeIn(heading), run_time=0.36)
-        self.add(memory)
-        self.play(month.animate.set_value(2.2), run_time=1.34, rate_func=linear)
-        self.at("more abundant at")
-        self.play(month.animate.set_value(6), run_time=2.14, rate_func=linear)
-
-        self.at("One cell at a time")
-        for curve in (antibody, memory):
-            curve.clear_updaters()
-        self.play(FadeOut(antibody), FadeOut(upper), FadeOut(old), run_time=0.47)
-        self.play(FadeOut(memory), FadeOut(lower), FadeOut(heading), FadeOut(citation),
-                  run_time=0.51)
-        final = label("One cell at a time", 3.04, 0.39, size=43, color=GOLD)
-        self.play(FadeIn(final), run_time=0.46)
+        self.camera.background_color = SLATE
+        clock = ValueTracker(0)
+        clock.add_updater(lambda tracker, dt: tracker.increment_value(dt))
+        panel, columns, more = comparison()
+        chart = VGroup(panel, columns, more)
+        events = [(0.32 + i * 0.45 + (i % 3) * 0.045, i % 3 != 0, None) for i in range(21)]
+        beam = laser()
+        flow = stream(clock, events, radius=0.54, speed=4.72)
+        memory = label("Memory B cells", -3.22, 2.25, 40)
+        self.add(clock, beam, flow, chart, memory)
+        self.at("counts the tagged")
+        scope = label("Counts the tagged cells\nit can pick out", -3.22, 2.18, 34)
+        self.play(swap(memory, scope, run_time=0.95),
+                  Indicate(columns, color=BEAM, scale_factor=1.015), run_time=0.95)
+        self.at("still counting memory")
+        limit = label("Not a measure of protection", 0, 3.34, 39)
+        self.play(FadeIn(limit), FadeOut(scope), panel[0].animate.set_fill("#394656"),
+                  columns.animate.set_fill("#3A9BAA"), run_time=0.78)
+        self.at("measure of protection", lead=-0.38)
+        self.play(FadeOut(chart), FadeOut(limit), FadeOut(flow), run_time=0.57)
+        _, end_cells = paused_stream()
+        self.play(FadeIn(end_cells), beam.animate.become(laser(half_height=1.72)), run_time=0.45)
         self.finish()
 
 
 class S12End(EndCard):
-    LINE = "Read fluorescent tags on single cells to count or sort them."
+    LINE = "Tag cells to glow and count them one by one."
