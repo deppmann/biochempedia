@@ -1,0 +1,4008 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Fixed role color map from input/rm-col/script.json */
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1F2530";
+const PANEL_BG = "#232A36";
+const IVORY = "#F8FAFC";
+const IVORY_MUTED = "#CBD5E1";
+const SILVER = "#CBD5E1";
+const SLATE = "#94A3B8";
+const TEAL = "#2DD4BF";
+const TEAL_SOFT = "rgba(45, 212, 191, 0.16)";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const VIOLET = "#A78BFA";
+const CORAL = "#FB7185";
+const CORAL_SOFT = "rgba(251, 113, 133, 0.16)";
+const BLUE = "#60A5FA";
+const BLUE_SOFT = "rgba(96, 165, 250, 0.16)";
+const BORDER_MUTED = "#4B566B";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Crisp lower-right "Schematic" tag (always >= 38px, within 5% safe margins). */
+const SchematicTag: React.FC<{ opacity?: number; y?: number }> = ({
+  opacity = 1,
+  y = 972,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: y,
+        opacity: opacity * 0.78,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: IVORY_MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Schematic
+    </div>
+  );
+};
+
+/**
+ * Shared concrete opening & closing pairing:
+ * Left: filmstrip frame showing the finished two-car crash illustration (cars_impact.png)
+ * with intact windshields and ZERO broken glass anywhere near it,
+ * tagged "Clip showed no broken glass".
+ * Right: crisp IVORY viewer response card ("Broken glass?" checked Yes / unchecked No).
+ */
+const CrashClipAndResponse: React.FC<{
+  topY: number;
+  clipOpacity?: number;
+  cardOpacity?: number;
+  checkProgress?: number;
+  bumpProgress?: number;
+  compact?: boolean;
+}> = ({
+  topY,
+  clipOpacity = 1,
+  cardOpacity = 1,
+  checkProgress = 1,
+  bumpProgress = 1,
+  compact = false,
+}) => {
+  const clipWidth = 780;
+  const cardWidth = 680;
+  const gap = 48;
+  const totalWidth = clipWidth + gap + cardWidth; // 1508
+  const leftStart = Math.round((FRAME.width - totalWidth) / 2); // 206
+  const cardLeft = leftStart + clipWidth + gap;
+  const panelHeight = compact ? 332 : 404;
+
+  const checkT = Math.max(0, Math.min(1, checkProgress));
+  const checkDash = 64;
+  const bumpT = easeOutCubic(Math.max(0, Math.min(1, bumpProgress)));
+  const imgScale = lerp(0.97, 1.0, bumpT);
+
+  const svgH = compact ? 236 : 300;
+  const sprocketXs = [24, 90, 156, 222, 288, 354, 420, 486, 552, 618, 684, 740];
+
+  // cars_impact.png is 1920x1080 with cars bbox x=46..1282 (center 664), y=430..668 (center 549), bg #282E39.
+  // Scaling to 1056x594 (factor 0.55) renders the two cars 680x131px centered cleanly inside 780 x (svgH - 44).
+  const imgW = 1056;
+  const imgH = 594;
+  const imgLeft = 25; // 390 - 664 * 0.55
+  const imgTop = Math.round(svgH / 2 - 302); // centers y=549*0.55=302 at svgH/2
+
+  return (
+    <>
+      {clipOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: leftStart,
+            top: topY,
+            width: clipWidth,
+            height: panelHeight,
+            opacity: clipOpacity,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${IVORY_MUTED}`,
+            borderRadius: 22,
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          {/* Two-car crash film frame (cars_impact.png): intact windshields, clean road, zero broken glass */}
+          <div
+            style={{
+              position: "relative",
+              width: "100%",
+              height: svgH,
+              backgroundColor: "#282E39",
+              borderBottom: `2px solid ${BORDER_MUTED}`,
+              overflow: "hidden",
+              flexShrink: 0,
+            }}
+          >
+            {/* Subtle top & bottom filmstrip sprocket strips */}
+            <svg
+              width={clipWidth}
+              height={svgH}
+              viewBox={`0 0 ${clipWidth} ${svgH}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 2 }}
+            >
+              <rect x={0} y={0} width={clipWidth} height={22} fill={CARD_BG} />
+              <rect x={0} y={svgH - 22} width={clipWidth} height={22} fill={CARD_BG} />
+              {sprocketXs.map((sx) => (
+                <React.Fragment key={sx}>
+                  <rect x={sx} y={5} width={22} height={11} rx={3} fill="#364052" />
+                  <rect x={sx} y={svgH - 16} width={22} height={11} rx={3} fill="#364052" />
+                </React.Fragment>
+              ))}
+            </svg>
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                transform: `scale(${imgScale.toFixed(4)})`,
+                transformOrigin: "center center",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "cars_impact.png", atFrame: 0 }]}
+                x={imgLeft}
+                y={imgTop}
+                width={imgW}
+                height={imgH}
+                fit="cover"
+                fullBleed
+              />
+            </div>
+          </div>
+
+          {/* Crisp caption bar inside the film frame */}
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "0 24px",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              whiteSpace: "nowrap",
+              boxSizing: "border-box",
+            }}
+          >
+            Clip showed no broken glass
+          </div>
+        </div>
+      ) : null}
+
+      {cardOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cardLeft,
+            top: topY,
+            width: cardWidth,
+            height: panelHeight,
+            opacity: cardOpacity,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${IVORY}`,
+            borderRadius: 22,
+            padding: compact ? "24px 36px" : "32px 40px",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: compact ? 30 : 38,
+          }}
+        >
+          <div
+            style={{
+              fontSize: compact ? 50 : 54,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              lineHeight: 1.15,
+              textAlign: "center",
+            }}
+          >
+            Broken glass?
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 80,
+            }}
+          >
+            {/* Checked "Yes" box */}
+            <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+              <svg width={56} height={56} viewBox="0 0 56 56" style={{ display: "block" }}>
+                <rect
+                  x={4}
+                  y={4}
+                  width={48}
+                  height={48}
+                  rx={10}
+                  fill={checkT > 0.05 ? "rgba(248, 250, 252, 0.14)" : PANEL_BG}
+                  stroke={IVORY}
+                  strokeWidth={3.5}
+                />
+                {checkT > 0.02 ? (
+                  <path
+                    d="M 14 29 L 24 39 L 43 17"
+                    fill="none"
+                    stroke={IVORY}
+                    strokeWidth={5.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeDasharray={checkDash}
+                    strokeDashoffset={lerp(checkDash, 0, easeOutCubic(checkT))}
+                  />
+                ) : null}
+              </svg>
+              <span
+                style={{
+                  fontSize: 46,
+                  fontWeight: FONT.weight.bold,
+                  color: checkT > 0.2 ? IVORY : IVORY_MUTED,
+                  lineHeight: 1.1,
+                }}
+              >
+                Yes
+              </span>
+            </div>
+
+            {/* Unchecked "No" box */}
+            <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+              <svg width={56} height={56} viewBox="0 0 56 56" style={{ display: "block" }}>
+                <rect
+                  x={4}
+                  y={4}
+                  width={48}
+                  height={48}
+                  rx={10}
+                  fill={PANEL_BG}
+                  stroke={BORDER_MUTED}
+                  strokeWidth={3.5}
+                />
+              </svg>
+              <span
+                style={{
+                  fontSize: 46,
+                  fontWeight: FONT.weight.medium,
+                  color: IVORY_MUTED,
+                  lineHeight: 1.1,
+                }}
+              >
+                No
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+/**
+ * Crisp schematic miniature picture of the two-car crash scene:
+ * - withGlass=false: clean pavement, intact windshields, zero broken glass
+ * - withGlass=true: same crash scene NOW WITH jagged broken glass shards & cracked windshields
+ * Purely geometric/editorial (zero human figures, zero text inside the picture).
+ */
+const MiniCrashPicture: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  withGlass: boolean;
+  borderColor?: string;
+  bgColor?: string;
+  shadow?: boolean;
+}> = ({
+  x,
+  y,
+  w,
+  h,
+  withGlass,
+  borderColor = withGlass ? IVORY : SLATE,
+  bgColor = withGlass ? "#2B3444" : "#222936",
+  shadow = false,
+}) => {
+  // Draw inside a clean 200x132 coordinate system scaled to (w, h)
+  const sx = w / 200;
+  const sy = h / 132;
+  return (
+    <g transform={`translate(${x}, ${y})`}>
+      {shadow ? (
+        <rect x={6} y={8} width={w} height={h} rx={10} fill="rgba(0, 0, 0, 0.42)" />
+      ) : null}
+      <g transform={`scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`}>
+        {/* Frame backdrop & clean road */}
+        <rect
+          x={0}
+          y={0}
+          width={200}
+          height={132}
+          rx={10 / Math.min(sx, sy)}
+          fill={bgColor}
+          stroke={borderColor}
+          strokeWidth={3.5 / Math.min(sx, sy)}
+        />
+        <rect x={4} y={92} width={192} height={36} rx={4} fill={withGlass ? "#344054" : "#2D3646"} />
+        <line x1={4} y1={92} x2={196} y2={92} stroke="#526078" strokeWidth={2} />
+
+        {/* Left car silhouette (neutral light slate) */}
+        <path
+          d="M 14 90 L 14 70 Q 14 64 22 63 L 36 61 L 48 45 Q 52 42 58 42 L 78 42 Q 83 42 87 46 L 96 62 L 99 66 L 99 90 Z"
+          fill="#B6C2D2"
+          stroke={bgColor}
+          strokeWidth={2}
+          strokeLinejoin="round"
+        />
+        {/* Left car windshield */}
+        <path d="M 66 61 L 66 47 L 79 47 L 89 61 Z" fill="#5B738C" />
+        <circle cx={34} cy={90} r={10} fill="#1B212C" stroke="#CBD5E1" strokeWidth={2} />
+        <circle cx={82} cy={90} r={10} fill="#1B212C" stroke="#CBD5E1" strokeWidth={2} />
+
+        {/* Right car silhouette */}
+        <path
+          d="M 186 90 L 186 70 Q 186 64 178 63 L 164 61 L 152 45 Q 148 42 142 42 L 122 42 Q 117 42 113 46 L 104 62 L 101 66 L 101 90 Z"
+          fill="#9EABBE"
+          stroke={bgColor}
+          strokeWidth={2}
+          strokeLinejoin="round"
+        />
+        {/* Right car windshield */}
+        <path d="M 134 61 L 134 47 L 121 47 L 111 61 Z" fill="#5B738C" />
+        <circle cx={166} cy={90} r={10} fill="#1B212C" stroke="#CBD5E1" strokeWidth={2} />
+        <circle cx={118} cy={90} r={10} fill="#1B212C" stroke="#CBD5E1" strokeWidth={2} />
+
+        {/* Broken glass shards & cracked windshield lines ONLY when withGlass=true */}
+        {withGlass ? (
+          <g>
+            {/* Cracked windshield star-lines */}
+            <path
+              d="M 80 51 L 72 58 M 82 56 L 71 50 M 120 51 L 128 58 M 118 56 L 129 50"
+              stroke="#FFFFFF"
+              strokeWidth={2.2}
+              strokeLinecap="round"
+            />
+            {/* Flying & scattered glittering broken glass shards on pavement */}
+            <polygon points="94,30 102,22 106,34" fill="#F8FAFC" stroke="#93C5FD" strokeWidth={1.2} />
+            <polygon points="108,38 118,31 114,44" fill="#E2E8F0" stroke="#FFFFFF" strokeWidth={1} />
+            <polygon points="84,39 91,34 89,45" fill="#FFFFFF" />
+            {/* Shards scattered across road pavement */}
+            <polygon points="62,108 78,101 75,114" fill="#F8FAFC" stroke="#94A3B8" strokeWidth={1.2} />
+            <polygon points="86,116 101,106 105,120" fill="#E2E8F0" stroke="#FFFFFF" strokeWidth={1.2} />
+            <polygon points="110,109 124,102 121,116" fill="#F8FAFC" stroke="#94A3B8" strokeWidth={1.2} />
+            <polygon points="131,115 144,107 146,120" fill="#FFFFFF" stroke="#94A3B8" strokeWidth={1} />
+            <polygon points="78,122 87,118 85,125" fill="#CBD5E1" />
+            <polygon points="118,122 128,118 126,125" fill="#F8FAFC" />
+          </g>
+        ) : null}
+      </g>
+    </g>
+  );
+};
+
+/**
+ * Concrete picture of broken glass shards on dark pavement (representing the remembered broken-glass detail).
+ */
+const BrokenGlassShardsSvg: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  borderColor?: string;
+}> = ({ x, y, w, h, borderColor = IVORY }) => {
+  const sx = w / 210;
+  const sy = h / 140;
+  return (
+    <g transform={`translate(${x}, ${y}) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`}>
+      <rect
+        x={0}
+        y={0}
+        width={210}
+        height={140}
+        rx={12 / Math.min(sx, sy)}
+        fill="#242C3A"
+        stroke={borderColor}
+        strokeWidth={3.5 / Math.min(sx, sy)}
+      />
+      {/* Subtle dark pavement plane */}
+      <rect x={5} y={84} width={200} height={51} rx={6} fill="#303A4C" />
+      <line x1={5} y1={84} x2={205} y2={84} stroke="#4C5A73" strokeWidth={2} />
+      {/* Large, unmistakably readable glittering jagged glass shards */}
+      <polygon points="34,92 66,40 84,84 52,102" fill="#E2E8F0" stroke="#FFFFFF" strokeWidth={2.5} strokeLinejoin="round" />
+      <polygon points="66,40 84,84 72,72" fill="#FFFFFF" opacity={0.85} />
+      <polygon points="90,82 122,26 144,74 110,94" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth={2.5} strokeLinejoin="round" />
+      <polygon points="122,26 135,54 116,58" fill="#FFFFFF" />
+      <polygon points="140,86 174,48 182,92 152,104" fill="#CBD5E1" stroke="#F8FAFC" strokeWidth={2.2} strokeLinejoin="round" />
+      {/* Smaller scattered glittering fragments on pavement */}
+      <polygon points="44,116 68,105 74,122" fill="#F8FAFC" stroke="#94A3B8" strokeWidth={1.6} />
+      <polygon points="88,112 114,102 120,121 96,125" fill="#E2E8F0" stroke="#FFFFFF" strokeWidth={1.6} />
+      <polygon points="134,115 162,106 168,122" fill="#F8FAFC" stroke="#94A3B8" strokeWidth={1.6} />
+      <polygon points="24,106 36,99 38,111" fill="#CBD5E1" />
+      <polygon points="174,109 188,102 186,115" fill="#E2E8F0" />
+    </g>
+  );
+};
+
+/**
+ * Three identically styled, equally weighted IVORY cause cards carrying compact
+ * matching concrete broken-glass icons (used in s10_close and s11_end_card intro).
+ * Never lights one card brighter than the others; zero coral on Card 1.
+ */
+const ThreeCauseCardsWithIcons: React.FC<{
+  labels: [string, string, string];
+  y: number;
+  height?: number;
+  opacities?: [number, number, number];
+}> = ({ labels, y, height = 282, opacities = [1, 1, 1] }) => {
+  const cardWidth = 544;
+  const gap = 36;
+  const totalWidth = cardWidth * 3 + gap * 2; // 1704
+  const startX = Math.round((FRAME.width - totalWidth) / 2); // 108
+  const isShort = height < 260;
+
+  return (
+    <>
+      {labels.map((label, idx) => {
+        const op = opacities[idx];
+        if (op <= 0.005) return null;
+        return (
+          <div
+            key={label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: startX + idx * (cardWidth + gap),
+              top: y,
+              width: cardWidth,
+              height,
+              opacity: op,
+              backgroundColor: STAGE_BG,
+              border: `3px solid ${IVORY}`,
+              borderRadius: 20,
+              padding: isShort ? "16px 22px 18px" : "20px 24px 22px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              boxShadow: "0 10px 26px rgba(0, 0, 0, 0.28)",
+            }}
+          >
+            {/* Compact concrete icon matching s08/s09 broken-glass pictures */}
+            <div
+              style={{
+                height: isShort ? 112 : 132,
+                width: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 12,
+              }}
+            >
+              {idx === 0 ? (
+                <svg
+                  width={444}
+                  height={isShort ? 104 : 122}
+                  viewBox="0 0 444 122"
+                  style={{ display: "block" }}
+                >
+                  {/* Changed: clean crash -> crash with broken glass */}
+                  <MiniCrashPicture x={4} y={24} w={96} h={64} withGlass={false} />
+                  <line x1={108} y1={56} x2={126} y2={56} stroke={IVORY} strokeWidth={3.5} strokeLinecap="round" />
+                  <polygon points="134,56 123,49 123,63" fill={IVORY} />
+                  <MiniCrashPicture x={140} y={24} w={96} h={64} withGlass />
+
+                  {/* Divider */}
+                  <line x1={254} y1={18} x2={254} y2={104} stroke={BORDER_MUTED} strokeWidth={2} />
+
+                  {/* Newer in front of intact */}
+                  <MiniCrashPicture x={274} y={12} w={110} h={72} withGlass={false} />
+                  <MiniCrashPicture x={324} y={36} w={110} h={72} withGlass shadow />
+                </svg>
+              ) : idx === 1 ? (
+                <svg
+                  width={436}
+                  height={isShort ? 104 : 122}
+                  viewBox="0 0 436 122"
+                  style={{ display: "block" }}
+                >
+                  <defs>
+                    <filter id="compact-smudge-blur" x="-20%" y="-20%" width="140%" height="140%">
+                      <feGaussianBlur stdDeviation="5" />
+                    </filter>
+                  </defs>
+                  {/* Broken glass picture */}
+                  <BrokenGlassShardsSvg x={10} y={14} w={132} h={92} />
+                  {/* Tag string */}
+                  <path
+                    d="M 142 60 C 162 58, 174 58, 196 60"
+                    fill="none"
+                    stroke={IVORY_MUTED}
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                  />
+                  {/* Smudged hang-tag */}
+                  <path
+                    d="M 192 60 L 218 20 H 418 Q 428 20 428 30 V 90 Q 428 100 418 100 H 218 Z"
+                    fill={CARD_BG}
+                    stroke={IVORY}
+                    strokeWidth={3}
+                    strokeLinejoin="round"
+                  />
+                  <circle cx={216} cy={60} r={6.5} fill={STAGE_BG} stroke={IVORY_MUTED} strokeWidth={2.5} />
+                  {/* Smudged Read (coral) & Seen (teal) cues */}
+                  <g filter="url(#compact-smudge-blur)" opacity={0.75}>
+                    <rect x={242} y={38} width={44} height={44} rx={6} fill={CORAL} opacity={0.48} />
+                    <ellipse cx={380} cy={60} rx={28} ry={18} fill={TEAL} opacity={0.5} />
+                    <ellipse cx={314} cy={60} rx={58} ry={22} fill="#64748B" opacity={0.55} />
+                  </g>
+                  <circle cx={314} cy={60} r={24} fill={CARD_BG} stroke={IVORY} strokeWidth={3} />
+                  <path
+                    d="M 307 53 C 307 47, 321 47, 321 54 C 321 59, 314 60, 314 65"
+                    fill="none"
+                    stroke={IVORY}
+                    strokeWidth={4}
+                    strokeLinecap="round"
+                  />
+                  <circle cx={314} cy={73} r={2.8} fill={IVORY} />
+                </svg>
+              ) : (
+                <>
+                  <span
+                    style={{
+                      fontSize: 38,
+                      fontWeight: FONT.weight.bold,
+                      color: IVORY,
+                      marginTop: 28,
+                    }}
+                  >
+                    Yes
+                  </span>
+                  <svg
+                    width={210}
+                    height={isShort ? 104 : 122}
+                    viewBox="0 0 210 122"
+                    style={{ display: "block" }}
+                  >
+                    {/* Fulcrum pedestal */}
+                    <path d="M 86 112 H 124 L 105 72 Z" fill={SLATE} />
+                    <rect x={70} y={110} width={70} height={8} rx={4} fill={IVORY_MUTED} />
+                    {/* Tilted beam (left down toward Yes, right up toward No) */}
+                    <g transform="translate(105, 72) rotate(-13)">
+                      <line x1={-76} y1={0} x2={76} y2={0} stroke={IVORY} strokeWidth={5} strokeLinecap="round" />
+                      <circle cx={0} cy={0} r={7} fill={IVORY} />
+                      {/* Left pan (with coral weight block representing "smashed") */}
+                      <line x1={-66} y1={0} x2={-66} y2={20} stroke={IVORY_MUTED} strokeWidth={3} />
+                      <path d="M -92 20 Q -66 32 -40 20 Z" fill={IVORY_MUTED} />
+                      <rect x={-86} y={-24} width={40} height={22} rx={5} fill={CORAL} />
+                      {/* Right pan (empty) */}
+                      <line x1={66} y1={0} x2={66} y2={20} stroke={IVORY_MUTED} strokeWidth={3} />
+                      <path d="M 40 20 Q 66 32 92 20 Z" fill={IVORY_MUTED} />
+                    </g>
+                  </svg>
+                  <span
+                    style={{
+                      fontSize: 38,
+                      fontWeight: FONT.weight.medium,
+                      color: IVORY_MUTED,
+                      marginBottom: 22,
+                    }}
+                  >
+                    No
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div
+              style={{
+                textAlign: "center",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: IVORY,
+                lineHeight: 1.18,
+              }}
+            >
+              {label}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+/**
+ * Three identically styled, equally weighted IVORY pills in a horizontal row.
+ * Never lights one brighter than the others.
+ */
+const ThreeEqualPills: React.FC<{
+  labels: [string, string, string];
+  y: number;
+  opacities?: [number, number, number];
+  shifts?: [number, number, number];
+}> = ({ labels, y, opacities = [1, 1, 1], shifts = [0, 0, 0] }) => {
+  const pillWidth = 544;
+  const gap = 36;
+  const totalWidth = pillWidth * 3 + gap * 2; // 1704
+  const startX = Math.round((FRAME.width - totalWidth) / 2); // 108
+
+  return (
+    <>
+      {labels.map((label, idx) => {
+        const op = opacities[idx];
+        if (op <= 0.005) return null;
+        return (
+          <div
+            key={label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: startX + idx * (pillWidth + gap),
+              top: y,
+              width: pillWidth,
+              height: 132,
+              opacity: op,
+              transform: `translateY(${shifts[idx]}px)`,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${IVORY}`,
+              borderRadius: 20,
+              padding: "16px 24px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              lineHeight: 1.2,
+              boxShadow: "0 10px 26px rgba(0, 0, 0, 0.28)",
+            }}
+          >
+            {label}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+/** Shared centered dark frame for scenes s02a..s02g (identical geometry across cuts). */
+const CenteredObjectFrame: React.FC<{
+  borderOpacity?: number;
+  children?: React.ReactNode;
+}> = ({ borderOpacity = 0.85, children }) => (
+  <div
+    data-safe-check="true"
+    style={{
+      position: "absolute",
+      left: 560,
+      top: 140,
+      width: 800,
+      height: 800,
+      backgroundColor: STAGE_BG,
+      border: `4px solid rgba(248, 250, 252, ${borderOpacity.toFixed(3)})`,
+      borderRadius: 28,
+      boxSizing: "border-box",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      overflow: "hidden",
+    }}
+  >
+    {children}
+  </div>
+);
+
+/**
+ * Shared 5x10 dot grid + study header + 3-box timeline for s06a, s06b, and s07.
+ * All three grids keep exact geometry across scene cuts.
+ */
+interface StudyGridState {
+  headerOpacity?: number;
+  timelineOpacity?: number;
+  box1Lit?: boolean;
+  box2Lit?: boolean;
+  box3Lit?: boolean;
+  gridsOpacity?: number;
+  smashedHeaderOpacity?: number;
+  hitHeaderOpacity?: number;
+  controlHeaderOpacity?: number;
+  controlTagOpacity?: number;
+  smashedFillCount?: number; // 0..16
+  hitFillCount?: number; // 0..7
+  controlFillCount?: number; // 0..6
+  smashedReadoutOpacity?: number;
+  hitReadoutOpacity?: number;
+  controlReadoutOpacity?: number;
+  controlPulse?: number; // 0..1
+  baselineT?: number; // 0..1 (slides col 3 dots left & reveals bracket + Baseline)
+  unlit34T?: number; // 0..1 (slides col 1 dots left & reveals 34-dot outline + 34 of 50 said no)
+}
+
+const StudyEvidenceBoard: React.FC<StudyGridState> = ({
+  headerOpacity = 1,
+  timelineOpacity = 1,
+  box1Lit = false,
+  box2Lit = false,
+  box3Lit = false,
+  gridsOpacity = 1,
+  smashedHeaderOpacity = 0,
+  hitHeaderOpacity = 0,
+  controlHeaderOpacity = 0,
+  controlTagOpacity = 0,
+  smashedFillCount = 0,
+  hitFillCount = 0,
+  controlFillCount = 0,
+  smashedReadoutOpacity = 0,
+  hitReadoutOpacity = 0,
+  controlReadoutOpacity = 0,
+  controlPulse = 0,
+  baselineT = 0,
+  unlit34T = 0,
+}) => {
+  const panelWidth = 540;
+  const panelGap = 54;
+  const panelXs = [
+    FRAME.safeMarginX,
+    FRAME.safeMarginX + panelWidth + panelGap,
+    FRAME.safeMarginX + (panelWidth + panelGap) * 2,
+  ];
+  const panelTop = 206;
+  const panelHeight = 496;
+  const headerH = 112;
+  const svgH = panelHeight - headerH; // 384
+
+  // 5 columns x 10 rows dot layout (fills bottom-up, row 0 = bottom, row 9 = top)
+  const dotR = 12.5;
+  const colStep = 44;
+  const rowStep = 35.5;
+  const gridW = 4 * colStep + dotR * 2; // 201
+  const gridH = 9 * rowStep + dotR * 2; // 344.5
+  const centeredGridLeft = Math.round((panelWidth - gridW) / 2); // 170
+  const shiftedGridLeft = 30;
+
+  const renderDots = (
+    fillCount: number,
+    fillColor: string,
+    pulseAmount: number,
+    highlightUnlit34: number,
+    leftOffset: number,
+    showBaselineBracket: number
+  ) => {
+    const svgTop = 18;
+    const baseDotY = svgTop + gridH - dotR;
+
+    // Stepped boundary around the 34 unlit dots (indices 16..49: row 3 cols 1..4 + rows 4..9 cols 0..4)
+    const xCol = (c: number) => leftOffset + dotR + c * colStep;
+    const yRow = (r: number) => baseDotY - r * rowStep;
+
+    const pad = dotR + 7.5;
+    const leftEdge = xCol(0) - pad;
+    const col1LeftEdge = xCol(1) - pad;
+    const rightEdge = xCol(4) + pad;
+    const topEdge = yRow(9) - pad;
+    const row4Bottom = yRow(4) + pad;
+    const row3Bottom = yRow(3) + pad;
+    const unlit34Path = `M ${leftEdge} ${topEdge} H ${rightEdge} V ${row3Bottom} H ${col1LeftEdge} V ${row4Bottom} H ${leftEdge} Z`;
+
+    // Stepped boundary around the 6 lit BLUE dots in Control (row 0 cols 0..4 + row 1 col 0)
+    const row1Top = yRow(1) - pad;
+    const row0Top = yRow(0) - pad;
+    const row0Bot = yRow(0) + pad;
+    const col0RightEdge = xCol(0) + pad;
+    const lit6Path = `M ${leftEdge} ${row1Top} H ${col0RightEdge} V ${row0Top} H ${rightEdge} V ${row0Bot} H ${leftEdge} Z`;
+
+    // Clean BLUE stem from the right side of the 6-dot stepped contour to "Baseline"
+    const bMid = (row0Top + row0Bot) / 2;
+
+    return (
+      <svg
+        data-background="true"
+        width={panelWidth}
+        height={svgH}
+        viewBox={`0 0 ${panelWidth} ${svgH}`}
+        style={{ display: "block" }}
+      >
+        {Array.from({ length: 50 }).map((_, idx) => {
+          const row = Math.floor(idx / 5);
+          const col = idx % 5;
+          const cx = xCol(col);
+          const cy = yRow(row);
+          const isLit = idx < fillCount;
+          const isUnlit34 = !isLit && highlightUnlit34 > 0.02;
+          const r = isLit ? dotR + pulseAmount * 2.5 : dotR;
+
+          return (
+            <circle
+              key={idx}
+              cx={cx}
+              cy={cy}
+              r={r}
+              fill={isLit ? fillColor : "#3B4558"}
+              stroke={
+                isLit
+                  ? pulseAmount > 0.05
+                    ? IVORY
+                    : "none"
+                  : isUnlit34
+                  ? `rgba(248, 250, 252, ${(0.85 * highlightUnlit34).toFixed(3)})`
+                  : "#525F76"
+              }
+              strokeWidth={isLit ? 2.5 : isUnlit34 ? 2.6 : 1.5}
+            />
+          );
+        })}
+
+        {highlightUnlit34 > 0.02 ? (
+          <path
+            d={unlit34Path}
+            fill="rgba(248, 250, 252, 0.05)"
+            stroke={IVORY}
+            strokeWidth={3}
+            strokeDasharray="8 6"
+            strokeLinejoin="round"
+            opacity={highlightUnlit34}
+          />
+        ) : null}
+
+        {showBaselineBracket > 0.02 ? (
+          <g opacity={showBaselineBracket}>
+            <path
+              d={lit6Path}
+              fill="rgba(96, 165, 250, 0.08)"
+              stroke={BLUE}
+              strokeWidth={3.5}
+              strokeLinejoin="round"
+            />
+            <line
+              x1={rightEdge}
+              y1={bMid}
+              x2={rightEdge + 28}
+              y2={bMid}
+              stroke={BLUE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+    );
+  };
+
+  // Timeline box widths: 500 + 528 + 628 + 2*36 = 1728
+  const boxWidths = [500, 528, 628];
+  const boxGap = 36;
+  const boxXs = [
+    FRAME.safeMarginX,
+    FRAME.safeMarginX + boxWidths[0] + boxGap,
+    FRAME.safeMarginX + boxWidths[0] + boxGap + boxWidths[1] + boxGap,
+  ];
+  const timelineY = 112;
+  const timelineH = 78;
+
+  const boxes = [
+    { lit: box1Lit, text: "Clip: no broken glass" },
+    { lit: box2Lit, text: "Day 1 written question" },
+    { lit: box3Lit, text: "One week later: Broken glass?" },
+  ];
+
+  const col1Offset = lerp(centeredGridLeft, shiftedGridLeft, easeInOutCubic(unlit34T));
+  const col3Offset = lerp(centeredGridLeft, shiftedGridLeft, easeInOutCubic(baselineT));
+
+  return (
+    <>
+      {/* Neutral IVORY study header at top (BLUE reserved strictly for Control/Baseline) */}
+      {headerOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 54,
+            opacity: headerOpacity,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            lineHeight: 1.12,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Loftus &amp; Palmer, 1974
+        </div>
+      ) : null}
+
+      {/* Compact 3-box neutral-slate timeline strip (unlit future boxes stay blank) */}
+      {timelineOpacity > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: timelineOpacity, pointerEvents: "none" }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={210}
+            viewBox={`0 0 ${FRAME.width} 210`}
+            style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+          >
+            {[0, 1].map((i) => {
+              const x1 = boxXs[i] + boxWidths[i] + 6;
+              const x2 = boxXs[i + 1] - 6;
+              const yMid = timelineY + timelineH / 2;
+              const lit = i === 0 ? box2Lit : box3Lit;
+              return (
+                <g key={i} opacity={lit ? 0.95 : 0.35}>
+                  <line
+                    x1={x1}
+                    y1={yMid}
+                    x2={x2 - 8}
+                    y2={yMid}
+                    stroke={lit ? SLATE : BORDER_MUTED}
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                  />
+                  <polygon
+                    points={`${x2},${yMid} ${x2 - 11},${yMid - 7} ${x2 - 11},${yMid + 7}`}
+                    fill={lit ? SLATE : BORDER_MUTED}
+                  />
+                </g>
+              );
+            })}
+          </svg>
+
+          {boxes.map((b, idx) => (
+            <div
+              key={idx}
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: boxXs[idx],
+                top: timelineY,
+                width: boxWidths[idx],
+                height: timelineH,
+                backgroundColor: b.lit ? "rgba(148, 163, 184, 0.16)" : CARD_BG,
+                border: `3px solid ${b.lit ? SLATE : BORDER_MUTED}`,
+                borderRadius: 14,
+                opacity: b.lit ? 1 : 0.42,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "0 18px",
+                boxSizing: "border-box",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: IVORY,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {b.lit ? b.text : ""}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {/* Three 5x10 dot grid panels */}
+      {gridsOpacity > 0.005 ? (
+        <>
+          {/* Panel 1: Smashed (50) — CORAL */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: panelXs[0],
+              top: panelTop,
+              width: panelWidth,
+              height: panelHeight,
+              opacity: gridsOpacity,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${smashedHeaderOpacity > 0.3 ? CORAL : BORDER_MUTED}`,
+              borderRadius: 20,
+              boxSizing: "border-box",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                height: headerH,
+                backgroundColor: STAGE_BG,
+                borderBottom: `2px solid ${smashedHeaderOpacity > 0.3 ? "rgba(251, 113, 133, 0.4)" : BORDER_MUTED}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 12,
+                padding: "0 18px",
+                boxSizing: "border-box",
+                opacity: smashedHeaderOpacity,
+              }}
+            >
+              <div style={{ width: 52, height: 52, flexShrink: 0, position: "relative" }}>
+                <Illustration
+                  poses={[{ src: "source_reading_page.png", atFrame: 0 }]}
+                  x={0}
+                  y={0}
+                  width={52}
+                  height={52}
+                  fit="contain"
+                />
+              </div>
+              <span
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: CORAL,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Smashed (50)
+              </span>
+            </div>
+            <div style={{ position: "relative", width: panelWidth, height: svgH }}>
+              {renderDots(smashedFillCount, CORAL, 0, unlit34T, col1Offset, 0)}
+              {unlit34T > 0.02 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 264,
+                    top: 96,
+                    width: 256,
+                    opacity: unlit34T,
+                    fontSize: 40,
+                    fontWeight: FONT.weight.bold,
+                    color: IVORY,
+                    lineHeight: 1.25,
+                    textAlign: "left",
+                  }}
+                >
+                  34 of 50
+                  <br />
+                  said no
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Panel 2: Hit (50) — distinct SILVER/SLATE (#CBD5E1) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: panelXs[1],
+              top: panelTop,
+              width: panelWidth,
+              height: panelHeight,
+              opacity: gridsOpacity,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${hitHeaderOpacity > 0.3 ? SILVER : BORDER_MUTED}`,
+              borderRadius: 20,
+              boxSizing: "border-box",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                height: headerH,
+                backgroundColor: STAGE_BG,
+                borderBottom: `2px solid ${hitHeaderOpacity > 0.3 ? "rgba(203, 213, 225, 0.4)" : BORDER_MUTED}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 12,
+                padding: "0 18px",
+                boxSizing: "border-box",
+                opacity: hitHeaderOpacity,
+              }}
+            >
+              <div style={{ width: 52, height: 52, flexShrink: 0, position: "relative" }}>
+                <Illustration
+                  poses={[{ src: "source_reading_page.png", atFrame: 0 }]}
+                  x={0}
+                  y={0}
+                  width={52}
+                  height={52}
+                  fit="contain"
+                />
+              </div>
+              <span
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: SILVER,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Hit (50)
+              </span>
+            </div>
+            <div style={{ position: "relative", width: panelWidth, height: svgH }}>
+              {renderDots(hitFillCount, SILVER, 0, 0, centeredGridLeft, 0)}
+            </div>
+          </div>
+
+          {/* Panel 3: No speed question (50) + persistent BLUE Control badge inside header */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: panelXs[2],
+              top: panelTop,
+              width: panelWidth,
+              height: panelHeight,
+              opacity: gridsOpacity,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${controlHeaderOpacity > 0.3 ? BLUE : BORDER_MUTED}`,
+              borderRadius: 20,
+              boxSizing: "border-box",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                height: headerH,
+                backgroundColor: STAGE_BG,
+                borderBottom: `2px solid ${controlHeaderOpacity > 0.3 ? "rgba(96, 165, 250, 0.4)" : BORDER_MUTED}`,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 4,
+                padding: "4px 14px 12px",
+                boxSizing: "border-box",
+                opacity: controlHeaderOpacity,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: BLUE,
+                  lineHeight: 1.04,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                No speed question (50)
+              </span>
+              <div
+                style={{
+                  opacity: controlTagOpacity,
+                  backgroundColor: CARD_BG,
+                  backgroundImage: `linear-gradient(0deg, ${BLUE_SOFT}, ${BLUE_SOFT})`,
+                  border: `2px solid ${BLUE}`,
+                  borderRadius: 999,
+                  padding: "1px 22px",
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: BLUE,
+                  lineHeight: 1.02,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Control
+              </div>
+            </div>
+            <div style={{ position: "relative", width: panelWidth, height: svgH }}>
+              {renderDots(controlFillCount, BLUE, controlPulse, 0, col3Offset, baselineT)}
+              {baselineT > 0.02 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 280,
+                    top: 322,
+                    width: 240,
+                    opacity: baselineT,
+                    fontSize: 42,
+                    fontWeight: FONT.weight.bold,
+                    color: BLUE,
+                    lineHeight: 1.15,
+                    textAlign: "left",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Baseline
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {/* Result readouts directly beneath each grid in s06b and s07 */}
+      {smashedReadoutOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: panelXs[0],
+            top: 714,
+            width: panelWidth,
+            opacity: smashedReadoutOpacity,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          16 of 50 said yes
+        </div>
+      ) : null}
+
+      {hitReadoutOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: panelXs[1],
+            top: 714,
+            width: panelWidth,
+            opacity: hitReadoutOpacity,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: SILVER,
+            whiteSpace: "nowrap",
+          }}
+        >
+          7 of 50 said yes
+        </div>
+      ) : null}
+
+      {controlReadoutOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: panelXs[2],
+            top: 714,
+            width: panelWidth,
+            opacity: controlReadoutOpacity,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: BLUE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          6 of 50 said yes
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+/** Compact top summary strip of the three 50-dot grids carried across s08 and s09. */
+const CompactStudyStrip: React.FC<{ highlightSmashedPulse?: number }> = ({
+  highlightSmashedPulse = 0,
+}) => {
+  const chips = [
+    { label: "Smashed: 16 of 50", color: CORAL, fillFrac: 16 / 50 },
+    { label: "Hit: 7 of 50", color: SILVER, fillFrac: 7 / 50 },
+    { label: "Control: 6 of 50", color: BLUE, fillFrac: 6 / 50 },
+  ];
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: 58,
+        width: FRAME.safeWidth,
+        height: 86,
+        display: "flex",
+        gap: 28,
+        boxSizing: "border-box",
+      }}
+    >
+      {chips.map((c, idx) => {
+        const pulse = idx === 0 ? highlightSmashedPulse : 0;
+        return (
+          <div
+            key={c.label}
+            style={{
+              flex: 1,
+              backgroundColor: CARD_BG,
+              border: `${pulse > 0.05 ? 3.5 : 2.5}px solid ${c.color}`,
+              borderRadius: 14,
+              padding: "0 24px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 18,
+              boxShadow:
+                pulse > 0.05
+                  ? `0 0 ${Math.round(24 * pulse)}px rgba(251, 113, 133, 0.45)`
+                  : "none",
+              boxSizing: "border-box",
+            }}
+          >
+          <span
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: c.color,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {c.label}
+          </span>
+          {/* Compact proportional bar echoing the 50-dot grids */}
+          <div
+            style={{
+              width: 112,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: "#3B4558",
+              overflow: "hidden",
+              flexShrink: 0,
+            }}
+          >
+            <div
+              style={{
+                width: `${Math.round(c.fillFrac * 100)}%`,
+                height: "100%",
+                backgroundColor: c.color,
+              }}
+            />
+          </div>
+        </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/**
+ * Shared three-explanation visual diagram carried across s08_causes_one_two (Beat 8b-8e)
+ * and s09_cause_three (Beat 9a-9b).
+ * Open horizontal bands (zero nested text boxes); every explanation is one concrete picture
+ * about the broken glass:
+ *   1) Stored picture changed (intact crash -> crash with broken glass) OR newer glass picture in front of intact one
+ *   2) Smudged 'Where from?' hang-tag tied to the broken-glass picture
+ *   3) Yes/No balance scale tipped downward toward Yes by the word "smashed"
+ * All three bands keep identical brightness and visual weight.
+ */
+const ThreeCauseLanes: React.FC<{
+  opacity?: number;
+  lane1ChangedT?: number;
+  lane1CompetingT?: number;
+  lane1StepForwardT?: number;
+  lane2ReadT?: number;
+  lane2SeenT?: number;
+  lane3T?: number;
+  lane3TiltT?: number;
+  bracketT?: number;
+}> = ({
+  opacity = 1,
+  lane1ChangedT = 0,
+  lane1CompetingT = 0,
+  lane1StepForwardT = 0,
+  lane2ReadT = 0,
+  lane2SeenT = 0,
+  lane3T = 0,
+  lane3TiltT = 1,
+  bracketT = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const laneX = 424;
+  const laneW = 1140;
+  const laneH = 264;
+  const laneYs = [176, 462, 748];
+  const laneCenters = laneYs.map((y) => y + laneH / 2); // 308, 594, 880
+
+  const leftLabelX = FRAME.safeMarginX; // 96
+  const leftLabelW = 240; // ends 336
+
+  const stepShift = easeOutCubic(Math.max(0, Math.min(1, lane1StepForwardT)));
+  const tiltEase = easeInOutCubic(Math.max(0, Math.min(1, lane3TiltT)));
+  const tiltDeg = lerp(0, -13, tiltEase);
+  const tiltRad = (tiltDeg * Math.PI) / 180;
+  const armLen = 128;
+  // Exact left/right pan attachment coordinates on the tilted beam (pivot at 230, 146)
+  const pivotX = 230;
+  const pivotY = 146;
+  const leftTipX = pivotX - armLen * Math.cos(tiltRad);
+  const leftTipY = pivotY - armLen * Math.sin(tiltRad); // positive sin when tiltDeg < 0 -> drops down!
+  const rightTipX = pivotX + armLen * Math.cos(tiltRad);
+  const rightTipY = pivotY + armLen * Math.sin(tiltRad); // negative -> rises up!
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity }}>
+      {/* Left open origin label (no heavy box): Yes after "smashed" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: leftLabelX,
+          top: laneCenters[1] - 78,
+          width: leftLabelW,
+          height: 156,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: IVORY,
+          lineHeight: 1.22,
+          borderLeft: `5px solid ${IVORY_MUTED}`,
+          paddingLeft: 18,
+          boxSizing: "border-box",
+        }}
+      >
+        <span>Yes after</span>
+        <span style={{ color: CORAL }}>&ldquo;smashed&rdquo;</span>
+      </div>
+
+      {/* Three unweighted WHITE branching arrows + subtle band divider hairlines + Beat 9b bracket */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {laneCenters.map((cy, idx) => {
+          const sx = leftLabelX + leftLabelW + 8;
+          const sy = laneCenters[1];
+          const ex = laneX - 12;
+          const midX = (sx + ex) / 2;
+          return (
+            <g key={idx}>
+              <path
+                d={`M ${sx} ${sy} C ${midX} ${sy}, ${midX} ${cy}, ${ex - 12} ${cy}`}
+                fill="none"
+                stroke={IVORY}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              <polygon
+                points={`${ex},${cy} ${ex - 16},${cy - 9} ${ex - 16},${cy + 9}`}
+                fill={IVORY}
+              />
+            </g>
+          );
+        })}
+
+        {/* Clean subtle horizontal divider hairlines separating the three open bands (zero nested boxes) */}
+        <line x1={laneX} y1={451} x2={laneX + laneW} y2={451} stroke="#3E4A5E" strokeWidth={2} />
+        <line x1={laneX} y1={737} x2={laneX + laneW} y2={737} stroke="#3E4A5E" strokeWidth={2} />
+
+        {/* Beat 9b crisp WHITE bracket enclosing all three equal bands */}
+        {bracketT > 0.02 ? (
+          <g opacity={bracketT}>
+            <path
+              d={`M ${laneX + laneW + 14} ${laneYs[0] + 22} H ${laneX + laneW + 38} V ${laneYs[2] + laneH - 22} H ${laneX + laneW + 14}`}
+              fill="none"
+              stroke={IVORY}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line
+              x1={laneX + laneW + 38}
+              y1={laneCenters[1]}
+              x2={laneX + laneW + 62}
+              y2={laneCenters[1]}
+              stroke={IVORY}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Band 1: Stored picture changed OR newer broken-glass picture in front of intact one */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: laneX,
+          top: laneYs[0],
+          width: laneW,
+          height: laneH,
+          padding: "8px 16px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          gap: 20,
+        }}
+      >
+        <div
+          style={{
+            width: 264,
+            flexShrink: 0,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            lineHeight: 1.2,
+          }}
+        >
+          Memory changed
+          <br />
+          or competing
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            height: 248,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Picture 1A: stored crash picture changed (intact -> broken glass) */}
+          <div
+            style={{
+              opacity: lane1ChangedT,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 14,
+            }}
+          >
+            <svg width={412} height={144} viewBox="0 0 412 144" style={{ display: "block" }}>
+              <MiniCrashPicture x={6} y={16} w={172} h={112} withGlass={false} />
+              <line x1={188} y1={72} x2={216} y2={72} stroke={IVORY} strokeWidth={4.5} strokeLinecap="round" />
+              <polygon points="226,72 212,63 212,81" fill={IVORY} />
+              <MiniCrashPicture x={234} y={16} w={172} h={112} withGlass />
+            </svg>
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.semibold,
+                color: IVORY,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Picture changed
+            </span>
+          </div>
+
+          {/* "or" divider */}
+          <div
+            style={{
+              opacity: lane1CompetingT,
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: IVORY_MUTED,
+              paddingBottom: 42,
+            }}
+          >
+            or
+          </div>
+
+          {/* Picture 1B: newer broken-glass picture stepping in front of intact original */}
+          <div
+            style={{
+              opacity: lane1CompetingT,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 14,
+            }}
+          >
+            <svg width={320} height={144} viewBox="0 0 320 144" style={{ display: "block" }}>
+              {/* Intact original crash picture staying behind */}
+              <MiniCrashPicture x={14} y={6} w={194} h={114} withGlass={false} />
+              {/* Newer broken-glass crash picture stepping forward in front */}
+              <g transform={`translate(${lerp(0, 14, stepShift).toFixed(1)}, ${lerp(0, 6, stepShift).toFixed(1)})`}>
+                <MiniCrashPicture x={92} y={18} w={194} h={114} withGlass shadow />
+              </g>
+            </svg>
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.semibold,
+                color: IVORY,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Newer in front
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Band 2: Broken-glass picture with a smudged "Where from?" origin tag */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: laneX,
+          top: laneYs[1],
+          width: laneW,
+          height: laneH,
+          padding: "8px 16px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          gap: 20,
+        }}
+      >
+        <div
+          style={{
+            width: 264,
+            flexShrink: 0,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            lineHeight: 1.2,
+          }}
+        >
+          Source
+          <br />
+          blurred
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            height: 248,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+          }}
+        >
+          <div style={{ opacity: lane2ReadT, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <svg width={760} height={162} viewBox="0 0 760 162" style={{ display: "block" }}>
+              <defs>
+                <filter id="tag-smudge-blur" x="-25%" y="-25%" width="150%" height="150%">
+                  <feGaussianBlur stdDeviation="8" />
+                </filter>
+              </defs>
+
+              {/* Left: concrete broken-glass shards picture */}
+              <BrokenGlassShardsSvg x={16} y={11} w={212} h={140} />
+
+              {/* Tag string connecting the broken-glass picture to the hang-tag eyelet */}
+              <path
+                d="M 228 81 C 262 66, 286 92, 326 81"
+                fill="none"
+                stroke={IVORY_MUTED}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              <circle cx={228} cy={81} r={5} fill={IVORY} />
+
+              {/* Physical angled-corner "Where from?" hang-tag */}
+              <path
+                d="M 322 81 L 366 16 H 726 Q 742 16 742 32 V 130 Q 742 146 726 146 H 366 Z"
+                fill={CARD_BG}
+                stroke={IVORY}
+                strokeWidth={3.5}
+                strokeLinejoin="round"
+              />
+              {/* Punched tag eyelet */}
+              <circle cx={362} cy={81} r={10} fill={STAGE_BG} stroke={IVORY_MUTED} strokeWidth={3} />
+
+              {/* Left inside tag: Read "smashed" page glyph (coral tint) */}
+              <g opacity={lane2ReadT}>
+                <rect x={402} y={38} width={64} height={82} rx={7} fill="#313B4D" stroke={IVORY_MUTED} strokeWidth={2.5} />
+                <line x1={414} y1={56} x2={454} y2={56} stroke={IVORY_MUTED} strokeWidth={4} strokeLinecap="round" />
+                <line x1={414} y1={74} x2={454} y2={74} stroke={CORAL} strokeWidth={6} strokeLinecap="round" />
+                <line x1={414} y1={92} x2={446} y2={92} stroke={IVORY_MUTED} strokeWidth={4} strokeLinecap="round" />
+                <line x1={414} y1={106} x2={440} y2={106} stroke={SLATE} strokeWidth={3.5} strokeLinecap="round" />
+              </g>
+
+              {/* Right inside tag: Seen eye glyph (teal tint) */}
+              <g opacity={lane2SeenT}>
+                <path
+                  d="M 610 81 Q 656 42 702 81 Q 656 120 610 81 Z"
+                  fill="#2C384B"
+                  stroke={TEAL}
+                  strokeWidth={3.5}
+                  strokeLinejoin="round"
+                />
+                <circle cx={656} cy={81} r={18} fill={TEAL} />
+                <circle cx={656} cy={81} r={7.5} fill={STAGE_BG} />
+                <circle cx={661} cy={76} r={3} fill={IVORY} />
+              </g>
+
+              {/* Painterly smoky smudge bridging Read & Seen across the tag */}
+              <g filter="url(#tag-smudge-blur)" opacity={lane2SeenT * 0.92}>
+                <ellipse cx={478} cy={78} rx={42} ry={28} fill={CORAL} opacity={0.44} />
+                <ellipse cx={612} cy={82} rx={44} ry={26} fill={TEAL} opacity={0.42} />
+                <path
+                  d="M 442 64 C 494 42, 594 114, 650 74"
+                  fill="none"
+                  stroke="#94A3B8"
+                  strokeWidth={28}
+                  strokeLinecap="round"
+                  opacity={0.72}
+                />
+                <path
+                  d="M 456 98 C 516 116, 580 48, 636 86"
+                  fill="none"
+                  stroke="#CBD5E1"
+                  strokeWidth={18}
+                  strokeLinecap="round"
+                  opacity={0.5}
+                />
+              </g>
+
+              {/* Crisp WHITE "?" centered over the smudge */}
+              <g opacity={lane2SeenT}>
+                <circle cx={544} cy={81} r={32} fill={CARD_BG} stroke={IVORY} strokeWidth={3.5} />
+                <path
+                  d="M 534 71 C 534 62, 554 62, 554 72 C 554 79, 544 80, 544 87"
+                  fill="none"
+                  stroke={IVORY}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+                <circle cx={544} cy={98} r={3.5} fill={IVORY} />
+              </g>
+            </svg>
+          </div>
+
+          {/* Clean label strictly below the hang-tag (never touches glass or tag) */}
+          <div
+            style={{
+              opacity: lane2SeenT,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 32,
+              paddingLeft: 210,
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: IVORY_MUTED,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span>
+              Tag smudged: <span style={{ color: IVORY }}>Where from?</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Band 3: Yes/No answer tipped downward toward Yes by the word "smashed" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: laneX,
+          top: laneYs[2],
+          width: laneW,
+          height: laneH,
+          padding: "8px 16px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          gap: 20,
+        }}
+      >
+        <div
+          style={{
+            width: 264,
+            flexShrink: 0,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            lineHeight: 1.2,
+          }}
+        >
+          Yes felt
+          <br />
+          easier
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            height: 248,
+            opacity: lane3T,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 28,
+          }}
+        >
+          {/* Crisp "Yes" cleanly beside the lowered left pan (zero overlap) */}
+          <span
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              marginTop: Math.round(lerp(18, 72, tiltEase)),
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Yes
+          </span>
+
+          {/* Vector balance scale tipping downward on the Yes side under the CORAL "smashed" block */}
+          <div style={{ position: "relative", width: 460, height: 236, flexShrink: 0 }}>
+            <svg width={460} height={236} viewBox="0 0 460 236" style={{ display: "block" }}>
+              {/* Pedestal base & triangular fulcrum */}
+              <path d="M 194 218 H 266 L 230 148 Z" fill="#4B586E" stroke={IVORY_MUTED} strokeWidth={2.5} strokeLinejoin="round" />
+              <rect x={162} y={214} width={136} height={12} rx={6} fill={IVORY_MUTED} />
+
+              {/* Tilting crossbar beam */}
+              <line
+                x1={leftTipX}
+                y1={leftTipY}
+                x2={rightTipX}
+                y2={rightTipY}
+                stroke={IVORY}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+              <circle cx={pivotX} cy={pivotY} r={10} fill={IVORY} stroke={CARD_BG} strokeWidth={3} />
+
+              {/* Left pan (lowered, holding the CORAL "smashed" word weight) */}
+              <line x1={leftTipX} y1={leftTipY} x2={leftTipX - 44} y2={leftTipY + 34} stroke={IVORY_MUTED} strokeWidth={3} />
+              <line x1={leftTipX} y1={leftTipY} x2={leftTipX + 44} y2={leftTipY + 34} stroke={IVORY_MUTED} strokeWidth={3} />
+              <path
+                d={`M ${leftTipX - 66} ${leftTipY + 34} Q ${leftTipX} ${leftTipY + 52} ${leftTipX + 66} ${leftTipY + 34} Z`}
+                fill={IVORY}
+              />
+
+              {/* Right pan (raised, empty) */}
+              <line x1={rightTipX} y1={rightTipY} x2={rightTipX - 44} y2={rightTipY + 34} stroke={IVORY_MUTED} strokeWidth={3} />
+              <line x1={rightTipX} y1={rightTipY} x2={rightTipX + 44} y2={rightTipY + 34} stroke={IVORY_MUTED} strokeWidth={3} />
+              <path
+                d={`M ${rightTipX - 66} ${rightTipY + 34} Q ${rightTipX} ${rightTipY + 52} ${rightTipX + 66} ${rightTipY + 34} Z`}
+                fill={IVORY_MUTED}
+              />
+            </svg>
+
+            {/* Crisp HTML CORAL word block "smashed" riding cleanly above the lowered left pan */}
+            <div
+              style={{
+                position: "absolute",
+                left: Math.round(leftTipX - 88),
+                top: Math.round(leftTipY - 68),
+                width: 176,
+                height: 54,
+                borderRadius: 12,
+                backgroundColor: CARD_BG,
+                backgroundImage: `linear-gradient(0deg, ${CORAL_SOFT}, ${CORAL_SOFT})`,
+                border: `3px solid ${CORAL}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: CORAL,
+                lineHeight: 1.05,
+                whiteSpace: "nowrap",
+                boxSizing: "border-box",
+              }}
+            >
+              smashed
+            </div>
+          </div>
+
+          {/* Crisp "No" cleanly beside the raised right pan (zero overlap) */}
+          <span
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.medium,
+              color: IVORY_MUTED,
+              marginBottom: Math.round(lerp(18, 68, tiltEase)),
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            No
+          </span>
+        </div>
+      </div>
+
+      {/* Beat 9b: Single "?" and "Cannot tell apart" vertically centered on bracket */}
+      {bracketT > 0.02 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: laneX + laneW + 70,
+            top: 462,
+            width: 190,
+            opacity: bracketT,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 20,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              width: 74,
+              height: 74,
+              borderRadius: 37,
+              border: `3.5px solid ${IVORY}`,
+              backgroundColor: CARD_BG,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+            }}
+          >
+            ?
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              lineHeight: 1.24,
+            }}
+          >
+            Cannot tell apart
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (18.60s)
+// Beat 1a: Two-car crash clip (cars_impact.png, zero broken glass) + IVORY response card
+// Beat 1b: Three equally weighted IVORY pills in turn
+// Beat 1c: Large WHITE title "Source monitoring" rises cleanly at top center (poster frame)
+// Bottom-left stays 100% clear during first 3s for engine's STEMhop mark.
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const laterF = at("Later");
+  const reportedF = at("reported broken glass");
+  const changeF = at("memory change");
+  const confuseF = at("confuse what they saw");
+  const nudgeF = at("question nudge");
+  const topicF = at("source monitoring");
+  const judgingF = at("judging where a memory");
+
+  const tagIn = fadeIn(frame, 0, 10);
+  const bumpT = progress(frame, 0, 28);
+  const cardIn = fadeIn(frame, laterF, 10);
+  const checkT = progress(frame, reportedF, 14);
+
+  const p1 = fadeIn(frame, changeF, 10);
+  const p2 = fadeIn(frame, confuseF, 10);
+  const p3 = fadeIn(frame, nudgeF, 10);
+
+  const shiftT = easeInOutCubic(progress(frame, topicF, 14));
+  const titleIn = fadeIn(frame, topicF, 12);
+  const subIn = fadeIn(frame, judgingF, 10);
+
+  const responseTopY = lerp(148, 248, shiftT);
+  const pillsY = lerp(652, 710, shiftT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 1c: Large crisp WHITE topic title & poster header */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: lerp(42, 56, easeOutCubic(titleIn)),
+            width: FRAME.safeWidth,
+            opacity: titleIn,
+            textAlign: "center",
+            fontSize: 88,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            lineHeight: 1.08,
+            letterSpacing: -0.5,
+          }}
+        >
+          Source monitoring
+        </div>
+      ) : null}
+
+      {subIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 164,
+            width: FRAME.safeWidth,
+            opacity: subIn,
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.medium,
+            color: IVORY_MUTED,
+            lineHeight: 1.2,
+          }}
+        >
+          Judging where a memory came from
+        </div>
+      ) : null}
+
+      {/* Beat 1a: Two-car crash clip frame (cars_impact.png, no broken glass) + IVORY response card */}
+      <CrashClipAndResponse
+        topY={responseTopY}
+        clipOpacity={tagIn}
+        cardOpacity={cardIn}
+        checkProgress={checkT}
+        bumpProgress={bumpT}
+      />
+
+      {/* Beat 1b: Three identically styled, equally weighted IVORY pills */}
+      <ThreeEqualPills
+        labels={[
+          "Memory changed",
+          "Mixed up what they saw",
+          "Question nudged yes",
+        ]}
+        y={pillsY}
+        opacities={[p1, p2, p3]}
+        shifts={[
+          lerp(14, 0, easeOutCubic(p1)),
+          lerp(14, 0, easeOutCubic(p2)),
+          lerp(14, 0, easeOutCubic(p3)),
+        ]}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2a: s02a_try_intro (1.95s) — "Watch and listen."
+// Single centered empty IVORY-bordered dark frame. Zero warning text, zero ring.
+// =============================================================================
+const s02a_try_intro: React.FC = () => {
+  const { frame, at } = useScene();
+  const watchF = at("Watch");
+  const borderIn = lerp(0.55, 0.88, fadeIn(frame, watchF, 12));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CenteredObjectFrame borderOpacity={borderIn} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2b: s02b_show_hat (2.50s silent) — Neutral hat inside frame, zero text/ring.
+// =============================================================================
+const s02b_show_hat: React.FC = () => {
+  const { frame } = useScene();
+  const op = fadeIn(frame, 0, 6);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CenteredObjectFrame borderOpacity={0.88}>
+        <div style={{ width: 760, height: 760, position: "relative", opacity: op }}>
+          <Illustration
+            poses={[{ src: "hat.png", atFrame: 0 }]}
+            x={0}
+            y={0}
+            width={760}
+            height={760}
+            fit="contain"
+          />
+        </div>
+      </CenteredObjectFrame>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2c: s02c_picture_boat (1.775s) — "Picture a boat."
+// Completely empty frame: zero boat icon, zero text.
+// =============================================================================
+const s02c_picture_boat: React.FC = () => {
+  const { frame, at } = useScene();
+  const picF = at("Picture a boat");
+  const pulse = pulseWave(frame, picF, 32);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CenteredObjectFrame borderOpacity={0.72 + 0.24 * pulse} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2d: s02d_hold_boat (1.80s silent) — Calm empty frame with subtle border pulse.
+// =============================================================================
+const s02d_hold_boat: React.FC = () => {
+  const { p } = useScene();
+  const pulse = 0.65 + 0.3 * Math.sin(p * Math.PI);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CenteredObjectFrame borderOpacity={pulse} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2e: s02e_show_bell (2.50s silent) — Neutral bell inside frame, zero text/ring.
+// =============================================================================
+const s02e_show_bell: React.FC = () => {
+  const { frame } = useScene();
+  const op = fadeIn(frame, 0, 6);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CenteredObjectFrame borderOpacity={0.88}>
+        <div style={{ width: 760, height: 760, position: "relative", opacity: op }}>
+          <Illustration
+            poses={[{ src: "bell.png", atFrame: 0 }]}
+            x={0}
+            y={0}
+            width={760}
+            height={760}
+            fit="contain"
+          />
+        </div>
+      </CenteredObjectFrame>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2f: s02f_picture_lamp (1.80s) — "Picture a lamp."
+// Completely empty frame: zero lamp icon, zero text.
+// =============================================================================
+const s02f_picture_lamp: React.FC = () => {
+  const { frame, at } = useScene();
+  const picF = at("Picture a lamp");
+  const pulse = pulseWave(frame, picF, 32);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CenteredObjectFrame borderOpacity={0.72 + 0.24 * pulse} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2g: s02g_hold_lamp (1.80s silent) — Calm empty frame with subtle border pulse.
+// =============================================================================
+const s02g_hold_lamp: React.FC = () => {
+  const { p } = useScene();
+  const pulse = 0.65 + 0.3 * Math.sin(p * Math.PI);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CenteredObjectFrame borderOpacity={pulse} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2h: s02h_show_key (2.50s silent) — Neutral key inside frame, zero text/ring.
+// =============================================================================
+const s02h_show_key: React.FC = () => {
+  const { frame } = useScene();
+  const op = fadeIn(frame, 0, 6);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CenteredObjectFrame borderOpacity={0.88}>
+        <div style={{ width: 760, height: 760, position: "relative", opacity: op }}>
+          <Illustration
+            poses={[{ src: "key.png", atFrame: 0 }]}
+            x={0}
+            y={0}
+            width={760}
+            height={760}
+            fit="contain"
+          />
+        </div>
+      </CenteredObjectFrame>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2i: s02i_picture_candle (1.85s) — "Picture a candle."
+// Completely empty frame: never draw a candle, zero text.
+// =============================================================================
+const s02i_picture_candle: React.FC = () => {
+  const { frame, at } = useScene();
+  const picF = at("Picture a candle");
+  const pulse = pulseWave(frame, picF, 32);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CenteredObjectFrame borderOpacity={0.72 + 0.24 * pulse} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2j: s02j_hold_candle (1.80s silent) — Calm empty frame with subtle border pulse.
+// =============================================================================
+const s02j_hold_candle: React.FC = () => {
+  const { p } = useScene();
+  const pulse = 0.65 + 0.3 * Math.sin(p * Math.PI);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CenteredObjectFrame borderOpacity={pulse} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2k: s02k_count_back (3.00s) — "Now count backward from fifty by threes."
+// Clear the screen. Large "50" with a soft countdown ring (100% full, seamless into s02l).
+// =============================================================================
+const COUNT_RING_SIZE = 420;
+const COUNT_RING_STROKE = 10;
+const COUNT_RING_X = Math.round((FRAME.width - COUNT_RING_SIZE) / 2); // 750
+const COUNT_RING_Y = Math.round((FRAME.height - COUNT_RING_SIZE) / 2); // 330
+
+const s02k_count_back: React.FC = () => {
+  const { frame, at } = useScene();
+  const countF = at("count backward");
+  const fiftyF = at("50");
+
+  const ringIn = fadeIn(frame, countF, 12);
+  const fiftyIn = fadeIn(frame, fiftyF, 10);
+  const r = (COUNT_RING_SIZE - COUNT_RING_STROKE * 2) / 2; // 200
+  const c = COUNT_RING_SIZE / 2; // 210
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Soft ready countdown ring (100% full) matching CountdownRing exact geometry */}
+      {ringIn > 0.005 ? (
+        <svg
+          data-safe-check="true"
+          width={COUNT_RING_SIZE}
+          height={COUNT_RING_SIZE}
+          viewBox={`0 0 ${COUNT_RING_SIZE} ${COUNT_RING_SIZE}`}
+          style={{
+            position: "absolute",
+            left: COUNT_RING_X,
+            top: COUNT_RING_Y,
+            opacity: ringIn * 0.78,
+            overflow: "visible",
+          }}
+        >
+          <circle
+            cx={c}
+            cy={c}
+            r={r}
+            fill="none"
+            stroke="rgba(248, 250, 252, 0.18)"
+            strokeWidth={COUNT_RING_STROKE}
+          />
+          <circle
+            cx={c}
+            cy={c}
+            r={r}
+            fill="none"
+            stroke={IVORY}
+            strokeWidth={COUNT_RING_STROKE}
+          />
+        </svg>
+      ) : null}
+
+      {/* Large centered "50" appearing right as "fifty" is spoken */}
+      {fiftyIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: COUNT_RING_X,
+            top: COUNT_RING_Y,
+            width: COUNT_RING_SIZE,
+            height: COUNT_RING_SIZE,
+            opacity: fiftyIn,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 176,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            lineHeight: 1,
+          }}
+        >
+          50
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2l: s02l_count_hold (6.00s silent)
+// Soft countdown ring drains smoothly over 6.0 s while "50" stays. No later numbers.
+// =============================================================================
+const s02l_count_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CountdownRing
+        durationSec={durationSec}
+        x={COUNT_RING_X}
+        y={COUNT_RING_Y}
+        size={COUNT_RING_SIZE}
+        strokeWidth={COUNT_RING_STROKE}
+        color={IVORY}
+        trackColor="rgba(248, 250, 252, 0.18)"
+        direction="drain"
+        opacity={0.78}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: COUNT_RING_X,
+          top: COUNT_RING_Y,
+          width: COUNT_RING_SIZE,
+          height: COUNT_RING_SIZE,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 176,
+          fontWeight: FONT.weight.bold,
+          color: IVORY,
+          lineHeight: 1,
+        }}
+      >
+        50
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3a: s03a_hold_prompt (4.80s)
+// Six plain IVORY word cards in two rows of three:
+//   Row 1: Boat, Hat, Lamp | Row 2: Bell, Key, Candle
+// + 'Seen or only pictured?' + unnumbered WHITE countdown ring ready at upper right.
+// =============================================================================
+const RECALL_WORDS = ["Boat", "Hat", "Lamp", "Bell", "Key", "Candle"] as const;
+const RECALL_CARD_W = 510;
+const RECALL_CARD_H = 310;
+const RECALL_COL_XS = [135, 705, 1275] as const;
+const RECALL_ROW_YS = [240, 604] as const;
+const HOLD_RING_SIZE = 108;
+const HOLD_RING_STROKE = 8;
+const HOLD_RING_X = 1712;
+const HOLD_RING_Y = 72;
+
+const s03a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+  const eachF = at("For each word");
+  const decideF = at("decide whether");
+
+  const cardsIn = fadeIn(frame, eachF, 10);
+  const promptIn = fadeIn(frame, decideF, 10);
+  const ringR = (HOLD_RING_SIZE - HOLD_RING_STROKE * 2) / 2; // 46
+  const ringC = HOLD_RING_SIZE / 2; // 54
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Prompt centered above the 2x3 card grid */}
+      {promptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 90,
+            width: FRAME.safeWidth,
+            opacity: promptIn,
+            textAlign: "center",
+            fontSize: 58,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            lineHeight: 1.15,
+          }}
+        >
+          Seen or only pictured?
+        </div>
+      ) : null}
+
+      {/* Ready (100% full, static) unnumbered WHITE countdown ring matching CountdownRing geometry */}
+      {promptIn > 0.005 ? (
+        <svg
+          data-safe-check="true"
+          width={HOLD_RING_SIZE}
+          height={HOLD_RING_SIZE}
+          viewBox={`0 0 ${HOLD_RING_SIZE} ${HOLD_RING_SIZE}`}
+          style={{
+            position: "absolute",
+            left: HOLD_RING_X,
+            top: HOLD_RING_Y,
+            opacity: promptIn * 0.95,
+            overflow: "visible",
+          }}
+        >
+          <circle
+            cx={ringC}
+            cy={ringC}
+            r={ringR}
+            fill="none"
+            stroke="rgba(248, 250, 252, 0.22)"
+            strokeWidth={HOLD_RING_STROKE}
+          />
+          <circle
+            cx={ringC}
+            cy={ringC}
+            r={ringR}
+            fill="none"
+            stroke={IVORY}
+            strokeWidth={HOLD_RING_STROKE}
+          />
+        </svg>
+      ) : null}
+
+      {/* Six plain identically styled IVORY word cards in two rows of three */}
+      {RECALL_WORDS.map((word, idx) => {
+        const col = idx % 3;
+        const row = Math.floor(idx / 3);
+        return (
+          <div
+            key={word}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: RECALL_COL_XS[col],
+              top: RECALL_ROW_YS[row],
+              width: RECALL_CARD_W,
+              height: RECALL_CARD_H,
+              opacity: cardsIn,
+              backgroundColor: CARD_BG,
+              border: `3.5px solid ${IVORY}`,
+              borderRadius: 24,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 58,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              boxSizing: "border-box",
+            }}
+          >
+            {word}
+          </div>
+        );
+      })}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3b: s03b_hold_silent (12.0s silent — WITH visible unnumbered countdown ring)
+// Focus border visits each of the 6 cards for 2.0 s (60 frames at 30fps):
+//   Boat (0-2s) -> Hat (2-4s) -> Lamp (4-6s) -> Bell (6-8s) -> Key (8-10s) -> Candle (10-12s).
+// =============================================================================
+const s03b_hold_silent: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  const focusIdx = Math.min(5, Math.floor(frame / 60));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 90,
+          width: FRAME.safeWidth,
+          textAlign: "center",
+          fontSize: 58,
+          fontWeight: FONT.weight.bold,
+          color: IVORY,
+          lineHeight: 1.15,
+        }}
+      >
+        Seen or only pictured?
+      </div>
+
+      {/* Smooth 12.0s unnumbered WHITE countdown ring draining 100% -> 0% with zero reset flash */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={HOLD_RING_X}
+        y={HOLD_RING_Y}
+        size={HOLD_RING_SIZE}
+        strokeWidth={HOLD_RING_STROKE}
+        color={IVORY}
+        trackColor="rgba(248, 250, 252, 0.22)"
+        direction="drain"
+        opacity={0.95}
+      />
+
+      {RECALL_WORDS.map((word, idx) => {
+        const col = idx % 3;
+        const row = Math.floor(idx / 3);
+        const isFocused = idx === focusIdx;
+        return (
+          <div
+            key={word}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: RECALL_COL_XS[col],
+              top: RECALL_ROW_YS[row],
+              width: RECALL_CARD_W,
+              height: RECALL_CARD_H,
+              backgroundColor: isFocused ? "#273040" : CARD_BG,
+              border: `${isFocused ? 5 : 3}px solid ${isFocused ? IVORY : "rgba(248, 250, 252, 0.55)"}`,
+              borderRadius: 24,
+              boxShadow: isFocused
+                ? "0 0 32px rgba(248, 250, 252, 0.26)"
+                : "none",
+              transform: isFocused ? "translateY(-8px)" : "translateY(0px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 58,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              boxSizing: "border-box",
+            }}
+          >
+            {word}
+          </div>
+        );
+      })}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_reveal (27.975s)
+// Six word cards sort smoothly into TWO rows:
+//   Row 1 ("Shown", TEAL): Hat, Bell, Key with hat.png, bell.png, key.png
+//   Row 2 ("Only pictured", AMBER): Boat, Lamp, Candle — three words, NO picture.
+// Then bidirectional source-confusion cues, then "Moments ago -> One week" timeline bar.
+// =============================================================================
+const s04_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const hatF = at("hat");
+  const boatF = at("boat");
+  const markedBoatF = at("marked the boat");
+  const markedShownF = at("marked a shown");
+  const allSixF = at("all six right");
+  const momentsAgoF = at("moments ago");
+  const waitedWeekF = at("waited a week");
+
+  // Smooth sort from s03b's shuffled 2x3 grid into sorted Row 1 (Shown) and Row 2 (Only pictured)
+  const sortT = easeInOutCubic(progress(frame, hatF, 22));
+  const shownRevealT = fadeIn(frame, hatF + 10, 12);
+  const picRevealT = fadeIn(frame, boatF, 12);
+
+  const swapUpAlpha =
+    fadeIn(frame, markedBoatF, 10) *
+    fadeOut(frame, Math.max(0, markedShownF - 10), 8);
+  const swapDownAlpha =
+    fadeIn(frame, markedShownF, 10) *
+    fadeOut(frame, Math.max(0, allSixF - 10), 8);
+
+  const momentsIn = fadeIn(frame, momentsAgoF, 10);
+  const weekIn = fadeIn(frame, waitedWeekF, 10);
+
+  // Sorted row geometry (fits cleanly inside [96, 54, 1824, 1026])
+  const sortedXs = [416, 900, 1384] as const;
+  const sortedW = 440;
+  const sortedH = 320;
+  const shownY = 86;
+  const picY = 458;
+
+  const items = [
+    {
+      word: "Boat",
+      kind: "pictured" as const,
+      icon: null as string | null,
+      fromCol: 0,
+      fromRow: 0,
+      toCol: 0,
+      toRow: 1,
+    },
+    {
+      word: "Hat",
+      kind: "shown" as const,
+      icon: "hat.png",
+      fromCol: 1,
+      fromRow: 0,
+      toCol: 0,
+      toRow: 0,
+    },
+    {
+      word: "Lamp",
+      kind: "pictured" as const,
+      icon: null as string | null,
+      fromCol: 2,
+      fromRow: 0,
+      toCol: 1,
+      toRow: 1,
+    },
+    {
+      word: "Bell",
+      kind: "shown" as const,
+      icon: "bell.png",
+      fromCol: 0,
+      fromRow: 1,
+      toCol: 1,
+      toRow: 0,
+    },
+    {
+      word: "Key",
+      kind: "shown" as const,
+      icon: "key.png",
+      fromCol: 1,
+      fromRow: 1,
+      toCol: 2,
+      toRow: 0,
+    },
+    {
+      word: "Candle",
+      kind: "pictured" as const,
+      icon: null as string | null,
+      fromCol: 2,
+      fromRow: 1,
+      toCol: 2,
+      toRow: 1,
+    },
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left column row badge: "Shown" (TEAL) */}
+      {shownRevealT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: shownY + 114,
+            width: 280,
+            height: 92,
+            opacity: shownRevealT,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+            border: `3px solid ${TEAL}`,
+            boxShadow:
+              swapDownAlpha > 0.05
+                ? `0 0 0 5px rgba(248, 250, 252, ${(0.82 * swapDownAlpha).toFixed(3)})`
+                : "none",
+            borderRadius: 20,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            boxSizing: "border-box",
+          }}
+        >
+          Shown
+        </div>
+      ) : null}
+
+      {/* Left column row badge: "Only pictured" (AMBER) */}
+      {picRevealT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: picY + 96,
+            width: 280,
+            height: 128,
+            opacity: picRevealT,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+            border: `3px solid ${AMBER}`,
+            boxShadow:
+              swapUpAlpha > 0.05
+                ? `0 0 0 5px rgba(248, 250, 252, ${(0.82 * swapUpAlpha).toFixed(3)})`
+                : "none",
+            borderRadius: 20,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Only
+          <br />
+          pictured
+        </div>
+      ) : null}
+
+      {/* Beat 2: Upward dashed WHITE arrow (Only pictured -> Shown) cleanly between left badges */}
+      {swapUpAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: shownY + 216,
+            width: 280,
+            height: 242,
+            opacity: swapUpAlpha,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={64} height={152} viewBox="0 0 64 152" style={{ display: "block" }}>
+            <line
+              x1={32}
+              y1={142}
+              x2={32}
+              y2={28}
+              stroke={IVORY}
+              strokeWidth={5.5}
+              strokeDasharray="11 8"
+              strokeLinecap="round"
+            />
+            <polygon points="32,8 17,34 47,34" fill={IVORY} />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Marked seen?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 3: Downward dashed WHITE arrow (Shown -> Only pictured) cleanly between left badges */}
+      {swapDownAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: shownY + 216,
+            width: 280,
+            height: 242,
+            opacity: swapDownAlpha,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Source mixed?
+          </div>
+          <svg width={64} height={152} viewBox="0 0 64 152" style={{ display: "block" }}>
+            <line
+              x1={32}
+              y1={10}
+              x2={32}
+              y2={124}
+              stroke={IVORY}
+              strokeWidth={5.5}
+              strokeDasharray="11 8"
+              strokeLinecap="round"
+            />
+            <polygon points="32,144 17,118 47,118" fill={IVORY} />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* All six cards smoothly sorting into Row 1 (Shown with pictures) & Row 2 (Only pictured, no picture) */}
+      {items.map((item) => {
+        const fromX = RECALL_COL_XS[item.fromCol];
+        const fromY = RECALL_ROW_YS[item.fromRow];
+        const toX = sortedXs[item.toCol];
+        const toY = item.toRow === 0 ? shownY : picY;
+
+        const x = lerp(fromX, toX, sortT);
+        const y = lerp(fromY, toY, sortT);
+        const w = lerp(RECALL_CARD_W, sortedW, sortT);
+        const h = lerp(RECALL_CARD_H, sortedH, sortT);
+
+        const isShown = item.kind === "shown";
+        const revealT = isShown ? shownRevealT : picRevealT;
+        const borderColor = revealT > 0.4 ? (isShown ? TEAL : AMBER) : IVORY;
+
+        const outlineStrength = isShown ? swapDownAlpha : swapUpAlpha;
+
+        return (
+          <div
+            key={item.word}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: x,
+              top: y,
+              width: w,
+              height: h,
+              backgroundColor: isShown && revealT > 0.35 ? STAGE_BG : CARD_BG,
+              border: `4px solid ${borderColor}`,
+              borderRadius: 22,
+              boxShadow:
+                outlineStrength > 0.05
+                  ? `0 0 0 6px rgba(248, 250, 252, ${(0.88 * outlineStrength).toFixed(3)}), 0 14px 36px rgba(0, 0, 0, 0.34)`
+                  : "0 10px 26px rgba(0, 0, 0, 0.26)",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: isShown && revealT > 0.35 ? "space-between" : "center",
+              padding: isShown && revealT > 0.35 ? "14px 20px 18px" : "20px",
+              overflow: "hidden",
+            }}
+          >
+            {isShown && item.icon && revealT > 0.05 ? (
+              <>
+                <div
+                  style={{
+                    width: 214,
+                    height: 214,
+                    position: "relative",
+                    opacity: revealT,
+                    flexShrink: 0,
+                  }}
+                >
+                  <Illustration
+                    poses={[{ src: item.icon, atFrame: 0 }]}
+                    x={0}
+                    y={0}
+                    width={214}
+                    height={214}
+                    fit="contain"
+                  />
+                </div>
+                <div
+                  style={{
+                    fontSize: 44,
+                    fontWeight: FONT.weight.bold,
+                    color: IVORY,
+                    lineHeight: 1.1,
+                  }}
+                >
+                  {item.word}
+                </div>
+              </>
+            ) : (
+              <div
+                style={{
+                  fontSize: 54,
+                  fontWeight: FONT.weight.bold,
+                  color: IVORY,
+                  lineHeight: 1.1,
+                }}
+              >
+                {item.word}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {/* Bottom schematic time-gap strip: "Moments ago" -> "One week" */}
+      {momentsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 416,
+            top: 834,
+            width: 1408,
+            height: 112,
+            opacity: momentsIn,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${IVORY}`,
+            borderRadius: 20,
+            padding: "0 44px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 28,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Moments ago
+          </span>
+
+          <svg
+            width={480}
+            height={40}
+            viewBox="0 0 480 40"
+            style={{ display: "block", opacity: weekIn, flexShrink: 0 }}
+          >
+            <line
+              x1={10}
+              y1={20}
+              x2={450}
+              y2={20}
+              stroke={IVORY}
+              strokeWidth={4.5}
+              strokeDasharray="14 10"
+              strokeLinecap="round"
+            />
+            <polygon points="472,20 446,9 446,31" fill={IVORY} />
+          </svg>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 18,
+              opacity: weekIn,
+            }}
+          >
+            <svg width={50} height={50} viewBox="0 0 56 56" style={{ display: "block", flexShrink: 0 }}>
+              <rect x={6} y={10} width={44} height={40} rx={7} fill={PANEL_BG} stroke={IVORY} strokeWidth={3} />
+              <line x1={6} y1={22} x2={50} y2={22} stroke={IVORY} strokeWidth={3} />
+              <line x1={18} y1={5} x2={18} y2={14} stroke={IVORY} strokeWidth={3.5} strokeLinecap="round" />
+              <line x1={38} y1={5} x2={38} y2={14} stroke={IVORY} strokeWidth={3.5} strokeLinecap="round" />
+              <circle cx={18} cy={32} r={2.8} fill={IVORY} />
+              <circle cx={28} cy={32} r={2.8} fill={IVORY_MUTED} />
+              <circle cx={38} cy={32} r={2.8} fill={IVORY_MUTED} />
+              <circle cx={18} cy={42} r={2.8} fill={IVORY_MUTED} />
+              <circle cx={28} cy={42} r={2.8} fill={IVORY_MUTED} />
+              <circle cx={38} cy={42} r={2.8} fill={IVORY} />
+            </svg>
+            <span
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: IVORY,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Study: one week
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      <SchematicTag opacity={momentsIn} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_source_monitoring (21.30s)
+// Schematic illustration: pieces assemble into Memory card -> blank "No origin stamp" box
+// -> downward dashed WHITE inference arrow ("Vivid? Familiar?") -> 4-cell source strip
+// (Sight / Reading / Hearing / Imagination) -> bold WHITE "Source monitoring" header.
+// =============================================================================
+const s05_source_monitoring: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const rebuildsF = at("rebuilds events");
+  const noStampF = at("no permanent origin stamp");
+  const infersF = at("brain infers");
+  const vividF = at("vivid and familiar");
+  const sightF = at("sight");
+  const readingF = at("reading");
+  const hearingF = at("hearing");
+  const imaginationF = at("imagination");
+  const termF = at("source monitoring");
+
+  // Beat 5a: 4 muted piece tiles assemble cleanly from the left/top/bottom (never crossing the label)
+  const assembleT = easeInOutCubic(progress(frame, 0, Math.max(20, rebuildsF)));
+  const cardLabelOp = fadeIn(frame, rebuildsF, 10);
+  const cardLiftT = easeInOutCubic(progress(frame, infersF, 16));
+  const cardTop = lerp(330, 68, cardLiftT);
+
+  const stampIn = fadeIn(frame, noStampF, 10);
+  const arrowT = easeOutCubic(progress(frame, infersF + 16, 18));
+  const vividIn = fadeIn(frame, vividF, 10);
+
+  const cellIns = [
+    fadeIn(frame, sightF, 8),
+    fadeIn(frame, readingF, 8),
+    fadeIn(frame, hearingF, 8),
+    fadeIn(frame, imaginationF, 8),
+  ];
+  const headerIn = fadeIn(frame, termF, 10);
+
+  const sources = [
+    { label: "Sight", color: TEAL, icon: "source_sight_eye.png", violetTint: false },
+    { label: "Reading", color: IVORY, icon: "source_reading_page.png", violetTint: false },
+    { label: "Hearing", color: VIOLET, icon: "source_hearing_ear.png", violetTint: true },
+    { label: "Imagination", color: AMBER, icon: "source_imagination_thought.png", violetTint: false },
+  ];
+
+  const cellW = 402;
+  const cellGap = 40;
+  const cellXs = [
+    FRAME.safeMarginX,
+    FRAME.safeMarginX + cellW + cellGap,
+    FRAME.safeMarginX + (cellW + cellGap) * 2,
+    FRAME.safeMarginX + (cellW + cellGap) * 3,
+  ];
+
+  // Piece tile start offsets strictly left/above/below the 2x2 mosaic so they never cross the text
+  const pieceStarts = [
+    { dx: -136, dy: -66 },
+    { dx: -26, dy: -82 },
+    { dx: -136, dy: 66 },
+    { dx: -26, dy: 82 },
+  ];
+
+  // Dashed inference path originating directly from bottom-center of "No origin stamp" (x=1226, y=216)
+  // down to y=322, across to center x=960, and down to arrowhead at y=436 above "Source monitoring"
+  const stampCenterX = 1226;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Exact affine sRGB color-matrix filter: keeps #29303C ground unchanged while mapping #60A5FA ear -> #A78BFA violet */}
+      <svg
+        data-background="true"
+        width={0}
+        height={0}
+        style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }}
+      >
+        <defs>
+          <filter id="ear-to-violet" colorInterpolationFilters="sRGB">
+            <feColorMatrix
+              type="matrix"
+              values="0.4741 0 0.5259 0 -0.0392  0.1927 1 -0.1927 0 0.0144  0 0 1 0 0  0 0 0 1 0"
+            />
+          </filter>
+        </defs>
+      </svg>
+
+      {/* Beat 5a & 5b: Assembled IVORY memory card with blank dashed "No origin stamp" box */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 480,
+          top: cardTop,
+          width: 960,
+          height: 184,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid rgba(248, 250, 252, ${lerp(0.25, 1, assembleT).toFixed(3)})`,
+          borderRadius: 22,
+          padding: "20px 36px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 28,
+        }}
+      >
+        {/* Left side: 4 muted piece tiles assembling cleanly into a 2x2 mosaic + "Rebuilt memory" */}
+        <div style={{ display: "flex", alignItems: "center", gap: 28 }}>
+          <div style={{ position: "relative", width: 92, height: 92, flexShrink: 0 }}>
+            {pieceStarts.map((ps, idx) => {
+              const col = idx % 2;
+              const row = Math.floor(idx / 2);
+              const tx = lerp(ps.dx, 0, assembleT);
+              const ty = lerp(ps.dy, 0, assembleT);
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    position: "absolute",
+                    left: col * 48,
+                    top: row * 48,
+                    width: 42,
+                    height: 42,
+                    borderRadius: 8,
+                    backgroundColor: "rgba(248, 250, 252, 0.16)",
+                    border: `2.5px solid ${IVORY_MUTED}`,
+                    transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px)`,
+                    boxSizing: "border-box",
+                  }}
+                />
+              );
+            })}
+          </div>
+          <span
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              opacity: cardLabelOp,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Rebuilt memory
+          </span>
+        </div>
+
+        {/* Right side: blank dashed stamp box labeled "No origin stamp" */}
+        <div
+          style={{
+            opacity: stampIn,
+            width: 356,
+            height: 112,
+            border: `3px dashed ${IVORY_MUTED}`,
+            borderRadius: 14,
+            backgroundColor: PANEL_BG,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: IVORY_MUTED,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          No origin stamp
+        </div>
+      </div>
+
+      {/* Beat 5c: Downward dashed WHITE inference arrow directly from the blank stamp box */}
+      {arrowT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <path
+            d={`M ${stampCenterX} 216 V 322 H 960 V 424`}
+            fill="none"
+            stroke={IVORY}
+            strokeWidth={5}
+            strokeDasharray="12 9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={arrowT}
+          />
+          {arrowT > 0.72 ? (
+            <polygon
+              points="960,438 946,414 974,414"
+              fill={IVORY}
+              opacity={Math.min(1, (arrowT - 0.72) / 0.28)}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Compact schematic cue pill "Vivid? Familiar?" beside the inference stem from "No origin stamp" */}
+      {vividIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1266,
+            top: 288,
+            opacity: vividIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(vividIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${IVORY}`,
+            borderRadius: 999,
+            padding: "12px 30px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Vivid? Familiar?
+        </div>
+      ) : null}
+
+      {/* Beat 5d: Bold WHITE header "Source monitoring" cleanly over the 4-cell strip */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 454,
+            width: FRAME.safeWidth,
+            opacity: headerIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(headerIn))}px)`,
+            textAlign: "center",
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            lineHeight: 1.15,
+          }}
+        >
+          Source monitoring
+        </div>
+      ) : null}
+
+      {/* Four-cell horizontal source strip: Sight, Reading, Hearing, Imagination */}
+      {sources.map((s, idx) => {
+        const op = cellIns[idx];
+        if (op <= 0.005) return null;
+        return (
+          <div
+            key={s.label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: cellXs[idx],
+              top: 546,
+              width: cellW,
+              height: 404,
+              opacity: op,
+              transform: `translateY(${lerp(16, 0, easeOutCubic(op))}px)`,
+              backgroundColor: STAGE_BG,
+              border: `3.5px solid ${s.color}`,
+              borderRadius: 22,
+              padding: "24px 20px 28px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                width: 304,
+                height: 304,
+                position: "relative",
+                filter: s.violetTint ? "url(#ear-to-violet)" : undefined,
+              }}
+            >
+              <Illustration
+                poses={[{ src: s.icon, atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={304}
+                height={304}
+                fit="contain"
+              />
+            </div>
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: s.color,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {s.label}
+            </div>
+          </div>
+        );
+      })}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6a: s06a_study_setup (22.25s)
+// Loftus & Palmer (1974), Experiment II setup: 3-box timeline + three 5x10 dot grids.
+// Every label & number enters ONLY as spoken.
+// =============================================================================
+const s06a_study_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("1974");
+  const loftusF = at("Loftus");
+  const clipF = at("crash clip");
+  const day1F = at("day one");
+  const smashedF = at("word smashed");
+  const hitF = at("word hit");
+  const noSpeedF = at("no speed question");
+  const controlF = at("control group");
+
+  const boardStartF = Math.max(0, loftusF - 10);
+  const headerOp = fadeIn(frame, 0, 10);
+  const timelineOp = fadeIn(frame, boardStartF, 10);
+  const gridsOp = fadeIn(frame, boardStartF, 12);
+  const smashedOp = fadeIn(frame, smashedF, 10);
+  const hitOp = fadeIn(frame, hitF, 10);
+  const noSpeedOp = fadeIn(frame, noSpeedF, 10);
+  const controlTagOp = fadeIn(frame, controlF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <StudyEvidenceBoard
+        headerOpacity={headerOp}
+        timelineOpacity={timelineOp}
+        box1Lit={frame >= clipF}
+        box2Lit={frame >= day1F}
+        box3Lit={false}
+        gridsOpacity={gridsOp}
+        smashedHeaderOpacity={smashedOp}
+        hitHeaderOpacity={hitOp}
+        controlHeaderOpacity={noSpeedOp}
+        controlTagOpacity={controlTagOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6b: s06b_study_results (34.20s)
+// Continues directly on the same three 50-dot grids:
+// 16 of 50 (CORAL), 7 of 50 (SILVER), 6 of 50 (BLUE, persistent Control header tag)
+// -> Misinformation effect banner + one small muted review caveat line beneath (no new card).
+// =============================================================================
+const s06b_study_results: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const smashed16F = at("16 of 50");
+  const hit7F = at("7 of 50");
+  const control6F = at("6 of 50");
+  const misinfoF = at("misinformation effect");
+  const reviewF = at("2005 review");
+  const repeatsF = at("repeats changing");
+
+  const smashedCount = Math.round(
+    16 * easeOutCubic(progress(frame, smashed16F, 18))
+  );
+  const hitCount = Math.round(
+    7 * easeOutCubic(progress(frame, hit7F, 14))
+  );
+  const controlCount = Math.round(
+    6 * easeOutCubic(progress(frame, control6F, 14))
+  );
+
+  const smashedReadOp = fadeIn(frame, smashed16F, 8);
+  const hitReadOp = fadeIn(frame, hit7F, 8);
+  const controlReadOp = fadeIn(frame, control6F, 8);
+
+  const bannerIn = fadeIn(frame, misinfoF, 10);
+  const reviewIn = fadeIn(frame, reviewF, 10);
+  const caveatIn = fadeIn(frame, repeatsF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <StudyEvidenceBoard
+        headerOpacity={1}
+        box1Lit
+        box2Lit
+        box3Lit
+        gridsOpacity={1}
+        smashedHeaderOpacity={1}
+        hitHeaderOpacity={1}
+        controlHeaderOpacity={1}
+        controlTagOpacity={1}
+        smashedFillCount={smashedCount}
+        hitFillCount={hitCount}
+        controlFillCount={controlCount}
+        smashedReadoutOpacity={smashedReadOp}
+        hitReadoutOpacity={hitReadOp}
+        controlReadoutOpacity={controlReadOp}
+      />
+
+      {/* Crisp WHITE "Misinformation effect" banner */}
+      {bannerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 510,
+            top: 794,
+            width: 900,
+            height: 86,
+            opacity: bannerIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(bannerIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${IVORY}`,
+            borderRadius: 18,
+            padding: "0 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            lineHeight: 1.12,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Misinformation effect
+        </div>
+      ) : null}
+
+      {/* One small muted review caveat line under the dot grids (not a new card, >= 36px) */}
+      {reviewIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 912,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: IVORY_MUTED,
+            opacity: 0.84 * reviewIn,
+            lineHeight: 1.2,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span>Loftus (2005)</span>
+          {caveatIn > 0.005 ? (
+            <span style={{ opacity: caveatIn }}>
+              {" — single-verb repeats less uniform"}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_baseline_limits (13.90s)
+// Stays on the exact same three 50-dot grids:
+// Beat 7a: Softly clear banner & muted caveat line, pulse 6 BLUE dots in Control.
+// Beat 7b: Clean BLUE bracket tightly around 6 lit dots + "Baseline" (never "extra 10").
+// Beat 7c: Crisp WHITE outline on 34 unlit dots in Smashed + "34 of 50 said no".
+// =============================================================================
+const s07_baseline_limits: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const six50F = at("6 of 50");
+  const baselineF = at("baseline");
+  const thirtyFourF = at("34 of 50");
+
+  const bannerOut = fadeOut(frame, 0, 18);
+  const pulse =
+    pulseWave(frame, six50F, 34) +
+    pulseWave(frame, six50F + 28, 30) * 0.65;
+  const baselineT = easeOutCubic(progress(frame, baselineF, 12));
+  const unlit34T = easeOutCubic(progress(frame, thirtyFourF, 12));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <StudyEvidenceBoard
+        headerOpacity={1}
+        box1Lit
+        box2Lit
+        box3Lit
+        gridsOpacity={1}
+        smashedHeaderOpacity={1}
+        hitHeaderOpacity={1}
+        controlHeaderOpacity={1}
+        controlTagOpacity={1}
+        smashedFillCount={16}
+        hitFillCount={7}
+        controlFillCount={6}
+        smashedReadoutOpacity={1}
+        hitReadoutOpacity={1}
+        controlReadoutOpacity={1}
+        controlPulse={Math.min(1, pulse)}
+        baselineT={baselineT}
+        unlit34T={unlit34T}
+      />
+
+      {/* Softly fading out banner & muted caveat line from s06b */}
+      {bannerOut > 0.005 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 510,
+              top: 794,
+              width: 900,
+              height: 86,
+              opacity: bannerOut,
+              backgroundColor: CARD_BG,
+              border: `3.5px solid ${IVORY}`,
+              borderRadius: 18,
+              padding: "0 36px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              lineHeight: 1.12,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Misinformation effect
+          </div>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 912,
+              width: FRAME.safeWidth,
+              textAlign: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: IVORY_MUTED,
+              opacity: 0.84 * bannerOut,
+              lineHeight: 1.2,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Loftus (2005) — single-verb repeats less uniform
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_causes_one_two (28.525s)
+// Compact top summary strip + Beat 8a (Read "smashed" vs crossed-out Not seen)
+// -> Beat 8b-8e: "Yes after smashed" branching into 3 open bands with concrete broken-glass pictures.
+// =============================================================================
+const s08_causes_one_two: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const smashedReadF = at("smashed was read");
+  const notSeenF = at("not seen");
+  const afterSmashedF = at("After smashed");
+  const firstChangedF = at("changed the stored memory");
+  const orOriginalF = at("Or the original");
+  const newerF = at("newer version");
+  const secondF = at("Second");
+  const sawF = at("something they saw");
+
+  const stripPulse = pulseWave(frame, 10, 36);
+  const readCardIn = fadeIn(frame, smashedReadF, 10);
+  const notSeenIn = fadeIn(frame, notSeenF, 10);
+  // Strictly sequential transition: Beat 8a clears cleanly before Beat 8b enters
+  const beat8aOut = fadeOut(frame, Math.max(0, afterSmashedF - 10), 8);
+
+  const lanesIn = fadeIn(frame, afterSmashedF, 10);
+  const lane1ChangedT = fadeIn(frame, firstChangedF, 10);
+  const lane1CompetingT = fadeIn(frame, orOriginalF, 10);
+  const lane1StepForwardT = progress(frame, newerF, 18);
+  const lane2ReadT = fadeIn(frame, secondF, 10);
+  const lane2SeenT = fadeIn(frame, sawF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CompactStudyStrip highlightSmashedPulse={stripPulse} />
+
+      {/* Beat 8a: Open Read: "smashed" beside crossed-out TEAL eye "Not seen" */}
+      {beat8aOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat8aOut }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 396,
+              top: 300,
+              width: 520,
+              height: 460,
+              opacity: readCardIn,
+              backgroundColor: STAGE_BG,
+              border: `3.5px solid ${IVORY}`,
+              borderRadius: 24,
+              padding: "30px 28px 34px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ width: 316, height: 316, position: "relative" }}>
+              <Illustration
+                poses={[{ src: "source_reading_page.png", atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={316}
+                height={316}
+                fit="contain"
+              />
+            </div>
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: IVORY,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Read: <span style={{ color: CORAL }}>&ldquo;smashed&rdquo;</span>
+            </div>
+          </div>
+
+          {notSeenIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1004,
+                top: 300,
+                width: 520,
+                height: 460,
+                opacity: notSeenIn,
+                backgroundColor: STAGE_BG,
+                border: `3.5px solid ${TEAL}`,
+                borderRadius: 24,
+                padding: "30px 28px 34px",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <div style={{ width: 316, height: 316, position: "relative" }}>
+                <Illustration
+                  poses={[{ src: "source_sight_eye.png", atFrame: 0 }]}
+                  x={0}
+                  y={0}
+                  width={316}
+                  height={316}
+                  fit="contain"
+                />
+                {/* Crisp neutral IVORY diagonal negation slash (never coral) */}
+                <svg
+                  width={316}
+                  height={316}
+                  viewBox="0 0 316 316"
+                  style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+                >
+                  <line
+                    x1={52}
+                    y1={264}
+                    x2={264}
+                    y2={52}
+                    stroke={IVORY}
+                    strokeWidth={15}
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+              <div
+                style={{
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Not seen
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Beats 8b-8e: "Yes after smashed" branching into 3 equal open bands */}
+      <ThreeCauseLanes
+        opacity={lanesIn}
+        lane1ChangedT={lane1ChangedT}
+        lane1CompetingT={lane1CompetingT}
+        lane1StepForwardT={lane1StepForwardT}
+        lane2ReadT={lane2ReadT}
+        lane2SeenT={lane2SeenT}
+        lane3T={0}
+        lane3TiltT={0}
+        bracketT={0}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_cause_three (9.55s)
+// Continues directly on the 3 equal open bands beneath compact top summary strip.
+// Beat 9a: Yes/No balance scale tipped down toward Yes by "smashed".
+// Beat 9b: Crisp WHITE bracket enclosing all 3 bands under "?" + "Cannot tell apart".
+// =============================================================================
+const s09_cause_three: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const thirdF = at("Third");
+  const harsherF = at("harsher word");
+  const easierF = at("easier answer");
+  const cannotTellF = at("cannot tell");
+
+  const lane3T = fadeIn(frame, thirdF, 12);
+  const lane3TiltT = progress(frame, harsherF, Math.max(24, easierF - harsherF + 14));
+  const bracketT = fadeIn(frame, cannotTellF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CompactStudyStrip />
+      <ThreeCauseLanes
+        opacity={1}
+        lane1ChangedT={1}
+        lane1CompetingT={1}
+        lane1StepForwardT={1}
+        lane2ReadT={1}
+        lane2SeenT={1}
+        lane3T={lane3T}
+        lane3TiltT={lane3TiltT}
+        bracketT={bracketT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_close (14.80s)
+// Beat 10a: Opening crash clip (cars_impact.png) + response card centered above 3 equal cause cards.
+// Beat 10b: Enclose all 3 cards equally inside one clean WHITE bracket.
+// Beat 10c: Reveal crisp WHITE "?" badge centered above the bracket near the end.
+// =============================================================================
+const CLOSE_PILL_LABELS: [string, string, string] = [
+  "Changed or competing memory",
+  "Source blurred",
+  "Yes felt easier",
+];
+
+const s10_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cannotTellF = at("cannot tell");
+  const easierF = at("made yes easier");
+
+  const enterT = fadeIn(frame, 0, 10);
+  const bracketT = easeOutCubic(progress(frame, cannotTellF, 14));
+  const qBadgeT = fadeIn(frame, easierF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CrashClipAndResponse
+        topY={58}
+        clipOpacity={enterT}
+        cardOpacity={enterT}
+        checkProgress={1}
+        bumpProgress={1}
+        compact
+      />
+
+      {/* Beat 10c: Crisp WHITE "?" badge centered above the shared bracket */}
+      {qBadgeT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 918,
+            top: 422,
+            width: 84,
+            height: 84,
+            borderRadius: 42,
+            opacity: qBadgeT,
+            transform: `scale(${lerp(0.86, 1, easeOutCubic(qBadgeT)).toFixed(3)})`,
+            backgroundColor: CARD_BG,
+            border: `4px solid ${IVORY}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 50,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            boxSizing: "border-box",
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+
+      {/* Beat 10b: One clean WHITE bracket enclosing all three cause cards equally */}
+      {bracketT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: bracketT, pointerEvents: "none" }}
+        >
+          <path
+            d="M 108 574 V 538 H 1812 V 574"
+            fill="none"
+            stroke={IVORY}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {qBadgeT > 0.01 ? (
+            <line
+              x1={960}
+              y1={538}
+              x2={960}
+              y2={510}
+              stroke={IVORY}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              opacity={qBadgeT}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Three identically styled, equally weighted IVORY cause cards with matching schematic icons */}
+      <ThreeCauseCardsWithIcons
+        labels={CLOSE_PILL_LABELS}
+        y={592}
+        height={282}
+        opacities={[enterT, enterT, enterT]}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_end_card (8.00s silent — zero countdown ring)
+// 0.0..2.5s: Closing 3 equal cause cards beneath shared "?" badge + centered take-home line below.
+// 2.5..8.0s: Take-home line glides up to upper center + 4-level ladder strip from ladder.json
+// with College highlighted as "this level". Bottom margin clear for engine's STEMhop mark.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  const { frame } = useScene();
+
+  // Smoothly clear closing cards & "?" badge right before EndCard lifts headline (frame 59..73)
+  const pillsOut = fadeOut(frame, 56, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Seconds 0.0 to ~2.2: Closing three equal cause cards beneath shared "?" badge */}
+      {pillsOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: pillsOut }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 919,
+              top: 82,
+              width: 82,
+              height: 82,
+              borderRadius: 41,
+              backgroundColor: CARD_BG,
+              border: `4px solid ${IVORY}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: IVORY,
+              boxSizing: "border-box",
+            }}
+          >
+            ?
+          </div>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={360}
+            viewBox={`0 0 ${FRAME.width} 360`}
+            style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+          >
+            <path
+              d="M 108 228 V 194 H 1812 V 228"
+              fill="none"
+              stroke={IVORY}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line
+              x1={960}
+              y1={194}
+              x2={960}
+              y2={168}
+              stroke={IVORY}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </svg>
+          <ThreeCauseCardsWithIcons labels={CLOSE_PILL_LABELS} y={244} height={248} />
+        </div>
+      ) : null}
+
+      <EndCard
+        accent="teal"
+        secondaryAccent="blue"
+        dividerAccent="blue"
+        hereBadge
+        initialHeadlineY={548}
+        headlineFontSize={46}
+        revealStripAtFrame={75}
+        liftBeforeReveal
+        stripTop={196}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02a_try_intro,
+  s02b_show_hat,
+  s02c_picture_boat,
+  s02d_hold_boat,
+  s02e_show_bell,
+  s02f_picture_lamp,
+  s02g_hold_lamp,
+  s02h_show_key,
+  s02i_picture_candle,
+  s02j_hold_candle,
+  s02k_count_back,
+  s02l_count_hold,
+  s03a_hold_prompt,
+  s03b_hold_silent,
+  s04_reveal,
+  s05_source_monitoring,
+  s06a_study_setup,
+  s06b_study_results,
+  s07_baseline_limits,
+  s08_causes_one_two,
+  s09_cause_three,
+  s10_close,
+  s11_end_card,
+};

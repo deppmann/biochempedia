@@ -1,0 +1,4002 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared house palette for cc-col1 ("Habituation: Learned or Just Tired?")
+// Exact color map carried from input/cc-col1/script.json
+// =============================================================================
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1F2530";
+const SURFACE_BG = "#323B4A";
+const SLATE_BORDER = "#4B566B";
+
+const AMBER = "#F2B84B";
+const AMBER_SOFT = "rgba(242, 184, 75, 0.16)";
+const TEAL = "#2EC4B6";
+const TEAL_SOFT = "rgba(46, 196, 182, 0.16)";
+const VIOLET = "#A78BFA";
+const VIOLET_SOFT = "rgba(167, 139, 250, 0.18)";
+const CORAL = "#F06464";
+const CORAL_SOFT = "rgba(240, 100, 100, 0.16)";
+const ROSE = "#F472B6";
+const ROSE_SOFT = "rgba(244, 114, 182, 0.16)";
+const ICE_BLUE = "#BAE6FD";
+const WHITE = "#F8FAFC";
+const MUTED = "#C5CEDB";
+const SUBTLE = "#8E9BB0";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Clamp helper */
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+// =============================================================================
+// Shared Visual Primitives (all text >= 38px, zero numerals anywhere)
+// =============================================================================
+
+/** Positioned scaled 16:9 dorm illustration keeping background exact #29303C. */
+const DormSceneArt: React.FC<{
+  poses: { src: string; atFrame?: number }[];
+  scale: number;
+  dx: number;
+  dy: number;
+  crossFadeFrames?: number;
+  opacity?: number;
+  pushIn?: number;
+}> = ({
+  poses,
+  scale,
+  dx,
+  dy,
+  crossFadeFrames = 8,
+  opacity = 1,
+  pushIn = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
+          transformOrigin: "0 0",
+        }}
+      >
+        <Illustration
+          poses={poses}
+          fullBleed
+          crossFadeFrames={crossFadeFrames}
+          pushIn={pushIn}
+          pushInOrigin="45% 55%"
+        />
+      </div>
+    </div>
+  );
+};
+
+/** Concentric sound-wave / knock-pulse arcs radiating cleanly from an anchor point. */
+const SoundPulseArcs: React.FC<{
+  cx: number;
+  cy: number;
+  color: string;
+  triggerFrames: number[];
+  durationFrames?: number;
+  direction?: "left-up" | "right-up" | "radial" | "down-right";
+  maxRadius?: number;
+}> = ({
+  cx,
+  cy,
+  color,
+  triggerFrames,
+  durationFrames = 26,
+  direction = "left-up",
+  maxRadius = 110,
+}) => {
+  const { frame } = useScene();
+
+  const arcs: React.ReactNode[] = [];
+  triggerFrames.forEach((tf, idx) => {
+    const dt = frame - tf;
+    if (dt < 0 || dt > durationFrames) return;
+    const p = dt / durationFrames;
+
+    [0, 0.22, 0.44].forEach((offset, ringIdx) => {
+      const rp = clamp01((p - offset) / (1 - offset));
+      if (rp <= 0.01 || rp >= 0.99) return;
+      const r = lerp(20, maxRadius, easeOutCubic(rp));
+      const op = Math.sin(rp * Math.PI) * (1 - ringIdx * 0.16);
+      const sw = lerp(6, 2.5, rp);
+
+      if (direction === "radial") {
+        arcs.push(
+          <circle
+            key={`${idx}-${ringIdx}`}
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill="none"
+            stroke={color}
+            strokeWidth={sw}
+            opacity={op}
+          />
+        );
+      } else {
+        let startDeg = -150;
+        let endDeg = -60;
+        if (direction === "right-up") {
+          startDeg = -115;
+          endDeg = -20;
+        } else if (direction === "down-right") {
+          startDeg = -35;
+          endDeg = 65;
+        }
+        const a1 = (startDeg * Math.PI) / 180;
+        const a2 = (endDeg * Math.PI) / 180;
+        const x1 = cx + r * Math.cos(a1);
+        const y1 = cy + r * Math.sin(a1);
+        const x2 = cx + r * Math.cos(a2);
+        const y2 = cy + r * Math.sin(a2);
+        arcs.push(
+          <path
+            key={`${idx}-${ringIdx}`}
+            d={`M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r.toFixed(1)} ${r.toFixed(
+              1
+            )} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`}
+            fill="none"
+            stroke={color}
+            strokeWidth={sw}
+            strokeLinecap="round"
+            opacity={op}
+          />
+        );
+      }
+    });
+  });
+
+  if (arcs.length === 0) return null;
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      {arcs}
+    </svg>
+  );
+};
+
+/** Clean pill badge (all text >= 38px). */
+const Pill: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y: number;
+  width?: number;
+  color: string;
+  bgTint?: string;
+  dashed?: boolean;
+  fontSize?: number;
+  padding?: string;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  pulse?: number;
+  centered?: boolean;
+  allowWrap?: boolean;
+  borderRadius?: number;
+}> = ({
+  text,
+  x,
+  right,
+  y,
+  width,
+  color,
+  bgTint = "rgba(248, 250, 252, 0.08)",
+  dashed = false,
+  fontSize = FONT.size.label,
+  padding = "10px 28px",
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  pulse = 0,
+  centered = false,
+  allowWrap = false,
+  borderRadius = 999,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 10) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        width,
+        opacity: eff,
+        transform: centered
+          ? `translate(-50%, ${animateEnter ? lerp(10, 0, easeOutCubic(t)) : 0}px)`
+          : animateEnter
+          ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)`
+          : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px ${dashed ? "dashed" : "solid"} ${color}`,
+        borderRadius,
+        padding,
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(28 * pulse)}px ${color}`
+            : "0 8px 22px rgba(0, 0, 0, 0.30)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: allowWrap ? "pre-line" : "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Unscaled schematic TEAL glance trace (no axis ticks, no numerals).
+ * Draws repeated identical AMBER beep pulses along the bottom and shrinking
+ * TEAL glance peaks stepping down to a flat baseline.
+ */
+const FadingGlanceTrace: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  revealProgress: number; // 0..1 sweeps left to right across the 5 beep events
+  showQuestionMark?: number; // 0..1 pops white '?' above flat end
+  showBeepLegend?: boolean;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  revealProgress,
+  showQuestionMark = 0,
+  showBeepLegend = true,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const padL = 44;
+  const padR = 44;
+  const plotW = width - padL - padR;
+  const baseY = height - 118;
+  const maxPeakH = height - 210;
+
+  // Five evenly spaced beep positions with decaying glance peak heights (no numbers)
+  const peaks = [
+    { frac: 0.10, h: 1.0 },
+    { frac: 0.30, h: 0.62 },
+    { frac: 0.50, h: 0.30 },
+    { frac: 0.70, h: 0.09 },
+    { frac: 0.90, h: 0.0 },
+  ];
+
+  // Build smooth continuous baseline + gaussian-like glance peaks
+  const steps = 160;
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    let val = 0;
+    for (const pk of peaks) {
+      if (pk.h <= 0.001) continue;
+      const dist = (u - pk.frac) / 0.042;
+      val += pk.h * Math.exp(-dist * dist * 0.9);
+    }
+    const px = padL + u * plotW;
+    const py = baseY - Math.min(1.02, val) * maxPeakH;
+    pts.push([px, py]);
+  }
+
+  const clipW = padL + clamp01(revealProgress) * plotW + 12;
+  const pathD = pts
+    .map(([px, py], i) => `${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`)
+    .join(" ");
+
+  const clipId = `fade-trace-clip-${Math.round(x)}-${Math.round(y)}`;
+  const flatEndX = padL + 0.88 * plotW;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: CARD_BG,
+        border: `2.5px solid ${SLATE_BORDER}`,
+        borderRadius: 22,
+        boxShadow: "0 14px 36px rgba(0, 0, 0, 0.32)",
+        boxSizing: "border-box",
+        overflow: "hidden",
+      }}
+    >
+      {/* Top-left title & top-right Illustration tag (both >= 38px) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 34,
+          top: 22,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: TEAL,
+          lineHeight: 1.1,
+        }}
+      >
+        Glance response
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          right: 34,
+          top: 22,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: SUBTLE,
+          lineHeight: 1.1,
+        }}
+      >
+        Illustration
+      </div>
+
+      {/* SVG trace & AMBER beep markers */}
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={0} y={0} width={clipW} height={height} />
+          </clipPath>
+        </defs>
+
+        {/* Subtle flat baseline guide */}
+        <line
+          x1={padL}
+          y1={baseY}
+          x2={width - padR}
+          y2={baseY}
+          stroke={SLATE_BORDER}
+          strokeWidth={3}
+          strokeDasharray="8 8"
+        />
+
+        {/* Repeated identical AMBER beep pulse bars below baseline */}
+        {peaks.map((pk, i) => {
+          const cx = padL + pk.frac * plotW;
+          const visible = clamp01((revealProgress - (pk.frac - 0.06)) / 0.08);
+          if (visible <= 0.01) return null;
+          return (
+            <g key={i} opacity={visible}>
+              <circle cx={cx} cy={baseY + 26} r={9} fill={AMBER} />
+              <path
+                d={`M ${(cx - 17).toFixed(1)} ${(baseY + 20).toFixed(1)} A 18 18 0 0 1 ${(
+                  cx + 17
+                ).toFixed(1)} ${(baseY + 20).toFixed(1)}`}
+                fill="none"
+                stroke={AMBER}
+                strokeWidth={3.5}
+                strokeLinecap="round"
+              />
+            </g>
+          );
+        })}
+
+        {/* Animated TEAL response curve */}
+        <g clipPath={`url(#${clipId})`}>
+          <path
+            d={`${pathD} L ${(width - padR).toFixed(1)} ${baseY.toFixed(
+              1
+            )} L ${padL.toFixed(1)} ${baseY.toFixed(1)} Z`}
+            fill="rgba(46, 196, 182, 0.14)"
+          />
+          <path
+            d={pathD}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={7}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+
+        {/* Crisp WHITE question mark above flat end (Beat 2b) */}
+        {showQuestionMark > 0.01 ? (
+          <g
+            opacity={showQuestionMark}
+            transform={`translate(${flatEndX}, ${baseY - 96}) scale(${lerp(
+              0.7,
+              1,
+              easeOutCubic(showQuestionMark)
+            )})`}
+          >
+            <circle
+              cx={0}
+              cy={0}
+              r={46}
+              fill={CARD_BG}
+              stroke={WHITE}
+              strokeWidth={4.5}
+            />
+            <text
+              x={0}
+              y={22}
+              textAnchor="middle"
+              fill={WHITE}
+              fontSize={62}
+              fontWeight={700}
+              fontFamily={FONT.family}
+            >
+              ?
+            </text>
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Bottom AMBER legend label */}
+      {showBeepLegend ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 34,
+            bottom: 16,
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: AMBER,
+            lineHeight: 1.1,
+          }}
+        >
+          Repeated laptop beeps
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared 3-Slot Rebound Illustration Trace Strip (used in s05, s06, s07, s08, s09, s11)
+// Slot 1: Flat TEAL trace under AMBER "Laptop beep"
+// Slot 2: Separate VIOLET "Door knock" marker slot
+// Slot 3: Separate "?" ("Next beep?") OR tall returning TEAL peak ("Laptop beep")
+// =============================================================================
+const ReboundTraceStrip: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  knockOpacity?: number;
+  knockPulse?: number;
+  slot3Mode: "hidden" | "question" | "rebound";
+  slot3Opacity?: number;
+  reboundPulse?: number;
+  reboundArcProgress?: number; // 0..1 draws TEAL dishabituation arc across slots
+  showIllustrationTag?: boolean;
+  compact?: boolean;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  knockOpacity = 1,
+  knockPulse = 0,
+  slot3Mode,
+  slot3Opacity = 1,
+  reboundPulse = 0,
+  reboundArcProgress = 0,
+  showIllustrationTag = true,
+  compact = false,
+}) => {
+  const padX = compact ? 24 : 32;
+  const gap = compact ? 18 : 26;
+  const innerW = width - padX * 2;
+  const s1W = Math.round(innerW * 0.39);
+  const s2W = Math.round(innerW * 0.22);
+  const s3W = innerW - s1W - s2W - gap * 2;
+
+  const topHeaderH = showIllustrationTag && !compact ? 56 : 16;
+  const slotTop = topHeaderH;
+  const slotH = height - slotTop - (compact ? 14 : 20);
+  const svgH = Math.max(48, slotH - (compact ? 64 : 92));
+  const s1SvgW = Math.max(120, s1W - 36);
+  const s3SvgW = Math.max(120, s3W - 36);
+  const baseLineY = Math.round(svgH * 0.72);
+  const dotY = Math.min(svgH - 12, baseLineY + (compact ? 16 : 24));
+  const peakTopY = Math.max(12, Math.round(svgH * 0.1));
+  const dotR = compact ? 7 : 10;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        backgroundColor: CARD_BG,
+        border: `2.5px solid ${SLATE_BORDER}`,
+        borderRadius: 22,
+        boxShadow: "0 12px 32px rgba(0, 0, 0, 0.30)",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Header row (when non-compact) */}
+      {showIllustrationTag && !compact ? (
+        <div
+          style={{
+            position: "absolute",
+            left: padX,
+            right: padX,
+            top: 12,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.1,
+            }}
+          >
+            Glance trace
+          </span>
+          <span
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: SUBTLE,
+              lineHeight: 1.1,
+            }}
+          >
+            Illustration
+          </span>
+        </div>
+      ) : null}
+
+      {/* Three separated slots */}
+      <div
+        style={{
+          position: "absolute",
+          left: padX,
+          top: slotTop,
+          width: innerW,
+          height: slotH,
+          display: "flex",
+          gap,
+          alignItems: "stretch",
+        }}
+      >
+        {/* SLOT 1: Flat TEAL trace under repeated AMBER Laptop beep */}
+        <div
+          style={{
+            width: s1W,
+            height: "100%",
+            borderRadius: 16,
+            backgroundColor: STAGE_BG,
+            border: `2.5px solid ${SLATE_BORDER}`,
+            position: "relative",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            alignItems: "center",
+            padding: compact ? "10px 14px" : "16px 20px",
+          }}
+        >
+          <svg
+            width={s1SvgW}
+            height={svgH}
+            viewBox={`0 0 ${s1SvgW} ${svgH}`}
+          >
+            {/* Subtle dashed reference line */}
+            <line
+              x1={10}
+              y1={baseLineY}
+              x2={s1SvgW - 10}
+              y2={baseLineY}
+              stroke={SLATE_BORDER}
+              strokeWidth={3}
+              strokeDasharray="8 8"
+            />
+            {/* Flat habituated TEAL trace */}
+            <path
+              d={`M 14 ${baseLineY} L ${s1SvgW - 14} ${baseLineY}`}
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={7.5}
+              strokeLinecap="round"
+            />
+            {/* Repeated crisp circular AMBER beep dots */}
+            {[0.18, 0.5, 0.82].map((frac, i) => (
+              <circle
+                key={i}
+                cx={Math.round(s1SvgW * frac)}
+                cy={dotY}
+                r={dotR}
+                fill={AMBER}
+              />
+            ))}
+          </svg>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Laptop beep
+          </div>
+        </div>
+
+        {/* SLOT 2: Distinct VIOLET Door knock slot */}
+        <div
+          style={{
+            width: s2W,
+            height: "100%",
+            borderRadius: 16,
+            backgroundColor: knockOpacity > 0.05 ? "#262338" : STAGE_BG,
+            border:
+              knockOpacity > 0.05
+                ? `3px solid ${VIOLET}`
+                : `2.5px dashed ${SLATE_BORDER}`,
+            boxShadow:
+              knockPulse > 0.02
+                ? `0 0 ${Math.round(30 * knockPulse)}px ${VIOLET}`
+                : undefined,
+            position: "relative",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            alignItems: "center",
+            padding: compact ? "10px 10px" : "16px 14px",
+            opacity: Math.max(0.22, knockOpacity),
+          }}
+        >
+          <svg
+            width={s2W - 28}
+            height={slotH - (compact ? 64 : 84)}
+            viewBox="0 0 180 120"
+            style={{ opacity: knockOpacity }}
+          >
+            {/* Distinct VIOLET knock-ripple emblem */}
+            <circle
+              cx={90}
+              cy={62}
+              r={14 + knockPulse * 4}
+              fill={VIOLET}
+            />
+            <circle
+              cx={90}
+              cy={62}
+              r={30 + knockPulse * 8}
+              fill="none"
+              stroke={VIOLET}
+              strokeWidth={4.5}
+              opacity={0.85}
+            />
+            <circle
+              cx={90}
+              cy={62}
+              r={46 + knockPulse * 12}
+              fill="none"
+              stroke={VIOLET}
+              strokeWidth={3}
+              strokeDasharray="8 6"
+              opacity={0.62}
+            />
+          </svg>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: VIOLET,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+              opacity: knockOpacity,
+            }}
+          >
+            Door knock
+          </div>
+        </div>
+
+        {/* SLOT 3: Separate blank WHITE "?" ("Next beep?") OR tall returning TEAL peak ("Laptop beep") */}
+        <div
+          style={{
+            width: s3W,
+            height: "100%",
+            borderRadius: 16,
+            backgroundColor:
+              slot3Mode === "rebound"
+                ? "rgba(46, 196, 182, 0.12)"
+                : STAGE_BG,
+            border:
+              slot3Mode === "rebound"
+                ? `3.5px solid ${TEAL}`
+                : slot3Mode === "question"
+                ? `3px dashed ${WHITE}`
+                : `2.5px dashed ${SLATE_BORDER}`,
+            boxShadow:
+              reboundPulse > 0.02
+                ? `0 0 ${Math.round(32 * reboundPulse)}px ${TEAL}`
+                : undefined,
+            position: "relative",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            alignItems: "center",
+            padding: compact ? "10px 14px" : "16px 20px",
+            opacity: slot3Mode === "hidden" ? 0.18 : slot3Opacity,
+          }}
+        >
+          {slot3Mode === "question" ? (
+            <>
+              <div
+                style={{
+                  flex: 1,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: compact ? 54 : 74,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1,
+                }}
+              >
+                ?
+              </div>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.1,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Next beep?
+              </div>
+            </>
+          ) : slot3Mode === "rebound" ? (
+            <>
+              <svg
+                width={s3SvgW}
+                height={svgH}
+                viewBox={`0 0 ${s3SvgW} ${svgH}`}
+              >
+                <line
+                  x1={10}
+                  y1={baseLineY}
+                  x2={s3SvgW - 10}
+                  y2={baseLineY}
+                  stroke={SLATE_BORDER}
+                  strokeWidth={3}
+                  strokeDasharray="8 8"
+                />
+                {/* Tall returning TEAL peak */}
+                <path
+                  d={`M ${Math.round(s3SvgW * 0.06)} ${baseLineY} L ${Math.round(
+                    s3SvgW * 0.30
+                  )} ${baseLineY} C ${Math.round(s3SvgW * 0.40)} ${baseLineY}, ${Math.round(
+                    s3SvgW * 0.44
+                  )} ${peakTopY}, ${Math.round(s3SvgW * 0.50)} ${peakTopY} C ${Math.round(
+                    s3SvgW * 0.56
+                  )} ${peakTopY}, ${Math.round(s3SvgW * 0.60)} ${baseLineY}, ${Math.round(
+                    s3SvgW * 0.70
+                  )} ${baseLineY} L ${Math.round(s3SvgW * 0.94)} ${baseLineY} Z`}
+                  fill="rgba(46, 196, 182, 0.24)"
+                />
+                <path
+                  d={`M ${Math.round(s3SvgW * 0.06)} ${baseLineY} L ${Math.round(
+                    s3SvgW * 0.30
+                  )} ${baseLineY} C ${Math.round(s3SvgW * 0.40)} ${baseLineY}, ${Math.round(
+                    s3SvgW * 0.44
+                  )} ${peakTopY}, ${Math.round(s3SvgW * 0.50)} ${peakTopY} C ${Math.round(
+                    s3SvgW * 0.56
+                  )} ${peakTopY}, ${Math.round(s3SvgW * 0.60)} ${baseLineY}, ${Math.round(
+                    s3SvgW * 0.70
+                  )} ${baseLineY} L ${Math.round(s3SvgW * 0.94)} ${baseLineY}`}
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={7.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {/* Crisp circular AMBER laptop beep dot right beneath the returning peak */}
+                <circle
+                  cx={Math.round(s3SvgW * 0.5)}
+                  cy={dotY}
+                  r={dotR + 1}
+                  fill={AMBER}
+                />
+              </svg>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  lineHeight: 1.1,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Laptop beep
+              </div>
+            </>
+          ) : (
+            <div style={{ flex: 1 }} />
+          )}
+        </div>
+      </div>
+
+      {/* Optional TEAL rebound arc (used in s08_dishabituation) */}
+      {reboundArcProgress > 0.01 ? (
+        <svg
+          width={width}
+          height={height + 120}
+          viewBox={`0 0 ${width} ${height + 120}`}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: -120,
+            pointerEvents: "none",
+            overflow: "visible",
+          }}
+        >
+          <path
+            d={`M ${padX + s1W * 0.62} ${120 + slotTop + slotH * 0.56} Q ${
+              padX + s1W + gap + s2W * 0.5
+            } 16 ${padX + s1W + gap + s2W + gap + s3W * 0.5} ${
+              120 + slotTop + 34
+            }`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={7}
+            strokeLinecap="round"
+            strokeDasharray={1400}
+            strokeDashoffset={lerp(1400, 0, easeInOutCubic(reboundArcProgress))}
+          />
+          {reboundArcProgress > 0.85 ? (
+            <polygon
+              points={`${padX + s1W + gap + s2W + gap + s3W * 0.5},${
+                120 + slotTop + 42
+              } ${padX + s1W + gap + s2W + gap + s3W * 0.5 - 22},${
+                120 + slotTop + 16
+              } ${padX + s1W + gap + s2W + gap + s3W * 0.5 + 8},${
+                120 + slotTop + 10
+              }`}
+              fill={TEAL}
+              opacity={clamp01((reboundArcProgress - 0.85) / 0.15)}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Causal Box Card (used in s03, s04, s07, s09, s11)
+// Shows finished anatomical PNG + dynamic principle animation (shrinking waves,
+// weakening muscle bar, or calm brain filter) + clean >= 38px label.
+// =============================================================================
+interface CauseBoxVisualProps {
+  kind: "ear" | "muscle" | "brain" | "other";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  state: "blank" | "active" | "steady" | "dimmed";
+  accent: string;
+  label?: string;
+  tagText?: string;
+  tagColor?: string;
+  dashed?: boolean;
+  pulse?: number;
+  pulseColor?: string;
+  /** 0..1 animation progress for the mechanism icon inside each box */
+  animP?: number;
+  /** Shows steady working ear + muscle check glyphs inside Box 3 (Beat 4a) */
+  showWorkingCheck?: number;
+  /** Shows incoming AMBER beep filtered calmly at brain (Beat 4b) */
+  showBrainFilter?: number;
+  compact?: boolean;
+  opacity?: number;
+}
+
+const CauseBoxCard: React.FC<CauseBoxVisualProps> = ({
+  kind,
+  x,
+  y,
+  width,
+  height,
+  state,
+  accent,
+  label,
+  tagText,
+  tagColor = CORAL,
+  dashed = false,
+  pulse = 0,
+  pulseColor,
+  animP = 1,
+  showWorkingCheck = 0,
+  showBrainFilter = 0,
+  compact = false,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const isBlank = state === "blank";
+  const isActive = state === "active";
+  const isDimmed = state === "dimmed";
+  const effectivePulseColor = pulseColor ?? accent;
+  const filterId = `key-stage-bg-${kind}`;
+
+  const borderCol = isBlank
+    ? SLATE_BORDER
+    : isDimmed
+    ? accent
+    : isActive
+    ? accent
+    : SLATE_BORDER;
+
+  const cardOpacity =
+    opacity * (isBlank ? 0.34 : isDimmed ? 0.62 : 1);
+
+  const imgSrc =
+    kind === "ear"
+      ? "anatomy_ear_cells.png"
+      : kind === "muscle"
+      ? "anatomy_neck_eye_muscles.png"
+      : kind === "brain"
+      ? "anatomy_brain.png"
+      : null;
+
+  const imgSize = compact
+    ? Math.min(width - 56, Math.round(height * (tagText ? 0.36 : 0.44)))
+    : Math.min(width - 72, Math.round(height * (tagText ? 0.40 : 0.45)));
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: cardOpacity,
+        backgroundColor: isActive
+          ? accent === TEAL
+            ? "#23363C"
+            : accent === CORAL
+            ? "#34272D"
+            : CARD_BG
+          : CARD_BG,
+        border: `${isActive ? 4 : 3}px ${
+          dashed || isBlank ? "dashed" : "solid"
+        } ${borderCol}`,
+        borderRadius: 22,
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(32 * pulse)}px ${effectivePulseColor}`
+            : "0 10px 26px rgba(0, 0, 0, 0.28)",
+        padding: compact ? "14px 16px" : "22px 24px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+      }}
+    >
+      {/* Optional top status tag (e.g. "Less likely") */}
+      {tagText ? (
+        <div
+          style={{
+            padding: "4px 18px",
+            borderRadius: 999,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${tagColor}`,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: tagColor,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {tagText}
+        </div>
+      ) : null}
+
+      {/* Main anatomical illustration OR '?' for "Other causes?" (chroma-keyed to remove #29303C matte box) */}
+      {!isBlank && imgSrc ? (
+        <>
+          <svg
+            width={0}
+            height={0}
+            style={{ position: "absolute", width: 0, height: 0, pointerEvents: "none" }}
+            aria-hidden="true"
+          >
+            <defs>
+              <filter
+                id={filterId}
+                colorInterpolationFilters="sRGB"
+                x="0%"
+                y="0%"
+                width="100%"
+                height="100%"
+              >
+                <feFlood floodColor={STAGE_BG} floodOpacity="1" result="bg" />
+                <feBlend in="SourceGraphic" in2="bg" mode="difference" result="diff" />
+                <feColorMatrix
+                  in="diff"
+                  type="matrix"
+                  values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  20 20 20 0 -0.10"
+                  result="mask"
+                />
+                <feComposite in="SourceGraphic" in2="mask" operator="in" />
+              </filter>
+            </defs>
+          </svg>
+          <div
+            style={{
+              position: "relative",
+              width: imgSize,
+              height: imgSize,
+              overflow: "hidden",
+              backgroundColor: "transparent",
+              filter: `url(#${filterId})`,
+              flexShrink: 0,
+            }}
+          >
+            <Illustration
+              poses={[{ src: imgSrc, atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={imgSize}
+              height={imgSize}
+              fit="contain"
+            />
+          </div>
+        </>
+      ) : kind === "other" ? (
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 96,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1,
+          }}
+        >
+          ?
+        </div>
+      ) : (
+        <div style={{ flex: 1 }} />
+      )}
+
+      {/* Dynamic mechanism graphic right under the anatomy PNG (teaches principle with sound off!) */}
+      {!isBlank && kind === "ear" ? (
+        <svg
+          width={width - 48}
+          height={compact ? 58 : 78}
+          viewBox="0 0 280 72"
+        >
+          {/* Repeated AMBER sound pulses entering on left */}
+          {[18, 44, 70].map((px, idx) => (
+            <circle
+              key={idx}
+              cx={px}
+              cy={36}
+              r={6}
+              fill={AMBER}
+              opacity={0.9}
+            />
+          ))}
+          <line
+            x1={88}
+            y1={36}
+            x2={114}
+            y2={36}
+            stroke={MUTED}
+            strokeWidth={3}
+          />
+          <polygon points="118,36 108,30 108,42" fill={MUTED} />
+          {/* Shrinking CORAL ear-cell response waves (high -> medium -> low) */}
+          {[
+            { bx: 140, h: 28 },
+            { bx: 184, h: lerp(28, 15, animP) },
+            { bx: 228, h: lerp(28, 5, animP) },
+          ].map((w, idx) => (
+            <path
+              key={idx}
+              d={`M ${w.bx - 14} 58 Q ${w.bx} ${58 - w.h * 2} ${w.bx + 14} 58`}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+            />
+          ))}
+        </svg>
+      ) : null}
+
+      {!isBlank && kind === "muscle" ? (
+        <svg
+          width={width - 48}
+          height={compact ? 58 : 78}
+          viewBox="0 0 280 72"
+        >
+          {/* Muscle output bar weakening / draining from full to low */}
+          <rect
+            x={20}
+            y={20}
+            width={240}
+            height={30}
+            rx={15}
+            fill={STAGE_BG}
+            stroke={SLATE_BORDER}
+            strokeWidth={3}
+          />
+          <rect
+            x={24}
+            y={24}
+            width={lerp(228, 54, animP)}
+            height={22}
+            rx={11}
+            fill={CORAL}
+          />
+          {/* Downward fatigue arrow */}
+          <path
+            d={`M ${lerp(220, 118, animP)} 12 L ${lerp(220, 118, animP)} 62`}
+            stroke={CORAL}
+            strokeWidth={0}
+          />
+        </svg>
+      ) : null}
+
+      {!isBlank && kind === "brain" ? (
+        <svg
+          width={width - 48}
+          height={compact ? 58 : 78}
+          viewBox="0 0 280 72"
+        >
+          {showBrainFilter > 0.05 ? (
+            <g opacity={showBrainFilter}>
+              {/* Incoming AMBER beep wave on left */}
+              <path
+                d="M 16 36 Q 30 12 44 36 Q 58 60 72 36 Q 86 12 100 36"
+                fill="none"
+                stroke={AMBER}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+              {/* TEAL calm brain filter gate in center */}
+              <rect
+                x={116}
+                y={10}
+                width={38}
+                height={52}
+                rx={12}
+                fill={TEAL_SOFT}
+                stroke={TEAL}
+                strokeWidth={4}
+              />
+              <line
+                x1={128}
+                y1={24}
+                x2={142}
+                y2={48}
+                stroke={TEAL}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              {/* Damped flat quiet TEAL output line on right */}
+              <line
+                x1={168}
+                y1={36}
+                x2={264}
+                y2={36}
+                stroke={TEAL}
+                strokeWidth={5.5}
+                strokeLinecap="round"
+              />
+            </g>
+          ) : showWorkingCheck > 0.05 ? (
+            <g opacity={showWorkingCheck}>
+              {/* Steady full-height ear wave + steady full-height muscle bar (both working fine!) */}
+              <path
+                d="M 22 50 Q 38 14 54 50 Q 70 14 86 50"
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+              <polyline
+                points="98,38 108,48 126,24"
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <rect
+                x={148}
+                y={24}
+                width={74}
+                height={24}
+                rx={12}
+                fill={TEAL}
+              />
+              <polyline
+                points="232,38 242,48 260,24"
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          ) : (
+            <line
+              x1={40}
+              y1={36}
+              x2={240}
+              y2={36}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+              opacity={0.7}
+            />
+          )}
+        </svg>
+      ) : null}
+
+      {/* Label (>= 38px) */}
+      {label ? (
+        <div
+          style={{
+            fontSize: compact ? 38 : 42,
+            fontWeight: FONT.weight.bold,
+            color:
+              kind === "other"
+                ? WHITE
+                : isActive || state === "steady"
+                ? accent
+                : MUTED,
+            textAlign: "center",
+            lineHeight: 1.15,
+          }}
+        >
+          {label}
+        </div>
+      ) : (
+        <div style={{ height: compact ? 42 : 48 }} />
+      )}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_beep (13.075s)
+// Dorm desk Pose A -> AMBER beep pulse -> crisp Pose C big glance -> settles Pose A ->
+// smaller Pose B glance -> brief Pose B glance -> Pose A ignoring continuing beeps ->
+// WHITE opening question across top. Bottom-left clear for engine STEMhop mark (0..3s).
+// =============================================================================
+const s01_hook_beep: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const beepsF = at("laptop beeps"); // ~2.18s (65)
+  const glancesF = at("Her glances get smaller"); // ~4.28s (128)
+  const smallerF = at("smaller"); // ~5.12s (154)
+  const stopsF = at("stops looking"); // ~6.26s (188)
+  const questionF = at("When a response fades"); // ~8.18s (245)
+
+  // Trace panel enters smoothly right as the first laptop beep plays (never before spoken)
+  const traceIn = fadeIn(frame, beepsF, 8);
+
+  // Sweep revealProgress in step with the 5 beep events:
+  // Peak 1 (big, on beepsF), Peaks 2-3 (shrinking, glancesF..stopsF), Peaks 4-5 (flat, stopsF..questionF)
+  const firstPeakP = lerp(0, 0.21, easeOutCubic(progress(frame, beepsF, 22)));
+  const fadeDownP = lerp(
+    0,
+    0.79,
+    easeInOutCubic(progress(frame, glancesF, Math.max(30, questionF - glancesF + 18)))
+  );
+  const traceReveal = clamp01(firstPeakP + fadeDownP);
+
+  // Discrete AMBER laptop beep pulses timed directly to her shrinking glances & continuing ignored beeps
+  const beepTriggers = [
+    Math.max(0, beepsF - 4),
+    Math.max(0, glancesF - 4),
+    smallerF + 8,
+    stopsF + 14,
+    questionF + 18,
+    questionF + 88,
+  ];
+
+  const questionIn = fadeIn(frame, questionF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Dorm desk scene framed clearly on left half; bottom-left empty for STEMhop mark (0..3s).
+          Visibly glances up sharply (Pose C) on beep 1, settles (Pose A), smaller glance (Pose B)
+          on beep 2, settles, brief glance (Pose B) on beep 3, then stops looking (Pose A). */}
+      <DormSceneArt
+        poses={[
+          { src: "dorm_student_pose_a_studying.png", atFrame: 0 },
+          { src: "dorm_student_pose_c_rebound.png", atFrame: Math.max(1, beepsF - 4) },
+          { src: "dorm_student_pose_a_studying.png", atFrame: Math.max(2, beepsF + 40) },
+          { src: "dorm_student_pose_b_glance.png", atFrame: Math.max(3, glancesF - 4) },
+          { src: "dorm_student_pose_a_studying.png", atFrame: Math.max(4, smallerF - 4) },
+          { src: "dorm_student_pose_b_glance.png", atFrame: Math.max(5, smallerF + 8) },
+          { src: "dorm_student_pose_a_studying.png", atFrame: Math.max(6, stopsF - 8) },
+        ]}
+        scale={0.86}
+        dx={-164}
+        dy={60}
+        crossFadeFrames={4}
+      />
+
+      {/* AMBER laptop beep pulse arcs leaving the laptop */}
+      <SoundPulseArcs
+        cx={746}
+        cy={530}
+        color={AMBER}
+        triggerFrames={beepTriggers}
+        direction="right-up"
+        maxRadius={112}
+      />
+
+      {/* Unscaled schematic TEAL glance trace in open right half */}
+      {traceIn > 0.005 ? (
+        <FadingGlanceTrace
+          x={876}
+          y={346}
+          width={948}
+          height={468}
+          revealProgress={traceReveal}
+          opacity={traceIn}
+        />
+      ) : null}
+
+      {/* Beat 1c: Crisp WHITE opening question cleanly across top (clear of door & student) */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 64,
+            width: FRAME.safeWidth,
+            opacity: questionIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(questionIn))}px)`,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          When a response fades, is it learning or just tired senses and muscles?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic_habituation (10.300s)
+// Beat 2a: Dim dorm desk, large centered WHITE title "Habituation" (thumbnail/poster)
+//          above the unscaled TEAL fading glance trace stepping to flat baseline.
+// Beat 2b: Clear title; pop crisp WHITE "?" above the flat end of the TEAL trace.
+// =============================================================================
+const s02_topic_habituation: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const habF = at("habituation"); // ~0.94s (28)
+  const aloneF = at("A fading glance alone"); // ~6.28s (188)
+  const whyF = at("why she stopped looking"); // ~8.60s (258)
+
+  const titleIn = fadeIn(frame, Math.max(0, habF - 12), 12);
+  const titleOut = fadeOut(frame, aloneF, 12);
+  const titleOp = titleIn * titleOut;
+
+  // Trace animates down smoothly across Beat 2a so it settles cleanly by poster time (~4.2s)
+  const traceP = easeOutCubic(progress(frame, 4, 88));
+  const qMarkIn = fadeIn(frame, Math.max(aloneF + 8, whyF - 30), 12);
+
+  // Subtle shift of trace upward slightly once title clears in Beat 2b
+  const shiftT = easeInOutCubic(progress(frame, aloneF, 16));
+  const traceY = lerp(396, 304, shiftT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Gently faded dorm desk whisper so poster/thumbnail frame is razor-clean */}
+      <DormSceneArt
+        poses={[{ src: "dorm_student_pose_a_studying.png", atFrame: 0 }]}
+        scale={0.78}
+        dx={-114}
+        dy={32}
+        opacity={0.07 * fadeOut(frame, 0, 24)}
+      />
+
+      {/* Beat 2a: Large WHITE topic title "Habituation" (film thumbnail/poster) */}
+      {titleOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 138,
+            width: FRAME.safeWidth,
+            opacity: titleOp,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(titleIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 112,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -1.5,
+              lineHeight: 1.05,
+              textAlign: "center",
+            }}
+          >
+            Habituation
+          </div>
+          <div
+            style={{
+              width: 168,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: TEAL,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Wide centered unscaled schematic TEAL fading glance trace */}
+      <FadingGlanceTrace
+        x={196}
+        y={traceY}
+        width={1528}
+        height={492}
+        revealProgress={traceP}
+        showQuestionMark={qMarkIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_rivals_peripheral (20.425s)
+// Beat 3a: Downward TEAL shrinking-response header + 3 equal blank dimmed boxes
+// Beat 3b: Highlight Box 1 in CORAL with ear-cell anatomy + shrinking waves (no label)
+// Beat 3c: Attach CORAL "Sensory adaptation" label to Box 1
+// Beat 3d: Highlight Box 2 in CORAL with neck/eye muscle anatomy weakening + "Tired muscles"
+// =============================================================================
+const s03_rivals_peripheral: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const firstF = at("First"); // ~4.36s (131)
+  const earsLessF = at("respond less"); // ~8.04s (241)
+  const sensoryTermF = at("sensory adaptation"); // ~13.20s (396)
+  const secondF = at("Second"); // ~15.86s (476)
+  const growTiredF = at("grow tired"); // ~19.02s (571)
+
+  const headerIn = fadeIn(frame, 0, 12);
+  const box1Active = frame >= firstF;
+  const box2Active = frame >= secondF;
+
+  const earAnimP = easeInOutCubic(
+    progress(frame, firstF + 14, Math.max(45, earsLessF - firstF + 24))
+  );
+  const earPulse = pulseWave(frame, sensoryTermF, 30);
+
+  const muscleAnimP = easeInOutCubic(
+    progress(frame, secondF + 10, Math.max(40, growTiredF - secondF + 20))
+  );
+  const musclePulse = pulseWave(frame, growTiredF, 28);
+
+  const boxW = 544;
+  const boxGap = 48;
+  const boxY = 276;
+  const boxH = 684;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top schematic TEAL shrinking-response header arrow */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 58,
+          width: FRAME.safeWidth,
+          height: 214,
+          opacity: headerIn,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 28,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${TEAL}`,
+            borderRadius: 18,
+            padding: "14px 36px",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Fading response
+          </span>
+          {/* Schematic shrinking TEAL waveform + downward arrow */}
+          <svg width={210} height={54} viewBox="0 0 210 54">
+            <path
+              d="M 8 44 Q 24 4 40 44 Q 56 18 72 44 Q 88 30 104 44 L 154 44"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={168}
+              y1={14}
+              x2={198}
+              y2={40}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polyline
+              points="182,42 200,42 198,24"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+
+        {/* Three branching lines connecting cleanly to the three equal boxes */}
+        <svg width={1728} height={116} viewBox="0 0 1728 116">
+          <line x1={864} y1={0} x2={864} y2={42} stroke={SLATE_BORDER} strokeWidth={3.5} />
+          <line x1={272} y1={42} x2={1456} y2={42} stroke={SLATE_BORDER} strokeWidth={3.5} />
+          <line x1={272} y1={42} x2={272} y2={114} stroke={box1Active ? CORAL : SLATE_BORDER} strokeWidth={3.5} />
+          <line x1={864} y1={42} x2={864} y2={114} stroke={box2Active ? CORAL : SLATE_BORDER} strokeWidth={3.5} />
+          <line x1={1456} y1={42} x2={1456} y2={114} stroke={SLATE_BORDER} strokeWidth={3.5} />
+        </svg>
+      </div>
+
+      {/* Box 1: Ear cells -> Sensory adaptation */}
+      <CauseBoxCard
+        kind="ear"
+        x={FRAME.safeMarginX}
+        y={boxY}
+        width={boxW}
+        height={boxH}
+        state={box1Active ? (box2Active ? "steady" : "active") : "blank"}
+        accent={CORAL}
+        label={frame >= sensoryTermF ? "Sensory adaptation" : undefined}
+        animP={earAnimP}
+        pulse={earPulse}
+      />
+
+      {/* Box 2: Neck & eye muscles -> Tired muscles */}
+      <CauseBoxCard
+        kind="muscle"
+        x={FRAME.safeMarginX + boxW + boxGap}
+        y={boxY}
+        width={boxW}
+        height={boxH}
+        state={box2Active ? "active" : "blank"}
+        accent={CORAL}
+        label={frame >= growTiredF - 10 ? "Tired muscles" : undefined}
+        animP={muscleAnimP}
+        pulse={musclePulse}
+      />
+
+      {/* Box 3: Remains dimmed and unlabeled */}
+      <CauseBoxCard
+        kind="brain"
+        x={FRAME.safeMarginX + (boxW + boxGap) * 2}
+        y={boxY}
+        width={boxW}
+        height={boxH}
+        state="blank"
+        accent={TEAL}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_third_cause_habituation (16.650s)
+// Beat 4a: Light up Box 3 in TEAL with brain + working ear/muscle check glyphs (no label)
+// Beat 4b: Incoming AMBER beep pulse calmly filtered out at schematic brain
+// Beat 4c: Reveal TEAL label "Habituation" on Box 3
+// Beat 4d: Pulse all three boxes evenly beneath WHITE bracket "How can you tell?"
+// =============================================================================
+const s04_third_cause_habituation: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const brainLearnsF = at("her brain learns"); // ~6.42s (193)
+  const habTermF = at("habituation"); // ~12.32s (370)
+  const simpleTestF = at("A simple test"); // ~14.38s (431)
+
+  const workingCheckIn = fadeIn(frame, 8, 12) * fadeOut(frame, brainLearnsF, 10);
+  const brainFilterIn = fadeIn(frame, brainLearnsF, 14);
+  const habPulse = pulseWave(frame, habTermF, 26);
+
+  const bracketIn = fadeIn(frame, Math.max(0, simpleTestF - 6), 10);
+  const headerOut = fadeOut(frame, Math.max(0, simpleTestF - 8), 8);
+  const isBeat4d = frame >= Math.max(0, simpleTestF - 6);
+  const allPulse = pulseWave(frame, simpleTestF + 6, 30);
+
+  const boxW = 544;
+  const boxGap = 48;
+  const boxY = 276;
+  const boxH = 684;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Carry top shrinking-response header until Beat 4d replaces it with "How can you tell?" bracket */}
+      {headerOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 58,
+            width: FRAME.safeWidth,
+            height: 214,
+            opacity: headerOut,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 28,
+              backgroundColor: CARD_BG,
+              border: `2.5px solid ${TEAL}`,
+              borderRadius: 18,
+              padding: "14px 36px",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Fading response
+            </span>
+            <svg width={210} height={54} viewBox="0 0 210 54">
+              <path
+                d="M 8 44 Q 24 4 40 44 Q 56 18 72 44 Q 88 30 104 44 L 154 44"
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+              <line
+                x1={168}
+                y1={14}
+                x2={198}
+                y2={40}
+                stroke={TEAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+              <polyline
+                points="182,42 200,42 198,24"
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+
+          <svg width={1728} height={116} viewBox="0 0 1728 116">
+            <line x1={864} y1={0} x2={864} y2={42} stroke={SLATE_BORDER} strokeWidth={3.5} />
+            <line x1={272} y1={42} x2={1456} y2={42} stroke={SLATE_BORDER} strokeWidth={3.5} />
+            <line x1={272} y1={42} x2={272} y2={114} stroke={CORAL} strokeWidth={3.5} />
+            <line x1={864} y1={42} x2={864} y2={114} stroke={CORAL} strokeWidth={3.5} />
+            <line x1={1456} y1={42} x2={1456} y2={114} stroke={TEAL} strokeWidth={4} />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Beat 4d: Crisp WHITE bracket spanning all 3 boxes labeled "How can you tell?" */}
+      {bracketIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 76,
+            width: FRAME.safeWidth,
+            height: 174,
+            opacity: bracketIn,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 16,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            How can you tell?
+          </div>
+          <svg width={1728} height={54} viewBox="0 0 1728 54">
+            <path
+              d="M 180 50 L 180 18 L 1548 18 L 1548 50"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line
+              x1={864}
+              y1={0}
+              x2={864}
+              y2={18}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Box 1: Sensory adaptation (steady) */}
+      <CauseBoxCard
+        kind="ear"
+        x={FRAME.safeMarginX}
+        y={boxY}
+        width={boxW}
+        height={boxH}
+        state="steady"
+        accent={CORAL}
+        label="Sensory adaptation"
+        animP={1}
+        pulse={allPulse}
+        pulseColor={isBeat4d ? WHITE : undefined}
+      />
+
+      {/* Box 2: Tired muscles (steady) */}
+      <CauseBoxCard
+        kind="muscle"
+        x={FRAME.safeMarginX + boxW + boxGap}
+        y={boxY}
+        width={boxW}
+        height={boxH}
+        state="steady"
+        accent={CORAL}
+        label="Tired muscles"
+        animP={1}
+        pulse={allPulse}
+        pulseColor={isBeat4d ? WHITE : undefined}
+      />
+
+      {/* Box 3: Brain -> Habituation (equalized with Boxes 1 & 2 during Beat 4d) */}
+      <CauseBoxCard
+        kind="brain"
+        x={FRAME.safeMarginX + (boxW + boxGap) * 2}
+        y={boxY}
+        width={boxW}
+        height={boxH}
+        state={isBeat4d ? "steady" : "active"}
+        accent={TEAL}
+        label={frame >= habTermF ? "Habituation" : undefined}
+        showWorkingCheck={workingCheckIn}
+        showBrainFilter={brainFilterIn}
+        pulse={isBeat4d ? allPulse : habPulse}
+        pulseColor={isBeat4d ? WHITE : undefined}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Prediction Option Pills for s05_knock_predict & s06_predict_hold
+// =============================================================================
+const PredictOptionPills: React.FC<{
+  leftOpacity: number;
+  rightOpacity: number;
+}> = ({ leftOpacity, rightOpacity }) => {
+  return (
+    <>
+      {leftOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 814,
+            top: 256,
+            width: 486,
+            opacity: leftOpacity,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(leftOpacity))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "26px 24px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxShadow: "0 12px 28px rgba(0, 0, 0, 0.32)",
+            boxSizing: "border-box",
+          }}
+        >
+          Glance comes back
+        </div>
+      ) : null}
+
+      {rightOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1338,
+            top: 256,
+            width: 486,
+            opacity: rightOpacity,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(rightOpacity))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "26px 24px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxShadow: "0 12px 28px rgba(0, 0, 0, 0.32)",
+            boxSizing: "border-box",
+          }}
+        >
+          Stays gone
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_knock_predict (16.075s)
+// Beat 5a: Dorm Pose A + AMBER beep pulse + flat TEAL trace slot
+// Beat 5b: VIOLET door-knock ripple at closed door + dedicated VIOLET "Door knock" slot
+// Beat 5c: Separate blank WHITE "?" slot ("Next beep?")
+// Beat 5d: Two crisp WHITE option pills side by side ("Glance comes back", "Stays gone")
+// =============================================================================
+const s05_knock_predict: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const beepF = at("laptop beep"); // ~2.84s (85)
+  const knockF = at("knocks once at her door"); // ~5.66s (170)
+  const guessF = at("Make a guess now"); // ~8.04s (241)
+  const comeBackF = at("will her glance come back"); // ~13.12s (394)
+  const stayGoneF = at("stay gone"); // ~14.84s (445)
+
+  const knockIn = fadeIn(frame, knockF, 10);
+  const knockPulse = pulseWave(frame, knockF, 32);
+  const slot3In = fadeIn(frame, guessF, 10);
+  const leftPillIn = fadeIn(frame, comeBackF, 10);
+  const rightPillIn = fadeIn(frame, stayGoneF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pixel-locked dorm desk framing carried seamlessly into s06 and s07 */}
+      <DormSceneArt
+        poses={[{ src: "dorm_student_pose_a_studying.png", atFrame: 0 }]}
+        scale={0.72}
+        dx={-114}
+        dy={-48}
+      />
+
+      {/* AMBER laptop beep pulse before the knock */}
+      <SoundPulseArcs
+        cx={654}
+        cy={352}
+        color={AMBER}
+        triggerFrames={[Math.max(12, beepF - 10), beepF + 26]}
+        direction="right-up"
+        maxRadius={96}
+      />
+
+      {/* Distinct VIOLET knock-pulse ripple at the closed dorm door */}
+      <SoundPulseArcs
+        cx={224}
+        cy={320}
+        color={VIOLET}
+        triggerFrames={[knockF, knockF + 14]}
+        direction="radial"
+        maxRadius={118}
+      />
+
+      {/* Beat 5d: Two WHITE option pills side by side in clean open right region */}
+      <PredictOptionPills leftOpacity={leftPillIn} rightOpacity={rightPillIn} />
+
+      {/* Bottom 3-slot Illustration trace strip (clear below desk y=663) */}
+      <ReboundTraceStrip
+        x={FRAME.safeMarginX}
+        y={712}
+        width={FRAME.safeWidth}
+        height={310}
+        knockOpacity={knockIn}
+        knockPulse={knockPulse}
+        slot3Mode={frame >= guessF ? "question" : "hidden"}
+        slot3Opacity={slot3In}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_predict_hold (5.000s silent — WHITE 5s countdown ring)
+// Pixel-locked hold on dorm Pose A, 3-slot strip, option pills, and smooth ring.
+// =============================================================================
+const s06_predict_hold: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <DormSceneArt
+        poses={[{ src: "dorm_student_pose_a_studying.png", atFrame: 0 }]}
+        scale={0.72}
+        dx={-114}
+        dy={-48}
+      />
+
+      <PredictOptionPills leftOpacity={1} rightOpacity={1} />
+
+      {/* Smooth clearly visible WHITE 5-second countdown ring (no numerals) */}
+      <CountdownRing
+        durationSec={5.0}
+        startFrame={0}
+        x={1248}
+        y={442}
+        size={140}
+        strokeWidth={11}
+        color={WHITE}
+      />
+
+      <ReboundTraceStrip
+        x={FRAME.safeMarginX}
+        y={712}
+        width={FRAME.safeWidth}
+        height={310}
+        knockOpacity={1}
+        slot3Mode="question"
+        slot3Opacity={1}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_rebound_and_inference (24.775s)
+// Beat 7a: Holds Pose A seamlessly from hold -> on "laptop beep", AMBER pulse fires ->
+//          on "glances right back up", student visibly lifts head to Pose C and Slot 3
+//          jumps from "?" to tall returning TEAL peak -> settles back to Pose A.
+// Beat 7b: Slide compact 3-box diagram into upper-right + "Predicts: stays gone"
+// Beat 7c: Pulse Box 1 & Box 2 in CORAL under "Predicts: stays gone"
+// Beat 7d: Clear prediction tag; bring VIOLET "Door knock" pulse under Box 2 -> Box 1
+// Beat 7e: Pulse tall returning TEAL peak on "If you guessed her glance would come back,
+//          you matched what happened." (Alertness lines removed — moved to s09.)
+// =============================================================================
+const s07_rebound_and_inference: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const beepF = at("laptop beep"); // ~1.00s (30)
+  const glancesUpF = at("glances right back up"); // ~2.32s (70)
+  const didStayGoneF = at("Did you guess"); // ~4.80s (144)
+  const expectF = at("if her ears were less sensitive"); // ~9.12s (274)
+  const notRestMusclesF = at("not rest tired muscles"); // ~14.74s (442)
+  const resetEarsF = at("reset ear cells"); // ~16.82s (505)
+  const comeBackMatchF = at("If you guessed her glance would come back"); // ~21.06s (632)
+  const matchedF = at("matched what happened"); // ~23.34s (700)
+
+  const reboundStartF = Math.max(beepF + 8, glancesUpF - 10); // ~2.00s (60)
+  const settleF = Math.max(glancesUpF + 36, didStayGoneF - 2); // ~4.73s (142)
+
+  // Beat 7a: AMBER beep pill appears on "laptop beep" and clears before boxes slide in
+  const beepTagOp = fadeIn(frame, beepF, 8) * fadeOut(frame, didStayGoneF - 10, 10);
+  const peakPulse =
+    pulseWave(frame, reboundStartF, 26) +
+    pulseWave(frame, glancesUpF, 24) +
+    pulseWave(frame, comeBackMatchF + 10, 32) +
+    pulseWave(frame, matchedF, 34);
+
+  // Beat 7b: compact 3-box diagram slides cleanly into upper-right (x: 780..1824, y: 58..494)
+  const boxesIn = fadeIn(frame, didStayGoneF, 14);
+  const boxesSlideY = lerp(-18, 0, easeOutCubic(boxesIn));
+
+  const predictsOp =
+    fadeIn(frame, didStayGoneF + 6, 12) * fadeOut(frame, notRestMusclesF - 10, 10);
+
+  // Beat 7c: CORAL pulse on Box 1 & Box 2
+  const rivalsPulse =
+    pulseWave(frame, expectF, 32) + pulseWave(frame, expectF + 56, 32);
+
+  // Beat 7d: VIOLET Door knock pill under Box 2 -> glides smoothly to Box 1
+  const knockUnderBox2In = fadeIn(frame, notRestMusclesF - 12, 10);
+  const knockShiftT = easeInOutCubic(progress(frame, resetEarsF - 14, 16));
+  const knockUnderBoxOut = fadeOut(frame, comeBackMatchF - 10, 10);
+  const knockBadgeOp = knockUnderBox2In * knockUnderBoxOut;
+  const knockBadgeX = lerp(1136, 780, knockShiftT);
+
+  // Beat 7e: "If you guessed her glance would come back, you matched what happened."
+  const isMatched = frame >= comeBackMatchF;
+  const habMatchPulse = pulseWave(frame, matchedF, 34);
+
+  const boxW = 332;
+  const boxGap = 24;
+  const boxX0 = 780;
+  const boxY = 58;
+  const boxH = 436;
+
+  const box1State: "active" | "steady" | "dimmed" = isMatched
+    ? "dimmed"
+    : frame >= resetEarsF - 10 && frame < comeBackMatchF
+    ? "active"
+    : frame >= expectF && frame < notRestMusclesF
+    ? "active"
+    : "steady";
+
+  const box2State: "active" | "steady" | "dimmed" = isMatched
+    ? "dimmed"
+    : frame >= notRestMusclesF - 12 && frame < resetEarsF - 10
+    ? "active"
+    : frame >= expectF && frame < notRestMusclesF
+    ? "active"
+    : "steady";
+
+  const box3State: "active" | "steady" | "dimmed" = isMatched
+    ? "active"
+    : "dimmed";
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pixel-locked dorm desk: holds Pose A from s06, visibly lifts head to Pose C on
+          the returning beep / "she glances right back up", then settles back to Pose A. */}
+      <DormSceneArt
+        poses={[
+          { src: "dorm_student_pose_a_studying.png", atFrame: 0 },
+          { src: "dorm_student_pose_c_rebound.png", atFrame: reboundStartF },
+          { src: "dorm_student_pose_a_studying.png", atFrame: settleF },
+        ]}
+        scale={0.72}
+        dx={-114}
+        dy={-48}
+        crossFadeFrames={5}
+      />
+
+      {/* AMBER laptop beep pulse arcs on "laptop beep" */}
+      <SoundPulseArcs
+        cx={654}
+        cy={352}
+        color={AMBER}
+        triggerFrames={[beepF, beepF + 24]}
+        direction="right-up"
+        maxRadius={104}
+      />
+
+      {/* Beat 7a: Clear AMBER "Laptop beep" label beside the laptop burst (clears before boxes slide in) */}
+      <Pill
+        text="Laptop beep"
+        x={830}
+        y={296}
+        color={AMBER}
+        bgTint={AMBER_SOFT}
+        animateEnter={false}
+        opacity={beepTagOp}
+      />
+
+      {/* Beats 7b..7e: Compact 3-box causal panel in open upper-right */}
+      {boxesIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: boxesIn,
+            transform: `translateY(${boxesSlideY}px)`,
+          }}
+        >
+          <CauseBoxCard
+            kind="ear"
+            x={boxX0}
+            y={boxY}
+            width={boxW}
+            height={boxH}
+            state={box1State}
+            accent={CORAL}
+            label="Sensory adaptation"
+            dashed={isMatched}
+            animP={1}
+            pulse={
+              box1State === "active"
+                ? Math.max(rivalsPulse, pulseWave(frame, resetEarsF, 28))
+                : 0
+            }
+            compact
+          />
+
+          <CauseBoxCard
+            kind="muscle"
+            x={boxX0 + boxW + boxGap}
+            y={boxY}
+            width={boxW}
+            height={boxH}
+            state={box2State}
+            accent={CORAL}
+            label="Tired muscles"
+            dashed={isMatched}
+            animP={1}
+            pulse={
+              box2State === "active"
+                ? Math.max(rivalsPulse, pulseWave(frame, notRestMusclesF, 28))
+                : 0
+            }
+            compact
+          />
+
+          <CauseBoxCard
+            kind="brain"
+            x={boxX0 + (boxW + boxGap) * 2}
+            y={boxY}
+            width={boxW}
+            height={boxH}
+            state={box3State}
+            accent={TEAL}
+            label="Habituation"
+            showBrainFilter={1}
+            pulse={habMatchPulse}
+            compact
+          />
+        </div>
+      ) : null}
+
+      {/* Beats 7b..7c: WHITE bracket + "Predicts: stays gone" beneath Box 1 & Box 2 */}
+      {predictsOp > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: predictsOp, pointerEvents: "none" }}
+          >
+            <path
+              d="M 850 502 L 850 522 L 1398 522 L 1398 502"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <Pill
+            text="Predicts: stays gone"
+            x={910}
+            y={536}
+            width={428}
+            color={WHITE}
+            animateEnter={false}
+            opacity={predictsOp}
+          />
+        </>
+      ) : null}
+
+      {/* Beat 7d: Small VIOLET "Door knock" pulse shifting under Box 2 -> Box 1 */}
+      {knockBadgeOp > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: knockBadgeOp, pointerEvents: "none" }}
+          >
+            <line
+              x1={knockBadgeX + boxW / 2}
+              y1={538}
+              x2={knockBadgeX + boxW / 2}
+              y2={504}
+              stroke={VIOLET}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <polygon
+              points={`${knockBadgeX + boxW / 2},496 ${knockBadgeX + boxW / 2 - 10},512 ${
+                knockBadgeX + boxW / 2 + 10
+              },512`}
+              fill={VIOLET}
+            />
+          </svg>
+          <Pill
+            text="Door knock"
+            x={knockBadgeX + 24}
+            y={542}
+            width={boxW - 48}
+            color={VIOLET}
+            bgTint={VIOLET_SOFT}
+            animateEnter={false}
+            opacity={knockBadgeOp}
+            pulse={
+              pulseWave(frame, notRestMusclesF, 24) +
+              pulseWave(frame, resetEarsF, 24)
+            }
+          />
+        </>
+      ) : null}
+
+      {/* Bottom 3-slot Illustration trace strip: Slot 3 flips from "?" to tall returning TEAL peak on the glance */}
+      <ReboundTraceStrip
+        x={FRAME.safeMarginX}
+        y={712}
+        width={FRAME.safeWidth}
+        height={310}
+        knockOpacity={1}
+        slot3Mode={frame >= reboundStartF ? "rebound" : "question"}
+        slot3Opacity={1}
+        reboundPulse={Math.min(1, peakPulse)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_dishabituation (13.875s)
+// Zoom cleanly onto large center-frame 3-step Illustration trace strip:
+// Beat 8a: Pulse VIOLET "Door knock" marker
+// Beat 8b: Pulse immediately following AMBER "Laptop beep" + tall returning TEAL peak
+// Beat 8c: Draw TEAL rebound arc past Door knock to tall peak + attach TEAL
+//          "Possible dishabituation" cleanly to the tall peak right as term is spoken
+// =============================================================================
+const s08_dishabituation: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const knockF = at("door knock"); // ~0.42s (13)
+  const laptopBeepF = at("Then she looked"); // ~3.10s (93)
+  const newEventF = at("When a new event"); // ~6.52s (196)
+  const thatReturnF = at("that return"); // ~10.94s (328)
+  const dishabF = at("dishabituation"); // ~12.20s (366)
+
+  const knockPulse = pulseWave(frame, knockF, 34) + pulseWave(frame, knockF + 38, 28);
+  const reboundPulse =
+    pulseWave(frame, laptopBeepF + 6, 36) +
+    pulseWave(frame, laptopBeepF + 48, 30) +
+    pulseWave(frame, thatReturnF, 28) +
+    pulseWave(frame, dishabF, 34);
+
+  const arcP = progress(frame, newEventF, Math.max(40, thatReturnF - newEventF));
+  const termIn = fadeIn(frame, thatReturnF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 8c: Crisp TEAL label "Possible dishabituation" centered directly above Slot 3's tall returning peak */}
+      <Pill
+        text="Possible dishabituation"
+        x={1491}
+        centered
+        y={162}
+        color={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={44}
+        animateEnter={false}
+        opacity={termIn}
+        pulse={pulseWave(frame, dishabF, 28)}
+      />
+
+      {/* Large center-frame 3-step Illustration trace strip (520px tall = ~half frame) */}
+      <ReboundTraceStrip
+        x={FRAME.safeMarginX}
+        y={316}
+        width={FRAME.safeWidth}
+        height={536}
+        knockOpacity={1}
+        knockPulse={Math.min(1, knockPulse)}
+        slot3Mode="rebound"
+        slot3Opacity={1}
+        reboundPulse={Math.min(1, reboundPulse)}
+        reboundArcProgress={arcP}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_evidence_limit (28.600s)
+// SHOW the control, no text boxes:
+// Two stacked response strips on one shared time line with the VIOLET Door knock
+// marker crossing both:
+//   - Top strip: "Laptop beep" (amber ticks, teal glances fade, then jump back)
+//   - Bottom strip: "Fan click" (simple neutral-gray vector desk fan, neutral-gray
+//     ticks, flat before the knock)
+// On "might draw a glance too": ghost outline peak + "?" appears after knock on fan strip.
+// On "only the beep": ghost clears to flat while the beep peak stays bright.
+// Last sentence rests cleanly on the finished pair of strips.
+// =============================================================================
+const DeskFanIcon: React.FC<{ size?: number }> = ({ size = 152 }) => (
+  <svg width={size} height={size} viewBox="0 0 160 160" aria-hidden="true">
+    {/* Pedestal base */}
+    <path
+      d="M 42 146 Q 80 132 118 146"
+      fill="none"
+      stroke="#9AA6B8"
+      strokeWidth={7}
+      strokeLinecap="round"
+    />
+    <rect x={44} y={142} width={72} height={10} rx={5} fill="#9AA6B8" />
+    {/* Stand neck */}
+    <rect x={73} y={114} width={14} height={30} rx={5} fill="#8E9BB0" />
+    {/* Outer circular grille cage */}
+    <circle
+      cx={80}
+      cy={68}
+      r={52}
+      fill="#262E3B"
+      stroke="#C5CEDB"
+      strokeWidth={5}
+    />
+    <circle
+      cx={80}
+      cy={68}
+      r={38}
+      fill="none"
+      stroke="#647187"
+      strokeWidth={2}
+      strokeDasharray="6 6"
+    />
+    {/* Four clean neutral-gray blades */}
+    {[0, 90, 180, 270].map((deg) => (
+      <path
+        key={deg}
+        d="M 80 68 C 72 48, 86 24, 96 32 C 106 40, 96 60, 80 68 Z"
+        fill="#9AA6B8"
+        opacity={0.92}
+        transform={`rotate(${deg} 80 68)`}
+      />
+    ))}
+    {/* Center motor hub */}
+    <circle cx={80} cy={68} r={12} fill="#C5CEDB" stroke="#262E3B" strokeWidth={3} />
+  </svg>
+);
+
+const s09_evidence_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const knockF = at("the knock"); // ~0.66s (20)
+  const jumpyF = at("jumpy"); // ~1.92s (58)
+  const checkF = at("Here is one way to check"); // ~3.54s (106)
+  const fanF = at("Suppose a fan"); // ~6.08s (182)
+  const clicksF = at("clicks now and then"); // ~7.56s (227)
+  const fanClickAfterF = at("that fan click"); // ~13.42s (403)
+  const ghostF = at("might draw a glance too"); // ~14.26s (428)
+  const onlyBeepF = at("only the beep"); // ~16.90s (507)
+  const reboundTestF = at("One rebound test"); // ~22.42s (673)
+  const habF = at("support habituation"); // ~23.86s (716)
+  const controlsF = at("controls check"); // ~25.78s (773)
+
+  // Top strip opens centered, then glides cleanly up on "Here is one way to check"
+  // so the lower Fan click control strip has room right beneath it.
+  const shiftUpT = easeInOutCubic(progress(frame, checkF, 22));
+  const topStripY = lerp(264, 152, shiftUpT);
+  const stripH = 374;
+  const botStripY = 582;
+
+  const fanStripIn = fadeIn(frame, fanF, 14);
+  const fanTraceBeforeP = easeInOutCubic(progress(frame, clicksF, 72));
+  const fanAfterTickIn = fadeIn(frame, fanClickAfterF, 10);
+
+  // Ghost outline peak rises on "might draw a glance too", clears smoothly to flat on "only the beep"
+  const ghostRise = easeOutCubic(progress(frame, ghostF, 16));
+  const ghostClear = easeInOutCubic(progress(frame, onlyBeepF, 18));
+  const ghostAmp = ghostRise * (1 - ghostClear);
+  const fanFlatAfterIn = easeOutCubic(progress(frame, onlyBeepF + 4, 16));
+
+  const knockPulse =
+    pulseWave(frame, knockF, 32) +
+    pulseWave(frame, jumpyF, 30) +
+    pulseWave(frame, ghostF - 6, 26);
+  const beepPeakPulse =
+    pulseWave(frame, onlyBeepF + 6, 38) +
+    pulseWave(frame, habF, 38);
+  const controlFlatPulse =
+    pulseWave(frame, onlyBeepF + 14, 30) +
+    pulseWave(frame, controlsF, 36);
+
+  // Shared horizontal coordinate system across both strips
+  const stripX = FRAME.safeMarginX; // 96
+  const stripW = FRAME.safeWidth; // 1728
+  const plotX0 = 368;
+  const plotX1 = 1680;
+  const plotW = plotX1 - plotX0;
+  const baseY = 272;
+  const maxPeakH = 190;
+  const knockU = 0.70;
+  const knockLocalX = plotX0 + knockU * plotW;
+  const knockGlobalX = stripX + knockLocalX;
+
+  // Top strip: Laptop beep fading peaks before knock + tall returning peak after knock
+  const beepPeaks = [
+    { u: 0.08, h: 0.94 },
+    { u: 0.24, h: 0.56 },
+    { u: 0.40, h: 0.25 },
+    { u: 0.56, h: 0.0 },
+    { u: 0.87, h: 0.96 },
+  ];
+
+  const buildTracePath = (
+    pks: { u: number; h: number }[],
+    uStart = 0,
+    uEnd = 1
+  ): string => {
+    const steps = 150;
+    const pts: string[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const u = uStart + (i / steps) * (uEnd - uStart);
+      let val = 0;
+      for (const pk of pks) {
+        if (pk.h <= 0.001) continue;
+        const dist = (u - pk.u) / 0.036;
+        val += pk.h * Math.exp(-dist * dist * 0.95);
+      }
+      const px = plotX0 + u * plotW;
+      const py = baseY - Math.min(1.02, val) * maxPeakH;
+      pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  };
+
+  const beepBeforePath = buildTracePath(beepPeaks.slice(0, 4), 0.0, knockU - 0.012);
+  const beepAfterPath = buildTracePath([beepPeaks[4]], knockU + 0.012, 1.0);
+  const ghostPeakPath = buildTracePath(
+    [{ u: 0.87, h: 0.86 * ghostAmp }],
+    knockU + 0.012,
+    1.0
+  );
+
+  const fanBeforeTicks = [0.13, 0.34, 0.54];
+  const afterU = 0.87;
+  const afterLocalX = plotX0 + afterU * plotW;
+
+  // Shared vertical VIOLET knock line Y bounds
+  const knockLineTopY = topStripY - 14;
+  const knockLineBotY =
+    fanStripIn > 0.02
+      ? lerp(topStripY + stripH + 8, botStripY + stripH + 8, easeOutCubic(fanStripIn))
+      : topStripY + stripH + 8;
+
+  const neutralGray = "#9AA6B8";
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Clean top header labels: VIOLET "Door knock" directly over the shared marker line,
+          and subtle "Illustration" tag on far right. Zero text boxes. */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: knockGlobalX,
+          top: topStripY - 82,
+          transform: "translateX(-50%)",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: VIOLET,
+          whiteSpace: "nowrap",
+          lineHeight: 1.1,
+          textShadow:
+            knockPulse > 0.05
+              ? `0 0 ${Math.round(24 * Math.min(1, knockPulse))}px ${VIOLET}`
+              : undefined,
+        }}
+      >
+        Door knock
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.safeMarginX,
+          top: topStripY - 82,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: SUBTLE,
+          whiteSpace: "nowrap",
+          lineHeight: 1.1,
+        }}
+      >
+        Illustration
+      </div>
+
+      {/* ================= TOP STRIP: Laptop beep (fade -> knock -> rebound) ================= */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: stripX,
+          top: topStripY,
+          width: stripW,
+          height: stripH,
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${SLATE_BORDER}`,
+          borderRadius: 22,
+          boxShadow: "0 12px 32px rgba(0, 0, 0, 0.30)",
+          boxSizing: "border-box",
+          overflow: "hidden",
+        }}
+      >
+        {/* Left label column: matte-silver laptop + AMBER "Laptop beep" */}
+        <svg
+          width={0}
+          height={0}
+          style={{ position: "absolute", width: 0, height: 0, pointerEvents: "none" }}
+          aria-hidden="true"
+        >
+          <defs>
+            <filter
+              id="s09-key-laptop"
+              colorInterpolationFilters="sRGB"
+              x="0%"
+              y="0%"
+              width="100%"
+              height="100%"
+            >
+              <feFlood floodColor={STAGE_BG} floodOpacity="1" result="bg" />
+              <feBlend in="SourceGraphic" in2="bg" mode="difference" result="diff" />
+              <feColorMatrix
+                in="diff"
+                type="matrix"
+                values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  20 20 20 0 -0.10"
+                result="mask"
+              />
+              <feComposite in="SourceGraphic" in2="mask" operator="in" />
+            </filter>
+          </defs>
+        </svg>
+        <div
+          style={{
+            position: "absolute",
+            left: 24,
+            top: 28,
+            width: 312,
+            height: stripH - 56,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 20,
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              width: 196,
+              height: 158,
+              filter: "url(#s09-key-laptop)",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "laptop_beep_object.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={196}
+              height={158}
+              fit="contain"
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Laptop beep
+          </div>
+        </div>
+
+        {/* Subtle vertical divider between icon column and plot */}
+        <div
+          style={{
+            position: "absolute",
+            left: 344,
+            top: 28,
+            width: 2,
+            height: stripH - 56,
+            backgroundColor: SLATE_BORDER,
+            opacity: 0.45,
+          }}
+        />
+
+        {/* Top strip SVG plot */}
+        <svg
+          width={stripW}
+          height={stripH}
+          viewBox={`0 0 ${stripW} ${stripH}`}
+          style={{ position: "absolute", inset: 0 }}
+        >
+          {/* Dashed baseline */}
+          <line
+            x1={plotX0}
+            y1={baseY}
+            x2={plotX1}
+            y2={baseY}
+            stroke={SLATE_BORDER}
+            strokeWidth={3}
+            strokeDasharray="8 8"
+          />
+
+          {/* AMBER ticks along baseline */}
+          {beepPeaks.map((pk, idx) => {
+            const tx = plotX0 + pk.u * plotW;
+            return (
+              <g key={idx}>
+                <line
+                  x1={tx}
+                  y1={baseY + 12}
+                  x2={tx}
+                  y2={baseY + 42}
+                  stroke={AMBER}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <circle cx={tx} cy={baseY + 52} r={7} fill={AMBER} />
+              </g>
+            );
+          })}
+
+          {/* Before-knock fading TEAL glance trace */}
+          <path
+            d={`${beepBeforePath} L ${(knockLocalX - 16).toFixed(1)} ${baseY} L ${plotX0} ${baseY} Z`}
+            fill="rgba(46, 196, 182, 0.14)"
+          />
+          <path
+            d={beepBeforePath}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={7.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+
+          {/* After-knock tall returning TEAL glance peak */}
+          <path
+            d={`${beepAfterPath} L ${plotX1} ${baseY} L ${(knockLocalX + 16).toFixed(1)} ${baseY} Z`}
+            fill={
+              beepPeakPulse > 0.05 || frame >= onlyBeepF
+                ? `rgba(46, 196, 182, ${(0.24 + 0.16 * Math.min(1, beepPeakPulse)).toFixed(2)})`
+                : "rgba(46, 196, 182, 0.18)"
+            }
+          />
+          {beepPeakPulse > 0.05 ? (
+            <path
+              d={beepAfterPath}
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={16}
+              strokeLinecap="round"
+              opacity={0.28 * Math.min(1, beepPeakPulse)}
+            />
+          ) : null}
+          <path
+            d={beepAfterPath}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={8.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </div>
+
+      {/* ================= BOTTOM STRIP: Fan click control (flat -> knock -> ? -> flat) ================= */}
+      {fanStripIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: stripX,
+            top: botStripY,
+            width: stripW,
+            height: stripH,
+            opacity: fanStripIn,
+            transform: `translateY(${lerp(18, 0, easeOutCubic(fanStripIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${SLATE_BORDER}`,
+            borderRadius: 22,
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.30)",
+            boxSizing: "border-box",
+            overflow: "hidden",
+          }}
+        >
+          {/* Left label column: neutral-gray vector desk fan + "Fan click" */}
+          <div
+            style={{
+              position: "absolute",
+              left: 24,
+              top: 28,
+              width: 312,
+              height: stripH - 56,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 20,
+            }}
+          >
+            <DeskFanIcon size={156} />
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: MUTED,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Fan click
+            </div>
+          </div>
+
+          <div
+            style={{
+              position: "absolute",
+              left: 344,
+              top: 28,
+              width: 2,
+              height: stripH - 56,
+              backgroundColor: SLATE_BORDER,
+              opacity: 0.45,
+            }}
+          />
+
+          {/* Bottom strip SVG plot */}
+          <svg
+            width={stripW}
+            height={stripH}
+            viewBox={`0 0 ${stripW} ${stripH}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Dashed baseline */}
+            <line
+              x1={plotX0}
+              y1={baseY}
+              x2={plotX1}
+              y2={baseY}
+              stroke={SLATE_BORDER}
+              strokeWidth={3}
+              strokeDasharray="8 8"
+            />
+
+            {/* Neutral-gray ticks before the knock */}
+            {fanBeforeTicks.map((u, idx) => {
+              const tx = plotX0 + u * plotW;
+              const tVis = clamp01((fanTraceBeforeP - idx * 0.24) / 0.28);
+              if (tVis <= 0.01) return null;
+              return (
+                <g key={idx} opacity={tVis}>
+                  <line
+                    x1={tx}
+                    y1={baseY + 12}
+                    x2={tx}
+                    y2={baseY + 42}
+                    stroke={neutralGray}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                  />
+                  <circle cx={tx} cy={baseY + 52} r={7} fill={neutralGray} />
+                </g>
+              );
+            })}
+
+            {/* Flat baseline trace before the knock */}
+            {fanTraceBeforeP > 0.01 ? (
+              <line
+                x1={plotX0}
+                y1={baseY}
+                x2={lerp(plotX0, knockLocalX - 16, fanTraceBeforeP)}
+                y2={baseY}
+                stroke={neutralGray}
+                strokeWidth={7.5}
+                strokeLinecap="round"
+              />
+            ) : null}
+
+            {/* After-knock neutral-gray fan click tick */}
+            {fanAfterTickIn > 0.01 ? (
+              <g opacity={fanAfterTickIn}>
+                <line
+                  x1={afterLocalX}
+                  y1={baseY + 12}
+                  x2={afterLocalX}
+                  y2={baseY + 42}
+                  stroke={neutralGray}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <circle cx={afterLocalX} cy={baseY + 52} r={7} fill={neutralGray} />
+              </g>
+            ) : null}
+
+            {/* Ghost outline peak + "?" on "might draw a glance too" */}
+            {ghostAmp > 0.01 ? (
+              <g opacity={ghostAmp}>
+                <path
+                  d={`${ghostPeakPath} L ${plotX1} ${baseY} L ${(knockLocalX + 16).toFixed(1)} ${baseY} Z`}
+                  fill="rgba(248, 250, 252, 0.09)"
+                />
+                <path
+                  d={ghostPeakPath}
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={6}
+                  strokeDasharray="14 10"
+                  strokeLinecap="round"
+                />
+                <text
+                  x={afterLocalX}
+                  y={baseY - Math.round(maxPeakH * 0.86 * ghostAmp) - 22}
+                  textAnchor="middle"
+                  fill={WHITE}
+                  fontSize={52}
+                  fontWeight={700}
+                  fontFamily={FONT.family}
+                >
+                  ?
+                </text>
+              </g>
+            ) : null}
+
+            {/* Cleared solid flat post-knock line on "only the beep" -> rests clean to end */}
+            {fanFlatAfterIn > 0.01 ? (
+              <g opacity={fanFlatAfterIn}>
+                {controlFlatPulse > 0.05 ? (
+                  <line
+                    x1={knockLocalX + 16}
+                    y1={baseY}
+                    x2={plotX1}
+                    y2={baseY}
+                    stroke={MUTED}
+                    strokeWidth={15}
+                    strokeLinecap="round"
+                    opacity={0.28 * Math.min(1, controlFlatPulse)}
+                  />
+                ) : null}
+                <line
+                  x1={knockLocalX + 16}
+                  y1={baseY}
+                  x2={plotX1}
+                  y2={baseY}
+                  stroke={MUTED}
+                  strokeWidth={7.5}
+                  strokeLinecap="round"
+                />
+              </g>
+            ) : null}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* ================= SHARED VIOLET DOOR KNOCK VERTICAL MARKER CROSSING BOTH STRIPS ================= */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {knockPulse > 0.04 ? (
+          <line
+            x1={knockGlobalX}
+            y1={knockLineTopY}
+            x2={knockGlobalX}
+            y2={knockLineBotY}
+            stroke={VIOLET}
+            strokeWidth={16}
+            opacity={0.24 * Math.min(1, knockPulse)}
+            strokeLinecap="round"
+          />
+        ) : null}
+        <line
+          x1={knockGlobalX}
+          y1={knockLineTopY}
+          x2={knockGlobalX}
+          y2={knockLineBotY}
+          stroke={VIOLET}
+          strokeWidth={5.5}
+          strokeDasharray="14 10"
+          strokeLinecap="round"
+        />
+        {/* Crisp knock ripple emblem centered on top strip's knock crossing */}
+        <circle
+          cx={knockGlobalX}
+          cy={topStripY + baseY}
+          r={11 + Math.min(1, knockPulse) * 4}
+          fill={VIOLET}
+        />
+        <circle
+          cx={knockGlobalX}
+          cy={topStripY + baseY}
+          r={24 + Math.min(1, knockPulse) * 8}
+          fill="none"
+          stroke={VIOLET}
+          strokeWidth={3.5}
+          opacity={0.85}
+        />
+        {/* Matching knock crossing dot on bottom strip once fan strip enters */}
+        {fanStripIn > 0.05 ? (
+          <g opacity={fanStripIn}>
+            <circle
+              cx={knockGlobalX}
+              cy={botStripY + baseY}
+              r={11 + Math.min(1, knockPulse) * 4}
+              fill={VIOLET}
+            />
+            <circle
+              cx={knockGlobalX}
+              cy={botStripY + baseY}
+              r={24 + Math.min(1, knockPulse) * 8}
+              fill="none"
+              stroke={VIOLET}
+              strokeWidth={3.5}
+              opacity={0.85}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Subtle pulse anchor on last sentence ("One rebound test") keeping frame calm */}
+      {frame >= reboundTestF ? null : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_conditioning_contrast (20.250s)
+// One clean unified shower scene, NO split screen:
+//   - Pipe click (ROSE-MAGENTA pulses at brass elbow) -> Icy water (pale ICE_BLUE drops)
+//   - Click alone (drops disappear) + Student Pose D flinching beside shower curtain
+//   - Main ROSE-MAGENTA response trace RISES with repeats
+//   - Small faded TEAL beep trace beside it on the bottom-right for contrast
+//   - "Classical conditioning" top-left pill on the term (ZERO US/UR/CS/CR, ZERO numerals)
+// =============================================================================
+const s10_conditioning_contrast: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const buildF = at("build a reaction"); // ~2.72s (82)
+  const showerF = at("In her shower"); // ~5.42s (163)
+  const pipeClickF = at("pipe click"); // ~6.56s (197)
+  const icyWaterF = at("icy water"); // ~8.10s (243)
+  const clickAloneF = at("click alone"); // ~10.54s (316)
+  const flinchF = at("flinch"); // ~11.58s (347)
+  const classicalF = at("classical conditioning"); // ~13.38s (401)
+  const importantF = at("important event"); // ~16.94s (508)
+  const learnedRespF = at("learned response"); // ~18.74s (562)
+
+  // Progressive rising trace: starts rising on "build a reaction", grows through shower repeats & flinch
+  const riseEarly = lerp(0, 0.24, easeOutCubic(progress(frame, buildF, 36)));
+  const riseMid = lerp(0, 0.42, easeInOutCubic(progress(frame, pipeClickF, 74)));
+  const riseFinal = lerp(0, 0.34, easeOutCubic(progress(frame, clickAloneF, 48)));
+  const riseReveal = clamp01(riseEarly + riseMid + riseFinal);
+
+  const showerIn = fadeIn(frame, showerF, 12);
+  const pipeLabelIn = fadeIn(frame, pipeClickF, 10);
+  const waterDropsOp =
+    fadeIn(frame, icyWaterF - 8, 10) * fadeOut(frame, clickAloneF - 6, 8);
+  const flinchIn = fadeIn(frame, clickAloneF + 10, 12);
+  const classicalIn = fadeIn(frame, classicalF, 12);
+
+  const dropCycle = ((Math.max(0, frame - showerF)) % 24) / 24;
+  const risePulse = pulseWave(frame, flinchF, 28) + pulseWave(frame, learnedRespF, 34);
+
+  // Main ROSE-MAGENTA rising peaks chart geometry (bottom-left/center)
+  const mainW = 1180;
+  const mainH = 360;
+  const mPadL = 44;
+  const mPadR = 44;
+  const mPlotW = mainW - mPadL - mPadR;
+  const mBaseY = mainH - 76;
+  const mMaxH = 190;
+
+  const risingPeaks = [
+    { u: 0.10, h: 0.10 },
+    { u: 0.30, h: 0.32 },
+    { u: 0.50, h: 0.58 },
+    { u: 0.70, h: 0.80 },
+    { u: 0.90, h: 0.98 },
+  ];
+
+  const risePath = (() => {
+    const steps = 150;
+    const pts: string[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      let val = 0;
+      for (const pk of risingPeaks) {
+        const dist = (u - pk.u) / 0.044;
+        val += pk.h * Math.exp(-dist * dist * 0.92);
+      }
+      const px = mPadL + u * mPlotW;
+      const py = mBaseY - Math.min(1.02, val) * mMaxH;
+      pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  })();
+
+  // Small faded TEAL beep contrast trace geometry (bottom-right)
+  const miniW = 508;
+  const miniH = 360;
+  const miniPadL = 32;
+  const miniPadR = 32;
+  const miniPlotW = miniW - miniPadL - miniPadR;
+  const miniBaseY = miniH - 76;
+  const miniMaxH = 164;
+
+  const fadeMiniPeaks = [
+    { u: 0.10, h: 0.95 },
+    { u: 0.32, h: 0.58 },
+    { u: 0.54, h: 0.26 },
+    { u: 0.74, h: 0.06 },
+    { u: 0.92, h: 0.0 },
+  ];
+
+  const miniFadePath = (() => {
+    const steps = 100;
+    const pts: string[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      let val = 0;
+      for (const pk of fadeMiniPeaks) {
+        if (pk.h <= 0.001) continue;
+        const dist = (u - pk.u) / 0.048;
+        val += pk.h * Math.exp(-dist * dist * 0.92);
+      }
+      const px = miniPadL + u * miniPlotW;
+      const py = miniBaseY - Math.min(1.02, val) * miniMaxH;
+      pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  })();
+
+  const mainClipW = mPadL + riseReveal * mPlotW + 12;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top-left ROSE-MAGENTA "Classical conditioning" pill (enters right on the term) */}
+      <Pill
+        text="Classical conditioning"
+        x={FRAME.safeMarginX}
+        y={56}
+        color={ROSE}
+        bgTint={ROSE_SOFT}
+        fontSize={44}
+        animateEnter={false}
+        opacity={classicalIn}
+        pulse={pulseWave(frame, classicalF, 28)}
+      />
+
+      {/* ================= UPPER UNIFIED SHOWER STAGE (no split screen) ================= */}
+      {showerIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: showerIn,
+          }}
+        >
+          {/* Shower pipe illustration on left-center */}
+          <div
+            style={{
+              position: "absolute",
+              left: 220,
+              top: 144,
+              width: 460,
+              height: 430,
+            }}
+          >
+            <Illustration
+              poses={[{ src: "shower_pipe_head.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={460}
+              height={430}
+              fit="contain"
+            />
+
+            {/* Animated pale ICE_BLUE icy water drops (ONLY during Beat 10b, gone on click alone!) */}
+            {waterDropsOp > 0.01 ? (
+              <svg
+                width={460}
+                height={460}
+                viewBox="0 0 460 460"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  opacity: waterDropsOp,
+                  pointerEvents: "none",
+                }}
+              >
+                {[
+                  { sx: 300, sy: 256, delay: 0.0 },
+                  { sx: 326, sy: 248, delay: 0.25 },
+                  { sx: 350, sy: 240, delay: 0.5 },
+                  { sx: 314, sy: 270, delay: 0.72 },
+                ].map((d, i) => {
+                  const dp = (dropCycle + d.delay) % 1;
+                  const dx = d.sx + dp * 46;
+                  const dy = d.sy + dp * 144;
+                  return (
+                    <path
+                      key={i}
+                      d={`M ${dx.toFixed(1)} ${(dy - 16).toFixed(1)} Q ${(dx + 10).toFixed(
+                        1
+                      )} ${(dy + 5).toFixed(1)} ${dx.toFixed(1)} ${(dy + 14).toFixed(
+                        1
+                      )} Q ${(dx - 10).toFixed(1)} ${(dy + 5).toFixed(1)} ${dx.toFixed(
+                        1
+                      )} ${(dy - 16).toFixed(1)} Z`}
+                      fill={ICE_BLUE}
+                      opacity={Math.sin(dp * Math.PI)}
+                    />
+                  );
+                })}
+              </svg>
+            ) : null}
+          </div>
+
+          {/* Crisp ROSE-MAGENTA "Pipe click" label cleanly below pipe elbow */}
+          {pipeLabelIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 246,
+                top: 520,
+                opacity: pipeLabelIn,
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: ROSE,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Pipe click
+            </div>
+          ) : null}
+
+          {/* Crisp ICE_BLUE "Icy water" label cleanly beside stream (clears on click alone!) */}
+          {waterDropsOp > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 696,
+                top: 446,
+                opacity: waterDropsOp,
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: ICE_BLUE,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Icy water
+            </div>
+          ) : null}
+
+          {/* Student Pose D flinching beside shower curtain (enters on click alone, NO water drops) */}
+          {flinchIn > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 1030,
+                top: 108,
+                width: 500,
+                height: 500,
+                opacity: flinchIn,
+                transform: `translateX(${lerp(18, 0, easeOutCubic(flinchIn))}px)`,
+              }}
+            >
+              <Illustration
+                poses={[{ src: "student_pose_d_shower_flinch.png", atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={500}
+                height={500}
+                fit="contain"
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ROSE-MAGENTA pipe-click pulse rings at the brass elbow joint */}
+      <SoundPulseArcs
+        cx={409}
+        cy={359}
+        color={ROSE}
+        triggerFrames={[
+          pipeClickF,
+          icyWaterF - 14,
+          clickAloneF,
+          clickAloneF + 40,
+          importantF,
+        ]}
+        direction="radial"
+        maxRadius={100}
+      />
+
+      {/* ================= LOWER MAIN ROSE-MAGENTA RISING RESPONSE TRACE ================= */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 646,
+          width: mainW,
+          height: mainH,
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${ROSE}`,
+          borderRadius: 22,
+          boxShadow:
+            risePulse > 0.04
+              ? `0 0 ${Math.round(28 * Math.min(1, risePulse))}px ${ROSE}`
+              : "0 12px 32px rgba(0, 0, 0, 0.30)",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 32,
+            top: 20,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: ROSE,
+            opacity: fadeIn(frame, buildF, 10),
+            lineHeight: 1.1,
+          }}
+        >
+          Reaction builds
+        </div>
+        <div
+          style={{
+            position: "absolute",
+            right: 32,
+            top: 20,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: SUBTLE,
+            lineHeight: 1.1,
+          }}
+        >
+          Illustration
+        </div>
+
+        <svg
+          width={mainW}
+          height={mainH}
+          viewBox={`0 0 ${mainW} ${mainH}`}
+          style={{ position: "absolute", inset: 0 }}
+        >
+          <defs>
+            <clipPath id="s10-rise-clip">
+              <rect x={0} y={0} width={mainClipW} height={mainH} />
+            </clipPath>
+          </defs>
+          <line
+            x1={mPadL}
+            y1={mBaseY}
+            x2={mainW - mPadR}
+            y2={mBaseY}
+            stroke={SLATE_BORDER}
+            strokeWidth={3}
+            strokeDasharray="8 8"
+          />
+          {risingPeaks.map((pk, i) => {
+            const cx = mPadL + pk.u * mPlotW;
+            const dotVis = clamp01((riseReveal - (pk.u - 0.08)) / 0.10);
+            if (dotVis <= 0.01) return null;
+            return (
+              <circle
+                key={i}
+                cx={cx}
+                cy={mBaseY + 32}
+                r={9}
+                fill={ROSE}
+                opacity={dotVis}
+              />
+            );
+          })}
+          <g clipPath="url(#s10-rise-clip)">
+            <path
+              d={`${risePath} L ${(mainW - mPadR).toFixed(1)} ${mBaseY} L ${mPadL} ${mBaseY} Z`}
+              fill="rgba(244, 114, 182, 0.16)"
+            />
+            <path
+              d={risePath}
+              fill="none"
+              stroke={ROSE}
+              strokeWidth={7.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        </svg>
+      </div>
+
+      {/* ================= LOWER-RIGHT SMALL FADED TEAL BEEP TRACE (contrast) ================= */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX + mainW + 40,
+          top: 646,
+          width: miniW,
+          height: miniH,
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${SLATE_BORDER}`,
+          borderRadius: 22,
+          boxShadow: "0 10px 26px rgba(0, 0, 0, 0.24)",
+          overflow: "hidden",
+          boxSizing: "border-box",
+          opacity: 0.88,
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 28,
+            top: 20,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Laptop beep
+        </div>
+        <svg
+          width={miniW}
+          height={miniH}
+          viewBox={`0 0 ${miniW} ${miniH}`}
+          style={{ position: "absolute", inset: 0 }}
+        >
+          <line
+            x1={miniPadL}
+            y1={miniBaseY}
+            x2={miniW - miniPadR}
+            y2={miniBaseY}
+            stroke={SLATE_BORDER}
+            strokeWidth={3}
+            strokeDasharray="8 8"
+          />
+          {fadeMiniPeaks.map((pk, i) => (
+            <circle
+              key={i}
+              cx={miniPadL + pk.u * miniPlotW}
+              cy={miniBaseY + 32}
+              r={7.5}
+              fill={AMBER}
+            />
+          ))}
+          <path
+            d={`${miniFadePath} L ${(miniW - miniPadR).toFixed(1)} ${miniBaseY} L ${miniPadL} ${miniBaseY} Z`}
+            fill="rgba(46, 196, 182, 0.14)"
+          />
+          <path
+            d={miniFadePath}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={6.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close_answer (20.775s)
+// Back at the desk. Three steps light in order on one strip:
+//   1) Fade, 2) Something new, 3) Old cue returns.
+// Student visibly glances up (Pose C) on "the reaction returns".
+// No repeated caveat card.
+// =============================================================================
+const s11_close_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fadesF = at("fades"); // ~1.12s (34)
+  const fadingAloneF = at("Fading alone"); // ~6.16s (185)
+  const newF = at("Try something new"); // ~8.76s (263)
+  const oldCueF = at("bring back the old cue"); // ~10.14s (304)
+  const returnsF = at("the reaction returns"); // ~12.80s (384)
+  const learningF = at("learning is a better"); // ~16.66s (500)
+
+  const step1Lit = fadeIn(frame, fadesF, 10);
+  const step2Lit = fadeIn(frame, newF, 10);
+  const step3Lit = fadeIn(frame, oldCueF, 10);
+  const peakRise = easeOutCubic(progress(frame, returnsF - 4, 16));
+  const answerIn = fadeIn(frame, learningF, 12);
+
+  const step1Pulse = pulseWave(frame, fadesF, 26) + pulseWave(frame, fadingAloneF, 30);
+  const step2Pulse = pulseWave(frame, newF, 32);
+  const step3Pulse =
+    pulseWave(frame, oldCueF, 26) +
+    pulseWave(frame, returnsF, 34) +
+    pulseWave(frame, learningF, 36);
+
+  const questionOp = lerp(1, 0.54, answerIn);
+
+  // Bottom 3-step strip layout
+  const stripX = FRAME.safeMarginX;
+  const stripY = 696;
+  const stripW = FRAME.safeWidth; // 1728
+  const stripH = 320;
+  const padX = 32;
+  const gap = 26;
+  const innerW = stripW - padX * 2;
+  const s1W = Math.round(innerW * 0.36);
+  const s2W = Math.round(innerW * 0.28);
+  const s3W = innerW - s1W - s2W - gap * 2;
+  const slotTop = 58;
+  const slotH = stripH - slotTop - 20;
+  const svgH = slotH - 76;
+  const baseLineY = Math.round(svgH * 0.72);
+  const dotY = Math.min(svgH - 12, baseLineY + 22);
+
+  // Step 1 shrinking peaks SVG path
+  const s1SvgW = s1W - 40;
+  const s1FadePath = (() => {
+    const pks = [
+      { u: 0.14, h: 0.92 },
+      { u: 0.38, h: 0.52 },
+      { u: 0.62, h: 0.22 },
+      { u: 0.86, h: 0.0 },
+    ];
+    const maxH = baseLineY - 14;
+    const pts: string[] = [];
+    for (let i = 0; i <= 80; i++) {
+      const u = i / 80;
+      let val = 0;
+      for (const pk of pks) {
+        if (pk.h <= 0.001) continue;
+        const d = (u - pk.u) / 0.065;
+        val += pk.h * Math.exp(-d * d * 0.95);
+      }
+      const px = 14 + u * (s1SvgW - 28);
+      const py = baseLineY - Math.min(1, val) * maxH;
+      pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  })();
+
+  // Step 3 returning TEAL peak SVG path (rises smoothly on "the reaction returns")
+  const s3SvgW = s3W - 40;
+  const peakTopY = lerp(baseLineY, 14, peakRise);
+  const s3PeakPath = `M ${Math.round(s3SvgW * 0.08)} ${baseLineY} L ${Math.round(
+    s3SvgW * 0.30
+  )} ${baseLineY} C ${Math.round(s3SvgW * 0.40)} ${baseLineY}, ${Math.round(
+    s3SvgW * 0.44
+  )} ${peakTopY.toFixed(1)}, ${Math.round(s3SvgW * 0.50)} ${peakTopY.toFixed(
+    1
+  )} C ${Math.round(s3SvgW * 0.56)} ${peakTopY.toFixed(1)}, ${Math.round(
+    s3SvgW * 0.60
+  )} ${baseLineY}, ${Math.round(s3SvgW * 0.70)} ${baseLineY} L ${Math.round(
+    s3SvgW * 0.92
+  )} ${baseLineY}`;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Back at the dorm desk: Pose A -> visibly glances up to Pose C on "the reaction returns" */}
+      <DormSceneArt
+        poses={[
+          { src: "dorm_student_pose_a_studying.png", atFrame: 0 },
+          { src: "dorm_student_pose_c_rebound.png", atFrame: Math.max(1, returnsF - 4) },
+        ]}
+        scale={0.72}
+        dx={-114}
+        dy={-48}
+        crossFadeFrames={5}
+      />
+
+      {/* AMBER laptop beep pulses (ignored early, then triggers returning glance) */}
+      <SoundPulseArcs
+        cx={654}
+        cy={352}
+        color={AMBER}
+        triggerFrames={[fadesF, fadingAloneF, Math.max(1, returnsF - 8)]}
+        direction="right-up"
+        maxRadius={96}
+      />
+
+      {/* VIOLET door-knock ripple at the closed door on "Try something new" */}
+      <SoundPulseArcs
+        cx={224}
+        cy={320}
+        color={VIOLET}
+        triggerFrames={[newF, newF + 14]}
+        direction="radial"
+        maxRadius={114}
+      />
+
+      {/* Opening question cleanly in upper-right open area */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 824,
+          top: 132,
+          width: 1000,
+          opacity: questionOp,
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.24,
+          textAlign: "left",
+        }}
+      >
+        When a response fades, is it learning or just tired senses and muscles?
+      </div>
+
+      {/* Crisp TEAL answer pill on "learning is a better explanation" (NO repeated caveat card) */}
+      <Pill
+        text="Learning"
+        x={824}
+        y={346}
+        color={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={52}
+        padding="16px 44px"
+        animateEnter={false}
+        opacity={answerIn}
+        pulse={pulseWave(frame, learningF, 36)}
+      />
+
+      {/* Bottom 3-step strip: lights in order (Fade -> Something new -> Old cue returns) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: stripX,
+          top: stripY,
+          width: stripW,
+          height: stripH,
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${SLATE_BORDER}`,
+          borderRadius: 22,
+          boxShadow: "0 12px 32px rgba(0, 0, 0, 0.30)",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            right: padX,
+            top: 12,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: SUBTLE,
+            lineHeight: 1.1,
+          }}
+        >
+          Illustration
+        </div>
+
+        <div
+          style={{
+            position: "absolute",
+            left: padX,
+            top: slotTop,
+            width: innerW,
+            height: slotH,
+            display: "flex",
+            gap,
+            alignItems: "stretch",
+          }}
+        >
+          {/* STEP 1: Fade */}
+          <div
+            style={{
+              width: s1W,
+              height: "100%",
+              borderRadius: 16,
+              backgroundColor: step1Lit > 0.05 ? "#23363C" : STAGE_BG,
+              border:
+                step1Lit > 0.05
+                  ? `3px solid ${TEAL}`
+                  : `2.5px dashed ${SLATE_BORDER}`,
+              boxShadow:
+                step1Pulse > 0.02
+                  ? `0 0 ${Math.round(28 * Math.min(1, step1Pulse))}px ${TEAL}`
+                  : undefined,
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              alignItems: "center",
+              padding: "14px 20px",
+              opacity: Math.max(0.24, step1Lit),
+            }}
+          >
+            <svg width={s1SvgW} height={svgH} viewBox={`0 0 ${s1SvgW} ${svgH}`}>
+              <line
+                x1={10}
+                y1={baseLineY}
+                x2={s1SvgW - 10}
+                y2={baseLineY}
+                stroke={SLATE_BORDER}
+                strokeWidth={3}
+                strokeDasharray="8 8"
+              />
+              <path
+                d={s1FadePath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {[0.14, 0.38, 0.62, 0.86].map((u, i) => (
+                <circle
+                  key={i}
+                  cx={14 + u * (s1SvgW - 28)}
+                  cy={dotY}
+                  r={8}
+                  fill={AMBER}
+                />
+              ))}
+            </svg>
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Fade
+            </div>
+          </div>
+
+          {/* STEP 2: Something new */}
+          <div
+            style={{
+              width: s2W,
+              height: "100%",
+              borderRadius: 16,
+              backgroundColor: step2Lit > 0.05 ? "#262338" : STAGE_BG,
+              border:
+                step2Lit > 0.05
+                  ? `3px solid ${VIOLET}`
+                  : `2.5px dashed ${SLATE_BORDER}`,
+              boxShadow:
+                step2Pulse > 0.02
+                  ? `0 0 ${Math.round(30 * Math.min(1, step2Pulse))}px ${VIOLET}`
+                  : undefined,
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              alignItems: "center",
+              padding: "14px 18px",
+              opacity: Math.max(0.22, step2Lit),
+            }}
+          >
+            <svg
+              width={s2W - 36}
+              height={svgH}
+              viewBox="0 0 180 120"
+              style={{ opacity: step2Lit }}
+            >
+              <circle
+                cx={90}
+                cy={62}
+                r={14 + Math.min(1, step2Pulse) * 4}
+                fill={VIOLET}
+              />
+              <circle
+                cx={90}
+                cy={62}
+                r={30 + Math.min(1, step2Pulse) * 8}
+                fill="none"
+                stroke={VIOLET}
+                strokeWidth={4.5}
+                opacity={0.85}
+              />
+              <circle
+                cx={90}
+                cy={62}
+                r={46 + Math.min(1, step2Pulse) * 12}
+                fill="none"
+                stroke={VIOLET}
+                strokeWidth={3}
+                strokeDasharray="8 6"
+                opacity={0.62}
+              />
+            </svg>
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: VIOLET,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+                opacity: step2Lit,
+              }}
+            >
+              Something new
+            </div>
+          </div>
+
+          {/* STEP 3: Old cue returns */}
+          <div
+            style={{
+              width: s3W,
+              height: "100%",
+              borderRadius: 16,
+              backgroundColor:
+                peakRise > 0.05
+                  ? "rgba(46, 196, 182, 0.14)"
+                  : step3Lit > 0.05
+                  ? STAGE_BG
+                  : STAGE_BG,
+              border:
+                peakRise > 0.05
+                  ? `3.5px solid ${TEAL}`
+                  : step3Lit > 0.05
+                  ? `3px solid ${AMBER}`
+                  : `2.5px dashed ${SLATE_BORDER}`,
+              boxShadow:
+                step3Pulse > 0.02
+                  ? `0 0 ${Math.round(32 * Math.min(1, step3Pulse))}px ${
+                      peakRise > 0.05 ? TEAL : AMBER
+                    }`
+                  : undefined,
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              alignItems: "center",
+              padding: "14px 20px",
+              opacity: Math.max(0.22, step3Lit),
+            }}
+          >
+            <svg
+              width={s3SvgW}
+              height={svgH}
+              viewBox={`0 0 ${s3SvgW} ${svgH}`}
+              style={{ opacity: step3Lit }}
+            >
+              <line
+                x1={10}
+                y1={baseLineY}
+                x2={s3SvgW - 10}
+                y2={baseLineY}
+                stroke={SLATE_BORDER}
+                strokeWidth={3}
+                strokeDasharray="8 8"
+              />
+              {peakRise > 0.02 ? (
+                <path
+                  d={`${s3PeakPath} Z`}
+                  fill="rgba(46, 196, 182, 0.24)"
+                />
+              ) : null}
+              <path
+                d={s3PeakPath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={7.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle
+                cx={Math.round(s3SvgW * 0.5)}
+                cy={dotY}
+                r={9.5}
+                fill={AMBER}
+              />
+            </svg>
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: peakRise > 0.05 ? TEAL : AMBER,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+                opacity: step3Lit,
+              }}
+            >
+              Old cue returns
+            </div>
+          </div>
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_takehome_card (4.000s silent — NO countdown ring)
+// Centered WHITE take-home sentence alone, matching s13_end_card's start Y.
+// =============================================================================
+const s12_takehome_card: React.FC = () => {
+  const { frame, timeline } = useScene();
+
+  const lineIn = fadeIn(frame, 0, 12);
+  const line = timeline.ladder?.take ?? timeline.endLine;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 410,
+          opacity: lineIn,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          lineHeight: 1.22,
+          color: WHITE,
+        }}
+      >
+        {line}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.000s silent — NO countdown ring)
+// Glides take-home sentence smoothly to top header and reveals the 4-level
+// ladder strip from ladder.json with College highlighted ("this level"),
+// keeping the strip well above y=980 so STEMhop stemhop.com stays clear.
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereBadge
+        initialHeadlineY={410}
+        headlineFontSize={48}
+        stripTop={224}
+        enterAtFrame={-20}
+        revealStripAtFrame={24}
+        liftBeforeReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_beep,
+  s02_topic_habituation,
+  s03_rivals_peripheral,
+  s04_third_cause_habituation,
+  s05_knock_predict,
+  s06_predict_hold,
+  s07_rebound_and_inference,
+  s08_dishabituation,
+  s09_evidence_limit,
+  s10_conditioning_contrast,
+  s11_close_answer,
+  s12_takehome_card,
+  s13_end_card,
+};
