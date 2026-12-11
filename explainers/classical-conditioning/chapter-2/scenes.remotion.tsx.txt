@@ -1,0 +1,3238 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Shared color palette from input/cc-hs2/script.json (matched pixel-for-pixel to PNGs). */
+const STAGE_BG = "#29303C";
+const WHITE = "#F8FAFC";
+const INK_MUTED = "#C5CEDB";
+const EMERALD = "#34D399";
+const EMERALD_SOFT = "rgba(52, 211, 153, 0.16)";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const SKY = "#38BDF8";
+const SKY_SOFT = "rgba(56, 189, 248, 0.16)";
+const SLATE = "#7A8FA8";
+const SLATE_TEXT = "#A8B8CC";
+const SLATE_SOFT = "rgba(122, 143, 168, 0.12)";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Subtle top-right or lower-right Schematic tag (>= 38px, within 5% safe margins). */
+const SchematicTag: React.FC<{ top?: number; opacity?: number }> = ({
+  top = 64,
+  opacity = 0.78,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top,
+        opacity,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: COLORS.inkSubtle,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Schematic
+    </div>
+  );
+};
+
+/** Clean high-contrast pill badge (<= 5 words). */
+const PillBadge: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y: number;
+  width?: number;
+  color: string;
+  bgTint: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  centered?: boolean;
+  pulse?: number;
+}> = ({
+  text,
+  x,
+  right,
+  y,
+  width,
+  color,
+  bgTint,
+  fontSize = 40,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  centered = false,
+  pulse = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        width,
+        opacity: eff,
+        transform: centered
+          ? `translate(-50%, ${animateEnter ? lerp(8, 0, t) : 0}px)`
+          : animateEnter
+          ? `translateY(${lerp(8, 0, t)}px)`
+          : undefined,
+        backgroundColor: COLORS.bgDeep,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "12px 30px",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(28 * pulse)}px ${color}`
+            : "0 8px 24px rgba(0, 0, 0, 0.28)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.15,
+        textAlign: "center",
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Clean crisp white analog clock that visibly sweeps 120° (4 hours on a 12-hour face)
+ * with a subtle shaded wedge and crisp label beneath.
+ */
+const ClockBadge: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  sweepStartFrame: number;
+  sweepDurationFrames?: number;
+  label?: string;
+  labelEnterFrame?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  compact?: boolean;
+}> = ({
+  x,
+  y,
+  size = 176,
+  sweepStartFrame,
+  sweepDurationFrames = 28,
+  label = "4 hours",
+  labelEnterFrame,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  compact = false,
+}) => {
+  const { frame } = useScene();
+  const inT = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = inT * opacity;
+  if (eff <= 0.005) return null;
+
+  const sweepT = easeInOutCubic(progress(frame, sweepStartFrame, sweepDurationFrames));
+  const angleDeg = sweepT * 120; // 4 hours = 120 degrees clockwise from 12 o'clock
+  const angleRad = ((angleDeg - 90) * Math.PI) / 180;
+
+  const cx = 100;
+  const cy = 100;
+  const r = 82;
+  const handLen = 54;
+  const hx = cx + Math.cos(angleRad) * handLen;
+  const hy = cy + Math.sin(angleRad) * handLen;
+
+  // Wedge sector from 12 o'clock (-90deg) to angleDeg-90
+  const wedgeR = 72;
+  const wx = cx + Math.cos(angleRad) * wedgeR;
+  const wy = cy + Math.sin(angleRad) * wedgeR;
+  const wedgePath =
+    angleDeg > 1
+      ? `M ${cx} ${cy} L ${cx} ${cy - wedgeR} A ${wedgeR} ${wedgeR} 0 0 1 ${wx.toFixed(1)} ${wy.toFixed(1)} Z`
+      : "";
+
+  const lblFrame = labelEnterFrame ?? enterAtFrame;
+  const lblT = animateEnter ? fadeIn(frame, lblFrame, 8) : 1;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translateX(-50%)",
+        opacity: eff,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: compact ? 8 : 14,
+      }}
+    >
+      <svg width={size} height={size} viewBox="0 0 200 200">
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r}
+          fill={COLORS.bgDeep}
+          stroke={WHITE}
+          strokeWidth={6}
+        />
+        {wedgePath ? (
+          <path d={wedgePath} fill="rgba(248, 250, 252, 0.18)" />
+        ) : null}
+        {/* 12 clean hour ticks (no numerals on face) */}
+        {Array.from({ length: 12 }).map((_, i) => {
+          const a = ((i * 30 - 90) * Math.PI) / 180;
+          const major = i % 3 === 0;
+          const r1 = major ? 65 : 71;
+          const r2 = 77;
+          return (
+            <line
+              key={i}
+              x1={cx + Math.cos(a) * r1}
+              y1={cy + Math.sin(a) * r1}
+              x2={cx + Math.cos(a) * r2}
+              y2={cy + Math.sin(a) * r2}
+              stroke={WHITE}
+              strokeWidth={major ? 5 : 3}
+              strokeLinecap="round"
+              opacity={major ? 0.95 : 0.55}
+            />
+          );
+        })}
+        {/* Fixed reference minute/start hand at 12 o'clock */}
+        <line
+          x1={cx}
+          y1={cy}
+          x2={cx}
+          y2={cy - 62}
+          stroke={WHITE}
+          strokeWidth={4}
+          strokeLinecap="round"
+          opacity={0.45}
+        />
+        {/* Sweeping hour hand (12 -> 4) */}
+        <line
+          x1={cx}
+          y1={cy}
+          x2={hx}
+          y2={hy}
+          stroke={WHITE}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        <circle cx={cx} cy={cy} r={8} fill={WHITE} />
+      </svg>
+      {label ? (
+        <div
+          style={{
+            opacity: lblT,
+            fontSize: compact ? 38 : 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            backgroundColor: STAGE_BG,
+            padding: "4px 16px",
+            borderRadius: 10,
+          }}
+        >
+          {label}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Clean editorial AMBER-ORANGE Stomach bug / Feeling sick badge (no cartoon germs, no vomiting).
+ */
+const StomachBugBadge: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label?: string;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  compact?: boolean;
+  pulse?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  label = "Stomach bug",
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  compact = false,
+  pulse = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  const iconSize = compact ? 84 : Math.min(136, Math.round(height * 0.44));
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(10, 0, t)}px)` : undefined,
+        backgroundColor: COLORS.bgDeep,
+        backgroundImage: `linear-gradient(180deg, ${AMBER_SOFT}, rgba(245, 158, 11, 0.08))`,
+        border: `3.5px solid ${AMBER}`,
+        borderRadius: 22,
+        padding: compact ? "16px 24px" : "24px 24px",
+        boxSizing: "border-box",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(32 * pulse)}px ${AMBER}`
+            : "0 10px 28px rgba(0, 0, 0, 0.30)",
+        display: "flex",
+        flexDirection: compact ? "row" : "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: compact ? 20 : 18,
+      }}
+    >
+      <svg width={iconSize} height={iconSize} viewBox="0 0 120 120">
+        <circle
+          cx={60}
+          cy={60}
+          r={52}
+          fill="rgba(245, 158, 11, 0.16)"
+          stroke={AMBER}
+          strokeWidth={5}
+        />
+        {/* Clean concentric queasy-wave lines signifying stomach discomfort */}
+        <path
+          d="M 28 48 Q 44 34, 60 48 T 92 48"
+          fill="none"
+          stroke={AMBER}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        <path
+          d="M 28 66 Q 44 52, 60 66 T 92 66"
+          fill="none"
+          stroke={AMBER}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        <path
+          d="M 38 82 Q 49 72, 60 82 T 82 82"
+          fill="none"
+          stroke={AMBER}
+          strokeWidth={5}
+          strokeLinecap="round"
+          opacity={0.78}
+        />
+      </svg>
+      <div
+        style={{
+          fontSize: compact ? 40 : 44,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.15,
+          textAlign: "center",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+type CardTone = "neutral" | "emerald" | "slate";
+
+/**
+ * Framed editorial item card holding one of the three standalone PNG artworks
+ * (exact #29303C interior so PNG merges seamlessly with zero inner seam).
+ * Identical geometry and framing across all three items before the reveal.
+ */
+const ItemCard: React.FC<{
+  src: string;
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tone?: CardTone;
+  layout?: "vertical" | "horizontal";
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  pulse?: number;
+  imageScale?: number;
+  isBackground?: boolean;
+}> = ({
+  src,
+  label,
+  x,
+  y,
+  width,
+  height,
+  tone = "neutral",
+  layout = "vertical",
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  pulse = 0,
+  imageScale = 1.16,
+  isBackground = false,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  const borderColor =
+    tone === "emerald" ? EMERALD : tone === "slate" ? SLATE : WHITE;
+  const labelColor =
+    tone === "emerald" ? EMERALD : tone === "slate" ? SLATE_TEXT : WHITE;
+  const footerTint =
+    tone === "emerald"
+      ? EMERALD_SOFT
+      : tone === "slate"
+      ? SLATE_SOFT
+      : "rgba(248, 250, 252, 0.07)";
+
+  if (layout === "horizontal") {
+    const imgBox = Math.round(height - 28);
+    return (
+      <div
+        data-safe-check={isBackground ? undefined : "true"}
+        data-background={isBackground ? "true" : undefined}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width,
+          height,
+          opacity: eff,
+          transform: animateEnter ? `translateY(${lerp(8, 0, t)}px)` : undefined,
+          backgroundColor: STAGE_BG,
+          border: `${tone === "emerald" ? 4 : 3}px solid ${borderColor}`,
+          borderRadius: 20,
+          boxShadow:
+            pulse > 0.02
+              ? `0 0 ${Math.round(30 * pulse)}px ${borderColor}`
+              : tone === "emerald"
+              ? "0 0 24px rgba(52, 211, 153, 0.24)"
+              : "0 8px 24px rgba(0, 0, 0, 0.26)",
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          padding: "10px 22px 10px 14px",
+          gap: 18,
+          boxSizing: "border-box",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            position: "relative",
+            width: imgBox,
+            height: imgBox,
+            flexShrink: 0,
+            overflow: "hidden",
+            borderRadius: 12,
+            backgroundColor: STAGE_BG,
+          }}
+        >
+          <Illustration
+            poses={[{ src, atFrame: 0 }]}
+            x={0}
+            y={0}
+            width={imgBox}
+            height={imgBox}
+            initialScale={imageScale}
+            fit="contain"
+          />
+        </div>
+        <div
+          style={{
+            flex: 1,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: labelColor,
+            lineHeight: 1.18,
+            textAlign: "left",
+          }}
+        >
+          {label}
+        </div>
+      </div>
+    );
+  }
+
+  const labelBandH = 82;
+  const imgAreaH = height - labelBandH - 12;
+
+  return (
+    <div
+      data-safe-check={isBackground ? undefined : "true"}
+      data-background={isBackground ? "true" : undefined}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(10, 0, t)}px)` : undefined,
+        backgroundColor: STAGE_BG,
+        border: `${tone === "emerald" ? 4.5 : 3}px solid ${borderColor}`,
+        borderRadius: 22,
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(32 * pulse)}px ${borderColor}`
+            : tone === "emerald"
+            ? "0 0 28px rgba(52, 211, 153, 0.26)"
+            : "0 10px 28px rgba(0, 0, 0, 0.28)",
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          height: imgAreaH,
+          overflow: "hidden",
+          backgroundColor: STAGE_BG,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Illustration
+          poses={[{ src, atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={width - 8}
+          height={imgAreaH}
+          initialScale={imageScale}
+          fit="contain"
+        />
+      </div>
+      <div
+        style={{
+          height: labelBandH,
+          marginTop: "auto",
+          backgroundColor: COLORS.bgDeep,
+          backgroundImage: `linear-gradient(0deg, ${footerTint}, ${footerTint})`,
+          borderTop: `2px solid ${borderColor}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "0 16px",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: labelColor,
+          lineHeight: 1.15,
+          textAlign: "center",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+/** Single emerald tally mark outside/left of the "1 meal" pill, visually contrasting Scene 3's "Many tries". */
+const OneMealBadge: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  label?: string;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  pulse?: number;
+}> = ({
+  x,
+  y,
+  width = 360,
+  label = "1 meal",
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  pulse = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(8, 0, t)}px)` : undefined,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 28,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Distinct bold freestanding EMERALD-GREEN single tally stroke (matches Scene 3 tally weight) */}
+      <svg
+        width={40}
+        height={88}
+        viewBox="0 0 40 88"
+        style={{
+          flexShrink: 0,
+          overflow: "visible",
+          filter:
+            pulse > 0.02
+              ? `drop-shadow(0 0 ${Math.round(18 * pulse)}px ${EMERALD})`
+              : "drop-shadow(0 0 10px rgba(52, 211, 153, 0.35))",
+        }}
+      >
+        <line
+          x1={20}
+          y1={6}
+          x2={20}
+          y2={82}
+          stroke={EMERALD}
+          strokeWidth={11}
+          strokeLinecap="round"
+        />
+      </svg>
+
+      {/* Clean EMERALD-GREEN "1 meal" label pill separated from the tally stroke */}
+      <div
+        style={{
+          backgroundColor: COLORS.bgDeep,
+          backgroundImage: `linear-gradient(0deg, ${EMERALD_SOFT}, ${EMERALD_SOFT})`,
+          border: `3.5px solid ${EMERALD}`,
+          borderRadius: 999,
+          padding: "16px 36px",
+          boxShadow:
+            pulse > 0.02
+              ? `0 0 ${Math.round(36 * pulse)}px ${EMERALD}`
+              : "0 0 20px rgba(52, 211, 153, 0.24)",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: EMERALD,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook (13.25s)
+// "Four hours after a picnic, a student gets sick with a stomach bug.
+//  Weeks later, one thing from that picnic still turns her stomach.
+//  Which one is it, and why after only one try?"
+// Bottom-left kept completely clear for frames 0..95 for the STEMhop corner mark.
+// =============================================================================
+const s01_hook: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sickF = at("a student gets sick");
+  const bugF = at("stomach bug");
+  const weeksF = at("Weeks later");
+  const whichF = at("Which one is it");
+
+  // Move 1a (picnic_wide) -> Move 1b (picnicker_ill + Stomach bug) -> overlapped crossfade into Move 2 (zero blank dark-slate beat)
+  const picnicOut = fadeOut(frame, Math.max(0, sickF - 10), 8);
+  const illIn = fadeIn(frame, Math.max(0, sickF - 2), 8);
+  const move1Out = fadeOut(frame, Math.max(0, weeksF - 12), 10);
+  const move2In = fadeIn(frame, Math.max(0, weeksF - 12), 12);
+
+  const qMarkIn = fadeIn(frame, Math.max(0, whichF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Picnic wide -> 4 hours clock sweep -> Student indoors unwell + Stomach bug */}
+      {move1Out > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move1Out }}>
+          {/* Establishing wide picnic (bottom-left and right third are clean #29303C) */}
+          {picnicOut > 0.005 ? (
+            <div style={{ position: "absolute", inset: 0, opacity: picnicOut }}>
+              <Illustration
+                poses={[{ src: "picnic_wide.png", atFrame: 0 }]}
+                fullBleed
+                pushIn={0.02}
+                pushInOrigin="36% 52%"
+              />
+            </div>
+          ) : null}
+
+          {/* Pose C: Student seated indoors looking pale & unwell (clear of bottom-left STEMhop mark) */}
+          {illIn > 0.005 ? (
+            <div style={{ position: "absolute", inset: 0, opacity: illIn }}>
+              <Illustration
+                poses={[{ src: "picnicker_ill.png", atFrame: 0 }]}
+                x={200}
+                y={100}
+                width={790}
+                height={790}
+                fit="contain"
+              />
+            </div>
+          ) : null}
+
+          {/* Right column: Sweeping crisp white 4-hour clock (starts right on "Four hours") */}
+          <ClockBadge
+            x={1450}
+            y={124}
+            size={188}
+            sweepStartFrame={4}
+            sweepDurationFrames={36}
+            label="4 hours"
+            enterAtFrame={0}
+            animateEnter={false}
+          />
+
+          {/* Connector arrow down from clock to Stomach bug on "stomach bug" */}
+          {frame >= bugF - 6 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                opacity: fadeIn(frame, Math.max(0, bugF - 6), 8),
+              }}
+            >
+              <line
+                x1={1450}
+                y1={402}
+                x2={1450}
+                y2={492}
+                stroke={WHITE}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+              <polygon points="1450,512 1436,486 1464,486" fill={WHITE} />
+            </svg>
+          ) : null}
+
+          {/* AMBER-ORANGE Stomach bug badge on "stomach bug" */}
+          <StomachBugBadge
+            x={1210}
+            y={526}
+            width={480}
+            height={300}
+            label="Stomach bug"
+            enterAtFrame={Math.max(0, bugF - 4)}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 2: "Weeks later" + 3 identical neutral CRISP WHITE framed picnic items + centered '?' */}
+      {move2In > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move2In }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 140,
+              top: 72,
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Weeks later
+          </div>
+
+          {/* Single CRISP WHITE '?' centered equally above all three items on "Which one is it" */}
+          {qMarkIn > 0.005 ? (
+            <>
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  pointerEvents: "none",
+                  opacity: qMarkIn,
+                }}
+              >
+                {/* Equal symmetric neutral white pointer lines from center '?' to all 3 frames */}
+                <line
+                  x1={910}
+                  y1={146}
+                  x2={420}
+                  y2={212}
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                  strokeDasharray="9 8"
+                  opacity={0.75}
+                />
+                <line
+                  x1={960}
+                  y1={174}
+                  x2={960}
+                  y2={212}
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                  strokeDasharray="9 8"
+                  opacity={0.75}
+                />
+                <line
+                  x1={1010}
+                  y1={146}
+                  x2={1500}
+                  y2={212}
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                  strokeDasharray="9 8"
+                  opacity={0.75}
+                />
+              </svg>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 960,
+                  top: 66,
+                  transform: "translateX(-50%)",
+                  width: 108,
+                  height: 108,
+                  borderRadius: 54,
+                  backgroundColor: COLORS.bgDeep,
+                  border: `4px solid ${WHITE}`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 66,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  opacity: qMarkIn,
+                }}
+              >
+                ?
+              </div>
+            </>
+          ) : null}
+
+          {/* Three identical neutral CRISP WHITE cards — equal size, equal weight, zero color hint */}
+          <ItemCard
+            src="item_ice_cream.png"
+            label="Coconut ice cream"
+            x={180}
+            y={236}
+            width={480}
+            height={560}
+            tone="neutral"
+            animateEnter={false}
+          />
+          <ItemCard
+            src="item_red_kite.png"
+            label="Red kite"
+            x={720}
+            y={236}
+            width={480}
+            height={560}
+            tone="neutral"
+            animateEnter={false}
+          />
+          <ItemCard
+            src="item_speaker.png"
+            label="Song"
+            x={1260}
+            y={236}
+            width={480}
+            height={560}
+            tone="neutral"
+            animateEnter={false}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic (4.275s) — ALSO SERVES AS FILM POSTER THUMBNAIL (15.50s)
+// "This is about conditioned taste aversion, a learned dislike."
+// Dimmed neutral picnic items in background + large clean centered title only.
+// =============================================================================
+const s02_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const termF = at("conditioned taste aversion");
+  const titleIn = fadeIn(frame, Math.max(0, termF - 8), 10);
+  const barScale = easeOutCubic(progress(frame, Math.max(0, termF - 2), 14));
+  const bgDim = lerp(0.45, 0.18, easeOutCubic(progress(frame, 0, 18)));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Softly dimmed neutral picnic trio in background (zero hint favoring ice cream) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: bgDim,
+          filter: "blur(2px)",
+          pointerEvents: "none",
+        }}
+      >
+        <ItemCard
+          src="item_ice_cream.png"
+          label="Coconut ice cream"
+          x={180}
+          y={236}
+          width={480}
+          height={560}
+          tone="neutral"
+          animateEnter={false}
+          isBackground
+        />
+        <ItemCard
+          src="item_red_kite.png"
+          label="Red kite"
+          x={720}
+          y={236}
+          width={480}
+          height={560}
+          tone="neutral"
+          animateEnter={false}
+          isBackground
+        />
+        <ItemCard
+          src="item_speaker.png"
+          label="Song"
+          x={1260}
+          y={236}
+          width={480}
+          height={560}
+          tone="neutral"
+          animateEnter={false}
+          isBackground
+        />
+      </div>
+
+      {/* Subtle dark-slate radial scrim for crisp thumbnail readability */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse 72% 46% at 50% 50%, rgba(33, 39, 50, 0.86) 0%, rgba(41, 48, 60, 0.35) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Large clean centered CRISP WHITE topic title (no subtitle, no color hint) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            right: FRAME.safeMarginX,
+            top: 390,
+            opacity: titleIn,
+            transform: `translateY(${lerp(14, 0, titleIn)}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 94,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: "-0.02em",
+              lineHeight: 1.12,
+              textShadow: "0 8px 32px rgba(0, 0, 0, 0.45)",
+            }}
+          >
+            Conditioned taste aversion
+          </div>
+          <div
+            style={{
+              marginTop: 32,
+              width: 240,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: WHITE,
+              transform: `scaleX(${barScale})`,
+              transformOrigin: "center",
+              opacity: 0.9,
+            }}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_eyeblink_baseline (13.325s)
+// "First, picture a simple learned reaction.
+//  Suppose the student hears a soft click right before a harmless air puff.
+//  After many closely timed tries, the click alone makes her blink."
+// Graphic 1 (schematic, no numerals on screen).
+// Resting side profile has eye calmly OPEN behind glasses; eye blinks SHUT
+// specifically on the air puff and again when the click alone arrives.
+// =============================================================================
+const ProfileEyeOpenOverlay: React.FC<{ opacity: number }> = ({ opacity }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <svg
+      viewBox="0 0 1024 1024"
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: "100%",
+        height: "100%",
+        pointerEvents: "none",
+        opacity,
+      }}
+    >
+      <defs>
+        <filter id="s03-skin-feather" x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation="1.3" />
+        </filter>
+        {/* Keep the original PNG glasses temple arm and vertical frame rim 100% untouched on top */}
+        <mask id="s03-glasses-rim-mask">
+          <rect x="0" y="0" width="1024" height="1024" fill="#FFFFFF" />
+          <path
+            d="M 413 318 L 472 318 L 472 333.5 L 427.5 333.5 L 425 337.5 L 424.5 366 L 417.5 366 L 417.5 337 L 413 333.5 Z"
+            fill="#000000"
+          />
+        </mask>
+        <clipPath id="s03-eye-aperture">
+          <path d="M 405 348 Q 414 337.5, 428 340.5 Q 437 342.5, 444 345.5 Q 432 353.5, 417 353.5 Q 409 353, 405 348 Z" />
+        </clipPath>
+      </defs>
+
+      <g mask="url(#s03-glasses-rim-mask)">
+        {/* Skin-matched feathered patches covering the closed eyelash & inner lid shadow */}
+        <ellipse
+          cx="411"
+          cy="352"
+          rx="10"
+          ry="9"
+          fill="#D38C5B"
+          filter="url(#s03-skin-feather)"
+        />
+        <rect
+          x="409.5"
+          y="335"
+          width="4.5"
+          height="17"
+          rx="2"
+          fill="#CC8353"
+          filter="url(#s03-skin-feather)"
+        />
+        <path
+          d="M 423 343 Q 438 341, 455 341 L 455 352 Q 440 359, 423 359 Z"
+          fill="#CF8251"
+          filter="url(#s03-skin-feather)"
+        />
+
+        {/* Open eye sclera + warm lid shadow + dark brown iris looking calmly left */}
+        <g clipPath="url(#s03-eye-aperture)">
+          <rect x="402" y="335" width="46" height="24" fill="#EAE2D6" />
+          {/* Soft upper-eyelid shadow across top of sclera */}
+          <path
+            d="M 403 336 L 446 336 L 446 344 Q 424 341, 403 345 Z"
+            fill="#C7B8A6"
+            opacity="0.65"
+          />
+          {/* Foreshortened side-profile dark chestnut iris inside the glasses lens */}
+          <ellipse cx="411.5" cy="346.5" rx="5.4" ry="7.4" fill="#352014" />
+          <ellipse cx="411.8" cy="348.2" rx="3.8" ry="4.4" fill="#4E2F1E" opacity="0.55" />
+          <ellipse cx="411.0" cy="346.5" rx="2.6" ry="3.8" fill="#1A0E08" />
+          {/* Warm specular catchlight */}
+          <ellipse cx="409.6" cy="344.2" rx="1.5" ry="1.7" fill="#F6F0E7" opacity="0.92" />
+        </g>
+
+        {/* Crisp tapered dark espresso upper lash line matching the illustration's ink style */}
+        <path
+          d="M 403.5 347.5 Q 413 335.5, 428 339 Q 439 341.5, 449.5 343.5 Q 442 346, 434 344.5 Q 418 340, 405.5 348.5 Z"
+          fill="#25140C"
+        />
+
+        {/* Delicate warm brown lower lash/lid line */}
+        <path
+          d="M 407 351.8 Q 418 354.8, 441.5 347.2"
+          fill="none"
+          stroke="#6E3E24"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+        />
+
+        {/* Subtle upper eyelid fold crease */}
+        <path
+          d="M 408 335.5 Q 421 332.5, 438 337.5"
+          fill="none"
+          stroke="#8F512F"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          opacity="0.72"
+        />
+      </g>
+    </svg>
+  );
+};
+
+const s03_eyeblink_baseline: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const clickF = at("soft click");
+  const beforeF = at("right before");
+  const puffF = at("harmless air puff");
+  const manyF = at("After many closely timed tries");
+  const aloneF = at("the click alone");
+  const blinkF = at("makes her blink");
+
+  const clickIn = fadeIn(frame, Math.max(0, clickF - 4), 8);
+  const beforeIn = fadeIn(frame, Math.max(0, beforeF - 4), 8);
+  const puffIn = fadeIn(frame, Math.max(0, puffF - 4), 8);
+  const puffOut = fadeOut(frame, Math.max(0, aloneF - 6), 10);
+  const puffAlpha = puffIn * puffOut;
+  const bracketAlpha = beforeIn * puffOut;
+
+  // Air puff travels cleanly rightward into her eye on "harmless air puff"
+  const puffTravelT = easeOutCubic(progress(frame, Math.max(0, puffF - 4), 10));
+  const puffShiftX = lerp(-72, 0, puffTravelT);
+
+  // Click wave sweeps closer to her eye when "the click alone" arrives
+  const aloneSlideT = easeInOutCubic(progress(frame, Math.max(0, aloneF - 4), 18));
+  const clickTravelX = lerp(0, 260, aloneSlideT);
+
+  // Two distinct blinks from resting eyes-open pose:
+  // 1) Blink shut right when the air puff reaches her eye (puffF + 6 .. puffF + 34), then reopen before "Many tries"
+  // 2) Blink shut right when "the click alone" reaches her eye on "makes her blink" (blinkF - 4 .. end)
+  const puffBlinkClose = progress(frame, puffF + 6, 3);
+  const puffBlinkReopen = progress(frame, puffF + 34, 4);
+  const puffClosed = puffBlinkClose * (1 - puffBlinkReopen);
+  const clickBlinkClose = progress(frame, Math.max(aloneF + 14, blinkF - 4), 3);
+  const eyeOpenOpacity = Math.max(0, Math.min(1, 1 - Math.max(puffClosed, clickBlinkClose)));
+
+  // 3 groups of 5 schematic tally marks growing sequentially on "After many closely timed tries" (no numerals!)
+  const tallyT = progress(frame, Math.max(0, manyF - 4), 42);
+  const totalStrokes = 15;
+  const visibleStrokes = Math.round(tallyT * totalStrokes);
+  const manyIn = fadeIn(frame, Math.max(0, manyF - 4), 8);
+
+  const aloneLabelIn = fadeIn(frame, Math.max(0, aloneF - 2), 8);
+  const blinkBadgeIn = fadeIn(frame, Math.max(0, blinkF - 4), 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SchematicTag top={62} />
+
+      {/* Right side: Pose B side-profile student (resting eye OPEN -> blinks SHUT on air puff & click alone) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1040,
+          top: 120,
+          width: 760,
+          height: 760,
+          WebkitMaskImage:
+            "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)",
+          maskImage:
+            "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "picnicker_blink.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={760}
+          height={760}
+          fit="contain"
+        />
+        <ProfileEyeOpenOverlay opacity={eyeOpenOpacity} />
+      </div>
+
+      {/* Stimulus track SVG (SKY-BLUE click wave, CRISP WHITE timing bracket, AMBER-ORANGE air puff) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* SKY-BLUE soft click wave */}
+        {clickIn > 0.005 ? (
+          <g
+            opacity={clickIn}
+            transform={`translate(${clickTravelX}, 0)`}
+          >
+            {/* Speaker/source pulse dot */}
+            <circle cx={260} cy={386} r={16} fill={SKY} />
+            {/* Three crisp concentric acoustic arcs traveling rightward */}
+            <path
+              d="M 294 342 A 54 54 0 0 1 294 430"
+              fill="none"
+              stroke={SKY}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 330 318 A 88 88 0 0 1 330 454"
+              fill="none"
+              stroke={SKY}
+              strokeWidth={7}
+              strokeLinecap="round"
+              opacity={0.85}
+            />
+            <path
+              d="M 368 294 A 124 124 0 0 1 368 478"
+              fill="none"
+              stroke={SKY}
+              strokeWidth={6}
+              strokeLinecap="round"
+              opacity={0.65}
+            />
+            {/* Forward dashed travel vector when click acts alone */}
+            {aloneSlideT > 0.15 ? (
+              <g opacity={aloneSlideT}>
+                <line
+                  x1={420}
+                  y1={386}
+                  x2={lerp(420, 820, aloneSlideT)}
+                  y2={386}
+                  stroke={SKY}
+                  strokeWidth={6}
+                  strokeDasharray="12 10"
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points={`${lerp(420, 820, aloneSlideT) + 22},386 ${lerp(420, 820, aloneSlideT) - 4},372 ${lerp(420, 820, aloneSlideT) - 4},400`}
+                  fill={SKY}
+                />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Tight CRISP WHITE timing bracket ("Just before") linking click and air puff */}
+        {bracketAlpha > 0.005 ? (
+          <g opacity={bracketAlpha}>
+            <path
+              d="M 380 264 L 380 230 L 820 230 L 820 264"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line
+              x1={600}
+              y1={230}
+              x2={600}
+              y2={198}
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* AMBER-ORANGE harmless air puff aimed toward her eye (travels smoothly into x=1136) */}
+        {puffAlpha > 0.005 ? (
+          <g opacity={puffAlpha} transform={`translate(${puffShiftX}, 0)`}>
+            <path
+              d="M 740 356 Q 860 342, 980 358 Q 1050 368, 1086 350"
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 720 388 Q 880 388, 1040 388 L 1110 388"
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={9}
+              strokeLinecap="round"
+            />
+            <polygon points="1136,388 1102,372 1102,404" fill={AMBER} />
+            <path
+              d="M 748 420 Q 868 434, 986 418 Q 1046 410, 1082 426"
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Schematic CRISP WHITE tally marks ("Many tries", 3 groups of 5, NO numerals) */}
+        {manyIn > 0.005 ? (
+          <g opacity={manyIn}>
+            {[0, 1, 2].map((grp) => {
+              const gx = 200 + grp * 240;
+              const gy = 684;
+              return (
+                <g key={grp}>
+                  {[0, 1, 2, 3].map((k) => {
+                    const idx = grp * 5 + k + 1;
+                    if (idx > visibleStrokes) return null;
+                    return (
+                      <line
+                        key={k}
+                        x1={gx + k * 36}
+                        y1={gy}
+                        x2={gx + k * 36}
+                        y2={gy + 96}
+                        stroke={WHITE}
+                        strokeWidth={8}
+                        strokeLinecap="round"
+                      />
+                    );
+                  })}
+                  {grp * 5 + 5 <= visibleStrokes ? (
+                    <line
+                      x1={gx - 14}
+                      y1={gy + 84}
+                      x2={gx + 124}
+                      y2={gy + 12}
+                      stroke={WHITE}
+                      strokeWidth={8}
+                      strokeLinecap="round"
+                    />
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* "Just before" timing bracket label */}
+      <PillBadge
+        text="Just before"
+        x={600}
+        y={114}
+        centered
+        color={WHITE}
+        bgTint="rgba(248, 250, 252, 0.10)"
+        fontSize={40}
+        enterAtFrame={Math.max(0, beforeF - 4)}
+        opacity={puffOut}
+      />
+
+      {/* "Soft click" label (fades smoothly into "Click alone" on Move 2) */}
+      <PillBadge
+        text="Soft click"
+        x={314}
+        y={508}
+        centered
+        color={SKY}
+        bgTint={SKY_SOFT}
+        fontSize={40}
+        enterAtFrame={Math.max(0, clickF - 4)}
+        opacity={puffOut}
+      />
+
+      {/* "Air puff" label (fades out cleanly on "the click alone") */}
+      <PillBadge
+        text="Air puff"
+        x={900}
+        y={508}
+        centered
+        color={AMBER}
+        bgTint={AMBER_SOFT}
+        fontSize={40}
+        enterAtFrame={Math.max(0, puffF - 4)}
+        opacity={puffOut}
+      />
+
+      {/* "Click alone" label on Move 2 */}
+      <PillBadge
+        text="Click alone"
+        x={600}
+        y={508}
+        centered
+        color={SKY}
+        bgTint={SKY_SOFT}
+        fontSize={44}
+        enterAtFrame={Math.max(0, aloneF - 2)}
+        opacity={aloneLabelIn}
+      />
+
+      {/* "Many tries" caption below the schematic tally marks (zero numerals) */}
+      {manyIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 186,
+            top: 814,
+            width: 650,
+            textAlign: "center",
+            opacity: manyIn,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Many tries
+        </div>
+      ) : null}
+
+      {/* Crisp white "Blinks" cue cleanly below Pose B when click alone triggers the blink */}
+      <PillBadge
+        text="Blinks"
+        x={1420}
+        y={900}
+        centered
+        color={WHITE}
+        bgTint="rgba(248, 250, 252, 0.12)"
+        fontSize={42}
+        enterAtFrame={Math.max(0, blinkF - 4)}
+        opacity={blinkBadgeIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_picnic_setup (13.65s)
+// "At the picnic, three things were around the student. She tasted unfamiliar
+//  coconut ice cream, saw a red kite, and heard a song on a speaker.
+//  Four hours later, the stomach bug hit."
+// Graphic 2: all three picnic items in IDENTICAL neutral CRISP WHITE frames.
+// =============================================================================
+const s04_picnic_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const iceF = at("coconut ice cream");
+  const kiteF = at("red kite");
+  const songF = at("song");
+  const fourF = at("Four hours later");
+  const bugF = at("stomach bug");
+
+  // Smooth transition from Move 1 (Pose A large left + 3 neutral cards right)
+  // to Move 2 (3 neutral cards slide left -> shared horizontal timeline -> 4 hours clock -> Pose C + Stomach bug)
+  const slideT = easeInOutCubic(progress(frame, Math.max(0, fourF - 8), 16));
+  const poseAAlpha = 1 - easeOutCubic(progress(frame, Math.max(0, fourF - 10), 10));
+  const timelineIn = easeOutCubic(progress(frame, Math.max(0, fourF - 2), 16));
+  const poseCAlpha = fadeIn(frame, Math.max(0, fourF + 2), 10);
+
+  const cardX = lerp(960, 110, slideT);
+  const cardW = lerp(740, 500, slideT);
+  const cardH = 220;
+  const cardYs = [150, 410, 670];
+
+  const icePulse = pulseWave(frame, iceF, 24);
+  const kitePulse = pulseWave(frame, kiteF, 24);
+  const songPulse = pulseWave(frame, songF, 24);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top-left header */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 110,
+          top: 60,
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        At the picnic
+      </div>
+
+      {/* Move 1: Large Pose A on the left */}
+      {poseAAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: poseAAlpha }}>
+          <Illustration
+            poses={[{ src: "picnicker_eating.png", atFrame: 0 }]}
+            x={110}
+            y={150}
+            width={740}
+            height={740}
+            fit="contain"
+          />
+        </div>
+      ) : null}
+
+      {/* Three identical neutral CRISP WHITE framed item cards (entering one by one as spoken) */}
+      <ItemCard
+        src="item_ice_cream.png"
+        label="Coconut ice cream"
+        x={cardX}
+        y={cardYs[0]}
+        width={cardW}
+        height={cardH}
+        layout="horizontal"
+        tone="neutral"
+        enterAtFrame={Math.max(0, iceF - 6)}
+        pulse={icePulse}
+      />
+      <ItemCard
+        src="item_red_kite.png"
+        label="Red kite"
+        x={cardX}
+        y={cardYs[1]}
+        width={cardW}
+        height={cardH}
+        layout="horizontal"
+        tone="neutral"
+        enterAtFrame={Math.max(0, kiteF - 6)}
+        pulse={kitePulse}
+      />
+      <ItemCard
+        src="item_speaker.png"
+        label="Song"
+        x={cardX}
+        y={cardYs[2]}
+        width={cardW}
+        height={cardH}
+        layout="horizontal"
+        tone="neutral"
+        enterAtFrame={Math.max(0, songF - 6)}
+        pulse={songPulse}
+      />
+
+      {/* Move 2: One shared horizontal CRISP WHITE timeline merging from all three items */}
+      {timelineIn > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: timelineIn,
+          }}
+        >
+          {/* Equal neutral stubs from each of the 3 cards into a shared vertical merge bar */}
+          <line x1={614} y1={260} x2={682} y2={260} stroke={WHITE} strokeWidth={5} />
+          <line x1={614} y1={520} x2={682} y2={520} stroke={WHITE} strokeWidth={5} />
+          <line x1={614} y1={780} x2={682} y2={780} stroke={WHITE} strokeWidth={5} />
+          <line
+            x1={682}
+            y1={260}
+            x2={682}
+            y2={780}
+            stroke={WHITE}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          {/* Shared horizontal timeline across the clock to Pose C / Stomach bug */}
+          <line
+            x1={682}
+            y1={520}
+            x2={lerp(682, 1188, timelineIn)}
+            y2={520}
+            stroke={WHITE}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+          {timelineIn > 0.85 ? (
+            <polygon points="1210,520 1182,506 1182,534" fill={WHITE} />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Clean CRISP WHITE 4-hour clock centered over the shared timeline */}
+      {frame >= fourF - 4 ? (
+        <ClockBadge
+          x={944}
+          y={272}
+          size={172}
+          sweepStartFrame={Math.max(0, fourF)}
+          sweepDurationFrames={26}
+          label="4 hours"
+          enterAtFrame={Math.max(0, fourF - 4)}
+        />
+      ) : null}
+
+      {/* Right side: Pose C seated indoors looking unwell + AMBER-ORANGE Stomach bug badge */}
+      {poseCAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: poseCAlpha }}>
+          <Illustration
+            poses={[{ src: "picnicker_ill.png", atFrame: 0 }]}
+            x={1230}
+            y={96}
+            width={560}
+            height={560}
+            fit="contain"
+          />
+        </div>
+      ) : null}
+
+      <StomachBugBadge
+        x={1240}
+        y={704}
+        width={540}
+        height={170}
+        label="Stomach bug"
+        compact
+        enterAtFrame={Math.max(0, bugF - 4)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Hold Board layout for s05a_hold_prompt & s05b_hold_silent
+// Pixel-identical geometry across the cut so nothing shifts when the ring starts.
+// =============================================================================
+const HoldBoardContent: React.FC<{
+  showPrompt1: boolean;
+  prompt1Opacity: number;
+  showPrompt2: boolean;
+  prompt2Opacity: number;
+  showRing: boolean;
+  ringDurationSec?: number;
+}> = ({
+  showPrompt1,
+  prompt1Opacity,
+  showPrompt2,
+  prompt2Opacity,
+  showRing,
+  ringDurationSec = 6.0,
+}) => {
+  return (
+    <>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 180,
+          top: 66,
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Weeks later
+      </div>
+
+      {/* Three identical neutral CRISP WHITE cards — equal weight, zero highlight or hint */}
+      <ItemCard
+        src="item_ice_cream.png"
+        label="Coconut ice cream"
+        x={180}
+        y={162}
+        width={480}
+        height={476}
+        tone="neutral"
+        animateEnter={false}
+      />
+      <ItemCard
+        src="item_red_kite.png"
+        label="Red kite"
+        x={720}
+        y={162}
+        width={480}
+        height={476}
+        tone="neutral"
+        animateEnter={false}
+      />
+      <ItemCard
+        src="item_speaker.png"
+        label="Song"
+        x={1260}
+        y={162}
+        width={480}
+        height={476}
+        tone="neutral"
+        animateEnter={false}
+      />
+
+      {/* Prompt lines centered on exact frame center axis, reserving right slot for the ring */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 350,
+          top: 704,
+          width: 1220,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 22,
+          textAlign: "center",
+        }}
+      >
+        {showPrompt1 && prompt1Opacity > 0.005 ? (
+          <div
+            style={{
+              opacity: prompt1Opacity,
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Which one turns her stomach?
+          </div>
+        ) : null}
+
+        {showPrompt2 && prompt2Opacity > 0.005 ? (
+          <div
+            style={{
+              opacity: prompt2Opacity,
+              fontSize: 48,
+              fontWeight: FONT.weight.semibold,
+              color: INK_MUTED,
+              lineHeight: 1.2,
+            }}
+          >
+            Why over the other two?
+          </div>
+        ) : null}
+      </div>
+
+      {/* Unnumbered crisp white countdown ring ONLY during s05b_hold_silent */}
+      {showRing ? (
+        <CountdownRing
+          durationSec={ringDurationSec}
+          x={1560}
+          y={714}
+          size={136}
+          strokeWidth={8}
+          color={WHITE}
+          opacity={0.95}
+        />
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 5a: s05a_hold_prompt (7.325s)
+// "Weeks later, which of those three things turns her stomach?
+//  And why does that one stick over the other two?"
+// =============================================================================
+const s05a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const q1F = at("which of those");
+  const q2F = at("And why does");
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <HoldBoardContent
+        showPrompt1
+        prompt1Opacity={fadeIn(frame, Math.max(0, q1F - 4), 10)}
+        showPrompt2
+        prompt2Opacity={fadeIn(frame, Math.max(0, q2F - 4), 10)}
+        showRing={false}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5b: s05b_hold_silent (6.0s silent — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s05b_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <HoldBoardContent
+        showPrompt1
+        prompt1Opacity={1}
+        showPrompt2
+        prompt2Opacity={1}
+        showRing
+        ringDurationSec={durationSec}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_reveal_and_delay (20.075s)
+// "If you picked the ice cream, you matched what usually happens.
+//  The kite and song do not bother her.
+//  If you picked them, or guessed four hours was too long, check the timing.
+//  All three came four hours before the bug.
+//  That shared delay cannot explain why only one stuck."
+// =============================================================================
+const s06_reveal_and_delay: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const iceF = at("ice cream");
+  const matchedF = at("matched");
+  const kiteSongF = at("The kite and song");
+  const notBotherF = at("do not bother her");
+  const timingF = at("check the timing");
+  const allThreeF = at("All three came");
+  const fourHoursF = at("four hours before");
+  const sharedDelayF = at("That shared delay");
+
+  // Sequential Move 1 -> Move 2 transition (zero ghosting)
+  const move1Out = fadeOut(frame, Math.max(0, timingF - 12), 8);
+  const move2In = fadeIn(frame, Math.max(0, timingF - 4), 8);
+
+  const iceRevealed = frame >= iceF - 4;
+  const kiteDimmed = frame >= kiteSongF - 4;
+  const lineDrawT = easeOutCubic(progress(frame, Math.max(0, timingF - 4), 14));
+  const allThreePulse = pulseWave(frame, allThreeF, 26);
+  const sharedBracketIn = fadeIn(frame, Math.max(0, sharedDelayF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Weeks later reveal — Pose D declining EMERALD ice cream; kite & song muted slate */}
+      {move1Out > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move1Out }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 110,
+              top: 62,
+              fontSize: 50,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Weeks later
+          </div>
+
+          {/* Pose D: Politely declining the coconut ice cream with a queasy look */}
+          <div style={{ opacity: fadeIn(frame, Math.max(0, iceF - 6), 10) }}>
+            <Illustration
+              poses={[{ src: "picnicker_declining.png", atFrame: 0 }]}
+              x={96}
+              y={160}
+              width={660}
+              height={660}
+              fit="contain"
+            />
+          </div>
+
+          {/* Coconut ice cream frame shifts to EMERALD-GREEN beside Pose D */}
+          <ItemCard
+            src="item_ice_cream.png"
+            label="Coconut ice cream"
+            x={800}
+            y={180}
+            width={440}
+            height={470}
+            tone={iceRevealed ? "emerald" : "neutral"}
+            animateEnter={false}
+            pulse={pulseWave(frame, iceF, 26)}
+          />
+
+          <PillBadge
+            text="Turns her stomach"
+            x={1020}
+            y={686}
+            centered
+            color={EMERALD}
+            bgTint={EMERALD_SOFT}
+            fontSize={38}
+            enterAtFrame={Math.max(0, matchedF - 4)}
+          />
+
+          {/* Red kite & Song soften calmly to MUTED SLATE-BLUE on the right */}
+          <ItemCard
+            src="item_red_kite.png"
+            label="Red kite"
+            x={1330}
+            y={166}
+            width={450}
+            height={306}
+            tone={kiteDimmed ? "slate" : "neutral"}
+            opacity={kiteDimmed ? 0.78 : 0.96}
+            animateEnter={false}
+          />
+          <ItemCard
+            src="item_speaker.png"
+            label="Song"
+            x={1330}
+            y={506}
+            width={450}
+            height={306}
+            tone={kiteDimmed ? "slate" : "neutral"}
+            opacity={kiteDimmed ? 0.78 : 0.96}
+            animateEnter={false}
+          />
+
+          <PillBadge
+            text="No reaction"
+            x={1555}
+            y={848}
+            centered
+            color={SLATE_TEXT}
+            bgTint={SLATE_SOFT}
+            fontSize={38}
+            enterAtFrame={Math.max(0, notBotherF - 4)}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 2: Shared horizontal picnic timeline showing all 3 shared the exact same 4-hour delay */}
+      {move2In > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move2In }}>
+          {/* Left column: Emerald ice cream + Muted slate-blue kite & song */}
+          <ItemCard
+            src="item_ice_cream.png"
+            label="Coconut ice cream"
+            x={110}
+            y={120}
+            width={510}
+            height={210}
+            layout="horizontal"
+            tone="emerald"
+            animateEnter={false}
+          />
+          <ItemCard
+            src="item_red_kite.png"
+            label="Red kite"
+            x={110}
+            y={366}
+            width={510}
+            height={210}
+            layout="horizontal"
+            tone="slate"
+            opacity={0.82}
+            animateEnter={false}
+          />
+          <ItemCard
+            src="item_speaker.png"
+            label="Song"
+            x={110}
+            y={612}
+            width={510}
+            height={210}
+            layout="horizontal"
+            tone="slate"
+            opacity={0.82}
+            animateEnter={false}
+          />
+
+          {/* Shared horizontal timeline SVG */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Three connectors emerging from all three items into one shared timeline */}
+            <line
+              x1={624}
+              y1={225}
+              x2={710}
+              y2={225}
+              stroke={EMERALD}
+              strokeWidth={7 + 3 * allThreePulse}
+              strokeLinecap="round"
+            />
+            <line
+              x1={624}
+              y1={471}
+              x2={710}
+              y2={471}
+              stroke={allThreePulse > 0.15 ? WHITE : SLATE}
+              strokeWidth={5 + 3 * allThreePulse}
+              strokeLinecap="round"
+            />
+            <line
+              x1={624}
+              y1={717}
+              x2={710}
+              y2={717}
+              stroke={allThreePulse > 0.15 ? WHITE : SLATE}
+              strokeWidth={5 + 3 * allThreePulse}
+              strokeLinecap="round"
+            />
+            <line
+              x1={710}
+              y1={225}
+              x2={710}
+              y2={717}
+              stroke={WHITE}
+              strokeWidth={6 + 2 * allThreePulse}
+              strokeLinecap="round"
+            />
+            {/* Single shared horizontal timeline line running cleanly across the 4-hour clock */}
+            <line
+              x1={710}
+              y1={471}
+              x2={lerp(710, 1296, lineDrawT)}
+              y2={471}
+              stroke={WHITE}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            {lineDrawT > 0.85 ? (
+              <polygon points="1320,471 1292,456 1292,486" fill={WHITE} />
+            ) : null}
+
+            {/* "Same 4-hour delay" bracket spanning the entire shared gap */}
+            {sharedBracketIn > 0.005 ? (
+              <g opacity={sharedBracketIn}>
+                <path
+                  d="M 710 830 L 710 864 L 1320 864 L 1320 830"
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <line
+                  x1={1015}
+                  y1={864}
+                  x2={1015}
+                  y2={896}
+                  stroke={WHITE}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Sweeping CRISP WHITE clock labeled "4 hours" on the shared timeline */}
+          <ClockBadge
+            x={1015}
+            y={216}
+            size={176}
+            sweepStartFrame={Math.max(0, fourHoursF - 4)}
+            sweepDurationFrames={26}
+            label="4 hours"
+            labelEnterFrame={Math.max(0, fourHoursF - 6)}
+            animateEnter={false}
+          />
+
+          {/* Right side: AMBER-ORANGE Stomach bug card */}
+          <StomachBugBadge
+            x={1340}
+            y={316}
+            width={460}
+            height={310}
+            label="Stomach bug"
+            animateEnter={false}
+          />
+
+          {/* Bracket label: "Same 4-hour delay" */}
+          <PillBadge
+            text="Same 4-hour delay"
+            x={1015}
+            y={906}
+            centered
+            color={WHITE}
+            bgTint="rgba(248, 250, 252, 0.10)"
+            fontSize={42}
+            enterAtFrame={Math.max(0, sharedDelayF - 4)}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_not_the_cause (8.575s)
+// "The ice cream did not cause the stomach bug.
+//  Still, her brain formed a strong learned dislike after that one meal."
+// Strictly NO harmful-food warning badge on the ice cream.
+// =============================================================================
+const s07_not_the_cause: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const notCauseF = at("did not cause");
+  const stillF = at("Still");
+  const dislikeF = at("learned dislike");
+  const afterOneMealF = at("after that one meal");
+  const oneMealF = at("one meal");
+
+  const move1Out = fadeOut(frame, Math.max(0, stillF - 11), 8);
+  const move2In = fadeIn(frame, Math.max(0, stillF - 3), 8);
+  const sepIn = fadeIn(frame, Math.max(0, notCauseF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Clean CRISP WHITE separation bar between EMERALD ice cream and AMBER stomach bug */}
+      {move1Out > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move1Out }}>
+          <ItemCard
+            src="item_ice_cream.png"
+            label="Coconut ice cream"
+            x={140}
+            y={210}
+            width={480}
+            height={520}
+            tone="emerald"
+            animateEnter={false}
+          />
+
+          <StomachBugBadge
+            x={1300}
+            y={260}
+            width={480}
+            height={420}
+            label="Stomach bug"
+            animateEnter={false}
+          />
+
+          {/* Crisp white vertical separation bar with severed connector stubs */}
+          {sepIn > 0.005 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                opacity: sepIn,
+              }}
+            >
+              {/* Severed horizontal lines stopped cleanly short of the separation bar */}
+              <line
+                x1={648}
+                y1={470}
+                x2={896}
+                y2={470}
+                stroke={WHITE}
+                strokeWidth={5}
+                strokeDasharray="10 10"
+                opacity={0.55}
+              />
+              <line
+                x1={1024}
+                y1={470}
+                x2={1272}
+                y2={470}
+                stroke={WHITE}
+                strokeWidth={5}
+                strokeDasharray="10 10"
+                opacity={0.55}
+              />
+              {/* Crisp double vertical separation bar */}
+              <line
+                x1={944}
+                y1={240}
+                x2={944}
+                y2={700}
+                stroke={WHITE}
+                strokeWidth={8}
+                strokeLinecap="round"
+              />
+              <line
+                x1={976}
+                y1={240}
+                x2={976}
+                y2={700}
+                stroke={WHITE}
+                strokeWidth={8}
+                strokeLinecap="round"
+              />
+            </svg>
+          ) : null}
+
+          <PillBadge
+            text="Did not cause the bug"
+            x={960}
+            y={796}
+            centered
+            color={WHITE}
+            bgTint="rgba(248, 250, 252, 0.10)"
+            fontSize={44}
+            enterAtFrame={Math.max(0, notCauseF - 4)}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 2: Pose D declining untouched ice cream + single glowing EMERALD tally mark "1 meal" */}
+      {move2In > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move2In }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 140,
+              top: 72,
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Weeks later
+          </div>
+
+          <Illustration
+            poses={[{ src: "picnicker_declining.png", atFrame: 0 }]}
+            x={160}
+            y={150}
+            width={740}
+            height={740}
+            fit="contain"
+          />
+
+          <PillBadge
+            text="Strong learned dislike"
+            x={1040}
+            y={320}
+            width={580}
+            color={WHITE}
+            bgTint="rgba(248, 250, 252, 0.10)"
+            fontSize={44}
+            enterAtFrame={Math.max(0, dislikeF - 4)}
+          />
+
+          <OneMealBadge
+            x={1090}
+            y={476}
+            width={480}
+            label="1 meal"
+            enterAtFrame={Math.max(0, afterOneMealF - 6)}
+            pulse={pulseWave(frame, oneMealF, 28)}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_define_cta (17.625s)
+// "She first tasted the unfamiliar coconut ice cream and got sick four hours later.
+//  Instead of needing many closely timed tries, one meal was enough.
+//  Conditioned taste aversion is a learned flavor dislike that can form after one pairing."
+// =============================================================================
+const s08_define_cta: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const iceF = at("coconut ice cream");
+  const sickF = at("got sick");
+  const fourLaterF = at("four hours later");
+  const insteadF = at("Instead of needing");
+  const oneMealF = at("one meal");
+  const termF = at("Conditioned taste aversion");
+  const defF = at("learned flavor dislike");
+
+  // Smooth continuous morph from Move 1 full-size timeline -> Move 2 compact top bar (zero jump cut)
+  const morphT = easeInOutCubic(progress(frame, Math.max(0, insteadF - 18), 22));
+  const poseCIn = fadeIn(frame, Math.max(0, sickF - 6), 10);
+  const poseCOut = 1 - easeOutCubic(progress(frame, Math.max(0, insteadF - 18), 14));
+  const poseCAlpha = poseCIn * poseCOut;
+
+  const move1LineT = easeOutCubic(progress(frame, Math.max(0, sickF - 6), 16));
+  const clockAppear = fadeIn(frame, Math.max(0, fourLaterF - 6), 8);
+  const bugAppear = fadeIn(frame, Math.max(0, sickF - 6), 10);
+
+  const emeraldArrowT = easeOutCubic(progress(frame, Math.max(0, oneMealF - 8), 12));
+  const poseDIn = fadeIn(frame, Math.max(0, oneMealF - 6), 8);
+  const termCardIn = fadeIn(frame, Math.max(0, termF - 4), 8);
+  const defIn = fadeIn(frame, Math.max(0, defF - 4), 8);
+
+  // Morphing card geometry for Coconut ice cream (vertical Move 1 -> horizontal compact top bar Move 2)
+  const iceX = 110;
+  const iceY = lerp(250, 82, morphT);
+  const iceW = lerp(450, 470, morphT);
+  const iceH = lerp(480, 176, morphT);
+  const vertContentAlpha = 1 - easeOutCubic(progress(morphT, 0.15, 0.55));
+  const horizContentAlpha = easeOutCubic(progress(morphT, 0.30, 0.55));
+  const icePulse = pulseWave(frame, iceF, 24);
+
+  // Morphing connector arrow (Move 1 mid-frame -> Move 2 top bar)
+  const lineX1 = lerp(568, 584, morphT);
+  const lineY = lerp(490, 170, morphT);
+  const lineTargetX2 = lerp(1148, 838, morphT);
+  const lineCurrX2 = lerp(lineX1, lineTargetX2, move1LineT);
+  const arrowTipX = lerp(1174, 858, morphT);
+  const arrowHalfH = lerp(15, 12, morphT);
+  const lineStrokeW = lerp(7, 5, morphT);
+
+  // Morphing clock face + "4 hours later" label
+  const clockX = lerp(864, 722, morphT);
+  const clockY = lerp(240, 58, morphT);
+  const clockSize = lerp(172, 96, morphT);
+  const clockLabelY = lerp(426, 192, morphT);
+  const clockLabelSize = lerp(42, 38, morphT);
+
+  // Morphing Stomach bug badge (glides smoothly from below Pose C into compact top bar)
+  const bugX = lerp(1220, 868, morphT);
+  const bugY = lerp(712, 94, morphT);
+  const bugW = lerp(540, 436, morphT);
+  const bugH = lerp(164, 152, morphT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose C indoors (fades smoothly out as the timeline glides into the top bar) */}
+      {poseCAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: poseCAlpha }}>
+          <Illustration
+            poses={[{ src: "picnicker_ill.png", atFrame: 0 }]}
+            x={1210}
+            y={104}
+            width={570}
+            height={570}
+            fit="contain"
+          />
+        </div>
+      ) : null}
+
+      {/* Continuously morphing EMERALD-GREEN Coconut ice cream card (Move 1 -> Move 2 top bar) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: iceX,
+          top: iceY,
+          width: iceW,
+          height: iceH,
+          backgroundColor: STAGE_BG,
+          border: `${lerp(4.5, 4, morphT)}px solid ${EMERALD}`,
+          borderRadius: lerp(22, 20, morphT),
+          boxShadow:
+            icePulse > 0.02
+              ? `0 0 ${Math.round(32 * icePulse)}px ${EMERALD}`
+              : "0 0 26px rgba(52, 211, 153, 0.25)",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Move 1 vertical card interior */}
+        {vertContentAlpha > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: vertContentAlpha,
+              display: "flex",
+              flexDirection: "column",
+            }}
+          >
+            <div
+              style={{
+                position: "relative",
+                width: "100%",
+                flex: 1,
+                overflow: "hidden",
+                backgroundColor: STAGE_BG,
+              }}
+            >
+              <Illustration
+                poses={[{ src: "item_ice_cream.png", atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={442}
+                height={386}
+                initialScale={1.16}
+                fit="contain"
+              />
+            </div>
+            <div
+              style={{
+                height: 82,
+                backgroundColor: COLORS.bgDeep,
+                backgroundImage: `linear-gradient(0deg, ${EMERALD_SOFT}, ${EMERALD_SOFT})`,
+                borderTop: `2px solid ${EMERALD}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "0 16px",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: EMERALD,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Coconut ice cream
+            </div>
+          </div>
+        ) : null}
+
+        {/* Move 2 compact horizontal bar interior */}
+        {horizContentAlpha > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: horizContentAlpha,
+              display: "flex",
+              flexDirection: "row",
+              alignItems: "center",
+              padding: "10px 22px 10px 14px",
+              gap: 18,
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                position: "relative",
+                width: 148,
+                height: 148,
+                flexShrink: 0,
+                overflow: "hidden",
+                borderRadius: 12,
+                backgroundColor: STAGE_BG,
+              }}
+            >
+              <Illustration
+                poses={[{ src: "item_ice_cream.png", atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={148}
+                height={148}
+                initialScale={1.16}
+                fit="contain"
+              />
+            </div>
+            <div
+              style={{
+                flex: 1,
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: EMERALD,
+                lineHeight: 1.18,
+                textAlign: "left",
+              }}
+            >
+              Coconut ice cream
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Continuously morphing timeline SVG arrows */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* White connector from ice cream through 4 hours later to Stomach bug */}
+        {move1LineT > 0.01 ? (
+          <g opacity={move1LineT}>
+            <line
+              x1={lineX1}
+              y1={lineY}
+              x2={lineCurrX2}
+              y2={lineY}
+              stroke={WHITE}
+              strokeWidth={lineStrokeW}
+              strokeLinecap="round"
+            />
+            {move1LineT > 0.85 ? (
+              <polygon
+                points={`${arrowTipX},${lineY} ${lineTargetX2 - 4},${lineY - arrowHalfH} ${lineTargetX2 - 4},${lineY + arrowHalfH}`}
+                fill={WHITE}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Smooth EMERALD-GREEN arrow sweeping forward to "Weeks later" on "one meal was enough" */}
+        {emeraldArrowT > 0.01 ? (
+          <g opacity={emeraldArrowT}>
+            <line
+              x1={1316}
+              y1={170}
+              x2={lerp(1316, 1446, emeraldArrowT)}
+              y2={170}
+              stroke={EMERALD}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+            {emeraldArrowT > 0.85 ? (
+              <polygon points="1472,170 1442,154 1442,186" fill={EMERALD} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Clean EMERALD-GREEN pointer from the Conditioned taste aversion card to Pose D */}
+        {termCardIn > 0.05 ? (
+          <g opacity={termCardIn}>
+            <line
+              x1={1084}
+              y1={704}
+              x2={1166}
+              y2={704}
+              stroke={EMERALD}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <polygon points="1188,704 1162,690 1162,718" fill={EMERALD} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Continuously morphing clock face + "4 hours later" label */}
+      {clockAppear > 0.005 ? (
+        <>
+          <ClockBadge
+            x={clockX}
+            y={clockY}
+            size={clockSize}
+            sweepStartFrame={Math.max(0, fourLaterF - 4)}
+            sweepDurationFrames={24}
+            label=""
+            animateEnter={false}
+            opacity={clockAppear}
+            compact={morphT > 0.5}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: clockX,
+              top: clockLabelY,
+              transform: "translateX(-50%)",
+              opacity: clockAppear,
+              fontSize: clockLabelSize,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+              backgroundColor: STAGE_BG,
+              padding: "4px 14px",
+              borderRadius: 10,
+            }}
+          >
+            4 hours later
+          </div>
+        </>
+      ) : null}
+
+      {/* Continuously morphing Stomach bug badge */}
+      {bugAppear > 0.005 ? (
+        <StomachBugBadge
+          x={bugX}
+          y={bugY}
+          width={bugW}
+          height={bugH}
+          label="Stomach bug"
+          compact
+          animateEnter={false}
+          opacity={bugAppear}
+        />
+      ) : null}
+
+      {/* Move 2 & Move 3 additions after timeline settles at top */}
+      {/* "Weeks later" pill + Pose D on right */}
+      <PillBadge
+        text="Weeks later"
+        x={1488}
+        y={128}
+        width={310}
+        color={EMERALD}
+        bgTint={EMERALD_SOFT}
+        fontSize={42}
+        enterAtFrame={Math.max(0, oneMealF - 4)}
+      />
+
+      {/* Single EMERALD tally mark + "1 meal" pill pulsing directly below Coconut ice cream */}
+      <OneMealBadge
+        x={140}
+        y={290}
+        width={410}
+        label="1 meal"
+        enterAtFrame={Math.max(0, oneMealF - 6)}
+        pulse={pulseWave(frame, oneMealF, 30)}
+      />
+
+      {/* Pose D declining the coconut ice cream */}
+      {poseDIn > 0.005 ? (
+        <div style={{ opacity: poseDIn }}>
+          <Illustration
+            poses={[{ src: "picnicker_declining.png", atFrame: 0 }]}
+            x={1190}
+            y={336}
+            width={610}
+            height={610}
+            fit="contain"
+          />
+        </div>
+      ) : null}
+
+      {/* Move 3: Bold CRISP WHITE term card "Conditioned taste aversion" */}
+      {termCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 110,
+            top: 470,
+            width: 966,
+            opacity: termCardIn,
+            transform: `translateY(${lerp(12, 0, termCardIn)}px)`,
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage: `linear-gradient(135deg, ${EMERALD_SOFT}, rgba(31, 37, 48, 0.94))`,
+            border: `3.5px solid ${EMERALD}`,
+            borderLeft: `14px solid ${EMERALD}`,
+            borderRadius: 22,
+            padding: "38px 44px",
+            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 56,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              letterSpacing: "-0.01em",
+            }}
+          >
+            Conditioned taste aversion
+          </div>
+          <div
+            style={{
+              marginTop: 22,
+              opacity: defIn,
+              fontSize: 42,
+              fontWeight: FONT.weight.medium,
+              color: INK_MUTED,
+              lineHeight: 1.32,
+            }}
+          >
+            A learned flavor dislike
+            <br />
+            that can form after one pairing.
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Graphic 3: Biological limits qualitative link diagram
+// Used continuously across s09_biological_limits and s10_why_it_helps.
+// Strictly NO 4-hour timing, NO animals drawn, NO harmful-food badge.
+// =============================================================================
+const BiologicalLimitsDiagram: React.FC<{
+  titleOpacity: number;
+  flavorOpacity: number;
+  sightSoundOpacity: number;
+  sickOpacity: number;
+  flavorTone: CardTone;
+  sightSoundTone: CardTone;
+  easyArrowT: number;
+  easyLabelOpacity: number;
+  hardArrowT: number;
+  hardLabelOpacity: number;
+  easyPulse?: number;
+}> = ({
+  titleOpacity,
+  flavorOpacity,
+  sightSoundOpacity,
+  sickOpacity,
+  flavorTone,
+  sightSoundTone,
+  easyArrowT,
+  easyLabelOpacity,
+  hardArrowT,
+  hardLabelOpacity,
+  easyPulse = 0,
+}) => {
+  // Left column cards: x=120, w=450, h=204 at y=176, 412, 648 (centers y=278, 514, 750)
+  // Right card ("Feeling sick"): x=1350, y=354, w=450, h=320 (center y=514)
+  // Wide 770px link corridor between x=578 and x=1342
+  const easyEndX = lerp(586, 1316, easyArrowT);
+  const easyEndY = lerp(278, 466, easyArrowT);
+
+  const hard1EndX = lerp(586, 1326, hardArrowT);
+  const hard2EndX = lerp(586, 1326, hardArrowT);
+  const hard2EndY = lerp(750, 562, hardArrowT);
+
+  return (
+    <>
+      <SchematicTag top={66} />
+
+      {/* Centered bold CRISP WHITE header "Biological limits" */}
+      {titleOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 62,
+            textAlign: "center",
+            opacity: titleOpacity,
+            fontSize: 62,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Biological limits
+        </div>
+      ) : null}
+
+      {/* Left column: Flavor, Sight, Sound */}
+      <ItemCard
+        src="item_ice_cream.png"
+        label="Flavor"
+        x={120}
+        y={176}
+        width={450}
+        height={204}
+        layout="horizontal"
+        tone={flavorTone}
+        animateEnter={false}
+        opacity={flavorOpacity}
+        pulse={easyPulse}
+      />
+      <ItemCard
+        src="item_red_kite.png"
+        label="Sight"
+        x={120}
+        y={412}
+        width={450}
+        height={204}
+        layout="horizontal"
+        tone={sightSoundTone}
+        animateEnter={false}
+        opacity={sightSoundOpacity * (sightSoundTone === "slate" ? 0.78 : 1)}
+      />
+      <ItemCard
+        src="item_speaker.png"
+        label="Sound"
+        x={120}
+        y={648}
+        width={450}
+        height={204}
+        layout="horizontal"
+        tone={sightSoundTone}
+        animateEnter={false}
+        opacity={sightSoundOpacity * (sightSoundTone === "slate" ? 0.78 : 1)}
+      />
+
+      {/* Right badge: AMBER-ORANGE "Feeling sick" */}
+      <StomachBugBadge
+        x={1350}
+        y={354}
+        width={450}
+        height={320}
+        label="Feeling sick"
+        animateEnter={false}
+        opacity={sickOpacity}
+        pulse={easyPulse * 0.7}
+      />
+
+      {/* Link arrows SVG */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Wide, solid EMERALD-GREEN arrow from Flavor -> Feeling sick */}
+        {easyArrowT > 0.01 ? (
+          <g opacity={Math.min(1, easyArrowT * 1.4)}>
+            {easyPulse > 0.02 ? (
+              <line
+                x1={586}
+                y1={278}
+                x2={easyEndX}
+                y2={easyEndY}
+                stroke={EMERALD}
+                strokeWidth={36}
+                strokeLinecap="round"
+                opacity={0.28 * easyPulse}
+              />
+            ) : null}
+            <line
+              x1={586}
+              y1={278}
+              x2={easyEndX}
+              y2={easyEndY}
+              stroke={EMERALD}
+              strokeWidth={22}
+              strokeLinecap="round"
+            />
+            {easyArrowT > 0.8 ? (
+              <polygon
+                points="1346,474 1296,442 1286,486"
+                fill={EMERALD}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Thin, faint MUTED SLATE-BLUE arrows from Sight & Sound -> Feeling sick */}
+        {hardArrowT > 0.01 ? (
+          <g opacity={0.62 * Math.min(1, hardArrowT * 1.4)}>
+            {/* Sight -> Feeling sick */}
+            <line
+              x1={586}
+              y1={514}
+              x2={hard1EndX}
+              y2={514}
+              stroke={SLATE}
+              strokeWidth={4.5}
+              strokeDasharray="10 10"
+              strokeLinecap="round"
+            />
+            {hardArrowT > 0.85 ? (
+              <polygon points="1344,514 1322,504 1322,524" fill={SLATE} />
+            ) : null}
+
+            {/* Sound -> Feeling sick */}
+            <line
+              x1={586}
+              y1={750}
+              x2={hard2EndX}
+              y2={hard2EndY}
+              stroke={SLATE}
+              strokeWidth={4.5}
+              strokeDasharray="10 10"
+              strokeLinecap="round"
+            />
+            {hardArrowT > 0.85 ? (
+              <polygon points="1344,558 1318,554 1326,574" fill={SLATE} />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* "Easier to learn" emerald pill cleanly above the wide green arrow */}
+      {easyLabelOpacity > 0.005 ? (
+        <PillBadge
+          text="Easier to learn"
+          x={1020}
+          y={224}
+          centered
+          color={EMERALD}
+          bgTint={EMERALD_SOFT}
+          fontSize={42}
+          animateEnter={false}
+          opacity={easyLabelOpacity}
+          pulse={easyPulse}
+        />
+      ) : null}
+
+      {/* "Harder to learn" muted slate label cleanly below the thin lower arrow */}
+      {hardLabelOpacity > 0.005 ? (
+        <PillBadge
+          text="Harder to learn"
+          x={1030}
+          y={744}
+          centered
+          color={SLATE_TEXT}
+          bgTint={SLATE_SOFT}
+          fontSize={38}
+          animateEnter={false}
+          opacity={hardLabelOpacity}
+        />
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_biological_limits (18.725s)
+// "If you guessed flavor links to sickness more easily than sights or sounds,
+//  you spotted biological limits. In many animals and people, unfamiliar flavors
+//  link to sickness more readily than sights or sounds.
+//  Sights and sounds often link less readily to sickness."
+// =============================================================================
+const s09_biological_limits: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const flavorF = at("flavor");
+  const sickF = at("sickness");
+  const sightsF = at("sights or sounds");
+  const bioLimitsF = at("biological limits");
+  const unFamF = at("unfamiliar flavors");
+  const moreReadilyF = at("more readily");
+  const sightsSoundsF = at("Sights and sounds");
+  const lessReadilyF = at("less readily");
+
+  const easyArrowT = easeOutCubic(progress(frame, Math.max(0, unFamF - 2), 26));
+  const hardArrowT = easeOutCubic(progress(frame, Math.max(0, sightsSoundsF - 2), 26));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <BiologicalLimitsDiagram
+        titleOpacity={fadeIn(frame, Math.max(0, bioLimitsF - 4), 10)}
+        flavorOpacity={fadeIn(frame, Math.max(0, flavorF - 6), 10)}
+        sightSoundOpacity={fadeIn(frame, Math.max(0, sightsF - 6), 10)}
+        sickOpacity={fadeIn(frame, Math.max(0, sickF - 6), 10)}
+        flavorTone={frame >= unFamF - 4 ? "emerald" : "neutral"}
+        sightSoundTone={frame >= sightsSoundsF - 4 ? "slate" : "neutral"}
+        easyArrowT={easyArrowT}
+        easyLabelOpacity={fadeIn(frame, Math.max(0, moreReadilyF - 6), 10)}
+        hardArrowT={hardArrowT}
+        hardLabelOpacity={fadeIn(frame, Math.max(0, lessReadilyF - 6), 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_why_it_helps (11.60s)
+// "In general, feeling sick after an unfamiliar flavor can build a fast dislike.
+//  A quick flavor dislike can help animals and people avoid harmful food."
+// =============================================================================
+const s10_why_it_helps: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const feelSickF = at("feeling sick");
+  const fastDislikeF = at("fast dislike");
+  const canHelpF = at("can help");
+
+  const p1 = pulseWave(frame, feelSickF, 40);
+  const p2 = pulseWave(frame, fastDislikeF, 40);
+  const easyPulse = Math.max(p1, p2);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <BiologicalLimitsDiagram
+        titleOpacity={1}
+        flavorOpacity={1}
+        sightSoundOpacity={1}
+        sickOpacity={1}
+        flavorTone="emerald"
+        sightSoundTone="slate"
+        easyArrowT={1}
+        easyLabelOpacity={1}
+        hardArrowT={1}
+        hardLabelOpacity={1}
+        easyPulse={easyPulse}
+      />
+
+      {/* Clean CRISP WHITE general caption centered below Graphic 3 */}
+      <PillBadge
+        text="Can help avoid harmful food"
+        x={960}
+        y={916}
+        centered
+        color={WHITE}
+        bgTint="rgba(52, 211, 153, 0.14)"
+        fontSize={44}
+        enterAtFrame={Math.max(0, canHelpF - 4)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close (12.425s)
+// "So the coconut ice cream is what turns her stomach.
+//  One meal was enough, even after four hours.
+//  Of the three cues, flavor was the easiest to link with sickness."
+// =============================================================================
+const s11_close: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const iceF = at("coconut ice cream");
+  const oneMealF = at("One meal");
+  const fourHoursF = at("four hours");
+  const threeCuesF = at("Of the three cues");
+  const flavorF = at("flavor");
+
+  // Smooth fade to dark-slate over final 12 frames into the silent end card
+  const sceneExit = fadeOut(frame, Math.max(0, durationInFrames - 14), 12);
+
+  // Sequential Move 3 shift: old right column fades out cleanly BEFORE Feeling sick + compact pair fade in
+  const oldRightOut = fadeOut(frame, Math.max(0, threeCuesF - 12), 7);
+  const newRightIn = fadeIn(frame, Math.max(0, threeCuesF - 4), 7);
+  const easyArrowT = easeOutCubic(progress(frame, Math.max(0, flavorF - 10), 12));
+  const bioHeaderIn = fadeIn(frame, Math.max(0, threeCuesF - 4), 8);
+
+  const badgeText = frame >= fourHoursF - 4 ? "1 meal · 4 hours" : "1 meal";
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div style={{ position: "absolute", inset: 0, opacity: sceneExit }}>
+        {/* Subtle header "Biological limits" on Move 3 */}
+        {bioHeaderIn > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              width: FRAME.safeWidth,
+              top: 62,
+              textAlign: "center",
+              opacity: bioHeaderIn,
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Biological limits
+          </div>
+        ) : null}
+
+        {/* Left: Pose D declining the coconut ice cream */}
+        <Illustration
+          poses={[{ src: "picnicker_declining.png", atFrame: 0 }]}
+          x={96}
+          y={194}
+          width={560}
+          height={560}
+          fit="contain"
+        />
+
+        {/* Center-left: EMERALD-GREEN framed Coconut ice cream */}
+        <ItemCard
+          src="item_ice_cream.png"
+          label="Coconut ice cream"
+          x={676}
+          y={196}
+          width={410}
+          height={430}
+          tone="emerald"
+          animateEnter={false}
+          pulse={pulseWave(frame, iceF, 24)}
+        />
+
+        {/* Move 2: Crisp white badge ("1 meal" -> "1 meal · 4 hours" right on spoken cues) */}
+        <PillBadge
+          text={badgeText}
+          x={881}
+          y={668}
+          centered
+          color={WHITE}
+          bgTint="rgba(248, 250, 252, 0.10)"
+          fontSize={42}
+          enterAtFrame={Math.max(0, oneMealF - 4)}
+          pulse={Math.max(pulseWave(frame, oneMealF, 22), pulseWave(frame, fourHoursF, 22))}
+        />
+
+        {/* Quiet MUTED SLATE-BLUE Red kite & Song (tall right column in Moves 1-2) */}
+        {oldRightOut > 0.005 ? (
+          <div style={{ opacity: oldRightOut }}>
+            <ItemCard
+              src="item_red_kite.png"
+              label="Red kite"
+              x={1360}
+              y={176}
+              width={440}
+              height={310}
+              tone="slate"
+              opacity={0.78}
+              animateEnter={false}
+            />
+            <ItemCard
+              src="item_speaker.png"
+              label="Song"
+              x={1360}
+              y={520}
+              width={440}
+              height={310}
+              tone="slate"
+              opacity={0.78}
+              animateEnter={false}
+            />
+          </div>
+        ) : null}
+
+        {/* Move 3: Quiet compact kite & song bottom-right (single-line Red kite + generous bottom margin) + AMBER Feeling sick upper-right */}
+        {newRightIn > 0.005 ? (
+          <div style={{ opacity: newRightIn }}>
+            <ItemCard
+              src="item_red_kite.png"
+              label="Red kite"
+              x={1110}
+              y={744}
+              width={376}
+              height={152}
+              layout="horizontal"
+              tone="slate"
+              opacity={0.62}
+              animateEnter={false}
+            />
+            <ItemCard
+              src="item_speaker.png"
+              label="Song"
+              x={1510}
+              y={744}
+              width={294}
+              height={152}
+              layout="horizontal"
+              tone="slate"
+              opacity={0.62}
+              animateEnter={false}
+            />
+
+            <StomachBugBadge
+              x={1440}
+              y={260}
+              width={364}
+              height={300}
+              label="Feeling sick"
+              animateEnter={false}
+            />
+          </div>
+        ) : null}
+
+        {/* Wide EMERALD-GREEN "Easier to learn" arrow connecting Coconut ice cream -> Feeling sick */}
+        {easyArrowT > 0.01 ? (
+          <>
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                opacity: easyArrowT,
+              }}
+            >
+              <line
+                x1={1098}
+                y1={410}
+                x2={lerp(1098, 1396, easyArrowT)}
+                y2={410}
+                stroke={EMERALD}
+                strokeWidth={20}
+                strokeLinecap="round"
+              />
+              {easyArrowT > 0.8 ? (
+                <polygon points="1430,410 1388,386 1388,434" fill={EMERALD} />
+              ) : null}
+            </svg>
+            <PillBadge
+              text="Easier to learn"
+              x={1260}
+              y={280}
+              centered
+              color={EMERALD}
+              bgTint={EMERALD_SOFT}
+              fontSize={38}
+              animateEnter={false}
+              opacity={easyArrowT}
+            />
+          </>
+        ) : null}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end (9.0s silent — NO countdown ring)
+// Seconds 0..2.5: Centered CRISP WHITE take-home line alone; slides smoothly into
+// upper third BEFORE frame 90 (3.0s) via liftBeforeReveal so zero collision occurs.
+// Seconds 3..9: Four-level ladder strip from ladder.json fades in cleanly below
+// with "High school (this level)" highlighted; bottom clear for STEMhop stemhop.com.
+// =============================================================================
+const s12_end: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        headlineFontSize={48}
+        initialHeadlineY={440}
+        stripTop={178}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        hereBadge
+        layout="stacked"
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook,
+  s02_topic,
+  s03_eyeblink_baseline,
+  s04_picnic_setup,
+  s05a_hold_prompt,
+  s05b_hold_silent,
+  s06_reveal_and_delay,
+  s07_not_the_cause,
+  s08_define_cta,
+  s09_biological_limits,
+  s10_why_it_helps,
+  s11_close,
+  s12_end,
+};
