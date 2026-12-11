@@ -2,11 +2,12 @@
 
 from bp_parts import (
     AnimationGroup, Arrow, BOLD, Create, DashedLine, DOWN, EndCard,
-    FadeIn, FadeOut, GrowArrow, GrowFromEdge, LEFT, LaggedStart, Line, M, ManimColor, MoveToTarget,
+    FadeIn, FadeOut, GrowArrow, LEFT, LaggedStart, Line, M, MoveToTarget,
     Rectangle, RIGHT, RoundedRectangle, Scene, SpokenScene, T, TITLE_FONT, VMobject,
-    TEXT, TitleCard, UP, VGroup, WHITE, fit_text, interpolate_color,
-    linear, np, question_card, scope_tag, smooth, swap,
+    TEXT, TitleCard, UP, VGroup, WHITE, fit_text,
+    linear, np, question_card, scope_tag, smooth, squish_rate_func, swap,
 )
+from kx_manim import TAIL
 
 # Reference palette: steel blue repeat, teal Unique A, purple Unique B,
 # coral mismatch, and the neutral blue-gray used for the sequencing fragment.
@@ -124,13 +125,12 @@ def prompt():
     return question_card(PROMPT, y=0.24, size=40, color=GOLD).move_to(point(0, 0.24))
 
 
-def focus(box, color, amount=0.24):
-    hue = ManimColor(SLATE if ManimColor(color) == WHITE else "#49232F")
-    return box.animate.set_fill(interpolate_color(box.get_fill_color(), hue, min(0.76, 2.25 * amount)))
+def focus(box, color=WHITE):
+    return box.animate.set_stroke(color, width=6)
 
 
-def restore(box, color):
-    return box.animate.set_fill(color)
+def clear_focus(box):
+    return box.animate.set_stroke(width=0)
 
 
 class S01Question(SpokenScene, TitleCard):
@@ -148,13 +148,17 @@ class S01Question(SpokenScene, TitleCard):
         mark = label("?", COPY_LEFT + 2.05, 0.64, 57, GOLD, weight=BOLD)
         self.add(title, rail, *ends, *names, fragment, mark)
         self.at("where a repeated")
-        self.play(fragment.animate.move_to(point(COPY_RIGHT, 0.64)),
-                  mark.animate.move_to(point(COPY_RIGHT + 2.05, 0.64)).set_color(WHITE),
-                  run_time=3.05)
+        travel = RIGHT * (COPY_RIGHT - COPY_LEFT)
+        self.play(fragment.animate.shift(travel), mark.animate.shift(travel), run_time=2.22)
+        self.at("with long", lead=1.35)
+        self.play(fragment.animate.set_x(0), FadeOut(mark, shift=LEFT * COPY_RIGHT),
+                  run_time=2.20)
         self.at("a longer strip")
-        self.play(focus(ends[1], WHITE, 0.34), run_time=2.00)
+        self.play(fragment.animate.stretch_to_fit_width(6.8).set_fill(FRAGMENT),
+                  run_time=2.62)
         self.at("place the repeat")
-        self.play(restore(ends[1], REPEAT), mark.animate.set_color(GOLD), run_time=1.60)
+        self.play(*(focus(end) for end in ends), run_time=0.79)
+        self.play(*(clear_focus(end) for end in ends), run_time=0.85)
         self.finish()
 
 
@@ -166,33 +170,39 @@ class S01bTitle(TitleCard):
 class S02Read(SpokenScene):
     def construct(self):
         stage(self)
-        fragment = plate(0, 1.48, 11.9, 1.72, FRAGMENT)
-        fragment_name = label("Single DNA fragment", 0, 1.48, 43, weight=BOLD)
+        fragment = plate(-1.95, 1.06, 8.05, 1.72, FRAGMENT)
+        fragment_name = label("Single DNA fragment", -1.95, 1.06, 43, weight=BOLD)
         recorded = plate(-1.95, -0.76, 7.85, 1.28, REPEAT)
+        letter_spacing = 1.22
         bases = VGroup(*(M(base, 45, WHITE, weight=BOLD).move_to(
-            point(-5.12 + i * 1.22, -0.76))
+            point(-5.12 + i * letter_spacing, -0.76))
             for i, base in enumerate((*REPEAT_BASES, "…")))).set_z_index(1)
-        name = label("Read", 0, -2.15, 37, weight=BOLD)
+        name = label("Read", recorded.get_x(), -2.15, 37, weight=BOLD)
         self.add(fragment, fragment_name)
         self.at("records the order")
-        self.play(focus(fragment, WHITE, 0.20), run_time=1.55)
+        self.play(fragment.animate.set_stroke(WHITE, width=6).set_y(1.48),
+                  fragment_name.animate.set_y(1.48), run_time=1.55)
         self.at("single dna fragment")
-        self.play(restore(fragment, FRAGMENT), run_time=1.15)
+        self.play(clear_focus(fragment), run_time=1.15)
         self.at("those letters are")
-        self.play(GrowFromEdge(recorded, LEFT, rate_func=linear),
-                  LaggedStart(*(FadeIn(base, shift=UP * 0.12) for base in bases),
-                              lag_ratio=0.49), run_time=3.1)
+        self.play(FadeIn(recorded), run_time=0.57)
+        self.play(LaggedStart(*(FadeIn(base) for base in bases), lag_ratio=0.65),
+                  run_time=2.53)
         self.at("called a read")
         self.play(FadeIn(name, shift=UP * 0.12), run_time=0.82)
         self.at("keeping a longer fragment")
-        self.play(recorded.animate.stretch_to_fit_width(11.75, about_edge=LEFT),
-                  name.animate.shift(RIGHT * 0.45), run_time=2.89, rate_func=smooth)
+        self.play(fragment.animate.stretch_to_fit_width(11.9, about_edge=LEFT),
+                  fragment_name.animate.shift(RIGHT * 1.925), run_time=2.89)
         self.at("more letters on one strip")
-        extension = VGroup(*(M(base, 45, WHITE, weight=BOLD).move_to(point(x, -0.76))
-                             for base, x in zip("CGT", (0.98, 2.20, 3.42)))).set_z_index(1)
-        self.play(bases[-1].animate.move_to(point(4.64, -0.76)), run_time=0.49)
-        self.play(LaggedStart(*(FadeIn(base, shift=UP * 0.10) for base in extension),
-                              lag_ratio=0.28), run_time=0.78)
+        continuation = bases[-1]
+        for base in "CGT":
+            letter = M(base, 45, WHITE, weight=BOLD).move_to(continuation).set_z_index(1)
+            self.play(recorded.animate.stretch_to_fit_width(
+                          recorded.width + letter_spacing, about_edge=LEFT),
+                      continuation.animate.shift(RIGHT * letter_spacing),
+                      name.animate.shift(RIGHT * (letter_spacing / 2)),
+                      FadeIn(letter, rate_func=squish_rate_func(smooth, 0.43, 1)),
+                      run_time=0.55)
         self.finish()
 
 
@@ -208,16 +218,16 @@ class S03RepeatUnique(SpokenScene):
         floating = VGroup(read, name)
         self.add(track)
         self.at("the same five")
-        self.play(focus(one[0].box, WHITE), focus(two[0].box, WHITE), run_time=2.85)
+        self.play(focus(one[0].box), focus(two[0].box), run_time=2.85)
         self.at("that pattern is")
         self.play(FadeIn(repeat_key, shift=UP * 0.10),
-                  restore(one[0].box, REPEAT), restore(two[0].box, REPEAT), run_time=1.48)
+                  clear_focus(one[0].box), clear_focus(two[0].box), run_time=1.48)
         self.at("a pattern in only")
-        self.play(focus(one[1].box, WHITE), focus(two[1].box, WHITE), run_time=2.15)
+        self.play(focus(one[1].box), focus(two[1].box), run_time=2.15)
         self.at("like unique a")
         self.play(FadeIn(unique_key, shift=UP * 0.10), run_time=1.05)
         self.at("a short read holding")
-        self.play(restore(one[1].box, UNIQUE_A), restore(two[1].box, UNIQUE_B),
+        self.play(clear_focus(one[1].box), clear_focus(two[1].box),
                   FadeIn(floating, shift=UP * 0.24), run_time=1.49)
         self.at("fits copy 1")
         self.play(floating.animate.shift(RIGHT * (COPY_RIGHT - COPY_LEFT)), run_time=2.05)
@@ -235,15 +245,16 @@ class S04Predict(SpokenScene):
         self.play(LaggedStart(*(FadeIn(read, shift=UP * 0.22) for read in reads),
                               lag_ratio=0.47), run_time=2.70)
         self.at("copy 1 sits")
-        self.play(focus(track[0][0].box, WHITE), focus(track[0][1].box, WHITE),
+        self.play(focus(track[0][0].box), focus(track[0][1].box),
                   run_time=1.54)
         self.at("copy 2 sits")
-        self.play(restore(track[0][0].box, REPEAT), restore(track[0][1].box, UNIQUE_A),
-                  focus(track[1][0].box, WHITE), focus(track[1][1].box, WHITE),
+        self.play(clear_focus(track[0][0].box), clear_focus(track[0][1].box),
+                  focus(track[1][0].box), focus(track[1][1].box),
                   run_time=1.52)
-        self.at("which read fits")
-        self.play(restore(track[1][0].box, REPEAT), restore(track[1][1].box, UNIQUE_B),
-                  FadeIn(prompt(), shift=UP * 0.24, rate_func=linear), run_time=2.98)
+        self.at("which read fits", lead=0.65)
+        self.play(clear_focus(track[1][0].box), clear_focus(track[1][1].box),
+                  run_time=0.47)
+        self.play(FadeIn(prompt(), shift=UP * 0.24, rate_func=linear), run_time=2.90)
         self.finish()
 
 
@@ -261,19 +272,26 @@ class S06Reveal(SpokenScene):
         (one, one_name), (two, two_name) = candidates()
         self.add(track, one, one_name, two, two_name)
         self.at("read 1 matches")
+        self.play(one_name.animate.set_y(read_tag("Read 1", one).get_y()),
+                  two_name.animate.set_y(read_tag("Read 2", two).get_y()), run_time=0.36)
         one.generate_target()
         one.target.move_to(point(track[0][0].get_x(), READ_Y))
         one.target.box.set_fill(REPEAT)
-        self.play(MoveToTarget(one), FadeOut(one_name), run_time=1.37)
+        self.play(MoveToTarget(one), one_name.animate.move_to(read_tag("Read 1", one.target)),
+                  run_time=1.01)
         self.at("and copy 2 equally")
-        self.play(one.animate.move_to(point(track[1][0].get_x(), READ_Y)), run_time=1.75)
+        travel = RIGHT * (COPY_RIGHT - COPY_LEFT)
+        self.play(one.animate.shift(travel), one_name.animate.shift(travel),
+                  two_name.animate.set_x(two.get_x()), run_time=1.34)
         self.at("because it never leaves")
-        self.play(one.animate.shift(LEFT * 2.30), run_time=0.54)
+        self.play(one.animate.set_x(-4.85), one_name.animate.set_x(-4.85), run_time=0.82)
         one.generate_target()
-        one.target.move_to(point(-4.85, -1.52))
+        one.target.set_y(-2.58)
         one.target.box.set_fill(GRAY_READ)
         one.target.letters.set_color(MUTED)
-        self.play(MoveToTarget(one), run_time=1.39)
+        self.play(MoveToTarget(one),
+                  one_name.animate.move_to(read_tag("Read 1", one.target)).set_color(MUTED),
+                  run_time=1.11)
         self.at("now try read 2")
         two.generate_target()
         two.target.move_to(point(0, READ_Y))
@@ -284,20 +302,24 @@ class S06Reveal(SpokenScene):
         self.at("purple tail clashes")
         mismatch = label("×", COPY_LEFT + SEGMENT / 2, -0.97, 56, CORAL, weight=BOLD)
         self.play(FadeIn(mismatch, shift=DOWN * 0.14),
-                  focus(two[1].box, CORAL, 0.38), run_time=0.94)
+                  focus(two[1].box, CORAL), run_time=0.94)
         self.at("with teal unique a")
-        self.play(focus(track[0][1].box, WHITE), run_time=1.28)
+        self.play(focus(track[0][1].box), run_time=1.28)
         self.at("under copy 2")
-        self.play(FadeOut(mismatch), restore(two[1].box, UNIQUE_B),
-                  restore(track[0][1].box, UNIQUE_A), run_time=0.38)
+        self.play(FadeOut(mismatch), clear_focus(two[1].box),
+                  clear_focus(track[0][1].box), run_time=0.38)
         self.play(two.animate.move_to(point(COPY_RIGHT, READ_Y)), run_time=1.42)
         self.at("tail matches unique b")
         tail = two[1]
-        self.play(focus(tail.box, WHITE, 0.37), focus(track[1][1].box, WHITE, 0.37),
+        self.play(focus(tail.box), focus(track[1][1].box),
                   run_time=1.29)
         self.at("placing that unbroken read")
-        self.play(restore(tail.box, UNIQUE_B), restore(track[1][1].box, UNIQUE_B),
+        self.play(clear_focus(tail.box), clear_focus(track[1][1].box),
                   run_time=1.68)
+        # Round the tail to the nearest video frame to preserve the existing cut.
+        fps = self.camera.frame_rate
+        cut = round((self.narration_s + TAIL) * fps) / fps
+        self.wait(cut - self.elapsed() + 0.001)
         self.finish()
 
 
@@ -312,18 +334,19 @@ class S07Alignment(SpokenScene):
         self.play(LaggedStart(*(FadeIn(row, shift=RIGHT * 3.9) for row in stack[1:]),
                               lag_ratio=0.64), run_time=3.77)
         self.at("the matching unique b")
-        self.play(LaggedStart(*(focus(row[1].box, WHITE, 0.32) for row in stack),
+        self.play(LaggedStart(focus(track[1][1].box), *(focus(row[1].box) for row in stack),
                               lag_ratio=0.43), run_time=3.60)
         self.at("that stacked view")
         self.play(FadeIn(name, shift=RIGHT * 0.14), run_time=1.05)
         self.at("called an alignment")
         self.play(FadeIn(heading, shift=UP * 0.14), run_time=0.90)
         self.at("all four long reads")
-        self.play(LaggedStart(*(focus(row[0].box, WHITE, 0.30) for row in stack),
+        self.play(LaggedStart(*(focus(row[0].box) for row in stack),
                               lag_ratio=0.36), run_time=2.28)
         self.at("so they stack neatly")
-        self.play(LaggedStart(*(AnimationGroup(restore(row[0].box, REPEAT),
-                                               restore(row[1].box, UNIQUE_B)) for row in stack),
+        self.play(clear_focus(track[1][1].box),
+                  LaggedStart(*(AnimationGroup(clear_focus(row[0].box),
+                                               clear_focus(row[1].box)) for row in stack),
                               lag_ratio=0.30), run_time=1.75)
         self.finish()
 
@@ -334,37 +357,42 @@ class S08Control(SpokenScene):
         track, stack = copy_track(), read_stack()
         row = stack[1]
         g = row[0].letters[2]
-        c = M("C", 31, WHITE, weight=BOLD).move_to(g).set_z_index(1)
-        row[0].letters.remove(g).add(c)
+        c = M("C", 31, WHITE, weight=BOLD).move_to(g).set_z_index(3)
         heading = left_label("Alignment", 3.34, 40)
         control = left_label("Control", 3.34, 37)
         long_reads = label("Long reads", -3.0, -1.36, 36, weight=BOLD)
         self.add(track, stack, heading, long_reads)
         self.at("came from copy2")
-        self.play(focus(track[1][1].box, WHITE, 0.28), run_time=1.2)
+        self.play(focus(track[1][0].box), focus(track[1][1].box), run_time=1.2)
         self.at("the known letters")
         self.play(swap(heading, control, run_time=1.85),
-                  focus(track[1][0].box, WHITE, 0.32), FadeOut(long_reads))
+                  *(focus(part.box) for part in track[0][:2]),
+                  FadeOut(long_reads, run_time=1.85))
         self.at("first check that")
-        self.play(LaggedStart(*(focus(read[1].box, WHITE, 0.38) for read in stack),
+        self.play(*(clear_focus(part.box) for part in (*track[0][:2], track[1][0])),
+                  LaggedStart(*(focus(read[1].box) for read in stack),
                               lag_ratio=0.59), run_time=3.39)
         self.at("then compare each strip")
-        self.play(LaggedStart(*(focus(read[0].box, WHITE, 0.28) for read in stack),
+        self.play(clear_focus(track[1][1].box), focus(track[1][0].box),
+                  LaggedStart(*(AnimationGroup(clear_focus(read[1].box), focus(read[0].box))
+                                for read in stack),
                               lag_ratio=0.46), run_time=3.21)
-        self.at("one letter differs")
+        self.at("one letter differs", lead=0)
         error_cell = plate(c.get_x(), c.get_y(), 0.45, 0.55, "#783B41", edge=CORAL)
         error_cell.set_z_index(2)
-        c.set_z_index(3)
         known_g = track[1][0].letters[2]
-        callout = left_label("1 differing letter", row.get_y(), 35, CORAL, x=-4.75)
-        self.play(FadeIn(error_cell), FadeIn(callout, shift=RIGHT * 0.24),
-                  *(restore(read[0].box, REPEAT) for read in stack),
-                  known_g.animate.set_color("#FFBFB5"), run_time=1.39)
+        callout = T("1 differing letter", 35, CORAL).next_to(row[0].box, LEFT, buff=0.72)
+        leader = Line(callout.get_right() + RIGHT * 0.16, row[0].box.get_left() + LEFT * 0.07,
+                      color=CORAL, stroke_width=3)
+        self.play(swap(g, c, run_time=0.65),
+                  *(clear_focus(read[0].box) for read in stack), run_time=0.65)
+        self.play(FadeIn(error_cell), FadeIn(callout), Create(leader),
+                  known_g.animate.set_color(CORAL), run_time=0.74)
         self.at("c sits under a g")
-        self.play(focus(track[1][0].box, WHITE, 0.2), run_time=1.46)
+        self.play(clear_focus(track[1][0].box), run_time=1.46)
         self.at("unique b still places")
-        self.play(*(restore(read[1].box, UNIQUE_B) for read in stack),
-                  run_time=1.42)
+        self.play(focus(track[1][1].box), focus(row[1].box), run_time=1.06)
+        self.play(clear_focus(track[1][1].box), clear_focus(row[1].box), run_time=0.78)
         self.finish()
 
 
@@ -376,7 +404,6 @@ class S09FailedRun(SpokenScene):
         previous[1][0].letters[2].become(M("C", 31, WHITE, weight=BOLD)
                                         .move_to(previous[1][0].letters[2]))
         heading = left_label("Failed run", 3.34, 37)
-        name = label("Repeat-only reads", -4.05, -1.60, 35, weight=BOLD)
         short = VGroup(*(short_read(2.15, y) for y in (-0.50, -1.29, -2.08, -2.87)))
         self.add(track, previous)
         self.at("look at a failed run")
@@ -384,34 +411,34 @@ class S09FailedRun(SpokenScene):
         self.at("all four repeat")
         self.play(LaggedStart(*(FadeIn(row, shift=UP * 0.25) for row in short), lag_ratio=0.4),
                   run_time=1.41)
-        brace_x = short.get_right()[0] + 0.24
+        brace_x = short.get_left()[0] - 0.24
         top = short.get_top()[1]
         bottom = short.get_bottom()[1]
         bracket = VGroup(
-            Line(point(brace_x - 0.14, top), point(brace_x, top)),
+            Line(point(brace_x + 0.14, top), point(brace_x, top)),
             Line(point(brace_x, top), point(brace_x, bottom)),
-            Line(point(brace_x, bottom), point(brace_x - 0.14, bottom)),
+            Line(point(brace_x, bottom), point(brace_x + 0.14, bottom)),
         ).set_stroke(MUTED, width=2.4)
+        name = T("Repeat-only reads", 35, TEXT, weight=BOLD).next_to(bracket, LEFT, buff=0.28)
         self.at("stop before unique a")
-        self.play(FadeIn(name, shift=RIGHT * 0.14), Create(bracket), run_time=1.44)
+        self.play(FadeIn(name), FadeIn(bracket), run_time=1.44)
         self.at("without unique dna")
-        self.play(short.animate.shift(LEFT * 2.15), bracket.animate.shift(LEFT * 2.15),
-                  run_time=2.40)
-        junction = point(0, 0.33)
-        stem = DashedLine(point(0, -0.05), junction, color=MUTED, stroke_width=4)
-        branches = VGroup(*(DashedLine(junction, point(pair[0].get_x(), 0.69),
-                                      color=MUTED, stroke_width=4, dash_length=0.14)
-                            for pair in track))
+        self.play(*(part.animate.shift(LEFT * 2.15) for part in (short, bracket, name)),
+                  run_time=2.24)
+        junction = point(short.get_x(), 0.31)
+        dash_style = dict(color=MUTED, stroke_width=3.5, dash_length=0.10)
+        stem = DashedLine(short.get_top() + UP * 0.06, junction, **dash_style)
+        repeats = [pair[0].box for pair in track]
+        elbows = [point(box.get_x(), junction[1]) for box in repeats]
         self.at("every read still fits")
-        self.play(Create(stem), run_time=0.44)
-        self.play(Create(branches), focus(track[0][0].box, WHITE, 0.23),
-                  focus(track[1][0].box, WHITE, 0.23), run_time=2.48)
+        self.play(Create(stem), run_time=0.40)
+        self.play(*(Create(DashedLine(junction, elbow, **dash_style)) for elbow in elbows),
+                  run_time=1.05)
+        self.play(*(Create(DashedLine(elbow, box.get_bottom() + DOWN * 0.06, **dash_style))
+                    for elbow, box in zip(elbows, repeats)), run_time=0.54)
+        self.play(*(focus(box) for box in repeats), run_time=0.90)
         self.at("placement fails")
-        self.play(focus(track[0][0].box, WHITE, 0.32), focus(track[1][0].box, WHITE, 0.32),
-                  run_time=1.12)
-        self.at("the copy unknown")
-        self.play(restore(track[0][0].box, REPEAT), restore(track[1][0].box, REPEAT),
-                  run_time=0.90)
+        self.play(*(clear_focus(box) for box in repeats), run_time=1.42)
         self.finish()
 
 
@@ -488,7 +515,8 @@ class S10Example(SpokenScene):
         self.play(LaggedStart(Create(guide[0]), Create(guide[1]), GrowArrow(guide[2]),
                               lag_ratio=0.84), run_time=2.07)
         self.at("parent 1 or parent 2")
-        self.play(parents[1].marker.animate.set_fill(opacity=0.4), run_time=1.18)
+        self.play(FadeOut(heading), parents[1].marker.animate.set_fill(opacity=0.4),
+                  run_time=1.18)
         self.finish()
 
 

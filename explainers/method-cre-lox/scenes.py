@@ -67,11 +67,11 @@ def dna_inset():
 
 def floxed_labels():
     gene_name = label("Target gene", 0, -0.25, BG, 34, BOLD)
-    tag_names = VGroup(*(label("loxP", x, -1.28, YELLOW, 28) for x in (-2.324, 2.324)))
+    tag_names = VGroup(*(label("loxP", x, -1.28, size=28, weight=BOLD) for x in (-2.324, 2.324)))
     bracket = VGroup(line(-2.7, 0.81, 2.7, 0.81, YELLOW),
                      line(-2.7, 0.81, -2.7, 0.55, YELLOW),
                      line(2.7, 0.81, 2.7, 0.55, YELLOW))
-    floxed = label("Floxed", 0, 1.36, YELLOW, 34)
+    floxed = label("Floxed", 0, 1.36, size=34, weight=BOLD)
     return gene_name, tag_names, bracket, floxed
 
 
@@ -94,8 +94,8 @@ def split_cells():
 
 
 def predict_prompt():
-    prompt = question_card(QUESTION, y=-3.12, size=36).move_to(xy(0, -3.12))
-    backing = box(11.8, 0.84, 0, -3.12, FOCUS, FIELD, 1, 0)
+    prompt = label(QUESTION, 0, -3.12, size=37, weight=BOLD)
+    backing = box(12.85, 0.92, 0, -3.12, RIM, CHART, 1, 2)
     return VGroup(backing, prompt)
 
 
@@ -105,26 +105,26 @@ class S01Hook(SpokenScene, TitleCard):
 
     def construct(self):
         mouse = ImageMobject(np.array(Image.open(BytesIO(b64decode(MOUSE_WEBP))).convert("RGBA")))
-        mouse.set_width(11.75).move_to(xy(-0.2, -0.38))
-        regions, markers = mouse_regions()
+        mouse.set_width(11.75).move_to(xy(-0.2, -1.03))
+        regions, markers, links = mouse_regions()
         question = label("Which cell type needs a gene?", 0, 3.18, size=42, weight=BOLD)
         title = fit_text(self.TITLE, max_w=12.1, size=40, min_size=34, font=TITLE_FONT).move_to(xy(0, 3.18))
-        self.add(mouse, question, regions)
+        self.add(mouse, question, links, regions)
         self.at("which cell type")
-        self.play(LaggedStart(*(GrowFromCenter(m) for m in markers), lag_ratio=0.27), run_time=1.8)
+        self.play(LaggedStart(*(FadeIn(m) for m in markers), lag_ratio=0.16), run_time=0.85)
         self.at("a whole body deletion")
-        self.play(*(ShrinkToCenter(m) for m in markers),
-                  regions.animate.set_fill("#72899A", opacity=1).set_stroke(TEXT, opacity=0.85), run_time=1.25)
-        self.at("leave you unsure")
-        self.play(regions.animate.set_fill(BG, opacity=0.84).set_stroke(RIM, opacity=0.65), run_time=2.25)
+        self.play(*(FadeOut(m) for m in markers),
+                  regions.animate.set_stroke(RIM, opacity=0.55), run_time=0.58)
+        self.at("which cells needed")
+        self.play(*(Indicate(r, color=RIM, scale_factor=1.06) for r in regions), run_time=1.65)
         self.at("with cre")
         self.play(swap(question, title, run_time=0.66))
         self.at("you can remove")
-        _, markers = mouse_regions()
-        self.play(regions.animate.set_fill(FIELD, opacity=1).set_stroke(RIM, opacity=1),
-                  *(GrowFromCenter(m) for m in markers), run_time=0.68)
+        self.play(regions.animate.set_stroke(RIM, opacity=1),
+                  *(FadeIn(m) for m in markers), run_time=0.46)
         self.at("in selected cells")
-        self.play(regions[2].animate.set_stroke(BLUE, width=5), ShrinkToCenter(markers[2]), run_time=0.92)
+        self.play(regions[2].animate.set_stroke(TEXT, width=5).set_fill(FOCUS),
+                  links[2].animate.set_stroke(TEXT, width=4), FadeOut(markers[2]), run_time=0.57)
         self.finish()
 
 
@@ -134,11 +134,13 @@ class S01bTitle(TitleCard):
 
 
 def mouse_regions():
-    # Measured relative to the imported illustration at its final scale.
-    locations = MOUSE_LOCATIONS
-    regions = VGroup(*(ellipse(1.38, 0.95, x, y, RIM, FIELD, 1, 2.6) for x, y in locations))
-    markers = VGroup(*(gene(x, y, 0.68, 0.31) for x, y in locations)).set_z_index(1)
-    return regions, markers
+    # Callouts sit above the illustration. Leader endpoints are measured on the torso.
+    landmarks = ((-1.80, -0.37), (-0.67, 0.15), (0.47, 0.45), (1.64, 0.12))
+    xs = (-2.10, -0.35, 1.40, 3.15)
+    regions = VGroup(*(box(1.14, 0.58, x, 1.94) for x in xs))
+    markers = VGroup(*(gene(x, 1.94, 0.65, 0.27) for x in xs)).set_z_index(1)
+    links = VGroup(*(line(x, 1.65, tx, ty, RIM, 2.6) for x, (tx, ty) in zip(xs, landmarks)))
+    return regions, markers, links
 
 
 class S02Floxed(SpokenScene):
@@ -152,14 +154,13 @@ class S02Floxed(SpokenScene):
         self.at("carries the target")
         self.play(FadeIn(name), run_time=0.45)
         self.at("place one")
-        self.play(FadeIn(tags[0], shift=LEFT * 2.1), FadeIn(tags[1], shift=RIGHT * 2.1),
-                  inset.animate.set_fill(FIELD), run_time=2.75)
+        self.play(FadeIn(tags, shift=UP * 0.48), inset.animate.set_fill(FIELD), run_time=1.3)
         self.at("are called loxp")
         self.play(FadeIn(loxp), inset.animate.set_fill("#4C5E71"), run_time=1.08)
         self.at("stays intact between")
         self.play(Create(bracket), inset.animate.set_fill("#516A80"), run_time=1.93)
         self.at("is called floxed")
-        self.play(FadeIn(floxed), inset.animate.set_fill(FIELD), run_time=1.08)
+        self.play(FadeIn(floxed), inset.animate.set_fill(FIELD), run_time=0.45)
         self.finish()
 
 
@@ -179,7 +180,7 @@ class S03Cre(SpokenScene):
         self.play(inset.animate.set_fill("#455F73"), run_time=0.82)
         self.at("is called cre")
         self.play(enzyme.animate.move_to(xy(-0.75, 1.66)), run_time=0.7)
-        cre_name = label("Cre", 0.86, 1.66, GREEN, 36)
+        cre_name = label("Cre", 0.86, 1.66, size=36, weight=BOLD)
         self.play(FadeIn(cre_name), run_time=0.36)
         self.at("no longer carries")
         self.play(Indicate(dna, color=TEXT, scale_factor=1.015), inset.animate.set_fill(FIELD), run_time=1.78)
@@ -189,21 +190,21 @@ class S03Cre(SpokenScene):
 class S04Predict(SpokenScene):
     def construct(self):
         heads, membranes, left, right = split_cells()
-        self.add(membranes, left[0], right[0])
-        self.play(*(GrowFromCenter(strand[1]) for strand in (left, right)), run_time=1.45)
-        self.play(*(FadeIn(strand[2]) for strand in (left, right)), run_time=1.08)
+        self.add(membranes, *left, *right)
+        self.play(membranes.animate.set_stroke(TEXT, opacity=0.8), run_time=1.5)
         self.at("cell a and cell b")
         self.play(FadeIn(heads), membranes.animate.set_fill(FOCUS), run_time=1.35)
         enzyme = cre_shape(CELL_X, 0.85)
         self.at("suppose")
-        self.play(FadeIn(enzyme, shift=DOWN * 0.18), membranes.animate.set_fill(FIELD), run_time=0.82)
+        self.play(FadeIn(enzyme, shift=DOWN * 0.18),
+                  membranes.animate.set_fill(FIELD).set_stroke(RIM), run_time=0.82)
         self.at("removes the blue gene")
         self.play(enzyme.animate.move_to(xy(CELL_X, 0.46)),
                   FadeOut(right[1]), FadeOut(right[2]), run_time=1.05)
         self.at("then switches off")
         self.play(FadeOut(enzyme), run_time=0.65)
-        self.at("daughter cells have the blue gene")
-        self.play(FadeIn(predict_prompt(), shift=UP * 0.14), run_time=2.55, rate_func=linear)
+        self.at("will cell b's")
+        self.play(FadeIn(predict_prompt()), run_time=0.28)
         self.finish()
 
 
@@ -240,20 +241,18 @@ class S07Descendants(SpokenScene):
         self.play(Indicate(right[0], color=TEXT, scale_factor=1.04),
                   membranes[1].animate.set_fill("#53758F"), run_time=1.48)
         self.at("when cell b divides")
-        daughters = VGroup(*(ellipse(2.75, 3.75, x, -0.07) for x in (1.77, 4.63)))
-        extra_dna = right[0].copy()
-        self.add(extra_dna)
-        self.play(ReplacementTransform(membranes[1], daughters),
-                  right[0].animate.scale(0.48).move_to(xy(1.77, -0.32)),
-                  extra_dna.animate.scale(0.48).move_to(xy(4.63, -0.32)),
-                  FadeOut(heads[1]),
-                  run_time=2.3)
-        self.at("descendants keep the")
-        self.play(Indicate(VGroup(right[0], extra_dna), color=TEXT, scale_factor=1.055),
-                  daughters.animate.set_fill(FOCUS), run_time=1.72)
-        self.at("switches off")
-        off = label("Cre switches off", CELL_X, 2.76, size=31)
-        self.play(FadeIn(off), daughters.animate.set_fill(FIELD), run_time=1.2)
+        xs = (1.76, 4.64)
+        daughters = VGroup(*(ellipse(2.62, 2.62, x, -0.07, fill=FIELD) for x in xs))
+        daughter_dna = VGroup(*(rails(x - 0.95, x + 0.95, -0.22, 0.065, 2.7) for x in xs))
+        self.play(membranes[1].animate.scale(0.82).set_fill(FIELD),
+                  right[0].animate.scale(0.55), FadeOut(heads[1]), run_time=0.58)
+        self.play(FadeOut(membranes[1]), FadeOut(right[0]), run_time=0.3)
+        self.play(FadeIn(VGroup(daughters[0], daughter_dna[0]), shift=LEFT * 0.09),
+                  FadeIn(VGroup(daughters[1], daughter_dna[1]), shift=RIGHT * 0.09),
+                  run_time=0.55)
+        self.at("its daughter cells")
+        self.play(FadeIn(label("Cell B’s daughter cells", CELL_X, 2.76, size=31)), run_time=0.43)
+        # Hold both daughter chromosomes through the reminder that the deletion persists.
         self.finish()
 
 
@@ -268,7 +267,7 @@ def tissue_cells():
 
 
 def collection_tube():
-    rim = box(2.95, 0.31, 3.32, 1.46, RIM, CHART, 1, 2.6)
+    rim = box(2.95, 0.31, 3.32, 1.46, RIM, CHART, 1, 2.6).set_z_index(3)
     body = Polygon(xy(2.04, 1.30), xy(4.6, 1.30), xy(4.6, -0.72), xy(3.93, -1.7),
                    xy(2.71, -1.7), xy(2.04, -0.72), stroke_color=RIM,
                    stroke_width=2.6, fill_color=FIELD, fill_opacity=0.88)
@@ -289,12 +288,18 @@ class S08Separate(SpokenScene):
         self.play(LaggedStart(*(Indicate(surrounding[i], color=FOCUS, scale_factor=1.08) for i in range(len(intact))),
                               lag_ratio=0.21), run_time=2.95)
         self.at("separate the chosen")
-        self.play(Restore(tissue), run_time=0.77)
-        self.play(FadeIn(tube), run_time=0.42)
-        route = CubicBezier(xy(-3.59, 0.06), xy(-2.7, 3.14), xy(3.32, 3.14), xy(3.32, -0.21))
-        self.play(MoveAlongPath(chosen, route), surrounding.animate.set_opacity(0.42),
-                  intact.animate.set_opacity(0.48), run_time=2.02)
-        self.play(FadeIn(label("Chosen cells", 3.32, -2.32, size=32)), run_time=0.51)
+        source_label = label("Chosen cells", -0.07, -0.06, size=32)
+        source_link = line(-2.75, -0.06, source_label.get_left()[0] - 0.11, -0.06, RIM)
+        tube_label = label("Separated chosen cells", 3.32, -2.36, size=32)
+        self.play(Restore(tissue), FadeIn(tube), run_time=0.50)
+        self.play(FadeIn(source_label), Create(source_link),
+                  surrounding.animate.set_opacity(0.42), intact.animate.set_opacity(0.48),
+                  run_time=0.47)
+        outside_mouth = xy(3.32, 2.64)
+        route = CubicBezier(chosen.get_center(), xy(-3.70, 3.30), xy(-0.60, 2.95), outside_mouth)
+        self.play(MoveAlongPath(chosen, route), FadeOut(source_label), FadeOut(source_link), run_time=1.09)
+        self.play(chosen.animate.scale(0.80).move_to(xy(3.32, -0.05)),
+                  FadeIn(tube_label), run_time=0.82)
         self.finish()
 
 
@@ -310,70 +315,74 @@ def gel_band(x, y):
 
 class S09Readout(SpokenScene):
     def construct(self):
-        title = label("Target gene check (schematic)", 0, 3.27, size=37, weight=BOLD)
+        title = label("Target gene check (schematic)", 0, 3.35, size=37, weight=BOLD)
         xs = (-2.62, 0.65, 3.92)
         band_y = -0.40
-        gel = box(10.15, 4.55, 0.65, 0.27, RIM, "#1D2B3A", 1, 2.5)
-        lane_idle = "#243648"
-        lane_focus = "#536D85"
-        lanes = VGroup(*(box(2.58, 3.48, x, 0.09, CHART, lane_idle, 1, 0) for x in xs))
-        wells = VGroup(*(box(1.34, 0.23, x, 1.84, RIM, BG, 1, 1.5) for x in xs))
+        gel = box(10.15, 3.48, 0.65, -0.22, RIM, "#1D2B3A", 1, 2.5)
+        wells = VGroup(*(box(1.34, 0.23, x, 1.10, RIM, BG, 1, 1.5) for x in xs))
         row = label("Intact\ntarget gene", -5.70, band_y, size=28)
         tick = line(-4.37, band_y, -4.02, band_y, RIM)
         control = label("Floxed-only control\n(no Cre)", xs[0], -2.67, size=29)
         chosen = label("Chosen cells", xs[1], -2.67, size=29)
         failed = label("Failed run", xs[2], -2.67, size=29)
         bands = VGroup(*(gel_band(x, band_y) for x in (xs[0], xs[2])))
-        self.add(gel, lanes, wells)
+        self.add(gel, wells)
         self.at("this schematic target gene")
         self.play(FadeIn(title), run_time=0.8)
         self.at("how much intact target gene")
         self.play(FadeIn(row), Create(tick), gel.animate.set_fill("#35495D"), run_time=1.65)
 
         self.at("the floxed only control")
-        self.play(FadeIn(control), lanes[0].animate.set_fill(lane_focus),
-                  wells[0].animate.set_stroke(BLUE, width=3), run_time=0.9)
-        x = (xs[1] + xs[2]) / 2
-        sample = VGroup(ellipse(4.7, 2.5, x, -0.02, fill=FIELD),
-                        *chromosome(x, -0.02, 4.0, 0.69))
+        self.play(FadeIn(control), wells[0].animate.set_stroke(TEXT, width=3.4), run_time=0.9)
+        x = xs[0]
+        sample_y = 2.25
+        sample = VGroup(ellipse(2.8, 1.06, x, sample_y),
+                        *chromosome(x, sample_y, 2.26, 0.40))
+        leader = line(x, 1.71, x, 1.25, TEXT, 2.6)
         self.at("comparison cells with")
-        self.play(GrowFromCenter(sample), run_time=1.74)
+        self.play(FadeIn(sample), Create(leader), run_time=0.68)
         self.at("this shows how much")
-        self.play(FadeOut(sample), run_time=0.82)
-        self.play(FadeIn(bands[0]), lanes[0].animate.set_fill(lane_idle),
-                  wells[0].animate.set_stroke(RIM, width=1.5), run_time=1.4)
+        self.play(FadeOut(sample), FadeOut(leader), run_time=0.53)
+        self.play(FadeIn(bands[0]), wells[0].animate.set_stroke(RIM, width=1.5), run_time=1.4)
 
         self.at("the other two samples")
-        self.play(LaggedStart(*(lane.animate.set_fill(lane_focus) for lane in lanes[1:]), lag_ratio=0.65),
-                  run_time=2.62)
+        self.play(LaggedStart(*(well.animate.set_stroke(TEXT, width=3.4) for well in wells[1:]),
+                              lag_ratio=0.65), run_time=1.9)
+        pair_x = (xs[1] + xs[2]) / 2
+        pair_key = VGroup(box(4.68, 0.67, pair_x, 2.38, RIM, CHART),
+                          label("With Cre", pair_x, 2.38, size=32))
+        pair_links = VGroup(*(line(x, 2.045, x, 1.25, RIM, 2.6) for x in xs[1:]))
+        self.at("setups with kree")
+        self.play(FadeIn(pair_key), Create(pair_links), run_time=0.62)
         guide = DashedLine(xy(xs[0] + 1.22, band_y), xy(xs[2] + 1.22, band_y),
                            dash_length=0.12, stroke_color=RIM, stroke_width=2.5)
         self.at("compare each with the control")
-        self.play(Create(guide), lanes[0].animate.set_fill(lane_focus),
-                  *(lane.animate.set_fill(lane_idle) for lane in lanes[1:]), run_time=1.38)
+        self.play(Create(guide), wells[0].animate.set_stroke(TEXT, width=3.4),
+                  *(well.animate.set_stroke(RIM, width=1.5) for well in wells[1:]), run_time=1.38)
         self.at("with complete deletion")
-        self.play(FadeIn(chosen), lanes[1].animate.set_fill(lane_focus),
-                  lanes[0].animate.set_fill(lane_idle), run_time=1.45)
+        self.play(FadeIn(chosen), FadeOut(pair_key), FadeOut(pair_links),
+                  wells[1].animate.set_stroke(TEXT, width=3.4),
+                  wells[0].animate.set_stroke(RIM, width=1.5), run_time=1.45)
         self.at("no intact target gene remains")
         absent = label("No intact\ntarget gene", xs[1], -1.22, size=28)
         self.play(FadeIn(absent), run_time=0.85)
 
         self.at("in this failed run")
-        self.play(FadeIn(failed), lanes[2].animate.set_fill(lane_focus),
-                  lanes[1].animate.set_fill(lane_idle), run_time=1.18)
+        self.play(FadeIn(failed), wells[2].animate.set_stroke(TEXT, width=3.4),
+                  wells[1].animate.set_stroke(RIM, width=1.5), run_time=1.18)
         self.at("matches the control")
-        self.play(FadeIn(bands[1]), lanes[0].animate.set_fill(lane_focus), run_time=1.13)
+        self.play(FadeIn(bands[1]), wells[0].animate.set_stroke(TEXT, width=3.4), run_time=1.13)
         self.at("the check shows no drop")
-        self.play(FadeIn(label("No drop", xs[2], -1.30, YELLOW, 29)),
+        self.play(FadeIn(label("No drop", xs[2], -1.30, size=29)),
                   gel.animate.set_fill("#233445"), run_time=1.35)
         self.at("confirm removal before")
-        self.play(FadeOut(guide), lanes[1].animate.set_fill(lane_focus),
-                  *(lanes[i].animate.set_fill(lane_idle) for i in (0, 2)), run_time=1.32)
-        self.play(lanes[1].animate.set_fill(lane_idle), run_time=1.46)
+        self.play(FadeOut(guide), wells[1].animate.set_stroke(TEXT, width=3.4),
+                  *(wells[i].animate.set_stroke(RIM, width=1.5) for i in (0, 2)), run_time=1.32)
+        self.play(wells[1].animate.set_stroke(RIM, width=1.5), run_time=1.46)
         self.finish()
 
 
-def skin_view(deleted=False):
+def skin_view():
     # The band is purely anatomical. Only the two external callouts encode gene status.
     lower = box(7.67, 3.15, -2.52, -1.02, RIM, FIELD, 1, 2)
     layer = box(7.67, 2.8, -2.52, 1.16, RIM, SKIN, 1, 2.5)
@@ -390,14 +399,10 @@ def skin_view(deleted=False):
     links = VGroup(line(0.18, 0.59, 2.16, 0.59, RIM), nerve_link)
     frames = VGroup(box(3.75, 0.92, 4.14, 0.59, RIM, CHART, 1, 2),
                     box(3.75, 0.92, 4.14, -1.02, RIM, CHART, 1, 2))
-    headers = VGroup(label("Merkel cell", -0.85, 1.29, size=32),
+    headers = VGroup(label("Merkel cell", -0.85, 1.29, size=32).set_z_index(3),
                      label("Touch nerve", 4.14, -0.28, NERVE, 32))
-    active = VGroup(*(VGroup(gene(3.92, y, 1.28, 0.4),
-                              Circle(radius=0.142, color=YELLOW, stroke_width=4).move_to(xy(5.04, y)))
-                      for y in (0.59, -1.02))).set_z_index(2)
-    still_on = label("Gene switched on", 4.14, -1.94, BLUE, 31)
-    if deleted:
-        return anatomy, VGroup(links[1], frames[1], headers, active[1], still_on)
+    active = VGroup(*(gene(4.14, y, 1.28, 0.4) for y in (0.59, -1.02))).set_z_index(2)
+    still_on = label("Gene switched on", 4.14, -1.94, size=31)
     return anatomy, links, frames, headers, active, still_on
 
 
@@ -422,33 +427,30 @@ class S10ExampleSetup(SpokenScene):
         self.play(FadeIn(name_at_closeup),
                   anatomy[0].animate.set_fill(FIELD), run_time=1.6)
         self.at("the same gene is active")
-        self.play(FadeOut(name_at_closeup), run_time=0.25)
-        self.play(Restore(anatomy), run_time=0.69)
-        self.play(Create(links[0]), Create(links[1]), FadeIn(headers),
+        self.play(Restore(anatomy), Transform(name_at_closeup, headers[0]), run_time=0.69)
+        self.play(Create(links[0]), Create(links[1]), FadeIn(headers[1]),
                   FadeIn(frames), FadeIn(active), run_time=1.0)
         self.at("a channel for sensing touch")
-        self.play(*(Indicate(v[1], color=YELLOW, scale_factor=1.38) for v in active),
-                  frames.animate.set_fill(FOCUS), run_time=2.31)
+        self.play(*(Indicate(block, color=BLUE, scale_factor=1.16) for block in active), run_time=1.85)
         self.at("colleagues used kree")
-        enzyme = cre_shape(-0.85, 1.95)
-        name = label("Cre", 0.48, 1.95, GREEN, 30)
+        enzyme = cre_shape(-3.03, 0.66, 1.18)
+        name = label("Cre", -3.03, 1.38, size=31, weight=BOLD)
         scope = scope_outline()
-        self.play(FadeIn(enzyme, shift=UP * 0.18), Create(scope),
-                  anatomy[1].animate.set_fill("#586E5D"), run_time=1.38)
-        self.play(FadeIn(name), run_time=0.38)
+        self.play(FadeIn(enzyme), FadeIn(name), Create(scope),
+                  anatomy[1].animate.set_fill("#586E5D"),
+                  anatomy[5].animate.set_fill(opacity=0), run_time=1.15)
         self.at("to remove that gene")
         self.play(FadeOut(active[0], shift=UP * 0.18), FadeOut(enzyme), FadeOut(name),
-                  FadeOut(frames[0]), FadeOut(links[0]),
-                  anatomy[1].animate.set_fill(SKIN), run_time=1.25)
+                  FadeOut(scope), anatomy[1].animate.set_fill(SKIN),
+                  anatomy[5].animate.set_fill(TISSUE, opacity=1), run_time=1.1)
         self.at("the touch nerve still")
-        self.play(Indicate(active[1], color=BLUE, scale_factor=1.12),
-                  frames[1].animate.set_fill(CHART), run_time=1.35)
-        self.play(FadeIn(still_on), run_time=0.65)
+        self.play(Indicate(active[1], color=BLUE, scale_factor=1.12), FadeIn(still_on), run_time=1.35)
         self.finish()
 
 
 class S11ExampleResult(SpokenScene):
     def construct(self):
+        initial_title = label("Merkel cells", 0, 3.23, size=37, weight=BOLD)
         title = label("Cultured Merkel cells", 0, 3.23, size=37, weight=BOLD)
         dish = ellipse(5.55, 3.92, -3.12, -0.35)
         cells = VGroup(*(ellipse(0.63, 0.48, x, y, TEXT, TISSUE, 1, 2)
@@ -457,22 +459,22 @@ class S11ExampleResult(SpokenScene):
         culture = VGroup(dish, cells)
         culture.save_state()
         culture.scale(1.42).move_to(xy(0, -0.19))
-        target_cell = cells[1]
         target_x = -3.56
-        probe = line(target_x + 0.78, 2.52, target_x + 0.13, 0.77, NERVE, 9)
-        force_arrow = Arrow(xy(target_x - 0.27, 1.91), xy(target_x - 0.27, 0.88),
-                            buff=0, color=NERVE, stroke_width=5, max_tip_length_to_length_ratio=0.25)
-        force = label("Force", target_x - 0.97, 2.04, NERVE, 30)
+        probe = line(target_x + 0.78, 2.36, target_x, 0.73, RIM, 7)
+        force_arrow = Arrow(xy(target_x - 0.28, 1.95), xy(target_x - 0.28, 0.88),
+                            buff=0, color=TEXT, stroke_width=5, max_tip_length_to_length_ratio=0.25)
+        force = label("Force", target_x - 1.05, 2.04, size=30)
+        stimulus = VGroup(probe, force_arrow, force)
         # Woo et al., Nature 509 (2014), Fig. 2 and Extended Data Fig. 5.
         result = box(5.95, 4.58, 3.16, -0.02, RIM, CHART).set_z_index(-1)
         condition = label("After skin deletion", 3.16, 1.57, size=31)
-        fraction = label("0 of 13", 3.16, 0.64, BLUE, 64, BOLD)
+        fraction = label("0 of 13", 3.16, 0.64, size=64, weight=BOLD)
         finding = label("cultured Merkel cells showed\na detectable electrical current\nin response to force", 3.16, -0.89, size=28)
         note = label("Touch nerves: gene still switched on", 3.16, -2.84, size=28)
-        self.add(culture)
+        self.add(culture, initial_title)
         self.play(dish.animate.set_fill("#506980"), run_time=2.0)
-        self.at("and cultured them")
-        self.play(FadeIn(title), dish.animate.set_fill(FIELD), run_time=1.36)
+        self.at("cultured them overnight")
+        self.play(swap(initial_title, title, run_time=0.46), dish.animate.set_fill(FIELD), run_time=0.62)
         self.at("after the skin deletion")
         self.play(Restore(culture), run_time=0.9)
         self.play(FadeIn(condition), run_time=0.85)
@@ -481,9 +483,9 @@ class S11ExampleResult(SpokenScene):
         self.at("showed a detectable electrical")
         self.play(FadeIn(result), FadeIn(finding), run_time=1.04)
         self.at("in response to force")
-        self.play(Create(probe), GrowArrow(force_arrow), FadeIn(force), run_time=0.65)
-        self.play(Indicate(target_cell, color=NERVE, scale_factor=1.13), run_time=0.7)
-        self.play(FadeOut(VGroup(probe, force_arrow, force)), run_time=0.45)
+        self.play(FadeIn(stimulus), run_time=0.26)
+        self.wait(1.55)
+        self.play(FadeOut(stimulus), run_time=0.35)
         self.at("the team recorded only")
         self.play(dish.animate.set_stroke(TEXT, width=4).set_fill(FOCUS), run_time=1.75)
         self.at("the touch nerve still")
@@ -493,16 +495,19 @@ class S11ExampleResult(SpokenScene):
 
 class S12Limit(SpokenScene):
     def construct(self):
-        anatomy, status = skin_view(deleted=True)
-        self.add(anatomy, status)
+        anatomy, links, frames, headers, active, still_on = skin_view()
+        self.add(anatomy, links, frames, headers, active[1], still_on)
         self.at("can act beyond")
         layer = scope_outline()
-        self.play(Create(layer), anatomy[1].animate.set_fill("#5D7463"), run_time=2.0)
+        neighbors = VGroup(*(ellipse(1.03, 1.16, x, 0.72, RIM, opacity=0)
+                             for x in (-5.42, -4.04, -2.57)))
+        self.play(Create(layer), FadeIn(neighbors), anatomy[1].animate.set_fill("#586E5D"),
+                  anatomy[5].animate.set_fill(opacity=0), run_time=1.6)
         self.at("the deletion targeted")
         self.play(layer.animate.set_stroke(width=5.5),
-                  anatomy[1].animate.set_fill("#718576"), run_time=2.13)
+                  anatomy[1].animate.set_fill("#607864"), run_time=2.13)
         self.at("including")
-        self.play(anatomy[-1].animate.set_stroke(TEXT, width=4).set_fill(FOCUS), run_time=1.8)
+        self.play(anatomy[5].animate.set_stroke(TEXT, width=4), run_time=0.8)
         self.at("researchers must check")
         takeaway = boxed_label("Check where Cre cuts", TEXT, size=33, pad=0.19, stroke=0,
                                fill_opacity=0.24).move_to(xy(0, -3.25))
@@ -515,7 +520,6 @@ class S13End(EndCard):
 
 
 # Compressed built-in imagegen illustration, embedded for single-file rendering.
-MOUSE_LOCATIONS = ((-3.47, -0.22), (-1.92, -0.94), (-0.84, 0.57), (0.72, -0.72))
 MOUSE_WEBP = (
     'UklGRqaYAABXRUJQVlA4WAoAAAAQAAAA9wIAIAEAQUxQSCJWAAABFAVt20gJf9jddi+AiJgAHjYBC68RsD9jBY73qIC7N0h6cGSS'
     'Hp0MLbnH028p/SVgB5fMd3lfbgKUcsBebQSQXsY6mGsntSVTy+a79LBtXywlv9/MnNwOdqmFXWLpkl5KpBvpFCUFBAOk7MRAsJCy'
