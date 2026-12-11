@@ -1,0 +1,2609 @@
+import React from "react";
+import {
+  clamp,
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Fixed role color map from input/rm-g7/script.json */
+const STAGE_BG = "#29303C";
+const TEAL = "#2EC4B6";
+const GOLD = "#F59E0B";
+const CORAL = "#F87171";
+const BLUE = "#60A5FA";
+const WHITE = "#F8FAFC";
+const MUTED = COLORS.inkMuted;
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Crisp lower-right "Schematic" tag (always >= 38px, within 5% safe margins). */
+const SchematicTag: React.FC<{ opacity?: number; y?: number }> = ({
+  opacity = 1,
+  y = 972,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: y,
+        opacity: opacity * 0.8,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Schematic
+    </div>
+  );
+};
+
+/** Clean flat vector video-camera icon with optional animated CORAL diagonal cross. */
+const VideoCameraIcon: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+  strokeColor?: string;
+  crossed?: boolean;
+  crossProgress?: number;
+  pulse?: number;
+}> = ({
+  x,
+  y,
+  width = 180,
+  height = 128,
+  opacity = 1,
+  strokeColor = WHITE,
+  crossed = false,
+  crossProgress = 1,
+  pulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const crossLen = 195;
+  const drawT = clamp(crossProgress);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: pulse > 0.01 ? `scale(${1 + 0.04 * pulse})` : undefined,
+      }}
+    >
+      <svg
+        width={width}
+        height={height}
+        viewBox="0 0 180 128"
+        style={{ overflow: "visible" }}
+      >
+        {/* Camera body */}
+        <rect
+          x={14}
+          y={28}
+          width={106}
+          height={72}
+          rx={14}
+          fill="#1F2530"
+          stroke={strokeColor}
+          strokeWidth={4.5}
+        />
+        {/* Lens cone */}
+        <polygon
+          points="120,48 164,28 164,100 120,80"
+          fill="#1F2530"
+          stroke={strokeColor}
+          strokeWidth={4.5}
+          strokeLinejoin="round"
+        />
+        {/* Lens aperture accent */}
+        <circle
+          cx={56}
+          cy={64}
+          r={16}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth={3.5}
+          strokeOpacity={0.78}
+        />
+        <circle
+          cx={95}
+          cy={48}
+          r={5}
+          fill={crossed ? CORAL : TEAL}
+          fillOpacity={crossed ? 0.55 : 0.9}
+        />
+        {/* Optional animated CORAL diagonal cross */}
+        {crossed && drawT > 0.01 ? (
+          <line
+            x1={10}
+            y1={116}
+            x2={170}
+            y2={12}
+            stroke={CORAL}
+            strokeWidth={9}
+            strokeLinecap="round"
+            strokeDasharray={crossLen}
+            strokeDashoffset={crossLen * (1 - drawT)}
+          />
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+/** Crisp lower-right source line (style of g7-copycat line ~2390, MUTED, label size, opacity 0.78). */
+const SourceLine: React.FC<{ text: string; opacity?: number; y?: number }> = ({
+  text,
+  opacity = 1,
+  y = 974,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: y,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        opacity: opacity * 0.78,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Bare (zero-item) version of the exact softly shaded, beveled wooden table illustration
+ * from table_with_items.png (1920x1080 native coordinate space).
+ * Uses the real front lip, under-apron, and four shaded legs from table_with_items.png
+ * seamlessly joined with an exact-geometry softly shaded beveled tabletop surface,
+ * so s01 and s02 share the exact same table illustration with zero swap or blank frame.
+ */
+const ShadedBareTable: React.FC<{
+  opacity?: number;
+  scale?: number;
+  centerX?: number;
+  centerY?: number;
+  itemsOpacity?: number;
+}> = ({
+  opacity = 1,
+  scale = 1,
+  centerX = 960,
+  centerY = 790,
+  itemsOpacity = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  // Map native anchor (960, 790) to (centerX, centerY) at `scale`
+  const dx = centerX - 960;
+  const dy = centerY - 790;
+  const transform =
+    scale === 1 && dx === 0 && dy === 0
+      ? undefined
+      : `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        transform,
+        transformOrigin: "960px 790px",
+        pointerEvents: "none",
+      }}
+    >
+      {/* Real beveled front lip, dark under-apron, and all 4 softly shaded legs from table_with_items.png */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          clipPath:
+            "polygon(66px 820px, 1850px 820px, 1850px 866px, 1794px 870px, 1790px 914px, 1770px 1080px, 1710px 1080px, 1684px 914px, 1603px 914px, 1595px 1034px, 1554px 1034px, 1535px 914px, 380px 914px, 361px 1034px, 320px 1034px, 311px 914px, 232px 914px, 204px 1080px, 145px 1080px, 124px 914px, 122px 870px, 66px 866px)",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "table_with_items.png", atFrame: 0 }]}
+          fullBleed
+        />
+      </div>
+
+      {/* Exact-geometry softly shaded beveled bare tabletop surface matching table_with_items.png */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <linearGradient id="rmG7WoodVert" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#B86C36" />
+            <stop offset="52%" stopColor="#BC6F38" />
+            <stop offset="93%" stopColor="#C27339" />
+            <stop offset="98.2%" stopColor="#D48242" />
+            <stop offset="100%" stopColor="#DC8846" />
+          </linearGradient>
+          <linearGradient id="rmG7WoodSheen" x1="0%" y1="0%" x2="100%" y2="25%">
+            <stop offset="0%" stopColor="#D6874B" stopOpacity="0.24" />
+            <stop offset="32%" stopColor="#C87A40" stopOpacity="0.06" />
+            <stop offset="100%" stopColor="#8F4C22" stopOpacity="0.06" />
+          </linearGradient>
+          <clipPath id="rmG7TableTopClip">
+            <path d="M 314 502 L 1604 502 Q 1618 502 1628 518 L 1845 814 Q 1848 819 1847 824 L 70 824 Q 68 819 72 814 L 289 518 Q 299 502 314 502 Z" />
+          </clipPath>
+        </defs>
+
+        {/* Main softly shaded wood tabletop */}
+        <path
+          d="M 314 502 L 1604 502 Q 1618 502 1628 518 L 1845 814 Q 1848 819 1847 824 L 70 824 Q 68 819 72 814 L 289 518 Q 299 502 314 502 Z"
+          fill="url(#rmG7WoodVert)"
+        />
+        {/* Soft directional warm light from upper-left matching illustration */}
+        <path
+          d="M 314 502 L 1604 502 Q 1618 502 1628 518 L 1845 814 Q 1848 819 1847 824 L 70 824 Q 68 819 72 814 L 289 518 Q 299 502 314 502 Z"
+          fill="url(#rmG7WoodSheen)"
+        />
+        {/* Very restrained horizontal wood-plank tonal bands matching table_with_items.png */}
+        <g clipPath="url(#rmG7TableTopClip)" opacity={0.04}>
+          <rect x={60} y={554} width={1800} height={14} fill="#8A4B21" />
+          <rect x={60} y={638} width={1800} height={18} fill="#8A4B21" />
+          <rect x={60} y={728} width={1800} height={14} fill="#8A4B21" />
+        </g>
+        {/* Crisp warm top bevel highlight along the front edge */}
+        <line
+          x1={73}
+          y1={822}
+          x2={1844}
+          y2={822}
+          stroke="#DF8C4A"
+          strokeWidth={3.2}
+          strokeOpacity={0.85}
+        />
+      </svg>
+
+      {/* Smoothly cross-faded full table_with_items.png when transitioning into s02 */}
+      {itemsOpacity > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: itemsOpacity,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "table_with_items.png", atFrame: 0 }]}
+            fullBleed
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Visibly conditional faint dashed GOLD spoon outline with a crisp '?'
+ * placed cleanly in the empty right-of-plate slot on the tabletop.
+ * Never solid; always clearly dashed and conditional.
+ */
+const DashedGoldSpoonOverlay: React.FC<{
+  cx: number;
+  topY: number;
+  height: number;
+  opacity: number;
+  pulse?: number;
+  questionMarkFontSize?: number;
+}> = ({
+  cx,
+  topY,
+  height,
+  opacity,
+  pulse = 0,
+  questionMarkFontSize = 44,
+}) => {
+  if (opacity <= 0.005) return null;
+  const scale = height / 230;
+  const svgW = 140 * scale;
+  const svgH = height;
+  const strokeOpacity = clamp(0.76 + 0.24 * pulse, 0, 1);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - svgW / 2,
+        top: topY,
+        width: svgW,
+        height: svgH,
+        opacity,
+        transform: pulse > 0.01 ? `scale(${1 + 0.05 * pulse})` : undefined,
+        transformOrigin: "center center",
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={svgW}
+        height={svgH}
+        viewBox="0 0 140 230"
+        style={{ overflow: "visible" }}
+      >
+        {/* Soft conditional dashed halo (very faint tint so wood stays visible) */}
+        <path
+          d="M 52 14 C 74 14 82 38 82 62 C 82 84 70 100 59 106 L 62 204 C 62 214 57 220 52 220 C 47 220 42 214 42 204 L 45 106 C 34 100 22 84 22 62 C 22 38 30 14 52 14 Z"
+          fill={GOLD}
+          fillOpacity={0.08 + 0.1 * pulse}
+          stroke={GOLD}
+          strokeWidth={4.5}
+          strokeDasharray="11 8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeOpacity={strokeOpacity}
+        />
+      </svg>
+      {/* Crisp GOLD '?' badge beside the spoon bowl */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: Math.round(svgW * 0.64),
+          top: Math.round(svgH * 0.06),
+          fontSize: questionMarkFontSize,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          lineHeight: 1,
+          textShadow: "0 2px 10px rgba(24, 30, 40, 0.85)",
+        }}
+      >
+        ?
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_question_topic (10.475s)
+// "When you remember something, do you play back a recording? This is about
+//  reconstruction: how remembering rebuilds an event from stored pieces and hints."
+// Bottom-left clear 0-3s for STEMhop mark. Final layout = poster/thumbnail (8.50s).
+// =============================================================================
+const s01_question_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const playBackF = at("do you play back");
+  const recordingF = at("a recording");
+  const reconF = at("reconstruction");
+
+  const tableIn = fadeIn(frame, 0, 12);
+  const questionIn = fadeIn(frame, Math.max(4, playBackF - 8), 12);
+  const titleIn = fadeIn(frame, Math.max(0, reconF - 6), 14);
+  const underlineT = easeOutCubic(progress(frame, Math.max(0, reconF + 2), 18));
+  const camPulse = pulseWave(frame, recordingF, 28);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Bare version of the exact softly shaded wooden table from s02 (ZERO items yet, clears bottom-left STEMhop mark) */}
+      <ShadedBareTable
+        opacity={tableIn}
+        scale={0.67}
+        centerX={858}
+        centerY={776}
+      />
+
+      {/* Small simple video-camera icon beside the bare table on the right */}
+      <VideoCameraIcon
+        x={1524}
+        y={604}
+        width={196}
+        height={140}
+        opacity={tableIn}
+        pulse={camPulse}
+      />
+
+      {/* Move 2: Large crisp white title 'Reconstruction' with thin TEAL underline */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 98,
+            opacity: titleIn,
+            transform: `translateY(${lerp(-14, 0, easeOutCubic(titleIn))}px)`,
+            textAlign: "center",
+            fontSize: 112,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -1.2,
+            lineHeight: 1.08,
+          }}
+        >
+          Reconstruction
+        </div>
+      ) : null}
+
+      {underlineT > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: Math.round(FRAME.width / 2 - (520 * underlineT) / 2),
+            top: 234,
+            width: Math.round(520 * underlineT),
+            height: 7,
+            borderRadius: 4,
+            backgroundColor: TEAL,
+            opacity: titleIn,
+          }}
+        />
+      ) : null}
+
+      {/* Move 1: Crisp white question cleanly beneath the title */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 288,
+            opacity: questionIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(questionIn))}px)`,
+            textAlign: "center",
+            fontSize: 56,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Do you play back a recording?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_table_prompt (3.55s)
+// "Look at every item on this table for five seconds."
+// Direct transition from s01 with ZERO blank dark-slate frame: clear title,
+// question, and camera immediately while smoothly scaling and centering the exact
+// same shaded wooden table as the 6 items appear onto it (NO spoon).
+// Completely still once settled, zero text labels, zero numerals.
+// =============================================================================
+const s02_table_prompt: React.FC = () => {
+  const { frame } = useScene();
+
+  // Smoothly scale and center from s01's exact pose (0.67, 858, 776) -> full-bleed (1.0, 960, 790)
+  const moveT = easeInOutCubic(progress(frame, 0, 16));
+  const itemsIn = easeOutCubic(progress(frame, 4, 14));
+
+  if (frame >= 20) {
+    return (
+      <SceneFrame background={STAGE_BG}>
+        <Illustration
+          poses={[{ src: "table_with_items.png", atFrame: 0 }]}
+          fullBleed
+        />
+      </SceneFrame>
+    );
+  }
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ShadedBareTable
+        opacity={1}
+        scale={lerp(0.67, 1, moveT)}
+        centerX={lerp(858, 960, moveT)}
+        centerY={lerp(776, 790, moveT)}
+        itemsOpacity={itemsIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_table_study_hold (5.0s silent — WITH countdown ring)
+// Pixel-locked table_with_items.png + unnumbered CRISP WHITE ring in upper-right.
+// =============================================================================
+const s03_table_study_hold: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration
+        poses={[{ src: "table_with_items.png", atFrame: 0 }]}
+        fullBleed
+      />
+      <CountdownRing
+        durationSec={5.0}
+        x={FRAME.width - FRAME.safeMarginX - 104}
+        y={74}
+        size={104}
+        strokeWidth={7.5}
+        color={WHITE}
+      />
+    </SceneFrame>
+  );
+};
+
+/** Shared centered "Count back: 10 to 1" header bar + ring slot for s04 & s05. */
+const CountBackHeader: React.FC<{
+  showCountBack: number;
+  showTen: number;
+  showOne: number;
+  ringActive: boolean;
+  ringDurationSec?: number;
+}> = ({ showCountBack, showTen, showOne, ringActive, ringDurationSec = 5.5 }) => {
+  if (showCountBack <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 516,
+        top: 136,
+        width: 888,
+        height: 124,
+        opacity: showCountBack,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        backgroundColor: COLORS.bgDeep,
+        border: `3px solid ${WHITE}`,
+        borderRadius: 22,
+        padding: "0 38px",
+        boxSizing: "border-box",
+        boxShadow: "0 12px 32px rgba(0, 0, 0, 0.34)",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          gap: 16,
+          fontSize: 56,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        <span>Count back:</span>
+        <span style={{ opacity: showTen }}>10</span>
+        <span style={{ opacity: showOne }}>to 1</span>
+      </div>
+
+      {/* Dedicated slot for the unnumbered CRISP WHITE ring */}
+      <div
+        style={{
+          position: "relative",
+          width: 84,
+          height: 84,
+          flexShrink: 0,
+        }}
+      >
+        {ringActive ? (
+          <CountdownRing
+            durationSec={ringDurationSec}
+            x={0}
+            y={0}
+            size={84}
+            strokeWidth={6.5}
+            color={WHITE}
+          />
+        ) : (
+          <svg width={84} height={84} viewBox="0 0 84 84">
+            <circle
+              cx={42}
+              cy={42}
+              r={35.5}
+              fill="none"
+              stroke="rgba(245, 247, 250, 0.28)"
+              strokeWidth={6.5}
+            />
+          </svg>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_countback_prompt (5.35s)
+// "The table is covered. Count backward out loud from ten to one."
+// Cloth slides smoothly down over table_with_items.png; prompt appears with
+// "10" and "1" landing strictly as spoken.
+// =============================================================================
+const s04_countback_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const coveredF = at("covered");
+  const countF = at("Count");
+  const tenF = at("10");
+  const oneF = at("1");
+
+  // Smooth downward slide of the cloth over frames 2..coveredF+12
+  const coverEnd = Math.max(30, coveredF + 10);
+  const coverT = easeInOutCubic(progress(frame, 2, coverEnd));
+  const revealBottomPct = (1 - coverT) * 100;
+
+  const showCountBack = fadeIn(frame, Math.max(0, countF - 4), 10);
+  const showTen = fadeIn(frame, Math.max(0, tenF - 4), 5);
+  const showOne = fadeIn(frame, Math.max(0, oneF - 4), 5);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Underlying table with 6 items */}
+      <Illustration
+        poses={[{ src: "table_with_items.png", atFrame: 0 }]}
+        fullBleed
+      />
+
+      {/* Plain neutral cloth sliding smoothly down to cover the entire table */}
+      {coverT > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            clipPath: `inset(0% 0% ${revealBottomPct.toFixed(2)}% 0%)`,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "table_covered.png", atFrame: 0 }]}
+            fullBleed
+          />
+        </div>
+      ) : null}
+
+      {/* Crisp white prompt 'Count back: 10 to 1' with ready ring beside it */}
+      <CountBackHeader
+        showCountBack={showCountBack}
+        showTen={showTen}
+        showOne={showOne}
+        ringActive={false}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_countback_hold (5.5s silent — WITH countdown ring)
+// Pixel-locked covered table + 'Count back: 10 to 1' + sweeping white ring.
+// =============================================================================
+const s05_countback_hold: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration
+        poses={[{ src: "table_covered.png", atFrame: 0 }]}
+        fullBleed
+      />
+      <CountBackHeader
+        showCountBack={1}
+        showTen={1}
+        showOne={1}
+        ringActive={true}
+        ringDurationSec={5.5}
+      />
+    </SceneFrame>
+  );
+};
+
+/** Shared "Spoon?" card + equal neutral Yes/No choice pills for s06 & s07. */
+const SpoonChoiceOverlay: React.FC<{
+  cardOpacity: number;
+  pillsOpacity: number;
+  cardPulse?: number;
+}> = ({ cardOpacity, pillsOpacity, cardPulse = 0 }) => {
+  return (
+    <>
+      {cardOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 740,
+            top: 72,
+            width: 440,
+            height: 112,
+            opacity: cardOpacity,
+            transform: cardPulse > 0.01 ? `scale(${1 + 0.03 * cardPulse})` : undefined,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: COLORS.bgDeep,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 20,
+            fontSize: 62,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          Spoon?
+        </div>
+      ) : null}
+
+      {pillsOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 650,
+            top: 214,
+            width: 620,
+            height: 96,
+            opacity: pillsOpacity,
+            display: "flex",
+            gap: 48,
+            boxSizing: "border-box",
+          }}
+        >
+          {["Yes", "No"].map((label) => (
+            <div
+              key={label}
+              style={{
+                flex: 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: COLORS.bgDeep,
+                border: `3px solid ${WHITE}`,
+                borderRadius: 999,
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+                boxShadow: "0 8px 24px rgba(0, 0, 0, 0.30)",
+              }}
+            >
+              {label}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_spoon_prompt (4.6s)
+// "Was there a spoon on the table? Say yes or no."
+// =============================================================================
+const s06_spoon_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const spoonF = at("spoon");
+  const sayF = at("Say");
+
+  const cardIn = fadeIn(frame, 0, 10);
+  const cardPulse = pulseWave(frame, spoonF, 22);
+  const pillsIn = fadeIn(frame, Math.max(0, sayF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration
+        poses={[{ src: "table_covered.png", atFrame: 0 }]}
+        fullBleed
+      />
+      <SpoonChoiceOverlay
+        cardOpacity={cardIn}
+        pillsOpacity={pillsIn}
+        cardPulse={cardPulse}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_spoon_commit_hold (5.0s silent — WITH countdown ring)
+// Equal neutral Yes/No pills + smooth CRISP WHITE ring centered below pills.
+// =============================================================================
+const s07_spoon_commit_hold: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration
+        poses={[{ src: "table_covered.png", atFrame: 0 }]}
+        fullBleed
+      />
+      <SpoonChoiceOverlay cardOpacity={1} pillsOpacity={1} />
+      <CountdownRing
+        durationSec={5.0}
+        x={FRAME.width / 2 - 46}
+        y={346}
+        size={92}
+        strokeWidth={7}
+        color={WHITE}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_spoon_reveal (12.55s)
+// "There was no spoon. If you said yes, a spoon fits what you know about set
+//  tables. Your memory may have added one. If you said no, you got it right."
+// =============================================================================
+const s08_spoon_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const noSpoonF = at("no spoon");
+  const knowF = at("what you know");
+  const addedF = at("added one");
+  const saidNoF = at("If you said no");
+  const gotRightF = at("got it right");
+
+  // Move 1: Lift cloth smoothly UP off the table so full table is uncovered right on "no spoon"
+  const liftT = easeInOutCubic(progress(frame, 0, Math.max(20, noSpoonF + 2)));
+  const clothBottomClip = liftT * 100;
+
+  // Tuck 'Spoon?' card smoothly to upper-right corner so it visibly returns in s09
+  const tuckT = easeInOutCubic(progress(frame, 0, 18));
+  const spoonCardX = lerp(740, 1544, tuckT);
+  const spoonCardY = lerp(72, 62, tuckT);
+  const spoonCardW = lerp(440, 280, tuckT);
+  const spoonCardH = lerp(112, 82, tuckT);
+
+  // Move 2: Warm GOLD ring around the six items + 'what you know about tables'
+  const knowIn = fadeIn(frame, Math.max(0, knowF - 6), 14);
+  const spoonDashIn = fadeIn(frame, Math.max(0, addedF - 14), 16);
+  const spoonPulse = pulseWave(frame, addedF, 34);
+
+  // Move 3: On "If you said no, you got it right.", lightly fade back the gold schema ring &
+  // dashed gold spoon while softly brightening the six real items and indicating the empty slot
+  // cleanly WITHOUT any teal box overlapping the dashed gold spoon outline.
+  const noConfirmIn = fadeIn(frame, Math.max(0, saidNoF - 4), 12);
+  const confirmPulse = pulseWave(frame, gotRightF, 26);
+  const goldDim = lerp(1, 0.36, noConfirmIn);
+  const tableBrightness = 1 + 0.07 * noConfirmIn + 0.03 * confirmPulse;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Revealed wooden table with exact 6 real items + empty space on right */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          filter:
+            noConfirmIn > 0.005
+              ? `brightness(${tableBrightness.toFixed(3)})`
+              : undefined,
+        }}
+      >
+        <Illustration
+          poses={[{ src: "table_with_items.png", atFrame: 0 }]}
+          fullBleed
+        />
+      </div>
+
+      {/* Cloth lifting cleanly UP off the table */}
+      {liftT < 0.995 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            clipPath: `inset(0% 0% ${clothBottomClip.toFixed(2)}% 0%)`,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "table_covered.png", atFrame: 0 }]}
+            fullBleed
+          />
+        </div>
+      ) : null}
+
+      {/* Tucked 'Spoon?' card in upper-right corner (carried into s09) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: spoonCardX,
+          top: spoonCardY,
+          width: spoonCardW,
+          height: spoonCardH,
+          opacity: lerp(1, 0.84, tuckT),
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: COLORS.bgDeep,
+          border: `3px solid ${WHITE}`,
+          borderRadius: 16,
+          fontSize: Math.round(lerp(56, 42, tuckT)),
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        Spoon?
+      </div>
+
+      {/* Move 2: Warm GOLD ring framing the tabletop place setting (clear of all items) */}
+      {knowIn > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: knowIn * goldDim,
+            pointerEvents: "none",
+          }}
+        >
+          <rect
+            x={108}
+            y={374}
+            width={1704}
+            height={504}
+            rx={44}
+            fill="none"
+            stroke={GOLD}
+            strokeWidth={5.5}
+            strokeOpacity={0.92}
+          />
+        </svg>
+      ) : null}
+
+      {/* GOLD label 'what you know about tables' cleanly above the tabletop */}
+      {knowIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 590,
+            top: 238,
+            width: 740,
+            opacity: knowIn * goldDim,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(knowIn))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(245, 158, 11, 0.16), rgba(245, 158, 11, 0.16))",
+            border: `3px solid ${GOLD}`,
+            borderRadius: 999,
+            padding: "14px 32px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            boxSizing: "border-box",
+          }}
+        >
+          what you know about tables
+        </div>
+      ) : null}
+
+      {/* Conditional faint dashed GOLD '?' spoon outline in the empty space on the right */}
+      <DashedGoldSpoonOverlay
+        cx={1366}
+        topY={548}
+        height={244}
+        opacity={spoonDashIn * lerp(1, 0.36, noConfirmIn)}
+        pulse={spoonPulse}
+        questionMarkFontSize={46}
+      />
+
+      {/* Move 3: Clean empty-slot indicator (NO teal box overlapping the dashed gold spoon) + confirmation pill */}
+      {noConfirmIn > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: noConfirmIn,
+              pointerEvents: "none",
+            }}
+          >
+            {/* Clean crisp-white downward pointer cleanly ABOVE the empty wood slot (never overlaps gold spoon) */}
+            <line
+              x1={1366}
+              y1={426}
+              x2={1366}
+              y2={504}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeOpacity={0.92}
+            />
+            <polygon
+              points="1366,520 1353,498 1379,498"
+              fill={WHITE}
+              fillOpacity={0.95}
+            />
+          </svg>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 62,
+              opacity: noConfirmIn,
+              transform: `scale(${1 + 0.025 * confirmPulse})`,
+              backgroundColor: COLORS.bgDeep,
+              border: `3px solid ${WHITE}`,
+              borderRadius: 999,
+              padding: "14px 32px",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+              boxSizing: "border-box",
+            }}
+          >
+            Empty slot — no spoon
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+/**
+ * Shared TEAL-framed Rebuild Workbench graphic used in s09_workbench_reconstruction
+ * and s15_close_answer so the picture alone teaches reconstruction vs. video replay.
+ */
+const ReconstructionWorkbench: React.FC<{
+  storedIn: number;
+  knowIn: number;
+  cueCardT: number; // 0 = tucked top-right, 1 = seated in Input 3
+  cueArrowIn: number;
+  cueLabelIn: number;
+  spoonIn: number;
+  spoonPulse: number;
+  titleIn: number;
+  cameraIn: number;
+  cameraCrossT: number;
+  storedPulse?: number;
+  knowPulse?: number;
+  cuePulse?: number;
+  cameraPulse?: number;
+  showSchematic?: boolean;
+}> = ({
+  storedIn,
+  knowIn,
+  cueCardT,
+  cueArrowIn,
+  cueLabelIn,
+  spoonIn,
+  spoonPulse,
+  titleIn,
+  cameraIn,
+  cameraCrossT,
+  storedPulse = 0,
+  knowPulse = 0,
+  cuePulse = 0,
+  cameraPulse = 0,
+  showSchematic = true,
+}) => {
+  // Workbench panel geometry (large, right/center-stage)
+  const wbX = 768;
+  const wbY = 204;
+  const wbW = 1056;
+  const wbH = 668;
+
+  // Input column geometry (left)
+  const inX = FRAME.safeMarginX; // 96
+  const inW = 540;
+
+  // Cue card glides from upper-right tucked position (1544, 62) down to Input 3 (130, 729)
+  const cueX = lerp(1544, inX + 34, cueCardT);
+  const cueY = lerp(62, 729, cueCardT);
+  const cueW = lerp(280, 320, cueCardT);
+  const cueH = lerp(82, 92, cueCardT);
+
+  return (
+    <>
+      {/* Top crisp white title 'Reconstruction' */}
+      {titleIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              width: 1460,
+              top: 64,
+              opacity: titleIn,
+              transform: `translateY(${lerp(-10, 0, titleIn)}px)`,
+              textAlign: "left",
+              fontSize: 66,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            Reconstruction
+          </div>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 148,
+              width: Math.round(460 * titleIn),
+              height: 5,
+              borderRadius: 3,
+              backgroundColor: TEAL,
+              opacity: titleIn,
+            }}
+          />
+        </>
+      ) : null}
+
+      {/* Upper-right crossed-out video-camera icon */}
+      <VideoCameraIcon
+        x={1640}
+        y={60}
+        width={172}
+        height={120}
+        opacity={cameraIn}
+        crossed={true}
+        crossProgress={cameraCrossT}
+        pulse={cameraPulse}
+      />
+
+      {/* Input 1: TEAL 'stored pieces' card (shrunk & lowered miniature table with clear top breathing room and all 4 legs visible) */}
+      {storedIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: inX,
+            top: 204,
+            width: inW,
+            height: 256,
+            opacity: storedIn,
+            transform: `translateY(${lerp(12, 0, storedIn)}px) scale(${1 + 0.02 * storedPulse})`,
+            transformOrigin: "left center",
+            backgroundColor: COLORS.bgDeep,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 20,
+            overflow: "hidden",
+            boxSizing: "border-box",
+            boxShadow:
+              storedPulse > 0.02
+                ? `0 0 ${Math.round(28 * storedPulse)}px ${TEAL}`
+                : "0 10px 28px rgba(0, 0, 0, 0.30)",
+          }}
+        >
+          <div
+            style={{
+              padding: "14px 24px 8px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+            }}
+          >
+            stored pieces
+          </div>
+          <div
+            style={{
+              position: "relative",
+              margin: "4px 20px 14px",
+              height: 168,
+              borderRadius: 12,
+              overflow: "hidden",
+              backgroundColor: "#282F3C",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "table_with_items.png", atFrame: 0 }]}
+              fullBleed
+              x={38}
+              y={-72}
+              width={416}
+              height={234}
+              fit="cover"
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Input 2: GOLD 'what you know' card with clean GOLD rounded-frame motif matching s08 */}
+      {knowIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: inX,
+            top: 484,
+            width: inW,
+            height: 170,
+            opacity: knowIn,
+            transform: `translateY(${lerp(12, 0, knowIn)}px) scale(${1 + 0.02 * knowPulse})`,
+            transformOrigin: "left center",
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.12))",
+            border: `3.5px solid ${GOLD}`,
+            borderRadius: 20,
+            padding: "20px 26px",
+            display: "flex",
+            alignItems: "center",
+            gap: 24,
+            boxSizing: "border-box",
+            boxShadow:
+              knowPulse > 0.02
+                ? `0 0 ${Math.round(28 * knowPulse)}px ${GOLD}`
+                : "0 10px 28px rgba(0, 0, 0, 0.30)",
+          }}
+        >
+          {/* Clean GOLD rounded-frame motif directly echoing the s08 tabletop frame */}
+          <svg width={94} height={64} viewBox="0 0 94 64" style={{ flexShrink: 0 }}>
+            <rect
+              x={6}
+              y={8}
+              width={82}
+              height={48}
+              rx={14}
+              fill="rgba(245, 158, 11, 0.14)"
+              stroke={GOLD}
+              strokeWidth={5.5}
+            />
+          </svg>
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              lineHeight: 1.2,
+            }}
+          >
+            what you know
+          </div>
+        </div>
+      ) : null}
+
+      {/* Input 3 container backdrop for the 'Spoon?' cue (once cue settles) */}
+      {cueArrowIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: inX,
+            top: 678,
+            width: inW,
+            height: 194,
+            opacity: cueArrowIn * 0.95,
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(245, 158, 11, 0.10), rgba(245, 158, 11, 0.10))",
+            border: `3.5px solid ${GOLD}`,
+            borderRadius: 20,
+            boxSizing: "border-box",
+            boxShadow:
+              cuePulse > 0.02
+                ? `0 0 ${Math.round(28 * cuePulse)}px ${GOLD}`
+                : "0 10px 28px rgba(0, 0, 0, 0.30)",
+          }}
+        />
+      ) : null}
+
+      {/* GOLD 'cue' label inside Input 3 beside the 'Spoon?' card */}
+      {cueLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: inX + 382,
+            top: 749,
+            width: 140,
+            opacity: cueLabelIn,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            textAlign: "center",
+            lineHeight: 1.15,
+          }}
+        >
+          cue
+        </div>
+      ) : null}
+
+      {/* Connecting input arrows into the central TEAL workbench */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Arrow 1: stored pieces -> workbench (TEAL) */}
+        {storedIn > 0.1 ? (
+          <g opacity={storedIn}>
+            <line
+              x1={644}
+              y1={332}
+              x2={lerp(644, 744, storedIn)}
+              y2={332}
+              stroke={TEAL}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {storedIn > 0.7 ? (
+              <polygon points="758,332 734,318 734,346" fill={TEAL} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Arrow 2: what you know -> workbench (GOLD) */}
+        {knowIn > 0.1 ? (
+          <g opacity={knowIn}>
+            <line
+              x1={644}
+              y1={569}
+              x2={lerp(644, 744, knowIn)}
+              y2={569}
+              stroke={GOLD}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {knowIn > 0.7 ? (
+              <polygon points="758,569 734,555 734,583" fill={GOLD} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Arrow 3: cue ('Spoon?') -> workbench (bright GOLD) */}
+        {cueArrowIn > 0.1 ? (
+          <g opacity={cueArrowIn}>
+            <line
+              x1={644}
+              y1={775}
+              x2={lerp(644, 744, cueArrowIn)}
+              y2={775}
+              stroke={GOLD}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            {cueArrowIn > 0.7 ? (
+              <polygon points="758,775 732,759 732,791" fill={GOLD} />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Central-right TEAL-framed Rebuild Workbench containing the recalled table picture */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: wbX,
+          top: wbY,
+          width: wbW,
+          height: wbH,
+          backgroundColor: "#282F3C",
+          border: `4px solid ${TEAL}`,
+          borderRadius: 24,
+          overflow: "hidden",
+          boxSizing: "border-box",
+          boxShadow: "0 16px 42px rgba(0, 0, 0, 0.38)",
+        }}
+      >
+        {/* Clean TEAL top bar inside workbench */}
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: 0,
+            height: 74,
+            backgroundColor: "rgba(46, 196, 182, 0.14)",
+            borderBottom: `2px solid rgba(46, 196, 182, 0.42)`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "0 32px",
+            boxSizing: "border-box",
+            zIndex: 3,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Recalled table
+          </span>
+          <span
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: TEAL,
+            }}
+          >
+            Rebuilt
+          </span>
+        </div>
+
+        {/* Full-width tabletop illustration cleanly framed and vertically centered inside workbench */}
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 74,
+            width: wbW,
+            height: wbH - 74,
+            overflow: "hidden",
+          }}
+        >
+          <Illustration
+            poses={[{ src: "table_with_items.png", atFrame: 0 }]}
+            fullBleed
+            x={-11}
+            y={-98}
+            width={1078}
+            height={606}
+            fit="cover"
+          />
+
+          {/* Visibly conditional faint dashed GOLD '?' spoon outline dead-center in the empty tabletop slot */}
+          <DashedGoldSpoonOverlay
+            cx={756}
+            topY={209}
+            height={137}
+            opacity={spoonIn}
+            pulse={spoonPulse}
+            questionMarkFontSize={40}
+          />
+        </div>
+      </div>
+
+      {/* Actual 'Spoon?' card carried smoothly from upper-right tuck down into Input 3 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: cueX,
+          top: cueY,
+          width: cueW,
+          height: cueH,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: COLORS.bgDeep,
+          border: `3.5px solid ${cueCardT > 0.6 ? GOLD : WHITE}`,
+          borderRadius: 16,
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+          boxShadow: "0 8px 24px rgba(0, 0, 0, 0.36)",
+          zIndex: 4,
+        }}
+      >
+        Spoon?
+      </div>
+
+      {showSchematic ? <SchematicTag /> : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_workbench_reconstruction (20.075s)
+// "Remembering rebuilds an event from stored pieces, what you know, and hints
+//  around you. A hint like the spoon question is called a cue. What you know can
+//  quietly fill a gap with a fitting detail that was never there. Rebuilding this
+//  way is called reconstruction, not video replay."
+// =============================================================================
+const s09_workbench_reconstruction: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const storedF = at("stored pieces");
+  const knowF = at("what you know");
+  const hintF = at("A hint like");
+  const cueF = at("called a cue");
+  const gapF = at("fill a gap");
+  const detailF = at("fitting detail");
+  const reconF = at("called reconstruction");
+  const replayF = at("not video replay");
+
+  const storedIn = easeOutCubic(progress(frame, Math.max(0, storedF - 10), 16));
+  const knowIn = easeOutCubic(progress(frame, Math.max(0, knowF - 8), 16));
+  const cueCardT = easeInOutCubic(progress(frame, Math.max(0, hintF - 4), 26));
+  const cueArrowIn = easeOutCubic(progress(frame, Math.max(0, hintF + 14), 16));
+  const cueLabelIn = fadeIn(frame, Math.max(0, cueF - 4), 10);
+  const spoonIn = fadeIn(frame, Math.max(0, gapF - 6), 18);
+  const spoonPulse = pulseWave(frame, detailF, 34);
+  const titleIn = fadeIn(frame, Math.max(0, reconF - 6), 14);
+  const cameraIn = fadeIn(frame, Math.max(0, replayF - 14), 10);
+  const cameraCrossT = easeOutCubic(progress(frame, Math.max(0, replayF - 8), 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ReconstructionWorkbench
+        storedIn={storedIn}
+        knowIn={knowIn}
+        cueCardT={cueCardT}
+        cueArrowIn={cueArrowIn}
+        cueLabelIn={cueLabelIn}
+        spoonIn={spoonIn}
+        spoonPulse={spoonPulse}
+        titleIn={titleIn}
+        cameraIn={cameraIn}
+        cameraCrossT={cameraCrossT}
+        showSchematic={true}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_study_1974_setup (30.625s)
+// "In a separate 1974 study, words students read afterward changed what they
+//  reported. Elizabeth Loftus and John Palmer showed students a car-crash clip
+//  with no broken glass. There were 50 students in each of three groups.
+//  Afterward, one group answered a written speed question with the word smashed.
+//  Another group answered the same question with the word hit. The third group
+//  was not asked a speed question."
+// Strict: ONLY spoken numbers 1974 and 50 on screen (never 150). Never "control"
+// or "baseline". Zero humans.
+// =============================================================================
+const s10_study_1974_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("1974");
+  const loftusF = at("Loftus");
+  const clipF = at("car crash clip");
+  const noGlassF = at("no broken glass");
+  const fiftyF = at("50 students");
+  const writtenF = at("written speed question");
+  const smashedF = at("smashed");
+  const anotherF = at("Another group");
+  const hitF = at("hit");
+  const thirdF = at("The third group");
+  const noSpeedF = at("not asked a speed question");
+
+  const headerIn = fadeIn(frame, Math.max(0, yearF - 4), 12);
+  const headerPulse = pulseWave(frame, loftusF, 26);
+  // Bring the BLUE-framed two-car graphic in right alongside the 1974 header (~0.9s in) so canvas is never dead empty
+  const clipIn = fadeIn(frame, Math.max(0, yearF - 2), 16);
+  const clipPulse = pulseWave(frame, clipF, 30);
+  const noGlassIn = fadeIn(frame, Math.max(0, noGlassF - 4), 10);
+  const tilesIn = fadeIn(frame, Math.max(0, fiftyF - 4), 14);
+  const writtenIn = fadeIn(frame, Math.max(0, writtenF - 4), 12);
+  const smashedIn = fadeIn(frame, Math.max(0, smashedF - 4), 12);
+  const link2In = fadeIn(frame, Math.max(0, anotherF - 4), 12);
+  const hitIn = fadeIn(frame, Math.max(0, hitF - 4), 12);
+  const thirdHiIn = fadeIn(frame, Math.max(0, thirdF - 4), 12);
+  const noSpeedIn = fadeIn(frame, Math.max(0, noSpeedF - 6), 12);
+
+  // Three equal BLUE group tiles across the lower stage
+  const tileW = 520;
+  const tileH = 122;
+  const tileY = 588;
+  const tileXs = [96, 700, 1304];
+
+  const cardY = 746;
+  const cardH = 112;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Subtle BLUE top accent rule visible from frame 0 */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 146,
+          width: FRAME.safeWidth,
+          height: 3,
+          backgroundColor: BLUE,
+          opacity: 0.45,
+        }}
+      />
+
+      {/* Move 1: Crisp top-center header 'Loftus & Palmer, 1974' right on '1974' */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 64,
+            opacity: headerIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(headerIn))}px) scale(${(1 + 0.02 * headerPulse).toFixed(4)})`,
+            textAlign: "center",
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Loftus &amp; Palmer, 1974
+        </div>
+      ) : null}
+
+      {/* Move 1b/2: Clean flat vector car-crash clip (cars_impact.png, full tires visible, zero broken glass) */}
+      {clipIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 168,
+            width: 1100,
+            height: 256,
+            opacity: clipIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(clipIn))}px) scale(${(1 + 0.015 * clipPulse).toFixed(4)})`,
+            overflow: "hidden",
+            borderRadius: 18,
+            border: `${(2.5 + 1.5 * clipPulse).toFixed(2)}px solid rgba(96, 165, 250, ${(0.45 + 0.5 * clipPulse).toFixed(2)})`,
+            backgroundColor: "#282E39",
+            boxShadow:
+              clipPulse > 0.02
+                ? `0 0 ${Math.round(26 * clipPulse)}px rgba(96, 165, 250, 0.45)`
+                : undefined,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "cars_impact.png", atFrame: 0 }]}
+            fullBleed
+            x={16}
+            y={-324}
+            width={1580}
+            height={889}
+            fit="cover"
+          />
+        </div>
+      ) : null}
+
+      {/* Crisp white tag 'no broken glass' cleanly in the open right third */}
+      {noGlassIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1268,
+            top: 244,
+            width: 556,
+            opacity: noGlassIn,
+            transform: `translateX(${lerp(14, 0, easeOutCubic(noGlassIn))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "24px 28px",
+            textAlign: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          no broken glass
+        </div>
+      ) : null}
+
+      {/* Written speed question strip cleanly above tiles 1 & 2 */}
+      {writtenIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 356,
+            top: 448,
+            width: 604,
+            height: 78,
+            opacity: writtenIn,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: COLORS.bgDeep,
+            border: `3px solid ${BLUE}`,
+            borderRadius: 999,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Written speed question
+        </div>
+      ) : null}
+
+      {/* Connecting lines from 'Written speed question' to Tile 1 and Tile 2 */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {writtenIn > 0.05 ? (
+          <path
+            d={`M 500 526 L 500 556 L ${tileXs[0] + tileW / 2} 556 L ${tileXs[0] + tileW / 2} ${tileY - 4}`}
+            fill="none"
+            stroke={smashedIn > 0.2 ? CORAL : BLUE}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={writtenIn}
+          />
+        ) : null}
+        {link2In > 0.05 ? (
+          <path
+            d={`M 816 526 L 816 556 L ${tileXs[1] + tileW / 2} 556 L ${tileXs[1] + tileW / 2} ${tileY - 4}`}
+            fill="none"
+            stroke={BLUE}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={link2In}
+          />
+        ) : null}
+      </svg>
+
+      {/* Three equal BLUE group tiles, each labeled '50 students' */}
+      {tilesIn > 0.005
+        ? tileXs.map((tx, idx) => {
+            const isTile1Hi = idx === 0 && smashedIn > 0.2;
+            const isTile2Hi = idx === 1 && hitIn > 0.2;
+            const isTile3Hi = idx === 2 && thirdHiIn > 0.2;
+            const borderCol = isTile1Hi
+              ? CORAL
+              : isTile2Hi
+              ? BLUE
+              : isTile3Hi
+              ? WHITE
+              : BLUE;
+            const tintBg = isTile1Hi
+              ? "rgba(248, 113, 113, 0.16)"
+              : isTile2Hi
+              ? "rgba(96, 165, 250, 0.22)"
+              : isTile3Hi
+              ? "rgba(248, 250, 252, 0.12)"
+              : "rgba(96, 165, 250, 0.12)";
+
+            return (
+              <div
+                key={`group-${idx}`}
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: tx,
+                  top: tileY,
+                  width: tileW,
+                  height: tileH,
+                  opacity: tilesIn,
+                  transform: `translateY(${lerp(16, 0, easeOutCubic(tilesIn))}px)`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: COLORS.bgDeep,
+                  backgroundImage: `linear-gradient(0deg, ${tintBg}, ${tintBg})`,
+                  border: `3.5px solid ${borderCol}`,
+                  borderRadius: 18,
+                  fontSize: 46,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  boxSizing: "border-box",
+                }}
+              >
+                50 students
+              </div>
+            );
+          })
+        : null}
+
+      {/* Move 3: CORAL written-word card '"smashed"' under Tile 1 */}
+      {smashedIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: tileXs[0],
+            top: cardY,
+            width: tileW,
+            height: cardH,
+            opacity: smashedIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(smashedIn))}px)`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(248, 113, 113, 0.18), rgba(248, 113, 113, 0.18))",
+            border: `3.5px solid ${CORAL}`,
+            borderRadius: 18,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            boxSizing: "border-box",
+          }}
+        >
+          &ldquo;smashed&rdquo;
+        </div>
+      ) : null}
+
+      {/* Move 4: BLUE written-word card '"hit"' under Tile 2 */}
+      {hitIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: tileXs[1],
+            top: cardY,
+            width: tileW,
+            height: cardH,
+            opacity: hitIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(hitIn))}px)`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(96, 165, 250, 0.18), rgba(96, 165, 250, 0.18))",
+            border: `3.5px solid ${BLUE}`,
+            borderRadius: 18,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: BLUE,
+            boxSizing: "border-box",
+          }}
+        >
+          &ldquo;hit&rdquo;
+        </div>
+      ) : null}
+
+      {/* Move 5: Crisp white tag 'no speed question' under Tile 3 (never 'control' or 'baseline') */}
+      {noSpeedIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: tileXs[2],
+            top: cardY,
+            width: tileW,
+            height: cardH,
+            opacity: noSpeedIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(noSpeedIn))}px)`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: COLORS.bgDeep,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          no speed question
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+/**
+ * Shared Loftus & Palmer (1974) full-group bar chart used across s11, s12, s13, s14.
+ * Three equal full-group CRISP WHITE column outlines on a shared flat baseline.
+ * Bars sit inside at exact 32%, 14%, and 12% of full-group column height.
+ * Zero unspoken axis numerals, zero raw counts, zero '100%' or '68%', zero 'control'/'baseline'.
+ */
+const LoftusChart: React.FC<{
+  smashedGrow: number; // 0..1
+  hitGrow: number; // 0..1
+  noSpeedGrow: number; // 0..1
+  highlightSmashed?: number; // 0..1 (dims 14%/12% slightly and glows 32%)
+  mostSaidNoShade?: number; // 0..1 (shades upper remainder of 'smashed' column + label)
+  chartOpacity?: number; // 0..1 (dims slightly in s14)
+}> = ({
+  smashedGrow,
+  hitGrow,
+  noSpeedGrow,
+  highlightSmashed = 0,
+  mostSaidNoShade = 0,
+  chartOpacity = 1,
+}) => {
+  // Full-group column outline geometry (540px tall = 50% of 1080p frame -> exact proportional bar heights,
+  // generous vertical breathing room below header band and above lower scope banner & source line)
+  const plotTop = 248;
+  const plotHeight = 540;
+  const baselineY = plotTop + plotHeight; // 788
+  const colW = 310;
+  const colXs = [375, 845, 1315];
+
+  const bars = [
+    {
+      label: "\u201Csmashed\u201D",
+      pct: 32,
+      valueText: "32%",
+      grow: smashedGrow,
+      color: CORAL,
+      dimmed: false,
+    },
+    {
+      label: "\u201Chit\u201D",
+      pct: 14,
+      valueText: "14%",
+      grow: hitGrow,
+      color: BLUE,
+      dimmed: true,
+    },
+    {
+      label: "no speed question",
+      pct: 12,
+      valueText: "12%",
+      grow: noSpeedGrow,
+      color: BLUE,
+      dimmed: true,
+    },
+  ];
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity: chartOpacity,
+      }}
+    >
+      {/* Clean horizontal axis label at upper-left of plot (generous vertical clearance below header band) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: 186,
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Students who said yes
+      </div>
+
+      {/* Vertical axis line + shared flat baseline (no tick numerals) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={232}
+          y1={plotTop}
+          x2={232}
+          y2={baselineY}
+          stroke="rgba(248, 250, 252, 0.55)"
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+        <line
+          x1={232}
+          y1={baselineY}
+          x2={1748}
+          y2={baselineY}
+          stroke={WHITE}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+      </svg>
+
+      {/* Three equal full-group CRISP WHITE column outlines + exact proportional bars */}
+      {bars.map((bar, idx) => {
+        const cx = colXs[idx];
+        const barH = Math.round((bar.pct / 100) * plotHeight * bar.grow);
+        const barTop = baselineY - barH;
+        const barOpacity = bar.dimmed ? lerp(1, 0.66, highlightSmashed) : 1;
+        const isFirst = idx === 0;
+        const remainderH = plotHeight - barH; // 408px for 32%
+
+        return (
+          <React.Fragment key={bar.label}>
+            {/* Explicit full-group CRISP WHITE column outline */}
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: cx,
+                top: plotTop,
+                width: colW,
+                height: plotHeight,
+                border: `3px solid rgba(248, 250, 252, ${isFirst && highlightSmashed > 0.1 ? 0.92 : 0.68})`,
+                borderBottom: "none",
+                borderTopLeftRadius: 12,
+                borderTopRightRadius: 12,
+                boxSizing: "border-box",
+                overflow: "hidden",
+              }}
+            >
+              {/* s13/s14: Soft SLATE-WHITE shading of upper empty remainder above 32% bar */}
+              {isFirst && mostSaidNoShade > 0.005 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: remainderH,
+                    backgroundColor: `rgba(248, 250, 252, ${(0.17 * mostSaidNoShade).toFixed(3)})`,
+                    borderBottom: `2px dashed rgba(248, 250, 252, ${(0.55 * mostSaidNoShade).toFixed(3)})`,
+                    boxSizing: "border-box",
+                  }}
+                />
+              ) : null}
+
+              {/* Filled bar growing upward inside the full-group outline */}
+              {barH > 1 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: barH,
+                    backgroundColor: bar.color,
+                    opacity: barOpacity,
+                    boxShadow:
+                      isFirst && highlightSmashed > 0.05
+                        ? `0 0 ${Math.round(28 * highlightSmashed)}px rgba(248, 113, 113, 0.55)`
+                        : undefined,
+                  }}
+                />
+              ) : null}
+            </div>
+
+            {/* s13/s14: Crisp white words 'most still said no' inside upper shaded remainder */}
+            {isFirst && mostSaidNoShade > 0.005 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: cx + 16,
+                  top: plotTop + 98,
+                  width: colW - 32,
+                  opacity: mostSaidNoShade,
+                  textAlign: "center",
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.22,
+                }}
+              >
+                most still said no
+              </div>
+            ) : null}
+
+            {/* Percentage label right above each bar (ONLY visible once bar grows) */}
+            {bar.grow > 0.15 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: cx,
+                  top: barTop - 58,
+                  width: colW,
+                  opacity: clamp((bar.grow - 0.15) / 0.45) * barOpacity,
+                  textAlign: "center",
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.1,
+                }}
+              >
+                {bar.valueText}
+              </div>
+            ) : null}
+
+            {/* Group label underneath column */}
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: cx - 50,
+                top: baselineY + 14,
+                width: colW + 100,
+                textAlign: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: isFirst && highlightSmashed > 0.2 ? CORAL : WHITE,
+                opacity: bar.dimmed ? lerp(1, 0.78, highlightSmashed) : 1,
+                lineHeight: 1.18,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {bar.label}
+            </div>
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_study_1974_results (18.275s)
+// "A week later, researchers asked every student whether they saw broken glass.
+//  Thirty-two percent of the smashed group said yes. Fourteen percent of the hit
+//  group said yes. About one in eight, twelve percent, of the group with no speed
+//  question said yes."
+// =============================================================================
+const s11_study_1974_results: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const thirtyF = at("Thirty");
+  const fourteenF = at("Fourteen");
+  const twelveF = at("twelve");
+
+  const smashedGrow = easeOutCubic(progress(frame, Math.max(0, thirtyF - 4), 24));
+  const hitGrow = easeOutCubic(progress(frame, Math.max(0, fourteenF - 4), 20));
+  const noSpeedGrow = easeOutCubic(progress(frame, Math.max(0, twelveF - 4), 20));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top heading steady from frame 0 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 56,
+          textAlign: "center",
+          fontSize: 56,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        One week later: broken glass?
+      </div>
+
+      <LoftusChart
+        smashedGrow={smashedGrow}
+        hitGrow={hitGrow}
+        noSpeedGrow={noSpeedGrow}
+      />
+
+      <SourceLine text="Loftus & Palmer (1974)" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_misinformation_effect (14.05s)
+// "A misleading word read afterward can make false yes answers more likely.
+//  That pattern is called the misinformation effect. Decades of follow-up
+//  experiments confirmed this broader pattern."
+// =============================================================================
+const s12_misinformation_effect: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const falseYesF = at("false yes answers");
+  const misinfoF = at("misinformation effect");
+  const decadesF = at("Decades of follow");
+
+  const highlightT = easeOutCubic(progress(frame, Math.max(0, falseYesF - 6), 18));
+  const oldHeadingOut = fadeOut(frame, Math.max(0, misinfoF - 12), 10);
+  const misinfoIn = fadeIn(frame, Math.max(0, misinfoF - 6), 12);
+  const pointerT = easeOutCubic(progress(frame, Math.max(0, misinfoF), 16));
+  const badgeIn = fadeIn(frame, Math.max(0, decadesF - 4), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Previous heading cleanly hands off to 'Misinformation effect' */}
+      {oldHeadingOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 56,
+            opacity: oldHeadingOut,
+            textAlign: "center",
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          One week later: broken glass?
+        </div>
+      ) : null}
+
+      {/* Move 1: Crisp CORAL-accented heading 'Misinformation effect' raised cleanly in the header band */}
+      {misinfoIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 56,
+            opacity: misinfoIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(misinfoIn))}px)`,
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Misinformation effect
+        </div>
+      ) : null}
+
+      {/* Clean CORAL pointer routed through the wide open channel between 'smashed' and 'hit'
+          directly to the right edge of the 32% CORAL bar (well clear of 'Students who said yes') */}
+      {pointerT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <path
+            d="M 686 90 L 748 90 Q 764 90 764 106 L 764 686 Q 764 702 748 702 L 704 702"
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={5.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={750}
+            strokeDashoffset={750 * (1 - pointerT)}
+          />
+          {pointerT > 0.88 ? (
+            <polygon points="692,702 714,689 714,715" fill={CORAL} />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Move 2: Crisp white badge beside heading 'Broader effect across study designs' */}
+      {badgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 56,
+            opacity: badgeIn,
+            transform: `translateX(${lerp(14, 0, easeOutCubic(badgeIn))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "12px 28px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Broader effect across study designs
+        </div>
+      ) : null}
+
+      <LoftusChart
+        smashedGrow={1}
+        hitGrow={1}
+        noSpeedGrow={1}
+        highlightSmashed={highlightT}
+      />
+
+      <SourceLine text="Loftus & Palmer (1974)" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_limit_most_said_no (4.15s)
+// "Even in the smashed group, most students still answered no."
+// Keep chart + 'Misinformation effect' steady; clear follow-up badge; shade
+// upper empty remainder of 'smashed' full-group outline with 'most still said no'.
+// ZERO '68%' or '100%' anywhere on screen!
+// =============================================================================
+const s13_limit_most_said_no: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const mostF = at("most students");
+  const shadeIn = easeOutCubic(progress(frame, Math.max(0, mostF - 10), 18));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 56,
+          fontSize: 56,
+          fontWeight: FONT.weight.bold,
+          color: CORAL,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Misinformation effect
+      </div>
+
+      <LoftusChart
+        smashedGrow={1}
+        hitGrow={1}
+        noSpeedGrow={1}
+        highlightSmashed={1}
+        mostSaidNoShade={shadeIn}
+      />
+
+      <SourceLine text="Loftus & Palmer (1974)" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s14_limit_setting (6.475s)
+// "Wording effects depend on the setting, so one short clip in one study is not
+//  the last word."
+// Softly dim the 3-bar chart and its lower-right Loftus & Palmer (1974) credit
+// to frame the 1974 study as one setting, reveal the separate contrasting-result
+// card for Goldschmied et al. (2017) on "depend on the setting", and fade in
+// the crisp white banner 'one short clip, one setting' cleanly beneath.
+// =============================================================================
+const s14_limit_setting: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const settingF = at("setting");
+  const clipF = at("one short clip");
+
+  const dimT = easeInOutCubic(progress(frame, Math.max(0, settingF - 16), 24));
+  const chartAlpha = lerp(1, 0.52, dimT);
+  const challengeIn = fadeIn(frame, Math.max(0, settingF - 14), 14);
+  const bannerIn = fadeIn(frame, Math.max(0, clipF - 4), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 56,
+          opacity: chartAlpha,
+          fontSize: 56,
+          fontWeight: FONT.weight.bold,
+          color: CORAL,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Misinformation effect
+      </div>
+
+      {/* Separate contrasting-study card stating what Goldschmied et al. (2017) found */}
+      {challengeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 56,
+            opacity: challengeIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(challengeIn))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "14px 28px",
+            textAlign: "right",
+            boxSizing: "border-box",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          <div
+            style={{
+              fontSize: FONT.size.label,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Differently built test: no clear wording effect
+          </div>
+          <div
+            style={{
+              fontSize: FONT.size.label,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+              lineHeight: 1.18,
+              marginTop: 4,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Goldschmied et al. (2017)
+          </div>
+        </div>
+      ) : null}
+
+      <LoftusChart
+        smashedGrow={1}
+        hitGrow={1}
+        noSpeedGrow={1}
+        highlightSmashed={1}
+        mostSaidNoShade={1}
+        chartOpacity={chartAlpha}
+      />
+
+      {/* Clean crisp white scope banner cleanly above the lower-right source line */}
+      {bannerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 460,
+            top: 870,
+            width: 1000,
+            height: 78,
+            opacity: bannerIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(bannerIn))}px)`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: COLORS.bgDeep,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          one short clip, one setting
+        </div>
+      ) : null}
+
+      <SourceLine
+        text="Loftus & Palmer (1974)"
+        opacity={lerp(1, 0.72, dimT)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 15: s15_close_answer (13.15s)
+// "No, remembering rebuilds an event from stored pieces, what you know, and cues
+//  instead of replaying a recording. Because a memory is rebuilt, details can
+//  shift without feeling false."
+// Returns cleanly to the TEAL rebuild workbench from s09 with ALL 3 input labels
+// visible throughout, crossed-out camera top-right, and one gentle dashed spoon
+// pulse on "details can shift".
+// =============================================================================
+const s15_close_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const storedF = at("stored pieces");
+  const knowF = at("what you know");
+  const cuesF = at("cues");
+  const replayF = at("replaying a recording");
+  const shiftF = at("details can shift");
+
+  const sceneIn = fadeIn(frame, 0, 10);
+  const storedPulse = pulseWave(frame, storedF, 26);
+  const knowPulse = pulseWave(frame, knowF, 26);
+  const cuePulse = pulseWave(frame, cuesF, 26);
+  const camPulse = pulseWave(frame, replayF, 26);
+  const spoonPulse = pulseWave(frame, shiftF, 36);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div style={{ position: "absolute", inset: 0, opacity: sceneIn }}>
+        <ReconstructionWorkbench
+          storedIn={1}
+          knowIn={1}
+          cueCardT={1}
+          cueArrowIn={1}
+          cueLabelIn={1}
+          spoonIn={1}
+          spoonPulse={spoonPulse}
+          titleIn={1}
+          cameraIn={1}
+          cameraCrossT={1}
+          storedPulse={storedPulse}
+          knowPulse={knowPulse}
+          cuePulse={cuePulse}
+          cameraPulse={camPulse}
+          showSchematic={true}
+        />
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 16: s16_end_card (9.0s silent — NO countdown ring)
+// 0-3.0s: Centered take-home line alone.
+// 3.0-9.0s (6.0s hold): Shared 4-rung reconstructive-memory level strip from
+// ladder.json with Middle school highlighted in TEAL + 'this level' badge,
+// keeping the strip cleanly above y=980 for the engine's STEMhop footer.
+// =============================================================================
+const s16_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereBadge={true}
+        headlineFontSize={54}
+        stripTop={224}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_question_topic,
+  s02_table_prompt,
+  s03_table_study_hold,
+  s04_countback_prompt,
+  s05_countback_hold,
+  s06_spoon_prompt,
+  s07_spoon_commit_hold,
+  s08_spoon_reveal,
+  s09_workbench_reconstruction,
+  s10_study_1974_setup,
+  s11_study_1974_results,
+  s12_misinformation_effect,
+  s13_limit_most_said_no,
+  s14_limit_setting,
+  s15_close_answer,
+  s16_end_card,
+};

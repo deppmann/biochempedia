@@ -1,0 +1,3324 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Role color map locked to input/rm-hs/script.json */
+const STAGE_BG = "#29303C";
+const TEAL = "#2EC4B6";
+const TEAL_SOFT = "rgba(46, 196, 182, 0.16)";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const SLATE = "#94A3B8";
+const SLATE_SOFT = "rgba(148, 163, 184, 0.14)";
+const BLUE = "#60A5FA";
+const BLUE_SOFT = "rgba(96, 165, 250, 0.15)";
+const WHITE = "#F8FAFC";
+const MUTED = COLORS.inkMuted;
+const NEUTRAL_BAR = "#CBD5E1";
+const NEUTRAL_BAR_SOFT = "rgba(203, 213, 225, 0.14)";
+const CARD_BG = "#1F2530";
+const PANEL_BG = "#232A36";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 28): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Crisp vector padlock whose shackle snaps shut as `lockProgress` moves 0 -> 1. */
+const PadlockIcon: React.FC<{
+  color: string;
+  size?: number;
+  lockProgress?: number;
+  glow?: number;
+}> = ({ color, size = 44, lockProgress = 1, glow = 0 }) => {
+  const shackleLift = lerp(7, 0, easeOutCubic(Math.max(0, Math.min(1, lockProgress))));
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 48 48"
+      style={{
+        display: "block",
+        flexShrink: 0,
+        filter: glow > 0.02 ? `drop-shadow(0 0 ${Math.round(12 * glow)}px ${color})` : undefined,
+      }}
+    >
+      <path
+        d={`M 15 ${21 - shackleLift} V ${15 - shackleLift} A 9 9 0 0 1 33 ${15 - shackleLift} V ${21 - shackleLift * 0.35}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={4.2}
+        strokeLinecap="round"
+      />
+      <rect
+        x={10}
+        y={21}
+        width={28}
+        height={22}
+        rx={5}
+        fill={CARD_BG}
+        stroke={color}
+        strokeWidth={3.6}
+      />
+      <circle cx={24} cy={30.5} r={3.2} fill={color} />
+      <line
+        x1={24}
+        y1={32}
+        x2={24}
+        y2={37}
+        stroke={color}
+        strokeWidth={3}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+};
+
+/** Small crisp circular "?" badge matching the double-blind "does not know" motif. */
+const UnknownBadgeIcon: React.FC<{
+  color: string;
+  size?: number;
+}> = ({ color, size = 44 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 48 48"
+    style={{ display: "block", flexShrink: 0 }}
+  >
+    <circle
+      cx={24}
+      cy={24}
+      r={20}
+      fill={CARD_BG}
+      stroke={color}
+      strokeWidth={3.6}
+    />
+    <path
+      d="M 18.5 18.5 C 18.5 14.8 21.1 12.8 24.3 12.8 C 27.6 12.8 29.8 14.7 29.8 17.5 C 29.8 20.1 27.8 21.4 25.8 22.8 C 24.4 23.7 23.8 24.8 23.8 26.8 V 28.2"
+      fill="none"
+      stroke={color}
+      strokeWidth={3.8}
+      strokeLinecap="round"
+    />
+    <circle cx={23.8} cy={34.4} r={2.5} fill={color} />
+  </svg>
+);
+
+/**
+ * Flat, anonymous, matched head-and-shoulders silhouette photo card (no faces).
+ * Clearly reads as a flat printed photo card in a 6-photo lineup array.
+ */
+const PhotoCardSilhouette: React.FC<{
+  index: number;
+  width: number;
+  height: number;
+  highlighted?: boolean;
+  highlightT?: number;
+  amberRippleT?: number;
+  numberOpacity?: number;
+  dimmed?: boolean;
+  questionMarkOpacity?: number;
+}> = ({
+  index,
+  width,
+  height,
+  highlighted = false,
+  highlightT = 0,
+  amberRippleT = 0,
+  numberOpacity = 1,
+  dimmed = false,
+  questionMarkOpacity = 0,
+}) => {
+  const num = index + 1;
+  // Subtle matched framing variations so the 6 cards look like 6 distinct matched photos without faces
+  const shoulderW = 54 + (index % 3) * 3;
+  const headR = 17.5 + ((index + 1) % 2) * 1.2;
+  const ringAlpha = highlighted ? highlightT : 0;
+  const liftY = highlighted ? lerp(0, -8, highlightT) : 0;
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        width,
+        height,
+        transform: `translateY(${liftY}px)`,
+        opacity: dimmed ? 0.45 : 1,
+        backgroundColor: "#242C38",
+        borderRadius: 14,
+        border:
+          ringAlpha > 0.05
+            ? `4px solid ${WHITE}`
+            : `2.5px solid rgba(248, 250, 252, 0.48)`,
+        boxShadow:
+          ringAlpha > 0.05
+            ? `0 0 ${Math.round(24 * ringAlpha)}px rgba(248, 250, 252, 0.36)`
+            : "0 6px 18px rgba(0, 0, 0, 0.28)",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+      }}
+    >
+      {/* Faint AMBER nudge ripple touching frame of photo 3 when active */}
+      {amberRippleT > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: -4,
+            borderRadius: 16,
+            border: `5px solid ${AMBER}`,
+            opacity: Math.sin(amberRippleT * Math.PI) * 0.85,
+            boxShadow: `0 0 26px rgba(245, 158, 11, ${Math.sin(amberRippleT * Math.PI) * 0.55})`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Upper flat matte silhouette window */}
+      <div
+        style={{
+          position: "relative",
+          flex: 1,
+          backgroundColor: "#1A202A",
+          display: "flex",
+          alignItems: "flex-end",
+          justifyContent: "center",
+          overflow: "hidden",
+        }}
+      >
+        <svg
+          width="100%"
+          height="100%"
+          viewBox="0 0 120 120"
+          preserveAspectRatio="xMidYMax meet"
+          style={{
+            display: "block",
+            opacity: lerp(1, 0.28, questionMarkOpacity),
+          }}
+        >
+          {/* Matched neutral head-and-shoulders silhouette (flat, no face) */}
+          <circle cx={60} cy={44} r={headR} fill="#64748B" />
+          <path
+            d={`M ${60 - shoulderW} 120 C ${60 - shoulderW} 82, ${60 - shoulderW * 0.55} 70, 60 70 C ${60 + shoulderW * 0.55} 70, ${60 + shoulderW} 82, ${60 + shoulderW} 120 Z`}
+            fill="#64748B"
+          />
+        </svg>
+
+        {/* Optional crisp white question mark over photo 3 (s08_clue_not_proof) */}
+        {questionMarkOpacity > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              opacity: questionMarkOpacity,
+              fontSize: Math.round(height * 0.44),
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1,
+              textShadow: "0 4px 18px rgba(0, 0, 0, 0.45)",
+            }}
+          >
+            ?
+          </div>
+        ) : null}
+      </div>
+
+      {/* Bottom crisp white photo number band (>= 38px) */}
+      <div
+        style={{
+          height: Math.max(50, Math.round(height * 0.28)),
+          backgroundColor: ringAlpha > 0.05 ? "rgba(248, 250, 252, 0.14)" : CARD_BG,
+          borderTop: `2px solid ${ringAlpha > 0.05 ? WHITE : "rgba(248, 250, 252, 0.22)"}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          opacity: numberOpacity,
+          lineHeight: 1,
+        }}
+      >
+        {num}
+      </div>
+    </div>
+  );
+};
+
+/** Horizontal row of six flat matched numbered silhouette photos (1 through 6). */
+const LineupRow: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  cardHeight: number;
+  gap?: number;
+  highlightIndex?: number;
+  highlightT?: number;
+  amberRippleT?: number;
+  numberOpacity?: number;
+  opacity?: number;
+  frameColor?: string;
+  frameOpacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  cardHeight,
+  gap = 18,
+  highlightIndex,
+  highlightT = 0,
+  amberRippleT = 0,
+  numberOpacity = 1,
+  opacity = 1,
+  frameColor,
+  frameOpacity = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const cardW = (width - gap * 5) / 6;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height: cardHeight,
+        opacity,
+        display: "flex",
+        gap,
+        alignItems: "stretch",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Optional outer safeguard lock frame (e.g. TEAL Double-blind frame in s06) */}
+      {frameColor && frameOpacity > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: -16,
+            right: -16,
+            top: -16,
+            bottom: -16,
+            borderRadius: 22,
+            border: `4px solid ${frameColor}`,
+            backgroundColor: "rgba(46, 196, 182, 0.06)",
+            boxShadow: `0 0 28px rgba(46, 196, 182, ${0.26 * frameOpacity})`,
+            opacity: frameOpacity,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {[0, 1, 2, 3, 4, 5].map((idx) => (
+        <PhotoCardSilhouette
+          key={idx}
+          index={idx}
+          width={cardW}
+          height={cardHeight}
+          highlighted={highlightIndex === idx}
+          highlightT={highlightIndex === idx ? highlightT : 0}
+          amberRippleT={highlightIndex === idx ? amberRippleT : 0}
+          numberOpacity={numberOpacity}
+        />
+      ))}
+    </div>
+  );
+};
+
+/** Clean TEAL rotary dial icon + card showing an investigator-controlled system variable. */
+const ControlDialCard: React.FC<{
+  label: string;
+  sublabel?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  enterAtFrame?: number;
+  dialTurnT?: number;
+  glow?: number;
+  badge?: "question" | "padlock";
+  compact?: boolean;
+}> = ({
+  label,
+  sublabel,
+  x,
+  y,
+  width,
+  height,
+  enterAtFrame = 0,
+  dialTurnT = 1,
+  glow = 0,
+  badge,
+  compact = false,
+}) => {
+  const { frame } = useScene();
+  const enterT = fadeIn(frame, enterAtFrame, 10);
+  if (enterT <= 0.005) return null;
+
+  const angleDeg = lerp(-48, 36, easeOutCubic(Math.max(0, Math.min(1, dialTurnT))));
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: enterT,
+        transform: `translateY(${lerp(12, 0, enterT)}px)`,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(180deg, rgba(46, 196, 182, 0.12) 0%, rgba(46, 196, 182, 0.03) 100%)`,
+        border: `3px solid ${TEAL}`,
+        borderRadius: 20,
+        padding: compact ? "18px 24px" : "26px 26px",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(32 * glow)}px rgba(46, 196, 182, 0.52)`
+            : "0 10px 26px rgba(0, 0, 0, 0.30)",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: compact ? "row" : "column",
+        alignItems: "center",
+        justifyContent: compact ? "flex-start" : "center",
+        gap: compact ? 20 : 18,
+        textAlign: compact ? "left" : "center",
+      }}
+    >
+      {/* Animated rotary dial glyph */}
+      <div
+        style={{
+          position: "relative",
+          width: compact ? 64 : 112,
+          height: compact ? 64 : 112,
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <svg width="100%" height="100%" viewBox="0 0 112 112">
+          {/* Outer tick arc */}
+          <path
+            d="M 22 76 A 42 42 0 1 1 90 76"
+            fill="none"
+            stroke="rgba(46, 196, 182, 0.34)"
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+          <path
+            d="M 22 76 A 42 42 0 0 1 78 21"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+          {/* Dial body */}
+          <circle
+            cx={56}
+            cy={56}
+            r={30}
+            fill="#19202B"
+            stroke={TEAL}
+            strokeWidth={3.5}
+          />
+          {/* Turning pointer needle */}
+          <g transform={`rotate(${angleDeg} 56 56)`}>
+            <line
+              x1={56}
+              y1={56}
+              x2={56}
+              y2={31}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <circle cx={56} cy={56} r={5} fill={TEAL} />
+          </g>
+        </svg>
+        {badge && !compact ? (
+          <div style={{ position: "absolute", right: -10, top: -6 }}>
+            {badge === "question" ? (
+              <UnknownBadgeIcon color={TEAL} size={44} />
+            ) : (
+              <PadlockIcon color={TEAL} size={44} lockProgress={1} />
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div
+          style={{
+            fontSize: compact ? 38 : 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          {label}
+        </div>
+        {sublabel ? (
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: TEAL,
+              lineHeight: 1.2,
+            }}
+          >
+            {sublabel}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+/** Officer header badge placed cleanly ABOVE the officer's head (zero overlap with figure). */
+const OfficerBadgeCard: React.FC<{
+  name: string;
+  status: string;
+  x: number;
+  y: number;
+  width: number;
+  accent?: string;
+  showQuestionIcon?: boolean;
+  opacity?: number;
+}> = ({
+  name,
+  status,
+  x,
+  y,
+  width,
+  accent = WHITE,
+  showQuestionIcon = false,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const isTeal = accent === TEAL;
+  const isAmber = accent === AMBER;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        backgroundColor: CARD_BG,
+        backgroundImage: isTeal
+          ? `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`
+          : isAmber
+          ? `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`
+          : undefined,
+        border: `3px solid ${accent}`,
+        borderRadius: 16,
+        padding: "10px 14px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 4,
+        textAlign: "center",
+        boxShadow: isTeal
+          ? "0 0 22px rgba(46, 196, 182, 0.28)"
+          : "0 8px 20px rgba(0, 0, 0, 0.28)",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: isTeal ? TEAL : isAmber ? AMBER : WHITE,
+          lineHeight: 1.12,
+        }}
+      >
+        {name}
+      </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 10,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: WHITE,
+          lineHeight: 1.16,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {showQuestionIcon ? (
+          <UnknownBadgeIcon color={isTeal ? TEAL : WHITE} size={36} />
+        ) : null}
+        <span>{status}</span>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Clean, non-graphic two-car crash film-clip visual inside a rounded filmstrip frame.
+ * Two minimal car silhouettes meet on a simple road line (no people, no broken glass, no numbers).
+ */
+const CrashClipVisual: React.FC<{
+  width: number;
+  height: number;
+  impactT: number;
+  compact?: boolean;
+}> = ({ width, height, impactT, compact = false }) => {
+  const t = easeOutCubic(Math.max(0, Math.min(1, impactT)));
+  // Left car glides right from x=58 -> 178; right car glides left from x=402 -> 282 (bumpers meet at x=280)
+  const leftCarX = lerp(58, 178, t);
+  const rightCarX = lerp(402, 282, t);
+  const sparkAlpha = easeOutCubic(progress(t, 0.78, 0.22));
+  const sprocketCount = compact ? 9 : 11;
+
+  return (
+    <div
+      style={{
+        width,
+        height,
+        backgroundColor: "#19202B",
+        border: `2.5px solid rgba(96, 165, 250, 0.62)`,
+        borderRadius: compact ? 16 : 22,
+        boxShadow: "0 10px 28px rgba(0, 0, 0, 0.30)",
+        boxSizing: "border-box",
+        overflow: "hidden",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+    >
+      {/* Top filmstrip sprocket bar */}
+      <div
+        style={{
+          height: compact ? 16 : 28,
+          backgroundColor: "#141922",
+          borderBottom: "1.5px solid rgba(96, 165, 250, 0.22)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-around",
+          padding: "0 12px",
+        }}
+      >
+        {Array.from({ length: sprocketCount }).map((_, idx) => (
+          <div
+            key={idx}
+            style={{
+              width: compact ? 16 : 24,
+              height: compact ? 7 : 12,
+              borderRadius: 3,
+              backgroundColor: "#293241",
+            }}
+          />
+        ))}
+      </div>
+
+      {/* Main non-graphic two-car silhouette scene */}
+      <div style={{ flex: 1, position: "relative", overflow: "hidden" }}>
+        <svg
+          width="100%"
+          height="100%"
+          viewBox={compact ? "115 56 330 120" : "0 0 560 190"}
+          preserveAspectRatio="xMidYMid meet"
+          style={{ display: "block" }}
+        >
+          {/* Subtle road surface and dashed lane line */}
+          <rect x={0} y={136} width={560} height={54} fill="#232B38" />
+          <line
+            x1={20}
+            y1={136}
+            x2={540}
+            y2={136}
+            stroke="rgba(203, 213, 225, 0.35)"
+            strokeWidth={2.5}
+          />
+          <line
+            x1={32}
+            y1={162}
+            x2={528}
+            y2={162}
+            stroke="rgba(148, 163, 184, 0.35)"
+            strokeWidth={3}
+            strokeDasharray="24 18"
+          />
+
+          {/* Left minimal car silhouette (facing right) */}
+          <g transform={`translate(${leftCarX}, 82)`}>
+            <path
+              d="M 4 38 L 12 20 L 28 6 L 68 6 L 86 22 L 100 26 L 102 44 L 4 44 Z"
+              fill="#CBD5E1"
+            />
+            <path
+              d="M 32 12 L 64 12 L 77 24 L 22 24 Z"
+              fill="#1E2633"
+            />
+            <circle cx={26} cy={46} r={11} fill="#141922" stroke="#94A3B8" strokeWidth={3} />
+            <circle cx={78} cy={46} r={11} fill="#141922" stroke="#94A3B8" strokeWidth={3} />
+          </g>
+
+          {/* Right minimal car silhouette (facing left) */}
+          <g transform={`translate(${rightCarX}, 82)`}>
+            <path
+              d="M 0 44 L 2 26 L 16 22 L 34 6 L 74 6 L 90 20 L 98 38 L 98 44 Z"
+              fill="#94A3B8"
+            />
+            <path
+              d="M 38 12 L 70 12 L 80 24 L 25 24 Z"
+              fill="#1E2633"
+            />
+            <circle cx={24} cy={46} r={11} fill="#141922" stroke="#CBD5E1" strokeWidth={3} />
+            <circle cx={76} cy={46} r={11} fill="#141922" stroke="#CBD5E1" strokeWidth={3} />
+          </g>
+
+          {/* Three crisp non-graphic contact ticks when bumpers meet */}
+          {sparkAlpha > 0.01 ? (
+            <g opacity={sparkAlpha} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round">
+              <line x1={280} y1={84} x2={280} y2={62} />
+              <line x1={268} y1={90} x2={253} y2={74} />
+              <line x1={292} y1={90} x2={307} y2={74} />
+            </g>
+          ) : null}
+        </svg>
+      </div>
+
+      {/* Bottom filmstrip sprocket bar */}
+      <div
+        style={{
+          height: compact ? 16 : 28,
+          backgroundColor: "#141922",
+          borderTop: "1.5px solid rgba(96, 165, 250, 0.22)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-around",
+          padding: "0 12px",
+        }}
+      >
+        {Array.from({ length: sprocketCount }).map((_, idx) => (
+          <div
+            key={idx}
+            style={{
+              width: compact ? 16 : 24,
+              height: compact ? 7 : 12,
+              borderRadius: 3,
+              backgroundColor: "#293241",
+            }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_question (17.775s)
+// Poster/thumbnail settled frame at ~15.5s: large CRISP WHITE 'System variables'
+// + thin TEAL underline + question + witness pointing cleanly up-right at photo 3.
+// Bottom-left corner kept 100% clear during 0-3.2s for engine STEMhop mark.
+// =============================================================================
+const s01_hook_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sixPhotosF = at("six photos");
+  const photo3F = at("points at photo 3");
+  const questionF = at("How can an investigator");
+  const nudgeF = at("later nudge");
+  const titleF = at("system variables");
+
+  const numbersAlpha = fadeIn(frame, Math.max(0, sixPhotosF - 4), 10);
+  const photo3HighlightT = easeOutCubic(progress(frame, Math.max(0, photo3F - 4), 12));
+  const questionAlpha = fadeIn(frame, Math.max(0, questionF - 4), 12);
+  const amberRippleT = progress(frame, Math.max(0, nudgeF - 10), 68);
+  const titleAlpha = fadeIn(frame, Math.max(0, titleF - 8), 10);
+  const underlineT = easeOutCubic(progress(frame, Math.max(0, titleF - 6), 16));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Large CRISP WHITE topic title + thin TEAL underline on "system variables" */}
+      {titleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 58,
+            width: FRAME.safeWidth,
+            opacity: titleAlpha,
+            transform: `translateY(${lerp(-4, 0, titleAlpha)}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 10,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 80,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -0.5,
+              lineHeight: 1.05,
+              textAlign: "center",
+            }}
+          >
+            System variables
+          </div>
+          <div
+            data-background="true"
+            style={{
+              width: Math.round(520 * underlineT),
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: TEAL,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Core question in crisp white type cleanly above lineup */}
+      {questionAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            top: 174,
+            width: 1600,
+            opacity: questionAlpha,
+            transform: `translateY(${lerp(10, 0, questionAlpha)}px)`,
+            fontSize: 44,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.22,
+          }}
+        >
+          How can an investigator keep a later nudge from becoming part of that pick?
+        </div>
+      ) : null}
+
+      {/* Centered row of six flat matched numbered silhouette photos (1 through 6) */}
+      <LineupRow
+        x={360}
+        y={264}
+        width={1200}
+        cardHeight={228}
+        gap={20}
+        highlightIndex={2}
+        highlightT={photo3HighlightT}
+        amberRippleT={amberRippleT}
+        numberOpacity={numbersAlpha}
+      />
+
+      {/* Witness (warm rust-orange top) positioned lower-left of photo 3 so arm angles cleanly upward-right toward photo 3; clear of bottom-left STEMhop mark */}
+      <Illustration
+        poses={[
+          { src: "witness_neutral_rust.png", atFrame: 0 },
+          { src: "witness_pointing_rust.png", atFrame: Math.max(1, photo3F - 6) },
+        ]}
+        fullBleed
+        crossFadeFrames={8}
+        x={420}
+        y={496}
+        width={364}
+        height={546}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_loftus_palmer_1974 (51.475s)
+// Beat 1: visual bridge (neutral slate-crossed video replay -> neutral white/slate
+//         stored pieces + AMBER later cues)
+// Beats 2-5: BLUE-framed lab evidence panel with clean two-car crash filmstrip
+//            visual (entering right with heading, then compacting above the bars)
+//            and LARGE proportional bars (AMBER "smashed", neutral cool-gray "contacted")
+//            ONLY study numbers: 1974, 40.8 mph, 31.8 mph
+// Beat 6: compact takeaway card + lower-right MUTED source 'Loftus, Learning & Memory (2005)'
+// =============================================================================
+const s02_loftus_palmer_1974: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const storedF = at("stored pieces");
+  const cuesF = at("later cues");
+  const noVideoF = at("instead of replaying");
+  const yearF = at("1974");
+  const crashClipsF = at("short car crash clips");
+  const speedQF = at("guess how fast");
+  const oneVerbF = at("changing one verb");
+  const smashedF = at("smashed");
+  const val40F = at("40");
+  const contactedF = at("contacted");
+  const val31F = at("31");
+  const shiftedF = at("One word shifted");
+  const immGuessF = at("immediate speed guess");
+  const noProveF = at("cannot prove");
+  const estimatesF = at("These speed estimates");
+  const clipsF = at("students watching clips");
+  const evenSoF = at("Even so");
+  const misleadF = at("misleading details");
+  const warningsF = at("warnings sometimes");
+
+  // Beat 1 bridge fades cleanly to 0 before Beat 2 BLUE panel enters
+  const bridgeOut = fadeOut(frame, Math.max(0, yearF - 22), 10);
+  const storedT = easeOutCubic(progress(frame, Math.max(0, storedF - 6), 14));
+  const cueTileT = easeOutCubic(progress(frame, Math.max(0, cuesF - 4), 14));
+  const slashT = easeOutCubic(progress(frame, Math.max(0, noVideoF - 6), 10));
+
+  // Beats 2-6 BLUE panel enters cleanly after Beat 1 clears (zero empty-box hold!)
+  const panelIn = fadeIn(frame, Math.max(0, yearF - 10), 10);
+  const clipEnterAlpha = fadeIn(frame, Math.max(0, yearF - 6), 10);
+  const crashImpactT = easeOutCubic(progress(frame, Math.max(0, crashClipsF - 18), 32));
+  const clipCaptionOut = fadeOut(frame, Math.max(0, oneVerbF - 12), 8);
+  const clipCompactT = easeInOutCubic(progress(frame, Math.max(0, oneVerbF - 12), 18));
+
+  const speedQAlpha = fadeIn(frame, Math.max(0, speedQF - 4), 10);
+  const slotsAlpha = fadeIn(frame, Math.max(0, oneVerbF - 2), 10);
+  const smashedCardT = fadeIn(frame, Math.max(0, smashedF - 4), 10);
+  const bar40T = easeOutCubic(progress(frame, Math.max(0, val40F - 4), 24));
+  const contactedCardT = fadeIn(frame, Math.max(0, contactedF - 4), 10);
+  const bar31T = easeOutCubic(progress(frame, Math.max(0, val31F - 4), 24));
+
+  const smashedPulse = pulseWave(frame, shiftedF, 34);
+  const shiftLineT = easeOutCubic(progress(frame, shiftedF, 14));
+  const limit1Alpha = fadeIn(frame, Math.max(0, immGuessF - 4), 10);
+  const limit2Alpha = fadeIn(frame, Math.max(0, noProveF - 4), 10);
+  const clipsAlpha = fadeIn(frame, Math.max(0, clipsF - 4), 10);
+  const barsDimT = easeInOutCubic(progress(frame, Math.max(0, estimatesF - 2), 18));
+
+  // Beat 6: clear bars, verbs & crash clip cleanly first, then show compact summary + source line
+  const chartOut = fadeOut(frame, evenSoF, 14);
+  const scopeNoteIn = fadeIn(frame, Math.max(0, misleadF - 4), 12);
+  const warningIn = fadeIn(frame, Math.max(0, warningsF - 4), 10);
+
+  // Proportional bar math (max track = 1000px for 45 mph => 40.8 -> 907px, 31.8 -> 707px)
+  const MAX_MPH = 45;
+  const TRACK_W = 1000;
+  const bar40W = Math.round((40.8 / MAX_MPH) * TRACK_W * bar40T);
+  const bar31W = Math.round((31.8 / MAX_MPH) * TRACK_W * bar31T);
+  const barsAreaOpacity = lerp(1, 0.44, barsDimT) * chartOut;
+
+  // Crash clip visual smoothly glides from large center showcase (Beat 2) to compact top strip above bars (Beats 3-5)
+  const clipW = Math.round(lerp(780, 440, clipCompactT));
+  const clipH = Math.round(lerp(330, 128, clipCompactT));
+  const clipLeft = Math.round(lerp((1728 - 780) / 2, (1728 - 440) / 2, clipCompactT));
+  const clipTop = Math.round(lerp(240, 128, clipCompactT));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* ============================================================= */}
+      {/* Beat 1 (0..7.1s): Visual bridge — rebuilds vs video replay     */}
+      {/* ============================================================= */}
+      {bridgeOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: bridgeOut }}>
+          {/* Left: Muted video replay frame with neutral SLATE-GRAY diagonal slash */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 168,
+              top: 290,
+              width: 500,
+              height: 460,
+              backgroundColor: PANEL_BG,
+              border: `3px solid rgba(148, 163, 184, 0.45)`,
+              borderRadius: 24,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 28,
+              opacity: lerp(0.92, 0.44, slashT),
+              boxSizing: "border-box",
+            }}
+          >
+            <svg width={210} height={160} viewBox="0 0 210 160">
+              <rect
+                x={14}
+                y={16}
+                width={182}
+                height={128}
+                rx={18}
+                fill={CARD_BG}
+                stroke={SLATE}
+                strokeWidth={5}
+              />
+              <polygon points="88,52 88,108 136,80" fill={SLATE} />
+              {slashT > 0.01 ? (
+                <line
+                  x1={20}
+                  y1={144}
+                  x2={lerp(20, 190, slashT)}
+                  y2={lerp(144, 16, slashT)}
+                  stroke={NEUTRAL_BAR}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+              ) : null}
+            </svg>
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.semibold,
+                color: SLATE,
+              }}
+            >
+              Video replay
+            </div>
+          </div>
+
+          {/* Right: Neutral CRISP WHITE / SLATE-GRAY stored-piece tiles meeting AMBER later-cues tile */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 780,
+              top: 290,
+              width: 972,
+              height: 460,
+              backgroundColor: PANEL_BG,
+              border: `3px solid rgba(203, 213, 225, 0.45)`,
+              borderRadius: 24,
+              padding: "42px 48px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 46,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              Rebuilding a memory
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 22,
+                width: "100%",
+              }}
+            >
+              {/* Three neutral cool-gray/white stored-piece tiles (NOT teal) */}
+              <div
+                style={{
+                  display: "flex",
+                  gap: 16,
+                  opacity: lerp(0.55, 1, storedT),
+                  transform: `translateX(${lerp(-18, 0, storedT)}px)`,
+                }}
+              >
+                {[0, 1, 2].map((i) => (
+                  <div
+                    key={i}
+                    style={{
+                      width: 120,
+                      height: 120,
+                      borderRadius: 18,
+                      backgroundColor: NEUTRAL_BAR_SOFT,
+                      border: `3.5px solid ${NEUTRAL_BAR}`,
+                      boxShadow: "0 6px 18px rgba(0,0,0,0.25)",
+                    }}
+                  />
+                ))}
+              </div>
+
+              {/* Plus connector + AMBER later-cues tile sliding in on cue */}
+              {cueTileT > 0.01 ? (
+                <>
+                  <div
+                    style={{
+                      fontSize: 54,
+                      fontWeight: FONT.weight.bold,
+                      color: WHITE,
+                      opacity: cueTileT,
+                    }}
+                  >
+                    +
+                  </div>
+                  <div
+                    style={{
+                      width: 220,
+                      height: 120,
+                      borderRadius: 18,
+                      backgroundColor: AMBER_SOFT,
+                      border: `3.5px solid ${AMBER}`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 38,
+                      fontWeight: FONT.weight.bold,
+                      color: AMBER,
+                      opacity: cueTileT,
+                      transform: `translateX(${lerp(42, 0, cueTileT)}px)`,
+                      boxSizing: "border-box",
+                    }}
+                  >
+                    Later cues
+                  </div>
+                </>
+              ) : null}
+            </div>
+
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.semibold,
+                color: NEUTRAL_BAR,
+                opacity: lerp(0.55, 1, storedT),
+              }}
+            >
+              Stored pieces
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ============================================================= */}
+      {/* Beats 2-6: BLUE-framed lab evidence panel                     */}
+      {/* ============================================================= */}
+      {panelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 60,
+            width: FRAME.safeWidth,
+            height: 960,
+            opacity: panelIn,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${BLUE}`,
+            borderRadius: 24,
+            boxShadow: "0 16px 42px rgba(0, 0, 0, 0.36)",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Top header: Loftus & Palmer, 1974 + Speed question pill */}
+          <div
+            style={{
+              position: "absolute",
+              left: 48,
+              right: 48,
+              top: 30,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 54,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.1,
+              }}
+            >
+              Loftus &amp; Palmer,{" "}
+              <span style={{ color: BLUE }}>1974</span>
+            </div>
+
+            {speedQAlpha > 0.005 && chartOut > 0.005 ? (
+              <div
+                style={{
+                  opacity: speedQAlpha * chartOut,
+                  backgroundColor: BLUE_SOFT,
+                  border: `2.5px solid ${BLUE}`,
+                  borderRadius: 999,
+                  padding: "10px 28px",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: BLUE,
+                  lineHeight: 1.15,
+                }}
+              >
+                Speed question
+              </div>
+            ) : null}
+          </div>
+
+          {/* Horizontal divider under header */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 48,
+              right: 48,
+              top: 108,
+              height: 2,
+              backgroundColor: "rgba(96, 165, 250, 0.28)",
+            }}
+          />
+
+          {/* Clean non-graphic two-car crash filmstrip visual: enters right with heading (no blank hold!) and compacts cleanly above bars */}
+          {clipEnterAlpha > 0.005 && chartOut > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: clipLeft,
+                top: clipTop,
+                opacity:
+                  clipEnterAlpha *
+                  lerp(1, lerp(1, 0.48, barsDimT), clipCompactT) *
+                  chartOut,
+              }}
+            >
+              <CrashClipVisual
+                width={clipW}
+                height={clipH}
+                impactT={crashImpactT}
+                compact={clipCompactT > 0.5}
+              />
+            </div>
+          ) : null}
+
+          {/* Short caption beneath large crash clip during Beat 2 only */}
+          {clipEnterAlpha > 0.005 && clipCaptionOut > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 364,
+                top: 604,
+                width: 1000,
+                textAlign: "center",
+                opacity: clipEnterAlpha * clipCaptionOut,
+                fontSize: 44,
+                fontWeight: FONT.weight.semibold,
+                color: WHITE,
+                lineHeight: 1.2,
+              }}
+            >
+              Short car crash clips
+            </div>
+          ) : null}
+
+          {/* Beats 3-5 content: Large proportional horizontal bar chart + limits */}
+          {chartOut > 0.005 ? (
+            <div style={{ position: "absolute", inset: 0, opacity: chartOut }}>
+              {/* Shared zero baseline (NO numeric axis ticks!) */}
+              {slotsAlpha > 0.005 ? (
+                <div
+                  data-background="true"
+                  style={{
+                    position: "absolute",
+                    left: 416,
+                    top: 274,
+                    width: 4,
+                    height: 334,
+                    backgroundColor: WHITE,
+                    borderRadius: 2,
+                    opacity: slotsAlpha * (barsAreaOpacity / Math.max(0.01, chartOut)),
+                  }}
+                />
+              ) : null}
+
+              {/* Row 1: AMBER "smashed" verb card + proportional horizontal bar (40.8 mph) */}
+              {slotsAlpha > 0.005 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 48,
+                    top: 286,
+                    width: 340,
+                    height: 138,
+                    borderRadius: 18,
+                    backgroundColor:
+                      smashedCardT > 0.05 ? AMBER_SOFT : "rgba(248, 250, 252, 0.03)",
+                    border:
+                      smashedCardT > 0.05
+                        ? `3.5px solid ${AMBER}`
+                        : `2.5px dashed rgba(148, 163, 184, 0.45)`,
+                    boxShadow:
+                      smashedPulse > 0.02
+                        ? `0 0 ${Math.round(32 * smashedPulse)}px ${AMBER}`
+                        : undefined,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: slotsAlpha * (barsAreaOpacity / Math.max(0.01, chartOut)),
+                    boxSizing: "border-box",
+                  }}
+                >
+                  {smashedCardT > 0.01 ? (
+                    <div
+                      style={{
+                        fontSize: 46,
+                        fontWeight: FONT.weight.bold,
+                        color: AMBER,
+                        opacity: smashedCardT,
+                      }}
+                    >
+                      &ldquo;smashed&rdquo;
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {bar40W > 2 ? (
+                <div
+                  data-background="true"
+                  style={{
+                    position: "absolute",
+                    left: 420,
+                    top: 298,
+                    width: bar40W,
+                    height: 114,
+                    borderRadius: "0 14px 14px 0",
+                    backgroundColor: AMBER,
+                    opacity: barsAreaOpacity / Math.max(0.01, chartOut),
+                    boxShadow:
+                      smashedPulse > 0.02
+                        ? `0 0 ${Math.round(28 * smashedPulse)}px rgba(245, 158, 11, 0.65)`
+                        : "0 8px 22px rgba(0, 0, 0, 0.25)",
+                  }}
+                />
+              ) : null}
+
+              {bar40T > 0.08 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 420 + bar40W + 24,
+                    top: 326,
+                    fontSize: 46,
+                    fontWeight: FONT.weight.bold,
+                    color: AMBER,
+                    whiteSpace: "nowrap",
+                    opacity:
+                      fadeIn(frame, Math.max(0, val40F - 2), 6) *
+                      (barsAreaOpacity / Math.max(0.01, chartOut)),
+                  }}
+                >
+                  40.8 mph
+                </div>
+              ) : null}
+
+              {/* Row 2: Neutral cool-gray (#CBD5E1, NOT blue) "contacted" verb card + bar (31.8 mph) */}
+              {slotsAlpha > 0.005 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 48,
+                    top: 458,
+                    width: 340,
+                    height: 138,
+                    borderRadius: 18,
+                    backgroundColor:
+                      contactedCardT > 0.05 ? NEUTRAL_BAR_SOFT : "rgba(248, 250, 252, 0.03)",
+                    border:
+                      contactedCardT > 0.05
+                        ? `3.5px solid ${NEUTRAL_BAR}`
+                        : `2.5px dashed rgba(148, 163, 184, 0.45)`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: slotsAlpha * (barsAreaOpacity / Math.max(0.01, chartOut)),
+                    boxSizing: "border-box",
+                  }}
+                >
+                  {contactedCardT > 0.01 ? (
+                    <div
+                      style={{
+                        fontSize: 46,
+                        fontWeight: FONT.weight.bold,
+                        color: NEUTRAL_BAR,
+                        opacity: contactedCardT,
+                      }}
+                    >
+                      &ldquo;contacted&rdquo;
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {bar31W > 2 ? (
+                <div
+                  data-background="true"
+                  style={{
+                    position: "absolute",
+                    left: 420,
+                    top: 470,
+                    width: bar31W,
+                    height: 114,
+                    borderRadius: "0 14px 14px 0",
+                    backgroundColor: NEUTRAL_BAR,
+                    opacity: barsAreaOpacity / Math.max(0.01, chartOut),
+                    boxShadow: "0 8px 22px rgba(0, 0, 0, 0.25)",
+                  }}
+                />
+              ) : null}
+
+              {bar31T > 0.08 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 420 + bar31W + 24,
+                    top: 498,
+                    fontSize: 46,
+                    fontWeight: FONT.weight.bold,
+                    color: NEUTRAL_BAR,
+                    whiteSpace: "nowrap",
+                    opacity:
+                      fadeIn(frame, Math.max(0, val31F - 2), 6) *
+                      (barsAreaOpacity / Math.max(0.01, chartOut)),
+                  }}
+                >
+                  31.8 mph
+                </div>
+              ) : null}
+
+              {/* Subtle unnumbered vertical reference guide from 31.8 tip up to 40.8 bar on "One word shifted" */}
+              {shiftLineT > 0.01 ? (
+                <svg
+                  data-background="true"
+                  width={1728}
+                  height={960}
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    pointerEvents: "none",
+                    opacity: shiftLineT * (barsAreaOpacity / Math.max(0.01, chartOut)),
+                  }}
+                >
+                  <line
+                    x1={420 + Math.round((31.8 / MAX_MPH) * TRACK_W)}
+                    y1={470}
+                    x2={420 + Math.round((31.8 / MAX_MPH) * TRACK_W)}
+                    y2={lerp(470, 294, shiftLineT)}
+                    stroke={WHITE}
+                    strokeWidth={3}
+                    strokeDasharray="10 8"
+                    opacity={0.55}
+                  />
+                </svg>
+              ) : null}
+
+              {/* Bottom limit strip directly under the bars */}
+              {limit1Alpha > 0.005 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 48,
+                    top: 660,
+                    width: 780,
+                    height: 94,
+                    opacity: limit1Alpha,
+                    backgroundColor: PANEL_BG,
+                    border: `2.5px solid rgba(248, 250, 252, 0.65)`,
+                    borderRadius: 16,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 42,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  Immediate guess only
+                </div>
+              ) : null}
+
+              {limit2Alpha > 0.005 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 860,
+                    top: 660,
+                    width: 820,
+                    height: 94,
+                    opacity: limit2Alpha,
+                    backgroundColor: PANEL_BG,
+                    border: `2.5px solid rgba(248, 250, 252, 0.65)`,
+                    borderRadius: 16,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 42,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  Does not prove memory changed
+                </div>
+              ) : null}
+
+              {/* Quiet scope tag beneath the limit strip */}
+              {clipsAlpha > 0.005 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 48,
+                    right: 48,
+                    top: 800,
+                    opacity: clipsAlpha,
+                    textAlign: "center",
+                    fontSize: 40,
+                    fontWeight: FONT.weight.medium,
+                    color: SLATE,
+                  }}
+                >
+                  Students watching clips
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Beat 6: Tight, compact summary takeaway + lower-right MUTED source citation */}
+          {scopeNoteIn > 0.005 ? (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  left: 196,
+                  right: 196,
+                  top: 320,
+                  opacity: scopeNoteIn,
+                  transform: `translateY(${lerp(16, 0, scopeNoteIn)}px)`,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 32,
+                  textAlign: "center",
+                }}
+              >
+                <div
+                  style={{
+                    width: "100%",
+                    backgroundColor: PANEL_BG,
+                    border: `3px solid ${BLUE}`,
+                    borderRadius: 22,
+                    padding: "40px 56px",
+                    boxSizing: "border-box",
+                    boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: 20,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 52,
+                      fontWeight: FONT.weight.bold,
+                      color: WHITE,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    Misleading details can shift later reports
+                  </div>
+
+                  {warningIn > 0.005 ? (
+                    <div
+                      style={{
+                        opacity: warningIn,
+                        fontSize: 40,
+                        fontWeight: FONT.weight.medium,
+                        color: NEUTRAL_BAR,
+                        lineHeight: 1.25,
+                      }}
+                    >
+                      Warnings sometimes reduce the shift
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Lower-right MUTED label-size source line (style of g7-copycat ~2390; cited in lesson.mdx lines 63, 74, 418) */}
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  right: 48,
+                  bottom: 30,
+                  opacity: scopeNoteIn * 0.78,
+                  fontSize: FONT.size.label,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Loftus, Learning &amp; Memory (2005)
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_system_variables (25.625s)
+// Crisp vertical split: SLATE-GREY locked 'Cannot change' (night street + dim light
+// + distance + padlock) vs unlocked TEAL 'System variables' (6-photo lineup + 2 dials).
+// =============================================================================
+const s03_system_variables: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cannotChangeF = at("cannot change");
+  const dimLightF = at("dim light");
+  const distanceF = at("distance");
+  const lookBackF = at("Look back");
+  const sixPhotosF = at("six photos");
+  const lineupF = at("called a lineup");
+  const whoRunsF = at("who runs the lineup");
+  const feedbackF = at("what feedback");
+  const sysVarF = at("system variables");
+
+  const leftHeaderAlpha = fadeIn(frame, Math.max(0, cannotChangeF - 6), 10);
+  const dimLightAlpha = fadeIn(frame, Math.max(0, dimLightF - 4), 10);
+  const distanceAlpha = fadeIn(frame, Math.max(0, distanceF - 4), 10);
+  const leftDim = lerp(1, 0.72, easeInOutCubic(progress(frame, lookBackF, 16)));
+
+  const rightActiveT = easeInOutCubic(progress(frame, lookBackF, 14));
+  const lineupNumsAlpha = fadeIn(frame, Math.max(0, sixPhotosF - 4), 10);
+  const lineupLabelAlpha = fadeIn(frame, Math.max(0, lineupF - 4), 10);
+  const dial1TurnT = progress(frame, whoRunsF, 24);
+  const dial2TurnT = progress(frame, feedbackF, 24);
+  const sysVarAlpha = fadeIn(frame, Math.max(0, sysVarF - 4), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Center vertical split divider */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 958,
+          top: 60,
+          width: 4,
+          height: 960,
+          borderRadius: 2,
+          backgroundColor: "rgba(148, 163, 184, 0.36)",
+        }}
+      />
+
+      {/* ============================================================= */}
+      {/* LEFT PANEL: SLATE-GREY Locked Past Conditions ("Cannot change")*/}
+      {/* ============================================================= */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 60,
+          width: 836,
+          height: 960,
+          borderRadius: 22,
+          backgroundColor: "#212732",
+          border: `3px solid rgba(148, 163, 184, 0.52)`,
+          overflow: "hidden",
+          opacity: leftDim,
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Night street illustration occupying lower ~60% of left panel (alpha sky stays dark slate) */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: -4,
+            top: 170,
+            width: 1400,
+            height: 790,
+            pointerEvents: "none",
+          }}
+        >
+          <Illustration
+            poses={[{ src: "night_street.png", atFrame: 0 }]}
+            fullBleed
+            x={0}
+            y={0}
+            width={1400}
+            height={790}
+          />
+        </div>
+
+        {/* Top header: Cannot change + Padlock snapping shut */}
+        <div
+          style={{
+            position: "absolute",
+            left: 36,
+            right: 36,
+            top: 32,
+            opacity: leftHeaderAlpha,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: "#CBD5E1",
+              lineHeight: 1.1,
+            }}
+          >
+            Cannot change
+          </div>
+          <PadlockIcon color={SLATE} size={52} lockProgress={1} />
+        </div>
+
+        {/* Two clean SLATE-GREY icon chips in open dark sky above streetlamp & roofs */}
+        <div
+          style={{
+            position: "absolute",
+            left: 36,
+            right: 36,
+            top: 148,
+            display: "flex",
+            gap: 20,
+          }}
+        >
+          {dimLightAlpha > 0.005 ? (
+            <div
+              style={{
+                flex: 1,
+                opacity: dimLightAlpha,
+                backgroundColor: CARD_BG,
+                border: `2.5px solid ${SLATE}`,
+                borderRadius: 16,
+                padding: "16px 22px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 14,
+                boxSizing: "border-box",
+              }}
+            >
+              <svg width={40} height={40} viewBox="0 0 40 40" style={{ flexShrink: 0 }}>
+                <circle cx={20} cy={18} r={9} fill="none" stroke={SLATE} strokeWidth={3} />
+                <line x1={20} y1={4} x2={20} y2={7} stroke={SLATE} strokeWidth={2.6} strokeLinecap="round" />
+                <line x1={7} y1={18} x2={10} y2={18} stroke={SLATE} strokeWidth={2.6} strokeLinecap="round" />
+                <line x1={30} y1={18} x2={33} y2={18} stroke={SLATE} strokeWidth={2.6} strokeLinecap="round" />
+                <line x1={15} y1={32} x2={25} y2={32} stroke={SLATE} strokeWidth={3} strokeLinecap="round" />
+              </svg>
+              <span
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.semibold,
+                  color: "#E2E8F0",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Dim light
+              </span>
+            </div>
+          ) : null}
+
+          {distanceAlpha > 0.005 ? (
+            <div
+              style={{
+                flex: 1,
+                opacity: distanceAlpha,
+                backgroundColor: CARD_BG,
+                border: `2.5px solid ${SLATE}`,
+                borderRadius: 16,
+                padding: "16px 22px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 14,
+                boxSizing: "border-box",
+              }}
+            >
+              <svg width={44} height={40} viewBox="0 0 44 40" style={{ flexShrink: 0 }}>
+                <line x1={7} y1={20} x2={37} y2={20} stroke={SLATE} strokeWidth={3.2} strokeLinecap="round" />
+                <polyline points="14,13 7,20 14,27" fill="none" stroke={SLATE} strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" />
+                <polyline points="30,13 37,20 30,27" fill="none" stroke={SLATE} strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.semibold,
+                  color: "#E2E8F0",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Distance
+              </span>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* ============================================================= */}
+      {/* RIGHT PANEL: TEAL Controllable Procedures ("System variables") */}
+      {/* ============================================================= */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 988,
+          top: 60,
+          width: 836,
+          height: 960,
+          borderRadius: 22,
+          backgroundColor: "#212A36",
+          border:
+            rightActiveT > 0.05
+              ? `3.5px solid rgba(46, 196, 182, ${lerp(0.28, 1, rightActiveT)})`
+              : `2.5px solid rgba(75, 86, 107, 0.45)`,
+          boxShadow:
+            rightActiveT > 0.05
+              ? `0 0 28px rgba(46, 196, 182, ${0.14 * rightActiveT})`
+              : undefined,
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Top TEAL header revealed right on "system variables" */}
+        {sysVarAlpha > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 36,
+              right: 36,
+              top: 32,
+              opacity: sysVarAlpha,
+              transform: `translateY(${lerp(-8, 0, sysVarAlpha)}px)`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 54,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                lineHeight: 1.1,
+              }}
+            >
+              System variables
+            </div>
+            <svg width={48} height={48} viewBox="0 0 48 48" style={{ flexShrink: 0 }}>
+              <line x1={8} y1={15} x2={40} y2={15} stroke={TEAL} strokeWidth={3.6} strokeLinecap="round" />
+              <circle cx={29} cy={15} r={5.5} fill={CARD_BG} stroke={TEAL} strokeWidth={3.6} />
+              <line x1={8} y1={33} x2={40} y2={33} stroke={TEAL} strokeWidth={3.6} strokeLinecap="round" />
+              <circle cx={19} cy={33} r={5.5} fill={CARD_BG} stroke={TEAL} strokeWidth={3.6} />
+            </svg>
+          </div>
+        ) : null}
+
+        {/* Six numbered silhouette photos returning on "Look back" */}
+        {rightActiveT > 0.005 ? (
+          <LineupRow
+            x={30}
+            y={156}
+            width={776}
+            cardHeight={184}
+            gap={12}
+            numberOpacity={lineupNumsAlpha}
+            opacity={rightActiveT}
+          />
+        ) : null}
+
+        {/* Crisp white 'Lineup' label beneath the row right on "called a lineup" */}
+        {lineupLabelAlpha > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 30,
+              right: 30,
+              top: 364,
+              opacity: lineupLabelAlpha,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Lineup
+          </div>
+        ) : null}
+
+        {/* Two large TEAL adjustable dials below the lineup */}
+        <ControlDialCard
+          label="Who runs the lineup"
+          x={30}
+          y={464}
+          width={376}
+          height={452}
+          enterAtFrame={Math.max(0, whoRunsF - 4)}
+          dialTurnT={dial1TurnT}
+        />
+
+        <ControlDialCard
+          label="Feedback afterward"
+          x={430}
+          y={464}
+          width={376}
+          height={452}
+          enterAtFrame={Math.max(0, feedbackF - 4)}
+          dialTurnT={dial2TurnT}
+        />
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared stage geometry for s04_officer_choice, s05_choice_hold, s06_double_blind_payoff
+// Exact 1:1 adult proportions across all three characters and zero shift across s04 -> s05.
+// =============================================================================
+const OFFICER_A_BOX = { x: 86, y: 294, w: 384, h: 576 }; // visible x: 186..345, y: 301..863 (h=562)
+const OFFICER_B_BOX = { x: 1450, y: 294, w: 384, h: 576 }; // visible x: 1541..1728, y: 302..861 (h=559)
+const WITNESS_MID_BOX = { x: 472, y: 356, w: 384, h: 576 }; // visible y: 363..924 (h=561, matches officers)
+const LINEUP_MID_BOX = { x: 550, y: 142, w: 820, h: 160, gap: 12 }; // Double-blind frame x: 536..1384 (44px gap to both badges), top=128
+const OFFICER_A_BADGE = { x: 96, y: 142, w: 396 }; // ends at x=492
+const OFFICER_B_BADGE = { x: 1428, y: 142, w: 396 }; // starts at x=1428
+
+// =============================================================================
+// Scene 4: s04_officer_choice (17.85s)
+// Symmetrical setup: Officer A (coral red, knows suspect photo) & Officer B (navy, does not know),
+// full-height Witness in neutral Pose 1 (rust-orange, arms relaxed at sides, NOT pointing),
+// shared neutral banner 'Both promise: no hints', prompt & equal white choice pills.
+// =============================================================================
+const s04_officer_choice: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const offAF = at("Officer A knows");
+  const offBF = at("Officer B does not know");
+  const promiseF = at("Both officers promise");
+  const promptF = at("Who should run the lineup");
+  const pillAF = at("Officer A or");
+  const pillBF = at("or Officer B");
+
+  const introTagOut = fadeOut(frame, Math.max(0, promiseF - 10), 8);
+  const offAAlpha = fadeIn(frame, Math.max(0, offAF - 4), 12);
+  const offBAlpha = fadeIn(frame, Math.max(0, offBF - 4), 12);
+  const promiseAlpha = fadeIn(frame, Math.max(0, promiseF - 2), 10);
+  const promptAlpha = fadeIn(frame, Math.max(0, promptF - 4), 10);
+  const pillAAlpha = fadeIn(frame, Math.max(0, pillAF - 2), 8);
+  const pillBAlpha = fadeIn(frame, Math.max(0, pillBF - 2), 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Opening TEAL context tag (retires cleanly before 'Both promise: no hints' arrives) */}
+      {introTagOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 690,
+            top: 54,
+            width: 540,
+            opacity: introTagOut,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 999,
+            padding: "8px 28px",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            boxSizing: "border-box",
+          }}
+        >
+          Who runs the lineup
+        </div>
+      ) : null}
+
+      {/* Shared neutral banner 'Both promise: no hints' */}
+      {promiseAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 640,
+            top: 54,
+            width: 640,
+            opacity: promiseAlpha,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "8px 28px",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Both promise: no hints
+        </div>
+      ) : null}
+
+      {/* Centered 6-photo lineup */}
+      <LineupRow
+        x={LINEUP_MID_BOX.x}
+        y={LINEUP_MID_BOX.y}
+        width={LINEUP_MID_BOX.w}
+        cardHeight={LINEUP_MID_BOX.h}
+        gap={LINEUP_MID_BOX.gap}
+      />
+
+      {/* Full-height Witness in neutral Pose 1 (arms relaxed at sides, facing lineup, NOT pointing during setup) */}
+      <Illustration
+        poses={[{ src: "witness_neutral_rust.png", atFrame: 0 }]}
+        fullBleed
+        x={WITNESS_MID_BOX.x}
+        y={WITNESS_MID_BOX.y}
+        width={WITNESS_MID_BOX.w}
+        height={WITNESS_MID_BOX.h}
+      />
+
+      {/* Officer A (coral red, left) + clean badge card ABOVE her head */}
+      <OfficerBadgeCard
+        name="Officer A"
+        status="Knows suspect photo"
+        x={OFFICER_A_BADGE.x}
+        y={OFFICER_A_BADGE.y}
+        width={OFFICER_A_BADGE.w}
+        opacity={offAAlpha}
+      />
+      <Illustration
+        poses={[{ src: "officer_a_neutral_coral.png", atFrame: 0 }]}
+        fullBleed
+        x={OFFICER_A_BOX.x}
+        y={OFFICER_A_BOX.y}
+        width={OFFICER_A_BOX.w}
+        height={OFFICER_A_BOX.h}
+        opacity={offAAlpha}
+      />
+
+      {/* Officer B (navy blue, right) + clean badge card ABOVE his head */}
+      <OfficerBadgeCard
+        name="Officer B"
+        status="Does not know"
+        x={OFFICER_B_BADGE.x}
+        y={OFFICER_B_BADGE.y}
+        width={OFFICER_B_BADGE.w}
+        showQuestionIcon
+        opacity={offBAlpha}
+      />
+      <Illustration
+        poses={[{ src: "officer_b_neutral_navy.png", atFrame: 0 }]}
+        fullBleed
+        x={OFFICER_B_BOX.x}
+        y={OFFICER_B_BOX.y}
+        width={OFFICER_B_BOX.w}
+        height={OFFICER_B_BOX.h}
+        opacity={offBAlpha}
+      />
+
+      {/* Center-right decision prompt + two equal neutral white pills (reserving ring center slot) */}
+      {promptAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 778,
+            top: 446,
+            width: 688,
+            opacity: promptAlpha,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid rgba(248, 250, 252, 0.32)`,
+            borderRadius: 22,
+            padding: "32px 28px 36px 28px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 36,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.18,
+            }}
+          >
+            Who should run the lineup?
+          </div>
+
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                width: 242,
+                height: 88,
+                borderRadius: 999,
+                border: `3.5px solid ${WHITE}`,
+                backgroundColor: CARD_BG,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                opacity: pillAAlpha,
+                boxSizing: "border-box",
+              }}
+            >
+              Officer A
+            </div>
+
+            {/* Reserved 112px ring slot so s05_choice_hold cuts in with zero shift */}
+            <div style={{ width: 112, height: 112, flexShrink: 0 }} />
+
+            <div
+              style={{
+                width: 242,
+                height: 88,
+                borderRadius: 999,
+                border: `3.5px solid ${WHITE}`,
+                backgroundColor: CARD_BG,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                opacity: pillBAlpha,
+                boxSizing: "border-box",
+              }}
+            >
+              Officer B
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_choice_hold (5.0s silent — WITH visible unnumbered countdown ring)
+// Pixel-identical to end of s04_officer_choice; zero hint toward either officer.
+// =============================================================================
+const s05_choice_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 640,
+          top: 54,
+          width: 640,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${WHITE}`,
+          borderRadius: 999,
+          padding: "8px 28px",
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        Both promise: no hints
+      </div>
+
+      <LineupRow
+        x={LINEUP_MID_BOX.x}
+        y={LINEUP_MID_BOX.y}
+        width={LINEUP_MID_BOX.w}
+        cardHeight={LINEUP_MID_BOX.h}
+        gap={LINEUP_MID_BOX.gap}
+      />
+
+      <Illustration
+        poses={[{ src: "witness_neutral_rust.png", atFrame: 0 }]}
+        fullBleed
+        x={WITNESS_MID_BOX.x}
+        y={WITNESS_MID_BOX.y}
+        width={WITNESS_MID_BOX.w}
+        height={WITNESS_MID_BOX.h}
+      />
+
+      <OfficerBadgeCard
+        name="Officer A"
+        status="Knows suspect photo"
+        x={OFFICER_A_BADGE.x}
+        y={OFFICER_A_BADGE.y}
+        width={OFFICER_A_BADGE.w}
+      />
+      <Illustration
+        poses={[{ src: "officer_a_neutral_coral.png", atFrame: 0 }]}
+        fullBleed
+        x={OFFICER_A_BOX.x}
+        y={OFFICER_A_BOX.y}
+        width={OFFICER_A_BOX.w}
+        height={OFFICER_A_BOX.h}
+      />
+
+      <OfficerBadgeCard
+        name="Officer B"
+        status="Does not know"
+        x={OFFICER_B_BADGE.x}
+        y={OFFICER_B_BADGE.y}
+        width={OFFICER_B_BADGE.w}
+        showQuestionIcon
+      />
+      <Illustration
+        poses={[{ src: "officer_b_neutral_navy.png", atFrame: 0 }]}
+        fullBleed
+        x={OFFICER_B_BOX.x}
+        y={OFFICER_B_BOX.y}
+        width={OFFICER_B_BOX.w}
+        height={OFFICER_B_BOX.h}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 778,
+          top: 446,
+          width: 688,
+          backgroundColor: PANEL_BG,
+          border: `2.5px solid rgba(248, 250, 252, 0.32)`,
+          borderRadius: 22,
+          padding: "32px 28px 36px 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 36,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.18,
+          }}
+        >
+          Who should run the lineup?
+        </div>
+
+        <div
+          style={{
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              width: 242,
+              height: 88,
+              borderRadius: 999,
+              border: `3.5px solid ${WHITE}`,
+              backgroundColor: CARD_BG,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Officer A
+          </div>
+
+          <div style={{ width: 112, height: 112, flexShrink: 0 }} />
+
+          <div
+            style={{
+              width: 242,
+              height: 88,
+              borderRadius: 999,
+              border: `3.5px solid ${WHITE}`,
+              backgroundColor: CARD_BG,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Officer B
+          </div>
+        </div>
+      </div>
+
+      {/* Crisp white unnumbered 5-second countdown ring centered between the two pills */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1066}
+        y={566}
+        size={112}
+        strokeWidth={8}
+        color={WHITE}
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_double_blind_payoff (37.025s)
+// Beat 1: Officer B highlighted in TEAL (zero arrows); Witness points up-right at photo 3
+// Beat 2: Officer A cross-fades to officer_a_lean_coral.png with visible subtle torso lean
+//         + AMBER dashed arc routed cleanly ABOVE full-height witness head into photo 3
+//         + subtitle 'A promise does not reliably block tiny cues'
+// Beat 3: Officer A dims to SLATE-GREY; neutral CRISP WHITE 'Witness / Does not know' badge
+//         + TEAL 'Officer B / Does not know' + TEAL 'Double-blind' frame with generous spacing
+// Beat 4: Footer 'Recommended by eyewitness research guidelines'
+// =============================================================================
+const s06_double_blind_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const saferF = at("safer design");
+  const officerAF = at("If you picked Officer A");
+  const steerF = at("steer the pick");
+  const nodF = at("unintended nod");
+  const neitherF = at("When neither");
+  const doubleBlindF = at("double-blind");
+  const guidelinesF = at("eyewitness research guidelines");
+
+  // Beat windows
+  const beat2T = easeInOutCubic(progress(frame, officerAF - 4, 12));
+  const beat3T = easeInOutCubic(progress(frame, neitherF - 4, 14));
+  const leanT = beat2T * (1 - beat3T);
+
+  // Officer opacities & highlights
+  const officerAOpacity = lerp(0.38, 1, beat2T) * lerp(1, 0.28, beat3T);
+  const officerBOpacity = lerp(1, 0.38, beat2T) + (1 - 0.38) * beat3T;
+  const officerBTeal = frame < officerAF - 2 || frame >= neitherF - 2;
+  const officerAAmber = frame >= officerAF - 2 && frame < neitherF - 2;
+
+  // Beat 1 pill
+  const beat1PillAlpha =
+    fadeIn(frame, Math.max(0, saferF - 4), 10) * fadeOut(frame, officerAF - 10, 8);
+
+  // Beat 2 arrows & pill
+  const arrowDrawT = easeOutCubic(progress(frame, Math.max(0, steerF - 6), 18));
+  const arrowOut = fadeOut(frame, neitherF - 4, 12);
+  const nodPillAlpha =
+    fadeIn(frame, Math.max(0, nodF - 4), 10) * fadeOut(frame, neitherF - 6, 10);
+
+  // Beat 3 badges & Double-blind frame
+  const witnessBadgeAlpha = fadeIn(frame, neitherF, 12);
+  const dbFrameT = easeOutCubic(progress(frame, Math.max(0, doubleBlindF - 4), 14));
+  const guidelinesAlpha = fadeIn(frame, Math.max(0, guidelinesF - 4), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top TEAL 'Double-blind' lock title right as term is spoken */}
+      {dbFrameT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 740,
+            top: 56,
+            width: 440,
+            opacity: dbFrameT,
+            transform: `translateY(${lerp(-2, 0, dbFrameT)}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 999,
+            padding: "4px 26px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            boxShadow: "0 0 24px rgba(46, 196, 182, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          Double-blind
+        </div>
+      ) : null}
+
+      {/* 6-photo lineup with photo 3 ringed in white + TEAL lock frame in Beat 3 (generous 44px horizontal clearance on both sides) */}
+      <LineupRow
+        x={LINEUP_MID_BOX.x}
+        y={LINEUP_MID_BOX.y}
+        width={LINEUP_MID_BOX.w}
+        cardHeight={LINEUP_MID_BOX.h}
+        gap={LINEUP_MID_BOX.gap}
+        highlightIndex={2}
+        highlightT={1}
+        frameColor={TEAL}
+        frameOpacity={dbFrameT}
+      />
+
+      {/* Full-height Witness (warm rust-orange top) switching from Pose 1 to Pose 2 pointing cleanly up-right at Photo 3 */}
+      <Illustration
+        poses={[
+          { src: "witness_neutral_rust.png", atFrame: 0 },
+          { src: "witness_pointing_rust.png", atFrame: 1 },
+        ]}
+        fullBleed
+        crossFadeFrames={6}
+        x={WITNESS_MID_BOX.x}
+        y={WITNESS_MID_BOX.y}
+        width={WITNESS_MID_BOX.w}
+        height={WITNESS_MID_BOX.h}
+      />
+
+      {/* Officer A (coral red): Pose 1 (upright neutral) -> Pose 2 (clear subtle torso lean + chin dip toward lineup) in Beat 2 */}
+      <OfficerBadgeCard
+        name="Officer A"
+        status="Knows suspect photo"
+        x={OFFICER_A_BADGE.x}
+        y={OFFICER_A_BADGE.y}
+        width={OFFICER_A_BADGE.w}
+        accent={officerAAmber ? AMBER : SLATE}
+        opacity={officerAOpacity}
+      />
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: OFFICER_A_BOX.x,
+          top: OFFICER_A_BOX.y,
+          width: OFFICER_A_BOX.w,
+          height: OFFICER_A_BOX.h,
+          transformOrigin: "50% 96%",
+          transform:
+            leanT > 0.005
+              ? `rotate(${(3.2 * leanT).toFixed(2)}deg) translateX(${(8 * leanT).toFixed(1)}px)`
+              : undefined,
+        }}
+      >
+        <Illustration
+          poses={[
+            { src: "officer_a_neutral_coral.png", atFrame: 0 },
+            { src: "officer_a_lean_coral.png", atFrame: Math.max(1, officerAF) },
+          ]}
+          fullBleed
+          crossFadeFrames={10}
+          x={0}
+          y={0}
+          width={OFFICER_A_BOX.w}
+          height={OFFICER_A_BOX.h}
+          opacity={officerAOpacity}
+        />
+      </div>
+
+      {/* Officer B (navy blue): upright neutral in TEAL with zero arrows */}
+      <OfficerBadgeCard
+        name="Officer B"
+        status="Does not know"
+        x={OFFICER_B_BADGE.x}
+        y={OFFICER_B_BADGE.y}
+        width={OFFICER_B_BADGE.w}
+        accent={officerBTeal ? TEAL : WHITE}
+        showQuestionIcon
+        opacity={officerBOpacity}
+      />
+      <Illustration
+        poses={[{ src: "officer_b_neutral_navy.png", atFrame: 0 }]}
+        fullBleed
+        x={OFFICER_B_BOX.x}
+        y={OFFICER_B_BOX.y}
+        width={OFFICER_B_BOX.w}
+        height={OFFICER_B_BOX.h}
+        opacity={officerBOpacity}
+      />
+
+      {/* Beat 1 center-right callout: Safer design (positioned cleanly below witness pointing trajectory) */}
+      {beat1PillAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 850,
+            top: 544,
+            width: 636,
+            opacity: beat1PillAlpha,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 20,
+            padding: "26px 32px",
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: TEAL }}>
+            Safer design
+          </div>
+          <div
+            style={{
+              marginTop: 10,
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: WHITE,
+            }}
+          >
+            No suspect knowledge to leak
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 2: AMBER dashed arrow arcing cleanly HIGH ABOVE full-height witness head (y<=325 vs witness head y=363) directly into photo 3 */}
+      {arrowDrawT > 0.01 && arrowOut > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: arrowOut * 0.94,
+          }}
+        >
+          <path
+            d="M 346 346 Q 604 302 864 314"
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={5.5}
+            strokeDasharray="14 10"
+            strokeLinecap="round"
+            pathLength={100}
+            strokeDashoffset={lerp(100, 0, arrowDrawT)}
+          />
+          {arrowDrawT > 0.78 ? (
+            <polygon points="884,306 857,301 863,325" fill={AMBER} />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Beat 2: AMBER badge 'Unintended nod / pause' with exact narration-matched subtitle */}
+      {nodPillAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 850,
+            top: 544,
+            width: 636,
+            opacity: nodPillAlpha,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 20,
+            padding: "24px 28px",
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: AMBER }}>
+            Unintended nod / pause
+          </div>
+          <div
+            style={{
+              marginTop: 10,
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: WHITE,
+              lineHeight: 1.24,
+            }}
+          >
+            A promise does not reliably block tiny cues
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 3: Neutral CRISP WHITE '?' badge for Witness (NOT teal; TEAL reserved strictly for investigator safeguard) */}
+      {witnessBadgeAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 874,
+            top: 544,
+            width: 520,
+            opacity: witnessBadgeAlpha,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "20px 26px",
+            display: "flex",
+            alignItems: "center",
+            gap: 18,
+            boxSizing: "border-box",
+          }}
+        >
+          <UnknownBadgeIcon color={WHITE} size={52} />
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE }}>
+              Witness
+            </div>
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: NEUTRAL_BAR }}>
+              Does not know
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 4: Quiet crisp white footer cleanly below all figures */}
+      {guidelinesAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 940,
+            width: 1400,
+            opacity: guidelinesAlpha,
+            backgroundColor: PANEL_BG,
+            border: `2px solid rgba(248, 250, 252, 0.35)`,
+            borderRadius: 999,
+            padding: "12px 34px",
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Recommended by eyewitness research guidelines
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+/**
+ * Shared locked TEAL 'Before feedback' notepad with verbatim quote '"Fairly sure"'
+ * and unnumbered moderate qualitative bar (used in s07 and s08).
+ */
+const LockedNotepadCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  enterT?: number;
+  lockT?: number;
+  glow?: number;
+}> = ({ x, y, width, height, enterT = 1, lockT = 1, glow = 0 }) => {
+  if (enterT <= 0.005) return null;
+  const barTrackH = height - 340;
+  const moderateFillH = Math.round(barTrackH * 0.54);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: enterT,
+        transform: `translateY(${lerp(14, 0, enterT)}px)`,
+        backgroundColor: CARD_BG,
+        border: `3.5px solid ${lockT > 0.1 ? TEAL : WHITE}`,
+        borderRadius: 22,
+        padding: "24px 28px",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(32 * glow)}px rgba(46, 196, 182, 0.52)`
+            : "0 12px 30px rgba(0, 0, 0, 0.32)",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+      }}
+    >
+      {/* Header row with padlock + 'Before feedback' stamp */}
+      <div
+        style={{
+          width: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          paddingBottom: 14,
+          borderBottom: `2px solid ${lockT > 0.1 ? "rgba(46, 196, 182, 0.36)" : "rgba(248, 250, 252, 0.2)"}`,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: lockT > 0.1 ? TEAL : WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          {lockT > 0.1 ? "Before feedback" : "Early record"}
+        </div>
+        {lockT > 0.02 ? (
+          <div style={{ opacity: lockT }}>
+            <PadlockIcon color={TEAL} size={46} lockProgress={lockT} glow={glow} />
+          </div>
+        ) : null}
+      </div>
+
+      {/* Verbatim quote box */}
+      <div
+        style={{
+          width: "100%",
+          backgroundColor: "#283241",
+          border: `2.5px solid rgba(248, 250, 252, 0.52)`,
+          borderRadius: 14,
+          padding: "16px 20px",
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        &ldquo;Fairly sure&rdquo;
+      </div>
+
+      {/* Unnumbered moderate qualitative certainty bar (NO numbers!) */}
+      <div
+        style={{
+          width: "100%",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 12,
+        }}
+      >
+        <div
+          style={{
+            position: "relative",
+            width: 112,
+            height: barTrackH,
+            borderRadius: 14,
+            backgroundColor: "#171C24",
+            border: `2.5px solid rgba(248, 250, 252, 0.24)`,
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: moderateFillH,
+              backgroundColor: TEAL,
+              opacity: 0.9,
+            }}
+          />
+          {/* Crisp lock cap across moderate level */}
+          {lockT > 0.1 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: moderateFillH - 3,
+                height: 6,
+                backgroundColor: WHITE,
+                opacity: lockT,
+              }}
+            />
+          ) : null}
+        </div>
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: TEAL,
+            opacity: lockT > 0.1 ? 1 : 0.75,
+          }}
+        >
+          {lockT > 0.1 ? "Locked verbatim" : "Recorded right away"}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_certainty_before_feedback (17.60s)
+// Shows WHY certainty must be locked BEFORE feedback (zero numbers on certainty graphic).
+// =============================================================================
+const s07_certainty_before_feedback: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const controlF = at("control what happens");
+  const photo3F = at("points at photo 3");
+  const recordF = at("They record how sure");
+  const beforeFbF = at("before any feedback");
+  const praiseF = at("Confirming praise");
+  const goodHimF = at("good that's him");
+  const raiseF = at("raise certainty");
+
+  const dialTurnT = progress(frame, controlF, 24);
+  const photo3HighlightT = easeOutCubic(progress(frame, Math.max(0, photo3F - 4), 12));
+  const bubbleAlpha = fadeIn(frame, Math.max(0, recordF - 4), 10);
+  const notepadT = fadeIn(frame, recordF + 4, 12);
+  const lockT = easeOutCubic(progress(frame, Math.max(0, beforeFbF - 4), 14));
+
+  const praiseIn = easeOutCubic(progress(frame, Math.max(0, praiseF - 2), 14));
+  const quoteIn = fadeIn(frame, Math.max(0, goodHimF - 2), 10);
+  const afterBarIn = fadeIn(frame, Math.max(0, raiseF - 10), 10);
+  const raiseT = easeOutCubic(progress(frame, Math.max(0, raiseF - 8), 28));
+
+  // Unnumbered qualitative bar geometry matching LockedNotepadCard baseline (track height = 276px)
+  const afterTrackH = 276;
+  const moderateH = Math.round(afterTrackH * 0.54);
+  const raisedH = Math.round(lerp(moderateH, afterTrackH * 0.90, raiseT));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top-left compact TEAL 'Feedback afterward' dial (single clean line) */}
+      <ControlDialCard
+        label="Feedback afterward"
+        x={FRAME.safeMarginX}
+        y={54}
+        width={540}
+        height={92}
+        enterAtFrame={0}
+        dialTurnT={dialTurnT}
+        compact
+      />
+
+      {/* Witness speech bubble '"Fairly sure"' WITH downward tail toward witness + generous gap below pill */}
+      {bubbleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 204,
+            width: 320,
+            opacity: bubbleAlpha,
+            transform: `translateY(${lerp(8, 0, bubbleAlpha)}px)`,
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              backgroundColor: CARD_BG,
+              border: `3px solid ${WHITE}`,
+              borderRadius: 28,
+              padding: "14px 24px",
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+              boxShadow: "0 8px 20px rgba(0, 0, 0, 0.28)",
+            }}
+          >
+            &ldquo;Fairly sure&rdquo;
+          </div>
+          {/* Clean downward speech-bubble tail pointing toward witness head */}
+          <svg
+            width={44}
+            height={24}
+            viewBox="0 0 44 24"
+            style={{
+              display: "block",
+              marginLeft: 86,
+              marginTop: -3,
+              overflow: "visible",
+            }}
+          >
+            <polygon points="8,0 34,0 16,22" fill={CARD_BG} />
+            <polyline
+              points="8,0 16,22 34,0"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={3}
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Witness (warm rust-orange top) pointing cleanly at Photo 3 */}
+      <Illustration
+        poses={[{ src: "witness_pointing_rust.png", atFrame: 0 }]}
+        fullBleed
+        x={44}
+        y={346}
+        width={414}
+        height={621}
+      />
+
+      {/* Focused Photo 3 card directly at witness fingertip */}
+      <div style={{ position: "absolute", left: 462, top: 360 }}>
+        <PhotoCardSilhouette
+          index={2}
+          width={200}
+          height={258}
+          highlighted
+          highlightT={photo3HighlightT}
+        />
+      </div>
+
+      {/* Center: Locked TEAL 'Before feedback' notepad */}
+      <LockedNotepadCard
+        x={712}
+        y={204}
+        width={510}
+        height={670}
+        enterT={notepadT}
+        lockT={lockT}
+      />
+
+      {/* Right: AMBER confirming praise bubble + 'After feedback' rising qualitative bar */}
+      {praiseIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1266,
+            top: 204,
+            width: 554,
+            opacity: praiseIn,
+            transform: `translateY(${lerp(12, 0, praiseIn)}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+            border: `3.5px solid ${AMBER}`,
+            borderRadius: 22,
+            padding: "20px 28px",
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.semibold, color: AMBER }}>
+            Confirming praise
+          </div>
+          {quoteIn > 0.005 ? (
+            <div
+              style={{
+                marginTop: 6,
+                opacity: quoteIn,
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              &ldquo;Good, that&apos;s him&rdquo;
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Separate unnumbered 'After feedback' marker aligned on exact same bottom baseline as TEAL bar */}
+      {afterBarIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1266,
+            top: 386,
+            width: 554,
+            height: 488,
+            opacity: afterBarIn,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 22,
+            padding: "24px 28px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: AMBER }}>
+            After feedback
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "center",
+              gap: 32,
+            }}
+          >
+            {/* Unnumbered qualitative bar pushed higher */}
+            <div
+              style={{
+                position: "relative",
+                width: 112,
+                height: afterTrackH,
+                borderRadius: 14,
+                backgroundColor: "#171C24",
+                border: `2.5px solid rgba(245, 158, 11, 0.45)`,
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: raisedH,
+                  backgroundColor: AMBER,
+                  opacity: 0.92,
+                }}
+              />
+              {/* Reference dashed line showing where early certainty started */}
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: moderateH,
+                  height: 3,
+                  borderTop: `3px dashed ${WHITE}`,
+                  opacity: 0.75,
+                }}
+              />
+            </div>
+
+            {/* AMBER dashed upward arrow showing inflation */}
+            <svg width={76} height={afterTrackH} viewBox={`0 0 76 ${afterTrackH}`}>
+              {raiseT > 0.05 ? (
+                <>
+                  <line
+                    x1={38}
+                    y1={afterTrackH - moderateH}
+                    x2={38}
+                    y2={lerp(afterTrackH - moderateH, afterTrackH - afterTrackH * 0.88, raiseT)}
+                    stroke={AMBER}
+                    strokeWidth={6}
+                    strokeDasharray="10 8"
+                    strokeLinecap="round"
+                  />
+                  {raiseT > 0.18 ? (
+                    <polygon
+                      points={`38,${Math.round(lerp(afterTrackH - moderateH, afterTrackH - afterTrackH * 0.88, raiseT) - 16)} 22,${Math.round(lerp(afterTrackH - moderateH, afterTrackH - afterTrackH * 0.88, raiseT) + 8)} 54,${Math.round(lerp(afterTrackH - moderateH, afterTrackH - afterTrackH * 0.88, raiseT) + 8)}`}
+                      fill={AMBER}
+                    />
+                  ) : null}
+                </>
+              ) : null}
+            </svg>
+          </div>
+
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: AMBER,
+            }}
+          >
+            Raised by praise
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_clue_not_proof (13.75s)
+// Photo 3 + locked TEAL 'Before feedback' notepad centered cleanly (no AMBER marks),
+// stamp 'Clue, not proof', then fade crisp white '?' directly over Photo 3 silhouette.
+// =============================================================================
+const s08_clue_not_proof: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const keepOutF = at("keeps later feedback out");
+  const clueF = at("clue not proof");
+  const certainF = at("completely certain");
+  const wrongPickF = at("pick the wrong person");
+
+  const lockGlow = pulseWave(frame, keepOutF, 48);
+  const clueT = easeOutCubic(progress(frame, Math.max(0, clueF - 4), 12));
+  const qMarkT = easeOutCubic(
+    progress(frame, Math.max(0, Math.min(certainF + 16, wrongPickF - 6)), 18)
+  );
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Photo 3 large and clear, with crisp white '?' fading over silhouette on Beat 3 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 204,
+          top: 266,
+          width: 340,
+          height: 440,
+        }}
+      >
+        <PhotoCardSilhouette
+          index={2}
+          width={340}
+          height={440}
+          highlighted
+          highlightT={1}
+          questionMarkOpacity={qMarkT}
+        />
+      </div>
+
+      {/* Locked TEAL 'Before feedback' notepad steady and clean (zero AMBER marks) */}
+      <LockedNotepadCard
+        x={634}
+        y={186}
+        width={550}
+        height={650}
+        enterT={1}
+        lockT={1}
+        glow={Math.max(0.25, lockGlow)}
+      />
+
+      {/* Crisp white stamp 'Clue, not proof' directly beside the locked notepad */}
+      {clueT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1264,
+            top: 416,
+            width: 480,
+            opacity: clueT,
+            transform: `scale(${lerp(1.06, 1, clueT)})`,
+            backgroundColor: CARD_BG,
+            border: `4px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "34px 32px",
+            textAlign: "center",
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Clue, not proof
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_close (20.15s)
+// Return to 6-photo lineup & photo 3 under 'System variables' title; illuminate both
+// TEAL safeguard dials ('Double-blind lineup' & 'Certainty before feedback') + bottom bar.
+// =============================================================================
+const s09_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const photo3F = at("photo 3");
+  const dial1F = at("An officer who does not know");
+  const dial2F = at("Recording certainty");
+  const summaryF = at("Use a double-blind");
+
+  const photo3HighlightT = easeOutCubic(progress(frame, Math.max(0, photo3F - 4), 12));
+  const dial1TurnT = progress(frame, dial1F, 24);
+  const dial2TurnT = progress(frame, dial2F, 24);
+  const summaryGlow = easeOutCubic(progress(frame, Math.max(0, summaryF - 6), 16));
+  const summaryBarAlpha = fadeIn(frame, Math.max(0, summaryF - 8), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top title 'System variables' with thin TEAL underline */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 56,
+          width: FRAME.safeWidth,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 10,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 64,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.05,
+          }}
+        >
+          System variables
+        </div>
+        <div
+          data-background="true"
+          style={{
+            width: 420,
+            height: 5,
+            borderRadius: 3,
+            backgroundColor: TEAL,
+          }}
+        />
+      </div>
+
+      {/* Centered row of six flat matched silhouette photos with Photo 3 highlighted */}
+      <LineupRow
+        x={240}
+        y={162}
+        width={1440}
+        cardHeight={204}
+        gap={18}
+        highlightIndex={2}
+        highlightT={photo3HighlightT}
+      />
+
+      {/* Witness (warm rust-orange top) positioned lower-left of Photo 3 so pointing arm angles cleanly up-right toward Photo 3 */}
+      <Illustration
+        poses={[{ src: "witness_pointing_rust.png", atFrame: 0 }]}
+        fullBleed
+        x={338}
+        y={376}
+        width={336}
+        height={504}
+      />
+
+      {/* Two illuminated TEAL safeguard dials cleanly below witness pointing trajectory */}
+      <ControlDialCard
+        label="Double-blind lineup"
+        sublabel="Officer does not know"
+        x={702}
+        y={522}
+        width={540}
+        height={344}
+        enterAtFrame={Math.max(0, dial1F - 4)}
+        dialTurnT={dial1TurnT}
+        glow={summaryGlow * 0.75}
+        badge="question"
+      />
+
+      <ControlDialCard
+        label="Certainty before feedback"
+        sublabel="Locked right away"
+        x={1284}
+        y={522}
+        width={540}
+        height={344}
+        enterAtFrame={Math.max(0, dial2F - 4)}
+        dialTurnT={dial2TurnT}
+        glow={summaryGlow * 0.75}
+        badge="padlock"
+      />
+
+      {/* Crisp white bottom summary bar */}
+      {summaryBarAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 200,
+            top: 904,
+            width: 1520,
+            opacity: summaryBarAlpha,
+            transform: `translateY(${lerp(10, 0, summaryBarAlpha)}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "16px 36px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Double-blind lineup &nbsp;&middot;&nbsp; Certainty before feedback
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_end (9.0s silent — NO countdown ring)
+// 0-3.0s: Take-home line alone. 3.0-9.0s: 4-rung level strip from ladder.json
+// with High school highlighted in TEAL ('this level') and Graduate (proposed).
+// Bottom margin clear for engine-added 'STEMhop  stemhop.com'.
+// =============================================================================
+const s10_end: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereBadge
+        headlineFontSize={52}
+        initialHeadlineY={430}
+        stripTop={224}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question,
+  s02_loftus_palmer_1974,
+  s03_system_variables,
+  s04_officer_choice,
+  s05_choice_hold,
+  s06_double_blind_payoff,
+  s07_certainty_before_feedback,
+  s08_clue_not_proof,
+  s09_close,
+  s10_end,
+};
