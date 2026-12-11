@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  BarChart,
   COLORS,
   CountdownRing,
   easeOutCubic,
@@ -16,7 +15,6 @@ import {
   StepStrip,
   TermCard,
   useScene,
-  type BarDatum,
   type SceneMap,
   type StepItem,
 } from "../../engine/src";
@@ -27,7 +25,6 @@ const TEAL = "#2EC4B6";
 const GOLD = "#F4B942";
 const CORAL = "#E76F51";
 const PURPLE = "#9B7EDE";
-const BLUE = "#5C9EAD";
 const WHITE = COLORS.ink;
 const MUTED = COLORS.inkMuted;
 
@@ -845,318 +842,8 @@ const s06_obs_learning: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 9: s07_bobo_study (31.45s)
-// 1961: Bandura, Ross, and Ross — 3 concrete visual sub-beats:
-// (1) Split finished illustrations: bobo_adult_demo.png + bobo_no_model.png
-// (2) Finished illustration: bobo_later_play.png (child standing calmly + one-way mirror scorer)
-// (3) Clean two-bar BLUE chart (12.7 vs 1.6), plain title, single source line & caveat.
-// =============================================================================
-const s07_bobo_study: React.FC = () => {
-  const { frame, at } = useScene();
-
-  const nurseryF = at("Nursery school children");
-  const anotherF = at("Another group");
-  const laterF = at("In later play");
-  const withoutRewardsF = at("without rewards");
-  const chartF = at("The striking model group");
-  const thirteenF = at("about 13");
-  const underTwoF = at("under two");
-  const caveatF = at("Hitting a toy");
-
-  const sub1Out = fadeOut(frame, Math.max(0, laterF - 12), 6);
-  const sub2In = fadeIn(frame, Math.max(0, laterF - 6), 6);
-  const sub2Out = fadeOut(frame, Math.max(0, chartF - 12), 6);
-  const sub3In = fadeIn(frame, Math.max(0, chartF - 6), 6);
-  const headerOut = fadeOut(frame, Math.max(0, chartF - 12), 6);
-  const noRewardsIn = fadeIn(frame, withoutRewardsF, 8);
-  const caveatIn = fadeIn(frame, Math.max(0, caveatF - 6), 10);
-
-  const boboBars: BarDatum[] = [
-    {
-      label: "Watched striking adult",
-      value: 12.7,
-      valueLabel: "12.7",
-      enterAtFrame: Math.max(chartF, thirteenF - 6),
-      color: "blue",
-    },
-    {
-      label: "No model",
-      value: 1.6,
-      valueLabel: "1.6",
-      enterAtFrame: Math.max(chartF, underTwoF - 6),
-      color: "blue",
-    },
-  ];
-
-  return (
-    <SceneFrame background={STAGE_BG}>
-      {/* Sub-beat 1: Split finished illustrations (bobo_adult_demo + bobo_no_model) */}
-      {sub1Out > 0.005 ? (
-        <div style={{ position: "absolute", inset: 0, opacity: sub1Out }}>
-          {/* Left panel: Watched adult model (PURPLE model rim) */}
-          <div
-            data-safe-check="true"
-            style={{
-              position: "absolute",
-              left: FRAME.safeMarginX,
-              top: 136,
-              width: 844,
-              height: 752,
-              borderRadius: 22,
-              border: `4px solid ${PURPLE}`,
-              backgroundColor: STAGE_BG,
-              overflow: "hidden",
-              boxSizing: "border-box",
-            }}
-          >
-            <Illustration
-              poses={[{ src: "bobo_adult_demo.png", atFrame: 0 }]}
-              x={0}
-              y={0}
-              width={836}
-              height={744}
-              fit="cover"
-              objectPosition="10% 50%"
-              pushIn={0.02}
-              pushInOrigin="45% 55%"
-            />
-            {frame >= nurseryF ? (
-              <div
-                style={{
-                  position: "absolute",
-                  left: 24,
-                  top: 22,
-                  opacity: fadeIn(frame, nurseryF, 8),
-                  backgroundColor: COLORS.bgDeep,
-                  border: `3px solid ${PURPLE}`,
-                  borderRadius: 999,
-                  padding: "8px 26px",
-                  fontSize: 40,
-                  fontWeight: FONT.weight.bold,
-                  color: PURPLE,
-                }}
-              >
-                Watched adult model
-              </div>
-            ) : null}
-          </div>
-
-          {/* Right panel: No model (bobo_no_model.png, enters on "Another group") */}
-          {frame >= anotherF - 4 ? (
-            <div
-              data-safe-check="true"
-              style={{
-                position: "absolute",
-                left: 980,
-                top: 136,
-                width: 844,
-                height: 752,
-                opacity: fadeIn(frame, anotherF - 4, 8),
-                borderRadius: 22,
-                border: `4px solid ${BLUE}`,
-                backgroundColor: STAGE_BG,
-                overflow: "hidden",
-                boxSizing: "border-box",
-              }}
-            >
-              <Illustration
-                poses={[{ src: "bobo_no_model.png", atFrame: 0 }]}
-                x={0}
-                y={0}
-                width={836}
-                height={744}
-                fit="cover"
-                objectPosition="10% 50%"
-              />
-              <div
-                style={{
-                  position: "absolute",
-                  left: 24,
-                  top: 22,
-                  backgroundColor: COLORS.bgDeep,
-                  border: `3px solid ${BLUE}`,
-                  borderRadius: 999,
-                  padding: "8px 26px",
-                  fontSize: 40,
-                  fontWeight: FONT.weight.bold,
-                  color: WHITE,
-                }}
-              >
-                No model
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* Sub-beat 2 ("In later play without rewards"): bobo_later_play.png */}
-      {sub2In * sub2Out > 0.005 ? (
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            opacity: sub2In * sub2Out,
-          }}
-        >
-          <div
-            data-background="true"
-            style={{
-              position: "absolute",
-              inset: 0,
-              WebkitMaskImage:
-                "linear-gradient(to bottom, transparent 0%, black 7%, black 93%, transparent 100%)",
-              maskImage:
-                "linear-gradient(to bottom, transparent 0%, black 7%, black 93%, transparent 100%)",
-            }}
-          >
-            <Illustration
-              poses={[{ src: "bobo_later_play.png", atFrame: 0 }]}
-              fullBleed
-              y={44}
-              initialScale={0.93}
-              pushIn={0.02}
-              pushInOrigin="35% 0%"
-            />
-          </div>
-
-          <TagPill
-            text="Later play"
-            x={1240}
-            y={340}
-            color={BLUE}
-            bgTint="rgba(92, 158, 173, 0.18)"
-            fontSize={48}
-            animateEnter={false}
-          />
-          <div
-            data-safe-check="true"
-            style={{
-              position: "absolute",
-              left: 1244,
-              top: 446,
-              width: 580,
-              fontSize: 46,
-              fontWeight: FONT.weight.semibold,
-              color: MUTED,
-              lineHeight: 1.25,
-            }}
-          >
-            One-way mirror
-          </div>
-          {noRewardsIn > 0.005 ? (
-            <div
-              data-safe-check="true"
-              style={{
-                position: "absolute",
-                left: 1244,
-                top: 522,
-                width: 580,
-                opacity: noRewardsIn,
-                fontSize: 42,
-                fontWeight: FONT.weight.medium,
-                color: WHITE,
-                lineHeight: 1.25,
-              }}
-            >
-              No rewards
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* Sub-beat 3: Clean two-bar BLUE chart (only title, 2 bars + numbers + plain labels, 1 source line) */}
-      {sub3In > 0.005 ? (
-        <div style={{ position: "absolute", inset: 0, opacity: sub3In }}>
-          <BarChart
-            bars={boboBars}
-            maxValue={15}
-            title="Copied physical actions"
-            titleFontSize={52}
-            titleAlign="left"
-            showValues={true}
-            schematic={false}
-            enterAtFrame={Math.max(0, chartF - 6)}
-            x={FRAME.safeMarginX}
-            y={84}
-            width={FRAME.safeWidth}
-            height={656}
-            barMaxWidth={340}
-            barGap={180}
-            horizontalPadding={180}
-          />
-
-          {/* Single small source line (>= 38px) */}
-          <div
-            data-safe-check="true"
-            style={{
-              position: "absolute",
-              left: FRAME.safeMarginX,
-              top: 764,
-              width: FRAME.safeWidth,
-              fontSize: 38,
-              fontWeight: FONT.weight.regular,
-              color: COLORS.inkSubtle,
-              lineHeight: 1.2,
-            }}
-          >
-            Bandura, Ross &amp; Ross, 1961
-          </div>
-
-          {/* Final sentence caveat bar */}
-          {caveatIn > 0.005 ? (
-            <div
-              data-safe-check="true"
-              style={{
-                position: "absolute",
-                left: FRAME.safeMarginX,
-                top: 876,
-                width: FRAME.safeWidth,
-                opacity: caveatIn,
-                transform: `translateY(${lerp(10, 0, easeOutCubic(caveatIn))}px)`,
-                backgroundColor: COLORS.surface,
-                border: `3px solid ${GOLD}`,
-                borderLeft: `10px solid ${GOLD}`,
-                borderRadius: 16,
-                padding: "20px 32px",
-                boxSizing: "border-box",
-                fontSize: 40,
-                fontWeight: FONT.weight.semibold,
-                color: WHITE,
-                lineHeight: 1.2,
-              }}
-            >
-              Toy play doesn&apos;t measure real-world harm
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* BLUE study header on sub-beats 1 & 2 (sub-beat 3 carries the single source line) */}
-      {headerOut > 0.005 ? (
-        <div
-          data-safe-check="true"
-          style={{
-            position: "absolute",
-            left: FRAME.safeMarginX,
-            top: 56,
-            width: FRAME.safeWidth,
-            opacity: headerOut,
-            fontSize: 48,
-            fontWeight: FONT.weight.bold,
-            color: BLUE,
-            lineHeight: 1.15,
-            zIndex: 5,
-          }}
-        >
-          Bandura, Ross &amp; Ross (1961)
-        </div>
-      ) : null}
-    </SceneFrame>
-  );
-};
-
-// =============================================================================
-// Scene 10: s08_turn_laugh (5.825s)
+// Scene 9: s08_turn_laugh (5.825s)
+// Direct cut from s06_obs_learning ('Model' card) into 'Next day' in the hallway.
 // "Next day, another kid starts the same move. This time, the hall laughs."
 // SFX: 03_sour_strings.wav on "This time, the hall laughs."
 // 2 finished beats: second_kid_pose1_chest (Pose 1 ONLY) -> hall_snicker + CORAL wash + 'snicker'.
@@ -1220,21 +907,40 @@ const s08_turn_laugh: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 11: s09_ring2_prompt (6.25s)
-// "Same move. Want to try it now? Notice the urge."
-// Exact same uncluttered empty hallway as Ring 1, with subtle muted CORAL rim.
+// Scene 10: s09_ring2_prompt (8.35s)
+// "Same move. Want to try it now, or hold back? Notice your urge, and compare it with before."
+// Calm settle into the exact same uncluttered empty hallway as Ring 1, with muted CORAL rim.
 // =============================================================================
 const s09_ring2_prompt: React.FC = () => {
   const { frame, at } = useScene();
 
-  const urgeF = at("Notice the urge");
+  const holdBackF = at("or hold back");
+  const urgeF = at("Notice your urge");
+  const compareF = at("compare it with before");
 
-  const cardIn = fadeIn(frame, 0, 10);
-  const subIn = fadeIn(frame, urgeF, 10);
+  const settleVeil = fadeOut(frame, 0, 14) * 0.35;
+  const cardIn = fadeIn(frame, 6, 18);
+  const subIn = fadeIn(frame, urgeF, 12);
+  const holdPulse = pulseWave(frame, holdBackF, 22);
+  const comparePulse = pulseWave(frame, compareF, 22);
 
   return (
     <SceneFrame background={STAGE_BG}>
       <Illustration poses={[{ src: "hallway_empty.png", atFrame: 0 }]} fullBleed />
+
+      {/* Calm settle from s08_turn_laugh */}
+      {settleVeil > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: STAGE_BG,
+            opacity: settleVeil,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
 
       <div
         data-safe-check="true"
@@ -1245,9 +951,9 @@ const s09_ring2_prompt: React.FC = () => {
           width: 700,
           minHeight: 280,
           opacity: cardIn,
-          transform: `translateY(${lerp(12, 0, easeOutCubic(cardIn))}px)`,
+          transform: `translateY(${lerp(14, 0, easeOutCubic(cardIn))}px)`,
           backgroundColor: COLORS.surface,
-          border: `3.5px solid ${CORAL}`,
+          border: `3.5px solid ${holdPulse > 0.05 || comparePulse > 0.05 ? "#F28B72" : CORAL}`,
           borderRadius: 22,
           padding: "40px 44px",
           boxSizing: "border-box",
@@ -1290,12 +996,12 @@ const s09_ring2_prompt: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 12: s09a_ring2_hold (5.0s silent — WITH visible countdown ring)
-// SFX: 04_tempo_clicks.wav at start, 1s ticks.
+// Scene 11: s09a_ring2_hold (7.0s silent — WITH visible countdown ring)
+// SFX: 04_tempo_clicks.wav at start, 1s ticks across 7.0s.
 // =============================================================================
 const s09a_ring2_hold: React.FC = () => {
   const { frame, scene, durationSec } = useScene();
-  const tickFrames = scene.sfxCues?.[0]?.patternFrames ?? [0, 30, 60, 90, 120];
+  const tickFrames = scene.sfxCues?.[0]?.patternFrames ?? [0, 30, 60, 90, 120, 150, 180];
   let tickPulse = 0;
   for (const tf of tickFrames) {
     tickPulse = Math.max(tickPulse, pulseWave(frame, tf, 10));
@@ -1350,7 +1056,7 @@ const s09a_ring2_hold: React.FC = () => {
         <div style={{ width: 112, height: 112, flexShrink: 0 }} />
       </div>
 
-      {/* Crisp white circular countdown ring swept across exact scene duration (5.0s) */}
+      {/* Crisp white circular countdown ring swept across exact scene duration (7.0s) */}
       <CountdownRing
         durationSec={durationSec}
         x={1668}
@@ -1365,35 +1071,58 @@ const s09a_ring2_hold: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 13: s10_vicarious (28.375s)
-// Split-frame comparison using finished illustrations across 4 beats:
-// (1) Same 3 move poses side-by-side with GOLD 'cheers' & CORAL 'snicker' tags
-// (2) Right panel -> hall_snicker.png + CORAL TermCard 'Vicarious punishment'
-// (3) Left panel -> mover_grins.png + GOLD TermCard 'Vicarious reinforcement'
-// (4) 4 unlit checkpoint outlines along bottom bar.
+// Scene 12: s10_vicarious (40.25s)
+// Split-frame comparison using finished illustrations across 5 clean beats:
+// (1) Compare the two urges: same 3 move poses with GOLD 'cheers' & CORAL 'snicker' tags
+// (2) Reaction link: central 'Compare the urge' linking GOLD and CORAL panels
+// (3) Left panel -> mover_grins.png spotlight -> GOLD TermCard 'Vicarious reinforcement'
+// (4) Right panel -> hall_snicker.png spotlight -> CORAL TermCard 'Vicarious punishment'
+// (5) Rebalance softly -> 4 unlit checkpoint outlines along bottom bar.
 // =============================================================================
 const s10_vicarious: React.FC = () => {
   const { frame, at } = useScene();
 
   const diffF = at("different reaction");
-  const urgeF = at("urge changed");
+  const cheersTagF = at("after the cheers");
+  const laughTagF = at("after the laugh");
+  const urgeChangedF = at("If your urge changed");
+  const reactionPartF = at("the reaction may have played");
+  const firstHallF = at("In the first hallway");
+  const rewardedF = at("model rewarded");
+  const reinfF = at("Vicarious reinforcement");
+  const nextHallF = at("In the next hallway");
   const teasedF = at("teased or penalized");
   const punishF = at("Vicarious punishment");
-  const cheeredF = at("Seeing a model get cheered");
-  const reinfF = at("Vicarious reinforcement");
   const satStillF = at("Sat still both times");
   const severalF = at("Several things affect");
 
-  const rightFocus = frame >= teasedF && frame < cheeredF;
-  const leftFocus = frame >= cheeredF && frame < satStillF;
+  const leftFocus = frame >= firstHallF && frame < nextHallF;
+  const rightFocus = frame >= nextHallF && frame < satStillF;
   const bothCalm = frame >= satStillF;
 
-  const cardsOut = fadeOut(frame, Math.max(0, severalF - 12), 6);
-  const stripIn = fadeIn(frame, Math.max(0, severalF - 4), 8);
+  const compareAlpha =
+    fadeIn(frame, urgeChangedF, 8) * fadeOut(frame, Math.max(0, firstHallF - 10), 8);
+  const comparePulse = pulseWave(frame, reactionPartF, 22);
 
-  // Brief 3-pose beat cycle during the opening "Same gesture" phrase
-  const pose2F = Math.max(12, Math.round(diffF * 0.65));
-  const pose3F = Math.max(pose2F + 14, Math.round(urgeF * 0.72));
+  const cheersPulse = Math.max(
+    pulseWave(frame, cheersTagF, 20),
+    pulseWave(frame, urgeChangedF, 24),
+    pulseWave(frame, reactionPartF, 22),
+    pulseWave(frame, rewardedF, 22)
+  );
+  const snickerPulse = Math.max(
+    pulseWave(frame, laughTagF, 20),
+    pulseWave(frame, urgeChangedF, 24),
+    pulseWave(frame, reactionPartF, 22),
+    pulseWave(frame, teasedF, 22)
+  );
+
+  const cardsOut = fadeOut(frame, Math.max(0, severalF - 14), 8);
+  const showStrip = frame >= Math.max(0, severalF - 6);
+
+  // Brief 3-pose beat cycle during the opening "Same move, different reaction"
+  const pose2F = Math.max(12, diffF);
+  const pose3F = Math.max(pose2F + 24, Math.round((diffF + cheersTagF) * 0.5));
 
   const blankSteps: StepItem[] = [
     { label: "", visualState: "neutral" },
@@ -1417,7 +1146,7 @@ const s10_vicarious: React.FC = () => {
           border: `4px solid ${leftFocus ? GOLD : "rgba(244, 185, 66, 0.72)"}`,
           backgroundColor: STAGE_BG,
           overflow: "hidden",
-          opacity: rightFocus ? 0.52 : bothCalm ? 0.82 : 1,
+          opacity: rightFocus ? 0.52 : bothCalm ? 0.85 : 1,
           boxSizing: "border-box",
         }}
       >
@@ -1426,7 +1155,7 @@ const s10_vicarious: React.FC = () => {
             { src: "mover_pose1_chest.png", atFrame: 0 },
             { src: "mover_pose2_salute.png", atFrame: pose2F },
             { src: "mover_pose3_point.png", atFrame: pose3F },
-            { src: "mover_grins.png", atFrame: Math.max(pose3F + 12, urgeF) },
+            { src: "mover_grins.png", atFrame: Math.max(pose3F + 12, firstHallF - 4) },
           ]}
           x={0}
           y={0}
@@ -1454,13 +1183,17 @@ const s10_vicarious: React.FC = () => {
             left: 24,
             top: 22,
             backgroundColor: COLORS.bgDeep,
-            border: `3px solid ${GOLD}`,
+            border: `${3 + Math.round(cheersPulse * 1.5)}px solid ${GOLD}`,
             borderRadius: 999,
             padding: "8px 28px",
             fontSize: 44,
             fontWeight: FONT.weight.bold,
             color: GOLD,
             opacity: fadeIn(frame, diffF, 8),
+            boxShadow:
+              cheersPulse > 0.05
+                ? `0 0 ${Math.round(22 * cheersPulse)}px rgba(244, 185, 66, 0.55)`
+                : undefined,
           }}
         >
           cheers
@@ -1480,14 +1213,14 @@ const s10_vicarious: React.FC = () => {
           border: `4px solid ${rightFocus ? CORAL : "rgba(231, 111, 81, 0.72)"}`,
           backgroundColor: STAGE_BG,
           overflow: "hidden",
-          opacity: leftFocus ? 0.48 : bothCalm ? 0.82 : 1,
+          opacity: leftFocus ? 0.48 : bothCalm ? 0.85 : 1,
           boxSizing: "border-box",
         }}
       >
         <Illustration
           poses={[
             { src: "second_kid_pose1_chest.png", atFrame: 0 },
-            { src: "hall_snicker.png", atFrame: Math.max(diffF, urgeF) },
+            { src: "hall_snicker.png", atFrame: Math.max(diffF, nextHallF - 4) },
           ]}
           x={0}
           y={0}
@@ -1515,23 +1248,90 @@ const s10_vicarious: React.FC = () => {
             left: 24,
             top: 22,
             backgroundColor: COLORS.bgDeep,
-            border: `3px solid ${CORAL}`,
+            border: `${3 + Math.round(snickerPulse * 1.5)}px solid ${CORAL}`,
             borderRadius: 999,
             padding: "8px 28px",
             fontSize: 44,
             fontWeight: FONT.weight.bold,
             color: CORAL,
             opacity: fadeIn(frame, diffF, 8),
+            boxShadow:
+              snickerPulse > 0.05
+                ? `0 0 ${Math.round(22 * snickerPulse)}px rgba(231, 111, 81, 0.55)`
+                : undefined,
           }}
         >
           snicker
         </div>
       </div>
 
-      {/* Term cards below panels (fading out cleanly before 4-step bar enters) */}
+      {/* Beat 2 ("If your urge changed, the reaction may have played a part."): central linking label */}
+      {compareAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: compareAlpha, pointerEvents: "none" }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            <path
+              d="M 508,538 L 508,622 L 722,622"
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M 1412,538 L 1412,622 L 1198,622"
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 722,
+              top: 580,
+              width: 476,
+              backgroundColor: COLORS.surface,
+              border: `3px solid ${comparePulse > 0.05 ? WHITE : "rgba(245, 247, 250, 0.72)"}`,
+              borderRadius: 999,
+              padding: "16px 32px",
+              boxSizing: "border-box",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Compare the urge
+          </div>
+        </div>
+      ) : null}
+
+      {/* Term cards below panels (Vicarious reinforcement FIRST, Vicarious punishment SECOND; fade out cleanly before 4-step bar) */}
       {cardsOut > 0.005 ? (
         <div style={{ position: "absolute", inset: 0, opacity: cardsOut }}>
-          {/* ONLY on "Vicarious punishment": CORAL TermCard under right panel */}
+          {/* Beat 3 — ONLY on "Vicarious reinforcement": GOLD TermCard under left panel */}
+          <div style={{ position: "absolute", inset: 0, opacity: rightFocus ? 0.65 : 1 }}>
+            <TermCard
+              term="Vicarious reinforcement"
+              definition="Model cheered → more likely to try."
+              accent="gold"
+              enterAtFrame={reinfF}
+              x={FRAME.safeMarginX}
+              y={554}
+              width={824}
+            />
+          </div>
+          {/* Beat 4 — ONLY on "Vicarious punishment": CORAL TermCard under right panel */}
           <TermCard
             term="Vicarious punishment"
             definition="Model teased → less likely to try."
@@ -1541,24 +1341,14 @@ const s10_vicarious: React.FC = () => {
             y={554}
             width={824}
           />
-          {/* ONLY on "Vicarious reinforcement": GOLD TermCard under left panel */}
-          <TermCard
-            term="Vicarious reinforcement"
-            definition="Model cheered → more likely to try."
-            accent="gold"
-            enterAtFrame={reinfF}
-            x={FRAME.safeMarginX}
-            y={554}
-            width={824}
-          />
         </div>
       ) : null}
 
-      {/* Beat 4 ("Several things affect whether you try"): 4 unlit checkpoint outlines */}
-      {stripIn > 0.005 ? (
+      {/* Beat 5 ("Several things affect whether you try"): 4 unlit checkpoint outlines */}
+      {showStrip ? (
         <StepStrip
           steps={blankSteps}
-          enterAtFrame={severalF}
+          enterAtFrame={Math.max(0, severalF - 6)}
           stripLabel="Several steps decide"
           schematicLabel="Schematic"
           schematicPosition="bottom-right"
@@ -1573,8 +1363,8 @@ const s10_vicarious: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 14: s11_four_steps (20.95s)
-// Bridge beat (~5.6s) pulsing 4 unlit checkpoint outlines on "four steps",
+// Scene 13: s11_four_steps (27.75s)
+// Bridge beat (~6.8s) pulsing 4 unlit checkpoint outlines on "four steps",
 // followed by 4 unhurried beats lighting one TEAL step at a time ONLY AFTER
 // its pose is shown: Attention, Memory, Physical ability, Motivation.
 // =============================================================================
@@ -1582,15 +1372,14 @@ const s11_four_steps: React.FC = () => {
   const { frame, at } = useScene();
 
   const fourStepsF = at("four steps");
-  const shortcutF = at("On the locker shortcut");
-  const watchedF = at("she watched the grip closely");
+  const shortcutF = at("Look at the locker shortcut");
+  const watchedF = at("she watched");
   const attentionF = at("Attention");
-  const keptF = at("She kept it in mind");
-  // "Memory." sits in the pause right after "mind." (11.70s in audio; omitted by aligner)
-  const memoryF = at("mind", { end: true, offsetSec: 0.4 });
-  const handsF = at("Her hands could match it");
+  const keptF = at("Second");
+  const memoryF = at("Memory");
+  const handsF = at("Third");
   const abilityF = at("Physical ability");
-  const wantedF = at("She wanted it open");
+  const wantedF = at("Fourth");
   const motivationF = at("Motivation");
 
   const steps: StepItem[] = [
@@ -1656,7 +1445,7 @@ const s11_four_steps: React.FC = () => {
         />
       </div>
 
-      {/* Minimal PURPLE dashed recall outline during "She kept it in mind: memory" */}
+      {/* Minimal PURPLE dashed recall outline during "Second, she kept that grip in mind at her locker: memory." */}
       {recallAlpha > 0.005 ? (
         <div
           data-safe-check="true"
@@ -1700,7 +1489,7 @@ const s11_four_steps: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 15: s12_spin_close (13.525s)
+// Scene 14: s12_spin_close (13.525s)
 // "The spin: watched all week, yet physical ability or motivation can hold it back.
 //  Her fingers may not manage it, or she has no reason to try. Learning is separate from doing."
 // Uses finished driveway_spin_1 -> driveway_spin_3 above the exact same 4-step strip.
@@ -1840,7 +1629,7 @@ const s12_spin_close: React.FC = () => {
 };
 
 // =============================================================================
-// Scene 16: s14_end (9.0s silent — NO countdown ring)
+// Scene 15: s14_end (9.0s silent — NO countdown ring)
 // 0.0..3.0s: Centered take-home line alone.
 // 3.0..9.0s (6.0s hold): Four-row level strip with Middle school highlighted in TEAL/GOLD
 // and tagged 'this level', plus Graduate (proposed).
@@ -1870,7 +1659,6 @@ export const scenes: SceneMap = {
   s05_ring1_prompt,
   s05a_ring1_hold,
   s06_obs_learning,
-  s07_bobo_study,
   s08_turn_laugh,
   s09_ring2_prompt,
   s09a_ring2_hold,
