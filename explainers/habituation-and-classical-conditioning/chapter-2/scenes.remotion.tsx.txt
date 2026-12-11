@@ -1,0 +1,4000 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared house color map for cc-col2 ("Contingency: When a Cue Really Predicts")
+// =============================================================================
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1F2530";
+const PANEL_BG = "#232A36";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const CYAN = "#38BDF8";
+const CYAN_BRIGHT = "#22D3EE";
+const CYAN_SOFT = "rgba(56, 189, 248, 0.16)";
+const TEAL = "#2EC4B6";
+const TEAL_SOFT = "rgba(46, 196, 182, 0.18)";
+const VIOLET = "#A78BFA";
+const VIOLET_SOFT = "rgba(167, 139, 250, 0.18)";
+const SLATE = "#64748B";
+const SLATE_BORDER = "#4B566B";
+const SLATE_EMPTY = "#2B3342";
+const WHITE = COLORS.ink;
+const MUTED = COLORS.inkMuted;
+
+/**
+ * Crisp small CYAN storm cloud glyph (asymmetric multi-puff cloud + sharp angled
+ * white lightning bolt + bold angled rain streaks) designed to read unmistakably
+ * as a storm cloud even at small slot sizes (54-66px).
+ */
+const SmallStormGlyph: React.FC<{ size?: number; opacity?: number }> = ({
+  size = 58,
+  opacity = 1,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 64 64"
+    style={{ opacity, display: "block", flexShrink: 0 }}
+  >
+    {/* Asymmetric multi-puff CYAN storm cloud */}
+    <path
+      d="M 15 35 H 49 C 56 35 60 30.5 60 25 C 60 20 56 16 50.5 16 C 49.4 10.8 44.4 7 37.8 7 C 32.2 7 27.6 10 25.6 14.2 C 23.8 13.1 21.6 12.5 19.2 12.5 C 13.2 12.5 8.8 16.8 8.8 22.2 C 5.8 23.8 4.2 26.6 4.2 29.6 C 4.2 33 8.2 35 15 35 Z"
+      fill={CYAN}
+      stroke="#0284C7"
+      strokeWidth={2}
+      strokeLinejoin="round"
+    />
+    {/* Subtle upper-puff highlight for crisp cloud contour */}
+    <path
+      d="M 28.5 15.5 C 30.2 12.2 33.8 10.2 38 10.2 C 42.4 10.2 46 12.6 47.4 16"
+      fill="none"
+      stroke="#BAE6FD"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      opacity={0.75}
+    />
+    {/* Bold angled CYAN rain streaks */}
+    <line x1={16} y1={40} x2={11} y2={51} stroke={CYAN} strokeWidth={3.6} strokeLinecap="round" />
+    <line x1={23} y1={43} x2={18} y2={55} stroke={CYAN_BRIGHT} strokeWidth={3.6} strokeLinecap="round" />
+    <line x1={50} y1={40} x2={45} y2={52} stroke={CYAN} strokeWidth={3.6} strokeLinecap="round" />
+    <line x1={56} y1={44} x2={52} y2={54} stroke={CYAN_BRIGHT} strokeWidth={3.2} strokeLinecap="round" />
+    {/* Sharp angled white lightning bolt */}
+    <polygon
+      points="37,32 26,46 33.5,46 25,60 44,41.5 36,41.5 44,32"
+      fill={WHITE}
+      stroke="#E0F2FE"
+      strokeWidth={1}
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 28): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/**
+ * Repeating expanding concentric AMBER siren sound rings centered at (cx, cy).
+ * Triggered only when `active` is true (or during a specific pulse window).
+ */
+const SirenSoundRings: React.FC<{
+  cx: number;
+  cy: number;
+  startFrame: number;
+  durationFrames?: number;
+  minRadius?: number;
+  maxRadius?: number;
+  ringCount?: number;
+  opacity?: number;
+}> = ({
+  cx,
+  cy,
+  startFrame,
+  durationFrames = 42,
+  minRadius = 42,
+  maxRadius = 190,
+  ringCount = 3,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  if (frame < startFrame || opacity <= 0.005) return null;
+
+  const elapsed = frame - startFrame;
+  if (elapsed > durationFrames + ringCount * 10) return null;
+
+  return (
+    <g opacity={opacity}>
+      {Array.from({ length: ringCount }).map((_, idx) => {
+        const local = elapsed - idx * 10;
+        if (local < 0 || local > durationFrames) return null;
+        const t = easeOutCubic(local / durationFrames);
+        const r = lerp(minRadius, maxRadius, t);
+        const ringAlpha = (1 - t) * 0.92;
+        return (
+          <circle
+            key={idx}
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={lerp(5.5, 2.5, t)}
+            opacity={ringAlpha}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+/**
+ * Half-frame campus quad panel (Campus A left or Campus B right) showing the
+ * finished 16:9 quad illustration cleanly cropped to the quad, siren pole, and student.
+ */
+const SplitQuadHalf: React.FC<{
+  side: "left" | "right";
+  poseSrc: string;
+  nextPoseSrc?: string;
+  nextPoseAtFrame?: number;
+  sirenPulseFrames?: number[];
+  artOpacity?: number;
+  pushIn?: number;
+}> = ({
+  side,
+  poseSrc,
+  nextPoseSrc,
+  nextPoseAtFrame = 99999,
+  sirenPulseFrames = [],
+  artOpacity = 1,
+  pushIn = 0.02,
+}) => {
+  const { frame, p } = useScene();
+  const halfW = 958;
+  const xStart = side === "left" ? 0 : 962;
+
+  // Original quad artwork spans x=640..1920, y=105..990 in 1920x1080.
+  // Scale=0.72 with transformOrigin="0 0" maps art width 1280 -> 922px cleanly inside 958px (zero clipping!).
+  const baseScale = 0.72;
+  const curScale = baseScale * (1 + pushIn * p);
+  const imgLeft = 18 - 640 * baseScale; // -443
+  const imgTop = 160;
+
+  // Siren horn cluster center in original 1920x1080 is (1135, 240)
+  const sirenCx = imgLeft + 1135 * curScale; // ~374..383
+  const sirenCy = imgTop + 240 * curScale; // ~333..336
+
+  const poses = nextPoseSrc
+    ? [
+        { src: poseSrc, atFrame: 0 },
+        { src: nextPoseSrc, atFrame: nextPoseAtFrame },
+      ]
+    : [{ src: poseSrc, atFrame: 0 }];
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: xStart,
+        top: 0,
+        width: halfW,
+        height: FRAME.height,
+        overflow: "hidden",
+        opacity: artOpacity,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: imgLeft,
+          top: imgTop,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: `scale(${curScale})`,
+          transformOrigin: "0 0",
+        }}
+      >
+        <Illustration poses={poses} fullBleed crossFadeFrames={8} />
+      </div>
+
+      {/* Concentric AMBER sound rings emanating from the siren horn cluster */}
+      {sirenPulseFrames.length > 0 ? (
+        <svg
+          data-background="true"
+          width={halfW}
+          height={FRAME.height}
+          viewBox={`0 0 ${halfW} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {sirenPulseFrames.map((sf, i) => (
+            <SirenSoundRings
+              key={i}
+              cx={sirenCx}
+              cy={sirenCy}
+              startFrame={sf}
+              durationFrames={44}
+              maxRadius={215}
+              ringCount={3}
+              opacity={frame >= sf ? 1 : 0}
+            />
+          ))}
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Small muted corner tag ("Made-up schedule") that enters in s03 when spoken
+ * and stays quietly in the bottom-left safe corner through s13.
+ * 36px font size (>= 36px rule and >= 34.56px engine min), muted styling.
+ */
+const MadeUpCornerTag: React.FC<{
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+}> = ({ enterAtFrame = 0, animateEnter = false }) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 12) : 1;
+  if (t <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: 970,
+        opacity: t,
+        backgroundColor: "rgba(31, 37, 48, 0.88)",
+        border: "1.5px solid rgba(148, 161, 181, 0.36)",
+        borderRadius: 999,
+        padding: "4px 18px",
+        fontSize: 36,
+        fontWeight: FONT.weight.medium,
+        color: COLORS.inkSubtle,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+        pointerEvents: "none",
+      }}
+    >
+      Made-up schedule
+    </div>
+  );
+};
+
+/**
+ * Reusable 5-segment horizontal storm-rate bar row.
+ * Never shows a count label before `labelVisible` is true so every number appears as spoken.
+ */
+const FiveSegmentBarRow: React.FC<{
+  label: string;
+  filledCount: number; // 0..5
+  fillProgress?: number; // 0..1
+  labelOpacity?: number;
+  rowOpacity?: number;
+  barHeight?: number;
+  outlineAccent?: string;
+  pulseFilled?: number; // 0..1 glow on filled CYAN fifths
+  pulseUnfilled?: number; // 0..1 glow on unfilled SLATE fifths
+  compact?: boolean;
+}> = ({
+  label,
+  filledCount,
+  fillProgress = 1,
+  labelOpacity = 1,
+  rowOpacity = 1,
+  barHeight = 68,
+  outlineAccent,
+  pulseFilled = 0,
+  pulseUnfilled = 0,
+  compact = false,
+}) => {
+  return (
+    <div
+      style={{
+        opacity: rowOpacity,
+        padding: compact ? "8px 12px" : "10px 14px",
+        borderRadius: 14,
+        border: outlineAccent ? `3px solid ${outlineAccent}` : "3px solid transparent",
+        backgroundColor: outlineAccent ? "rgba(245, 158, 11, 0.09)" : "transparent",
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: WHITE,
+          lineHeight: 1.18,
+          marginBottom: compact ? 10 : 12,
+          opacity: labelOpacity,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          gap: 10,
+          width: "100%",
+          height: barHeight,
+        }}
+      >
+        {[0, 1, 2, 3, 4].map((segIdx) => {
+          const isFilled = segIdx < filledCount;
+          const segFillT = isFilled
+            ? easeOutCubic(Math.max(0, Math.min(1, fillProgress * filledCount - segIdx)))
+            : 0;
+          const filledBorder =
+            pulseFilled > 0.02
+              ? WHITE
+              : isFilled && segFillT > 0.05
+              ? CYAN_BRIGHT
+              : SLATE_BORDER;
+          const unfilledBorder =
+            !isFilled && pulseUnfilled > 0.02 ? WHITE : SLATE_BORDER;
+
+          return (
+            <div
+              key={segIdx}
+              style={{
+                flex: 1,
+                height: "100%",
+                borderRadius: 10,
+                backgroundColor:
+                  !isFilled && pulseUnfilled > 0.02
+                    ? `rgba(148, 163, 184, ${0.14 + 0.24 * pulseUnfilled})`
+                    : SLATE_EMPTY,
+                border: `2.5px solid ${isFilled ? filledBorder : unfilledBorder}`,
+                overflow: "hidden",
+                position: "relative",
+                boxShadow:
+                  isFilled && pulseFilled > 0.02
+                    ? `0 0 ${Math.round(22 * pulseFilled)}px ${CYAN_BRIGHT}`
+                    : !isFilled && pulseUnfilled > 0.02
+                    ? `0 0 ${Math.round(18 * pulseUnfilled)}px rgba(248, 250, 252, 0.7)`
+                    : "none",
+                boxSizing: "border-box",
+              }}
+            >
+              {isFilled && segFillT > 0.005 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: `${Math.round(segFillT * 100)}%`,
+                    background:
+                      pulseFilled > 0.02
+                        ? `linear-gradient(180deg, #7DD3FC 0%, ${CYAN} 100%)`
+                        : `linear-gradient(180deg, ${CYAN} 0%, #0EA5E9 100%)`,
+                  }}
+                />
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Side-by-side Campus A or Campus B storm-rate bar panel.
+ * Reused across s04, s05, s06, s07, s08, s09, s10, s11, s12 so geometry stays consistent.
+ */
+const CampusBarPanel: React.FC<{
+  title?: string;
+  titleColor?: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  sirenFilled: number;
+  quietFilled: number;
+  sirenFillProgress?: number;
+  quietFillProgress?: number;
+  sirenLabel?: string;
+  quietLabel?: string;
+  sirenLabelOpacity?: number;
+  quietLabelOpacity?: number;
+  quietRowOpacity?: number;
+  sirenOutlineAccent?: string;
+  panelBorderColor?: string;
+  panelBgTint?: string;
+  pulseSirenFilled?: number;
+  pulseQuietFilled?: number;
+  pulseSirenUnfilled?: number;
+  barHeight?: number;
+  compact?: boolean;
+  opacity?: number;
+  rightGlyph?: "up-arrow" | "equals" | null;
+  rightGlyphOpacity?: number;
+  footerText?: string;
+  footerSubtext?: string;
+  footerColor?: string;
+  footerOpacity?: number;
+  footerSubtextOpacity?: number;
+}> = ({
+  title,
+  titleColor = WHITE,
+  x,
+  y,
+  width,
+  height,
+  sirenFilled,
+  quietFilled,
+  sirenFillProgress = 1,
+  quietFillProgress = 1,
+  sirenLabel = `Storm days with siren: ${sirenFilled} out of 5`,
+  quietLabel = `Storm days without siren: ${quietFilled} out of 5`,
+  sirenLabelOpacity = 1,
+  quietLabelOpacity = 1,
+  quietRowOpacity = 1,
+  sirenOutlineAccent,
+  panelBorderColor = SLATE_BORDER,
+  panelBgTint,
+  pulseSirenFilled = 0,
+  pulseQuietFilled = 0,
+  pulseSirenUnfilled = 0,
+  barHeight = 68,
+  compact = false,
+  opacity = 1,
+  rightGlyph = null,
+  rightGlyphOpacity = 0,
+  footerText,
+  footerSubtext,
+  footerColor = WHITE,
+  footerOpacity = 0,
+  footerSubtextOpacity,
+}) => {
+  if (opacity <= 0.005) return null;
+  const resolvedSubtextOp = footerSubtextOpacity ?? footerOpacity;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: CARD_BG,
+        backgroundImage: panelBgTint
+          ? `linear-gradient(180deg, ${panelBgTint} 0%, transparent 100%)`
+          : undefined,
+        border: `3px solid ${panelBorderColor}`,
+        borderRadius: 20,
+        padding: compact ? "16px 24px 18px" : "24px 28px 26px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        gap: compact ? 10 : 18,
+      }}
+    >
+      {title ? (
+        <div
+          style={{
+            fontSize: compact ? 42 : 48,
+            fontWeight: FONT.weight.bold,
+            color: titleColor,
+            lineHeight: 1.12,
+          }}
+        >
+          {title}
+        </div>
+      ) : null}
+
+      <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: compact ? 10 : 18 }}>
+          <FiveSegmentBarRow
+            label={sirenLabel}
+            filledCount={sirenFilled}
+            fillProgress={sirenFillProgress}
+            labelOpacity={sirenLabelOpacity}
+            barHeight={barHeight}
+            outlineAccent={sirenOutlineAccent}
+            pulseFilled={pulseSirenFilled}
+            pulseUnfilled={pulseSirenUnfilled}
+            compact={compact}
+          />
+          <FiveSegmentBarRow
+            label={quietLabel}
+            filledCount={quietFilled}
+            fillProgress={quietFillProgress}
+            labelOpacity={quietLabelOpacity}
+            rowOpacity={quietRowOpacity}
+            barHeight={barHeight}
+            pulseFilled={pulseQuietFilled}
+            compact={compact}
+          />
+        </div>
+
+        {/* Optional comparison glyph right beside the two stacked bars */}
+        {rightGlyph && rightGlyphOpacity > 0.005 ? (
+          <div
+            style={{
+              width: 72,
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              opacity: rightGlyphOpacity,
+              paddingTop: 28,
+            }}
+          >
+            {rightGlyph === "up-arrow" ? (
+              <svg width={64} height={156} viewBox="0 0 64 156">
+                <line
+                  x1={32}
+                  y1={140}
+                  x2={32}
+                  y2={26}
+                  stroke={TEAL}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+                <polyline
+                  points="14,44 32,20 50,44"
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            ) : (
+              <svg width={64} height={156} viewBox="0 0 64 156">
+                <line
+                  x1={12}
+                  y1={66}
+                  x2={52}
+                  y2={66}
+                  stroke={VIOLET}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={12}
+                  y1={92}
+                  x2={52}
+                  y2={92}
+                  stroke={VIOLET}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+              </svg>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      {footerText && footerOpacity > 0.005 ? (
+        <div
+          style={{
+            marginTop: 2,
+            paddingTop: 10,
+            borderTop: `2px solid ${SLATE_BORDER}`,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: footerColor,
+            lineHeight: 1.2,
+            opacity: footerOpacity,
+            textAlign: "center",
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+          }}
+        >
+          <div>{footerText}</div>
+          {footerSubtext ? (
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.semibold, opacity: resolvedSubtextOp }}>
+              {footerSubtext}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Choice box row ("Campus A", "Campus B", "Both") shared identically across s05, s06, s07.
+ */
+const ChoiceBoxesRow: React.FC<{
+  y: number;
+  height?: number;
+  opacities?: [number, number, number];
+  states?: ["neutral" | "highlight" | "dim" | "pulse", "neutral" | "highlight" | "dim" | "pulse", "neutral" | "highlight" | "dim" | "pulse"];
+  rowOpacity?: number;
+  calmNeutral?: boolean;
+}> = ({
+  y,
+  height = 104,
+  opacities = [1, 1, 1],
+  states = ["neutral", "neutral", "neutral"],
+  rowOpacity = 1,
+  calmNeutral = false,
+}) => {
+  if (rowOpacity <= 0.005) return null;
+  const labels = ["Campus A", "Campus B", "Both"] as const;
+  const boxW = 416;
+  const gap = 56;
+  const startX = 280; // 280 + 3*416 + 2*56 = 1640 (centered cleanly; leaves x=1696..1812 for CountdownRing!)
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: rowOpacity, pointerEvents: "none" }}>
+      {labels.map((label, idx) => {
+        const op = opacities[idx];
+        if (op <= 0.005) return null;
+        const st = states[idx];
+        const isHigh = st === "highlight";
+        const isDim = st === "dim";
+        const isPulse = st === "pulse";
+        const border = isHigh
+          ? TEAL
+          : isPulse
+          ? "#FFFFFF"
+          : isDim
+          ? SLATE_BORDER
+          : calmNeutral
+          ? "#7A869A"
+          : WHITE;
+        const borderWidth = isPulse
+          ? 4.5
+          : isHigh
+          ? 3.5
+          : isDim || calmNeutral
+          ? 2.5
+          : 3.5;
+        const bg = isHigh
+          ? "rgba(46, 196, 182, 0.22)"
+          : isPulse
+          ? "rgba(248, 250, 252, 0.22)"
+          : CARD_BG;
+        const color = isHigh
+          ? WHITE
+          : isPulse
+          ? "#FFFFFF"
+          : isDim
+          ? SLATE
+          : calmNeutral
+          ? "#E2E8F0"
+          : WHITE;
+
+        return (
+          <div
+            key={label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: startX + idx * (boxW + gap),
+              top: y,
+              width: boxW,
+              height,
+              opacity: isDim ? op * 0.55 : op,
+              backgroundColor: bg,
+              border: `${borderWidth}px solid ${border}`,
+              borderRadius: 16,
+              boxShadow: isHigh
+                ? `0 0 28px rgba(46, 196, 182, 0.45)`
+                : isPulse
+                ? "0 0 32px rgba(248, 250, 252, 0.62)"
+                : "0 8px 20px rgba(0, 0, 0, 0.26)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color,
+              boxSizing: "border-box",
+            }}
+          >
+            {label}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/**
+ * Clean upper portrait reaction card for s07 & s08 showing col2_student
+ * (calm -> bracing on Campus A; calm on Campus B) beside an AMBER siren emblem & rings
+ * and crisp WHITE "Predicted reaction" tag. Zero overlap with the student.
+ */
+const StudentReactionHeader: React.FC<{
+  campusLabel: string;
+  campusColor: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  showStudent: boolean;
+  studentOpacity: number;
+  bracing: boolean;
+  bracingAtFrame?: number;
+  sirenPulseStart?: number;
+  highlightAccent?: string;
+  highlightPulse?: number;
+}> = ({
+  campusLabel,
+  campusColor,
+  x,
+  y,
+  width,
+  height,
+  showStudent,
+  studentOpacity,
+  bracing,
+  bracingAtFrame = 0,
+  sirenPulseStart,
+  highlightAccent,
+  highlightPulse = 0,
+}) => {
+  const portraitW = 248;
+  const portraitH = height - 20;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        borderRadius: 20,
+        backgroundColor: CARD_BG,
+        border: `3px solid ${highlightAccent ?? SLATE_BORDER}`,
+        boxShadow:
+          highlightPulse > 0.02 && highlightAccent
+            ? `0 0 ${Math.round(30 * highlightPulse)}px ${highlightAccent}`
+            : "none",
+        padding: "10px 24px",
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 16,
+      }}
+    >
+      {/* Left text column: Campus name + Predicted reaction tag (zero overlap with student) */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          gap: 18,
+          minWidth: 340,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: campusColor,
+            lineHeight: 1.1,
+          }}
+        >
+          {campusLabel}
+        </div>
+        {showStudent && studentOpacity > 0.005 ? (
+          <div
+            style={{
+              opacity: studentOpacity,
+              alignSelf: "flex-start",
+              backgroundColor: PANEL_BG,
+              border: `2.5px solid ${WHITE}`,
+              borderRadius: 999,
+              padding: "8px 22px",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Predicted reaction
+          </div>
+        ) : null}
+      </div>
+
+      {/* Middle-right AMBER siren icon + sound arcs */}
+      {showStudent && studentOpacity > 0.005 ? (
+        <div
+          style={{
+            position: "relative",
+            width: 112,
+            height: portraitH,
+            flexShrink: 0,
+            opacity: studentOpacity,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <div
+            style={{
+              width: 102,
+              height: 102,
+              position: "relative",
+              borderRadius: 16,
+              backgroundColor: STAGE_BG,
+              border: `2.5px solid ${AMBER}`,
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                transform: "scale(1.42)",
+                transformOrigin: "50% 34%",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "siren_pole.png", atFrame: 0 }]}
+                x={3}
+                y={3}
+                width={92}
+                height={92}
+                fit="contain"
+              />
+            </div>
+          </div>
+          {sirenPulseStart !== undefined ? (
+            <svg
+              data-background="true"
+              width={180}
+              height={portraitH}
+              viewBox={`0 0 180 ${portraitH}`}
+              style={{
+                position: "absolute",
+                left: -26,
+                top: 0,
+                overflow: "visible",
+                pointerEvents: "none",
+              }}
+            >
+              <SirenSoundRings
+                cx={82}
+                cy={Math.round(portraitH / 2) - 8}
+                startFrame={sirenPulseStart}
+                durationFrames={36}
+                maxRadius={82}
+                ringCount={2}
+              />
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Right portrait frame: col2_student head-to-waist close framing so bracing vs calm is unmistakable */}
+      {showStudent && studentOpacity > 0.005 ? (
+        <div
+          style={{
+            position: "relative",
+            width: portraitW,
+            height: portraitH,
+            flexShrink: 0,
+            borderRadius: 14,
+            border: `3px solid ${highlightAccent ?? SLATE_BORDER}`,
+            backgroundColor: STAGE_BG,
+            overflow: "hidden",
+            opacity: studentOpacity,
+          }}
+        >
+          <Illustration
+            poses={
+              bracing
+                ? [
+                    { src: "student_calm.png", atFrame: 0 },
+                    { src: "student_bracing.png", atFrame: bracingAtFrame },
+                  ]
+                : [{ src: "student_calm.png", atFrame: 0 }]
+            }
+            x={0}
+            y={0}
+            width={portraitW}
+            height={portraitH}
+            fit="cover"
+            objectPosition="50% 6%"
+            crossFadeFrames={8}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_opening_question (10.45s)
+// Split frame Campus A (left) and Campus B (right) with identical quad, siren pole,
+// and col2_student walking calmly in Pose 1 on both sides.
+// Bottom-left kept clear for STEMhop mark during seconds 0..3.
+// =============================================================================
+const s01_opening_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sirenStormF = at("Siren Then Storm");
+  const braceSirenF = at("brace at the siren");
+  const campusAF = at("Campus A");
+  const campusBF = at("Campus B");
+  const orBothF = at("or both");
+
+  const labelAIn = fadeIn(frame, campusAF, 8);
+  const labelBIn = fadeIn(frame, campusBF, 8);
+  const bothPulse = pulseWave(frame, orBothF, 24);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Identical split quads: Pose 1 calm student on both sides, zero bracing shown */}
+      <SplitQuadHalf
+        side="left"
+        poseSrc="quad_student_calm.png"
+        sirenPulseFrames={[sirenStormF, braceSirenF]}
+        pushIn={0.025}
+      />
+      <SplitQuadHalf
+        side="right"
+        poseSrc="quad_student_calm.png"
+        sirenPulseFrames={[sirenStormF, braceSirenF]}
+        pushIn={0.025}
+      />
+
+      {/* Crisp vertical center divider */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 958,
+          top: FRAME.safeMarginY,
+          width: 4,
+          height: FRAME.safeHeight,
+          backgroundColor: "rgba(245, 247, 250, 0.24)",
+          borderRadius: 2,
+        }}
+      />
+
+      {/* Crisp WHITE label 'Campus A' at top of left side (enters on "Campus A") */}
+      {labelAIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 330,
+            top: 76,
+            width: 300,
+            opacity: labelAIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(labelAIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            boxShadow:
+              bothPulse > 0.05
+                ? `0 0 ${Math.round(24 * bothPulse)}px rgba(248, 250, 252, 0.55)`
+                : "none",
+            borderRadius: 16,
+            padding: "14px 28px",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Campus A
+        </div>
+      ) : null}
+
+      {/* Crisp WHITE label 'Campus B' at top of right side (enters on "Campus B") */}
+      {labelBIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1290,
+            top: 76,
+            width: 300,
+            opacity: labelBIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(labelBIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            boxShadow:
+              bothPulse > 0.05
+                ? `0 0 ${Math.round(24 * bothPulse)}px rgba(248, 250, 252, 0.55)`
+                : "none",
+            borderRadius: 16,
+            padding: "14px 28px",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Campus B
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic_contingency (9.425s)
+// Beat 2a: Gently soften split quads, bring large WHITE title "Contingency"
+// prominently across top center (serves as film thumbnail/poster).
+// Beat 2b: Minimal schematic pairing: AMBER siren + CYAN storm ("With siren") vs
+// muted quiet-day icon + CYAN storm ("Without siren") with WHITE comparison mark.
+// Zero numerals.
+// =============================================================================
+const s02_topic_contingency: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const topicF = at("contingency");
+  const meansF = at("Contingency means");
+  const comparingF = at("comparing");
+  const withSirenF = at("with the siren");
+  const withoutF = at("days without it");
+
+  // Soften split quads smoothly from 0.85 -> 0.28 for Beat 2a poster, then -> 0.08 during Beat 2b cards
+  const bgAlpha1 = lerp(0.85, 0.28, easeInOutCubic(progress(frame, 0, 22)));
+  const bgAlpha = lerp(bgAlpha1, 0.08, easeInOutCubic(progress(frame, comparingF, 14)));
+  const titleIn = fadeIn(frame, Math.max(0, topicF - 6), 10);
+  // Title sits prominently in open upper sky above both siren poles during Beat 2a (cleanest poster!),
+  // then subtly scales to 86px as Beat 2b cards enter below
+  const titleLift = easeInOutCubic(progress(frame, meansF, 18));
+  const titleY = lerp(76, 84, titleLift);
+  const titleSize = lerp(114, 86, titleLift);
+
+  const compIn = fadeIn(frame, Math.max(0, comparingF - 4), 10);
+  const withIn = fadeIn(frame, Math.max(0, withSirenF - 6), 10);
+  const withoutIn = fadeIn(frame, Math.max(0, withoutF - 6), 10);
+  const dividerFade = fadeOut(frame, Math.max(0, topicF - 10), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Softened split-quad background carrying col2_student calm in Pose 1 */}
+      <SplitQuadHalf side="left" poseSrc="quad_student_calm.png" artOpacity={bgAlpha} pushIn={0} />
+      <SplitQuadHalf side="right" poseSrc="quad_student_calm.png" artOpacity={bgAlpha} pushIn={0} />
+
+      {dividerFade > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 958,
+            top: FRAME.safeMarginY,
+            width: 4,
+            height: FRAME.safeHeight,
+            backgroundColor: `rgba(245, 247, 250, ${0.24 * dividerFade})`,
+          }}
+        />
+      ) : null}
+
+      {/* Large crisp WHITE brand title: Contingency */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: titleY,
+            opacity: titleIn,
+            textAlign: "center",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              fontSize: Math.round(titleSize),
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -1,
+              lineHeight: 1.08,
+              textShadow: "0 8px 32px rgba(15, 20, 28, 0.72)",
+            }}
+          >
+            Contingency
+          </div>
+          <div
+            style={{
+              width: lerp(340, 220, titleLift),
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: WHITE,
+              opacity: 0.88,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 2b: Schematic pairing (With siren vs Without siren) */}
+      {/* Left card: COMPLETE AMBER siren + CYAN storm ("With siren") enters cleanly as one unit */}
+      {withIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 136,
+            top: 320,
+            width: 700,
+            height: 456,
+            opacity: withIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(withIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${AMBER}`,
+            borderRadius: 24,
+            padding: "36px 40px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 44,
+              width: "100%",
+              height: 270,
+            }}
+          >
+            <div
+              style={{
+                width: 230,
+                height: 230,
+                borderRadius: 20,
+                backgroundColor: STAGE_BG,
+                border: `3px solid ${AMBER}`,
+                overflow: "hidden",
+                position: "relative",
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  transform: "scale(1.24)",
+                  transformOrigin: "50% 40%",
+                }}
+              >
+                <Illustration
+                  poses={[{ src: "siren_pole.png", atFrame: 0 }]}
+                  x={0}
+                  y={0}
+                  width={230}
+                  height={230}
+                  fit="contain"
+                />
+              </div>
+            </div>
+
+            <div
+              style={{
+                width: 230,
+                height: 230,
+                borderRadius: 20,
+                backgroundColor: STAGE_BG,
+                border: `3px solid ${CYAN}`,
+                overflow: "hidden",
+                position: "relative",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "storm_cloud.png", atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={230}
+                height={230}
+                fit="contain"
+              />
+            </div>
+          </div>
+
+          <div
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.15,
+            }}
+          >
+            With siren
+          </div>
+        </div>
+      ) : null}
+
+      {/* Center WHITE comparison mark */}
+      {compIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 888,
+            top: 472,
+            width: 144,
+            height: 144,
+            borderRadius: 72,
+            opacity: compIn,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${WHITE}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <svg width={84} height={64} viewBox="0 0 84 64">
+            <line
+              x1={14}
+              y1={32}
+              x2={70}
+              y2={32}
+              stroke={WHITE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <polyline
+              points="28,18 12,32 28,46"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <polyline
+              points="56,18 72,32 56,46"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Right card: Muted quiet-day icon + CYAN storm ("Without siren") */}
+      {withoutIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1084,
+            top: 320,
+            width: 700,
+            height: 456,
+            opacity: withoutIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(withoutIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${SLATE_BORDER}`,
+            borderRadius: 24,
+            padding: "36px 40px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 44,
+              width: "100%",
+              height: 270,
+            }}
+          >
+            {/* Muted quiet-day icon (no siren) */}
+            <div
+              style={{
+                width: 230,
+                height: 230,
+                borderRadius: 20,
+                backgroundColor: STAGE_BG,
+                border: `3px dashed ${SLATE}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                boxSizing: "border-box",
+              }}
+            >
+              <svg width={130} height={130} viewBox="0 0 130 130">
+                <circle
+                  cx={65}
+                  cy={65}
+                  r={46}
+                  fill="none"
+                  stroke={SLATE}
+                  strokeWidth={6}
+                  strokeDasharray="10 8"
+                />
+                <line
+                  x1={34}
+                  y1={65}
+                  x2={96}
+                  y2={65}
+                  stroke={MUTED}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+              </svg>
+            </div>
+
+            <div
+              style={{
+                width: 230,
+                height: 230,
+                borderRadius: 20,
+                backgroundColor: STAGE_BG,
+                border: `3px solid ${CYAN}`,
+                overflow: "hidden",
+                position: "relative",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "storm_cloud.png", atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={230}
+                height={230}
+                fit="contain"
+              />
+            </div>
+          </div>
+
+          <div
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: MUTED,
+              lineHeight: 1.15,
+            }}
+          >
+            Without siren
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_siren_schedule (20.65s)
+// Beat 3a: Brief pulse of AMBER siren + CYAN storm before clearing to #29303C.
+// Beat 3b: Top badge "Made-up, lab-style schedule" + two side-by-side 10-day
+// strips (Campus A & Campus B), each split into 5 AMBER siren-icon boxes (left)
+// and 5 dashed SLATE-GRAY '?' pending quiet-day boxes (right).
+// Beat 3c: On both strips, CYAN storm icons fill 2 of 5 siren boxes; muted SLATE
+// no-storm dash icons fill the other 3; quiet boxes remain '?' pending.
+// Beat 3d: Softly pulse the 3 no-storm siren boxes on both strips.
+// =============================================================================
+const TenDayCampusStrip: React.FC<{
+  campusName: string;
+  x: number;
+  y: number;
+  width: number;
+  stripIn: number;
+  sirenHalfIn: number;
+  quietHalfIn: number;
+  stormsIn: number;
+  noStormsIn: number;
+  noStormPulse: number;
+}> = ({
+  campusName,
+  x,
+  y,
+  width,
+  stripIn,
+  sirenHalfIn,
+  quietHalfIn,
+  stormsIn,
+  noStormsIn,
+  noStormPulse,
+}) => {
+  if (stripIn <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity: stripIn,
+        transform: `translateY(${lerp(16, 0, easeOutCubic(stripIn))}px)`,
+        backgroundColor: CARD_BG,
+        border: `3px solid ${SLATE_BORDER}`,
+        borderRadius: 22,
+        padding: "28px 28px 32px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        gap: 24,
+      }}
+    >
+      <div
+        style={{
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          textAlign: "center",
+          lineHeight: 1.12,
+        }}
+      >
+        {campusName}
+      </div>
+
+      {/* Two halves: 5 siren days (left) | 5 quiet days (right) */}
+      <div style={{ display: "flex", gap: 28, alignItems: "flex-start" }}>
+        {/* Left half: 5 siren days */}
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 16 }}>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              textAlign: "center",
+              opacity: sirenHalfIn,
+              minHeight: 46,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {sirenHalfIn > 0.02 ? "5 siren days" : ""}
+          </div>
+
+          <div style={{ display: "flex", gap: 8 }}>
+            {[0, 1, 2, 3, 4].map((idx) => {
+              const isStorm = idx < 2;
+              const isNoStorm = idx >= 2;
+              const showStorm = isStorm && stormsIn > 0.02;
+              const showNoStorm = isNoStorm && noStormsIn > 0.02;
+              const borderCol = showStorm
+                ? CYAN
+                : showNoStorm && noStormPulse > 0.02
+                ? WHITE
+                : sirenHalfIn > 0.02
+                ? AMBER
+                : SLATE_BORDER;
+
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    flex: 1,
+                    height: 276,
+                    borderRadius: 12,
+                    backgroundColor:
+                      showNoStorm && noStormPulse > 0.02
+                        ? `rgba(148, 163, 184, ${0.14 + 0.22 * noStormPulse})`
+                        : STAGE_BG,
+                    border: `2.5px solid ${borderCol}`,
+                    boxShadow:
+                      showNoStorm && noStormPulse > 0.02
+                        ? `0 0 ${Math.round(18 * noStormPulse)}px rgba(248, 250, 252, 0.7)`
+                        : "none",
+                    padding: "16px 4px",
+                    boxSizing: "border-box",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  {/* Upper slot: AMBER siren icon (zoomed cleanly onto horn cluster) */}
+                  <div
+                    style={{
+                      width: 66,
+                      height: 88,
+                      position: "relative",
+                      overflow: "hidden",
+                      opacity: sirenHalfIn,
+                    }}
+                  >
+                    <div
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        transform: "scale(1.52)",
+                        transformOrigin: "50% 34%",
+                      }}
+                    >
+                      <Illustration
+                        poses={[{ src: "siren_pole.png", atFrame: 0 }]}
+                        x={0}
+                        y={8}
+                        width={66}
+                        height={66}
+                        fit="contain"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Subtle horizontal separator inside day cell */}
+                  <div
+                    style={{
+                      width: "74%",
+                      height: 2,
+                      backgroundColor: SLATE_BORDER,
+                      opacity: 0.6,
+                    }}
+                  />
+
+                  {/* Lower slot: CYAN storm icon (first 2) or muted SLATE dash (other 3) */}
+                  <div
+                    style={{
+                      width: 66,
+                      height: 88,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      position: "relative",
+                      overflow: "hidden",
+                    }}
+                  >
+                    {showStorm ? (
+                      <SmallStormGlyph size={60} opacity={stormsIn} />
+                    ) : showNoStorm ? (
+                      <svg width={44} height={44} viewBox="0 0 44 44" style={{ opacity: noStormsIn }}>
+                        <line
+                          x1={8}
+                          y1={22}
+                          x2={36}
+                          y2={22}
+                          stroke={noStormPulse > 0.05 ? WHITE : MUTED}
+                          strokeWidth={6}
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Count pills beneath left half (each appears ONLY when spoken) */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              gap: 10,
+              minHeight: 46,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: CYAN,
+                opacity: stormsIn,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {stormsIn > 0.02 ? "2 storm" : ""}
+            </div>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: noStormPulse > 0.05 ? WHITE : MUTED,
+                opacity: noStormsIn,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {noStormsIn > 0.02 ? "3 no storm" : ""}
+            </div>
+          </div>
+        </div>
+
+        {/* Right half: 5 quiet days (dashed outline + '?' pending icons) */}
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 16 }}>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED,
+              textAlign: "center",
+              opacity: quietHalfIn,
+              minHeight: 46,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {quietHalfIn > 0.02 ? "5 quiet days" : ""}
+          </div>
+
+          <div style={{ display: "flex", gap: 8 }}>
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <div
+                key={idx}
+                style={{
+                  flex: 1,
+                  height: 276,
+                  borderRadius: 12,
+                  backgroundColor: SLATE_EMPTY,
+                  border: `2.5px dashed ${SLATE}`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  boxSizing: "border-box",
+                  opacity: quietHalfIn,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 52,
+                    fontWeight: FONT.weight.bold,
+                    color: MUTED,
+                    opacity: 0.78,
+                  }}
+                >
+                  ?
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+              textAlign: "center",
+              opacity: quietHalfIn * 0.82,
+              minHeight: 46,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {quietHalfIn > 0.02 ? "Not shown yet" : ""}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const s03_siren_schedule: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const stormIntroF = at("storm");
+  const notWholeF = at("not the whole story");
+  const pictureF = at("Picture a");
+  const madeUpF = at("made");
+  const fiveSirenF = at("five siren days");
+  const fiveQuietF = at("five quiet days");
+  const twoOfFiveF = at("two out of five");
+  const noStorms3F = at("no storms on three");
+  const notEveryF = at("Not every siren");
+
+  // Beat 3a: brief pulse of siren + storm then clear completely before Beat 3b
+  const introIn = fadeIn(frame, 0, 10);
+  const introOut = fadeOut(frame, Math.max(0, notWholeF + 26), 16);
+  const introOp = introIn * introOut;
+  const introPulse = pulseWave(frame, stormIntroF, 34);
+
+  // Beat 3b..3d
+  const stripIn = fadeIn(frame, pictureF, 12);
+  const sirenHalfIn = fadeIn(frame, fiveSirenF, 10);
+  const quietHalfIn = fadeIn(frame, fiveQuietF, 10);
+  const stormsIn = fadeIn(frame, twoOfFiveF, 10);
+  const noStormsIn = fadeIn(frame, noStorms3F, 10);
+  const noStormPulse = pulseWave(frame, notEveryF, 48);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 3a: Brief AMBER siren + CYAN storm pairing */}
+      {introOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 340,
+            width: 800,
+            height: 360,
+            opacity: introOp,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${introPulse > 0.05 ? AMBER : SLATE_BORDER}`,
+            borderRadius: 24,
+            boxShadow:
+              introPulse > 0.05
+                ? `0 0 ${Math.round(32 * introPulse)}px rgba(245, 158, 11, 0.45)`
+                : "0 14px 36px rgba(0, 0, 0, 0.34)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 56,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              width: 224,
+              height: 224,
+              position: "relative",
+              borderRadius: 18,
+              backgroundColor: STAGE_BG,
+              border: `2.5px solid ${AMBER}`,
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "siren_pole.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={220}
+              height={220}
+              fit="contain"
+            />
+          </div>
+
+          <svg width={88} height={64} viewBox="0 0 88 64">
+            <line
+              x1={8}
+              y1={32}
+              x2={74}
+              y2={32}
+              stroke={WHITE}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <polyline
+              points="56,16 76,32 56,48"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={7}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+
+          <div
+            style={{
+              width: 224,
+              height: 224,
+              position: "relative",
+              borderRadius: 18,
+              backgroundColor: STAGE_BG,
+              border: `2.5px solid ${CYAN}`,
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "storm_cloud.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={220}
+              height={220}
+              fit="contain"
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 3b..3d: Two side-by-side 10-day strips + persistent muted corner tag */}
+      <TenDayCampusStrip
+        campusName="Campus A"
+        x={96}
+        y={172}
+        width={840}
+        stripIn={stripIn}
+        sirenHalfIn={sirenHalfIn}
+        quietHalfIn={quietHalfIn}
+        stormsIn={stormsIn}
+        noStormsIn={noStormsIn}
+        noStormPulse={noStormPulse}
+      />
+
+      <TenDayCampusStrip
+        campusName="Campus B"
+        x={984}
+        y={172}
+        width={840}
+        stripIn={stripIn}
+        sirenHalfIn={sirenHalfIn}
+        quietHalfIn={quietHalfIn}
+        stormsIn={stormsIn}
+        noStormsIn={noStormsIn}
+        noStormPulse={noStormPulse}
+      />
+
+      <MadeUpCornerTag enterAtFrame={madeUpF} animateEnter />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_storm_bars (18.175s)
+// Replace ten-day strips cleanly with two side-by-side 5-segment horizontal
+// storm-rate bar panels. Every count appears right as it is spoken.
+// Zero comparison words, arrows, equals signs, or student reactions.
+// =============================================================================
+const s04_storm_bars: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const simpleBarsF = at("simple bars");
+  const aSirenF = at("2 out of 5");
+  const aQuietF = at("0 out of 5");
+  const bSirenF = at("B storms arrive on 2", { end: true, offsetSec: -0.25 });
+  const bQuietF = at("and 2 out of 5 quiet");
+
+  const panelsIn = fadeIn(frame, Math.max(0, simpleBarsF - 18), 12);
+
+  const aSirenFill = progress(frame, aSirenF, 22);
+  const aSirenLabelOp = fadeIn(frame, aSirenF, 8);
+  const aQuietLabelOp = fadeIn(frame, aQuietF, 8);
+
+  const bSirenFill = progress(frame, bSirenF, 22);
+  const bSirenLabelOp = fadeIn(frame, bSirenF, 8);
+  const bQuietFill = progress(frame, bQuietF, 22);
+  const bQuietLabelOp = fadeIn(frame, bQuietF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CampusBarPanel
+        title="Campus A"
+        x={96}
+        y={144}
+        width={820}
+        height={472}
+        sirenFilled={2}
+        quietFilled={0}
+        sirenFillProgress={aSirenFill}
+        quietFillProgress={0}
+        sirenLabel={
+          frame >= aSirenF
+            ? "Storm days with siren: 2 out of 5"
+            : "Storm days with siren"
+        }
+        quietLabel={
+          frame >= aQuietF
+            ? "Storm days without siren: 0 out of 5"
+            : "Storm days without siren"
+        }
+        sirenLabelOpacity={Math.max(0.55, aSirenLabelOp)}
+        quietLabelOpacity={Math.max(0.55, aQuietLabelOp)}
+        opacity={panelsIn}
+      />
+
+      <CampusBarPanel
+        title="Campus B"
+        x={1004}
+        y={144}
+        width={820}
+        height={472}
+        sirenFilled={2}
+        quietFilled={2}
+        sirenFillProgress={bSirenFill}
+        quietFillProgress={bQuietFill}
+        sirenLabel={
+          frame >= bSirenF
+            ? "Storm days with siren: 2 out of 5"
+            : "Storm days with siren"
+        }
+        quietLabel={
+          frame >= bQuietF
+            ? "Storm days without siren: 2 out of 5"
+            : "Storm days without siren"
+        }
+        sirenLabelOpacity={Math.max(0.55, bSirenLabelOp)}
+        quietLabelOpacity={Math.max(0.55, bQuietLabelOp)}
+        opacity={panelsIn}
+      />
+
+      <MadeUpCornerTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_predict_prompt (10.125s)
+// Beat 5a: Pulse both top "2 out of 5" siren bars in AMBER outline.
+// Beat 5b: Reveal prompt + 3 equal WHITE choice boxes ("Campus A", "Campus B", "Both").
+// Exact bar geometry carried seamlessly from s04 -> s05 -> s06.
+// =============================================================================
+const s05_predict_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const twoOfFiveF = at("two out of five sirens");
+  const promptF = at("Where would students");
+  const optAF = at("Campus A");
+  const optBF = at("Campus B");
+  const optBothF = at("or both");
+
+  const sirenPulse = pulseWave(frame, twoOfFiveF, 48);
+  const promptIn = fadeIn(frame, promptF, 10);
+  const opA = fadeIn(frame, optAF, 8);
+  const opB = fadeIn(frame, optBF, 8);
+  const opBoth = fadeIn(frame, optBothF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CampusBarPanel
+        title="Campus A"
+        x={96}
+        y={144}
+        width={820}
+        height={472}
+        sirenFilled={2}
+        quietFilled={0}
+        sirenOutlineAccent={sirenPulse > 0.05 ? AMBER : undefined}
+      />
+
+      <CampusBarPanel
+        title="Campus B"
+        x={1004}
+        y={144}
+        width={820}
+        height={472}
+        sirenFilled={2}
+        quietFilled={2}
+        sirenOutlineAccent={sirenPulse > 0.05 ? AMBER : undefined}
+      />
+
+      {/* Crisp WHITE prompt below both bar charts */}
+      {promptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 668,
+            opacity: promptIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(promptIn))}px)`,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Where would students learn to brace at the siren?
+        </div>
+      ) : null}
+
+      <ChoiceBoxesRow y={774} opacities={[opA, opB, opBoth]} />
+      <MadeUpCornerTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_viewer_hold (6.0s silent — WITH visible WHITE countdown ring)
+// Steady bar charts, prompt, and 3 choice boxes while viewer commits.
+// =============================================================================
+const s06_viewer_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CampusBarPanel
+        title="Campus A"
+        x={96}
+        y={144}
+        width={820}
+        height={472}
+        sirenFilled={2}
+        quietFilled={0}
+      />
+
+      <CampusBarPanel
+        title="Campus B"
+        x={1004}
+        y={144}
+        width={820}
+        height={472}
+        sirenFilled={2}
+        quietFilled={2}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 668,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+        }}
+      >
+        Where would students learn to brace at the siren?
+      </div>
+
+      <ChoiceBoxesRow y={774} />
+
+      {/* Clearly visible unnumbered WHITE 6-second countdown ring beside choice boxes */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1696}
+        y={768}
+        size={116}
+        strokeWidth={9}
+        color={WHITE}
+        opacity={0.96}
+      />
+
+      <MadeUpCornerTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_reveal_and_payoff (29.15s)
+// Beat 7a: Light up Campus A choice box TEAL; reveal col2_student above Campus A
+//   shifting Pose 1 -> Pose 2 (bracing) during AMBER siren pulse ("Predicted reaction").
+// Beat 7b: Outline both Campus A bars in TEAL on "compared both bars".
+// Beat 7c: Draw upward TEAL arrow + "Higher storm chance with siren"; pulse the 3
+//   unfilled SLATE-GRAY fifths on "most sirens bring no storm".
+// Beat 7d: Pulse & dim "Both"; flash both top 2/5 bars while temporarily fading
+//   both quiet-day bars, then restore them.
+// Beat 7e: Dim "Campus B"; place flat VIOLET '=' + "Same storm chance".
+// Beat 7f: Add VIOLET "No warning: little or no learning" + reveal col2_student
+//   calm in Pose 1 above Campus B during AMBER siren pulse ("Predicted reaction").
+// =============================================================================
+const s07_reveal_and_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const comparedF = at("compared both bars");
+  const higherF = at("higher with the siren");
+  const mostSirensF = at("most sirens bring no storm");
+  const pickedBothF = at("If you picked both");
+  const leaveOutQuietF = at("leave out quiet days");
+  const pickedBF = at("If you picked Campus B");
+  const sameF = at("same with or without");
+  const noWarningF = at("gives no warning");
+  const littleLearningF = at("little or no learning");
+
+  // Beat 7a: Campus A student fades in calm at frame 0, cross-fades to bracing at frame 18
+  const studentAIn = fadeIn(frame, 0, 10);
+  // Beat 7b: TEAL panel outline around Campus A bars
+  const aOutlineOn = frame >= comparedF;
+  // Beat 7c: upward TEAL arrow + label + pulse unfilled 3/5 on "most sirens bring no storm"
+  const arrowAIn = fadeIn(frame, higherF, 12);
+  const unfilledPulse = pulseWave(frame, mostSirensF, 52);
+  const studentAPulse = pulseWave(frame, higherF, 48);
+
+  // Beat 7d: "If you picked both" -> pulse Both box, flash top 2/5 siren bars, fade quiet bars then restore
+  const bothFlashWindow =
+    frame >= pickedBothF && frame < pickedBF - 6
+      ? pulseWave(frame, pickedBothF + 14, 70)
+      : 0;
+  const quietFadeOut = progress(frame, leaveOutQuietF - 8, 12);
+  const quietRestore = progress(frame, pickedBF - 18, 14);
+  const quietRowOp =
+    frame < leaveOutQuietF - 8
+      ? 1
+      : frame < pickedBF - 18
+      ? lerp(1, 0.16, easeInOutCubic(quietFadeOut))
+      : lerp(0.16, 1, easeInOutCubic(quietRestore));
+
+  // Beat 7e: Campus B equals sign + "Same storm chance"
+  const eqBIn = fadeIn(frame, sameF, 12);
+
+  // Beat 7f: Campus B calm student + "No warning: little or no learning"
+  // Keep "Same storm chance" stationary on line 1; fade line 2 cleanly beneath it on "gives no warning"
+  const studentBIn = fadeIn(frame, noWarningF, 12);
+  const bNoWarnIn = fadeIn(frame, noWarningF, 10);
+  const studentBPulse = pulseWave(frame, littleLearningF, 44);
+
+  // Choice box states:
+  // - Campus A stays highlighted in TEAL from Beat 7a onward.
+  // - Campus B stays at its calm unhighlighted border until "If you picked Campus B" dims it.
+  // - Both pulses bright WHITE on "If you picked both" through "matching siren bars alone",
+  //   then dims to slate-gray on "leave out quiet days" as the quiet-day bars fade.
+  const optAState: "highlight" = "highlight";
+  const optBState: "neutral" | "dim" = frame >= pickedBF ? "dim" : "neutral";
+  const optBothState: "neutral" | "pulse" | "dim" =
+    frame >= leaveOutQuietF
+      ? "dim"
+      : frame >= pickedBothF
+      ? "pulse"
+      : "neutral";
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper row: Campus A & Campus B student reaction headers */}
+      <StudentReactionHeader
+        campusLabel="Campus A"
+        campusColor={TEAL}
+        x={96}
+        y={56}
+        width={820}
+        height={272}
+        showStudent
+        studentOpacity={studentAIn}
+        bracing
+        bracingAtFrame={18}
+        sirenPulseStart={8}
+        highlightAccent={TEAL}
+        highlightPulse={studentAPulse}
+      />
+
+      <StudentReactionHeader
+        campusLabel="Campus B"
+        campusColor={frame >= sameF ? VIOLET : WHITE}
+        x={1004}
+        y={56}
+        width={820}
+        height={272}
+        showStudent={frame >= noWarningF - 2}
+        studentOpacity={studentBIn}
+        bracing={false}
+        sirenPulseStart={noWarningF + 4}
+        highlightAccent={frame >= noWarningF ? VIOLET : SLATE_BORDER}
+        highlightPulse={studentBPulse}
+      />
+
+      {/* Middle row: Side-by-side Campus A & Campus B bar panels */}
+      <CampusBarPanel
+        x={96}
+        y={342}
+        width={820}
+        height={468}
+        sirenFilled={2}
+        quietFilled={0}
+        barHeight={54}
+        compact
+        quietRowOpacity={quietRowOp}
+        sirenOutlineAccent={bothFlashWindow > 0.08 ? AMBER : undefined}
+        panelBorderColor={aOutlineOn ? TEAL : SLATE_BORDER}
+        panelBgTint={aOutlineOn ? "rgba(46, 196, 182, 0.08)" : undefined}
+        pulseSirenUnfilled={unfilledPulse}
+        rightGlyph="up-arrow"
+        rightGlyphOpacity={arrowAIn}
+        footerText="Higher storm chance with siren"
+        footerColor={TEAL}
+        footerOpacity={arrowAIn}
+      />
+
+      <CampusBarPanel
+        x={1004}
+        y={342}
+        width={820}
+        height={468}
+        sirenFilled={2}
+        quietFilled={2}
+        barHeight={54}
+        compact
+        quietRowOpacity={quietRowOp}
+        sirenOutlineAccent={bothFlashWindow > 0.08 ? AMBER : undefined}
+        panelBorderColor={frame >= sameF ? VIOLET : SLATE_BORDER}
+        panelBgTint={frame >= sameF ? "rgba(167, 139, 250, 0.08)" : undefined}
+        rightGlyph="equals"
+        rightGlyphOpacity={eqBIn}
+        footerText="Same storm chance"
+        footerSubtext="No warning: little or no learning"
+        footerColor={VIOLET}
+        footerOpacity={eqBIn}
+        footerSubtextOpacity={bNoWarnIn}
+      />
+
+      {/* Bottom row: Choice boxes carried from s06 (countdown ring cleared) */}
+      <ChoiceBoxesRow
+        y={838}
+        height={96}
+        states={[optAState, optBState, optBothState]}
+        calmNeutral
+      />
+
+      <MadeUpCornerTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_side_by_side_hold (4.0s silent — NO countdown ring)
+// Clear choice boxes at bottom and draw one central WHITE bracket labeled
+// "Contingency" spanning both completed bar panels side by side.
+// Hold completely still so viewer reads both patterns comfortably.
+// =============================================================================
+const s08_side_by_side_hold: React.FC = () => {
+  const { frame } = useScene();
+
+  const bracketIn = fadeIn(frame, 0, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Identical upper student reaction headers (steady Pose 2 bracing on A, Pose 1 calm on B) */}
+      <StudentReactionHeader
+        campusLabel="Campus A"
+        campusColor={TEAL}
+        x={96}
+        y={56}
+        width={820}
+        height={272}
+        showStudent
+        studentOpacity={1}
+        bracing
+        bracingAtFrame={0}
+        highlightAccent={TEAL}
+      />
+
+      <StudentReactionHeader
+        campusLabel="Campus B"
+        campusColor={VIOLET}
+        x={1004}
+        y={56}
+        width={820}
+        height={272}
+        showStudent
+        studentOpacity={1}
+        bracing={false}
+        highlightAccent={VIOLET}
+      />
+
+      {/* Identical completed bar panels */}
+      <CampusBarPanel
+        x={96}
+        y={342}
+        width={820}
+        height={468}
+        sirenFilled={2}
+        quietFilled={0}
+        barHeight={54}
+        compact
+        panelBorderColor={TEAL}
+        panelBgTint="rgba(46, 196, 182, 0.08)"
+        rightGlyph="up-arrow"
+        rightGlyphOpacity={1}
+        footerText="Higher storm chance with siren"
+        footerColor={TEAL}
+        footerOpacity={1}
+      />
+
+      <CampusBarPanel
+        x={1004}
+        y={342}
+        width={820}
+        height={468}
+        sirenFilled={2}
+        quietFilled={2}
+        barHeight={54}
+        compact
+        panelBorderColor={VIOLET}
+        panelBgTint="rgba(167, 139, 250, 0.08)"
+        rightGlyph="equals"
+        rightGlyphOpacity={1}
+        footerText="Same storm chance"
+        footerSubtext="No warning: little or no learning"
+        footerColor={VIOLET}
+        footerOpacity={1}
+      />
+
+      {/* Clean central WHITE bracket spanning both bar panels labeled 'Contingency' */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, opacity: bracketIn, pointerEvents: "none" }}
+      >
+        <path
+          d="M 506 828 V 868 H 1414 V 828"
+          fill="none"
+          stroke={WHITE}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <line
+          x1={960}
+          y1={868}
+          x2={960}
+          y2={898}
+          stroke={WHITE}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+      </svg>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 740,
+          top: 904,
+          width: 440,
+          opacity: bracketIn,
+          textAlign: "center",
+          fontSize: 50,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.12,
+        }}
+      >
+        Contingency
+      </div>
+
+      <MadeUpCornerTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared 10-day independent tracks + connector geometry for s09, s10, s11
+// 10 alternating day cells:
+//   Siren days (5): indices 0, 2, 4, 6, 8
+//   Quiet days (5): indices 1, 3, 5, 7, 9
+//   Random storms (4): indices 0, 3, 6, 9
+//   => 2 storms on siren days (0, 6 -> AMBER) + 2 storms on quiet days (3, 9 -> WHITE)
+//   => 6 non-storm days (1, 2, 4, 5, 7, 8 -> muted SLATE)
+// ZERO nested boxes, ZERO brackets, ZERO TEAL or VIOLET anywhere in s09, s10, or s11.
+// =============================================================================
+const SIREN_SLOTS = new Set([0, 2, 4, 6, 8]);
+const STORM_SLOTS = new Set([0, 3, 6, 9]);
+const TRACK_X = 100;
+const SLOT_W = 156;
+const SLOT_GAP = 12;
+const TRACK_W = 10 * SLOT_W + 9 * SLOT_GAP; // 1668 (x = 100..1768, leaves x = 1802 right riser inside 1824)
+const ALIGNED_TRACK_Y = 442;
+const ALIGNED_TRACK_H = 172;
+const SINGLE_TRACK_H = 132;
+
+function slotCenterX(idx: number): number {
+  return TRACK_X + idx * (SLOT_W + SLOT_GAP) + SLOT_W / 2;
+}
+
+/**
+ * Shared top bar strip for s09, s10, s11: softened Campus A on the left,
+ * bright Campus B anchored on the right in a neutral WHITE-bordered card
+ * directly above the 10-day tracks. Never outlines Campus B in CYAN or TEAL.
+ */
+const TracksTopBars: React.FC<{
+  campusAOpacity?: number;
+  pulseCampusB?: number;
+}> = ({ campusAOpacity = 0.24, pulseCampusB = 0 }) => {
+  return (
+    <>
+      {/* Softened Campus A (left, for continuity) */}
+      <CampusBarPanel
+        title="Campus A"
+        x={96}
+        y={54}
+        width={620}
+        height={322}
+        sirenFilled={2}
+        quietFilled={0}
+        sirenLabel="With siren: 2 out of 5"
+        quietLabel="Without siren: 0 out of 5"
+        barHeight={36}
+        compact
+        opacity={campusAOpacity}
+      />
+
+      {/* Bright Campus B anchored directly above on the right (always neutral WHITE border) */}
+      <CampusBarPanel
+        title="Campus B"
+        titleColor={WHITE}
+        x={768}
+        y={54}
+        width={1012}
+        height={322}
+        sirenFilled={2}
+        quietFilled={2}
+        sirenLabel="Storm days with siren: 2 out of 5"
+        quietLabel="Storm days without siren: 2 out of 5"
+        barHeight={36}
+        compact
+        panelBorderColor={WHITE}
+        pulseSirenFilled={pulseCampusB}
+        pulseQuietFilled={pulseCampusB}
+      />
+    </>
+  );
+};
+
+/**
+ * Non-crossing orthogonal connector rails mapping:
+ *  - AMBER upper rail (above track): days 0 & 6 -> Campus B left edge ("Storm days with siren: 2 out of 5")
+ *  - WHITE lower/right rail (below track + right margin): days 3 & 9 -> Campus B right edge
+ *    ("Storm days without siren: 2 out of 5") plus short tick down into "2 storms on quiet days" pill.
+ * Zero line crossings anywhere.
+ */
+const TrackBarConnectors: React.FC<{
+  amberProgress: number; // 0..1
+  whiteProgress: number; // 0..1
+  trackTopY: number;
+}> = ({ amberProgress, whiteProgress, trackTopY }) => {
+  const s0x = slotCenterX(0); // 178
+  const s6x = slotCenterX(6); // 1186
+  const s3x = slotCenterX(3); // 682
+  const s9x = slotCenterX(9); // 1690
+
+  const trackBottomY = trackTopY + ALIGNED_TRACK_H; // 614
+  const busAmberY = trackTopY - 34; // 408 (cleanly between top bars y=376 and track y=442)
+  const amberRiserX = 742; // cleanly in the gap between Campus A (716) and Campus B (768)
+
+  const busWhiteY = trackBottomY + 28; // 642 (cleanly between track y=614 and pills y=668)
+  const whiteRiserX = 1802; // cleanly right of track (1768) and Campus B (1780), inside safe margin (1824)
+  const whitePillTickX = 1510; // drops cleanly into center of right-aligned "2 storms on quiet days" pill
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      {/* AMBER upper rail: days 0 & 6 -> Campus B top siren bar (zero crossings) */}
+      {amberProgress > 0.01 ? (
+        <g opacity={amberProgress}>
+          <path
+            d={`M ${s0x} ${trackTopY} V ${busAmberY} H ${s6x} V ${trackTopY}`}
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d={`M ${amberRiserX} ${busAmberY} V 196 H 768`}
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx={s0x} cy={trackTopY} r={6} fill={AMBER} />
+          <circle cx={s6x} cy={trackTopY} r={6} fill={AMBER} />
+          <circle cx={768} cy={196} r={7} fill={AMBER} />
+        </g>
+      ) : null}
+
+      {/* WHITE lower & right-margin rail: days 3 & 9 -> pill + Campus B bottom quiet bar (zero crossings) */}
+      {whiteProgress > 0.01 ? (
+        <g opacity={whiteProgress}>
+          <path
+            d={`M ${s3x} ${trackBottomY} V ${busWhiteY} H ${whiteRiserX} V 308 H 1780`}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <line
+            x1={s9x}
+            y1={trackBottomY}
+            x2={s9x}
+            y2={busWhiteY}
+            stroke={WHITE}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+          />
+          <line
+            x1={whitePillTickX}
+            y1={busWhiteY}
+            x2={whitePillTickX}
+            y2={668}
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+          <circle cx={s3x} cy={trackBottomY} r={6} fill={WHITE} />
+          <circle cx={s9x} cy={trackBottomY} r={6} fill={WHITE} />
+          <circle cx={1780} cy={308} r={7} fill={WHITE} />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+/**
+ * Shared pair of result pills beneath Campus B's aligned 10-day track (s09, s10, s11).
+ * Always reads "2 storms on siren days" and "2 storms on quiet days" (never "windows").
+ */
+const TrackResultPills: React.FC<{
+  amberOpacity: number;
+  whiteOpacity: number;
+  animateSlide?: boolean;
+}> = ({ amberOpacity, whiteOpacity, animateSlide = false }) => (
+  <>
+    {amberOpacity > 0.005 ? (
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 660,
+          top: 668,
+          opacity: amberOpacity,
+          transform: animateSlide
+            ? `translateY(${lerp(10, 0, easeOutCubic(amberOpacity))}px)`
+            : undefined,
+          backgroundColor: CARD_BG,
+          backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+          border: `3px solid ${AMBER}`,
+          borderRadius: 999,
+          padding: "10px 26px",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          whiteSpace: "nowrap",
+        }}
+      >
+        2 storms on siren days
+      </div>
+    ) : null}
+
+    {whiteOpacity > 0.005 ? (
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.width - (TRACK_X + TRACK_W),
+          top: 668,
+          opacity: whiteOpacity,
+          transform: animateSlide
+            ? `translateY(${lerp(10, 0, easeOutCubic(whiteOpacity))}px)`
+            : undefined,
+          backgroundColor: CARD_BG,
+          backgroundImage:
+            "linear-gradient(0deg, rgba(248, 250, 252, 0.12), rgba(248, 250, 252, 0.12))",
+          border: `3px solid ${WHITE}`,
+          borderRadius: 999,
+          padding: "10px 26px",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        2 storms on quiet days
+      </div>
+    ) : null}
+  </>
+);
+
+/**
+ * Clean, single-card 10-day aligned track (s09 aligned, s10, s11).
+ * Ten large day cells with NO nested boxes, NO brackets, NO internal arrows:
+ * siren icon in the upper half (on siren days), CYAN storm icon directly under its day.
+ * When highlights activate, ONLY the 4 storm days light up (2 AMBER, 2 WHITE).
+ */
+const AlignedTenDayTrack: React.FC<{
+  y: number;
+  amberHighlight: number; // 0..1
+  whiteHighlight: number; // 0..1
+}> = ({ y, amberHighlight, whiteHighlight }) => {
+  const anyHighlight = amberHighlight > 0.08 || whiteHighlight > 0.08;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: TRACK_X,
+        top: y,
+        width: TRACK_W,
+        height: ALIGNED_TRACK_H,
+        display: "flex",
+        gap: SLOT_GAP,
+      }}
+    >
+      {Array.from({ length: 10 }).map((_, idx) => {
+        const hasSiren = SIREN_SLOTS.has(idx);
+        const hasStorm = STORM_SLOTS.has(idx);
+        const isAmberMatch = hasSiren && hasStorm; // 0, 6
+        const isWhiteMatch = !hasSiren && hasStorm; // 3, 9
+        const isMuted = !hasStorm && anyHighlight;
+
+        const borderColor =
+          isAmberMatch && amberHighlight > 0.08
+            ? AMBER
+            : isWhiteMatch && whiteHighlight > 0.08
+            ? WHITE
+            : hasSiren && !anyHighlight
+            ? AMBER
+            : SLATE_BORDER;
+
+        const bgImage =
+          isAmberMatch && amberHighlight > 0.08
+            ? `linear-gradient(180deg, ${STAGE_BG} 0%, ${STAGE_BG} 52%, rgba(245, 158, 11, ${0.22 * amberHighlight}) 100%)`
+            : isWhiteMatch && whiteHighlight > 0.08
+            ? `linear-gradient(180deg, ${STAGE_BG} 0%, ${STAGE_BG} 44%, rgba(248, 250, 252, ${0.14 * whiteHighlight}) 100%)`
+            : undefined;
+
+        const glowShadow =
+          isAmberMatch && amberHighlight > 0.08
+            ? `0 0 ${Math.round(18 * amberHighlight)}px rgba(245, 158, 11, 0.34)`
+            : isWhiteMatch && whiteHighlight > 0.08
+            ? `0 0 ${Math.round(16 * whiteHighlight)}px rgba(248, 250, 252, 0.24)`
+            : "none";
+
+        return (
+          <div
+            key={idx}
+            style={{
+              width: SLOT_W,
+              height: ALIGNED_TRACK_H,
+              borderRadius: 16,
+              backgroundColor: STAGE_BG,
+              backgroundImage: bgImage,
+              border: `3.5px solid ${borderColor}`,
+              boxShadow: glowShadow,
+              padding: "10px 8px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              opacity: isMuted ? 0.28 : 1,
+            }}
+          >
+            {/* Upper half: siren icon (siren days) or clean empty space (quiet days) */}
+            <div
+              style={{
+                width: 74,
+                height: 74,
+                position: "relative",
+                overflow: "hidden",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {hasSiren ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    transform: "scale(1.56)",
+                    transformOrigin: "50% 34%",
+                  }}
+                >
+                  <Illustration
+                    poses={[{ src: "siren_pole.png", atFrame: 0 }]}
+                    x={0}
+                    y={6}
+                    width={74}
+                    height={74}
+                    fit="contain"
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {/* Lower half: storm icon directly under its day */}
+            <div
+              style={{
+                width: 74,
+                height: 70,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {hasStorm ? <SmallStormGlyph size={62} /> : null}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_random_tracks_build (24.75s)
+// Simpler two-track shuffle beneath Campus B's equal 2/5 bars:
+//  9a: "How could a schedule like Campus B's be built?" -> Campus B bars ready.
+//  9b: "Put the five sirens on one ten-day track." -> 10 large single-frame day cells
+//      (siren track above, NO nested boxes or brackets).
+//  9c: "On a separate track, shuffle four storms across all ten days at random..." ->
+//      dim siren track behind solid WHITE divider; 10 large day cells below (storm track);
+//      4 CYAN storm icons shuffle across all 10 days and land on days 0, 3, 6, 9.
+//  9d: "Line both tracks up, and storms land on siren days only by chance." ->
+//      divider fades and storm track glides directly under siren track into unified 10-day cells.
+//  9e: "Here, chance gives two storms on siren days and two on quiet days." ->
+//      ONLY the 4 storm days light up (2 AMBER under sirens, 2 WHITE under quiet days)
+//      with non-crossing rails and pills reading '2 storms on siren days' & '2 storms on quiet days'.
+// =============================================================================
+const s09_random_tracks_build: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fiveSirensF = at("five sirens");
+  const sepTrackF = at("separate track");
+  const shuffleF = at("shuffle four storms");
+  const lineUpF = at("Line both tracks up");
+  const twoSirenF = at("two storms on siren days");
+  const twoQuietF = at("two on quiet days");
+
+  // Beat 9b: Siren track enters on "five sirens"
+  const sirenTrackIn = fadeIn(frame, Math.max(0, fiveSirensF - 6), 12);
+
+  // Beat 9c: Solid WHITE divider + Storm track below while Siren track softens behind divider
+  const stormTrackIn = fadeIn(frame, sepTrackF, 12);
+  const dividerOut = fadeOut(frame, lineUpF, 12);
+  const dividerOp = stormTrackIn * dividerOut;
+
+  // Beat 9d: Lift divider away and glide both tracks into vertical day-column alignment
+  const alignT = easeInOutCubic(progress(frame, lineUpF, 24));
+  const sirenDimDuringShuffle =
+    frame >= sepTrackF && frame < lineUpF
+      ? lerp(1, 0.28, easeInOutCubic(progress(frame, sepTrackF, 14)))
+      : frame >= lineUpF
+      ? lerp(0.28, 1, alignT)
+      : 1;
+
+  // Vertical positions before and during alignment glide into ALIGNED_TRACK_Y (440..612)
+  const sirenTrackY = lerp(460, ALIGNED_TRACK_Y, alignT);
+  const stormTrackY = lerp(704, ALIGNED_TRACK_Y + 80, alignT);
+
+  // Beat 9e: Light up ONLY the 4 storm days + draw non-crossing connectors + pills
+  const amberIn = fadeIn(frame, twoSirenF, 12);
+  const whiteIn = fadeIn(frame, twoQuietF, 12);
+
+  // Clean shuffle across all 10 day cells during Beat 9c (frames shuffleF .. lineUpF - 14)
+  const shuffleDur = Math.max(36, lineUpF - shuffleF - 16);
+  const shuffleP = progress(frame, shuffleF, shuffleDur);
+  const stormDropOrder: { finalIdx: number; dropStart: number; dropEnd: number }[] = [
+    { finalIdx: 0, dropStart: 0.08, dropEnd: 0.28 },
+    { finalIdx: 3, dropStart: 0.28, dropEnd: 0.48 },
+    { finalIdx: 6, dropStart: 0.48, dropEnd: 0.68 },
+    { finalIdx: 9, dropStart: 0.68, dropEnd: 0.88 },
+  ];
+  const shuffleCursorSeq = [7, 2, 0, 5, 1, 3, 8, 4, 6, 2, 9];
+  const activeCursorIdx =
+    shuffleP > 0.01 && shuffleP < 0.92
+      ? shuffleCursorSeq[
+          Math.min(
+            shuffleCursorSeq.length - 1,
+            Math.floor(shuffleP * shuffleCursorSeq.length)
+          )
+        ]
+      : -1;
+
+  const isFullyAligned = alignT >= 0.99;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TracksTopBars campusAOpacity={0.24} />
+
+      {/* Non-crossing connectors (drawn once Beat 9e begins) */}
+      <TrackBarConnectors
+        amberProgress={amberIn}
+        whiteProgress={whiteIn}
+        trackTopY={ALIGNED_TRACK_Y}
+      />
+
+      {/* Before full alignment: two clean, spacious 10-day tracks with ZERO nested boxes or brackets */}
+      {!isFullyAligned ? (
+        <>
+          {/* Siren track label */}
+          {sirenTrackIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: TRACK_X,
+                top: sirenTrackY - 50,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                opacity: sirenTrackIn * sirenDimDuringShuffle * (1 - alignT),
+                whiteSpace: "nowrap",
+              }}
+            >
+              Siren track
+            </div>
+          ) : null}
+
+          {/* Siren 10-day track: ten large single-frame day cells */}
+          {sirenTrackIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: TRACK_X,
+                top: sirenTrackY,
+                width: TRACK_W,
+                height: SINGLE_TRACK_H,
+                display: "flex",
+                gap: SLOT_GAP,
+                opacity: sirenTrackIn * sirenDimDuringShuffle,
+              }}
+            >
+              {Array.from({ length: 10 }).map((_, idx) => {
+                const isSiren = SIREN_SLOTS.has(idx);
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      width: SLOT_W,
+                      height: SINGLE_TRACK_H,
+                      borderRadius: 16,
+                      backgroundColor: STAGE_BG,
+                      border: `3.5px solid ${isSiren ? AMBER : SLATE_BORDER}`,
+                      boxSizing: "border-box",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    {isSiren ? (
+                      <div
+                        style={{
+                          width: 84,
+                          height: 84,
+                          position: "relative",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <div
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            transform: "scale(1.52)",
+                            transformOrigin: "50% 34%",
+                          }}
+                        >
+                          <Illustration
+                            poses={[{ src: "siren_pole.png", atFrame: 0 }]}
+                            x={0}
+                            y={8}
+                            width={84}
+                            height={84}
+                            fit="contain"
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {/* Solid horizontal WHITE divider separating independent tracks */}
+          {dividerOp > 0.005 ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: TRACK_X,
+                top: 622,
+                width: TRACK_W,
+                height: 4,
+                borderRadius: 2,
+                backgroundColor: WHITE,
+                opacity: dividerOp,
+              }}
+            />
+          ) : null}
+
+          {/* Storm track label + 10 large day cells below */}
+          {stormTrackIn > 0.005 ? (
+            <>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: TRACK_X,
+                  top: stormTrackY - 50,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: CYAN,
+                  opacity: stormTrackIn * (1 - alignT),
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Storm track
+              </div>
+
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: TRACK_X,
+                  top: stormTrackY,
+                  width: TRACK_W,
+                  height: SINGLE_TRACK_H,
+                  display: "flex",
+                  gap: SLOT_GAP,
+                  opacity: stormTrackIn * (1 - alignT * 0.85),
+                }}
+              >
+                {Array.from({ length: 10 }).map((_, idx) => {
+                  const dropSpec = stormDropOrder.find((s) => s.finalIdx === idx);
+                  const dropT = dropSpec
+                    ? easeOutCubic(
+                        Math.max(
+                          0,
+                          Math.min(
+                            1,
+                            (shuffleP - dropSpec.dropStart) /
+                              Math.max(0.05, dropSpec.dropEnd - dropSpec.dropStart)
+                          )
+                        )
+                      )
+                    : 0;
+                  const isCursor = activeCursorIdx === idx && dropT < 0.5;
+                  return (
+                    <div
+                      key={idx}
+                      style={{
+                        width: SLOT_W,
+                        height: SINGLE_TRACK_H,
+                        borderRadius: 16,
+                        backgroundColor: isCursor
+                          ? "rgba(56, 189, 248, 0.16)"
+                          : STAGE_BG,
+                        border: `3.5px solid ${
+                          dropT > 0.2
+                            ? CYAN
+                            : isCursor
+                            ? CYAN_BRIGHT
+                            : SLATE_BORDER
+                        }`,
+                        boxShadow: isCursor
+                          ? "0 0 18px rgba(56, 189, 248, 0.42)"
+                          : "none",
+                        boxSizing: "border-box",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {dropT > 0.01 ? (
+                        <div
+                          style={{
+                            opacity: dropT,
+                            transform: `translateY(${lerp(-24, 0, dropT)}px) scale(${lerp(
+                              0.72,
+                              1,
+                              dropT
+                            )})`,
+                          }}
+                        >
+                          <SmallStormGlyph size={72} />
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : null}
+        </>
+      ) : (
+        /* Fully aligned 10-day track: each storm directly under its day, zero nested boxes */
+        <AlignedTenDayTrack
+          y={ALIGNED_TRACK_Y}
+          amberHighlight={amberIn}
+          whiteHighlight={whiteIn}
+        />
+      )}
+
+      {/* Beat 9e pills positioned cleanly beneath Campus B */}
+      <TrackResultPills
+        amberOpacity={amberIn}
+        whiteOpacity={whiteIn}
+        animateSlide
+      />
+
+      <MadeUpCornerTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_tracks_aligned_hold (1.0s silent — NO countdown ring)
+// Hold completely steady so viewer traces how the 4 storm days map to
+// Campus B's equal 2/5 bars.
+// =============================================================================
+const s10_tracks_aligned_hold: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TracksTopBars campusAOpacity={0.24} />
+
+      <TrackBarConnectors
+        amberProgress={1}
+        whiteProgress={1}
+        trackTopY={ALIGNED_TRACK_Y}
+      />
+
+      <AlignedTenDayTrack
+        y={ALIGNED_TRACK_Y}
+        amberHighlight={1}
+        whiteHighlight={1}
+      />
+
+      <TrackResultPills amberOpacity={1} whiteOpacity={1} />
+      <MadeUpCornerTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_truly_random_control (16.95s)
+// Beat 11a: Reveal WHITE "Truly random control" vertically centered inside its box.
+// Beat 11b: Smoothly glide title upward as "Illustration of independent setup" enters.
+// Beat 11c: Gently pulse Campus B's equal 2/5 CYAN fills (neutral WHITE panel border)
+//   and swap sub-label to neutral light-slate "One possible result of the shuffle".
+// =============================================================================
+const s11_truly_random_control: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const trcF = at("truly random control");
+  const illustratesF = at("Campus B illustrates");
+  const equalBarsF = at("equal two out of five");
+  const oneResultF = at("one possible result");
+
+  const cardIn = fadeIn(frame, Math.max(0, trcF - 4), 10);
+  const titleGlide = easeInOutCubic(progress(frame, Math.max(0, illustratesF - 8), 16));
+  const sub1In = fadeIn(frame, Math.max(0, illustratesF - 4), 10);
+  const sub1Out = fadeOut(frame, Math.max(0, oneResultF - 12), 8);
+  const sub2In = fadeIn(frame, Math.max(0, oneResultF - 4), 10);
+  const pulseB = pulseWave(frame, equalBarsF, 56);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TracksTopBars campusAOpacity={0.24} pulseCampusB={pulseB} />
+
+      <TrackBarConnectors
+        amberProgress={1}
+        whiteProgress={1}
+        trackTopY={ALIGNED_TRACK_Y}
+      />
+
+      <AlignedTenDayTrack
+        y={ALIGNED_TRACK_Y}
+        amberHighlight={1}
+        whiteHighlight={1}
+      />
+
+      <TrackResultPills amberOpacity={1} whiteOpacity={1} />
+
+      {/* Bottom term card: "Truly random control" starts vertically centered, glides up smoothly on Beat 11b */}
+      {cardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            top: 762,
+            width: 1200,
+            height: 188,
+            opacity: cardIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(cardIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 20,
+            boxSizing: "border-box",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 40,
+              right: 40,
+              top: lerp(63, 30, titleGlide),
+              textAlign: "center",
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.12,
+            }}
+          >
+            Truly random control
+          </div>
+
+          <div
+            style={{
+              position: "absolute",
+              left: 40,
+              right: 40,
+              top: 108,
+              height: 52,
+            }}
+          >
+            {sub1In * sub1Out > 0.005 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  opacity: sub1In * sub1Out,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Illustration of independent setup
+              </div>
+            ) : null}
+
+            {sub2In > 0.005 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  opacity: sub2In,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                One possible result of the shuffle
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      <MadeUpCornerTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_limit (19.175s)
+// No 'limits' card. Keep both finished student portraits in view.
+//  12a: "Campus B has more storms in all, four against two," -> storm icons count
+//       up under each campus (4 under B, 2 under A).
+//  12b: "yet its siren gives no warning." -> Campus B's siren dims with VIOLET
+//       'No warning' while Campus A's siren stays brightly lit in AMBER.
+//  12c: "More storms alone do not make a better cue." -> pulse B's 4 storms,
+//       then pulse A's lit AMBER siren.
+//  12d: "A careful lab study would match the total number of storms as well." ->
+//       the two storm counts slide smoothly into equal dashed outlines with '='.
+//  12e: "Real reactions also depend on more than storm odds." -> soften outlines,
+//       focus stays on the students + clean bottom label 'More than storm odds'.
+// =============================================================================
+const StormOutlineGlyph: React.FC<{ size?: number; opacity?: number }> = ({
+  size = 64,
+  opacity = 1,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 64 64"
+    style={{ opacity, display: "block", flexShrink: 0 }}
+  >
+    <path
+      d="M 15 36 H 49 C 56 36 60 31.5 60 26 C 60 21 56 17 50.5 17 C 49.4 11.8 44.4 8 37.8 8 C 32.2 8 27.6 11 25.6 15.2 C 23.8 14.1 21.6 13.5 19.2 13.5 C 13.2 13.5 8.8 17.8 8.8 23.2 C 5.8 24.8 4.2 27.6 4.2 30.6 C 4.2 34 8.2 36 15 36 Z"
+      fill="none"
+      stroke={WHITE}
+      strokeWidth={2.8}
+      strokeDasharray="6 4"
+      strokeLinejoin="round"
+    />
+    <polygon
+      points="36,34 27,46 33.5,46 26,58 43,42 35.5,42 43,34"
+      fill="none"
+      stroke={WHITE}
+      strokeWidth={2.2}
+      strokeLinejoin="round"
+      opacity={0.78}
+    />
+  </svg>
+);
+
+const s12_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const moreStormsF = at("more storms");
+  const fourF = at("four");
+  const twoF = at("two");
+  const itsSirenF = at("its siren");
+  const noWarningF = at("no warning");
+  const moreAloneF = at("More storms alone");
+  const betterCueF = at("better cue");
+  const matchF = at("match the total");
+  const realReactF = at("Real reactions");
+  const moreOddsF = at("more than storm odds");
+
+  const stageIn = fadeIn(frame, 0, 10);
+
+  // Sentence 1: Storm icons count up under Campus B (1..4 up to "four") and Campus A (1..2 at "two")
+  const bStepStart = moreStormsF;
+  const bStepSpan = Math.max(8, Math.floor((fourF - bStepStart) / 3));
+  const bStormOps = [0, 1, 2, 3].map((idx) =>
+    fadeIn(frame, bStepStart + idx * bStepSpan, 8)
+  );
+  const aStormOps = [0, 1].map((idx) => fadeIn(frame, twoF + idx * 8, 8));
+
+  const bCountLabelIn = fadeIn(frame, fourF, 8);
+  const aCountLabelIn = fadeIn(frame, twoF, 8);
+
+  // Sentence 1b: Campus B siren dims + "No warning" pill appears; Campus A siren stays brightly lit
+  const bSirenDimT = easeInOutCubic(progress(frame, itsSirenF, 16));
+  const bNoWarnIn = fadeIn(frame, noWarningF, 10);
+
+  // Sentence 2: Subtle visual pulses on B's 4 storms, then A's lit siren
+  const bStormsPulse = pulseWave(frame, moreAloneF, 36);
+  const aCuePulse = pulseWave(frame, betterCueF, 36);
+
+  // Sentence 3: Both storm rows slide smoothly to 4 equal dashed outlines
+  const matchT = easeInOutCubic(progress(frame, Math.max(0, matchF - 4), 22));
+  const countsFadeOut = 1 - easeInOutCubic(progress(frame, Math.max(0, matchF - 6), 14));
+  const matchLabelIn = fadeIn(frame, matchF, 8);
+  const matchLabelOut = fadeOut(frame, Math.max(0, realReactF - 14), 8);
+
+  // Sentence 4: Soften schematic outlines to keep focus on the real students + reveal "More than storm odds"
+  const outlineSoften = lerp(1, 0.42, easeInOutCubic(progress(frame, realReactF, 18)));
+  const moreOddsIn = fadeIn(frame, moreOddsF, 10);
+
+  const renderCampusCard = (opts: {
+    side: "A" | "B";
+    x: number;
+    title: string;
+    studentSrc: string;
+    stormCount: number;
+    stormOps: number[];
+    countLabelOp: number;
+    sirenDimT: number;
+    showNoWarningOp: number;
+    sirenPulseFrames: number[];
+    stormsPulse: number;
+    cardAccent: string;
+    titleColor: string;
+  }) => {
+    const isA = opts.side === "A";
+    const cardW = 816;
+    const cardH = 740;
+    const sirenTileSize = 176;
+
+    return (
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: opts.x,
+          top: 64,
+          width: cardW,
+          height: cardH,
+          opacity: stageIn,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${opts.cardAccent}`,
+          borderRadius: 22,
+          padding: "24px 32px 26px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        {/* Top row: Campus name */}
+        <div
+          style={{
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: opts.titleColor,
+            lineHeight: 1.1,
+          }}
+        >
+          {opts.title}
+        </div>
+
+        {/* Middle row: Siren state (left) + Finished student portrait (right, completely unobstructed) */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 28,
+            height: 344,
+          }}
+        >
+          {/* Left column: Siren tile + optional "No warning" pill cleanly below it */}
+          <div
+            style={{
+              flex: 1,
+              height: "100%",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 22,
+              position: "relative",
+            }}
+          >
+            <div style={{ position: "relative", width: sirenTileSize, height: sirenTileSize }}>
+              <div
+                style={{
+                  width: sirenTileSize,
+                  height: sirenTileSize,
+                  borderRadius: 22,
+                  backgroundColor: STAGE_BG,
+                  border: `3.5px solid ${
+                    opts.sirenDimT > 0.35 ? SLATE_BORDER : AMBER
+                  }`,
+                  boxShadow:
+                    isA && (frame >= noWarningF || aCuePulse > 0.05)
+                      ? `0 0 ${Math.round(22 + 18 * aCuePulse)}px rgba(245, 158, 11, 0.45)`
+                      : "none",
+                  overflow: "hidden",
+                  position: "relative",
+                  opacity: lerp(1, 0.28, opts.sirenDimT),
+                  filter:
+                    opts.sirenDimT > 0.02
+                      ? `grayscale(${Math.round(opts.sirenDimT * 90)}%)`
+                      : undefined,
+                  boxSizing: "border-box",
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    transform: "scale(1.36)",
+                    transformOrigin: "50% 34%",
+                  }}
+                >
+                  <Illustration
+                    poses={[{ src: "siren_pole.png", atFrame: 0 }]}
+                    x={0}
+                    y={6}
+                    width={sirenTileSize}
+                    height={sirenTileSize}
+                    fit="contain"
+                  />
+                </div>
+              </div>
+
+              {/* Expanding AMBER sound rings on Campus A's lit siren */}
+              {opts.sirenPulseFrames.length > 0 ? (
+                <svg
+                  data-background="true"
+                  width={sirenTileSize + 120}
+                  height={sirenTileSize + 120}
+                  viewBox={`0 0 ${sirenTileSize + 120} ${sirenTileSize + 120}`}
+                  style={{
+                    position: "absolute",
+                    left: -60,
+                    top: -60,
+                    overflow: "visible",
+                    pointerEvents: "none",
+                  }}
+                >
+                  {opts.sirenPulseFrames.map((sf, i) => (
+                    <SirenSoundRings
+                      key={i}
+                      cx={(sirenTileSize + 120) / 2}
+                      cy={(sirenTileSize + 120) / 2 - 12}
+                      startFrame={sf}
+                      durationFrames={40}
+                      minRadius={76}
+                      maxRadius={136}
+                      ringCount={2}
+                      opacity={frame >= sf ? 1 : 0}
+                    />
+                  ))}
+                </svg>
+              ) : null}
+            </div>
+
+            {/* VIOLET "No warning" pill cleanly beneath Campus B's dimmed siren */}
+            <div style={{ minHeight: 62, display: "flex", alignItems: "center" }}>
+              {opts.showNoWarningOp > 0.005 ? (
+                <div
+                  style={{
+                    opacity: opts.showNoWarningOp,
+                    transform: `translateY(${lerp(8, 0, easeOutCubic(opts.showNoWarningOp))}px)`,
+                    backgroundColor: PANEL_BG,
+                    backgroundImage: `linear-gradient(0deg, ${VIOLET_SOFT}, ${VIOLET_SOFT})`,
+                    border: `3px solid ${VIOLET}`,
+                    borderRadius: 999,
+                    padding: "8px 28px",
+                    fontSize: 40,
+                    fontWeight: FONT.weight.bold,
+                    color: VIOLET,
+                    whiteSpace: "nowrap",
+                    lineHeight: 1.15,
+                  }}
+                >
+                  No warning
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Right column: Finished student portrait (large, crisp, zero overlap) */}
+          <div
+            style={{
+              width: 300,
+              height: 340,
+              flexShrink: 0,
+              borderRadius: 18,
+              border: `3px solid ${opts.cardAccent}`,
+              backgroundColor: STAGE_BG,
+              overflow: "hidden",
+              position: "relative",
+              boxSizing: "border-box",
+            }}
+          >
+            <Illustration
+              poses={[{ src: opts.studentSrc, atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={300}
+              height={340}
+              fit="cover"
+              objectPosition="50% 6%"
+            />
+          </div>
+        </div>
+
+        {/* Bottom row: Storm icons counting up (2 vs 4), then sliding to 4 equal dashed outlines */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+            opacity: outlineSoften,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              gap: 18,
+              justifyContent: "space-between",
+              width: "100%",
+            }}
+          >
+            {[0, 1, 2, 3].map((slotIdx) => {
+              const hasFilled = slotIdx < opts.stormCount;
+              const filledOp = hasFilled
+                ? (opts.stormOps[slotIdx] ?? 0) * (1 - matchT)
+                : 0;
+              const outlineSlotOp = hasFilled ? matchT : matchT;
+              const slideX =
+                !hasFilled && matchT > 0.005 ? lerp(-48, 0, matchT) : 0;
+              const showSlot = filledOp > 0.01 || outlineSlotOp > 0.01;
+
+              return (
+                <div
+                  key={slotIdx}
+                  style={{
+                    flex: 1,
+                    height: 118,
+                    borderRadius: 16,
+                    backgroundColor:
+                      filledOp > 0.05
+                        ? `rgba(56, 189, 248, ${0.12 + 0.14 * opts.stormsPulse})`
+                        : outlineSlotOp > 0.05
+                        ? "rgba(248, 250, 252, 0.04)"
+                        : "transparent",
+                    border:
+                      filledOp > 0.05
+                        ? `3px solid ${opts.stormsPulse > 0.1 ? CYAN_BRIGHT : CYAN}`
+                        : outlineSlotOp > 0.05
+                        ? `3px dashed ${WHITE}`
+                        : "3px solid transparent",
+                    boxShadow:
+                      filledOp > 0.05 && opts.stormsPulse > 0.05
+                        ? `0 0 ${Math.round(18 * opts.stormsPulse)}px rgba(56, 189, 248, 0.5)`
+                        : "none",
+                    opacity: showSlot ? Math.max(filledOp, outlineSlotOp) : 0,
+                    transform: `translateX(${slideX}px)`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    position: "relative",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  {filledOp > 0.02 ? (
+                    <div style={{ position: "absolute", opacity: filledOp }}>
+                      <SmallStormGlyph size={82} />
+                    </div>
+                  ) : null}
+                  {outlineSlotOp > 0.02 ? (
+                    <div style={{ position: "absolute", opacity: outlineSlotOp }}>
+                      <StormOutlineGlyph size={74} />
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Count label beneath storm row ("2 storms" / "4 storms"), fades out when matched outlines appear */}
+          <div
+            style={{
+              minHeight: 48,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {opts.countLabelOp * countsFadeOut > 0.01 ? (
+              <div
+                style={{
+                  opacity: opts.countLabelOp * countsFadeOut,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: CYAN,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {opts.stormCount} storms
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {renderCampusCard({
+        side: "A",
+        x: 96,
+        title: "Campus A",
+        studentSrc: "student_bracing.png",
+        stormCount: 2,
+        stormOps: aStormOps,
+        countLabelOp: aCountLabelIn,
+        sirenDimT: 0,
+        showNoWarningOp: 0,
+        sirenPulseFrames: [noWarningF, betterCueF],
+        stormsPulse: 0,
+        cardAccent: frame >= noWarningF ? TEAL : SLATE_BORDER,
+        titleColor: frame >= noWarningF ? TEAL : WHITE,
+      })}
+
+      {renderCampusCard({
+        side: "B",
+        x: 1008,
+        title: "Campus B",
+        studentSrc: "student_calm.png",
+        stormCount: 4,
+        stormOps: bStormOps,
+        countLabelOp: bCountLabelIn,
+        sirenDimT: bSirenDimT,
+        showNoWarningOp: bNoWarnIn,
+        sirenPulseFrames: [],
+        stormsPulse: bStormsPulse,
+        cardAccent: frame >= noWarningF ? VIOLET : SLATE_BORDER,
+        titleColor: frame >= noWarningF ? VIOLET : WHITE,
+      })}
+
+      {/* Centered WHITE '=' between the two matched storm-outline rows on Sentence 3 */}
+      {matchT * outlineSoften > 0.02 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 912,
+            top: 636,
+            width: 96,
+            height: 76,
+            opacity: matchT * outlineSoften,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={52} height={44} viewBox="0 0 52 44">
+            <line
+              x1={8}
+              y1={14}
+              x2={44}
+              y2={14}
+              stroke={WHITE}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <line
+              x1={8}
+              y1={30}
+              x2={44}
+              y2={30}
+              stroke={WHITE}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Bottom centered pill: "Matched total storms" (Sentence 3) -> "More than storm odds" (Sentence 4) */}
+      {matchLabelIn * matchLabelOut > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 842,
+            display: "flex",
+            justifyContent: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              opacity: matchLabelIn * matchLabelOut,
+              transform: `translateY(${lerp(10, 0, easeOutCubic(matchLabelIn))}px)`,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${WHITE}`,
+              borderRadius: 999,
+              padding: "10px 34px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+              lineHeight: 1.15,
+            }}
+          >
+            Matched total storms
+          </div>
+        </div>
+      ) : null}
+
+      {moreOddsIn > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 842,
+            display: "flex",
+            justifyContent: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              opacity: moreOddsIn,
+              transform: `translateY(${lerp(10, 0, easeOutCubic(moreOddsIn))}px)`,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${WHITE}`,
+              borderRadius: 999,
+              padding: "10px 34px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+              lineHeight: 1.15,
+            }}
+          >
+            More than storm odds
+          </div>
+        </div>
+      ) : null}
+
+      <MadeUpCornerTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_closing_answer (11.25s)
+// Both campuses and both students; A braces at the siren, B stays calm;
+// the two pairs of compact bars sit beneath them.
+//  13a: "So where would students learn to brace at the siren?" -> both quads calm + compact bars.
+//  13b: "Campus A, where storm odds are higher with the siren." -> TEAL highlight,
+//       AMBER siren rings, student cross-fades to Pose 2 bracing + upward TEAL arrow & label.
+//  13c: "On Campus B, expect little or no learning." -> AMBER siren rings while student
+//       stays calm + VIOLET highlight, flat '=' & 'Little or no learning'.
+// =============================================================================
+const ClosingCampusColumn: React.FC<{
+  campusName: string;
+  x: number;
+  poseSrc: string;
+  nextPoseSrc?: string;
+  nextPoseAtFrame?: number;
+  sirenPulseAt?: number;
+  highlightColor?: string;
+  sirenFilled: number;
+  quietFilled: number;
+  rightGlyph?: "up-arrow" | "equals" | null;
+  rightGlyphOpacity?: number;
+  bottomTagText?: string;
+  bottomTagColor?: string;
+  bottomTagOpacity?: number;
+}> = ({
+  campusName,
+  x,
+  poseSrc,
+  nextPoseSrc,
+  nextPoseAtFrame = 99999,
+  sirenPulseAt,
+  highlightColor,
+  sirenFilled,
+  quietFilled,
+  rightGlyph = null,
+  rightGlyphOpacity = 0,
+  bottomTagText,
+  bottomTagColor = WHITE,
+  bottomTagOpacity = 0,
+}) => {
+  const { frame } = useScene();
+  const colW = 824;
+  const quadH = 496;
+  // Crop 1920x1080 quad closely on siren pole + student + hall so student posture is clear,
+  // keeping upper-left dark sky completely open for the campus label.
+  const sc = 0.62;
+  const imgLeft = colW - 1920 * sc + 80; // -286
+  const imgTop = -54;
+  const sirenCx = imgLeft + 1135 * sc; // ~418
+  const sirenCy = imgTop + 240 * sc; // ~95
+
+  const poses = nextPoseSrc
+    ? [
+        { src: poseSrc, atFrame: 0 },
+        { src: nextPoseSrc, atFrame: nextPoseAtFrame },
+      ]
+    : [{ src: poseSrc, atFrame: 0 }];
+
+  return (
+    <>
+      {/* Upper framed campus quad */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x,
+          top: 58,
+          width: colW,
+          height: quadH,
+          borderRadius: 20,
+          backgroundColor: STAGE_BG,
+          border: `3.5px solid ${highlightColor ?? SLATE_BORDER}`,
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: imgLeft,
+            top: imgTop,
+            width: FRAME.width,
+            height: FRAME.height,
+            transform: `scale(${sc})`,
+            transformOrigin: "0 0",
+          }}
+        >
+          <Illustration poses={poses} fullBleed crossFadeFrames={8} />
+        </div>
+
+        {/* Expanding AMBER siren sound rings */}
+        {sirenPulseAt !== undefined && frame >= sirenPulseAt ? (
+          <svg
+            data-background="true"
+            width={colW}
+            height={quadH}
+            viewBox={`0 0 ${colW} ${quadH}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <SirenSoundRings
+              cx={sirenCx}
+              cy={sirenCy}
+              startFrame={sirenPulseAt}
+              durationFrames={40}
+              minRadius={56}
+              maxRadius={126}
+              ringCount={3}
+            />
+          </svg>
+        ) : null}
+
+        {/* Campus label in open upper-left dark sky (x=24..290, well clear of pole at x~418) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 24,
+            top: 22,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${highlightColor ?? WHITE}`,
+            borderRadius: 12,
+            padding: "8px 24px",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: highlightColor ?? WHITE,
+            lineHeight: 1.12,
+          }}
+        >
+          {campusName}
+        </div>
+      </div>
+
+      {/* Lower compact storm-day bar card */}
+      <CampusBarPanel
+        x={x}
+        y={574}
+        width={colW}
+        height={358}
+        sirenFilled={sirenFilled}
+        quietFilled={quietFilled}
+        sirenLabel={`With siren: ${sirenFilled} out of 5`}
+        quietLabel={`Without siren: ${quietFilled} out of 5`}
+        barHeight={40}
+        compact
+        panelBorderColor={highlightColor ?? SLATE_BORDER}
+        rightGlyph={rightGlyph}
+        rightGlyphOpacity={rightGlyphOpacity}
+        footerText={bottomTagText}
+        footerColor={bottomTagColor}
+        footerOpacity={bottomTagOpacity}
+      />
+    </>
+  );
+};
+
+const s13_closing_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const introIn = fadeIn(frame, 0, 10);
+  const campusAF = at("Campus A");
+  const higherOddsF = at("storm odds are higher");
+  const campusBF = at("Campus B");
+  const littleF = at("little or no learning");
+
+  const aOddsIn = fadeIn(frame, higherOddsF, 10);
+  const bLittleIn = fadeIn(frame, littleF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div style={{ position: "absolute", inset: 0, opacity: introIn }}>
+        <ClosingCampusColumn
+          campusName="Campus A"
+          x={96}
+          poseSrc="quad_student_calm.png"
+          nextPoseSrc="quad_student_bracing.png"
+          nextPoseAtFrame={campusAF}
+          sirenPulseAt={campusAF}
+          highlightColor={frame >= campusAF ? TEAL : undefined}
+          sirenFilled={2}
+          quietFilled={0}
+          rightGlyph="up-arrow"
+          rightGlyphOpacity={aOddsIn}
+          bottomTagText="Higher odds with siren"
+          bottomTagColor={TEAL}
+          bottomTagOpacity={aOddsIn}
+        />
+
+        <ClosingCampusColumn
+          campusName="Campus B"
+          x={1000}
+          poseSrc="quad_student_calm.png"
+          sirenPulseAt={campusBF}
+          highlightColor={frame >= littleF ? VIOLET : undefined}
+          sirenFilled={2}
+          quietFilled={2}
+          rightGlyph="equals"
+          rightGlyphOpacity={bLittleIn}
+          bottomTagText="Little or no learning"
+          bottomTagColor={VIOLET}
+          bottomTagOpacity={bLittleIn}
+        />
+      </div>
+
+      <MadeUpCornerTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s14_take_home (4.0s)
+// Calm dark-slate closing frame showing ONLY the centered WHITE take-home line
+// in exact geometry matching s15_end_card's starting position (zero jump on cut).
+// =============================================================================
+const s14_take_home: React.FC = () => {
+  const { frame, timeline } = useScene();
+
+  const lineIn = fadeIn(frame, 0, 12);
+  const line = timeline.ladder?.take ?? timeline.endLine;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 410,
+          opacity: lineIn,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          lineHeight: 1.22,
+          color: WHITE,
+        }}
+      >
+        {line}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 15: s15_end_card (9.0s silent — NO countdown ring)
+// Seamlessly glides the take-home line up to the top header and reveals the
+// 4-rung level strip from ladder.json with College highlighted ("this level"),
+// keeping the strip well above y=980 so STEMhop stemhop.com stays clear.
+// =============================================================================
+const s15_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        initialHeadlineY={410}
+        headlineFontSize={52}
+        stripTop={178}
+        enterAtFrame={-20}
+        revealStripAtFrame={24}
+        liftBeforeReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_opening_question,
+  s02_topic_contingency,
+  s03_siren_schedule,
+  s04_storm_bars,
+  s05_predict_prompt,
+  s06_viewer_hold,
+  s07_reveal_and_payoff,
+  s08_side_by_side_hold,
+  s09_random_tracks_build,
+  s10_tracks_aligned_hold,
+  s11_truly_random_control,
+  s12_limit,
+  s13_closing_answer,
+  s14_take_home,
+  s15_end_card,
+};
