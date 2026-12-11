@@ -1,0 +1,3706 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import swimmerCalmImg from "./assets/swimmer_calm_rgba.png";
+import swimmerJumpImg from "./assets/swimmer_jump_rgba.png";
+import swimmerTenseImg from "./assets/swimmer_tense_rgba.png";
+import dogCalmImg from "./assets/dog_calm_rgba.png";
+import dogEatingImg from "./assets/dog_eating_rgba.png";
+
+/**
+ * Fixed role color map across the entire film (from input/cc-hs1/script.json):
+ * - AMBER (#F59E0B): unlearned automatic triggers and reactions
+ * - BLUE (#60A5FA): learned warning cues, learned reactions, warning arrows
+ * - NEUTRAL_GREY (#94A3B8): plain cues before learning & non-predictive hum
+ * - WHITE (#F8FAFC): text, frames, neutral choice pills, unnumbered countdown ring
+ */
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1F2530";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const BLUE = "#60A5FA";
+const BLUE_SOFT = "rgba(96, 165, 250, 0.16)";
+const NEUTRAL_GREY = "#94A3B8";
+const NEUTRAL_GREY_TEXT = "#CBD5E1";
+const NEUTRAL_GREY_SOFT = "rgba(148, 163, 184, 0.14)";
+const WHITE = "#F8FAFC";
+const WHITE_SOFT = "rgba(248, 250, 252, 0.10)";
+const INK_MUTED = "#C5CEDB";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Smooth soft rectangular edge feather so dark-slate RGB cutouts blend invisibly into #29303C. */
+const RECT_FEATHER_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 7%, #000 93%, transparent 100%), linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 7%, #000 93%, transparent 100%), linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%)",
+  maskComposite: "intersect",
+};
+
+/** Tighter edge feather for 1:1 prop cutouts (horn, metronome, dish). */
+const PROP_FEATHER_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "radial-gradient(ellipse 84% 84% at 50% 50%, #000 66%, transparent 98%)",
+  maskImage:
+    "radial-gradient(ellipse 84% 84% at 50% 50%, #000 66%, transparent 98%)",
+};
+
+/** Crisp non-overlapping Schematic tag (>= 38px, within 5% safe margins). */
+const SchematicTag: React.FC<{ top?: number; opacity?: number }> = ({
+  top = 60,
+  opacity = 0.78,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top,
+        opacity,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: INK_MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Schematic
+    </div>
+  );
+};
+
+/** Crisp high-contrast pill badge (<= 5 words). */
+const PillBadge: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y: number;
+  width?: number;
+  color: string;
+  bgTint: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  centered?: boolean;
+  pulse?: number;
+}> = ({
+  text,
+  x,
+  right,
+  y,
+  width,
+  color,
+  bgTint,
+  fontSize = 38,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  centered = false,
+  pulse = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        width,
+        opacity: eff,
+        transform: centered
+          ? `translate(-50%, ${animateEnter ? lerp(8, 0, t) : 0}px)`
+          : animateEnter
+          ? `translateY(${lerp(8, 0, t)}px)`
+          : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "10px 28px",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(28 * pulse)}px ${color}`
+            : "0 8px 22px rgba(0, 0, 0, 0.28)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.15,
+        textAlign: "center",
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Atmospheric pool-deck backdrop using pool_deck.png.
+ * Keeps the pool lanes & starting blocks clearly recognizable while applying
+ * a gentle editorial scrim so foreground characters, charts, and labels stay crisp
+ * and the bottom-left STEMhop opening mark reads cleanly.
+ */
+const PoolDeckBackdrop: React.FC<{
+  dimOverlay?: number;
+  pushIn?: number;
+}> = ({ dimOverlay = 0.24, pushIn = 0 }) => {
+  return (
+    <>
+      <Illustration
+        poses={[{ src: "pool_deck.png", atFrame: 0 }]}
+        fullBleed
+        pushIn={pushIn}
+        pushInOrigin="35% 65%"
+      />
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: `linear-gradient(180deg, rgba(41, 48, 60, ${dimOverlay * 0.6}) 0%, rgba(41, 48, 60, ${dimOverlay}) 56%, rgba(41, 48, 60, ${Math.min(0.86, dimOverlay + 0.22)}) 100%)`,
+          pointerEvents: "none",
+        }}
+      />
+    </>
+  );
+};
+
+/**
+ * Transparent pool-deck cutout for hs1_swimmer standing directly on the concrete
+ * pool deck (no opaque floating dark-slate card over the pool water or blocks).
+ * Renders a subtle grounded contact shadow right beneath her sneakers and
+ * cross-fades cleanly between transparent RGBA poses without double-exposure.
+ */
+const SwimmerOnDeck: React.FC<{
+  poses: { src: string; atFrame?: number }[];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  crossFadeFrames?: number;
+  opacity?: number;
+  showGroundShadow?: boolean;
+}> = ({
+  poses,
+  x,
+  y,
+  width,
+  height,
+  crossFadeFrames = 5,
+  opacity = 1,
+  showGroundShadow = true,
+}) => {
+  const { frame } = useScene();
+  if (poses.length === 0 || opacity <= 0.005) return null;
+
+  const ordered = poses.map((pose, idx) => ({
+    src: pose.src,
+    cueFrame: pose.atFrame ?? 0,
+    idx,
+  }));
+
+  // Determine active pose index (last pose whose cueFrame <= frame)
+  let activeIdx = 0;
+  for (let i = 0; i < ordered.length; i++) {
+    if (frame >= ordered[i].cueFrame) activeIdx = i;
+  }
+
+  const curr = ordered[activeIdx];
+  const prev = activeIdx > 0 ? ordered[activeIdx - 1] : null;
+  const fadeT =
+    activeIdx === 0 || crossFadeFrames <= 0
+      ? 1
+      : easeInOutCubic(progress(frame, curr.cueFrame, crossFadeFrames));
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle grounded contact shadow directly under sneakers on concrete pool deck */}
+      {showGroundShadow ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: width * 0.30,
+            top: height * 0.905,
+            width: width * 0.38,
+            height: height * 0.048,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse at center, rgba(20, 24, 32, 0.42) 0%, rgba(20, 24, 32, 0.16) 55%, rgba(20, 24, 32, 0) 100%)",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {prev && fadeT < 0.995 ? (
+        <Img
+          src={prev.src}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            opacity: Math.max(0, 1 - fadeT * 1.1),
+          }}
+        />
+      ) : null}
+
+      <Img
+        src={curr.src}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          opacity: fadeT,
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Framed inset card for hs1_swimmer used only inside timeline/comparison cards
+ * (s09_payoff_chirp inset & s11_close comparison panels), compositing the
+ * transparent RGBA cutout directly on the card surface with zero matte seam.
+ */
+const SwimmerPortrait: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  borderColor?: string;
+  glow?: number;
+  opacity?: number;
+  borderRadius?: number;
+  safeCheck?: boolean;
+}> = ({
+  src,
+  x,
+  y,
+  width,
+  height,
+  borderColor = "rgba(248, 250, 252, 0.22)",
+  glow = 0,
+  opacity = 1,
+  borderRadius = 28,
+  safeCheck = true,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check={safeCheck ? "true" : undefined}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: CARD_BG,
+        border: `3px solid ${borderColor}`,
+        borderRadius,
+        overflow: "hidden",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(32 * glow)}px ${borderColor}, 0 18px 44px rgba(0, 0, 0, 0.36)`
+            : "0 18px 44px rgba(0, 0, 0, 0.34)",
+        boxSizing: "border-box",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * AMBER Starting Horn prop (starting_horn.png) with animated acoustic blast arcs
+ * radiating rightward on horn blast pulses.
+ */
+const HornProp: React.FC<{
+  x: number;
+  y: number;
+  size: number;
+  blastPulse?: number;
+  steadyBlast?: number;
+  opacity?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+}> = ({
+  x,
+  y,
+  size,
+  blastPulse = 0,
+  steadyBlast = 0,
+  opacity = 1,
+  enterAtFrame = 0,
+  animateEnter = true,
+}) => {
+  const { frame } = useScene();
+  const inT = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = inT * opacity;
+  if (eff <= 0.005) return null;
+
+  const waveStrength = Math.max(blastPulse, steadyBlast);
+  const scale = 1 + blastPulse * 0.055;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size + 84,
+        height: size,
+        opacity: eff,
+        transform: `scale(${scale})`,
+        transformOrigin: "40% 50%",
+      }}
+    >
+      {/* Subtle dark circular plate behind horn so it pops sharply over pool water/deck */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: size,
+          height: size,
+          borderRadius: 28,
+          backgroundColor: "#272E3A",
+          border: `3px solid ${waveStrength > 0.1 ? AMBER : "rgba(245, 158, 11, 0.52)"}`,
+          boxShadow:
+            waveStrength > 0.05
+              ? `0 0 ${Math.round(30 * waveStrength)}px rgba(245, 158, 11, 0.55)`
+              : "0 12px 28px rgba(0, 0, 0, 0.34)",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 6,
+            ...PROP_FEATHER_MASK,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "starting_horn.png", atFrame: 0 }]}
+            fullBleed
+            x={0}
+            y={0}
+            width={size - 12}
+            height={size - 12}
+            fit="contain"
+          />
+        </div>
+      </div>
+
+      {/* Animated AMBER sound blast arcs radiating right from the horn bell */}
+      {waveStrength > 0.02 ? (
+        <svg
+          data-background="true"
+          width={92}
+          height={size}
+          viewBox="0 0 92 220"
+          style={{
+            position: "absolute",
+            left: size - 4,
+            top: 0,
+            pointerEvents: "none",
+          }}
+        >
+          {[0, 1, 2].map((i) => {
+            const offset = i * 22 + blastPulse * 10;
+            const arcOp = Math.max(0, waveStrength * (1 - i * 0.22));
+            return (
+              <path
+                key={i}
+                d={`M ${12 + offset} ${66 - i * 16} Q ${36 + offset} 110 ${12 + offset} ${154 + i * 16}`}
+                fill="none"
+                stroke={AMBER}
+                strokeWidth={7 - i * 1.2}
+                strokeLinecap="round"
+                opacity={arcOp}
+              />
+            );
+          })}
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Clean geometric Chirp sound icon (NEUTRAL GREY before learning, WHITE in neutral
+ * setup, BLUE once conditioned). Emits crisp short chirp pulse arcs when pulsing.
+ */
+const ChirpIcon: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  color: string;
+  pulse?: number;
+  steadyWave?: number;
+  opacity?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+}> = ({
+  x,
+  y,
+  size = 196,
+  color,
+  pulse = 0,
+  steadyWave = 0.65,
+  opacity = 1,
+  enterAtFrame = 0,
+  animateEnter = true,
+}) => {
+  const { frame } = useScene();
+  const inT = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = inT * opacity;
+  if (eff <= 0.005) return null;
+
+  const waveStr = Math.max(pulse, steadyWave);
+  const scale = 1 + pulse * 0.06;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        opacity: eff,
+        transform: `scale(${scale})`,
+        transformOrigin: "center center",
+        borderRadius: 28,
+        backgroundColor: CARD_BG,
+        border: `3px solid ${color}`,
+        boxShadow:
+          pulse > 0.03
+            ? `0 0 ${Math.round(30 * pulse)}px ${color}`
+            : "0 12px 28px rgba(0, 0, 0, 0.30)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        boxSizing: "border-box",
+      }}
+    >
+      <svg width={size * 0.78} height={size * 0.78} viewBox="0 0 160 160">
+        {/* Compact chirp transducer body */}
+        <rect
+          x={22}
+          y={58}
+          width={34}
+          height={44}
+          rx={8}
+          fill="none"
+          stroke={color}
+          strokeWidth={6}
+        />
+        <polygon
+          points="56,58 84,38 84,122 56,102"
+          fill={color}
+          fillOpacity={0.22}
+          stroke={color}
+          strokeWidth={6}
+          strokeLinejoin="round"
+        />
+        {/* Crisp short chirp pulse arcs */}
+        <path
+          d={`M ${98 + pulse * 5} 62 Q ${112 + pulse * 6} 80 ${98 + pulse * 5} 98`}
+          fill="none"
+          stroke={color}
+          strokeWidth={6.5}
+          strokeLinecap="round"
+          opacity={Math.min(1, 0.55 + waveStr * 0.45)}
+        />
+        <path
+          d={`M ${116 + pulse * 9} 48 Q ${136 + pulse * 11} 80 ${116 + pulse * 9} 112`}
+          fill="none"
+          stroke={color}
+          strokeWidth={6}
+          strokeLinecap="round"
+          opacity={Math.min(1, 0.35 + waveStr * 0.65)}
+        />
+      </svg>
+    </div>
+  );
+};
+
+/**
+ * Clean geometric Pool-filter hum icon (strictly equal visual weight to ChirpIcon
+ * in neutral white for s07_two_sounds_setup).
+ */
+const HumIcon: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  color?: string;
+  opacity?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+}> = ({
+  x,
+  y,
+  size = 196,
+  color = WHITE,
+  opacity = 1,
+  enterAtFrame = 0,
+  animateEnter = true,
+}) => {
+  const { frame } = useScene();
+  const inT = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = inT * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        opacity: eff,
+        borderRadius: 28,
+        backgroundColor: CARD_BG,
+        border: `3px solid ${color}`,
+        boxShadow: "0 12px 28px rgba(0, 0, 0, 0.30)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        boxSizing: "border-box",
+      }}
+    >
+      <svg width={size * 0.78} height={size * 0.78} viewBox="0 0 160 160">
+        {/* Filter housing vent */}
+        <rect
+          x={18}
+          y={46}
+          width={42}
+          height={68}
+          rx={10}
+          fill={color}
+          fillOpacity={0.14}
+          stroke={color}
+          strokeWidth={5.5}
+        />
+        <line x1={28} y1={64} x2={50} y2={64} stroke={color} strokeWidth={4.5} strokeLinecap="round" />
+        <line x1={28} y1={80} x2={50} y2={80} stroke={color} strokeWidth={4.5} strokeLinecap="round" />
+        <line x1={28} y1={96} x2={50} y2={96} stroke={color} strokeWidth={4.5} strokeLinecap="round" />
+        {/* Steady continuous hum waves */}
+        <path
+          d="M 72 64 Q 84 52 96 64 T 120 64 T 144 64"
+          fill="none"
+          stroke={color}
+          strokeWidth={5.5}
+          strokeLinecap="round"
+        />
+        <path
+          d="M 72 82 Q 84 70 96 82 T 120 82 T 144 82"
+          fill="none"
+          stroke={color}
+          strokeWidth={5.5}
+          strokeLinecap="round"
+        />
+        <path
+          d="M 72 100 Q 84 88 96 100 T 120 100 T 144 100"
+          fill="none"
+          stroke={color}
+          strokeWidth={5.5}
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>
+  );
+};
+
+/** Clean horizontal animated arrow linking stimulus to response. */
+const LinkArrow: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  color: string;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  highlight?: number;
+  opacity?: number;
+}> = ({
+  x1,
+  x2,
+  y,
+  color,
+  enterAtFrame = 0,
+  animateEnter = true,
+  highlight = 0,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  const drawT = animateEnter ? easeOutCubic(progress(frame, enterAtFrame, 14)) : 1;
+  const eff = opacity;
+  if (eff <= 0.005 || drawT <= 0.01) return null;
+
+  const curX = lerp(x1, x2 - 20, drawT);
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: eff }}
+    >
+      {highlight > 0.02 ? (
+        <line
+          x1={x1}
+          y1={y}
+          x2={curX}
+          y2={y}
+          stroke={color}
+          strokeWidth={18}
+          strokeLinecap="round"
+          opacity={highlight * 0.28}
+        />
+      ) : null}
+      <line
+        x1={x1}
+        y1={y}
+        x2={curX}
+        y2={y}
+        stroke={color}
+        strokeWidth={8 + highlight * 2}
+        strokeLinecap="round"
+      />
+      {drawT > 0.72 ? (
+        <polygon
+          points={`${x2},${y} ${x2 - 26},${y - 16} ${x2 - 26},${y + 16}`}
+          fill={color}
+          opacity={Math.min(1, (drawT - 0.72) / 0.25)}
+        />
+      ) : null}
+    </svg>
+  );
+};
+
+/**
+ * Shared side-by-side comparison of BOTH active links (used in s11_close) in
+ * natural left-to-right temporal order (chirp occurs before horn):
+ * - Left BLUE panel: Chirp (Conditioned stimulus) -> Early tightening (Conditioned response, Pose C)
+ * - Right AMBER panel: Horn (Unconditioned stimulus) -> Automatic jump (Unconditioned response, Pose B)
+ * Never shows the reaction migrating away from the horn.
+ */
+const SideBySideLinks: React.FC<{
+  topY?: number;
+  opacity?: number;
+  leftOpacity?: number;
+  rightOpacity?: number;
+  chirpPulse?: number;
+  hornPulse?: number;
+  tenseHighlight?: number;
+  showBridgeArrow?: boolean;
+  bridgeDrawT?: number;
+  showWarnTag?: boolean;
+  warnTagOpacity?: number;
+}> = ({
+  topY = 204,
+  opacity = 1,
+  leftOpacity = 1,
+  rightOpacity = 1,
+  chirpPulse = 0,
+  hornPulse = 0,
+  tenseHighlight = 0,
+  showBridgeArrow = false,
+  bridgeDrawT = 0,
+  showWarnTag = false,
+  warnTagOpacity = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const panelH = 760;
+  const panelW = 836;
+  const leftX = FRAME.safeMarginX; // 96
+  const rightX = FRAME.width - FRAME.safeMarginX - panelW; // 988
+
+  // Bridge arc endpoints flowing naturally LEFT-TO-RIGHT:
+  // from BLUE Chirp center-top (leftX + 170) over to AMBER Horn center-top (rightX + 170)
+  const startX = leftX + 170;
+  const endX = rightX + 170;
+  const archY = 122;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity }}>
+      {/* Optional BLUE prediction bridge flowing LEFT-TO-RIGHT across top band (s11_close Move 2-3) */}
+      {showBridgeArrow && bridgeDrawT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <path
+            d={`M ${startX} ${topY} L ${startX} ${archY + 18} Q ${startX} ${archY} ${startX + 18} ${archY} L ${endX - 18} ${archY} Q ${endX} ${archY} ${endX} ${archY + 18} L ${endX} ${topY - 18}`}
+            fill="none"
+            stroke={BLUE}
+            strokeWidth={7}
+            strokeLinecap="round"
+            strokeDasharray={1200}
+            strokeDashoffset={1200 * (1 - bridgeDrawT)}
+          />
+          {bridgeDrawT > 0.86 ? (
+            <polygon
+              points={`${endX},${topY - 2} ${endX - 16},${topY - 26} ${endX + 16},${topY - 26}`}
+              fill={BLUE}
+              opacity={Math.min(1, (bridgeDrawT - 0.86) / 0.14)}
+            />
+          ) : null}
+          {/* Origin pulse dot on BLUE Chirp side (left) */}
+          <circle cx={startX} cy={topY} r={10} fill={BLUE} />
+        </svg>
+      ) : null}
+
+      {/* Optional "Does it warn you?" crisp white framing pill centered on the bridge */}
+      {showWarnTag && warnTagOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: (startX + endX) / 2,
+            top: 84,
+            transform: "translateX(-50%)",
+            opacity: warnTagOpacity,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "10px 34px",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.36)",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Does it warn you?
+        </div>
+      ) : null}
+
+      {/* LEFT PANEL: BLUE Conditioned link (occurs first in time) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: leftX,
+          top: topY,
+          width: panelW,
+          height: panelH,
+          opacity: leftOpacity,
+          backgroundColor: "rgba(31, 37, 48, 0.94)",
+          border: `3.5px solid ${BLUE}`,
+          borderRadius: 26,
+          boxShadow:
+            tenseHighlight > 0.03
+              ? `0 0 ${Math.round(36 * tenseHighlight)}px rgba(96, 165, 250, 0.55)`
+              : "0 16px 40px rgba(0, 0, 0, 0.36)",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Left stimulus column: Chirp */}
+        <div
+          style={{
+            position: "absolute",
+            left: 28,
+            top: 118,
+            width: 284,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              width: 214,
+              height: 214,
+              borderRadius: 24,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${BLUE}`,
+              boxShadow:
+                chirpPulse > 0.03
+                  ? `0 0 ${Math.round(28 * chirpPulse)}px ${BLUE}`
+                  : undefined,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <svg width={166} height={166} viewBox="0 0 160 160">
+              <rect
+                x={22}
+                y={58}
+                width={34}
+                height={44}
+                rx={8}
+                fill="none"
+                stroke={BLUE}
+                strokeWidth={6}
+              />
+              <polygon
+                points="56,58 84,38 84,122 56,102"
+                fill={BLUE}
+                fillOpacity={0.22}
+                stroke={BLUE}
+                strokeWidth={6}
+                strokeLinejoin="round"
+              />
+              <path
+                d={`M ${98 + chirpPulse * 5} 62 Q ${112 + chirpPulse * 6} 80 ${98 + chirpPulse * 5} 98`}
+                fill="none"
+                stroke={BLUE}
+                strokeWidth={6.5}
+                strokeLinecap="round"
+              />
+              <path
+                d={`M ${116 + chirpPulse * 8} 48 Q ${136 + chirpPulse * 10} 80 ${116 + chirpPulse * 8} 112`}
+                fill="none"
+                stroke={BLUE}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              textAlign: "center",
+            }}
+          >
+            Chirp
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              lineHeight: 1.2,
+              textAlign: "center",
+            }}
+          >
+            Conditioned stimulus
+          </div>
+        </div>
+
+        {/* Center BLUE arrow */}
+        <svg
+          data-background="true"
+          width={96}
+          height={60}
+          viewBox="0 0 96 60"
+          style={{ position: "absolute", left: 320, top: 204 }}
+        >
+          <line
+            x1={6}
+            y1={30}
+            x2={68}
+            y2={30}
+            stroke={BLUE}
+            strokeWidth={8}
+            strokeLinecap="round"
+          />
+          <polygon points="90,30 64,14 64,46" fill={BLUE} />
+        </svg>
+
+        {/* Right response column: Pose C (transparent swimmer_tense cutout) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 422,
+            top: 34,
+            width: 382,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              width: 348,
+              height: 464,
+              borderRadius: 22,
+              backgroundColor: CARD_BG,
+              border: `${tenseHighlight > 0.1 ? 4 : 2.5}px solid ${tenseHighlight > 0.1 ? BLUE : "rgba(96, 165, 250, 0.55)"}`,
+              boxShadow:
+                tenseHighlight > 0.05
+                  ? `0 0 ${Math.round(28 * tenseHighlight)}px rgba(96, 165, 250, 0.55)`
+                  : undefined,
+              overflow: "hidden",
+              position: "relative",
+            }}
+          >
+            <Img
+              src={swimmerTenseImg}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+              }}
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              textAlign: "center",
+            }}
+          >
+            Early tightening
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              lineHeight: 1.2,
+              textAlign: "center",
+            }}
+          >
+            Conditioned response
+          </div>
+        </div>
+      </div>
+
+      {/* RIGHT PANEL: AMBER Unconditioned link (follows after the chirp) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: rightX,
+          top: topY,
+          width: panelW,
+          height: panelH,
+          opacity: rightOpacity,
+          backgroundColor: "rgba(31, 37, 48, 0.94)",
+          border: `3.5px solid ${AMBER}`,
+          borderRadius: 26,
+          boxShadow:
+            hornPulse > 0.03
+              ? `0 0 ${Math.round(30 * hornPulse)}px rgba(245, 158, 11, 0.45)`
+              : "0 16px 40px rgba(0, 0, 0, 0.36)",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Left stimulus column: Horn */}
+        <div
+          style={{
+            position: "absolute",
+            left: 28,
+            top: 118,
+            width: 284,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              width: 214,
+              height: 214,
+              borderRadius: 24,
+              backgroundColor: "#272E3A",
+              border: `3px solid ${AMBER}`,
+              overflow: "hidden",
+              position: "relative",
+            }}
+          >
+            <div style={{ position: "absolute", inset: 4, ...PROP_FEATHER_MASK }}>
+              <Illustration
+                poses={[{ src: "starting_horn.png", atFrame: 0 }]}
+                fullBleed
+                x={0}
+                y={0}
+                width={206}
+                height={206}
+                fit="contain"
+              />
+            </div>
+          </div>
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              textAlign: "center",
+            }}
+          >
+            Horn
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.2,
+              textAlign: "center",
+            }}
+          >
+            Unconditioned stimulus
+          </div>
+        </div>
+
+        {/* Center AMBER arrow */}
+        <svg
+          data-background="true"
+          width={96}
+          height={60}
+          viewBox="0 0 96 60"
+          style={{ position: "absolute", left: 320, top: 204 }}
+        >
+          <line
+            x1={6}
+            y1={30}
+            x2={68}
+            y2={30}
+            stroke={AMBER}
+            strokeWidth={8}
+            strokeLinecap="round"
+          />
+          <polygon points="90,30 64,14 64,46" fill={AMBER} />
+        </svg>
+
+        {/* Right response column: Pose B (transparent swimmer_jump cutout) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 422,
+            top: 34,
+            width: 382,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              width: 348,
+              height: 464,
+              borderRadius: 22,
+              backgroundColor: CARD_BG,
+              border: `2.5px solid rgba(245, 158, 11, 0.55)`,
+              overflow: "hidden",
+              position: "relative",
+            }}
+          >
+            <Img
+              src={swimmerJumpImg}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+              }}
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              textAlign: "center",
+            }}
+          >
+            Automatic jump
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.2,
+              textAlign: "center",
+            }}
+          >
+            Unconditioned response
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_title (23.825s)
+// Pool deck hook -> horn jump -> heats -> chirp alone -> question -> large topic
+// title "Classical conditioning" (also serves as the film's poster/thumbnail).
+// Keeps bottom-left clear for the first 3 s for the engine's STEMhop mark.
+// =============================================================================
+const s01_hook_title: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const hornF = at("loud horn"); // ~3.50s (105f)
+  const jumpF = at("shoulders jump"); // ~4.50s (135f)
+  const racesF = at("After several races"); // ~6.50s (195f)
+  const chirpAloneF = at("chirp alone"); // ~8.20s (246f)
+  const tenseF = at("tense"); // ~9.28s (278f)
+  const questionF = at("How can the chirp"); // ~10.80s (324f)
+  const topicF = at("classical conditioning"); // ~15.38s (461f)
+  const reactF = at("start a learned reaction"); // ~19.02s (571f)
+
+  // Two crisp chirp-then-horn heats across "After several races" (racesF-8 .. chirpAloneF-10)
+  const heatsStart = Math.max(jumpF + 20, racesF - 8); // ~187f (6.23s)
+  const heatsEnd = Math.max(heatsStart + 36, chirpAloneF - 10); // ~236f (7.87s)
+  const heatDur = Math.floor((heatsEnd - heatsStart) / 2); // ~24f per heat
+  const heat1ChirpF = heatsStart;
+  const heat1HornF = heatsStart + Math.floor(heatDur * 0.45);
+  const heat2ChirpF = heatsStart + heatDur;
+  const heat2HornF = heatsStart + heatDur + Math.floor(heatDur * 0.45);
+  const calmBeforeBlueF = heatsEnd; // Return to calm Pose A BEFORE lone BLUE chirp!
+
+  const inHeats = frame >= heatsStart && frame < heatsEnd;
+  const heatLocal = inHeats ? (frame - heatsStart) % heatDur : -1;
+  const heatHalf = Math.floor(heatDur * 0.45);
+  const inHeatChirp = inHeats && heatLocal < heatHalf;
+  const inHeatHorn = inHeats && heatLocal >= heatHalf;
+
+  const heatChirpPulse = inHeatChirp ? pulseWave(heatLocal, 0, heatHalf) : 0;
+  const heatHornPulse = inHeatHorn
+    ? pulseWave(heatLocal - heatHalf, 0, heatDur - heatHalf)
+    : 0;
+
+  const firstHornBlast = pulseWave(frame, hornF, 34);
+  const hornBaseVis = fadeIn(frame, hornF - 6, 8) * fadeOut(frame, heatsEnd - 2, 6);
+  // Dim horn clearly during each heat's chirp phase so chirp -> horn pulses read unmistakably
+  const hornVisible = inHeatChirp ? hornBaseVis * 0.34 : hornBaseVis;
+
+  // BLUE chirp appears cleanly after horn clears and swimmer is back in calm Pose A
+  const blueChirpIn = fadeIn(frame, chirpAloneF, 8);
+  const blueChirpPulse =
+    pulseWave(frame, chirpAloneF + 4, 24) + pulseWave(frame, reactF, 26);
+
+  // Question & prominent Topic Title on upper-right open slate wall
+  const questionIn = fadeIn(frame, questionF - 2, 10);
+  const topicIn = fadeIn(frame, topicF - 6, 12);
+
+  // Subtle BLUE connecting arrow between BLUE chirp & Pose C on "start a learned reaction"
+  const linkArrowIn = frame >= reactF - 12;
+
+  // Heat gray chirp icon during "After several races"
+  const heatsIn =
+    fadeIn(frame, heatsStart - 2, 5) * fadeOut(frame, heatsEnd - 2, 5);
+  const grayChirpOpacity = inHeatHorn ? heatsIn * 0.42 : heatsIn;
+
+  // Cross-fade Pose A -> Pose C smoothly starting right on "makes her tense" (~tenseF - 14)
+  const poseCF = Math.max(chirpAloneF + 14, tenseF - 14);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PoolDeckBackdrop dimOverlay={0.26} pushIn={0.025} />
+
+      {/* Center-left swimmer composited cleanly on transparency standing directly on the pool deck */}
+      <SwimmerOnDeck
+        poses={[
+          { src: swimmerCalmImg, atFrame: 0 },
+          { src: swimmerJumpImg, atFrame: Math.max(1, jumpF - 4) },
+          { src: swimmerCalmImg, atFrame: heat1ChirpF },
+          { src: swimmerJumpImg, atFrame: heat1HornF },
+          { src: swimmerCalmImg, atFrame: heat2ChirpF },
+          { src: swimmerJumpImg, atFrame: heat2HornF },
+          { src: swimmerCalmImg, atFrame: calmBeforeBlueF },
+          { src: swimmerTenseImg, atFrame: poseCF },
+        ]}
+        x={548}
+        y={184}
+        width={600}
+        height={800}
+        crossFadeFrames={4}
+      />
+
+      {/* Beat 1: AMBER starting horn at left (clear of bottom-left STEMhop corner y > 900) */}
+      {hornVisible > 0.005 ? (
+        <HornProp
+          x={116}
+          y={280}
+          size={212}
+          blastPulse={Math.max(firstHornBlast, heatHornPulse)}
+          steadyBlast={
+            frame >= hornF && frame < heatsStart ? 0.45 : 0
+          }
+          opacity={hornVisible}
+          enterAtFrame={Math.max(0, hornF - 6)}
+        />
+      ) : null}
+
+      {/* Beat 2a: Unnumbered NEUTRAL GRAY chirp pulsing ahead of horn during "After several races" */}
+      {grayChirpOpacity > 0.005 ? (
+        <ChirpIcon
+          x={140}
+          y={84}
+          size={160}
+          color={NEUTRAL_GREY}
+          pulse={heatChirpPulse}
+          steadyWave={inHeatChirp ? 0.85 : 0.15}
+          opacity={grayChirpOpacity}
+          animateEnter={false}
+        />
+      ) : null}
+
+      {/* Beat 2b & 3: BLUE chirp pulsing alone at left once horn clears */}
+      {blueChirpIn > 0.005 ? (
+        <ChirpIcon
+          x={108}
+          y={320}
+          size={206}
+          color={BLUE}
+          pulse={blueChirpPulse}
+          steadyWave={0.78}
+          opacity={blueChirpIn}
+          enterAtFrame={chirpAloneF}
+        />
+      ) : null}
+
+      {/* Subtle BLUE arrow linking Chirp -> Pose C on "start a learned reaction" */}
+      {linkArrowIn ? (
+        <LinkArrow
+          x1={330}
+          x2={640}
+          y={423}
+          color={BLUE}
+          enterAtFrame={reactF - 12}
+          highlight={pulseWave(frame, reactF, 24)}
+        />
+      ) : null}
+
+      {/* Beat 3: Prominent high-contrast Topic Title "Classical conditioning" (Poster/Thumbnail frame!) */}
+      {topicIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1060,
+            top: 176,
+            width: 764,
+            opacity: topicIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(topicIn))}px)`,
+          }}
+        >
+          <div
+            style={{
+              width: 112,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: BLUE,
+              marginBottom: 24,
+            }}
+          />
+          <div
+            style={{
+              fontSize: 88,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.06,
+              letterSpacing: -1.2,
+            }}
+          >
+            Classical conditioning
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 2b -> 3: Crisp white opening question positioned cleanly beneath the title */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1060,
+            top: 432,
+            width: 764,
+            opacity: questionIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(questionIn))}px)`,
+            backgroundColor: "rgba(31, 37, 48, 0.86)",
+            border: `3px solid rgba(248, 250, 252, 0.72)`,
+            borderRadius: 20,
+            padding: "26px 32px",
+            boxSizing: "border-box",
+            fontSize: 44,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.26,
+          }}
+        >
+          How can the chirp make her tense before the horn sounds?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_unconditioned (20.15s)
+// Loud horn alone -> automatic jump -> "No learning needed" ->
+// "Unconditioned stimulus" & "Unconditioned response".
+// =============================================================================
+const s02_unconditioned: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const blastsF = at("blasts"); // ~3.26s (98f)
+  const jumpF = at("shoulders jump"); // ~4.08s (122f)
+  const uncondMeansF = at("Unconditioned means"); // ~8.60s (258f)
+  const usF = at("unconditioned stimulus"); // ~13.46s (404f)
+  const urF = at("unconditioned response"); // ~18.24s (547f)
+
+  const blastPulse = pulseWave(frame, blastsF, 36);
+  const arrowHighlight = fadeIn(frame, uncondMeansF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PoolDeckBackdrop dimOverlay={0.34} />
+
+      {/* Left: AMBER starting horn blasting (box x=104..332, blast arcs end at ~414) */}
+      <HornProp
+        x={104}
+        y={254}
+        size={228}
+        blastPulse={blastPulse}
+        steadyBlast={frame >= blastsF ? 0.72 : 0.15}
+        animateEnter={false}
+      />
+
+      {/* Crisp AMBER arrow linking horn -> swimmer (wide open gap x=432..874) */}
+      <LinkArrow
+        x1={432}
+        x2={874}
+        y={368}
+        color={AMBER}
+        enterAtFrame={Math.max(0, blastsF - 2)}
+        highlight={arrowHighlight * 0.75}
+      />
+
+      {/* Center-right: Large hs1_swimmer Pose A -> Pose B standing directly on dry concrete pool deck */}
+      <SwimmerOnDeck
+        poses={[
+          { src: swimmerCalmImg, atFrame: 0 },
+          { src: swimmerJumpImg, atFrame: Math.max(1, jumpF - 4) },
+        ]}
+        x={844}
+        y={134}
+        width={564}
+        height={752}
+        crossFadeFrames={6}
+      />
+
+      {/* Beat 2: Quiet crisp white gloss tag cleanly centered ABOVE the AMBER arrow (zero overlap!) */}
+      <PillBadge
+        text="No learning needed"
+        x={652}
+        y={238}
+        centered
+        color={WHITE}
+        bgTint={WHITE_SOFT}
+        fontSize={36}
+        enterAtFrame={uncondMeansF - 4}
+      />
+
+      {/* Beat 3: AMBER "Unconditioned stimulus" cleanly beneath the horn */}
+      {frame >= usF - 4 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 100,
+            top: 528,
+            width: 374,
+            opacity: fadeIn(frame, usF - 4, 10),
+            transform: `translateY(${lerp(10, 0, fadeIn(frame, usF - 4, 10))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+            border: `3.5px solid ${AMBER}`,
+            borderRadius: 20,
+            padding: "20px 22px",
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.18,
+            }}
+          >
+            Unconditioned stimulus
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 4: AMBER "Unconditioned response" cleanly beside her jumping shoulders */}
+      {frame >= urF - 6 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1378,
+            top: 230,
+            width: 444,
+            opacity: fadeIn(frame, urF - 6, 10),
+            transform: `translateY(${lerp(10, 0, fadeIn(frame, urF - 6, 10))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+            border: `3.5px solid ${AMBER}`,
+            borderRadius: 20,
+            padding: "22px 24px",
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.18,
+            }}
+          >
+            Unconditioned response
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_plain_chirp_races (12.325s)
+// Plain NEUTRAL GREY chirp alone -> Pose A "Shoulders stay relaxed" ->
+// bottom unnumbered schematic race-tally strip advancing across repeated heats
+// (chirp right before horn -> Pose B jump). Zero numerals on screen.
+// =============================================================================
+const s03_plain_chirp_races: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const chirpF = at("plain chirp"); // ~0.94s (28f)
+  const relaxedF = at("shoulders stay relaxed"); // ~5.80s (174f)
+  const racesF = at("Then several races"); // ~7.86s (236f)
+
+  const inRaces = frame >= racesF;
+  const raceWindow = Math.max(40, durationInFrames - racesF - 8);
+  const heatCount = 4;
+  const heatDur = raceWindow / heatCount;
+  const currentHeatIdx = inRaces
+    ? Math.min(heatCount - 1, Math.floor((frame - racesF) / heatDur))
+    : -1;
+  const heatLocal = inRaces ? (frame - racesF) - currentHeatIdx * heatDur : -1;
+
+  // Inside each heat: chirp pulses first (0..38%), horn blasts right after (38..80%), Pose B jumps (44..92%)
+  const heatFrac = inRaces ? heatLocal / heatDur : 0;
+  const chirpPulse = inRaces
+    ? heatFrac < 0.42
+      ? Math.sin((heatFrac / 0.42) * Math.PI)
+      : 0
+    : pulseWave(frame, chirpF, 28) + pulseWave(frame, chirpF + 56, 26);
+
+  const hornPulse =
+    inRaces && heatFrac >= 0.36 && heatFrac < 0.88
+      ? Math.sin(((heatFrac - 0.36) / 0.52) * Math.PI)
+      : 0;
+
+  const isJumpNow = inRaces && heatFrac >= 0.42;
+  const inChirpPhase = inRaces && heatFrac < 0.36;
+  const inHornPhase = inRaces && heatFrac >= 0.36 && heatFrac < 0.88;
+
+  const relaxedAlpha =
+    fadeIn(frame, relaxedF - 4, 8) * fadeOut(frame, racesF - 10, 6);
+  const stripIn = fadeIn(frame, racesF - 6, 8);
+  const hornStripIn = fadeIn(frame, racesF - 4, 8);
+
+  // During repeated heats, visibly dim the horn during every chirp phase and dim chirp during horn blast
+  const hornOpacity = hornStripIn * (inHornPhase ? 1 : 0.30);
+  const chirpOpacity = inHornPhase ? 0.45 : 1;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PoolDeckBackdrop dimOverlay={0.34} />
+      <SchematicTag top={58} />
+
+      {/* Left: NEUTRAL GRAY plain chirp icon */}
+      <ChirpIcon
+        x={152}
+        y={168}
+        size={212}
+        color={NEUTRAL_GREY}
+        pulse={chirpPulse}
+        steadyWave={inRaces ? (inChirpPhase ? 0.85 : 0.15) : 0.55}
+        opacity={chirpOpacity}
+        animateEnter={false}
+      />
+
+      {/* During repeated heats, AMBER starting horn dims cleanly between every heat tick */}
+      {hornStripIn > 0.005 ? (
+        <HornProp
+          x={148}
+          y={426}
+          size={212}
+          blastPulse={hornPulse}
+          steadyBlast={0}
+          opacity={hornOpacity}
+          enterAtFrame={racesF - 4}
+          animateEnter={false}
+        />
+      ) : null}
+
+      {/* Right-center: Large swimmer standing directly on dry concrete deck, cleanly above bottom strip */}
+      <SwimmerOnDeck
+        poses={
+          isJumpNow
+            ? [{ src: swimmerJumpImg, atFrame: 0 }]
+            : [{ src: swimmerCalmImg, atFrame: 0 }]
+        }
+        x={1000}
+        y={90}
+        width={525}
+        height={700}
+        crossFadeFrames={0}
+      />
+
+      {/* Beat 2: Quiet crisp white tag beside relaxed shoulders (exits cleanly before heats) */}
+      {relaxedAlpha > 0.005 ? (
+        <PillBadge
+          text="Shoulders stay relaxed"
+          x={494}
+          y={254}
+          color={WHITE}
+          bgTint={WHITE_SOFT}
+          fontSize={40}
+          animateEnter={false}
+          opacity={relaxedAlpha}
+        />
+      ) : null}
+
+      {/* Beat 3: Clean horizontal unnumbered schematic race-tally strip along bottom */}
+      {stripIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 782,
+            width: FRAME.safeWidth,
+            height: 204,
+            opacity: stripIn,
+            backgroundColor: "rgba(31, 37, 48, 0.94)",
+            border: `2.5px solid rgba(248, 250, 252, 0.26)`,
+            borderRadius: 22,
+            padding: "20px 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Repeated heats
+            </div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 28,
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+              }}
+            >
+              <span style={{ color: NEUTRAL_GREY_TEXT }}>Chirp</span>
+              <span style={{ color: INK_MUTED }}>→</span>
+              <span style={{ color: AMBER }}>Horn</span>
+            </div>
+          </div>
+
+          {/* 4 unnumbered heat cells advancing sequentially */}
+          <div style={{ display: "flex", gap: 22, alignItems: "center" }}>
+            {Array.from({ length: heatCount }).map((_, idx) => {
+              const reached = idx <= currentHeatIdx;
+              const active = idx === currentHeatIdx;
+              const chirpLit = reached && (!active || heatFrac >= 0.02);
+              const hornLit = reached && (!active || heatFrac >= 0.36);
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    flex: 1,
+                    height: 92,
+                    borderRadius: 16,
+                    backgroundColor: active
+                      ? "rgba(248, 250, 252, 0.09)"
+                      : "rgba(41, 48, 60, 0.85)",
+                    border: `3px solid ${active ? WHITE : "rgba(248, 250, 252, 0.22)"}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 18,
+                    padding: "0 18px",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  {/* Chirp pulse bar (NEUTRAL GREY) */}
+                  <div
+                    style={{
+                      width: 24,
+                      height: 44,
+                      borderRadius: 8,
+                      backgroundColor: chirpLit ? NEUTRAL_GREY : "rgba(148, 163, 184, 0.18)",
+                      boxShadow:
+                        active && chirpPulse > 0.1 ? `0 0 18px ${NEUTRAL_GREY}` : undefined,
+                    }}
+                  />
+                  {/* Short arrow */}
+                  <div
+                    style={{
+                      width: 28,
+                      height: 4,
+                      borderRadius: 2,
+                      backgroundColor: hornLit ? WHITE : "rgba(248, 250, 252, 0.2)",
+                    }}
+                  />
+                  {/* Horn blast bar (AMBER) */}
+                  <div
+                    style={{
+                      width: 44,
+                      height: 54,
+                      borderRadius: 10,
+                      backgroundColor: hornLit ? AMBER : "rgba(245, 158, 11, 0.15)",
+                      boxShadow:
+                        active && hornPulse > 0.1 ? `0 0 20px ${AMBER}` : undefined,
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_conditioned (19.175s)
+// Lone BLUE chirp -> Pose C -> "Learned link" -> "Conditioned stimulus" ->
+// "Conditioned response" held cleanly at full opacity through end of scene
+// (side-by-side comparison saved for s11_close so there is no brief flash cut).
+// =============================================================================
+const s04_conditioned: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const chirpAloneF = at("chirp alone"); // ~1.88s (56f)
+  const tightenF = at("shoulders tighten"); // ~3.00s (90f)
+  const condMeansF = at("Conditioned means"); // ~5.14s (154f)
+  const csF = at("conditioned stimulus"); // ~12.96s (389f)
+  const crPromptF = at("learned shoulder tightening"); // ~15.56s (467f; ~71.86s in video)
+
+  const blueNow = frame >= chirpAloneF - 4;
+  const chirpPulse =
+    pulseWave(frame, chirpAloneF, 30) + pulseWave(frame, csF, 26);
+  const arrowHighlight = fadeIn(frame, condMeansF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PoolDeckBackdrop dimOverlay={0.34} />
+
+      {/* Left: Chirp turning BLUE */}
+      <ChirpIcon
+        x={168}
+        y={266}
+        size={236}
+        color={blueNow ? BLUE : NEUTRAL_GREY}
+        pulse={chirpPulse}
+        steadyWave={blueNow ? 0.78 : 0.45}
+        animateEnter={false}
+      />
+
+      {/* Crisp BLUE arrow linking chirp -> Pose C */}
+      <LinkArrow
+        x1={426}
+        x2={884}
+        y={384}
+        color={BLUE}
+        enterAtFrame={Math.max(0, chirpAloneF)}
+        highlight={arrowHighlight * 0.75}
+      />
+
+      {/* Beat 2: Quiet crisp white gloss tag above the BLUE arrow */}
+      <PillBadge
+        text="Learned link"
+        x={656}
+        y={258}
+        centered
+        color={WHITE}
+        bgTint={WHITE_SOFT}
+        fontSize={38}
+        enterAtFrame={condMeansF}
+      />
+
+      {/* Center-right: Large hs1_swimmer Pose A -> Pose C standing directly on dry concrete pool deck */}
+      <SwimmerOnDeck
+        poses={[
+          { src: swimmerCalmImg, atFrame: 0 },
+          { src: swimmerTenseImg, atFrame: Math.max(1, tightenF - 4) },
+        ]}
+        x={838}
+        y={134}
+        width={564}
+        height={752}
+        crossFadeFrames={6}
+      />
+
+      {/* Beat 3: BLUE "Conditioned stimulus" cleanly beneath the chirp */}
+      {frame >= csF - 4 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 102,
+            top: 544,
+            width: 390,
+            opacity: fadeIn(frame, csF - 4, 10),
+            transform: `translateY(${lerp(10, 0, fadeIn(frame, csF - 4, 10))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${BLUE_SOFT}, ${BLUE_SOFT})`,
+            border: `3.5px solid ${BLUE}`,
+            borderRadius: 20,
+            padding: "20px 24px",
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              lineHeight: 1.18,
+            }}
+          >
+            Conditioned stimulus
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 4: BLUE "Conditioned response" arrives promptly on "learned shoulder tightening" and holds steady */}
+      {frame >= crPromptF - 6 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1364,
+            top: 230,
+            width: 456,
+            opacity: fadeIn(frame, crPromptF - 6, 8),
+            transform: `translateY(${lerp(10, 0, fadeIn(frame, crPromptF - 6, 8))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${BLUE_SOFT}, ${BLUE_SOFT})`,
+            border: `3.5px solid ${BLUE}`,
+            borderRadius: 20,
+            padding: "22px 26px",
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              lineHeight: 1.18,
+            }}
+          >
+            Conditioned response
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Pavlov Lab Apparatus Rig (used in s05_pavlov_pairing & s06_pavlov_cue_alone)
+// Renders finished dog_calm / dog_eating PNGs, schematic cheek opening & routing tube,
+// vertical unnumbered "Saliva collected" tube with animated fluid & droplets,
+// animated metronome (NEUTRAL GREY in s05, BLUE in s06), and optional empty "No food" spot.
+// =============================================================================
+const PavlovLabStage: React.FC<{
+  dogEating: boolean;
+  showTube: boolean;
+  tubeDrawT: number;
+  salivaLevel: number; // 0..1
+  salivaColor: string;
+  salivaFlowing: boolean;
+  showMetronome: boolean;
+  metronomeOpacity: number;
+  metronomeColor: string;
+  metronomeTicking: boolean;
+  metronomeLabel?: string;
+  metronomeLabelOpacity?: number;
+  showEmptyFoodSpot?: boolean;
+  emptyFoodHighlight?: number;
+  responseLabel?: string;
+  responseLabelOpacity?: number;
+  responseLabelColor?: string;
+  stageScale?: number;
+  stageOffsetY?: number;
+  cardBorderOpacity?: number;
+  cardCaption?: string;
+  cardCaptionOpacity?: number;
+}> = ({
+  dogEating,
+  showTube,
+  tubeDrawT,
+  salivaLevel,
+  salivaColor,
+  salivaFlowing,
+  showMetronome,
+  metronomeOpacity,
+  metronomeColor,
+  metronomeTicking,
+  metronomeLabel,
+  metronomeLabelOpacity = 0,
+  showEmptyFoodSpot = false,
+  emptyFoodHighlight = 0,
+  responseLabel,
+  responseLabelOpacity = 0,
+  responseLabelColor = BLUE,
+  stageScale = 1,
+  stageOffsetY = 0,
+  cardBorderOpacity = 0,
+  cardCaption,
+  cardCaptionOpacity = 0,
+}) => {
+  const { frame, fps } = useScene();
+  const sec = frame / fps;
+
+  // Steady pendulum swing angle when ticking (-24deg .. +24deg)
+  const swingPhase = sec * Math.PI * 2.2;
+  const swingAngle = metronomeTicking ? Math.sin(swingPhase) * 24 : 14;
+  const tickBeat = metronomeTicking
+    ? Math.pow(Math.abs(Math.sin(swingPhase)), 6)
+    : 0;
+
+  // Dog image placement in 1920x1080 logical stage coordinates:
+  // dog_calm / dog_eating are 1200x900 (4:3). Placed at x=530, y=184, w=760, h=570.
+  const dogX = 530;
+  const dogY = 184;
+  const dogW = 760;
+  const dogH = 570;
+
+  // Cheek opening coordinates anchored cleanly on the dog's cheek/jawline in both poses
+  const cheekX = dogX + dogW * (dogEating ? 0.708 : 0.685);
+  const cheekY = dogY + dogH * (dogEating ? 0.388 : 0.308);
+
+  // Vertical collection tube with ONE fixed side-inlet port across both poses (s05 & s06)
+  const tubeBoxX = 1366;
+  const tubeBoxY = 372;
+  const tubeW = 76;
+  const tubeH = 224;
+  const portY = tubeBoxY + 36; // Fixed entry port y = 408
+  const endX = tubeBoxX - 12; // Fixed inlet nozzle tip x = 1354
+  const endY = portY;
+
+  // Consistent overhead schematic tube path across BOTH poses (calm & eating):
+  // exits the cheek/jawline opening gently up-left behind the eye/ear, arches cleanly over
+  // the top of the head/snout/bowl with generous dark-slate clearance (never touching the
+  // snout, meat powder, food bowl, or metal stand), and sweeps down horizontally into the
+  // single fixed left-side cylinder inlet port.
+  const p0 = { x: cheekX, y: cheekY };
+  const c1 = dogEating ? { x: 990, y: 375 } : { x: 965, y: 325 };
+  const c2 = dogEating ? { x: 1005, y: 248 } : { x: 980, y: 212 };
+  const p1 = dogEating ? { x: 1135, y: 248 } : { x: 1110, y: 212 };
+  const c3 = dogEating ? { x: 1275, y: 248 } : { x: 1255, y: 212 };
+  const c4 = dogEating ? { x: 1245, y: endY } : { x: 1245, y: endY };
+  const p2 = { x: endX, y: endY };
+
+  const tubePath =
+    `M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} ` +
+    `C ${c1.x.toFixed(1)} ${c1.y.toFixed(1)}, ${c2.x.toFixed(1)} ${c2.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} ` +
+    `C ${c3.x.toFixed(1)} ${c3.y.toFixed(1)}, ${c4.x.toFixed(1)} ${c4.y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+
+  // Animated saliva droplets travelling along the tube when flowing
+  const dropPhase1 = (sec * 1.45) % 1;
+  const dropPhase2 = (sec * 1.45 + 0.5) % 1;
+
+  // Two-segment cubic Bezier helper for droplet placement along tubePath
+  const evalCubic = (
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+    c: { x: number; y: number },
+    d: { x: number; y: number },
+    t: number
+  ) => {
+    const mt = 1 - t;
+    return {
+      x:
+        mt * mt * mt * a.x +
+        3 * mt * mt * t * b.x +
+        3 * mt * t * t * c.x +
+        t * t * t * d.x,
+      y:
+        mt * mt * mt * a.y +
+        3 * mt * mt * t * b.y +
+        3 * mt * t * t * c.y +
+        t * t * t * d.y,
+    };
+  };
+  const bezierPt = (u: number) =>
+    u <= 0.5
+      ? evalCubic(p0, c1, c2, p1, u * 2)
+      : evalCubic(p1, c3, c4, p2, (u - 0.5) * 2);
+
+  const fillHeight = Math.max(0, Math.min(1, salivaLevel)) * (tubeH - 22);
+
+  return (
+    <>
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: `translateY(${stageOffsetY}px) scale(${stageScale})`,
+          transformOrigin: "50% 48%",
+        }}
+      >
+        {/* Optional crisp white-bordered evidence card frame (s06 Moves 4-5) */}
+        {cardBorderOpacity > 0.005 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 72,
+              top: 96,
+              width: 1776,
+              height: 812,
+              opacity: cardBorderOpacity,
+              borderRadius: 28,
+              border: `4px solid ${WHITE}`,
+              backgroundColor: "rgba(31, 37, 48, 0.45)",
+              boxShadow: "0 20px 56px rgba(0, 0, 0, 0.40)",
+              pointerEvents: "none",
+              boxSizing: "border-box",
+            }}
+          />
+        ) : null}
+
+        {/* Left: Metronome (metronome.png + crisp live pendulum swing indicator) */}
+        {showMetronome && metronomeOpacity > 0.005 ? (
+          <div
+            data-safe-check={stageScale >= 0.99 ? "true" : undefined}
+            style={{
+              position: "absolute",
+              left: 128,
+              top: 230,
+              width: 310,
+              opacity: metronomeOpacity,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 16,
+            }}
+          >
+            <div
+              style={{
+                position: "relative",
+                width: 266,
+                height: 266,
+                borderRadius: 28,
+                backgroundColor: "#272E3A",
+                border: `3.5px solid ${metronomeColor}`,
+                boxShadow:
+                  tickBeat > 0.15
+                    ? `0 0 ${Math.round(30 * tickBeat)}px ${metronomeColor}`
+                    : "0 12px 28px rgba(0, 0, 0, 0.30)",
+                overflow: "hidden",
+                boxSizing: "border-box",
+              }}
+            >
+              <div style={{ position: "absolute", inset: 4, ...PROP_FEATHER_MASK }}>
+                <Illustration
+                  poses={[{ src: "metronome.png", atFrame: 0 }]}
+                  fullBleed
+                  x={0}
+                  y={0}
+                  width={258}
+                  height={258}
+                  fit="contain"
+                />
+              </div>
+              {/* Subtle color wash when conditioned BLUE */}
+              {metronomeColor === BLUE ? (
+                <div
+                  data-background="true"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    backgroundColor: "rgba(96, 165, 250, 0.14)",
+                    pointerEvents: "none",
+                  }}
+                />
+              ) : null}
+              {/* Clean animated swing bar & tick pulses across top arc */}
+              <svg
+                data-background="true"
+                width={266}
+                height={266}
+                viewBox="0 0 266 266"
+                style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+              >
+                {/* Live swinging pendulum needle overlaid cleanly on metronome axis */}
+                <g transform={`rotate(${swingAngle.toFixed(1)} 133 176)`}>
+                  <line
+                    x1={133}
+                    y1={176}
+                    x2={133}
+                    y2={48}
+                    stroke={metronomeColor}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                  />
+                  <rect
+                    x={122}
+                    y={82}
+                    width={22}
+                    height={18}
+                    rx={4}
+                    fill={metronomeColor}
+                  />
+                </g>
+                {/* Rhythmic tick sparks at left/right swing apex */}
+                {metronomeTicking && tickBeat > 0.25 ? (
+                  <>
+                    <path
+                      d={
+                        Math.sin(swingPhase) >= 0
+                          ? "M 188 42 Q 204 54 196 72"
+                          : "M 78 42 Q 62 54 70 72"
+                      }
+                      fill="none"
+                      stroke={metronomeColor}
+                      strokeWidth={5.5}
+                      strokeLinecap="round"
+                      opacity={tickBeat}
+                    />
+                    <path
+                      d={
+                        Math.sin(swingPhase) >= 0
+                          ? "M 204 34 Q 224 52 214 78"
+                          : "M 62 34 Q 42 52 52 78"
+                      }
+                      fill="none"
+                      stroke={metronomeColor}
+                      strokeWidth={4.5}
+                      strokeLinecap="round"
+                      opacity={tickBeat * 0.72}
+                    />
+                  </>
+                ) : null}
+              </svg>
+            </div>
+
+            {metronomeLabel && metronomeLabelOpacity > 0.005 ? (
+              <div
+                style={{
+                  opacity: metronomeLabelOpacity,
+                  backgroundColor: CARD_BG,
+                  backgroundImage: `linear-gradient(0deg, ${metronomeColor === BLUE ? BLUE_SOFT : NEUTRAL_GREY_SOFT}, ${metronomeColor === BLUE ? BLUE_SOFT : NEUTRAL_GREY_SOFT})`,
+                  border: `3px solid ${metronomeColor}`,
+                  borderRadius: 18,
+                  padding: "12px 22px",
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: metronomeColor === BLUE ? BLUE : WHITE,
+                  textAlign: "center",
+                  lineHeight: 1.18,
+                }}
+              >
+                {metronomeLabel}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Center: Pavlov's dog composited on true transparency (zero rectangular matte seam) */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: dogX,
+            top: dogY,
+            width: dogW,
+            height: dogH,
+          }}
+        >
+          <Img
+            src={dogEating ? dogEatingImg : dogCalmImg}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+            }}
+          />
+        </div>
+
+        {/* Empty food spot indicator in s06_pavlov_cue_alone (cleanly below consistent tube path) */}
+        {showEmptyFoodSpot ? (
+          <div
+            data-safe-check={stageScale >= 0.99 ? "true" : undefined}
+            style={{
+              position: "absolute",
+              left: 1038,
+              top: 526,
+              width: 210,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 12,
+            }}
+          >
+            <svg width={150} height={80} viewBox="0 0 150 80">
+              <ellipse
+                cx={75}
+                cy={40}
+                rx={58}
+                ry={22}
+                fill="none"
+                stroke={emptyFoodHighlight > 0.1 ? WHITE : INK_MUTED}
+                strokeWidth={4 + emptyFoodHighlight * 2}
+                strokeDasharray="10 8"
+                opacity={0.75 + emptyFoodHighlight * 0.25}
+              />
+              <line
+                x1={42}
+                y1={20}
+                x2={108}
+                y2={60}
+                stroke={emptyFoodHighlight > 0.1 ? WHITE : INK_MUTED}
+                strokeWidth={4}
+                strokeLinecap="round"
+                opacity={0.6 + emptyFoodHighlight * 0.3}
+              />
+            </svg>
+            <div
+              style={{
+                backgroundColor: CARD_BG,
+                border: `2.5px solid ${emptyFoodHighlight > 0.1 ? WHITE : "rgba(248, 250, 252, 0.45)"}`,
+                boxShadow:
+                  emptyFoodHighlight > 0.05
+                    ? `0 0 ${Math.round(24 * emptyFoodHighlight)}px rgba(248, 250, 252, 0.4)`
+                    : undefined,
+                borderRadius: 999,
+                padding: "8px 24px",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                whiteSpace: "nowrap",
+              }}
+            >
+              No food
+            </div>
+          </div>
+        ) : null}
+
+        {/* Thin schematic collection tube + fixed inlet port + vertical graduated vessel */}
+        {showTube && tubeDrawT > 0.01 ? (
+          <>
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              {/* Thin schematic routing tube */}
+              <path
+                d={tubePath}
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={6}
+                strokeLinecap="round"
+                strokeDasharray={760}
+                strokeDashoffset={760 * (1 - tubeDrawT)}
+                opacity={0.85}
+              />
+              {salivaFlowing && tubeDrawT > 0.85 ? (
+                <path
+                  d={tubePath}
+                  fill="none"
+                  stroke={salivaColor}
+                  strokeWidth={3.5}
+                  strokeLinecap="round"
+                  opacity={0.72}
+                />
+              ) : null}
+
+              {/* Animated saliva drops traveling along the schematic tube */}
+              {salivaFlowing && tubeDrawT > 0.9 ? (
+                <>
+                  {[dropPhase1, dropPhase2].map((ph, idx) => {
+                    const pt = bezierPt(ph);
+                    return (
+                      <circle
+                        key={idx}
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={7}
+                        fill={salivaColor}
+                      />
+                    );
+                  })}
+                </>
+              ) : null}
+
+              {/* Single vertical unnumbered schematic collection tube with fixed side-inlet nozzle */}
+              <g opacity={tubeDrawT}>
+                {/* Fixed horizontal side-inlet port collar */}
+                <rect
+                  x={endX - 2}
+                  y={portY - 7}
+                  width={16}
+                  height={14}
+                  rx={4}
+                  fill={CARD_BG}
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                />
+                {/* Tube background */}
+                <rect
+                  x={tubeBoxX}
+                  y={tubeBoxY}
+                  width={tubeW}
+                  height={tubeH}
+                  rx={16}
+                  fill={CARD_BG}
+                  stroke={WHITE}
+                  strokeWidth={4.5}
+                />
+                {/* Rising unnumbered saliva fill */}
+                {fillHeight > 2 ? (
+                  <rect
+                    x={tubeBoxX + 7}
+                    y={tubeBoxY + tubeH - 8 - fillHeight}
+                    width={tubeW - 14}
+                    height={fillHeight}
+                    rx={10}
+                    fill={salivaColor}
+                    opacity={0.88}
+                  />
+                ) : null}
+                {/* Unnumbered graduation tick marks */}
+                {[0.2, 0.4, 0.6, 0.8].map((frac, idx) => {
+                  const ty = tubeBoxY + tubeH - frac * tubeH;
+                  return (
+                    <line
+                      key={idx}
+                      x1={tubeBoxX + tubeW - 24}
+                      y1={ty}
+                      x2={tubeBoxX + tubeW - 6}
+                      y2={ty}
+                      stroke={WHITE}
+                      strokeWidth={3}
+                      opacity={0.55}
+                    />
+                  );
+                })}
+              </g>
+            </svg>
+
+            {/* Crisp cheek/jawline opening dot rendered in front of dog cheek */}
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <circle
+                cx={cheekX}
+                cy={cheekY}
+                r={10}
+                fill={CARD_BG}
+                stroke={WHITE}
+                strokeWidth={4}
+                opacity={tubeDrawT}
+              />
+              <circle
+                cx={cheekX}
+                cy={cheekY}
+                r={4.5}
+                fill={salivaFlowing ? salivaColor : WHITE}
+                opacity={tubeDrawT}
+              />
+            </svg>
+
+            {/* "Saliva collected" label cleanly beneath the collection tube */}
+            <div
+              data-safe-check={stageScale >= 0.99 ? "true" : undefined}
+              style={{
+                position: "absolute",
+                left: 1272,
+                top: 608,
+                width: 274,
+                opacity: tubeDrawT,
+                textAlign: "center",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.18,
+              }}
+            >
+              Saliva collected
+            </div>
+          </>
+        ) : null}
+
+        {/* Optional "Conditioned response" label cleanly beside the rising tube (s06 Move 3) */}
+        {responseLabel && responseLabelOpacity > 0.005 ? (
+          <div
+            data-safe-check={stageScale >= 0.99 ? "true" : undefined}
+            style={{
+              position: "absolute",
+              left: 1478,
+              top: 416,
+              width: 344,
+              opacity: responseLabelOpacity,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${BLUE_SOFT}, ${BLUE_SOFT})`,
+              border: `3.5px solid ${responseLabelColor}`,
+              borderRadius: 20,
+              padding: "18px 22px",
+              textAlign: "center",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: responseLabelColor,
+                lineHeight: 1.2,
+              }}
+            >
+              {responseLabel}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Quiet crisp white framing caption below the white evidence card border (s06 Moves 4-5) */}
+      {cardCaption && cardCaptionOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 882,
+            opacity: cardCaptionOpacity,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          {cardCaption}
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_pavlov_pairing (23.20s)
+// "Pavlov, 1927" revealed right on "1927" -> cheek opening + schematic tube ->
+// AMBER meat powder (Pose 2) & AMBER saliva rising -> Pose 1 + NEUTRAL GREY
+// metronome ticking -> bottom unnumbered pairing strip (metronome -> meat powder).
+// =============================================================================
+const s05_pavlov_pairing: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const yearF = at("1927"); // ~0.66s (20f)
+  const openingF = at("small opening"); // ~9.16s (275f)
+  const metronomeF = at("Pavlov used a metronome"); // ~11.40s (342f)
+  const pairedF = at("Then he paired"); // ~19.34s (580f)
+
+  // Move 2: tube draws at 7.4s ("His team measured saliva"), dog eats meat powder 9.2..11.2s
+  const measureF = at("His team measured saliva"); // ~7.34s (220f)
+  const tubeDrawT = easeOutCubic(progress(frame, measureF, 24));
+
+  // Move 4: pairing strip advances across 3 pairings between pairedF and end
+  const inPairing = frame >= pairedF;
+  const pairCount = 3;
+  const pairDur = Math.max(24, (durationInFrames - pairedF - 6) / pairCount);
+  const pairIdx = inPairing
+    ? Math.min(pairCount - 1, Math.floor((frame - pairedF) / pairDur))
+    : -1;
+  const pairFrac = inPairing ? ((frame - pairedF) - pairIdx * pairDur) / pairDur : 0;
+
+  const eatInMove2 = frame >= openingF - 8 && frame < metronomeF - 6;
+  const eatInMove4 = inPairing && pairFrac >= 0.42;
+  const dogEating = eatInMove2 || eatInMove4;
+
+  // Saliva fill rises during Move 2 eating, clears during metronome-alone intro, rises across Move 4 pairings
+  let salivaLevel = 0;
+  if (eatInMove2) {
+    salivaLevel = easeOutCubic(progress(frame, openingF - 4, 48)) * 0.72;
+  } else if (frame >= metronomeF - 6 && frame < pairedF) {
+    salivaLevel = 0;
+  } else if (inPairing) {
+    const completed = pairIdx + (pairFrac >= 0.45 ? (pairFrac - 0.45) / 0.55 : 0);
+    salivaLevel = Math.min(0.86, (completed / pairCount) * 0.86);
+  }
+
+  const metronomeIn = fadeIn(frame, metronomeF - 2, 10);
+  const pairingStripIn = fadeIn(frame, pairedF - 2, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SchematicTag top={60} />
+
+      {/* Crisp white "Pavlov, 1927" revealed right as "nineteen twenty-seven" is spoken */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 58,
+          opacity: fadeIn(frame, Math.max(0, yearF - 2), 10),
+          fontSize: 54,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Pavlov, 1927
+      </div>
+
+      {/* Main Pavlov lab apparatus */}
+      <PavlovLabStage
+        dogEating={dogEating}
+        showTube={frame >= measureF}
+        tubeDrawT={tubeDrawT}
+        salivaLevel={salivaLevel}
+        salivaColor={AMBER}
+        salivaFlowing={dogEating}
+        showMetronome={frame >= metronomeF - 2}
+        metronomeOpacity={metronomeIn}
+        metronomeColor={NEUTRAL_GREY}
+        metronomeTicking={frame >= metronomeF}
+        stageOffsetY={inPairing ? -30 : 0}
+      />
+
+      {/* Move 4: Clean bottom unnumbered schematic pairing strip (Metronome -> Meat powder) */}
+      {pairingStripIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 790,
+            width: FRAME.safeWidth,
+            height: 196,
+            opacity: pairingStripIn,
+            backgroundColor: "rgba(31, 37, 48, 0.94)",
+            border: `2.5px solid rgba(248, 250, 252, 0.26)`,
+            borderRadius: 22,
+            padding: "18px 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Repeated pairings
+            </div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 24,
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+              }}
+            >
+              <span style={{ color: NEUTRAL_GREY_TEXT }}>Metronome</span>
+              <span style={{ color: INK_MUTED }}>→</span>
+              <span style={{ color: AMBER }}>Meat powder</span>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 26, alignItems: "center" }}>
+            {Array.from({ length: pairCount }).map((_, idx) => {
+              const reached = idx <= pairIdx;
+              const active = idx === pairIdx;
+              const metroLit = reached;
+              const foodLit = reached && (!active || pairFrac >= 0.42);
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    flex: 1,
+                    height: 88,
+                    borderRadius: 16,
+                    backgroundColor: active
+                      ? "rgba(248, 250, 252, 0.09)"
+                      : "rgba(41, 48, 60, 0.85)",
+                    border: `3px solid ${active ? WHITE : "rgba(248, 250, 252, 0.22)"}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 24,
+                  }}
+                >
+                  {/* Metronome tick bar */}
+                  <div
+                    style={{
+                      width: 28,
+                      height: 44,
+                      borderRadius: 8,
+                      backgroundColor: metroLit ? NEUTRAL_GREY : "rgba(148, 163, 184, 0.18)",
+                    }}
+                  />
+                  <div
+                    style={{
+                      width: 34,
+                      height: 4,
+                      borderRadius: 2,
+                      backgroundColor: foodLit ? WHITE : "rgba(248, 250, 252, 0.2)",
+                    }}
+                  />
+                  {/* Meat powder bar */}
+                  <div
+                    style={{
+                      width: 50,
+                      height: 48,
+                      borderRadius: 10,
+                      backgroundColor: foodLit ? AMBER : "rgba(245, 158, 11, 0.16)",
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_pavlov_cue_alone (25.60s)
+// Metronome alone (BLUE, "Conditioned stimulus") + empty "No food" spot ->
+// BLUE saliva rises in tube -> "Conditioned response" -> pulls cleanly back
+// inside crisp white-bordered "Pavlov, 1927" card with "One dog in this test"
+// below -> settles one calm step further back on "Since then...".
+// =============================================================================
+const s06_pavlov_cue_alone: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const metroAloneF = at("metronome alone"); // ~1.76s (53f)
+  const noPowderF = at("no meat powder"); // ~3.12s (94f)
+  const salivatedF = at("The dog salivated"); // ~5.28s (158f)
+  const crF = at("conditioned response"); // ~13.76s (413f)
+  const oneDogF = at("That measurement"); // ~16.60s (498f)
+  const sinceThenF = at("Since then"); // ~19.98s (599f)
+
+  const isBlueMetro = frame >= metroAloneF - 6;
+  const csIn = fadeIn(frame, metroAloneF, 10);
+  const showEmptyFood = frame >= noPowderF - 6;
+
+  // BLUE saliva rises smoothly across 5.3s .. 11.5s
+  const salivaFlowing = frame >= salivatedF - 2;
+  const salivaLevel = easeOutCubic(progress(frame, salivatedF, 140)) * 0.78;
+
+  const crIn = fadeIn(frame, crF - 6, 10);
+  const emptyFoodHighlight =
+    fadeIn(frame, crF - 4, 10) * fadeOut(frame, oneDogF - 6, 10);
+
+  // Pull back cleanly into crisp white-bordered evidence card on "That measurement",
+  // then settle calmly one step further back on "Since then"
+  const pull1T = easeInOutCubic(progress(frame, oneDogF - 4, 22));
+  const pull2T = easeInOutCubic(progress(frame, sinceThenF - 4, 24));
+  const stageScale = 1 - pull1T * 0.21 - pull2T * 0.08;
+  const stageOffsetY = -pull1T * 28 - pull2T * 14;
+  const cardBorderOpacity = pull1T;
+  const captionIn = fadeIn(frame, oneDogF + 4, 12);
+  const sourceIn = fadeIn(frame, sinceThenF - 8, 12);
+
+  // Compute exact scaled white card top-left corner (unscaled card: x=72, y=96, origin 960, 518.4)
+  // so "Pavlov, 1927" settles cleanly INSIDE the top-left of the card with zero border overlap!
+  const cardLeftScaled = 960 + (72 - 960) * stageScale;
+  const cardTopScaled = 518.4 + (96 - 518.4) * stageScale + stageOffsetY;
+  const headerLeft = lerp(FRAME.safeMarginX, cardLeftScaled + 34, pull1T);
+  const headerTop = lerp(58, cardTopScaled + 22, pull1T);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SchematicTag top={60} opacity={0.78 * (1 - pull1T * 0.45)} />
+
+      {/* Main Pavlov lab apparatus with smooth scale-back */}
+      <PavlovLabStage
+        dogEating={false}
+        showTube={true}
+        tubeDrawT={1}
+        salivaLevel={salivaLevel}
+        salivaColor={BLUE}
+        salivaFlowing={salivaFlowing}
+        showMetronome={true}
+        metronomeOpacity={1}
+        metronomeColor={isBlueMetro ? BLUE : NEUTRAL_GREY}
+        metronomeTicking={true}
+        metronomeLabel="Conditioned stimulus"
+        metronomeLabelOpacity={csIn}
+        showEmptyFoodSpot={showEmptyFood}
+        emptyFoodHighlight={emptyFoodHighlight}
+        responseLabel="Conditioned response"
+        responseLabelOpacity={crIn}
+        responseLabelColor={BLUE}
+        stageScale={stageScale}
+        stageOffsetY={stageOffsetY}
+        cardBorderOpacity={cardBorderOpacity}
+        cardCaption="One dog in this test"
+        cardCaptionOpacity={captionIn}
+      />
+
+      {/* Crisp white "Pavlov, 1927" header (settles neatly at card top-left as card pulls back) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: headerLeft,
+          top: headerTop,
+          fontSize: lerp(54, 46, pull1T),
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Pavlov, 1927
+      </div>
+
+      {/* Small MUTED label-size source line in lower right for the replication statement */}
+      {sourceIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 970,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.medium,
+            color: INK_MUTED,
+            opacity: 0.78 * sourceIn,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Lovibond &amp; Westbrook, Psychological Review (2025)
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Afternoon Timeline Stage (s07_two_sounds_setup, s08_viewer_hold,
+// s09_payoff_chirp, s10_payoff_hum)
+// Exact locked geometry across all 4 scenes so cuts have ZERO layout jump.
+// =============================================================================
+const HORN_FRACS = [0.21, 0.45, 0.69, 0.91];
+
+const AfternoonTimelineStage: React.FC<{
+  mode: "neutral" | "chirp_payoff" | "hum_payoff";
+  /** 0..1 animated draw progress of the timeline tracks (1 = fully drawn). */
+  timelineDrawT?: number;
+  /** 0..1 visibility of the top question header. */
+  headerOpacity?: number;
+  /** Custom top banner text (replaces question header in payoff scenes). */
+  bannerText?: string;
+  bannerColor?: string;
+  bannerOpacity?: number;
+  /** 0..1 visibility of choice pills row. */
+  pillsOpacity?: number;
+  /** Active pill highlight: "none" | "chirp" | "both" */
+  highlightedPill?: "none" | "chirp" | "both";
+  /** Row opacities */
+  chirpRowOpacity?: number;
+  humRowOpacity?: number;
+  /** How many chirp pulses have turned BLUE (0..4, fractional allowed) */
+  blueChirpProgress?: number;
+  /** 0..1 draw progress for BLUE chirp-to-horn warning arrows */
+  blueArrowsT?: number;
+  /** 0..1 Pose C inset visibility at right end of top Chirp row */
+  poseCInsetOpacity?: number;
+  /** 0..1 pulse on hum-horn overlap points (s10 Move 1) */
+  humOverlapPulse?: number;
+  /** 0..1 sweep progress tracing between-horn stretches along hum wave (s10 Move 1) */
+  humBetweenSweep?: number;
+  /** 0..1 visibility of NEUTRAL GREY "No warning" brackets (s10 Move 2) */
+  noWarningBracketsT?: number;
+  /** Dim "No warning" brackets in final s10 move */
+  noWarningDim?: number;
+  /** Show 5-second unnumbered countdown ring beside pills (s08_viewer_hold) */
+  showCountdownRing?: boolean;
+  countdownSec?: number;
+  /** 0 = centered across frame; 1 = smoothly shifted left to make room for Pose C inset */
+  insetShiftT?: number;
+}> = ({
+  mode,
+  timelineDrawT = 1,
+  headerOpacity = 1,
+  bannerText,
+  bannerColor = WHITE,
+  bannerOpacity = 0,
+  pillsOpacity = 1,
+  highlightedPill = "none",
+  chirpRowOpacity = 1,
+  humRowOpacity = 1,
+  blueChirpProgress = 0,
+  blueArrowsT = 0,
+  poseCInsetOpacity = 0,
+  humOverlapPulse = 0,
+  humBetweenSweep = 0,
+  noWarningBracketsT = 0,
+  noWarningDim = 0,
+  showCountdownRing = false,
+  countdownSec = 5.0,
+  insetShiftT = 0,
+}) => {
+  // Horizontally centered by default (card left = 237, width = 1446 -> center = 960),
+  // smoothly sliding left by 141px to left = 96 only when Pose C inset enters in s09.
+  const dx = lerp(141, 0, insetShiftT);
+  const cardLeft = FRAME.safeMarginX + dx;
+  const cardW = 1446;
+  const cardCenterX = cardLeft + cardW / 2;
+  const trackX = 396 + dx;
+  const trackW = 1120;
+  const chirpY = 368;
+  const humY = 582;
+  const markerTopY = 248;
+  const markerBotY = 640;
+
+  // Build continuous sine wave SVG path across the entire afternoon for the Pool-filter hum
+  const humPoints: string[] = [];
+  const waveSteps = 140;
+  const maxStep = Math.max(1, Math.round(waveSteps * timelineDrawT));
+  for (let i = 0; i <= maxStep; i++) {
+    const u = i / waveSteps;
+    const px = trackX + u * trackW;
+    const py = humY + Math.sin(u * Math.PI * 28) * 26;
+    humPoints.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+  }
+  const humWavePath = humPoints.join(" ");
+
+  // Horn-free intervals on the hum row for "No warning" brackets
+  const gaps: [number, number][] = [
+    [0.01, HORN_FRACS[0] - 0.03],
+    [HORN_FRACS[0] + 0.03, HORN_FRACS[1] - 0.03],
+    [HORN_FRACS[1] + 0.03, HORN_FRACS[2] - 0.03],
+    [HORN_FRACS[2] + 0.03, HORN_FRACS[3] - 0.03],
+  ];
+
+  return (
+    <>
+      <SchematicTag top={58} />
+
+      {/* Top crisp white question header (s07 Move 3 & s08_viewer_hold) */}
+      {headerOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cardLeft,
+            top: 66,
+            width: 1220,
+            opacity: headerOpacity,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Which sound warns that the horn is coming?
+        </div>
+      ) : null}
+
+      {/* Optional payoff banner (s09 "Warns: horn coming" / s10 "Predicts the trigger") */}
+      {bannerText && bannerOpacity > 0.005 ? (
+        <PillBadge
+          text={bannerText}
+          x={cardCenterX}
+          y={76}
+          centered
+          color={bannerColor}
+          bgTint={bannerColor === BLUE ? BLUE_SOFT : WHITE_SOFT}
+          fontSize={44}
+          animateEnter={false}
+          opacity={bannerOpacity}
+        />
+      ) : null}
+
+      {/* Main timeline card backdrop */}
+      {timelineDrawT > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: cardLeft,
+            top: 178,
+            width: cardW,
+            height: 552,
+            opacity: Math.min(1, timelineDrawT * 1.4),
+            backgroundColor: "rgba(31, 37, 48, 0.88)",
+            border: "2.5px solid rgba(248, 250, 252, 0.22)",
+            borderRadius: 24,
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+
+      {/* Row labels on left (strictly >= 38px) */}
+      {timelineDrawT > 0.05 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 122 + dx,
+              top: chirpY - 26,
+              width: 248,
+              opacity: chirpRowOpacity * Math.min(1, timelineDrawT * 1.4),
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color:
+                mode !== "neutral" && blueChirpProgress > 0.2 ? BLUE : WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Chirp
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 122 + dx,
+              top: humY - 46,
+              width: 248,
+              opacity: humRowOpacity * Math.min(1, timelineDrawT * 1.4),
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Pool-filter hum
+          </div>
+
+          {/* Shared "Horn" label cleanly above the vertical horn markers */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: trackX + trackW * HORN_FRACS[1] - 70,
+              top: 190,
+              width: 140,
+              textAlign: "center",
+              opacity: Math.min(1, timelineDrawT * 1.4),
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Horn
+          </div>
+        </>
+      ) : null}
+
+      {/* SVG Timeline Graphics: Shared Horn markers, Chirp pulses, Hum wave, Arrows, Brackets */}
+      {timelineDrawT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Shared vertical Horn markers across BOTH rows */}
+          {HORN_FRACS.map((frac, idx) => {
+            if (frac > timelineDrawT + 0.05) return null;
+            const hx = trackX + frac * trackW;
+            const localOp = Math.min(1, (timelineDrawT - frac + 0.08) / 0.12);
+            return (
+              <g key={`horn-${idx}`} opacity={localOp}>
+                <line
+                  x1={hx}
+                  y1={markerTopY}
+                  x2={hx}
+                  y2={markerBotY}
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                  strokeDasharray="10 8"
+                  opacity={0.78}
+                />
+                {/* Crisp horn marker diamond at top of each vertical line */}
+                <polygon
+                  points={`${hx},${markerTopY - 12} ${hx + 10},${markerTopY} ${hx},${markerTopY + 12} ${hx - 10},${markerTopY}`}
+                  fill={WHITE}
+                  opacity={0.92}
+                />
+              </g>
+            );
+          })}
+
+          {/* TOP ROW: Chirp baseline + brief discrete chirp pulses ONLY right before each horn */}
+          <g opacity={chirpRowOpacity}>
+            <line
+              x1={trackX}
+              y1={chirpY}
+              x2={trackX + trackW * timelineDrawT}
+              y2={chirpY}
+              stroke="rgba(248, 250, 252, 0.34)"
+              strokeWidth={3}
+              strokeLinecap="round"
+            />
+            {HORN_FRACS.map((frac, idx) => {
+              const hx = trackX + frac * trackW;
+              // Chirp burst sits immediately ahead of the horn marker
+              const burstCenterX = hx - 66;
+              if (frac - 0.06 > timelineDrawT) return null;
+              const isBlue = mode !== "neutral" && blueChirpProgress > idx;
+              const col = isBlue ? BLUE : WHITE;
+
+              return (
+                <g key={`chirp-${idx}`}>
+                  {/* 3 crisp discrete acoustic pulse bars right before horn */}
+                  <rect
+                    x={burstCenterX - 24}
+                    y={chirpY - 26}
+                    width={10}
+                    height={52}
+                    rx={5}
+                    fill={col}
+                  />
+                  <rect
+                    x={burstCenterX - 6}
+                    y={chirpY - 42}
+                    width={12}
+                    height={84}
+                    rx={6}
+                    fill={col}
+                  />
+                  <rect
+                    x={burstCenterX + 14}
+                    y={chirpY - 26}
+                    width={10}
+                    height={52}
+                    rx={5}
+                    fill={col}
+                  />
+
+                  {/* Crisp BLUE warning arrow linking each chirp pulse directly into its horn marker */}
+                  {blueArrowsT > 0.02 && isBlue ? (
+                    <g opacity={blueArrowsT}>
+                      <path
+                        d={`M ${burstCenterX} ${chirpY - 54} Q ${(burstCenterX + hx) / 2} ${chirpY - 82} ${hx - 8} ${chirpY - 54}`}
+                        fill="none"
+                        stroke={BLUE}
+                        strokeWidth={5.5}
+                        strokeLinecap="round"
+                      />
+                      <polygon
+                        points={`${hx - 2},${chirpY - 46} ${hx - 18},${chirpY - 52} ${hx - 6},${chirpY - 64}`}
+                        fill={BLUE}
+                      />
+                    </g>
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+
+          {/* BOTTOM ROW: Pool-filter hum continuous unbroken wave across entire afternoon */}
+          <g opacity={humRowOpacity}>
+            <path
+              d={humWavePath}
+              fill="none"
+              stroke={
+                mode === "hum_payoff" && noWarningDim > 0.5
+                  ? NEUTRAL_GREY
+                  : WHITE
+              }
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+
+            {/* s10 Move 1a: Brief white overlap highlight circles where hum overlaps every horn */}
+            {humOverlapPulse > 0.02
+              ? HORN_FRACS.map((frac, idx) => {
+                  const hx = trackX + frac * trackW;
+                  return (
+                    <g key={`ov-${idx}`} opacity={humOverlapPulse}>
+                      <circle
+                        cx={hx}
+                        cy={humY}
+                        r={24 + humOverlapPulse * 6}
+                        fill="rgba(248, 250, 252, 0.22)"
+                        stroke={WHITE}
+                        strokeWidth={4}
+                      />
+                    </g>
+                  );
+                })
+              : null}
+
+            {/* s10 Move 1b: Animated sweep highlight tracing the continuous stretches between horns */}
+            {humBetweenSweep > 0.02
+              ? gaps.map(([gStart, gEnd], idx) => {
+                  const x1 = trackX + gStart * trackW;
+                  const x2 = trackX + gEnd * trackW;
+                  const spanProgress = Math.max(
+                    0,
+                    Math.min(1, humBetweenSweep * gaps.length - idx)
+                  );
+                  if (spanProgress <= 0.01) return null;
+                  return (
+                    <rect
+                      key={`sw-${idx}`}
+                      x={x1}
+                      y={humY - 38}
+                      width={(x2 - x1) * spanProgress}
+                      height={76}
+                      rx={12}
+                      fill="rgba(248, 250, 252, 0.14)"
+                      stroke="rgba(248, 250, 252, 0.45)"
+                      strokeWidth={2.5}
+                    />
+                  );
+                })
+              : null}
+
+            {/* s10 Move 2: NEUTRAL GREY brackets spanning horn-free stretches */}
+            {noWarningBracketsT > 0.02
+              ? gaps.map(([gStart, gEnd], idx) => {
+                  const x1 = trackX + gStart * trackW + 6;
+                  const x2 = trackX + gEnd * trackW - 6;
+                  const by = humY + 54;
+                  return (
+                    <path
+                      key={`brk-${idx}`}
+                      d={`M ${x1} ${by - 12} L ${x1} ${by} L ${x2} ${by} L ${x2} ${by - 12}`}
+                      fill="none"
+                      stroke={NEUTRAL_GREY}
+                      strokeWidth={4.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity={noWarningBracketsT * (1 - noWarningDim * 0.5)}
+                    />
+                  );
+                })
+              : null}
+          </g>
+        </svg>
+      ) : null}
+
+      {/* s10 Move 2: "No warning" label cleanly below the NEUTRAL GREY brackets */}
+      {noWarningBracketsT > 0.02 ? (
+        <PillBadge
+          text="No warning"
+          x={trackX + trackW * 0.56}
+          y={658}
+          centered
+          color={NEUTRAL_GREY_TEXT}
+          bgTint={NEUTRAL_GREY_SOFT}
+          fontSize={38}
+          animateEnter={false}
+          opacity={noWarningBracketsT * (1 - noWarningDim * 0.55)}
+        />
+      ) : null}
+
+      {/* s09 Move 2: Clean BLUE-bordered inset of hs1_swimmer Pose C at right end of top row */}
+      {poseCInsetOpacity > 0.005 ? (
+        <SwimmerPortrait
+          src={swimmerTenseImg}
+          x={1556}
+          y={192}
+          width={268}
+          height={358}
+          borderColor={BLUE}
+          glow={0.5}
+          opacity={poseCInsetOpacity}
+          borderRadius={22}
+        />
+      ) : null}
+
+      {/* Choice pills row (strictly neutral crisp white in s07/s08; BLUE highlight in s09) */}
+      {pillsOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cardCenterX - 480,
+            top: 786,
+            width: 960,
+            height: 108,
+            opacity: pillsOpacity,
+            display: "flex",
+            alignItems: "center",
+            gap: 44,
+          }}
+        >
+          {/* Option 1: Only the chirp */}
+          <div
+            style={{
+              flex: 1,
+              height: 98,
+              borderRadius: 999,
+              backgroundColor:
+                highlightedPill === "chirp"
+                  ? "rgba(96, 165, 250, 0.20)"
+                  : CARD_BG,
+              border: `3.5px solid ${
+                highlightedPill === "chirp"
+                  ? BLUE
+                  : highlightedPill === "both"
+                  ? "rgba(248, 250, 252, 0.34)"
+                  : WHITE
+              }`,
+              boxShadow:
+                highlightedPill === "chirp"
+                  ? `0 0 26px rgba(96, 165, 250, 0.45)`
+                  : "0 8px 22px rgba(0, 0, 0, 0.28)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color:
+                highlightedPill === "chirp"
+                  ? BLUE
+                  : highlightedPill === "both"
+                  ? INK_MUTED
+                  : WHITE,
+              opacity: highlightedPill === "both" ? 0.55 : 1,
+              boxSizing: "border-box",
+            }}
+          >
+            Only the chirp
+          </div>
+
+          {/* Option 2: Both sounds */}
+          <div
+            style={{
+              flex: 1,
+              height: 98,
+              borderRadius: 999,
+              backgroundColor:
+                highlightedPill === "both"
+                  ? "rgba(248, 250, 252, 0.14)"
+                  : CARD_BG,
+              border: `3.5px solid ${
+                highlightedPill === "chirp"
+                  ? "rgba(248, 250, 252, 0.34)"
+                  : WHITE
+              }`,
+              boxShadow:
+                highlightedPill === "both"
+                  ? "0 0 24px rgba(248, 250, 252, 0.28)"
+                  : "0 8px 22px rgba(0, 0, 0, 0.28)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: highlightedPill === "chirp" ? INK_MUTED : WHITE,
+              opacity: highlightedPill === "chirp" ? 0.48 : 1,
+              boxSizing: "border-box",
+            }}
+          >
+            Both sounds
+          </div>
+        </div>
+      ) : null}
+
+      {/* Silent commitment countdown ring cleanly beside the pills (s08_viewer_hold only) */}
+      {showCountdownRing ? (
+        <CountdownRing
+          durationSec={countdownSec}
+          x={cardCenterX + 480 + 48}
+          y={788}
+          size={104}
+          strokeWidth={7}
+          color={WHITE}
+          opacity={0.96}
+        />
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_two_sounds_setup (16.45s)
+// Strictly neutral crisp white (ZERO color bias or hints!).
+// Move 1: Pool deck + Pose A + equally neutral white "Chirp" & "Pool-filter hum" icons.
+// Move 2: Aligned unnumbered afternoon timeline strips (Chirp pulses before Horn;
+//         Pool-filter hum continuous across entire afternoon).
+// Move 3: Crisp white header + two equally neutral choice pills.
+// =============================================================================
+const s07_two_sounds_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const humF = at("pool filter hum"); // ~3.24s (97f)
+  const lookAtF = at("Look at how"); // ~6.30s (189f)
+  const questionF = at("Which sound warns"); // ~11.52s (346f)
+  const pillsF = at("only the chirp"); // ~13.98s (419f)
+
+  // Direct overlapping cross-dissolve from Move 1 (deck + icons) to Move 2 (aligned timelines)
+  // so there is never an empty dark-slate frame mid-sentence.
+  const introOut = fadeOut(frame, Math.max(0, lookAtF - 8), 16);
+  const timelinesIn = fadeIn(frame, Math.max(0, lookAtF - 8), 16);
+  const timelineDrawT = easeOutCubic(progress(frame, Math.max(0, lookAtF - 6), 44));
+  const headerIn = fadeIn(frame, questionF - 2, 10);
+  const pillsIn = fadeIn(frame, pillsF - 6, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Swim-meet pool deck + Pose A standing on deck + two equally neutral white sound icons */}
+      {introOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: introOut }}>
+          <PoolDeckBackdrop dimOverlay={0.3} />
+
+          {/* Neutral white Chirp card over open dark-slate wall */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 160,
+              top: 248,
+              width: 396,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 24,
+            }}
+          >
+            <ChirpIcon
+              x={92}
+              y={0}
+              size={212}
+              color={WHITE}
+              steadyWave={0.75}
+              animateEnter={false}
+            />
+            <div
+              style={{
+                marginTop: 236,
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+              }}
+            >
+              Chirp
+            </div>
+          </div>
+
+          {/* Equally neutral white Pool-filter hum card over open dark-slate wall */}
+          {frame >= humF - 4 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 630,
+                top: 248,
+                width: 420,
+                opacity: fadeIn(frame, humF - 4, 10),
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 24,
+              }}
+            >
+              <HumIcon
+                x={104}
+                y={0}
+                size={212}
+                color={WHITE}
+                animateEnter={false}
+              />
+              <div
+                style={{
+                  marginTop: 236,
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  textAlign: "center",
+                }}
+              >
+                Pool-filter hum
+              </div>
+            </div>
+          ) : null}
+
+          {/* Volunteer standing directly on the dry concrete deck at right */}
+          <SwimmerOnDeck
+            poses={[{ src: swimmerCalmImg, atFrame: 0 }]}
+            x={1200}
+            y={140}
+            width={564}
+            height={752}
+          />
+        </div>
+      ) : null}
+
+      {/* Moves 2-3: Aligned neutral white afternoon timelines + question + neutral choice pills */}
+      {timelinesIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: timelinesIn }}>
+          <AfternoonTimelineStage
+            mode="neutral"
+            timelineDrawT={timelineDrawT}
+            headerOpacity={headerIn}
+            pillsOpacity={pillsIn}
+            highlightedPill="none"
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_viewer_hold (5.0s silent — WITH visible unnumbered countdown ring)
+// Exact steady hold of s07's final neutral white state + 5-second circular ring.
+// =============================================================================
+const s08_viewer_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <AfternoonTimelineStage
+        mode="neutral"
+        timelineDrawT={1}
+        headerOpacity={1}
+        pillsOpacity={1}
+        highlightedPill="none"
+        showCountdownRing={true}
+        countdownSec={durationSec}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_payoff_chirp (11.60s)
+// Focus cleanly on top "Chirp" row: BLUE highlight on "Only the chirp" pill,
+// dim bottom row, turn chirp pulses BLUE -> draw BLUE warning arrows to each
+// horn marker under "Warns: horn coming" + Pose C inset at end of top row.
+// =============================================================================
+const s09_payoff_chirp: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pickedF = at("only the chirp"); // ~0.86s (26f)
+  const beforeF = at("comes right before"); // ~4.52s (136f)
+  const warnsF = at("That pattern warns"); // ~7.10s (213f)
+  const tenseF = at("makes her tense"); // ~10.18s (305f)
+
+  const focusT = easeOutCubic(progress(frame, pickedF, 14));
+  const blueChirpProgress =
+    frame >= beforeF - 8
+      ? Math.min(4, ((frame - (beforeF - 8)) / 42) * 4)
+      : 0;
+  const blueArrowsT = easeOutCubic(progress(frame, warnsF - 2, 18));
+  const bannerIn = fadeIn(frame, warnsF, 10);
+  // Smoothly slide timeline left as "warns her..." arrives (~153.5s) and hold Pose C inset ~3.4s
+  const insetShiftT = easeInOutCubic(progress(frame, warnsF + 20, 16));
+  const poseCIn = fadeIn(frame, warnsF + 34, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <AfternoonTimelineStage
+        mode="chirp_payoff"
+        timelineDrawT={1}
+        headerOpacity={fadeOut(frame, warnsF - 10, 8)}
+        bannerText="Warns: horn coming"
+        bannerColor={BLUE}
+        bannerOpacity={bannerIn}
+        pillsOpacity={1}
+        highlightedPill={frame >= pickedF - 4 ? "chirp" : "none"}
+        chirpRowOpacity={1}
+        humRowOpacity={lerp(1, 0.24, focusT)}
+        blueChirpProgress={blueChirpProgress}
+        blueArrowsT={blueArrowsT}
+        poseCInsetOpacity={poseCIn}
+        insetShiftT={insetShiftT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_payoff_hum (19.175s)
+// Shift focus cleanly to bottom "Pool-filter hum" row: pulse horn overlaps ->
+// trace continuous stretches between horns -> NEUTRAL GREY "No warning" brackets
+// -> dim hum row & spotlight sharp BLUE Chirp row with "Predicts the trigger".
+// =============================================================================
+const s10_payoff_hum: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bothF = at("both sounds"); // ~0.86s (26f)
+  const duringF = at("during every horn"); // ~4.90s (147f)
+  const betweenF = at("between horns"); // ~7.48s (224f)
+  const noWarnF = at("no warning"); // ~11.48s (344f)
+  const predictF = at("A cue has to predict"); // ~16.88s (506f)
+
+  const restoreHumT = easeOutCubic(progress(frame, bothF - 4, 14));
+  const finalDimT = easeInOutCubic(progress(frame, predictF - 10, 14));
+  // Smoothly fade out Pose C inset from s09 and glide timeline cleanly back to center
+  const poseCOut = fadeOut(frame, 0, 8);
+  const insetShiftT = 1 - easeInOutCubic(progress(frame, 6, 18));
+
+  // Overlap pulse on "during every horn"
+  const overlapPulse =
+    pulseWave(frame, duringF - 4, 34) + pulseWave(frame, duringF + 22, 30);
+
+  // Sweep across long horn-free stretches on "between horns" (fades completely BEFORE "No warning" brackets enter!)
+  const betweenSweep =
+    easeOutCubic(progress(frame, betweenF - 6, 56)) *
+    (1 - easeOutCubic(progress(frame, noWarnF - 26, 12)));
+
+  // NEUTRAL GREY brackets + "No warning" on "no warning"
+  const noWarnT = fadeIn(frame, noWarnF - 10, 10);
+
+  // Final move: dim hum row, bring BLUE Chirp row back razor-sharp with "Predicts the trigger"
+  const chirpRowOpacity = lerp(
+    lerp(1, 0.36, restoreHumT),
+    1,
+    finalDimT
+  );
+  const humRowOpacity = lerp(
+    lerp(0.24, 1, restoreHumT),
+    0.24,
+    finalDimT
+  );
+  const predictBannerIn = fadeIn(frame, predictF - 8, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <AfternoonTimelineStage
+        mode="hum_payoff"
+        timelineDrawT={1}
+        headerOpacity={0}
+        bannerText="Predicts the trigger"
+        bannerColor={WHITE}
+        bannerOpacity={predictBannerIn}
+        pillsOpacity={1 - finalDimT * 0.25}
+        highlightedPill={
+          frame >= predictF - 4
+            ? "chirp"
+            : frame >= bothF - 4
+            ? "both"
+            : "chirp"
+        }
+        chirpRowOpacity={chirpRowOpacity}
+        humRowOpacity={humRowOpacity}
+        blueChirpProgress={4}
+        blueArrowsT={1}
+        poseCInsetOpacity={poseCOut}
+        insetShiftT={insetShiftT}
+        humOverlapPulse={Math.min(1, overlapPulse)}
+        humBetweenSweep={betweenSweep}
+        noWarningBracketsT={noWarnT}
+        noWarningDim={finalDimT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close (16.50s)
+// Pool deck + side-by-side comparison of BOTH active links (AMBER left, BLUE right) ->
+// BLUE prediction arrow linking Chirp ahead to Horn + early Pose C highlight ->
+// crisp white framing tag "Does it warn you?".
+// =============================================================================
+const s11_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const predictsF = at("reliably predicts"); // ~5.54s (166f)
+  const earlyF = at("start that reaction early"); // ~8.16s (245f)
+  const askF = at("Does that cue"); // ~13.96s (419f)
+
+  const bridgeDrawT = easeOutCubic(progress(frame, predictsF - 14, 28));
+  const chirpPulse = pulseWave(frame, predictsF - 10, 28);
+  const hornPulse = pulseWave(frame, predictsF + 12, 28);
+  const tenseHighlight = fadeIn(frame, earlyF - 6, 14);
+  const warnTagIn = fadeIn(frame, askF - 6, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PoolDeckBackdrop dimOverlay={0.44} />
+
+      <SideBySideLinks
+        topY={204}
+        opacity={1}
+        chirpPulse={chirpPulse}
+        hornPulse={hornPulse}
+        tenseHighlight={tenseHighlight}
+        showBridgeArrow={frame >= predictsF - 14}
+        bridgeDrawT={bridgeDrawT}
+        showWarnTag={frame >= askF - 6}
+        warnTagOpacity={warnTagIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0s silent — NO countdown ring)
+// 0.0..3.0s: Large centered take-home line alone.
+// 3.0..9.0s: Take-home line lifted cleanly above the 4-rung level strip from
+//            ladder.json ("High school — this level" highlighted; Graduate proposed).
+// Bottom band kept clear above y=980 for engine's "STEMhop  stemhop.com".
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="blue"
+        secondaryAccent="gold"
+        dividerAccent="blue"
+        hereBadge={true}
+        headlineFontSize={52}
+        initialHeadlineY={420}
+        stripTop={238}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_title,
+  s02_unconditioned,
+  s03_plain_chirp_races,
+  s04_conditioned,
+  s05_pavlov_pairing,
+  s06_pavlov_cue_alone,
+  s07_two_sounds_setup,
+  s08_viewer_hold,
+  s09_payoff_chirp,
+  s10_payoff_hum,
+  s11_close,
+  s12_end_card,
+};
