@@ -1,0 +1,3180 @@
+import React from "react";
+import {
+  clamp,
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/**
+ * Carried role color map from input/vi-g7/script.json:
+ * - Background: #29303C (dark slate)
+ * - Skull cutaway: #1E293B enclosing #334155 brain, #A78BFA purple outline during comparison
+ * - Markers: green #22C55E, blue #3B82F6, yellow #FACC15
+ * - Visible light: violet #8B5CF6 to red #EF4444; unseen light: muted gray #64748B
+ * - Cone accents: cool blue #60A5FA, emerald #34D399, coral-red #F87171
+ * - All message pulses & example bars: uniform warm AMBER #F59E0B (visually colorless signal)
+ * - Titles, labels, neutral pills, unnumbered countdown ring: CRISP WHITE #F8FAFC
+ * - ZERO numbers or numerals anywhere in the film.
+ */
+const STAGE_BG = "#29303C";
+const PANEL_BG = "#232A35";
+const TRACK_BG = "#1A202A";
+const BORDER_SUBTLE = "#475569";
+
+const MARKER_GREEN = "#22C55E";
+const MARKER_BLUE = "#3B82F6";
+const MARKER_YELLOW = "#FACC15";
+
+const CONE_BLUE = "#60A5FA";
+const CONE_EMERALD = "#34D399";
+const CONE_CORAL = "#F87171";
+
+const AMBER = "#F59E0B";
+const AMBER_BRIGHT = "#FBBF24";
+const PURPLE = "#A78BFA";
+const UNSEEN_GRAY = "#64748B";
+const WHITE = "#F8FAFC";
+const MUTED = "#CBD5E1";
+
+const SPECTRUM_GRADIENT =
+  "linear-gradient(90deg, #8B5CF6 0%, #3B82F6 24%, #22C55E 50%, #FACC15 72%, #F97316 86%, #EF4444 100%)";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 28): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Persistent lower-right "simple drawing" tag (s05 through s11), always >= 38px & 5%-safe. */
+const SimpleDrawingTag: React.FC<{ opacity?: number; pulse?: number }> = ({
+  opacity = 1,
+  pulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: 976,
+        opacity: opacity * lerp(0.82, 1, pulse),
+        fontSize: 38,
+        fontWeight: pulse > 0.1 ? FONT.weight.bold : FONT.weight.medium,
+        color: pulse > 0.1 ? WHITE : MUTED,
+        textShadow: pulse > 0.05 ? `0 0 ${Math.round(18 * pulse)}px ${AMBER}` : undefined,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      simple drawing
+    </div>
+  );
+};
+
+/** Clean unlabeled vertical warm AMBER signal bar (ZERO numbers or tick values). */
+const AmberSignalBar: React.FC<{
+  level: number; // 0..1
+  width: number;
+  height: number;
+  accentDotColor?: string;
+  highlight?: number; // 0..1 optional pulse
+  opacity?: number;
+}> = ({ level, width, height, accentDotColor, highlight = 0, opacity = 1 }) => {
+  const clamped = clamp(level, 0, 1);
+  const innerPad = 6;
+  const maxFillH = Math.max(0, height - innerPad * 2);
+  const fillH = Math.round(maxFillH * clamped);
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 10,
+        opacity,
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          width,
+          height,
+          borderRadius: 14,
+          backgroundColor: TRACK_BG,
+          border: `3px solid ${highlight > 0.08 ? AMBER_BRIGHT : BORDER_SUBTLE}`,
+          boxShadow:
+            highlight > 0.08
+              ? `0 0 ${Math.round(22 * highlight)}px rgba(245, 158, 11, 0.55)`
+              : "inset 0 2px 8px rgba(0, 0, 0, 0.35)",
+          boxSizing: "border-box",
+          overflow: "hidden",
+        }}
+      >
+        {fillH > 0 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: innerPad - 2,
+              right: innerPad - 2,
+              bottom: innerPad - 2,
+              height: fillH,
+              borderRadius: 9,
+              background: `linear-gradient(180deg, ${AMBER_BRIGHT} 0%, ${AMBER} 100%)`,
+              boxShadow: "0 -2px 12px rgba(245, 158, 11, 0.35)",
+            }}
+          />
+        ) : null}
+      </div>
+      {accentDotColor ? (
+        <div
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            backgroundColor: accentDotColor,
+            border: "2px solid rgba(248, 250, 252, 0.45)",
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Build a smooth Gaussian bell-curve SVG path spanning x=[x0..x1], baseline y=baseY, peak height H. */
+function gaussianCurvePath(
+  x0: number,
+  x1: number,
+  baseY: number,
+  centerX: number,
+  sigma: number,
+  height: number,
+  samples = 64
+): { lineD: string; areaD: string } {
+  const pts: string[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    const x = lerp(x0, x1, t);
+    const z = (x - centerX) / sigma;
+    const y = baseY - height * Math.exp(-0.5 * z * z);
+    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  const lineD = `M ${pts.join(" L ")}`;
+  const areaD = `${lineD} L ${x1.toFixed(1)},${baseY.toFixed(1)} L ${x0.toFixed(1)},${baseY.toFixed(1)} Z`;
+  return { lineD, areaD };
+}
+
+/**
+ * Reusable smooth overlapping sensitivity humps over a violet-to-red visible strip.
+ * Supports showing only the emerald cone hump (s06) or all three overlapping humps (s05, s10).
+ * ZERO numbers, ZERO "overlap" text.
+ */
+const SensitivityHumps: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  stripHeight?: number;
+  showBlue?: boolean;
+  showEmerald?: boolean;
+  showCoral?: boolean;
+  blueProgress?: number;
+  emeraldProgress?: number;
+  coralProgress?: number;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  stripHeight = 30,
+  showBlue = true,
+  showEmerald = true,
+  showCoral = true,
+  blueProgress = 1,
+  emeraldProgress = 1,
+  coralProgress = 1,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const baseY = height - stripHeight - 6;
+  const maxH = baseY - 12;
+
+  const blueCurve = gaussianCurvePath(
+    8,
+    width - 8,
+    baseY,
+    width * 0.24,
+    width * 0.135,
+    maxH * 0.88 * clamp(blueProgress)
+  );
+  const emeraldCurve = gaussianCurvePath(
+    8,
+    width - 8,
+    baseY,
+    width * 0.54,
+    width * 0.175,
+    maxH * 0.94 * clamp(emeraldProgress)
+  );
+  const coralCurve = gaussianCurvePath(
+    8,
+    width - 8,
+    baseY,
+    width * 0.72,
+    width * 0.165,
+    maxH * 0.92 * clamp(coralProgress)
+  );
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+        {/* Baseline */}
+        <line
+          x1={8}
+          y1={baseY}
+          x2={width - 8}
+          y2={baseY}
+          stroke="rgba(248, 250, 252, 0.3)"
+          strokeWidth={2.5}
+        />
+
+        {showBlue && blueProgress > 0.01 ? (
+          <g opacity={clamp(blueProgress * 1.4)}>
+            <path d={blueCurve.areaD} fill={CONE_BLUE} fillOpacity={0.22} />
+            <path
+              d={blueCurve.lineD}
+              fill="none"
+              stroke={CONE_BLUE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {showEmerald && emeraldProgress > 0.01 ? (
+          <g opacity={clamp(emeraldProgress * 1.4)}>
+            <path d={emeraldCurve.areaD} fill={CONE_EMERALD} fillOpacity={0.24} />
+            <path
+              d={emeraldCurve.lineD}
+              fill="none"
+              stroke={CONE_EMERALD}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {showCoral && coralProgress > 0.01 ? (
+          <g opacity={clamp(coralProgress * 1.4)}>
+            <path d={coralCurve.areaD} fill={CONE_CORAL} fillOpacity={0.22} />
+            <path
+              d={coralCurve.lineD}
+              fill="none"
+              stroke={CONE_CORAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Smooth violet-to-red visible band directly beneath the humps */}
+      <div
+        style={{
+          position: "absolute",
+          left: 8,
+          right: 8,
+          bottom: 0,
+          height: stripHeight,
+          borderRadius: 10,
+          background: SPECTRUM_GRADIENT,
+          border: "2px solid rgba(248, 250, 252, 0.55)",
+          boxSizing: "border-box",
+        }}
+      />
+    </div>
+  );
+};
+
+/** Neutral crisp white choice pill for s07_hold_prompt & s08_hold_pause (zero hint). */
+const ChoicePill: React.FC<{
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  opacity?: number;
+}> = ({ label, x, y, width, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height: 88,
+        opacity,
+        backgroundColor: TRACK_BG,
+        border: `3.5px solid ${WHITE}`,
+        borderRadius: 999,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 44,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        boxSizing: "border-box",
+        boxShadow: "0 8px 24px rgba(0, 0, 0, 0.28)",
+      }}
+    >
+      {label}
+    </div>
+  );
+};
+
+/** Shared single-cone marker panel used across s07_hold_prompt, s08_hold_pause, and s09_hold_payoff. */
+const SingleConePanel: React.FC<{
+  markerSrc: string;
+  rayColor: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  barLevel: number;
+  rayProgress: number; // 0..1
+  markerHidden?: number; // 0..1 (1 = fully covered by crisp white '?' box)
+  barOnLeft?: boolean;
+  barHighlight?: number;
+  opacity?: number;
+}> = ({
+  markerSrc,
+  rayColor,
+  x,
+  y,
+  width,
+  height,
+  barLevel,
+  rayProgress,
+  markerHidden = 0,
+  barOnLeft = false,
+  barHighlight = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const markerBlock = (
+    <div
+      style={{
+        position: "relative",
+        width: 240,
+        height: 540,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+      }}
+    >
+      {/* Top: Marker or crisp white '?' box */}
+      <div
+        style={{
+          position: "relative",
+          width: 170,
+          height: 224,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Illustration
+          poses={[{ src: markerSrc, atFrame: 0 }]}
+          fullBleed
+          x={0}
+          y={0}
+          width={170}
+          height={224}
+          opacity={1 - markerHidden}
+        />
+        {markerHidden > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 4,
+              borderRadius: 20,
+              backgroundColor: TRACK_BG,
+              border: `4px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 96,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              opacity: markerHidden,
+              boxShadow: "0 10px 28px rgba(0, 0, 0, 0.38)",
+            }}
+          >
+            ?
+          </div>
+        ) : null}
+      </div>
+
+      {/* Animated light ray arrow from marker down into single emerald cone */}
+      <svg
+        data-background="true"
+        width={120}
+        height={66}
+        viewBox="0 0 120 66"
+        style={{ overflow: "visible", opacity: rayProgress > 0.01 ? 1 : 0 }}
+      >
+        <line
+          x1={60}
+          y1={4}
+          x2={60}
+          y2={lerp(4, 52, rayProgress)}
+          stroke={markerHidden > 0.5 ? WHITE : rayColor}
+          strokeWidth={8}
+          strokeLinecap="round"
+        />
+        {rayProgress > 0.72 ? (
+          <polygon
+            points="60,64 46,44 74,44"
+            fill={markerHidden > 0.5 ? WHITE : rayColor}
+          />
+        ) : null}
+      </svg>
+
+      {/* Bottom: Single emerald cone */}
+      <div style={{ position: "relative", width: 170, height: 230 }}>
+        <Illustration
+          poses={[{ src: "cone_emerald.png", atFrame: 0 }]}
+          fullBleed
+          x={0}
+          y={0}
+          width={170}
+          height={230}
+        />
+      </div>
+    </div>
+  );
+
+  const barBlock = (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 18,
+      }}
+    >
+      <AmberSignalBar
+        level={barLevel}
+        width={116}
+        height={410}
+        highlight={barHighlight}
+      />
+      <div
+        style={{
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        example bar
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: PANEL_BG,
+        border: `2.5px solid ${BORDER_SUBTLE}`,
+        borderRadius: 24,
+        padding: "36px 46px",
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 24,
+      }}
+    >
+      {barOnLeft ? (
+        <>
+          {barBlock}
+          {markerBlock}
+        </>
+      ) : (
+        <>
+          {markerBlock}
+          {barBlock}
+        </>
+      )}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_question (11.30 s)
+// "A student picks up a green marker. Light bounces off the marker into the eye.
+//  How does a brain sealed inside a dark skull know the marker is green?"
+// Keep bottom-left corner completely clear during 0..3 s for STEMhop mark.
+// =============================================================================
+const s01_hook_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const studentF = at("A student");
+  const lightF = at("Light bounces");
+  const eyeF = at("into the eye");
+  const questionF = at("How does");
+
+  // Student reveals calmly right on narration; bottom-left stays completely clear.
+  const studentAlpha = fadeIn(frame, Math.max(0, studentF), 14);
+  // Light bounces down onto the green marker, then reflects across into the front eye.
+  const inRayT = easeOutCubic(progress(frame, lightF, 18));
+  const outRayT = easeOutCubic(progress(frame, lightF + 14, Math.max(18, eyeF - lightF - 4)));
+  const eyeGlow = fadeIn(frame, eyeF - 4, 12);
+  const questionAlpha = fadeIn(frame, Math.max(0, questionF - 4), 14);
+
+  // Exact marker cap and skull eye anchor coordinates
+  const markerX = 948;
+  const markerY = 264;
+  const eyeX = 1282;
+  const eyeY = 478;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Finished illustration of g7_student in middle-left; bottom-left clear for STEMhop */}
+      <Illustration
+        poses={[{ src: "student_green_marker.png", atFrame: 0 }]}
+        fullBleed
+        x={44}
+        y={16}
+        width={1660}
+        height={934}
+        opacity={studentAlpha}
+      />
+
+      {/* Right side: dark charcoal side-profile skull cutaway enclosing unlit dark brain */}
+      <Illustration
+        poses={[{ src: "skull_eye_cutaway.png", atFrame: 0 }]}
+        fullBleed
+        x={1160}
+        y={170}
+        width={650}
+        height={594}
+      />
+
+      {/* Light bouncing off the green marker straight into the front eye */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Incoming ambient light ray angled from above-left hitting the green marker cap */}
+        {inRayT > 0.01 ? (
+          <g opacity={inRayT}>
+            <line
+              x1={882}
+              y1={64}
+              x2={lerp(882, 950, inRayT)}
+              y2={lerp(64, 237, inRayT)}
+              stroke={WHITE}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            {inRayT > 0.78 ? (
+              <polygon
+                points="956,252 937,234 957,226"
+                fill={WHITE}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Reflected light rays bouncing from green marker into the front eye */}
+        {outRayT > 0.01 ? (
+          <g>
+            {/* Soft green-white glow halo under primary beam */}
+            <line
+              x1={markerX + 24}
+              y1={markerY + 12}
+              x2={lerp(markerX + 24, eyeX - 18, outRayT)}
+              y2={lerp(markerY + 12, eyeY - 10, outRayT)}
+              stroke={MARKER_GREEN}
+              strokeOpacity={0.38}
+              strokeWidth={18}
+              strokeLinecap="round"
+            />
+            <line
+              x1={markerX + 24}
+              y1={markerY + 12}
+              x2={lerp(markerX + 24, eyeX - 18, outRayT)}
+              y2={lerp(markerY + 12, eyeY - 10, outRayT)}
+              stroke={WHITE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {/* Secondary parallel ray */}
+            <line
+              x1={markerX + 6}
+              y1={markerY + 46}
+              x2={lerp(markerX + 6, eyeX - 24, outRayT)}
+              y2={lerp(markerY + 46, eyeY + 18, outRayT)}
+              stroke={MARKER_GREEN}
+              strokeOpacity={0.68}
+              strokeWidth={5}
+              strokeDasharray="14 10"
+              strokeLinecap="round"
+            />
+            {outRayT > 0.78 ? (
+              <polygon
+                points={`${eyeX - 6},${eyeY - 2} ${eyeX - 30},${eyeY - 24} ${eyeX - 34},${eyeY + 2}`}
+                fill={WHITE}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Soft highlight right at front eye when light arrives */}
+        {eyeGlow > 0.01 ? (
+          <circle
+            cx={eyeX + 8}
+            cy={eyeY}
+            r={28}
+            fill={MARKER_GREEN}
+            fillOpacity={0.22 * eyeGlow}
+          />
+        ) : null}
+      </svg>
+
+      {/* Crisp white '?' appearing softly inside the unlit dark brain */}
+      {questionAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1470,
+            top: 318,
+            width: 120,
+            height: 140,
+            opacity: questionAlpha,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 124,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1,
+            textShadow: "0 4px 18px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_title (2.00 s silent — NO countdown ring; serves as poster/thumbnail)
+// Hold completely steady for the full 2.0 seconds.
+// =============================================================================
+const s02_title: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          right: FRAME.safeMarginX,
+          top: FRAME.safeMarginY,
+          bottom: FRAME.safeMarginY,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 30,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 92,
+            fontWeight: FONT.weight.bold,
+            letterSpacing: "-0.02em",
+            lineHeight: 1.12,
+            color: WHITE,
+            textAlign: "center",
+          }}
+        >
+          Color Is a Comparison
+        </div>
+        <div
+          data-background="true"
+          style={{
+            width: 520,
+            height: 9,
+            borderRadius: 5,
+            background: SPECTRUM_GRADIENT,
+          }}
+        />
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_topic (9.35 s)
+// "This is about how your eyes and brain build color.
+//  Your eyes catch light and send messages to your brain, and your brain compares them."
+// =============================================================================
+const s03_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const catchF = at("Your eyes catch");
+  const sendF = at("send messages");
+  const brainF = at("and your brain");
+  const comparesF = at("compares");
+
+  // Smoothly lift title from center to upper third during opening sentence
+  const liftT = easeInOutCubic(progress(frame, 8, 32));
+  const titleY = lerp(446, 76, liftT);
+  const titleSize = lerp(92, 62, liftT);
+  const barWidth = lerp(520, 360, liftT);
+
+  // Beat 2: Left side ("eyes catch")
+  const leftIn = fadeIn(frame, Math.max(0, catchF - 4), 12);
+  const rayInT = easeOutCubic(progress(frame, catchF + 2, 18));
+  const pulseOutT = easeInOutCubic(progress(frame, sendF, 26));
+
+  // Beat 3: Right side ("brain compares")
+  const rightIn = fadeIn(frame, Math.max(0, brainF - 4), 12);
+  const barsLineUpT = easeOutCubic(progress(frame, comparesF - 4, 14));
+  const greenGlowT = fadeIn(frame, comparesF + 12, 14);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Carried title sliding smoothly up into upper third */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: titleY,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 18,
+        }}
+      >
+        <div
+          style={{
+            fontSize: titleSize,
+            fontWeight: FONT.weight.bold,
+            letterSpacing: "-0.02em",
+            lineHeight: 1.12,
+            color: WHITE,
+            textAlign: "center",
+          }}
+        >
+          Color Is a Comparison
+        </div>
+        <div
+          data-background="true"
+          style={{
+            width: barWidth,
+            height: 7,
+            borderRadius: 4,
+            background: SPECTRUM_GRADIENT,
+          }}
+        />
+      </div>
+
+      {/* Left panel: "eyes catch" */}
+      {leftIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 266,
+            width: 780,
+            height: 676,
+            opacity: leftIn,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid ${BORDER_SUBTLE}`,
+            borderRadius: 26,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 38,
+              textAlign: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            eyes catch
+          </div>
+
+          {/* Side-profile eye icon facing left (sized to match brain visual weight) */}
+          <Illustration
+            poses={[{ src: "eye_icon.png", atFrame: 0 }]}
+            fullBleed
+            x={76}
+            y={128}
+            width={628}
+            height={419}
+          />
+
+          {/* Bright light ray entering left of eye + AMBER message pulses leaving right */}
+          <svg
+            data-background="true"
+            width={780}
+            height={676}
+            viewBox="0 0 780 676"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {rayInT > 0.01 ? (
+              <g>
+                <line
+                  x1={52}
+                  y1={338}
+                  x2={lerp(52, 246, rayInT)}
+                  y2={338}
+                  stroke={WHITE}
+                  strokeWidth={9}
+                  strokeLinecap="round"
+                />
+                {rayInT > 0.72 ? (
+                  <polygon points="268,338 240,322 240,354" fill={WHITE} />
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* AMBER message pulses leaving back of eye heading right toward the brain */}
+            {pulseOutT > 0.01 ? (
+              <g>
+                <line
+                  x1={514}
+                  y1={338}
+                  x2={lerp(514, 742, pulseOutT)}
+                  y2={338}
+                  stroke={AMBER}
+                  strokeWidth={7}
+                  strokeDasharray="16 12"
+                  strokeLinecap="round"
+                />
+                {[0, 1, 2].map((i) => {
+                  const localP = clamp(pulseOutT * 1.25 - i * 0.14);
+                  if (localP <= 0.01) return null;
+                  const cx = lerp(526, 616 + i * 52, localP);
+                  return (
+                    <circle
+                      key={i}
+                      cx={cx}
+                      cy={338}
+                      r={13}
+                      fill={AMBER_BRIGHT}
+                      stroke={AMBER}
+                      strokeWidth={3}
+                    />
+                  );
+                })}
+              </g>
+            ) : null}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Connecting AMBER bridge arrow between the two panels */}
+      {pulseOutT > 0.4 && rightIn > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: rightIn,
+          }}
+        >
+          <line
+            x1={892}
+            y1={600}
+            x2={1006}
+            y2={600}
+            stroke={AMBER}
+            strokeWidth={8}
+            strokeLinecap="round"
+          />
+          <polygon points="1024,600 996,584 996,616" fill={AMBER} />
+        </svg>
+      ) : null}
+
+      {/* Right panel: "brain compares" */}
+      {rightIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1028,
+            top: 266,
+            width: 780,
+            height: 676,
+            opacity: rightIn,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid ${PURPLE}`,
+            borderRadius: 26,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 38,
+              textAlign: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            brain compares
+          </div>
+
+          {/* Brain outline illustration */}
+          <Illustration
+            poses={[{ src: "brain_outline.png", atFrame: 0 }]}
+            fullBleed
+            x={70}
+            y={128}
+            width={640}
+            height={427}
+          />
+
+          {/* Soft green glow appearing ONLY after the 3 AMBER pulses sit side by side */}
+          {greenGlowT > 0.01 ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: 244,
+                top: 210,
+                width: 292,
+                height: 214,
+                borderRadius: 110,
+                background:
+                  "radial-gradient(ellipse at center, rgba(34, 197, 94, 0.50) 0%, rgba(34, 197, 94, 0.0) 72%)",
+                opacity: greenGlowT,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+
+          {/* Three AMBER pulses lined up side by side inside crisp white comparison bracket */}
+          {barsLineUpT > 0.01 ? (
+            <svg
+              data-background="true"
+              width={780}
+              height={676}
+              viewBox="0 0 780 676"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: barsLineUpT }}
+            >
+              {/* Crisp white comparison bracket */}
+              <path
+                d="M 294,254 L 274,254 L 274,394 L 294,394"
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M 486,254 L 506,254 L 506,394 L 486,394"
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Three warm AMBER pulses/bars side by side */}
+              <rect
+                x={312}
+                y={lerp(372, 336, barsLineUpT)}
+                width={38}
+                height={lerp(10, 46, barsLineUpT)}
+                rx={8}
+                fill={AMBER}
+              />
+              <rect
+                x={371}
+                y={lerp(372, 278, barsLineUpT)}
+                width={38}
+                height={lerp(10, 104, barsLineUpT)}
+                rx={8}
+                fill={AMBER_BRIGHT}
+              />
+              <rect
+                x={430}
+                y={lerp(372, 326, barsLineUpT)}
+                width={38}
+                height={lerp(10, 56, barsLineUpT)}
+                rx={8}
+                fill={AMBER}
+              />
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_narrow_band (9.00 s)
+// "Your eyes catch only a narrow band of light, from violet to red.
+//  Your eyes miss all the light beyond both ends of that band."
+// ZERO numbers, NO wavelength/UV/IR labels.
+// =============================================================================
+const s04_narrow_band: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const narrowF = at("narrow band");
+  const violetF = at("violet");
+  const redF = at("red");
+  const missF = at("miss all the light");
+  const beyondF = at("beyond both ends");
+
+  const windowIn = easeOutCubic(progress(frame, Math.max(0, narrowF - 4), 16));
+  const raysIn = easeOutCubic(progress(frame, narrowF + 6, 22));
+  const violetIn = fadeIn(frame, Math.max(0, violetF - 2), 10);
+  const redIn = fadeIn(frame, Math.max(0, redF - 2), 10);
+
+  const unseenIn = easeOutCubic(progress(frame, Math.max(0, missF - 4), 16));
+  const driftT = easeOutCubic(progress(frame, beyondF - 8, 42));
+
+  // Long horizontal strip on left/center; narrow bright rainbow window in middle
+  const stripX = 110;
+  const stripW = 1140;
+  const stripY = 472;
+  const stripH = 136;
+  const winX = 530;
+  const winW = 300; // genuinely narrow (~26% of strip)
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Unseen light label + brackets cleanly above the two outer muted-gray wings */}
+      {unseenIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: stripX,
+              width: stripW,
+              top: 126,
+              textAlign: "center",
+              opacity: unseenIn,
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            unseen light
+          </div>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: unseenIn, pointerEvents: "none" }}
+          >
+            {/* Clean leader lines pointing to both left and right muted-gray wings */}
+            <path
+              d="M 516,156 L 300,156 L 300,454"
+              fill="none"
+              stroke={UNSEEN_GRAY}
+              strokeWidth={4}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            <polygon points="300,464 289,446 311,446" fill={UNSEEN_GRAY} />
+
+            <path
+              d="M 844,156 L 1010,156 L 1010,454"
+              fill="none"
+              stroke={UNSEEN_GRAY}
+              strokeWidth={4}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            <polygon points="1010,464 999,446 1021,446" fill={UNSEEN_GRAY} />
+          </svg>
+        </>
+      ) : null}
+
+      {/* Full horizontal light strip (muted outer ends + bright narrow rainbow window) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: stripX,
+          top: stripY,
+          width: stripW,
+          height: stripH,
+          borderRadius: 20,
+          backgroundColor: "#212733",
+          border: `3px solid ${BORDER_SUBTLE}`,
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Left unseen muted-gray wing */}
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: winX - stripX,
+            height: "100%",
+            backgroundColor: UNSEEN_GRAY,
+            opacity: lerp(0.18, 0.56, unseenIn),
+          }}
+        />
+        {/* Right unseen muted-gray wing */}
+        <div
+          style={{
+            position: "absolute",
+            left: winX - stripX + winW,
+            right: 0,
+            top: 0,
+            height: "100%",
+            backgroundColor: UNSEEN_GRAY,
+            opacity: lerp(0.18, 0.56, unseenIn),
+          }}
+        />
+        {/* Narrow bright visible rainbow window */}
+        <div
+          style={{
+            position: "absolute",
+            left: winX - stripX,
+            top: 0,
+            width: winW,
+            height: "100%",
+            background: SPECTRUM_GRADIENT,
+            opacity: lerp(0.28, 1, windowIn),
+            borderLeft: `4px solid ${WHITE}`,
+            borderRight: `4px solid ${WHITE}`,
+            boxSizing: "border-box",
+            boxShadow: windowIn > 0.2 ? "0 0 36px rgba(248, 250, 252, 0.35)" : undefined,
+          }}
+        />
+      </div>
+
+      {/* Labels 'violet' and 'red' at the ends of the bright narrow window */}
+      {violetIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: winX - 70,
+            top: stripY + stripH + 22,
+            width: 160,
+            textAlign: "center",
+            opacity: violetIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          violet
+        </div>
+      ) : null}
+
+      {redIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: winX + winW - 70,
+            top: stripY + stripH + 22,
+            width: 140,
+            textAlign: "center",
+            opacity: redIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          red
+        </div>
+      ) : null}
+
+      {/* Soft neutral crisp white glow behind eye when visible rays enter it */}
+      {raysIn > 0.3 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1416,
+            top: 382,
+            width: 320,
+            height: 320,
+            borderRadius: 160,
+            background:
+              "radial-gradient(circle, rgba(248, 250, 252, 0.34) 0%, rgba(248, 250, 252, 0.14) 46%, rgba(41, 48, 60, 0) 72%)",
+            opacity: clamp((raysIn - 0.3) / 0.7),
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Side-profile eye on the right facing the strip */}
+      <Illustration
+        poses={[{ src: "eye_icon.png", atFrame: 0 }]}
+        fullBleed
+        x={1276}
+        y={334}
+        width={620}
+        height={413}
+      />
+
+      {/* Animated visible rays entering the eye + unseen gray rays drifting past the eye */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Bright rays from narrow rainbow window entering the eye */}
+        {raysIn > 0.01 ? (
+          <g>
+            {[
+              { y1: 500, y2: 516, color: "#A78BFA" },
+              { y1: 540, y2: 540, color: "#4ADE80" },
+              { y1: 580, y2: 564, color: "#F87171" },
+            ].map((r, i) => {
+              const xStart = winX + winW + 12;
+              const xEnd = 1468;
+              const curX = lerp(xStart, xEnd, raysIn);
+              const curY = lerp(r.y1, r.y2, raysIn);
+              return (
+                <g key={i}>
+                  <line
+                    x1={xStart}
+                    y1={r.y1}
+                    x2={curX}
+                    y2={curY}
+                    stroke={r.color}
+                    strokeWidth={7}
+                    strokeLinecap="round"
+                  />
+                  {raysIn > 0.75 ? (
+                    <polygon
+                      points={`${xEnd + 14},${r.y2} ${xEnd - 8},${r.y2 - 11} ${xEnd - 8},${r.y2 + 11}`}
+                      fill={r.color}
+                    />
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Faint muted-gray arrows from BOTH unseen wings drifting cleanly PAST the eye (zero text overlap) */}
+        {driftT > 0.01 ? (
+          <g opacity={0.85 * unseenIn}>
+            {/* Right-wing unseen ray arching cleanly ABOVE the eye without touching 'unseen light' */}
+            <path
+              d="M 1090,472 C 1220,286 1490,264 1796,304"
+              fill="none"
+              stroke={UNSEEN_GRAY}
+              strokeWidth={6}
+              strokeDasharray="16 12"
+              strokeDashoffset={lerp(900, 0, driftT)}
+              strokeLinecap="round"
+            />
+            {driftT > 0.78 ? (
+              <polygon points="1812,306 1786,292 1784,318" fill={UNSEEN_GRAY} />
+            ) : null}
+
+            {/* Left-wing unseen ray arching cleanly BELOW the strip, labels, and eye */}
+            <path
+              d="M 280,608 C 460,864 1340,858 1796,778"
+              fill="none"
+              stroke={UNSEEN_GRAY}
+              strokeWidth={6}
+              strokeDasharray="16 12"
+              strokeDashoffset={lerp(1700, 0, driftT)}
+              strokeLinecap="round"
+            />
+            {driftT > 0.78 ? (
+              <polygon points="1812,775 1784,766 1788,792" fill={UNSEEN_GRAY} />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_retina_and_cones (23.125 s)
+// Beat 1: Eye cutaway + green marker ray -> "retina"
+// Beat 2: Zoom onto retina_cones_zoom.png + amber pulses into neighboring cells -> "cones"
+// Beat 3: Three cone cutouts beneath three smooth overlapping sensitivity humps.
+// Persistent lower-right "simple drawing" tag starts here.
+// =============================================================================
+const s05_retina_and_cones: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const landsF = at("light lands");
+  const backF = at("at the back");
+  const retinaF = at("retina");
+  const cellsF = at("Some cells");
+  const messagesF = at("send messages");
+  const conesF = at("cones");
+  const threeKindsF = at("three kinds");
+  const eachKindF = at("Each kind");
+  const diffPartF = at("different part");
+
+  // Beat visibility windows (sequential clean cross-fades, zero ghosting)
+  const beat1Alpha = fadeOut(frame, Math.max(0, cellsF - 10), 10);
+  const beat2In = fadeIn(frame, Math.max(0, cellsF - 2), 10);
+  const beat2Out = fadeOut(frame, Math.max(0, threeKindsF - 10), 10);
+  const beat2Alpha = beat2In * beat2Out;
+  const beat3Alpha = fadeIn(frame, Math.max(0, threeKindsF - 2), 10);
+
+  // Beat 1 cues
+  const rayT = easeOutCubic(progress(frame, landsF, 28));
+  const backGlow = fadeIn(frame, backF - 4, 14);
+  const retinaLabelIn = fadeIn(frame, retinaF - 2, 10);
+
+  // Beat 2 cues
+  const pulseT = clamp(progress(frame, messagesF, 64));
+  const conesLabelIn = fadeIn(frame, conesF - 2, 10);
+
+  // Beat 3 cues
+  const humpBlueP = easeOutCubic(progress(frame, eachKindF - 4, 24));
+  const humpEmeraldP = easeOutCubic(progress(frame, eachKindF + 10, 24));
+  const humpCoralP = easeOutCubic(progress(frame, diffPartF - 10, 24));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* ===================================================================== */}
+      {/* Beat 1: Side cutaway of eye + green marker ray + 'retina' label        */}
+      {/* ===================================================================== */}
+      {beat1Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat1Alpha }}>
+          {/* Small green marker at left, aligned so its green cap meets the horizontal midline */}
+          <Illustration
+            poses={[{ src: "marker_green.png", atFrame: 0 }]}
+            fullBleed
+            x={134}
+            y={396}
+            width={220}
+            height={380}
+          />
+
+          {/* Large clean side cutaway of the eye */}
+          <Illustration
+            poses={[{ src: "eye_retina_cutaway.png", atFrame: 0 }]}
+            fullBleed
+            x={500}
+            y={144}
+            width={1020}
+            height={680}
+          />
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Bright light ray from green marker straight onto curved back retinal layer */}
+            {rayT > 0.01 ? (
+              <g>
+                <line
+                  x1={290}
+                  y1={484}
+                  x2={lerp(290, 1280, rayT)}
+                  y2={484}
+                  stroke={MARKER_GREEN}
+                  strokeOpacity={0.34}
+                  strokeWidth={22}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={290}
+                  y1={484}
+                  x2={lerp(290, 1280, rayT)}
+                  y2={484}
+                  stroke={WHITE}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+                {rayT > 0.85 ? (
+                  <circle cx={1284} cy={484} r={14} fill={WHITE} />
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* Soft luminous impact glow on the curved retinal layer on "at the back" */}
+            {backGlow > 0.01 ? (
+              <g opacity={backGlow}>
+                <circle
+                  cx={1284}
+                  cy={484}
+                  r={38}
+                  fill={AMBER_BRIGHT}
+                  fillOpacity={0.28}
+                />
+                <circle
+                  cx={1284}
+                  cy={484}
+                  r={22}
+                  fill={WHITE}
+                  fillOpacity={0.38}
+                />
+              </g>
+            ) : null}
+
+            {/* Crisp leader line to retina ONLY when 'retina' is spoken */}
+            {retinaLabelIn > 0.01 ? (
+              <g opacity={retinaLabelIn}>
+                <line
+                  x1={1316}
+                  y1={484}
+                  x2={1554}
+                  y2={484}
+                  stroke={WHITE}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                />
+                <circle cx={1316} cy={484} r={8} fill={WHITE} />
+              </g>
+            ) : null}
+          </svg>
+
+          {retinaLabelIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1574,
+                top: 452,
+                opacity: retinaLabelIn,
+                fontSize: 52,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                whiteSpace: "nowrap",
+              }}
+            >
+              retina
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ===================================================================== */}
+      {/* Beat 2: Magnified retinal strip with three cones + neighboring cells   */}
+      {/* ===================================================================== */}
+      {beat2Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat2Alpha }}>
+          <Illustration
+            poses={[{ src: "retina_cones_zoom.png", atFrame: 0 }]}
+            fullBleed
+            x={330}
+            y={170}
+            width={1140}
+            height={760}
+          />
+
+          {/* Incoming light rays hitting the three cones + AMBER pulses passing into neighboring cells
+              and brain-bound AMBER pulses leaving from the back of the eye (after retinal cells) */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Three light arrows landing on the cones */}
+            {[726, 900, 1074].map((cx, i) => (
+              <g key={`ray-${i}`} opacity={0.85}>
+                <line
+                  x1={cx}
+                  y1={964}
+                  x2={cx}
+                  y2={866}
+                  stroke={WHITE}
+                  strokeWidth={5}
+                  strokeDasharray="10 8"
+                  strokeLinecap="round"
+                />
+                <polygon points={`${cx},854 ${cx - 10},874 ${cx + 10},874`} fill={WHITE} />
+              </g>
+            ))}
+
+            {/* Warm AMBER pulses rising from cones into neighboring retinal cells */}
+            {pulseT > 0.01 ? (
+              <g>
+                {[726, 900, 1074].map((cx, i) => {
+                  const p1 = (pulseT * 1.8 + i * 0.12) % 1;
+                  const cy = lerp(520, 290, p1);
+                  return (
+                    <circle
+                      key={`up-${i}`}
+                      cx={cx}
+                      cy={cy}
+                      r={13}
+                      fill={AMBER_BRIGHT}
+                      stroke={AMBER}
+                      strokeWidth={3}
+                    />
+                  );
+                })}
+
+                {/* Brain-bound AMBER pulses exiting from the neighboring cells (back of the eye) */}
+                <path
+                  d="M 726,216 L 726,154 L 1460,154"
+                  fill="none"
+                  stroke={AMBER}
+                  strokeWidth={6}
+                  strokeDasharray="14 12"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 900,216 L 900,154"
+                  fill="none"
+                  stroke={AMBER}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 1074,216 L 1074,154"
+                  fill="none"
+                  stroke={AMBER}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <polygon points="1484,154 1456,140 1456,168" fill={AMBER} />
+                {[0, 1, 2].map((j) => {
+                  const flowP = (pulseT * 1.4 + j * 0.33) % 1;
+                  return (
+                    <circle
+                      key={`out-${j}`}
+                      cx={lerp(1080, 1448, flowP)}
+                      cy={154}
+                      r={12}
+                      fill={AMBER_BRIGHT}
+                    />
+                  );
+                })}
+              </g>
+            ) : null}
+
+            {/* Clean pointer to cones ONLY on "cones" */}
+            {conesLabelIn > 0.01 ? (
+              <g opacity={conesLabelIn}>
+                <line
+                  x1={1152}
+                  y1={542}
+                  x2={1506}
+                  y2={542}
+                  stroke={WHITE}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                />
+                <circle cx={1152} cy={542} r={8} fill={WHITE} />
+              </g>
+            ) : null}
+          </svg>
+
+          {conesLabelIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1528,
+                top: 510,
+                opacity: conesLabelIn,
+                fontSize: 52,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                whiteSpace: "nowrap",
+              }}
+            >
+              cones
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ===================================================================== */}
+      {/* Beat 3: Three cone shapes beneath three overlapping sensitivity humps  */}
+      {/* ===================================================================== */}
+      {beat3Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat3Alpha }}>
+          {/* Wide violet-to-red strip with three smoothly overlapping sensitivity humps */}
+          <SensitivityHumps
+            x={210}
+            y={104}
+            width={1500}
+            height={420}
+            stripHeight={38}
+            blueProgress={humpBlueP}
+            emeraldProgress={humpEmeraldP}
+            coralProgress={humpCoralP}
+          />
+
+          {/* Violet and red anchors under strip ends */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 210,
+              top: 540,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            violet
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1630,
+              top: 540,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            red
+          </div>
+
+          {/* Three cone cutouts directly beneath their three peaks */}
+          <Illustration
+            poses={[{ src: "cone_blue.png", atFrame: 0 }]}
+            fullBleed
+            x={450}
+            y={576}
+            width={240}
+            height={360}
+          />
+          <Illustration
+            poses={[{ src: "cone_emerald.png", atFrame: 0 }]}
+            fullBleed
+            x={900}
+            y={576}
+            width={240}
+            height={360}
+          />
+          <Illustration
+            poses={[{ src: "cone_coral.png", atFrame: 0 }]}
+            fullBleed
+            x={1170}
+            y={576}
+            width={240}
+            height={360}
+          />
+        </div>
+      ) : null}
+
+      <SimpleDrawingTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_one_cone_limit (14.425 s)
+// "Now look at just one cone. Light changes this cone's signal.
+//  More than one color of light can change that signal.
+//  Brighter or dimmer light can also change how strong that signal gets."
+// =============================================================================
+const s06_one_cone_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const oneConeF = at("just one cone");
+  const lightChangesF = at("Light changes");
+  const moreColorF = at("More than one color");
+  const brighterF = at("Brighter");
+  const dimmerF = at("dimmer");
+
+  // Smooth fade-out of the other two cones right at the start
+  const othersAlpha = fadeOut(frame, 4, Math.max(14, oneConeF));
+
+  // Sensitivity hump over violet-to-red strip appears on "More than one color"
+  const humpIn = easeOutCubic(progress(frame, moreColorF - 4, 16));
+
+  // Switch from green ray to yellow ray halfway through Beat 3
+  const yellowSwitchF = Math.round((moreColorF + brighterF) / 2);
+  const inYellowBeat = frame >= yellowSwitchF && frame < brighterF - 4;
+
+  // Bar level across the 4 beats
+  const riseBeat2 = easeOutCubic(progress(frame, lightChangesF, 24));
+  const dipYellow = easeInOutCubic(progress(frame, yellowSwitchF, 18));
+  const brightSurge = easeInOutCubic(progress(frame, brighterF, 18));
+  const dimDrop = easeInOutCubic(progress(frame, dimmerF + 6, 26));
+  const settleEnd = easeInOutCubic(progress(frame, dimmerF + 56, 24));
+
+  let barLevel = 0;
+  if (frame < yellowSwitchF) {
+    barLevel = lerp(0, 0.56, riseBeat2);
+  } else if (frame < brighterF) {
+    barLevel = lerp(0.56, 0.50, dipYellow);
+  } else if (frame < dimmerF + 6) {
+    barLevel = lerp(0.50, 0.88, brightSurge);
+  } else if (frame < dimmerF + 56) {
+    barLevel = lerp(0.88, 0.22, dimDrop);
+  } else {
+    barLevel = lerp(0.22, 0.54, settleEnd);
+  }
+
+  // Light ray visibility, color, and intensity (thickness + glow)
+  const rayVisible = fadeIn(frame, lightChangesF - 2, 10);
+  const rayColor = inYellowBeat ? MARKER_YELLOW : MARKER_GREEN;
+  const rayOriginX = inYellowBeat ? 756 : 590; // pure yellow vs pure green along the strip
+  const rayStrength =
+    frame < brighterF
+      ? 1
+      : frame < dimmerF + 6
+      ? lerp(1, 1.85, brightSurge)
+      : frame < dimmerF + 56
+      ? lerp(1.85, 0.35, dimDrop)
+      : lerp(0.35, 1.0, settleEnd);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Fading-out blue and coral cones during Beat 1 */}
+      {othersAlpha > 0.005 ? (
+        <>
+          <Illustration
+            poses={[{ src: "cone_blue.png", atFrame: 0 }]}
+            fullBleed
+            x={210}
+            y={460}
+            width={240}
+            height={360}
+            opacity={othersAlpha * 0.7}
+          />
+          <Illustration
+            poses={[{ src: "cone_coral.png", atFrame: 0 }]}
+            fullBleed
+            x={810}
+            y={460}
+            width={240}
+            height={360}
+            opacity={othersAlpha * 0.7}
+          />
+        </>
+      ) : null}
+
+      {/* Emerald cone's broad sensitivity hump over violet-to-red strip (Beat 3+) */}
+      <SensitivityHumps
+        x={190}
+        y={86}
+        width={800}
+        height={290}
+        stripHeight={30}
+        showBlue={false}
+        showEmerald
+        showCoral={false}
+        emeraldProgress={humpIn}
+        opacity={humpIn}
+      />
+
+      {/* Light ray onto the single emerald cone (changes color in Beat 3, brightness in Beat 4) */}
+      {rayVisible > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: rayVisible }}
+        >
+          {/* Glow halo scaled by brightness */}
+          <line
+            x1={humpIn > 0.2 ? rayOriginX : 284}
+            y1={humpIn > 0.2 ? 386 : 640}
+            x2={humpIn > 0.2 ? 590 : 482}
+            y2={humpIn > 0.2 ? 500 : 640}
+            stroke={rayColor}
+            strokeOpacity={0.28 * clamp(rayStrength / 1.5, 0.2, 1)}
+            strokeWidth={20 * rayStrength}
+            strokeLinecap="round"
+          />
+          <line
+            x1={humpIn > 0.2 ? rayOriginX : 284}
+            y1={humpIn > 0.2 ? 386 : 640}
+            x2={humpIn > 0.2 ? 590 : 482}
+            y2={humpIn > 0.2 ? 500 : 640}
+            stroke={rayStrength > 1.25 ? WHITE : rayColor}
+            strokeOpacity={clamp(rayStrength, 0.4, 1)}
+            strokeWidth={7 * clamp(rayStrength, 0.55, 1.45)}
+            strokeLinecap="round"
+          />
+          {humpIn > 0.2 ? (
+            <polygon
+              points="590,516 575,490 605,490"
+              fill={rayColor}
+              fillOpacity={clamp(rayStrength, 0.45, 1)}
+            />
+          ) : (
+            <polygon points="502,640 474,624 474,656" fill={rayColor} />
+          )}
+
+          {/* Clean dashed link from single cone to its tall AMBER example bar */}
+          <line
+            x1={734}
+            y1={640}
+            x2={1168}
+            y2={640}
+            stroke={AMBER}
+            strokeWidth={5}
+            strokeDasharray="14 10"
+            strokeOpacity={0.75}
+            strokeLinecap="round"
+          />
+          <polygon points="1186,640 1162,626 1162,654" fill={AMBER} />
+        </svg>
+      ) : null}
+
+      {/* Isolated single emerald cone (large and centered on left-middle) */}
+      <Illustration
+        poses={[{ src: "cone_emerald.png", atFrame: 0 }]}
+        fullBleed
+        x={450}
+        y={440}
+        width={280}
+        height={420}
+      />
+
+      {/* Tall unlabeled vertical AMBER example bar on right */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1210,
+          top: 230,
+          width: 340,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 24,
+        }}
+      >
+        <AmberSignalBar level={barLevel} width={156} height={540} />
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          example bar
+        </div>
+      </div>
+
+      <SimpleDrawingTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_hold_prompt (14.95 s)
+// "Here are two markers from the cup, green and yellow.
+//  In this example, both markers make this one cone send the same signal.
+//  Can this one cone tell these markers apart? Pick yes, no, or not sure."
+// ZERO hint toward any choice. Unnumbered ring ready in upper-right corner.
+// =============================================================================
+const s07_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const hereF = at("Here are");
+  const bothF = at("both markers");
+  const sameF = at("same signal");
+  const pickF = at("Pick yes");
+
+  // Begin bringing both marker panels in right at frame 0 so there is zero blank dark gap.
+  const leftIn = fadeIn(frame, Math.min(0, hereF) - 4, 14);
+  const rightIn = fadeIn(frame, Math.min(0, hereF) + 2, 14);
+  const rayT = easeOutCubic(progress(frame, bothF, 22));
+  const barT = easeOutCubic(progress(frame, bothF + 10, Math.max(20, sameF - bothF)));
+  const pillsIn = fadeIn(frame, Math.max(0, pickF - 6), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left panel: green marker -> single emerald cone -> 50% amber bar */}
+      <SingleConePanel
+        markerSrc="marker_green.png"
+        rayColor={MARKER_GREEN}
+        x={120}
+        y={96}
+        width={720}
+        height={654}
+        barLevel={0.5 * barT}
+        rayProgress={rayT}
+        opacity={leftIn}
+      />
+
+      {/* Right panel: yellow marker -> single emerald cone -> identical 50% amber bar */}
+      <SingleConePanel
+        markerSrc="marker_yellow.png"
+        rayColor={MARKER_YELLOW}
+        x={900}
+        y={96}
+        width={720}
+        height={654}
+        barLevel={0.5 * barT}
+        rayProgress={rayT}
+        barOnLeft
+        opacity={rightIn}
+      />
+
+      {/* Three identical, equally weighted neutral CRISP WHITE choice pills (matched widths) */}
+      <ChoicePill label="yes" x={230} y={810} width={380} opacity={pillsIn} />
+      <ChoicePill label="no" x={680} y={810} width={380} opacity={pillsIn} />
+      <ChoicePill label="not sure" x={1130} y={810} width={380} opacity={pillsIn} />
+
+      {/* Unnumbered crisp white countdown ring track ready in upper-right corner */}
+      {pillsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1704,
+            top: 96,
+            width: 112,
+            height: 112,
+            opacity: pillsIn * 0.92,
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={112} height={112} viewBox="0 0 112 112">
+            <circle
+              cx={56}
+              cy={56}
+              r={46}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.35)"
+              strokeWidth={8}
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      <SimpleDrawingTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_hold_pause (5.00 s silent — WITH visible unnumbered countdown ring)
+// Pixel-identical panels, bars, and equal neutral pills; ZERO hint toward any choice.
+// =============================================================================
+const s08_hold_pause: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SingleConePanel
+        markerSrc="marker_green.png"
+        rayColor={MARKER_GREEN}
+        x={120}
+        y={96}
+        width={720}
+        height={654}
+        barLevel={0.5}
+        rayProgress={1}
+      />
+
+      <SingleConePanel
+        markerSrc="marker_yellow.png"
+        rayColor={MARKER_YELLOW}
+        x={900}
+        y={96}
+        width={720}
+        height={654}
+        barLevel={0.5}
+        rayProgress={1}
+        barOnLeft
+      />
+
+      <ChoicePill label="yes" x={230} y={810} width={380} />
+      <ChoicePill label="no" x={680} y={810} width={380} />
+      <ChoicePill label="not sure" x={1130} y={810} width={380} />
+
+      {/* Unnumbered crisp white countdown ring sweeping steadily for full 5.0 s */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1704}
+        y={96}
+        size={112}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.28)"
+        opacity={0.96}
+      />
+
+      <SimpleDrawingTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_hold_payoff (21.30 s)
+// "If you picked no, you are right. If you picked yes or not sure, look closely
+//  at the two signals. Hide the markers, and that one cone sends the exact same
+//  signal either way. One cone alone cannot separate color from brightness.
+//  So one cone's signal alone cannot tell you the color."
+// =============================================================================
+const s09_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lookF = at("look closely");
+  const hideF = at("Hide the markers");
+  const exactF = at("exact same signal");
+  const oneConeF = at("One cone alone");
+  const cannotF = at("cannot tell you");
+
+  // Beat 1: Slide the two panels smoothly closer toward center so bars sit side by side
+  const slideT = easeInOutCubic(progress(frame, 8, Math.max(24, lookF - 12)));
+  const leftPanelX = lerp(120, 212, slideT);
+  const rightPanelX = lerp(900, 988, slideT);
+  const refLineIn = fadeIn(frame, Math.max(0, lookF - 4), 14);
+
+  // Beat 2: Cover both markers with identical crisp white '?' boxes
+  const hideT = easeOutCubic(progress(frame, hideF - 2, 16));
+  const barPulse = pulseWave(frame, exactF, 34);
+
+  // Beat 3: Clean transition to side-by-side green & yellow markers feeding ONE cone & ONE 50% bar
+  const beat12Alpha = fadeOut(frame, Math.max(0, oneConeF - 10), 10);
+  const beat3Alpha = fadeIn(frame, Math.max(0, oneConeF - 2), 12);
+  const tieLabelIn = fadeIn(frame, Math.max(0, cannotF - 4), 12);
+
+  // Exact y coordinate of the 50% top edge of the 410px bar inside the 654px panel (y=116):
+  // Panel top=116, bar centered vertically: top of bar = 116 + (654 - (410+18+46))/2 = 116 + 90 = 206.
+  // Halfway inside bar (innerPad=6, fillH=199): y ≈ 206 + 410 - 4 - 199 = 413.
+  const panelY = 128;
+  const refY = 425;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beats 1 & 2: Two side-by-side panels with bars adjacent across the center */}
+      {beat12Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat12Alpha }}>
+          <SingleConePanel
+            markerSrc="marker_green.png"
+            rayColor={MARKER_GREEN}
+            x={leftPanelX}
+            y={panelY}
+            width={720}
+            height={654}
+            barLevel={0.5}
+            rayProgress={1}
+            markerHidden={hideT}
+            barHighlight={barPulse}
+          />
+          <SingleConePanel
+            markerSrc="marker_yellow.png"
+            rayColor={MARKER_YELLOW}
+            x={rightPanelX}
+            y={panelY}
+            width={720}
+            height={654}
+            barLevel={0.5}
+            rayProgress={1}
+            markerHidden={hideT}
+            barOnLeft
+            barHighlight={barPulse}
+          />
+
+          {/* Crisp subtle horizontal reference tick proving both bars stop at the exact same height */}
+          {refLineIn > 0.01 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, opacity: refLineIn, pointerEvents: "none" }}
+            >
+              <line
+                x1={734}
+                y1={refY}
+                x2={1186}
+                y2={refY}
+                stroke={WHITE}
+                strokeWidth={4 + barPulse * 2}
+                strokeDasharray="12 8"
+                strokeLinecap="round"
+              />
+              <circle cx={734} cy={refY} r={7} fill={WHITE} />
+              <circle cx={1186} cy={refY} r={7} fill={WHITE} />
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Beat 3: Green and yellow markers side by side ABOVE ONE single cone & ONE 50% bar */}
+      {beat3Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat3Alpha }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 160,
+              top: 100,
+              width: 1600,
+              height: 800,
+              backgroundColor: PANEL_BG,
+              border: `2.5px solid ${BORDER_SUBTLE}`,
+              borderRadius: 28,
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Both markers side by side at upper left, cleanly above the single emerald cone */}
+            <Illustration
+              poses={[{ src: "marker_green.png", atFrame: 0 }]}
+              fullBleed
+              x={156}
+              y={54}
+              width={184}
+              height={260}
+            />
+            <Illustration
+              poses={[{ src: "marker_yellow.png", atFrame: 0 }]}
+              fullBleed
+              x={468}
+              y={54}
+              width={184}
+              height={260}
+            />
+
+            {/* Converging rays down from both markers into ONE single emerald cone -> ONE 50% AMBER bar */}
+            <svg
+              data-background="true"
+              width={1600}
+              height={800}
+              viewBox="0 0 1600 800"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <line
+                x1={254}
+                y1={320}
+                x2={382}
+                y2={420}
+                stroke={MARKER_GREEN}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+              <polygon points="392,428 366,422 380,404" fill={MARKER_GREEN} />
+
+              <line
+                x1={554}
+                y1={320}
+                x2={426}
+                y2={420}
+                stroke={MARKER_YELLOW}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+              <polygon points="416,428 428,404 442,422" fill={MARKER_YELLOW} />
+
+              {/* Single output arrow from cone to the single AMBER bar */}
+              <line
+                x1={560}
+                y1={556}
+                x2={1060}
+                y2={430}
+                stroke={AMBER}
+                strokeWidth={7}
+                strokeDasharray="14 10"
+                strokeLinecap="round"
+              />
+              <polygon points="1082,424 1052,418 1058,444" fill={AMBER} />
+            </svg>
+
+            {/* ONE single emerald cone centered directly beneath both markers */}
+            <Illustration
+              poses={[{ src: "cone_emerald.png", atFrame: 0 }]}
+              fullBleed
+              x={290}
+              y={420}
+              width={228}
+              height={324}
+            />
+
+            {/* ONE half-full AMBER example bar */}
+            <div
+              style={{
+                position: "absolute",
+                left: 1110,
+                top: 120,
+                width: 340,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 20,
+              }}
+            >
+              <AmberSignalBar level={0.5} width={156} height={490} />
+              <div
+                style={{
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                example bar
+              </div>
+            </div>
+
+            {/* Clean summary pill when narration concludes */}
+            {tieLabelIn > 0.005 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 688,
+                  bottom: 66,
+                  opacity: tieLabelIn,
+                  padding: "12px 32px",
+                  borderRadius: 999,
+                  backgroundColor: TRACK_BG,
+                  border: `3px solid ${WHITE}`,
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                same signal
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      <SimpleDrawingTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_three_cones_break_tie (20.925 s)
+// "Now bring in the other two kinds of cones. In this example, the three cone
+//  types respond differently. The green and yellow markers make different patterns.
+//  These example bars show what a pattern can look like. In real eyes, each kind
+//  of cone picks up more than one color of light."
+// =============================================================================
+const ThreeConePanel: React.FC<{
+  markerSrc: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  othersIn: number; // 0..1 slide-in of blue & coral cones
+  barLevels: [number, number, number]; // [blue, emerald, coral]
+  humpsAlpha: number; // 0..1 overlapping sensitivity humps behind cones
+  labelPulse: number;
+}> = ({
+  markerSrc,
+  x,
+  y,
+  width,
+  height,
+  othersIn,
+  barLevels,
+  humpsAlpha,
+  labelPulse,
+}) => {
+  const slideOffset = lerp(54, 0, othersIn);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        backgroundColor: PANEL_BG,
+        border: `2.5px solid ${BORDER_SUBTLE}`,
+        borderRadius: 24,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Top: Marker centered cleanly */}
+      <Illustration
+        poses={[{ src: markerSrc, atFrame: 0 }]}
+        fullBleed
+        x={Math.round((width - 140) / 2)}
+        y={20}
+        width={140}
+        height={180}
+      />
+
+      {/* Overlapping sensitivity humps behind the three cones (Beat 3) */}
+      <SensitivityHumps
+        x={44}
+        y={204}
+        width={width - 88}
+        height={196}
+        stripHeight={20}
+        opacity={humpsAlpha * 0.85}
+      />
+
+      {/* Middle row: Three cone cutouts (blue, emerald, coral) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 70,
+          right: 70,
+          top: 214,
+          height: 186,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-around",
+        }}
+      >
+        <div
+          style={{
+            position: "relative",
+            width: 126,
+            height: 186,
+            opacity: othersIn,
+            transform: `translateX(${-slideOffset}px)`,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "cone_blue.png", atFrame: 0 }]}
+            fullBleed
+            x={0}
+            y={0}
+            width={126}
+            height={186}
+          />
+        </div>
+        <div style={{ position: "relative", width: 126, height: 186 }}>
+          <Illustration
+            poses={[{ src: "cone_emerald.png", atFrame: 0 }]}
+            fullBleed
+            x={0}
+            y={0}
+            width={126}
+            height={186}
+          />
+        </div>
+        <div
+          style={{
+            position: "relative",
+            width: 126,
+            height: 186,
+            opacity: othersIn,
+            transform: `translateX(${slideOffset}px)`,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "cone_coral.png", atFrame: 0 }]}
+            fullBleed
+            x={0}
+            y={0}
+            width={126}
+            height={186}
+          />
+        </div>
+      </div>
+
+      {/* Lower row: Three tall vertical AMBER example bars */}
+      <div
+        style={{
+          position: "absolute",
+          left: 70,
+          right: 70,
+          top: 422,
+          display: "flex",
+          alignItems: "flex-end",
+          justifyContent: "space-around",
+        }}
+      >
+        <AmberSignalBar
+          level={barLevels[0]}
+          width={108}
+          height={316}
+          accentDotColor={CONE_BLUE}
+          opacity={othersIn}
+        />
+        <AmberSignalBar
+          level={barLevels[1]}
+          width={108}
+          height={316}
+          accentDotColor={CONE_EMERALD}
+        />
+        <AmberSignalBar
+          level={barLevels[2]}
+          width={108}
+          height={316}
+          accentDotColor={CONE_CORAL}
+          opacity={othersIn}
+        />
+      </div>
+
+      {/* Clear 'example bars' tag beneath all three bars */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 24,
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: labelPulse > 0.1 ? AMBER_BRIGHT : WHITE,
+          textShadow: labelPulse > 0.05 ? `0 0 ${Math.round(18 * labelPulse)}px ${AMBER}` : undefined,
+        }}
+      >
+        example bars
+      </div>
+    </div>
+  );
+};
+
+const s10_three_cones_break_tie: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const otherTwoF = at("other two kinds");
+  const respondF = at("respond differently");
+  const exampleBarsF = at("example bars");
+  const realEyesF = at("In real eyes");
+
+  const othersIn = easeOutCubic(progress(frame, otherTwoF - 4, 24));
+  const patternT = easeOutCubic(progress(frame, respondF - 6, 30));
+  const labelPulse = pulseWave(frame, exampleBarsF, 36);
+  const humpsIn = fadeIn(frame, realEyesF - 4, 20);
+
+  // Green marker: low blue (0.18), half emerald (0.50), low coral (0.22)
+  const greenLevels: [number, number, number] = [
+    lerp(0, 0.18, patternT),
+    0.5,
+    lerp(0, 0.22, patternT),
+  ];
+
+  // Yellow marker: very low blue (0.08), SAME half emerald (0.50), tall coral (0.88)
+  const yellowLevels: [number, number, number] = [
+    lerp(0, 0.08, patternT),
+    0.5,
+    lerp(0, 0.88, patternT),
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ThreeConePanel
+        markerSrc="marker_green.png"
+        x={108}
+        y={74}
+        width={824}
+        height={864}
+        othersIn={othersIn}
+        barLevels={greenLevels}
+        humpsAlpha={humpsIn}
+        labelPulse={labelPulse}
+      />
+
+      <ThreeConePanel
+        markerSrc="marker_yellow.png"
+        x={988}
+        y={74}
+        width={824}
+        height={864}
+        othersIn={othersIn}
+        barLevels={yellowLevels}
+        humpsAlpha={humpsIn}
+        labelPulse={labelPulse}
+      />
+
+      <SimpleDrawingTag pulse={labelPulse} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_three_markers_compare (13.85 s)
+// "Now add the blue marker from the cup. Green, blue, and yellow markers each
+//  make their own pattern across the three cone types. Your brain compares
+//  signals from three cone types to build color."
+// =============================================================================
+const MarkerPatternRow: React.FC<{
+  markerSrc: string;
+  barLevels: [number, number, number];
+  y: number;
+  highlightColor?: string;
+  highlightAmount?: number;
+  opacity?: number;
+}> = ({
+  markerSrc,
+  barLevels,
+  y,
+  highlightColor = BORDER_SUBTLE,
+  highlightAmount = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 108,
+        top: y,
+        width: 740,
+        height: 236,
+        opacity,
+        backgroundColor: PANEL_BG,
+        border: `3px solid ${highlightAmount > 0.15 ? highlightColor : BORDER_SUBTLE}`,
+        borderRadius: 22,
+        padding: "18px 36px",
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        boxShadow:
+          highlightAmount > 0.15
+            ? `0 0 ${Math.round(22 * highlightAmount)}px ${highlightColor}55`
+            : undefined,
+      }}
+    >
+      {/* Marker on left */}
+      <div style={{ position: "relative", width: 132, height: 196 }}>
+        <Illustration
+          poses={[{ src: markerSrc, atFrame: 0 }]}
+          fullBleed
+          x={0}
+          y={0}
+          width={132}
+          height={196}
+        />
+      </div>
+
+      {/* Small arrow from marker to its three AMBER example bars */}
+      <svg data-background="true" width={54} height={40} viewBox="0 0 54 40">
+        <line x1={4} y1={20} x2={38} y2={20} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+        <polygon points="52,20 34,10 34,30" fill={WHITE} />
+      </svg>
+
+      {/* Three vertical AMBER example bars with cone color dots */}
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 36 }}>
+        <AmberSignalBar level={barLevels[0]} width={78} height={156} accentDotColor={CONE_BLUE} />
+        <AmberSignalBar level={barLevels[1]} width={78} height={156} accentDotColor={CONE_EMERALD} />
+        <AmberSignalBar level={barLevels[2]} width={78} height={156} accentDotColor={CONE_CORAL} />
+      </div>
+    </div>
+  );
+};
+
+const s11_three_markers_compare: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const addBlueF = at("blue marker");
+  const greenNameF = at("Green");
+  const yellowNameF = at("yellow markers");
+  const brainF = at("Your brain compares");
+  const buildColorF = at("build color");
+
+  const blueRowIn = easeOutCubic(progress(frame, addBlueF - 4, 18));
+  const blueBarsT = easeOutCubic(progress(frame, addBlueF + 8, 22));
+
+  // Sequential highlight pulses as Green, blue, and yellow are named
+  const greenPulse = pulseWave(frame, greenNameF, 26);
+  const bluePulse = pulseWave(frame, Math.round((greenNameF + yellowNameF) / 2), 26);
+  const yellowPulse = pulseWave(frame, yellowNameF, 26);
+
+  // Beat 2: Brain comparison panel on right
+  const brainIn = fadeIn(frame, Math.max(0, brainF - 6), 14);
+  const arrowsIn = easeOutCubic(progress(frame, brainF, 22));
+  const insideBarsT = easeOutCubic(progress(frame, brainF + 14, 22));
+  const swatchesIn = fadeIn(frame, Math.max(0, buildColorF - 6), 16);
+
+  const greenBars: [number, number, number] = [0.18, 0.5, 0.22];
+  const blueBars: [number, number, number] = [
+    0.86 * blueBarsT,
+    0.2 * blueBarsT,
+    0.08 * blueBarsT,
+  ];
+  const yellowBars: [number, number, number] = [0.08, 0.5, 0.88];
+
+  const brainPatterns: { bars: [number, number, number]; color: string; y: number }[] = [
+    { bars: greenBars, color: MARKER_GREEN, y: 292 },
+    { bars: [0.86, 0.2, 0.08], color: MARKER_BLUE, y: 386 },
+    { bars: yellowBars, color: MARKER_YELLOW, y: 480 },
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left column: All 3 markers from the cup with their distinct 3-bar AMBER patterns */}
+      <MarkerPatternRow
+        markerSrc="marker_green.png"
+        barLevels={greenBars}
+        y={84}
+        highlightColor={MARKER_GREEN}
+        highlightAmount={greenPulse}
+      />
+      <MarkerPatternRow
+        markerSrc="marker_blue.png"
+        barLevels={blueBars}
+        y={352}
+        highlightColor={MARKER_BLUE}
+        highlightAmount={bluePulse}
+        opacity={blueRowIn}
+      />
+      <MarkerPatternRow
+        markerSrc="marker_yellow.png"
+        barLevels={yellowBars}
+        y={620}
+        highlightColor={MARKER_YELLOW}
+        highlightAmount={yellowPulse}
+      />
+
+      {/* Shared 'example bars' label clearly positioned beneath the 3 rows */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 380,
+          top: 888,
+          width: 420,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        example bars
+      </div>
+
+      {/* Beat 2: Arrows feeding into clean brain outline labeled 'compare' */}
+      {brainIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1020,
+              top: 102,
+              width: 780,
+              textAlign: "center",
+              opacity: brainIn,
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            compare
+          </div>
+
+          <Illustration
+            poses={[{ src: "brain_outline.png", atFrame: 0 }]}
+            fullBleed
+            x={944}
+            y={156}
+            width={912}
+            height={608}
+            opacity={brainIn}
+          />
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: brainIn, pointerEvents: "none" }}
+          >
+            {/* Three amber flow arrows from the 3 marker rows into the brain */}
+            {[
+              { y1: 202, y2: 332 },
+              { y1: 470, y2: 426 },
+              { y1: 738, y2: 520 },
+            ].map((a, idx) => (
+              <g key={idx}>
+                <line
+                  x1={860}
+                  y1={a.y1}
+                  x2={lerp(860, 1138, arrowsIn)}
+                  y2={lerp(a.y1, a.y2, arrowsIn)}
+                  stroke={AMBER}
+                  strokeWidth={6}
+                  strokeDasharray="14 10"
+                  strokeLinecap="round"
+                />
+                {arrowsIn > 0.78 ? (
+                  <circle cx={1144} cy={a.y2} r={8} fill={AMBER_BRIGHT} />
+                ) : null}
+              </g>
+            ))}
+
+            {/* Inside brain: 3 side-by-side AMBER bar triplets -> corresponding color swatches */}
+            {insideBarsT > 0.01
+              ? brainPatterns.map((row, rIdx) => {
+                  const baseX = 1272;
+                  const barBaseY = row.y + 66;
+                  const maxH = 56;
+                  return (
+                    <g key={rIdx} opacity={insideBarsT}>
+                      {/* Crisp subtle bracket around each 3-bar pattern */}
+                      <rect
+                        x={baseX - 14}
+                        y={row.y}
+                        width={166}
+                        height={78}
+                        rx={12}
+                        fill="rgba(26, 32, 42, 0.72)"
+                        stroke="rgba(248, 250, 252, 0.35)"
+                        strokeWidth={2.5}
+                      />
+                      {row.bars.map((lvl, bIdx) => {
+                        const h = Math.max(8, Math.round(maxH * lvl * insideBarsT));
+                        return (
+                          <rect
+                            key={bIdx}
+                            x={baseX + bIdx * 50}
+                            y={barBaseY - h}
+                            width={32}
+                            height={h}
+                            rx={6}
+                            fill={AMBER}
+                          />
+                        );
+                      })}
+
+                      {/* Arrow from 3-bar pattern to color swatch */}
+                      <line
+                        x1={baseX + 162}
+                        y1={row.y + 39}
+                        x2={baseX + 202}
+                        y2={row.y + 39}
+                        stroke={WHITE}
+                        strokeWidth={4}
+                        strokeOpacity={swatchesIn}
+                        strokeLinecap="round"
+                      />
+
+                      {/* Color swatch fills in ONLY after all 3 AMBER bars sit side by side */}
+                      {swatchesIn > 0.01 ? (
+                        <rect
+                          x={baseX + 214}
+                          y={row.y + 6}
+                          width={66}
+                          height={66}
+                          rx={16}
+                          fill={row.color}
+                          stroke={WHITE}
+                          strokeWidth={3.5}
+                          opacity={swatchesIn}
+                        />
+                      ) : null}
+                    </g>
+                  );
+                })
+              : null}
+          </svg>
+        </>
+      ) : null}
+
+      <SimpleDrawingTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_close_answer (20.525 s)
+// "So, how does a brain inside a dark skull know the marker is green?
+//  Your eyes catch a narrow band of light, and cones turn it into signals.
+//  Your brain compares the pattern across all three cone types to build the color green.
+//  Comparing cone signals also helps you see other colors."
+// =============================================================================
+const s12_close_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const questionEndF = at("marker is green");
+  const narrowF = at("narrow band");
+  const conesF = at("cones turn it");
+  const signalsF = at("into signals");
+  const comparesF = at("compares the pattern");
+  const greenBuildF = at("color green");
+  const otherColorsF = at("other colors");
+
+  // Beat 1: Faint '?' fades away cleanly as the answer begins
+  const qAlpha = 0.72 * fadeOut(frame, questionEndF, 22);
+
+  // Beat 2: Narrow-band light ray into eye -> cones respond -> AMBER signals travel into dark skull
+  const rayT = easeOutCubic(progress(frame, narrowF - 4, 28));
+  const eyePulse = fadeIn(frame, conesF - 2, 12);
+  const signalFlowT = easeOutCubic(progress(frame, signalsF - 6, 30));
+
+  // Beat 3: Three AMBER bars inside brain -> green perception swatch -> blue & yellow swatches
+  const barsIn = easeOutCubic(progress(frame, comparesF - 4, 24));
+  const greenSwatchIn = fadeIn(frame, Math.max(0, greenBuildF - 6), 16);
+  const otherSwatchesIn = fadeIn(frame, Math.max(0, otherColorsF - 14), 18);
+
+  const markerX = 948;
+  const markerY = 264;
+  const eyeX = 1282;
+  const eyeY = 478;
+
+  const greenPattern = [0.22, 0.62, 0.26];
+  const barColors = [CONE_BLUE, CONE_EMERALD, CONE_CORAL];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Exact opening composition: g7_student on left, skull cutaway on right */}
+      <Illustration
+        poses={[{ src: "student_green_marker.png", atFrame: 0 }]}
+        fullBleed
+        x={44}
+        y={16}
+        width={1660}
+        height={934}
+      />
+
+      <Illustration
+        poses={[{ src: "skull_eye_cutaway.png", atFrame: 0 }]}
+        fullBleed
+        x={1160}
+        y={170}
+        width={650}
+        height={594}
+      />
+
+      {/* Soft purple comparison glow over the dark brain during Beat 3 */}
+      {barsIn > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1320,
+            top: 230,
+            width: 390,
+            height: 280,
+            borderRadius: 160,
+            background:
+              "radial-gradient(ellipse at center, rgba(167, 139, 250, 0.22) 0%, rgba(167, 139, 250, 0) 72%)",
+            opacity: barsIn,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Light ray from green marker -> front eye -> AMBER signals -> 3 bars & color swatches inside brain */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Narrow-band light ray bouncing off green marker into eye */}
+        {rayT > 0.01 ? (
+          <g>
+            <line
+              x1={markerX + 24}
+              y1={markerY + 12}
+              x2={lerp(markerX + 24, eyeX - 18, rayT)}
+              y2={lerp(markerY + 12, eyeY - 10, rayT)}
+              stroke={MARKER_GREEN}
+              strokeOpacity={0.38}
+              strokeWidth={18}
+              strokeLinecap="round"
+            />
+            <line
+              x1={markerX + 24}
+              y1={markerY + 12}
+              x2={lerp(markerX + 24, eyeX - 18, rayT)}
+              y2={lerp(markerY + 12, eyeY - 10, rayT)}
+              stroke={WHITE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {rayT > 0.78 ? (
+              <polygon
+                points={`${eyeX - 6},${eyeY - 2} ${eyeX - 30},${eyeY - 24} ${eyeX - 34},${eyeY + 2}`}
+                fill={WHITE}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Back-of-eye cone response glow + AMBER signal pulses into dark skull */}
+        {eyePulse > 0.01 ? (
+          <circle
+            cx={eyeX + 46}
+            cy={eyeY}
+            r={16}
+            fill={AMBER_BRIGHT}
+            fillOpacity={0.55 * eyePulse}
+          />
+        ) : null}
+
+        {signalFlowT > 0.01 ? (
+          <g>
+            <path
+              d="M 1338,476 C 1358,472 1368,448 1382,414"
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={6}
+              strokeDasharray="12 10"
+              strokeDashoffset={lerp(110, 0, signalFlowT)}
+              strokeLinecap="round"
+            />
+            {[0, 1, 2].map((i) => {
+              const p = clamp(signalFlowT * 1.4 - i * 0.22);
+              if (p <= 0.01) return null;
+              const cx = lerp(1340, 1382, p);
+              const cy = lerp(475, 416, p);
+              return <circle key={i} cx={cx} cy={cy} r={8} fill={AMBER_BRIGHT} />;
+            })}
+          </g>
+        ) : null}
+
+        {/* Inside the dark brain: 3 AMBER example bars side by side + color perception swatches */}
+        {barsIn > 0.01 ? (
+          <g opacity={barsIn}>
+            {/* Clean comparison box sized cleanly within the brain silhouette */}
+            <rect
+              x={1382}
+              y={288}
+              width={242}
+              height={150}
+              rx={16}
+              fill="rgba(26, 32, 42, 0.88)"
+              stroke={PURPLE}
+              strokeWidth={3.5}
+            />
+            {/* Three AMBER bars */}
+            {greenPattern.map((lvl, idx) => {
+              const bx = 1402 + idx * 38;
+              const maxH = 88;
+              const h = Math.max(10, Math.round(maxH * lvl * barsIn));
+              return (
+                <g key={idx}>
+                  <rect
+                    x={bx}
+                    y={306}
+                    width={24}
+                    height={maxH}
+                    rx={5}
+                    fill="#11161F"
+                    stroke={BORDER_SUBTLE}
+                    strokeWidth={2}
+                  />
+                  <rect
+                    x={bx + 2}
+                    y={306 + maxH - h}
+                    width={20}
+                    height={h}
+                    rx={4}
+                    fill={AMBER}
+                  />
+                  <circle cx={bx + 12} cy={412} r={7} fill={barColors[idx]} />
+                </g>
+              );
+            })}
+
+            {/* Vibrant GREEN perception swatch fills in first */}
+            {greenSwatchIn > 0.01 ? (
+              <g opacity={greenSwatchIn}>
+                <rect
+                  x={1536}
+                  y={306}
+                  width={68}
+                  height={68}
+                  rx={14}
+                  fill={MARKER_GREEN}
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                />
+              </g>
+            ) : null}
+
+            {/* Blue & Yellow swatches softly illuminate beside green on "other colors" */}
+            {otherSwatchesIn > 0.01 ? (
+              <g opacity={otherSwatchesIn}>
+                <rect
+                  x={1536}
+                  y={386}
+                  width={32}
+                  height={32}
+                  rx={8}
+                  fill={MARKER_BLUE}
+                  stroke={WHITE}
+                  strokeWidth={2.5}
+                />
+                <rect
+                  x={1572}
+                  y={386}
+                  width={32}
+                  height={32}
+                  rx={8}
+                  fill={MARKER_YELLOW}
+                  stroke={WHITE}
+                  strokeWidth={2.5}
+                />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Faint crisp white '?' fading away as the answer begins */}
+      {qAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1470,
+            top: 318,
+            width: 120,
+            height: 140,
+            opacity: qAlpha,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 124,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1,
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+
+      {/* Clean 'example bars' tag tucked right beneath the bar box inside the head silhouette */}
+      {barsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1363,
+            top: 448,
+            width: 280,
+            display: "flex",
+            justifyContent: "center",
+            opacity: barsIn,
+          }}
+        >
+          <span
+            style={{
+              backgroundColor: "rgba(26, 32, 42, 0.86)",
+              borderRadius: 10,
+              padding: "3px 14px",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+              whiteSpace: "nowrap",
+            }}
+          >
+            example bars
+          </span>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.00 s silent — NO countdown ring)
+// 0.0..3.0 s: Take-home line alone centered.
+// 3.0..9.0 s (6.0 s hold): Take-home line at top + thin divider + 4-rung ladder strip
+// highlighting Middle school in emerald/teal with 'this level' tag; bottom margin clear
+// for engine-added 'STEMhop  stemhop.com'.
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereBadge
+        headlineFontSize={54}
+        initialHeadlineY={420}
+        revealStripAtFrame={90}
+        startLiftAtReveal
+        stripTop={238}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question,
+  s02_title,
+  s03_topic,
+  s04_narrow_band,
+  s05_retina_and_cones,
+  s06_one_cone_limit,
+  s07_hold_prompt,
+  s08_hold_pause,
+  s09_hold_payoff,
+  s10_three_cones_break_tie,
+  s11_three_markers_compare,
+  s12_close_answer,
+  s13_end_card,
+};
