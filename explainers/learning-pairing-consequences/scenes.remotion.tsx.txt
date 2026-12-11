@@ -1,0 +1,3061 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type IllustrationPose,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Color Grammar (strictly consistent across the entire film)
+//   BLUE  = Click / Click alone / New click / Ticking sound
+//   AMBER = Bright light
+//   TEAL  = Squint / Warning arrow / Squint-strength bar / Saliva-drop trend
+//   WHITE = Text, frames, neutral arrows, burned-out X, neutral options
+// =============================================================================
+const STAGE_BG = "#29303C";
+const SURFACE_DARK = "#1F2530";
+const SURFACE_CARD = "#2E3645";
+const BORDER_NEUTRAL = "#58657A";
+const WHITE = "#F5F7FA";
+const MUTED = "#C5CEDB";
+
+const BLUE = "#5DA9E9";
+const BLUE_SOFT = "rgba(93, 169, 233, 0.18)";
+const AMBER = "#F5B041";
+const AMBER_SOFT = "rgba(245, 176, 65, 0.20)";
+const TEAL = "#2EC4B6";
+const TEAL_SOFT = "rgba(46, 196, 182, 0.18)";
+
+// Native 1920x1080 illustration anchor points (measured directly from media PNGs)
+const NATIVE_BULB = { x: 983, y: 173 };
+const NATIVE_PENDANT = { x: 929, y: 516 };
+
+/** Soft radial dissolve for square 1024x1024 Pavlov dog illustration onto #29303C. */
+const DOG_RADIAL_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "radial-gradient(ellipse 84% 84% at 50% 50%, #000 60%, transparent 96%)",
+  maskImage:
+    "radial-gradient(ellipse 84% 84% at 50% 50%, #000 60%, transparent 96%)",
+};
+
+/** Soft bottom & side dissolve for upper-stage garage frame seated cleanly above lower tracks. */
+const UPPER_GARAGE_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)",
+  maskImage:
+    "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)",
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Crisp expanding BLUE acoustic click rings centered at `(cx, cy)`. */
+const ClickRingOverlay: React.FC<{
+  cx: number;
+  cy: number;
+  triggerFrames: number[];
+  durationFrames?: number;
+  maxRadius?: number;
+}> = ({ cx, cy, triggerFrames, durationFrames = 26, maxRadius = 74 }) => {
+  const { frame } = useScene();
+
+  const rings = triggerFrames
+    .map((tf, idx) => {
+      const d = frame - tf;
+      if (d < 0 || d > durationFrames) return null;
+      const t = d / durationFrames;
+      const r1 = lerp(14, maxRadius, easeOutCubic(t));
+      const op1 = Math.sin(Math.min(1, t * 1.15) * Math.PI) * (1 - t * 0.35);
+      const t2 = Math.max(0, (d - 4) / (durationFrames - 4));
+      const r2 = lerp(12, maxRadius * 0.72, easeOutCubic(t2));
+      const op2 = t2 > 0 ? Math.sin(t2 * Math.PI) * 0.85 : 0;
+      return (
+        <g key={`${tf}-${idx}`}>
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r1}
+            fill="none"
+            stroke={BLUE}
+            strokeWidth={5}
+            strokeOpacity={Math.max(0, op1)}
+          />
+          {op2 > 0.02 ? (
+            <circle
+              cx={cx}
+              cy={cy}
+              r={r2}
+              fill="none"
+              stroke={BLUE}
+              strokeWidth={3.5}
+              strokeOpacity={Math.max(0, op2)}
+            />
+          ) : null}
+          <circle
+            cx={cx}
+            cy={cy}
+            r={9}
+            fill={BLUE}
+            fillOpacity={Math.max(0, op1 * 0.9)}
+          />
+        </g>
+      );
+    })
+    .filter(Boolean);
+
+  if (rings.length === 0) return null;
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      {rings}
+    </svg>
+  );
+};
+
+/** Crisp white X drawn across the unlit overhead garage bulb to show it is burned out. */
+const BurnedOutBulbX: React.FC<{
+  cx: number;
+  cy: number;
+  halfSize?: number;
+  enterAtFrame?: number;
+}> = ({ cx, cy, halfSize = 36, enterAtFrame = 0 }) => {
+  const { frame } = useScene();
+  const t = easeOutCubic(progress(frame, enterAtFrame, 10));
+  if (t <= 0.01) return null;
+
+  const s = halfSize;
+  const x1 = cx - s;
+  const y1 = cy - s;
+  const x2 = cx + s;
+  const y2 = cy + s;
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <g opacity={t}>
+        <circle
+          cx={cx}
+          cy={cy}
+          r={s + 14}
+          fill="rgba(31, 37, 48, 0.56)"
+          stroke={WHITE}
+          strokeWidth={3}
+          strokeOpacity={0.75}
+        />
+        <line
+          x1={x1}
+          y1={y1}
+          x2={lerp(x1, x2, Math.min(1, t * 1.4))}
+          y2={lerp(y1, y2, Math.min(1, t * 1.4))}
+          stroke={WHITE}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        {t > 0.35 ? (
+          <line
+            x1={x2}
+            y1={y1}
+            x2={lerp(x2, x1, Math.min(1, (t - 0.35) / 0.65))}
+            y2={lerp(y1, y2, Math.min(1, (t - 0.35) / 0.65))}
+            stroke={WHITE}
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+        ) : null}
+      </g>
+    </svg>
+  );
+};
+
+/**
+ * Upper-stage garage cutaway holding g7_second, pull chain, and overhead bulb cleanly
+ * above lower-half diagrams so zero labels or strips ever cross the girl or bulb.
+ */
+const GarageStageArt: React.FC<{
+  poses: IllustrationPose[];
+  scale?: number;
+  dx?: number;
+  dy?: number;
+  clipHeight?: number;
+  crossFadeFrames?: number;
+  clickTriggers?: number[];
+  burnedOutAtFrame?: number | null;
+}> = ({
+  poses,
+  scale = 0.78,
+  dx = 380,
+  dy = 0,
+  clipHeight = 602,
+  crossFadeFrames = 6,
+  clickTriggers = [],
+  burnedOutAtFrame = null,
+}) => {
+  const bulbX = dx + NATIVE_BULB.x * scale;
+  const bulbY = dy + NATIVE_BULB.y * scale;
+  const chainX = dx + NATIVE_PENDANT.x * scale;
+  const chainY = dy + NATIVE_PENDANT.y * scale;
+
+  return (
+    <>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: clipHeight,
+          overflow: "hidden",
+          ...UPPER_GARAGE_MASK,
+        }}
+      >
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: FRAME.width,
+            height: FRAME.height,
+            transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
+            transformOrigin: "0 0",
+          }}
+        >
+          <Illustration
+            poses={poses}
+            fullBleed
+            crossFadeFrames={crossFadeFrames}
+          />
+        </div>
+      </div>
+
+      {burnedOutAtFrame !== null ? (
+        <BurnedOutBulbX
+          cx={bulbX}
+          cy={bulbY}
+          halfSize={Math.round(32 * scale + 6)}
+          enterAtFrame={burnedOutAtFrame}
+        />
+      ) : null}
+
+      {clickTriggers.length > 0 ? (
+        <ClickRingOverlay
+          cx={chainX}
+          cy={chainY}
+          triggerFrames={clickTriggers}
+          maxRadius={Math.round(78 * scale)}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/** Large, high-contrast color-coded event token pill (all text >= 38px). */
+const TokenPill: React.FC<{
+  label: string;
+  color: string;
+  bgTint: string;
+  textColor?: string;
+  dashed?: boolean;
+  pulse?: number;
+  opacity?: number;
+  fontSize?: number;
+  minWidth?: number;
+  padding?: string;
+}> = ({
+  label,
+  color,
+  bgTint,
+  textColor = WHITE,
+  dashed = false,
+  pulse = 0,
+  opacity = 1,
+  fontSize = 42,
+  minWidth = 220,
+  padding = "18px 30px",
+}) => {
+  if (opacity <= 0.005) return null;
+  const glowPx = Math.round(28 * pulse);
+  return (
+    <div
+      style={{
+        opacity,
+        minWidth,
+        padding,
+        borderRadius: 16,
+        backgroundColor: SURFACE_DARK,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3.5px ${dashed ? "dashed" : "solid"} ${color}`,
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${glowPx}px ${color}`
+            : "0 8px 20px rgba(0, 0, 0, 0.28)",
+        transform: pulse > 0.02 ? `scale(${1 + 0.045 * pulse})` : undefined,
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: textColor,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {label}
+    </div>
+  );
+};
+
+/** Clean horizontal right-pointing arrow SVG for flow tracks. */
+const FlowArrow: React.FC<{
+  width?: number;
+  color?: string;
+  strokeWidth?: number;
+  dashed?: boolean;
+  broken?: boolean;
+  glow?: number;
+  opacity?: number;
+}> = ({
+  width = 86,
+  color = WHITE,
+  strokeWidth = 5,
+  dashed = false,
+  broken = false,
+  glow = 0,
+  opacity = 1,
+}) => {
+  const h = 44;
+  const midY = h / 2;
+  const headX = width - 16;
+
+  return (
+    <svg
+      width={width}
+      height={h}
+      viewBox={`0 0 ${width} ${h}`}
+      style={{
+        opacity,
+        flexShrink: 0,
+        filter:
+          glow > 0.05
+            ? `drop-shadow(0 0 ${Math.round(12 * glow)}px ${color})`
+            : undefined,
+      }}
+    >
+      {broken ? (
+        <>
+          <line
+            x1={4}
+            y1={midY}
+            x2={width * 0.42}
+            y2={midY}
+            stroke={color}
+            strokeWidth={strokeWidth}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+          />
+          <line
+            x1={width * 0.58}
+            y1={midY}
+            x2={headX - 4}
+            y2={midY}
+            stroke={color}
+            strokeWidth={strokeWidth}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+            strokeOpacity={0.6}
+          />
+          {/* Small diagonal break slash */}
+          <line
+            x1={width * 0.47}
+            y1={midY - 11}
+            x2={width * 0.53}
+            y2={midY + 11}
+            stroke={color}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            strokeOpacity={0.85}
+          />
+        </>
+      ) : (
+        <line
+          x1={4}
+          y1={midY}
+          x2={headX}
+          y2={midY}
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeDasharray={dashed ? "10 8" : undefined}
+          strokeLinecap="round"
+        />
+      )}
+      <polyline
+        points={`${headX - 10},${midY - 12} ${width - 4},${midY} ${headX - 10},${midY + 12}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={broken ? 0.6 : 1}
+      />
+    </svg>
+  );
+};
+
+/** Small clean burned-out bulb icon with a white X (for dark test slots). */
+const DarkBulbIcon: React.FC<{ size?: number; opacity?: number }> = ({
+  size = 44,
+  opacity = 1,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 44 44"
+    style={{ opacity, flexShrink: 0 }}
+  >
+    <circle
+      cx={22}
+      cy={18}
+      r={11}
+      fill="rgba(31, 37, 48, 0.9)"
+      stroke={MUTED}
+      strokeWidth={2.8}
+    />
+    <rect
+      x={17}
+      y={30}
+      width={10}
+      height={6}
+      rx={2}
+      fill="none"
+      stroke={MUTED}
+      strokeWidth={2.5}
+    />
+    <line
+      x1={14}
+      y1={10}
+      x2={30}
+      y2={26}
+      stroke={WHITE}
+      strokeWidth={3.5}
+      strokeLinecap="round"
+    />
+    <line
+      x1={30}
+      y1={10}
+      x2={14}
+      y2={26}
+      stroke={WHITE}
+      strokeWidth={3.5}
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+/** Crisp Schematic corner tag (always >= 38px, inside 5% safe margins). */
+const SchematicTag: React.FC<{
+  x?: number;
+  right?: number;
+  y?: number;
+  opacity?: number;
+}> = ({ x, right = FRAME.safeMarginX, y = 974, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right: x !== undefined ? undefined : right,
+        top: y,
+        opacity: opacity * 0.78,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Schematic
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_title (12.875s = 386f)
+// "Why can a garage pull chain's click make you squint before the bright light
+//  even turns on? This is about learning by pairing: how a click before a bright
+//  light can start making you squint on its own."
+// =============================================================================
+const s01_hook_title: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const click1F = at("chain's click");
+  const titleF = at("learning by pairing");
+  const click2F = at("a click before");
+
+  // Subtle calm push-in matching Illustration's scale so click ring stays locked to pendant
+  const pushT = easeInOutCubic(progress(frame, 0, Math.max(1, durationInFrames - 1)));
+  const currentScale = lerp(1.0, 1.025, pushT);
+  const originX = 0.35 * FRAME.width;
+  const originY = 0.42 * FRAME.height;
+  const chainX = originX + (NATIVE_PENDANT.x - originX) * currentScale;
+  const chainY = originY + (NATIVE_PENDANT.y - originY) * currentScale;
+
+  // Title enters cleanly on "learning by pairing"; question glides smoothly down below it
+  const titleEnterF = Math.max(0, titleF - 4);
+  const titleIn = fadeIn(frame, titleEnterF, 12);
+  const shiftT = easeInOutCubic(progress(frame, titleEnterF, 14));
+  const questionY = lerp(330, 466, shiftT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Full-height g7_second Pose A (dim garage), bottom-left completely clear for STEMhop mark */}
+      <Illustration
+        poses={[{ src: "garage_pose_a_open_dim.png", atFrame: 0 }]}
+        fullBleed
+        initialScale={1.0}
+        pushIn={0.025}
+        pushInOrigin="35% 42%"
+      />
+
+      {/* BLUE acoustic click rings right at the pull chain pendant */}
+      <ClickRingOverlay
+        cx={chainX}
+        cy={chainY}
+        triggerFrames={[click1F, titleF, click2F]}
+        durationFrames={30}
+        maxRadius={78}
+      />
+
+      {/* Large crisp white brand-style topic title ("Learning by pairing") — also poster frame */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1110,
+            top: 172,
+            width: 714,
+            opacity: titleIn,
+            transform: `translateY(${lerp(18, 0, easeOutCubic(titleIn))}px)`,
+            fontSize: 82,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.08,
+            letterSpacing: -0.6,
+          }}
+        >
+          Learning by pairing
+        </div>
+      ) : null}
+
+      {/* Clean horizontal color-grammar accent rule beneath the title */}
+      {titleIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1110,
+            top: 398,
+            width: Math.round(280 * easeOutCubic(titleIn)),
+            height: 6,
+            borderRadius: 3,
+            opacity: titleIn,
+            background: `linear-gradient(90deg, ${BLUE} 0%, ${AMBER} 50%, ${TEAL} 100%)`,
+          }}
+        />
+      ) : null}
+
+      {/* Crisp white hook question cleanly in upper-right beside the unlit bulb */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1110,
+          top: questionY,
+          width: 714,
+          fontSize: 45,
+          fontWeight: FONT.weight.semibold,
+          color: shiftT > 0.5 ? "#DDE5F0" : WHITE,
+          lineHeight: 1.3,
+        }}
+      >
+        Why can a garage pull chain&apos;s click make you squint before the bright light even turns on?
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_before_pairing (20.95s = 629f)
+// "Before pairing, a sudden bright light makes a girl squint right away.
+//  An unlearned reflex is an automatic reaction you never had to learn.
+//  In the dark, she hears the plain click alone. Her eyes stay open.
+//  Because that click causes no squint yet, it is a neutral cue."
+// =============================================================================
+const s02_before_pairing: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lightF = at("sudden bright light");
+  const squintF = at("girl squint");
+  const reflexF = at("unlearned reflex");
+  const darkF = at("In the dark");
+  const clickAloneF = at("click alone");
+  const eyesOpenF = at("eyes stay open");
+  const noSquintF = at("no squint");
+  const neutralCueF = at("neutral cue");
+
+  const leftCardIn = fadeIn(frame, Math.max(0, lightF - 4), 10);
+  const squintTokenIn = fadeIn(frame, Math.max(0, squintF - 4), 8);
+  const reflexLabelIn = fadeIn(frame, Math.max(0, reflexF - 4), 10);
+
+  const rightCardIn = fadeIn(frame, Math.max(0, clickAloneF - 4), 10);
+  const noSquintTokenIn = fadeIn(frame, Math.max(0, eyesOpenF - 4), 8);
+  const neutralLabelIn = fadeIn(frame, Math.max(0, neutralCueF - 6), 10);
+
+  // Softly dim left card slightly during Move 2 while keeping both cards fully readable
+  const move2T = easeInOutCubic(progress(frame, darkF, 12));
+  const leftOpacity = leftCardIn * lerp(1, 0.72, move2T);
+
+  const lightPulse = pulseWave(frame, lightF, 26);
+  const squintPulse = pulseWave(frame, squintF, 24);
+  const clickPulse = pulseWave(frame, clickAloneF, 26);
+  const noSquintPulse = pulseWave(frame, noSquintF, 22);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper-half garage stage: Pose A -> Pose B lit (AMBER glare) -> Pose A dim + BLUE click ring */}
+      <GarageStageArt
+        poses={[
+          { src: "garage_pose_a_open_dim.png", atFrame: 0 },
+          { src: "garage_pose_b_squint_lit.png", atFrame: Math.max(1, lightF - 4) },
+          { src: "garage_pose_a_open_dim.png", atFrame: Math.max(2, darkF - 4) },
+        ]}
+        clickTriggers={[clickAloneF]}
+        scale={0.78}
+        dx={380}
+        dy={0}
+        clipHeight={602}
+        crossFadeFrames={6}
+      />
+
+      {/* Lower Left Card: Bright light -> Squint ("unlearned reflex") */}
+      {leftOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 632,
+            width: 836,
+            height: 368,
+            opacity: leftOpacity,
+            backgroundColor: SURFACE_CARD,
+            border: `3px solid ${move2T < 0.5 ? AMBER : BORDER_NEUTRAL}`,
+            borderRadius: 22,
+            padding: "36px 34px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 28,
+              width: "100%",
+              marginTop: 18,
+            }}
+          >
+            <TokenPill
+              label="Bright light"
+              color={AMBER}
+              bgTint={AMBER_SOFT}
+              pulse={lightPulse}
+              minWidth={286}
+              fontSize={44}
+            />
+            <FlowArrow width={88} color={WHITE} opacity={squintTokenIn} />
+            <TokenPill
+              label="Squint"
+              color={TEAL}
+              bgTint={TEAL_SOFT}
+              pulse={squintPulse}
+              opacity={squintTokenIn}
+              minWidth={230}
+              fontSize={44}
+            />
+          </div>
+
+          <div
+            style={{
+              opacity: reflexLabelIn,
+              transform: `translateY(${lerp(10, 0, easeOutCubic(reflexLabelIn))}px)`,
+              padding: "12px 36px",
+              borderRadius: 999,
+              backgroundColor: SURFACE_DARK,
+              border: `2.5px solid ${WHITE}`,
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            unlearned reflex
+          </div>
+        </div>
+      ) : null}
+
+      {/* Lower Right Card: Click alone -> No squint ("neutral cue") */}
+      {rightCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 988,
+            top: 632,
+            width: 836,
+            height: 368,
+            opacity: rightCardIn,
+            backgroundColor: SURFACE_CARD,
+            border: `3px solid ${BLUE}`,
+            borderRadius: 22,
+            padding: "36px 34px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 28,
+              width: "100%",
+              marginTop: 18,
+            }}
+          >
+            <TokenPill
+              label="Click alone"
+              color={BLUE}
+              bgTint={BLUE_SOFT}
+              pulse={clickPulse}
+              minWidth={286}
+              fontSize={44}
+            />
+            <FlowArrow width={88} color={WHITE} opacity={noSquintTokenIn} />
+            <TokenPill
+              label="No squint"
+              color={MUTED}
+              bgTint="rgba(245, 247, 250, 0.08)"
+              textColor={MUTED}
+              pulse={noSquintPulse}
+              opacity={noSquintTokenIn}
+              minWidth={246}
+              fontSize={44}
+            />
+          </div>
+
+          <div
+            style={{
+              opacity: neutralLabelIn,
+              transform: `translateY(${lerp(10, 0, easeOutCubic(neutralLabelIn))}px)`,
+              padding: "12px 36px",
+              borderRadius: 999,
+              backgroundColor: SURFACE_DARK,
+              border: `2.5px solid ${WHITE}`,
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            neutral cue
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_repeated_pairing (11.7s = 351f)
+// "Now she pulls the chain day after day. Each time, the click sounds right
+//  before the bright light makes her squint. Her brain starts linking that click
+//  to the bright light."
+// =============================================================================
+const s03_repeated_pairing: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const pullF = at("pulls the chain");
+  const clickSoundsF = at("click sounds");
+  const brightLightF = at("bright light makes");
+  const herSquintF = at("her squint");
+  const brainLinkF = at("brain starts linking");
+  const thatClickF = at("that click to");
+
+  // 3 clean repeated Click -> Bright light -> Squint cycles synced to narration
+  const c1Click = Math.max(6, pullF);
+  const c1Light = c1Click + 22;
+  const c1Reset = c1Light + 52;
+
+  const c2Click = clickSoundsF;
+  const c2Light = Math.max(c2Click + 18, brightLightF - 4);
+  const c2Reset = Math.min(brainLinkF - 6, c2Light + 58);
+
+  const c3Click = Math.max(c2Reset + 12, thatClickF - 6);
+  const c3Light = Math.min(durationInFrames - 22, c3Click + 18);
+
+  const clickPulse =
+    pulseWave(frame, c1Click, 22) +
+    pulseWave(frame, c2Click, 24) +
+    pulseWave(frame, c3Click, 24);
+  const lightPulse =
+    pulseWave(frame, c1Light, 24) +
+    pulseWave(frame, c2Light, 26) +
+    pulseWave(frame, c3Light, 24);
+  const squintPulse =
+    pulseWave(frame, c1Light + 8, 24) +
+    pulseWave(frame, herSquintF, 26) +
+    pulseWave(frame, c3Light + 8, 24);
+
+  // Curved TEAL warning arrow grows & steadily thickens ONLY once "Her brain starts linking" arrives
+  const arcT = easeInOutCubic(progress(frame, brainLinkF, 72));
+  const arcStrokeWidth = lerp(4, 12, arcT);
+  // Path length of quadratic arc M 320,162 Q 864,322 1408,162 is ~1120
+  const arcLen = 1140;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <GarageStageArt
+        poses={[
+          { src: "garage_pose_a_open_dim.png", atFrame: 0 },
+          { src: "garage_pose_b_squint_lit.png", atFrame: c1Light },
+          { src: "garage_pose_a_open_dim.png", atFrame: c1Reset },
+          { src: "garage_pose_b_squint_lit.png", atFrame: c2Light },
+          { src: "garage_pose_a_open_dim.png", atFrame: c2Reset },
+          { src: "garage_pose_b_squint_lit.png", atFrame: c3Light },
+        ]}
+        clickTriggers={[c1Click, c2Click, c3Click]}
+        scale={0.78}
+        dx={380}
+        dy={0}
+        clipHeight={592}
+        crossFadeFrames={5}
+      />
+
+      {/* Lower Left-to-Right Timing Track (schematic, zero numerals) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 614,
+          width: 1728,
+          height: 392,
+          backgroundColor: SURFACE_CARD,
+          border: `3px solid ${BORDER_NEUTRAL}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+          overflow: "hidden",
+        }}
+      >
+        {/* Top row: Click -> Bright light -> Squint */}
+        <div
+          style={{
+            position: "absolute",
+            left: 72,
+            right: 72,
+            top: 46,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <TokenPill
+            label="Click"
+            color={BLUE}
+            bgTint={BLUE_SOFT}
+            pulse={Math.min(1, clickPulse)}
+            minWidth={330}
+            fontSize={46}
+            padding="22px 36px"
+          />
+          <FlowArrow width={170} color={WHITE} strokeWidth={6} />
+          <TokenPill
+            label="Bright light"
+            color={AMBER}
+            bgTint={AMBER_SOFT}
+            pulse={Math.min(1, lightPulse)}
+            minWidth={390}
+            fontSize={46}
+            padding="22px 36px"
+          />
+          <FlowArrow width={170} color={WHITE} strokeWidth={6} />
+          <TokenPill
+            label="Squint"
+            color={TEAL}
+            bgTint={TEAL_SOFT}
+            pulse={Math.min(1, squintPulse)}
+            minWidth={330}
+            fontSize={46}
+            padding="22px 36px"
+          />
+        </div>
+
+        {/* Growing & thickening curved TEAL warning arrow directly from Click to Squint */}
+        {arcT > 0.01 ? (
+          <svg
+            width={1728}
+            height={392}
+            viewBox="0 0 1728 392"
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              filter: `drop-shadow(0 0 ${Math.round(14 * arcT)}px ${TEAL})`,
+            }}
+          >
+            <path
+              d="M 238,166 Q 864,344 1482,174"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={arcStrokeWidth}
+              strokeLinecap="round"
+              strokeDasharray={arcLen}
+              strokeDashoffset={arcLen * (1 - arcT)}
+            />
+            {arcT > 0.72 ? (
+              <polygon
+                points="1496,166 1460,164 1476,196"
+                fill={TEAL}
+                opacity={Math.min(1, (arcT - 0.72) / 0.25)}
+              />
+            ) : null}
+          </svg>
+        ) : null}
+
+        {/* Subtle label beneath the strengthening link when it builds */}
+        {arcT > 0.25 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 30,
+              textAlign: "center",
+              opacity: Math.min(1, (arcT - 0.25) / 0.4),
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+            }}
+          >
+            Link strengthens
+          </div>
+        ) : null}
+
+        {/* Quiet Schematic tag in lower-right inside the card */}
+        <div
+          style={{
+            position: "absolute",
+            right: 34,
+            bottom: 24,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            opacity: 0.76,
+          }}
+        >
+          Schematic
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_after_pairing_define (25.75s = 773f)
+// "Then the bulb burns out. The girl pulls the chain in the dark, yet the click
+//  alone makes her squint. Before pairing, that click left her eyes open. That
+//  change is learning by pairing. A neutral cue reliably comes right before
+//  something that causes an automatic reaction. After repeated pairings, the
+//  click can start the squint on its own."
+// =============================================================================
+const s04_after_pairing_define: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const burnsOutF = at("bulb burns out");
+  const clickAloneF = at("click alone");
+  const makesSquintF = at("makes her squint");
+  const beforeF = at("Before pairing");
+  const defineF = at("learning by pairing");
+  const neutralCueF = at("neutral cue");
+  const repeatedF = at("repeated pairings");
+  const clickStartF = at("click can start");
+  const squintOwnF = at("squint on its own");
+
+  // Main "After" track enters on "click alone", then smoothly moves right when "Before" badge slides in
+  const afterTrackIn = fadeIn(frame, Math.max(0, clickAloneF - 4), 10);
+  const squintTokenIn = fadeIn(frame, Math.max(0, makesSquintF - 2), 8);
+  const splitT = easeInOutCubic(progress(frame, Math.max(0, beforeF - 4), 16));
+  const beforeCardIn = fadeIn(frame, beforeF, 12);
+  const termIn = fadeIn(frame, Math.max(0, defineF - 4), 10);
+
+  // Dynamic card bounds for the After track: centered (x=420, w=1080) -> right side (x=930, w=894)
+  const afterX = lerp(420, 930, splitT);
+  const afterW = lerp(1080, 894, splitT);
+
+  const clickPulse =
+    pulseWave(frame, clickAloneF, 26) +
+    pulseWave(frame, clickStartF, 28);
+  const squintPulse =
+    pulseWave(frame, makesSquintF + 4, 26) +
+    pulseWave(frame, squintOwnF, 28);
+  const beforeNeutralPulse = pulseWave(frame, neutralCueF, 28);
+  const arrowGlow =
+    termIn * 0.75 +
+    pulseWave(frame, repeatedF, 36) * 0.6 +
+    pulseWave(frame, clickStartF + 8, 34) * 0.8;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper-half garage: burned-out bulb X, Pose A -> lone BLUE click ring -> Pose B dim (tight squint in dark) */}
+      <GarageStageArt
+        poses={[
+          { src: "garage_pose_a_open_dim.png", atFrame: 0 },
+          { src: "garage_pose_b_squint_dim.png", atFrame: Math.max(1, makesSquintF - 2) },
+        ]}
+        burnedOutAtFrame={Math.max(0, burnsOutF - 2)}
+        clickTriggers={[clickAloneF]}
+        scale={0.78}
+        dx={380}
+        dy={0}
+        clipHeight={592}
+        crossFadeFrames={6}
+      />
+
+      {/* Left Comparison Card: Before: Click alone -> No squint (slides in on "Before pairing") */}
+      {beforeCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 618,
+            width: 794,
+            height: 386,
+            opacity: beforeCardIn,
+            transform: `translateX(${lerp(-24, 0, easeOutCubic(beforeCardIn))}px)`,
+            backgroundColor: SURFACE_CARD,
+            border: `3px solid ${beforeNeutralPulse > 0.1 ? WHITE : BORDER_NEUTRAL}`,
+            borderRadius: 22,
+            padding: "28px 30px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: MUTED,
+              letterSpacing: 0.4,
+            }}
+          >
+            Before
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 22,
+              marginBottom: 42,
+            }}
+          >
+            <TokenPill
+              label="Click alone"
+              color={MUTED}
+              bgTint="rgba(245, 247, 250, 0.08)"
+              textColor={WHITE}
+              pulse={beforeNeutralPulse}
+              minWidth={260}
+              fontSize={42}
+              padding="18px 24px"
+            />
+            <FlowArrow width={74} color={MUTED} />
+            <TokenPill
+              label="No squint"
+              color={MUTED}
+              bgTint="rgba(245, 247, 250, 0.06)"
+              textColor={MUTED}
+              minWidth={236}
+              fontSize={42}
+              padding="18px 24px"
+            />
+          </div>
+
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+              opacity: 0.85,
+            }}
+          >
+            Eyes stayed open
+          </div>
+        </div>
+      ) : null}
+
+      {/* Main / Right Card: After: Click alone -> glowing TEAL arrow -> Squint ("learning by pairing") */}
+      {afterTrackIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: afterX,
+            top: 618,
+            width: afterW,
+            height: 386,
+            opacity: afterTrackIn,
+            backgroundColor: SURFACE_CARD,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 22,
+            padding: "28px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              opacity: splitT > 0.05 ? splitT : 0,
+              letterSpacing: 0.4,
+            }}
+          >
+            After
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 24,
+            }}
+          >
+            <TokenPill
+              label="Click alone"
+              color={BLUE}
+              bgTint={BLUE_SOFT}
+              pulse={Math.min(1, clickPulse)}
+              minWidth={276}
+              fontSize={42}
+              padding="18px 28px"
+            />
+            <FlowArrow
+              width={118}
+              color={TEAL}
+              strokeWidth={10}
+              glow={Math.min(1.4, arrowGlow)}
+              opacity={squintTokenIn}
+            />
+            <TokenPill
+              label="Squint"
+              color={TEAL}
+              bgTint={TEAL_SOFT}
+              pulse={Math.min(1, squintPulse)}
+              opacity={squintTokenIn}
+              minWidth={226}
+              fontSize={42}
+              padding="18px 28px"
+            />
+          </div>
+
+          {/* Bold crisp white term "learning by pairing" locked cleanly beneath the glowing TEAL arrow */}
+          <div
+            style={{
+              opacity: termIn,
+              transform: `translateY(${lerp(10, 0, easeOutCubic(termIn))}px)`,
+              padding: "12px 38px",
+              borderRadius: 999,
+              backgroundColor: SURFACE_DARK,
+              border: `3px solid ${TEAL}`,
+              boxShadow:
+                arrowGlow > 0.3
+                  ? `0 0 ${Math.round(20 * Math.min(1, arrowGlow))}px rgba(46, 196, 182, 0.55)`
+                  : undefined,
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            learning by pairing
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Order-Comparison Track Board (pixel-locked across s05 -> s06)
+// =============================================================================
+const ORDER_BOARD = {
+  tracksX: 96,
+  tracksW: 1152, // right edge 1248
+  topY: 96,
+  botY: 536,
+  trackH: 392, // bot bottom = 928
+  qX: 1304,
+  qY: 168,
+  qW: 520, // right edge 1824
+  qH: 624, // bottom 792
+  ringX: 1522,
+  ringY: 838,
+  ringSize: 84,
+} as const;
+
+const OrderTrackRow: React.FC<{
+  title: string;
+  y: number;
+  width: number;
+  height: number;
+  severalTimesAlpha: number;
+  firstToken: { label: string; color: string; bgTint: string; alpha: number; pulse?: number };
+  secondToken: { label: string; color: string; bgTint: string; alpha: number; pulse?: number; slideX?: number };
+  testAlpha: number;
+  testLabel: string;
+  testPulse?: number;
+  borderColor?: string;
+  opacity?: number;
+}> = ({
+  title,
+  y,
+  width,
+  height,
+  severalTimesAlpha,
+  firstToken,
+  secondToken,
+  testAlpha,
+  testLabel,
+  testPulse = 0,
+  borderColor = BORDER_NEUTRAL,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: ORDER_BOARD.tracksX,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: SURFACE_CARD,
+        border: `3px solid ${borderColor}`,
+        borderRadius: 24,
+        padding: "28px 34px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+    >
+      {/* Header row */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          {title}
+        </div>
+        <div
+          style={{
+            opacity: severalTimesAlpha,
+            padding: "8px 24px",
+            borderRadius: 999,
+            backgroundColor: SURFACE_DARK,
+            border: `2.5px solid ${BORDER_NEUTRAL}`,
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Several times
+        </div>
+      </div>
+
+      {/* Horizontal timing lane */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
+          flex: 1,
+          marginTop: 18,
+        }}
+      >
+        {/* Pairing cycle box */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 18,
+            padding: "24px 26px",
+            borderRadius: 18,
+            backgroundColor: SURFACE_DARK,
+            border: `2px solid rgba(245, 247, 250, 0.14)`,
+          }}
+        >
+          <TokenPill
+            label={firstToken.label}
+            color={firstToken.color}
+            bgTint={firstToken.bgTint}
+            opacity={firstToken.alpha}
+            pulse={firstToken.pulse ?? 0}
+            minWidth={210}
+            fontSize={40}
+            padding="18px 24px"
+          />
+          <FlowArrow
+            width={64}
+            color={WHITE}
+            opacity={Math.min(firstToken.alpha, secondToken.alpha)}
+          />
+          <div
+            style={{
+              transform: secondToken.slideX
+                ? `translateX(${secondToken.slideX}px)`
+                : undefined,
+            }}
+          >
+            <TokenPill
+              label={secondToken.label}
+              color={secondToken.color}
+              bgTint={secondToken.bgTint}
+              opacity={secondToken.alpha}
+              pulse={secondToken.pulse ?? 0}
+              minWidth={248}
+              fontSize={40}
+              padding="18px 24px"
+            />
+          </div>
+        </div>
+
+        {/* Arrow into burned-out bulb test slot */}
+        <FlowArrow width={60} color={MUTED} dashed opacity={testAlpha} />
+
+        {/* Burned-out bulb dark test slot */}
+        <div
+          style={{
+            opacity: testAlpha,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+            padding: "16px 20px",
+            borderRadius: 18,
+            backgroundColor: SURFACE_DARK,
+            border: `2.5px dashed ${BORDER_NEUTRAL}`,
+            minWidth: 316,
+            boxSizing: "border-box",
+          }}
+        >
+          <DarkBulbIcon size={42} />
+          <TokenPill
+            label={testLabel}
+            color={BLUE}
+            bgTint={BLUE_SOFT}
+            pulse={testPulse}
+            minWidth={270}
+            fontSize={38}
+            padding="14px 20px"
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** Neutral white question card (ZERO color hints) shared identically by s05 & s06. */
+const OrderQuestionCard: React.FC<{
+  opacity: number;
+  clickFirstPulse?: number;
+  lightFirstPulse?: number;
+}> = ({ opacity, clickFirstPulse = 0, lightFirstPulse = 0 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: ORDER_BOARD.qX,
+        top: ORDER_BOARD.qY,
+        width: ORDER_BOARD.qW,
+        height: ORDER_BOARD.qH,
+        opacity,
+        backgroundColor: SURFACE_DARK,
+        border: `3.5px solid ${WHITE}`,
+        borderRadius: 24,
+        padding: "46px 34px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+        boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 50,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          textAlign: "center",
+          lineHeight: 1.2,
+        }}
+      >
+        More likely to squint?
+      </div>
+
+      <div
+        style={{
+          width: "100%",
+          display: "flex",
+          flexDirection: "column",
+          gap: 28,
+        }}
+      >
+        <div
+          style={{
+            width: "100%",
+            padding: "26px 24px",
+            borderRadius: 18,
+            backgroundColor: SURFACE_CARD,
+            border: `3px solid ${WHITE}`,
+            boxShadow:
+              clickFirstPulse > 0.04
+                ? `0 0 ${Math.round(24 * clickFirstPulse)}px rgba(245, 247, 250, 0.65)`
+                : undefined,
+            transform:
+              clickFirstPulse > 0.04 ? `scale(${1 + 0.03 * clickFirstPulse})` : undefined,
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          Click first
+        </div>
+        <div
+          style={{
+            width: "100%",
+            padding: "26px 24px",
+            borderRadius: 18,
+            backgroundColor: SURFACE_CARD,
+            border: `3px solid ${WHITE}`,
+            boxShadow:
+              lightFirstPulse > 0.04
+                ? `0 0 ${Math.round(24 * lightFirstPulse)}px rgba(245, 247, 250, 0.65)`
+                : undefined,
+            transform:
+              lightFirstPulse > 0.04 ? `scale(${1 + 0.03 * lightFirstPulse})` : undefined,
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          Light first
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_reverse_setup (25.35s = 760f)
+// "Now check whether order matters. Earlier, the click came before the light
+//  several times. Now start fresh with an unfamiliar click. Imagine the bright
+//  light flashes first, and that new click sounds after, several times. Later,
+//  each click sounds alone in the dark. Which order makes a click-alone squint
+//  more likely: click first, or light first?"
+// =============================================================================
+const s05_reverse_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const clickBeforeF = at("click came before");
+  const sev1F = at("light several times");
+  const startFreshF = at("start fresh");
+  const lightFirstF = at("bright light flashes first");
+  const newClickAfterF = at("new click sounds after");
+  const sev2F = at("after, several times");
+  const testAloneF = at("each click sounds alone");
+  const whichOrderF = at("Which order");
+  const optClickF = at("Click first");
+  const optLightF = at("light first");
+
+  const topCardIn = fadeIn(frame, 0, 10);
+  const topSevIn = fadeIn(frame, Math.max(0, sev1F - 2), 10);
+  const botCardIn = fadeIn(frame, Math.max(0, startFreshF - 4), 12);
+  const botLightIn = fadeIn(frame, Math.max(0, lightFirstF - 4), 10);
+  const botNewClickIn = fadeIn(frame, Math.max(0, newClickAfterF - 4), 10);
+  const botNewClickSlide = lerp(-32, 0, easeOutCubic(botNewClickIn));
+  const botSevIn = fadeIn(frame, Math.max(0, sev2F - 2), 10);
+  const testIn = fadeIn(frame, Math.max(0, testAloneF - 4), 12);
+  const qIn = fadeIn(frame, Math.max(0, whichOrderF - 4), 12);
+
+  // Subtle repeated cycle pulses on top & bottom tracks as described
+  const topClickPulse = pulseWave(frame, clickBeforeF, 24) + pulseWave(frame, sev1F, 20);
+  const topLightPulse = pulseWave(frame, clickBeforeF + 16, 24) + pulseWave(frame, sev1F + 14, 20);
+  const botLightPulse =
+    pulseWave(frame, lightFirstF, 24) +
+    pulseWave(frame, sev2F + 4, 20);
+  const botClickPulse =
+    pulseWave(frame, newClickAfterF, 24) +
+    pulseWave(frame, sev2F + 18, 20);
+  const testPulse = pulseWave(frame, testAloneF + 4, 26);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top Track: Click before light */}
+      <OrderTrackRow
+        title="Click before light"
+        y={ORDER_BOARD.topY}
+        width={ORDER_BOARD.tracksW}
+        height={ORDER_BOARD.trackH}
+        severalTimesAlpha={topSevIn}
+        firstToken={{
+          label: "Click",
+          color: BLUE,
+          bgTint: BLUE_SOFT,
+          alpha: 1,
+          pulse: Math.min(1, topClickPulse),
+        }}
+        secondToken={{
+          label: "Bright light",
+          color: AMBER,
+          bgTint: AMBER_SOFT,
+          alpha: 1,
+          pulse: Math.min(1, topLightPulse),
+        }}
+        testAlpha={testIn}
+        testLabel="Click alone"
+        testPulse={testPulse}
+        opacity={topCardIn}
+      />
+
+      {/* Bottom Track: Light before new click */}
+      <OrderTrackRow
+        title="Light before new click"
+        y={ORDER_BOARD.botY}
+        width={ORDER_BOARD.tracksW}
+        height={ORDER_BOARD.trackH}
+        severalTimesAlpha={botSevIn}
+        firstToken={{
+          label: "Bright light",
+          color: AMBER,
+          bgTint: AMBER_SOFT,
+          alpha: botLightIn,
+          pulse: Math.min(1, botLightPulse),
+        }}
+        secondToken={{
+          label: "New click",
+          color: BLUE,
+          bgTint: BLUE_SOFT,
+          alpha: botNewClickIn,
+          pulse: Math.min(1, botClickPulse),
+          slideX: botNewClickSlide,
+        }}
+        testAlpha={testIn}
+        testLabel="New click alone"
+        testPulse={testPulse}
+        opacity={botCardIn}
+      />
+
+      {/* Neutral white connector brackets into question card */}
+      {qIn > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: qIn * 0.78 }}
+        >
+          <path
+            d="M 1248,292 L 1276,292 L 1276,480 L 1300,480"
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M 1248,732 L 1276,732 L 1276,480 L 1300,480"
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* Neutral White Question Card (ZERO color hints) */}
+      <OrderQuestionCard
+        opacity={qIn}
+        clickFirstPulse={pulseWave(frame, optClickF, 22)}
+        lightFirstPulse={pulseWave(frame, optLightF, 22)}
+      />
+
+      <SchematicTag x={96} y={968} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_predict_hold (6.0s = 180f, SILENT — WITH 6s COUNTDOWN RING)
+// Pixel-identical hold of both stacked tracks + neutral white question card.
+// Crisp white scan cursor glides smoothly left-to-right across both tracks and
+// pauses softly beside the question card while unnumbered white CountdownRing
+// sweeps smoothly for the full 6 seconds.
+// =============================================================================
+const s06_predict_hold: React.FC = () => {
+  const { frame } = useScene();
+
+  // Smooth left-to-right cursor glide across frames 0..140, settling softly beside the question card
+  const glideT = easeInOutCubic(progress(frame, 0, 140));
+  const cursorX = lerp(136, 1220, glideT);
+  const cursorOpacity = lerp(0.55, 0.3, easeInOutCubic(progress(frame, 140, 24)));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <OrderTrackRow
+        title="Click before light"
+        y={ORDER_BOARD.topY}
+        width={ORDER_BOARD.tracksW}
+        height={ORDER_BOARD.trackH}
+        severalTimesAlpha={1}
+        firstToken={{ label: "Click", color: BLUE, bgTint: BLUE_SOFT, alpha: 1 }}
+        secondToken={{ label: "Bright light", color: AMBER, bgTint: AMBER_SOFT, alpha: 1 }}
+        testAlpha={1}
+        testLabel="Click alone"
+      />
+
+      <OrderTrackRow
+        title="Light before new click"
+        y={ORDER_BOARD.botY}
+        width={ORDER_BOARD.tracksW}
+        height={ORDER_BOARD.trackH}
+        severalTimesAlpha={1}
+        firstToken={{ label: "Bright light", color: AMBER, bgTint: AMBER_SOFT, alpha: 1 }}
+        secondToken={{ label: "New click", color: BLUE, bgTint: BLUE_SOFT, alpha: 1 }}
+        testAlpha={1}
+        testLabel="New click alone"
+      />
+
+      {/* Crisp white gliding cursor line across both tracks */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={cursorX}
+          y1={ORDER_BOARD.topY + 18}
+          x2={cursorX}
+          y2={ORDER_BOARD.botY + ORDER_BOARD.trackH - 18}
+          stroke={WHITE}
+          strokeWidth={4}
+          strokeLinecap="round"
+          strokeOpacity={cursorOpacity}
+        />
+        <circle
+          cx={cursorX}
+          cy={ORDER_BOARD.topY + 18}
+          r={7}
+          fill={WHITE}
+          fillOpacity={cursorOpacity * 1.4}
+        />
+        <circle
+          cx={cursorX}
+          cy={ORDER_BOARD.botY + ORDER_BOARD.trackH - 18}
+          r={7}
+          fill={WHITE}
+          fillOpacity={cursorOpacity * 1.4}
+        />
+        {/* Connector lines into neutral question card */}
+        <path
+          d="M 1248,292 L 1276,292 L 1276,480 L 1300,480"
+          fill="none"
+          stroke={WHITE}
+          strokeWidth={4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeOpacity={0.78}
+        />
+        <path
+          d="M 1248,732 L 1276,732 L 1276,480 L 1300,480"
+          fill="none"
+          stroke={WHITE}
+          strokeWidth={4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeOpacity={0.78}
+        />
+      </svg>
+
+      <OrderQuestionCard opacity={1} />
+
+      {/* Thin, crisp, unnumbered white circular 6-second countdown ring */}
+      <CountdownRing
+        durationSec={6.0}
+        startFrame={0}
+        x={ORDER_BOARD.ringX}
+        y={ORDER_BOARD.ringY}
+        size={ORDER_BOARD.ringSize}
+        strokeWidth={5}
+        color={WHITE}
+      />
+
+      <SchematicTag x={96} y={968} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_reverse_reveal (26.825s = 805f)
+// "If you picked light first, check the order. The light flashed first several
+//  times, and the new click came after. A new click after the light comes too
+//  late to warn you. With no dependable warning, the link stays weak or fails.
+//  If you picked click first, order is why a squint is more likely. A click
+//  that reliably comes before the light warns you and can start the squint."
+// =============================================================================
+const s07_reverse_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lightFlashedF = at("light flashed first");
+  const newClickAfterF = at("new click came after");
+  const tooLateF = at("too late to warn");
+  const linkWeakF = at("link stays weak");
+  const pickedClickF = at("picked click first");
+  const moreLikelyF = at("squint is more likely");
+  const reliablyF = at("reliably comes before");
+  const warnsF = at("warns you");
+  const startSquintF = at("start the squint");
+
+  // Focus transitions cleanly from bottom track (Moves 1 & 2) to top track (Move 3)
+  const move3T = easeInOutCubic(progress(frame, Math.max(0, pickedClickF - 4), 14));
+  const topFocusOpacity = lerp(0.56, 1.0, move3T);
+  const botFocusOpacity = lerp(1.0, 0.72, move3T);
+
+  // Move 1 & 2 reveals on bottom track
+  const botLightPulse = pulseWave(frame, lightFlashedF, 28);
+  const botNewClickPulse = pulseWave(frame, newClickAfterF, 28);
+  const botTestPulse = pulseWave(frame, tooLateF - 24, 28);
+  const brokenArrowIn = fadeIn(frame, Math.max(0, tooLateF - 8), 12);
+  const tooLateIn = fadeIn(frame, Math.max(0, tooLateF - 4), 10);
+  const linkWeakIn = fadeIn(frame, Math.max(0, linkWeakF - 4), 10);
+
+  // Move 3 reveals on top track
+  const topTealArrowIn = fadeIn(frame, Math.max(0, moreLikelyF - 10), 12);
+  const moreLikelyIn = fadeIn(frame, Math.max(0, moreLikelyF - 4), 10);
+  const reliablyIn = fadeIn(frame, Math.max(0, reliablyF - 4), 10);
+
+  const topClickPulse =
+    pulseWave(frame, pickedClickF + 4, 24) + pulseWave(frame, reliablyF, 26);
+  const topLightPulse = pulseWave(frame, reliablyF + 26, 26);
+  const topTestPulse = pulseWave(frame, warnsF, 26) + pulseWave(frame, startSquintF, 28);
+  const topTealGlow =
+    topTealArrowIn * 0.85 + pulseWave(frame, startSquintF, 34) * 0.7;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* TOP TRACK (Full safe width): Click before light -> Click alone -> TEAL glow verdict */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 90,
+          width: 1728,
+          height: 398,
+          opacity: topFocusOpacity,
+          backgroundColor: SURFACE_CARD,
+          border: `3.5px solid ${move3T > 0.4 ? TEAL : BORDER_NEUTRAL}`,
+          boxShadow:
+            move3T > 0.4
+              ? `0 0 ${Math.round(24 * move3T)}px rgba(46, 196, 182, 0.25)`
+              : undefined,
+          borderRadius: 24,
+          padding: "28px 34px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE }}>
+            Click before light
+          </div>
+          <div
+            style={{
+              padding: "8px 24px",
+              borderRadius: 999,
+              backgroundColor: SURFACE_DARK,
+              border: `2.5px solid ${BORDER_NEUTRAL}`,
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED,
+            }}
+          >
+            Several times
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 18,
+            flex: 1,
+            marginTop: 14,
+          }}
+        >
+          {/* Pairing pair */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 16,
+              padding: "22px 24px",
+              borderRadius: 18,
+              backgroundColor: SURFACE_DARK,
+              border: "2px solid rgba(245, 247, 250, 0.14)",
+            }}
+          >
+            <TokenPill
+              label="Click"
+              color={BLUE}
+              bgTint={BLUE_SOFT}
+              pulse={Math.min(1, topClickPulse)}
+              minWidth={196}
+              fontSize={40}
+              padding="18px 22px"
+            />
+            <FlowArrow width={60} color={WHITE} />
+            <TokenPill
+              label="Bright light"
+              color={AMBER}
+              bgTint={AMBER_SOFT}
+              pulse={Math.min(1, topLightPulse)}
+              minWidth={246}
+              fontSize={40}
+              padding="18px 22px"
+            />
+          </div>
+
+          <FlowArrow width={54} color={MUTED} dashed />
+
+          {/* Dark test slot */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+              padding: "14px 18px",
+              borderRadius: 18,
+              backgroundColor: SURFACE_DARK,
+              border: `2.5px dashed ${move3T > 0.4 ? TEAL : BORDER_NEUTRAL}`,
+              minWidth: 290,
+            }}
+          >
+            <DarkBulbIcon size={40} />
+            <TokenPill
+              label="Click alone"
+              color={BLUE}
+              bgTint={BLUE_SOFT}
+              pulse={Math.min(1, topTestPulse)}
+              minWidth={250}
+              fontSize={38}
+              padding="12px 18px"
+            />
+          </div>
+
+          {/* Glowing TEAL arrow to verdict */}
+          <FlowArrow
+            width={88}
+            color={TEAL}
+            strokeWidth={9}
+            glow={topTealGlow}
+            opacity={topTealArrowIn}
+          />
+
+          {/* Top Verdict Box */}
+          <div
+            style={{
+              width: 472,
+              minHeight: 196,
+              padding: "20px 24px",
+              borderRadius: 18,
+              backgroundColor: SURFACE_DARK,
+              border: `3px solid ${topTealArrowIn > 0.2 ? TEAL : "transparent"}`,
+              opacity: Math.max(moreLikelyIn, reliablyIn),
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              gap: 16,
+            }}
+          >
+            {reliablyIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: reliablyIn,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.18,
+                }}
+              >
+                Reliably before light
+              </div>
+            ) : null}
+            {moreLikelyIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: moreLikelyIn,
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  lineHeight: 1.18,
+                }}
+              >
+                More likely to squint
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {/* BOTTOM TRACK (Full safe width): Light before new click -> New click alone -> broken dashed arrow */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 534,
+          width: 1728,
+          height: 398,
+          opacity: botFocusOpacity,
+          backgroundColor: SURFACE_CARD,
+          border: `3.5px solid ${move3T < 0.4 ? WHITE : BORDER_NEUTRAL}`,
+          borderRadius: 24,
+          padding: "28px 34px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE }}>
+            Light before new click
+          </div>
+          <div
+            style={{
+              padding: "8px 24px",
+              borderRadius: 999,
+              backgroundColor: SURFACE_DARK,
+              border: `2.5px solid ${BORDER_NEUTRAL}`,
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED,
+            }}
+          >
+            Several times
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 18,
+            flex: 1,
+            marginTop: 14,
+          }}
+        >
+          {/* Reversed pairing pair: AMBER first -> BLUE after */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 16,
+              padding: "22px 24px",
+              borderRadius: 18,
+              backgroundColor: SURFACE_DARK,
+              border: "2px solid rgba(245, 247, 250, 0.14)",
+            }}
+          >
+            <TokenPill
+              label="Bright light"
+              color={AMBER}
+              bgTint={AMBER_SOFT}
+              pulse={botLightPulse}
+              minWidth={246}
+              fontSize={40}
+              padding="18px 22px"
+            />
+            <FlowArrow width={60} color={WHITE} />
+            <TokenPill
+              label="New click"
+              color={BLUE}
+              bgTint={BLUE_SOFT}
+              pulse={botNewClickPulse}
+              minWidth={218}
+              fontSize={40}
+              padding="18px 22px"
+            />
+          </div>
+
+          <FlowArrow width={54} color={MUTED} dashed />
+
+          {/* Dark test slot */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+              padding: "14px 18px",
+              borderRadius: 18,
+              backgroundColor: SURFACE_DARK,
+              border: `2.5px dashed ${BORDER_NEUTRAL}`,
+              minWidth: 290,
+            }}
+          >
+            <DarkBulbIcon size={40} />
+            <TokenPill
+              label="New click alone"
+              color={BLUE}
+              bgTint={BLUE_SOFT}
+              pulse={botTestPulse}
+              minWidth={268}
+              fontSize={38}
+              padding="12px 16px"
+            />
+          </div>
+
+          {/* Dimmed broken dashed arrow */}
+          <FlowArrow
+            width={88}
+            color={MUTED}
+            strokeWidth={6}
+            broken
+            opacity={brokenArrowIn * 0.85}
+          />
+
+          {/* Bottom Verdict Box */}
+          <div
+            style={{
+              width: 472,
+              minHeight: 196,
+              padding: "20px 24px",
+              borderRadius: 18,
+              backgroundColor: SURFACE_DARK,
+              border: `2.5px dashed ${tooLateIn > 0.2 ? MUTED : "transparent"}`,
+              opacity: Math.max(tooLateIn, linkWeakIn),
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              gap: 16,
+            }}
+          >
+            {tooLateIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: tooLateIn,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.18,
+                }}
+              >
+                Too late to warn you
+              </div>
+            ) : null}
+            {linkWeakIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: linkWeakIn,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: MUTED,
+                  lineHeight: 1.18,
+                }}
+              >
+                Link stays weak or fails
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      <SchematicTag x={96} y={968} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_extinction (15.775s = 473f)
+// "Now return to the burned-out bulb after pairing. In the dark, the girl pulls
+//  the chain for several empty clicks. As clicks repeat without the light, the
+//  learned squint can fade. Scientists call that fading extinction."
+// =============================================================================
+const s08_extinction: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pullsF = at("pulls the chain");
+  const emptyClicksF = at("several empty clicks");
+  const repeatF = at("clicks repeat");
+  const squintFadeF = at("learned squint");
+  const canFadeF = at("can fade");
+  const extinctionF = at("fading extinction");
+
+  // 4 unnumbered empty-click pulses across the timeline
+  const clickBeats = [
+    Math.max(10, pullsF),
+    emptyClicksF,
+    repeatF,
+    Math.max(repeatF + 38, squintFadeF - 12),
+  ];
+
+  // Unnumbered vertical TEAL "Squint strength" bar enters on "As clicks repeat"
+  // and trends downward overall (with a natural slight non-monotonic pause) to a low NON-ZERO level (~24%)
+  const barCardIn = fadeIn(frame, Math.max(0, repeatF - 6), 12);
+  const fadeProgress = progress(frame, repeatF + 4, Math.max(60, canFadeF - repeatF + 28));
+  // Smooth overall downward trend with gentle organic variation, never reaching 0
+  const rawTrend = easeInOutCubic(fadeProgress);
+  const slightPause = Math.sin(fadeProgress * Math.PI * 3) * 0.032 * (1 - fadeProgress);
+  const barRatio = Math.max(0.24, Math.min(0.88, lerp(0.88, 0.24, rawTrend) + slightPause));
+
+  // Cross-fade girl cleanly from Pose B (tight squint) -> Pose C (slight squint) as bar settles low
+  const poseCFrame = Math.max(squintFadeF + 8, canFadeF - 6);
+  const extinctionIn = fadeIn(frame, Math.max(0, extinctionF - 6), 10);
+
+  const timelineIn = fadeIn(frame, Math.max(0, pullsF - 8), 10);
+  const barWellH = 510;
+  const barFillH = Math.round(barWellH * barRatio);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper-left garage stage: burned-out bulb X, Pose B dim -> Pose C dim (slight squint) */}
+      <GarageStageArt
+        poses={[
+          { src: "garage_pose_b_squint_dim.png", atFrame: 0 },
+          { src: "garage_pose_c_slight_squint_dim.png", atFrame: poseCFrame },
+        ]}
+        burnedOutAtFrame={0}
+        clickTriggers={clickBeats}
+        scale={0.78}
+        dx={96}
+        dy={0}
+        clipHeight={592}
+        crossFadeFrames={10}
+      />
+
+      {/* Lower-left Horizontal Timeline: repeated BLUE Click tokens -> dashed empty bulb slots ("No bright light") */}
+      {timelineIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 622,
+            width: 1170,
+            height: 382,
+            opacity: timelineIn,
+            backgroundColor: SURFACE_CARD,
+            border: `3px solid ${BORDER_NEUTRAL}`,
+            borderRadius: 24,
+            padding: "26px 30px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: WHITE }}>
+              Empty clicks
+            </div>
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: MUTED }}>
+              No bright light
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 16,
+              flex: 1,
+              marginTop: 12,
+            }}
+          >
+            {clickBeats.map((beatF, idx) => {
+              const slotIn = fadeIn(frame, Math.max(0, beatF - 6), 10);
+              const p = pulseWave(frame, beatF, 26);
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    flex: 1,
+                    opacity: slotIn,
+                    transform: `translateY(${lerp(12, 0, easeOutCubic(slotIn))}px)`,
+                    padding: "18px 14px",
+                    borderRadius: 18,
+                    backgroundColor: SURFACE_DARK,
+                    border: `2.5px solid ${p > 0.15 ? BLUE : "rgba(245, 247, 250, 0.15)"}`,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: 16,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <TokenPill
+                    label="Click"
+                    color={BLUE}
+                    bgTint={BLUE_SOFT}
+                    pulse={p}
+                    minWidth={184}
+                    fontSize={38}
+                    padding="12px 16px"
+                  />
+                  <div
+                    style={{
+                      width: "100%",
+                      height: 68,
+                      borderRadius: 14,
+                      border: `2.5px dashed ${MUTED}`,
+                      backgroundColor: "rgba(31, 37, 48, 0.65)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <DarkBulbIcon size={40} opacity={0.85} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Right Column: Large unnumbered vertical TEAL "Squint strength" bar (> half frame height) + "extinction" */}
+      {barCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1308,
+            top: 74,
+            width: 516,
+            height: 930,
+            opacity: barCardIn,
+            transform: `translateX(${lerp(20, 0, easeOutCubic(barCardIn))}px)`,
+            backgroundColor: SURFACE_CARD,
+            border: `3.5px solid ${extinctionIn > 0.2 ? TEAL : BORDER_NEUTRAL}`,
+            borderRadius: 24,
+            padding: "30px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Squint strength
+          </div>
+
+          {/* Unnumbered vertical TEAL bar + downward trend arrow */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 36,
+              width: "100%",
+            }}
+          >
+            {/* Bar container well */}
+            <div
+              style={{
+                position: "relative",
+                width: 170,
+                height: barWellH,
+                borderRadius: 20,
+                backgroundColor: SURFACE_DARK,
+                border: `3px solid ${BORDER_NEUTRAL}`,
+                overflow: "hidden",
+                boxSizing: "border-box",
+              }}
+            >
+              {/* Soft reference baseline line at bottom (visual zero floor, never reached) */}
+              <div
+                style={{
+                  position: "absolute",
+                  left: 12,
+                  right: 12,
+                  bottom: 0,
+                  height: barFillH,
+                  borderTopLeftRadius: 14,
+                  borderTopRightRadius: 14,
+                  background: `linear-gradient(180deg, ${TEAL} 0%, rgba(46, 196, 182, 0.72) 100%)`,
+                  boxShadow: "0 0 22px rgba(46, 196, 182, 0.35)",
+                }}
+              />
+            </div>
+
+            {/* Downward trend arrow beside the bar */}
+            <svg width={64} height={360} viewBox="0 0 64 360">
+              <line
+                x1={32}
+                y1={24}
+                x2={32}
+                y2={lerp(24, 316, rawTrend)}
+                stroke={TEAL}
+                strokeWidth={9}
+                strokeLinecap="round"
+                strokeOpacity={0.9}
+              />
+              {rawTrend > 0.15 ? (
+                <polyline
+                  points={`12,${lerp(24, 316, rawTrend) - 24} 32,${lerp(24, 316, rawTrend) + 6} 52,${lerp(24, 316, rawTrend) - 24}`}
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={9}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+            </svg>
+          </div>
+
+          {/* Footer area: "Schematic" until "extinction" locks cleanly in */}
+          <div
+            style={{
+              height: 92,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: "100%",
+            }}
+          >
+            {extinctionIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: extinctionIn,
+                  transform: `translateY(${lerp(10, 0, easeOutCubic(extinctionIn))}px)`,
+                  padding: "14px 48px",
+                  borderRadius: 999,
+                  backgroundColor: SURFACE_DARK,
+                  border: `3.5px solid ${TEAL}`,
+                  boxShadow: "0 0 22px rgba(46, 196, 182, 0.35)",
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                extinction
+              </div>
+            ) : (
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED,
+                  opacity: 0.72,
+                }}
+              >
+                Schematic
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s08b_pavlov (13.475s = 404f)
+// "After a dog linked a ticking sound with food, Ivan Pavlov repeated the sound
+//  without food. The dog made fewer saliva drops overall, though counting drops
+//  cannot show how the brain stores a link."
+// =============================================================================
+const s08b_pavlov: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tickingF = at("ticking sound");
+  const pavlovF = at("Ivan Pavlov");
+  const withoutFoodF = at("without food");
+  const fewerDropsF = at("fewer saliva drops");
+  const cannotShowF = at("cannot show");
+
+  const headerIn = fadeIn(frame, Math.max(0, pavlovF - 4), 10);
+  const seqIn = fadeIn(frame, Math.max(0, tickingF - 4), 10);
+  const noFoodIn = fadeIn(frame, Math.max(0, withoutFoodF - 6), 10);
+  const dropsCardIn = fadeIn(frame, Math.max(0, fewerDropsF - 4), 12);
+  const brainCardIn = fadeIn(frame, Math.max(0, cannotShowF - 6), 12);
+
+  const dropTrendT = easeOutCubic(progress(frame, fewerDropsF, 36));
+  const seqSlots = [
+    { atF: tickingF },
+    { atF: withoutFoodF - 12 },
+    { atF: withoutFoodF + 6 },
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left side: Finished Pavlov dog illustration (natural mixed-breed dog, zero overlap) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 236,
+          width: 472,
+          height: 472,
+          overflow: "hidden",
+          ...DOG_RADIAL_MASK,
+        }}
+      >
+        <Illustration
+          poses={[{ src: "pavlov_dog_icon.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={472}
+          height={472}
+        />
+      </div>
+
+      {/* Top Header: Ivan Pavlov (enters on spoken cue) */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 604,
+            top: 76,
+            width: 1220,
+            opacity: headerIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(headerIn))}px)`,
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.12,
+          }}
+        >
+          Ivan Pavlov
+        </div>
+      ) : null}
+
+      {/* Upper-right Horizontal Sequence: repeated BLUE Ticking sound -> dashed empty No food slots */}
+      {seqIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 604,
+            top: 178,
+            width: 1220,
+            height: 294,
+            opacity: seqIn,
+            backgroundColor: SURFACE_CARD,
+            border: `3px solid ${BORDER_NEUTRAL}`,
+            borderRadius: 24,
+            padding: "24px 28px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 20,
+          }}
+        >
+          {seqSlots.map((slot, idx) => {
+            const slotAlpha =
+              idx === 0 ? seqIn : fadeIn(frame, Math.max(0, slot.atF), 10);
+            const p = pulseWave(frame, Math.max(0, slot.atF + 4), 24);
+            return (
+              <div
+                key={idx}
+                style={{
+                  flex: 1,
+                  opacity: slotAlpha,
+                  padding: "18px 16px",
+                  borderRadius: 18,
+                  backgroundColor: SURFACE_DARK,
+                  border: `2.5px solid ${p > 0.15 ? BLUE : "rgba(245, 247, 250, 0.15)"}`,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 18,
+                  boxSizing: "border-box",
+                }}
+              >
+                <TokenPill
+                  label="Ticking sound"
+                  color={BLUE}
+                  bgTint={BLUE_SOFT}
+                  pulse={p}
+                  minWidth={310}
+                  fontSize={38}
+                  padding="14px 18px"
+                />
+                <div
+                  style={{
+                    opacity: noFoodIn,
+                    width: "100%",
+                    padding: "14px 16px",
+                    borderRadius: 14,
+                    border: `2.5px dashed ${MUTED}`,
+                    backgroundColor: "rgba(31, 37, 48, 0.7)",
+                    fontSize: 38,
+                    fontWeight: FONT.weight.semibold,
+                    color: MUTED,
+                    textAlign: "center",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  No food
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Lower-left Evidence Box: ONE schematic TEAL saliva drop + downward trend arrow ("Fewer drops overall") */}
+      {dropsCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 604,
+            top: 514,
+            width: 586,
+            height: 422,
+            opacity: dropsCardIn,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(dropsCardIn))}px)`,
+            backgroundColor: SURFACE_CARD,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 24,
+            padding: "34px 30px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Strictly ONE schematic TEAL saliva drop beside one gentle downward trend arrow */}
+          <svg width={320} height={224} viewBox="0 0 320 224">
+            {/* Single schematic saliva drop icon */}
+            <path
+              d="M 106,30 C 106,30 164,104 164,146 C 164,179 138,204 106,204 C 74,204 48,179 48,146 C 48,104 106,30 106,30 Z"
+              fill={TEAL_SOFT}
+              stroke={TEAL}
+              strokeWidth={7}
+              strokeLinejoin="round"
+            />
+            <path
+              d="M 86,126 C 80,142 82,162 94,174"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeOpacity={0.75}
+            />
+            {/* Gentle downward trend arrow */}
+            <line
+              x1={236}
+              y1={42}
+              x2={236}
+              y2={lerp(42, 186, dropTrendT)}
+              stroke={TEAL}
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+            {dropTrendT > 0.2 ? (
+              <polyline
+                points={`212,${lerp(42, 186, dropTrendT) - 24} 236,${lerp(42, 186, dropTrendT) + 6} 260,${lerp(42, 186, dropTrendT) - 24}`}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={10}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : null}
+          </svg>
+
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.18,
+            }}
+          >
+            Fewer drops overall
+          </div>
+        </div>
+      ) : null}
+
+      {/* Lower-right Caveat Box: subtle dashed brain-link outline ("Drops cannot show brain storage") */}
+      {brainCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1226,
+            top: 514,
+            width: 598,
+            height: 422,
+            opacity: brainCardIn,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(brainCardIn))}px)`,
+            backgroundColor: SURFACE_CARD,
+            border: `3px dashed ${MUTED}`,
+            borderRadius: 24,
+            padding: "34px 30px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Subtle dashed schematic brain-link outline */}
+          <svg width={320} height={214} viewBox="0 0 320 214">
+            {/* Outer stylized brain silhouette (dashed) */}
+            <path
+              d="M 102,164 C 66,164 46,138 52,108 C 40,86 56,52 88,50 C 102,28 144,24 166,42 C 194,26 238,38 246,66 C 274,76 276,118 250,136 C 244,160 214,172 184,164 C 166,174 128,174 102,164 Z"
+              fill="rgba(31, 37, 48, 0.55)"
+              stroke={MUTED}
+              strokeWidth={4.5}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Internal dashed unobservable link nodes */}
+            <circle
+              cx={112}
+              cy={106}
+              r={13}
+              fill="none"
+              stroke={BLUE}
+              strokeWidth={3.5}
+              strokeDasharray="6 5"
+            />
+            <circle
+              cx={210}
+              cy={106}
+              r={13}
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={3.5}
+              strokeDasharray="6 5"
+            />
+            <line
+              x1={129}
+              y1={106}
+              x2={193}
+              y2={106}
+              stroke={MUTED}
+              strokeWidth={4}
+              strokeDasharray="8 8"
+              strokeLinecap="round"
+            />
+          </svg>
+
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.2,
+            }}
+          >
+            Drops cannot show brain storage
+          </div>
+        </div>
+      ) : null}
+
+      <SchematicTag x={96} y={968} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s09_close (15.45s = 464f)
+// "Why can that click make you squint before the light turns on? When the click
+//  reliably comes before the light, the click can start the squint on its own.
+//  Next time a sound makes you react, what usually happens right after that sound?"
+// =============================================================================
+const s09_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const beforeLightF = at("before the light");
+  const reliablyF = at("reliably comes before");
+  const clickStartF = at("click can start");
+  const squintF = at("the squint");
+  const nextSoundF = at("Next time a sound");
+  const whatFollowsF = at("what usually happens");
+  const afterSoundF = at("after that sound");
+
+  // Move 1 & 2 lower strips fade out cleanly on "Next time a sound" to reveal the closing prompt
+  const stripsOut = fadeOut(frame, Math.max(0, nextSoundF - 6), 8);
+  const leftLightIn = fadeIn(frame, Math.max(0, beforeLightF - 4), 10);
+  const rightCardIn = fadeIn(frame, Math.max(0, clickStartF - 4), 10);
+
+  const promptIn = fadeIn(frame, nextSoundF, 10);
+  const whatFollowsIn = fadeIn(frame, Math.max(0, whatFollowsF - 4), 10);
+
+  const leftClickPulse = pulseWave(frame, reliablyF, 24);
+  const rightClickPulse = pulseWave(frame, clickStartF, 26);
+  const rightSquintPulse = pulseWave(frame, squintF, 26);
+  const soundPulse =
+    pulseWave(frame, nextSoundF + 8, 28) + pulseWave(frame, afterSoundF, 28);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper-half garage replay: burned-out bulb X, Pose A -> BLUE click ring -> Pose B dim */}
+      <GarageStageArt
+        poses={[
+          { src: "garage_pose_a_open_dim.png", atFrame: 0 },
+          { src: "garage_pose_b_squint_dim.png", atFrame: Math.max(1, squintF - 4) },
+        ]}
+        burnedOutAtFrame={0}
+        clickTriggers={[clickStartF]}
+        scale={0.78}
+        dx={380}
+        dy={0}
+        clipHeight={596}
+        crossFadeFrames={6}
+      />
+
+      {/* Crisp white corner badge in upper-right clear slate: "Replay: right after pairing" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.safeMarginX,
+          top: 72,
+          padding: "14px 28px",
+          borderRadius: 999,
+          backgroundColor: SURFACE_DARK,
+          border: `3px solid ${WHITE}`,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Replay: right after pairing
+      </div>
+
+      {/* Lower Left Card (Move 1 & 2): Click -> Bright light */}
+      {stripsOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 632,
+            width: 836,
+            height: 356,
+            opacity: stripsOut,
+            backgroundColor: SURFACE_CARD,
+            border: `3px solid ${BORDER_NEUTRAL}`,
+            borderRadius: 22,
+            padding: "30px 34px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 28,
+          }}
+        >
+          <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: MUTED }}>
+            Reliable order
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 26 }}>
+            <TokenPill
+              label="Click"
+              color={BLUE}
+              bgTint={BLUE_SOFT}
+              pulse={leftClickPulse}
+              minWidth={236}
+              fontSize={44}
+            />
+            <FlowArrow width={84} color={WHITE} opacity={leftLightIn} />
+            <TokenPill
+              label="Bright light"
+              color={AMBER}
+              bgTint={AMBER_SOFT}
+              opacity={leftLightIn}
+              minWidth={290}
+              fontSize={44}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Lower Right Card (Move 2): Click alone -> steady TEAL arrow -> Squint */}
+      {rightCardIn * stripsOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 988,
+            top: 632,
+            width: 836,
+            height: 356,
+            opacity: rightCardIn * stripsOut,
+            backgroundColor: SURFACE_CARD,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 22,
+            padding: "30px 34px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 28,
+          }}
+        >
+          <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: TEAL }}>
+            On its own
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
+            <TokenPill
+              label="Click alone"
+              color={BLUE}
+              bgTint={BLUE_SOFT}
+              pulse={rightClickPulse}
+              minWidth={276}
+              fontSize={44}
+            />
+            <FlowArrow width={96} color={TEAL} strokeWidth={9} glow={0.9} />
+            <TokenPill
+              label="Squint"
+              color={TEAL}
+              bgTint={TEAL_SOFT}
+              pulse={rightSquintPulse}
+              minWidth={236}
+              fontSize={44}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 3 Closing Prompt Card: Sound -> What follows? */}
+      {promptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 410,
+            top: 684,
+            width: 1100,
+            height: 248,
+            opacity: promptIn,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(promptIn))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 24,
+            padding: "34px 48px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 44,
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          <TokenPill
+            label="Sound"
+            color={BLUE}
+            bgTint={BLUE_SOFT}
+            pulse={Math.min(1, soundPulse)}
+            minWidth={270}
+            fontSize={52}
+            padding="22px 42px"
+          />
+          <FlowArrow width={104} color={WHITE} strokeWidth={7} opacity={whatFollowsIn} />
+          <div
+            style={{
+              opacity: whatFollowsIn,
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            What follows?
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s10_end (9.0s = 270f, SILENT — NO COUNTDOWN RING)
+// 0.0..3.0s: Centered take-home line alone.
+// 3.0..9.0s (6.0s hold): Take-home line glides up + 4-level ladder strip from
+// ladder.json with "Middle school — this level" highlighted and bottom band clear
+// for the engine's STEMhop stemhop.com mark.
+// =============================================================================
+const s10_end: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        secondaryAccent="blue"
+        dividerAccent="teal"
+        hereBadge={true}
+        headlineFontSize={52}
+        initialHeadlineY={404}
+        revealStripAtFrame={90}
+        startLiftAtReveal={true}
+        stripTop={230}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_title,
+  s02_before_pairing,
+  s03_repeated_pairing,
+  s04_after_pairing_define,
+  s05_reverse_setup,
+  s06_predict_hold,
+  s07_reverse_reveal,
+  s08_extinction,
+  s08b_pavlov,
+  s09_close,
+  s10_end,
+};
