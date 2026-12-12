@@ -1,0 +1,491 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, easeInOutCubic, EndCard, fadeIn, FONT, Illustration, lerp,
+  progress, SceneFrame, useScene, type SceneMap,
+} from "../../engine/src";
+
+const navy = "#252D3B";
+const white = COLORS.ink, muted = COLORS.inkMuted;
+const teal = "#49D8C7", gold = "#F7CB65", violet = "#CCB5FF";
+const track = "#78889F", rule = "#49596E", inset = "#192331";
+const move = (f: number, start: number, duration = 18) =>
+  easeInOutCubic(progress(f, start, duration));
+
+const Stage: React.FC<{children?: React.ReactNode}> = ({children}) => (
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0}}
+    fill="none" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+);
+
+type TextProps = {
+  x: number; y: number; size?: number; color?: string; weight?: number;
+  anchor?: "start" | "middle" | "end"; opacity?: number; children?: React.ReactNode;
+};
+const T: React.FC<TextProps> = ({x,y,size=46,color=white,weight=650,anchor="middle",opacity=1,children}) =>
+  opacity <= 0 ? null : (
+    <text x={x} y={y} dy="0.34em" textAnchor={anchor} opacity={opacity} fill={color}
+      fontSize={size} fontWeight={weight} style={{fontVariantNumeric:"tabular-nums"}}>{children}</text>
+  );
+
+const Schematic = () => <T x={1804} y={986} anchor="end" size={38} weight={500} color={muted}>Schematic</T>;
+
+// The two paths on each paper follow the actual folds and printed junctions.
+const routes = [
+  ["M810 717 C887 723 818 767 891 764 S927 767 954 772 L1007 787 C1051 785 1032 756 1085 757 S1132 719 1169 728 S1218 737 1236 724 Q1244 716 1270 716",
+   "M1298 817 Q1350 835 1370 808 L1448 818 C1489 824 1427 863 1479 878 L1602 903 C1613 863 1619 875 1679 871 S1669 811 1742 825 C1776 830 1769 804 1807 810 Q1826 814 1841 803"],
+  ["M872 868 C918 862 896 818 953 825 Q983 829 991 816 C1020 824 1044 811 1062 842 S1112 861 1127 878 Q1137 901 1164 905",
+   "M1238 953 C1296 920 1298 960 1348 932 S1398 912 1432 918 C1463 920 1447 878 1479 878 L1602 903 L1611 881 Q1615 872 1630 873 L1679 871 C1710 890 1736 890 1731 919 S1750 938 1761 954 Q1774 969 1817 975"],
+];
+const s01_maps: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const trace = [at("trace"),at("maps")];
+  const question = at("which trip"), title = at("this is about");
+  const rider = f < question;
+  return <SceneFrame background={navy}>
+    {rider && <div>
+      <Illustration poses={[{src:"rider_studying_maps.png"}]} fullBleed />
+      <Stage>
+        <rect x={132} y={335} width={304} height={98} rx={49} stroke={white} strokeWidth={4}/>
+        <T x={284} y={384} size={54}>Made up</T>
+        <T x={127} y={526} anchor="start" size={108} opacity={fadeIn(f,at("train"),9)}>Train maps</T>
+        {maps.map(({name,color,paper:{x,y,w}}) => {
+          return <g key={name}>
+            <rect x={x-w/2} y={y-34} width={w} height={68} rx={18} fill={inset}/>
+            <T x={x} y={y} color={color} size={48}>{name}</T>
+          </g>;
+        })}
+        {trips.map(({name},i) => <g key={name} transform={`translate(24 ${662+i*115})`} opacity={fadeIn(f,trace[i],6)}>
+          <Stops i={i} y={0}/>
+          <T x={360} y={0} anchor="start" size={60}>{name}</T>
+        </g>)}
+        {routes.map((pair,i) => pair.map((d,j) => {
+          const p = progress(f,trace[i],30);
+          return p > 0 && <g key={i+"-"+j}>
+            {["#223043",j ? "#FFBE29" : "#21D5BD"].map((c,k) =>
+              <path key={c} d={d} stroke={c} strokeWidth={k ? 10 : 17}
+                pathLength={1} strokeDasharray={`${p} 2`}/>)}
+          </g>;
+        }))}
+      </Stage>
+    </div>}
+    <Stage>
+      {f >= question && f < title && <g>
+        <T x={960} y={354} size={82}>Which trip shows</T>
+        <T x={960} y={508} size={114} weight={700} opacity={fadeIn(f,at("larger"),8)}>the larger time gap</T>
+        <T x={960} y={680} size={76} opacity={fadeIn(f,at("compared"),9)}>compared with how much readers vary?</T>
+      </g>}
+      <T x={960} y={530} size={236} weight={750} opacity={f >= title ? 1 : 0}>Effect Size</T>
+    </Stage>
+  </SceneFrame>;
+};
+
+const trips = [
+  {name:"Local",gap:2,spread:10},
+  {name:"Express",gap:1,spread:2},
+];
+// The paper maps and the time axis have opposite left-to-right orders.
+const maps = [
+  {name:"Revised",color:gold,side:-1,paper:{x:1546,y:751,w:236}},
+  {name:"Old",color:teal,side:1,paper:{x:967,y:658,w:132}},
+];
+const seconds = (n: number) => n===1 ? "1 second" : n+" seconds";
+
+const Stops: React.FC<{i:number;y:number}> = ({i,y}) => (
+  <g>
+    <path d={`M120 ${y}h196`} stroke={muted} strokeWidth={6}/>
+    {(i ? [120,316] : [120,169,218,267,316]).map(x =>
+      <circle key={x} cx={x} cy={y} r={10} stroke={white} strokeWidth={5} fill={navy}/>)}
+  </g>
+);
+
+const Trip: React.FC<{i:number;y:number;focus?:number}> = ({i,y,focus=0}) => (
+  <g>
+    <Stops i={i} y={y-78}/>
+    <T x={109} y={y-14} anchor="start" size={68}>{trips[i].name}</T>
+    <T x={112} y={y+54} anchor="start" size={41} weight={500} color={muted}>Made up</T>
+    <path d={`M112 ${y+86}h164`} stroke={white} strokeWidth={4} opacity={focus}/>
+  </g>
+);
+
+const Slip: React.FC<{x:number;y:number;color:string;angle:number}> = ({x,y,color,angle}) => (
+  <g transform={`translate(${x} ${y}) rotate(${angle})`}>
+    <rect x={-63} y={-40} width={126} height={80} rx={9} fill={inset} stroke={color} strokeWidth={4}/>
+    <circle cx={-26} cy={0} r={20} stroke={color} strokeWidth={4}/>
+    <path d="M-26 -13V0l11 6M8 -9h36M8 9h24" stroke={color} strokeWidth={4}/>
+  </g>
+);
+
+type ReportProps = {count?:number;p?:number;below?:number;sig?:number;outline?:number;fan?:number;y:number};
+const Report: React.FC<ReportProps> = ({y,count=1,p=1,below=1,sig=1,outline=0,fan=0}) => {
+  const left=1332, w=478, cx=left+w/2;
+  return <g opacity={count}>
+    {fan>0 && Array.from({length:10},(_,j) => {
+      const k = (j-4.5)/4.5;
+      return <Slip key={j} color={violet} x={cx+fan*k*155} y={y-(174-30*k*k)*fan} angle={k*fan*26}/>;
+    })}
+    <rect x={left} y={y-116} width={w} height={84+80*below+68*sig} rx={24} fill="#362F50" stroke={violet} strokeWidth={3}/>
+    <T x={cx} y={y-75} size={41} color={violet}>200 readers per map</T>
+    <T x={cx} y={y-5} size={66} color={violet} opacity={progress(below,.85,.15)}><tspan fontStyle="italic">p</tspan> &lt; <tspan opacity={p}>0.05</tspan></T>
+    <rect x={left+14} y={y+40} width={w-28} height={62} rx={15} opacity={outline} stroke={violet} strokeWidth={4}/>
+    <T x={cx} y={y+70} size={39} color={violet} opacity={progress(sig,.80,.2)}>Statistically significant</T>
+  </g>;
+};
+
+const center=866, unit=120;
+type TimesProps = {
+  hideTrips?:boolean; wide?:number; gather?:number; revised?:number; old?:number; subtract?:number; span?:number;
+  labels?:number[]; oldHeading?:number; compact?:number; focus?:number; report?:ReportProps; schematic?:boolean;
+};
+// One common seconds scale. Closing the space between the rows frees the lower
+// third for the model and the ASA guidance without changing either gap.
+const Times: React.FC<TimesProps> = ({
+  hideTrips=false,wide=0,gather=1,revised=1,old=1,subtract=1,span=1,labels=[1,1],oldHeading=1,compact=0,focus=0,report,schematic=true,
+}) => (
+  <g>
+    <T x={center+wide*255} y={lerp(105,92,compact)} size={58} opacity={subtract}>
+      <tspan fill={teal} opacity={oldHeading}>Old average</tspan>
+      <tspan opacity={oldHeading}> − </tspan><tspan fill={gold}>revised average</tspan>
+    </T>
+    <path d={`M108 ${lerp(554,402,compact)}H${1285+wide*514}`} stroke={rule} strokeWidth={3}/>
+    {trips.map(({gap},i) => {
+      const y=lerp(350+410*i,262+262*i,compact);
+      const half=gap*unit/2;
+      const stem=lerp(23,12,compact);
+      return <g key={i}>
+        {!hideTrips && <Trip i={i} y={y}/>}
+        <path d={`M467 ${y+24}H${1266+wide*510}l-14 -12m14 12l-14 12`} stroke={track} strokeWidth={5} opacity={.4+.6*gather}/>
+        <g transform={`translate(${wide*255} 0)`}>
+        {maps.map(({color,name,side},j) => {
+          const resolve=j ? old : revised;
+          const x=center+half*side;
+          const stack=center+side*(228+wide*99);
+          return <g key={name}>
+            {resolve<1 && <g opacity={1-progress(resolve,.2,.52)}>
+              {Array.from({length:5},(_,k) => {
+                const a = k===0 ? 1 : Math.min(1,Math.max(0,gather*2.2-0.3*k));
+                return <g key={k} opacity={a}><Slip color={color}
+                  x={lerp(stack+side*(1-a)*90+(k-2)*26,x,resolve)}
+                  y={y+14+(k-2)*8-48*(1-a)} angle={(k-2)*6}/></g>;
+              })}
+            </g>}
+            <path d={`M${x} ${y-9}v${66-12*compact}`} stroke={color} strokeWidth={13} opacity={resolve}/>
+            <T x={lerp(stack-52*(1-gather),x+side*63,resolve)}
+              y={y+lerp(124,91-12*compact,resolve)} color={color} size={46}>{name}</T>
+          </g>;
+        })}
+        <path d={`M${center-half} ${y-21}v-${stem}h${2*half}v${stem}`} pathLength={1}
+          stroke={white} strokeWidth={7+(i ? 0 : 5*focus)} opacity={span>0 ? 1 : 0} strokeDasharray={`${span} 2`}/>
+        <T x={center} y={y-64-stem} size={51+(i ? 0 : 6*focus)} opacity={labels[i]}>{seconds(gap)}</T>
+        </g>
+      </g>;
+    })}
+    {report && <Report {...report}/>}
+    {schematic && <Schematic/>}
+  </g>
+);
+
+const s02_averages: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <SceneFrame background={navy}><Stage>
+    <Times wide={1} gather={move(f,at("separate groups"),66)} subtract={f>=at("subtract") ? 1 : 0}
+      oldHeading={lerp(.65,1,fadeIn(f,at("old"),6))}
+      revised={move(f,at("revised"),32)} old={move(f,at("old"),27)}
+      span={move(f,at("average readers"),35)}
+      labels={[fadeIn(f,at("two seconds")),fadeIn(f,at("one second"))]}/>
+  </Stage></SceneFrame>;
+};
+
+const Tails: React.FC<{open?:number;zero?:number;copy?:number;tails?:boolean}> = ({
+  open=1,zero=1,copy=1,tails=true,
+}) => (
+  <g opacity={open}>
+    <path d="M110 668H1808" stroke={rule} strokeWidth={3}/>
+    <T x={960} y={732} size={52} opacity={zero}>Suppose no real difference</T>
+    <path d="M275 877H1645M960 856v42" stroke={track} strokeWidth={6}/>
+    <T x={960} y={948} color={muted} opacity={zero}>No gap</T>
+    {[-1,1].map(side => {
+      const x=960+side*unit*2, end=x+side*410;
+      return <g key={side}>
+        <path d={`M960 840v-24h${side*unit*2*copy}v24`} stroke={white} opacity={copy} strokeWidth={7}/>
+        <circle cx={x} cy={877} r={13} fill={white} opacity={progress(copy,.8,.2)}/>
+        {tails && <>
+          <path d={`M${x} 877H${end}l${-side*26} -20m${side*26} 20l${-side*26} 20`}
+            strokeWidth={10} stroke={violet}/>
+          <T x={960+side*464} y={948} color={violet}>{side<0 ? "Old faster":"Revised faster"}</T>
+        </>}
+      </g>;
+    })}
+  </g>
+);
+
+const s03_local_report: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const compact=move(f,at("suppose"),38);
+  return <SceneFrame background={navy}><Stage>
+    <Times wide={1-move(f,at("local"),11)} compact={compact} focus={Math.sin(Math.PI*progress(f,at("two-second"),49))}
+      report={{y:lerp(350,262,compact),sig:0,count:fadeIn(f,at("200")),below:fadeIn(f,at("below")),p:fadeIn(f,at("0 .05"))}}/>
+    <Tails open={progress(compact,.95,.05)} zero={fadeIn(f,at("no real difference"))} copy={move(f,at("at least"),34)}
+      tails={f>=at("in either direction")}/>
+  </Stage></SceneFrame>;
+};
+
+const Guidance: React.FC<{open?:number;compact?:number;warning?:number;size?:number;matters?:number}> = ({
+  open=1,compact=1,warning=1,size=1,matters=1,
+}) => (
+  <g opacity={open}>
+    <rect y={lerp(913,677,compact)} width={1920} height={lerp(167,403,compact)} fill={inset} opacity={1-warning}/>
+    <rect x={108} y={677} width={1704} height={260} rx={26} fill={inset} stroke={rule} strokeWidth={3} opacity={warning}/>
+    <T x={960} y={726} size={48} color={violet} opacity={warning}>What p leaves out</T>
+    <path d="M158 771H1762" stroke={rule} strokeWidth={3} opacity={warning}/>
+    <T x={960} y={814} size={49} opacity={size}>A p-value can’t tell you how big a gap is</T>
+    <T x={960} y={881} size={49} opacity={matters}>or how much it matters.</T>
+    <T x={1804} y={986} anchor="end" size={FONT.size.label} weight={FONT.weight.medium}
+      color={muted} opacity={.78}>American Statistical Association statement on p-values</T>
+  </g>
+);
+
+const s04_significance: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const fold=move(f,0,12);
+  const asa=at("american statistical association");
+  const compact=1-move(f,8,20)+move(f,asa,20);
+  const guidance=fadeIn(f,asa,12);
+  return <SceneFrame background={navy}><Stage>
+    <Times compact={compact} schematic={f<asa}
+      report={{y:lerp(350,262,compact),sig:fadeIn(f,at("statistically significant"),16)}}/>
+    <g transform={`translate(0 ${-fold*10})`}><Tails open={1-fold}/></g>
+    <Guidance open={guidance} compact={compact} warning={fadeIn(f,at("warning"),8)}
+      size={f>=at("a p-value") ? 1 : 0} matters={f>=at("or how much") ? 1 : 0}/>
+  </Stage></SceneFrame>;
+};
+
+const s05_readers: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const expand=move(f,8,20);
+  return <SceneFrame background={navy}><Stage>
+    <Times compact={1-expand} schematic={f>=10} report={{y:lerp(262,350,expand),fan:move(f,at("enough readers"),65),
+      outline:fadeIn(f,at("statistically significant"),18)}}
+      focus={Math.sin(Math.PI*progress(f,at("small gap"),36))}/>
+    <Guidance open={1-move(f,0,10)}/>
+  </Stage></SceneFrame>;
+};
+
+// Four distributions, all drawn with the same pixels per second. A single
+// parameter folds each pair of brackets into the edges of its own strip.
+const scale=36, axis=1180;
+const stripX=474, full=1310, h=118;
+const stripY=(i:number) => 424+390*i;
+const dots=[-1.46,-1.18,-.93,-.7,-.46,-.23,.23,.46,.7,.93,1.18,1.46];
+type SpreadProps = {
+  hideTrips?:boolean; unfold?:number; showTerm?:number; extent?:number; distances?:number[];
+  merge?:number; align?:number; trace?:number; edges?:number; clear?:number;
+};
+const Spread: React.FC<SpreadProps> = ({
+  hideTrips=false,unfold=1,showTerm=1,extent=1,distances=[1,1],merge=0,align=0,trace=0,edges=1,clear=0,
+}) => (
+  <g>
+    <T x={960} y={104} size={68} opacity={showTerm*(1-merge)}>Standard deviation</T>
+    <g opacity={1-merge}>
+      <path d="M108 548H1808" stroke={rule} strokeWidth={3}/>
+    </g>
+    {trips.map(({spread,gap},i) => {
+      const row=345+i*420;
+      const y=lerp(row,stripY(i),merge)-clear*(80-i*60);
+      const w=lerp(spread*scale,full,align);
+      const left=lerp(axis,stripX,align);
+      const barHeight=lerp(68,h,align);
+      return <g key={i}>
+        {!hideTrips && <Trip i={i} y={lerp(row-28,y-43,merge)}/>}
+        <T x={110} y={row+116} size={41} anchor="start" opacity={1-progress(merge,0,.45)}>Gap · {seconds(gap)}</T>
+        <g opacity={progress(merge,.82,.18)}>
+          <rect x={left-4} y={y-barHeight/2-4} width={w+8} height={barHeight+8} rx={7}
+            fill={inset} stroke={muted} strokeWidth={5}/>
+          <T x={left+w/2} y={y-barHeight/2-53} size={55} opacity={edges}>{seconds(spread)}</T>
+        </g>
+        {maps.map(({side,color,name},j) => {
+          const avg=axis+side*gap*scale/2;
+          const lineY=row+side*84*unfold+32;
+          const from=lerp(avg,left,merge);
+          const by=lerp(lineY-48,y+side*barHeight/2,merge);
+          return <g key={j}>
+            <g opacity={(1-progress(merge,0,.34))*progress(unfold,.53,.47)}>
+              <T x={567} y={lineY} anchor="end" color={color} size={46}>{name}</T>
+              <path d={`M594 ${lineY}H1798`} stroke={track} strokeWidth={4}/>
+              {dots.map((offset,k) => <circle key={k}
+                cx={avg+scale*spread*offset*unfold} cy={lineY} r={i ? 7 : 10} fill={color}/>)}
+              <path d={`M${avg} ${lineY-29}v58`} stroke={white} strokeWidth={9}/>
+            </g>
+            {unfold<1 && <g opacity={1-progress(unfold,.35,.4)}>
+              <Slip x={lerp(center+side*(gap*unit/2+80),avg,unfold)} y={lineY+side*24*(1-unfold)} angle={0} color={color}/>
+            </g>}
+            <g opacity={extent*edges}>
+              <path d={`M${from} ${by}h${w*extent}`} stroke={color} strokeWidth={7+Math.sin(Math.PI*trace)*6}/>
+              {[from,from+w*extent].map((x,k) =>
+                <path key={k} d={`M${x} ${by}v${17*(1-merge)}`} strokeWidth={7} stroke={color} opacity={1-merge}/>)}
+              <T x={avg+spread*scale/2} y={lineY-92} color={color} size={43}
+                opacity={distances[i]*(1-progress(merge,0,.12))}>{seconds(spread)}</T>
+              {trace>0 && trace<1 && <circle cx={from+w*trace} cy={by} r={12} fill={color}/>}
+            </g>
+          </g>;
+        })}
+      </g>;
+    })}
+    <g opacity={1-merge}><Schematic/></g>
+  </g>
+);
+
+const s06_standard_deviation: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const change=move(f,0,19);
+  return <SceneFrame background={navy}><Stage>
+    {change<.5 && <g opacity={1-change*2}>
+      <Times hideTrips report={{y:350,fan:1,outline:1}}/>
+    </g>}
+    {trips.map((_,i) => <Trip key={i} i={i} y={lerp(350+i*410,317+i*420,change)}/>)}
+    <g opacity={progress(change,.41,.59)}><Spread hideTrips unfold={move(f,at("times"),57)}
+      showTerm={fadeIn(f,at("standard deviation"),13)}
+      extent={move(f,at("describes"),76)}
+      distances={[fadeIn(f,at("10 seconds")),fadeIn(f,at("2 seconds"))]}/></g>
+  </Stage></SceneFrame>;
+};
+
+const Formula: React.FC<{gap?:number;bar?:number;spread?:number;d?:number}> = ({
+  gap=1,bar=1,spread=1,d=1,
+}) => (
+  <g>
+    <T x={572} y={153} size={84} opacity={d}><tspan fontStyle="italic">d</tspan> =</T>
+    <T x={1002} y={101} size={53} opacity={gap}>Gap between averages</T>
+    <path d={`M${1002-324*bar} 152h${648*bar}`} strokeWidth={6} stroke={white} opacity={bar}/>
+    <T x={1002} y={202} size={53} opacity={spread}>Spread within groups</T>
+  </g>
+);
+
+const s07_effect_size: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const trace=progress(f,at("equal spread"),65);
+  return <SceneFrame background={navy}><Stage>
+    <Spread merge={move(f,at("each strip"),35)} align={move(f,at("one trip"),55)}
+      trace={trace<1 ? trace : 0}/>
+    <Formula gap={fadeIn(f,at("gap between averages"))} bar={move(f,at("by"),17)}
+      spread={fadeIn(f,at("spread within"))} d={f>=at("called d") ? 1 : 0}/>
+  </Stage></SceneFrame>;
+};
+
+// Values stay in seconds until each answer is spoken. Both strips have the
+// same inner width, so the white run is exactly gap / spread of that width.
+type PairProps = {
+  visible?:number[][]; fill?:number[]; highlight?:number[][]; mark?:number;
+  guide?:number; report?:number; focus?:number; showStrips?:boolean;
+};
+const Pair: React.FC<PairProps> = ({
+  visible=[[1,1,1],[1,1,1]],fill=[0,0],highlight=[[0,0],[0,0]],mark=0,
+  guide=-1,report=0,focus=0,showStrips=true,
+}) => {
+  const w=lerp(full,820,report), start=stripX;
+  const guideX=start+w*lerp(.2,.5,guide);
+  return <g>
+    {trips.map(({gap,spread},i) => {
+      const y=344+i*450, ty=y-143;
+      const result=gap/spread, end=start+w*result*fill[i];
+      const pos=start+w/2-138*fill[i];
+      return <g key={i}>
+        {showStrips && <>
+          <Trip i={i} y={y-43} focus={focus}/>
+          <rect x={start-4} y={y-h/2-4} width={w+8} height={h+8} rx={7} fill={inset}
+            stroke={muted} strokeWidth={5}/>
+          <rect x={start} y={y-h/2} width={end-start} height={h} fill={white}/>
+        </>}
+        <g>
+          {[pos-172,pos+172].map((x,k) => <g key={k} opacity={highlight[i][k]}>
+            <rect x={x-142} y={ty-44} width={284} height={88} rx={19}
+              stroke={white} strokeWidth={4} fill="#39495E"/>
+          </g>)}
+          <T x={pos-172} y={ty} size={49} opacity={visible[i][0]}>{seconds(gap)}</T>
+          <T x={pos} y={ty} size={57} opacity={visible[i][1]}>÷</T>
+          <T x={pos+172} y={ty} size={49} opacity={visible[i][2]}>{seconds(spread)}</T>
+          <T x={pos+462-report*12} y={ty} size={59} opacity={Math.min(1,fill[i]*5)}>
+            <tspan fontStyle="italic">d</tspan> = {result.toFixed(1)}
+          </T>
+        </g>
+        {i===1 && <path d={`M${end} ${y-78}v156`} stroke={white} strokeWidth={6} opacity={mark}/>}
+      </g>;
+    })}
+    {guide>=0 && <g opacity={Math.min(1,guide*10)}>
+      <path d={`M${guideX} 265V423M${guideX} 710V873`} stroke={white} strokeWidth={4}/>
+      <path d={`M${guideX} 423V574M${guideX} 713v-9`} stroke={white} strokeWidth={4} strokeDasharray="10 12"/>
+    </g>}
+    {report>0 && <g opacity={progress(report,.96,.04)}><Report y={280}/></g>}
+  </g>;
+};
+
+// Local's outer stroke ends at 409.5. Express's equation starts at 632.
+const choiceX=stripX+full/2, choiceY=521, ringSize=126;
+
+const s08_choose: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const clear=move(f,at("local"),18);
+  const prompt=fadeIn(f,at("fills more"),10)*(1-move(f,at("strip",{end:true}),12));
+  const visible=[
+    [fadeIn(f,at("2 seconds by 10"),6),fadeIn(f,at("by 10"),5),fadeIn(f,at("10 seconds"),6)],
+    [fadeIn(f,at("1 second"),6),fadeIn(f,at("by 2"),5),fadeIn(f,at("2 seconds pick"),6)],
+  ];
+  return <SceneFrame background={navy}><Stage>
+    {clear<1 && <>
+      <Spread merge={1} align={1} edges={1-clear} clear={clear}/>
+      <g opacity={1-progress(clear,0,.48)}><Formula/></g>
+    </>}
+    <Pair visible={visible} showStrips={clear===1}/>
+    <T x={choiceX} y={choiceY} size={54} opacity={prompt}>Which gap fills more?</T>
+  </Stage></SceneFrame>;
+};
+
+const s09_hold: React.FC = () => (
+  <SceneFrame background={navy}>
+    <Stage><Pair/></Stage>
+    <CountdownRing x={choiceX-ringSize/2} y={choiceY-ringSize/2} size={ringSize} strokeWidth={10} direction="drain" durationSec={10}/>
+  </SceneFrame>
+);
+
+const s10_local: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const first=fadeIn(f,at("bigger gap"))*(1-move(f,at("in seconds")+15,13))
+    + fadeIn(f,at("2 divided"),5)*(1-move(f,at("10 gives"),6));
+  const second=fadeIn(f,at("10 gives"),6)*(1-move(f,at("d of"),8));
+  return <SceneFrame background={navy}><Stage>
+    <Pair highlight={[[first,second],[0,0]]} fill={[move(f,at("0 .2"),28),0]}/>
+  </Stage></SceneFrame>;
+};
+
+const s11_express: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const first=fadeIn(f,at("express"))*(1-move(f,at("share")+8,12))
+    + fadeIn(f,at("1 divided"),5)*(1-move(f,at("2 gives"),6));
+  const second=fadeIn(f,at("2 gives"),6)*(1-move(f,at("d of"),8));
+  return <SceneFrame background={navy}><Stage>
+    <Pair highlight={[[0,0],[first,second]]} fill={[1,move(f,at("0 .5"),36)]}
+      mark={fadeIn(f,at("half"),10)}/>
+  </Stage></SceneFrame>;
+};
+
+const s12_answer: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const focus=Math.sin(Math.PI*progress(f,at("made up"),52));
+  return <SceneFrame background={navy}><Stage>
+    <Pair fill={[1,1]} mark={1} focus={focus} guide={move(f,at("express"),56)}
+      report={move(f,at("local p-value"),28)}/>
+  </Stage></SceneFrame>;
+};
+
+const s13_end_card: React.FC = () => (
+  <SceneFrame background={navy}>
+    <EndCard accent="teal" secondaryAccent="gold" dividerAccent="gold" hereBadge
+      hereBadgeSeparator="" enterAtFrame={-12} initialHeadlineY={491}
+      headlineFontSize={63} stripTop={236} rowGap={19} hereFontSize={38} otherFontSize={39} rowPadding="27px 55px 27px 40px"
+      revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}/>
+  </SceneFrame>
+);
+
+export const scenes: SceneMap = {
+  s01_maps, s02_averages, s03_local_report, s04_significance, s05_readers,
+  s06_standard_deviation, s07_effect_size, s08_choose, s09_hold,
+  s10_local, s11_express, s12_answer, s13_end_card,
+};

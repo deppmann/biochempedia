@@ -1,0 +1,553 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic, fadeIn,
+  fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const amber = "#F8C456";
+const teal = "#4BDAC8";
+const ink = COLORS.ink;
+const paper = "#FFF0D6";
+const pos = (left: number, top: number, width: number, height?: number): React.CSSProperties =>
+  ({position: "absolute", left, top, width, height});
+const glide = (frame: number, start: number, length: number) =>
+  easeInOutCubic(progress(frame, start, length));
+
+const Label: React.FC<{
+  x: number; y: number; w: number; size: number; color?: string; alpha?: number;
+  children?: React.ReactNode;
+}> = ({x,y,w,size,color=ink,alpha=1,children}) => alpha <= 0 ? null : (
+  <div style={{...pos(x,y,w), color, opacity:alpha, fontSize:size, textAlign:"center",
+    letterSpacing:"-0.025em", whiteSpace:"nowrap", fontWeight:700, lineHeight:1.16}}>
+    {children}
+  </div>
+);
+
+// Crop and annotate in source pixels so the artwork and its callouts stay registered.
+const View: React.FC<{
+  x?:number; y?:number; zoom?:number; alpha?:number; children?:React.ReactNode;
+}> = ({x=0,y=0,zoom=1,alpha=1,children}) => alpha <= 0 ? null : (
+  <div style={{...pos(0,0,1920,1080),transformOrigin:"top left",opacity:alpha,
+    transform:`translate(${x}px,${y}px) scale(${zoom})`}}>{children}</div>
+);
+const Art: React.FC<{src:string}> = ({src}) =>
+  <Illustration fullBleed poses={[{src:src+".png"}]} />;
+const Lines: React.FC<{children?:React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} style={pos(0,0,1920,1080)} fill="none"
+    strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+const Trace: React.FC<{d:string; t:number; color:string; width?:number}> =
+  ({d,t,color,width=7}) => t<=0 ? null : <path d={d} pathLength={1} stroke={color}
+    strokeWidth={width} strokeDasharray="1 1" strokeDashoffset={1-t} />;
+
+const Wish: React.FC<{rise?:number; alpha?:number}> = ({rise=0,alpha=1}) =>
+  <Label x={100} y={lerp(460,150,rise)} w={495} size={87} color={teal} alpha={alpha}>Draw more</Label>;
+
+// Keep the fish-food jar consistently closed across the dusk opening (0-11s):
+// erase the upright open lid with the matched tank/slate background from
+// student_lid_closed, then seat the fingerless closed amber lid on the rim.
+const ClosedOpeningDesk: React.FC = () => <>
+  <Art src="student_blank_sketchbook"/>
+  <div style={{...pos(0,0,1920,1080),
+    clipPath:"polygon(655px 525px,750px 525px,750px 608px,655px 608px)",
+    maskImage:"linear-gradient(90deg,transparent 655px,black 668px,black 740px,transparent 750px),linear-gradient(180deg,transparent 525px,black 538px,black 598px,transparent 608px)",
+    maskComposite:"intersect"}}>
+    <Art src="student_lid_closed"/>
+  </div>
+  <div style={{...pos(0,0,1920,1080),
+    clipPath:"path('M668 618 Q668 594 726 594 Q784 594 784 618 L784 645 Q784 657 726 657 Q668 657 668 645 Z')"}}>
+    <View x={73} y={35} zoom={0.897}><Art src="student_drawing_midstroke"/></View>
+  </div>
+</>;
+
+const s01_blank_page: React.FC = () => {
+  const {frame,at,timeline}=useScene();
+  const wide=at("How can");
+  const title=at("This is about making");
+  if(frame>=title) return (
+    <SceneFrame>
+      <Label x={100} y={397} w={1720} size={244} color={paper}>{timeline.title}</Label>
+    </SceneFrame>
+  );
+  return <SceneFrame>
+    {frame<wide ? (
+      <div style={{...pos(632,130,1192,820),borderRadius:32,overflow:"hidden"}}>
+        <View zoom={1.61} x={-1124} y={-961}><ClosedOpeningDesk/></View>
+      </div>
+    ) : <ClosedOpeningDesk/>}
+    <Wish rise={glide(frame,wide,18)} />
+    <div style={{...pos(110,339,482),fontSize:58,fontWeight:600,lineHeight:1.22,
+      opacity:fadeIn(frame,at("drawing plan"),10),letterSpacing:"-0.02em"}}>
+      How can a drawing<br/>plan <span style={{opacity:fadeIn(frame,at("still work"),6)}}>still work</span>
+      <span style={{opacity:fadeIn(frame,at("when something"),10)}}><br/>when something<br/><span style={{opacity:fadeIn(frame,at("gets in"),6)}}>gets in the way?</span></span>
+    </div>
+  </SceneFrame>;
+};
+
+// The unfilled space in the wish becomes the "If" side of the plan.
+const Slot: React.FC<{alpha:number; filled?:number; cue?:boolean}> =
+  ({alpha,filled=0,cue=false}) => alpha<=0 ? null : (
+  <div style={{opacity:alpha}}>
+    <Label x={110} w={472} y={335} size={67} color={amber}>{cue?"Cue":"When"}</Label>
+    <div style={{...pos(128,453,436,388),boxSizing:"border-box",borderRadius:34,
+      border:`5px ${filled>0.5?"solid":"dashed"} ${amber}`}}/>
+
+  </div>
+);
+const Jar: React.FC<{x:number;y:number;zoom:number;alpha?:number}> = ({x,y,zoom,alpha=1}) =>
+  <View x={x-354*zoom} y={y-755*zoom} zoom={zoom} alpha={alpha}>
+    <div style={{...pos(0,0,1920,1080),maskImage:
+      "radial-gradient(ellipse 215px 205px at 354px 754px, black 90%, transparent 100%)"}}>
+      <Art src="closed_fish_food_lid"/>
+    </div>
+  </View>;
+
+const s02_missing_start: React.FC = () => {
+  const {frame,at}=useScene();
+  const book=at("cartoon whale");
+  const when=at("when to start");
+  return <SceneFrame>
+    {frame<book ? <ClosedOpeningDesk/> :
+      <div style={{...pos(625,116,1260,863),borderRadius:32,overflow:"hidden"}}>
+        <View x={-632} y={-108}><Art src="sketchbook_cover_whale"/></View>
+      </div>}
+    <Wish rise={glide(frame,at("draw more"),16)} />
+    <Slot alpha={fadeIn(frame,when,8)}/>
+  </SceneFrame>;
+};
+
+// Reuse the exposed mouth and the tank from the opening. The lid turns
+// about its left hinge and the fingertip stays on the raised edge.
+const RaisedLid: React.FC = () => <>
+  <Art src="student_pressing_lid"/>
+  <div style={{...pos(0,0,1920,1080),clipPath:"polygon(600px 605px,740px 605px,740px 502px,1005px 502px,1005px 780px,600px 780px)",
+    maskImage:"linear-gradient(90deg,transparent 605px,black 666px,black 984px,transparent 998px),linear-gradient(180deg,transparent 506px,black 548px,black 676px,transparent 716px)",
+    maskComposite:"intersect"}}>
+    <Art src="student_blank_sketchbook"/>
+  </div>
+  <div style={{...pos(0,0,1920,1080),clipPath:"polygon(648px 591px,740px 591px,740px 605px,698px 610px,678px 621px,648px 621px)"}}>
+    <View y={51}><Art src="student_pressing_lid"/></View>
+  </div>
+  <div style={{...pos(0,0,1920,1080),transformOrigin:"682px 633px",transform:"translateY(-7px) rotate(-18deg)",
+    clipPath:"path('M681 633 Q677 618 713 609 Q729 605 740 604 Q741 615 770 611 L771 613 Q769 620 733 629 Q698 638 681 635 Z')"}}>
+    <Art src="student_pressing_lid"/>
+  </div>
+  <div style={{...pos(0,0,1920,1080),transformOrigin:"994px 619px",transform:"translate(-14px,-1px) rotate(7deg)",
+    maskImage:"linear-gradient(90deg,black 51.4%,transparent 53.6%)",
+    clipPath:"path('M741 601 Q764 587 809 571 L865 554 Q872 552 890 562 Q950 590 985 597 Q1009 595 1037 602 L1038 657 L992 665 L965 657 L961 650 Q935 647 912 651 Q897 649 891 644 Q876 665 865 654 Q854 656 847 648 Q834 650 827 640 Q810 643 815 627 L818 624 Q811 614 833 589 L811 592 L756 613 Q735 617 741 601 Z')"}}>
+    <Art src="student_pressing_lid"/>
+  </div>
+</>;
+
+const s03_cue: React.FC = () => {
+  const {frame,at}=useScene();
+  const closeUp=at("he clicks");
+  const shut=at("shut");
+  const next=at("shut",{end:true,offsetSec:0.65});
+  const again=at("click");
+  const closed=frame<next ? glide(frame,shut-2,2) : glide(frame,again-2,2);
+  const fill=fadeIn(frame,again+2,12);
+  const cue=at("cue");
+  const offer=at("Here's one plan");
+  const plan=glide(frame,offer+8,15);
+  return <SceneFrame>
+    <Jar x={lerp(346,395,plan)} y={lerp(647,594,plan)} zoom={lerp(1.04,1.28,plan)} alpha={fill}/>
+    <View alpha={fadeOut(frame,offer,8)}>
+      {frame<closeUp ? <RaisedLid/> : (
+        <div style={{...pos(632,122,1180,743),overflow:"hidden",borderRadius:36}}>
+          <View zoom={2.88} x={-1810} y={-1400}>
+            {closed<1 && <RaisedLid/>}
+            <View alpha={closed}><Art src="student_lid_closed"/></View>
+          </View>
+        </div>)}
+      <Label x={635} y={906} w={1180} size={55} alpha={fadeIn(frame,next,5)*fadeOut(frame,at("familiar"),8)}>
+        Next afternoon
+      </Label>
+      <Label x={635} y={906} w={1180} size={55} color={amber} alpha={fadeIn(frame,at("signal to start"),9)}>
+        A signal to start
+      </Label>
+      <Wish rise={1}/>
+      <Slot alpha={1} filled={fill} cue={frame>=cue}/>
+    </View>
+    <PlanFrame alpha={plan}/>
+  </SceneFrame>;
+};
+
+const PlanFrame: React.FC<{alpha:number}> = ({alpha}) => (
+  <div style={{opacity:alpha}}>
+    <Label x={110} y={64} w={1700} size={82}>If-then plan</Label>
+    <div style={{...pos(98,198,1724,817),borderRadius:36,border:"4px solid "+COLORS.border,boxSizing:"border-box"}}/>
+  </div>
+);
+
+// Centerline and eye measured on the cover. Use the opposite blank page as
+// the paper under the pen stroke, so no part of the result shows in advance.
+const whale = "M255 62 C254 143 209 158 92 156 C49 156 27 151 32 108 C37 44 116 27 173 77 C200 101 232 94 236 62 Q201 56 204 21 Q239 20 246 45 Q253 20 289 21 Q289 56 255 62 Z";
+const Book: React.FC<{x:number;y:number;zoom:number;draw:number}> = ({x,y,zoom,draw}) =>
+  <View x={x-1265*zoom} y={y-539*zoom} zoom={zoom}>
+    <div style={{...pos(0,0,1920,1080),clipPath:"inset(118px 23px 110px 625px)",
+      maskImage:"linear-gradient(90deg,transparent 32.6%,black 34.7%,black 97.4%,transparent 98.8%),linear-gradient(0deg,transparent 10.2%,black 13.2%,black 86%,transparent 89%)",
+      maskComposite:"intersect"}}>
+      <Art src="plan_sketchbook_whale"/>
+      <div style={{...pos(1365,370,370,262),overflow:"hidden",borderRadius:90}}>
+        <View x={-790} y={-370}><Art src="plan_sketchbook_whale"/></View>
+      </div>
+      <Lines>
+        <g transform="translate(1368,392) scale(1.16)">
+          <Trace d={whale} color="#087D7B" t={Math.min(1,draw*1.1)} width={8}/>
+          <circle cx={72} cy={110} r={8} fill="#087D7B" opacity={progress(draw,0.91,0.09)}/>
+        </g>
+      </Lines>
+    </div>
+  </View>;
+
+const s04_if_then_plan: React.FC = () => {
+  const {at,frame}=useScene();
+  const then=fadeIn(frame,at("then draw"),8);
+  const when=at("if tells");
+  const what=at("then tells");
+  const start=at("draw a little whale");
+  const draw=progress(frame,start,at("sketchbook",{end:true})-start);
+  return <SceneFrame>
+    <PlanFrame alpha={1}/>
+    <Jar x={395} y={594} zoom={1.28}/>
+    <Label x={115} y={224} w={560} size={98} color={amber}>If</Label>
+    <Label x={115} y={813} w={560} size={59} alpha={fadeIn(frame,at("after school"))}>after school</Label>
+    <View alpha={then}>
+      <Book x={1300} y={627} zoom={0.725} draw={draw}/>
+    </View>
+    <Label x={975} w={650} y={224} size={98} color={teal} alpha={then}>then</Label>
+    <Lines>
+      <g opacity={then} stroke={COLORS.inkMuted} strokeWidth={9}>
+        <path d="M649 598 H783 M745 560 L783 598 L745 636"/>
+      </g>
+      <Trace d="M395 348 V388" color={amber} t={glide(frame,when,11)}/>
+      <Trace d="M1421 293 H1511 Q1530 293 1530 312 V330" color={teal} t={glide(frame,what,13)}/>
+    </Lines>
+    <Label x={115} w={560} y={912} color={amber} size={47} alpha={fadeIn(frame,at("when to start"))}>when to start</Label>
+    <Label x={975} w={650} y={912} color={teal} size={47} alpha={fadeIn(frame,at("what to do"))}>what to do</Label>
+  </SceneFrame>;
+};
+
+const blank="desk_blank_envelope";
+const done="desk_finished_envelope";
+const pad="desk_blank_pad";
+
+const s05_missing_book: React.FC = () => {
+  const {at,frame}=useScene();
+  const away=glide(frame,at("sketchbook"),26);
+  const school=fadeIn(frame,at("at school"));
+  const pencil=at("pencil");
+  const desk=at("There's a");
+  const settle=glide(frame,desk,pencil-desk);
+  const letter=fadeIn(frame,at("old envelope"),10);
+  return <SceneFrame>
+    {frame<pencil ?
+      <Jar x={lerp(395,294,settle)} y={lerp(594,788,settle)} zoom={lerp(1.28,0.94,settle)}/> :
+      <>
+        <Art src={blank}/>
+        {/* Continue the grain from above the pencil until the envelope is named. */}
+        <div style={{...pos(1055,640,865,440),overflow:"hidden",opacity:1-letter,
+          maskImage:"linear-gradient(90deg,transparent,black 38px),linear-gradient(180deg,transparent,black 50px)",
+          maskComposite:"intersect"}}>
+          <div style={{...pos(0,0,1920,1080),transformOrigin:"0 0",transform:"scale(1.55,2)"}}>
+            <View x={-500} y={-650}><Art src={blank}/></View>
+          </div>
+        </div>
+      </>}
+    <Label x={118} y={154} w={555} size={77}>Today</Label>
+    <div style={{...pos(1076,101,650,485),borderRadius:29,border:"4px solid "+COLORS.border,opacity:school*progress(away,0.93,0.07)}}/>
+    <Book x={lerp(1300,1404,away)} y={lerp(627,387,away)} zoom={lerp(0.725,0.428,away)} draw={0}/>
+    <Label x={1100} y={132} w={608} size={55} alpha={school}>at school</Label>
+  </SceneFrame>;
+};
+
+// These are the same clauses before, during and after the viewer's turn.
+type WordsProps = {read?:"cue"|"action"; answer?:number; first?:number; second?:number; marks?:number[]};
+const Sentence: React.FC<WordsProps> = ({read,answer=0,first=0,second=0,marks=[]}) => {
+  const phrase=(text:string,i:number) => (
+    <span style={{position:"relative",display:"inline-block"}}>
+      {text}
+      <span style={{position:"absolute",left:0,bottom:-3,height:7,width:(marks[i]??0)*100+"%",
+        borderRadius:5,background:i===0?amber:teal}}/>
+    </span>
+  );
+  return <div style={{...pos(105,95,1710),textAlign:"center",fontSize:76,letterSpacing:"-0.021em",
+    lineHeight:1.36,fontWeight:600,whiteSpace:"nowrap"}}>
+    <div style={{color:read==="cue"?amber:ink}}>If {phrase("the lid clicks shut",0)}</div>
+    <div>and the sketchbook is at school,</div>
+    <div style={{color:read==="action"?teal:ink}}>{phrase("then",1)}</div>
+    <div style={{position:"relative",marginTop:39,fontSize:67,color:teal,fontWeight:700}}>
+      <div style={{...pos(100,77,1510,5),background:COLORS.inkMuted,opacity:1-answer,borderRadius:4}}/>
+      <span style={{opacity:first}}>{phrase("draw a little whale",2)}</span>{" "}
+      <span style={{opacity:second}}>{phrase("on the back of the envelope",3)}.</span>
+    </div>
+  </div>;
+};
+
+const s06_finish_the_plan: React.FC = () => {
+  const {frame,at,durationInFrames}=useScene();
+  const first=at("If the lid");
+  const second=at("and the sketchbook");
+  const last=at("then");
+  const read=frame>=first && frame<second ? "cue" :
+    frame>=last && frame<durationInFrames-5 ? "action" : undefined;
+  return <SceneFrame>
+    <Art src={blank}/>
+    <div style={{opacity:fadeIn(frame,at("Finish the sentence"),10)}}><Sentence read={read}/></div>
+  </SceneFrame>;
+};
+
+const s07_your_ending: React.FC = () => <SceneFrame>
+  <Art src={blank}/><Sentence/>
+  <CountdownRing direction="drain" x={1747} y={490}/>
+</SceneFrame>;
+
+// Keep the finished pose's flap and tabletop fixed. Color-match the entire
+// envelope to the warm kraft-tan desk shot, trace one consistent whale outline,
+// and lift the relaxed pencil hand cleanly off the paper.
+const Drawing: React.FC<{finish:number;lift:number}> = ({finish,lift}) => {
+  const angle = lerp(13.8, -8, lift);
+  const tx = lerp(0, 16, lift);
+  const ty = lerp(-2, -62, lift);
+  return <>
+    <Art src="student_drawing_midstroke"/>
+    <div style={{...pos(0,0,1920,1080),clipPath:"path('M1286 670 Q1325 657 1340 635 L1384 616 L1417 695 L1447 782 Z')"}}>
+      <View x={1080} y={185}><Art src="student_blank_sketchbook"/></View>
+    </div>
+    <div style={{...pos(0,0,1920,1080),clipPath:"polygon(1192px 729px,1271px 659px,1434px 779px,1245px 874px,1183px 761px)",
+      maskImage:"linear-gradient(90deg,transparent 1177px,black 1195px)"}}>
+      <View x={-156} y={-190}><Art src="student_lifts_pencil"/></View>
+    </div>
+    <div style={{...pos(0,0,1920,1080),maskImage:"linear-gradient(180deg,transparent 755px,black 782px)"}}>
+      <Art src="student_lifts_pencil"/>
+    </div>
+    {/* Color-match the entire envelope to warm kraft-tan (matching desk_blank_envelope). */}
+    <div style={{...pos(0,0,1920,1080),
+      clipPath:"polygon(815px 794px,1163px 749px,1329px 923px,896px 983px)",
+      background:"rgb(236, 224, 202)",mixBlendMode:"multiply"}}/>
+    <div style={{...pos(0,0,1920,1080),clipPath:"path('M941 873 L1053 841 L1166 796 L1213 867 L1164 941 L965 959 Z')",
+      maskImage:"radial-gradient(ellipse 164px 92px at 1080px 876px, black 80%, transparent 100%)"}}>
+      <View x={-1560} y={-910} zoom={2}><Art src={blank}/></View>
+    </div>
+    <Lines>
+      <g stroke="#14585F" strokeWidth={5.5}>
+        <path d="M982 896 C983 866 1032 847 1081 863 Q1140 886 1141 862"/>
+        <Trace d="M1141 862 Q1111 858 1109 833 Q1132 832 1144 844 Q1148 830 1174 827 Q1180 852 1156 855 C1178 905 1125 915 1042 924 Q980 932 982 896" t={finish} color="#14585F" width={5.5}/>
+      </g>
+      <ellipse cx={1015} cy={896} rx={6.5} ry={5.5} fill="#14585F" opacity={progress(finish,0.92,0.08)}/>
+    </Lines>
+    <div style={{...pos(0,0,1920,1080),transformOrigin:"1180px 663px",
+      transform:`translate(${tx}px,${ty}px) rotate(${angle}deg)`,
+      maskImage:"radial-gradient(ellipse 140px 161px at 1265px 765px,black 68%,transparent 96%),linear-gradient(90deg,transparent 1290px,black 1320px)",
+      clipPath:"path('M1147 619 Q1210 584 1285 655 L1295 683 L1310 691 L1359 627 Q1371 624 1373 637 L1327 700 Q1358 722 1348 760 Q1342 785 1313 788 L1282 805 Q1299 834 1258 833 L1248 835 L1231 827 L1217 843 L1190 868 L1204 831 L1220 809 L1202 793 Q1192 770 1197 745 Q1133 708 1134 669 Z')"}}>
+      <Art src="student_drawing_midstroke"/>
+    </div>
+    <div style={{...pos(0,0,1920,1080),clipPath:"polygon(1570px 878px,1826px 870px,1790px 977px,1736px 995px)",
+      filter:"brightness(0.65)",maskImage:"linear-gradient(90deg,black 1722px,transparent 1808px)"}}>
+      <View x={156} y={144}><Art src="student_lifts_pencil"/></View>
+    </div>
+    <div style={{...pos(0,0,1920,1080),transformOrigin:"0 0",
+      transform:"translate(1750px,843px) rotate(18deg) scale(-1.39,1.19) translate(-1140px,-660px)",
+      filter:"drop-shadow(0 6px 5px #32160366)"}}>
+      <div style={{...pos(0,0,1920,1080),
+        maskImage:"linear-gradient(180deg, transparent 570px,black 634px)",
+        clipPath:"path('M1077 679 Q1083 609 1160 580 Q1210 590 1248 652 Q1283 653 1290 672 L1334 695 L1416 716 Q1431 719 1448 751 L1463 771 Q1474 827 1463 843 L1452 844 Q1451 862 1434 856 Q1419 872 1406 849 Q1390 864 1383 841 L1360 809 L1341 791 L1316 782 L1296 760 L1274 764 L1220 749 Q1128 735 1095 709 Q1078 705 1077 679 Z')"}}>
+        <Art src="student_blank_sketchbook"/>
+      </div>
+    </div>
+  </>;
+};
+
+const s08_draw_now: React.FC = () => {
+  const {at,frame}=useScene();
+  const chosen=at("envelope");
+  const finish=at("whale",{end:true});
+  const wide=at("another spot");
+  const draw=at("draw a little whale");
+  const first=fadeIn(frame,draw,7);
+  const second=fadeIn(frame,at("on the back"),7);
+  if(frame<chosen || frame>=wide) {
+    const answered=frame>=wide?1:0;
+    return <SceneFrame>
+      <Art src={answered?done:blank}/>
+      <Sentence answer={answered} first={answered} second={answered}/>
+    </SceneFrame>;
+  }
+  return <SceneFrame>
+    <div style={{...pos(0,0,1920,1080),maskImage:"linear-gradient(180deg, transparent 7.6%,black 12%),linear-gradient(90deg,transparent 13%,black 36%)",maskComposite:"intersect"}}>
+    <View x={144} y={81} zoom={0.925}>
+      <Drawing finish={progress(frame,draw,finish-draw)} lift={glide(frame,finish-2,8)}/>
+    </View>
+    </div>
+    <div style={{...pos(112,190,706),fontWeight:600,fontSize:61,lineHeight:1.23,letterSpacing:"-0.02em"}}>
+      If the lid clicks shut<br/>and the sketchbook<br/>is at school, then
+      <div style={{marginTop:42,color:teal,fontWeight:700}}>
+        <div style={{opacity:first}}>draw a little whale</div>
+        <div style={{opacity:second}}>on the back of<br/>the envelope.</div>
+      </div>
+      <div style={{...pos(0,331,530,5),opacity:1-first,background:COLORS.inkMuted}}/>
+    </div>
+  </SceneFrame>;
+};
+
+const s09_try_this_ending: React.FC = () => {
+  const {frame,at}=useScene();
+  const later=at("later");
+  const stuck=at("got stuck");
+  const draw=at("draw a little whale");
+  const back=at("on the back");
+  return <SceneFrame>
+    <Art src={done}/>
+    <Sentence answer={1} first={1} second={1} marks={[
+      glide(frame,later,14)*fadeOut(frame,stuck,6),
+      glide(frame,stuck,9)*fadeOut(frame,draw,6),
+      progress(frame,draw,back-draw)*fadeOut(frame,back,7),
+      progress(frame,back,at("envelope",{end:true})-back)
+    ]}/>
+  </SceneFrame>;
+};
+
+// All three tabletop stills have the same registration. Leave a small gap
+// around each object so the focus line never sits over the thing being read.
+const envelope="M1130 694 H1749 Q1759 694 1761 705 L1833 982 Q1837 1001 1818 1001 H1099 Q1082 1001 1085 984 L1117 706 Q1118 694 1130 694 Z";
+const lid="M292 635 C371 635 430 657 430 693 L430 743 C430 814 154 814 154 743 V693 C154 657 219 635 292 635 Z";
+// Grow the very same focus frame from the drawing to the paper it is on.
+const focusFrame=(t:number) => {
+  const l=lerp(1308,1117,t), r=lerp(1608,1761,t);
+  const top=lerp(841,694,t), bottom=lerp(975,1001,t);
+  const leftBase=lerp(1308,1085,t), rightBase=lerp(1608,1833,t);
+  return `M${l+13} ${top} H${r-12} Q${r} ${top} ${r} ${top+11}
+    L${rightBase} ${bottom-14} Q${rightBase} ${bottom} ${rightBase-15} ${bottom}
+    H${leftBase+14} Q${leftBase} ${bottom} ${leftBase} ${bottom-14}
+    L${l} ${top+12} Q${l} ${top} ${l+13} ${top} Z`;
+};
+const padEdge="M565 675 H964 L996 914 H534 Z";
+const pencilEdge="M497 915 H977 L1065 946 L977 977 H497 Q464 977 464 946 Q464 915 497 915 Z";
+
+const s10_backup_move: React.FC = () => {
+  const {frame,at}=useScene();
+  const move=at("backup move");
+  const paperAt=at("change the paper");
+  const close=at("lid clicks shut");
+  const link=progress(frame,close,31);
+  return <SceneFrame>
+    <Art src={done}/>
+    <Label x={104} w={1712} y={148} size={98} alpha={fadeOut(frame,move,6)}>Drawing on the envelope</Label>
+    <Label x={104} w={1712} y={148} size={105} color={teal} alpha={fadeIn(frame,move+6,10)}>Backup move</Label>
+    <Lines>
+      <Trace d={envelope} color={teal} t={glide(frame,paperAt,29)}/>
+      <Trace d={lid} color={amber} t={progress(frame,close,14)}/>
+      <Trace d="M293 596 V486 Q293 426 353 426 H876" color={amber} t={progress(link,0.12,0.42)} width={9}/>
+      <Trace d="M876 426 H1395 Q1455 426 1455 486 V652" color={teal} t={progress(link,0.54,0.4)} width={9}/>
+      <path d="M1430 626 L1455 654 L1480 626" stroke={teal} strokeWidth={9} opacity={progress(link,0.9,0.1)}/>
+    </Lines>
+  </SceneFrame>;
+};
+
+// Keep the cue on the left while cropping in to the actual closed line on the right.
+const Detail: React.FC<{zoom:number;point?:number;complete?:number}> = ({zoom,point=0,complete=0}) =>
+  <>
+    <div style={{...pos(98,305,432,625),overflow:"hidden",borderRadius:32,background:COLORS.surface}}>
+      <View x={-135} y={-617} zoom={1.2}>
+        <div style={{...pos(0,0,1920,1080),clipPath:"inset(638px 0 0 0)"}}><Art src={done}/></div>
+      </View>
+    </div>
+    <div style={{...pos(568,305,1254,625),overflow:"hidden",borderRadius:32}}>
+      <View x={625-1456*zoom} y={330-zoom*lerp(851,894,(zoom-1.58)/1.09)} zoom={zoom}>
+        <Art src={done}/>
+        <Lines>
+          <circle cx={1545} cy={894} r={17} stroke="#065955" strokeWidth={4} opacity={point}/>
+          <circle cx={1545} cy={894} r={5} fill="#065955" opacity={point}/>
+        </Lines>
+      </View>
+    </div>
+    <Label x={104} y={106} w={1712} color={teal} size={92}>One little whale</Label>
+    <Label x={568} y={946} w={1254} size={55} alpha={complete}>Done</Label>
+  </>;
+
+const s11_clear_finish: React.FC = () => {
+  const {frame,at}=useScene();
+  const zoom=glide(frame,at("One little whale"),39);
+  const point=at("finishes the outline");
+  const complete=fadeIn(frame,at("done"),9);
+  return <SceneFrame>
+    <Detail zoom={lerp(1.58,2.67,zoom)} point={fadeIn(frame,point,11)*(1-complete)} complete={complete}/>
+  </SceneFrame>;
+};
+
+const s12_desk_pad: React.FC = () => {
+  const {frame,at}=useScene();
+  const wide=at("sketchbook at school");
+  const add=at("small pad");
+  if(frame<wide) return <SceneFrame><Detail zoom={2.67} complete={1}/></SceneFrame>;
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:done+".png"},{src:pad+".png",atFrame:add}]} crossFadeFrames={9}/>
+    <Label x={100} y={213} w={1720} size={86} alpha={fadeOut(frame,add,6)}>Sketchbook at school?</Label>
+    <Label x={230} y={213} w={1070} size={86} color={teal} alpha={fadeIn(frame,add+6,9)}>A small pad</Label>
+    <Lines>
+      <Trace d="M766 350 V640" color={teal} t={glide(frame,add+7,12)}/>
+    </Lines>
+  </SceneFrame>;
+};
+
+const s13_practice: React.FC = () => {
+  const {frame,at}=useScene();
+  const today=at("today");
+  const keep=at("keep drawing");
+  const practice=at("practice");
+  const zoom=glide(frame,keep,58);
+  const now=fadeOut(frame,keep,9);
+  const clear=at("he still needs to");
+  const fresh=fadeOut(frame,clear,practice-clear-3);
+  return <SceneFrame>
+    <View x={-343*zoom} y={-419*zoom} zoom={1+0.39*zoom}>
+      <Art src={pad}/>
+      <Lines>
+        <g opacity={now}><Trace d={focusFrame(0)} t={glide(frame,today,18)} color="#087D78" width={6}/></g>
+        <g opacity={fresh}><Trace d={padEdge} t={glide(frame,keep,24)} color={teal}/></g>
+        <Trace d={pencilEdge} t={glide(frame,practice,17)} color={teal} width={5}/>
+      </Lines>
+    </View>
+    <Label x={1070} y={233} w={740} size={96} color={teal} alpha={now}>Finished</Label>
+    <Label x={1070} y={350} w={740} size={78} alpha={now*fadeIn(frame,today,9)}>today</Label>
+    <Label x={118} y={186} w={1300} size={87} alpha={fadeIn(frame,keep+5,10)*fresh}>Will he keep drawing?</Label>
+    <Label x={118} y={186} w={1300} size={88} color={teal} alpha={fadeIn(frame,practice,8)}>Practice</Label>
+  </SceneFrame>;
+};
+
+const s14_takeaway: React.FC = () => {
+  const {frame,at}=useScene();
+  const start=at("steady start");
+  const step=at("small step");
+  const backup=at("backup");
+  const wide=glide(frame,0,18);
+  const expand=glide(frame,backup,15);
+  return <SceneFrame>
+    <View x={-343*(1-wide)} y={-419*(1-wide)} zoom={1+0.39*(1-wide)}>
+      <Art src={pad}/>
+      <Lines>
+        <Trace d={lid} t={glide(frame,start,13)} color={amber}/>
+        <Trace d="M294 375 V599" t={glide(frame,start,10)} color={amber}/>
+        <Trace d={focusFrame(expand)} t={glide(frame,step,13)} color={expand<0.72?"#087D78":teal} width={7}/>
+        <Trace d="M1456 375 V654" t={glide(frame,step,10)} color={teal}/>
+      </Lines>
+    </View>
+    <Label x={97} w={432} y={253} size={69} color={amber} alpha={fadeIn(frame,start,7)}>Steady start</Label>
+    <Label x={1110} w={692} y={253} size={69} color={teal} alpha={fadeIn(frame,step,7)*fadeOut(frame,backup,4)}>Small step</Label>
+    <Label x={1110} w={692} y={253} size={69} color={teal} alpha={fadeIn(frame,backup+4,6)}>Backup</Label>
+  </SceneFrame>;
+};
+
+const s15_end: React.FC = () => <SceneFrame>
+  <EndCard accent="teal" secondaryAccent="gold" dividerAccent="gold" hereBadge
+    enterAtFrame={-12} initialHeadlineY={490} headlineFontSize={67}
+    liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0} stripTop={224}
+    hereFontSize={39} otherFontSize={38} rowPadding="38px 30px 38px 36px" rowGap={18}/>
+</SceneFrame>;
+
+export const scenes: SceneMap = {
+  s01_blank_page, s02_missing_start, s03_cue, s04_if_then_plan,
+  s05_missing_book, s06_finish_the_plan, s07_your_ending,
+  s08_draw_now, s09_try_this_ending, s10_backup_move, s11_clear_finish,
+  s12_desk_pad, s13_practice, s14_takeaway, s15_end,
+};

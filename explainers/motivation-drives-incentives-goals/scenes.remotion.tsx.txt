@@ -1,0 +1,606 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, FONT, FRAME, Img, SceneFrame, easeInOutCubic, fadeIn, lerp, progress, useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+const teal = "#46D6C6";
+const gold = "#FFCB5B";
+const blue = "#7CC4FF";
+const plum = "#D6A5EB";
+const paper = "#F7EBD5";
+const ink = COLORS.ink;
+const MUTED = COLORS.inkMuted;
+const move = (f: number, start: number, duration: number) =>
+  easeInOutCubic(progress(f, start, duration));
+const box = (left: number, top: number, width: number, height?: number): React.CSSProperties =>
+  ({ position: "absolute", left, top, width, height });
+
+type LabelProps = { children?: React.ReactNode;
+  x?: number; y: number; size: number; color?: string; alpha?: number; weight?: number;
+};
+function Label({ x = 960, y, size, color = ink, alpha = 1, weight = 650, children }: LabelProps) {
+  if (alpha <= 0) return null;
+  return <div data-safe-check="true" style={{
+    position: "absolute", left: x, top: y, transform: "translate(-50%,-50%)",
+    whiteSpace: "nowrap", textAlign: "center", lineHeight: 1.13, fontWeight: weight,
+    fontSize: size, color, opacity: alpha,
+  }}>{children}</div>;
+}
+
+function Art({ name, style }: { name: string; style: React.CSSProperties }) {
+  const { mediaSrc } = useScene();
+  return <Img src={mediaSrc(name + ".png")!} data-background="true" style={style}/>;
+}
+
+// Work in half-resolution cutout coordinates. A contact is a point on the
+// paving, independent of the changing scale of the body above it.
+type Contact = { x: number; y: number; scale: number };
+const startPose = { x: 771, y: 1059, scale: 768 / 576 };
+const atFork = { x: 839, y: 864, scale: 589 / 576 };
+const atParade = { x: 1200, y: 690, scale: 388 / 576 };
+
+function legContact(near: boolean, step: number, leaving: boolean): Contact {
+  const from = leaving ? atFork : startPose;
+  const to = leaving ? atParade : atFork;
+  const t = leaving ? Math.min(1, step / 5) : Math.min(1, step / 9);
+  const scale = lerp(from.scale, to.scale, t);
+  const standing = leaving ? t : 1 - t;
+  const ankle = near ? lerp(-31, -46, standing) : lerp(15, 24, standing);
+  return {
+    x: lerp(from.x, to.x, t) + ankle * scale,
+    y: lerp(from.y, to.y, t) - (near ? 0 : 8 * scale),
+    scale,
+  };
+}
+
+// Divide the original trouser legs at the knee and cuff. Move only the
+// swinging shoe, flex its knee, and keep the supporting shoe rigid.
+function Leg({ near, step, leaving, body }: {
+  near: boolean; step: number; leaving: boolean; body: Contact;
+}) {
+  const beat = Math.floor(step);
+  const swinging = beat % 2 === (near ? 1 : 0);
+  const last = Math.max(0, swinging ? beat - 1 : beat);
+  const a = legContact(near, last, leaving);
+  const b = swinging ? legContact(near, beat + 1, leaving) : a;
+  const phase = swinging ? step - beat : 0;
+  const swing = .5 - .5 * Math.cos(phase * Math.PI);
+  const lift = Math.sin(phase * Math.PI) ** 2;
+  const scale = lerp(a.scale, b.scale, swing);
+  const ankleX = lerp(a.x, b.x, swing);
+  const ankleY = lerp(a.y, b.y, swing) - scale * ((near ? 50 : 42) + 23 * lift);
+  const width = body.scale * (leaving ? .76 : .91);
+  const hipX = body.x + (near ? -22 : 20) * width;
+  const hipY = body.y - 268 * body.scale;
+  const kneeX = lerp(hipX, ankleX, .52) + (3 + 26 * lift) * body.scale;
+  const kneeY = lerp(hipY, ankleY, .52);
+  const edge = near ? 0 : 384;
+  const seam = `${edge}px 0, ${near ? 192 : 187}px 296px, 183px 365px, 180px 403px,
+    174px 450px, 173px 508px, 174px 539px, 177.5px 545px, 188px 551px, 189px 576px, ${edge}px 576px`;
+  function piece(top: number, bottom: number, cx: number, x: number, y: number,
+    dx: number, dy: number, widthScale: number) {
+    const skew = dx / (bottom - top);
+    const sy = dy / (bottom - top);
+    return <div style={{ ...box(0, 0, 384, 576), transformOrigin: "0 0",
+      transform: `matrix(${widthScale},0,${skew},${sy},${x - cx*widthScale - top*skew},${y - top*sy})`,
+      clipPath: `inset(${top - 1}px 0 ${576 - bottom - 1}px 0)` }}>
+      <Art name="spectator_pause" style={{ ...box(0, 0, 384, 576), clipPath: `polygon(${seam})` }}/>
+    </div>;
+  }
+  const hip = near ? 160 : 213;
+  const knee = near ? 153 : 205;
+  const ankle = near ? 149 : 196;
+  return <>
+    {piece(514, 576, ankle, ankleX, ankleY, 0, 62 * scale, scale)}
+    {piece(410, 514, knee, kneeX, kneeY, ankleX - kneeX + (knee - ankle)*width, ankleY - kneeY, width)}
+    {piece(296, 410, hip, hipX, hipY, kneeX - hipX + (hip - knee)*width, kneeY - hipY, width)}
+  </>;
+}
+
+function Stride({ step, leaving, body }: { step: number; leaving: boolean; body: Contact }) {
+  const pose = leaving ? "spectator_walk_right" : "spectator_walk";
+  const arm = .5 - .5 * Math.cos(step * Math.PI);
+  const center = leaving ? 174 : 181;
+  const elbow = leaving ? 243 : 229;
+  const inside = leaving ? 219 : 236;
+  const sleeve = leaving ? 136 : 132;
+  const cuff = leaving ? 127 : 120;
+  return <>
+    <Leg near={false} {...{step, leaving, body}}/>
+    <Leg near {...{step, leaving, body}}/>
+    <div style={{ ...box(body.x - center * body.scale, body.y - 564 * body.scale, 384, 576),
+      transformOrigin: "0 0", transform: `scale(${body.scale})` }}>
+      <Art name={pose} style={{ ...box(0, 0, 384, 576),
+        maskImage: "linear-gradient(black 296px, transparent 311px)",
+        clipPath: `polygon(0 0,100% 0,100% ${elbow}px,${inside}px ${elbow}px,
+          ${inside + 6}px 255px,245px 312px,${cuff}px 312px,${cuff}px 263px,${sleeve}px ${elbow}px,0 ${elbow}px)` }}/>
+      {[false, true].map(near => <Art key={String(near)} name={pose} style={{
+        ...box(0, 0, 384, 576), transformOrigin: `0 ${elbow}px`,
+        transform: `skewX(${(near ? 29 : -28) * arm}deg)`,
+        clipPath: near
+          ? `polygon(0 ${elbow-1}px,${sleeve}px ${elbow-1}px,${cuff}px 263px,${cuff}px 345px,0 345px)`
+          : `polygon(${inside}px ${elbow-1}px,100% ${elbow-1}px,100% 313px,245px 313px,${inside+6}px 255px)`,
+      }}/>)}
+    </div>
+  </>;
+}
+
+function Spectator({ approach, depart }: { approach: number; depart: number }) {
+  const leaving = depart > 0;
+  const from = leaving ? atFork : startPose;
+  const to = leaving ? atParade : atFork;
+  const t = leaving ? depart : approach;
+  const count = leaving ? 6 : 10;
+  const step = t * count;
+  const weight = Math.sin(Math.PI * step) ** 2;
+  const walk = Math.min(move(step, 0, .32), move(count - step, 0, .32));
+  // Shorten the closing step as the trailing foot gathers beside the lead.
+  const travel = leaving ? t - .04 * Math.sin(2 * Math.PI * t) : t + .018 * Math.sin(Math.PI * t);
+  const x = lerp(from.x, to.x, travel);
+  const foot = lerp(from.y, to.y, travel);
+  const scale = lerp(from.scale, to.scale, travel);
+  const body = { x, y: foot - 5 * weight, scale };
+  const rest = leaving ? t < .5 : t >= .5;
+  const stand = t < .5 ? from : to;
+  return <>
+    <svg style={box(x - 150, foot - 24, 300, 42)}>
+      <ellipse cx="150" cy="20" rx={92 - 30 * depart} ry="13" fill="#5D3F31" opacity=".21"/>
+    </svg>
+    <div style={{ isolation: "isolate" }}>
+      {walk < 1 && <Art name={rest ? "spectator_pause" : "spectator_start"} style={{
+        ...box(stand.x - stand.scale * (rest ? 181 : 188), stand.y - stand.scale * (rest ? 564.5 : 563.5),
+          stand.scale * 384, stand.scale * 576),
+        opacity: 1 - walk,
+      }}/>}
+      {walk > 0 && <div style={{ opacity: walk, mixBlendMode: "plus-lighter" }}>
+        <Stride {...{step, leaving, body}}/>
+      </div>}
+    </div>
+  </>;
+}
+
+// Match the perspective of the existing grate and leave the stall intact.
+function Grill() {
+  return <svg style={box(80, 400, 400, 220)} viewBox="0 0 400 220">
+    <defs>
+      <path id="ear" d="M0 0 Q0 -17 16 -18 Q69 -20 123 -14 Q149 -11 149 0
+        Q149 12 122 15 Q69 20 16 18 Q0 16 0 0"/>
+      <clipPath id="kernelEdge"><use href="#ear"/></clipPath>
+      <pattern id="kernels" width="10" height="36" y="-18" patternUnits="userSpaceOnUse">
+        {["#FFDF82", "#FFCD50", "#F4AA2D", "#CE7219"].map((color, i) =>
+          <rect key={i} x=".5" y={i*9} width="9" height="8" rx="2.5" fill={color}/>)}
+      </pattern>
+      <g id="grilledCorn">
+        <path d="M6 9 Q-20 10 -36 -10 Q-18 -4 10 -6 L40 14 L0 14 L-32 9 Z" fill="#85833B" stroke="#594829" strokeWidth="2"/>
+        <use href="#ear" fill="#A35E19" stroke="#6D421E" strokeWidth="3"/>
+        <g clipPath="url(#kernelEdge)">
+          <use href="#ear" fill="url(#kernels)"/>
+          <path d="M28 -21 Q38 -12 38 3 M63 -15 Q72 -7 71 9 M99 -18 Q107 -10 105 1 M123 -7 L126 5"
+            stroke="#733716" strokeDasharray="6 3" strokeWidth="5" strokeLinecap="round" fill="none"/>
+          <path d="M13 -13 Q63 -19 119 -10" stroke="#FFEEA7" strokeWidth="3" opacity=".7" fill="none"/>
+        </g>
+        <path d="M-23 3 Q-4 -2 18 8 Q34 15 61 16 Q2 26 -23 3" fill="#94A04F" stroke="#555D2C" strokeWidth="1.6"/>
+        <path d="M-24 2 Q-6 1 30 15 Q-2 8 -24 2" fill="#DADE82"/>
+      </g>
+    </defs>
+    <path fill="#272D3B" d="M99 84 L226 76 L267 59 L300 69 L307 139 L119 145 L99 129 Z"/>
+    <path fill="#28201C" stroke="#70584A" strokeWidth="3" d="M101 134 L272 119 L325 134 L150 153 Z"/>
+    {Array.from({length: 16}, (_, i) =>
+      <path key={i} d="M0 0 L42 16" transform={`translate(${110+i*10.8} ${134-i*.9})`} stroke="#655245" strokeWidth="3"/>)}
+    <use href="#grilledCorn" transform="translate(144 107) rotate(-6)"/>
+    <use href="#grilledCorn" transform="translate(167 132) rotate(-5)"/>
+  </svg>;
+}
+
+function Float({ x, y, w }: { x: number; y: number; w: number }) {
+  return <Art name="parade_float" style={box(x - w / 2, y - w * .63, w, w * 2 / 3)}/>;
+}
+
+function Scent({ x, y, alpha }: { x: number; y: number; alpha: number }) {
+  return <svg style={{ ...box(x - 55, y - 54, 110, 108), opacity: alpha }} viewBox="0 0 110 108">
+    <g fill="none" stroke={gold} strokeWidth="8" strokeLinecap="round">
+      <path d="M35 95 C93 65 15 53 45 20 C71 -6 97 31 71 42"/>
+      <path d="M13 81 C40 61 4 52 22 32 M68 92 Q93 77 84 61"/>
+    </g>
+  </svg>;
+}
+
+// Each route has exactly the same stroke and arrowhead. Only the origin and
+// destination change. The reveal runs along the curve, from reason to action.
+function Route({ d, tip, angle, color, amount, alpha = 1 }: {
+  d: string; tip: string; angle: number; color: string; amount: number; alpha?: number;
+}) {
+  if (amount <= 0) return null;
+  return <g opacity={alpha}>
+    <path d={d} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - amount}
+      fill="none" stroke={color} strokeLinecap="round" strokeWidth="13"/>
+    <path transform={`translate(${tip}) rotate(${angle}) scale(${progress(amount,.88,.12)})`}
+      d="M0 0 L-42 -24 Q-48 -25 -45 -18 L-38 0 L-45 18 Q-48 25 -42 24Z" fill={color}/>
+  </g>;
+}
+
+type ForkProps = { children?: React.ReactNode;
+  incoming?: number; approach?: number; depart?: number; spot?: number;
+  goal?: number; personal?: number; tealPath?: number;
+  hungry?: number; drive?: number; bluePath?: number; full?: number;
+  smell?: number; drift?: number; incentive?: number; amberPath?: number;
+  choices?: number; emphasis?: number; follow?: number;
+};
+
+function Fork({
+  incoming = 1, approach = 1, depart = 0,
+  spot = 1, goal = 1, personal = 1, tealPath = 1,
+  hungry = 0, drive = 0, bluePath = 0, full = 0,
+  smell = 0, drift = 1, incentive = 0, amberPath = 0, choices = 0,
+  emphasis = 1, follow = 0, children,
+}: ForkProps) {
+  return <SceneFrame>
+    <Art name="parade_fork" style={box(0, 0, 1920, 1080)}/>
+    <Grill/>
+    <Float x={1840 - incoming * 253 - depart * 18} y={666} w={550}/>
+    <svg style={box(0, 0, 1920, 1080)}>
+      <g opacity={spot}>
+        <ellipse cx="1210" cy="683" rx="154" ry="29" fill="#09877F" fillOpacity=".14"
+          stroke="#11796F" strokeWidth="9"/>
+        <ellipse cx="1210" cy="683" rx="154" ry="29" fill="none" stroke={teal} strokeWidth="4"/>
+      </g>
+      <Route d="M1100 313 C1100 450 1220 428 1220 596"
+        tip="1220 633" angle={90} color={teal} amount={tealPath} alpha={emphasis * (1 - move(depart, 0, .31))}/>
+      <Route d="M590 591 Q547 593 504 580" tip="467 568" angle={197} color={blue} amount={bluePath}/>
+      <Route d="M575 308 C571 393 526 461 483 479" tip="449 495" angle={155}
+        color={gold} amount={amberPath} alpha={emphasis}/>
+    </svg>
+    <Spectator {...{ approach, depart }}/>
+    <div style={{ opacity: goal }}>
+      <Float x={1100} y={295} w={144}/>
+      <Label x={1376} y={196} size={54} color={teal} alpha={personal}>Personal goal</Label>
+      <Label x={1376} y={257} size={46}>see the first float</Label>
+    </div>
+    <Label x={647} y={418} size={54} color={blue} alpha={drive}>Drive</Label>
+    <Label x={647} y={480} size={46} alpha={hungry}>hungry</Label>
+    <svg style={{ ...box(593, 539, 100, 100), opacity: hungry }}>
+      <circle cx="50" cy="50" r="43" fill="#20394F" stroke={blue} strokeWidth="6"/>
+      <g stroke={blue} strokeWidth="5" fill="none" strokeLinecap="round">
+        <path d="M22 47 Q26 72 50 72 Q74 72 78 47 Z M40 77 H60" strokeLinejoin="round"/>
+        <path d="M32 34 Q50 18 68 34 M40 39 Q50 30 60 39" strokeWidth="4"/>
+      </g>
+    </svg>
+    <Label x={626} y={508} size={43} alpha={full}>no longer<br/>hungry</Label>
+    <Label x={352} y={196} size={54} color={gold} alpha={incentive}>Incentive</Label>
+    <Label x={352} y={257} size={46} alpha={smell * progress(drift, .5, .5)}>smells good</Label>
+    <Scent x={lerp(398, 575, drift) + 33 * Math.sin(Math.PI * drift)} y={lerp(488, 246, drift)} alpha={smell}/>
+    {follow > 0 && <Scent x={585 - 204 * follow} y={272 + 218 * follow}
+      alpha={Math.sin(Math.PI * follow)}/>}
+    {choices > 0 && <div data-safe-check="true" style={{
+      ...box(277, 61, 1366, 108), opacity: choices, display: "flex", gap: 32,
+    }}>
+      {["Stand", "Parade", "Both ways"].map(text => <div key={text} style={{
+        flex: 1, background: COLORS.surface, border: "3px solid #ABB9CB", borderRadius: 22,
+        display: "grid", placeItems: "center", fontSize: 53, fontWeight: 650,
+      }}>{text}</div>)}
+    </div>}
+    {children}
+  </SceneFrame>;
+}
+
+const s00_hook: React.FC = () => {
+  const { at, frame: f } = useScene();
+  const title = fadeIn(f, at("motivation"), 9) * (1 - move(f, at("if you"), 9));
+  return <Fork incoming={move(f, at("catch"), 54)} approach={0}
+    goal={0} personal={0} spot={0} tealPath={0}>
+    <Label y={162} size={172} weight={750} alpha={title}>Motivation</Label>
+    <Label y={164} size={72} alpha={fadeIn(f, at("stop"), 10)}>
+      Stop for corn<span style={{ opacity: fadeIn(f, at("you'll miss"), 8) }}> and you’ll miss the first float.</span>
+    </Label>
+  </Fork>;
+};
+
+const s01_personal_goal: React.FC = () => {
+  const { at, frame: f, durationInFrames } = useScene();
+  const go = at("gets you walking");
+  return <Fork approach={.385 * progress(f, go, durationInFrames - go)}
+    spot={fadeIn(f, 0)} goal={fadeIn(f, at("see the first float"))}
+    personal={fadeIn(f, at("personal goal"))} tealPath={0}/>;
+};
+
+const s02_motivation: React.FC = () => {
+  const { at, frame: f } = useScene();
+  const moving = at("gets you moving");
+  const settle = at("keeps you going", { end: true });
+  const approach = .385 + .115 * progress(f, 0, moving) + .5 * progress(f, moving, settle - moving);
+  return <Fork approach={approach} tealPath={move(f, at("guides"), 38)}>
+    <Label y={115} size={92} alpha={fadeIn(f, at("motivation"))}>Motivation</Label>
+  </Fork>;
+};
+
+const s03_drive: React.FC = () => {
+  const { at, frame: f } = useScene();
+  return <Fork hungry={fadeIn(f, at("hungry"))} bluePath={move(f, at("pushes"), 30)}
+    drive={fadeIn(f, at("drive"))}/>;
+};
+
+const s04_incentive: React.FC = () => {
+  const { at, frame: f } = useScene();
+  const scent = at("smells so good");
+  return <Fork hungry={1} bluePath={1} drive={1} drift={move(f, scent, 32)} smell={fadeIn(f, scent)}
+    amberPath={move(f, at("want to stop"), 30)} incentive={fadeIn(f, at("incentive"))}/>;
+};
+
+// After lunch the three facts stay fixed, even while the alternative
+// interpretations are tested. The missing blue arrow never returns.
+const afterLunch = { personal: 0, full: 1, smell: 1, amberPath: 1 };
+const s05_replay: React.FC = () => {
+  const { at, frame: f } = useScene();
+  const old = 1 - move(f, at("filling lunch"), 14);
+  const full = at("no longer hungry");
+  const pick = at("pick");
+  return <Fork spot={old} personal={old} drive={old} incentive={old}
+    tealPath={old} bluePath={old} amberPath={old} hungry={1 - move(f, full, 6)}
+    full={fadeIn(f, full + 6)} smell={old + fadeIn(f, at("still smells good"))}
+    goal={old + fadeIn(f, at("see the first float"))} choices={fadeIn(f, at("both ways"))}>
+    <Label y={110} size={73} alpha={fadeIn(f, at("which way")) * (1 - move(f, pick, 12))}>Which way?</Label>
+  </Fork>;
+};
+
+const s06_commit: React.FC = () => {
+  return <Fork {...afterLunch} choices={1} spot={0} tealPath={0} amberPath={0}>
+    <CountdownRing x={792} y={183} size={92} strokeWidth={8} direction="drain"/>
+  </Fork>;
+};
+
+const s07_stand: React.FC = () => {
+  const { at, frame: f } = useScene();
+  const path = move(f, at("the float still matters"), 33);
+  return <Fork {...afterLunch} choices={1 - move(f, 0, 9)} tealPath={path} spot={path} amberPath={0}/>;
+};
+
+const s08_parade: React.FC = () => {
+  const { at, frame: f } = useScene();
+  return <Fork {...afterLunch} amberPath={move(f, at("the smell"), 35)}/>;
+};
+
+const s09_both: React.FC = () => {
+  const { at, frame: f } = useScene();
+  const both = at("both");
+  return <Fork {...afterLunch} emphasis={1 - .52 * move(f, 0, both) + .52 * move(f, both, 18)}/>;
+};
+
+// Portions. The transparent silhouettes have the same rim. Clip just inside
+// its outer bevel so the soft alpha outside the cutouts can't show as specks.
+type Mark = "circle" | "diamond";
+function RimMark({ mark, x, y, size, focus = 0 }: {
+  mark: Mark; x: number; y: number; size: number; focus?: number;
+}) {
+  const r = size / 2;
+  return <div style={{
+    ...box(x - r, y - r, r * 2, r * 2), backgroundColor: "#394354",
+    border: `${Math.max(4, size * .07)}px solid ${MUTED}`, boxSizing: "border-box",
+    borderRadius: mark === "circle" ? "50%" : "12%",
+    transform: mark === "diamond" ? "rotate(45deg) scale(.85)" : undefined,
+    boxShadow: `0 0 0 3px #29303C, 0 0 0 ${3 + 10 * focus}px white`,
+  }}/>;
+}
+
+function Menu({ x, y, width }: { x: number; y: number; width: number }) {
+  return <svg viewBox="0 0 200 260" style={box(x - width/2, y - width*.65, width, width*1.3)}>
+    <rect x="1" y="1" width="198" height="258" rx="11" fill={paper}/>
+    <rect x="10" y="10" width="180" height="240" rx="6" fill="none" stroke="#62595A" strokeWidth="3"/>
+    <g stroke="#62595A" fill="none" strokeWidth="6" strokeLinecap="round">
+      <path d="M58 83 H142 M66 72 A34 34 0 0 1 134 72 Z M100 38 V31"/>
+      {[115,160,205].map(top => <g key={top}>
+        <circle cx="38" cy={top} r="3" fill="#62595A"/>
+        <path d={`M56 ${top} H155 m-99 13 h68`} strokeWidth="4"/>
+      </g>)}
+    </g>
+  </svg>;
+}
+
+function Dish({ x, y, w, large = 0, mark, highlight = 0, outline = 0 }: {
+  x: number; y: number; w: number; large?: number; mark?: Mark; highlight?: number; outline?: number;
+}) {
+  const style = { ...box(x - w*.49, y - w*.474, w, w * 1199/1312),
+    clipPath: "ellipse(45.7% 34.4% at 49% 51.9%)" };
+  return <>
+    {large < 1 && <Art name="serving_small" style={style}/>}
+    {large > 0 && <Art name="serving_large" style={{ ...style, opacity: large }}/>}
+    {outline > 0 && <div style={{
+      ...box(x - .477*w, y - .333*w, w*.954, w*.666),
+      boxSizing: "border-box", opacity: outline, borderRadius: "50%", border: `9px solid ${plum}`,
+    }}/>}
+    {mark && <RimMark mark={mark} x={x} y={y + w*.273} size={49} focus={highlight}/>}
+  </>;
+}
+
+function StudyHeading({ menus = 0, independent = false, random = 0 }: {
+  menus?: number; independent?: boolean; random?: number;
+}) {
+  return <>
+    <Label y={107} size={64}>{independent ? "Independent trial" : "Rolls and colleagues"}</Label>
+    <Label y={197} size={49} color={MUTED} alpha={menus}>same adults, same menus</Label>
+    <Label y={197} size={52} alpha={random}>Random order</Label>
+  </>;
+}
+
+function Schematic() {
+  return <Label x={1696} y={988} size={38} weight={500} color={COLORS.inkMuted}>Schematic</Label>;
+}
+
+const s10_comparison: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const reveal = move(f, at("outside influence"), 39);
+  return <SceneFrame>
+    <div style={{ transform: "rotate(-9deg)", transformOrigin: "697px 434px", position: "absolute" }}>
+      <Menu x={697} y={434} width={463}/>
+    </div>
+    <Dish x={1040 + reveal*45} y={597 + reveal*23} w={1100}/>
+  </SceneFrame>;
+};
+
+function Visits({ adults = 1, menus = 1, portions = 1, circle = 0, diamond = 0,
+  random = 0, swap = 0 }: {
+  adults?: number; menus?: number; portions?: number; circle?: number;
+  diamond?: number; random?: number; swap?: number;
+}) {
+  // Only the servings change order. Each adult keeps both rim marks.
+  return <>
+    <StudyHeading menus={menus * (1 - progress(random, 0, .5))} random={progress(random, .5, .5)}/>
+    {adults === 0 && <Dish x={960} y={623} w={1040}/>}
+    {adults > 0 && <>
+      <Schematic/>
+      {(["circle", "diamond"] as const).map((mark, row) => {
+        const y = 424 + row * 380;
+        const focus = row === 0 ? circle : diamond;
+        const reversed = row === 0 ? swap : 0;
+        return <div key={mark} style={{ opacity: .7 + .3 * adults }}>
+          <Label x={188} y={y} size={45} alpha={adults}>{row === 0 ? "Adult A" : "Adult B"}</Label>
+          <div style={{ opacity: menus }}><Menu x={400} y={y} width={189}/></div>
+          <Dish x={798} y={y} w={533} mark={mark} highlight={focus} large={portions * reversed}/>
+          <Dish x={1402} y={y} w={533} mark={mark} highlight={focus} large={portions * (1 - reversed)}/>
+        </div>;
+      })}
+    </>}
+  </>;
+}
+
+const s11_portions: React.FC = () => {
+  const { frame: f, at } = useScene();
+  return <SceneFrame>
+    <Visits adults={move(f, at("same adults"), 11)} menus={move(f, at("same menus"), 14)}
+      portions={move(f, at("different portion sizes"), 23)}/>
+  </SceneFrame>;
+};
+
+const s12_order: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const first = at("each adult");
+  const order = at("random order", { offsetSec: -0.55 });
+  return <SceneFrame>
+    <Visits circle={Math.sin(Math.PI * progress(f, first, 34))}
+      diamond={Math.sin(Math.PI * progress(f, first + 34, 34))}
+      random={move(f, order, 9)} swap={move(f, order, 15)}/>
+  </SceneFrame>;
+};
+
+function Cutlery() {
+  return <svg style={box(432, 784, 120, 174)} viewBox="0 0 120 174" fill={paper}>
+    <path d="M16 9 V51 Q16 66 34 66 Q52 66 52 51 V9 M34 9 V61"
+      fill="none" stroke={paper} strokeWidth="9" strokeLinecap="round"/>
+    <path d="M28 65 H40 L44 158 Q34 174 24 158 Z M102 8 Q74 18 74 97 H87 L84 157 Q94 174 104 157 V8 Z"/>
+  </svg>;
+}
+
+function Comparison({ outline = 1 }: { outline?: number }) {
+  return <>
+    <Dish x={576} y={486} w={702}/>
+    <Dish x={1344} y={486} w={702} large={1} outline={outline}/>
+  </>;
+}
+
+const s13_finding: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const more = fadeIn(f, at("more"), 13);
+  const y = 833 + (1 - more) * 52;
+  return <SceneFrame>
+    <StudyHeading menus={1}/>
+    <Comparison outline={move(f, at("larger portions"), 22)}/>
+    <div style={{ opacity: fadeIn(f, at("took in")) }}>
+      <Cutlery/>
+      <svg style={{ ...box(601, y - 43, 70, 86), opacity: more }} viewBox="0 0 70 86">
+        <path d="M35 77 V10 M9 36 L35 10 L61 36" stroke={plum}
+          strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
+      </svg>
+      <Label x={774} y={y} size={78} weight={750} color={plum} alpha={more}>more</Label>
+      <Label x={1165} y={833} size={73}>calories per day</Label>
+      <Label x={1045} y={920} size={60} alpha={fadeIn(f, at("on average"))} color={MUTED}>on average</Label>
+    </div>
+    <div data-safe-check="true" style={{
+      position: "absolute", right: FRAME.safeMarginX, top: 974, fontSize: FONT.size.label,
+      fontWeight: FONT.weight.medium, color: MUTED, opacity: .78, whiteSpace: "nowrap",
+    }}>Rolls, Roe & Meengs (2006), J. Am. Diet. Assoc.</div>
+  </SceneFrame>;
+};
+
+const s14_repeat: React.FC = () => {
+  const { frame: f, at } = useScene();
+  return <SceneFrame>
+    <StudyHeading independent/>
+    <Comparison outline={.45 + .55 * move(f, at("larger portions"), 18)}/>
+    <Label y={833} size={73} alpha={fadeIn(f, at("raised intake"))}>Higher intake</Label>
+    <div data-safe-check="true" style={{
+      position: "absolute", right: FRAME.safeMarginX, top: 974, fontSize: FONT.size.label,
+      fontWeight: FONT.weight.medium, color: MUTED, opacity: .78, whiteSpace: "nowrap",
+    }}>Kelly et al. (2009), British Journal of Nutrition</div>
+  </SceneFrame>;
+};
+
+function Limits({ group = 1, time = 1 }: { group?: number; time?: number }) {
+  return <>
+    <StudyHeading/>
+    {group > 0 && <>
+      <Schematic/>
+      <div style={{ opacity: fadeIn(group, 0, .35) }}>
+        {(["circle", "diamond", "diamond", "circle"] as const).map((mark, i) =>
+          <RimMark key={i} mark={mark} size={132}
+            x={587 + (i % 2 ? 1 : -1) * lerp(196, 90, group)}
+            y={498 + (i < 2 ? -1 : 1) * lerp(172, 87, group)}/>)}
+      </div>
+      <Label x={587} y={790} size={65} alpha={group}>small group</Label>
+    </>}
+    {time > 0 && <div style={{ opacity: fadeIn(time, 0, .35) }}>
+      <div style={{ ...box(1130, 341, 406, 323), background: "#728094", borderRadius: 25 }}>
+        <div style={{ ...box(0, 70, 406, 246), background: "#DDD1C6", borderRadius: "0 0 22px 22px" }}/>
+        <div style={{ ...box(0, 70, 406, 240), background: paper, borderRadius: "0 0 22px 22px",
+          transformOrigin: "center top", transform: `perspective(740px) rotateX(${(1-time)*84}deg)` }}/>
+        {[73, 301].map(x => <div key={x} style={{ ...box(x,-35,32,75), background: paper, borderRadius: 18 }}/>)}
+      </div>
+      <Label x={1333} y={790} size={65} alpha={time}>short time</Label>
+    </div>}
+  </>;
+}
+
+const s15_limit: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const first = at("the first study");
+  const hide = move(f, first, at("small group") - first);
+  return <SceneFrame>
+    {hide < 1 && <>
+      <StudyHeading/>
+      <div style={{ opacity: 1 - hide }}><Comparison/></div>
+    </>}
+    {hide === 1 && <Limits group={move(f, at("small group"), 21)} time={move(f, at("short time"), 20)}/>}
+  </SceneFrame>;
+};
+
+const s16_return: React.FC = () => {
+  const { frame, at } = useScene();
+  return frame < at("stopped for corn") ? <SceneFrame><Limits/></SceneFrame> : <Fork {...afterLunch}/>;
+};
+
+const s17_smell: React.FC = () => {
+  const { frame: f, at } = useScene();
+  return <Fork {...afterLunch} follow={move(f, at("smell"), 42)}/>;
+};
+
+const s18_choice: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const start = at("Your");
+  const stop = at("parade");
+  return <Fork {...afterLunch} depart={progress(f, start, stop - start)}/>;
+};
+
+const s19_end: React.FC = () => {
+  return <SceneFrame>
+    <EndCard accent="teal" hereBadge hereBadgeSeparator="" dividerAccent="gold"
+      enterAtFrame={-12} initialHeadlineY={452} headlineFontSize={66} headlineMaxWidth={1240}
+      hereFontSize={38} otherFontSize={36} stripTop={316} rowGap={18}
+      rowPadding="32px 30px 32px 36px" liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s00_hook, s01_personal_goal, s02_motivation, s03_drive, s04_incentive,
+  s05_replay, s06_commit, s07_stand, s08_parade, s09_both,
+  s10_comparison, s11_portions, s12_order, s13_finding, s14_repeat,
+  s15_limit, s16_return, s17_smell, s18_choice, s19_end,
+};

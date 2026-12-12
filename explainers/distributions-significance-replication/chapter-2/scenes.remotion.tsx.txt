@@ -1,0 +1,559 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, FONT, FRAME, Img, SceneFrame, easeInOutCubic, fadeIn,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const ink = "#232E3D";
+const paper = "#FFF9EB";
+const teal = "#08766E";
+const {blue, purple, gold} = COLORS.accents;
+const white = COLORS.ink;
+const MUTED = COLORS.inkMuted;
+const mint = "#59DFCB";
+type Task = "turtle" | "snail";
+type Style = React.CSSProperties;
+const box = (left: number, top: number, width: number, height: number, opacity = 1): Style =>
+  ({position: "absolute", left, top, width, height, opacity, boxSizing: "border-box"});
+const move = (frame: number, start: number, length = 15) =>
+  easeInOutCubic(progress(frame, start, length));
+const panel: Style = {backgroundColor: paper, borderRadius: 30, boxShadow: "0 8px 0 #161f2b55"};
+
+function Label({x, y, w, size = 44, color = ink, show = 1, children, weight = 700}: {
+  x: number; y: number; w: number; size?: number; color?: string;
+  show?: number; children: React.ReactNode; weight?: number;
+}) {
+  if (!show) return null;
+  return <div style={{...box(x, y, w, 1, show), display: "flex", alignItems: "center",
+    justifyContent: "center", textAlign: "center"}}>
+    <span style={{color, fontSize: size, lineHeight: 1.12, fontWeight: weight,
+      whiteSpace: "pre", letterSpacing: "-0.017em"}}>{children}</span>
+  </div>;
+}
+
+function Workshop({children}: {children:React.ReactNode}) {
+  return <SceneFrame>
+    {children}
+    <div style={{...box(1552, 57, 228, 66), background: paper, borderRadius: 36}}>
+      <Label x={0} y={33} w={228} size={39}>Made up</Label>
+    </div>
+  </SceneFrame>;
+}
+
+// Work in visible artwork coordinates so transparent padding never changes alignment.
+function Art({file, cx, cy, width, show = 1}: {
+  file: Task | "workbench" | "instructor"; cx: number; cy: number; width: number; show?: number;
+}) {
+  const {mediaSrc} = useScene();
+  const [name, px, py, contentWidth, fullWidth, fullHeight] = ({
+    turtle: ["clay_turtle.png", 770, 518, 1371, 1536, 1024],
+    snail: ["clay_snail.png", 781, 531, 1237, 1536, 1024],
+    workbench: ["workbench.png", 876, 450, 1616, 1752, 897],
+    instructor: ["instructor_turtle.png", 684, 548, 964, 1920, 1080],
+  } as const)[file];
+  const k = width / contentWidth;
+  if (show <= 0) return null;
+  return <Img src={mediaSrc(name)!} style={box(cx - px*k, cy - py*k, fullWidth*k, fullHeight*k, show)}/>;
+}
+
+function Outline({x,y,w,h,t,color = teal, r = 22, opacity = 1}: {
+  x: number; y: number; w: number; h: number; t: number; color?: string; r?: number; opacity?: number;
+}) {
+  if (!t || opacity <= 0) return null;
+  return <svg style={box(x,y,w,h,opacity)} width={w} height={h}>
+    <rect x={4} y={4} width={w-8} height={h-8} rx={r} fill="none" stroke={color}
+      strokeWidth={7} pathLength={1} strokeDasharray={1} strokeDashoffset={1-t}
+      strokeLinecap="round"/>
+  </svg>;
+}
+
+function Clock({cx, cy, d, show = 1}: {cx:number; cy:number; d:number; show?:number}) {
+  return <svg viewBox="0 0 100 100" style={box(cx-d/2, cy-d/2, d,d,show)}>
+    <circle cx={50} cy={50} r={46} fill="white" stroke={ink} strokeWidth={7}/>
+    <g stroke={ink} strokeWidth={4} strokeLinecap="round">
+      <path d="M50 13v5 M87 50h-5 M50 87v-5 M13 50h5"/>
+      <path d="M50 25V50L67 61" strokeWidth={7}/>
+    </g>
+    <circle cx={50} cy={50} r={6} fill={teal}/>
+  </svg>;
+}
+
+type FormatFocus = {draw:number; opacity:number};
+
+// Only completed figures appear, first in close-up, then in full.
+function Format({cx, cy, w, still = false, task = "turtle", show = 1, detail = 0, highlights, focus}: {
+  cx:number; cy:number; w:number; still?:boolean; task?:Task; show?:number;
+  detail?:number; highlights?:[number,number]; focus?:FormatFocus;
+}) {
+  const h = w*.424;
+  const color = still ? purple : blue;
+  if (!show) return null;
+  return <div style={{...box(cx-w/2,cy-h/2,w,h,show), background:color,borderRadius:w*.065}}>
+    {!still && <svg style={box(w*.047,h*.27,w*.17,h*.46)} viewBox="0 0 40 48">
+      <path d="M4 4Q4 0 9 3L37 21Q41 24 37 27L9 45Q4 48 4 43Z" fill={ink}/>
+    </svg>}
+    {(still ? [.04,.52] : [.26]).map((x,i)=>{
+      const width = w*(still ? .44 : .70);
+      const close = still ? (i===0 ? 1 : 0) : detail;
+      const snail = task==="snail";
+      const scale = lerp(still ? .40 : snail ? .46 : .53, snail ? .81 : 1.05, close);
+      const ring = still && highlights ? `0 0 0 9px rgba(84,40,167,${highlights[i]})` : undefined;
+      return <div key={i} style={{...box(w*x,w*.04,width,h-w*.08),overflow:"hidden",
+        background:"#FFFEF9",borderRadius:w*.035,boxShadow:ring}}>
+        <Art file={task} cx={width*.5-w*(snail ? .30 : .405)*close}
+          cy={(h-w*.08)*.5+w*(snail ? .139 : .118)*close} width={w*scale}/>
+      </div>;
+    })}
+    {focus && focus.opacity>0 && <div style={{opacity:focus.opacity}}>
+      <Outline x={-12} y={-12} w={w+24} h={h+24} color={still?"#6940C6":"#105EAE"} t={focus.draw}/>
+    </div>}
+  </div>;
+}
+
+function Slips({cx, cy, w, fresh = false, show = 1}: {
+  cx:number; cy:number; w:number; fresh?:boolean; show?:number;
+}) {
+  const edge = fresh ? teal : "#667385";
+  return <svg viewBox="0 0 240 162" style={box(cx-w/2,cy-w*.3375,w,w*.675,show)}>
+    {[3,2,1,0].map(i=><rect key={i} x={4+i*7} y={4+i*10} width={210} height={123}
+      rx={11} stroke={edge} strokeWidth={6} fill={fresh ? "#F8FFFD" : "#D5DBE2"}/>)}
+    <rect x={23} y={26} width={25} height={25} stroke={edge} strokeWidth={5} fill="white" rx={4}/>
+    <path d="M66 39H189 M24 74H189 M24 99H157" stroke={edge} strokeWidth={7}
+      strokeOpacity={fresh ? .18 : .92} strokeLinecap="round"/>
+    {!fresh && <path d="M25 35L37 46L57 19" stroke={ink} strokeWidth={7} fill="none" strokeLinecap="round"/>}
+  </svg>;
+}
+
+function Folder({cx, cy, w, travel = 1, closed = 0}: {
+  cx:number; cy:number; w:number; travel?:number; closed?:number;
+}) {
+  return <div style={box(cx-w/2, cy-w*.4,w,w*.8)}>
+    <svg style={box(0,0,w,w*.8)} viewBox="0 0 300 240">
+      <path d="M12 213V40Q12 28 26 28H116L138 55H274Q288 55 288 70V213Z" fill="#C69340"/>
+    </svg>
+    <Slips cx={w*(.5+1.16*(1-travel))} cy={w*(.18+.16*travel+.12*closed-.09*Math.sin(Math.PI*travel))} w={w*.77}/>
+    <svg style={box(0,0,w,w*.8)} viewBox="0 0 300 240">
+      <path d={`M12 211L2 ${113-48*closed}Q2 ${99-48*closed} 16 ${99-48*closed}H284Q298 ${99-48*closed} 298 ${113-48*closed}L288 211Q287 224 274 224H26Q13 224 12 211`} fill="#F4C866"/>
+      <rect x={105} y={148} width={90} height={26} rx={6} fill={paper}/>
+    </svg>
+  </div>;
+}
+
+const s01_question = () => {
+  const {frame:f,at} = useScene();
+  const question = at("What test");
+  const title = at("replication");
+  const pull = move(f,question,19);
+  const video = fadeIn(f,at("video"),9);
+  const stills = fadeIn(f,at("still pictures"),9);
+  const result = fadeIn(f,at("video",{end:true}),8);
+  const ask = fadeIn(f,at("repeat that study"),9);
+  const push = move(f,0,question);
+  if (f>=title) return <SceneFrame>
+    <Label x={110} y={540} w={1700} size={254} color={white}>Replication</Label>
+  </SceneFrame>;
+  return <Workshop>
+      {f < question ? <>
+        <Art file="instructor" cx={744} cy={1080-498-10*push} width={902+18*push}/>
+        {[video,stills].map((show,i)=><div key={i} style={{...box(1210,204+i*407,548,i?294:372,show),...panel}}>
+          <Label x={0} y={51} w={548} size={53}>{i?"Still pictures":"Video"}</Label>
+          <Format cx={274} cy={179} w={390} still={!!i}/>
+          {!i && <Label x={0} y={317} w={548} size={46} color="#155995" show={result}>More finished on time</Label>}
+        </div>)}
+      </> : <>
+        <Art file="turtle" cx={960} cy={303} width={740}/>
+        {[0,1].map(i=><div key={i} style={{...box(960+(i?1:-1)*lerp(508,340,pull)-312,565,624,292),...panel}}>
+          <Format cx={312} cy={109} w={407} still={!!i}/>
+          <Label x={0} y={239} w={624} size={52}>{i?"Still pictures":"Video"}</Label>
+        </div>)}
+        <Label x={120} y={945} w={1680} size={76} color={white} show={ask}>Which test comes closest?</Label>
+      </>}
+  </Workshop>;
+};
+
+const s02_finish_rule = () => {
+  const {frame:f,at} = useScene();
+  const align = move(f,at("equal-sized groups"),17);
+  const same = move(f,at("same steps"),8);
+  const full = move(f,at("the turtle"),10);
+  const clear = move(f,at("A turtle counted")-9,9);
+  // Make horizontal space before moving the slips up alongside the frames.
+  const split = move(f,at("counted as finished"),17);
+  const lower = move(f,at("finished only"),22);
+  const parts = fadeIn(f,at("all its parts"),10);
+  const by = fadeIn(f,at("by the deadline"),6);
+  const clock = fadeIn(f,at("deadline"),6);
+  const zoom = move(f,0,17);
+  return <Workshop>
+    <Art file="workbench" cx={960} cy={1156+280*lower} width={1810}/>
+    {[0,1].map(i=>{
+      const w = lerp(620,720,zoom);
+      return <div key={i} style={{...box(960-w/2+(i?1:-1)*(w/2+33),lerp(162,443,lower),w,lerp(566,326,lower)),...panel}}>
+        <Label x={0} y={lerp(69,57,lower)} w={w} size={57}>{i?"Still pictures":"Video"}</Label>
+        <Format cx={w/2-127*split} cy={lerp(247,199,lower)} w={lerp(488,354,split)} still={!!i}
+          detail={same*(1-full)} highlights={[same*(1-full),full*(1-clear)]}/>
+        <Slips cx={w/2+202*split} cy={lerp(456,199,lower)+38*(1-align)} w={232} show={align}/>
+      </div>;
+    })}
+    <Art file="turtle" cx={960} cy={239} width={620} show={parts}/>
+    {parts>0 && <div style={{...box(207,798,1506,176,parts),...panel}}>
+      <Label x={0} y={51} w={1506} size={59}>All parts in place</Label>
+      <Label x={0} y={121} w={1506} size={55} show={by}>by the deadline</Label>
+      <Clock cx={1100} cy={88} d={126} show={clock}/>
+    </div>}
+  </Workshop>;
+};
+
+const s03_people_and_teams = () => {
+  const {frame:f,at} = useScene();
+  const people = fadeIn(f,at("new people"));
+  const name = fadeIn(f,at("replication"))*(1-move(f,at("Suppose"),9));
+  const apart = move(f,at("another team"),30);
+  const old = fadeIn(f,at("original researchers"));
+  const independent = fadeIn(f,at("That team"));
+  return <Workshop>
+    <Label x={180} y={148} w={1560} size={117} show={name} color={mint}>Replication</Label>
+    {[0,1].map(i=>{
+      const cx = 960+(i?1:-1)*lerp(428,475,apart);
+      const w = 840-90*apart;
+      return <React.Fragment key={i}>
+        <Label x={cx-359} y={191} w={718} size={72} color={white} show={i?apart:old}>
+          {i?"New team":"Original team"}
+        </Label>
+        <div style={{...box(cx-305,364,610,102),...panel,opacity:i?people:1}}>
+          <Label x={0} y={51} w={610} size={57} color={i?teal:ink}>{i?"New sign-ups":"Old records"}</Label>
+        </div>
+        <Art file="workbench" cx={cx} cy={764+w*.245} width={w}/>
+        <Slips cx={cx} cy={638+11*apart} w={415-34*apart} fresh={!!i}/>
+        {i===1 && <Outline x={cx-245} y={480} w={490} h={320} t={people*(1-apart)} color={mint}/>}
+      </React.Fragment>;
+    })}
+    <Label x={1074} y={290} w={722} size={55} show={independent} color={mint}>Independent</Label>
+  </Workshop>;
+};
+
+// The same three tabs persist through the prompt, the silent hold and the first
+// conditional. During the hold only the unnumbered ring changes.
+type PlanState = {
+  open:number[]; reveal:number[]; pair:number; video:number; stills:number;
+  rule:number; deadline:number; focus?:number; recount?:number;
+};
+const ready: PlanState = {open:[1,1,1],reveal:[1,1,1],pair:1,video:1,stills:1,rule:1,deadline:1};
+
+function Original({recount=0}: {recount?:number}) {
+  return <div style={{...box(100,181,576,826),...panel}}>
+    <Label x={0} y={67} w={576} size={55}>Original method</Label>
+    <Art file="turtle" cx={288} cy={239} width={408}/>
+    {[0,1].map(i=><React.Fragment key={i}>
+      <Label x={20+i*268} y={404} w={268} size={39}>{i?"Still pictures":"Video"}</Label>
+      <Format cx={154+i*268} cy={491} w={234} still={!!i}/>
+      <Slips cx={154+i*268} cy={612} w={146}/>
+    </React.Fragment>)}
+    <Outline x={54} y={550} w={468} h={124} t={recount} color="#405065"/>
+    <div style={{...box(42,683,492,3),background:"#D9D6CC"}}/>
+    <Clock cx={101} cy={752} d={92}/>
+    <Label x={151} y={751} w={396} size={41}>{"All parts in place\nby the deadline"}</Label>
+  </div>;
+}
+
+function Plans({state = ready, children}:{state?:PlanState; children?:React.ReactNode}) {
+  const {open,reveal,pair,video,stills,rule,deadline,focus=0} = state;
+  return <Workshop>
+    <Original recount={state.recount}/>
+    <Label x={100} y={99} w={576} size={39} color={COLORS.inkMuted}>Schematic</Label>
+    {children}
+    {["Old turtle records","New people, snail","New people, turtle"].map((name,i)=>{
+      const task = i===1?"snail":"turtle";
+      const t = reveal[i];
+      return <div key={i} style={{...box(728,181+284*i,1092,258,open[i]),...panel,
+          transform:`translateY(${20*(1-open[i])}px)`}}>
+        <Outline x={-10} y={-10} w={1112} h={278} t={i===0?focus:0} color={gold} r={36}/>
+        {t>0 && <div style={box(0,0,1092,258,t)}>
+          <Label x={10} y={43} w={400} size={41}>{name}</Label>
+          <Art file={task} cx={210} cy={157} width={task==="snail"?227:260}/>
+          <div style={{...box(417,27,3,204), background:"#DDD8CC"}}/>
+          {i===0 ? <>
+            <Folder cx={735} cy={129} w={288}/>
+          </> : <>
+            <Slips cx={524} cy={129} w={164} fresh show={1-pair}/>
+            {[0,1].map(j=><React.Fragment key={j}>
+              <Slips cx={512} cy={129+(j?55:-55)*pair} w={127} fresh show={pair}/>
+              <Format cx={695} cy={74+j*110} w={193} still={!!j} task={task} show={j?stills:video}/>
+            </React.Fragment>)}
+            <Clock cx={944} cy={71} d={80} show={deadline}/>
+            <Label x={806} y={153} w={276} size={37} show={rule}>All parts</Label>
+            <Label x={806} y={199} w={276} size={37} show={deadline}>by deadline</Label>
+          </>}
+        </div>}
+      </div>;
+    })}
+  </Workshop>;
+}
+
+const s04_plans = () => {
+  const {frame:f,at} = useScene();
+  const open = [0,1,2].map(i=>fadeIn(f,at("Three")+i*5,10));
+  const records = at("original records",{end:true});
+  const recount = move(f,at("count finished"))*(1-move(f,records));
+  const snail = at("clay snail",{end:true});
+  const turtle = at("make the turtle",{end:true});
+  const reveal = [records,snail,turtle].map(c=>fadeIn(f,c,11));
+  const pair = move(f,at("Both new tests"));
+  const video = fadeIn(f,at("video"));
+  const stills = fadeIn(f,at("still pictures"));
+  const rule = fadeIn(f,at("original rules"));
+  const deadline = fadeIn(f,at("deadline"));
+  return <Plans state={{open,reveal,pair,video,stills,rule,deadline,recount}}>
+    <Label x={745} y={99} w={757} size={53} color={white} show={fadeIn(f,at("teams"))}>Independent teams</Label>
+  </Plans>;
+};
+
+const s05_choose = () => {
+  const {frame:f,at} = useScene();
+  return <Plans>
+    <Label x={720} y={99} w={808} size={62} color={white} show={fadeIn(f,at("Pick"),7)}>Pick the closest repeat</Label>
+  </Plans>;
+};
+
+const s06_choice_hold = () => {
+  return <Plans>
+    <CountdownRing x={1223} y={54} size={102} strokeWidth={9} direction="drain" color={white}/>
+  </Plans>;
+};
+
+// A pair of matching worksheets. The task and BOTH instruction samples change
+// as one unit. A new study never inherits the old study's result.
+type RowProps = {
+  y:number; original?:boolean; snail?:number; term?:string; termShow?:number;
+  papers?:number; task?:number; rule?:number; result?:number; frameRow?:number;
+  peopleFocus?:number; figureFocus?:number; figureFocusOpacity?:number; timeFocus?:number; resultFocus?:number;
+  videoFocus?:FormatFocus; stillFocus?:FormatFocus;
+};
+function StudyRow({y,original=false,snail=0,term,termShow=1,papers=1,task=1,rule=1,result=1,
+  frameRow=0,peopleFocus=0,figureFocus=0,figureFocusOpacity=1,timeFocus=0,resultFocus=0,videoFocus,stillFocus}:RowProps) {
+  return <div style={box(100,y,1720,382)}>
+    <div style={{...box(0,0,1720,382),...panel}}/>
+    <Outline x={-10} y={-10} w={1740} h={402} t={frameRow} color={mint} r={36}/>
+    <Label x={13} y={53} w={349} size={47} show={papers}>{original?"Original team":"New team"}</Label>
+    {term && <Label x={371} y={53} w={997} size={55} show={termShow} color={teal}>{term}</Label>}
+    <div style={{...box(34,99,1652,3),background:"#DAD6CC"}}/>
+    <Slips cx={185-65*(1-papers)} cy={238} w={249} fresh={!original} show={papers}/>
+    <Outline x={42} y={133} w={286} h={210} t={peopleFocus}/>
+    {(["turtle","snail"] as const).map((animal,i)=>{
+      const alpha = task*(i?snail:1-snail);
+      if (alpha<=0) return null;
+      return <React.Fragment key={animal}>
+        <Art file={animal} cx={535+34*(i?1-snail:-snail)} cy={240} width={i?339:360} show={alpha}/>
+        <Format cx={889} cy={179} w={228} task={animal} show={alpha} focus={videoFocus}/>
+        <Format cx={889} cy={301} w={228} task={animal} show={alpha} still focus={stillFocus}/>
+      </React.Fragment>;
+    })}
+    <Outline x={339} y={116} w={392} h={248} t={figureFocus} r={48} opacity={figureFocusOpacity}/>
+    <Clock cx={1197} cy={185} d={112} show={rule}/>
+    <Outline x={1125} y={113} w={144} h={144} t={timeFocus} r={68}/>
+    <Label x={1032} y={303} w={330} size={38} show={rule}>{"All parts in place\nby the deadline"}</Label>
+    <Label x={1372} y={53} w={322} size={44} show={result}>Result</Label>
+    <div style={{...box(1390,142,285,192,result),background:original?"#DBEFFF":"#FFFFFF",
+      border:original?"4px solid #367AB2":"4px dashed #89939F",borderRadius:20}}>
+      {original && <Label x={0} y={92} w={277} size={39} color="#154E7C">{"Video\nMore finished\non time"}</Label>}
+    </div>
+    <Outline x={1376} y={128} w={313} h={220} t={resultFocus}/>
+  </div>;
+}
+
+const s07_direct = () => {
+  const {frame:f,at} = useScene();
+  const records = at("records");
+  const check = at("you check the count");
+  const back = move(f,records,12);
+  const travel = move(f,check,26);
+  const closed = move(f,at("without testing"),17);
+  const same = fadeIn(f,at("anyone new"));
+  const next = at("If you chose to have");
+  const papers = move(f,at("new beginners"),17);
+  const task = move(f,at("make the turtle"),15);
+  const match = move(f,at("same task"));
+  const rule = move(f,at("still counts"));
+  const parts = move(f,at("every part in place"));
+  const clock = move(f,at("deadline"));
+  const direct = fadeIn(f,at("direct replication"));
+  if (f<records+15) return <Plans state={{...ready,focus:back}}/>;
+  if (f<next) return <Workshop>
+    <Label x={230} y={174} w={1460} size={91} color={white}>Old turtle records</Label>
+    <Folder cx={lerp(621,960,travel)} cy={588} w={631} travel={travel} closed={closed}/>
+    <Label x={160} y={935} w={1600} size={85} color={white} show={same}>Same records</Label>
+  </Workshop>;
+  return <Workshop>
+    <StudyRow y={168} original figureFocus={parts} timeFocus={clock}/>
+    {papers>0 && <StudyRow y={606} papers={papers} task={task} rule={rule} result={match}
+      figureFocus={parts} timeFocus={clock} term="Direct replication" termShow={direct}/>}
+  </Workshop>;
+};
+
+const s08_conceptual = () => {
+  const {frame:f,at} = useScene();
+  const snail = move(f,at("snail"),18);
+  const changed = move(f,at("task changes"));
+  const question = move(f,at("question stays"),16);
+  const finish = move(f,at("finish on time"));
+  const video = move(f,at("video"),12);
+  const still = move(f,at("still pictures"),12);
+  const conceptual = fadeIn(f,at("conceptual replication"));
+  const both = at("Neither new test");
+  const opacity = 1-move(f,both-22,16);
+  const results = move(f,at("new test"),15);
+  const term = snail<.5?"Direct replication":"Conceptual replication";
+  const focus = {videoFocus:{draw:video,opacity},stillFocus:{draw:still,opacity},resultFocus:results,
+    timeFocus:finish*(1-video)};
+  const snailOutline = changed*(1-question);
+  return <Workshop>
+    <StudyRow y={168} original={f<both} term={f<both?undefined:"Direct replication"} {...focus}/>
+    <StudyRow y={606} snail={snail} term={term} termShow={1-Math.min(1,snail*2)+conceptual} {...focus}
+      figureFocus={snailOutline>0?1:0} figureFocusOpacity={snailOutline}/>
+  </Workshop>;
+};
+
+function Sheet({cx,empty=false,label,show=1}: {cx:number;empty?:boolean;label:number;show?:number}) {
+  return <div style={{...box(cx-320,161,640,758,show),background:white, borderRadius:22,
+    clipPath:"polygon(0 0, 84% 0, 100% 13%, 100% 100%, 0 100%)"}}>
+    <div style={{...box(537,0,103,99),background:"#ABBBC9",borderBottomLeftRadius:16}}/>
+    <Label x={0} y={154} w={640} size={53} show={label}>{empty?"Repeat":"Published findings"}</Label>
+    <div style={{...box(56,220,528,5),background:"#A5B3C3"}}/>
+    {empty ? <div style={{...box(61,283,518,404),border:"5px dashed #8192A5",borderRadius:16}}/> :
+      <svg style={box(58,270,524,420)} viewBox="0 0 524 420">
+        {[0,1,2].map(i=><g key={i} transform={`translate(0,${i*146})`}>
+          <rect width={84} height={92} rx={9} fill="#CCD8E4"/>
+          <path d="M114 13H510M114 45H476M114 77H365" stroke="#71839A" strokeWidth={14} strokeLinecap="round"/>
+        </g>)}
+      </svg>}
+  </div>;
+}
+
+function Bracket({x,w,color,draw,children}: {
+  x:number;w:number;color:string;draw:number;children:React.ReactNode;
+}) {
+  if (!draw) return null;
+  return <>
+    <svg style={box(x,529,w,83)}>
+      <path d={`M5 6V27 Q5 42 20 42H${w-20} Q${w-5} 42 ${w-5} 27V6 M${w/2} 42V73`}
+        stroke={color} strokeWidth={8} fill="none" strokeLinecap="round"
+        pathLength={1} strokeDasharray={1} strokeDashoffset={1-draw}/>
+    </svg>
+    <Label x={x} y={698} w={w} size={51} color={color}>{children}</Label>
+  </>;
+}
+
+const s09_many_labs = () => {
+  const {frame:f,at} = useScene();
+  const repeat = move(f,at("repeat"),11);
+  const column = fadeIn(f,at("repeat",{end:true}),8);
+  const published = fadeIn(f,at("published studies"));
+  const labs = at("Many Labs");
+  const one = at("One");
+  const lift = move(f,at("researchers"),23);
+  const count = at("13 findings");
+  const groups = at("36");
+  const overall = at("Overall");
+  const ten = at("10");
+  const weak = at("One had");
+  const two = at("two");
+  const failed = move(f,at("failed repeat"),18);
+  const alone = fadeIn(f,at("alone"),6);
+  const prove = fadeIn(f,at("doesn't prove"),6);
+  const limit = fadeIn(f,at("fraud"),5);
+  const spread = move(f,ten,17);
+  const split = move(f,weak,14);
+  const leaf = "#92DA68";
+  const orange = "#FF923D";
+  const coral = "#FF7D80";
+  return <SceneFrame background="#182637">
+    {f<labs ? <>
+      <Sheet cx={960-373*repeat} label={published}/>
+      <Sheet cx={1333} empty show={column} label={column}/>
+    </> : <>
+      <Label x={140} y={lerp(516,141,lift)} w={1640} size={lerp(165,112,lift)} color={white}>
+        Many Labs<span style={{visibility:f<one?"hidden":"visible"}}> 1</span>
+      </Label>
+      <div data-safe-check="true" style={{position:"absolute",right:FRAME.safeMarginX,top:970,
+        fontSize:FONT.size.label,fontWeight:FONT.weight.medium,color:MUTED,opacity:.78,whiteSpace:"nowrap"}}>
+        Klein et al., 2014
+      </div>
+      {f>=count && <>
+        <Label x={140} y={300} w={1640} size={82} color={white}>{f<overall?"13 findings":"Overall"}</Label>
+        {Array.from({length:13},(_,i)=>{
+          const start = i<10 ? ten : i===10 ? weak : two;
+          const fill = fadeIn(f,start+(i<10?i*2:0),7);
+          // Only divide the remaining hollow marks when their outcome is named.
+          const rest = lerp(1280+(i-10)*141, i===10?1182:1541+(i-11)*117,split);
+          const x = lerp(180+i*130, i<10?162+85*i:rest,spread);
+          const d = lerp(94,71,spread);
+          const color = i<10?leaf:i===10?orange:coral;
+          return <svg key={i} viewBox="0 0 100 100" style={box(x-d/2,452-d/2,d,d)}>
+            <circle cx={50} cy={50} r={44} stroke="#CDD9E9" strokeWidth={9} fill="none" opacity={1-fill}/>
+            <g fill={color} opacity={fill}>
+              {i<10 ? <circle cx={50} cy={50} r={49}/> :
+                i===10 ? <path d="M50 0L100 50L50 100L0 50Z"/> :
+                <rect x={4} y={4} width={92} height={92} rx={6}/>}
+            </g>
+          </svg>;
+        })}
+        <Label x={100} y={703} w={1720} size={79} color={white}
+          show={f>=groups ? 1-move(f,overall,9):0}>36 groups of people</Label>
+        <Bracket x={122} w={844} color={leaf} draw={fadeIn(f+1,ten,20)}>10 held up consistently</Bracket>
+        <Bracket x={1066} w={232} color={orange} draw={fadeIn(f+1,weak,13)}>{"1 had weak\nsupport"}</Bracket>
+        <Bracket x={1432} w={335} color={coral} draw={fadeIn(f+1,two,13)}>{"2 didn’t\nrepeat"}</Bracket>
+        {failed>0 && <svg style={box(1432,529,335,83)}>
+          <path d="M5 6V27 Q5 42 20 42H315 Q330 42 330 27V6" pathLength={1} strokeDasharray={1}
+            strokeDashoffset={1-failed} fill="none" stroke={white} strokeWidth={10} strokeLinecap="round"/>
+        </svg>}
+        <Label x={100} y={913} w={1720} size={79} color={white} show={alone}>
+          Failure alone<span style={{opacity:prove}}> can’t prove</span><span style={{opacity:limit}}> fraud</span>
+        </Label>
+      </>}
+    </>}
+  </SceneFrame>;
+};
+
+const s10_answer = () => {
+  const {frame:f,at} = useScene();
+  const closest = move(f,at("closest repeat"),19);
+  const fresh = move(f,at("new beginners"));
+  const task = move(f,at("make the clay turtle"),16);
+  const rule = move(f,at("turtle"),18);
+  const result = move(f,at("who finishes"));
+  const finding = move(f,at("a finding"));
+  const apart = move(f,at("independent team"),23);
+  const people = move(f,at("new people"));
+  const same = move(f,at("same task"));
+  const held = move(f,at("held up"),10);
+  return <Workshop>
+    <Label x={360} y={93} w={1200} size={67} color={white} show={closest}>Closest repeat</Label>
+    <StudyRow y={159-21*apart} original figureFocus={same} resultFocus={held}/>
+    {closest>0 && <StudyRow y={598+21*apart} papers={fresh} task={task} rule={rule}
+      result={rule} frameRow={closest*(1-finding)} peopleFocus={people}
+      figureFocus={same} resultFocus={result*(1-finding)+held}/>}
+  </Workshop>;
+};
+
+const s11_end = () => {
+  return <SceneFrame>
+    <EndCard enterAtFrame={-12} initialHeadlineY={451} headlineFontSize={70} headlineMaxWidth={1510}
+      revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0} stripTop={295}
+      dividerAccent="gold" accent="teal" hereBadge hereBadgeSeparator=""
+      hereFontSize={40} otherFontSize={38} rowPadding="23px 30px 23px 36px" rowGap={16}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_question,
+  s02_finish_rule,
+  s03_people_and_teams,
+  s04_plans,
+  s05_choose,
+  s06_choice_hold,
+  s07_direct,
+  s08_conceptual,
+  s09_many_labs,
+  s10_answer,
+  s11_end,
+};
