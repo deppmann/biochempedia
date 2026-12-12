@@ -42,6 +42,8 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-12', kind: 'media', title: 'Thirty-nine new psychology films', prs: [611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621],
+    text: 'Psychology lessons at grade 7, high school and college have 39 new films on vision, perception, conditioning, memory, emotion, sleep, attention, experiments, stress, conformity, thinking shortcuts and correlation. Each film stands alone, films that name a classic study say whether it held up, and each page is rewritten around its new films. Six lessons on learning and memory also read more clearly.' },
   { date: '2026-12-11', kind: 'media', title: 'Seven methods films remade, and clearer popular films', prs: [602, 603, 607, 609],
     text: 'In the methods library, seven films are remade: flow cytometry, calcium imaging, cre-lox, threat conditioning, single-cell RNA sequencing, long-read sequencing and CRISPR knockout. The patch clamp film now shows whole-cell recording before the patch that starts from it, and six popular lesson films are easier to follow, with misread words re-voiced and terms defined where they first appear.' },
   { date: '2026-12-11', kind: 'media', title: 'New films for learning by watching', prs: [593, 594, 595, 596, 597, 598, 599, 604, 605, 606, 608],
