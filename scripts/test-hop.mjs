@@ -58,6 +58,21 @@ if (process.argv.includes('--print')) {
   process.exit(0);
 }
 
+console.log('same-title rungs');
+check('a Simpler or Deeper link never reads as this page\'s own title (it leads with the level)', () => {
+  const bad = [];
+  let led = 0;
+  for (const x of sentences) for (const k of ['simpler', 'deeper']) {
+    for (const seg of x.s.lines[k] ?? []) {
+      if (!seg.href || seg.quick) continue;
+      if (seg.t.trim().toLowerCase() === x.l.title.trim().toLowerCase()) bad.push(`${x.l.slug} ${k}: "${seg.t}"`);
+      if (/^the .+ (version|activity for ages 5 to 10)$/.test(seg.t)) led++;
+    }
+  }
+  assert.deepEqual(bad, []);
+  assert.ok(led > 0, 'some lesson shares its title with a rung, so at least one link leads with the level');
+});
+
 console.log('names inside a sentence');
 check('every idea has a name that reads inside a sentence', () => {
   const bad = [];
@@ -176,8 +191,8 @@ check('among hand-picked links at the nearest level, one on the named idea\u2019
     if (sameLevel.some((a) => rungs.has(a.slug))) assert.ok(rungs.has(t.slug), `${x.l.slug} ${key}: ${line[2]}`);
   }
 });
-check('the level is always said: the lesson\u2019s own, and each linked lesson\u2019s in brackets', () => {
-  const lvl = new RegExp(`\\((${LEVEL_SHORT.join('|')}|a hands-on activity)[;,)]`);
+check('the level is always said: the lesson\u2019s own, and each linked lesson\u2019s in brackets (or first, when the linked lesson shares this page\u2019s title)', () => {
+  const lvl = new RegExp(`\\((${LEVEL_SHORT.join('|')}|a hands-on activity)[;,)]|: the [a-z0-9 -]+ (version|activity for ages 5 to 10)`);
   for (const x of sentences) {
     if (x.l.rank > 0) assert.match(x.lines[0][2], /grade 7|high school|college|graduate/, x.l.slug);
     for (const [k, segs, text] of x.lines) if (target(segs)) assert.match(text, lvl, `${x.l.slug} ${k}`);

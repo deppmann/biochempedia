@@ -2,8 +2,8 @@
 /* =============================================================================
    IdeaCheck: the "What do you think?" opener, built from common student ideas.
    Each statement has two radios, Agree and Disagree. Once either is chosen,
-   CSS (:has(input:checked)) reveals the explanation, prefixed with what
-   scientists think. No script. A browser without :has() gets the explanation
+   CSS (:has(input:checked)) reveals the explanation, prefixed with which way
+   most scientists would answer. No script. A browser without :has() gets the explanation
    in a <details> instead. The only script reports picks for students in a
    teacher's class (src/lib/classroom.ts); without it nothing changes.
    ============================================================================ */
@@ -23,7 +23,9 @@ const { items, title = 'What do you think? Decide before you read.' } = Astro.pr
 // A short stable id from the statements, so radio names are unique per page and the build is reproducible.
 const hash = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
 const uid = Astro.props.id ?? `ic${hash(items.map((t) => t.idea).join('|'))}`;
-const prefix = (a: Item['answer']) => (a === 'agree' ? 'Scientists agree:' : 'Scientists disagree:');
+// Heartbeat 2026-12-12: "Scientists disagree:" read as "scientists are split on this". Say which way
+// the field leans instead.
+const prefix = (a: Item['answer']) => (a === 'agree' ? 'Most scientists would say yes:' : 'Most scientists would say no:');
 ---
 <div class="idea-check" role="group" aria-labelledby={`${uid}-h`}>
   <p class="ic-title" id={`${uid}-h`}>{title}</p>
