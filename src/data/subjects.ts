@@ -31,6 +31,12 @@ export const SUBJECTS: Subject[] = [
     live: !['minds-together', 'brain-and-behavior', 'psychology', 'introductory-psychology'].some(courseHidden),
     note: 'Four courses are in development, from ages 5–10 through introductory college psychology.',
   },
+  {
+    key: 'sociology',
+    name: 'Sociology',
+    live: !['sociology', 'introductory-sociology'].some(courseHidden),
+    note: 'High school and introductory college sociology are in development.',
+  },
 ];
 
 export const COMING_SUBJECTS = SUBJECTS.filter((s) => !s.live);
@@ -47,6 +53,7 @@ export const subjectHref = (key: string) => `/${key}/`;
 export const SUBJECT_LINES: Record<string, string> = {
   biology: 'Cells, bodies, genes, ecosystems and the brain, from age 5 to current research.',
   psychology: 'Minds, brains and behaviour, from age 5 to introductory college psychology.',
+  sociology: 'How groups and institutions shape everyday life, from high school to introductory college sociology.',
 };
 
 /** Shown on a level where a subject has no course yet. A level missing here gets a plain "Not built yet." */

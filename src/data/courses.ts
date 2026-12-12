@@ -23,14 +23,14 @@ export interface Unit {
   reuseSlugs?: string[];
 }
 
-export type CourseSubject = 'biology' | 'psychology';
+export type CourseSubject = 'biology' | 'psychology' | 'sociology';
 
 export interface Course {
   slug: string;
   title: string;
   /** Broad subject for course spines and future subject-aware browsing. Defaults to biology. */
   subject?: CourseSubject;
-  /** Position in a four-course subject spine: ages 5–10, middle school, high school, first college. */
+  /** Position in the subject spine: ages 5–10, middle school, high school, first college. */
   subjectStep?: 1 | 2 | 3 | 4;
   /** Where the course sits academically; the homepage lists each tier separately.
    *  families: hands-on activities for ages 5–10, written for the parent or K–5 teacher (Virginia K–4 SOL).
@@ -59,6 +59,8 @@ export interface Course {
   searchHint?: string;
   units: Unit[];
 }
+
+export const SOCIOLOGY_MCAT = 'Introductory Sociology complements Introductory Psychology. It covers the sociology portion of the MCAT’s Psychological, Social, and Biological Foundations of Behavior section, including the social aspects of Foundational Concepts 7 to 10.';
 
 /* Order is the suggested path: within each tier, courses appear in the order a student
    should take them (the homepage numbers the core courses). */
@@ -222,6 +224,28 @@ const COURSE_DEFINITIONS: Course[] = [
     ],
   },
   {
+    slug: 'sociology',
+    title: 'Sociology',
+    subject: 'sociology',
+    subjectStep: 3,
+    tier: 'highschool',
+    hidden: true,
+    orderByUnits: true,
+    keepEmptyUnits: true,
+    mcat: false,
+    tagline: 'High school sociology, from family and school to inequality and social change.',
+    searchHint: 'Try “culture”, “social roles”, “migration”…',
+    blurb:
+      'Who gets to take calculus? Why do some people put off a visit to the doctor? This course uses surveys, census data and everyday examples to study how groups and institutions shape people’s choices and opportunities.',
+    units: [
+      { name: 'Studying Society', slugs: ['a-commute-in-context', 'three-views-of-school', 'asking-about-trust', 'counting-a-school'] },
+      { name: 'Culture and Institutions', slugs: ['objects-and-values', 'new-tools-old-rules', 'homes-and-families', 'belonging-and-belief', 'who-gets-calculus', 'rules-at-work'] },
+      { name: 'Growing Up in Groups', slugs: ['learning-to-belong', 'many-roles-one-day', 'circles-of-support', 'when-groups-make-rules', 'rules-reports-and-crime'] },
+      { name: 'Inequality and Life Chances', slugs: ['income-and-a-head-start', 'categories-and-gaps', 'jobs-and-gender', 'rent-and-opportunity', 'a-visit-put-off'] },
+      { name: 'Population and Social Change', slugs: ['reading-an-age-pyramid', 'moving-and-belonging', 'connected-but-unequal', 'weighing-change'] },
+    ],
+  },
+  {
     slug: 'ap-biology',
     title: 'AP® Biology exam preparation',
     tier: 'highschool',
@@ -373,6 +397,30 @@ const COURSE_DEFINITIONS: Course[] = [
       { name: 'Lifespan Development, Identity and Personality', slugs: ['cognitive-moral-socioemotional-development', 'self-concept-and-social-identity', 'personality-biological-and-social-cognitive'] },
       { name: 'Social Thinking, Influence and Interaction', slugs: ['attitudes-persuasion-and-dissonance', 'social-influence-and-group-dynamics', 'social-cognition-stereotypes-prejudice', 'interpersonal-behavior-and-self-presentation'] },
       { name: 'Psychological Disorders and Evidence-Based Treatment', slugs: ['psychopathology-diagnosis-and-stigma', 'anxiety-ocd-trauma-somatic-disorders', 'depressive-and-bipolar-disorders', 'schizophrenia-dissociation-personality-disorders', 'psychological-and-biomedical-therapies'] },
+    ],
+  },
+  {
+    slug: 'introductory-sociology',
+    title: 'Introductory Sociology',
+    subject: 'sociology',
+    subjectStep: 4,
+    tier: 'foundation',
+    hidden: true,
+    orderByUnits: true,
+    keepEmptyUnits: true,
+    mcat: true,
+    tagline: 'A first college course in sociology, from social interaction to institutions, inequality and population change.',
+    searchHint: 'Try “social networks”, “mobility”, “health disparities”…',
+    blurb:
+      'Compare sociological theories and use data to examine how social networks, schools, workplaces and health care systems shape people’s lives. ' + SOCIOLOGY_MCAT,
+    units: [
+      { name: 'Sociological Theory and Evidence', slugs: ['from-biography-to-pattern', 'theories-of-social-order', 'measuring-social-trust', 'samples-weights-and-inference'] },
+      { name: 'Culture, Socialization and Interaction', slugs: ['culture-and-transmission', 'platforms-and-popular-culture', 'identity-through-others', 'status-roles-and-performance'] },
+      { name: 'Groups, Organizations and Control', slugs: ['networks-and-support', 'bureaucracy-and-dissent', 'deviance-and-social-control'] },
+      { name: 'Institutions and Power', slugs: ['kinship-marriage-and-care', 'religion-and-modernity', 'schooling-and-reproduction', 'authority-and-government', 'labor-markets-and-benefits'] },
+      { name: 'Stratification and Identity', slugs: ['class-capital-and-mobility', 'poverty-in-a-global-economy', 'racial-formation-and-discrimination', 'gender-sexuality-and-work'] },
+      { name: 'Population and Place', slugs: ['cohorts-and-population-change', 'migration-and-membership', 'urban-change-and-exposure'] },
+      { name: 'Health and Collective Change', slugs: ['medicine-as-an-institution', 'health-gradients-and-care', 'collective-action-and-change'] },
     ],
   },
   {
@@ -759,7 +807,7 @@ export function courseHidden(slug: string): boolean {
 /** Every course list imports this already-filtered view, including browser data. */
 export const COURSES: Course[] = COURSE_DEFINITIONS.filter((c) => courseVisible(c.slug));
 
-/** One subject's four-course spine, independent of the AP-specific high-school depth ladder. */
+/** One subject's available steps, independent of the AP-specific high-school depth ladder. */
 export function subjectLadder(course: Pick<Course, 'subject' | 'subjectStep'>): Course[] {
   if (!course.subjectStep) return [];
   const subject = subjectOf(course);

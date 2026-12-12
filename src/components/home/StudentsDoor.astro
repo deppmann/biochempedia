@@ -12,6 +12,7 @@ import { fmt, word, type HomeData } from './data';
 interface Props { d: HomeData }
 const { d } = Astro.props;
 const introductoryPsychologyLive = d.cards.some((k) => k.c.slug === 'introductory-psychology');
+const introductorySociologyLive = d.cards.some((k) => k.c.slug === 'introductory-sociology');
 
 for (const id of ['mcat', 'ap-biology', 'curious']) {
   if (!PATHS.some((p) => p.id === id)) throw new Error(`Homepage: path "${id}" is not in src/data/paths.ts.`);
@@ -36,7 +37,9 @@ for (const id of ['mcat', 'ap-biology', 'curious']) {
           <b>The MCAT</b>
           <p>
             Follow <a href="/paths/mcat/">the MCAT path</a> through the biology and biochemistry, or go straight to
-            <a href="/mcat/">practice passages</a>. {introductoryPsychologyLive
+            <a href="/mcat/">practice passages</a>. {introductorySociologyLive
+              ? 'Introductory Psychology and Introductory Sociology cover the psychology and sociology portions. Chemistry, physics and reading are not built yet.'
+              : introductoryPsychologyLive
               ? 'Introductory Psychology covers the psychology portion; chemistry, physics, sociology and reading are not built yet.'
               : 'The exam’s chemistry, physics, psychology, sociology and reading sections are not built yet.'}
           </p>

@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as E from '../src/lib/calendar/engine.ts';
+import { courseVisible } from '../src/data/courses.ts';
 
 let n = 0;
 const check = (name, fn) => { fn(); n++; console.log(`  ok  ${name}`); };
@@ -286,7 +287,7 @@ if (existsSync(path('../dist/calendar/student/mcat/index.html'))) {
     const pathsTs = readFileSync(path('../src/data/paths.ts'), 'utf8');
     const mcatAt = pathsTs.indexOf("id: 'mcat'");
     const mcatBlock = pathsTs.slice(mcatAt, pathsTs.indexOf("id: '", mcatAt + 1)); // up to the next path
-    const order = [...mcatBlock.matchAll(/course: '([a-z-]+)'/g)].map((m) => m[1]);
+    const order = [...mcatBlock.matchAll(/course: '([a-z-]+)'/g)].map((m) => m[1]).filter(courseVisible);
     assert.deepEqual(data.steps.map((s) => s.s), order, 'the course order is the one in src/data/paths.ts');
     assert.ok(mcatBlock.includes('MCAT_SCOPE_NOTE') && data.scope.length > 40 && html.includes(data.scope.replace(/&/g, '&amp;')), 'the scope note is on the page word for word');
     const setsDir = path('../src/content/mcat-sets/');

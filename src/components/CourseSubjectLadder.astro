@@ -1,13 +1,14 @@
 ---
 import { getCollection } from '../lib/content';
 import { courseHref, subjectLadder, subjectOf, type Course } from '../data/courses';
+import { SUBJECTS } from '../data/subjects';
 
 interface Props { course: Course }
 const { course } = Astro.props;
 const courses = subjectLadder(course);
 const present = new Set((await getCollection('lessons', ({ data }) => import.meta.env.DEV || !data.draft)).map((l) => l.data.course));
 const subject = subjectOf(course);
-const subjectName = subject === 'psychology' ? 'Psychology' : 'Biology';
+const subjectName = SUBJECTS.find((s) => s.key === subject)?.name ?? subject;
 ---
 
 {courses.length > 1 && (

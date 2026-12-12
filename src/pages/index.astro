@@ -30,6 +30,7 @@ import { fmt, homeData } from '../components/home/data';
 import { listedMethods } from '../data/methods';
 import { subjectOf } from '../data/courses';
 import { SUBJECTS, subjectHref } from '../data/subjects';
+import { PATHS } from '../data/paths';
 import { feedbackUrl } from '../lib/feedback';
 import '../components/home/home.css';
 
@@ -51,15 +52,13 @@ const SUBJECT_TILES = SUBJECTS.map((subject) => {
     ].filter(([n], i) => i < 2 || Number(n) > 0) as [number, string][],
   };
 }).filter((subject) => subject.cards.length > 0);
-const psychologyIsLive = SUBJECT_TILES.some((subject) => subject.key === 'psychology');
+const subjectNames = new Intl.ListFormat('en', { style: 'long' }).format(SUBJECT_TILES.map((s) => s.name.toLowerCase()));
 const methodFilms = listedMethods().length;
 ---
 
 <BaseLayout
   title="STEMhop — STEM, one short lesson at a time"
-  description={psychologyIsLive
-    ? 'Free biology and psychology lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.'
-    : 'Free biology lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.'}
+  description={`Free ${subjectNames} lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.`}
 >
   <div class="wrap home">
     {/* The hero, the same for every reader. */}
@@ -70,13 +69,13 @@ const methodFilms = listedMethods().length;
       </div>
       <div class="home-side">
         <p class="home-lede">
-          <strong>Free</strong> {psychologyIsLive ? 'biology and psychology' : 'biology'} lessons, films and simulations, from age 5 to graduate school, no account,
+          <strong>Free</strong> {subjectNames} lessons, films and simulations, from age 5 to graduate school, no account,
           no ads.
         </p>
         <div class="home-search"><SiteSearch label="Search every lesson" placeholder="Try “osmosis” or “DNA”" startLink={false} /></div>
         {/* Filled from this device's own records; hidden on a first visit, without JavaScript, or
             when storage is blocked. */}
-        <p class="home-resume" data-resume hidden>
+        <p class="home-resume" data-resume data-paths={JSON.stringify(PATHS.map(({ id, label }) => ({ id, label })))} hidden>
           <span data-resume-text></span>
           <a href="/progress/">Your progress <span aria-hidden="true">→</span></a>
         </p>

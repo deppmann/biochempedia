@@ -5,7 +5,6 @@
 import { load, dueNow, onChange, lastLessonAt } from '../../lib/progress';
 import { loadFilms, keepWatching, isWatched, onFilmsChange, resumeHref } from '../../lib/film-progress';
 import { readPrefs, writePrefs, isRole, type Role } from '../../lib/prefs';
-import { PATHS } from '../../data/paths';
 
 // ---------------------------------------------------------------- 1. old anchors
 
@@ -113,6 +112,8 @@ addEventListener('hashchange', () => {
    what the visitor was doing and never how much is left or due: those counts stay on /progress/ and
    /review/, the pages a person opens to see them. */
 const box = document.querySelector<HTMLElement>('[data-resume]');
+// Only path names reach the browser. The full path data imports hidden course plans.
+const paths: { id: string; label: string }[] = JSON.parse(box?.dataset.paths ?? '[]');
 const text = document.querySelector<HTMLElement>('[data-resume-text]');
 type Item = { at: number; label: string; href: string; meta?: string };
 /* The newest unfinished film: a film stopped part-way, or a course's play-in-order queue. */
@@ -133,7 +134,7 @@ function draw() {
   if (!box || !text) return;
   const p = load();
   const due = dueNow(p).length;
-  const path = PATHS.find((x) => x.id === p.path);
+  const path = paths.find((x) => x.id === p.path);
   const film = filmItem();
   text.textContent = '';
   if (!p.last && !path && !due && !film) { box.hidden = true; return; }

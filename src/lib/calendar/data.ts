@@ -6,7 +6,7 @@
    and the passage sets. Nothing here is about a visitor.
    ============================================================================ */
 import { getCollection } from '../content';
-import { COURSES, unitsFor } from '../../data/courses';
+import { COURSES, subjectOf, unitsFor } from '../../data/courses';
 import { STAGES, stageOf } from '../../data/stages';
 import { PATHS, MCAT_SCOPE_NOTE } from '../../data/paths';
 import { SETS, DIAGNOSTIC_LENGTH } from '../mcat';
@@ -114,7 +114,8 @@ export async function courses(): Promise<CourseData[]> {
     const stage = stageOf(course);
     /* One level up, for school courses only: grade 7 to high school, high school to the first college course. */
     const nextStage = stage === 'grade-7' ? 'high-school' : stage === 'high-school' ? 'starting-college' : '';
-    const upCourse = nextStage ? COURSES.find((c) => stageOf(c) === nextStage && all.some((l) => l.data.course === c.slug)) : undefined;
+    const upCourse = nextStage ? COURSES.find((c) => subjectOf(c) === subjectOf(course)
+      && stageOf(c) === nextStage && all.some((l) => l.data.course === c.slug)) : undefined;
     out.push({
       ...(upCourse ? { up: { s: upCourse.slug, t: upCourse.title } } : {}),
       s: course.slug, t: course.title, level: STAGES.find((s) => s.key === stage)?.title ?? '',

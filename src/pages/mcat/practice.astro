@@ -15,7 +15,7 @@ for (const d of items) (index[d.topic] ??= []).includes(d.slug) || index[d.topic
 // The graduate courses sit under their own "beyond:<course>" topics (src/lib/mcat.ts). They are
 // offered only when the reader turns on "Beyond the exam"; the choice is kept in this browser.
 const beyondTopics = BEYOND_COURSES.map(beyondTopic).filter((t) => index[t]);
-const topics = Object.keys(index).filter((t) => !beyondTopics.includes(t)).sort();
+const topics = Object.keys(index).filter((t) => !beyondTopics.includes(t)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 const names = Object.fromEntries([
   ...topics.map((t) => [t, CATEGORY[t] ?? t]),
   ...BEYOND_COURSES.map((c) => [beyondTopic(c), courseOf(c).title]),
