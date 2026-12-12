@@ -1,0 +1,3705 @@
+import React from "react";
+import actorRow from "./assets/col_actor_row.png";
+import {
+  COLORS,
+  CountdownRing,
+  EndCard,
+  FONT,
+  FRAME,
+  Img,
+  SceneFrame,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map across the entire cf-col film (from script.json)
+// =============================================================================
+const BG = "#29303C";
+const SURFACE = "#1E2530";
+const SURFACE_ALT = "#242C39";
+const WHITE = "#F8FAFC";
+const INK_DARK = "#1E2530";
+const INK_MUTED = "#CBD5E1";
+const SLATE = "#64748B";
+const TEAL = "#14B8A6";
+const CORAL = "#F87171";
+const AMBER = "#F59E0B";
+const BLUE = "#38BDF8";
+
+const MUTED = COLORS.inkMuted;
+const ALONE = "#94A3B8";
+const ALOUD = COLORS.accents.purple;
+const WRITTEN = TEAL;
+
+const ROW_ASPECT = 1172 / 324;
+const ACTOR_HEAD_NORM_X = [0.12, 0.259, 0.412, 0.574, 0.73, 0.902] as const;
+
+// Smooth easing & pulse helpers
+const ease = (f: number, start: number, dur = 14) =>
+  easeInOutCubic(progress(f, start, dur));
+
+const easeOut = (f: number, start: number, dur = 12) =>
+  easeOutCubic(progress(f, start, dur));
+
+const pulseWave = (f: number, start: number, dur = 28) => {
+  const d = f - start;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+};
+
+// =============================================================================
+// Reusable visual primitives
+// =============================================================================
+
+/** The same six illustrated actors at room and thumbnail scale. */
+const CroppedActorRow: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  opacity?: number;
+}> = ({ x, y, width, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <Img
+      src={actorRow}
+      style={{ position: "absolute", left: x, top: y, width, height: width / ROW_ASPECT, opacity }}
+    />
+  );
+};
+
+/** Student illustration (listening -> speaking seamless cross-fade, or writing). */
+const StudentCutout: React.FC<{
+  pose: "listening" | "speaking" | "writing";
+  speakingBlend?: number;
+  x: number;
+  y: number;
+  height: number;
+  opacity?: number;
+}> = ({ pose, speakingBlend, x, y, height, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const width = (height * 1312) / 1199;
+
+  if (pose === "writing") {
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width,
+          height,
+          opacity,
+        }}
+      >
+        <Img
+          src={mediaSrc("col_student_writing.png")!}
+          style={{ width: "100%", height: "100%", objectFit: "contain" }}
+        />
+      </div>
+    );
+  }
+
+  const blend =
+    speakingBlend !== undefined ? speakingBlend : pose === "speaking" ? 1 : 0;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+      }}
+    >
+      <Img
+        src={mediaSrc("col_student_listening.png")!}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          opacity: 1,
+        }}
+      />
+      {blend > 0.005 ? (
+        <Img
+          src={mediaSrc("col_student_speaking.png")!}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            opacity: blend,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Crisp WHITE line-matching card: left target line + right comparison lines A, B, C
+ * (line B plainly matches the target line). Letters render only on large cards so
+ * every on-screen text node stays >= 36 px.
+ */
+const LineCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  highlightB?: number;
+  highlightA?: number;
+  pullBtoA?: number;
+  frameGlow?: number;
+  showLetters?: boolean;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  highlightB = 0,
+  highlightA = 0,
+  pullBtoA = 0,
+  frameGlow = 0,
+  showLetters = true,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  // Scale SVG text so on-screen height is strictly >= 38px when showLetters is true
+  const letterFontSize = Math.max(38, Math.round((38 * 600) / width));
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        borderRadius: Math.max(10, Math.round(height * 0.06)),
+        boxShadow:
+          frameGlow > 0.02
+            ? `0 0 ${Math.round(28 * frameGlow)}px ${WHITE}, 0 0 0 ${Math.round(
+                5 * frameGlow
+              )}px ${WHITE}`
+            : "0 10px 28px rgba(0, 0, 0, 0.32)",
+      }}
+    >
+      <svg
+        width={width}
+        height={height}
+        viewBox="0 0 600 300"
+        style={{ display: "block" }}
+      >
+        {/* Crisp white card face */}
+        <rect
+          x="2"
+          y="2"
+          width="596"
+          height="296"
+          rx="18"
+          fill={WHITE}
+          stroke={frameGlow > 0.05 ? WHITE : "#CBD5E1"}
+          strokeWidth={frameGlow > 0.05 ? 6 : 3}
+        />
+        {/* Subtle vertical divider between target and options */}
+        <line
+          x1="205"
+          y1="26"
+          x2="205"
+          y2="274"
+          stroke="#CBD5E1"
+          strokeWidth="4"
+          strokeDasharray="8 8"
+        />
+
+        {/* Matching dashed guide lines between Target and Line B */}
+        {highlightB > 0.01 ? (
+          <g opacity={highlightB * 0.85}>
+            <line
+              x1="82"
+              y1="82"
+              x2="430"
+              y2="82"
+              stroke={TEAL}
+              strokeWidth="4"
+              strokeDasharray="10 8"
+            />
+            <line
+              x1="82"
+              y1="226"
+              x2="430"
+              y2="226"
+              stroke={TEAL}
+              strokeWidth="4"
+              strokeDasharray="10 8"
+            />
+          </g>
+        ) : null}
+
+        {/* Target line (height = 144: y 82..226) */}
+        <line
+          x1="104"
+          y1="226"
+          x2="104"
+          y2="82"
+          stroke={INK_DARK}
+          strokeWidth="14"
+          strokeLinecap="round"
+        />
+        {highlightB > 0.01 ? (
+          <line
+            x1="104"
+            y1="226"
+            x2="104"
+            y2="82"
+            stroke={TEAL}
+            strokeWidth="16"
+            strokeLinecap="round"
+            opacity={highlightB}
+          />
+        ) : null}
+
+        {/* Line A (clearly shorter: y 152..226) */}
+        <line
+          x1="296"
+          y1="226"
+          x2="296"
+          y2="152"
+          stroke={INK_DARK}
+          strokeWidth="14"
+          strokeLinecap="round"
+        />
+        {highlightA > 0.01 ? (
+          <line
+            x1="296"
+            y1="226"
+            x2="296"
+            y2="152"
+            stroke={BLUE}
+            strokeWidth="18"
+            strokeLinecap="round"
+            opacity={highlightA}
+          />
+        ) : null}
+
+        {/* Line B (exact match to target: y 82..226) */}
+        <line
+          x1="406"
+          y1="226"
+          x2="406"
+          y2="82"
+          stroke={INK_DARK}
+          strokeWidth="14"
+          strokeLinecap="round"
+        />
+        {highlightB > 0.01 ? (
+          <line
+            x1="406"
+            y1="226"
+            x2="406"
+            y2="82"
+            stroke={TEAL}
+            strokeWidth="18"
+            strokeLinecap="round"
+            opacity={highlightB}
+          />
+        ) : null}
+
+        {/* Line C (clearly taller: y 38..226) */}
+        <line
+          x1="516"
+          y1="226"
+          x2="516"
+          y2="38"
+          stroke={INK_DARK}
+          strokeWidth="14"
+          strokeLinecap="round"
+        />
+
+        {/* Optional SKY BLUE dashed curved arrow pulling focus from B toward A (s03) */}
+        {pullBtoA > 0.02 ? (
+          <g opacity={pullBtoA}>
+            <path
+              d="M 396 112 Q 350 72 308 134"
+              fill="none"
+              stroke={BLUE}
+              strokeWidth="8"
+              strokeDasharray="12 8"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 301 112 L 304 140 L 328 126"
+              fill="none"
+              stroke={BLUE}
+              strokeWidth="8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Letters A, B, C (only on large cards, >= 38px on screen) */}
+        {showLetters ? (
+          <>
+            <text
+              x="296"
+              y="278"
+              textAnchor="middle"
+              fill={highlightA > 0.4 ? "#0284C7" : INK_DARK}
+              fontSize={letterFontSize}
+              fontWeight="800"
+              fontFamily={FONT.family}
+            >
+              A
+            </text>
+            <text
+              x="406"
+              y="278"
+              textAnchor="middle"
+              fill={highlightB > 0.4 ? "#0F766E" : INK_DARK}
+              fontSize={letterFontSize}
+              fontWeight="800"
+              fontFamily={FONT.family}
+            >
+              B
+            </text>
+            <text
+              x="516"
+              y="278"
+              textAnchor="middle"
+              fill={INK_DARK}
+              fontSize={letterFontSize}
+              fontWeight="800"
+              fontFamily={FONT.family}
+            >
+              C
+            </text>
+          </>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+/** Crisp CORAL 'A' speech bubble (dark ink 'A' on coral fill for >= 6.5:1 contrast). */
+const CoralBubbleA: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontSize?: number;
+  tail?: "down" | "right" | "left" | "none";
+  opacity?: number;
+  scale?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  fontSize = 40,
+  tail = "down",
+  opacity = 1,
+  scale = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const rx = Math.round(Math.min(width, height) * 0.24);
+  const bodyH = tail === "down" ? height - 14 : height;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: `scale(${scale})`,
+        transformOrigin: "center bottom",
+      }}
+    >
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        <rect
+          x="2"
+          y="2"
+          width={width - 4}
+          height={bodyH - 4}
+          rx={rx}
+          fill={CORAL}
+          stroke={WHITE}
+          strokeWidth="3"
+        />
+        {tail === "down" ? (
+          <path
+            d={`M ${width * 0.42} ${bodyH - 4} L ${width * 0.5} ${height} L ${
+              width * 0.58
+            } ${bodyH - 4} Z`}
+            fill={CORAL}
+          />
+        ) : null}
+        {tail === "right" ? (
+          <path
+            d={`M ${width - 4} ${bodyH * 0.42} L ${width + 14} ${
+              bodyH * 0.54
+            } L ${width - 4} ${bodyH * 0.64} Z`}
+            fill={CORAL}
+          />
+        ) : null}
+        {tail === "left" ? (
+          <path
+            d={`M 4 ${bodyH * 0.42} L -14 ${bodyH * 0.54} L 4 ${bodyH * 0.64} Z`}
+            fill={CORAL}
+          />
+        ) : null}
+      </svg>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width,
+          height: bodyH,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: Math.max(36, fontSize),
+          fontWeight: FONT.weight.bold,
+          color: INK_DARK,
+          lineHeight: 1,
+        }}
+      >
+        A
+      </div>
+    </div>
+  );
+};
+
+/** Persistent top gloss pills: 'fit in' (WARM AMBER) & 'trust the group' (SKY BLUE). */
+const GlossPills: React.FC<{
+  fitInOpacity?: number;
+  trustOpacity?: number;
+  fitInPulse?: number;
+  trustPulse?: number;
+  rightInset?: number;
+}> = ({
+  fitInOpacity = 1,
+  trustOpacity = 1,
+  fitInPulse = 0,
+  trustPulse = 0,
+  rightInset = FRAME.safeMarginX,
+}) => {
+  return (
+    <>
+      {fitInOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 56,
+            opacity: fitInOpacity,
+            backgroundColor: SURFACE,
+            backgroundImage: `linear-gradient(0deg, rgba(245, 158, 11, ${
+              0.18 + 0.16 * fitInPulse
+            }), rgba(245, 158, 11, ${0.18 + 0.16 * fitInPulse}))`,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 999,
+            padding: "8px 26px",
+            boxShadow:
+              fitInPulse > 0.02
+                ? `0 0 ${Math.round(28 * fitInPulse)}px ${AMBER}`
+                : "0 4px 14px rgba(0,0,0,0.28)",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          fit in
+        </div>
+      ) : null}
+
+      {trustOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: rightInset,
+            top: 56,
+            opacity: trustOpacity,
+            backgroundColor: SURFACE,
+            backgroundImage: `linear-gradient(0deg, rgba(56, 189, 248, ${
+              0.18 + 0.16 * trustPulse
+            }), rgba(56, 189, 248, ${0.18 + 0.16 * trustPulse}))`,
+            border: `3px solid ${BLUE}`,
+            borderRadius: 999,
+            padding: "8px 26px",
+            boxShadow:
+              trustPulse > 0.02
+                ? `0 0 ${Math.round(28 * trustPulse)}px ${BLUE}`
+                : "0 4px 14px rgba(0,0,0,0.28)",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: BLUE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          trust the group
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+/** Clean centered top-bar tag ('A design, not a result'). */
+const DesignNotResultTag: React.FC<{
+  opacity?: number;
+  centerX?: number;
+}> = ({ opacity = 1, centerX = 960 }) => {
+  if (opacity <= 0.005) return null;
+  const w = 486;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: centerX - w / 2,
+        top: 56,
+        width: w,
+        opacity,
+        backgroundColor: SURFACE,
+        border: `3px solid ${SLATE}`,
+        borderRadius: 999,
+        padding: "8px 24px",
+        fontSize: 38,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      A design, not a result
+    </div>
+  );
+};
+
+/** Small crisp icon for private paper sheet. */
+const PaperIcon: React.FC<{ color?: string; size?: number }> = ({
+  color = TEAL,
+  size = 38,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 40 40" style={{ flexShrink: 0 }}>
+    <rect
+      x="6"
+      y="4"
+      width="28"
+      height="32"
+      rx="4"
+      fill={SURFACE}
+      stroke={color}
+      strokeWidth="3.2"
+    />
+    <line x1="12" y1="14" x2="28" y2="14" stroke={color} strokeWidth="2.8" strokeLinecap="round" />
+    <line x1="12" y1="21" x2="28" y2="21" stroke={color} strokeWidth="2.8" strokeLinecap="round" />
+    <line x1="12" y1="28" x2="22" y2="28" stroke={color} strokeWidth="2.8" strokeLinecap="round" />
+  </svg>
+);
+
+/** Small crisp icon for room-hears speech waves. */
+const SpeechWaveIcon: React.FC<{ color?: string; size?: number }> = ({
+  color = AMBER,
+  size = 40,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 44 40" style={{ flexShrink: 0 }}>
+    <circle cx="11" cy="20" r="5" fill={color} />
+    <path
+      d="M 20 13 Q 25 20 20 27"
+      fill="none"
+      stroke={color}
+      strokeWidth="3.4"
+      strokeLinecap="round"
+    />
+    <path
+      d="M 27 8 Q 35 20 27 32"
+      fill="none"
+      stroke={color}
+      strokeWidth="3.4"
+      strokeLinecap="round"
+    />
+    <path
+      d="M 34 4 Q 44 20 34 36"
+      fill="none"
+      stroke={color}
+      strokeWidth="3.4"
+      strokeLinecap="round"
+      opacity="0.7"
+    />
+  </svg>
+);
+
+// =============================================================================
+// Shared Room Backdrop (used cleanly in s01 and dimmed in s02)
+// =============================================================================
+const RoomStage: React.FC<{
+  cardHighlightB: number;
+  actorBubblesOp: number[];
+  studentSpeakBlend: number;
+  studentBubbleOp: number;
+  showQuestionMark?: number;
+  dimOpacity?: number;
+}> = ({
+  cardHighlightB,
+  actorBubblesOp,
+  studentSpeakBlend,
+  studentBubbleOp,
+  showQuestionMark = 0,
+  dimOpacity = 1,
+}) => {
+  const rowX = 96;
+  const rowY = 588;
+  const rowW = 1172;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: dimOpacity }}>
+      {/* Upper-left crisp white line-matching card (clear of top question and bubbles) */}
+      <LineCard
+        x={96}
+        y={156}
+        width={580}
+        height={290}
+        highlightB={cardHighlightB}
+        showLetters
+      />
+
+      {/* Six-seat row; bottom at y=912 leaves y>920 clear for STEMhop */}
+      <CroppedActorRow x={rowX} y={rowY} width={rowW} />
+
+      {/* Six CORAL 'A' speech bubbles cleanly aligned above the 6 actor heads */}
+      {ACTOR_HEAD_NORM_X.map((normX, idx) => {
+        const op = actorBubblesOp[idx] ?? 0;
+        const cx = rowX + normX * rowW;
+        return (
+          <CoralBubbleA
+            key={idx}
+            x={Math.round(cx - 42)}
+            y={482}
+            width={84}
+            height={88}
+            fontSize={40}
+            tail="down"
+            opacity={op}
+            scale={lerp(0.75, 1, op)}
+          />
+        );
+      })}
+
+      {/* Student at lower right (listening -> speaking cross-fade; bottom at y=916) */}
+      <StudentCutout
+        pose="listening"
+        speakingBlend={studentSpeakBlend}
+        x={1292}
+        y={406}
+        height={510}
+      />
+
+      {/* Student's matching CORAL 'A' bubble (cleanly left of her head, clear of actor 6) */}
+      <CoralBubbleA
+        x={1302}
+        y={346}
+        width={94}
+        height={98}
+        fontSize={44}
+        tail="right"
+        opacity={studentBubbleOp}
+        scale={lerp(0.75, 1, studentBubbleOp)}
+      />
+
+      {/* Crisp WHITE '?' badge beside student's CORAL 'A' bubble */}
+      {showQuestionMark > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1418,
+            top: 288,
+            width: 78,
+            height: 78,
+            borderRadius: 999,
+            backgroundColor: SURFACE,
+            border: `4px solid ${WHITE}`,
+            boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: showQuestionMark,
+            transform: `scale(${lerp(0.75, 1, showQuestionMark)})`,
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_question (10.600 s)
+// =============================================================================
+const s01_hook_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const matchF = at("matches");
+  const sixF = at("Six actors");
+  const studentF = at("student");
+  const saysF = at("says");
+  const questionF = at("How could");
+
+  const cardB = ease(frame, Math.max(0, matchF - 4), 14);
+  const actorOps = ACTOR_HEAD_NORM_X.map((_, i) =>
+    easeOut(frame, sixF + i * 4, 8)
+  );
+  const speakBlend = ease(frame, Math.max(1, studentF - 4), 10);
+  const studentBubbleOp = easeOut(frame, Math.max(1, saysF - 2), 9);
+  const qOp = easeOut(frame, Math.max(1, questionF - 4), 12);
+
+  return (
+    <SceneFrame background={BG}>
+      <RoomStage
+        cardHighlightB={cardB}
+        actorBubblesOp={actorOps}
+        studentSpeakBlend={speakBlend}
+        studentBubbleOp={studentBubbleOp}
+        showQuestionMark={qOp}
+      />
+
+      {/* Full readable crisp WHITE opening question across the top band */}
+      {qOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 62,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+            opacity: qOp,
+            transform: `translateY(${lerp(-10, 0, qOp)}px)`,
+          }}
+        >
+          How could you test whether fitting in affects answers?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic_conformity (4.700 s; global 10.60s .. 15.30s)
+// Poster frame: 14.20 s (local 3.60 s = frame 108)
+// =============================================================================
+const s02_topic_conformity: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const confF = at("conformity");
+  const matchF = at("matching");
+
+  const bgDim = lerp(1, 0.1, ease(frame, 0, 18));
+  const endOut = fadeOut(frame, durationInFrames - 10, 10);
+  const titleIn = easeOut(frame, Math.max(0, confF - 4), 12);
+  const subIn = easeOut(frame, Math.max(0, matchF - 4), 12);
+
+  return (
+    <SceneFrame background={BG}>
+      <RoomStage
+        cardHighlightB={1}
+        actorBubblesOp={[1, 1, 1, 1, 1, 1]}
+        studentSpeakBlend={1}
+        studentBubbleOp={1}
+        showQuestionMark={0}
+        dimOpacity={bgDim * endOut}
+      />
+
+      {/* Opening question remains bright and readable across top band */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 62,
+          width: FRAME.safeWidth,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+          opacity: endOut,
+        }}
+      >
+        How could you test whether fitting in affects answers?
+      </div>
+
+      {/* Large bold centered poster title: Conformity */}
+      {titleIn * endOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 344,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            fontSize: 136,
+            fontWeight: FONT.weight.bold,
+            letterSpacing: -2.5,
+            color: WHITE,
+            lineHeight: 1.08,
+            opacity: titleIn * endOut,
+            transform: `translateY(${lerp(18, 0, titleIn)}px)`,
+          }}
+        >
+          Conformity
+        </div>
+      ) : null}
+
+      {/* Clean TEAL accent rule under the title */}
+      {titleIn * endOut > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 960 - 110 * titleIn,
+            top: 506,
+            width: 220 * titleIn,
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: TEAL,
+            opacity: titleIn * endOut,
+          }}
+        />
+      ) : null}
+
+      {/* Plain crisp WHITE subtitle directly beneath title on cue */}
+      {subIn * endOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 544,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.medium,
+            color: WHITE,
+            lineHeight: 1.25,
+            opacity: subIn * endOut,
+            transform: `translateY(${lerp(14, 0, subIn)}px)`,
+          }}
+        >
+          matching a group’s answer without an order
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_two_motives (22.775 s)
+// Key Graphic 1, part 1: Two-Route Convergence Diagram (ZERO numerals)
+// =============================================================================
+const s03_two_motives: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fitRouteF = at("She may go");
+  const normF = at("That is normative");
+  const infoRouteF = at("Or she may");
+  const doubtF = at("doubt");
+  const infoTermF = at("That is informational");
+  const bothF = at("Both motives");
+
+  const baseIn = easeOut(frame, 0, 12);
+  const topDraw = ease(frame, Math.max(0, fitRouteF - 4), 22);
+  const topBoxIn = easeOut(frame, Math.max(0, fitRouteF - 2), 14);
+  const normIn = easeOut(frame, Math.max(0, normF - 4), 12);
+
+  const botDraw = ease(frame, Math.max(0, infoRouteF - 4), 22);
+  const botBoxIn = easeOut(frame, Math.max(0, infoRouteF - 2), 14);
+  const doubtT = ease(frame, Math.max(0, doubtF - 4), 16);
+  const infoIn = easeOut(frame, Math.max(0, infoTermF - 4), 12);
+
+  const bothPulse = pulseWave(frame, bothF, 48);
+  const bothFlow = ease(frame, bothF, 42);
+
+  // Convergence curve endpoints (SVG coords 0..1920 x 0..1080)
+  const topPath = "M 920 340 C 1220 340 1320 520 1556 534";
+  const botPath = "M 920 778 C 1220 778 1320 598 1556 584";
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Persistent top gloss pills pinned as each term arrives */}
+      <GlossPills
+        fitInOpacity={normIn}
+        trustOpacity={infoIn}
+        fitInPulse={pulseWave(frame, normF, 30) + bothPulse * 0.7}
+        trustPulse={pulseWave(frame, infoTermF, 30) + bothPulse * 0.7}
+      />
+
+      {/* Converging curved route tracks */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Faint empty baseline tracks visible from start */}
+        <path
+          d={topPath}
+          fill="none"
+          stroke={SLATE}
+          strokeWidth="6"
+          strokeDasharray="14 12"
+          opacity={0.45 * baseIn}
+        />
+        <path
+          d={botPath}
+          fill="none"
+          stroke={SLATE}
+          strokeWidth="6"
+          strokeDasharray="14 12"
+          opacity={0.45 * baseIn}
+        />
+
+        {/* WARM AMBER top route (Normative social influence) */}
+        {topDraw > 0.005 ? (
+          <>
+            <path
+              d={topPath}
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={9 + 4 * bothPulse}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray={1}
+              strokeDashoffset={1 - topDraw}
+              opacity={0.96}
+            />
+            {topDraw > 0.9 ? (
+              <path
+                d="M 1534 516 L 1564 534 L 1532 548"
+                fill="none"
+                stroke={AMBER}
+                strokeWidth="8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={(topDraw - 0.9) * 10}
+              />
+            ) : null}
+          </>
+        ) : null}
+
+        {/* SKY BLUE bottom route (Informational social influence) */}
+        {botDraw > 0.005 ? (
+          <>
+            <path
+              d={botPath}
+              fill="none"
+              stroke={BLUE}
+              strokeWidth={9 + 4 * bothPulse}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray={1}
+              strokeDashoffset={1 - botDraw}
+              opacity={0.96}
+            />
+            {botDraw > 0.9 ? (
+              <path
+                d="M 1534 602 L 1564 584 L 1532 570"
+                fill="none"
+                stroke={BLUE}
+                strokeWidth="8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={(botDraw - 0.9) * 10}
+              />
+            ) : null}
+          </>
+        ) : null}
+
+        {/* Dual convergence glow on "Both motives can work in one person." */}
+        {bothFlow > 0.01 && bothFlow < 0.99 ? (
+          <>
+            <circle
+              cx={lerp(940, 1550, bothFlow)}
+              cy={lerp(340, 534, easeInOutCubic(bothFlow))}
+              r="14"
+              fill={AMBER}
+              opacity={Math.sin(bothFlow * Math.PI)}
+            />
+            <circle
+              cx={lerp(940, 1550, bothFlow)}
+              cy={lerp(778, 584, easeInOutCubic(bothFlow))}
+              r="14"
+              fill={BLUE}
+              opacity={Math.sin(bothFlow * Math.PI)}
+            />
+          </>
+        ) : null}
+      </svg>
+
+      {/* Large CORAL 'A' speech bubble anchored on the right */}
+      <CoralBubbleA
+        x={1574}
+        y={452}
+        width={236}
+        height={224}
+        fontSize={108}
+        tail="left"
+        opacity={baseIn}
+        scale={1 + 0.04 * bothPulse}
+      />
+
+      {/* TOP ROUTE VISUAL UNIT: Warm Amber group ring enclosing 6 CORAL 'A' markers + student listening */}
+      {topBoxIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 176,
+            width: 824,
+            height: 326,
+            borderRadius: 36,
+            backgroundColor: SURFACE,
+            backgroundImage: `linear-gradient(0deg, rgba(245, 158, 11, ${
+              0.1 + 0.08 * bothPulse
+            }), rgba(245, 158, 11, ${0.1 + 0.08 * bothPulse}))`,
+            border: `4px solid ${AMBER}`,
+            boxShadow:
+              bothPulse > 0.02
+                ? `0 0 ${Math.round(32 * bothPulse)}px rgba(245, 158, 11, 0.45)`
+                : "0 12px 32px rgba(0, 0, 0, 0.32)",
+            opacity: topBoxIn,
+            transform: `translateX(${lerp(-18, 0, topBoxIn)}px)`,
+            overflow: "hidden",
+          }}
+        >
+          {/* 6 compact CORAL 'A' seat markers (2x3 grid, each >= 36px font) */}
+          {[0, 1, 2, 3, 4, 5].map((idx) => {
+            const col = idx % 3;
+            const row = Math.floor(idx / 3);
+            return (
+              <CoralBubbleA
+                key={idx}
+                x={36 + col * 108}
+                y={56 + row * 116}
+                width={84}
+                height={88}
+                fontSize={38}
+                tail="down"
+              />
+            );
+          })}
+
+          {/* Warm amber group-pull link arrow into col_student */}
+          <svg
+            width={130}
+            height={100}
+            viewBox="0 0 130 100"
+            style={{ position: "absolute", left: 374, top: 112 }}
+          >
+            <line
+              x1="12"
+              y1="50"
+              x2="104"
+              y2="50"
+              stroke={AMBER}
+              strokeWidth="8"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 86 30 L 112 50 L 86 70"
+              fill="none"
+              stroke={AMBER}
+              strokeWidth="8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+
+          {/* Student listening cutout cleanly inside the same WARM AMBER group ring */}
+          <StudentCutout
+            pose="listening"
+            x={504}
+            y={30}
+            height={286}
+          />
+        </div>
+      ) : null}
+
+      {/* Top route term label: Normative social influence */}
+      {normIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 954,
+            top: 236,
+            width: 580,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+            opacity: normIn,
+            transform: `translateY(${lerp(12, 0, normIn)}px)`,
+          }}
+        >
+          Normative social influence
+        </div>
+      ) : null}
+
+      {/* BOTTOM ROUTE VISUAL UNIT: 6 CORAL 'A' voices curving toward LineCard + dashed SKY BLUE pull B->A */}
+      {botBoxIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 598,
+            width: 824,
+            height: 360,
+            borderRadius: 36,
+            backgroundColor: SURFACE,
+            backgroundImage: `linear-gradient(0deg, rgba(56, 189, 248, ${
+              0.08 + 0.08 * bothPulse
+            }), rgba(56, 189, 248, ${0.08 + 0.08 * bothPulse}))`,
+            border: `4px solid ${BLUE}`,
+            boxShadow:
+              bothPulse > 0.02
+                ? `0 0 ${Math.round(32 * bothPulse)}px rgba(56, 189, 248, 0.45)`
+                : "0 12px 32px rgba(0, 0, 0, 0.32)",
+            opacity: botBoxIn,
+            transform: `translateX(${lerp(-18, 0, botBoxIn)}px)`,
+            overflow: "hidden",
+          }}
+        >
+          {/* Curved SKY BLUE lines sweeping from 6 voices toward the card */}
+          <svg
+            width={824}
+            height={360}
+            viewBox="0 0 824 360"
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {[74, 174, 274].map((sy, i) => (
+              <path
+                key={i}
+                d={`M 236 ${sy} C 310 ${sy} 330 180 398 180`}
+                fill="none"
+                stroke={BLUE}
+                strokeWidth="5"
+                strokeLinecap="round"
+                opacity="0.85"
+              />
+            ))}
+            <path
+              d="M 380 164 L 404 180 L 380 196"
+              fill="none"
+              stroke={BLUE}
+              strokeWidth="6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+
+          {/* Six compact CORAL 'A' bubbles on left of bottom container */}
+          {[0, 1, 2, 3, 4, 5].map((idx) => {
+            const col = idx % 2;
+            const row = Math.floor(idx / 2);
+            return (
+              <CoralBubbleA
+                key={idx}
+                x={38 + col * 102}
+                y={34 + row * 102}
+                width={82}
+                height={84}
+                fontSize={38}
+                tail="none"
+              />
+            );
+          })}
+
+          {/* Crisp white LineCard on right of bottom container; dashed SKY BLUE arrow pulls B -> A on "doubt" */}
+          <LineCard
+            x={420}
+            y={72}
+            width={372}
+            height={216}
+            highlightB={lerp(1, 0.35, doubtT)}
+            highlightA={doubtT}
+            pullBtoA={doubtT}
+            showLetters={false}
+          />
+        </div>
+      ) : null}
+
+      {/* Bottom route term label: Informational social influence */}
+      {infoIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 954,
+            top: 842,
+            width: 620,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+            opacity: infoIn,
+            transform: `translateY(${lerp(12, 0, infoIn)}px)`,
+          }}
+        >
+          Informational social influence
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_same_spoken_a (12.300 s)
+// Key Graphic 1, part 2: Convergence Indistinguishability (ZERO numerals)
+// =============================================================================
+const s04_same_spoken_a: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const oneWrongF = at("One wrong");
+  const jumpF = at("jump");
+
+  const dimRoutes = ease(frame, Math.max(0, oneWrongF - 4), 14);
+  const badgeIn = easeOut(frame, Math.max(0, oneWrongF - 2), 12);
+  const stackIn = easeOut(frame, Math.max(0, jumpF - 6), 10);
+
+  // Beat 1: Amber pulse down top route (frames 4..44), then Blue pulse down bottom route (frames 50..90)
+  const amberT = progress(frame, 4, 40);
+  const blueT = progress(frame, 50, 40);
+  const showAmberPulse = frame >= 4 && frame <= 44;
+  const showBluePulse = frame >= 50 && frame <= 90;
+
+  const mergeX = 950;
+  const mergeY = 550;
+  const topPath = `M 588 334 C 760 334 810 536 ${mergeX} ${mergeY}`;
+  const botPath = `M 588 766 C 760 766 810 564 ${mergeX} ${mergeY}`;
+
+  // Cubic Bezier evaluator for smooth traveling pulse bead
+  const bezierPt = (
+    t: number,
+    p0: [number, number],
+    p1: [number, number],
+    p2: [number, number],
+    p3: [number, number]
+  ): [number, number] => {
+    const u = 1 - t;
+    const x =
+      u * u * u * p0[0] +
+      3 * u * u * t * p1[0] +
+      3 * u * t * t * p2[0] +
+      t * t * t * p3[0];
+    const y =
+      u * u * u * p0[1] +
+      3 * u * u * t * p1[1] +
+      3 * u * t * t * p2[1] +
+      t * t * t * p3[1];
+    return [x, y];
+  };
+
+  const [ax, ay] = bezierPt(
+    easeInOutCubic(amberT),
+    [588, 334],
+    [760, 334],
+    [810, 536],
+    [mergeX, mergeY]
+  );
+  const [bx, by] = bezierPt(
+    easeInOutCubic(blueT),
+    [588, 766],
+    [760, 766],
+    [810, 564],
+    [mergeX, mergeY]
+  );
+
+  return (
+    <SceneFrame background={BG}>
+      <GlossPills />
+
+      {/* Two converging motive routes into single unchanging spoken 'A' */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <path
+          d={topPath}
+          fill="none"
+          stroke={AMBER}
+          strokeWidth={lerp(9, 5, dimRoutes)}
+          strokeDasharray={dimRoutes > 0.2 ? "12 12" : undefined}
+          opacity={lerp(0.95, 0.38, dimRoutes)}
+        />
+        <path
+          d={botPath}
+          fill="none"
+          stroke={BLUE}
+          strokeWidth={lerp(9, 5, dimRoutes)}
+          strokeDasharray={dimRoutes > 0.2 ? "12 12" : undefined}
+          opacity={lerp(0.95, 0.38, dimRoutes)}
+        />
+        {/* Output line from merge point to the CORAL 'A' bubble(s) */}
+        <line
+          x1={mergeX}
+          y1={mergeY}
+          x2={1084}
+          y2={mergeY}
+          stroke={WHITE}
+          strokeWidth="6"
+          opacity={0.75}
+        />
+
+        {/* Beat 1 traveling pulses (arriving at identical unchanged 'A' bubble) */}
+        {showAmberPulse ? (
+          <circle
+            cx={ax}
+            cy={ay}
+            r="16"
+            fill={AMBER}
+            stroke={WHITE}
+            strokeWidth="3"
+          />
+        ) : null}
+        {showBluePulse ? (
+          <circle
+            cx={bx}
+            cy={by}
+            r="16"
+            fill={BLUE}
+            stroke={WHITE}
+            strokeWidth="3"
+          />
+        ) : null}
+      </svg>
+
+      {/* Top motive card */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 266,
+          width: 492,
+          padding: "24px 28px",
+          borderRadius: 22,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${AMBER}`,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+          opacity: lerp(1, 0.52, dimRoutes),
+          boxSizing: "border-box",
+        }}
+      >
+        Normative social influence
+      </div>
+
+      {/* Bottom motive card */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 698,
+          width: 492,
+          padding: "24px 28px",
+          borderRadius: 22,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${BLUE}`,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+          opacity: lerp(1, 0.52, dimRoutes),
+          boxSizing: "border-box",
+        }}
+      >
+        Informational social influence
+      </div>
+
+      {/* Merge '?' badge (Beat 2 & Beat 3) */}
+      {badgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: mergeX - 48,
+            top: mergeY - 48,
+            width: 96,
+            height: 96,
+            borderRadius: 999,
+            backgroundColor: SURFACE,
+            border: `4px solid ${WHITE}`,
+            boxShadow: "0 10px 28px rgba(0,0,0,0.4)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: badgeIn,
+            transform: `scale(${
+              lerp(0.7, 1, badgeIn) + 0.08 * pulseWave(frame, jumpF, 28)
+            })`,
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+
+      {/* Concise label 'Same answer, motive hidden' cleanly centered below merge */}
+      {badgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 650,
+            top: 904,
+            width: 620,
+            padding: "14px 28px",
+            borderRadius: 18,
+            backgroundColor: SURFACE,
+            border: `3px solid ${WHITE}`,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+            opacity: badgeIn,
+            boxSizing: "border-box",
+          }}
+        >
+          Same answer, motive hidden
+        </div>
+      ) : null}
+
+      {/* Beat 3: stack of 3 identical CORAL 'A' bubbles on jump in wrong answers */}
+      {stackIn > 0.005 ? (
+        <>
+          <CoralBubbleA
+            x={1110}
+            y={lerp(466, 286, stackIn)}
+            width={162}
+            height={144}
+            fontSize={74}
+            tail="none"
+            opacity={stackIn}
+          />
+          <CoralBubbleA
+            x={1110}
+            y={lerp(466, 666, stackIn)}
+            width={162}
+            height={144}
+            fontSize={74}
+            tail="none"
+            opacity={stackIn}
+          />
+        </>
+      ) : null}
+
+      {/* Central unchanging CORAL 'A' bubble */}
+      <CoralBubbleA
+        x={1094}
+        y={466}
+        width={194}
+        height={176}
+        fontSize={88}
+        tail="right"
+      />
+
+      {/* Student speaking on the right (clear of bubbles and top pills) */}
+      <StudentCutout pose="speaking" x={1270} y={334} height={560} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_asch_baseline (42.300 s)
+// Observed historical comparison on ONE shared unnumbered scale track.
+// Unnumbered axis. Replication sources follow the historical comparison.
+// =============================================================================
+const s05_asch_baseline: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const yearF = at("1956");
+  const maleF = at("male");
+  const scriptedF = at("scripted");
+  const privF = at("writing privately");
+  const oneF = at("one");
+  const aloudF = at("Allowed");
+  const thirtySevenF = at("37");
+  const mostRightF = at("most answers");
+  const replicationF = at("Later studies");
+  // The aligner transcribed "error" as "era". Anchor to the following words.
+  const aloneRatesF = at("rates alone", { offsetSec: -0.5 });
+  const fitPulseF = at("fitting in");
+  const eyesPulseF = at("own eyes");
+  const bothPulseF = at("both");
+
+  const panelIn = easeOut(frame, 0, 12);
+  const endOut = fadeOut(frame, durationInFrames - 10, 10);
+  const yearIn = easeOut(frame, Math.max(0, yearF - 2), 10);
+  const subIn = easeOut(frame, Math.max(0, maleF - 4), 12);
+  const scopeIn = easeOut(frame, Math.max(0, scriptedF - 6), 12);
+
+  const row1In = easeOut(frame, Math.max(0, privF - 4), 12);
+  const row1ValIn = easeOut(frame, Math.max(0, oneF - 4), 10);
+  const row1BarT = ease(frame, Math.max(0, oneF - 2), 14);
+
+  const row2In = easeOut(frame, Math.max(0, aloudF - 4), 12);
+  const row2BarT = ease(frame, Math.max(0, thirtySevenF - 2), 20);
+  const row2ValIn = easeOut(frame, Math.max(0, thirtySevenF - 4), 10);
+  const mostRightIn = easeOut(frame, Math.max(0, mostRightF - 4), 14);
+
+  const footerIn = easeOut(frame, replicationF - 4, 12);
+  const motiveIn = easeOut(frame, aloneRatesF - 4, 12);
+  const replicationOut = fadeOut(frame, aloneRatesF - 12, 8);
+  const rightFill = "rgba(20, 184, 166, 0.26)";
+
+  const fitPulse =
+    pulseWave(frame, fitPulseF, 26) + pulseWave(frame, bothPulseF, 30);
+  const trustPulse =
+    pulseWave(frame, eyesPulseF, 26) + pulseWave(frame, bothPulseF, 30);
+
+  const trackW = 1628;
+  const coralW = Math.round(trackW * 0.368 * row2BarT);
+
+  return (
+    <SceneFrame background={BG}>
+      <GlossPills fitInPulse={fitPulse} trustPulse={trustPulse} />
+
+      {/* Centered dark-framed historical comparison panel */}
+      <div
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 144,
+          width: FRAME.safeWidth,
+          height: 808,
+          borderRadius: 24,
+          backgroundColor: SURFACE,
+          border: `3px solid ${SLATE}`,
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+          opacity: panelIn * endOut,
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Title: Asch's line test (1956) — year appears right on cue */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 50,
+            top: 32,
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          {frame >= yearF - 2 ? "Asch’s line test (1956)" : "Asch’s line test"}
+        </div>
+
+        {/* Corner source tag: Asch (1956) */}
+        {yearIn > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              right: 50,
+              top: 40,
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: INK_MUTED,
+              opacity: yearIn,
+            }}
+          >
+            Asch (1956)
+          </div>
+        ) : null}
+
+        {/* Subline: Observed results — male US college students */}
+        {subIn > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 50,
+              top: 102,
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: INK_MUTED,
+              opacity: subIn,
+            }}
+          >
+            Observed results — male US college students
+          </div>
+        ) : null}
+
+        {/* Beat 2: Miniature white line card + Scripted wrong answers scope band */}
+        {scopeIn > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 50,
+              top: 170,
+              width: trackW,
+              height: 112,
+              borderRadius: 16,
+              backgroundColor: SURFACE_ALT,
+              border: `2px solid ${SLATE}`,
+              opacity: scopeIn,
+            }}
+          >
+            <LineCard
+              x={24}
+              y={14}
+              width={168}
+              height={84}
+              highlightB={1}
+              showLetters={false}
+            />
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 220,
+                top: 30,
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              Scripted wrong answers
+            </div>
+            {/* Unnumbered actor-vote markers showing actors speaking wrong before the student */}
+            <svg
+              width={360}
+              height={56}
+              viewBox="0 0 360 56"
+              style={{ position: "absolute", right: 32, top: 28 }}
+            >
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <circle
+                  key={i}
+                  cx={28 + i * 52}
+                  cy="28"
+                  r="16"
+                  fill={CORAL}
+                  opacity="0.9"
+                />
+              ))}
+              <path
+                d="M 326 16 L 348 28 L 326 40"
+                fill="none"
+                stroke={INK_MUTED}
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+        ) : null}
+
+        {/* Beat 3: Row 1 — Private written control on shared unnumbered track */}
+        {row1In > 0.005 ? (
+          <div style={{ opacity: row1In }}>
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 50,
+                top: 320,
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              Private written control
+            </div>
+            {row1ValIn > 0.005 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  right: 50,
+                  top: 320,
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: CORAL,
+                  opacity: row1ValIn,
+                }}
+              >
+                fewer than 1 in 100 wrong
+              </div>
+            ) : null}
+            {/* Shared unnumbered track (1628px wide, ZERO axis ticks) */}
+            <div
+              style={{
+                position: "absolute",
+                left: 50,
+                top: 382,
+                width: trackW,
+                height: 74,
+                borderRadius: 12,
+                backgroundColor: "#141922",
+                border: `2.5px solid ${footerIn > 0.1 ? WHITE : SLATE}`,
+                overflow: "hidden",
+              }}
+            >
+              <div style={{ position: "absolute", inset: 0, backgroundColor: rightFill, opacity: row1BarT }} />
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: 12 * row1BarT,
+                  height: "100%",
+                  backgroundColor: CORAL,
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {/* Beat 4: Row 2 — Aloud with actors on the exact same shared unnumbered track */}
+        {row2In > 0.005 ? (
+          <div style={{ opacity: row2In }}>
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 50,
+                top: 506,
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              Aloud with actors
+            </div>
+            {row2ValIn > 0.005 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  right: 50,
+                  top: 506,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  opacity: row2ValIn,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span style={{ color: CORAL }}>about 37 in 100 wrong</span>
+                {mostRightIn > 0.005 ? (
+                  <span style={{ color: TEAL, opacity: mostRightIn }}>
+                    {" "}
+                    — most stayed right
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            {/* Shared unnumbered track */}
+            <div
+              style={{
+                position: "absolute",
+                left: 50,
+                top: 568,
+                width: trackW,
+                height: 74,
+                borderRadius: 12,
+                backgroundColor: "#141922",
+                border: `2.5px solid ${footerIn > 0.1 ? WHITE : SLATE}`,
+                overflow: "hidden",
+              }}
+            >
+              {/* ~63% right-side remaining section softly tinted TEAL on cue */}
+              {mostRightIn > 0.005 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: coralW,
+                    top: 0,
+                    right: 0,
+                    height: "100%",
+                    backgroundColor: rightFill,
+                    borderLeft: `3px solid ${TEAL}`,
+                    opacity: mostRightIn,
+                  }}
+                />
+              ) : null}
+              {/* ~37% wide CORAL wrong-answer bar */}
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: coralW,
+                  height: "100%",
+                  backgroundColor: CORAL,
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {/* Beat 5: Quiet footer note below both observed rows */}
+        {footerIn > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 50,
+              top: 680,
+              width: trackW,
+              padding: "16px 28px",
+              borderRadius: 16,
+              backgroundColor: SURFACE_ALT,
+              border: `2.5px solid ${WHITE}`,
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              opacity: footerIn,
+              boxSizing: "border-box",
+            }}
+          >
+            <span style={{ opacity: frame < aloneRatesF - 4 ? replicationOut : motiveIn }}>
+              {frame < aloneRatesF - 4
+                ? "Replicated widely — varies by culture and era"
+                : "Error rates alone — motive unclear"}
+            </span>
+          </div>
+        ) : null}
+      </div>
+      {footerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 970,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            opacity: 0.78 * footerIn * endOut,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Bond &amp; Smith (1996); Franzen &amp; Mader (2023)
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Three-Panel Proposed Study Design Workspace (used across s06..s09)
+// Keeps identical geometry so transitions across setup -> prompt -> hold -> payoff
+// are rock-steady with zero jumps and zero overlaps.
+// =============================================================================
+interface ThreePanelProps {
+  panelOps?: [number, number, number];
+  sixActorsOps?: [number, number]; // [panel2, panel3]
+  cardGlow?: number;
+  scriptLit?: number;
+  showDesignTag?: number;
+  showEmptyFrames?: number;
+  // Highlights inside panels (for s09 payoff)
+  panelFocus?: [number, number, number]; // 1 = full, <1 = dim
+  sixActorsPulse?: [number, number]; // [panel2, panel3]
+  noActorsPulse?: number; // panel1
+  methodPulse?: [number, number, number]; // [p1, p2, p3]
+  // Top-right countdown ring (primed in s07, sweeping in s08)
+  ringMode?: "none" | "primed" | "active";
+  ringOpacity?: number;
+  /** Smooth 0..1 shift factor making room for the upper-right ring (prevents snapping). */
+  ringShift?: number;
+  // Choice pills & question (s07, s08, s09)
+  questionOpacity?: number;
+  choicesOpacity?: number;
+  choiceY?: number;
+  choiceHighlight?: [number, number, number]; // neutral white outline pulse
+  choiceAccent?: [string | null, string | null, string | null]; // white / slate active highlight
+  // Brackets (s09)
+  bracket23?: { opacity: number; color: string; tag?: string; tagColor?: string };
+  bracket12?: { opacity: number; color: string; tag?: string };
+  bracket13?: { opacity: number; color: string; tag?: string };
+  aloneBadge?: { opacity: number; text: string };
+}
+
+const PANEL_W = 560;
+const PANEL_GAP = 24;
+const PANEL_XS = [96, 96 + PANEL_W + PANEL_GAP, 96 + 2 * (PANEL_W + PANEL_GAP)] as const;
+const PANEL_CENTERS = [
+  PANEL_XS[0] + PANEL_W / 2,
+  PANEL_XS[1] + PANEL_W / 2,
+  PANEL_XS[2] + PANEL_W / 2,
+] as const;
+
+const ThreePanelWorkspace: React.FC<ThreePanelProps> = ({
+  panelOps = [1, 1, 1],
+  sixActorsOps = [1, 1],
+  cardGlow = 0,
+  scriptLit = 1,
+  showDesignTag = 0,
+  showEmptyFrames = 0,
+  panelFocus = [1, 1, 1],
+  sixActorsPulse = [0, 0],
+  noActorsPulse = 0,
+  methodPulse = [0, 0, 0],
+  ringMode = "none",
+  ringOpacity = 1,
+  ringShift,
+  questionOpacity = 0,
+  choicesOpacity = 0,
+  choiceY = 834,
+  choiceHighlight = [0, 0, 0],
+  choiceAccent = [null, null, null],
+  bracket23,
+  bracket12,
+  bracket13,
+  aloneBadge,
+}) => {
+  const panelTop = 190;
+  const panelH = 396;
+  const resolvedRingShift =
+    ringShift !== undefined ? ringShift : ringMode !== "none" ? ringOpacity : 0;
+
+  const panelConfigs = [
+    {
+      title: "Alone",
+      accent: ALONE,
+      studentPose: "writing" as const,
+      hasActors: false,
+      methodText: "Private paper",
+      isRoomHears: false,
+    },
+    {
+      title: "Answer to the room (aloud)",
+      accent: ALOUD,
+      studentPose: "speaking" as const,
+      hasActors: true,
+      methodText: "Room hears",
+      isRoomHears: true,
+    },
+    {
+      title: "Write privately (written)",
+      accent: WRITTEN,
+      studentPose: "writing" as const,
+      hasActors: true,
+      methodText: "Private paper",
+      isRoomHears: false,
+    },
+  ];
+
+  const choiceLabels = ["Alone vs aloud", "Aloud vs written", "Alone vs written"];
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Top persistent gloss pills (ease 'trust the group' left smoothly when upper-right ring is shown) */}
+      <GlossPills rightInset={lerp(FRAME.safeMarginX, 190, resolvedRingShift)} />
+
+      {/* Centered 'A design, not a result' tag */}
+      <DesignNotResultTag
+        opacity={showDesignTag}
+        centerX={lerp(960, 912, resolvedRingShift)}
+      />
+
+      {/* Upper-right unnumbered circular countdown ring (primed in s07, sweeping in s08) */}
+      {ringMode === "primed" && ringOpacity > 0.005 ? (
+        <svg
+          width={64}
+          height={64}
+          viewBox="0 0 64 64"
+          style={{
+            position: "absolute",
+            left: 1756,
+            top: 54,
+            opacity: ringOpacity * 0.75,
+          }}
+        >
+          <circle
+            cx="32"
+            cy="32"
+            r="26"
+            fill="none"
+            stroke="rgba(248, 250, 252, 0.35)"
+            strokeWidth="7"
+          />
+        </svg>
+      ) : null}
+      {ringMode === "active" && ringOpacity > 0.005 ? (
+        <CountdownRing
+          x={1756}
+          y={54}
+          size={64}
+          strokeWidth={7}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.22)"
+          durationSec={8.0}
+          startFrame={0}
+          opacity={ringOpacity}
+        />
+      ) : null}
+
+      {/* Shared horizontal neutral script bar spanning all three panels */}
+      <div
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 128,
+          width: FRAME.safeWidth,
+          height: 50,
+          borderRadius: 12,
+          backgroundColor: scriptLit > 0.05 ? SURFACE : "rgba(30, 37, 48, 0.45)",
+          border:
+            scriptLit > 0.05
+              ? `2.5px solid ${scriptLit > 0.9 ? SLATE : WHITE}`
+              : `2px dashed ${SLATE}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          boxSizing: "border-box",
+        }}
+      >
+        {scriptLit > 0.01 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              opacity: scriptLit,
+              lineHeight: 1.1,
+            }}
+          >
+            One shared neutral script
+          </div>
+        ) : null}
+      </div>
+
+      {/* Three side-by-side equal study design panels */}
+      {panelConfigs.map((cfg, idx) => {
+        const popOp = panelOps[idx];
+        const focus = panelFocus[idx];
+        const mPulse = methodPulse[idx];
+        const aPulse =
+          idx === 0
+            ? noActorsPulse
+            : idx === 1
+            ? sixActorsPulse[0]
+            : sixActorsPulse[1];
+        const sixOp = idx === 1 ? sixActorsOps[0] : idx === 2 ? sixActorsOps[1] : 1;
+
+        return (
+          <div
+            key={cfg.title}
+            style={{
+              position: "absolute",
+              left: PANEL_XS[idx],
+              top: panelTop,
+              width: PANEL_W,
+              height: panelH,
+              borderRadius: 20,
+              backgroundColor: SURFACE,
+              border:
+                popOp > 0.05
+                  ? `3px solid ${cfg.accent}`
+                  : `2.5px dashed ${SLATE}`,
+              boxShadow: "0 10px 26px rgba(0, 0, 0, 0.28)",
+              opacity: lerp(0.45, 1, focus),
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Condition accent */}
+            {popOp > 0.05 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  right: 0,
+                  height: 7,
+                  backgroundColor: cfg.accent,
+                  opacity: popOp,
+                }}
+              />
+            ) : null}
+
+            {/* Panel populated contents */}
+            {popOp > 0.005 ? (
+              <div style={{ position: "absolute", inset: 0, opacity: popOp }}>
+                {/* Panel Title Header */}
+                <div
+                  data-safe-check="true"
+                  style={{
+                    position: "absolute",
+                    left: 12,
+                    right: 12,
+                    top: 14,
+                    textAlign: "center",
+                    fontSize: 36,
+                    fontWeight: FONT.weight.bold,
+                    color: idx === 0 ? WHITE : cfg.accent,
+                    lineHeight: 1.15,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {cfg.title}
+                </div>
+
+                {/* Left Column: Identical miniature LineCard + Actor indicator */}
+                <LineCard
+                  x={56}
+                  y={74}
+                  width={162}
+                  height={84}
+                  highlightB={1}
+                  frameGlow={cardGlow}
+                  showLetters={false}
+                />
+
+                {/* Actor presence / absence indicator box */}
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 14,
+                    top: 174,
+                    width: 256,
+                    height: 126,
+                    borderRadius: 14,
+                    backgroundColor:
+                      aPulse > 0.05
+                        ? "rgba(248, 250, 252, 0.14)"
+                        : SURFACE_ALT,
+                    border:
+                      aPulse > 0.05
+                        ? `3px solid ${WHITE}`
+                        : `2px solid rgba(100, 116, 139, 0.45)`,
+                    boxShadow:
+                      aPulse > 0.05
+                        ? `0 0 ${Math.round(24 * aPulse)}px rgba(248, 250, 252, 0.55)`
+                        : undefined,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 4,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  {cfg.hasActors ? (
+                    <>
+                      <div
+                        style={{
+                          position: "relative",
+                          width: 228,
+                          height: Math.round(228 / ROW_ASPECT),
+                          opacity: sixOp,
+                        }}
+                      >
+                        <CroppedActorRow x={0} y={0} width={228} />
+                      </div>
+                      {sixOp > 0.005 ? (
+                        <div
+                          data-safe-check="true"
+                          style={{
+                            fontSize: 36,
+                            fontWeight: FONT.weight.bold,
+                            color: WHITE,
+                            lineHeight: 1.05,
+                            opacity: sixOp,
+                          }}
+                        >
+                          6 actors
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <div
+                      data-safe-check="true"
+                      style={{
+                        fontSize: 36,
+                        fontWeight: FONT.weight.bold,
+                        color: WHITE,
+                        lineHeight: 1.05,
+                      }}
+                    >
+                      No actors
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Column: Illustrated col_student in writing or speaking pose */}
+                <StudentCutout
+                  pose={cfg.studentPose}
+                  x={286}
+                  y={76}
+                  height={224}
+                />
+
+                {/* Bottom Audience / Answer-Method Strip */}
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 16,
+                    right: 16,
+                    bottom: 14,
+                    height: 64,
+                    borderRadius: 14,
+                    backgroundColor: `${cfg.accent}${Math.round(36 + 51 * mPulse).toString(16)}`,
+                    border: `${mPulse > 0.05 ? 3.5 : 2.5}px solid ${cfg.accent}`,
+                    boxShadow:
+                      mPulse > 0.05
+                        ? `0 0 ${Math.round(24 * mPulse)}px ${cfg.accent}`
+                        : undefined,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 14,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  {cfg.isRoomHears ? (
+                    <SpeechWaveIcon color={cfg.accent} size={38} />
+                  ) : (
+                    <PaperIcon color={cfg.accent} size={34} />
+                  )}
+                  <div
+                    data-safe-check="true"
+                    style={{
+                      fontSize: 36,
+                      fontWeight: FONT.weight.bold,
+                      color: idx === 0 ? WHITE : cfg.accent,
+                      lineHeight: 1.1,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {cfg.methodText}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+
+      {/* Empty dashed 'Wrong answers' bar frames directly beneath the three panels (s07..s09) */}
+      {showEmptyFrames > 0.005 ? (
+        <div style={{ opacity: showEmptyFrames }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 598,
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: INK_MUTED,
+              lineHeight: 1.1,
+            }}
+          >
+            Wrong answers
+          </div>
+          {PANEL_XS.map((px, idx) => (
+            <div
+              key={idx}
+              style={{
+                position: "absolute",
+                left: px,
+                top: 642,
+                width: PANEL_W,
+                height: 64,
+                borderRadius: 12,
+                backgroundColor: "rgba(30, 37, 48, 0.55)",
+                border: `3px dashed ${SLATE}`,
+                boxSizing: "border-box",
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {/* Comparison Brackets Zone (s09 payoff: y 714..892) */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Bracket Panel 2 <-> Panel 3 */}
+        {bracket23 && bracket23.opacity > 0.005 ? (
+          <path
+            d={`M ${PANEL_CENTERS[1]} 716 L ${PANEL_CENTERS[1]} 764 L ${PANEL_CENTERS[2]} 764 L ${PANEL_CENTERS[2]} 716`}
+            fill="none"
+            stroke={bracket23.color}
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={bracket23.opacity}
+          />
+        ) : null}
+
+        {/* Bracket Panel 1 <-> Panel 2 */}
+        {bracket12 && bracket12.opacity > 0.005 ? (
+          <path
+            d={`M ${PANEL_CENTERS[0]} 716 L ${PANEL_CENTERS[0]} 764 L ${PANEL_CENTERS[1]} 764 L ${PANEL_CENTERS[1]} 716`}
+            fill="none"
+            stroke={bracket12.color}
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={bracket12.opacity}
+          />
+        ) : null}
+
+        {/* Bracket Panel 1 <-> Panel 3 */}
+        {bracket13 && bracket13.opacity > 0.005 ? (
+          <path
+            d={`M ${PANEL_CENTERS[0]} 716 L ${PANEL_CENTERS[0]} 764 L ${PANEL_CENTERS[2]} 764 L ${PANEL_CENTERS[2]} 716`}
+            fill="none"
+            stroke={bracket13.color}
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={bracket13.opacity}
+          />
+        ) : null}
+      </svg>
+
+      {/* Bracket 2-3 tag (centered at midpoint of Panel 2 & 3 = 1252) */}
+      {bracket23?.tag && bracket23.opacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: (PANEL_CENTERS[1] + PANEL_CENTERS[2]) / 2 - 320,
+            top: 786,
+            width: 640,
+            padding: "12px 24px",
+            borderRadius: 16,
+            backgroundColor: SURFACE,
+            border: `3px solid ${bracket23.tagColor ?? WHITE}`,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: bracket23.tagColor ?? WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            opacity: bracket23.opacity,
+            boxSizing: "border-box",
+          }}
+        >
+          {bracket23.tag}
+        </div>
+      ) : null}
+
+      {/* Bracket 1-2 tag (centered at midpoint of Panel 1 & 2 = 668) */}
+      {bracket12?.tag && bracket12.opacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: (PANEL_CENTERS[0] + PANEL_CENTERS[1]) / 2 - 310,
+            top: 786,
+            width: 620,
+            padding: "12px 24px",
+            borderRadius: 16,
+            backgroundColor: SURFACE,
+            border: `3px solid ${SLATE}`,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            opacity: bracket12.opacity,
+            boxSizing: "border-box",
+          }}
+        >
+          {bracket12.tag}
+        </div>
+      ) : null}
+
+      {/* Bracket 1-3 tag (centered at midpoint of Panel 1 & 3 = 960) */}
+      {bracket13?.tag && bracket13.opacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: (PANEL_CENTERS[0] + PANEL_CENTERS[2]) / 2 - 250,
+            top: 786,
+            width: 500,
+            padding: "12px 24px",
+            borderRadius: 16,
+            backgroundColor: SURFACE,
+            border: `3px solid ${SLATE}`,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            opacity: bracket13.opacity,
+            boxSizing: "border-box",
+          }}
+        >
+          {bracket13.tag}
+        </div>
+      ) : null}
+
+      {/* Panel 1 Alone anchor badge ('Easy-card check' in s09 Beat 7) */}
+      {aloneBadge && aloneBadge.opacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: PANEL_CENTERS[0] - 210,
+            top: 786,
+            width: 420,
+            padding: "12px 22px",
+            borderRadius: 16,
+            backgroundColor: `${ALONE}24`,
+            border: `3px solid ${ALONE}`,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            opacity: aloneBadge.opacity,
+            boxSizing: "border-box",
+          }}
+        >
+          {aloneBadge.text}
+        </div>
+      ) : null}
+
+      {/* Focused viewer choice question (s07 & s08) */}
+      {questionOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 742,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+            opacity: questionOpacity,
+          }}
+        >
+          Which comparison would test for fitting in?
+        </div>
+      ) : null}
+
+      {/* Three equal-weight choice pills */}
+      {choicesOpacity > 0.005 ? (
+        <div style={{ opacity: choicesOpacity }}>
+          {choiceLabels.map((label, idx) => {
+            const hl = choiceHighlight[idx];
+            const accent = choiceAccent[idx];
+            const isKey = accent === WHITE;
+            const borderColor = accent ?? WHITE;
+            return (
+              <div
+                key={label}
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: PANEL_XS[idx],
+                  top: choiceY,
+                  width: PANEL_W,
+                  height: 82,
+                  borderRadius: 999,
+                  backgroundColor: isKey
+                    ? WHITE
+                    : accent
+                    ? "rgba(100, 116, 139, 0.26)"
+                    : hl > 0.05
+                    ? `rgba(248, 250, 252, ${0.18 * hl})`
+                    : SURFACE,
+                  border: `${isKey || hl > 0.1 ? 4 : 3}px solid ${borderColor}`,
+                  boxShadow:
+                    hl > 0.05
+                      ? `0 0 ${Math.round(22 * hl)}px rgba(248, 250, 252, 0.45)`
+                      : isKey
+                      ? `0 0 22px rgba(248, 250, 252, 0.4)`
+                      : "0 6px 18px rgba(0,0,0,0.28)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: isKey ? INK_DARK : WHITE,
+                  boxSizing: "border-box",
+                }}
+              >
+                {label}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_three_panel_design (19.425 s)
+// =============================================================================
+const s06_three_panel_design: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const p1F = at("One group");
+  const p2F = at("A second");
+  const six2F = at("six actors");
+  const p3F = at("A third");
+  const six3F = at("same six actors");
+  const cardsF = at("cards");
+  const scriptF = at("script");
+
+  const p1Op = easeOut(frame, Math.max(0, p1F - 4), 12);
+  const p2Op = easeOut(frame, Math.max(0, p2F - 4), 12);
+  const six2Op = easeOut(frame, Math.max(0, six2F - 2), 10);
+  const p3Op = easeOut(frame, Math.max(0, p3F - 4), 12);
+  const six3Op = easeOut(frame, Math.max(0, six3F - 2), 10);
+
+  const cardGlow =
+    ease(frame, Math.max(0, cardsF - 4), 12) *
+    (1 - 0.4 * ease(frame, scriptF + 20, 18));
+  const scriptLit = easeOut(frame, Math.max(0, scriptF - 4), 14);
+
+  return (
+    <ThreePanelWorkspace
+      panelOps={[p1Op, p2Op, p3Op]}
+      sixActorsOps={[six2Op, six3Op]}
+      cardGlow={cardGlow}
+      scriptLit={scriptLit}
+      showDesignTag={0}
+      showEmptyFrames={0}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_hold_prompt (11.150 s)
+// =============================================================================
+const s07_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const designF = at("design");
+  const qF = at("Which comparison");
+  const opt1F = at("Alone versus");
+  const opt2F = at("allowed versus");
+  const opt3F = at("or alone");
+
+  const framesIn = easeOut(frame, Math.max(0, designF - 4), 12);
+  const qIn = easeOut(frame, Math.max(0, qF - 4), 12);
+  const pillsIn = easeOut(frame, Math.max(0, opt1F - 8), 12);
+  const ringShift = ease(frame, Math.max(0, opt1F - 14), 10);
+  const ringIn = easeOut(frame, Math.max(0, opt1F - 6), 10);
+
+  return (
+    <ThreePanelWorkspace
+      showDesignTag={framesIn}
+      showEmptyFrames={framesIn}
+      ringMode="primed"
+      ringOpacity={ringIn}
+      ringShift={ringShift}
+      questionOpacity={qIn}
+      choicesOpacity={pillsIn}
+      choiceY={834}
+      choiceHighlight={[
+        pulseWave(frame, opt1F, 34),
+        pulseWave(frame, opt2F, 34),
+        pulseWave(frame, opt3F, 34),
+      ]}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_hold_silent (8.000 s, SILENT with visible 8.0s CountdownRing)
+// =============================================================================
+const s08_hold_silent: React.FC = () => {
+  return (
+    <ThreePanelWorkspace
+      showDesignTag={1}
+      showEmptyFrames={1}
+      ringMode="active"
+      ringOpacity={1}
+      questionOpacity={1}
+      choicesOpacity={1}
+      choiceY={834}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_hold_payoff (41.275 s)
+// Resolves all 3 choices conditionally; strictly empty 'Wrong answers' frames.
+// =============================================================================
+const s09_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  // Exact aligner cues from words.json
+  const beat1F = at("aloud versus written");
+  const sixBothF = at("same six actors");
+  const speaksF = at("speaks publicly");
+  const writesF = at("writes privately");
+  const methodCaveatF = at("Speaking");
+
+  const beat4F = at("alone versus allowed");
+  const privWriteF = at("private writing");
+  const noActorsF = at("no actors");
+  const noRoomF = at("no room");
+
+  const beat6F = at("alone versus written");
+  const neitherF = at("neither speaks");
+
+  const beat7F = at("Still");
+  const easyCardsF = at("how easy");
+
+  // Phase windows
+  const inB123 = frame < beat4F - 6;
+  const inB45 = frame >= beat4F - 6 && frame < beat6F - 6;
+  const inB6 = frame >= beat6F - 6 && frame < beat7F - 6;
+  const inB7 = frame >= beat7F - 6;
+
+  // Choice pills fade out smoothly on Beat 7
+  const pillsOp = inB7 ? fadeOut(frame, beat7F - 4, 12) : 1;
+
+  // Choice accent styling
+  const choiceAccent: [string | null, string | null, string | null] = inB123
+    ? [null, frame >= beat1F - 4 ? WHITE : null, null]
+    : inB45
+    ? [SLATE, null, null]
+    : inB6
+    ? [null, null, SLATE]
+    : [null, WHITE, null];
+
+  // Panel focus dimming by beat
+  const panelFocus: [number, number, number] = inB123
+    ? [0.45, 1, 1]
+    : inB45
+    ? [1, 1, 0.45]
+    : inB6
+    ? [1, 0.45, 1]
+    : [1, 1, 1];
+
+  // Bracket 2-3 (active in Beats 1-3, softly dimmed in Beat 4-5, returns bright white in Beat 7)
+  const b23Op = inB123
+    ? easeOut(frame, Math.max(0, beat1F - 4), 12)
+    : inB45
+    ? 0.22
+    : inB6
+    ? 0
+    : easeOut(frame, beat7F - 2, 12);
+
+  const b23Tag =
+    inB123 && frame >= methodCaveatF - 4
+      ? "Also changes answer method"
+      : inB7
+      ? "Key comparison"
+      : undefined;
+
+  // Bracket 1-2 (Beats 4-5)
+  const b12Op = inB45 ? easeOut(frame, beat4F - 4, 12) : 0;
+
+  // Bracket 1-3 (Beat 6)
+  const b13Op = inB6 ? easeOut(frame, beat6F - 4, 12) : 0;
+
+  // Panel 1 Easy-card check badge (Beat 7)
+  const aloneBadgeOp = inB7 ? easeOut(frame, Math.max(beat7F, easyCardsF - 14), 12) : 0;
+
+  // Icon pulses synchronized to narration
+  const p2SixPulse =
+    pulseWave(frame, sixBothF, 40) + pulseWave(frame, noActorsF, 34);
+  const p3SixPulse = pulseWave(frame, sixBothF, 40);
+  const p1NoActorsPulse = pulseWave(frame, noActorsF, 34);
+
+  const m1Pulse =
+    pulseWave(frame, privWriteF, 36) + pulseWave(frame, neitherF, 42);
+  const m2Pulse =
+    pulseWave(frame, speaksF, 36) +
+    pulseWave(frame, privWriteF, 36) +
+    pulseWave(frame, noRoomF, 34);
+  const m3Pulse =
+    pulseWave(frame, writesF, 36) + pulseWave(frame, neitherF, 42);
+
+  const cardGlow = inB7 ? ease(frame, Math.max(beat7F, easyCardsF - 6), 14) : 0;
+  const ringShiftOut = 1 - ease(frame, 0, 10);
+
+  return (
+    <ThreePanelWorkspace
+      showDesignTag={1}
+      showEmptyFrames={1}
+      panelFocus={panelFocus}
+      cardGlow={cardGlow}
+      sixActorsPulse={[p2SixPulse, p3SixPulse]}
+      noActorsPulse={p1NoActorsPulse}
+      methodPulse={[m1Pulse, m2Pulse, m3Pulse]}
+      ringMode="none"
+      ringShift={ringShiftOut}
+      questionOpacity={0}
+      choicesOpacity={pillsOp}
+      choiceY={912}
+      choiceAccent={choiceAccent}
+      bracket23={{
+        opacity: b23Op,
+        color: WHITE,
+        tag: b23Tag,
+      }}
+      bracket12={{
+        opacity: b12Op,
+        color: SLATE,
+        tag: "?  Motives or method unclear",
+      }}
+      bracket13={{
+        opacity: b13Op,
+        color: SLATE,
+        tag: "No public audience",
+      }}
+      aloneBadge={{
+        opacity: aloneBadgeOp,
+        text: "Easy-card check",
+      }}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_two_outcomes (22.850 s)
+// Key Graphic 3: Two Hypothetical Outcome Branches.
+// STRICTLY ZERO NUMERALS. Dashed unnumbered bar outlines only.
+// 'Alone (easy-card check)' has NO drawn bar height or implied error rate.
+// =============================================================================
+const OutcomeBranchPanel: React.FC<{
+  x: number;
+  title: string;
+  titleOp: number;
+  aloneGlow: number;
+  roomBarH: number;
+  writeBarH: number;
+  barsOp: number;
+  relationMode: "drop" | "tie";
+  relationOp: number;
+  badgeText: string;
+  badgeColor: string;
+  badgeOp: number;
+  secondaryNote?: string;
+  secondaryOp?: number;
+}> = ({
+  x,
+  title,
+  titleOp,
+  aloneGlow,
+  roomBarH,
+  writeBarH,
+  barsOp,
+  relationMode,
+  relationOp,
+  badgeText,
+  badgeColor,
+  badgeOp,
+  secondaryNote,
+  secondaryOp = 0,
+}) => {
+  const panelW = 846;
+  const baselineY = 492; // relative to panel top (148 + 492 = 640)
+  const colCenters = [152, 424, 696];
+  const barW = 166;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: 148,
+        width: panelW,
+        height: 848,
+        borderRadius: 24,
+        backgroundColor: SURFACE,
+        border: `3px dashed ${SLATE}`,
+        boxShadow: "0 14px 34px rgba(0, 0, 0, 0.32)",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Branch Header */}
+      {titleOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 28,
+            right: 28,
+            top: 26,
+            textAlign: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            opacity: titleOp,
+          }}
+        >
+          {title}
+        </div>
+      ) : null}
+
+      {/* Explicit measure label: Wrong answers */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 36,
+          top: 96,
+          fontSize: 36,
+          fontWeight: FONT.weight.semibold,
+          color: INK_MUTED,
+          lineHeight: 1.1,
+        }}
+      >
+        Wrong answers
+      </div>
+
+      {/* Chart floor line */}
+      <div
+        style={{
+          position: "absolute",
+          left: 36,
+          top: baselineY,
+          width: panelW - 72,
+          height: 4,
+          backgroundColor: SLATE,
+          borderRadius: 2,
+        }}
+      />
+
+      {/* Alone is an unmeasured reference, with no implied bar height. */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: colCenters[0] - barW / 2,
+          top: baselineY - 44,
+          width: barW,
+          height: 48,
+          textAlign: "center",
+          fontSize: FONT.size.label,
+          lineHeight: 1,
+          fontWeight: FONT.weight.bold,
+          color: aloneGlow > 0.1 ? WHITE : ALONE,
+        }}
+      >
+        ?
+        <svg width={barW} height={20} style={{ position: "absolute", bottom: 0, left: 0 }}>
+          <path
+            d={`M 8 0 V 18 H ${barW - 8} V 0`}
+            stroke="currentColor"
+            strokeWidth="4"
+            strokeDasharray="9 6"
+            fill="none"
+          />
+        </svg>
+      </div>
+
+      {/* Column 2: Answer to the room (dashed unnumbered bar outline) */}
+      <div
+        style={{
+          position: "absolute",
+          left: colCenters[1] - barW / 2,
+          top: baselineY - Math.max(0, roomBarH),
+          width: barW,
+          height: Math.max(0, roomBarH),
+          borderRadius: "12px 12px 0 0",
+          backgroundColor: `${ALOUD}18`,
+          border: `4px dashed ${ALOUD}`,
+          borderBottom: "none",
+          opacity: barsOp,
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* Column 3: Write privately (dashed unnumbered bar outline) */}
+      <div
+        style={{
+          position: "absolute",
+          left: colCenters[2] - barW / 2,
+          top: baselineY - Math.max(0, writeBarH),
+          width: barW,
+          height: Math.max(0, writeBarH),
+          borderRadius: "12px 12px 0 0",
+          backgroundColor: `${WRITTEN}18`,
+          border: `4px dashed ${WRITTEN}`,
+          borderBottom: "none",
+          opacity: barsOp,
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* Visual relationship marker between Column 2 & Column 3 */}
+      {relationOp > 0.005 ? (
+        <svg
+          width={panelW}
+          height={600}
+          viewBox={`0 0 ${panelW} 600`}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            opacity: relationOp,
+            pointerEvents: "none",
+          }}
+        >
+          {relationMode === "drop" ? (
+            <>
+              {/* Dashed level line extending right from top of 'Answer to the room' */}
+              <line
+                x1={colCenters[1] + barW / 2 + 6}
+                y1={baselineY - roomBarH}
+                x2={colCenters[2]}
+                y2={baselineY - roomBarH}
+                stroke={AMBER}
+                strokeWidth="4"
+                strokeDasharray="10 8"
+              />
+              {/* Crisp downward WARM AMBER drop arrow showing lower private error rate */}
+              <line
+                x1={colCenters[2]}
+                y1={baselineY - roomBarH + 8}
+                x2={colCenters[2]}
+                y2={baselineY - writeBarH - 18}
+                stroke={AMBER}
+                strokeWidth="7"
+                strokeLinecap="round"
+              />
+              <path
+                d={`M ${colCenters[2] - 18} ${
+                  baselineY - writeBarH - 36
+                } L ${colCenters[2]} ${baselineY - writeBarH - 12} L ${
+                  colCenters[2] + 18
+                } ${baselineY - writeBarH - 36}`}
+                fill="none"
+                stroke={AMBER}
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </>
+          ) : (
+            <>
+              {/* Dashed neutral level tie line connecting exact equal tops */}
+              <line
+                x1={colCenters[1] + barW / 2 + 8}
+                y1={baselineY - roomBarH}
+                x2={colCenters[2] - barW / 2 - 8}
+                y2={baselineY - writeBarH}
+                stroke={WHITE}
+                strokeWidth="5"
+                strokeDasharray="8 6"
+              />
+              {/* Crisp '=' symbol centered above the equal level line */}
+              <line
+                x1={(colCenters[1] + colCenters[2]) / 2 - 16}
+                y1={baselineY - roomBarH - 34}
+                x2={(colCenters[1] + colCenters[2]) / 2 + 16}
+                y2={baselineY - roomBarH - 34}
+                stroke={WHITE}
+                strokeWidth="6"
+                strokeLinecap="round"
+              />
+              <line
+                x1={(colCenters[1] + colCenters[2]) / 2 - 16}
+                y1={baselineY - roomBarH - 18}
+                x2={(colCenters[1] + colCenters[2]) / 2 + 16}
+                y2={baselineY - roomBarH - 18}
+                stroke={WHITE}
+                strokeWidth="6"
+                strokeLinecap="round"
+              />
+            </>
+          )}
+        </svg>
+      ) : null}
+
+      {/* X-axis group labels beneath baseline */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: colCenters[0] - 126,
+          top: baselineY + 14,
+          width: 252,
+          textAlign: "center",
+          fontSize: 36,
+          fontWeight: FONT.weight.semibold,
+          color: aloneGlow > 0.1 ? WHITE : INK_MUTED,
+          lineHeight: 1.15,
+        }}
+      >
+        Alone
+        <div style={{ fontSize: 36, fontWeight: FONT.weight.regular, color: INK_MUTED }}>
+          (easy-card check)
+        </div>
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: colCenters[1] - 128,
+          top: baselineY + 14,
+          width: 256,
+          textAlign: "center",
+          fontSize: 36,
+          fontWeight: FONT.weight.semibold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Answer to
+        <br />
+        the room
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: colCenters[2] - 122,
+          top: baselineY + 14,
+          width: 244,
+          textAlign: "center",
+          fontSize: 36,
+          fontWeight: FONT.weight.semibold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Write
+        <br />
+        privately
+      </div>
+
+      {/* Primary Takeaway Badge */}
+      {badgeOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 36,
+            right: 36,
+            top: 682,
+            padding: "14px 20px",
+            borderRadius: 16,
+            backgroundColor: `${badgeColor}20`,
+            border: `3px solid ${relationMode === "tie" ? SLATE : badgeColor}`,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: badgeColor,
+            lineHeight: 1.15,
+            opacity: badgeOp,
+            boxSizing: "border-box",
+          }}
+        >
+          {badgeText}
+        </div>
+      ) : null}
+
+      {/* Optional secondary crisp WHITE note beneath left badge */}
+      {secondaryNote && secondaryOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 36,
+            right: 36,
+            top: 774,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.15,
+            opacity: secondaryOp,
+          }}
+        >
+          {secondaryNote}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+const s10_two_outcomes: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fewerF = at("Fewer private");
+  const aloneF = at("answering alone");
+  const supportF = at("support a role");
+  const bothF = at("Both motives");
+  const spokenTieF = at("If spoken");
+  const tieF = at("tie");
+  const noGapF = at("no gap");
+
+  const leftTitleOp = easeOut(frame, Math.max(0, fewerF - 4), 12);
+  const leftBarsT = ease(frame, Math.max(0, fewerF - 2), 18);
+  const leftAloneGlow = ease(frame, Math.max(0, aloneF - 4), 12);
+  const leftBadgeOp = easeOut(frame, Math.max(0, supportF - 4), 12);
+  const bothNoteOp = easeOut(frame, Math.max(0, bothF - 4), 12);
+  const bothPillPulse = pulseWave(frame, bothF, 48);
+
+  const rightTitleOp = easeOut(frame, Math.max(0, spokenTieF - 4), 12);
+  const rightBarsT = ease(frame, Math.max(0, tieF - 4), 18);
+  const rightBadgeOp = easeOut(frame, Math.max(0, noGapF - 4), 12);
+
+  return (
+    <SceneFrame background={BG}>
+      <GlossPills fitInPulse={bothPillPulse} trustPulse={bothPillPulse} />
+      <DesignNotResultTag opacity={1} />
+
+      {/* Left hypothetical branch: If written is lower */}
+      <OutcomeBranchPanel
+        x={96}
+        title="If written is lower"
+        titleOp={leftTitleOp}
+        aloneGlow={leftAloneGlow}
+        roomBarH={284 * leftBarsT}
+        writeBarH={116 * leftBarsT}
+        barsOp={leftTitleOp}
+        relationMode="drop"
+        relationOp={easeOut(frame, fewerF + 10, 12)}
+        badgeText="Would support a role: fit in"
+        badgeColor={AMBER}
+        badgeOp={leftBadgeOp}
+        secondaryNote="Both motives still possible"
+        secondaryOp={bothNoteOp}
+      />
+
+      {/* Right hypothetical branch: If the two tie */}
+      <OutcomeBranchPanel
+        x={978}
+        title="If the two tie"
+        titleOp={rightTitleOp}
+        aloneGlow={0}
+        roomBarH={232 * rightBarsT}
+        writeBarH={232 * rightBarsT}
+        barsOp={rightTitleOp}
+        relationMode="tie"
+        relationOp={easeOut(frame, tieF + 8, 12)}
+        badgeText="No gap found; motives unresolved"
+        badgeColor={WHITE}
+        badgeOp={rightBadgeOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close (15.025 s)
+// Return to carrying case to close the opening question (ZERO numerals).
+// =============================================================================
+const s11_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const suggestFitF = at("suggest fitting");
+  const equalF = at("equal rates");
+  const compareF = at("Compare");
+  const sameGroupF = at("same group");
+  const aloneF = at("alongside");
+  const oneMethodF = at("one answer method");
+
+  const sceneIn = easeOut(frame, 0, 12);
+  const fitChipIn = easeOut(frame, Math.max(0, suggestFitF - 6), 12);
+  const openChipIn = easeOut(frame, Math.max(0, equalF - 4), 12);
+  const bracketIn = easeOut(frame, Math.max(0, compareF - 4), 12);
+  const groupPulse = pulseWave(frame, sameGroupF, 36);
+  const aloneIn = easeOut(frame, Math.max(0, aloneF - 4), 12);
+  const methodTagIn = easeOut(
+    frame,
+    Math.max(0, Math.min(aloneF + 16, oneMethodF - 40)),
+    12
+  );
+
+  // Right-side compact 3-panel container coordinates
+  const boxX = 588;
+  const boxY = 152;
+  const boxW = 1236;
+  const boxH = 842;
+
+  const miniW = 376;
+  const miniGap = 24;
+  const miniXs = [30, 30 + miniW + miniGap, 30 + 2 * (miniW + miniGap)];
+  const miniCenters = miniXs.map((mx) => mx + miniW / 2);
+
+  return (
+    <SceneFrame background={BG}>
+      <GlossPills />
+      <DesignNotResultTag opacity={1} />
+
+      {/* Carrying-case student on the left with her CORAL 'A' bubble */}
+      <div style={{ opacity: sceneIn }}>
+        <CoralBubbleA
+          x={418}
+          y={260}
+          width={120}
+          height={118}
+          fontSize={58}
+          tail="down"
+        />
+        <div style={{ position: "absolute", left: 0, top: 376, width: boxX, height: 540, transform: "scaleX(-1)" }}>
+          <StudentCutout pose="speaking" x={0} y={0} height={540} />
+        </div>
+      </div>
+
+      {/* Right-side compact reusable 3-panel comparison card */}
+      <div
+        style={{
+          position: "absolute",
+          left: boxX,
+          top: boxY,
+          width: boxW,
+          height: boxH,
+          borderRadius: 24,
+          backgroundColor: SURFACE,
+          border: `3px solid ${SLATE}`,
+          boxShadow: "0 14px 36px rgba(0,0,0,0.34)",
+          opacity: sceneIn,
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Header: Wrong answers */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 32,
+            top: 24,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: INK_MUTED,
+          }}
+        >
+          Wrong answers
+        </div>
+
+        {/* 3 Compact Panels (ZERO numerals: unnumbered 6-seat actor icon) */}
+        {[
+          {
+            title: "Alone",
+            accent: ALONE,
+            hasActors: false,
+            method: "Private paper",
+            isRoom: false,
+            glow: aloneIn,
+          },
+          {
+            title: "Answer to the room",
+            accent: ALOUD,
+            hasActors: true,
+            method: "Room hears",
+            isRoom: true,
+            glow: bracketIn,
+          },
+          {
+            title: "Write privately",
+            accent: WRITTEN,
+            hasActors: true,
+            method: "Private paper",
+            isRoom: false,
+            glow: bracketIn,
+          },
+        ].map((p, idx) => (
+          <div
+            key={p.title}
+            style={{
+              position: "absolute",
+              left: miniXs[idx],
+              top: 86,
+              width: miniW,
+              height: 318,
+              borderRadius: 18,
+              backgroundColor: SURFACE_ALT,
+              border: `3px solid ${p.glow > 0.2 ? p.accent : `${p.accent}AA`}`,
+              boxShadow:
+                idx === 0 && aloneIn > 0.2
+                  ? `0 0 22px rgba(148, 163, 184, 0.35)`
+                  : undefined,
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 10,
+                right: 10,
+                top: 16,
+                textAlign: "center",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: idx === 0 ? WHITE : p.accent,
+                lineHeight: 1.12,
+              }}
+            >
+              {p.title}
+            </div>
+
+            {/* Middle visual icon: LineCard / No actors OR Unnumbered 6-seat actor row */}
+            <div
+              style={{
+                position: "absolute",
+                left: 24,
+                right: 24,
+                top: 84,
+                height: 132,
+                borderRadius: 14,
+                backgroundColor:
+                  p.hasActors && groupPulse > 0.05
+                    ? "rgba(248, 250, 252, 0.16)"
+                    : SURFACE,
+                border:
+                  p.hasActors && groupPulse > 0.05
+                    ? `3px solid ${WHITE}`
+                    : `2px solid rgba(100, 116, 139, 0.45)`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                boxSizing: "border-box",
+              }}
+            >
+              {p.hasActors ? (
+                <div
+                  style={{
+                    position: "relative",
+                    width: 286,
+                    height: Math.round(286 / ROW_ASPECT),
+                  }}
+                >
+                  <CroppedActorRow x={0} y={0} width={286} />
+                </div>
+              ) : (
+                <LineCard
+                  x={78}
+                  y={22}
+                  width={168}
+                  height={86}
+                  highlightB={1}
+                  frameGlow={aloneIn}
+                  showLetters={false}
+                />
+              )}
+            </div>
+
+            {/* Bottom method badge */}
+            <div
+              style={{
+                position: "absolute",
+                left: 18,
+                right: 18,
+                bottom: 16,
+                height: 64,
+                borderRadius: 12,
+                backgroundColor: `${p.accent}26`,
+                border: `2.5px solid ${p.accent}`,
+                opacity: p.hasActors ? 1 - 0.54 * methodTagIn : 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 12,
+              }}
+            >
+              {p.isRoom ? (
+                <SpeechWaveIcon color={p.accent} size={34} />
+              ) : (
+                <PaperIcon color={p.accent} size={32} />
+              )}
+              <div
+                data-safe-check="true"
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: idx === 0 ? WHITE : p.accent,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {p.method}
+              </div>
+            </div>
+          </div>
+        ))}
+
+        {/* White comparison bracket linking Panel 2 & Panel 3 */}
+        <svg
+          width={boxW}
+          height={200}
+          viewBox={`0 0 ${boxW} 200`}
+          style={{ position: "absolute", left: 0, top: 406 }}
+        >
+          {bracketIn > 0.005 ? (
+            <path
+              d={`M ${miniCenters[1]} 10 L ${miniCenters[1]} 58 L ${miniCenters[2]} 58 L ${miniCenters[2]} 10`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth="7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={bracketIn}
+            />
+          ) : null}
+        </svg>
+
+        {/* Alone anchor badge on left below Panel 1 */}
+        {aloneIn > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: miniXs[0] + 18,
+              top: 484,
+              width: miniW - 36,
+              padding: "12px 16px",
+              borderRadius: 14,
+              backgroundColor: `${ALONE}24`,
+              border: `3px solid ${ALONE}`,
+              textAlign: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              opacity: aloneIn,
+              boxSizing: "border-box",
+            }}
+          >
+            Easy-card check
+          </div>
+        ) : null}
+
+        {/* Refinement for a tighter comparison */}
+        {methodTagIn > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: (miniCenters[1] + miniCenters[2]) / 2 - 340,
+              top: 484,
+              width: 680,
+              padding: "12px 22px",
+              borderRadius: 14,
+              backgroundColor: SURFACE_ALT,
+              border: `3px solid ${WHITE}`,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              opacity: methodTagIn,
+              boxSizing: "border-box",
+            }}
+          >
+            Tighter test: one answer method
+          </div>
+        ) : null}
+
+        {/* Bottom outcome summary chips: 'Suggests fit in' (drop arrow) & 'Motives stay open' ('=') */}
+        {fitChipIn > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 30,
+              bottom: 34,
+              width: 570,
+              height: 92,
+              borderRadius: 18,
+              backgroundColor: "rgba(245, 158, 11, 0.14)",
+              border: `3px solid ${AMBER}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 20,
+              opacity: fitChipIn,
+              boxSizing: "border-box",
+            }}
+          >
+            <svg width={40} height={46} viewBox="0 0 40 46">
+              <line
+                x1="20"
+                y1="4"
+                x2="20"
+                y2="38"
+                stroke={AMBER}
+                strokeWidth="7"
+                strokeLinecap="round"
+              />
+              <path
+                d="M 7 25 L 20 40 L 33 25"
+                fill="none"
+                stroke={AMBER}
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <div
+              data-safe-check="true"
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+              }}
+            >
+              Suggests fit in
+            </div>
+          </div>
+        ) : null}
+
+        {openChipIn > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              right: 30,
+              bottom: 34,
+              width: 570,
+              height: 92,
+              borderRadius: 18,
+              backgroundColor: "rgba(100, 116, 139, 0.2)",
+              border: `3px solid ${SLATE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 20,
+              opacity: openChipIn,
+              boxSizing: "border-box",
+            }}
+          >
+            <svg width={38} height={38} viewBox="0 0 38 38">
+              <line
+                x1="4"
+                y1="13"
+                x2="34"
+                y2="13"
+                stroke={WHITE}
+                strokeWidth="7"
+                strokeLinecap="round"
+              />
+              <line
+                x1="4"
+                y1="25"
+                x2="34"
+                y2="25"
+                stroke={WHITE}
+                strokeWidth="7"
+                strokeLinecap="round"
+              />
+            </svg>
+            <div
+              data-safe-check="true"
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              Motives stay open
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.000 s, SILENT)
+// 0.0-3.0s: take-home line alone centered; 3.0-9.0s: 4-rung conformity ladder
+// strip with College highlighted in TEAL and tagged 'this level', above y=955.
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={SLATE}
+        initialHeadlineY={412}
+        headlineFontSize={58}
+        headlineMaxWidth={1480}
+        stripTop={238}
+        hereBadge
+        hereFontSize={42}
+        otherFontSize={36}
+        rowPadding="16px 30px 16px 34px"
+        rowGap={14}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene Registry
+// =============================================================================
+export const scenes: SceneMap = {
+  s01_hook_question,
+  s02_topic_conformity,
+  s03_two_motives,
+  s04_same_spoken_a,
+  s05_asch_baseline,
+  s06_three_panel_design,
+  s07_hold_prompt,
+  s08_hold_silent,
+  s09_hold_payoff,
+  s10_two_outcomes,
+  s11_close,
+  s12_end_card,
+};
