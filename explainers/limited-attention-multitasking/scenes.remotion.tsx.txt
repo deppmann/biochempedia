@@ -1,0 +1,1831 @@
+import React from "react";
+import {
+  clamp,
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/**
+ * Carried role color map for `at-g7a` ("Two Jobs, One Spotlight")
+ * Background matches the exact flat dark-slate RGB (#29303C) of both finished PNG stills
+ * so there is zero edge seam across illustrated and diagram scenes.
+ */
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1E293B";
+const CARD_BG_LIT = "#243247";
+const CARD_BG_DIM = "#1B2330";
+const GOLD = "#F59E0B";
+const GOLD_BEAM = "#FDE68A";
+const SKY_BLUE = "#60A5FA";
+const TEAL = "#2EC4B6";
+const CORAL = "#F87171";
+const MUTED_SLATE = "#64748B";
+const DIM_TEXT = "#8A9BB2"; // ~45% luminance on #1B2330: visibly dimmed yet always clearly readable
+const WHITE = "#F8FAFC";
+const SUBTLE_WHITE = "#CBD5E1";
+
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"] as const;
+const NUMBERS = ["1", "2", "3", "4", "5"] as const;
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/**
+ * Crisp reveal that stays strictly 0 before `atFrame` (no early preview),
+ * then rises immediately from 0.65 -> 1.0 over `dur` frames so the exact cue
+ * frame is visibly readable without ever appearing early.
+ */
+function appearOnCue(frame: number, atFrame: number, dur = 5): number {
+  if (frame < atFrame) return 0;
+  const t = clamp((frame - atFrame) / Math.max(1, dur));
+  return lerp(0.68, 1, easeOutCubic(t));
+}
+
+/** Unstarted or gently pulsing unnumbered circular ring (top-center in s02 & s04). */
+const StaticTopRing: React.FC<{
+  x?: number;
+  y?: number;
+  size?: number;
+  opacity?: number;
+  pulse?: number;
+}> = ({ x = 912, y = 64, size = 96, opacity = 1, pulse = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const strokeWidth = 8 + pulse * 3;
+  const r = (size - 16) / 2;
+  const c = size / 2;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ overflow: "visible" }}>
+        {pulse > 0.02 ? (
+          <circle
+            cx={c}
+            cy={c}
+            r={r + 8 + pulse * 6}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={3}
+            strokeOpacity={0.55 * pulse}
+          />
+        ) : null}
+        <circle
+          cx={c}
+          cy={c}
+          r={r}
+          fill="none"
+          stroke={`rgba(248, 250, 252, ${0.32 + 0.55 * pulse})`}
+          strokeWidth={strokeWidth}
+        />
+        {/* Crisp top start notch so the unstarted ring reads unmistakably as a timer ring */}
+        <circle
+          cx={c}
+          cy={c - r}
+          r={4.5 + pulse * 1.5}
+          fill={WHITE}
+          fillOpacity={0.9}
+        />
+      </svg>
+    </div>
+  );
+};
+
+/** Small clear CORAL RED slip exclamation badge (shared by s07, s10, s11). */
+const SlipBadgeIcon: React.FC<{ size?: number }> = ({ size = 48 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 48 48"
+    style={{ flexShrink: 0, display: "block" }}
+  >
+    <path
+      d="M 24 5 L 44 40 Q 45.5 43 42 43 L 6 43 Q 2.5 43 4 40 Z"
+      fill={CORAL}
+      stroke="#FEE2E2"
+      strokeWidth={2}
+      strokeLinejoin="round"
+    />
+    <rect x="21.5" y="16" width="5" height="14" rx="2.5" fill={CARD_BG} />
+    <circle cx="24" cy="36" r="3" fill={CARD_BG} />
+  </svg>
+);
+
+/**
+ * Shared two-column list stage used across s02 -> s06 (and opening of s07).
+ * Identical geometry guarantees zero layout jump between setup, silent holds, and payoff.
+ */
+const TwoListsBoard: React.FC<{
+  leftX?: number;
+  rightX?: number;
+  topY?: number;
+  cardWidth?: number;
+  cardHeight?: number;
+  dayOpacities?: number[];
+  numberOpacities?: number[];
+  borderPulse?: number;
+}> = ({
+  leftX = 240,
+  rightX = 1060,
+  topY = 216,
+  cardWidth = 620,
+  cardHeight = 740,
+  dayOpacities = [1, 1, 1, 1, 1],
+  numberOpacities = [1, 1, 1, 1, 1],
+  borderPulse = 0,
+}) => {
+  const renderCard = (
+    title: string,
+    accent: string,
+    items: readonly string[],
+    opacities: number[],
+    x: number,
+    isNumeric: boolean
+  ) => (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: topY,
+        width: cardWidth,
+        height: cardHeight,
+        backgroundColor: CARD_BG,
+        border: `4px solid ${accent}`,
+        borderRadius: 24,
+        boxShadow:
+          borderPulse > 0.02
+            ? `0 0 ${Math.round(28 * borderPulse)}px ${accent}66, 0 14px 36px rgba(0, 0, 0, 0.34)`
+            : "0 14px 36px rgba(0, 0, 0, 0.34)",
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Header */}
+      <div
+        style={{
+          padding: "24px 36px 20px",
+          borderBottom: `2px solid rgba(248, 250, 252, 0.14)`,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: accent,
+          lineHeight: 1.15,
+          letterSpacing: 0.4,
+        }}
+      >
+        {title}
+      </div>
+
+      {/* 5 items evenly distributed */}
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-evenly",
+          padding: "16px 36px 22px",
+        }}
+      >
+        {items.map((item, idx) => {
+          const op = opacities[idx] ?? 1;
+          return (
+            <div
+              key={item}
+              style={{
+                opacity: op,
+                transform: op < 1 ? `translateY(${lerp(8, 0, op)}px)` : undefined,
+                textAlign: "center",
+                fontSize: isNumeric ? 54 : 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              {item}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {renderCard("Days", SKY_BLUE, DAYS, dayOpacities, leftX, false)}
+      {renderCard("Numbers", TEAL, NUMBERS, numberOpacities, rightX, true)}
+    </>
+  );
+};
+
+/**
+ * Shared right-half spotlight stage for s08 -> s11 beside `g7a_student` (maxX = 885).
+ * Two side-by-side lists sit at x=924 and x=1396 (width 420 each, y=232..696),
+ * with a clean overhead WARM GOLD spotlight cone that illuminates one list while
+ * dimming the other to readable MUTED SLATE (never blacked out or walled off).
+ *
+ * `beamPos`: 0 = centered over Days (x=1134), 1 = centered over Numbers (x=1606).
+ */
+const SpotlightRightStage: React.FC<{
+  beamPos: number; // 0..1
+  beamOpacity: number; // 0..1
+  daysBright: number; // 0 (dimmed) .. 1 (lit) .. 0.65 (neutral)
+  numbersBright: number; // 0 (dimmed) .. 1 (lit) .. 0.65 (neutral)
+  daysPulse?: number;
+  numbersPulse?: number;
+  highlightDayRow?: number; // -1 none, or 0..4.99 continuous glide
+  highlightNumRow?: number; // -1 none, or 0..4.99 continuous glide
+  jumpArcOpacity?: number;
+  daysX?: number;
+  numsX?: number;
+  listW?: number;
+}> = ({
+  beamPos,
+  beamOpacity,
+  daysBright,
+  numbersBright,
+  daysPulse = 0,
+  numbersPulse = 0,
+  highlightDayRow = -1,
+  highlightNumRow = -1,
+  jumpArcOpacity = 0,
+  daysX = 924,
+  numsX = 1404,
+  listW = 412,
+}) => {
+  const DAYS_X = daysX;
+  const NUMS_X = numsX;
+  const LIST_Y = 248;
+  const LIST_W = listW;
+  const LIST_H = 448;
+
+  const daysCenterX = DAYS_X + LIST_W / 2; // 1130
+  const numsCenterX = NUMS_X + LIST_W / 2; // 1610
+  const beamCx = lerp(daysCenterX, numsCenterX, clamp(beamPos));
+  const lampY = 168;
+
+  const renderRightList = (
+    title: string,
+    accent: string,
+    items: readonly string[],
+    x: number,
+    brightness: number, // 0 = dimmed, 0.65 = neutral, 1 = spotlighted
+    pulse: number,
+    isNumeric: boolean,
+    activeRow: number
+  ) => {
+    const isLit = brightness > 0.78;
+    const isDim = brightness < 0.35;
+
+    const borderColor = isLit
+      ? GOLD
+      : isDim
+      ? MUTED_SLATE
+      : accent;
+    const headerColor = isDim ? DIM_TEXT : accent;
+    const itemColor = isDim ? DIM_TEXT : WHITE;
+    const bgColor = isLit ? CARD_BG_LIT : isDim ? CARD_BG_DIM : CARD_BG;
+    const borderWidth = isLit ? 4 : isDim ? 2.5 : 3.5;
+
+    const glowShadow = isLit
+      ? `0 0 36px rgba(245, 158, 11, 0.34), 0 12px 30px rgba(0, 0, 0, 0.36)`
+      : pulse > 0.02
+      ? `0 0 ${Math.round(28 * pulse)}px ${accent}88, 0 10px 26px rgba(0, 0, 0, 0.30)`
+      : "0 10px 26px rgba(0, 0, 0, 0.28)";
+
+    return (
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x,
+          top: LIST_Y,
+          width: LIST_W,
+          height: LIST_H,
+          backgroundColor: bgColor,
+          border: `${borderWidth}px solid ${borderColor}`,
+          borderRadius: 22,
+          boxShadow: glowShadow,
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            padding: "18px 24px 14px",
+            borderBottom: `2px solid ${
+              isDim ? "rgba(100, 116, 139, 0.35)" : "rgba(248, 250, 252, 0.16)"
+            }`,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: headerColor,
+            lineHeight: 1.15,
+          }}
+        >
+          {title}
+        </div>
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-evenly",
+            padding: "10px 22px 14px",
+          }}
+        >
+          {items.map((item, idx) => {
+            const rowDist = activeRow >= 0 ? Math.abs(activeRow - idx) : 99;
+            const rowFocus = activeRow >= 0 ? clamp(1 - rowDist * 0.85) : 0;
+            return (
+              <div
+                key={item}
+                style={{
+                  textAlign: "center",
+                  fontSize: isNumeric ? 42 : 38,
+                  fontWeight: FONT.weight.bold,
+                  color: rowFocus > 0.3 ? GOLD_BEAM : itemColor,
+                  backgroundColor:
+                    rowFocus > 0.15 ? `rgba(245, 158, 11, ${0.22 * rowFocus})` : "transparent",
+                  borderRadius: 10,
+                  padding: "4px 10px",
+                  lineHeight: 1.2,
+                }}
+              >
+                {item}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {/* Background overhead WARM GOLD spotlight cone (behind cards so text stays ultra-crisp) */}
+      {beamOpacity > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: beamOpacity }}
+        >
+          <defs>
+            <linearGradient id="spotlightBeamGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={GOLD_BEAM} stopOpacity="0.62" />
+              <stop offset="32%" stopColor={GOLD} stopOpacity="0.26" />
+              <stop offset="100%" stopColor={GOLD} stopOpacity="0.03" />
+            </linearGradient>
+            <radialGradient id="lampGlowGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={GOLD_BEAM} stopOpacity="0.95" />
+              <stop offset="60%" stopColor={GOLD} stopOpacity="0.45" />
+              <stop offset="100%" stopColor={GOLD} stopOpacity="0" />
+            </radialGradient>
+          </defs>
+
+          {/* Optional subtle dashed jump arc showing beam motion between both columns */}
+          {jumpArcOpacity > 0.02 ? (
+            <g opacity={jumpArcOpacity}>
+              <path
+                d={`M ${daysCenterX} ${lampY + 8} Q ${(daysCenterX + numsCenterX) / 2} ${lampY - 34} ${numsCenterX} ${lampY + 8}`}
+                fill="none"
+                stroke={GOLD}
+                strokeWidth={4}
+                strokeDasharray="10 10"
+                strokeLinecap="round"
+              />
+            </g>
+          ) : null}
+
+          {/* Overhead spotlight beam trapezoid */}
+          <polygon
+            points={`${beamCx - 28},${lampY + 14} ${beamCx + 28},${lampY + 14} ${beamCx + 250},${LIST_Y + LIST_H + 16} ${beamCx - 250},${LIST_Y + LIST_H + 16}`}
+            fill="url(#spotlightBeamGrad)"
+          />
+
+          {/* Soft lamp fixture housing + warm bulb */}
+          <circle cx={beamCx} cy={lampY + 12} r={44} fill="url(#lampGlowGrad)" />
+          <path
+            d={`M ${beamCx - 30} ${lampY + 16} L ${beamCx - 16} ${lampY - 6} L ${beamCx + 16} ${lampY - 6} L ${beamCx + 30} ${lampY + 16} Z`}
+            fill="#475569"
+            stroke={GOLD}
+            strokeWidth={3}
+            strokeLinejoin="round"
+          />
+          <ellipse cx={beamCx} cy={lampY + 16} rx={24} ry={6} fill={GOLD_BEAM} />
+        </svg>
+      ) : null}
+
+      {/* Two side-by-side lists */}
+      {renderRightList(
+        "Days",
+        SKY_BLUE,
+        DAYS,
+        DAYS_X,
+        daysBright,
+        daysPulse,
+        false,
+        highlightDayRow
+      )}
+      {renderRightList(
+        "Numbers",
+        TEAL,
+        NUMBERS,
+        NUMS_X,
+        numbersBright,
+        numbersPulse,
+        true,
+        highlightNumRow
+      )}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (10.725 s)
+// "Can your brain really do two thinking jobs at the same moment?
+//  This is about task switching: what happens when you jump back and forth
+//  between two thinking jobs."
+// Poster/thumbnail frame at 9.0 s (written to films/at-g7a/poster_time.txt).
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const twoJobsF = at("two thinking jobs");
+  const topicF = at("task switching");
+  const whatHappensF = at("What happens when");
+
+  const cardPulse = pulseWave(frame, twoJobsF, 26);
+  const titleT = fadeIn(frame, Math.max(0, topicF - 5), 10);
+  const underlineT = easeOutCubic(progress(frame, Math.max(0, topicF - 2), 14));
+  const questionT = fadeIn(frame, Math.max(0, whatHappensF - 4), 10);
+
+  return (
+    <SceneFrame background="#272D3A">
+      {/* Finished Pose A illustration shifted right and scaled 0.84 (bottom-grounded)
+          so the wooden desk's left corner & leg completely clear the bottom-left STEMhop badge.
+          Exact edge-matched #272D3A background + subtle edge feather guarantees zero seam. */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 264,
+          top: 173,
+          width: 1613,
+          height: 907,
+          WebkitMaskImage:
+            "linear-gradient(to bottom, transparent 0px, black 40px), linear-gradient(to right, transparent 0px, black 14px)",
+          WebkitMaskComposite: "source-in",
+          maskImage:
+            "linear-gradient(to bottom, transparent 0px, black 40px), linear-gradient(to right, transparent 0px, black 14px)",
+          maskComposite: "intersect",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "student_desk_calm.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={1613}
+          height={907}
+          fullBleed
+        />
+      </div>
+
+      {/* Two small cards resting cleanly on the wooden desktop (scaled 0.84 + offset to match desk) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 373,
+          top: 822,
+          width: 224,
+          height: 70,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${SKY_BLUE}`,
+          borderTop: `8px solid ${SKY_BLUE}`,
+          borderRadius: 14,
+          boxShadow:
+            cardPulse > 0.02
+              ? `0 0 ${Math.round(24 * cardPulse)}px ${SKY_BLUE}, 0 8px 18px rgba(0,0,0,0.42)`
+              : "0 8px 18px rgba(0, 0, 0, 0.42)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        Days
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 627,
+          top: 822,
+          width: 252,
+          height: 70,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${TEAL}`,
+          borderTop: `8px solid ${TEAL}`,
+          borderRadius: 14,
+          boxShadow:
+            cardPulse > 0.02
+              ? `0 0 ${Math.round(24 * cardPulse)}px ${TEAL}, 0 8px 18px rgba(0,0,0,0.42)`
+              : "0 8px 18px rgba(0, 0, 0, 0.42)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        Numbers
+      </div>
+
+      {/* Beat 2: Large CRISP WHITE topic title + WARM GOLD underline + concise question */}
+      {titleT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1054,
+            top: 324,
+            width: 770,
+            opacity: titleT,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(titleT))}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 98,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.06,
+              letterSpacing: -1.0,
+            }}
+          >
+            Task switching
+          </div>
+
+          {/* Clean WARM GOLD underline */}
+          <div
+            style={{
+              marginTop: 22,
+              width: Math.round(420 * underlineT),
+              height: 9,
+              borderRadius: 5,
+              backgroundColor: GOLD,
+            }}
+          />
+
+          {/* Question beneath in crisp legible type (5 words, readable at thumbnail size) */}
+          {questionT > 0.005 ? (
+            <div
+              style={{
+                marginTop: 38,
+                opacity: questionT,
+                transform: `translateY(${lerp(10, 0, easeOutCubic(questionT))}px)`,
+                fontSize: 48,
+                fontWeight: FONT.weight.semibold,
+                color: SUBTLE_WHITE,
+                lineHeight: 1.24,
+              }}
+            >
+              Two thinking jobs at once?
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_round1_setup (16.65 s)
+// "Try these two lists out loud, or in a whisper. First, say the days:
+//  Monday, Tuesday, Wednesday, Thursday, Friday. Then count the numbers:
+//  one, two, three, four, five. This ring at the top just gives you time to try."
+// =============================================================================
+const s02_round1_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const daysStartF = at("First say the days");
+  const monF = at("Monday");
+  const tueF = at("Tuesday");
+  const wedF = at("Wednesday");
+  const thuF = at("Thursday");
+  const friF = at("Friday");
+
+  const numsStartF = at("Then count the numbers");
+  const n1F = at("1");
+  const n2F = at("2");
+  const n3F = at("3");
+  const n4F = at("4");
+  const n5F = at("5");
+  const n5EndF = at("5", { end: true });
+
+  const ringLineF = at("This ring at the top");
+
+  // Items reveal strictly on their spoken cues (zero early digits!)
+  const dayOpacities = [
+    appearOnCue(frame, monF, 5),
+    appearOnCue(frame, tueF, 5),
+    appearOnCue(frame, wedF, 5),
+    appearOnCue(frame, thuF, 5),
+    appearOnCue(frame, friF, 5),
+  ];
+
+  const numberOpacities = [
+    appearOnCue(frame, n1F, 4),
+    appearOnCue(frame, n2F, 4),
+    appearOnCue(frame, n3F, 4),
+    appearOnCue(frame, n4F, 4),
+    appearOnCue(frame, n5F, 4),
+  ];
+
+  // Gentle CRISP WHITE bracket hugs left column on "First say the days",
+  // shifts cleanly to right column on "Then count the numbers", fades out right as "5" finishes.
+  const bracketIn = fadeIn(frame, Math.max(0, daysStartF - 4), 8);
+  const bracketShift = easeInOutCubic(progress(frame, Math.max(0, numsStartF - 4), 10));
+  const bracketOut = fadeOut(frame, n5EndF + 2, 8);
+  const bracketOpacity = bracketIn * bracketOut;
+  const bracketLeftX = lerp(240, 1060, bracketShift);
+
+  // Unstarted top-center ring fades in right as "5" finishes, STRICTLY BEFORE "This ring at the top"
+  const ringRevealStart = n5EndF + 3;
+  const ringOpacity = fadeIn(frame, ringRevealStart, 10);
+  const ringPulse = pulseWave(frame, ringLineF, 30);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TwoListsBoard dayOpacities={dayOpacities} numberOpacities={numberOpacities} />
+
+      {/* Gentle CRISP WHITE hugging bracket around the active column */}
+      {bracketOpacity > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: bracketOpacity }}
+        >
+          {/* Left bracket arm */}
+          <path
+            d={`M ${bracketLeftX - 10} 206 L ${bracketLeftX - 28} 206 L ${bracketLeftX - 28} 966 L ${bracketLeftX - 10} 966`}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Right bracket arm */}
+          <path
+            d={`M ${bracketLeftX + 630} 206 L ${bracketLeftX + 648} 206 L ${bracketLeftX + 648} 966 L ${bracketLeftX + 630} 966`}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* Top-center unnumbered CRISP WHITE ring — fully visible before it is named */}
+      <StaticTopRing opacity={ringOpacity} pulse={ringPulse} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_hold1_separate (8.0 s silent — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s03_hold1_separate: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TwoListsBoard />
+      <CountdownRing
+        durationSec={durationSec}
+        x={912}
+        y={64}
+        size={96}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_round2_setup (8.4 s)
+// "Now mix the same two lists out loud, or in a whisper.
+//  Say Monday, one, Tuesday, two, all the way to Friday, five."
+// =============================================================================
+const s04_round2_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const monF = at("Monday");
+  const oneF = at("one");
+  const tueF = at("Tuesday");
+  const twoF = at("Tuesday two", { end: true });
+  const allWayF = at("all the way to");
+  const friF = at("Friday");
+  const fiveF = at("five");
+  const fiveEndF = at("five", { end: true });
+
+  // Clean reset pulse on top ring right at start of scene
+  const resetPulse = pulseWave(frame, 4, 20);
+
+  // CORAL RED zigzag path inside the 200px channel between x=860 (Days right edge) and x=1060 (Numbers left edge)
+  // Row Y centers aligned dead-center with Monday..Friday and 1..5
+  const rowYs = [420, 526, 632, 738, 844];
+  const lx = 882;
+  const rx = 1038;
+
+  // 9 segments: Mon->1, 1->Tue, Tue->2, 2->Wed, Wed->3, 3->Thu, Thu->4, 4->Fri, Fri->5
+  const segPts: [number, number, number, number][] = [
+    [lx, rowYs[0], rx, rowYs[0]], // 0: Mon -> 1
+    [rx, rowYs[0], lx, rowYs[1]], // 1: 1 -> Tue
+    [lx, rowYs[1], rx, rowYs[1]], // 2: Tue -> 2
+    [rx, rowYs[1], lx, rowYs[2]], // 3: 2 -> Wed
+    [lx, rowYs[2], rx, rowYs[2]], // 4: Wed -> 3
+    [rx, rowYs[2], lx, rowYs[3]], // 5: 3 -> Thu
+    [lx, rowYs[3], rx, rowYs[3]], // 6: Thu -> 4
+    [rx, rowYs[3], lx, rowYs[4]], // 7: 4 -> Fri
+    [lx, rowYs[4], rx, rowYs[4]], // 8: Fri -> 5
+  ];
+
+  // Progress along the 9 segments driven directly by spoken cues
+  let zigProgress = 0;
+  if (frame >= monF) {
+    if (frame < oneF) {
+      zigProgress = lerp(0.18, 1.0, progress(frame, monF, Math.max(1, oneF - monF)));
+    } else if (frame < tueF) {
+      zigProgress = lerp(1.0, 2.0, progress(frame, oneF, Math.max(1, tueF - oneF)));
+    } else if (frame < twoF) {
+      zigProgress = lerp(2.0, 3.0, progress(frame, tueF, Math.max(1, twoF - tueF)));
+    } else if (frame < allWayF) {
+      zigProgress = lerp(3.0, 3.2, progress(frame, twoF, Math.max(1, allWayF - twoF)));
+    } else if (frame < friF) {
+      zigProgress = lerp(3.2, 8.0, progress(frame, allWayF, Math.max(1, friF - allWayF)));
+    } else {
+      zigProgress = lerp(8.0, 9.0, progress(frame, friF, Math.max(1, fiveF - friF + 6)));
+    }
+  }
+
+  // Fade the temporary zigzag arrow completely out before Hold 2 starts
+  const zigFadeOut = fadeOut(frame, fiveEndF + 1, 10);
+  const zigVisible = zigProgress > 0.01 && zigFadeOut > 0.005;
+
+  // Arrowhead position & angle at the current leading tip
+  const activeIdx = Math.min(8, Math.floor(zigProgress));
+  const localT = clamp(zigProgress - activeIdx);
+  const [ax1, ay1, ax2, ay2] = segPts[activeIdx];
+  const tipX = lerp(ax1, ax2, localT);
+  const tipY = lerp(ay1, ay2, localT);
+  const angleDeg = (Math.atan2(ay2 - ay1, ax2 - ax1) * 180) / Math.PI;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TwoListsBoard />
+      <StaticTopRing pulse={resetPulse} />
+
+      {zigVisible ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: zigFadeOut }}
+        >
+          {segPts.map(([x1, y1, x2, y2], idx) => {
+            const segT = clamp(zigProgress - idx);
+            if (segT <= 0.005) return null;
+            return (
+              <line
+                key={idx}
+                x1={x1}
+                y1={y1}
+                x2={lerp(x1, x2, segT)}
+                y2={lerp(y1, y2, segT)}
+                stroke={CORAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+            );
+          })}
+
+          {/* Crisp leading arrowhead */}
+          <g transform={`translate(${tipX}, ${tipY}) rotate(${angleDeg})`}>
+            <polygon points="12,0 -12,-11 -8,0 -12,11" fill={CORAL} />
+          </g>
+        </svg>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_hold2_mixed (12.0 s silent — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s05_hold2_mixed: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TwoListsBoard />
+      <CountdownRing
+        durationSec={durationSec}
+        x={912}
+        y={64}
+        size={96}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_payoff_caution (8.5 s)
+// "Did the mixed round feel slower, or did you make a slip?
+//  If not, that is fine, because one try is only one try."
+// CRITICAL NO-BAR-PREVIEW RULE: ZERO bars, ZERO graphs, ZERO score visuals, ZERO disclaimer boxes!
+// =============================================================================
+const s06_payoff_caution: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const ifNotF = at("If not");
+  const oneTryF = at("one try is only one try");
+
+  // Beat 1 (0..ifNotF): top ring cleared at frame 0; lists sit cleanly and gently ease 18px up
+  const openSettle = easeOutCubic(progress(frame, 0, 14));
+  // Beat 2 (ifNotF..): lists glide smoothly into upper-middle frame matching start of s07
+  const liftT = easeInOutCubic(progress(frame, ifNotF, 22));
+
+  const topY = lerp(lerp(216, 198, openSettle), 116, liftT);
+  const cardH = lerp(740, 668, liftT);
+  const cardW = lerp(620, 580, liftT);
+  const leftX = lerp(240, 280, liftT);
+  const rightX = 1060;
+
+  // Subtle neutral breath on "one try is only one try." so screen stays calmly alive
+  const neutralPulse = pulseWave(frame, oneTryF, 28);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TwoListsBoard
+        leftX={leftX}
+        rightX={rightX}
+        topY={topY}
+        cardWidth={cardW}
+        cardHeight={cardH}
+        borderPulse={neutralPulse}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_usual_pattern_bars (11.125 s)
+// "In tasks like this, switching back and forth usually takes longer and brings more slips.
+//  These bars show an example of that usual pattern, not your own score."
+// CRITICAL DELAYED-BAR TIMING: ZERO bars until strictly on "These bars"!
+// =============================================================================
+const s07_usual_pattern_bars: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const switchF = at("switching back and forth");
+  const slipsEndF = at("brings more slips", { end: true });
+  const barsF = at("These bars");
+  const notScoreF = at("not your own score");
+
+  // Beat 1: clean CRISP WHITE linking bracket across tops of both full lists on "switching back and forth"
+  const bracketIn = fadeIn(frame, Math.max(0, switchF - 3), 8);
+  const bracketOut = fadeOut(frame, Math.max(0, slipsEndF - 4), 8);
+  const bracketOpacity = bracketIn * bracketOut;
+
+  // Transition: Strictly AFTER "brings more slips." finishes, smoothly compact & lift lists into upper third
+  const liftStartF = slipsEndF + 5;
+  const compactT = easeInOutCubic(progress(frame, liftStartF, 18));
+  const fullListsAlpha = 1 - easeInOutCubic(progress(frame, liftStartF, 12));
+  const compactListsAlpha = easeInOutCubic(progress(frame, liftStartF + 6, 12));
+
+  // Beat 2: Strictly on "These bars", reveal large number-free schematic comparison bar chart (>50% frame height)
+  const panelT = appearOnCue(frame, barsF, 8);
+  const bar1Grow = easeOutCubic(progress(frame, barsF + 2, 16));
+  const bar2Grow = easeOutCubic(progress(frame, barsF + 6, 20));
+  const slipReveal = fadeIn(frame, barsF + 18, 10);
+  const headingCalmPulse = pulseWave(frame, notScoreF, 24);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 1 full lists (continuous from end of s06), fading cleanly as compact upper cards enter */}
+      {fullListsAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: fullListsAlpha,
+            transform: `translateY(${lerp(0, -48, compactT)}px)`,
+          }}
+        >
+          <TwoListsBoard
+            leftX={280}
+            rightX={1060}
+            topY={116}
+            cardWidth={580}
+            cardHeight={668}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 1 CRISP WHITE linking bracket above the two columns */}
+      {bracketOpacity > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: bracketOpacity }}
+        >
+          <path
+            d="M 570 102 L 570 72 L 1350 72 L 1350 102"
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* Beat 2 & 3: Compact upper-third reference cards for Days and Numbers */}
+      {compactListsAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: compactListsAlpha,
+            transform: `translateY(${lerp(24, 0, compactListsAlpha)}px)`,
+          }}
+        >
+          {/* Compact Days card */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 64,
+              width: 824,
+              height: 214,
+              backgroundColor: CARD_BG,
+              border: `3.5px solid ${SKY_BLUE}`,
+              borderRadius: 20,
+              padding: "18px 28px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: SKY_BLUE,
+                lineHeight: 1.1,
+              }}
+            >
+              Days
+            </div>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: WHITE,
+                lineHeight: 1.28,
+              }}
+            >
+              Monday · Tuesday · Wednesday
+              <br />
+              Thursday · Friday
+            </div>
+          </div>
+
+          {/* Compact Numbers card */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 984,
+              top: 64,
+              width: 824,
+              height: 214,
+              backgroundColor: CARD_BG,
+              border: `3.5px solid ${TEAL}`,
+              borderRadius: 20,
+              padding: "18px 28px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                lineHeight: 1.1,
+              }}
+            >
+              Numbers
+            </div>
+            <div
+              style={{
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                letterSpacing: 18,
+                lineHeight: 1.2,
+                paddingBottom: 14,
+              }}
+            >
+              1 2 3 4 5
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 3: Large schematic comparison bar panel (672px tall = 62% of 1080p frame height, ZERO digits) */}
+      {panelT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 320,
+            width: 1696,
+            height: 672,
+            opacity: panelT,
+            transform: `translateY(${lerp(18, 0, easeOutCubic(panelT))}px)`,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${COLORS.border}`,
+            borderRadius: 24,
+            padding: "34px 48px 34px 48px",
+            boxShadow: "0 18px 44px rgba(0, 0, 0, 0.36)",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* ONE single plain CRISP WHITE heading marking bars clearly as schematic */}
+          <div
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              opacity: 0.96 + 0.04 * headingCalmPulse,
+              lineHeight: 1.15,
+            }}
+          >
+            Usual pattern (schematic)
+          </div>
+
+          {/* Chart plotting area with clean left baseline and two large horizontal bars */}
+          <div
+            style={{
+              flex: 1,
+              marginTop: 22,
+              marginBottom: 16,
+              borderLeft: `4px solid ${SUBTLE_WHITE}`,
+              borderBottom: `4px solid ${SUBTLE_WHITE}`,
+              padding: "24px 0 28px 28px",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-around",
+              position: "relative",
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Row 1: Shorter SKY BLUE / SOFT TEAL bar */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div
+                style={{
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                One list at a time
+              </div>
+              <div
+                style={{
+                  width: Math.max(24, Math.round(430 * bar1Grow)),
+                  height: 86,
+                  borderRadius: "0 14px 14px 0",
+                  background: `linear-gradient(90deg, ${SKY_BLUE} 0%, ${TEAL} 100%)`,
+                  boxShadow: "0 6px 20px rgba(46, 196, 182, 0.25)",
+                }}
+              />
+            </div>
+
+            {/* Row 2: Visibly longer CORAL RED bar + slip icon & plain label beside it */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div
+                style={{
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                Switching back and forth
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 32 }}>
+                <div
+                  style={{
+                    width: Math.max(24, Math.round(880 * bar2Grow)),
+                    height: 86,
+                    borderRadius: "0 14px 14px 0",
+                    backgroundColor: CORAL,
+                    borderRight: `6px solid #FECACA`,
+                    boxShadow: "0 6px 22px rgba(248, 113, 113, 0.32)",
+                    flexShrink: 0,
+                  }}
+                />
+                {slipReveal > 0.005 ? (
+                  <div
+                    style={{
+                      opacity: slipReveal,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 16,
+                      backgroundColor: "rgba(248, 113, 113, 0.14)",
+                      border: `2.5px solid ${CORAL}`,
+                      borderRadius: 16,
+                      padding: "14px 24px",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <SlipBadgeIcon size={46} />
+                    <div
+                      style={{
+                        fontSize: 40,
+                        fontWeight: FONT.weight.bold,
+                        color: WHITE,
+                        whiteSpace: "nowrap",
+                        lineHeight: 1.15,
+                      }}
+                    >
+                      Slips are more likely
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          {/* Unnumbered horizontal axis caption (ZERO digits anywhere) */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "flex-end",
+              alignItems: "center",
+              gap: 14,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: SUBTLE_WHITE,
+                lineHeight: 1.1,
+              }}
+            >
+              Time
+            </div>
+            <svg width={36} height={24} viewBox="0 0 36 24">
+              <line x1={2} y1={12} x2={26} y2={12} stroke={SUBTLE_WHITE} strokeWidth={4} strokeLinecap="round" />
+              <polygon points="34,12 22,4 22,20" fill={SUBTLE_WHITE} />
+            </svg>
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_selective_attention (12.925 s)
+// "Why does that pattern happen? Limited attention works like a spotlight
+//  that highlights the job you focus on. It dims the rest.
+//  That is selective attention."
+// =============================================================================
+const s08_selective_attention: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const spotlightF = at("spotlight");
+  const highlightsF = at("highlights");
+  const dimsF = at("dims");
+  const termF = at("selective attention");
+
+  const beamT = easeOutCubic(progress(frame, Math.max(0, spotlightF - 4), 14));
+  const highlightT = easeOutCubic(progress(frame, Math.max(0, highlightsF - 4), 12));
+  const dimT = easeOutCubic(progress(frame, Math.max(0, dimsF - 3), 12));
+
+  // Days starts neutral (0.65), brightens cleanly to 1.0 under spotlight
+  const daysBright = lerp(0.65, 1.0, Math.max(beamT * 0.65, highlightT));
+  // Numbers starts neutral (0.65), dims cleanly to readable MUTED SLATE (0.15) on "dims"
+  const numbersBright = lerp(0.65, 0.15, dimT);
+
+  const termT = appearOnCue(frame, termF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose B: focused brow, holding completely still */}
+      <Illustration poses={[{ src: "student_desk_focused.png", atFrame: 0 }]} fullBleed />
+
+      <SpotlightRightStage
+        beamPos={0}
+        beamOpacity={beamT}
+        daysBright={daysBright}
+        numbersBright={numbersBright}
+      />
+
+      {/* Beat 3: Crisp WARM GOLD label cleanly above the spotlight cone, strictly AFTER beam + dimming */}
+      {termT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1106,
+            top: 56,
+            width: 528,
+            opacity: termT,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(termT))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${GOLD}`,
+            borderRadius: 999,
+            padding: "8px 30px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Selective attention
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_task_switching (14.475 s)
+// "When both jobs need your full attention, it is hard to focus on both at once.
+//  The spotlight jumps back and forth from one job to the other instead.
+//  Jumping between two jobs is called task switching."
+// ZERO red pause bar yet — viewer sees and names the jumping spotlight first.
+// =============================================================================
+const s09_task_switching: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bothF = at("both jobs");
+  const hardF = at("hard to focus");
+  const jumpsF = at("jumps");
+  const forthF = at("forth");
+  const otherF = at("to the other");
+  const jumpingF = at("Jumping");
+  const termF = at("called task switching");
+
+  // Beat 1: both list frames pulse gently for attention while spotlight stays on Days
+  const pulseA = pulseWave(frame, bothF, 26);
+  const pulseB = pulseWave(frame, hardF, 26);
+  const competePulse = Math.max(pulseA, pulseB);
+
+  // Beat 2: crisp beam jumps back and forth between Days (0) and Numbers (1)
+  const j1 = easeInOutCubic(progress(frame, jumpsF, 7)); // 0 -> 1
+  const j2 = easeInOutCubic(progress(frame, forthF, 7)); // 1 -> 0
+  const j3 = easeInOutCubic(progress(frame, otherF, 7)); // 0 -> 1
+  const j4 = easeInOutCubic(progress(frame, jumpingF, 7)); // 1 -> 0
+  const j5 = easeInOutCubic(progress(frame, jumpingF + 28, 7)); // 0 -> 1
+
+  const beamPos = j1 - j2 + j3 - j4 + j5;
+  const daysBright = lerp(1.0, 0.15, beamPos);
+  const numbersBright = lerp(0.15, 1.0, beamPos);
+
+  // Show subtle dashed jump arc once jumping starts so motion reads even on stills
+  const arcOpacity = fadeIn(frame, jumpsF, 8) * 0.72;
+
+  // Beat 3: "Task switching" label cleanly above alternating beam
+  const termT = appearOnCue(frame, termF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration poses={[{ src: "student_desk_focused.png", atFrame: 0 }]} fullBleed />
+
+      <SpotlightRightStage
+        beamPos={beamPos}
+        beamOpacity={1}
+        daysBright={daysBright}
+        numbersBright={numbersBright}
+        daysPulse={frame < jumpsF ? competePulse : 0}
+        numbersPulse={frame < jumpsF ? competePulse : 0}
+        jumpArcOpacity={arcOpacity}
+      />
+
+      {termT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1130,
+            top: 56,
+            width: 480,
+            opacity: termT,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(termT))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${GOLD}`,
+            borderRadius: 999,
+            padding: "8px 30px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Task switching
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_switch_cost (14.925 s)
+// "When people switch again and again, small pauses can add up.
+//  Right after changing lists, slips also become more likely.
+//  A switch cost is extra time and a higher chance of slips after changing rules."
+// =============================================================================
+const s10_switch_cost: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const switchF = at("switch again and again");
+  const pausesF = at("small pauses");
+  const addUpF = at("add up");
+  const changeF = at("changing lists");
+  const slipsF = at("slips");
+  const costF = at("A switch cost");
+
+  // Repeated spotlight jumps across the scene
+  const jumpFrames = [
+    switchF,
+    switchF + 26,
+    pausesF,
+    addUpF,
+    changeF,
+    slipsF - 6,
+    costF + 14,
+    costF + 64,
+  ];
+
+  let beamPos = 0; // starts on Days (0)
+  for (let i = 0; i < jumpFrames.length; i++) {
+    const t = easeInOutCubic(progress(frame, jumpFrames[i], 7));
+    beamPos += i % 2 === 0 ? t : -t;
+  }
+  beamPos = clamp(beamPos);
+
+  const daysBright = lerp(1.0, 0.15, beamPos);
+  const numbersBright = lerp(0.15, 1.0, beamPos);
+
+  // Schematic CORAL RED pause blocks drop in and accumulate along the horizontal Time bar (no digits)
+  const barTrackIn = fadeIn(frame, Math.max(0, pausesF - 14), 10);
+  const pauseAppearFrames = [
+    pausesF,
+    pausesF + 14,
+    addUpF,
+    changeF + 4,
+    slipsF - 4,
+  ];
+  const segmentWidth = 124;
+  const segmentGap = 8;
+
+  // Slip cue pops in right on "slips"
+  const slipIn = appearOnCue(frame, slipsF, 8);
+  // Switch cost label appears cleanly above pause bar and slip cue on "A switch cost"
+  const costIn = appearOnCue(frame, costF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration poses={[{ src: "student_desk_focused.png", atFrame: 0 }]} fullBleed />
+
+      <SpotlightRightStage
+        beamPos={beamPos}
+        beamOpacity={1}
+        daysBright={daysBright}
+        numbersBright={numbersBright}
+        jumpArcOpacity={0.72}
+      />
+
+      {/* Lower-right switch-cost panel (y=730..1016, completely below lists and right of desk) */}
+      {barTrackIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 924,
+            top: 726,
+            width: 892,
+            height: 292,
+            opacity: barTrackIn,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${costIn > 0.2 ? CORAL : COLORS.border}`,
+            borderRadius: 22,
+            padding: "20px 30px 20px 30px",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Top row: Switch cost title (enters at costF) + muted Schematic tag */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              minHeight: 54,
+            }}
+          >
+            <div
+              style={{
+                opacity: costIn,
+                transform: `translateY(${lerp(-8, 0, easeOutCubic(costIn))}px)`,
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: CORAL,
+                lineHeight: 1.1,
+              }}
+            >
+              Switch cost
+            </div>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: DIM_TEXT,
+                lineHeight: 1.1,
+              }}
+            >
+              Schematic
+            </div>
+          </div>
+
+          {/* Middle row: Unnumbered growing horizontal Time bar with stacked CORAL pause blocks */}
+          <div style={{ display: "flex", alignItems: "center", gap: 22 }}>
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                width: 112,
+                flexShrink: 0,
+                lineHeight: 1.1,
+              }}
+            >
+              Time
+            </div>
+            <div
+              style={{
+                flex: 1,
+                height: 60,
+                backgroundColor: "#141C28",
+                border: `2px solid ${MUTED_SLATE}`,
+                borderRadius: 14,
+                padding: "6px 8px",
+                display: "flex",
+                alignItems: "center",
+                gap: segmentGap,
+                boxSizing: "border-box",
+                overflow: "hidden",
+              }}
+            >
+              {pauseAppearFrames.map((pf, idx) => {
+                const segT = appearOnCue(frame, pf, 7);
+                if (segT <= 0.005) return null;
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      width: segmentWidth,
+                      height: "100%",
+                      borderRadius: 8,
+                      backgroundColor: CORAL,
+                      borderTop: "3px solid #FECACA",
+                      opacity: segT,
+                      transform: `translateY(${lerp(-14, 0, segT)}px)`,
+                      flexShrink: 0,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Bottom row: CORAL slip icon + plain CRISP WHITE label */}
+          <div
+            style={{
+              opacity: slipIn,
+              transform: `translateY(${lerp(10, 0, easeOutCubic(slipIn))}px)`,
+              display: "flex",
+              alignItems: "center",
+              gap: 18,
+              minHeight: 54,
+            }}
+          >
+            <SlipBadgeIcon size={44} />
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Slips are more likely
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close (19.65 s)
+// "It is hard to give two thinking jobs your full attention at the same moment.
+//  When both jobs need your spotlight, you mostly jump back and forth between them.
+//  Switching back and forth can take longer and make mistakes more likely.
+//  Finishing one job first avoids repeated switching."
+// =============================================================================
+const s11_close: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const jumpStartF = at("jump back and forth");
+  const switchF = at("Switching back and forth");
+  const mistakesF = at("mistakes");
+  const finishF = at("Finishing one job first");
+  const avoidsF = at("avoids repeated switching");
+
+  // Beat 1 (0..jumpStartF): steady spotlight on Days (0)
+  // Beat 2 (jumpStartF..switchF): clean jumps back and forth twice
+  // Beat 3 (switchF..finishF): brief faint coral zigzag + small fading slip icon, both cleared before finishF
+  // Beat 4 (finishF..end): smooth glide down Days -> ONE smooth curved arrow -> smooth glide down Numbers
+  let beamPos = 0;
+  let highlightDayRow = -1;
+  let highlightNumRow = -1;
+
+  if (frame < finishF) {
+    const j1 = easeInOutCubic(progress(frame, jumpStartF, 8)); // 0 -> 1
+    const j2 = easeInOutCubic(progress(frame, jumpStartF + 26, 8)); // 1 -> 0
+    const j3 = easeInOutCubic(progress(frame, jumpStartF + 52, 8)); // 0 -> 1
+    const j4 = easeInOutCubic(progress(frame, switchF + 12, 8)); // 1 -> 0
+    const j5 = easeInOutCubic(progress(frame, switchF + 56, 8)); // 0 -> 1
+    const jBack = easeInOutCubic(progress(frame, finishF - 18, 12)); // settle smoothly back to Days (0)
+    beamPos = clamp(j1 - j2 + j3 - j4 + j5 - jBack);
+  } else {
+    // Beat 4 timeline from finishF to durationInFrames (~3.4 s = ~102 frames)
+    const daysEnd = Math.max(finishF + 28, avoidsF - 4);
+    const crossEnd = Math.min(durationInFrames - 28, daysEnd + 14);
+    const numsEnd = durationInFrames - 8;
+
+    if (frame < daysEnd) {
+      beamPos = 0;
+      highlightDayRow = lerp(0, 4, progress(frame, finishF, Math.max(1, daysEnd - finishF)));
+    } else if (frame < crossEnd) {
+      beamPos = easeInOutCubic(progress(frame, daysEnd, Math.max(1, crossEnd - daysEnd)));
+      highlightDayRow = 4;
+      highlightNumRow = 0;
+    } else {
+      beamPos = 1;
+      highlightDayRow = -1;
+      highlightNumRow = lerp(0, 4, progress(frame, crossEnd, Math.max(1, numsEnd - crossEnd)));
+    }
+  }
+
+  const daysBright = lerp(1.0, 0.15, beamPos);
+  const numbersBright = lerp(0.15, 1.0, beamPos);
+
+  // Beat 3 temporary coral zigzag + slip icon (strictly cleared before finishF)
+  const zigIn = fadeIn(frame, switchF, 8);
+  const zigOut = fadeOut(frame, finishF - 14, 10);
+  const zigAlpha = zigIn * zigOut;
+
+  const slipIn = fadeIn(frame, Math.max(0, mistakesF - 3), 8);
+  const slipAlpha = slipIn * zigOut;
+
+  // Beat 4: ONE single smooth curved SOFT TEAL/GOLD arrow from bottom of Days up to top of Numbers
+  const arrowStartF = Math.max(finishF + 14, avoidsF - 20);
+  const arrowDrawT = easeOutCubic(progress(frame, arrowStartF, 14));
+  const arrowHeadT = easeOutCubic(progress(frame, arrowStartF + 9, 6));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose A: calm expression at desk, completely still */}
+      <Illustration poses={[{ src: "student_desk_calm.png", atFrame: 0 }]} fullBleed />
+
+      <SpotlightRightStage
+        beamPos={beamPos}
+        beamOpacity={1}
+        daysBright={daysBright}
+        numbersBright={numbersBright}
+        highlightDayRow={highlightDayRow}
+        highlightNumRow={highlightNumRow}
+        jumpArcOpacity={frame >= jumpStartF && frame < finishF - 14 ? 0.65 : 0}
+        daysX={916}
+        numsX={1432}
+        listW={390}
+      />
+
+      {/* Beat 3: Brief faint CORAL RED zigzag in the widened 126px channel (x=1306..1432) + small slip icon */}
+      {zigAlpha > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: zigAlpha * 0.85 }}
+        >
+          <polyline
+            points="1324,379 1414,379 1324,445 1414,445 1324,511 1414,511 1324,577 1414,577"
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+
+      {slipAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1134,
+            top: 748,
+            opacity: slipAlpha,
+            display: "flex",
+            alignItems: "center",
+            gap: 16,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${CORAL}`,
+            borderRadius: 16,
+            padding: "12px 28px",
+          }}
+        >
+          <SlipBadgeIcon size={40} />
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Mistakes more likely
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 4: ONE single smooth sweeping SOFT TEAL/GOLD arrow from bottom of Days ('Friday') to top of Numbers ('1') */}
+      {arrowDrawT > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: clamp(arrowDrawT * 1.4) }}
+        >
+          <defs>
+            <linearGradient id="cleanSwitchGrad" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0%" stopColor={GOLD} />
+              <stop offset="100%" stopColor={TEAL} />
+            </linearGradient>
+          </defs>
+          {/* Clean sweeping S-curve across the widened 126px channel from Friday (y=643) directly to 1 (y=379) */}
+          <path
+            d="M 1312 643 C 1364 643, 1364 379, 1402 379"
+            fill="none"
+            stroke="url(#cleanSwitchGrad)"
+            strokeWidth={8}
+            strokeLinecap="round"
+            strokeDasharray={360}
+            strokeDashoffset={360 * (1 - arrowDrawT)}
+          />
+          {arrowHeadT > 0.01 ? (
+            <polygon
+              points="1426,379 1392,360 1400,379 1392,398"
+              fill={TEAL}
+              opacity={arrowHeadT}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end (9.0 s silent — NO countdown ring)
+// 0.0..3.0 s: Take-home line centered alone, lifting smoothly to top before 3.0 s.
+// 3.0..9.0 s (6.0 s hold): Divider + 4-row ladder strip fade in strictly AFTER
+// headline clears the upper strip area (zero collision), with Middle school
+// highlighted in SOFT TEAL + 'this level' badge, keeping strip above y=980.
+// =============================================================================
+const s12_end: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereBadge={true}
+        headlineFontSize={52}
+        initialHeadlineY={396}
+        stripTop={224}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_round1_setup,
+  s03_hold1_separate,
+  s04_round2_setup,
+  s05_hold2_mixed,
+  s06_payoff_caution,
+  s07_usual_pattern_bars,
+  s08_selective_attention,
+  s09_task_switching,
+  s10_switch_cost,
+  s11_close,
+  s12_end,
+};
