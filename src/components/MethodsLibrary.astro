@@ -30,7 +30,7 @@ const groups = (Object.keys(CATEGORY_LABELS) as MethodCategory[])
   .map((cat) => ({ cat, items: methods.filter(({ m }) => m.category === cat).sort((a, b) => a.m.name.localeCompare(b.m.name)) }))
   .filter((g) => g.items.length > 0);
 /* The film library (/films/) lists each film file once. A method film that is also a lesson's film
-   is listed there under its course, so its Methods stack is smaller than this page; say so here. */
+   is listed there under its course, so its Methods stack is smaller than this page. */
 const counts = course ? undefined : await methodFilmCounts();
 const coming = entries.filter(({ m }) => !m.film).sort((a, b) => a.m.name.localeCompare(b.m.name));
 const title = course ? `Methods for ${course.title}` : 'Methods library';
@@ -61,8 +61,8 @@ const description = course
       : <p class="lede">No methods in the library are currently linked to this course’s lessons.</p>}
     {counts && counts.shared > 0 && (
       <p class="count-note">
-        {counts.shared === 1 ? 'One of these films is' : `${counts.shared} of these films are`} also a lesson’s own film. The <a href="/films/">film library</a> lists
-        {counts.shared === 1 ? ' it with its course' : ' those with their courses'}, so its Methods stack shows the other {counts.own}.
+        {/* Heartbeat 2026-12-11: one plain line. The film library's own Methods stack says where the rest are. */}
+        {counts.shared === 1 ? 'One of them also plays' : `${counts.shared} of them also play`} as a lesson’s main film.
       </p>
     )}
   </section>

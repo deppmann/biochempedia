@@ -269,6 +269,10 @@ export function lessonSentence(hops, lesson) {
     // Last resort (tight 7): a title with no subtitle is cut at its first comma, so a long list title
     // ("States of Consciousness, Sleep Architecture and …") still fits four phone lines.
     const name = (near) => (tight >= 7 ? cut(near.title).split(', ')[0] : (tight >= 2 && !sameCut) || tight >= 6 ? cut(near.title) : near.title);
+    // Heartbeat 2026-12-10: a rung with this page's own title read as a link back to this page
+    // ("Deeper: Operant Conditioning and Observational Learning" on that very lesson). Lead with the level.
+    const same = (near) => near.title.trim().toLowerCase() === String(lesson.title ?? '').trim().toLowerCase();
+    const levelLink = (near) => (near.rank === 0 ? 'the hands-on activity for ages 5 to 10' : `the ${LEVEL_SHORT[near.rank].replace(/^a /, '').replace(/ level$/, '')} version`);
     const what = main ? inSentence(main.id, main.label ?? main.name) : '';
     const out = {};
     if (!main) return out;
@@ -293,13 +297,17 @@ export function lessonSentence(hops, lesson) {
     // version here; the activity is on the ladder.
     if (down && !(down.near.rank === 0 && lesson.rank >= 3 && quick)) {
       const lvl = down.near.rank === 0 ? '(a hands-on activity)' : `(${LEVEL_SHORT[down.near.rank]})`;
-      out.simpler = [{ t: 'Simpler:', k: 'dir' }, { t: ' ' }, { t: name(down.near), href: href(down.near.slug) }, { t: ' ' }, { t: lvl, k: 'note' }, ...(quick && !shortSegs ? [{ t: ', or ' }, quick] : []), { t: '.' }, ...(shortSegs ? [{ t: ' ' }, ...shortSegs] : [])];
+      const downSegs = same(down.near) ? [{ t: levelLink(down.near), href: href(down.near.slug) }] : [{ t: name(down.near), href: href(down.near.slug) }, { t: ' ' }, { t: lvl, k: 'note' }];
+      out.simpler = [{ t: 'Simpler:', k: 'dir' }, { t: ' ' }, ...downSegs, ...(quick && !shortSegs ? [{ t: ', or ' }, quick] : []), { t: '.' }, ...(shortSegs ? [{ t: ' ' }, ...shortSegs] : [])];
     } else if (quick) {
       out.simpler = shortSegs ?? [{ t: 'Simpler:', k: 'dir' }, { t: ' ' }, quick, { t: '.' }];
     }
     if (up) {
       const step = !up.byHand && tight < 1 ? stepNote(lesson.rank, up.near.rank) : '';
-      out.deeper = [{ t: 'Deeper:', k: 'dir' }, { t: ' ' }, { t: name(up.near), href: href(up.near.slug) }, { t: ' ' }, { t: `(${LEVEL_SHORT[up.near.rank]}${step ? (step.startsWith('a big') ? ', ' : '; ') + step : ''})`, k: 'note' }, { t: '.' }];
+      const upSegs = same(up.near)
+        ? [{ t: levelLink(up.near), href: href(up.near.slug) }, ...(step ? [{ t: ' ' }, { t: `(${step})`, k: 'note' }] : [])]
+        : [{ t: name(up.near), href: href(up.near.slug) }, { t: ' ' }, { t: `(${LEVEL_SHORT[up.near.rank]}${step ? (step.startsWith('a big') ? ', ' : '; ') + step : ''})`, k: 'note' }];
+      out.deeper = [{ t: 'Deeper:', k: 'dir' }, { t: ' ' }, ...upSegs, { t: '.' }];
     }
     return out;
   };
