@@ -1,0 +1,3263 @@
+import React from "react";
+import {
+  clamp,
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Carried role color map for cr-g7 ("Does Your Body Need the Sun?") */
+const STAGE_BG = "#29303C"; // Matches the flat dark-slate right third of all 16:9 illustrations
+const WELL_BG = "#18202C"; // Deep dark-slate graphic well / card interior
+const CAVE_DARK = "#121822"; // Deep cave track fill
+const GOLD = "#F5B041"; // Sunlight, sunrise, light-sensing cells, eye-to-clock brightness signals
+const SKY_BLUE = "#7FB3D5"; // Night sky, moon icons, dark cave ambiance, dim floor-lantern glow
+const TEAL = "#2EC4B6"; // Circadian wave, repeat bracket, cave sleepy marks, brain-clock dial, highlighted rung
+const WHITE = "#F8FAFC"; // Titles, question card, neutral choice pills, countdown ring, made-up example tag, evidence text
+const SLATE = "#94A3B8"; // Empty dark-track columns, head-profile outline, lab-room border, secondary rungs
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Generate an SVG polyline/path string for a smooth sinusoidal circadian alertness wave. */
+function buildWavePath(
+  xStart: number,
+  xEnd: number,
+  yPeak: number,
+  yTrough: number,
+  cycles: number,
+  phaseOffset = 0,
+  steps = 120
+): string {
+  const yMid = (yPeak + yTrough) / 2;
+  const amp = (yTrough - yPeak) / 2;
+  const pts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const x = lerp(xStart, xEnd, u);
+    // Aligns peaks directly under daytime sun centers (u = 0.125, 0.625) and troughs under moons (u = 0.375, 0.875)
+    const theta = u * cycles * Math.PI * 2 + phaseOffset;
+    const y = yMid - Math.sin(theta) * amp;
+    pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+/** Evaluate Y on the same wave curve at normalized u in [0, 1]. */
+function evalWaveY(
+  u: number,
+  yPeak: number,
+  yTrough: number,
+  cycles: number,
+  phaseOffset = 0
+): number {
+  const yMid = (yPeak + yTrough) / 2;
+  const amp = (yTrough - yPeak) / 2;
+  const theta = u * cycles * Math.PI * 2 + phaseOffset;
+  return yMid - Math.sin(theta) * amp;
+}
+
+/** Crisp geometric sun icon in WARM GOLD. */
+const SunIcon: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  color?: string;
+  opacity?: number;
+  glow?: number;
+}> = ({ cx, cy, r = 22, color = GOLD, opacity = 1, glow = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const rays = [0, 45, 90, 135, 180, 225, 270, 315];
+  return (
+    <g opacity={opacity}>
+      {glow > 0.01 ? (
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r * (2.1 + glow * 0.7)}
+          fill={color}
+          opacity={0.18 * glow}
+        />
+      ) : null}
+      <circle cx={cx} cy={cy} r={r} fill={color} />
+      {rays.map((deg) => {
+        const rad = (deg * Math.PI) / 180;
+        const x1 = cx + Math.cos(rad) * (r + 8);
+        const y1 = cy + Math.sin(rad) * (r + 8);
+        const x2 = cx + Math.cos(rad) * (r + 17);
+        const y2 = cy + Math.sin(rad) * (r + 17);
+        return (
+          <line
+            key={deg}
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            stroke={color}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+/** Crisp crescent moon icon in SOFT SKY BLUE. */
+const MoonIcon: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  color?: string;
+  opacity?: number;
+}> = ({ cx, cy, r = 24, color = SKY_BLUE, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const maskId = `moon-cut-${Math.round(cx)}-${Math.round(cy)}`;
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <mask id={maskId}>
+          <rect x={cx - r - 6} y={cy - r - 6} width={r * 2 + 12} height={r * 2 + 12} fill="#fff" />
+          <circle cx={cx + r * 0.42} cy={cy - r * 0.22} r={r * 0.86} fill="#000" />
+        </mask>
+      </defs>
+      <circle cx={cx} cy={cy} r={r} fill={color} mask={`url(#${maskId})`} />
+    </g>
+  );
+};
+
+/** Compact sunrise horizon icon (zero numerals) for the three-sunrise strip in s07/s08. */
+const SunriseBadge: React.FC<{
+  cx: number;
+  cy: number;
+  lit: number; // 0 = dim slate, 1 = bright warm gold
+  activeGlow?: number;
+}> = ({ cx, cy, lit, activeGlow = 0 }) => {
+  const strokeCol = lit > 0.35 ? GOLD : SLATE;
+  const horizonY = cy + 20;
+  const sunR = 26;
+  const rayAngles = [-155, -125, -90, -55, -25];
+
+  return (
+    <g>
+      <rect
+        x={cx - 170}
+        y={cy - 54}
+        width={340}
+        height={108}
+        rx={18}
+        fill={WELL_BG}
+        stroke={lit > 0.35 ? GOLD : "rgba(148, 163, 184, 0.34)"}
+        strokeWidth={lit > 0.35 ? 3.5 : 2.5}
+      />
+      {lit > 0.05 ? (
+        <rect
+          x={cx - 170}
+          y={cy - 54}
+          width={340}
+          height={108}
+          rx={18}
+          fill={GOLD}
+          opacity={0.07 * lit + 0.1 * activeGlow}
+        />
+      ) : null}
+      {/* Subtle rising glow halo */}
+      {lit > 0.1 ? (
+        <circle
+          cx={cx}
+          cy={horizonY}
+          r={sunR * (1.85 + activeGlow * 0.45)}
+          fill={GOLD}
+          opacity={0.16 * lit + 0.12 * activeGlow}
+          clipPath={`inset(0px 0px 50% 0px)`}
+        />
+      ) : null}
+      {/* Rising half-sun */}
+      <path
+        d={`M ${cx - sunR},${horizonY} A ${sunR},${sunR} 0 0 1 ${cx + sunR},${horizonY} Z`}
+        fill={lit > 0.35 ? GOLD : "none"}
+        fillOpacity={0.25 + 0.75 * lit}
+        stroke={strokeCol}
+        strokeWidth={3.5}
+      />
+      {/* Rays */}
+      {rayAngles.map((deg) => {
+        const rad = (deg * Math.PI) / 180;
+        const x1 = cx + Math.cos(rad) * (sunR + 9);
+        const y1 = horizonY + Math.sin(rad) * (sunR + 9);
+        const x2 = cx + Math.cos(rad) * (sunR + 19 + activeGlow * 4);
+        const y2 = horizonY + Math.sin(rad) * (sunR + 19 + activeGlow * 4);
+        return (
+          <line
+            key={deg}
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            stroke={strokeCol}
+            strokeWidth={3.8}
+            strokeLinecap="round"
+            opacity={0.45 + 0.55 * lit}
+          />
+        );
+      })}
+      {/* Horizon line */}
+      <line
+        x1={cx - 108}
+        y1={horizonY}
+        x2={cx + 108}
+        y2={horizonY}
+        stroke={lit > 0.35 ? GOLD : SLATE}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+        opacity={0.6 + 0.4 * lit}
+      />
+    </g>
+  );
+};
+
+/**
+ * Shared State B Cave Tracking Stage used across s03_cave_predict_setup,
+ * s04_predict_hold, and s05_cave_reveal_and_limit at pixel-identical geometry.
+ */
+const CAVE_TRACK = {
+  x: 96,
+  y: 286,
+  width: 1728,
+  height: 430,
+  innerLeft: 126,
+  innerRight: 1794,
+  cols: 5,
+  headerHeight: 82,
+  troughY: 598,
+};
+
+const CaveColumnsBackdrop: React.FC<{
+  archOpacity?: number;
+  columnsOpacity?: number;
+  tagOpacity?: number;
+  tagHighlight?: number;
+  trackLabelOpacity?: number;
+  dimFactor?: number;
+  children?: React.ReactNode;
+}> = ({
+  archOpacity = 1,
+  columnsOpacity = 1,
+  tagOpacity = 1,
+  tagHighlight = 0,
+  trackLabelOpacity = 1,
+  dimFactor = 1,
+  children,
+}) => {
+  const innerW = CAVE_TRACK.innerRight - CAVE_TRACK.innerLeft;
+  const colW = innerW / CAVE_TRACK.cols;
+
+  return (
+    <>
+      {/* Refined grounded cave-arch icon with brighter MUTED SLATE rim, clean ground baseline, and clear dim floor lantern */}
+      {archOpacity > 0.005 ? (
+        <svg
+          data-background="true"
+          width={440}
+          height={224}
+          viewBox="0 0 440 224"
+          style={{
+            position: "absolute",
+            left: 740,
+            top: 52,
+            opacity: archOpacity * dimFactor,
+            pointerEvents: "none",
+          }}
+        >
+          <defs>
+            <radialGradient id="cr-cave-lantern-pool" cx="50%" cy="55%" r="50%">
+              <stop offset="0%" stopColor={SKY_BLUE} stopOpacity={0.34} />
+              <stop offset="55%" stopColor={SKY_BLUE} stopOpacity={0.12} />
+              <stop offset="100%" stopColor={SKY_BLUE} stopOpacity={0} />
+            </radialGradient>
+            <radialGradient id="cr-cave-lantern-core" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#D6ECFA" stopOpacity={0.95} />
+              <stop offset="60%" stopColor={SKY_BLUE} stopOpacity={0.62} />
+              <stop offset="100%" stopColor={SKY_BLUE} stopOpacity={0} />
+            </radialGradient>
+          </defs>
+
+          {/* Outer cave rock silhouette with brighter MUTED SLATE rim */}
+          <path
+            d="M 88,208 L 96,154 L 114,104 L 146,60 L 188,30 L 236,24 L 284,42 L 320,80 L 344,136 L 352,208 Z"
+            fill="#323B4B"
+            stroke={SLATE}
+            strokeWidth={3.5}
+            strokeLinejoin="round"
+          />
+          {/* Subtle upper rock bevel highlight for crisp arch depth */}
+          <path
+            d="M 114,104 L 146,60 L 188,30 L 236,24 L 284,42 L 312,72 L 286,70 L 236,52 L 186,58 L 144,92 Z"
+            fill="#475569"
+            opacity={0.48}
+          />
+          {/* Deep dark cave interior recess */}
+          <path
+            d="M 134,208 L 138,156 C 142,102 174,66 220,66 C 266,66 298,102 304,156 L 308,208 Z"
+            fill="#0D121B"
+            stroke="#64748B"
+            strokeWidth={2.5}
+            strokeLinejoin="round"
+          />
+          {/* Low stone floor lip inside cave left */}
+          <path
+            d="M 116,208 L 128,192 L 214,192 L 230,208 Z"
+            fill="#3B4659"
+            stroke={SLATE}
+            strokeWidth={2}
+            strokeLinejoin="round"
+          />
+
+          {/* Faint SOFT SKY BLUE dim floor glow pool confined to the rock lip */}
+          <ellipse cx={170} cy={196} rx={44} ry={13} fill="url(#cr-cave-lantern-pool)" />
+
+          {/* Clear, slightly larger dim floor lantern on the left rock ledge */}
+          <g transform="translate(170, 166)">
+            {/* Top carry bail */}
+            <path
+              d="M -9,-20 C -9,-31 9,-31 9,-20"
+              fill="none"
+              stroke={SLATE}
+              strokeWidth={2.5}
+              strokeLinecap="round"
+            />
+            {/* Lantern cap */}
+            <path
+              d="M -15,-14 L -11,-21 L 11,-21 L 15,-14 Z"
+              fill="#475569"
+              stroke={SLATE}
+              strokeWidth={2}
+              strokeLinejoin="round"
+            />
+            {/* Glass housing + faint dim blue filament */}
+            <rect
+              x={-12}
+              y={-14}
+              width={24}
+              height={26}
+              rx={3}
+              fill="rgba(127, 179, 213, 0.16)"
+              stroke={SLATE}
+              strokeWidth={2}
+            />
+            <ellipse cx={0} cy={-1} rx={9} ry={11} fill="url(#cr-cave-lantern-core)" />
+            <rect x={-2.5} y={-8} width={5} height={14} rx={2.5} fill="#CFE8F7" opacity={0.9} />
+            {/* Side guard ribs */}
+            <line x1={-6} y1={-14} x2={-6} y2={12} stroke="#334155" strokeWidth={1.6} />
+            <line x1={6} y1={-14} x2={6} y2={12} stroke="#334155" strokeWidth={1.6} />
+            {/* Lantern base */}
+            <rect
+              x={-16}
+              y={12}
+              width={32}
+              height={14}
+              rx={4}
+              fill="#334155"
+              stroke={SLATE}
+              strokeWidth={2}
+            />
+            <circle cx={6} cy={19} r={2.5} fill={SLATE} opacity={0.75} />
+          </g>
+
+          {/* Clean horizontal MUTED SLATE ground baseline grounding the arch above the track */}
+          <line
+            x1={26}
+            y1={208}
+            x2={414}
+            y2={208}
+            stroke={SLATE}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            strokeOpacity={0.82}
+          />
+        </svg>
+      ) : null}
+
+      {/* Main unified dark cave track with 5 empty equal day columns (ZERO digits) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: CAVE_TRACK.x,
+          top: CAVE_TRACK.y,
+          width: CAVE_TRACK.width,
+          height: CAVE_TRACK.height,
+          borderRadius: 22,
+          backgroundColor: CAVE_DARK,
+          border: `2.5px solid rgba(148, 163, 184, ${0.32 * dimFactor})`,
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Subtle dark cave sky band along top of track (soft sky-blue cave ambiance, no sun/moon) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            right: 0,
+            height: CAVE_TRACK.headerHeight,
+            background:
+              "linear-gradient(180deg, rgba(127, 179, 213, 0.10) 0%, rgba(18, 24, 34, 0.0) 100%)",
+            borderBottom: `1.5px solid rgba(148, 163, 184, ${0.22 * dimFactor})`,
+            opacity: columnsOpacity * dimFactor,
+          }}
+        />
+
+        {/* Five equal dark day columns with subtle MUTED SLATE dividers */}
+        <svg
+          width={CAVE_TRACK.width}
+          height={CAVE_TRACK.height}
+          viewBox={`0 0 ${CAVE_TRACK.width} ${CAVE_TRACK.height}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: columnsOpacity * dimFactor,
+            pointerEvents: "none",
+          }}
+        >
+          {/* Subtle alternating dark column shading */}
+          {[0, 1, 2, 3, 4].map((i) => {
+            const cx = CAVE_TRACK.innerLeft - CAVE_TRACK.x + i * colW;
+            return (
+              <rect
+                key={i}
+                x={cx}
+                y={CAVE_TRACK.headerHeight}
+                width={colW}
+                height={CAVE_TRACK.height - CAVE_TRACK.headerHeight}
+                fill={i % 2 === 0 ? "rgba(127, 179, 213, 0.03)" : "rgba(148, 163, 184, 0.015)"}
+              />
+            );
+          })}
+          {/* Vertical MUTED SLATE dividers */}
+          {[1, 2, 3, 4].map((i) => {
+            const lx = CAVE_TRACK.innerLeft - CAVE_TRACK.x + i * colW;
+            return (
+              <line
+                key={i}
+                x1={lx}
+                y1={CAVE_TRACK.headerHeight + 8}
+                x2={lx}
+                y2={CAVE_TRACK.height - 16}
+                stroke={SLATE}
+                strokeWidth={2}
+                strokeDasharray="8 8"
+                strokeOpacity={0.34}
+              />
+            );
+          })}
+          {/* Subtle low-trough reference guide line */}
+          <line
+            x1={CAVE_TRACK.innerLeft - CAVE_TRACK.x}
+            y1={CAVE_TRACK.troughY - CAVE_TRACK.y}
+            x2={CAVE_TRACK.innerRight - CAVE_TRACK.x}
+            y2={CAVE_TRACK.troughY - CAVE_TRACK.y}
+            stroke={SLATE}
+            strokeWidth={1.5}
+            strokeOpacity={0.18}
+          />
+          {children}
+        </svg>
+      </div>
+
+      {/* Track left label ("Sleepy times in cave") — appears on "Scientists outside the cave track..." */}
+      {trackLabelOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: CAVE_TRACK.x + 32,
+            top: CAVE_TRACK.y + 18,
+            opacity: trackLabelOpacity * dimFactor,
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE,
+            lineHeight: 1.2,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Sleepy times in cave
+        </div>
+      ) : null}
+
+      {/* Crisp white "made-up example" tag directly on the dark cave track */}
+      {tagOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX + 26,
+            top: CAVE_TRACK.y + 12,
+            opacity: tagOpacity,
+            transform: tagHighlight > 0.01 ? `scale(${1 + 0.05 * tagHighlight})` : undefined,
+            transformOrigin: "right center",
+            backgroundColor: tagHighlight > 0.05 ? "rgba(248, 250, 252, 0.16)" : WELL_BG,
+            border: `2.5px solid rgba(248, 250, 252, ${0.72 + 0.28 * tagHighlight})`,
+            borderRadius: 999,
+            padding: "6px 24px",
+            boxShadow:
+              tagHighlight > 0.05
+                ? `0 0 ${Math.round(28 * tagHighlight)}px rgba(248, 250, 252, 0.45)`
+                : "none",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          made-up example
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+/** Neutral crisp white outlined choice pill used in s03, s04, s05. */
+const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  highlightTeal?: number; // 0 = neutral white, 1 = TEAL highlight
+  dimToMuted?: number; // 0 = normal, 1 = muted slate
+  whitePulse?: number;
+  opacity?: number;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  enterAtFrame = 0,
+  animateEnter = true,
+  highlightTeal = 0,
+  dimToMuted = 0,
+  whitePulse = 0,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 10) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  const isTeal = highlightTeal > 0.05;
+  const borderCol = isTeal
+    ? TEAL
+    : dimToMuted > 0.2
+    ? `rgba(148, 163, 184, ${lerp(0.8, 0.35, dimToMuted)})`
+    : WHITE;
+  const textCol = isTeal
+    ? TEAL
+    : dimToMuted > 0.2
+    ? SLATE
+    : WHITE;
+  const bgTint = isTeal
+    ? `rgba(46, 196, 182, ${0.18 * highlightTeal})`
+    : `rgba(248, 250, 252, ${0.06 + 0.08 * whitePulse})`;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height: 92,
+        opacity: eff * lerp(1, 0.55, dimToMuted),
+        transform: animateEnter ? `translateY(${lerp(12, 0, easeOutCubic(t))}px)` : undefined,
+        backgroundColor: WELL_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3.5px solid ${borderCol}`,
+        borderRadius: 999,
+        boxShadow: isTeal
+          ? `0 0 ${Math.round(28 * highlightTeal)}px rgba(46, 196, 182, 0.38)`
+          : whitePulse > 0.02
+          ? `0 0 ${Math.round(24 * whitePulse)}px rgba(248, 250, 252, 0.38)`
+          : "0 8px 22px rgba(0, 0, 0, 0.28)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 44,
+        fontWeight: FONT.weight.bold,
+        color: textCol,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Shared Eye-to-Brain Clock Diagram used identically across s07_eye_light_pathway
+ * and s08_daily_light_alignment so the scene cut is completely seamless.
+ */
+const EyeToBrainDiagram: React.FC<{
+  opacity?: number;
+  rayProgress?: number; // 0..1 incoming gold daylight rays into eye
+  rayIntensity?: number; // 0..1 extra brightness on rays
+  retinaGlow?: number; // 0..1 warm gold glow on retinal light-sensing cells
+  cellsLabelAlpha?: number; // 0..1 "light-sensing cells" label
+  signalDraw?: number; // 0..1 base signal line draw from eye to brain clock
+  pulseT?: number | null; // 0..1 traveling bright gold pulse along signal line (null = none)
+  dialGlow?: number; // 0..1 bright teal-gold glow on brain clock dial
+  clockLabelAlpha?: number; // 0..1 "brain clock" label
+  handAngleDeg?: number; // 0 = aligned straight up at gold sun marker (12 o'clock)
+  showSunMarker?: boolean; // show gold sun marker on dial rim (true in s08, subtle in s07)
+  sunMarkerGlow?: number;
+  sunriseLits?: [number, number, number];
+  sunriseGlows?: [number, number, number];
+}> = ({
+  opacity = 1,
+  rayProgress = 1,
+  rayIntensity = 0.7,
+  retinaGlow = 1,
+  cellsLabelAlpha = 1,
+  signalDraw = 1,
+  pulseT = null,
+  dialGlow = 0,
+  clockLabelAlpha = 1,
+  handAngleDeg = 0,
+  showSunMarker = true,
+  sunMarkerGlow = 0,
+  sunriseLits = [0, 0, 0],
+  sunriseGlows = [0, 0, 0],
+}) => {
+  if (opacity <= 0.005) return null;
+
+  // Exact anatomical anchors matched to measured alpha bboxes of eye_retina.png & head_profile.png
+  const eyeBox = { x: 224, y: 156, w: 570, h: 380 };
+  const headBox = { x: 896, y: 74, w: 840, h: 560 };
+
+  // Eye cutaway key points (magnification inset on left)
+  const corneaX = 330;
+  const pupilY = 346;
+  const retinaX = 648;
+  const retinaY = 338;
+
+  // Eye-socket anchor inside head_profile.png (just behind the glasses lens at x=1152..1174)
+  const eyeSocketX = 1184;
+  const eyeSocketY = 316;
+  const eyeSocketR = 18;
+
+  // Head cranium center for TEAL brain-clock dial (shifted slightly posterior for generous internal nerve corridor)
+  const dialCx = 1372;
+  const dialCy = 272;
+  const dialR = 76;
+  const dialEntryX = dialCx - dialR - 3; // 1293
+  const dialEntryY = dialCy + 20; // 292
+
+  // 1) Short internal optic-nerve segment inside the magnified eye inset (retina -> short optic stub exit)
+  const stubP0 = { x: retinaX + 4, y: retinaY + 6 };
+  const stubP1 = { x: 676, y: 356 };
+  const stubP2 = { x: 704, y: 372 };
+  const stubPath = `M ${stubP0.x},${stubP0.y} Q ${stubP1.x},${stubP1.y} ${stubP2.x},${stubP2.y}`;
+  const evalStub = (t: number) => {
+    const mt = 1 - t;
+    return {
+      x: mt * mt * stubP0.x + 2 * mt * t * stubP1.x + t * t * stubP2.x,
+      y: mt * mt * stubP0.y + 2 * mt * t * stubP1.y + t * t * stubP2.y,
+    };
+  };
+
+  // 2) Strictly INTERNAL eye-to-brain nerve pathway inside head_profile.png:
+  //    starts behind the eye socket (clearing the glasses lens & temple arm) and runs posteriorly into the TEAL brain clock dial.
+  const headP0 = { x: 1196, y: 322 };
+  const headP1 = { x: 1234, y: 332 };
+  const headP2 = { x: 1266, y: 312 };
+  const headP3 = { x: dialEntryX, y: dialEntryY };
+  const internalNervePath = `M ${headP0.x},${headP0.y} C ${headP1.x},${headP1.y} ${headP2.x},${headP2.y} ${headP3.x},${headP3.y}`;
+  const evalInternalNerve = (t: number) => {
+    const mt = 1 - t;
+    return {
+      x:
+        mt * mt * mt * headP0.x +
+        3 * mt * mt * t * headP1.x +
+        3 * mt * t * t * headP2.x +
+        t * t * t * headP3.x,
+      y:
+        mt * mt * mt * headP0.y +
+        3 * mt * mt * t * headP1.y +
+        3 * mt * t * t * headP2.y +
+        t * t * t * headP3.y,
+    };
+  };
+
+  const stubLen = 72;
+  const internalNerveLen = 116;
+  const handRad = ((handAngleDeg - 90) * Math.PI) / 180;
+  const handEndX = dialCx + Math.cos(handRad) * (dialR - 17);
+  const handEndY = dialCy + Math.sin(handRad) * (dialR - 17);
+
+  // Subtle drift arc from 12 o'clock (0 deg) to handAngleDeg when noticeably drifted
+  const absDrift = Math.abs(handAngleDeg);
+  const driftArcR = dialR - 10;
+  const driftEndX = dialCx + Math.sin((handAngleDeg * Math.PI) / 180) * driftArcR;
+  const driftEndY = dialCy - Math.cos((handAngleDeg * Math.PI) / 180) * driftArcR;
+
+  // Split traveling pulse cleanly between inset optic stub (0..0.38) and internal head nerve track (0.28..1.0)
+  const stubPulseT =
+    pulseT !== null && pulseT >= 0 && pulseT <= 0.42 ? clamp(pulseT / 0.38) : null;
+  const headPulseT =
+    pulseT !== null && pulseT >= 0.28 && pulseT <= 1 ? clamp((pulseT - 0.28) / 0.72) : null;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity }}>
+      {/* Clean dark-slate diagram stage well */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 64,
+          width: FRAME.safeWidth,
+          height: 690,
+          borderRadius: 24,
+          backgroundColor: WELL_BG,
+          border: "2px solid rgba(148, 163, 184, 0.24)",
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* Subtle zoom-callout backdrop cone linking the head profile's eye to the magnified eye inset */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <linearGradient id="cr-zoom-cone" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={SLATE} stopOpacity={0.03} />
+            <stop offset="100%" stopColor={SLATE} stopOpacity={0.11} />
+          </linearGradient>
+        </defs>
+        {/* Translucent callout cone */}
+        <polygon
+          points={`662,218 ${eyeSocketX},${eyeSocketY - eyeSocketR} ${eyeSocketX},${eyeSocketY + eyeSocketR} 662,476`}
+          fill="url(#cr-zoom-cone)"
+        />
+        {/* Subtle thin MUTED SLATE inset boundary around magnified eye cutaway */}
+        <ellipse
+          cx={518}
+          cy={347}
+          rx={202}
+          ry={180}
+          fill="rgba(148, 163, 184, 0.035)"
+          stroke={SLATE}
+          strokeWidth={2}
+          strokeDasharray="8 8"
+          strokeOpacity={0.34}
+        />
+        {/* Thin MUTED SLATE zoom-callout lines connecting head profile eye to magnified eye inset */}
+        <line
+          x1={662}
+          y1={218}
+          x2={eyeSocketX}
+          y2={eyeSocketY - eyeSocketR}
+          stroke={SLATE}
+          strokeWidth={2.2}
+          strokeDasharray="7 6"
+          strokeOpacity={0.58}
+        />
+        <line
+          x1={662}
+          y1={476}
+          x2={eyeSocketX}
+          y2={eyeSocketY + eyeSocketR}
+          stroke={SLATE}
+          strokeWidth={2.2}
+          strokeDasharray="7 6"
+          strokeOpacity={0.58}
+        />
+      </svg>
+
+      {/* Eye close-up raster cutaway (transparent PNG) */}
+      <Illustration
+        poses={[{ src: "eye_retina.png", atFrame: 0 }]}
+        fullBleed
+        x={eyeBox.x}
+        y={eyeBox.y}
+        width={eyeBox.w}
+        height={eyeBox.h}
+        fit="contain"
+      />
+
+      {/* Reusable MUTED SLATE head-profile outline (transparent PNG) */}
+      <Illustration
+        poses={[{ src: "head_profile.png", atFrame: 0 }]}
+        fullBleed
+        x={headBox.x}
+        y={headBox.y}
+        width={headBox.w}
+        height={headBox.h}
+        fit="contain"
+      />
+
+      {/* Vector overlay: incoming gold daylight rays, retinal glow, internal nerve pathway & pulses, brain clock dial, sunrise strip */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <radialGradient id="cr-retina-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={GOLD} stopOpacity={0.85} />
+            <stop offset="55%" stopColor={GOLD} stopOpacity={0.35} />
+            <stop offset="100%" stopColor={GOLD} stopOpacity={0} />
+          </radialGradient>
+          <radialGradient id="cr-dial-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={TEAL} stopOpacity={0.42} />
+            <stop offset="65%" stopColor={GOLD} stopOpacity={0.18} />
+            <stop offset="100%" stopColor={TEAL} stopOpacity={0} />
+          </radialGradient>
+        </defs>
+
+        {/* Small MUTED SLATE magnification anchor circle around her eye inside the head profile */}
+        <g>
+          <circle
+            cx={eyeSocketX}
+            cy={eyeSocketY}
+            r={eyeSocketR}
+            fill={retinaGlow > 0.1 ? "rgba(245, 176, 65, 0.14)" : "none"}
+            stroke={SLATE}
+            strokeWidth={2.2}
+            strokeDasharray="5 4"
+            strokeOpacity={0.72}
+          />
+          <circle
+            cx={eyeSocketX + 2}
+            cy={eyeSocketY + 2}
+            r={5}
+            fill={retinaGlow > 0.1 ? GOLD : SLATE}
+            opacity={0.45 + 0.5 * retinaGlow}
+          />
+        </g>
+
+        {/* Incoming WARM GOLD daylight rays entering cornea -> retina */}
+        {rayProgress > 0.01 ? (
+          <g opacity={clamp(0.45 + 0.55 * rayIntensity)}>
+            {[-48, 0, 48].map((dy, i) => {
+              // Outer segment: left edge -> cornea/pupil
+              const seg1T = clamp(rayProgress * 1.45);
+              const startX = 122;
+              const startY = pupilY + dy;
+              const midX = corneaX + 46;
+              const midY = pupilY + dy * 0.25;
+              const x1End = lerp(startX, midX, seg1T);
+              const y1End = lerp(startY, midY, seg1T);
+
+              // Inner refracted segment: pupil -> rear retina patch
+              const seg2T = clamp((rayProgress - 0.52) / 0.48);
+              const retTargetY = retinaY + dy * 0.42;
+              const x2End = lerp(midX, retinaX - 10, seg2T);
+              const y2End = lerp(midY, retTargetY, seg2T);
+
+              return (
+                <g key={i}>
+                  <line
+                    x1={startX}
+                    y1={startY}
+                    x2={x1End}
+                    y2={y1End}
+                    stroke={GOLD}
+                    strokeWidth={5 + rayIntensity * 2}
+                    strokeLinecap="round"
+                  />
+                  {/* Small arrowhead near cornea once segment 1 completes */}
+                  {seg1T > 0.65 && i === 1 ? (
+                    <polygon
+                      points={`${corneaX - 8},${pupilY} ${corneaX - 28},${pupilY - 11} ${corneaX - 28},${pupilY + 11}`}
+                      fill={GOLD}
+                    />
+                  ) : null}
+                  {seg2T > 0.01 ? (
+                    <line
+                      x1={midX}
+                      y1={midY}
+                      x2={x2End}
+                      y2={y2End}
+                      stroke={GOLD}
+                      strokeWidth={3.5 + rayIntensity * 1.5}
+                      strokeLinecap="round"
+                      strokeOpacity={0.68}
+                    />
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Glowing WARM GOLD illumination over the retinal light-sensing cells */}
+        {retinaGlow > 0.01 ? (
+          <g opacity={retinaGlow}>
+            <ellipse
+              cx={retinaX - 4}
+              cy={retinaY}
+              rx={38}
+              ry={68}
+              fill="url(#cr-retina-glow)"
+            />
+            {/* Crisp illuminated cell arc echoing the gold retinal dots */}
+            <path
+              d={`M ${retinaX - 14},${retinaY - 46} Q ${retinaX + 10},${retinaY} ${retinaX - 12},${retinaY + 46}`}
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeOpacity={0.9}
+            />
+          </g>
+        ) : null}
+
+        {/* Clean leader from "light-sensing cells" label below eye up to the gold retinal patch */}
+        {cellsLabelAlpha > 0.01 ? (
+          <g opacity={cellsLabelAlpha}>
+            <path
+              d={`M ${646},${576} L ${646},${412}`}
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={3.5}
+              strokeDasharray="7 6"
+              strokeLinecap="round"
+            />
+            <circle cx={646} cy={404} r={7} fill={GOLD} />
+          </g>
+        ) : null}
+
+        {/* Synchronized INTERNAL nerve signal (distinct beaded/dashed neural-fiber style; ZERO line across open space or glasses):
+            (a) optic-nerve exit stub inside the magnified eye inset
+            (b) internal cranial nerve track behind her eye socket -> TEAL brain clock dial */}
+        {signalDraw > 0.01 ? (
+          <g>
+            {/* (a) Magnified eye inset optic-nerve stub signal */}
+            <path
+              d={stubPath}
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={11}
+              strokeLinecap="round"
+              strokeOpacity={0.18 + 0.14 * dialGlow}
+              strokeDasharray={stubLen}
+              strokeDashoffset={stubLen * (1 - clamp(signalDraw * 1.6))}
+            />
+            <path
+              d={stubPath}
+              fill="none"
+              stroke="#FFE6A3"
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeDasharray="7 6"
+              strokeOpacity={clamp(signalDraw * 1.6) * 0.92}
+            />
+
+            {/* (b) Strictly INTERNAL cranial nerve pathway inside head_profile.png */}
+            {signalDraw > 0.2 ? (() => {
+              const headDraw = clamp((signalDraw - 0.2) / 0.8);
+              return (
+                <g>
+                  <path
+                    d={internalNervePath}
+                    fill="none"
+                    stroke={TEAL}
+                    strokeWidth={14}
+                    strokeLinecap="round"
+                    strokeOpacity={0.22 + 0.16 * dialGlow}
+                    strokeDasharray={internalNerveLen}
+                    strokeDashoffset={internalNerveLen * (1 - headDraw)}
+                  />
+                  <path
+                    d={internalNervePath}
+                    fill="none"
+                    stroke="#FFE6A3"
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                    strokeDasharray="8 7"
+                    strokeOpacity={0.94 * headDraw}
+                  />
+                  {/* Direction arrowhead entering brain clock dial inside the cranium */}
+                  {headDraw > 0.9 ? (
+                    <polygon
+                      points={`${dialEntryX + 4},${dialEntryY - 2} ${dialEntryX - 14},${dialEntryY - 9} ${dialEntryX - 9},${dialEntryY + 11}`}
+                      fill="#FFE6A3"
+                    />
+                  ) : null}
+                </g>
+              );
+            })() : null}
+          </g>
+        ) : null}
+
+        {/* Traveling neural impulse inside the magnified eye optic-nerve stub */}
+        {stubPulseT !== null ? (() => {
+          const pt = evalStub(stubPulseT);
+          const fadeTail = stubPulseT > 0.78 ? (1 - stubPulseT) / 0.22 : 1;
+          return (
+            <g opacity={fadeTail}>
+              <circle cx={pt.x} cy={pt.y} r={18} fill={GOLD} opacity={0.34} />
+              <circle cx={pt.x} cy={pt.y} r={8.5} fill="#FFF8E1" stroke={TEAL} strokeWidth={3} />
+            </g>
+          );
+        })() : null}
+
+        {/* Synchronized traveling neural impulse STRICTLY INSIDE the head profile */}
+        {headPulseT !== null ? (() => {
+          const pt = evalInternalNerve(headPulseT);
+          const trailPt = evalInternalNerve(Math.max(0, headPulseT - 0.16));
+          return (
+            <g>
+              <line
+                x1={trailPt.x}
+                y1={trailPt.y}
+                x2={pt.x}
+                y2={pt.y}
+                stroke="#FFE6A3"
+                strokeWidth={9}
+                strokeLinecap="round"
+                strokeOpacity={0.7}
+              />
+              <circle cx={pt.x} cy={pt.y} r={20} fill={TEAL} opacity={0.35} />
+              <circle cx={pt.x} cy={pt.y} r={9.5} fill="#FFF8E1" stroke={GOLD} strokeWidth={3.5} />
+            </g>
+          );
+        })() : null}
+
+        {/* TEAL "brain clock" dial inside the cranium of head_profile.png (ZERO numerals) */}
+        <g>
+          {dialGlow > 0.01 ? (
+            <circle
+              cx={dialCx}
+              cy={dialCy}
+              r={dialR + 28 + dialGlow * 14}
+              fill="url(#cr-dial-glow)"
+              opacity={dialGlow}
+            />
+          ) : null}
+          {/* Dial body */}
+          <circle
+            cx={dialCx}
+            cy={dialCy}
+            r={dialR}
+            fill="rgba(46, 196, 182, 0.14)"
+            stroke={TEAL}
+            strokeWidth={5.5 + dialGlow * 2}
+          />
+          {/* 12 clean unnumbered clock tick marks */}
+          {Array.from({ length: 12 }).map((_, idx) => {
+            const deg = idx * 30 - 90;
+            const rad = (deg * Math.PI) / 180;
+            const major = idx % 3 === 0;
+            const r1 = dialR - (major ? 16 : 11);
+            const r2 = dialR - 5;
+            return (
+              <line
+                key={idx}
+                x1={dialCx + Math.cos(rad) * r1}
+                y1={dialCy + Math.sin(rad) * r1}
+                x2={dialCx + Math.cos(rad) * r2}
+                y2={dialCy + Math.sin(rad) * r2}
+                stroke={TEAL}
+                strokeWidth={major ? 4 : 2.5}
+                strokeOpacity={major ? 0.95 : 0.55}
+                strokeLinecap="round"
+              />
+            );
+          })}
+
+          {/* Subtle drift wedge when pointer has drifted off the gold sun marker */}
+          {absDrift > 5 ? (
+            <path
+              d={`M ${dialCx},${dialCy - driftArcR} A ${driftArcR},${driftArcR} 0 0 ${
+                handAngleDeg > 0 ? 1 : 0
+              } ${driftEndX.toFixed(1)},${driftEndY.toFixed(1)}`}
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={5}
+              strokeDasharray="6 6"
+              strokeOpacity={0.78}
+            />
+          ) : null}
+
+          {/* Rotating TEAL clock hand/pointer */}
+          <line
+            x1={dialCx}
+            y1={dialCy}
+            x2={handEndX}
+            y2={handEndY}
+            stroke={TEAL}
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+          {/* Short secondary tail */}
+          <line
+            x1={dialCx}
+            y1={dialCy}
+            x2={dialCx - Math.cos(handRad) * 18}
+            y2={dialCy - Math.sin(handRad) * 18}
+            stroke={TEAL}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <circle cx={dialCx} cy={dialCy} r={8} fill={WHITE} stroke={TEAL} strokeWidth={3.5} />
+
+          {/* WARM GOLD sun marker at 12-o'clock rim of the brain clock dial */}
+          {showSunMarker ? (
+            <g>
+              {sunMarkerGlow > 0.02 ? (
+                <circle
+                  cx={dialCx}
+                  cy={dialCy - dialR - 2}
+                  r={24 + sunMarkerGlow * 8}
+                  fill={GOLD}
+                  opacity={0.28 * sunMarkerGlow}
+                />
+              ) : null}
+              <circle
+                cx={dialCx}
+                cy={dialCy - dialR - 2}
+                r={12}
+                fill={GOLD}
+                stroke={WELL_BG}
+                strokeWidth={3}
+              />
+            </g>
+          ) : null}
+        </g>
+
+        {/* Clean leader from TEAL dial to "brain clock" label in open space right of head */}
+        {clockLabelAlpha > 0.01 ? (
+          <g opacity={clockLabelAlpha}>
+            <line
+              x1={dialCx + dialR + 10}
+              y1={dialCy}
+              x2={1554}
+              y2={dialCy}
+              stroke={TEAL}
+              strokeWidth={3.5}
+              strokeDasharray="7 6"
+              strokeLinecap="round"
+            />
+            <circle cx={dialCx + dialR + 10} cy={dialCy} r={6} fill={TEAL} />
+          </g>
+        ) : null}
+
+        {/* Compact three-sunrise strip along the bottom (ZERO digits) */}
+        <SunriseBadge cx={490} cy={876} lit={sunriseLits[0]} activeGlow={sunriseGlows[0]} />
+        <SunriseBadge cx={960} cy={876} lit={sunriseLits[1]} activeGlow={sunriseGlows[1]} />
+        <SunriseBadge cx={1430} cy={876} lit={sunriseLits[2]} activeGlow={sunriseGlows[2]} />
+      </svg>
+
+      {/* Crisp WARM GOLD label "light-sensing cells" cleanly below eye (no overlap) */}
+      {cellsLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 420,
+            top: 586,
+            width: 452,
+            textAlign: "center",
+            opacity: cellsLabelAlpha,
+            backgroundColor: WELL_BG,
+            border: `2.5px solid ${GOLD}`,
+            borderRadius: 14,
+            padding: "10px 22px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          light-sensing cells
+        </div>
+      ) : null}
+
+      {/* Crisp TEAL label "brain clock" cleanly to the right of head cranium (no overlap) */}
+      {clockLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1564,
+            top: 232,
+            width: 244,
+            textAlign: "center",
+            opacity: clockLabelAlpha,
+            backgroundColor: WELL_BG,
+            border: `2.5px solid ${TEAL}`,
+            borderRadius: 14,
+            padding: "12px 18px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          brain clock
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_cave_question_topic (15.225s)
+// Poster/thumbnail frame at 13.8s: explorer on left, large crisp white title
+// "Circadian Rhythm" with TEAL underline above question card on the right.
+// Bottom-left kept clear during 0-3 s for the engine's STEMhop mark.
+// =============================================================================
+const s01_cave_question_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const watchF = at("Her watch is broken"); // ~3.42s (after 3s STEMhop mark!)
+  const questionF = at("would she still"); // ~7.12s
+  const topicF = at("circadian rhythm"); // ~11.44s
+  const clockF = at("your body's clock"); // ~12.74s
+
+  // Beat 1: spotlight cracked watch on cave floor + clean close-up inset in right third (after 3s STEMhop mark)
+  const watchIn = fadeIn(frame, Math.max(96, watchF - 5), 10);
+  const watchOut = fadeOut(frame, Math.max(0, questionF - 8), 8);
+  const watchAlpha = watchIn * watchOut;
+
+  // Beat 2: question card enters cleanly on "would she still..." and glides down slightly when Title enters
+  const questionIn = fadeIn(frame, Math.max(0, questionF - 4), 10);
+  const titleIn = fadeIn(frame, Math.max(0, topicF - 4), 12);
+  const underlineT = easeOutCubic(progress(frame, topicF, 16));
+  const titleLiftShift = easeInOutCubic(progress(frame, Math.max(0, topicF - 4), 14));
+  const clockGlow = pulseWave(frame, clockF, 28);
+
+  const questionY = lerp(374, 536, titleLiftShift);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Soft continuous dark cave-floor margin at bottom-left so STEMhop badge (0-3 s) sits over clean dark rock/slate */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 860,
+          width: 1120,
+          height: 220,
+          background:
+            "radial-gradient(ellipse 85% 90% at 28% 12%, rgba(56, 58, 66, 0.72) 0%, rgba(41, 48, 60, 0.0) 80%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Full-bleed finished illustration Pose A reframed slightly higher (0.90x from top-left) with soft bottom feather
+          so the lantern base and wristwatch strap sit well clear above the bottom-left 0-3 s STEMhop watermark */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1728,
+          height: 972,
+          WebkitMaskImage: "linear-gradient(180deg, #000 0%, #000 91%, transparent 100%)",
+          maskImage: "linear-gradient(180deg, #000 0%, #000 91%, transparent 100%)",
+          pointerEvents: "none",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "explorer_zipping.png", atFrame: 0 }]}
+          fullBleed
+          x={0}
+          y={0}
+          width={1728}
+          height={972}
+          pushIn={0.025}
+          pushInOrigin="28% 46%"
+        />
+      </div>
+
+      {/* Subtle spotlight on the cracked watch on the cave floor (aligned to 0.90x reframed illustration, clear of STEMhop mark) */}
+      {watchAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 142,
+            top: 794,
+            width: 238,
+            height: 140,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse at center, rgba(248, 250, 252, 0.24) 0%, rgba(127, 179, 213, 0.10) 50%, transparent 74%)",
+            border: "2.5px solid rgba(248, 250, 252, 0.42)",
+            opacity: watchAlpha,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Close-up of the cracked wristwatch in the empty right slate third (Beat 1 only) */}
+      {watchAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1150,
+            top: 256,
+            width: 620,
+            height: 410,
+            borderRadius: 24,
+            backgroundColor: WELL_BG,
+            border: "2.5px solid rgba(148, 163, 184, 0.36)",
+            boxShadow: "0 18px 46px rgba(0, 0, 0, 0.42)",
+            opacity: watchAlpha,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(watchIn))}px)`,
+            overflow: "hidden",
+            boxSizing: "border-box",
+          }}
+        >
+          <Illustration
+            poses={[{ src: "cracked_watch.png", atFrame: 0 }]}
+            fullBleed
+            x={28}
+            y={28}
+            width={564}
+            height={354}
+            fit="contain"
+          />
+          {/* High-contrast branching fracture lines clipped strictly inside the watch crystal so "broken" reads immediately */}
+          <svg
+            width={620}
+            height={410}
+            viewBox="0 0 620 410"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <clipPath id="s01-watch-crystal-clip">
+                <circle cx={321} cy={203} r={73} />
+              </clipPath>
+            </defs>
+            <g clipPath="url(#s01-watch-crystal-clip)">
+              {/* Dark fracture shadows */}
+              <g
+                fill="none"
+                stroke="#18202C"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeOpacity={0.86}
+              >
+                {/* Primary branching cracks radiating from 3-o'clock impact point (373, 210) */}
+                <path d="M 373,210 L 352,188 L 336,154 L 325,130" strokeWidth={3.2} />
+                <path d="M 352,188 L 322,174 L 292,163 L 268,149" strokeWidth={2.8} />
+                <path d="M 373,210 L 348,224 L 315,244 L 284,264" strokeWidth={3.2} />
+                <path d="M 348,224 L 338,252 L 326,278" strokeWidth={2.5} />
+                <path d="M 373,210 L 392,196 L 404,186" strokeWidth={2.6} />
+                <path d="M 373,210 L 386,232 L 394,250" strokeWidth={2.4} />
+                {/* Secondary spiderweb cross-fractures */}
+                <path d="M 358,194 L 368,176 L 382,166" strokeWidth={2.0} />
+                <path d="M 332,234 L 306,228 L 274,234" strokeWidth={2.1} />
+                <path d="M 322,174 L 308,194" strokeWidth={1.8} />
+              </g>
+              {/* Crisp offset pale-white glass specular edge highlights */}
+              <g
+                transform="translate(1.4, -1.2)"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeOpacity={0.88}
+              >
+                <path d="M 373,210 L 352,188 L 336,154 L 325,130" strokeWidth={1.6} />
+                <path d="M 352,188 L 322,174 L 292,163 L 268,149" strokeWidth={1.4} />
+                <path d="M 373,210 L 348,224 L 315,244 L 284,264" strokeWidth={1.6} />
+                <path d="M 348,224 L 338,252 L 326,278" strokeWidth={1.3} />
+                <path d="M 373,210 L 392,196 L 404,186" strokeWidth={1.3} />
+                <path d="M 373,210 L 386,232 L 394,250" strokeWidth={1.2} />
+                <path d="M 358,194 L 368,176 L 382,166" strokeWidth={1.1} />
+                <path d="M 332,234 L 306,228 L 274,234" strokeWidth={1.1} />
+              </g>
+              {/* Small crystal impact chip at (373, 210) */}
+              <polygon
+                points="373,204 378,209 374,215 368,211"
+                fill="#FFFFFF"
+                fillOpacity={0.92}
+                stroke="#18202C"
+                strokeWidth={1.4}
+              />
+            </g>
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Beat 3: Large crisp white topic title "Circadian Rhythm" with thin TEAL underline (poster layout) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1096,
+            top: 230,
+            width: 728,
+            opacity: titleIn,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(titleIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "flex-start",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 82,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.08,
+              letterSpacing: -1,
+            }}
+          >
+            Circadian Rhythm
+          </div>
+          <div
+            style={{
+              marginTop: 22,
+              width: `${Math.round(100 * underlineT)}%`,
+              maxWidth: 460,
+              height: 7,
+              borderRadius: 4,
+              backgroundColor: TEAL,
+              boxShadow:
+                clockGlow > 0.02
+                  ? `0 0 ${Math.round(28 * clockGlow)}px ${TEAL}`
+                  : "0 0 12px rgba(46, 196, 182, 0.35)",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 2: Crisp white question card cleanly in upper/mid right */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1096,
+            top: questionY,
+            width: 728,
+            opacity: questionIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(questionIn))}px)`,
+            backgroundColor: WELL_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "30px 36px",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.24,
+            boxSizing: "border-box",
+          }}
+        >
+          No sun. Still a daily pattern?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_normal_daily_rhythm (13.65s)
+// Unified horizontal time graphic — State A (normal day & night).
+// Only numeral in the entire film: "about 24 hours", revealed right as spoken.
+// NO brain clock icon before viewer hold.
+// =============================================================================
+const s02_normal_daily_rhythm: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const feelAwakeF = at("feel awake"); // 1.66s
+  const awakeDayF = at("awake in daylight"); // 1.88s
+  const sleepyNightF = at("sleepy at night"); // 3.04s
+  const repeatsF = at("repeats"); // 6.76s
+  const hours24F = at("24 hours"); // 8.22s
+  const circadianF = at("circadian rhythm"); // 10.64s
+
+  // Track geometry (fills >70% of frame height cleanly within 5% safe margins)
+  const panelX = 96;
+  const panelY = 236;
+  const panelW = 1728;
+  const panelH = 626;
+  const skyH = 122;
+
+  // Wave horizontal span across 4 equal columns (Day 1, Night 1, Day 2, Night 2) filling cleanly to right edge
+  const waveX0 = 288;
+  const waveX1 = panelX + panelW; // 1824 => 1536 / 4 = 384px per half-day column
+  const waveW = waveX1 - waveX0;
+  const colW = waveW / 4;
+  const waveYPeak = 434;
+  const waveYTrough = 710;
+
+  // Peak X centers of Day 1 and Day 2 (exact 1-cycle bracket span)
+  const day1PeakX = waveX0 + colW * 0.5;
+  const night1TroughX = waveX0 + colW * 1.5;
+  const day2PeakX = waveX0 + colW * 2.5;
+  const night2TroughX = waveX0 + colW * 3.5;
+
+  // Wave tracing progress: Cycle 1 traces 0..0.5 across Beat 1, Cycle 2 extends 0.5..1.0 on "repeats"
+  const seg1T = easeInOutCubic(progress(frame, 8, Math.max(24, sleepyNightF + 26 - 8)));
+  const seg2T = easeInOutCubic(progress(frame, repeatsF - 4, 48));
+  const waveU = clamp(seg1T * 0.5 + seg2T * 0.5);
+
+  const fullPath = buildWavePath(waveX0, waveX1, waveYPeak, waveYTrough, 2);
+  const clipRightX = lerp(waveX0, waveX1 + 4, waveU);
+  const tipX = lerp(waveX0, waveX1, waveU);
+  const tipY = evalWaveY(waveU, waveYPeak, waveYTrough, 2);
+
+  // Beat cues
+  const awakeAxisAlpha = fadeIn(frame, Math.max(0, awakeDayF - 4), 10);
+  const sleepyAxisAlpha = fadeIn(frame, Math.max(0, sleepyNightF - 4), 10);
+  const waveLabelAlpha = fadeIn(frame, Math.max(0, feelAwakeF - 4), 10);
+  const bracketDrawT = easeOutCubic(progress(frame, repeatsF + 6, 22));
+  const hours24Alpha = fadeIn(frame, Math.max(0, hours24F - 5), 8);
+  const circadianAlpha = fadeIn(frame, Math.max(0, circadianF - 5), 10);
+  const bracketMidX = (day1PeakX + day2PeakX) / 2; // 850
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 3: "circadian rhythm" cleanly above the "about 24 hours" repeat bracket */}
+      {circadianAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: bracketMidX - 240,
+            top: 56,
+            width: 480,
+            textAlign: "center",
+            opacity: circadianAlpha,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(circadianAlpha))}px)`,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          circadian rhythm
+        </div>
+      ) : null}
+
+      {/* Beat 2: "about 24 hours" (sole numeral in film, appears right as spoken) */}
+      {hours24Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: bracketMidX - 200,
+            top: 126,
+            width: 400,
+            textAlign: "center",
+            opacity: hours24Alpha,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          about 24 hours
+        </div>
+      ) : null}
+
+      {/* Main unified horizontal time track (State A) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: panelX,
+          top: panelY,
+          width: panelW,
+          height: panelH,
+          borderRadius: 24,
+          backgroundColor: WELL_BG,
+          border: "2.5px solid rgba(148, 163, 184, 0.28)",
+          boxShadow: "0 18px 46px rgba(0, 0, 0, 0.34)",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* SVG track contents: sky strip, day/night columns, TEAL wave, TEAL repeat bracket */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <clipPath id="s02-wave-clip">
+            <rect x={waveX0 - 4} y={panelY + skyH} width={Math.max(0, clipRightX - waveX0 + 4)} height={panelH - skyH} />
+          </clipPath>
+          <clipPath id="s02-panel-clip">
+            <rect x={panelX + 2} y={panelY + 2} width={panelW - 4} height={panelH - 4} rx={22} />
+          </clipPath>
+        </defs>
+
+        <g clipPath="url(#s02-panel-clip)">
+          {/* Four equal day-night column washes (ZERO digits) */}
+          {[0, 1, 2, 3].map((i) => {
+            const isDay = i % 2 === 0;
+            const cx = waveX0 + i * colW;
+            return (
+              <g key={i}>
+                {/* Top sky strip band */}
+                <rect
+                  x={cx}
+                  y={panelY}
+                  width={colW}
+                  height={skyH}
+                  fill={isDay ? "rgba(245, 176, 65, 0.16)" : "rgba(127, 179, 213, 0.10)"}
+                />
+                {/* Lower plot subtle column tint */}
+                <rect
+                  x={cx}
+                  y={panelY + skyH}
+                  width={colW}
+                  height={panelH - skyH}
+                  fill={isDay ? "rgba(245, 176, 65, 0.035)" : "rgba(127, 179, 213, 0.04)"}
+                />
+                {/* Vertical divider */}
+                <line
+                  x1={cx}
+                  y1={panelY}
+                  x2={cx}
+                  y2={panelY + panelH}
+                  stroke={SLATE}
+                  strokeWidth={2}
+                  strokeOpacity={0.22}
+                />
+              </g>
+            );
+          })}
+
+          {/* Sky strip bottom separator */}
+          <line
+            x1={panelX}
+            y1={panelY + skyH}
+            x2={panelX + panelW}
+            y2={panelY + skyH}
+            stroke={SLATE}
+            strokeWidth={2}
+            strokeOpacity={0.32}
+          />
+
+          {/* Subtle midline for the alertness wave */}
+          <line
+            x1={waveX0}
+            y1={(waveYPeak + waveYTrough) / 2}
+            x2={waveX1}
+            y2={(waveYPeak + waveYTrough) / 2}
+            stroke={SLATE}
+            strokeWidth={2}
+            strokeDasharray="10 10"
+            strokeOpacity={0.22}
+          />
+
+          {/* Sun & moon icons in the sky strip */}
+          <SunIcon cx={day1PeakX} cy={panelY + skyH / 2} r={22} />
+          <MoonIcon cx={night1TroughX} cy={panelY + skyH / 2} r={23} />
+          <SunIcon cx={day2PeakX} cy={panelY + skyH / 2} r={22} />
+          <MoonIcon cx={night2TroughX} cy={panelY + skyH / 2} r={23} />
+
+          {/* Smooth TEAL alertness wave */}
+          {waveU > 0.005 ? (
+            <g clipPath="url(#s02-wave-clip)">
+              <path
+                d={fullPath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={18}
+                strokeOpacity={0.16}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d={fullPath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          ) : null}
+
+          {/* Moving glowing tip dot while wave traces */}
+          {waveU > 0.01 && waveU < 0.995 ? (
+            <g>
+              <circle cx={tipX} cy={tipY} r={18} fill={TEAL} opacity={0.28} />
+              <circle cx={tipX} cy={tipY} r={8.5} fill={WHITE} stroke={TEAL} strokeWidth={4} />
+            </g>
+          ) : null}
+
+          {/* Subtle vertical dashed peak alignment markers for the 1-cycle bracket */}
+          {bracketDrawT > 0.05 ? (
+            <g opacity={bracketDrawT * 0.45}>
+              <line
+                x1={day1PeakX}
+                y1={panelY}
+                x2={day1PeakX}
+                y2={waveYPeak - 14}
+                stroke={TEAL}
+                strokeWidth={2.5}
+                strokeDasharray="6 6"
+              />
+              <line
+                x1={day2PeakX}
+                y1={panelY}
+                x2={day2PeakX}
+                y2={waveYPeak - 14}
+                stroke={TEAL}
+                strokeWidth={2.5}
+                strokeDasharray="6 6"
+              />
+            </g>
+          ) : null}
+        </g>
+
+        {/* Crisp TEAL repeat bracket spanning one full peak-to-peak cycle above the sky strip */}
+        {bracketDrawT > 0.01 ? (
+          <g opacity={bracketDrawT}>
+            <line
+              x1={day1PeakX}
+              y1={222}
+              x2={day1PeakX}
+              y2={192}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={day1PeakX}
+              y1={192}
+              x2={lerp(day1PeakX, day2PeakX, bracketDrawT)}
+              y2={192}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {bracketDrawT > 0.92 ? (
+              <line
+                x1={day2PeakX}
+                y1={192}
+                x2={day2PeakX}
+                y2={222}
+                stroke={TEAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Left-axis plain words ("Awake" / "Sleepy"), arriving on narration cues */}
+      {awakeAxisAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: panelX + 28,
+            top: waveYPeak - 24,
+            opacity: awakeAxisAlpha,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Awake
+        </div>
+      ) : null}
+      {sleepyAxisAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: panelX + 28,
+            top: waveYTrough - 24,
+            opacity: sleepyAxisAlpha,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: SKY_BLUE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Sleepy
+        </div>
+      ) : null}
+
+      {/* Clean wave legend below the track: TEAL swatch + "how awake you feel" */}
+      {waveLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: panelX,
+            top: panelY + panelH + 26,
+            opacity: waveLabelAlpha,
+            display: "flex",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              width: 56,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: TEAL,
+            }}
+          />
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              whiteSpace: "nowrap",
+            }}
+          >
+            how awake you feel
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_cave_predict_setup (13.575s)
+// Smoothly shifts unified horizontal time graphic from State A -> State B (cave):
+// sun-to-moon sky strip slides off into cave darkness, 5 empty dark columns appear
+// (ZERO digits), "made-up example" tag lands on "Scientists...", and two neutral
+// white choice pills ("keeps a pattern" / "no pattern") appear below.
+// =============================================================================
+const s03_cave_predict_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sunAwayF = at("take the sun away"); // 0.54s
+  const caveF = at("explorer's cave"); // 2.18s
+  const scientistsF = at("Scientists"); // 4.84s
+  const keepPatternF = at("keep a daily pattern"); // 9.28s
+  const orStopF = at("or stop"); // 10.32s
+  const pickOneF = at("Pick one"); // 12.40s
+
+  // State A sky strip slides smoothly upward/off on "take the sun away"
+  const skySlideT = easeInOutCubic(progress(frame, sunAwayF, 38));
+  const stateAAlpha = 1 - skySlideT;
+  const caveColumnsIn = easeOutCubic(progress(frame, sunAwayF + 14, 34));
+  const archIn = fadeIn(frame, caveF, 14);
+  const tagIn = fadeIn(frame, scientistsF, 10);
+  const pickPulse = pulseWave(frame, pickOneF, 24);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* State B unified dark cave track + cave arch + 5 empty equal dark day columns */}
+      <CaveColumnsBackdrop
+        archOpacity={archIn}
+        columnsOpacity={caveColumnsIn}
+        tagOpacity={tagIn}
+        trackLabelOpacity={tagIn}
+      />
+
+      {/* Outgoing State A sky strip + wave sliding cleanly off into cave darkness (0..1.8s) */}
+      {stateAAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: CAVE_TRACK.x,
+            top: CAVE_TRACK.y - skySlideT * 120,
+            width: CAVE_TRACK.width,
+            height: 112,
+            borderRadius: 20,
+            overflow: "hidden",
+            opacity: stateAAlpha,
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={CAVE_TRACK.width} height={112} viewBox={`0 0 ${CAVE_TRACK.width} 112`}>
+            {[0, 1, 2, 3].map((i) => {
+              const w = CAVE_TRACK.width / 4;
+              const isDay = i % 2 === 0;
+              return (
+                <g key={i}>
+                  <rect
+                    x={i * w}
+                    y={0}
+                    width={w}
+                    height={112}
+                    fill={isDay ? "rgba(245, 176, 65, 0.22)" : "rgba(127, 179, 213, 0.14)"}
+                  />
+                  {isDay ? (
+                    <SunIcon cx={i * w + w / 2} cy={56} r={20} />
+                  ) : (
+                    <MoonIcon cx={i * w + w / 2} cy={56} r={21} />
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Two identically styled neutral white choice pills (ZERO visual hint) */}
+      <ChoicePill
+        text="keeps a pattern"
+        x={330}
+        y={764}
+        width={560}
+        enterAtFrame={keepPatternF}
+        whitePulse={pickPulse}
+      />
+      <ChoicePill
+        text="no pattern"
+        x={1030}
+        y={764}
+        width={560}
+        enterAtFrame={orStopF}
+        whitePulse={pickPulse}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_predict_hold (6.0s silent — WITH visible unnumbered countdown ring)
+// Exact geometry carried from s03_cave_predict_setup. Zero hint, zero numerals.
+// =============================================================================
+const s04_predict_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CaveColumnsBackdrop
+        archOpacity={1}
+        columnsOpacity={1}
+        tagOpacity={1}
+        trackLabelOpacity={1}
+      />
+
+      <ChoicePill
+        text="keeps a pattern"
+        x={330}
+        y={764}
+        width={560}
+        animateEnter={false}
+      />
+      <ChoicePill
+        text="no pattern"
+        x={1030}
+        y={764}
+        width={560}
+        animateEnter={false}
+      />
+
+      {/* Smooth crisp white unnumbered circular countdown ring centered beneath the pills */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={910}
+        y={896}
+        size={100}
+        strokeWidth={7}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.22)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_cave_reveal_and_limit (18.45s)
+// Clears countdown ring at 0s; highlights "keeps a pattern" in TEAL; fills 5 TEAL
+// sleepy marks roughly once a day; shows faint dashed empty sun outline dissolving
+// away; pulses TEAL glow along repeating trough rhythm; highlights "made-up example".
+// =============================================================================
+const s05_cave_reveal_and_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const rightF = at("you were right"); // 2.40s
+  const sleepyF = at("She got sleepy"); // 4.14s
+  const sunClockF = at("the sun is the clock"); // 9.58s
+  const insideHerF = at("inside her"); // 12.76s
+  const madeUpF = at("made up"); // 15.70s
+
+  const keepHighlight = easeOutCubic(progress(frame, rightF, 14));
+  const noPatternDim = easeOutCubic(progress(frame, rightF, 14));
+
+  // Faint dashed empty sun outline above dark cave sky on "the sun is the clock", dissolving away
+  const emptySunIn = fadeIn(frame, sunClockF - 6, 12);
+  const emptySunOut = fadeOut(frame, insideHerF - 18, 16);
+  const emptySunAlpha = emptySunIn * emptySunOut;
+
+  // Gentle TEAL glow wave along the repeating trough rhythm on "inside her"
+  const insidePulse = pulseWave(frame, insideHerF - 4, 52);
+
+  // Highlight "made-up example" tag and softly dim track on "made up"
+  const madeUpHighlight = easeOutCubic(progress(frame, madeUpF - 4, 16));
+  const trackDim = lerp(1, 0.56, easeOutCubic(progress(frame, madeUpF + 12, 34)));
+
+  // Five TEAL sleepy marks spaced roughly once a day (subtle organic drift across 5 dark columns)
+  const innerW = CAVE_TRACK.innerRight - CAVE_TRACK.innerLeft;
+  const colW = innerW / CAVE_TRACK.cols;
+  const relOffsets = [0.42, 0.46, 0.50, 0.54, 0.58];
+  const troughLocalY = CAVE_TRACK.troughY - CAVE_TRACK.y;
+  const marks = relOffsets.map((off, idx) => {
+    const cx = CAVE_TRACK.innerLeft - CAVE_TRACK.x + idx * colW + colW * off;
+    const startF = sleepyF + idx * 12;
+    const appear = easeOutCubic(progress(frame, startF, 14));
+    // Traveling wave pulse across marks during "inside her"
+    const wavePulse = pulseWave(frame, insideHerF - 6 + idx * 7, 26);
+    return { cx, cy: troughLocalY, appear, wavePulse };
+  });
+
+  // Soft TEAL connecting rhythm wave tracing through the 5 sleepy troughs
+  const rhythmCurvePts: string[] = [];
+  if (marks.length === 5) {
+    const firstX = marks[0].cx - colW * 0.35;
+    const lastX = marks[4].cx + colW * 0.35;
+    const steps = 120;
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const x = lerp(firstX, lastX, u);
+      // Smooth wave dipping into each of the 5 marks
+      const phase = ((x - marks[0].cx) / (marks[1].cx - marks[0].cx)) * Math.PI * 2;
+      const y = troughLocalY - 58 + Math.cos(phase) * 58;
+      rhythmCurvePts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)},${y.toFixed(1)}`);
+    }
+  }
+  const rhythmPath = rhythmCurvePts.join(" ");
+  const rhythmRevealU = easeInOutCubic(progress(frame, sleepyF, 64));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CaveColumnsBackdrop
+        archOpacity={1}
+        columnsOpacity={1}
+        tagOpacity={1}
+        tagHighlight={madeUpHighlight}
+        trackLabelOpacity={1}
+        dimFactor={trackDim}
+      >
+        {/* Soft TEAL rhythm curve threading through the 5 sleepy troughs */}
+        {rhythmRevealU > 0.01 ? (
+          <>
+            <defs>
+              <clipPath id="s05-rhythm-clip">
+                <rect
+                  x={0}
+                  y={CAVE_TRACK.headerHeight}
+                  width={CAVE_TRACK.width * rhythmRevealU}
+                  height={CAVE_TRACK.height - CAVE_TRACK.headerHeight}
+                />
+              </clipPath>
+            </defs>
+            <g clipPath="url(#s05-rhythm-clip)">
+              <path
+                d={rhythmPath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={16 + insidePulse * 12}
+                strokeOpacity={0.14 + insidePulse * 0.22}
+                strokeLinecap="round"
+              />
+              <path
+                d={rhythmPath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={5.5 + insidePulse * 2}
+                strokeOpacity={0.78 + insidePulse * 0.22}
+                strokeDasharray="12 10"
+                strokeLinecap="round"
+              />
+            </g>
+          </>
+        ) : null}
+
+        {/* Five TEAL sleepy marks filling one by one into the low troughs of the 5 dark columns */}
+        {marks.map((m, idx) => {
+          if (m.appear <= 0.005) return null;
+          const rScale = lerp(0.55, 1, m.appear);
+          return (
+            <g key={idx} opacity={m.appear}>
+              {/* Outer glow halo (brightens on "But the clock is inside her.") */}
+              <circle
+                cx={m.cx}
+                cy={m.cy}
+                r={(44 + m.wavePulse * 22) * rScale}
+                fill={TEAL}
+                opacity={0.16 + m.wavePulse * 0.34}
+              />
+              {/* Crisp TEAL trough cradle arc */}
+              <path
+                d={`M ${m.cx - 46},${m.cy - 18} Q ${m.cx},${m.cy + 36} ${m.cx + 46},${m.cy - 18}`}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+              {/* Center sleepy mark dot */}
+              <circle
+                cx={m.cx}
+                cy={m.cy}
+                r={15 * rScale}
+                fill={TEAL}
+                stroke={WHITE}
+                strokeWidth={3}
+              />
+            </g>
+          );
+        })}
+      </CaveColumnsBackdrop>
+
+      {/* Beat 2: Faint dashed empty sun outline above the dark sky that dissolves away */}
+      {emptySunAlpha > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: emptySunAlpha * 0.72, pointerEvents: "none" }}
+        >
+          <g transform="translate(1260, 166)">
+            <circle
+              cx={0}
+              cy={0}
+              r={36}
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={4}
+              strokeDasharray="9 8"
+            />
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+              const rad = (deg * Math.PI) / 180;
+              return (
+                <line
+                  key={deg}
+                  x1={Math.cos(rad) * 48}
+                  y1={Math.sin(rad) * 48}
+                  x2={Math.cos(rad) * 62}
+                  y2={Math.sin(rad) * 62}
+                  stroke={GOLD}
+                  strokeWidth={3.5}
+                  strokeDasharray="6 6"
+                  strokeLinecap="round"
+                />
+              );
+            })}
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Choice pills: "keeps a pattern" highlighted in TEAL, "no pattern" dimmed */}
+      <ChoicePill
+        text="keeps a pattern"
+        x={330}
+        y={764}
+        width={560}
+        animateEnter={false}
+        highlightTeal={keepHighlight}
+        opacity={trackDim}
+      />
+      <ChoicePill
+        text="no pattern"
+        x={1030}
+        y={764}
+        width={560}
+        animateEnter={false}
+        dimToMuted={noPatternDim}
+        opacity={trackDim}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_lab_evidence (25.95s)
+// Plain centered evidence card under soft dim-light wash + lower-right muted
+// source line ("Czeisler et al., Science, 1999", lesson.mdx line 211).
+// Beat 1 (0..6.66s): conditions band promptly visible + minimal dim-light lab
+//   setup visual (overhead dim lamp + unnumbered fixed-schedule tick bar).
+// Beat 2 (6.66..15.36s): smooth TEAL repeat cycle + repeat bracket + plain
+//   result label + crisp-white underline synced to "repeated about once a day".
+// Beat 3 (15.36..20.74s): soften uniformity underline + overlay shorter/longer
+//   schematic companion wave traces & repeat-bracket spread cue.
+// Beat 4 (20.74..25.95s): MUTED SLATE lab-room border + highlight conditions band.
+// =============================================================================
+const s06_lab_evidence: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const schedulesF = at("set schedules"); // 2.80s
+  const evenF = at("Even"); // 6.66s (film 73.56s)
+  const acrossF = at("Across"); // 10.86s (film 77.76s)
+  const repeatedF = at("repeated about once a day"); // 12.64s (film 79.54s)
+  const stillF = at("Still"); // 15.36s (film 82.26s)
+  const cannotShowF = at("cannot show"); // 21.62s (film 88.52s)
+
+  const cardIn = fadeIn(frame, 0, 12);
+  // Bring in lower conditions band promptly as the scene opens (film ~66.9-67.5s)
+  const condBandIn = fadeIn(frame, 4, 12);
+
+  // Beat 1: clean minimal dim-light lab setup visual (overhead dim lamp + unnumbered schedule ticks)
+  const setupIn = fadeIn(frame, 6, 14);
+  const setupOut = fadeOut(frame, Math.max(0, evenF - 4), 12);
+  const setupAlpha = setupIn * setupOut;
+  const schedSweep = easeOutCubic(progress(frame, Math.max(0, schedulesF - 4), 34));
+
+  // Beat 2: TEAL illustrative cycle arrives right on "Even in dim light, their body clocks kept going."
+  const cycleDrawT = easeInOutCubic(progress(frame, evenF, 50));
+  const bracketDrawT = easeOutCubic(progress(frame, acrossF, 24));
+  const resultLabelIn = fadeIn(frame, acrossF + 4, 12);
+  // Crisp-white underline draws during "Across the group, the daily pattern repeated about once a day."
+  // and fades out cleanly as Beat 3 introduces person-to-person variation ("Still...")
+  const underlineSweepT = easeInOutCubic(progress(frame, Math.max(0, repeatedF - 6), 28));
+  const underlineFadeOut = fadeOut(frame, stillF, 14);
+  const underlineAlpha = underlineFadeOut;
+
+  // Beat 3: two translucent schematic companion wave traces (shorter & longer) + bracket spread cue
+  const variationT = easeInOutCubic(progress(frame, stillF, 34));
+  const variationPulse = pulseWave(frame, stillF + 18, 38);
+
+  // Beat 4: MUTED SLATE lab-room border + gentle highlight on lower conditions band
+  const labFrameT = easeOutCubic(progress(frame, cannotShowF - 4, 22));
+
+  // Centered evidence card geometry (clears top: 970 source line even with Beat 4 outer dashed border)
+  const cardX = 180;
+  const cardY = 88;
+  const cardW = 1560;
+  const cardH = 816;
+
+  // Illustrative repeat cycle geometry (all 3 waves share Peak 1 at peakLeftX = 690)
+  const cycX0 = 490;
+  const cycX1 = 1430;
+  const cycYPeak = 336;
+  const cycYTrough = 492;
+  const peakLeftX = 690;
+  const mainPeriod = 500; // peakRightX = 1190
+  const shortPeriod = 420; // peakShortX = 1110 (slightly shorter repeat)
+  const longPeriod = 585; // peakLongX = 1275 (slightly longer repeat)
+  const peakRightX = peakLeftX + mainPeriod;
+  const peakShortX = peakLeftX + shortPeriod;
+  const peakLongX = peakLeftX + longPeriod;
+
+  const buildAlignedCyclePath = (periodPx: number): string => {
+    const pts: string[] = [];
+    const steps = 100;
+    const yMid = (cycYPeak + cycYTrough) / 2;
+    const amp = (cycYTrough - cycYPeak) / 2;
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const x = lerp(cycX0, cycX1, u);
+      const phase = ((x - peakLeftX) / periodPx) * Math.PI * 2;
+      const y = yMid - Math.cos(phase) * amp;
+      pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)},${y.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  };
+
+  const cyclePath = buildAlignedCyclePath(mainPeriod);
+  const shortCyclePath = buildAlignedCyclePath(shortPeriod);
+  const longCyclePath = buildAlignedCyclePath(longPeriod);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Centered plain evidence card under soft even dim-light wash (no sun icon) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: cardX,
+          top: cardY,
+          width: cardW,
+          height: cardH,
+          borderRadius: 26,
+          backgroundColor: WELL_BG,
+          border: `3px solid rgba(148, 163, 184, ${0.26 + 0.64 * labFrameT})`,
+          boxShadow:
+            labFrameT > 0.05
+              ? `0 0 0 ${Math.round(6 * labFrameT)}px rgba(148, 163, 184, ${0.18 * labFrameT}), 0 22px 54px rgba(0, 0, 0, 0.40)`
+              : "0 20px 50px rgba(0, 0, 0, 0.36)",
+          overflow: "hidden",
+          opacity: cardIn,
+          transform: `translateY(${lerp(12, 0, easeOutCubic(cardIn))}px)`,
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Soft, even dim-light overhead wash (never a sun icon) */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 80% 44% at 50% 6%, rgba(197, 206, 219, 0.14) 0%, rgba(127, 179, 213, 0.05) 52%, transparent 86%)",
+            pointerEvents: "none",
+          }}
+        />
+      </div>
+
+      {/* Subtle top label inside card ("Lab study") */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: cardX,
+          top: cardY + 30,
+          width: cardW,
+          textAlign: "center",
+          opacity: cardIn,
+          fontSize: 40,
+          fontWeight: FONT.weight.semibold,
+          color: SLATE,
+          letterSpacing: 1.5,
+        }}
+      >
+        Lab study
+      </div>
+
+      {/* SVG center graphic: Beat 1 minimal dim-light lab setup -> Beats 2-4 illustrative repeat cycle + variation traces */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <linearGradient id="s06-dim-cone" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#C5CEDB" stopOpacity={0.22} />
+            <stop offset="55%" stopColor={SKY_BLUE} stopOpacity={0.08} />
+            <stop offset="100%" stopColor={SKY_BLUE} stopOpacity={0} />
+          </linearGradient>
+        </defs>
+
+        {/* Outer clean MUTED SLATE lab-room frame border on Beat 4 */}
+        {labFrameT > 0.01 ? (
+          <rect
+            x={cardX - 16}
+            y={cardY - 16}
+            width={cardW + 32}
+            height={cardH + 32}
+            rx={34}
+            fill="none"
+            stroke={SLATE}
+            strokeWidth={4}
+            strokeDasharray="16 10"
+            strokeOpacity={0.78 * labFrameT}
+          />
+        ) : null}
+
+        {/* Beat 1 (0..6.66s): Minimal dim-light overhead fixture + fixed schedule ticks (no sun, zero numerals) */}
+        {setupAlpha > 0.005 ? (
+          <g opacity={setupAlpha}>
+            {/* Ceiling mount & sleek overhead dim-lamp fixture */}
+            <line x1={960} y1={196} x2={960} y2={236} stroke={SLATE} strokeWidth={4} strokeLinecap="round" />
+            <rect x={928} y={192} width={64} height={8} rx={4} fill={SLATE} opacity={0.75} />
+            {/* Soft, even dim-light wash cone (muted slate-blue, never bright gold sun) */}
+            <polygon points="844,254 1076,254 1280,564 640,564" fill="url(#s06-dim-cone)" />
+            {/* Lamp housing bar */}
+            <path
+              d="M 848,236 L 1072,236 L 1084,254 L 836,254 Z"
+              fill="#323B4B"
+              stroke={SLATE}
+              strokeWidth={3}
+              strokeLinejoin="round"
+            />
+            {/* Soft dim diffuser strip */}
+            <rect x={852} y={254} width={216} height={8} rx={4} fill="#C5CEDB" opacity={0.75} />
+
+            {/* Minimal unnumbered fixed-schedule bar inside the dim-light wash */}
+            <g transform="translate(0, 464)">
+              <rect
+                x={570}
+                y={0}
+                width={780}
+                height={56}
+                rx={14}
+                fill="rgba(24, 32, 44, 0.72)"
+                stroke={SLATE}
+                strokeWidth={2.5}
+                strokeOpacity={0.62}
+              />
+              {/* Six evenly spaced fixed-schedule segments (ZERO numerals) */}
+              {[0, 1, 2, 3, 4, 5].map((idx) => {
+                const segW = 780 / 6;
+                const sx = 570 + idx * segW;
+                const segLit = clamp(schedSweep * 6 - idx);
+                return (
+                  <g key={idx}>
+                    {idx > 0 ? (
+                      <line
+                        x1={sx}
+                        y1={8}
+                        x2={sx}
+                        y2={48}
+                        stroke={SLATE}
+                        strokeWidth={2}
+                        strokeOpacity={0.48}
+                      />
+                    ) : null}
+                    <rect
+                      x={sx + 18}
+                      y={20}
+                      width={segW - 36}
+                      height={16}
+                      rx={8}
+                      fill={idx % 2 === 0 ? SKY_BLUE : SLATE}
+                      opacity={0.18 + 0.34 * segLit}
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          </g>
+        ) : null}
+
+        {/* Beat 3: Two translucent schematic companion wave traces (shorter & longer periods aligned at Peak 1) */}
+        {variationT > 0.01 ? (
+          <>
+            <defs>
+              <clipPath id="s06-var-clip">
+                <rect
+                  x={cycX0 - 8}
+                  y={cycYPeak - 36}
+                  width={(cycX1 - cycX0 + 16) * variationT}
+                  height={cycYTrough - cycYPeak + 72}
+                />
+              </clipPath>
+            </defs>
+            <g clipPath="url(#s06-var-clip)">
+              {/* Slightly shorter repeat companion wave (SOFT SKY BLUE, dashed) */}
+              <path
+                d={shortCyclePath}
+                fill="none"
+                stroke={SKY_BLUE}
+                strokeWidth={4.5}
+                strokeDasharray="11 8"
+                strokeOpacity={0.78 * variationT}
+                strokeLinecap="round"
+              />
+              {/* Slightly longer repeat companion wave (CRISP WHITE, dashed) */}
+              <path
+                d={longCyclePath}
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={4.5}
+                strokeDasharray="11 8"
+                strokeOpacity={0.72 * variationT}
+                strokeLinecap="round"
+              />
+            </g>
+          </>
+        ) : null}
+
+        {/* Beat 2: Main illustrative TEAL cycle under dim light */}
+        {cycleDrawT > 0.01 ? (
+          <>
+            <defs>
+              <clipPath id="s06-cycle-clip">
+                <rect
+                  x={cycX0 - 8}
+                  y={cycYPeak - 30}
+                  width={(cycX1 - cycX0 + 16) * cycleDrawT}
+                  height={cycYTrough - cycYPeak + 60}
+                />
+              </clipPath>
+            </defs>
+            <g clipPath="url(#s06-cycle-clip)">
+              <path
+                d={cyclePath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={20}
+                strokeOpacity={0.14}
+                strokeLinecap="round"
+              />
+              <path
+                d={cyclePath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={8}
+                strokeLinecap="round"
+              />
+            </g>
+          </>
+        ) : null}
+
+        {/* TEAL repeat bracket spanning the illustrative cycle + Beat 3 short/long end-tick span indicator */}
+        {bracketDrawT > 0.01 ? (
+          <g opacity={bracketDrawT}>
+            <line
+              x1={peakLeftX}
+              y1={314}
+              x2={peakLeftX}
+              y2={278}
+              stroke={TEAL}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={peakLeftX}
+              y1={278}
+              x2={lerp(peakLeftX, peakRightX, bracketDrawT)}
+              y2={278}
+              stroke={TEAL}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+            />
+            {bracketDrawT > 0.92 ? (
+              <line
+                x1={peakRightX}
+                y1={278}
+                x2={peakRightX}
+                y2={314}
+                stroke={TEAL}
+                strokeWidth={5.5}
+                strokeLinecap="round"
+              />
+            ) : null}
+            {/* Peak dots */}
+            <circle cx={peakLeftX} cy={cycYPeak} r={8.5} fill={TEAL} />
+            {bracketDrawT > 0.92 ? <circle cx={peakRightX} cy={cycYPeak} r={8.5} fill={TEAL} /> : null}
+
+            {/* Beat 3: Subtle short/long repeat-span indicator around the right bracket end */}
+            {variationT > 0.05 ? (
+              <g opacity={variationT}>
+                {/* Subtle shaded spread pill spanning shorter -> longer repeat peak */}
+                <rect
+                  x={peakShortX}
+                  y={266}
+                  width={peakLongX - peakShortX}
+                  height={24}
+                  rx={12}
+                  fill="rgba(127, 179, 213, 0.16)"
+                  stroke={SKY_BLUE}
+                  strokeWidth={2}
+                  strokeOpacity={0.45 + 0.35 * variationPulse}
+                />
+                {/* Shorter-period tick & peak dot */}
+                <line
+                  x1={peakShortX}
+                  y1={278}
+                  x2={peakShortX}
+                  y2={314}
+                  stroke={SKY_BLUE}
+                  strokeWidth={4}
+                  strokeDasharray="5 5"
+                  strokeLinecap="round"
+                />
+                <circle cx={peakShortX} cy={cycYPeak} r={6.5} fill={SKY_BLUE} />
+                {/* Longer-period tick & peak dot */}
+                <line
+                  x1={peakLongX}
+                  y1={278}
+                  x2={peakLongX}
+                  y2={314}
+                  stroke={WHITE}
+                  strokeWidth={4}
+                  strokeDasharray="5 5"
+                  strokeLinecap="round"
+                />
+                <circle cx={peakLongX} cy={cycYPeak} r={6.5} fill={WHITE} />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Beat 2: Crisp-white underline synced to "Across the group, the daily pattern repeated about once a day."
+            and cleanly faded out once Beat 3 qualifies person-to-person variation */}
+        {underlineSweepT > 0.01 && underlineAlpha > 0.01 ? (
+          <line
+            x1={420}
+            y1={648}
+            x2={lerp(420, 1500, underlineSweepT)}
+            y2={648}
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeOpacity={0.78 * underlineAlpha}
+            strokeLinecap="round"
+          />
+        ) : null}
+      </svg>
+
+      {/* Beat 2: Plain observed-result label */}
+      {resultLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cardX + 60,
+            top: 572,
+            width: cardW - 120,
+            textAlign: "center",
+            opacity: resultLabelIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(resultLabelIn))}px)`,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.25,
+          }}
+        >
+          Their clocks kept repeating about once a day.
+        </div>
+      ) : null}
+
+      {/* Lower conditions band (promptly visible on Beat 1; gently highlighted on Beat 4 for the lab-setting limit) */}
+      {condBandIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cardX + 44,
+            top: 754,
+            width: cardW - 88,
+            minHeight: 112,
+            borderRadius: 18,
+            backgroundColor: `rgba(148, 163, 184, ${0.10 + 0.14 * labFrameT})`,
+            border: `2.5px solid rgba(148, 163, 184, ${0.32 + 0.62 * labFrameT})`,
+            boxShadow:
+              labFrameT > 0.05
+                ? `0 0 ${Math.round(24 * labFrameT)}px rgba(148, 163, 184, 0.28)`
+                : "none",
+            opacity: condBandIn,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px 32px",
+            fontSize: 38,
+            fontWeight: labFrameT > 0.3 ? FONT.weight.bold : FONT.weight.medium,
+            color: labFrameT > 0.3 ? WHITE : COLORS.inkMuted,
+            textAlign: "center",
+            lineHeight: 1.25,
+            boxSizing: "border-box",
+          }}
+        >
+          real volunteers, dim controlled light, fixed lab schedules
+        </div>
+      ) : null}
+
+      {/* Small muted on-screen source line (>= 38px) in lower right — lesson.mdx line 211 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.safeMarginX,
+          top: 970,
+          opacity: cardIn * 0.78,
+          fontSize: FONT.size.label,
+          fontWeight: FONT.weight.medium,
+          color: SLATE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Czeisler et al., Science, 1999
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_eye_light_pathway (14.10s)
+// Beat 1: Pose B explorer_climbing.png into warm morning sunlight + question card.
+// Beat 2: Smooth transition into Eye-to-Brain Clock graphic (eye_retina.png +
+// reusable head_profile.png + TEAL brain clock dial + compact 3-sunrise strip);
+// WARM GOLD daylight rays enter eye and illuminate retinal patch.
+// Beat 3: "light-sensing cells" label + glowing GOLD signal line -> TEAL brain clock.
+// =============================================================================
+const s07_eye_light_pathway: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const questionF = at("what does light do"); // 3.22s
+  const entersEyesF = at("Daylight enters her eyes"); // 5.26s
+  const brightnessF = at("pick up the brightness"); // 7.50s
+  const cellsF = at("Light-sensing cells"); // 9.82s
+  const signalsF = at("send signals"); // 11.36s
+  const brainClockF = at("brain's clock"); // 12.80s
+
+  // Smooth transition from Pose B climbing illustration to Eye-to-Brain graphic
+  const transT = easeInOutCubic(progress(frame, entersEyesF - 6, 14));
+  const climbingAlpha = 1 - transT;
+  const diagramAlpha = transT;
+
+  const questionIn = fadeIn(frame, Math.max(0, questionF - 5), 10) * climbingAlpha;
+
+  // Beat 2 & 3 diagram animations
+  const rayProg = easeOutCubic(progress(frame, entersEyesF + 2, 46));
+  const retGlow = easeOutCubic(progress(frame, brightnessF - 6, 20));
+  const cellsLabelAlpha = fadeIn(frame, cellsF, 10);
+  const signalDraw = easeInOutCubic(progress(frame, signalsF - 4, 34));
+  const pulseT =
+    frame >= signalsF && frame <= brainClockF + 14
+      ? easeInOutCubic(progress(frame, signalsF, Math.max(18, brainClockF - signalsF + 6)))
+      : null;
+  const dialGlow = easeOutCubic(progress(frame, brainClockF - 4, 18));
+  const clockLabelAlpha = fadeIn(frame, brainClockF - 6, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 1: Finished Pose B explorer climbing out of dark cave into morning sunrise */}
+      {climbingAlpha > 0.005 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: climbingAlpha }}>
+          <Illustration
+            poses={[{ src: "explorer_climbing.png", atFrame: 0 }]}
+            fullBleed
+            pushIn={0.03}
+            pushInOrigin="34% 44%"
+          />
+          {/* Velvety vertical seam blend from rock/sunrise edge into right slate panel */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1020,
+              top: 0,
+              width: 128,
+              height: FRAME.height,
+              background: `linear-gradient(90deg, rgba(41, 48, 60, 0) 0%, ${STAGE_BG} 78%)`,
+              pointerEvents: "none",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 1 question card in the open right third */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1170,
+            top: 392,
+            width: 654,
+            opacity: questionIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(fadeIn(frame, questionF, 10)))}px)`,
+            backgroundColor: WELL_BG,
+            border: `3px solid ${GOLD}`,
+            borderRadius: 20,
+            padding: "32px 36px",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.2,
+            boxSizing: "border-box",
+          }}
+        >
+          What does light do?
+        </div>
+      ) : null}
+
+      {/* Beats 2 & 3: Unified Eye-to-Brain Clock graphic */}
+      <EyeToBrainDiagram
+        opacity={diagramAlpha}
+        rayProgress={rayProg}
+        rayIntensity={0.72 + 0.28 * retGlow}
+        retinaGlow={retGlow}
+        cellsLabelAlpha={cellsLabelAlpha}
+        signalDraw={signalDraw}
+        pulseT={pulseT}
+        dialGlow={dialGlow}
+        clockLabelAlpha={clockLabelAlpha}
+        handAngleDeg={0}
+        showSunMarker={true}
+        sunMarkerGlow={dialGlow}
+        sunriseLits={[0, 0, 0]}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_daily_light_alignment (14.55s)
+// Stays inside the exact same Eye-to-Brain Clock graphic.
+// Three daily sunrises illuminate in turn -> three bright GOLD pulses travel
+// eye -> brain clock -> each arriving pulse gently nudges the slightly drifting
+// TEAL clock pointer back toward alignment with the WARM GOLD sun marker.
+// =============================================================================
+const s08_daily_light_alignment: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const day1F = at("morning daylight"); // 1.60s
+  const brain1F = at("brain's clock"); // 3.62s
+  const signals2F = at("Those signals"); // 5.58s
+  const inStepF = at("in step"); // 7.44s
+  const day3F = at("That helps"); // 11.04s
+  const wanderF = at("wandering away"); // 12.48s
+
+  // Three sunrise icons illuminate sequentially in WARM GOLD (zero digits)
+  const sun1Lit = easeOutCubic(progress(frame, day1F - 6, 14));
+  const sun2Lit = easeOutCubic(progress(frame, signals2F - 4, 14));
+  const sun3Lit = easeOutCubic(progress(frame, day3F - 4, 14));
+
+  const sun1Glow = pulseWave(frame, day1F - 4, 42);
+  const sun2Glow = pulseWave(frame, signals2F - 2, 42);
+  const sun3Glow = pulseWave(frame, day3F - 2, 42);
+
+  // Three traveling WARM GOLD eye-to-brain pulses
+  const p1Dur = Math.max(24, brain1F - day1F);
+  const p2Dur = Math.max(24, inStepF - signals2F);
+  const p3Dur = Math.max(24, wanderF - day3F + 10);
+
+  let activePulseT: number | null = null;
+  if (frame >= day1F && frame <= day1F + p1Dur + 4) {
+    activePulseT = easeInOutCubic(progress(frame, day1F, p1Dur));
+  } else if (frame >= signals2F && frame <= signals2F + p2Dur + 4) {
+    activePulseT = easeInOutCubic(progress(frame, signals2F, p2Dur));
+  } else if (frame >= day3F && frame <= day3F + p3Dur + 4) {
+    activePulseT = easeInOutCubic(progress(frame, day3F, p3Dur));
+  }
+
+  // Dial arrival glow on each of the three pulses
+  const arrival1 = pulseWave(frame, day1F + p1Dur - 6, 30);
+  const arrival2 = pulseWave(frame, signals2F + p2Dur - 6, 32);
+  const arrival3 = pulseWave(frame, day3F + p3Dur - 6, 34);
+  const dialGlow = Math.max(arrival1, arrival2, arrival3, 0.22);
+  const rayBoost = Math.max(sun1Glow, sun2Glow, sun3Glow);
+
+  // Brain-clock pointer angle (0 deg = aligned with GOLD sun marker at 12 o'clock):
+  // - Beat 1: gently drifts slightly (+16 deg) -> Pulse 1 nudges back to +4 deg
+  // - Beat 2: drifts off (+38 deg) -> Pulse 2 arriving on "in step" nudges back to +6 deg
+  // - Beat 3: begins wandering (+32 deg) -> Pulse 3 nudges back to +4 deg
+  let handAngleDeg = 14;
+  if (frame < day1F + p1Dur - 4) {
+    handAngleDeg = lerp(6, 18, easeInOutCubic(progress(frame, 0, Math.max(12, day1F + p1Dur - 4))));
+  } else if (frame < brain1F + 18) {
+    handAngleDeg = lerp(18, 4, easeOutCubic(progress(frame, day1F + p1Dur - 4, 20)));
+  } else if (frame < inStepF - 4) {
+    // Noticeable drift away from sun marker before Sunrise 2 pulse arrives
+    handAngleDeg = lerp(
+      4,
+      38,
+      easeInOutCubic(progress(frame, brain1F + 18, Math.max(16, inStepF - 4 - (brain1F + 18))))
+    );
+  } else if (frame < inStepF + 26) {
+    // Pulse 2 gently nudges pointer back toward alignment
+    handAngleDeg = lerp(38, 6, easeOutCubic(progress(frame, inStepF - 4, 26)));
+  } else if (frame < day3F + p3Dur - 6) {
+    // Begins wandering again before Sunrise 3 pulse arrives
+    handAngleDeg = lerp(
+      6,
+      32,
+      easeInOutCubic(progress(frame, inStepF + 26, Math.max(16, day3F + p3Dur - 6 - (inStepF + 26))))
+    );
+  } else {
+    // Pulse 3 gives another gentle nudge toward the gold sun marker
+    handAngleDeg = lerp(32, 4, easeOutCubic(progress(frame, day3F + p3Dur - 6, 26)));
+  }
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EyeToBrainDiagram
+        opacity={1}
+        rayProgress={1}
+        rayIntensity={0.62 + 0.38 * rayBoost}
+        retinaGlow={0.75 + 0.25 * rayBoost}
+        cellsLabelAlpha={1}
+        signalDraw={1}
+        pulseT={activePulseT}
+        dialGlow={dialGlow}
+        clockLabelAlpha={1}
+        handAngleDeg={handAngleDeg}
+        showSunMarker={true}
+        sunMarkerGlow={dialGlow}
+        sunriseLits={[sun1Lit, sun2Lit, sun3Lit]}
+        sunriseGlows={[sun1Glow, sun2Glow, sun3Glow]}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_close_answer (20.875s)
+// Left: Pose C explorer_stretching.png at cave mouth in warm morning daylight.
+// Right: unified time track -> TEAL "how awake you feel" wave runs on its own
+// -> WARM GOLD sun-to-moon sky strip slides into place matching peaks to suns ->
+// warm morning daylight brightens around explorer and matched sun icons.
+// =============================================================================
+const s09_close_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yesF = at("Yes"); // 5.36s
+  const clockKeepsF = at("Her body's clock"); // 7.10s
+  const dailyLightF = at("Daily light"); // 12.04s
+  const matchedF = at("matched"); // 13.44s
+  const daylightEachF = at("Getting daylight"); // 16.82s
+  const onTimeF = at("on time"); // 19.66s
+
+  const yesIn = fadeIn(frame, yesF, 10);
+  const waveT = easeInOutCubic(progress(frame, clockKeepsF - 4, 72));
+  const waveLabelIn = fadeIn(frame, clockKeepsF + 8, 12);
+
+  // Beat 3: WARM GOLD sun-to-moon sky strip slides smoothly into place above the wave
+  const skyInT = easeInOutCubic(progress(frame, dailyLightF - 4, 28));
+  const matchGlow = easeOutCubic(progress(frame, matchedF, 22));
+
+  // Beat 4: warm morning daylight bloom around explorer + gold sweep across daytime suns
+  const sunBloom = easeOutCubic(progress(frame, daylightEachF - 4, 34));
+  const sunSweep1 = pulseWave(frame, daylightEachF + 6, 36);
+  const sunSweep2 = pulseWave(frame, daylightEachF + 28, 36);
+  const onTimePulse = pulseWave(frame, onTimeF - 6, 26);
+
+  // Right-hand unified time track geometry (cleanly within open right third x=1124..1824)
+  const trX = 1124;
+  const trY = 204;
+  const trW = 700;
+  const trH = 612;
+  const skyH = 122;
+  const colW = trW / 4; // 4 columns = Day 1, Night 1, Day 2, Night 2
+
+  const waveYPeak = trY + skyH + 114; // 440
+  const waveYTrough = trY + trH - 104; // 712
+  const wavePath = buildWavePath(trX, trX + trW, waveYPeak, waveYTrough, 2);
+  const day1X = trX + colW * 0.5;
+  const night1X = trX + colW * 1.5;
+  const day2X = trX + colW * 2.5;
+  const night2X = trX + colW * 3.5;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Finished Pose C: explorer stretching calmly at cave mouth in warm morning daylight */}
+      <Illustration
+        poses={[{ src: "explorer_stretching.png", atFrame: 0 }]}
+        fullBleed
+        pushIn={0.022}
+        pushInOrigin="28% 46%"
+      />
+
+      {/* Soft vertical edge feather into right slate panel */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1020,
+          top: 0,
+          width: 126,
+          height: FRAME.height,
+          background: `linear-gradient(90deg, rgba(41, 48, 60, 0) 0%, ${STAGE_BG} 78%)`,
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Beat 4: Gentle WARM GOLD morning daylight bloom around cave mouth sunrise */}
+      {sunBloom > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 340,
+            top: 80,
+            width: 760,
+            height: 680,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse at 72% 42%, rgba(245, 176, 65, 0.28) 0%, rgba(245, 176, 65, 0.09) 48%, transparent 76%)",
+            opacity: sunBloom * (0.78 + 0.22 * onTimePulse),
+            mixBlendMode: "screen",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Beat 2: Crisp TEAL answer badge "Yes" cleanly above the right-hand track */}
+      {yesIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: trX,
+            top: 96,
+            opacity: yesIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(yesIn))}px)`,
+            backgroundColor: WELL_BG,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 999,
+            padding: "10px 38px",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Yes
+        </div>
+      ) : null}
+
+      {/* Right-hand unified time track card */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: trX,
+          top: trY,
+          width: trW,
+          height: trH,
+          borderRadius: 24,
+          backgroundColor: WELL_BG,
+          border: `2.5px solid rgba(148, 163, 184, ${0.32 + 0.22 * matchGlow})`,
+          boxShadow: "0 18px 44px rgba(0, 0, 0, 0.36)",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* SVG right-hand track contents: fading cave top -> sliding sun-to-moon strip + TEAL wave */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <clipPath id="s09-card-clip">
+            <rect x={trX + 2} y={trY + 2} width={trW - 4} height={trH - 4} rx={22} />
+          </clipPath>
+          <clipPath id="s09-wave-clip">
+            <rect
+              x={trX}
+              y={trY + skyH}
+              width={trW * waveT}
+              height={trH - skyH}
+            />
+          </clipPath>
+        </defs>
+
+        <g clipPath="url(#s09-card-clip)">
+          {/* Softly fading dark cave sky band before daylight strip slides in */}
+          <rect
+            x={trX}
+            y={trY}
+            width={trW}
+            height={skyH}
+            fill={CAVE_DARK}
+            opacity={1 - skyInT}
+          />
+          {/* Subtle curved cave edge silhouette along top of track while dark */}
+          {1 - skyInT > 0.02 ? (
+            <path
+              d={`M ${trX},${trY} L ${trX + trW},${trY} L ${trX + trW},${trY + 62} Q ${trX + trW / 2},${trY + 20} ${trX},${trY + 62} Z`}
+              fill="#232B38"
+              opacity={(1 - skyInT) * 0.85}
+            />
+          ) : null}
+
+          {/* Sliding WARM GOLD sun-to-moon sky strip (Beat 3) */}
+          {skyInT > 0.005 ? (
+            <g transform={`translate(0, ${lerp(-skyH, 0, skyInT)})`} opacity={skyInT}>
+              {[0, 1, 2, 3].map((i) => {
+                const isDay = i % 2 === 0;
+                const cx = trX + i * colW;
+                return (
+                  <g key={i}>
+                    <rect
+                      x={cx}
+                      y={trY}
+                      width={colW}
+                      height={skyH}
+                      fill={isDay ? "rgba(245, 176, 65, 0.19)" : "rgba(127, 179, 213, 0.11)"}
+                    />
+                    <rect
+                      x={cx}
+                      y={trY + skyH}
+                      width={colW}
+                      height={trH - skyH}
+                      fill={isDay ? "rgba(245, 176, 65, 0.04)" : "rgba(127, 179, 213, 0.04)"}
+                    />
+                  </g>
+                );
+              })}
+              <SunIcon
+                cx={day1X}
+                cy={trY + skyH / 2}
+                r={20}
+                glow={Math.max(sunSweep1, sunBloom * 0.5 + onTimePulse * 0.5)}
+              />
+              <MoonIcon cx={night1X} cy={trY + skyH / 2} r={21} />
+              <SunIcon
+                cx={day2X}
+                cy={trY + skyH / 2}
+                r={20}
+                glow={Math.max(sunSweep2, sunBloom * 0.5 + onTimePulse * 0.5)}
+              />
+              <MoonIcon cx={night2X} cy={trY + skyH / 2} r={21} />
+            </g>
+          ) : null}
+
+          {/* Column dividers + sky separator */}
+          {[1, 2, 3].map((i) => (
+            <line
+              key={i}
+              x1={trX + i * colW}
+              y1={trY + skyH}
+              x2={trX + i * colW}
+              y2={trY + trH}
+              stroke={SLATE}
+              strokeWidth={1.8}
+              strokeOpacity={0.2}
+            />
+          ))}
+          <line
+            x1={trX}
+            y1={trY + skyH}
+            x2={trX + trW}
+            y2={trY + skyH}
+            stroke={SLATE}
+            strokeWidth={2}
+            strokeOpacity={0.34}
+          />
+
+          {/* Subtle vertical alignment guides from daytime peaks up to matched suns (Beat 3) */}
+          {matchGlow > 0.02 ? (
+            <g opacity={matchGlow * 0.65}>
+              <line
+                x1={day1X}
+                y1={trY + skyH + 6}
+                x2={day1X}
+                y2={waveYPeak - 14}
+                stroke={GOLD}
+                strokeWidth={3}
+                strokeDasharray="6 6"
+              />
+              <line
+                x1={day2X}
+                y1={trY + skyH + 6}
+                x2={day2X}
+                y2={waveYPeak - 14}
+                stroke={GOLD}
+                strokeWidth={3}
+                strokeDasharray="6 6"
+              />
+            </g>
+          ) : null}
+
+          {/* Smooth TEAL "how awake you feel" wave */}
+          {waveT > 0.01 ? (
+            <g clipPath="url(#s09-wave-clip)">
+              <path
+                d={wavePath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={18}
+                strokeOpacity={0.16}
+                strokeLinecap="round"
+              />
+              <path
+                d={wavePath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={8}
+                strokeLinecap="round"
+              />
+            </g>
+          ) : null}
+        </g>
+      </svg>
+
+      {/* Clean TEAL wave legend cleanly below the right-hand track */}
+      {waveLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: trX,
+            top: trY + trH + 26,
+            opacity: waveLabelIn,
+            display: "flex",
+            alignItems: "center",
+            gap: 16,
+          }}
+        >
+          <div style={{ width: 48, height: 8, borderRadius: 4, backgroundColor: TEAL }} />
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              whiteSpace: "nowrap",
+            }}
+          >
+            how awake you feel
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_end_card (9.0s silent — NO countdown ring)
+// 0.0..3.0s: Centered take-home line alone.
+// 3.0..9.0s (6.0s hold): Thin TEAL divider + compact 4-rung level strip showing
+// rung names ONLY (keeping higher-rung prose & numerals off the silent Grade 7
+// end card), with Middle school highlighted in TEAL and tagged "this level",
+// Graduate marked "(proposed)", and bottom clear for STEMhop stemhop.com footer.
+// =============================================================================
+const s10_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        hereBadge={true}
+        showLines={false}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+        stripTop={290}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_cave_question_topic,
+  s02_normal_daily_rhythm,
+  s03_cave_predict_setup,
+  s04_predict_hold,
+  s05_cave_reveal_and_limit,
+  s06_lab_evidence,
+  s07_eye_light_pathway,
+  s08_daily_light_alignment,
+  s09_close_answer,
+  s10_end_card,
+};
