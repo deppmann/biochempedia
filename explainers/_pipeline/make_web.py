@@ -90,10 +90,12 @@ def sample_corner(master, fps=2, width=320):
     return np.frombuffer(raw, dtype=np.uint8)[: len(raw) // (w * h * 3) * w * h * 3].reshape(-1, h, w, 3)
 
 
-def stamp_plan(master, end_t, fps=2):
+def stamp_plan(master, end_t, fps=2, bg=BG_RGB):
     """None = stamp everywhere until end_t (corner free, or occupied for <= OCCUPIED_AFTER s in total);
-    otherwise the list of clear (start, end) ranges in which to stamp. Prints what is skipped."""
-    occ = corner_occupied(sample_corner(master, fps))
+    otherwise the list of clear (start, end) ranges in which to stamp. Prints what is skipped.
+    bg is the film's backdrop colour: a film drawn on its own slate passes --bg so its empty corner reads as clear
+    (2026-12-12: three methods remakes on #29303C were read as 'corner occupied' for the whole film and shipped unstamped)."""
+    occ = corner_occupied(sample_corner(master, fps), bg=bg)
     occ_s = float(occ[: int(end_t * fps)].sum()) / fps
     if occ_s <= OCCUPIED_AFTER:
         return None
@@ -283,7 +285,9 @@ def main():
     ap.add_argument("--dir", required=True)
     ap.add_argument("--master", default="hq")
     ap.add_argument("--no-stamp", action="store_true", help="leave the Hex mark off the web film")
+    ap.add_argument("--bg", default=None, help="the film's backdrop colour as #rrggbb, when it is not the house #0f1117")
     a = ap.parse_args()
+    bg = tuple(int(a.bg.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) if a.bg else BG_RGB
     d = Path(a.dir)
     script = json.loads((d / "script.json").read_text())
     segdir, master = d / f".render-{a.master}", d / f"{a.master}.mp4"
@@ -305,7 +309,7 @@ def main():
            "-ac", "1", "-movflags", "+faststart", str(web / "explainer.mp4")]
     plan = None
     if not (a.no_stamp or not STAMP.exists()):
-        plan = stamp_plan(master, end_t)
+        plan = stamp_plan(master, end_t, bg=bg)
         if plan == []:
             print("  Hex stamp: corner never clear for long enough; no stamp")
     if a.no_stamp or not STAMP.exists() or plan == []:
