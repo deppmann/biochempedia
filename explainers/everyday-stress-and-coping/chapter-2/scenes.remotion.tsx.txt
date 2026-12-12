@@ -1,0 +1,2825 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type IllustrationPose,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared role color map for st-g7b ("Fix It or Calm It?")
+// Matches the illustrations' painted dark-slate ground (#262C38) for zero-seam
+// compositing while preserving every exact role color from script.json.
+// =============================================================================
+const STAGE_BG = "#262C38";
+const DEEP_SLATE = "#1E293B";
+const ACTION_BLUE = "#38BDF8";
+const ACTION_BLUE_SOFT = "rgba(56, 189, 248, 0.16)";
+const CALM_TEAL = "#2EC4B6";
+const CALM_TEAL_SOFT = "rgba(46, 196, 182, 0.16)";
+const STRESS_AMBER = "#F59E0B";
+const STRESS_AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const MISMATCH_RED = "#EF4444";
+const MUTED_SLATE = "#64748B";
+const MUTED_BORDER = "rgba(100, 116, 139, 0.45)";
+const CRISP_WHITE = "#F8FAFC";
+
+// =============================================================================
+// Reusable visual primitives for st-g7b
+// =============================================================================
+
+/** Soft horizontal + top edge feather for hips-up 3:4 portrait PNGs so they sit seamlessly on STAGE_BG with hips anchored at bottom. */
+const PORTRAIT_EDGE_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 8%, #000 100%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 8%, #000 100%)",
+  maskComposite: "intersect",
+};
+
+/** Backstage wings backdrop: heavy pleated curtains frame the far left, floor stays below y=1080, right dissolves cleanly into STAGE_BG before characters begin. */
+const BackstageStage: React.FC<{
+  opacity?: number;
+  shiftX?: number;
+  curtainReveal?: number;
+}> = ({ opacity = 1, shiftX = 0, curtainReveal = 14 }) => {
+  if (opacity <= 0.005) return null;
+  const fadeEnd = Math.min(40, curtainReveal + 7);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        WebkitMaskImage: `linear-gradient(to right, #000 0%, #000 ${curtainReveal}%, transparent ${fadeEnd}%)`,
+        maskImage: `linear-gradient(to right, #000 0%, #000 ${curtainReveal}%, transparent ${fadeEnd}%)`,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: `translate(${-40 + shiftX}px, 0px) scale(1.33)`,
+          transformOrigin: "0 0",
+        }}
+      >
+        <Illustration poses={[{ src: "backstage_wings.png", atFrame: 0 }]} fullBleed />
+      </div>
+    </div>
+  );
+};
+
+/** Places a hips-up character illustration cleanly on STAGE_BG with zero rectangle seam. */
+const CharacterPortrait: React.FC<{
+  poses: IllustrationPose[];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  crossFadeFrames?: number;
+  leanDeg?: number;
+  pushIn?: number;
+  pushInOrigin?: string;
+}> = ({
+  poses,
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  crossFadeFrames = 8,
+  leanDeg = 0,
+  pushIn = 0,
+  pushInOrigin = "50% 45%",
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: leanDeg ? `rotate(${leanDeg}deg)` : undefined,
+        transformOrigin: "50% 100%",
+        ...PORTRAIT_EDGE_MASK,
+        pointerEvents: "none",
+      }}
+    >
+      <Illustration
+        poses={poses}
+        fullBleed
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        crossFadeFrames={crossFadeFrames}
+        pushIn={pushIn}
+        pushInOrigin={pushInOrigin}
+        fit="cover"
+        objectPosition="50% 100%"
+      />
+    </div>
+  );
+};
+
+/** Plain backstage wall sign reading 'Act Three' (spelled out, ZERO numerals). */
+const ActThreeSign: React.FC<{
+  x?: number;
+  y?: number;
+  width?: number;
+  fontSize?: number;
+  opacity?: number;
+  borderColor?: string;
+  inline?: boolean;
+}> = ({
+  x = 0,
+  y = 0,
+  width = 340,
+  fontSize = 44,
+  opacity = 1,
+  borderColor = MUTED_BORDER,
+  inline = false,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check={inline ? undefined : "true"}
+      style={{
+        position: inline ? "relative" : "absolute",
+        left: inline ? undefined : x,
+        top: inline ? undefined : y,
+        width,
+        opacity,
+        backgroundColor: DEEP_SLATE,
+        border: `3px solid ${borderColor}`,
+        borderRadius: 16,
+        padding: "16px 28px",
+        boxSizing: "border-box",
+        textAlign: "center",
+        boxShadow: "0 10px 28px rgba(0, 0, 0, 0.30)",
+      }}
+    >
+      <div
+        style={{
+          fontSize,
+          fontWeight: FONT.weight.bold,
+          color: CRISP_WHITE,
+          letterSpacing: 0.6,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Act Three
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Unnumbered round backstage stage clock (ZERO digits or numerals anywhere).
+ * Hands creep barely noticeably so viewers see time moving painfully slowly.
+ */
+const UnnumberedStageClock: React.FC<{
+  size: number;
+  x?: number;
+  y?: number;
+  opacity?: number;
+  amberAccent?: number;
+  inline?: boolean;
+  startMinuteDeg?: number;
+  degPerSec?: number;
+}> = ({
+  size,
+  x = 0,
+  y = 0,
+  opacity = 1,
+  amberAccent = 0,
+  inline = false,
+  startMinuteDeg = 32,
+  degPerSec = 0.55,
+}) => {
+  const { sec } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const r = size / 2;
+  const cx = r;
+  const cy = r;
+  const faceR = r - 10;
+
+  const minuteDeg = startMinuteDeg + sec * degPerSec;
+  const hourDeg = 285 + sec * (degPerSec / 12);
+
+  const minRad = ((minuteDeg - 90) * Math.PI) / 180;
+  const hrRad = ((hourDeg - 90) * Math.PI) / 180;
+
+  const minLen = faceR * 0.68;
+  const hrLen = faceR * 0.44;
+
+  const ringStroke = amberAccent > 0.05 ? STRESS_AMBER : CRISP_WHITE;
+  const ringOpacity = amberAccent > 0.05 ? 0.55 + 0.45 * amberAccent : 0.85;
+
+  // Small arc showing tiny crawl on amber highlight
+  const arcStartRad = ((startMinuteDeg - 90) * Math.PI) / 180;
+  const arcEndRad = ((startMinuteDeg + 14 - 90) * Math.PI) / 180;
+  const arcR = faceR * 0.82;
+  const ax1 = cx + Math.cos(arcStartRad) * arcR;
+  const ay1 = cy + Math.sin(arcStartRad) * arcR;
+  const ax2 = cx + Math.cos(arcEndRad) * arcR;
+  const ay2 = cy + Math.sin(arcEndRad) * arcR;
+
+  return (
+    <svg
+      data-safe-check={inline ? undefined : "true"}
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      style={{
+        position: inline ? "relative" : "absolute",
+        left: inline ? undefined : x,
+        top: inline ? undefined : y,
+        opacity,
+        display: "block",
+        flexShrink: 0,
+      }}
+    >
+      {/* Subtle amber outer halo when highlighted */}
+      {amberAccent > 0.05 ? (
+        <circle
+          cx={cx}
+          cy={cy}
+          r={faceR + 6}
+          fill="none"
+          stroke={STRESS_AMBER}
+          strokeWidth={5}
+          opacity={amberAccent * 0.45}
+        />
+      ) : null}
+
+      {/* Clock face */}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={faceR}
+        fill={DEEP_SLATE}
+        stroke={ringStroke}
+        strokeOpacity={ringOpacity}
+        strokeWidth={4.5}
+      />
+
+      {/* 12 unnumbered tick marks */}
+      {Array.from({ length: 12 }).map((_, i) => {
+        const a = ((i * 30 - 90) * Math.PI) / 180;
+        const isCardinal = i % 3 === 0;
+        const inner = faceR * (isCardinal ? 0.78 : 0.85);
+        const outer = faceR * 0.92;
+        return (
+          <line
+            key={i}
+            x1={cx + Math.cos(a) * inner}
+            y1={cy + Math.sin(a) * inner}
+            x2={cx + Math.cos(a) * outer}
+            y2={cy + Math.sin(a) * outer}
+            stroke={isCardinal ? CRISP_WHITE : MUTED_SLATE}
+            strokeWidth={isCardinal ? 4 : 2.5}
+            strokeLinecap="round"
+            opacity={isCardinal ? 0.9 : 0.7}
+          />
+        );
+      })}
+
+      {/* Tiny crawl arc when amber accent is active */}
+      {amberAccent > 0.05 ? (
+        <path
+          d={`M ${ax1.toFixed(1)} ${ay1.toFixed(1)} A ${arcR.toFixed(1)} ${arcR.toFixed(1)} 0 0 1 ${ax2.toFixed(1)} ${ay2.toFixed(1)}`}
+          fill="none"
+          stroke={STRESS_AMBER}
+          strokeWidth={6}
+          strokeLinecap="round"
+          opacity={amberAccent * 0.9}
+        />
+      ) : null}
+
+      {/* Hour hand */}
+      <line
+        x1={cx}
+        y1={cy}
+        x2={cx + Math.cos(hrRad) * hrLen}
+        y2={cy + Math.sin(hrRad) * hrLen}
+        stroke={CRISP_WHITE}
+        strokeWidth={6.5}
+        strokeLinecap="round"
+      />
+
+      {/* Minute hand */}
+      <line
+        x1={cx}
+        y1={cy}
+        x2={cx + Math.cos(minRad) * minLen}
+        y2={cy + Math.sin(minRad) * minLen}
+        stroke={amberAccent > 0.25 ? STRESS_AMBER : CRISP_WHITE}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+      />
+
+      {/* Center hub */}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={6.5}
+        fill={amberAccent > 0.25 ? STRESS_AMBER : CRISP_WHITE}
+      />
+    </svg>
+  );
+};
+
+/**
+ * Gentle animated CALM TEAL breath wave (smooth sinusoidal slow inhale/exhale curve).
+ * Never crossed out by any mismatch X.
+ */
+const CalmBreathWave: React.FC<{
+  width: number;
+  height: number;
+  x?: number;
+  y?: number;
+  opacity?: number;
+  inline?: boolean;
+  label?: string;
+}> = ({ width, height, x = 0, y = 0, opacity = 1, inline = false, label }) => {
+  const { sec } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const waveH = label ? height - 52 : height;
+  const midY = waveH / 2;
+  const amp = waveH * 0.28;
+  const phase = sec * 1.45; // slow calm breathing cadence
+  const padX = 24;
+  const span = width - padX * 2;
+  const samples = 48;
+
+  const buildPath = (phaseShift: number, ampScale: number, yOff: number) => {
+    const pts: string[] = [];
+    for (let i = 0; i <= samples; i++) {
+      const u = i / samples;
+      const env = Math.sin(u * Math.PI); // tapers softly at both ends
+      const px = padX + u * span;
+      const py = midY + yOff + Math.sin(u * Math.PI * 3.2 - phase + phaseShift) * amp * ampScale * (0.35 + 0.65 * env);
+      pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  };
+
+  return (
+    <div
+      data-safe-check={inline ? undefined : "true"}
+      style={{
+        position: inline ? "relative" : "absolute",
+        left: inline ? undefined : x,
+        top: inline ? undefined : y,
+        width,
+        height,
+        opacity,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 6,
+        boxSizing: "border-box",
+      }}
+    >
+      <svg width={width} height={waveH} viewBox={`0 0 ${width} ${waveH}`} style={{ display: "block" }}>
+        <path
+          d={buildPath(0.55, 0.72, 10)}
+          fill="none"
+          stroke={CALM_TEAL}
+          strokeWidth={4}
+          strokeLinecap="round"
+          opacity={0.34}
+        />
+        <path
+          d={buildPath(-0.45, 0.78, -9)}
+          fill="none"
+          stroke={CALM_TEAL}
+          strokeWidth={4}
+          strokeLinecap="round"
+          opacity={0.42}
+        />
+        <path
+          d={buildPath(0, 1, 0)}
+          fill="none"
+          stroke={CALM_TEAL}
+          strokeWidth={6.5}
+          strokeLinecap="round"
+        />
+      </svg>
+      {label ? (
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: CALM_TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {label}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/** Clean pill tag (<= 5 words, >= 38px). */
+const RolePill: React.FC<{
+  text: string;
+  color: string;
+  bgTint: string;
+  fontSize?: number;
+  opacity?: number;
+  inline?: boolean;
+  x?: number;
+  y?: number;
+  width?: number;
+  showCheck?: boolean;
+}> = ({
+  text,
+  color,
+  bgTint,
+  fontSize = 38,
+  opacity = 1,
+  inline = false,
+  x = 0,
+  y = 0,
+  width,
+  showCheck = false,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check={inline ? undefined : "true"}
+      style={{
+        position: inline ? "relative" : "absolute",
+        left: inline ? undefined : x,
+        top: inline ? undefined : y,
+        width,
+        opacity,
+        backgroundColor: DEEP_SLATE,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "10px 28px",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 14,
+        boxSizing: "border-box",
+      }}
+    >
+      {showCheck ? (
+        <svg width={32} height={32} viewBox="0 0 32 32" style={{ flexShrink: 0 }}>
+          <circle cx={16} cy={16} r={14} fill={color} />
+          <path
+            d="M 9.5 16.5 L 14 21 L 22.5 11.5"
+            fill="none"
+            stroke={DEEP_SLATE}
+            strokeWidth={3.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+      <span
+        style={{
+          fontSize,
+          fontWeight: FONT.weight.bold,
+          color,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {text}
+      </span>
+    </div>
+  );
+};
+
+/**
+ * Animated horizontal SVG arrow with optional centered badge:
+ * - "check" (ACTION BLUE or CALM TEAL)
+ * - "x" (MISMATCH RED, placed squarely on the connecting arrow shaft)
+ */
+const ConnectorArrow: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  color: string;
+  drawProgress: number;
+  badge?: "none" | "x" | "check";
+  badgeProgress?: number;
+  badgeColor?: string;
+}> = ({
+  x1,
+  x2,
+  y,
+  color,
+  drawProgress,
+  badge = "none",
+  badgeProgress = 0,
+  badgeColor,
+}) => {
+  if (drawProgress <= 0.01) return null;
+  const curX = lerp(x1, x2 - 18, easeOutCubic(drawProgress));
+  const midX = (x1 + x2) / 2;
+  const headAlpha = progress(drawProgress, 0.72, 0.28);
+  const bColor = badgeColor ?? (badge === "x" ? MISMATCH_RED : color);
+  const bScale = lerp(0.65, 1, easeOutCubic(badgeProgress));
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <line
+        x1={x1}
+        y1={y}
+        x2={curX}
+        y2={y}
+        stroke={color}
+        strokeWidth={7}
+        strokeLinecap="round"
+      />
+      {headAlpha > 0.02 ? (
+        <polygon
+          points={`${x2},${y} ${x2 - 26},${y - 16} ${x2 - 26},${y + 16}`}
+          fill={color}
+          opacity={headAlpha}
+        />
+      ) : null}
+
+      {badge === "x" && badgeProgress > 0.01 ? (
+        <g
+          opacity={badgeProgress}
+          transform={`translate(${midX}, ${y}) scale(${bScale})`}
+        >
+          <circle
+            cx={0}
+            cy={0}
+            r={38}
+            fill={DEEP_SLATE}
+            stroke={bColor}
+            strokeWidth={5.5}
+          />
+          <line
+            x1={-16}
+            y1={-16}
+            x2={16}
+            y2={16}
+            stroke={bColor}
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+          <line
+            x1={16}
+            y1={-16}
+            x2={-16}
+            y2={16}
+            stroke={bColor}
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+
+      {badge === "check" && badgeProgress > 0.01 ? (
+        <g
+          opacity={badgeProgress}
+          transform={`translate(${midX}, ${y}) scale(${bScale})`}
+        >
+          <circle
+            cx={0}
+            cy={0}
+            r={34}
+            fill={bColor}
+            stroke={DEEP_SLATE}
+            strokeWidth={4}
+          />
+          <path
+            d="M -14 1 L -4 11 L 15 -10"
+            fill="none"
+            stroke={DEEP_SLATE}
+            strokeWidth={6.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+/** Neutral / lit choice pill shared identically across s03a_hold_prompt, s03b_hold_silent, and s04_hold_payoff. */
+const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  litColor?: string;
+  litBg?: string;
+  showCheck?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  litColor,
+  litBg,
+  showCheck = false,
+}) => {
+  if (opacity <= 0.005) return null;
+  const border = litColor ?? CRISP_WHITE;
+  const bg = litBg ?? DEEP_SLATE;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: DEEP_SLATE,
+        backgroundImage: litBg ? `linear-gradient(0deg, ${bg}, ${bg})` : undefined,
+        border: `3.5px solid ${border}`,
+        borderRadius: 22,
+        padding: "16px 26px",
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 16,
+        boxShadow: litColor
+          ? `0 10px 28px rgba(0, 0, 0, 0.34)`
+          : "0 8px 24px rgba(0, 0, 0, 0.28)",
+      }}
+    >
+      {showCheck && litColor ? (
+        <svg width={38} height={38} viewBox="0 0 38 38" style={{ flexShrink: 0 }}>
+          <circle cx={19} cy={19} r={17} fill={litColor} />
+          <path
+            d="M 11 19.5 L 16.5 25 L 27.5 13.5"
+            fill="none"
+            stroke={DEEP_SLATE}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+      <div
+        style={{
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: litColor ?? CRISP_WHITE,
+          lineHeight: 1.2,
+          textAlign: "center",
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+/** Clean square framed close-up swatch for open/pinned costume seam illustrations. */
+const SeamSwatch: React.FC<{
+  poses: IllustrationPose[];
+  size: number;
+  borderColor?: string;
+  crossFadeFrames?: number;
+}> = ({
+  poses,
+  size,
+  borderColor = MUTED_BORDER,
+  crossFadeFrames = 8,
+}) => {
+  return (
+    <div
+      style={{
+        position: "relative",
+        width: size,
+        height: size,
+        borderRadius: 22,
+        border: `3px solid ${borderColor}`,
+        backgroundColor: STAGE_BG,
+        overflow: "hidden",
+        boxSizing: "border-box",
+        flexShrink: 0,
+      }}
+    >
+      <Illustration
+        poses={poses}
+        fullBleed
+        x={0}
+        y={0}
+        width={size - 6}
+        height={size - 6}
+        crossFadeFrames={crossFadeFrames}
+        fit="cover"
+      />
+    </div>
+  );
+};
+
+/** Carry the entire opening shot through the definition, including the slow clock. */
+const OpeningStage: React.FC<{
+  widenT: number;
+  rightWallIn: number;
+  elapsedSec?: number;
+}> = ({ widenT, rightWallIn, elapsedSec = 0 }) => {
+  const studentX = lerp(520, 270, widenT);
+  const studentY = lerp(240, 300, widenT);
+  const studentW = lerp(630, 585, widenT);
+  const studentH = lerp(840, 780, widenT);
+
+  return (
+    <>
+      {/* Heavy pleated stage curtains cleanly along far-left edge, dissolving before student begins */}
+      <BackstageStage shiftX={lerp(0, -110, widenT)} curtainReveal={lerp(18, 11, widenT)} />
+
+      {/* g7b_student Pose A: tugging at stuck open purple costume zipper, holding still */}
+      <CharacterPortrait
+        poses={[{ src: "student_tugging_zipper.png", atFrame: 0 }]}
+        x={studentX}
+        y={studentY}
+        width={studentW}
+        height={studentH}
+      />
+
+      {/* Beat 2: Backstage 'Act Three' wall sign + slow unnumbered round stage clock on right */}
+      <div
+        style={{
+          position: "absolute",
+          left: 1220,
+          top: 416,
+          width: 480,
+          opacity: rightWallIn,
+          transform: `translateX(${lerp(28, 0, easeOutCubic(rightWallIn))}px)`,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 40,
+        }}
+      >
+        <ActThreeSign width={380} fontSize={48} inline borderColor={STRESS_AMBER} />
+        <UnnumberedStageClock size={310} inline amberAccent={0.75 * rightWallIn} startMinuteDeg={32 + elapsedSec * 0.5} degPerSec={0.5} />
+      </div>
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_question (13.05 s)
+// "Backstage at a school play, a student tugs at her stuck costume zipper.
+//  She waits nervously for act three.
+//  When two problems hit at once, does the same coping tool fit both?"
+// Poster/thumbnail frame at 12.0 s: large 'Coping' + 'One tool for both?'
+// CRITICAL: NO safety pin; bottom-left clear 0-3 s for STEMhop mark; ZERO numerals.
+// =============================================================================
+const s01_hook_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const waitsF = at("She waits nervously");
+  const questionF = at("When two problems");
+
+  // Smooth camera widen on Beat 2 ("She waits nervously for act three.")
+  // Student starts at x=520 (completely clear of bottom-left STEMhop mark during 0-3 s!),
+  // then widens left to x=270 once Beat 2 arrives at 5.78 s (long after STEMhop fades at 3.2 s).
+  const widenT = easeInOutCubic(progress(frame, waitsF - 4, 24));
+
+  const rightWallIn = fadeIn(frame, waitsF, 16);
+  const titleIn = fadeIn(frame, questionF - 8, 12);
+  const subIn = fadeIn(frame, questionF + 6, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <OpeningStage widenT={widenT} rightWallIn={rightWallIn} />
+
+      {/* Beat 3: Prominent large CRISP WHITE title 'Coping' + question 'One tool for both?' at upper center */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 62,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            opacity: titleIn,
+            transform: `translateY(${lerp(-14, 0, easeOutCubic(titleIn))}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 96,
+              fontWeight: FONT.weight.bold,
+              color: CRISP_WHITE,
+              letterSpacing: 0.8,
+              lineHeight: 1.06,
+            }}
+          >
+            Coping
+          </div>
+          {subIn > 0.005 ? (
+            <div
+              style={{
+                marginTop: 14,
+                fontSize: 52,
+                fontWeight: FONT.weight.semibold,
+                color: CRISP_WHITE,
+                opacity: subIn * 0.94,
+                lineHeight: 1.18,
+              }}
+            >
+              One tool for both?
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic_coping (14.50 s)
+// "This is about coping: the thoughts and actions a person uses to handle stress.
+//  Closing her open costume is a problem she can change.
+//  She cannot change the long wait for her entrance in act three."
+// CRITICAL: ZERO numerals, NO safety pin.
+// =============================================================================
+const s02_topic_coping: React.FC = () => {
+  const { frame, at, scene } = useScene();
+
+  const openCostumeF = at("Closing her open costume");
+  const canChangeF = at("she can change");
+  const cannotChangeF = at("She cannot change");
+
+  const questionOut = fadeOut(frame, 0, 14);
+  const stageOpacity = lerp(1, 0.56, easeInOutCubic(progress(frame, 0, 20)))
+    * fadeOut(frame, openCostumeF - 14, 10);
+
+  const leftCardIn = fadeIn(frame, openCostumeF - 4, 14);
+  const canChangeIn = fadeIn(frame, canChangeF - 4, 12);
+  const rightCardIn = fadeIn(frame, cannotChangeF - 4, 14);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {stageOpacity > 0 && (
+        <div style={{ position: "absolute", inset: 0, opacity: stageOpacity }}>
+          <OpeningStage widenT={1} rightWallIn={1} elapsedSec={scene.startSec} />
+        </div>
+      )}
+
+      {/* Carried large CRISP WHITE 'Coping' title at top center */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 62,
+          width: FRAME.safeWidth,
+          textAlign: "center",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 96,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            letterSpacing: 0.8,
+            lineHeight: 1.06,
+          }}
+        >
+          Coping
+        </div>
+        {questionOut > 0.01 ? (
+          <div
+            style={{
+              marginTop: 14,
+              fontSize: 52,
+              fontWeight: FONT.weight.semibold,
+              color: CRISP_WHITE,
+              opacity: questionOut * 0.94,
+              lineHeight: 1.18,
+            }}
+          >
+            One tool for both?
+          </div>
+        ) : null}
+      </div>
+
+      {/* Left: open costume seam card */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 120,
+          top: 224,
+          width: 780,
+          height: 756,
+          borderRadius: 28,
+          backgroundColor: DEEP_SLATE,
+          border: `3.5px solid ${ACTION_BLUE}`,
+          opacity: leftCardIn,
+          padding: "28px 36px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          open costume
+        </div>
+
+        <div style={{ transform: `scale(${lerp(0.95, 1, easeOutCubic(leftCardIn))})` }}>
+          <SeamSwatch
+            poses={[{ src: "seam_open_closeup.png", atFrame: 0 }]}
+            size={470}
+            borderColor={ACTION_BLUE}
+          />
+        </div>
+
+        <div style={{ minHeight: 72, display: "flex", alignItems: "center" }}>
+          <RolePill
+            text="can change"
+            color={ACTION_BLUE}
+            bgTint={ACTION_BLUE_SOFT}
+            fontSize={40}
+            opacity={canChangeIn}
+            inline
+          />
+        </div>
+      </div>
+
+      {/* Right: wait for act three card */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1020,
+          top: 224,
+          width: 780,
+          height: 756,
+          borderRadius: 28,
+          backgroundColor: DEEP_SLATE,
+          border: `3.5px solid ${STRESS_AMBER}`,
+          opacity: rightCardIn,
+          padding: "28px 36px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          wait for act three
+        </div>
+
+        <div
+          style={{
+            transform: `scale(${lerp(0.95, 1, easeOutCubic(rightCardIn))})`,
+            height: 470,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 32,
+          }}
+        >
+          <ActThreeSign width={360} fontSize={46} inline borderColor={STRESS_AMBER} />
+          <UnnumberedStageClock size={290} inline amberAccent={0.85} degPerSec={0.5} />
+        </div>
+
+        <div style={{ minHeight: 72, display: "flex", alignItems: "center" }}>
+          <RolePill
+            text="cannot change"
+            color={STRESS_AMBER}
+            bgTint={STRESS_AMBER_SOFT}
+            fontSize={40}
+            opacity={rightCardIn}
+            inline
+          />
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Viewer Hold 1 stage (used identically by s03a_hold_prompt & s03b_hold_silent)
+// ZERO hint toward either choice, NO safety pin, NO breath wave, ZERO numerals.
+// =============================================================================
+const Hold1Stage: React.FC<{
+  pillLeftOpacity: number;
+  pillRightOpacity: number;
+  ringMode: "hidden" | "unstarted" | "running";
+  ringOpacity?: number;
+  countdownSec?: number;
+}> = ({
+  pillLeftOpacity,
+  pillRightOpacity,
+  ringMode,
+  ringOpacity = 1,
+  countdownSec = 6.0,
+}) => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left: g7b_student Pose A holding completely still beside her open purple costume seam */}
+      <CharacterPortrait
+        poses={[{ src: "student_tugging_zipper.png", atFrame: 0 }]}
+        x={96}
+        y={200}
+        width={660}
+        height={880}
+      />
+
+      {/* Right upper center: clean close-up of the open purple costume seam (no safety pin) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1134,
+          top: 84,
+          width: 340,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 14,
+        }}
+      >
+        <SeamSwatch
+          poses={[{ src: "seam_open_closeup.png", atFrame: 0 }]}
+          size={308}
+          borderColor={MUTED_BORDER}
+        />
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: CRISP_WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          open costume
+        </div>
+      </div>
+
+      {/* Two identical, neutral, unlit CRISP WHITE-bordered choice pills side by side */}
+      <ChoicePill
+        text="Pin the costume shut"
+        x={812}
+        y={508}
+        width={476}
+        height={160}
+        opacity={pillLeftOpacity}
+      />
+      <ChoicePill
+        text="Take slow breaths"
+        x={1320}
+        y={508}
+        width={476}
+        height={160}
+        opacity={pillRightOpacity}
+      />
+
+      {/* Unnumbered CRISP WHITE circular countdown ring cleanly positioned below the pills */}
+      {ringMode === "unstarted" && ringOpacity > 0.005 ? (
+        <svg
+          data-safe-check="true"
+          width={140}
+          height={140}
+          viewBox="0 0 140 140"
+          style={{
+            position: "absolute",
+            left: 1234,
+            top: 734,
+            opacity: ringOpacity,
+          }}
+        >
+          <circle
+            cx={70}
+            cy={70}
+            r={58}
+            fill="rgba(30, 41, 59, 0.84)"
+            stroke="rgba(248, 250, 252, 0.34)"
+            strokeWidth={9}
+          />
+        </svg>
+      ) : null}
+
+      {ringMode === "running" ? (
+        <CountdownRing
+          durationSec={countdownSec}
+          x={1234}
+          y={734}
+          size={140}
+          strokeWidth={9}
+          color={CRISP_WHITE}
+          trackColor="rgba(248, 250, 252, 0.24)"
+          opacity={1}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03a_hold_prompt (10.25 s)
+// "She has a few free minutes to close her costume.
+//  Should she ask the costume helper to pin it shut, or take slow breaths?
+//  Pick one."
+// =============================================================================
+const s03a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const shouldAskF = at("Should she ask");
+  const slowBreathsF = at("take slow breaths");
+  const pickOneF = at("Pick one");
+
+  const leftPillIn = fadeIn(frame, shouldAskF, 12);
+  const rightPillIn = fadeIn(frame, slowBreathsF - 4, 12);
+  const ringIn = fadeIn(frame, pickOneF - 6, 10);
+
+  return (
+    <Hold1Stage
+      pillLeftOpacity={leftPillIn}
+      pillRightOpacity={rightPillIn}
+      ringMode={ringIn > 0.005 ? "unstarted" : "hidden"}
+      ringOpacity={ringIn}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 4: s03b_hold_silent (6.00 s silent — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s03b_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+  return (
+    <Hold1Stage
+      pillLeftOpacity={1}
+      pillRightOpacity={1}
+      ringMode="running"
+      countdownSec={durationSec}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 5: s04_hold_payoff (14.025 s)
+// "If you chose the pin, the costume helper pins the fabric shut.
+//  The zipper stays stuck, but her costume is closed.
+//  If you chose slow breaths, she may feel calmer, but her costume stays open."
+// =============================================================================
+const s04_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const zipperStuckF = at("The zipper stays stuck");
+  const closedF = at("costume is closed");
+  const slowBreathsF = at("If you chose slow breaths");
+  const calmerF = at("feel calmer");
+  const staysOpenF = at("stays open");
+
+  const leftIn = fadeIn(frame, 0, 12);
+  const stuckTagIn = fadeIn(frame, zipperStuckF - 4, 10);
+  const closedTagIn = fadeIn(frame, closedF - 4, 10);
+
+  const rightIn = fadeIn(frame, slowBreathsF - 4, 14);
+  const breathIn = fadeIn(frame, calmerF - 6, 12);
+  const stillOpenIn = fadeIn(frame, staysOpenF - 6, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* LEFT PANEL: Pin the costume shut (Beat 1: helper hands -> Beat 2: pinned shut seam) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 104,
+          top: 72,
+          width: 824,
+          height: 940,
+          borderRadius: 28,
+          backgroundColor: DEEP_SLATE,
+          border: `3.5px solid ${ACTION_BLUE}`,
+          padding: "28px 32px",
+          boxSizing: "border-box",
+          opacity: leftIn,
+          transform: `translateX(${lerp(-24, 0, easeOutCubic(leftIn))}px)`,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        {/* Lit ACTION BLUE pill with check mark */}
+        <RolePill
+          text="Pin the costume shut"
+          color={ACTION_BLUE}
+          bgTint={ACTION_BLUE_SOFT}
+          fontSize={42}
+          showCheck
+          inline
+        />
+
+        {/* Beat 1: helper hands fastening safety pin -> Beat 2: pinned closed purple seam above stuck slider */}
+        <SeamSwatch
+          poses={[
+            { src: "helper_hands_pinning.png", atFrame: 0 },
+            { src: "seam_pinned_closeup.png", atFrame: Math.max(1, zipperStuckF - 4) },
+          ]}
+          size={620}
+          borderColor={ACTION_BLUE}
+          crossFadeFrames={10}
+        />
+
+        {/* Status tags: zipper stuck + costume closed */}
+        <div
+          style={{
+            width: "100%",
+            minHeight: 74,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 24,
+          }}
+        >
+          <RolePill
+            text="zipper stuck"
+            color={CRISP_WHITE}
+            bgTint={MUTED_BORDER}
+            fontSize={38}
+            opacity={stuckTagIn}
+            inline
+          />
+          <RolePill
+            text="costume closed"
+            color={ACTION_BLUE}
+            bgTint={ACTION_BLUE_SOFT}
+            fontSize={38}
+            opacity={closedTagIn}
+            inline
+          />
+        </div>
+      </div>
+
+      {/* RIGHT PANEL: Take slow breaths (Beat 3: calmer Pose B + breath wave, but seam stays open) */}
+      {rightIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 992,
+            top: 72,
+            width: 824,
+            height: 940,
+            borderRadius: 28,
+            backgroundColor: DEEP_SLATE,
+            border: `3.5px solid ${CRISP_WHITE}`,
+            padding: "28px 32px",
+            boxSizing: "border-box",
+            opacity: rightIn,
+            transform: `translateX(${lerp(24, 0, easeOutCubic(rightIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          {/* Neutral white choice header */}
+          <RolePill
+            text="Take slow breaths"
+            color={CRISP_WHITE}
+            bgTint="rgba(248, 250, 252, 0.08)"
+            fontSize={42}
+            inline
+          />
+
+          {/* Inner stage: Pose B calm student on left + gentle CALM TEAL breath wave on right (zero overlap!) */}
+          <div
+            style={{
+              position: "relative",
+              width: 748,
+              height: 620,
+              borderRadius: 22,
+              backgroundColor: "#202A34",
+              border: `2.5px solid ${MUTED_BORDER}`,
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <CharacterPortrait
+              poses={[{ src: "student_calm_open_zipper.png", atFrame: 0 }]}
+              x={14}
+              y={16}
+              width={454}
+              height={604}
+            />
+
+            {/* Gentle CALM TEAL breath wave in open right space of panel (never over student) */}
+            <CalmBreathWave
+              width={254}
+              height={168}
+              x={476}
+              y={164}
+              opacity={breathIn}
+            />
+          </div>
+
+          {/* Status tags: calmer (teal) + still open (neutral) */}
+          <div
+            style={{
+              width: "100%",
+              minHeight: 74,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 24,
+            }}
+          >
+            <RolePill
+              text="calmer"
+              color={CALM_TEAL}
+              bgTint={CALM_TEAL_SOFT}
+              fontSize={38}
+              opacity={breathIn}
+              inline
+            />
+            <RolePill
+              text="still open"
+              color={CRISP_WHITE}
+              bgTint={MUTED_BORDER}
+              fontSize={38}
+              opacity={stillOpenIn}
+              inline
+            />
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s05_problem_focused (11.925 s)
+// "Getting the helper to pin her costume shut closes the open seam directly.
+//  Taking a direct step to fix a problem you can change is called problem-focused coping."
+// Name problem-focused coping STRICTLY after the pin payoff!
+// =============================================================================
+const s05_problem_focused: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const closesF = at("closes the open seam");
+  const termF = at("called problem");
+
+  const beat1In = fadeIn(frame, 0, 12);
+  const pinnedTagIn = fadeIn(frame, closesF - 4, 12);
+  const termIn = fadeIn(frame, termF - 4, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left: quiet ACTION BLUE 'can change' case card ('open costume') */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 100,
+          top: 248,
+          width: 420,
+          height: 584,
+          borderRadius: 26,
+          backgroundColor: DEEP_SLATE,
+          border: `3px solid ${ACTION_BLUE}`,
+          padding: "24px 24px",
+          boxSizing: "border-box",
+          opacity: beat1In,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          open costume
+        </div>
+        <SeamSwatch
+          poses={[{ src: "seam_open_closeup.png", atFrame: 0 }]}
+          size={310}
+          borderColor={ACTION_BLUE}
+        />
+        <RolePill
+          text="can change"
+          color={ACTION_BLUE}
+          bgTint={ACTION_BLUE_SOFT}
+          fontSize={38}
+          inline
+        />
+      </div>
+
+      {/* Short connector from open costume to pinned shut */}
+      <ConnectorArrow
+        x1={532}
+        x2={610}
+        y={540}
+        color={ACTION_BLUE}
+        drawProgress={beat1In}
+      />
+
+      {/* Center: large pinned-shut purple costume seam (safety pin above stuck slider) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 622,
+          top: 206,
+          width: 492,
+          height: 668,
+          borderRadius: 28,
+          backgroundColor: DEEP_SLATE,
+          border: `3.5px solid ${ACTION_BLUE}`,
+          padding: "28px 28px",
+          boxSizing: "border-box",
+          opacity: beat1In,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          direct fix
+        </div>
+        <SeamSwatch
+          poses={[{ src: "seam_pinned_closeup.png", atFrame: 0 }]}
+          size={416}
+          borderColor={ACTION_BLUE}
+        />
+        <div style={{ minHeight: 72, display: "flex", alignItems: "center" }}>
+          <RolePill
+            text="pinned shut"
+            color={ACTION_BLUE}
+            bgTint={ACTION_BLUE_SOFT}
+            fontSize={38}
+            opacity={pinnedTagIn}
+            showCheck
+            inline
+          />
+        </div>
+      </div>
+
+      {/* Beat 2: ACTION BLUE arrow -> crisp 'problem-focused' + 'fix the problem' term card */}
+      <ConnectorArrow
+        x1={1130}
+        x2={1258}
+        y={540}
+        color={ACTION_BLUE}
+        drawProgress={termIn}
+      />
+
+      {termIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1274,
+            top: 344,
+            width: 546,
+            height: 392,
+            borderRadius: 28,
+            backgroundColor: DEEP_SLATE,
+            backgroundImage: `linear-gradient(180deg, ${ACTION_BLUE_SOFT}, rgba(30, 41, 59, 0.2))`,
+            border: `4px solid ${ACTION_BLUE}`,
+            padding: "36px 32px",
+            boxSizing: "border-box",
+            opacity: termIn,
+            transform: `translateY(${lerp(18, 0, easeOutCubic(termIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 26,
+            textAlign: "center",
+            boxShadow: "0 18px 46px rgba(0, 0, 0, 0.38)",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: ACTION_BLUE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            problem-focused
+          </div>
+          <div
+            style={{
+              width: 140,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: ACTION_BLUE,
+              opacity: 0.55,
+            }}
+          />
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.semibold,
+              color: CRISP_WHITE,
+              lineHeight: 1.2,
+              whiteSpace: "nowrap",
+            }}
+          >
+            fix the problem
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+/** One fixed layout for the wings and both inset views. The incoming friend's
+ * painted margin ends before the student's sleeve. Keep C1/C2 in a single
+ * bottom-aligned portrait so the head, pin and jacket hem stay registered. */
+const BackstagePair: React.FC<{
+  x?: number;
+  y?: number;
+  height?: number;
+  relaxAt?: number;
+  studentOpacity?: number;
+  friendOpacity?: number;
+}> = ({ x = 250, y = 300, height = 780, relaxAt, studentOpacity, friendOpacity }) => {
+  const width = height * 0.75;
+  const relaxed = { src: "student_wait_relaxed.png", atFrame: relaxAt ?? 0 };
+  return (
+    <>
+      <CharacterPortrait
+        poses={relaxAt === undefined ? [relaxed] : [
+          { src: "student_wait_tense.png", atFrame: 0 },
+          relaxed,
+        ]}
+        x={x}
+        y={y + height * 0.006}
+        width={width}
+        height={height}
+        leanDeg={1.4}
+        crossFadeFrames={10}
+        opacity={studentOpacity}
+      />
+      <CharacterPortrait
+        poses={[{ src: "friend_standing.png", atFrame: 0 }]}
+        x={x + width * 0.78}
+        y={y + height * 0.06}
+        width={width}
+        height={height}
+        leanDeg={-3.2}
+        opacity={friendOpacity}
+      />
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 7: s06_unchangeable_wait (13.10 s)
+// "Now she waits beside the stage for act three.
+//  Nothing she does can make act three start any sooner.
+//  While she waits, slow breathing or talking quietly with a friend can help settle her."
+// Unmistakable posture shift C1 (tense raised shoulders) -> C2 (relaxed dropped shoulders)
+// beside the EXACT SAME barely moving unnumbered clock and 'Act Three' sign.
+// =============================================================================
+const s06_unchangeable_wait: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const nothingF = at("Nothing she does");
+  const slowBreathingF = at("slow breathing");
+  const talkingFriendF = at("talking quietly");
+
+  // Subtle STRESS AMBER clock accent active during Beat 2, then clears cleanly on Beat 3
+  const amberIn = fadeIn(frame, nothingF - 4, 12);
+  const amberOut = fadeOut(frame, slowBreathingF - 6, 10);
+  const clockAmber = amberIn * amberOut;
+
+  const breathIn = fadeIn(frame, slowBreathingF - 4, 12);
+  const friendIn = fadeIn(frame, talkingFriendF - 4, 14);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Backstage curtains cleanly along far-left edge, zero overlap with student */}
+      <BackstageStage shiftX={-120} curtainReveal={10} />
+
+      <BackstagePair relaxAt={slowBreathingF - 4} friendOpacity={friendIn} />
+
+      {/* Gentle CALM TEAL breath wave cleanly above student's head (zero overlap with hair at y~354) */}
+      <CalmBreathWave
+        width={420}
+        height={146}
+        x={332}
+        y={82}
+        opacity={breathIn}
+      />
+
+      {/* EXACT SAME barely moving unnumbered clock and 'Act Three' wall sign on right */}
+      <div
+        style={{
+          position: "absolute",
+          left: 1456,
+          top: 112,
+          width: 356,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 36,
+        }}
+      >
+        <ActThreeSign
+          width={344}
+          fontSize={44}
+          inline
+          borderColor={clockAmber > 0.2 ? STRESS_AMBER : MUTED_BORDER}
+        />
+        <UnnumberedStageClock
+          size={286}
+          inline
+          amberAccent={clockAmber}
+          startMinuteDeg={34}
+          degPerSec={0.45}
+        />
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s07_emotion_focused (15.175 s)
+// "Slow breathing can help settle your body.
+//  Talking quietly with a friend can give your mind something else to focus on.
+//  Using tools to help settle your body or shift your focus is called emotion-focused coping."
+// Name emotion-focused coping STRICTLY after the wait example!
+// =============================================================================
+const s07_emotion_focused: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const talkingF = at("Talking quietly");
+  const usingToolsF = at("Using tools");
+  const termF = at("called emotion");
+
+  const focusFriendT = easeInOutCubic(progress(frame, talkingF - 4, 14));
+  const stageOut = fadeOut(frame, usingToolsF - 8, 12);
+  const diagramIn = fadeIn(frame, usingToolsF - 2, 14);
+  const termIn = fadeIn(frame, termF - 4, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beats 1 & 2: Carried backstage chat scene with exact same clock, student Pose C2, and friend */}
+      {stageOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: stageOut }}>
+          <BackstageStage shiftX={-120} curtainReveal={10} />
+
+          <BackstagePair
+            studentOpacity={lerp(1, 0.88, focusFriendT)}
+            friendOpacity={lerp(0.62, 1, focusFriendT)}
+          />
+
+          {/* Calm teal breath wave above student */}
+          <CalmBreathWave
+            width={420}
+            height={166}
+            x={332}
+            y={74}
+            opacity={lerp(1, 0.65, focusFriendT)}
+            label="slow breaths"
+          />
+
+          {/* Quiet chat tag cleanly above friend's head on Beat 2 */}
+          <RolePill
+            text="quiet chat"
+            color={CALM_TEAL}
+            bgTint={CALM_TEAL_SOFT}
+            fontSize={40}
+            opacity={focusFriendT}
+            x={814}
+            y={122}
+            width={308}
+          />
+
+          {/* Exact same slow unnumbered 'Act Three' clock on right */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1456,
+              top: 112,
+              width: 356,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 36,
+            }}
+          >
+            <ActThreeSign width={344} fontSize={44} inline />
+            <UnnumberedStageClock
+              size={286}
+              inline
+              startMinuteDeg={40}
+              degPerSec={0.45}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 3: Parallel concept diagram mirroring s05_problem_focused */}
+      {diagramIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: diagramIn }}>
+          {/* Left: quiet STRESS AMBER 'cannot change' case card ('wait for act three') beside slow clock */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 100,
+              top: 212,
+              width: 454,
+              height: 644,
+              borderRadius: 26,
+              backgroundColor: DEEP_SLATE,
+              border: `3px solid ${STRESS_AMBER}`,
+              padding: "26px 24px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: CRISP_WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              wait for act three
+            </div>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 24,
+              }}
+            >
+              <ActThreeSign width={320} fontSize={42} inline borderColor={STRESS_AMBER} />
+              <UnnumberedStageClock size={236} inline amberAccent={0.85} startMinuteDeg={42} degPerSec={0.45} />
+            </div>
+            <RolePill
+              text="cannot change"
+              color={STRESS_AMBER}
+              bgTint={STRESS_AMBER_SOFT}
+              fontSize={38}
+              inline
+            />
+          </div>
+
+          {/* Short connector to settling tools */}
+          <ConnectorArrow
+            x1={566}
+            x2={638}
+            y={534}
+            color={CALM_TEAL}
+            drawProgress={diagramIn}
+          />
+
+          {/* Center: CALM TEAL settling tools card (breath wave + quiet chat) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 650,
+              top: 254,
+              width: 460,
+              height: 560,
+              borderRadius: 28,
+              backgroundColor: DEEP_SLATE,
+              border: `3.5px solid ${CALM_TEAL}`,
+              padding: "32px 28px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: CRISP_WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              calming tools
+            </div>
+            <CalmBreathWave width={360} height={176} inline label="slow breaths" />
+            <RolePill
+              text="quiet chat"
+              color={CALM_TEAL}
+              bgTint={CALM_TEAL_SOFT}
+              fontSize={38}
+              inline
+            />
+          </div>
+
+          {/* CALM TEAL arrow -> 'emotion-focused' / 'calm yourself' term card */}
+          <ConnectorArrow
+            x1={1126}
+            x2={1254}
+            y={534}
+            color={CALM_TEAL}
+            drawProgress={termIn}
+          />
+
+          {termIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1270,
+                top: 338,
+                width: 550,
+                height: 392,
+                borderRadius: 28,
+                backgroundColor: DEEP_SLATE,
+                backgroundImage: `linear-gradient(180deg, ${CALM_TEAL_SOFT}, rgba(30, 41, 59, 0.2))`,
+                border: `4px solid ${CALM_TEAL}`,
+                padding: "36px 32px",
+                boxSizing: "border-box",
+                opacity: termIn,
+                transform: `translateY(${lerp(18, 0, easeOutCubic(termIn))}px)`,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 26,
+                textAlign: "center",
+                boxShadow: "0 18px 46px rgba(0, 0, 0, 0.38)",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 52,
+                  fontWeight: FONT.weight.bold,
+                  color: CALM_TEAL,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                emotion-focused
+              </div>
+              <div
+                style={{
+                  width: 140,
+                  height: 4,
+                  borderRadius: 2,
+                  backgroundColor: CALM_TEAL,
+                  opacity: 0.55,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 44,
+                  fontWeight: FONT.weight.semibold,
+                  color: CRISP_WHITE,
+                  lineHeight: 1.2,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                calm yourself
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s08_mismatch (12.55 s)
+// "Swapping the two tools does not work either way.
+//  Breathing alone never closes an open costume seam.
+//  And pinning a costume shut never makes act three start sooner."
+// CRITICAL: MISMATCH RED X squarely on connecting arrows ONLY — NEVER over the breath wave!
+// =============================================================================
+const s08_mismatch: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const breathingF = at("Breathing alone");
+  const neverClosesF = at("never closes");
+  const pinningF = at("And pinning");
+  const neverMakesF = at("never makes");
+
+  const headerIn = fadeIn(frame, 0, 12);
+  const row1In = fadeIn(frame, breathingF - 4, 12);
+  const arrow1T = progress(frame, breathingF, 14);
+  const x1In = fadeIn(frame, neverClosesF - 6, 8);
+
+  const row2In = fadeIn(frame, pinningF - 4, 12);
+  const arrow2T = progress(frame, pinningF, 14);
+  const x2In = fadeIn(frame, neverMakesF - 6, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Clean top heading */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 58,
+          width: FRAME.safeWidth,
+          textAlign: "center",
+          fontSize: 50,
+          fontWeight: FONT.weight.bold,
+          color: CRISP_WHITE,
+          opacity: headerIn,
+          lineHeight: 1.15,
+        }}
+      >
+        Swapping the two tools
+      </div>
+
+      {/* TOP ROW: Calm teal breath wave (completely clean, uncrossed) --[X]--> still-open seam */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: 152,
+          width: 572,
+          height: 368,
+          borderRadius: 26,
+          backgroundColor: DEEP_SLATE,
+          border: `3.5px solid ${CALM_TEAL}`,
+          padding: "24px 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <CalmBreathWave width={460} height={240} inline label="slow breaths" />
+      </div>
+
+      <ConnectorArrow
+        x1={710}
+        x2={1210}
+        y={336}
+        color={MUTED_SLATE}
+        drawProgress={arrow1T}
+        badge="x"
+        badgeProgress={x1In}
+        badgeColor={MISMATCH_RED}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1236,
+          top: 152,
+          width: 572,
+          height: 368,
+          borderRadius: 26,
+          backgroundColor: DEEP_SLATE,
+          border: `3.5px solid ${ACTION_BLUE}`,
+          opacity: row1In,
+          padding: "20px 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 20,
+        }}
+      >
+        <SeamSwatch
+          poses={[{ src: "seam_open_closeup.png", atFrame: 0 }]}
+          size={280}
+          borderColor={ACTION_BLUE}
+        />
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 14,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: CRISP_WHITE,
+              textAlign: "center",
+              lineHeight: 1.2,
+            }}
+          >
+            still open
+          </div>
+        </div>
+      </div>
+
+      {/* BOTTOM ROW: Pinned-shut costume seam --[X]--> unmoving Act Three clock */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: 584,
+          width: 572,
+          height: 368,
+          borderRadius: 26,
+          backgroundColor: DEEP_SLATE,
+          border: `3.5px solid ${ACTION_BLUE}`,
+          padding: "20px 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 20,
+        }}
+      >
+        <SeamSwatch
+          poses={[{ src: "seam_pinned_closeup.png", atFrame: 0 }]}
+          size={280}
+          borderColor={ACTION_BLUE}
+        />
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: ACTION_BLUE,
+              textAlign: "center",
+              lineHeight: 1.2,
+            }}
+          >
+            pin it shut
+          </div>
+        </div>
+      </div>
+
+      <ConnectorArrow
+        x1={710}
+        x2={1210}
+        y={768}
+        color={MUTED_SLATE}
+        drawProgress={arrow2T}
+        badge="x"
+        badgeProgress={x2In}
+        badgeColor={MISMATCH_RED}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1236,
+          top: 584,
+          width: 572,
+          height: 368,
+          borderRadius: 26,
+          backgroundColor: DEEP_SLATE,
+          border: `3.5px solid ${STRESS_AMBER}`,
+          opacity: row2In,
+          padding: "20px 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-around",
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 20,
+          }}
+        >
+          <ActThreeSign width={264} fontSize={40} inline borderColor={STRESS_AMBER} />
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: STRESS_AMBER,
+              lineHeight: 1.15,
+            }}
+          >
+            same wait
+          </div>
+        </div>
+        <UnnumberedStageClock size={214} inline amberAccent={0.85} startMinuteDeg={44} degPerSec={0.1} />
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s09_match_and_both (26.475 s)
+// "Matching the tool to what can change usually fits better than using the wrong one.
+//  Problem-focused coping fits a part you can change.
+//  Emotion-focused coping fits a wait you cannot change.
+//  Some problems can benefit from both kinds of coping.
+//  First, the student gets her costume pinned shut.
+//  Then slow breathing and a quiet chat can help settle her during the wait."
+// CRITICAL: NO bracket when transitioning into the two-step sequence!
+// =============================================================================
+const s09_match_and_both: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const probFocusedF = at("Problem focused coping");
+  const emoFocusedF = at("Emotion focused coping");
+  const bothKindsF = at("Some problems can benefit");
+  const firstPinnedF = at("First");
+  const thenSlowF = at("Then slow breathing");
+
+  // Part A (Beats 1 & 2): Matched two-row map (held through "Some problems can benefit from both kinds of coping" so there is zero empty frame)
+  const bothGlow = fadeIn(frame, bothKindsF, 12);
+  const mapOut = fadeOut(frame, firstPinnedF - 18, 12);
+  const topMatchArrowT = progress(frame, probFocusedF, 18);
+  const topMatchCheck = fadeIn(frame, probFocusedF + 14, 10);
+  const topMatchRight = fadeIn(frame, probFocusedF + 4, 14);
+
+  const botMatchArrowT = progress(frame, emoFocusedF, 18);
+  const botMatchCheck = fadeIn(frame, emoFocusedF + 14, 10);
+  const botMatchRight = fadeIn(frame, emoFocusedF + 4, 14);
+
+  // Part B (Beats 3 & 4): Clean left-to-right two-step sequence (NO bracket)
+  const seqHeaderIn = fadeIn(frame, firstPinnedF - 10, 12);
+  const step1In = fadeIn(frame, firstPinnedF - 8, 12);
+  const seqArrowT = progress(frame, thenSlowF - 8, 14);
+  const step2In = fadeIn(frame, thenSlowF - 6, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* BEATS 1 & 2: Two-row matched map */}
+      {mapOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: mapOut }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 58,
+              width: FRAME.safeWidth,
+              textAlign: "center",
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: CRISP_WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            {bothGlow > 0.5 ? "Both kinds of coping" : "Match the tool"}
+          </div>
+
+          {/* TOP ROW LEFT: 'can change' + open purple costume seam */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 152,
+              width: 572,
+              height: 368,
+              borderRadius: 26,
+              backgroundColor: DEEP_SLATE,
+              border: `3.5px solid ${ACTION_BLUE}`,
+              padding: "20px 26px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 18,
+            }}
+          >
+            <SeamSwatch
+              poses={[{ src: "seam_open_closeup.png", atFrame: 0 }]}
+              size={268}
+              borderColor={ACTION_BLUE}
+            />
+            <div
+              style={{
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 18,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: CRISP_WHITE,
+                  textAlign: "center",
+                  lineHeight: 1.18,
+                }}
+              >
+                open seam
+              </div>
+              <RolePill
+                text="can change"
+                color={ACTION_BLUE}
+                bgTint={ACTION_BLUE_SOFT}
+                fontSize={36}
+                inline
+              />
+            </div>
+          </div>
+
+          {/* TOP ROW ARROW: ACTION BLUE with check mark */}
+          <ConnectorArrow
+            x1={710}
+            x2={1196}
+            y={336}
+            color={ACTION_BLUE}
+            drawProgress={topMatchArrowT}
+            badge="check"
+            badgeProgress={topMatchCheck}
+            badgeColor={ACTION_BLUE}
+          />
+
+          {/* TOP ROW RIGHT: 'problem-focused' + pinned-shut seam */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1216,
+              top: 152,
+              width: 596,
+              height: 368,
+              borderRadius: 26,
+              backgroundColor: topMatchRight > 0.05 ? DEEP_SLATE : "rgba(30, 41, 59, 0.35)",
+              border: `3.5px ${topMatchRight > 0.05 ? "solid" : "dashed"} ${
+                topMatchRight > 0.05 ? ACTION_BLUE : MUTED_BORDER
+              }`,
+              padding: "20px 24px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 16,
+            }}
+          >
+            <div style={{ opacity: topMatchRight }}>
+              <SeamSwatch
+                poses={[{ src: "seam_pinned_closeup.png", atFrame: 0 }]}
+                size={246}
+                borderColor={ACTION_BLUE}
+              />
+            </div>
+            <div
+              style={{
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 14,
+                opacity: topMatchRight,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: ACTION_BLUE,
+                  textAlign: "center",
+                  lineHeight: 1.15,
+                }}
+              >
+                problem-focused
+              </div>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: CRISP_WHITE,
+                  textAlign: "center",
+                  lineHeight: 1.15,
+                }}
+              >
+                fix the problem
+              </div>
+            </div>
+          </div>
+
+          {/* BOTTOM ROW LEFT: 'cannot change' + Act Three slow clock */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 584,
+              width: 572,
+              height: 368,
+              borderRadius: 26,
+              backgroundColor: DEEP_SLATE,
+              border: `3.5px solid ${STRESS_AMBER}`,
+              padding: "20px 24px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 16,
+            }}
+          >
+            <UnnumberedStageClock size={200} inline amberAccent={0.85} startMinuteDeg={44} degPerSec={0.4} />
+            <div
+              style={{
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 18,
+              }}
+            >
+              <ActThreeSign width={264} fontSize={38} inline borderColor={STRESS_AMBER} />
+              <RolePill
+                text="cannot change"
+                color={STRESS_AMBER}
+                bgTint={STRESS_AMBER_SOFT}
+                fontSize={36}
+                inline
+              />
+            </div>
+          </div>
+
+          {/* BOTTOM ROW ARROW: CALM TEAL with check mark */}
+          <ConnectorArrow
+            x1={710}
+            x2={1196}
+            y={768}
+            color={CALM_TEAL}
+            drawProgress={botMatchArrowT}
+            badge="check"
+            badgeProgress={botMatchCheck}
+            badgeColor={CALM_TEAL}
+          />
+
+          {/* BOTTOM ROW RIGHT: 'emotion-focused' + breath wave & quiet chat */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1216,
+              top: 584,
+              width: 596,
+              height: 368,
+              borderRadius: 26,
+              backgroundColor: botMatchRight > 0.05 ? DEEP_SLATE : "rgba(30, 41, 59, 0.35)",
+              border: `3.5px ${botMatchRight > 0.05 ? "solid" : "dashed"} ${
+                botMatchRight > 0.05 ? CALM_TEAL : MUTED_BORDER
+              }`,
+              padding: "20px 24px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                opacity: botMatchRight,
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: CALM_TEAL,
+                lineHeight: 1.15,
+              }}
+            >
+              emotion-focused
+            </div>
+            <CalmBreathWave width={420} height={134} inline opacity={botMatchRight} />
+            <RolePill
+              text="breaths and chat"
+              color={CALM_TEAL}
+              bgTint={CALM_TEAL_SOFT}
+              fontSize={38}
+              opacity={botMatchRight}
+              inline
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* BEATS 3 & 4: Clean left-to-right two-step sequence of the same student (NO bracket) */}
+      {seqHeaderIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0 }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 58,
+              width: FRAME.safeWidth,
+              textAlign: "center",
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: CRISP_WHITE,
+              opacity: seqHeaderIn,
+              lineHeight: 1.15,
+            }}
+          >
+            Both kinds of coping
+          </div>
+
+          {/* STEP 1 (Left): Helper hands fastening safety pin across purple costume seam */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 104,
+              top: 158,
+              width: 756,
+              height: 836,
+              borderRadius: 28,
+              backgroundColor: DEEP_SLATE,
+              border: `3.5px solid ${ACTION_BLUE}`,
+              padding: "26px 32px",
+              boxSizing: "border-box",
+              opacity: step1In,
+              transform: `translateY(${lerp(18, 0, easeOutCubic(step1In))}px)`,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: ACTION_BLUE,
+                lineHeight: 1.15,
+              }}
+            >
+              First: pin it shut
+            </div>
+            <SeamSwatch
+              poses={[{ src: "helper_hands_pinning.png", atFrame: 0 }]}
+              size={580}
+              borderColor={ACTION_BLUE}
+            />
+            <RolePill
+              text="problem-focused"
+              color={ACTION_BLUE}
+              bgTint={ACTION_BLUE_SOFT}
+              fontSize={38}
+              inline
+            />
+          </div>
+
+          {/* Crisp white arrow leading right from Step 1 to Step 2 */}
+          <ConnectorArrow
+            x1={880}
+            x2={1016}
+            y={576}
+            color={CRISP_WHITE}
+            drawProgress={seqArrowT}
+          />
+
+          {/* STEP 2 (Right): Student (Pose C2) + Friend standing steadily beside 'Act Three' + breath wave */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1036,
+              top: 158,
+              width: 780,
+              height: 836,
+              borderRadius: 28,
+              backgroundColor: DEEP_SLATE,
+              border: `3.5px solid ${CALM_TEAL}`,
+              padding: "26px 28px",
+              boxSizing: "border-box",
+              opacity: step2In,
+              transform: `translateY(${lerp(18, 0, easeOutCubic(step2In))}px)`,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: CALM_TEAL,
+                lineHeight: 1.15,
+              }}
+            >
+              Then: calm the wait
+            </div>
+
+            {/* Inner framed backstage wings view: breath wave + Act Three above; student C2 + friend below */}
+            <div
+              style={{
+                position: "relative",
+                width: 720,
+                height: 580,
+                borderRadius: 22,
+                backgroundColor: STAGE_BG,
+                border: `2.5px solid ${MUTED_BORDER}`,
+                overflow: "hidden",
+                boxSizing: "border-box",
+              }}
+            >
+              {/* Top band strictly above heads (y=12..118) */}
+              <CalmBreathWave width={320} height={106} x={24} y={14} />
+              <div style={{ position: "absolute", right: 24, top: 20 }}>
+                <ActThreeSign width={274} fontSize={38} inline />
+              </div>
+
+              <BackstagePair x={64} y={136} height={444} />
+            </div>
+
+            <RolePill
+              text="emotion-focused"
+              color={CALM_TEAL}
+              bgTint={CALM_TEAL_SOFT}
+              fontSize={38}
+              inline
+            />
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s10_close_answer (9.20 s)
+// "If you can fix a problem, start with a direct fix.
+//  If you cannot change a wait, slow breaths or a quiet chat can help settle you."
+// =============================================================================
+const s10_close_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const directFixF = at("start with a direct fix");
+  const cannotChangeF = at("If you cannot change");
+  const slowBreathsF = at("slow breaths");
+
+  const leftIn = fadeIn(frame, 0, 10);
+  const leftTagIn = fadeIn(frame, directFixF - 4, 10);
+  const rightBright = lerp(0.16, 1, easeOutCubic(progress(frame, cannotChangeF - 4, 14)));
+  const breathIn = fadeIn(frame, slowBreathsF - 6, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left half: Pinned-shut costume seam + quiet ACTION BLUE tag 'fix the problem' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 104,
+          top: 90,
+          width: 824,
+          height: 900,
+          borderRadius: 28,
+          backgroundColor: DEEP_SLATE,
+          border: `4px solid ${ACTION_BLUE}`,
+          padding: "32px 36px",
+          boxSizing: "border-box",
+          opacity: leftIn,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        <RolePill
+          text="Can change"
+          color={ACTION_BLUE}
+          bgTint={ACTION_BLUE_SOFT}
+          fontSize={46}
+          inline
+        />
+
+        <SeamSwatch
+          poses={[{ src: "seam_pinned_closeup.png", atFrame: 0 }]}
+          size={584}
+          borderColor={ACTION_BLUE}
+        />
+
+        <RolePill
+          text="fix the problem"
+          color={ACTION_BLUE}
+          bgTint={ACTION_BLUE_SOFT}
+          fontSize={42}
+          opacity={lerp(0.5, 1, leftTagIn)}
+          showCheck
+          inline
+        />
+      </div>
+
+      {/* Right half: Student (Pose C2) + Friend beside 'Act Three' + calm breath wave + 'calm yourself' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 992,
+          top: 90,
+          width: 824,
+          height: 900,
+          borderRadius: 28,
+          backgroundColor: DEEP_SLATE,
+          border: `4px solid ${CALM_TEAL}`,
+          padding: "32px 36px",
+          boxSizing: "border-box",
+          opacity: rightBright,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        <RolePill
+          text="Cannot change"
+          color={STRESS_AMBER}
+          bgTint={STRESS_AMBER_SOFT}
+          fontSize={46}
+          inline
+        />
+
+        <div
+          style={{
+            position: "relative",
+            width: 748,
+            height: 584,
+            borderRadius: 22,
+            backgroundColor: STAGE_BG,
+            border: `2.5px solid ${MUTED_BORDER}`,
+            overflow: "hidden",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Top band cleanly above heads */}
+          <CalmBreathWave width={336} height={106} x={24} y={14} opacity={lerp(0.4, 1, breathIn)} />
+          <div style={{ position: "absolute", right: 24, top: 20 }}>
+            <ActThreeSign width={274} fontSize={38} inline />
+          </div>
+
+          <BackstagePair x={76} y={136} height={448} />
+        </div>
+
+        <RolePill
+          text="calm yourself"
+          color={CALM_TEAL}
+          bgTint={CALM_TEAL_SOFT}
+          fontSize={42}
+          showCheck
+          inline
+        />
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s11_end_card (9.00 s silent — NO countdown ring)
+// (1) 0-3.0 s: take-home line alone, large, centered in CRISP WHITE.
+// (2) 3.0-9.0 s: 4-row stress-ladder level strip verbatim from ladder.json with
+//     Middle school highlighted in CALM TEAL + 'this level' badge, keeping
+//     bottom band completely clear above y=980 for 'STEMhop  stemhop.com'.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <EndCard
+        accent="teal"
+        accentHex={CALM_TEAL}
+        dividerHex={CALM_TEAL}
+        hereBadgeSeparator=""
+        hereBadge={true}
+        headlineFontSize={48}
+        initialHeadlineY={420}
+        stripTop={192}
+        hereFontSize={37}
+        otherFontSize={36}
+        rowPadding="14px 28px 14px 34px"
+        rowGap={14}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question,
+  s02_topic_coping,
+  s03a_hold_prompt,
+  s03b_hold_silent,
+  s04_hold_payoff,
+  s05_problem_focused,
+  s06_unchangeable_wait,
+  s07_emotion_focused,
+  s08_mismatch,
+  s09_match_and_both,
+  s10_close_answer,
+  s11_end_card,
+};

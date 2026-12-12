@@ -1,0 +1,2396 @@
+import React from "react";
+import busGate from "./bus-gate.png";
+import {
+  clamp,
+  Img,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Carried role color map (verbatim from input/cf-g7/script.json)
+// =============================================================================
+const BG_SLATE = "#29303C";
+const WHITE = "#F8FAFC";
+const CHARCOAL = "#1E2530";
+const TEAL = "#14B8A6";
+const CORAL = "#EF4444";
+const AMBER = "#F59E0B";
+const SKY = "#60A5FA";
+const MUTED = "#64748B";
+const MUTED_TEXT = "#94A3B8";
+const SOFT_INK = "#CBD5E1";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+// =============================================================================
+// Shared Helper Bubble Coordinates (measured directly from demo_table.png)
+// Heads sit at:
+//   H1: x=680, topY=380   H2: x=925, topY=374   H3: x=1155, topY=362
+//   H4: x=1360, topY=358  H5: x=1565, topY=400  H6: x=1765, topY=308
+// Every bubble sits strictly ABOVE its helper's head and within safe [96..1824].
+// =============================================================================
+const HELPER_BUBBLES = [
+  { id: 1, cx: 680, top: 244 },
+  { id: 2, cx: 925, top: 238 },
+  { id: 3, cx: 1155, top: 226 },
+  { id: 4, cx: 1360, top: 222 },
+  { id: 5, cx: 1565, top: 256 },
+  { id: 6, cx: 1764, top: 184 },
+] as const;
+
+const HelperBubbles: React.FC<{
+  /** Per-bubble appear frame; omit or pass 0 for already visible. */
+  popFrames?: readonly number[];
+  /** 0 = active crisp white + coral accent; 1 = dimmed muted slate after reveal. */
+  dimT?: number;
+  /** Soft coral glow intensity (0..1) on "If you chose A". */
+  glow?: number;
+}> = ({ popFrames, dimT = 0, glow = 0 }) => {
+  const { frame } = useScene();
+  const bw = 96;
+  const bh = 78;
+
+  const borderCol = dimT > 0.5 ? MUTED : CORAL;
+  const bgCol = dimT > 0.5 ? "rgba(30, 37, 48, 0.88)" : WHITE;
+  const textCol = dimT > 0.5 ? MUTED_TEXT : CORAL;
+
+  return (
+    <>
+      {HELPER_BUBBLES.map((b, idx) => {
+        const startF = popFrames ? popFrames[idx] : -10;
+        const popT =
+          popFrames !== undefined
+            ? easeOutCubic(progress(frame, startF, 7))
+            : 1;
+        if (popT <= 0.01) return null;
+
+        const left = b.cx - bw / 2;
+        const opacity = popT * lerp(1, 0.72, dimT);
+        const dy = lerp(10, 0, popT);
+
+        return (
+          <div
+            key={b.id}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left,
+              top: b.top,
+              width: bw,
+              height: bh + 16,
+              opacity,
+              transform: `translateY(${dy}px)`,
+              pointerEvents: "none",
+            }}
+          >
+            {/* Bubble body */}
+            <div
+              style={{
+                width: bw,
+                height: bh,
+                borderRadius: 18,
+                backgroundColor: bgCol,
+                border: `4px solid ${borderCol}`,
+                boxShadow:
+                  glow > 0.02
+                    ? `0 0 ${Math.round(28 * glow)}px rgba(239, 68, 68, 0.85), 0 8px 20px rgba(0, 0, 0, 0.34)`
+                    : "0 8px 20px rgba(0, 0, 0, 0.32)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: textCol,
+                lineHeight: 1,
+                boxSizing: "border-box",
+              }}
+            >
+              A
+            </div>
+            {/* Downward speech pointer */}
+            <svg
+              width={26}
+              height={16}
+              viewBox="0 0 26 16"
+              style={{
+                position: "absolute",
+                left: bw / 2 - 13,
+                top: bh - 3,
+                overflow: "visible",
+              }}
+            >
+              <polygon
+                points="2,0 24,0 13,15"
+                fill={bgCol}
+                stroke={borderCol}
+                strokeWidth={3.5}
+                strokeLinejoin="round"
+              />
+              {/* Cover top stroke seam */}
+              <rect x={3} y={-2} width={20} height={5} fill={bgCol} />
+            </svg>
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+// =============================================================================
+// Shared White Line Card (left reference line vs right A shorter, B equal, C longer)
+// Renders natively at any size while guaranteeing A/B/C text >= 36px.
+// =============================================================================
+interface LineCardProps {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** 0..1 progress of TEAL alignment guide bars sliding from left line onto B. */
+  alignT?: number;
+  /** Subtle permanent teal mark on line B (used in s10-s12). */
+  markBTeal?: boolean;
+  /** Optional active highlight on a specific right-hand line ("A" | "B" | "C" | "left"). */
+  highlightLine?: "A" | "B" | "C" | "left" | null;
+  /** Border accent override. */
+  borderColor?: string;
+  opacity?: number;
+  /** Font size for A, B, C labels (always >= 36px). */
+  labelFontSize?: number;
+}
+
+const LineCard: React.FC<LineCardProps> = ({
+  x,
+  y,
+  width,
+  height,
+  alignT = 0,
+  markBTeal = false,
+  highlightLine = null,
+  borderColor = "#CBD5E1",
+  opacity = 1,
+  labelFontSize = 42,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const padX = Math.round(width * 0.08);
+  const padTop = Math.round(height * 0.1);
+  const labelBand = Math.max(46, Math.round(labelFontSize * 1.25));
+  const baselineY = height - labelBand - Math.round(height * 0.05);
+  const maxBarH = Math.max(80, baselineY - padTop - 8);
+
+  // Unmistakable proportions: A clearly shorter (54%), B exact match (76%), C clearly longer (100%)
+  const hTarget = Math.round(maxBarH * 0.76);
+  const hA = Math.round(maxBarH * 0.50);
+  const hB = hTarget;
+  const hC = Math.round(maxBarH * 0.98);
+
+  const barW = Math.max(12, Math.round(width * 0.032));
+  const leftX = Math.round(padX + width * 0.13);
+  const dividerX = Math.round(width * 0.36);
+
+  const rightStart = dividerX + Math.round(width * 0.11);
+  const rightSpan = width - rightStart - padX - Math.round(width * 0.04);
+  const xA = rightStart;
+  const xB = rightStart + Math.round(rightSpan * 0.5);
+  const xC = rightStart + rightSpan;
+
+  const topTargetY = baselineY - hTarget;
+  const guideEndX = lerp(leftX, xB + barW / 2 + 12, easeOutCubic(clamp(alignT)));
+
+  const bIsTeal = alignT > 0.25 || markBTeal;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: WHITE,
+        border: `4px solid ${borderColor}`,
+        borderRadius: 20,
+        boxShadow: "0 16px 42px rgba(0, 0, 0, 0.42)",
+        overflow: "hidden",
+        boxSizing: "border-box",
+      }}
+    >
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Subtle vertical divider between target line and A/B/C comparison lines */}
+        <line
+          x1={dividerX}
+          y1={padTop}
+          x2={dividerX}
+          y2={baselineY + 6}
+          stroke="#CBD5E1"
+          strokeWidth={2.5}
+          strokeDasharray="8 7"
+        />
+
+        {/* Subtle shared baseline so height differences are immediately obvious */}
+        <line
+          x1={padX}
+          y1={baselineY + 2}
+          x2={width - padX}
+          y2={baselineY + 2}
+          stroke="#E2E8F0"
+          strokeWidth={2.5}
+        />
+
+        {/* Optional soft highlight backing behind line B when aligned or marked */}
+        {bIsTeal ? (
+          <rect
+            x={xB - barW * 1.4}
+            y={topTargetY - 8}
+            width={barW * 2.8}
+            height={hB + 16}
+            rx={10}
+            fill="rgba(20, 184, 166, 0.16)"
+            opacity={markBTeal ? 0.85 : clamp(alignT * 1.4)}
+          />
+        ) : null}
+
+        {/* Reference vertical line on the left */}
+        <rect
+          x={leftX - barW / 2}
+          y={topTargetY}
+          width={barW}
+          height={hTarget}
+          rx={barW / 2}
+          fill={
+            alignT > 0.25
+              ? TEAL
+              : highlightLine === "left"
+              ? MUTED
+              : CHARCOAL
+          }
+        />
+
+        {/* Line A (clearly shorter) */}
+        <rect
+          x={xA - barW / 2}
+          y={baselineY - hA}
+          width={barW}
+          height={hA}
+          rx={barW / 2}
+          fill={highlightLine === "A" ? CORAL : CHARCOAL}
+        />
+
+        {/* Line B (exact match to left line) */}
+        <rect
+          x={xB - barW / 2}
+          y={baselineY - hB}
+          width={barW}
+          height={hB}
+          rx={barW / 2}
+          fill={bIsTeal || highlightLine === "B" ? TEAL : CHARCOAL}
+        />
+
+        {/* Line C (clearly longer) */}
+        <rect
+          x={xC - barW / 2}
+          y={baselineY - hC}
+          width={barW}
+          height={hC}
+          rx={barW / 2}
+          fill={highlightLine === "C" ? MUTED : CHARCOAL}
+        />
+
+        {/* Sliding TEAL alignment guide bars (top & bottom of target line -> Line B) */}
+        {alignT > 0.01 ? (
+          <g opacity={clamp(alignT * 2)}>
+            <line
+              x1={leftX - barW / 2 - 10}
+              y1={topTargetY}
+              x2={guideEndX}
+              y2={topTargetY}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={leftX - barW / 2 - 10}
+              y1={baselineY}
+              x2={guideEndX}
+              y2={baselineY}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {alignT > 0.8 ? (
+              <>
+                <circle cx={leftX} cy={topTargetY} r={7} fill={TEAL} />
+                <circle cx={xB} cy={topTargetY} r={7} fill={TEAL} />
+                <circle cx={leftX} cy={baselineY} r={7} fill={TEAL} />
+                <circle cx={xB} cy={baselineY} r={7} fill={TEAL} />
+              </>
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Crisp A, B, C labels rendered as HTML text so DOM audit checks native fontSize */}
+      {(
+        [
+          { key: "A", cx: xA, color: highlightLine === "A" ? CORAL : CHARCOAL },
+          {
+            key: "B",
+            cx: xB,
+            color: bIsTeal || highlightLine === "B" ? "#0D9488" : CHARCOAL,
+          },
+          { key: "C", cx: xC, color: highlightLine === "C" ? MUTED : CHARCOAL },
+        ] as const
+      ).map((item) => (
+        <div
+          key={item.key}
+          style={{
+            position: "absolute",
+            left: item.cx - 32,
+            top: baselineY + 8,
+            width: 64,
+            textAlign: "center",
+            fontSize: labelFontSize,
+            fontWeight: FONT.weight.bold,
+            color: item.color,
+            lineHeight: 1.05,
+          }}
+        >
+          {item.key}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Viewer Choice Pills ("A", "B", "C") on bare tabletop in front of chair
+// Bare tabletop centered in front of empty chair: x ∈ [980..1460], y ∈ [768..852]
+// (helpers' sleeves end <= 740, chair top rim starts at y=895)
+// =============================================================================
+const ChoicePills: React.FC<{
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  activeChoice?: "A" | "B" | "C" | null;
+  opacity?: number;
+}> = ({
+  enterAtFrame = 0,
+  animateEnter = true,
+  activeChoice = null,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 10) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  const choices: readonly ("A" | "B" | "C")[] = ["A", "B", "C"];
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 980,
+        top: 768,
+        width: 480,
+        height: 84,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(10, 0, t)}px)` : undefined,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 36,
+        boxSizing: "border-box",
+      }}
+    >
+      {choices.map((ch) => {
+        const isActive = activeChoice === ch;
+        let borderCol = WHITE;
+        let bgCol = "rgba(30, 37, 48, 0.94)";
+        let textCol = WHITE;
+        let shadow = "0 8px 22px rgba(0, 0, 0, 0.40)";
+
+        if (isActive && ch === "B") {
+          borderCol = TEAL;
+          bgCol = "rgba(20, 184, 166, 0.24)";
+          textCol = WHITE;
+          shadow = "0 0 28px rgba(20, 184, 166, 0.55), 0 8px 22px rgba(0,0,0,0.4)";
+        } else if (isActive && ch === "A") {
+          borderCol = CORAL;
+          bgCol = "rgba(239, 68, 68, 0.22)";
+          textCol = WHITE;
+          shadow = "0 0 26px rgba(239, 68, 68, 0.52), 0 8px 22px rgba(0,0,0,0.4)";
+        } else if (isActive && ch === "C") {
+          borderCol = WHITE;
+          bgCol = "rgba(248, 250, 252, 0.18)";
+          textCol = WHITE;
+          shadow = "0 0 24px rgba(248, 250, 252, 0.45), 0 8px 22px rgba(0,0,0,0.4)";
+        }
+
+        return (
+          <div
+            key={ch}
+            style={{
+              flex: 1,
+              height: 84,
+              borderRadius: 999,
+              backgroundColor: CHARCOAL,
+              backgroundImage: `linear-gradient(0deg, ${bgCol}, ${bgCol})`,
+              border: `4px solid ${borderCol}`,
+              boxShadow: shadow,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: textCol,
+              lineHeight: 1,
+              boxSizing: "border-box",
+            }}
+          >
+            {ch}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_topic_and_question (9.375 s)
+// Opening title ("conformity") + question ("Why go along with a group that is
+// clearly wrong?") cleanly above the 6 helpers; blank-bordered white line card
+// on tabletop; bottom-left clear for STEMhop mark (0-3.0s).
+// Poster frame: 8.5 s (films/cf-g7/poster_time.txt).
+// =============================================================================
+const s01_topic_and_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const whyF = at("Why would anyone");
+  const titleIn = fadeIn(frame, 0, 14);
+  const shiftT = easeInOutCubic(progress(frame, whyF - 4, 14));
+  const questionIn = fadeIn(frame, whyF, 14);
+
+  const titleTop = lerp(112, 60, shiftT);
+  const titleSize = Math.round(lerp(116, 102, shiftT));
+  const cardFocus = lerp(0.84, 1, shiftT);
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      {/* Full-bleed modern demo table with 6 seated helpers & viewer's empty chair */}
+      <Illustration poses={[{ src: "demo_table.png", atFrame: 0 }]} fullBleed />
+
+      {/* Blank-bordered white line card resting cleanly on bare tabletop in front of chair */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{
+          position: "absolute",
+          inset: 0,
+          pointerEvents: "none",
+          opacity: cardFocus,
+        }}
+      >
+        {/* Subtle shadow on tabletop */}
+        <polygon
+          points="1062,772 1378,766 1396,862 1044,868"
+          fill="rgba(0, 0, 0, 0.34)"
+        />
+        {/* Clean blank-bordered white line card in tabletop perspective (zero letters yet) */}
+        <polygon
+          points="1064,764 1374,758 1390,850 1048,856"
+          fill={WHITE}
+          stroke={shiftT > 0.3 ? WHITE : "#CBD5E1"}
+          strokeWidth={3.5}
+          strokeLinejoin="round"
+        />
+        <polygon
+          points="1074,772 1364,766 1378,842 1060,848"
+          fill="none"
+          stroke="#CBD5E1"
+          strokeWidth={2}
+          strokeLinejoin="round"
+        />
+      </svg>
+
+      {/* Large bold CRISP WHITE topic title "conformity" cleanly above all 6 helpers */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: titleTop,
+          width: FRAME.safeWidth,
+          opacity: titleIn,
+          textAlign: "center",
+          fontSize: titleSize,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          letterSpacing: -1.5,
+          lineHeight: 1.05,
+        }}
+      >
+        conformity
+      </div>
+
+      {/* Crisp white core question beneath the title on Beat 2 (above y=290, clear of all heads) */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 194,
+            width: FRAME.safeWidth,
+            opacity: questionIn,
+            transform: `translateY(${lerp(10, 0, questionIn)}px)`,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Why go along with a group that is clearly wrong?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_line_card_demo (11.9 s)
+// Beat 1: Large zoomed white line card (left line vs A shorter, B equal, C longer).
+// Beat 2: Pulls smoothly to open left third, revealing 6 seated helpers + chair.
+// Beat 3: Six crisp white 'A' speech bubbles accented in CORAL pop one by one.
+// =============================================================================
+const s02_line_card_demo: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const matchAF = at("Match line A");
+  const leftLineF = at("line on the left");
+  const sixPeopleF = at("Six other people answer first");
+  const everyA = at("Each one says A");
+
+  // Smooth pull-back from centered hero card to parked open-left card on Beat 2
+  const parkT = easeInOutCubic(progress(frame, sixPeopleF - 4, 20));
+  const cardX = Math.round(lerp(520, 96, parkT));
+  const cardY = Math.round(lerp(180, 204, parkT));
+  const cardW = Math.round(lerp(880, 416, parkT));
+  const cardH = Math.round(lerp(680, 472, parkT));
+  const labelSize = Math.round(lerp(56, 40, parkT));
+  const scrimAlpha = lerp(0.76, 0, parkT);
+
+  // Subtle non-spoiling highlight as the narrator names "line on the left" during Beat 1
+  const highlightLine =
+    frame >= leftLineF && frame < sixPeopleF - 4
+      ? "left"
+      : frame >= matchAF && frame < leftLineF
+      ? null
+      : null;
+
+  // Six crisp 'A' bubbles pop sequentially across "Each one says A."
+  const popFrames = [
+    everyA,
+    everyA + 6,
+    everyA + 12,
+    everyA + 18,
+    everyA + 24,
+    everyA + 30,
+  ] as const;
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <Illustration poses={[{ src: "demo_table.png", atFrame: 0 }]} fullBleed />
+
+      {/* Soft dark scrim during Beat 1 zoom so the centered line card pops cleanly */}
+      {scrimAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: BG_SLATE,
+            opacity: scrimAlpha,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Large white line card -> glides seamlessly into open left third */}
+      <LineCard
+        x={cardX}
+        y={cardY}
+        width={cardW}
+        height={cardH}
+        highlightLine={highlightLine}
+        labelFontSize={labelSize}
+      />
+
+      {/* Six coral-accented 'A' speech bubbles popping one by one on Beat 3 */}
+      <HelperBubbles popFrames={popFrames} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3a: s03a_viewer_prompt (6.75 s)
+// Keep card, 6 helpers + 'A' bubbles steady; show "Which line matches?", choice
+// pills A/B/C in front of empty chair, and unnumbered white ring poised empty.
+// =============================================================================
+const s03a_viewer_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const whichF = at("Which line matches");
+  const decideF = at("Decide or say it out loud");
+
+  const promptIn = fadeIn(frame, whichF - 2, 10);
+  const ringIn = fadeIn(frame, decideF - 4, 10);
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <Illustration poses={[{ src: "demo_table.png", atFrame: 0 }]} fullBleed />
+
+      <LineCard x={96} y={204} width={416} height={472} labelFontSize={40} />
+      <HelperBubbles />
+
+      {/* Bold crisp white prompt cleanly above the card */}
+      {promptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 84,
+            width: 580,
+            opacity: promptIn,
+            transform: `translateY(${lerp(8, 0, promptIn)}px)`,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Which line matches?
+        </div>
+      ) : null}
+
+      {/* Three crisp white-bordered choice pills A, B, C in front of viewer's empty chair */}
+      <ChoicePills enterAtFrame={whichF} />
+
+      {/* Unnumbered crisp white countdown ring poised empty at 12 o'clock beside/below card */}
+      {ringIn > 0.005 ? (
+        <CountdownRing
+          durationSec={5.0}
+          startFrame={9999}
+          x={244}
+          y={732}
+          size={120}
+          strokeWidth={10}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.30)"
+          opacity={ringIn}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3b: s03b_viewer_hold (5.0 s silent — WITH visible countdown ring)
+// Everything completely steady while unnumbered CRISP WHITE ring sweeps full circle.
+// =============================================================================
+const s03b_viewer_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <Illustration poses={[{ src: "demo_table.png", atFrame: 0 }]} fullBleed />
+
+      <LineCard x={96} y={204} width={416} height={472} labelFontSize={40} />
+      <HelperBubbles />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 84,
+          width: 580,
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Which line matches?
+      </div>
+
+      <ChoicePills animateEnter={false} />
+
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={244}
+        y={732}
+        size={120}
+        strokeWidth={10}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_feedback_and_reveal (18.5 s)
+// Clear ring & prompt immediately.
+// Beat 1: TEAL guide bar slides across from left line top & bottom onto line B.
+// Beat 2: Pill B highlighted TEAL.
+// Beat 3: Pill A highlighted CORAL + 6 helper 'A' bubbles glow softly.
+// Beat 4: Pill C highlighted crisp white.
+// Beat 5: Clear pills, show "The helpers were told to say A." beside/above helpers
+//         while their 6 'A' bubbles gently dim to MUTED SLATE.
+// =============================================================================
+const s04_feedback_and_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lineBF = at("Line B matches");
+  const choseBF = at("If you chose B");
+  const choseAF = at("If you chose A");
+  const choseCF = at("If you chose C");
+  const groupF = at("matched the group");
+  const toldF = at("Those six people were actually helpers");
+
+  const alignT = easeOutCubic(progress(frame, lineBF + 4, 24));
+  const pillsOpacity = fadeOut(frame, toldF - 4, 10);
+  const dimBubblesT = easeInOutCubic(progress(frame, toldF, 16));
+  const revealIn = fadeIn(frame, toldF, 12);
+
+  let activeChoice: "A" | "B" | "C" | null = null;
+  if (frame >= choseBF && frame < choseAF) activeChoice = "B";
+  else if (frame >= choseAF && frame < choseCF) activeChoice = "A";
+  else if (frame >= choseCF && frame < toldF) activeChoice = "C";
+
+  const bubbleGlow =
+    frame >= choseAF && frame < choseCF
+      ? Math.min(1, fadeIn(frame, groupF - 5, 8) * fadeOut(frame, choseCF - 8, 8))
+      : 0;
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <Illustration poses={[{ src: "demo_table.png", atFrame: 0 }]} fullBleed />
+
+      <LineCard
+        x={96}
+        y={204}
+        width={416}
+        height={472}
+        alignT={alignT}
+        highlightLine={activeChoice === "C" ? "C" : null}
+        labelFontSize={40}
+      />
+
+      <HelperBubbles dimT={dimBubblesT} glow={bubbleGlow} />
+
+      <ChoicePills
+        animateEnter={false}
+        activeChoice={activeChoice}
+        opacity={pillsOpacity}
+      />
+
+      {/* Beat 5 reveal caption cleanly above helpers 1-5 (y=78..162, well above bubbles) */}
+      {revealIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 632,
+            top: 78,
+            padding: "16px 34px",
+            opacity: revealIn,
+            transform: `translateY(${lerp(-8, 0, revealIn)}px)`,
+            backgroundColor: CHARCOAL,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 16,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.36)",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          The helpers were told to say A.
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Asch (1956) Bar Chart across s05, s06, s07, s08
+// Built natively with responsive layout props (NEVER transform: scale on text)
+// so every text element always renders >= 36px in both full and left-half modes.
+// =============================================================================
+interface AschChartProps {
+  /** 0 = full-stage centered panel; 1 = left-half panel (s08). */
+  leftModeT?: number;
+  /** Header + source fade-in (0..1). */
+  headerAlpha?: number;
+  /** Left "Private answers" bar outline fade-in (0..1). */
+  leftOutlineT?: number;
+  /** Right "Group hearing helpers" bar outline + divider fade-in (0..1). */
+  rightOutlineT?: number;
+  /** "Wrong per 100 answers" scale marker fade-in (0..1). */
+  scaleAlpha?: number;
+  /** Left bar red sliver fill progress (0..1 -> 0.7/100). */
+  privateFillT?: number;
+  /** Highlight "All helpers gave wrong answer" sub-tag (0..1). */
+  subtagHighlightT?: number;
+  /** Right bar lower red wrong-answer fill progress (0..1 -> 37/100). */
+  groupWrongT?: number;
+  /** Right bar upper teal right-answer fill progress (0..1 -> 63/100). */
+  groupRightT?: number;
+  /** Underline "college men" & brighten "Asch (1956)" (s08). */
+  highlightCollegeT?: number;
+}
+
+const AschChart: React.FC<AschChartProps> = ({
+  leftModeT = 0,
+  headerAlpha = 1,
+  leftOutlineT = 1,
+  rightOutlineT = 1,
+  scaleAlpha = 0,
+  privateFillT = 0,
+  subtagHighlightT = 0,
+  groupWrongT = 0,
+  groupRightT = 0,
+  highlightCollegeT = 0,
+}) => {
+  if (headerAlpha <= 0.005) return null;
+
+  const panelX = Math.round(lerp(156, 96, leftModeT));
+  const panelY = Math.round(lerp(72, 134, leftModeT));
+  const panelW = Math.round(lerp(1608, 984, leftModeT));
+  const panelH = Math.round(lerp(924, 708, leftModeT));
+
+  const compact = leftModeT > 0.5;
+  const padX = Math.round(lerp(56, 28, leftModeT));
+  const padTop = Math.round(lerp(36, 24, leftModeT));
+  const headerFont = Math.round(lerp(48, 38, leftModeT));
+  const plotH = Math.round(lerp(474, 344, leftModeT));
+  const barW = Math.round(lerp(220, 118, leftModeT));
+
+  // Bar heights (exact Asch 1956 proportions: 0.7% vs 36.8% wrong, 63.2% right)
+  const privRedH = privateFillT > 0.01 ? plotH * 0.007 * privateFillT : 0;
+  const groupRedH = Math.round(plotH * 0.368 * groupWrongT);
+  const groupTealH = Math.round(plotH * 0.632 * groupRightT);
+
+  const innerW = panelW - padX * 2;
+  const colW = Math.floor((innerW - 28) / 2);
+  // Center each outline until its side label arrives, then center the pair.
+  const labelW = Math.round(lerp(390, 290, leftModeT));
+  const gap = Math.round(lerp(28, 16, leftModeT));
+  const barLeft = (fill: number) =>
+    Math.round((colW - barW - (labelW + gap) * clamp(fill / 0.8)) / 2);
+  const labelLeft = barLeft(1) + barW + gap;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: panelX,
+        top: panelY,
+        width: panelW,
+        height: panelH,
+        opacity: headerAlpha,
+        backgroundColor: CHARCOAL,
+        border: `3px solid ${highlightCollegeT > 0.3 ? MUTED : "#475569"}`,
+        borderRadius: 24,
+        boxShadow: "0 18px 46px rgba(0, 0, 0, 0.38)",
+        padding: `${padTop}px ${padX}px ${Math.round(lerp(28, 20, leftModeT))}px`,
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+    >
+      {/* Chart Header */}
+      <div
+        style={{
+          fontSize: headerFont,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+        }}
+      >
+        Asch (1956) line test:{" "}
+        <span
+          style={{
+            color: WHITE,
+            textDecoration: highlightCollegeT > 0.4 ? "underline" : "none",
+            textUnderlineOffset: 6,
+          }}
+        >
+          college men
+        </span>
+      </div>
+
+      {/* Top scale marker (ONLY revealed on s06 "fewer than one in a hundred") */}
+      <div
+        style={{
+          height: 44,
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          opacity: scaleAlpha,
+          marginTop: 4,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span style={{ opacity: Math.abs(1 - 2 * groupRightT) }}>
+            {groupRightT < 0.5 ? "Wrong per" : "Per"}
+          </span>{" "}100 answers
+        </div>
+        <div
+          style={{
+            flex: 1,
+            height: 2,
+            backgroundColor: "rgba(248, 250, 252, 0.24)",
+          }}
+        />
+      </div>
+
+      {/* Two-Column Plot Area separated by a clear vertical divider gap */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-end",
+          justifyContent: "space-between",
+          height: plotH,
+          borderBottom: `3px solid #64748B`,
+          position: "relative",
+        }}
+      >
+        {/* Left Column: Private answers */}
+        <div
+          style={{
+            width: colW,
+            height: plotH,
+            position: "relative",
+            opacity: leftOutlineT,
+          }}
+        >
+          {/* Bar outline */}
+          <div
+            style={{
+              width: barW,
+              height: plotH,
+              borderLeft: `3.5px solid #94A3B8`,
+              borderRight: `3.5px solid #94A3B8`,
+              borderTop: `3.5px solid #94A3B8`,
+              borderTopLeftRadius: 12,
+              borderTopRightRadius: 12,
+              backgroundColor: "rgba(41, 48, 60, 0.45)",
+              position: "absolute",
+              bottom: 0,
+              left: barLeft(privateFillT),
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Tiny CORAL RED sliver at very bottom (0.7 / 100) */}
+            {privRedH > 0 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: privRedH,
+                  backgroundColor: CORAL,
+                }}
+              />
+            ) : null}
+          </div>
+
+          {/* Keep the sliver and outline clear even as the panel narrows. */}
+          {privateFillT > 0.8 ? (
+            <div
+              style={{
+                position: "absolute",
+                bottom: compact ? 10 : 32,
+                left: labelLeft,
+                opacity: clamp((privateFillT - 0.8) * 5),
+                backgroundColor: "rgba(30, 37, 48, 0.94)",
+                border: `3px solid ${CORAL}`,
+                borderRadius: 14,
+                padding: compact ? "8px 12px" : "12px 18px",
+                fontSize: compact ? 36 : 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+                lineHeight: 1.15,
+                width: labelW,
+                boxSizing: "border-box",
+              }}
+            >
+              Fewer than 1 in 100 wrong
+            </div>
+          ) : null}
+        </div>
+
+        {/* Center vertical divider gap separating the two conditions */}
+        <div
+          style={{
+            width: 3,
+            height: plotH - 20,
+            backgroundColor: "rgba(148, 163, 184, 0.28)",
+            opacity: rightOutlineT,
+            alignSelf: "center",
+          }}
+        />
+
+        {/* Right Column: Group hearing helpers (bar left-aligned so colored segments stay 100% unobstructed) */}
+        <div
+          style={{
+            width: colW,
+            height: plotH,
+            position: "relative",
+            opacity: rightOutlineT,
+          }}
+        >
+          {/* Bar outline */}
+          <div
+            style={{
+              position: "absolute",
+              left: barLeft(groupWrongT),
+              bottom: 0,
+              width: barW,
+              height: plotH,
+              borderLeft: `3.5px solid #94A3B8`,
+              borderRight: `3.5px solid #94A3B8`,
+              borderTop: `3.5px solid #94A3B8`,
+              borderTopLeftRadius: 12,
+              borderTopRightRadius: 12,
+              backgroundColor: "rgba(41, 48, 60, 0.45)",
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Upper TEAL GREEN segment (63.2% most answers right, grows upward from top of red segment) */}
+            {groupTealH > 0 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: groupRedH,
+                  height: groupTealH,
+                  backgroundColor: TEAL,
+                }}
+              />
+            ) : null}
+
+            {/* Lower CORAL RED segment (36.8% wrong answers) */}
+            {groupRedH > 0 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: groupRedH,
+                  backgroundColor: CORAL,
+                  borderTop: groupTealH > 2 ? `3px solid ${CHARCOAL}` : undefined,
+                }}
+              />
+            ) : null}
+          </div>
+
+          {/* Label for lower CORAL RED segment placed cleanly BESIDE the red bar */}
+          {groupWrongT > 0.8 ? (
+            <div
+              style={{
+                position: "absolute",
+                bottom: compact ? 10 : 32,
+                left: labelLeft,
+                width: labelW,
+                opacity: clamp((groupWrongT - 0.8) * 5),
+                backgroundColor: "rgba(30, 37, 48, 0.94)",
+                border: `3px solid ${CORAL}`,
+                borderRadius: 14,
+                padding: compact ? "8px 12px" : "12px 18px",
+                fontSize: compact ? 36 : 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+                lineHeight: 1.15,
+                boxSizing: "border-box",
+              }}
+            >
+              About 37 in 100 wrong
+            </div>
+          ) : null}
+
+          {/* Label for upper TEAL GREEN segment placed cleanly BESIDE the teal bar */}
+          {groupRightT > 0.25 ? (
+            <div
+              style={{
+                position: "absolute",
+                top: compact ? 36 : 84,
+                left: labelLeft,
+                width: labelW,
+                opacity: clamp((groupRightT - 0.25) * 1.8),
+                backgroundColor: "rgba(30, 37, 48, 0.94)",
+                border: `3px solid ${TEAL}`,
+                borderRadius: 14,
+                padding: compact ? "10px 12px" : "14px 18px",
+                fontSize: compact ? 36 : 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+                lineHeight: 1.15,
+                boxSizing: "border-box",
+              }}
+            >
+              Most answers right
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Category Labels Row beneath baseline */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          paddingTop: compact ? 12 : 18,
+          minHeight: compact ? 116 : 122,
+        }}
+      >
+        <div
+          style={{
+            width: colW,
+            textAlign: "center",
+            opacity: leftOutlineT,
+            fontSize: compact ? 36 : 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Private answers
+        </div>
+
+        <div
+          style={{
+            width: colW,
+            textAlign: "center",
+            opacity: rightOutlineT,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <div
+            style={{
+              fontSize: compact ? 36 : 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Group hearing helpers
+          </div>
+          {!compact ? (
+            <div
+              style={{
+                fontSize: 36,
+                fontWeight: subtagHighlightT > 0.2 ? FONT.weight.bold : FONT.weight.medium,
+                color: subtagHighlightT > 0.2 ? WHITE : SOFT_INK,
+                backgroundColor:
+                  subtagHighlightT > 0.2
+                    ? `rgba(239, 68, 68, ${0.22 * subtagHighlightT})`
+                    : "transparent",
+                border: `2.5px solid ${
+                  subtagHighlightT > 0.2 ? CORAL : "rgba(148, 163, 184, 0.32)"
+                }`,
+                borderRadius: 999,
+                padding: "4px 22px",
+                lineHeight: 1.18,
+                whiteSpace: "nowrap",
+              }}
+            >
+              All helpers gave wrong answer
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Quiet source line beneath chart baseline */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "flex-start",
+          fontSize: 36,
+          fontWeight: highlightCollegeT > 0.2 ? FONT.weight.bold : FONT.weight.medium,
+          color: highlightCollegeT > 0.2 ? WHITE : MUTED,
+          lineHeight: 1.1,
+        }}
+      >
+        Asch (1956)
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_asch_intro (14.225 s)
+// ONLY numeral on screen is '1956' (right when "1956" is spoken).
+// Beat 1: Header 'Asch (1956) line test: college men' + source 'Asch (1956)'.
+// Beat 2: Left empty bar outline 'Private answers'.
+// Beat 3: Divider + right empty bar outline 'Group hearing helpers' + sub-tag.
+// =============================================================================
+const s05_asch_intro: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("1956");
+  const privF = at("Some students answered privately");
+  const othersF = at("Others heard all the helpers");
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <AschChart
+        headerAlpha={fadeIn(frame, yearF, 12)}
+        leftOutlineT={fadeIn(frame, privF, 12)}
+        rightOutlineT={fadeIn(frame, othersF, 12)}
+        scaleAlpha={0}
+        privateFillT={0}
+        groupWrongT={0}
+        groupRightT={0}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_asch_bars (12.175 s)
+// Beat 1: Scale marker 'Wrong per 100 answers' + tiny red sliver 'Fewer than 1 in 100 wrong'.
+// Beat 2: Highlight 'All helpers gave wrong answer' sub-tag.
+// Beat 3: Fill lower red segment up to 37/100 'About 37 in 100 wrong', upper bar open.
+// =============================================================================
+const s06_asch_bars: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fewerF = at("fewer than 1 in 100");
+  const allHelpersF = at("When all helpers");
+  const thirtySevenF = at("about 37 in 100");
+
+  const scaleAlpha = fadeIn(frame, fewerF, 10);
+  const privateFillT = easeOutCubic(progress(frame, fewerF, 18));
+  const subtagHighlightT = fadeIn(frame, allHelpersF, 10);
+  const groupWrongT = easeOutCubic(progress(frame, thirtySevenF, 22));
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <AschChart
+        scaleAlpha={scaleAlpha}
+        privateFillT={privateFillT}
+        subtagHighlightT={subtagHighlightT}
+        groupWrongT={groupWrongT}
+        groupRightT={0}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_most_stayed_right (6.55 s)
+// Hold exact Asch chart; fill larger upper portion of right bar in TEAL GREEN
+// with 'Most answers right' on "most answers". Zero new numerals.
+// =============================================================================
+const s07_most_stayed_right: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const mostF = at("most answers");
+  const groupRightT = easeOutCubic(progress(frame, mostF - 2, 24));
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <AschChart
+        scaleAlpha={1}
+        privateFillT={1}
+        subtagHighlightT={1}
+        groupWrongT={1}
+        groupRightT={groupRightT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_study_limit (18.425 s)
+// The review and its source stay visible as the classroom limitation arrives.
+// =============================================================================
+const studyTag: React.CSSProperties = {
+  position: "absolute",
+  top: 62,
+  backgroundColor: "rgba(100, 116, 139, 0.16)",
+  border: `3px solid ${MUTED}`,
+  borderRadius: 999,
+  padding: "8px 24px",
+  fontSize: FONT.size.label,
+  fontWeight: FONT.weight.bold,
+  color: WHITE,
+  lineHeight: 1.15,
+  whiteSpace: "nowrap",
+};
+
+const s08_study_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const collegeF = at("college men");
+  const fiftiesF = at("1950s");
+  const reviewF = at("1996 review");
+  const repeatF = at("later line tests");
+  const sizeF = at("its size changed");
+  const cannotF = at("One study cannot show");
+
+  const leftModeT = easeInOutCubic(progress(frame, 4, 24));
+  const highlightCollegeT = fadeIn(frame, collegeF, 10);
+  const fiftiesTagIn = fadeIn(frame, fiftiesF, 10);
+  const rightPanelIn = fadeIn(frame, cannotF, 14);
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      {/* Left-half tag '1950s college test' right as "1950s" is spoken */}
+      {fiftiesTagIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            ...studyTag,
+            left: FRAME.safeMarginX,
+            opacity: fiftiesTagIn,
+            transform: `translateY(${lerp(-8, 0, fiftiesTagIn)}px)`,
+          }}
+        >
+          1950s college test
+        </div>
+      ) : null}
+
+      {/* Completed Asch (1956) chart gliding smoothly to left half */}
+      <AschChart
+        leftModeT={leftModeT}
+        scaleAlpha={1}
+        privateFillT={1}
+        subtagHighlightT={0}
+        groupWrongT={1}
+        groupRightT={1}
+        highlightCollegeT={highlightCollegeT}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          ...studyTag,
+          left: 1112,
+          width: 712,
+          boxSizing: "border-box",
+          paddingInline: 10,
+          fontSize: 36,
+          textAlign: "center",
+          opacity: fadeIn(frame, repeatF, 10),
+        }}
+      >
+        Later tests repeated the pull<span style={{ opacity: fadeIn(frame, sizeF, 10) }}>; size varied</span>
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.safeMarginX,
+          top: 970,
+          fontSize: FONT.size.label,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          opacity: 0.78 * fadeIn(frame, reviewF, 10),
+          whiteSpace: "nowrap",
+        }}
+      >
+        Bond &amp; Smith (1996)
+      </div>
+
+      {/* Classroom comparison appears only on the final sentence. */}
+      {rightPanelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1112,
+            top: 134,
+            width: 712,
+            height: 708,
+            opacity: rightPanelIn,
+            backgroundColor: CHARCOAL,
+            border: `3px solid ${MUTED}`,
+            borderRadius: 24,
+            boxShadow: "0 18px 46px rgba(0, 0, 0, 0.36)",
+            padding: "32px 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Simple geometric classroom desk icon (never a person) */}
+          <svg width={156} height={92} viewBox="0 0 156 92">
+            {/* Desktop */}
+            <rect
+              x={14}
+              y={18}
+              width={128}
+              height={14}
+              rx={5}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4.5}
+            />
+            {/* Book shelf under desk */}
+            <rect
+              x={28}
+              y={32}
+              width={100}
+              height={16}
+              rx={3}
+              fill="rgba(100, 116, 139, 0.14)"
+              stroke={WHITE}
+              strokeWidth={3.5}
+            />
+            {/* Left & right desk legs */}
+            <line x1={26} y1={32} x2={26} y2={84} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+            <line x1={130} y1={32} x2={130} y2={84} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+            {/* Small notebook on desk */}
+            <rect x={44} y={6} width={36} height={11} rx={2} fill={WHITE} opacity={0.85} />
+          </svg>
+
+          {/* Unfilled dashed vertical bar outline containing calm crisp white '?' */}
+          <div
+            style={{
+              width: "100%",
+              height: 360,
+              borderBottom: `3px solid ${MUTED}`,
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "center",
+            }}
+          >
+            <div
+              style={{
+                width: 224,
+                height: 336,
+                borderLeft: `4px dashed ${WHITE}`,
+                borderRight: `4px dashed ${WHITE}`,
+                borderTop: `4px dashed ${WHITE}`,
+                borderTopLeftRadius: 14,
+                borderTopRightRadius: 14,
+                backgroundColor: "rgba(100, 116, 139, 0.08)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 108,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1,
+                boxSizing: "border-box",
+              }}
+            >
+              ?
+            </div>
+          </div>
+
+          {/* Label beneath dashed bar */}
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.2,
+            }}
+          >
+            Your class: not tested
+          </div>
+        </div>
+      ) : null}
+
+      {/* Lower white-bordered study-limit caption across the bottom */}
+      {rightPanelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 860,
+            width: 1728,
+            padding: "16px 36px",
+            opacity: rightPanelIn,
+            transform: `translateY(${lerp(12, 0, rightPanelIn)}px)`,
+            backgroundColor: CHARCOAL,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 18,
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.36)",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+            boxSizing: "border-box",
+          }}
+        >
+          One 1950s college test cannot show your class rate.
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_bus_clues (19.05 s)
+// The queue and both poses share a single plate. Crop out the spare pose so
+// the gate, signs and all seven waiting students stay fixed during the fade.
+// =============================================================================
+const s09_bus_clues: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const signsF = at("The signs do not say");
+  const mostF = at("Most students are waiting");
+  const joinsF = at("so she joins it");
+  const cluesF = at("using others as clues");
+
+  const signHighlightT = fadeIn(frame, signsF, 10) * fadeOut(frame, mostF, 8);
+  const signPulse = pulseWave(frame, signsF + 8, 36);
+  const arrowT = easeOutCubic(progress(frame, mostF, 24));
+  const labelIn = fadeIn(frame, Math.max(0, cluesF - 6), 12);
+  const joinT = easeInOutCubic(progress(frame, joinsF, 6));
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <div data-background="true" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+        <Img
+          src={busGate}
+          style={{
+            width: FRAME.width,
+            height: FRAME.height,
+            maskImage: "linear-gradient(to right, black 62%, transparent 73%)",
+          }}
+        />
+        {/* The walking pose is isolated on the far right of the source.
+            Slide that crop into place behind the last student in the left line. */}
+        <Img
+          src={busGate}
+          style={{
+            position: "absolute",
+            left: -1320,
+            top: 114,
+            width: FRAME.width,
+            height: FRAME.height,
+            clipPath: "inset(0 246px 0 1320px)",
+            opacity: joinT,
+          }}
+        />
+      </div>
+
+      {/* Beat 2: Soft glowing outline frames around BOTH completely blank white signs */}
+      {signHighlightT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Left blank sign outline (x=592..722, y=174..244) */}
+          <rect
+            x={583}
+            y={165}
+            width={148}
+            height={88}
+            rx={12}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4 + signPulse * 3}
+            opacity={signHighlightT * (0.78 + signPulse * 0.22)}
+          />
+          <rect
+            x={577}
+            y={159}
+            width={160}
+            height={100}
+            rx={16}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={3}
+            opacity={signHighlightT * (0.45 + signPulse * 0.35)}
+          />
+
+          {/* Right blank sign outline (x=972..1104, y=174..244) */}
+          <rect
+            x={963}
+            y={165}
+            width={150}
+            height={88}
+            rx={12}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4 + signPulse * 3}
+            opacity={signHighlightT * (0.78 + signPulse * 0.22)}
+          />
+          <rect
+            x={957}
+            y={159}
+            width={162}
+            height={100}
+            rx={16}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={3}
+            opacity={signHighlightT * (0.45 + signPulse * 0.35)}
+          />
+        </svg>
+      ) : null}
+
+      {/* Beat 3: Clean SKY curved gaze-and-arrow cue tracing from blank signs -> longer left line */}
+      {arrowT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Smooth arc in clean sky above signs dipping toward the longer left line (zero self-crossing) */}
+          <path
+            d="M 1038 148 C 930 72, 595 72, 464 246"
+            fill="none"
+            stroke={SKY}
+            strokeWidth={6}
+            strokeDasharray="720"
+            strokeDashoffset={lerp(720, 0, arrowT)}
+            strokeLinecap="round"
+          />
+          {/* Clean non-crossing tributary from left sign joining the same sky blue cue */}
+          <path
+            d="M 642 148 C 584 158, 515 179, 464 246"
+            fill="none"
+            stroke={SKY}
+            strokeWidth={5}
+            strokeDasharray="240"
+            strokeDashoffset={lerp(240, 0, clamp((arrowT - 0.15) / 0.85))}
+            strokeLinecap="round"
+            opacity={0.88}
+          />
+          {arrowT > 0.85 ? (
+            <polygon
+              points="454,264 452,232 480,246"
+              fill={SKY}
+              opacity={clamp((arrowT - 0.85) / 0.15)}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Beat 4: Clean SKY-accented card in pristine empty right third (x=1216..1824) */}
+      {labelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1216,
+            top: 344,
+            width: 608,
+            opacity: labelIn,
+            transform: `translateY(${lerp(14, 0, labelIn)}px)`,
+            backgroundColor: CHARCOAL,
+            border: `4px solid ${SKY}`,
+            borderRadius: 22,
+            padding: "32px 34px",
+            boxShadow: "0 16px 42px rgba(0, 0, 0, 0.38)",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 16,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Using others as clues
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Unified Two-Path Graphic across s10, s11, s12
+// Participant sits at x=76..624; bare tabletop at x=644..968 holds THIS film's
+// white line card; identical solid white 'A' speech bubble stays fixed at right
+// (x=1644, y=344); Path 1 (upper, AMBER) and Path 2 (lower, SKY) both converge
+// cleanly into that single identical 'A' bubble with zero overlap anywhere.
+// =============================================================================
+interface TwoPathGraphicProps {
+  headerAlpha?: number;
+  bubbleAAlpha?: number;
+  /** Path 1 (upper): Saw B box */
+  sawBAlpha?: number;
+  /** Path 1 AMBER arrow into 'A' (0..1) */
+  path1ArrowT?: number;
+  /** Path 1 'Wanted to fit in' */
+  fitInAlpha?: number;
+  /** Path 2 (lower): dotted 'B?' thought bubble + 'maybe' */
+  doubtBAlpha?: number;
+  /** Path 2 'The group might be right' */
+  clueLabelAlpha?: number;
+  /** Path 2 SKY BLUE arrow into 'A' (0..1) */
+  path2ArrowT?: number;
+  /** Highlight intensity overrides for s12 finale */
+  path1Emphasis?: number; // 0 = dimmed, 1 = normal, 2 = bright glow
+  path2Emphasis?: number;
+  bubbleAGlow?: number; // 0..1
+  innerThoughtsPulse?: number; // 0..1 pulsing Saw B and dotted B?
+}
+
+const TwoPathGraphic: React.FC<TwoPathGraphicProps> = ({
+  headerAlpha = 1,
+  bubbleAAlpha = 1,
+  sawBAlpha = 0,
+  path1ArrowT = 0,
+  fitInAlpha = 0,
+  doubtBAlpha = 0,
+  clueLabelAlpha = 0,
+  path2ArrowT = 0,
+  path1Emphasis = 1,
+  path2Emphasis = 1,
+  bubbleAGlow = 0,
+  innerThoughtsPulse = 0,
+}) => {
+  const p1Op = path1Emphasis === 0 ? 0.36 : 1;
+  const p2Op = path2Emphasis === 0 ? 0.36 : 1;
+  const p1Bright = path1Emphasis >= 2;
+  const p2Bright = path2Emphasis >= 2;
+
+  return (
+    <>
+      {/* Participant illustration on left half */}
+      <Illustration poses={[{ src: "participant_at_table.png", atFrame: 0 }]} fullBleed />
+
+      {/* THIS film's own white line card resting cleanly on bare tabletop in front of participant (clear of forearm) */}
+      <LineCard
+        x={680}
+        y={660}
+        width={324}
+        height={214}
+        markBTeal
+        labelFontSize={36}
+      />
+
+      {/* Small quiet header 'Two possible reasons' */}
+      {headerAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 650,
+            top: 64,
+            opacity: headerAlpha,
+            fontSize: 40,
+            fontWeight: FONT.weight.semibold,
+            color: SOFT_INK,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Two possible reasons
+        </div>
+      ) : null}
+
+      {/* Connecting SVG Arrows converging onto the single solid 'A' bubble */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle short stems from participant side to both paths */}
+        {sawBAlpha > 0.01 ? (
+          <line
+            x1={568}
+            y1={250}
+            x2={644}
+            y2={216}
+            stroke={TEAL}
+            strokeWidth={3.5}
+            strokeDasharray="7 7"
+            opacity={sawBAlpha * p1Op * 0.7}
+          />
+        ) : null}
+
+        {doubtBAlpha > 0.01 ? (
+          <g opacity={doubtBAlpha * p2Op * 0.8}>
+            <circle cx={590} cy={436} r={6} fill={SKY} />
+            <circle cx={614} cy={460} r={9} fill={SKY} />
+            <circle cx={638} cy={482} r={11} fill="none" stroke={SKY} strokeWidth={3} />
+          </g>
+        ) : null}
+
+        {/* Path 1 (AMBER) arrow: from Saw B (840, 216) through Wanted to fit in -> 'A' (1628, 386) */}
+        {path1ArrowT > 0.01 ? (
+          <g opacity={p1Op}>
+            <path
+              d={fitInAlpha > 0
+                ? "M 840 216 H 896 M 1348 216 H 1430 C 1515 216, 1545 386, 1624 386"
+                : "M 840 216 H 1430 C 1515 216, 1545 386, 1624 386"}
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={p1Bright ? 9 : 6}
+              strokeDasharray="860"
+              strokeDashoffset={lerp(860, 0, easeOutCubic(clamp(path1ArrowT)))}
+              strokeLinecap="round"
+            />
+            {path1ArrowT > 0.86 ? (
+              <polygon
+                points="1638,386 1612,371 1612,401"
+                fill={AMBER}
+                opacity={clamp((path1ArrowT - 0.86) / 0.14)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Path 2 (SKY BLUE) short connector between B? and 'The group might be right' */}
+        {clueLabelAlpha > 0.01 ? (
+          <line
+            x1={842}
+            y1={498}
+            x2={894}
+            y2={498}
+            stroke={SKY}
+            strokeWidth={p2Bright ? 7 : 5}
+            opacity={clueLabelAlpha * p2Op}
+          />
+        ) : null}
+
+        {/* Path 2 (SKY BLUE) arrow: from 'The group might be right' (1412, 498) -> 'A' (1628, 452) */}
+        {path2ArrowT > 0.01 ? (
+          <g opacity={p2Op}>
+            <path
+              d="M 1412 498 L 1468 498 C 1532 498, 1554 452, 1624 452"
+              fill="none"
+              stroke={SKY}
+              strokeWidth={p2Bright ? 9 : 6}
+              strokeDasharray="260"
+              strokeDashoffset={lerp(260, 0, easeOutCubic(clamp(path2ArrowT)))}
+              strokeLinecap="round"
+            />
+            {path2ArrowT > 0.82 ? (
+              <polygon
+                points="1638,452 1612,437 1612,467"
+                fill={SKY}
+                opacity={clamp((path2ArrowT - 0.82) / 0.18)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* PATH 1 (Upper): Box 'Saw B' accented in TEAL */}
+      {sawBAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 650,
+            top: 168,
+            width: 190,
+            height: 96,
+            opacity: sawBAlpha * p1Op,
+            backgroundColor: CHARCOAL,
+            border: `${innerThoughtsPulse > 0.05 || p1Bright ? 5 : 3.5}px solid ${TEAL}`,
+            borderRadius: 16,
+            boxShadow:
+              innerThoughtsPulse > 0.05
+                ? `0 0 ${Math.round(30 * innerThoughtsPulse)}px rgba(20, 184, 166, 0.85)`
+                : p1Bright
+                ? "0 0 24px rgba(20, 184, 166, 0.55)"
+                : "0 10px 26px rgba(0, 0, 0, 0.32)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Saw B
+        </div>
+      ) : null}
+
+      {/* PATH 1 (Upper): 'Wanted to fit in' accented in AMBER */}
+      {fitInAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 896,
+            top: 168,
+            width: 452,
+            height: 96,
+            opacity: fitInAlpha * p1Op,
+            backgroundColor: CHARCOAL,
+            backgroundImage: p1Bright
+              ? "linear-gradient(0deg, rgba(245, 158, 11, 0.24), rgba(245, 158, 11, 0.24))"
+              : "linear-gradient(0deg, rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.12))",
+            border: `${p1Bright ? 5 : 3.5}px solid ${AMBER}`,
+            borderRadius: 16,
+            boxShadow: p1Bright
+              ? "0 0 30px rgba(245, 158, 11, 0.65), 0 10px 26px rgba(0,0,0,0.34)"
+              : "0 10px 26px rgba(0, 0, 0, 0.34)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Wanted to fit in
+        </div>
+      ) : null}
+
+      {/* PATH 2 (Lower): Dotted inner thought bubble 'B?' accented in SKY BLUE + quiet 'maybe' */}
+      {doubtBAlpha > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 650,
+              top: 448,
+              width: 190,
+              height: 100,
+              opacity: doubtBAlpha * p2Op,
+              backgroundColor: CHARCOAL,
+              border: `${innerThoughtsPulse > 0.05 || p2Bright ? 5 : 3.5}px dashed ${SKY}`,
+              borderRadius: 28,
+              boxShadow:
+                innerThoughtsPulse > 0.05
+                  ? `0 0 ${Math.round(30 * innerThoughtsPulse)}px rgba(96, 165, 250, 0.85)`
+                  : p2Bright
+                  ? "0 0 24px rgba(96, 165, 250, 0.55)"
+                  : "0 10px 26px rgba(0, 0, 0, 0.32)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            B?
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 650,
+              top: 556,
+              width: 190,
+              opacity: doubtBAlpha * p2Op,
+              textAlign: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.regular,
+              color: MUTED_TEXT,
+              lineHeight: 1.15,
+            }}
+          >
+            maybe
+          </div>
+        </>
+      ) : null}
+
+      {/* PATH 2 (Lower): 'The group might be right' accented in SKY BLUE */}
+      {clueLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 896,
+            top: 448,
+            width: 516,
+            height: 100,
+            opacity: clueLabelAlpha * p2Op,
+            backgroundColor: CHARCOAL,
+            backgroundImage: p2Bright
+              ? "linear-gradient(0deg, rgba(96, 165, 250, 0.24), rgba(96, 165, 250, 0.24))"
+              : "linear-gradient(0deg, rgba(96, 165, 250, 0.12), rgba(96, 165, 250, 0.12))",
+            border: `${p2Bright ? 5 : 3.5}px solid ${SKY}`,
+            borderRadius: 16,
+            boxShadow: p2Bright
+              ? "0 0 30px rgba(96, 165, 250, 0.65), 0 10px 26px rgba(0,0,0,0.34)"
+              : "0 10px 26px rgba(0, 0, 0, 0.34)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          The group might be right
+        </div>
+      ) : null}
+
+      {/* Fixed identical solid CRISP WHITE speech bubble 'A' on the right (UNCHANGED s10 -> s12) */}
+      {bubbleAAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1644,
+            top: 344,
+            width: 170,
+            height: 170,
+            opacity: bubbleAAlpha,
+          }}
+        >
+          <div
+            style={{
+              width: 170,
+              height: 152,
+              borderRadius: 28,
+              backgroundColor: WHITE,
+              border: `4px solid ${WHITE}`,
+              boxShadow:
+                bubbleAGlow > 0.02
+                  ? `0 0 ${Math.round(42 * bubbleAGlow)}px rgba(248, 250, 252, 0.92), 0 14px 34px rgba(0, 0, 0, 0.42)`
+                  : "0 14px 34px rgba(0, 0, 0, 0.38)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 78,
+              fontWeight: FONT.weight.bold,
+              color: CHARCOAL,
+              lineHeight: 1,
+              boxSizing: "border-box",
+            }}
+          >
+            A
+          </div>
+          {/* Clean bottom-left speech-bubble pointer so 'A' unmistakably reads as spoken out loud */}
+          <svg
+            width={34}
+            height={22}
+            viewBox="0 0 34 22"
+            style={{
+              position: "absolute",
+              left: 22,
+              top: 146,
+              overflow: "visible",
+            }}
+          >
+            <polygon points="8,0 32,0 0,22" fill={WHITE} />
+          </svg>
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_card_fit_in (17.65 s)
+// Beat 1: Participant + line card (B teal) + header 'Two possible reasons' + solid 'A' bubble.
+// Beat 2: Open Path 1: 'Saw B' box + AMBER arrow into 'A'.
+// Beat 3: Add 'Wanted to fit in' on Path 1.
+// =============================================================================
+const s10_card_fit_in: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const reasonsF = at("Picture two possible reasons");
+  const seeBF = at("Some students might see");
+  const sayAF = at("yet still say A");
+  const fitInF = at("to fit in");
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <TwoPathGraphic
+        headerAlpha={fadeIn(frame, reasonsF, 12)}
+        bubbleAAlpha={fadeIn(frame, reasonsF + 12, 12)}
+        sawBAlpha={fadeIn(frame, seeBF, 12)}
+        path1ArrowT={progress(frame, sayAF - 4, 20)}
+        fitInAlpha={fadeIn(frame, fitInF - 4, 12)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_card_doubt_clue (15.3 s)
+// Exact same graphic with Path 1 steady in upper half.
+// Beat 1: Open Path 2: dotted 'B?' thought bubble + 'maybe' underneath.
+// Beat 2: Reveal 'The group might be right' in SKY BLUE beside 'B?'.
+// Beat 3: Connect SKY BLUE arrow directly into the exact same solid 'A' bubble.
+// =============================================================================
+const s11_card_doubt_clue: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const doubtF = at("might doubt their own eyes");
+  const maybeRightF = at("maybe the group is right");
+  const clueF = at("Then the group acts as a clue");
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <TwoPathGraphic
+        headerAlpha={1}
+        bubbleAAlpha={1}
+        sawBAlpha={1}
+        path1ArrowT={1}
+        fitInAlpha={1}
+        doubtBAlpha={fadeIn(frame, doubtF, 12)}
+        clueLabelAlpha={fadeIn(frame, maybeRightF, 12)}
+        path2ArrowT={progress(frame, clueF, 20)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_same_answer_and_close (13.975 s)
+// Beat 1: Highlight shared 'A' bubble + bottom caption 'The same answer can have different reasons.'.
+// Beat 2: Pulse inner 'Saw B' and dotted 'B?' on left while outer 'A' stays steady.
+// Beat 3: Swap bottom caption to exact take-home line; brighten Path 2 on "for clues",
+//         brighten Path 1 on "to fit in", then light BOTH paths together on "or both".
+// =============================================================================
+const s12_same_answer_and_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const answerF = at("When a student says A");
+  const cannotTellF = at("you cannot tell which reason");
+  const sayLoudF = at("Out loud a student might say A");
+  const thinkBF = at("still thinking B is right");
+  const takeHomeF = at("People go along");
+  const forCluesF = at("for clues");
+  const toFitInF = at("to fit in");
+  const orBothF = at("or both");
+
+  // Beat 1: Shared 'A' highlight + first bottom caption (clears cleanly when Beat 3 begins)
+  const cap1Alpha =
+    fadeIn(frame, cannotTellF, 10) * fadeOut(frame, takeHomeF - 8, 8);
+  const bubbleAGlow =
+    frame < sayLoudF
+      ? fadeIn(frame, answerF, 10) * fadeOut(frame, sayLoudF - 8, 8)
+      : frame >= orBothF
+      ? fadeIn(frame, orBothF, 8)
+      : 0;
+
+  // Beat 2: Softly pulse inner thoughts ('Saw B' and 'B?') while 'A' stays calm
+  const innerPulse =
+    Math.max(
+      pulseWave(frame, sayLoudF + 4, 34),
+      pulseWave(frame, thinkBF, 34)
+    );
+
+  // Beat 3: Exact take-home caption + synchronized path illumination
+  const cap2Alpha = fadeIn(frame, takeHomeF, 10);
+
+  let path1Emphasis = 1;
+  let path2Emphasis = 1;
+  if (frame >= orBothF) {
+    path1Emphasis = 2;
+    path2Emphasis = 2;
+  } else if (frame >= toFitInF) {
+    path1Emphasis = 2;
+    path2Emphasis = 0;
+  } else if (frame >= forCluesF) {
+    path1Emphasis = 0;
+    path2Emphasis = 2;
+  }
+
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <TwoPathGraphic
+        headerAlpha={1}
+        bubbleAAlpha={1}
+        sawBAlpha={1}
+        path1ArrowT={1}
+        fitInAlpha={1}
+        doubtBAlpha={1}
+        clueLabelAlpha={1}
+        path2ArrowT={1}
+        path1Emphasis={path1Emphasis}
+        path2Emphasis={path2Emphasis}
+        bubbleAGlow={bubbleAGlow}
+        innerThoughtsPulse={innerPulse}
+      />
+
+      {/* Beat 1 bottom caption */}
+      {cap1Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 924,
+            width: 1728,
+            padding: "18px 34px",
+            opacity: cap1Alpha,
+            backgroundColor: "rgba(30, 37, 48, 0.94)",
+            border: `3px solid ${WHITE}`,
+            borderRadius: 16,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.38)",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          The same answer can have different reasons.
+        </div>
+      ) : null}
+
+      {/* Beat 3 bottom caption: exact 12-word take-home line (replaces Beat 1 cleanly) */}
+      {cap2Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 924,
+            width: 1728,
+            padding: "18px 34px",
+            opacity: cap2Alpha,
+            backgroundColor: "rgba(30, 37, 48, 0.96)",
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 16,
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.42)",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          People go along with groups for clues, to fit in, or both.
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.0 s silent — NO countdown ring)
+// Beat 1 (0.0-3.0s): Exact take-home line centered alone, steady for 3.0 s.
+// Beat 2 (3.0-9.0s): Glide take-home line upward and reveal 4-rung conformity
+// level strip from ladder.json with Middle school ('this level') highlighted in
+// TEAL GREEN (#14B8A6), strictly above the engine's STEMhop stemhop.com footer.
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BG_SLATE}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        hereBadge
+        initialHeadlineY={440}
+        headlineFontSize={54}
+        headlineMaxWidth={1620}
+        stripTop={196}
+        hereFontSize={40}
+        otherFontSize={36}
+        rowPadding="18px 30px 18px 36px"
+        rowGap={16}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        startLiftAtReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_topic_and_question,
+  s02_line_card_demo,
+  s03a_viewer_prompt,
+  s03b_viewer_hold,
+  s04_feedback_and_reveal,
+  s05_asch_intro,
+  s06_asch_bars,
+  s07_most_stayed_right,
+  s08_study_limit,
+  s09_bus_clues,
+  s10_card_fit_in,
+  s11_card_doubt_clue,
+  s12_same_answer_and_close,
+  s13_end_card,
+};
