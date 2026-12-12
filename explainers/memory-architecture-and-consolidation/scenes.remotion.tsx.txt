@@ -1,0 +1,493 @@
+import React from "react";
+import {
+  SceneFrame, EndCard, Illustration, CountdownRing, useScene, type SceneMap,
+  easeInOutCubic, progress, fadeIn, fadeOut, lerp,
+} from "../../engine/src";
+
+const bg = "#1E2430", white = "#F8FAFC", amber = "#F59E0B";
+const slate = "#94A3B8", sky = "#38BDF8", teal = "#2DD4BF";
+const panel = "#293342";
+const move = (f: number, t: number, d = 18) => easeInOutCubic(progress(f, t, d));
+const wave = (f: number, t: number, d = 42) => Math.sin(Math.PI * progress(f, t, d));
+const box = (left: number, top: number, width: number, height: number): React.CSSProperties =>
+  ({position:"absolute", left, top, width, height, boxSizing:"border-box"});
+const Stage: React.FC<{children: React.ReactNode}> = ({children}) =>
+  <SceneFrame background={bg}>{children}</SceneFrame>;
+
+// All type is set in stage pixels, even when the surrounding diagram moves.
+const Line: React.FC<{
+  children: React.ReactNode; y: number; size: number; x?: number; w?: number;
+  alpha?: number; color?: string; weight?: number; style?: React.CSSProperties;
+}> = ({children,y,size,x=960,w=1720,alpha=1,color=white,weight=700,style}) =>
+  alpha <= 0 ? null : (
+    <div data-safe-check="true" style={{
+      ...box(x-w/2,y-size*.6,w,size*1.2), fontSize:size, lineHeight:1.2,
+      color, fontWeight:weight, textAlign:"center", whiteSpace:"nowrap", opacity:alpha,
+      letterSpacing:size>=68 ? "-0.025em" : 0, ...style,
+    }}>{children}</div>
+  );
+
+const Clock: React.FC<{x:number;y:number;size:number;sweep:number;alpha?:number}> =
+({x,y,size,sweep,alpha=1}) => (
+  <svg style={{...box(x-size/2,y-size/2,size,size),opacity:alpha}} viewBox="0 0 400 400">
+    <circle cx="200" cy="200" r="186" stroke={amber} strokeWidth="13" fill={bg}/>
+    <circle cx="200" cy="200" r="90" fill="none" stroke={amber} strokeOpacity=".19"
+      strokeWidth="180" pathLength="1" strokeDasharray={sweep/3+" 1"} transform="rotate(-90 200 200)"/>
+    {Array.from({length:12},(_,i)=>
+      <path key={i} d="M200 37v13" stroke={amber} strokeWidth="8" strokeLinecap="round"
+        transform={"rotate("+i*30+" 200 200)"}/>)}
+    <path d="M200 200V74" stroke={amber} strokeLinecap="round" strokeWidth="14"
+      transform={"rotate("+120*sweep+" 200 200)"}/>
+    <circle cx="200" cy="200" r="15" fill={amber}/>
+  </svg>
+);
+
+const Book: React.FC<{recede?:number;dim?:number}> = ({recede=0,dim=0}) =>
+  <div style={{...box(48,-56,1920,1080), transformOrigin:"600px 560px",
+    transform:"translateX("+(-70*recede)+"px) scale("+(1-.21*recede)+")",
+    opacity:1-.53*dim,filter:dim ? "grayscale("+dim+")" : undefined,
+    // Exclude a detached fleck above the gutter in the supplied cutout.
+    clipPath:"polygon(1% 16%,25% 16%,25% 24%,30% 26%,34% 16%,70% 16%,70% 96%,1% 96%)"}}>
+    <Illustration fullBleed poses={[{src:"highlighted_textbook.png"}]}/>
+  </div>;
+
+const Exam: React.FC<{lower:number;label:number;parts:number[]}> = ({lower,label,parts}) => {
+  const h = lerp(768,510,lower), w = h*.76, y = lerp(156,476,lower);
+  return <>
+    <div style={{...box(960-w/2,y,w,h), background:white, borderRadius:9,
+      boxShadow:"0 18px 38px #0003",clipPath:"polygon(0 0, 85% 0, 100% 11.4%,100% 100%,0 100%)"}}>
+      <div style={{...box(w*.85,0,w*.15,h*.114),background:"#CAD5E3"}}/>
+      <div style={{...box(.09*w,h*.206,.82*w,3),background:"#D9E0EA",opacity:label}}/>
+    </div>
+    <Line y={y+.112*h} size={lerp(72,53,lower)} color={bg} alpha={label}>Exam</Line>
+    <Line y={123} size={78} alpha={parts[0]}>Does a memory last because of</Line>
+    <Line y={221} size={78} alpha={parts[1]}>how long you spend with information,</Line>
+    <Line y={319} size={78} alpha={parts[2]}>or because of what you do with it?</Line>
+  </>;
+};
+
+const s01_hook_question: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const time = at("20 minutes"), blank = move(f,at("blank out"),19);
+  const ask = at("Does a memory"), lower = move(f,ask-15,18);
+  return <Stage>
+    {blank<1 && <div style={{opacity:1-blank}}>
+      <Book/>
+      <Clock x={1540} y={453} size={450} sweep={progress(f,time,at("still")-time)}
+        alpha={fadeIn(f,at("for"),9)}/>
+      <Line x={1540} y={772} w={490} size={90} color={amber} alpha={fadeIn(f,time,5)}>20 min</Line>
+    </div>}
+    {blank>0 && <div style={{opacity:blank}}>
+      <Exam lower={lower} label={fadeIn(f,at("exam"),8)}
+        parts={[fadeIn(f,ask),fadeIn(f,at("how long")),fadeIn(f,at("or because"))]}/>
+    </div>}
+  </Stage>;
+};
+
+// The deepest layer and the encoding example use the same pattern of links.
+const Links: React.FC<{level:number; build:number; large?:boolean}> = ({level,build,large=false}) => {
+  const points = [
+    [0,0], [-65,-32], [65,32], [-60,33], [60,-33], [-133,3], [133,-3],
+  ].slice(0,[1,3,7][level]);
+  const edges = [[0,1],[0,2],[0,3],[0,4],[1,4],[2,3],[1,3],[2,4],[1,5],[3,5],[2,6],[4,6]];
+  const color = large ? teal : bg;
+  const coords = points.map(([x,y])=>[x*(large?2.7:1),y*(large?4.6:1)]);
+  return <g style={{filter:large ? "drop-shadow(0 0 15px #2DD4BF66)" :
+    level===2 ? "drop-shadow(0 0 5px #F8FAFCBB)" : undefined}}>
+    {edges.map(([a,b],i)=>{
+      if (b>=coords.length || a>=coords.length) return null;
+      const t=progress(build, i<2?0:i<8?.24:.58, .42);
+      const [x,y]=coords[a], [u,v]=coords[b];
+      return <line key={i} x1={x} y1={y} x2={lerp(x,u,t)} y2={lerp(y,v,t)}
+        stroke={color} strokeWidth={large?10:5} opacity={.84*t}/>;
+    })}
+    {coords.map(([x,y],i)=><circle key={i} cx={x} cy={y}
+      r={large ? (i?28:38) : (i?11:14)} fill={color}
+      opacity={i===0 ? 1 : progress(build,i<3?.16:i<5?.42:.76,.24)}/>)}
+  </g>;
+};
+
+const s02_topic_line: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const title = at("levels of processing"), shift = move(f,at("how deeply"),24);
+  const steps = [at("deeply"),at("analyze"),at("take it in")];
+  return <Stage>
+    {f<title && <div style={{opacity:fadeOut(f,title-7,9)}}>
+      <Exam lower={1} label={1} parts={[1,1,1]}/>
+    </div>}
+    <Line y={520-248*shift} size={164} alpha={fadeIn(f,title-1,5)}>Levels of processing</Line>
+    <svg style={box(328,587,94,230)} opacity={move(f,steps[1],20)}>
+      <path d="M47 8V210 M13 176L47 210L81 176" fill="none" stroke={slate}
+        strokeWidth="10" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+    {[slate,sky,teal].map((c,i)=>{
+      const t=move(f,steps[i],15), x=320+240*i, y=421+163*i;
+      return <div key={c} style={{...box(x-36*(1-t),y,800,134),
+        borderRadius:18,background:c,opacity:t}}>
+        <Line x={206} w={385} y={67} size={66} color={bg}>{["Shallow","Deeper","Deepest"][i]}</Line>
+        <svg style={box(390,0,410,134)} viewBox="-205 -67 410 134">
+          <Links level={i} build={progress(f,i===2?at("shapes"):steps[i]+6,24)}/>
+        </svg>
+      </div>;
+    })}
+  </Stage>;
+};
+
+const Citation: React.FC<{alpha?:number;y?:number;year?:boolean}> = ({alpha=1,y=965,year=false}) =>
+  <Line size={39} y={y} alpha={alpha} weight={500}>Craik &amp; Tulving{year ? " (1975)" : ""}</Line>;
+
+const s03_encoding_and_confound: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const arrival=at("lasting"), glide=move(f,at("information"),arrival-at("information"));
+  const trace=progress(f,arrival,at("encoding")-arrival-6), term=fadeIn(f,at("encoding"));
+  const year = at("1975"), authors = at("Crake"), source = move(f,at("one quick question"),31);
+  const chips = [at("letters"),at("sound"),at("meaning")];
+  const surprise = at("not expect"), test = at("recognition test");
+  const most = at("meaning were recognized"), next = at("sound came next"), last = at("letters came last");
+  const longer = at("took slightly longer"), rival = at("extra time");
+  const lift = [0,move(f,next,24)*122,move(f,most,31)*244];
+  return <Stage>
+    {f<year && <div>
+      <svg style={box(0,300,1920,460)} viewBox="-960 -230 1920 460">
+        <g opacity={fadeIn(f,arrival,10)}><Links level={2} build={trace} large/></g>
+        <circle cx={-590*(1-glide)} cy={0} r="38" fill={white} opacity={fadeOut(f,arrival,12)}/>
+      </svg>
+      <Line x={370+590*glide} w={540} size={64} y={399} alpha={fadeOut(f,arrival,10)}>Information</Line>
+      <Line size={120} y={207} alpha={term}>Encoding</Line>
+      <Line size={65} y={826} weight={500} alpha={term}>Building a lasting trace</Line>
+    </div>}
+    {f>=year && <>
+      <Line size={92-53*source} y={530+435*source} weight={source===1?500:700}
+        alpha={1}>
+        {f>=authors ? "Craik & Tulving (1975)" : "1975"}
+      </Line>
+      <Line size={76} y={179} alpha={fadeIn(f,at("one quick question"))*fadeOut(f,surprise,7)}>
+        A question about each word
+      </Line>
+      <Line size={76} y={179} alpha={fadeIn(f,surprise+7)*fadeOut(f,test,9)}>Surprise test</Line>
+      <Line size={76} y={179} alpha={fadeIn(f,test+9)}>Words recognized</Line>
+      {["letters","sound","meaning"].map((name,i)=>{
+        const color = [slate,sky,teal][i], x = 389+i*571;
+        const enter = fadeIn(f,chips[i],12), y=694-lift[i]+22*(1-enter);
+        const active = i===2?move(f,most):i===1?move(f,next):0;
+        return <div key={name} style={{opacity:enter}}>
+          <div style={{...box(x-217,y-86,434,172),borderRadius:40,
+            background:color,opacity:.85+.15*active}}/>
+          <Line x={x} w={424} y={y} size={80} color={bg}>{name}</Line>
+        </div>;
+      })}
+      {[0,1].map(i=><Line key={i} x={674+i*571} w={118} size={107} y={633-122*i}
+        alpha={fadeIn(f,i===0?last:next+15)}>&lt;</Line>)}
+      <Clock x={1660} y={296-28*wave(f,longer,24)} size={124}
+        alpha={fadeIn(f,longer)} sweep={.74}/>
+      <Line x={1768} w={100} y={290} size={116} color={amber} alpha={fadeIn(f,rival)}>?</Line>
+    </>}
+  </Stage>;
+};
+
+// Fixed-width slots keep each letter directly above its classification.
+const Pattern: React.FC<{letters:string}> = ({letters}) => (
+  <span style={{display:"inline-grid",gridTemplateColumns:"repeat(5, 70px 46px)",alignItems:"center"}}>
+    {Array.from(letters,(letter,i)=><React.Fragment key={i}>
+      <span>{letter}</span>
+      <span>{i<4?"·":letters==="TRAIN"?"":"?"}</span>
+    </React.Fragment>)}
+  </span>
+);
+
+// The same two columns persist from the timing experiment through the answer.
+type Pair = [number,number];
+const columns = [506,1414];
+const TaskBoard: React.FC<{
+  ready?:Pair; content?:Pair; detail?:Pair; timeTitle?:number; times?:Pair; lengths?:Pair;
+  choices?:Pair; focus?:Pair; compact?:number; muted?:number; timeFocus?:Pair;
+}> = ({ready=[1,1], content=[1,1],detail=[1,1],timeTitle=1,times=[1,1],lengths=[1,1],
+  choices=[1,1],focus=[0,0],compact=0,muted=0,timeFocus=[0,0]}) => {
+  const top = lerp(206,146,compact), h = lerp(312,88,compact);
+  const timer = lerp(678,370,compact), pill = lerp(866,855,compact);
+  return <>
+    {columns.map((x,i)=>{
+      const task = i?teal:slate, time = i?teal:amber;
+      const center = x + (i?1:-1)*52*(1-ready[i]);
+      const trackWidth = 483, barWidth = trackWidth*(i?.475:1)*lengths[i];
+      const pillH = lerp(140,92,compact);
+      const body = detail[i]*(1-easeInOutCubic(compact/.2));
+      return <React.Fragment key={i}>
+        <div style={{opacity:ready[i]}}>
+          <div style={{...box(center-393,top,786,h),borderRadius:24,
+            background:panel,border:"4px solid "+(content[i]?task:"#506077")}}/>
+          {content[i]<1 && <Line x={center} y={top+h/2} w={650} size={72} color={task}
+            alpha={1-content[i]}>{i?"meaning":"letters"}</Line>}
+          <Line x={center-89*(1-compact)} w={510} y={top+lerp(62,44,compact)} size={lerp(62,50,compact)}
+            color={task} alpha={content[i]}>{i?"Sentence fit":"Letter pattern"}</Line>
+          <Line x={center+252} w={248} y={top+62} size={38}
+            alpha={body} weight={500}>schematic</Line>
+          <Line x={center} w={750} y={top+157} size={70} alpha={body}>
+            {i?"TRAIN":<Pattern letters="TRAIN"/>}
+          </Line>
+          <Line x={center} w={750} y={top+239-120*compact} size={i?58:63} weight={500} alpha={body}>
+            {i?"“The ___ arrived late.”":<Pattern letters="CCVVC"/>}
+          </Line>
+        </div>
+        <div style={{opacity:times[i]}}>
+          <div style={{...box(x-386,timer-18,trackWidth,36),background:"#384354",borderRadius:9}}/>
+          <div style={{...box(x-386,timer-18-timeFocus[i]*5,barWidth,36+10*timeFocus[i]),
+            background:time,borderRadius:9,opacity:1-muted*(1-i)}}/>
+          {!i && <div style={{...box(x-386,timer-18-timeFocus[i]*5,barWidth,36+10*timeFocus[i]),
+            background:slate,borderRadius:9,opacity:muted}}/>}
+          <Line x={x+252} y={timer} w={282} size={lerp(50,44,compact)}>{i?"Under 1 s":"Almost 2 s"}</Line>
+        </div>
+        <div style={{opacity:choices[i],transform:"translateY("+((1-choices[i])*31)+"px)"}}>
+          <div style={{...box(x-395,pill-pillH/2,790,pillH),borderRadius:80,
+            background:time+"12",border:(4+4*focus[i])+"px solid "+time}}>
+            <div style={{...box(0,0,790-2*(4+4*focus[i]),pillH-2*(4+4*focus[i])),
+              borderRadius:80,background:time,opacity:.23*focus[i]}}/>
+          </div>
+          <Line x={x} w={768} y={pill} size={lerp(43,40,compact)} weight={600}>
+            {i?"Depth wins: the quicker meaning task":"Time wins: the slower letter task"}
+          </Line>
+        </div>
+      </React.Fragment>;
+    })}
+    <Line y={lerp(587,299,compact)} size={lerp(48,41,compact)} weight={500} alpha={timeTitle}>
+      Average decision time
+    </Line>
+  </>;
+};
+
+const s04_timing_flip_setup: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const enter = at("later experiment"), draw = move(f,0,54);
+  const quick = at("quicker"), left = at("two seconds"), right = at("one second");
+  const pattern = at("consonant vowel"), sentence = at("fit a simple sentence");
+  return <Stage>
+    <div style={{...box(958,195,4,336*draw),background:"#506077"}}/>
+    <Citation year/>
+    <Line y={113} size={70} alpha={fadeIn(f,enter)*fadeOut(f,at("meaning task")-12,12)}>Later experiment</Line>
+    <Line x={960+155*(1-move(f,quick-6,12))} w={1270} y={118} size={70} alpha={fadeIn(f,at("meaning task"))*fadeOut(f,at("Decisions"),15)}>
+      Meaning task<span style={{opacity:fadeIn(f,quick)}}> is quicker</span>
+    </Line>
+    <TaskBoard ready={[move(f,-14,25),move(f,enter,25)]}
+      content={[fadeIn(f,pattern),fadeIn(f,sentence)]}
+      detail={[fadeIn(f,pattern+10),fadeIn(f,sentence+10)]}
+      timeTitle={fadeIn(f,at("Decisions averaged"))} times={[fadeIn(f,left-1,6),fadeIn(f,right-1,6)]}
+      lengths={[progress(f,left,56),progress(f,right,26)]} choices={[0,0]}/>
+  </Stage>;
+};
+
+const Prompt: React.FC<{alpha?:number}> = ({alpha=1}) =>
+  <Line y={114} size={76} alpha={alpha}>Which task left more recognized?</Line>;
+
+const s05_predict_prompt: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const ask=at("which task"), left=at("slower letter"), right=at("quicker meaning");
+  return <Stage>
+    <Line y={114} size={72} alpha={fadeIn(f,at("Surprise Recognition Test"))*fadeOut(f,ask-9,9)}>
+      Surprise recognition test
+    </Line>
+    <Prompt alpha={fadeIn(f,ask)}/>
+    <TaskBoard choices={[fadeIn(f,left),fadeIn(f,right)]}
+      focus={[wave(f,left+6,52),wave(f,right+4,36)]} timeFocus={[wave(f,at("twice as long")),0]}/>
+  </Stage>;
+};
+
+const s06_predict_hold: React.FC = () => {
+  return <Stage>
+    <Prompt/><TaskBoard/>
+    <CountdownRing size={106} x={907} y={309} strokeWidth={10} color={white} opacity={1}/>
+  </Stage>;
+};
+
+const s07_result_payoff: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const yes=at("yes"), right=at("82"), left=at("57");
+  const slower=at("slower task took"), twice=at("twice as long"), lost=at("still lost");
+  const pickRight=at("picked the quicker"), pickLeft=at("picked the slower");
+  const win=at("yet the quicker");
+  const rightFocus = wave(f,pickRight,115), leftFocus=wave(f,pickLeft,114);
+  const emphasis = wave(f,lost,48) + wave(f,at("meaning beat"),60) + move(f,win,32);
+  return <Stage>
+    <TaskBoard compact={move(f,0,32)} muted={move(f,twice,35)}
+      focus={[leftFocus,rightFocus]}
+      timeFocus={[wave(f,slower,63)+wave(f,at("extra time"),60),wave(f,pickRight,60)]}/>
+    <Line x={960+144*(1-move(f,at("recognized after")-7,12))} w={1190} y={87} size={56} alpha={fadeIn(f,yes,9)}>
+      “Yes” words<span style={{opacity:fadeIn(f,at("recognized after"))}}> recognized</span>
+    </Line>
+    <div style={{...box(116,776,1688,5),background:"#8493A9",opacity:fadeIn(f,yes)}}/>
+    {columns.map((x,i)=>{
+      const cue = i?right:left, pct=i?82:57;
+      const height = pct*3.23*move(f,cue,28);
+      const color = i?teal:slate;
+      return <div key={i} style={{opacity:fadeIn(f,cue-1,6)}}>
+        <div style={{...box(x-182,776-height,364,height),background:color,
+          borderRadius:"14px 14px 0 0",
+          boxShadow:i?"0 0 0 "+(emphasis*6)+"px #2DD4BF45":undefined}}/>
+        <Line x={x} w={380} y={776-height-55} size={78+(i?9*emphasis:0)} color={i?teal:white}>{pct}%</Line>
+      </div>;
+    })}
+    <Citation year y={978} alpha={fadeIn(f,yes)}/>
+  </Stage>;
+};
+
+// Keep the same baseline, relative heights and colors while making room
+// for the matching tiles. The rhyme experiment supplies no spoken values.
+const RhymeCard: React.FC<{
+  shift?:number;question?:number;lift?:number;heading?:number;fit?:number;slots?:Pair;labels?:Pair;bars?:Pair;source?:number;
+}> = ({shift=0,question=0,lift=1,heading=1,fit=1,slots=[1,1],labels=[1,1],bars=[1,1],source=1}) => {
+  const x = 960-431*shift, width=1512-650*shift;
+  return <>
+    <div style={{...box(x-width/2,90,width,820),background:panel,borderRadius:32,border:"3px solid #49586B"}}/>
+    <Line y={170+280*(1-lift)} x={x} w={width-56} size={78-10*shift} alpha={heading}>Rhyme test</Line>
+    <Line y={486} x={x} w={width-56} size={78} alpha={question}>Which words rhymed?</Line>
+    <Line y={255} x={x} w={width-56} size={50-5*shift} alpha={fit} weight={500}>Words that fit</Line>
+    {[sky,teal].map((c,i)=>{
+      const cx=x+(i?1:-1)*width*.238, w=width*.245;
+      const h=(i?201:345)*bars[i];
+      return <React.Fragment key={i}>
+        <div style={{...box(cx-width*.22,680,width*.44,5),opacity:slots[i],background:slate}}/>
+        <div style={{...box(cx-w/2,680-h,w,h),borderRadius:"15px 15px 0 0",background:c}}/>
+        <Line y={742} x={cx} w={width*.45} size={49-9*shift} weight={500} alpha={labels[i]}>Studied by</Line>
+        <Line y={812} x={cx} w={width*.45} size={67-11*shift} color={c} alpha={labels[i]}>{i?"meaning":"sound"}</Line>
+      </React.Fragment>;
+    })}
+    <Line y={970} x={x} w={width} size={39} weight={500} alpha={source}>
+      Morris, Bransford &amp; Franks (1977) · schematic
+    </Line>
+  </>;
+};
+
+const s08_rhyme_test_limit: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const single = at("tested single words"), standard = at("on a standard"), caveat = at("not always best");
+  const study = at("Later"), rhyme = at("rhyme test");
+  const sound = at("sound"), meaning = at("by meaning");
+  const laterStudy = f>=study;
+  return <Stage>
+    {!laterStudy && <div>
+      <Line y={478-108*move(f,caveat)} size={91} alpha={fadeIn(f,single)}>
+        Single words<span style={{display:"inline-block",width:574*move(f,standard,12),
+          textAlign:"left",opacity:move(f,standard+6,10)}}>&nbsp;· standard test</span>
+      </Line>
+      <Line y={593} size={78} alpha={fadeIn(f,caveat)} color={teal}>Is meaning always best?</Line>
+    </div>}
+    <Line y={536} size={85} alpha={laterStudy && f<rhyme ? 1 : 0}>Later word-list studies</Line>
+    {f>=rhyme && <div>
+      <RhymeCard heading={1}
+        lift={move(f,at("asking"),19)} question={fadeIn(f,at("which words"))*fadeOut(f,at("studying by sound")-15,12)} fit={fadeIn(f,at("words that fit"))}
+        source={fadeIn(f,at("studies"))}
+        slots={[fadeIn(f,at("which words")),fadeIn(f,at("had studied"))]}
+        labels={[fadeIn(f,sound),fadeIn(f,meaning)]}
+        bars={[move(f,sound,27),move(f,meaning,23)]}/>
+    </div>}
+  </Stage>;
+};
+
+const s09_transfer_appropriate: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const study=fadeIn(f,at("while studying")), test=fadeIn(f,at("the test"));
+  const lock=move(f,at("test asks"),36), term=fadeIn(f,at("transfer-appropriate"),14);
+  return <Stage>
+    <RhymeCard shift={move(f,at("peak"),36)}/>
+    {[study,test].map((a,i)=>{
+      const x=1406+(i?1:-1)*(234-40*lock);
+      return <div key={i} style={{opacity:a}}>
+        <div style={{...box(x-171,477,342,226),borderRadius:28,
+          border:"6px solid "+sky,background:"#38BDF810"}}/>
+        <Line x={x} w={316} y={546} size={45} weight={500}>{i?"Test asks":"Study task"}</Line>
+        <Line x={x} w={316} y={629} size={59} color={sky}>{i?"Rhyme":"Sound"}</Line>
+      </div>;
+    })}
+    <svg style={box(1342,526,128,128)} viewBox="0 0 128 128" opacity={lock}>
+      <circle cx="64" cy="64" r="57" fill={white} stroke={bg} strokeWidth="9"/>
+      <path d="M37 65l18 18 37-41" stroke={bg} strokeWidth="11" strokeLinecap="round"
+        fill="none" strokeLinejoin="round" pathLength="1" strokeDasharray={move(f,at("asks")+19,19)+" 1"}/>
+    </svg>
+    <Line y={244} size={76} x={1406} w={830} alpha={term}>Transfer-appropriate</Line>
+    <Line y={333} size={76} x={1406} w={830} alpha={term}>processing</Line>
+  </Stage>;
+};
+
+const MarginNote: React.FC<{ink:number;light:number}> = ({ink,light}) => (
+  <div style={{...box(65,16,1920,1080),transform:"scale(.82)",transformOrigin:"0 0",
+    maskImage:"linear-gradient(to right,transparent,black 155px,black 1168px,transparent 1300px)"}}>
+    <svg width="0" height="0" style={{position:"absolute"}}>
+      <defs>
+        {/* Only the highlighter has this much green above blue in the cutout. */}
+        <filter id="quiet-highlights" colorInterpolationFilters="sRGB">
+          <feColorMatrix type="matrix" values="0 0 0 0 .88
+                                               0 0 0 0 .81
+                                               0 0 0 0 .72
+                                               0 5 -5 0 -1.35"/>
+          <feMorphology operator="dilate" radius="1" result="paper"/>
+          <feComposite in="paper" in2="SourceGraphic" operator="atop"/>
+        </filter>
+      </defs>
+    </svg>
+    <div style={{filter:"url(#quiet-highlights) brightness("+(.92+.08*light)+")"}}>
+      <Illustration fullBleed poses={[{src:"col_writer_hand.png"}]}/>
+      {/* End the printed rule just before the margin, leaving the nib exposed. */}
+      <svg style={box(0,0,1920,1080)}>
+        <linearGradient id="paper-tone">
+          <stop offset="0" stopColor="#F9E4D0"/>
+          <stop offset="1" stopColor="#F6DFC9"/>
+        </linearGradient>
+        <path d="M694 536H760L757 562H694V559C707 559 707 540 694 540Z"
+          fill="url(#paper-tone)" style={{filter:"blur(.8px)"}}/>
+      </svg>
+    </div>
+    <svg style={box(0,0,1920,1080)} opacity={ink}>
+      <defs>
+        <path id="margin-hook" d="M691 437C683 379 783 378 771 437C766 466 732 465 744 511"
+          fill="none" strokeLinecap="round"/>
+      </defs>
+      <use href="#margin-hook" stroke="#006E67" strokeWidth="22"/>
+      <use href="#margin-hook" stroke={teal} strokeWidth="15"/>
+      <circle cx="750" cy="547" r="12" fill={teal} stroke="#006E67" strokeWidth="3.5"/>
+    </svg>
+  </div>
+);
+
+const s10_return_close: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const dim=move(f,at("shallow"),33), leave=move(f,at("quick meaning"),26);
+  const write=at("write"), closeup=move(f,write,16);
+  const ink=move(f,at("question"),16), note=at("what each idea"), finish=at("Practice");
+  return <Stage>
+    {closeup<1 && <div style={{opacity:1-closeup}}>
+      <Book dim={dim} recede={leave}/>
+      <div style={{filter:"grayscale("+dim+")"}}>
+        <Clock x={1540} y={495} size={450} sweep={progress(f,0,at("long"))}
+          alpha={(1-.62*dim)*(1-leave)}/>
+      </div>
+      <div style={{opacity:fadeOut(f,write-10,10)}}>
+      <Line x={1460} w={710} y={365} size={63} color={teal} alpha={fadeIn(f,at("judgment")+13)}>Quick meaning check</Line>
+      <Line x={1460} w={710} y={484} size={64} alpha={fadeIn(f,at("beat"))}>can beat</Line>
+      <Line x={1460} w={710} y={604} size={63} color={slate} alpha={fadeIn(f,at("letter check"))}>Slower letter check</Line>
+      <Line x={1460} w={710} y={755} size={50} weight={500} alpha={fadeIn(f,at("recognition test"))}>Recognition test</Line>
+      </div>
+    </div>}
+    {closeup>0 && <div style={{opacity:closeup}}>
+      <MarginNote ink={ink} light={move(f,finish,30)}/>
+      <Line x={1510} w={610} size={87} color={teal} y={407} alpha={fadeIn(f,note)}>What does</Line>
+      <Line x={1510} w={610} size={87} color={teal} y={512} alpha={fadeIn(f,note)}>this mean?</Line>
+      <Line size={66} y={952} alpha={fadeIn(f,finish)}>Match study to test</Line>
+    </div>}
+  </Stage>;
+};
+
+const s11_end_card: React.FC = () => {
+  const {frame,fps} = useScene();
+  // Cut between two settled layouts so all six seconds include the full strip.
+  return <Stage>
+    <EndCard enterAtFrame={-16} revealStripAtFrame={frame<3*fps ? 4*fps : 0}
+      startLiftAtReveal hereBadge accentHex={teal} initialHeadlineY={447}
+      headlineFontSize={73} headlineMaxWidth={1160} stripTop={286}
+      hereFontSize={44} otherFontSize={38} rowPadding="25px 30px 25px 36px" rowGap={20}/>
+  </Stage>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question, s02_topic_line, s03_encoding_and_confound,
+  s04_timing_flip_setup, s05_predict_prompt, s06_predict_hold, s07_result_payoff,
+  s08_rhyme_test_limit, s09_transfer_appropriate, s10_return_close, s11_end_card,
+};
