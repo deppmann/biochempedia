@@ -1,0 +1,517 @@
+import React from "react";
+import {
+  COLORS, EndCard, Illustration, SceneFrame, easeInOutCubic,
+  fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const {ink, inkMuted: muted, bg, bgDeep: deep, surface, border} = COLORS;
+const {teal, gold} = COLORS.accents;
+const sky = "#78C5FF";
+const coral = "#FF837E";
+const motion = (f: number, start: number, duration = 14) =>
+  easeInOutCubic(progress(f, start, duration));
+
+const Stage: React.FC<{children: React.ReactNode; art?: React.ReactNode}> = ({children, art}) => (
+  <SceneFrame>
+    {art}
+    <svg width={1920} height={1080} style={{position:"absolute", inset:0}}
+      strokeLinecap="round" strokeLinejoin="round">
+      {children}
+    </svg>
+  </SceneFrame>
+);
+
+function label(text: string, x: number, y: number, size: number, color: string = ink,
+  opacity = 1, weight = 650, anchor: "middle" | "start" | "end" = "middle") {
+  return opacity > 0 && <text x={x} y={y} dominantBaseline="central" textAnchor={anchor}
+    fill={color} fontSize={size} fontWeight={weight} opacity={opacity}>{text}</text>;
+}
+const schematic = (opacity = 1) => label("Schematic", 1808, 992, 38, muted, opacity, 500, "end");
+
+function trace(d: string, amount: number, stroke: string, width = 6) {
+  return amount > 0 && <path d={d} fill="none" stroke={stroke} strokeWidth={width}
+    pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-amount}/>;
+}
+
+// The same unsliced set of marks returns for the definition and both limits.
+const positions = [0, .062, .112, .184, .23, .258, .313, .348, .375, .414, .439,
+  .469, .495, .52, .553, .58, .604, .646, .688, .735, .76, .816, .895, .936, 1];
+const left = 208, right = 1712;
+const timeX = (i: number) => lerp(left, right, positions[i]);
+const Spread: React.FC<{
+  y: number; scatter?: number; brace?: number; focus?: number; index?: number;
+  ends?: number; sweep?: number; compact?: boolean;
+}> = ({y, scatter = 1, brace = 0, focus = 0, index = 7, ends = 1, sweep = 0, compact}) => {
+  const h = compact ? 57 : 82;
+  const bracePath = `M208 ${h+35} q0 38 40 38 H904 q42 0 56 34 q14 -34 56 -34 H1672 q40 0 40 -38`;
+  return <g transform={`translate(0 ${y})`}>
+    <path d="M168 0 H1752" stroke={muted} strokeWidth={5}/>
+    {positions.map((_,i) => {
+      const amount = motion(scatter, ((i*11)%25)/34, .29);
+      return <rect key={i} x={timeX(i)-10} y={-h*amount} width={20}
+        height={2*h*amount} rx={10} fill={teal}/>;
+    })}
+    <rect x={timeX(index)-28} y={-h-16} width={56} height={h*2+32} rx={22}
+      fill="none" stroke={ink} strokeWidth={5} opacity={focus}/>
+    {label("shorter times", 145, -h-65, 44, ink, ends, 550, "start")}
+    {label("longer times", 1775, -h-65, 44, ink, ends, 550, "end")}
+    {trace(bracePath, brace, muted, 6)}
+    {trace(bracePath, sweep, teal, 8)}
+  </g>;
+};
+
+const s01_league: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const sprint = at("sprint times");
+  const title = at("heritability");
+  const runner = f < sprint+3 ? 1 : 0;
+  return <Stage art={<Illustration fullBleed poses={[{src:"runner_ready.png"}]}
+    initialScale={.92} pushIn={.036} pushInRange={[0,sprint]} opacity={runner}/>}>
+    {label("Made-up league", 540, 480, 92, ink, runner, 700)}
+    <g opacity={1-runner}>
+      <Spread y={lerp(580,660,motion(f,title,15))} scatter={progress(f,sprint,52)}/>
+      {schematic()}
+    </g>
+    {label("Heritability",960,240,196,ink,fadeIn(f,title,10),750)}
+  </Stage>;
+};
+
+// Each file contains three twin pairs. A row consists of two stacked slips,
+// so the viewer can compare the same position vertically. The covered time
+// is never populated, even during the move from one layout to the next.
+const centres = [530,1390];
+const names = ["Identical twins","Fraternal twins"];
+const versions = ["01203213","23010231","10321302"];
+const partners = [
+  ["01203213","23010231","10321300"],
+  ["03212010","13020321","12321032"],
+];
+function shape(code: string, x: number, y: number, r: number) {
+  return <g transform={`translate(${x} ${y}) scale(${r/18})`} fill={gold}>
+    {code==="0" ? <circle r={17}/> :
+     code==="1" ? <path d="M0 -20 L20 16 H-20 Z"/> :
+     code==="2" ? <rect x={-16} y={-16} width={32} height={32} rx={3}/> :
+     <path d="M0 -21 L19 0 0 21 -19 0 Z"/>}
+  </g>;
+}
+
+function patterns(file: number, row: number, cx: number, cy: number, pitch: number,
+  spacing: number, radius: number, align: number, match: number, opacity: number) {
+  const top = versions[row], bottom = partners[file][row];
+  return opacity>0 && <g opacity={opacity}>
+    {top.split("").map((v,i) => {
+      const x = cx + (i-3.5)*pitch;
+      const w = radius*2 + 14;
+      const dx = (1-align)*pitch*.5;
+      const show = progress(match, i*.077, .25);
+      return <g key={i}>
+        {v===bottom[i] && <rect x={x-w/2} y={cy-spacing/2-radius-8} width={w}
+          height={spacing+2*radius+16} rx={w/2} fill={gold} fillOpacity={.09}
+          stroke={gold} strokeWidth={3} opacity={show}/>}
+        {shape(v,x-dx/2,cy-spacing/2,radius)}
+        {shape(bottom[i],x+dx/2,cy+spacing/2,radius)}
+      </g>;
+    })}
+  </g>;
+}
+
+function times(x: number, y: number, w: number, distance: number, height: number,
+  position: number, highlight = 0) {
+  const half = distance/2;
+  const d = `M${-w/2-9} ${-half} h-12 q-10 0 -10 10 v${distance-20} q0 10 10 10 h12`;
+  return <g transform={`translate(${x} ${y})`}>
+    {trace(d,1,muted,4)}
+    {trace(d,highlight,sky,8)}
+    <path d={`M${-w/2} ${-half} h${w}`} stroke={muted} strokeWidth={4}/>
+    <rect x={w*(position-.5)-7} y={-half-height/2} width={14} height={height} rx={7} fill={teal}/>
+    <rect x={-w/2} y={half-height/2} width={w} height={height} rx={7} fill="#98A7BB"/>
+  </g>;
+}
+
+type FileProps = {
+  file: number; visible?: number; first?: number; more?: number; roof?: number;
+  genes?: number; expand?: number; aligned?: number; marked?: number;
+  name?: number; focus?: number;
+};
+const folderPath = "M-404 191 Q-404 163 -376 163 H-140 Q-120 163 -108 177 L-77 207 H376 Q404 207 404 235 V917 Q404 945 376 945 H-376 Q-404 945 -404 917 Z";
+const File: React.FC<FileProps> = ({
+  file, visible=1, first=1, more=1, roof=1, genes=1, expand=1,
+  aligned=0, marked=0, name=0, focus=0,
+}) => (
+  <g transform={`translate(${centres[file]} 0)`} opacity={visible}>
+    <g opacity={first}>
+      <path d={folderPath} fill={surface} stroke={border} strokeWidth={4}/>
+      {label(names[file],0,107,62,ink,name,700)}
+    </g>
+    {[0,1,2].map(row=>{
+      const cy = 354+row*233;
+      const align = progress(aligned,row*.32,.35);
+      const highlight = progress(marked,row*.20,.60);
+      const reveal = progress(genes,row*.15,.65);
+      return <g key={row} opacity={row===0?1:progress(more,(row-1)*.35,.65)}
+        transform={row===0 && !file ? `translate(${430*(1-first)} ${lerp(540,cy,first)}) scale(${lerp(1.88,1,first)})` : `translate(0 ${cy})`}>
+        {trace("M-375 -81 L0 -127 L375 -81",progress(roof,row*.17,.65),sky,8)}
+        {[-1,1].map(sign=><rect key={sign} x={-373} y={sign*36-33} width={746}
+          height={66} rx={10} fill={deep} stroke={border} strokeWidth={2}/>)}
+        {times(lerp(0,-258,progress(genes,0,.24)),0,128,72,44,[.348,.76,.23][row])}
+        <g transform={`translate(0 ${(1-reveal)*-16})`}>
+          {patterns(file,row,90,0,lerp(49,65,expand),72,lerp(13,19,expand),align,
+            highlight,progress(reveal,.35,.65))}
+        </g>
+      </g>;
+    })}
+    <path d={folderPath} fill="none" stroke={gold} strokeWidth={5} opacity={focus}/>
+  </g>
+);
+
+const s02_genes: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const mark = at("Each mark"), one = at("one runner’s"), files = at("Two files");
+  const pairs = at("many pairs"), roof = at("raised together");
+  // The aligner transcribes the spoken "Genes" as its homophone.
+  const genes = at("Jeans"), inherit = at("passed down");
+  const pull = motion(f,files+9,29);
+  // Wait until the enlarged slip has cleared the entire right-hand file.
+  const second = fadeIn(f,files+29,12);
+  return <Stage>
+    {f<files ? <g>
+      <Spread y={516} focus={fadeIn(f,mark,12)} brace={motion(f,one,41)}/>
+    </g> : centres.map((_,i)=><File key={i} file={i} visible={i?second:1} first={pull}
+      more={motion(f,pairs,26)} roof={motion(f,roof,32)}
+      genes={motion(f,genes,39)} expand={0}/>)}
+    {label("grew up together",530,103,52,sky,fadeIn(f,roof)*fadeOut(f,genes,7))}
+    {label("Genes",960,100,64,gold,fadeIn(f,genes)*fadeOut(f,inherit,6))}
+    {label("Passed down from parents",960,100,58,gold,fadeIn(f,inherit+6))}
+    {schematic()}
+  </Stage>;
+};
+
+const s03_twin_files: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const gene = at("gene versions"), first=at("first file"), all=at("nearly all");
+  const id=at("identical twins"), second=at("second file"), half=at("about half");
+  const average=at("on average"), fr=at("fraternal twins");
+  const expand = motion(f,gene,45);
+  return <Stage>
+    {label("Passed down from parents",960,100,58,gold,fadeOut(f,gene,7))}
+    {label("Gene versions that vary",960,100,58,gold,fadeIn(f,gene+7)*fadeOut(f,first,10))}
+    <File file={0} expand={expand} aligned={motion(f,first,49)} marked={progress(f,all,48)}
+      focus={fadeIn(f,first)*fadeOut(f,id,12)} name={fadeIn(f,id)}/>
+    <File file={1} expand={expand} aligned={motion(f,half,34)} marked={progress(f,half+18,45)}
+      focus={fadeIn(f,second)*fadeOut(f,fr,12)} name={fadeIn(f,fr)}/>
+    {label("Nearly all",530,107,56,gold,fadeIn(f,all)*fadeOut(f,id-7,7))}
+    {label("About half",1390,107,54,gold,fadeIn(f,half)*fadeOut(f,average-5,5))}
+    {label("About half on average",1390,107,54,gold,fadeIn(f,average)*fadeOut(f,fr-6,6))}
+    {schematic()}
+  </Stage>;
+};
+
+// Minimalist running-shoe silhouette for shared running-routine slots.
+function shoeIcon() {
+  return <>
+    <path d="M-19 8 L-18 -9 Q-18 -12 -15 -11 L-9 -7 Q-5 -5 -1 -12 Q1 -14 3 -11 L9 -2 Q14 0 18 2 Q21 4 21 8 Q21 11 17 11 H-16 Q-19 11 -19 8 Z"
+      fill={sky}/>
+    <path d="M-16 7 H18" stroke={deep} strokeWidth={2.5}/>
+    <path d="M0 -8 L3 -5 M4 -5 L7 -2" stroke={deep} strokeWidth={2.2}/>
+  </>;
+}
+
+// One pair from each file, enlarged. Both practice histories have the
+// same number of sessions. Only the days shared by both get underlined.
+// Outer running-routine rows stay in the same vertical tracks in both
+// covered (s04-s06) and uncovered (s09-s10) views.
+type CloseProps = {
+  file: number; cover?: number; showRuns?: number; underline?: number;
+  extra?: number; linked?: number; goldTrace?: number; compare?: boolean; focus?: number;
+};
+const ClosePair: React.FC<CloseProps> = ({
+  file, cover=1, showRuns=1, underline=1, extra=0, linked=1, goldTrace=0, compare=false, focus=0,
+}) => {
+  const pitch = 74;
+  const center = pitch;
+  const days = [0,2,3,4,6];
+  return <g transform={`translate(${centres[file]} 0)`}>
+    <rect x={-404} y={152} width={808} height={510} rx={28} fill={surface} stroke={border} strokeWidth={4}/>
+    <rect x={-404} y={152} width={808} height={510} rx={28} fill="none" stroke={ink} strokeWidth={4} opacity={focus}/>
+    {label(names[file],0,200,54,ink,1,700)}
+    {trace("M-365 288 L0 242 L365 288",1,sky,10)}
+    <rect x={-371} y={302} width={742} height={166} rx={14} fill={deep}/>
+    <rect x={-371} y={480} width={742} height={166} rx={14} fill={deep}/>
+    {times(-264,474,126,178,62,.348,linked)}
+    {/* Keep the gold rows adjacent in the inner band so capsules and outer practice icons have wide clearance. */}
+    {compare ? patterns(file,0,84,474,58,68,15,1,goldTrace,1)
+      : <>
+        {patterns(file,0,84,474,58,68,15,1,1,1-cover)}
+        <rect x={-148} y={418} width={468} height={44} rx={10} fill="#434E61" opacity={cover}/>
+        <rect x={-148} y={486} width={468} height={44} rx={10} fill="#434E61" opacity={cover}/>
+      </>}
+    <g opacity={showRuns}>
+      {[0,1].map(twin=>{
+        const y = twin ? 588 : 342;
+        return <g key={twin}>
+          {Array.from({length:7},(_,i)=>
+            <circle key={i} cx={center+(i-3)*pitch} cy={y} r={6} fill={border}/>)}
+          {days.map((day,i)=>{
+            const other = [1,2,3,5,6][i];
+            const position = twin ? lerp(other,day,extra) : day;
+            const x = center+(position-3)*pitch;
+            return <g key={i} transform={`translate(${x} ${y})`}>
+              {shoeIcon()}
+              {trace("M-22 25 h44",day===other ? progress(underline,i*.13,.4) : progress(extra,.6,.4),sky,5)}
+            </g>;
+          })}
+        </g>;
+      })}
+    </g>
+  </g>;
+};
+
+const choices = ["identical pairs closer", "equally close"];
+const Prediction: React.FC<{
+  cover?: number; runs?: number; link?: number; underline?: number; options?: number;
+  pick?: number; feedback?: number; question?: number; opacity?: number;
+}> = ({cover=1,runs=1,link=1,underline=1,options=1,pick=0,feedback=0,question=0,opacity=1}) =>
+  <g opacity={opacity}>
+    {label("Home routines only",960,98,68,sky,cover,700)}
+    {centres.map((cx,i)=><g key={i}>
+      <ClosePair file={i} cover={cover} showRuns={runs} linked={link} underline={underline}/>
+      {/* Mirror the two equal-length paths, including the turn into the answer. */}
+      <g transform={i ? "translate(1920 0) scale(-1 1)" : undefined}>
+        {trace("M530 618 V666 Q530 684 512 684 H379 Q343 684 343 720 V850 Q343 890 383 890 H487",feedback,sky,8)}
+      </g>
+    </g>)}
+    <g opacity={options}>
+      {choices.map((text,i)=><g key={text} transform={`translate(960 ${758+i*132})`}>
+        <rect x={-470} y={-53} width={940} height={106} rx={23} fill={surface}
+          stroke={i && feedback===1?sky:muted} strokeWidth={i && feedback===1?6:3}/>
+        {label(text,0,0,54)}
+        {!i && label("?",370,0,70,ink,question,700)}
+      </g>)}
+    </g>
+    {label("Point or choose silently.",960,992,44,muted,pick,550)}
+    {schematic()}
+  </g>;
+
+const s04_prediction: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const home = at("only shared home routines"), time = at("times alike");
+  const run = at("running routines"), same = at("just as much");
+  const ask = at("Would identical"), pick = at("Pick one");
+  return <Stage>
+    <Prediction cover={motion(f,home,14)} link={motion(f,time,30)}
+      runs={fadeIn(f,run,18)} underline={progress(f,same,41)}
+      options={fadeIn(f,ask,12)} pick={fadeIn(f,pick)}/>
+  </Stage>;
+};
+const s05_choice: React.FC = () => {
+  return <Stage><Prediction pick={1}/></Stage>;
+};
+const s06_feedback: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const equal=at("equally close"), closer=at("identical pairs closer"), clear=at("extra match");
+  return <Stage><Prediction feedback={motion(f,equal,61)} question={fadeIn(f,closer+21)}
+    opacity={fadeOut(f,clear+18,23)}/></Stage>;
+};
+
+// Pair gaps are qualitative, with common left and right extremes. One pair
+// goes the other way to preserve "usually". No axes or inferred study values.
+const pairs = [
+  [[-316,-253],[-101,32],[193,273],[-238,-150],[252,316]],
+  [[-316,-50],[-160,-59],[-41,273],[-238,137],[104,316]],
+];
+function papers(x: number,y: number,scale: number,stack: number) {
+  return <g transform={`translate(${x} ${y}) scale(${scale})`}>
+    {[2,1,0].map(i=><g key={i} transform={`translate(${i*27*stack} ${-i*12*stack}) rotate(${i*5*stack})`}>
+      <rect x={-77} y={-88} width={154} height={190} rx={9} fill={ink} stroke={bg} strokeWidth={5}/>
+      <path d="M-48 -52 H2 M-48 -6 H46 M-48 18 H46 M-48 42 H17" stroke={border} strokeWidth={9}/>
+    </g>)}
+  </g>;
+}
+type StudyProps = {
+  real?: number; author?: number; stack?: number; traits?: number; lift?: number; panels?: number;
+  match?: number; usual?: number; gap?: number; different?: number; limit?: number;
+};
+const Study: React.FC<StudyProps> = ({
+  real=0,author=1,stack=1,traits=1,lift=1,panels=1,match=1,usual=1,gap=0,different=0,limit=0,
+}) => {
+  const dy = (1-lift)*331;
+  const authorShow = progress(author,.75,.25);
+  return <>
+    {papers(lerp(960,347,author),172+dy,lerp(lerp(2.9,2.35,author),1,lift)+limit*.13,stack)}
+    {label("Real twins",960,886,76,ink,real*(1-author))}
+    {label("Polderman and colleagues",1180-lift*100,126+dy,64,ink,authorShow*(1-progress(limit,0,.5)),700)}
+    {label("Combined twin studies · many traits",1180-lift*100,221+dy,46,muted,traits*(1-limit))}
+    {label("Mostly twins from Western countries",1096,164,57,ink,progress(limit,.5,.5),700)}
+    {centres.map((cx,file)=><g key={file} transform={`translate(${cx} 0)`} opacity={panels}>
+      <rect x={-405} y={324} width={810} height={596} rx={25} fill={surface} stroke={border} strokeWidth={3}/>
+      {label(names[file],0,392,56,ink,1,700)}
+      {pairs[file].map(([a,b],row)=>{
+        const t = progress(match,row*.15,.37);
+        const chosen = file===0 && row===1;
+        const bright = !file && row!==1 ? t : 0;
+        return <g key={row} transform={`translate(0 ${495+row*87})`}>
+          <path d={`M${a} 0 H${b}`} stroke={muted} strokeWidth={4} opacity={0.55}/>
+          {trace(`M${a} 0 H${b}`,bright,ink,14)}
+          <circle cx={a} r={17} fill={ink}/><circle cx={b} r={17} fill={ink}/>
+          {chosen && <g opacity={gap}>
+            <rect x={a-32} y={-33} width={b-a+64} height={66} rx={32} stroke={ink} strokeWidth={4}
+              strokeDasharray="12 10" fill="none"/>
+            {label("can still differ",b+55,0,40,ink,1,600,"start")}
+          </g>}
+        </g>;
+      })}
+      {!file && label("usually closer",0,984,51,ink,usual,700)}
+    </g>)}
+    {label("Different experiences",1080,221,50,muted,different)}
+    {label("Schematic",112,992,38,muted,panels,500,"start")}
+    {label("Polderman et al. (2015), Nature Genetics",1824,992,38,muted,authorShow*0.78,500,"end")}
+  </>;
+};
+
+const s07_studies: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const real=at("real twins"), author=at("Polderman"), stack=at("combined");
+  const many=at("many traits"), id=at("Identical twins"), compare=at("usually matched");
+  const closer=at("more closely");
+  const move = motion(f,author,21);
+  return <Stage>
+    <Study real={fadeIn(f,real)} author={move} traits={fadeIn(f,many)} stack={motion(f,stack,34)}
+      lift={motion(f,id-20,20)} panels={fadeIn(f,id,12)}
+      match={progress(f,compare,58)} usual={fadeIn(f,closer)}/>
+  </Stage>;
+};
+const s08_limits: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const gap=at("could differ"), why=at("Different experiences"), reports=at("Most studies");
+  const limit = at("Western countries");
+  return <Stage>
+    <g opacity={fadeOut(f,at("countries",{end:true})+9,14)}>
+      <Study gap={fadeIn(f,gap)*fadeOut(f,reports)} traits={fadeOut(f,why-7,7)}
+        different={fadeIn(f,why)*fadeOut(f,reports)} limit={motion(f,limit-6,14)}
+        stack={1-.45*motion(f,reports,28)}/>
+    </g>
+  </Stage>;
+};
+
+const s09_routines: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const same=at("equally"), conditional=at("If identical"), closer=at("match more closely");
+  const genes=at("genes could help"), train=at("train together"), risk=at("genes could look");
+  return <Stage>
+    {label("Made-up league",960,98,68,ink,1,700)}
+    {centres.map((_,i)=><ClosePair key={i} file={i} compare
+      focus={i?0:fadeIn(f,conditional)*fadeOut(f,closer)}
+      underline={progress(f,same,39)} extra={i?0:motion(f,train,39)}
+      goldTrace={i?0:progress(f,genes,48)}/>)}
+
+    {label("Identical pairs closer?",960,770,66,ink,fadeIn(f,closer))}
+    {label("Genes could look more important.",960,891,58,gold,fadeIn(f,risk,16))}
+    {schematic()}
+  </Stage>;
+};
+
+// The solid line always ends at the centre of the *whole* brace. The
+// rejected links take separate routes so they never divide a time mark.
+const Definition: React.FC<{
+  brace?: number; variation?: number; question?: number; title?: number; conditions?: number;
+  sweep?: number; genetic?: number; individual?: number;
+}> = ({brace=1,variation=1,question=0,title=1,conditions=1,sweep=1,genetic=0,individual=0}) =>
+  <>
+    {label("Variation in sprint times",960,96,64,ink,variation,700)}
+    <Spread compact y={252} brace={brace} sweep={sweep} focus={individual} index={positions.length-1}/>
+    {trace("M960 417 V464",title,teal,8)}
+    {label("Heritability",960,528,108,ink,title,750)}
+    {label("this league, these conditions",960,620,50,teal,conditions,600)}
+    <g opacity={question}>
+      {label("How much is linked to",960,785,54,muted)}
+      {label("genetic differences here?",960,855,60,genetic>0?gold:ink,1,700)}
+    </g>
+  </>;
+
+const s10_variation: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const back=at("Look across"), league=at("whole league"), spread=at("spread in times");
+  const variation=at("variation"), compare=at("Comparing twins"), title=at("heritability");
+  const here=at("this league"), share=at("share of variation"), genetic=at("genetic differences");
+  const pull = motion(f,league,30);
+  return <Stage>
+    {f<league ? <g>
+      {label("Made-up league",960,98,68,ink,1,700)}
+      {centres.map((_,i)=><ClosePair key={i} file={i} compare
+        extra={i?0:1-motion(f,back,23)} goldTrace={i?0:1}/>)}
+    </g> :
+    <g transform={`translate(960 ${(1-motion(f,spread,38))*264}) scale(${lerp(.82,1,pull)} 1) translate(-960 0)`}>
+      <Definition brace={motion(f,spread,36)} variation={fadeIn(f,variation)}
+        question={fadeIn(f,compare,16)} title={fadeIn(f,title,13)}
+        conditions={fadeIn(f,here,22)} sweep={motion(f,share,94)} genetic={f-genetic}/>
+    </g>}
+    {schematic()}
+  </Stage>;
+};
+
+function crossed(x: number,y: number,t: number) {
+  return <g transform={`translate(${x} ${y})`} opacity={t}>
+    <circle r={32} fill={bg}/>
+    <path d="M-19 -19 L19 19 M19 -19 L-19 19" stroke={coral} strokeWidth={11}/>
+  </g>;
+}
+
+const s11_scope: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const one=at("one runner’s"), time=at("time comes"), replace=at("It");
+  const explain=at("explain");
+  const mark=fadeIn(f,one)*fadeOut(f,replace,6);
+  const pair=fadeIn(f,replace+3,8);
+  const reject=fadeIn(f,explain,6);
+  return <Stage>
+    <Definition individual={mark}/>
+    <g opacity={mark}>
+      {trace("M1280 528 H1740 Q1788 528 1788 480 V276 Q1788 252 1763 252 H1750",motion(f,one,20),muted)}
+      {crossed(1540,528,fadeIn(f,one,7))}
+      {label("One runner’s time",1512,445,46,ink,fadeIn(f,time))}
+    </g>
+    <g opacity={pair}>
+      {trace("M960 666 V876",reject,muted)}
+      {crossed(960,766,reject)}
+      {[449,1471].map(x=><g key={x}>
+        <rect x={x-221} y={838} width={442} height={88} rx={19}
+          fill={surface} stroke={border} strokeWidth={3}/>
+        {label("Group average",x,882,49)}
+      </g>)}
+      <path d="M710 882 H1210 M735 860 L710 882 735 904 M1185 860 L1210 882 1185 904"
+        fill="none" stroke={ink} strokeWidth={7}/>
+      {label("Can’t explain this difference.",960,984,48,ink,fadeIn(f,explain+3,8))}
+    </g>
+    {schematic()}
+  </Stage>;
+};
+
+// Match the headline's exact typesetting on either side of the cut.
+// It has already been on screen for four seconds when the ladder arrives.
+const headline = {headlineFontSize:68, headlineMaxWidth:1430, initialHeadlineY:66, enterAtFrame:-15};
+const s12_take_home: React.FC = () => {
+  const {timeline}=useScene();
+  return <SceneFrame>
+    <div style={{position:"absolute",left:245,width:headline.headlineMaxWidth,top:66,
+      fontSize:headline.headlineFontSize,fontWeight:700,lineHeight:1.22,textAlign:"center"}}>
+      {timeline.endLine}
+    </div>
+    <svg width={1920} height={1080} strokeLinecap="round" strokeLinejoin="round">
+      <Spread y={630} brace={1} sweep={1}/>
+      {schematic()}
+    </svg>
+  </SceneFrame>;
+};
+const s13_end: React.FC = () => {
+  return <SceneFrame>
+    <EndCard {...headline} accent="teal" hereBadge hereBadgeSeparator=""
+      stripTop={304} revealStripAtFrame={0} stripFadeFrames={0}
+      hereFontSize={42} otherFontSize={39} rowGap={19}
+      rowPadding="24px 32px 24px 38px"/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_league, s02_genes, s03_twin_files, s04_prediction, s05_choice, s06_feedback,
+  s07_studies, s08_limits, s09_routines, s10_variation, s11_scope, s12_take_home, s13_end,
+};
