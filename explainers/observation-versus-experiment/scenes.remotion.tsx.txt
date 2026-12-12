@@ -1,0 +1,3938 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Fixed role color map from input/ce-g7a1/script.json */
+const STAGE_BG = "#29303C";
+const SURFACE = "#1F2530";
+const SURFACE_CARD = "#2E3645";
+const BORDER_SUBTLE = "#475368";
+const AMBER = "#F59E0B";
+const BLUE = "#60A5FA";
+const TEAL = "#2EC4B6";
+const CORAL = "#F87171";
+const WHITE = "#F8FAFC";
+const MUTED = "#C5CEDB";
+
+/** Neutral metallic silver/crisp-white CSS filter for the gold coin PNGs so coins never share High-tops AMBER. */
+const COIN_SILVER_FILTER = "saturate(0) brightness(1.18) contrast(1.06)";
+
+/**
+ * Full-bleed edge-to-edge basketball court backdrop.
+ * basketball_court.png has a solid slate band across x = 0..640 (left third) and the
+ * illustrated court across x = 640..1920. Scaling uniformly (~1.515x) and shifting left
+ * fills 100% of the 1920x1080 frame with the court and eliminates the vertical seam.
+ */
+const CourtBackdrop: React.FC<{
+  opacity?: number;
+  pushIn?: number;
+  pushInOrigin?: string;
+}> = ({ opacity = 1, pushIn = 0, pushInOrigin = "74% 52%" }) => {
+  const { frame, durationInFrames } = useScene();
+  if (opacity <= 0.005) return null;
+
+  let zoom = 1;
+  if (pushIn !== 0) {
+    const t = easeInOutCubic(progress(frame, 0, Math.max(1, durationInFrames - 1)));
+    zoom = lerp(1, 1 + pushIn, t);
+  }
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          height: "100%",
+          transform: zoom !== 1 ? `scale(${zoom})` : undefined,
+          transformOrigin: pushInOrigin,
+        }}
+      >
+        <Illustration
+          poses={[{ src: "basketball_court.png", atFrame: 0 }]}
+          fullBleed
+          x={-984}
+          y={-192}
+          width={2912}
+          height={1638}
+          fit="cover"
+        />
+      </div>
+    </div>
+  );
+};
+
+/**
+ * 10 distinct illustrated basketball teammates: 4 tall + 6 shorter.
+ * Indices 1, 3, 6, 8 are tall so they read as naturally mixed in the starting lineup.
+ * Every teammate uses the finished media illustrations (`player_tall.png` / `player_short.png`)
+ * with pixel-accurate crisp-white jersey trim (#F8FAFC — zero amber/blue collision),
+ * realistic shorter-teen/adult proportions (comparable head size, sturdy shoulders, full shoes),
+ * and varied faces, skin tones, hair colors/silhouettes, facing, and neutral court accessories.
+ */
+type PlayerSkinTone = "fair" | "olive" | "tan" | "medium" | "chestnut" | "deep";
+type PlayerHairColor = "natural" | "black" | "chestnut" | "auburn" | "blond";
+type PlayerHairBack = "none" | "lowBun" | "highPuff" | "ponytail" | "afroPuff" | "waves";
+type PlayerAccessory = "none" | "headband" | "wristband" | "legSleeve" | "glasses";
+
+interface PlayerSpec {
+  id: number;
+  tall: boolean;
+  /** Which finished player illustration master supplies this teammate's face/base. */
+  base: "tall" | "short";
+  /** Horizontal facing mirror so teammates do not all face in lockstep. */
+  flipX: boolean;
+  /** Subtle natural build multipliers (sturdy proportions for shorter players, never miniature). */
+  scaleX: number;
+  scaleY: number;
+  /** Subtle natural stance lean in degrees (-1.6..+1.6) so stances aren't stiffly identical. */
+  leanDeg: number;
+  /**
+   * Optional vertical leg-length adjustment in 1024x1536 sprite units before outer scaling:
+   * negative shortens `player_tall.png` bare legs cleanly behind shorts hem (keeping full head/shoulders/shoes);
+   * positive lengthens `player_short.png` bare legs cleanly so straight-hair teammates can be tall too.
+   */
+  legDeltaPx: number;
+  skinTone: PlayerSkinTone;
+  hairColor: PlayerHairColor;
+  hairBack: PlayerHairBack;
+  accessory: PlayerAccessory;
+  /** Index inside High-tops (0..4) or Low-tops (0..4) for self-picked trap (s03):
+   *  All 4 tall + 1 short go to High-tops; 5 short go to Low-tops. */
+  choiceGroup: "high" | "low";
+  choiceSlot: number;
+  /** Index for balanced example coin sort (s08 left panel & s09):
+   *  2 tall + 3 short in High-tops; 2 tall + 3 short in Low-tops. */
+  splitGroup: "high" | "low";
+  splitSlot: number;
+  /** Order in the calm coin-flip wave in s08 (0..9). */
+  flipOrder: number;
+}
+
+const PLAYERS: PlayerSpec[] = [
+  {
+    id: 0,
+    tall: false,
+    base: "short",
+    flipX: false,
+    scaleX: 1.27,
+    scaleY: 1.19,
+    leanDeg: -1.1,
+    legDeltaPx: 0,
+    skinTone: "olive",
+    hairColor: "auburn",
+    hairBack: "lowBun",
+    accessory: "headband",
+    choiceGroup: "low",
+    choiceSlot: 0,
+    splitGroup: "high",
+    splitSlot: 0,
+    flipOrder: 0,
+  },
+  {
+    id: 1,
+    tall: true,
+    base: "tall",
+    flipX: false,
+    scaleX: 1.01,
+    scaleY: 1.01,
+    leanDeg: 0.7,
+    legDeltaPx: 0,
+    skinTone: "deep",
+    hairColor: "black",
+    hairBack: "none",
+    accessory: "legSleeve",
+    choiceGroup: "high",
+    choiceSlot: 0,
+    splitGroup: "high",
+    splitSlot: 1,
+    flipOrder: 1,
+  },
+  {
+    id: 2,
+    tall: false,
+    base: "tall",
+    flipX: true,
+    scaleX: 0.96,
+    scaleY: 0.93,
+    leanDeg: 1.2,
+    legDeltaPx: -195,
+    skinTone: "medium",
+    hairColor: "natural",
+    hairBack: "afroPuff",
+    accessory: "wristband",
+    choiceGroup: "low",
+    choiceSlot: 1,
+    splitGroup: "low",
+    splitSlot: 0,
+    flipOrder: 2,
+  },
+  {
+    id: 3,
+    tall: true,
+    base: "short",
+    flipX: true,
+    scaleX: 1.25,
+    scaleY: 1.25,
+    leanDeg: -0.9,
+    legDeltaPx: 175,
+    skinTone: "fair",
+    hairColor: "blond",
+    hairBack: "none",
+    accessory: "headband",
+    choiceGroup: "high",
+    choiceSlot: 1,
+    splitGroup: "low",
+    splitSlot: 1,
+    flipOrder: 3,
+  },
+  {
+    id: 4,
+    tall: false,
+    base: "short",
+    flipX: false,
+    scaleX: 1.25,
+    scaleY: 1.17,
+    leanDeg: 1.3,
+    legDeltaPx: 0,
+    skinTone: "deep",
+    hairColor: "black",
+    hairBack: "highPuff",
+    accessory: "none",
+    choiceGroup: "high",
+    choiceSlot: 4,
+    splitGroup: "high",
+    splitSlot: 2,
+    flipOrder: 4,
+  },
+  {
+    id: 5,
+    tall: false,
+    base: "tall",
+    flipX: true,
+    scaleX: 0.95,
+    scaleY: 0.94,
+    leanDeg: -1.3,
+    legDeltaPx: -185,
+    skinTone: "tan",
+    hairColor: "chestnut",
+    hairBack: "none",
+    accessory: "glasses",
+    choiceGroup: "low",
+    choiceSlot: 2,
+    splitGroup: "low",
+    splitSlot: 2,
+    flipOrder: 5,
+  },
+  {
+    id: 6,
+    tall: true,
+    base: "tall",
+    flipX: false,
+    scaleX: 1.0,
+    scaleY: 1.0,
+    leanDeg: -0.8,
+    legDeltaPx: 0,
+    skinTone: "olive",
+    hairColor: "chestnut",
+    hairBack: "waves",
+    accessory: "headband",
+    choiceGroup: "high",
+    choiceSlot: 2,
+    splitGroup: "high",
+    splitSlot: 3,
+    flipOrder: 6,
+  },
+  {
+    id: 7,
+    tall: false,
+    base: "short",
+    flipX: false,
+    scaleX: 1.29,
+    scaleY: 1.2,
+    leanDeg: 0.9,
+    legDeltaPx: 0,
+    skinTone: "chestnut",
+    hairColor: "black",
+    hairBack: "none",
+    accessory: "legSleeve",
+    choiceGroup: "low",
+    choiceSlot: 3,
+    splitGroup: "low",
+    splitSlot: 3,
+    flipOrder: 7,
+  },
+  {
+    id: 8,
+    tall: true,
+    base: "short",
+    flipX: true,
+    scaleX: 1.26,
+    scaleY: 1.26,
+    leanDeg: 1.0,
+    legDeltaPx: 180,
+    skinTone: "medium",
+    hairColor: "natural",
+    hairBack: "ponytail",
+    accessory: "wristband",
+    choiceGroup: "high",
+    choiceSlot: 3,
+    splitGroup: "low",
+    splitSlot: 4,
+    flipOrder: 8,
+  },
+  {
+    id: 9,
+    tall: false,
+    base: "tall",
+    flipX: true,
+    scaleX: 0.94,
+    scaleY: 0.93,
+    leanDeg: -0.7,
+    legDeltaPx: -190,
+    skinTone: "fair",
+    hairColor: "auburn",
+    hairBack: "waves",
+    accessory: "none",
+    choiceGroup: "low",
+    choiceSlot: 4,
+    splitGroup: "high",
+    splitSlot: 4,
+    flipOrder: 9,
+  },
+];
+
+const HAIR_PALETTE: Record<PlayerHairColor, { fill: string; stroke: string; highlight: string }> = {
+  natural: { fill: "#36251D", stroke: "#1E1410", highlight: "#4E372B" },
+  black: { fill: "#1B1819", stroke: "#0F0D0E", highlight: "#332E31" },
+  chestnut: { fill: "#6B4229", stroke: "#3F2414", highlight: "#885738" },
+  auburn: { fill: "#8C3E24", stroke: "#552212", highlight: "#AD5434" },
+  blond: { fill: "#C49552", stroke: "#7C5A2B", highlight: "#DCB272" },
+};
+
+function getSkinColorMatrix(base: "tall" | "short", tone: PlayerSkinTone): string {
+  // Base skin RGB: tall=[0.69, 0.38, 0.21], short=[0.84, 0.54, 0.32]
+  if (base === "tall") {
+    switch (tone) {
+      case "fair":
+        return "0.92 0 0 0 0.28  0 1.04 0 0 0.34  0 0 1.05 0 0.39  0 0 0 1 0";
+      case "olive":
+        return "0.94 0 0 0 0.22  0 1.02 0 0 0.28  0 0 1.00 0 0.30  0 0 0 1 0";
+      case "tan":
+        return "1.05 0 0 0 0.10  0 1.15 0 0 0.10  0 0 1.12 0 0.09  0 0 0 1 0";
+      case "medium":
+        return "1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0";
+      case "chestnut":
+        return "0.78 0 0 0 0  0 0.78 0 0 0  0 0 0.82 0 0  0 0 0 1 0";
+      case "deep":
+        return "0.58 0 0 0 0  0 0.58 0 0 0  0 0 0.66 0 0  0 0 0 1 0";
+    }
+  } else {
+    switch (tone) {
+      case "fair":
+        return "0.90 0 0 0 0.14  0 0.93 0 0 0.19  0 0 0.94 0 0.24  0 0 0 1 0";
+      case "olive":
+        return "0.90 0 0 0 0.12  0 0.96 0 0 0.16  0 0 1.00 0 0.20  0 0 0 1 0";
+      case "tan":
+        return "1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0";
+      case "medium":
+        return "0.82 0 0 0 0  0 0.72 0 0 0  0 0 0.65 0 0  0 0 0 1 0";
+      case "chestnut":
+        return "0.64 0 0 0 0  0 0.56 0 0 0  0 0 0.54 0 0  0 0 0 1 0";
+      case "deep":
+        return "0.48 0 0 0 0  0 0.42 0 0 0  0 0 0.45 0 0  0 0 0 1 0";
+    }
+  }
+}
+
+function getHairColorMatrix(hairColor: Exclude<PlayerHairColor, "natural">): string {
+  switch (hairColor) {
+    case "black":
+      return "0.42 0 0 0 0  0 0.52 0 0 0  0 0 0.62 0 0  0 0 0 1 0";
+    case "chestnut":
+      return "1.35 0 0 0 0.19  0 1.10 0 0 0.13  0 0 0.90 0 0.08  0 0 0 1 0";
+    case "auburn":
+      return "1.55 0 0 0 0.29  0 1.08 0 0 0.11  0 0 0.80 0 0.07  0 0 0 1 0";
+    case "blond":
+      return "1.55 0 0 0 0.48  0 1.48 0 0 0.38  0 0 1.18 0 0.20  0 0 0 1 0";
+  }
+}
+
+/**
+ * Shared SVG filter definitions mounted once inside each scene that renders players.
+ * 1) Replaces 100% of amber (`player_tall.png`) and blue (`player_short.png`) jersey trim
+ *    with razor-crisp team WHITE (#F8FAFC) — never colliding with shoe colors.
+ * 2) Applies natural selective skin-tone grading (leaving jersey, white trim, eyes, hair,
+ *    socks, and sneakers untouched).
+ * 3) Provides clean dark-hair-crown color filters (black, chestnut, auburn, blond) that
+ *    preserve the original illustrated curl/strand texture.
+ */
+const PlayerFilterDefs: React.FC = () => (
+  <svg
+    data-background="true"
+    width={0}
+    height={0}
+    style={{ position: "absolute", width: 0, height: 0, overflow: "hidden", pointerEvents: "none" }}
+  >
+    <defs>
+      {PLAYERS.map((p) => {
+        const trimMaskMatrix =
+          p.base === "tall"
+            ? "0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  4.2 4.2 -10.8 0 -3.2"
+            : "0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -8.0 0 8.0 0 -0.5";
+        const skinMatrix = getSkinColorMatrix(p.base, p.skinTone);
+        return (
+          <filter
+            key={`pf-${p.id}`}
+            id={`ce-player-filter-${p.id}`}
+            x="-5%"
+            y="-5%"
+            width="110%"
+            height="110%"
+            colorInterpolationFilters="sRGB"
+          >
+            {/* Step 1: Isolate amber/blue jersey trim and replace with crisp bright WHITE (#F8FAFC) */}
+            <feColorMatrix in="SourceGraphic" type="matrix" values={trimMaskMatrix} result="trimRaw" />
+            <feComposite in="trimRaw" in2="SourceAlpha" operator="in" result="trimTight" />
+            <feMorphology in="trimTight" operator="dilate" radius="0.6" result="trimWide" />
+            <feComposite in="trimWide" in2="SourceAlpha" operator="in" result="trimMask" />
+            <feFlood floodColor="#F8FAFC" floodOpacity="1" result="whiteFlood" />
+            <feComposite in="whiteFlood" in2="trimMask" operator="in" result="whiteTrim" />
+            <feComposite in="whiteTrim" in2="SourceGraphic" operator="over" result="withWhiteTrim" />
+
+            {/* Step 2: Isolate warm skin pixels (R - B > 0.16) and apply natural complexion grading */}
+            <feColorMatrix
+              in="withWhiteTrim"
+              type="matrix"
+              values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  5.5 0 -5.5 0 -0.88"
+              result="skinMaskRaw"
+            />
+            <feComposite in="skinMaskRaw" in2="SourceAlpha" operator="in" result="skinMask" />
+            <feColorMatrix in="withWhiteTrim" type="matrix" values={skinMatrix} result="skinGraded" />
+            <feComposite in="skinGraded" in2="skinMask" operator="in" result="skinLayer" />
+            <feComposite in="skinLayer" in2="withWhiteTrim" operator="over" />
+          </filter>
+        );
+      })}
+
+      {(["black", "chestnut", "auburn", "blond"] as const).map((hc) => (
+        <filter
+          key={`hf-${hc}`}
+          id={`ce-hair-filter-${hc}`}
+          x="0%"
+          y="0%"
+          width="100%"
+          height="100%"
+          colorInterpolationFilters="sRGB"
+        >
+          {/* Select ONLY dark hair pixels inside clipped hair crown (never forehead skin or alpha) */}
+          <feColorMatrix
+            in="SourceGraphic"
+            type="matrix"
+            values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 -6.5 0 0 2.15"
+            result="hairMaskRaw"
+          />
+          <feComposite in="hairMaskRaw" in2="SourceAlpha" operator="in" result="hairMask" />
+          <feColorMatrix in="SourceGraphic" type="matrix" values={getHairColorMatrix(hc)} result="hairRecolored" />
+          <feComposite in="hairRecolored" in2="hairMask" operator="in" />
+        </filter>
+      ))}
+    </defs>
+  </svg>
+);
+
+/** Clean sprite helper backed by engine Illustration (uses Remotion <Img> deterministically). */
+const Sprite: React.FC<{
+  src: string;
+  width: number;
+  height: number;
+  style?: React.CSSProperties;
+}> = ({ src, width, height, style }) => {
+  return (
+    <div
+      style={{
+        position: "relative",
+        width,
+        height,
+        flexShrink: 0,
+        ...style,
+      }}
+    >
+      <Illustration
+        poses={[{ src, atFrame: 0 }]}
+        fullBleed
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        fit="contain"
+      />
+    </div>
+  );
+};
+
+/** Neutral metallic silver/crisp-white coin sprite (never shares High-tops AMBER). */
+const CoinSprite: React.FC<{
+  src: "coin_heads.png" | "coin_tails.png";
+  size: number;
+  style?: React.CSSProperties;
+}> = ({ src, size, style }) => (
+  <Sprite
+    src={src}
+    width={size}
+    height={size}
+    style={{
+      filter: COIN_SILVER_FILTER,
+      ...style,
+    }}
+  />
+);
+
+/**
+ * Reusable player token built from finished transparent illustrations (`player_tall.png` / `player_short.png`).
+ * - Converts amber/blue trim to crisp team WHITE (#F8FAFC) via SVG filter.
+ * - Gives all 10 teammates distinct skin tones, hair colors/silhouettes, facing, stances, and neutral accessories.
+ * - Adjusts bare-leg proportions cleanly behind the shorts hem so shorter teammates keep realistic
+ *   shorter-teen/adult proportions (comparable head size, sturdy shoulders, full shoes) instead of tiny child scaling.
+ * - Tall-player height markers use a consistent CRISP WHITE height bracket everywhere.
+ */
+const PlayerToken: React.FC<{
+  player: PlayerSpec;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  halo?: number;
+}> = ({
+  player,
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  halo = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const isTallMaster = player.base === "tall";
+  const src = isTallMaster ? "player_tall.png" : "player_short.png";
+  const hairColors = HAIR_PALETTE[player.hairColor];
+
+  // Outer figure transform anchored at feet baseline (50% 97.3%)
+  const transformParts: string[] = [];
+  if (player.flipX) transformParts.push("scaleX(-1)");
+  if (Math.abs(player.leanDeg) > 0.05) transformParts.push(`rotate(${player.leanDeg.toFixed(1)}deg)`);
+  if (Math.abs(player.scaleX - 1) > 0.001 || Math.abs(player.scaleY - 1) > 0.001) {
+    transformParts.push(`scale(${player.scaleX.toFixed(3)}, ${player.scaleY.toFixed(3)})`);
+  }
+
+  // Exact anatomy coordinates in 1024x1536 sprite space for clean leg-length proportioning
+  const hemY = isTallMaster ? 924 : 1154;
+  const sockY = isTallMaster ? 1324 : 1352;
+  const bareLegH = sockY - hemY;
+  const hasLegAdjust = player.legDeltaPx !== 0;
+  const legScaleY = hasLegAdjust ? (bareLegH + player.legDeltaPx) / bareLegH : 1;
+  // Positive legDeltaPx lengthens legs (upper body moves UP, negative translateY);
+  // Negative legDeltaPx shortens legs (upper body moves DOWN, positive translateY).
+  const upperShiftYpx = -player.legDeltaPx;
+  const upperShiftPct = (upperShiftYpx / 1536) * 100;
+
+  const hemPct = (hemY / 1536) * 100;
+  const sockPct = (sockY / 1536) * 100;
+
+  // Hair-crown clip polygon excluding face/eyes/jersey
+  const hairClipPath = isTallMaster
+    ? "polygon(38% 0%, 64% 0%, 64% 7.1%, 48% 7.1%, 48% 12.4%, 38% 12.4%)"
+    : "polygon(39% 32%, 61% 32%, 61% 37.8%, 48% 37.8%, 48% 41.2%, 39% 41.2%)";
+
+  // Consistent crisp-white height bracket geometry around tall players (snug so adjacent tall players never touch)
+  const bw = Math.round(width * 0.54);
+  const bx = Math.round((width - bw) / 2);
+  const bh = Math.round(height + 10);
+  const cornerLen = Math.max(10, Math.round(bw * 0.24));
+
+  const renderBehindHair = () => {
+    if (player.hairBack === "none") return null;
+    if (isTallMaster) {
+      if (player.hairBack === "afroPuff") {
+        return (
+          <g fill={hairColors.fill} stroke={hairColors.stroke} strokeWidth={5}>
+            <circle cx={454} cy={52} r={44} />
+            <circle cx={506} cy={36} r={46} />
+            <circle cx={560} cy={50} r={42} />
+            <circle cx={426} cy={98} r={38} />
+            <circle cx={424} cy={146} r={32} />
+            <circle cx={586} cy={90} r={32} />
+          </g>
+        );
+      }
+      if (player.hairBack === "waves") {
+        return (
+          <g>
+            <path
+              d="M 432 84 Q 392 140 402 206 Q 408 250 434 274 L 560 272 Q 582 240 578 188 Q 574 128 548 84 Z"
+              fill={hairColors.fill}
+              stroke={hairColors.stroke}
+              strokeWidth={5}
+              strokeLinejoin="round"
+            />
+            <path
+              d="M 418 134 Q 406 184 422 246"
+              fill="none"
+              stroke={hairColors.highlight}
+              strokeWidth={6}
+              strokeLinecap="round"
+              opacity={0.55}
+            />
+          </g>
+        );
+      }
+      return null;
+    } else {
+      if (player.hairBack === "lowBun") {
+        return (
+          <g>
+            <ellipse
+              cx={422}
+              cy={588}
+              rx={32}
+              ry={30}
+              fill={hairColors.fill}
+              stroke={hairColors.stroke}
+              strokeWidth={5}
+            />
+            <path
+              d="M 438 564 Q 446 588 438 612"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+          </g>
+        );
+      }
+      if (player.hairBack === "highPuff") {
+        return (
+          <g>
+            <g fill={hairColors.fill} stroke={hairColors.stroke} strokeWidth={5}>
+              <circle cx={434} cy={512} r={38} />
+              <circle cx={412} cy={534} r={30} />
+              <circle cx={462} cy={504} r={30} />
+            </g>
+            <path
+              d="M 442 544 Q 458 534 468 522"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+          </g>
+        );
+      }
+      if (player.hairBack === "ponytail") {
+        return (
+          <g>
+            <path
+              d="M 446 534 Q 378 524 364 596 Q 356 644 384 684 Q 406 654 414 606 Q 422 570 450 564 Z"
+              fill={hairColors.fill}
+              stroke={hairColors.stroke}
+              strokeWidth={5}
+              strokeLinejoin="round"
+            />
+            <path
+              d="M 412 552 Q 382 586 382 648"
+              fill="none"
+              stroke={hairColors.highlight}
+              strokeWidth={6}
+              strokeLinecap="round"
+              opacity={0.55}
+            />
+            <ellipse cx={444} cy={548} rx={11} ry={16} fill={WHITE} stroke="#94A3B8" strokeWidth={3} />
+          </g>
+        );
+      }
+      return null;
+    }
+  };
+
+  const renderFrontUpperAccessory = () => {
+    if (player.accessory === "headband") {
+      return isTallMaster ? (
+        <g>
+          <path
+            d="M 448 106 Q 524 85 588 97 L 588 115 Q 524 103 446 124 Z"
+            fill={WHITE}
+            stroke="#94A3B8"
+            strokeWidth={3.5}
+            strokeLinejoin="round"
+          />
+          <path
+            d="M 452 117 Q 524 98 586 110"
+            fill="none"
+            stroke="#CBD5E1"
+            strokeWidth={3}
+          />
+        </g>
+      ) : (
+        <g>
+          <path
+            d="M 446 575 Q 512 556 568 566 L 568 581 Q 512 571 445 590 Z"
+            fill={WHITE}
+            stroke="#94A3B8"
+            strokeWidth={3.5}
+            strokeLinejoin="round"
+          />
+          <path
+            d="M 450 584 Q 512 567 566 576"
+            fill="none"
+            stroke="#CBD5E1"
+            strokeWidth={2.5}
+          />
+        </g>
+      );
+    }
+    if (player.accessory === "glasses") {
+      return isTallMaster ? (
+        <g fill="rgba(248, 250, 252, 0.14)" stroke="#1E242E" strokeWidth={6} strokeLinejoin="round">
+          <rect x={504} y={124} width={35} height={24} rx={6} />
+          <rect x={546} y={123} width={32} height={24} rx={6} />
+          <line x1={539} y1={134} x2={546} y2={134} />
+          <line x1={504} y1={134} x2={456} y2={142} />
+        </g>
+      ) : (
+        <g fill="rgba(248, 250, 252, 0.14)" stroke="#1E242E" strokeWidth={5.5} strokeLinejoin="round">
+          <rect x={502} y={586} width={32} height={22} rx={5} />
+          <rect x={540} y={585} width={29} height={22} rx={5} />
+          <line x1={534} y1={596} x2={540} y2={596} />
+          <line x1={502} y1={596} x2={460} y2={603} />
+        </g>
+      );
+    }
+    if (player.accessory === "wristband") {
+      return isTallMaster ? (
+        <rect
+          x={335}
+          y={714}
+          width={42}
+          height={28}
+          rx={6}
+          fill={WHITE}
+          stroke="#94A3B8"
+          strokeWidth={3.5}
+        />
+      ) : (
+        <rect
+          x={372}
+          y={994}
+          width={35}
+          height={25}
+          rx={5}
+          fill={WHITE}
+          stroke="#94A3B8"
+          strokeWidth={3.5}
+        />
+      );
+    }
+    return null;
+  };
+
+  const renderLegSleeve = () => {
+    if (player.accessory !== "legSleeve") return null;
+    return isTallMaster ? (
+      <path
+        d="M 366 1052 L 438 1052 L 424 1168 L 414 1236 L 352 1236 L 351 1152 Z"
+        fill={WHITE}
+        stroke="#94A3B8"
+        strokeWidth={4}
+        strokeLinejoin="round"
+      />
+    ) : (
+      <path
+        d="M 401 1200 L 468 1200 L 448 1266 L 438 1308 L 384 1308 L 386 1252 Z"
+        fill={WHITE}
+        stroke="#94A3B8"
+        strokeWidth={4}
+        strokeLinejoin="round"
+      />
+    );
+  };
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {halo > 0.01 ? (
+        <svg
+          width={bw}
+          height={bh}
+          viewBox={`0 0 ${bw} ${bh}`}
+          style={{
+            position: "absolute",
+            left: bx,
+            top: -5,
+            opacity: halo,
+            overflow: "visible",
+          }}
+        >
+          {/* Subtle neutral white height-zone backing */}
+          <rect
+            x={2}
+            y={2}
+            width={bw - 4}
+            height={bh - 4}
+            rx={10}
+            fill="rgba(248, 250, 252, 0.08)"
+            stroke="rgba(248, 250, 252, 0.24)"
+            strokeWidth={1.5}
+          />
+          {/* Crisp white top-of-head height bar + corner brackets */}
+          <path
+            d={`M 2 ${cornerLen} L 2 2 L ${bw - 2} 2 L ${bw - 2} ${cornerLen}`}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Crisp white foot baseline bracket */}
+          <path
+            d={`M 2 ${bh - cornerLen} L 2 ${bh - 2} L ${bw - 2} ${bh - 2} L ${bw - 2} ${bh - cornerLen}`}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* Whole player wrapper anchored at feet baseline */}
+      <div
+        style={{
+          position: "relative",
+          width,
+          height,
+          transform: transformParts.length > 0 ? transformParts.join(" ") : undefined,
+          transformOrigin: "50% 97.3%",
+        }}
+      >
+        {/* Behind-head hair silhouette (moves with upper body) */}
+        {player.hairBack !== "none" ? (
+          <svg
+            width={width}
+            height={height}
+            viewBox="0 0 1024 1536"
+            style={{
+              position: "absolute",
+              inset: 0,
+              overflow: "visible",
+              transform: upperShiftYpx !== 0 ? `translateY(${upperShiftPct.toFixed(3)}%)` : undefined,
+            }}
+          >
+            {renderBehindHair()}
+          </svg>
+        ) : null}
+
+        {/* Filtered finished player illustration (crisp white trim + natural skin tone) */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            filter: `url(#ce-player-filter-${player.id})`,
+          }}
+        >
+          {hasLegAdjust ? (
+            <>
+              {/* 1) Bare legs segment scaled smoothly around sock top (0-px seam) */}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  transform: `scaleY(${legScaleY.toFixed(4)})`,
+                  transformOrigin: `50% ${sockPct.toFixed(3)}%`,
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    clipPath: `inset(${(hemPct - 0.5).toFixed(3)}% 0 ${(100 - sockPct - 0.35).toFixed(3)}% 0)`,
+                  }}
+                >
+                  <Sprite src={src} width={width} height={height} />
+                </div>
+              </div>
+
+              {/* 2) Socks & sneakers segment pinned at exact feet baseline (100% undistorted) */}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  clipPath: `inset(${(sockPct - 0.2).toFixed(3)}% 0 0 0)`,
+                }}
+              >
+                <Sprite src={src} width={width} height={height} />
+              </div>
+
+              {/* 3) Upper body segment (head, shoulders, jersey, shorts) shifted cleanly over thighs */}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  transform: `translateY(${upperShiftPct.toFixed(3)}%)`,
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    clipPath: `inset(0 0 ${(100 - hemPct - 0.25).toFixed(3)}% 0)`,
+                  }}
+                >
+                  <Sprite src={src} width={width} height={height} />
+                </div>
+              </div>
+            </>
+          ) : (
+            <Sprite src={src} width={width} height={height} />
+          )}
+        </div>
+
+        {/* Hair-crown color variation (preserves original illustrated hair texture, never touches eyes/skin/jersey) */}
+        {player.hairColor !== "natural" ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              transform: upperShiftYpx !== 0 ? `translateY(${upperShiftPct.toFixed(3)}%)` : undefined,
+              pointerEvents: "none",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                clipPath: hairClipPath,
+                filter: `url(#ce-hair-filter-${player.hairColor})`,
+              }}
+            >
+              <Sprite src={src} width={width} height={height} />
+            </div>
+          </div>
+        ) : null}
+
+        {/* Front upper-body accessories (white headband, thin dark glasses, white wristband) */}
+        {player.accessory !== "none" && player.accessory !== "legSleeve" ? (
+          <svg
+            width={width}
+            height={height}
+            viewBox="0 0 1024 1536"
+            style={{
+              position: "absolute",
+              inset: 0,
+              overflow: "visible",
+              transform: upperShiftYpx !== 0 ? `translateY(${upperShiftPct.toFixed(3)}%)` : undefined,
+            }}
+          >
+            {renderFrontUpperAccessory()}
+          </svg>
+        ) : null}
+
+        {/* Front white compression leg sleeve (on unmodified-leg players) */}
+        {player.accessory === "legSleeve" ? (
+          <svg
+            width={width}
+            height={height}
+            viewBox="0 0 1024 1536"
+            style={{
+              position: "absolute",
+              inset: 0,
+              overflow: "visible",
+            }}
+          >
+            {renderLegSleeve()}
+          </svg>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Smooth 3D horizontal coin flip in neutral metallic silver/crisp-white.
+ * Floors horizontal compression at 0.24 with a metallic rim disc during mid-turn so
+ * the coin never collapses into a stray vertical line artifact.
+ */
+const FlippingCoin: React.FC<{
+  size: number;
+  /** Progress 0..1 across one smooth turn: 0 = starting face, 0.5 = mid-turn, 1 = target face. */
+  turnProgress: number;
+  target?: "tails" | "heads";
+  opacity?: number;
+  style?: React.CSSProperties;
+}> = ({ size, turnProgress, target = "tails", opacity = 1, style }) => {
+  if (opacity <= 0.005) return null;
+  const clamped = Math.max(0, Math.min(1, turnProgress));
+  const angle = clamped * Math.PI;
+  const rawCos = Math.cos(angle);
+  const showingFirst = rawCos >= 0;
+  const scaleX = Math.max(0.24, Math.abs(rawCos));
+  const faceSrc: "coin_heads.png" | "coin_tails.png" =
+    target === "tails"
+      ? showingFirst
+        ? "coin_heads.png"
+        : "coin_tails.png"
+      : showingFirst
+      ? "coin_tails.png"
+      : "coin_heads.png";
+
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        opacity,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        ...style,
+      }}
+    >
+      <div
+        style={{
+          width: size,
+          height: size,
+          transform: `scaleX(${scaleX})`,
+          borderRadius: "50%",
+        }}
+      >
+        <CoinSprite src={faceSrc} size={size} />
+      </div>
+    </div>
+  );
+};
+
+/** Crisp check icon (SVG circle + check stroke). */
+const CheckCircle: React.FC<{ color?: string; size?: number }> = ({
+  color = TEAL,
+  size = 44,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 44 44"
+    style={{ flexShrink: 0, display: "block" }}
+  >
+    <circle
+      cx={22}
+      cy={22}
+      r={19}
+      fill={`${color}24`}
+      stroke={color}
+      strokeWidth={3.5}
+    />
+    <path
+      d="M 13.5 22.5 L 19.5 28.5 L 31 16"
+      fill="none"
+      stroke={color}
+      strokeWidth={4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+/** Clean pill badge (all text >= 38px). */
+const PillBadge: React.FC<{
+  text: string;
+  color: string;
+  borderColor?: string;
+  bgTint?: string;
+  fontSize?: number;
+  style?: React.CSSProperties;
+}> = ({ text, color, borderColor, bgTint, fontSize = 40, style }) => (
+  <div
+    data-safe-check="true"
+    style={{
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: SURFACE,
+      backgroundImage: bgTint
+        ? `linear-gradient(0deg, ${bgTint}, ${bgTint})`
+        : undefined,
+      border: `3px solid ${borderColor ?? color}`,
+      borderRadius: 999,
+      padding: "10px 28px",
+      fontSize,
+      fontWeight: FONT.weight.bold,
+      color,
+      lineHeight: 1.15,
+      whiteSpace: "nowrap",
+      boxSizing: "border-box",
+      ...style,
+    }}
+  >
+    {text}
+  </div>
+);
+
+/** Reusable schematic rebound bars card (zero numerals on screen). */
+const ReboundBarsCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  highGrow: number;
+  lowGrow: number;
+  bannerText?: string;
+  bannerOpacity?: number;
+  axisOpacity?: number;
+  questionMarkOpacity?: number;
+  questionMarkColor?: string;
+  showShoes?: boolean;
+  compact?: boolean;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  highGrow,
+  lowGrow,
+  bannerText,
+  bannerOpacity = 1,
+  axisOpacity = 1,
+  questionMarkOpacity = 0,
+  questionMarkColor = WHITE,
+  showShoes = true,
+  compact = false,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const shoeSize = compact ? 76 : 104;
+  const barWidth = compact ? 132 : 168;
+  const maxBarH = compact ? Math.max(140, height - 290) : Math.max(180, height - 340);
+  const highH = Math.max(highGrow > 0.01 ? 8 : 0, maxBarH * 0.88 * highGrow);
+  const lowH = Math.max(lowGrow > 0.01 ? 8 : 0, maxBarH * 0.46 * lowGrow);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: "rgba(31, 37, 48, 0.94)",
+        border: `2.5px solid ${BORDER_SUBTLE}`,
+        borderRadius: 22,
+        padding: compact ? "22px 26px 18px" : "26px 34px 20px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+      }}
+    >
+      {/* Top banner + axis label */}
+      <div>
+        {bannerText ? (
+          <div
+            style={{
+              opacity: bannerOpacity,
+              fontSize: compact ? 38 : 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+              marginBottom: 8,
+            }}
+          >
+            {bannerText}
+          </div>
+        ) : null}
+        <div
+          style={{
+            opacity: axisOpacity,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            textAlign: "left",
+            lineHeight: 1.15,
+          }}
+        >
+          Rebounds
+        </div>
+      </div>
+
+      {/* Plot area */}
+      <div
+        style={{
+          position: "relative",
+          flex: 1,
+          display: "flex",
+          alignItems: "flex-end",
+          justifyContent: "space-around",
+          borderBottom: `3px solid ${BORDER_SUBTLE}`,
+          paddingLeft: 18,
+          paddingRight: 18,
+          marginTop: 10,
+        }}
+      >
+        {/* High-tops bar */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            height: "100%",
+          }}
+        >
+          {showShoes && highGrow > 0.02 ? (
+            <div style={{ opacity: highGrow, marginBottom: 8 }}>
+              <Sprite src="sneaker_high_top.png" width={shoeSize} height={shoeSize} />
+            </div>
+          ) : null}
+          <div
+            style={{
+              width: barWidth,
+              height: highH,
+              backgroundColor: AMBER,
+              borderTopLeftRadius: 12,
+              borderTopRightRadius: 12,
+            }}
+          />
+        </div>
+
+        {/* Optional calm question mark between the two bars */}
+        {questionMarkOpacity > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: "50%",
+              top: compact ? "22%" : "24%",
+              transform: "translateX(-50%)",
+              opacity: questionMarkOpacity,
+              width: 78,
+              height: 78,
+              borderRadius: 39,
+              backgroundColor: SURFACE,
+              border: `3.5px solid ${questionMarkColor}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: questionMarkColor,
+              lineHeight: 1,
+            }}
+          >
+            ?
+          </div>
+        ) : null}
+
+        {/* Low-tops bar */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            height: "100%",
+          }}
+        >
+          {showShoes && lowGrow > 0.02 ? (
+            <div style={{ opacity: lowGrow, marginBottom: 8 }}>
+              <Sprite src="sneaker_low_top.png" width={shoeSize} height={shoeSize} />
+            </div>
+          ) : null}
+          <div
+            style={{
+              width: barWidth,
+              height: lowH,
+              backgroundColor: BLUE,
+              borderTopLeftRadius: 12,
+              borderTopRightRadius: 12,
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Category labels + Schematic tag */}
+      <div>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-around",
+            paddingTop: 10,
+            paddingBottom: 4,
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              whiteSpace: "nowrap",
+              opacity: highGrow > 0.01 ? Math.min(1, highGrow * 1.4) : 0,
+            }}
+          >
+            High-tops
+          </div>
+          <div
+            style={{
+              flex: 1,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              whiteSpace: "nowrap",
+              opacity: lowGrow > 0.01 ? Math.min(1, lowGrow * 1.4) : 0,
+            }}
+          >
+            Low-tops
+          </div>
+        </div>
+        <div
+          style={{
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: "#DCE4EF",
+            opacity: 0.9,
+            marginTop: 12,
+            lineHeight: 1.15,
+          }}
+        >
+          Schematic
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_question (10.4s)
+// "On a made-up team, players in high-top sneakers grab more rebounds than
+//  teammates in low-tops. Did the shoes cause it, and how can a fair test tell?"
+// Bottom-left corner (x < 360, y > 930) stays completely clear for engine STEMhop mark.
+// =============================================================================
+const s01_hook_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const teamF = at("made-up team");
+  const highF = at("high-top sneakers");
+  const rebF = at("more rebounds");
+  const lowF = at("low tops");
+  const causeF = at("Did the shoes cause it");
+  const fairF = at("fair test tell");
+
+  const bannerPillIn = fadeIn(frame, Math.max(0, teamF - 8), 10);
+  const cardIn = fadeIn(frame, Math.max(0, highF - 14), 12);
+  const pillChromeAlpha = 1 - cardIn;
+  const highGrow = easeOutCubic(progress(frame, Math.max(0, highF - 8), 24));
+  const axisIn = fadeIn(frame, Math.max(0, rebF - 4), 10);
+  const lowGrow = easeOutCubic(progress(frame, Math.max(0, lowF - 8), 22));
+  const questionIn = fadeIn(frame, Math.max(0, causeF - 4), 12);
+  const fairHighlight = fadeIn(frame, fairF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Full-bleed edge-to-edge illustrated school basketball court backdrop (zero left cutoff seam) */}
+      <CourtBackdrop pushIn={0.025} pushInOrigin="74% 52%" />
+
+      {/* Subtle uniform full-frame scrim so foreground cards read crisply everywhere */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: "rgba(31, 37, 48, 0.22)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Centered crisp white core question on "Did the shoes cause it..." */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 520,
+            top: 62,
+            width: 880,
+            opacity: questionIn,
+            transform: `translateY(${lerp(-10, 0, questionIn)}px)`,
+            backgroundColor: "rgba(31, 37, 48, 0.94)",
+            border: `3.5px solid ${fairHighlight > 0.3 ? TEAL : WHITE}`,
+            borderRadius: 18,
+            padding: "18px 34px",
+            textAlign: "center",
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.4)",
+            boxSizing: "border-box",
+          }}
+        >
+          Shoes, or something else?
+        </div>
+      ) : null}
+
+      {/* Large schematic rebound bar chart seated cleanly in left half above bottom-left STEMhop mark */}
+      <ReboundBarsCard
+        x={96}
+        y={204}
+        width={700}
+        height={672}
+        highGrow={highGrow}
+        lowGrow={lowGrow}
+        bannerText="Made-up team example"
+        bannerOpacity={0}
+        axisOpacity={axisIn}
+        questionMarkOpacity={questionIn}
+        questionMarkColor={WHITE}
+        opacity={cardIn}
+      />
+
+      {/* Single persistent "Made-up team example" title anchored at exact card-header x/y so there is zero double-text overlap */}
+      {bannerPillIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 204,
+            width: 700,
+            opacity: bannerPillIn,
+            backgroundColor: `rgba(31, 37, 48, ${(0.94 * pillChromeAlpha).toFixed(3)})`,
+            border: `2.5px solid rgba(71, 83, 104, ${pillChromeAlpha.toFixed(3)})`,
+            borderRadius: 22,
+            padding: "26px 34px 20px",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+            pointerEvents: "none",
+          }}
+        >
+          Made-up team example
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic_title (9.2s)
+// "This is about a controlled experiment. It is a fair test that changes one
+//  thing, matches the rest, and sorts people by chance."
+// Poster/thumbnail frame at local ~3.2s (global 13.60s).
+// =============================================================================
+const s02_topic_title: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const topicF = at("controlled experiment");
+  const fairF = at("fair test");
+  const changeF = at("changes one thing");
+  const matchF = at("matches the rest");
+  const chanceF = at("sorts people by chance");
+
+  const titleIn = fadeIn(frame, Math.max(0, topicF - 24), 14);
+  const underlineIn = easeOutCubic(progress(frame, Math.max(0, topicF - 14), 18));
+  const underlineBright = easeInOutCubic(progress(frame, fairF, 18));
+  const pill1In = fadeIn(frame, Math.max(0, changeF - 4), 10);
+  const pill2In = fadeIn(frame, Math.max(0, matchF - 4), 10);
+  const pill3In = fadeIn(frame, Math.max(0, chanceF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Softly dimmed full-bleed edge-to-edge basketball court backdrop (zero vertical seam) */}
+      <CourtBackdrop opacity={0.32} />
+
+      {/* Uniform full-frame dark-slate scrim for crisp poster/thumbnail legibility */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse 78% 62% at 50% 48%, rgba(31, 37, 48, 0.84) 0%, rgba(41, 48, 60, 0.68) 100%)",
+        }}
+      />
+
+      {/* Centered high-contrast title block (also serves as site & YouTube thumbnail) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 320,
+          width: FRAME.safeWidth,
+          opacity: titleIn,
+          transform: `translateY(${lerp(14, 0, titleIn)}px)`,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          textAlign: "center",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 94,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+            letterSpacing: "-0.025em",
+            textShadow: "0 8px 28px rgba(0, 0, 0, 0.42)",
+          }}
+        >
+          Controlled experiment
+        </div>
+
+        {/* Clean TEAL underline that gently brightens and widens on "It is a fair test..." */}
+        <div
+          style={{
+            marginTop: 28,
+            width: lerp(260, 560, underlineBright) * underlineIn,
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: TEAL,
+            boxShadow:
+              underlineBright > 0.05
+                ? `0 0 ${Math.round(24 * underlineBright)}px rgba(46, 196, 182, 0.72)`
+                : "none",
+          }}
+        />
+
+        {/* Core question quietly beneath for thumbnail context */}
+        <div
+          style={{
+            marginTop: 34,
+            fontSize: 48,
+            fontWeight: FONT.weight.semibold,
+            color: "#DCE4EF",
+            lineHeight: 1.2,
+          }}
+        >
+          Shoes, or something else?
+        </div>
+      </div>
+
+      {/* Three spoken pillars appear one by one in the lower third */}
+      <div
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 724,
+          width: FRAME.safeWidth,
+          display: "flex",
+          justifyContent: "center",
+          gap: 36,
+        }}
+      >
+        {pill1In > 0.005 ? (
+          <div style={{ opacity: pill1In, transform: `translateY(${lerp(12, 0, pill1In)}px)` }}>
+            <PillBadge text="Change one thing" color={WHITE} bgTint="rgba(248, 250, 252, 0.08)" fontSize={40} />
+          </div>
+        ) : null}
+        {pill2In > 0.005 ? (
+          <div style={{ opacity: pill2In, transform: `translateY(${lerp(12, 0, pill2In)}px)` }}>
+            <PillBadge text="Match the rest" color={WHITE} bgTint="rgba(248, 250, 252, 0.08)" fontSize={40} />
+          </div>
+        ) : null}
+        {pill3In > 0.005 ? (
+          <div style={{ opacity: pill3In, transform: `translateY(${lerp(12, 0, pill3In)}px)` }}>
+            <PillBadge text="Sort by chance" color={WHITE} bgTint="rgba(248, 250, 252, 0.08)" fontSize={40} />
+          </div>
+        ) : null}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_choice_trap (17.875s)
+// "Suppose the players pick their own shoes. If taller players prefer high-tops,
+//  the two groups may already differ in height before anyone plays. Watching
+//  self-picked groups only shows a pattern. Watching cannot tell whether the
+//  shoes caused more rebounds."
+// =============================================================================
+const s03_choice_trap: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const preferF = at("taller players prefer high tops");
+  const differF = at("already differ in height");
+  const selfF = at("self-picked groups");
+  const patternF = at("only shows a pattern");
+  const cannotF = at("Watching cannot tell");
+
+  // Move 2: Players glide from center lineup into High-tops (4 tall + 1 short) and Low-tops (5 short)
+  const sortT = easeInOutCubic(progress(frame, Math.max(0, preferF - 4), 48));
+  const warnIn = fadeIn(frame, Math.max(0, differF - 4), 12);
+
+  // Move 3: Slide separated groups smoothly left so rebound bars + CORAL "?" arrow pair on the right
+  const slideT = easeInOutCubic(progress(frame, Math.max(0, selfF - 8), 26));
+  const barsIn = fadeIn(frame, Math.max(0, selfF + 6), 14);
+  const heading3In = fadeIn(frame, Math.max(0, patternF - 8), 12);
+  const arrowBright = fadeIn(frame, Math.max(0, cannotF - 4), 12);
+
+  // Geometry interpolates cleanly from Move 1/2 (wide full-stage) -> Move 3 (left 980px)
+  const leftRackX = lerp(180, 198, slideT);
+  const rightRackX = lerp(1490, 682, slideT);
+  const rackY = lerp(196, 260, slideT);
+  const rackSize = lerp(240, 178, slideT);
+
+  const leftTrayX = lerp(120, 96, slideT);
+  const leftTrayW = lerp(740, 446, slideT);
+  const rightTrayX = lerp(1060, 566, slideT);
+  const rightTrayW = lerp(740, 446, slideT);
+  const trayY = lerp(506, 506, slideT);
+  const trayH = lerp(320, 298, slideT);
+
+  const tokenW = lerp(124, 92, slideT);
+  const tokenH = lerp(186, 138, slideT);
+  const endTokenY = trayY + trayH - tokenH - 26;
+
+  // Fade out top warning banner slightly when top heading replaces it, moving warning cleanly above trays
+  const topWarnAlpha = warnIn * (1 - heading3In);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PlayerFilterDefs />
+      {/* Move 2 top CORAL warning tag: "Different before the test" */}
+      {topWarnAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 64,
+            width: FRAME.safeWidth,
+            display: "flex",
+            justifyContent: "center",
+            opacity: topWarnAlpha,
+            transform: `translateY(${lerp(-10, 0, warnIn)}px)`,
+          }}
+        >
+          <PillBadge
+            text="Different before the test"
+            color={CORAL}
+            bgTint="rgba(248, 113, 113, 0.16)"
+            fontSize={44}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 3 top heading: "Watching self-picked groups: pattern only" */}
+      {heading3In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 64,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            opacity: heading3In,
+            transform: `translateY(${lerp(-10, 0, heading3In)}px)`,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Watching self-picked groups:{" "}
+          <span style={{ color: CORAL }}>pattern only</span>
+        </div>
+      ) : null}
+
+      {/* Left rack: High-tops */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: leftRackX - 24,
+          top: rackY - 56,
+          width: rackSize + 48,
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.15,
+        }}
+      >
+        High-tops
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          left: leftRackX,
+          top: rackY,
+          width: rackSize,
+          height: rackSize,
+        }}
+      >
+        <Sprite src="shoe_rack_high_tops.png" width={rackSize} height={rackSize} />
+      </div>
+
+      {/* Right rack: Low-tops */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: rightRackX - 24,
+          top: rackY - 56,
+          width: rackSize + 48,
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          lineHeight: 1.15,
+        }}
+      >
+        Low-tops
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          left: rightRackX,
+          top: rackY,
+          width: rackSize,
+          height: rackSize,
+        }}
+      >
+        <Sprite src="shoe_rack_low_tops.png" width={rackSize} height={rackSize} />
+      </div>
+
+      {/* Two separated team trays appear as players sort into groups */}
+      {sortT > 0.02 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: leftTrayX,
+              top: trayY,
+              width: leftTrayW,
+              height: trayH,
+              opacity: sortT,
+              backgroundColor: "rgba(245, 158, 11, 0.08)",
+              border: `3px solid ${AMBER}`,
+              borderRadius: 20,
+              boxSizing: "border-box",
+            }}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: rightTrayX,
+              top: trayY,
+              width: rightTrayW,
+              height: trayH,
+              opacity: sortT,
+              backgroundColor: "rgba(96, 165, 250, 0.08)",
+              border: `3px solid ${BLUE}`,
+              borderRadius: 20,
+              boxSizing: "border-box",
+            }}
+          />
+        </>
+      ) : null}
+
+      {/* Consistent CRISP WHITE height-gap reference dashed lines anchored cleanly to tall vs short heads */}
+      {warnIn > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: warnIn * 0.85 }}
+        >
+          {/* Tall group head line */}
+          <line
+            x1={leftTrayX + 24}
+            y1={endTokenY + 2}
+            x2={leftTrayX + leftTrayW - 24}
+            y2={endTokenY + 2}
+            stroke={WHITE}
+            strokeWidth={3}
+            strokeDasharray="10 8"
+          />
+          {/* Short group head line */}
+          <line
+            x1={rightTrayX + 24}
+            y1={endTokenY + tokenH * 0.21}
+            x2={rightTrayX + rightTrayW - 24}
+            y2={endTokenY + tokenH * 0.21}
+            stroke={WHITE}
+            strokeWidth={3}
+            strokeDasharray="10 8"
+          />
+        </svg>
+      ) : null}
+
+      {/* Compact CORAL warning sub-tag underneath the two trays in Move 3 */}
+      {heading3In > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: leftTrayX,
+            top: trayY + trayH + 28,
+            width: rightTrayX + rightTrayW - leftTrayX,
+            display: "flex",
+            justifyContent: "center",
+            opacity: heading3In,
+          }}
+        >
+          <PillBadge
+            text="Different before the test"
+            color={CORAL}
+            bgTint="rgba(248, 113, 113, 0.14)"
+            fontSize={38}
+          />
+        </div>
+      ) : null}
+
+      {/* The 10 player tokens: start lined up between racks -> glide smoothly into the two trays */}
+      {PLAYERS.map((p, idx) => {
+        // Start position: neat mixed row between the two racks (centered vertically in open middle)
+        const startX = 456 + idx * 99;
+        const startY = 330;
+
+        // End position inside left or right tray (5 slots evenly distributed)
+        const trayX = p.choiceGroup === "high" ? leftTrayX : rightTrayX;
+        const trayW = p.choiceGroup === "high" ? leftTrayW : rightTrayW;
+        const padX = lerp(24, 10, slideT);
+        const usableW = trayW - padX * 2 - tokenW;
+        const endX = trayX + padX + (p.choiceSlot / 4) * usableW;
+        const endY = endTokenY;
+
+        const curX = lerp(startX, endX, sortT);
+        const curY = lerp(startY, endY, sortT);
+        const curW = lerp(108, tokenW, sortT);
+        const curH = lerp(162, tokenH, sortT);
+
+        return (
+          <PlayerToken
+            key={p.id}
+            player={p}
+            x={curX}
+            y={curY}
+            width={curW}
+            height={curH}
+            halo={p.tall ? warnIn * 0.9 : 0}
+          />
+        );
+      })}
+
+      {/* Move 3: Dimmed CORAL question-mark arrow connecting self-picked groups to made-up rebound bars */}
+      {barsIn > 0.01 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              opacity: barsIn * lerp(0.58, 0.96, arrowBright),
+            }}
+          >
+            <line
+              x1={1036}
+              y1={560}
+              x2={1198}
+              y2={560}
+              stroke={CORAL}
+              strokeWidth={6}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+            />
+            <polygon points="1216,560 1190,544 1190,576" fill={CORAL} />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1084,
+              top: 462,
+              width: 78,
+              height: 78,
+              borderRadius: 39,
+              backgroundColor: SURFACE,
+              border: `3.5px solid ${CORAL}`,
+              opacity: barsIn * lerp(0.74, 1, arrowBright),
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1,
+            }}
+          >
+            ?
+          </div>
+
+          {/* Right side: Made-up rebound bars */}
+          <ReboundBarsCard
+            x={1232}
+            y={202}
+            width={592}
+            height={680}
+            highGrow={barsIn}
+            lowGrow={barsIn}
+            bannerText="Made-up team rebounds"
+            bannerOpacity={barsIn}
+            axisOpacity={barsIn}
+            compact
+            opacity={barsIn}
+          />
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Matched Two-Column Fair-Test Board used in s04 & s05 (zero layout jump)
+// =============================================================================
+const MatchedFairTestBoard: React.FC<{
+  shoesHighlight: number;
+  badgeOpacity: number;
+  matchedTrayOpacity: number;
+  drillLit: number;
+  courtLit: number;
+  timeLit: number;
+  /** s05 control group focus */
+  controlFocus?: number;
+  usualLabelOpacity?: number;
+  controlBadgeOpacity?: number;
+  noChangeOpacity?: number;
+}> = ({
+  shoesHighlight,
+  badgeOpacity,
+  matchedTrayOpacity,
+  drillLit,
+  courtLit,
+  timeLit,
+  controlFocus = 0,
+  usualLabelOpacity = 0,
+  controlBadgeOpacity = 0,
+  noChangeOpacity = 0,
+}) => {
+  const highColOpacity = lerp(1, 0.42, controlFocus);
+  // Both columns start with equal neutral BORDER_SUBTLE weight until shoesHighlight > 0.2,
+  // then switch together to AMBER (High-tops) and BLUE (Low-tops). Low-tops stays BLUE in s05 (never TEAL).
+  const highBorderColor = shoesHighlight > 0.2 ? AMBER : BORDER_SUBTLE;
+  const lowBorderColor = shoesHighlight > 0.2 ? BLUE : BORDER_SUBTLE;
+  const lowBg = controlFocus > 0.35 ? "rgba(96, 165, 250, 0.08)" : SURFACE;
+
+  const matchedItems = [
+    { label: "Same drill", lit: drillLit },
+    { label: "Same court", lit: courtLit },
+    { label: "Same time", lit: timeLit },
+  ];
+
+  return (
+    <>
+      {/* Top badge: "Only shoes change" (fades out cleanly if Control group badge replaces top slot) */}
+      {badgeOpacity > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 620,
+            top: 64,
+            width: 1204,
+            display: "flex",
+            justifyContent: "center",
+            opacity: badgeOpacity,
+          }}
+        >
+          <PillBadge
+            text="Only shoes change"
+            color={AMBER}
+            bgTint="rgba(245, 158, 11, 0.16)"
+            fontSize={42}
+          />
+        </div>
+      ) : null}
+
+      {/* s05 top CRISP WHITE badge with subtle BLUE outline over Low-tops column (never TEAL) */}
+      {controlBadgeOpacity > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1180,
+            top: 64,
+            width: 644,
+            display: "flex",
+            justifyContent: "center",
+            opacity: controlBadgeOpacity,
+          }}
+        >
+          <PillBadge
+            text={noChangeOpacity > 0.35 ? "Control group: no change" : "Control group"}
+            color={WHITE}
+            borderColor="rgba(96, 165, 250, 0.82)"
+            bgTint="rgba(96, 165, 250, 0.14)"
+            fontSize={40}
+          />
+        </div>
+      ) : null}
+
+      {/* Left Column: High-tops (x = 620..1200) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 620,
+          top: 176,
+          width: 580,
+          height: 760,
+          opacity: highColOpacity,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${highBorderColor}`,
+          borderRadius: 24,
+          padding: "28px 30px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        {/* Top shoe header */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 14,
+            padding: "16px 20px 22px",
+            borderRadius: 18,
+            backgroundColor: shoesHighlight > 0.1 ? "rgba(245, 158, 11, 0.12)" : "transparent",
+            border: `2.5px solid ${shoesHighlight > 0.1 ? AMBER : "transparent"}`,
+          }}
+        >
+          <Sprite src="sneaker_high_top.png" width={148} height={148} />
+          <div
+            style={{
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.15,
+            }}
+          >
+            High-tops
+          </div>
+        </div>
+
+        {/* Matched TEAL cards locked underneath */}
+        <div
+          style={{
+            opacity: matchedTrayOpacity,
+            display: "flex",
+            flexDirection: "column",
+            gap: 18,
+          }}
+        >
+          {matchedItems.map((item) => (
+            <div
+              key={item.label}
+              style={{
+                opacity: item.lit,
+                transform: `translateY(${lerp(10, 0, item.lit)}px)`,
+                backgroundColor: "rgba(46, 196, 182, 0.12)",
+                border: `2.5px solid ${TEAL}`,
+                borderRadius: 16,
+                padding: "16px 24px",
+                display: "flex",
+                alignItems: "center",
+                gap: 18,
+              }}
+            >
+              <CheckCircle color={TEAL} size={40} />
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                {item.label}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Right Column: Low-tops (x = 1244..1824) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1244,
+          top: 176,
+          width: 580,
+          height: 760,
+          backgroundColor: lowBg,
+          border: `${controlFocus > 0.35 ? 4 : 3.5}px solid ${lowBorderColor}`,
+          borderRadius: 24,
+          padding: "28px 30px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          boxShadow:
+            controlFocus > 0.35
+              ? `0 0 34px rgba(96, 165, 250, ${(0.28 * controlFocus).toFixed(2)})`
+              : "none",
+        }}
+      >
+        {/* Top shoe header */}
+        <div
+          style={{
+            position: "relative",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 14,
+            padding: "16px 20px 22px",
+            borderRadius: 18,
+            backgroundColor: shoesHighlight > 0.1 ? "rgba(96, 165, 250, 0.12)" : "transparent",
+            border: `2.5px solid ${shoesHighlight > 0.1 ? BLUE : "transparent"}`,
+          }}
+        >
+          <Sprite src="sneaker_low_top.png" width={148} height={148} />
+          <div
+            style={{
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              lineHeight: 1.15,
+            }}
+          >
+            Low-tops
+          </div>
+          {usualLabelOpacity > 0.01 ? (
+            <div
+              style={{
+                opacity: usualLabelOpacity,
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: "#DCE4EF",
+                lineHeight: 1.1,
+              }}
+            >
+              Usual shoes
+            </div>
+          ) : null}
+        </div>
+
+        {/* Matched TEAL cards locked underneath */}
+        <div
+          style={{
+            opacity: matchedTrayOpacity,
+            display: "flex",
+            flexDirection: "column",
+            gap: 18,
+          }}
+        >
+          {matchedItems.map((item) => (
+            <div
+              key={item.label}
+              style={{
+                opacity: item.lit,
+                transform: `translateY(${lerp(10, 0, item.lit)}px)`,
+                backgroundColor: "rgba(46, 196, 182, 0.12)",
+                border: `2.5px solid ${TEAL}`,
+                borderRadius: 16,
+                padding: "16px 24px",
+                display: "flex",
+                alignItems: "center",
+                gap: 18,
+              }}
+            >
+              <CheckCircle color={TEAL} size={40} />
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                {item.label}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Subtle TEAL "=" link bars between the two columns' matched rows */}
+      {matchedTrayOpacity > 0.05 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {[
+            { y: 658, lit: drillLit },
+            { y: 756, lit: courtLit },
+            { y: 854, lit: timeLit },
+          ].map((row, idx) =>
+            row.lit > 0.05 ? (
+              <g key={idx} opacity={row.lit * matchedTrayOpacity * lerp(1, 0.55, controlFocus)}>
+                <line x1={1206} y1={row.y - 6} x2={1238} y2={row.y - 6} stroke={TEAL} strokeWidth={4} strokeLinecap="round" />
+                <line x1={1206} y1={row.y + 6} x2={1238} y2={row.y + 6} stroke={TEAL} strokeWidth={4} strokeLinecap="round" />
+              </g>
+            ) : null
+          )}
+        </svg>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_fair_test_matched (11.675s)
+// "To test cause, the coach changes only one thing on purpose: the shoes.
+//  Everything else stays matched for both groups, with the same drill, same
+//  court, and same time."
+// =============================================================================
+const s04_fair_test_matched: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const shoesF = at("the shoes");
+  const matchedF = at("Everything else stays matched");
+  const drillF = at("same drill");
+  const courtF = at("same quart");
+  const timeF = at("same time");
+
+  const shoesHighlight = fadeIn(frame, Math.max(0, shoesF - 12), 12);
+  const badgeIn = fadeIn(frame, Math.max(0, shoesF - 10), 12);
+  const matchedTray = fadeIn(frame, Math.max(0, matchedF - 4), 12);
+  const drillLit = fadeIn(frame, Math.max(0, drillF - 4), 10);
+  const courtLit = fadeIn(frame, Math.max(0, courtF - 4), 10);
+  const timeLit = fadeIn(frame, Math.max(0, timeF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Coach Pose 1 standing calmly on left, pointing right toward the matched board */}
+      <Illustration
+        poses={[{ src: "coach_pointing.png", atFrame: 0 }]}
+        x={96}
+        y={160}
+        width={496}
+        height={744}
+      />
+
+      <MatchedFairTestBoard
+        shoesHighlight={shoesHighlight}
+        badgeOpacity={badgeIn}
+        matchedTrayOpacity={matchedTray}
+        drillLit={drillLit}
+        courtLit={courtLit}
+        timeLit={timeLit}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_control_group (7.2s)
+// "The group in low-tops, the shoes they usually wear, is the control group.
+//  It gets no change."
+// Carries exact geometry from s04_fair_test_matched with zero jump.
+// =============================================================================
+const s05_control_group: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lowF = at("low tops");
+  const usualF = at("usually wear");
+  const controlF = at("control group");
+  const noChangeF = at("no change");
+
+  const focusT = easeInOutCubic(progress(frame, Math.max(0, lowF - 4), 16));
+  const usualIn = fadeIn(frame, Math.max(0, usualF - 4), 10);
+  const controlIn = fadeIn(frame, Math.max(0, controlF - 4), 10);
+  const noChangeIn = fadeIn(frame, Math.max(0, noChangeF - 4), 10);
+  const oldBadgeAlpha = fadeOut(frame, Math.max(0, controlF - 12), 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Same coach Pose 1 at identical coordinates */}
+      <Illustration
+        poses={[{ src: "coach_pointing.png", atFrame: 0 }]}
+        x={96}
+        y={160}
+        width={496}
+        height={744}
+      />
+
+      <MatchedFairTestBoard
+        shoesHighlight={1}
+        badgeOpacity={oldBadgeAlpha}
+        matchedTrayOpacity={1}
+        drillLit={1}
+        courtLit={1}
+        timeLit={1}
+        controlFocus={focusT}
+        usualLabelOpacity={usualIn}
+        controlBadgeOpacity={controlIn}
+        noChangeOpacity={noChangeIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_random_assignment (16.75s)
+// "The coach does not let players choose their shoes. Instead, the coach flips
+//  one coin for each player. Heads means high-tops, and tails means low-tops.
+//  Sorting players by chance is random assignment, and it removes player choice."
+// =============================================================================
+const s06_random_assignment: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const coinF = at("flips one coin");
+  const headsF = at("Heads means high tops");
+  const tailsF = at("tails means low tops");
+  const randF = at("random assignment");
+  const removesF = at("removes player choice");
+
+  const coinIn = fadeIn(frame, Math.max(0, coinF - 4), 12);
+  const headsIn = fadeIn(frame, Math.max(0, headsF - 4), 10);
+  const tailsIn = fadeIn(frame, Math.max(0, tailsF - 4), 10);
+  // Single smooth, slow coin flip turning from Heads -> Tails right on "tails means low tops"
+  const flipTurn = easeInOutCubic(progress(frame, Math.max(0, tailsF - 16), 34));
+  const termIn = fadeIn(frame, Math.max(0, randF - 4), 12);
+  const noChoiceIn = fadeIn(frame, Math.max(0, removesF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PlayerFilterDefs />
+      {/* Coach Pose 3: holding a single coin ready to flip, standing neatly on left */}
+      <Illustration
+        poses={[{ src: "coach_coin.png", atFrame: 0 }]}
+        x={96}
+        y={170}
+        width={480}
+        height={720}
+      />
+
+      {/* Top row: 10 player tokens lined up cleanly above the coin and empty columns */}
+      {PLAYERS.map((p, idx) => (
+        <PlayerToken
+          key={p.id}
+          player={p}
+          x={626 + idx * 114}
+          y={66}
+          width={98}
+          height={147}
+        />
+      ))}
+
+      {/* Middle Coin Arena (y = 248..452) */}
+      {/* Heads rule pointing left */}
+      {headsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 604,
+            top: 294,
+            width: 472,
+            opacity: headsIn,
+            backgroundColor: SURFACE,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 18,
+            padding: "14px 22px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 16,
+            boxSizing: "border-box",
+          }}
+        >
+          <CoinSprite src="coin_heads.png" size={64} />
+          <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: AMBER, whiteSpace: "nowrap" }}>
+            Heads: high-tops
+          </div>
+        </div>
+      ) : null}
+
+      {/* Large illustrated neutral metallic silver coin giving ONE calm slow turn */}
+      <div
+        style={{
+          position: "absolute",
+          left: 1122,
+          top: 254,
+          width: 180,
+          height: 180,
+        }}
+      >
+        <FlippingCoin size={180} turnProgress={flipTurn} target="tails" opacity={coinIn} />
+      </div>
+
+      {/* Tails rule pointing right */}
+      {tailsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1348,
+            top: 294,
+            width: 472,
+            opacity: tailsIn,
+            backgroundColor: SURFACE,
+            border: `3px solid ${BLUE}`,
+            borderRadius: 18,
+            padding: "14px 22px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 16,
+            boxSizing: "border-box",
+          }}
+        >
+          <CoinSprite src="coin_tails.png" size={64} />
+          <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: BLUE, whiteSpace: "nowrap" }}>
+            Tails: low-tops
+          </div>
+        </div>
+      ) : null}
+
+      {/* Clean directional arrows from Heads/Tails down to the two shoe columns */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {headsIn > 0.05 ? (
+          <g opacity={headsIn * 0.9}>
+            <line x1={840} y1={392} x2={840} y2={606} stroke={AMBER} strokeWidth={4.5} strokeDasharray="10 8" strokeLinecap="round" />
+            <polygon points="840,620 826,596 854,596" fill={AMBER} />
+          </g>
+        ) : null}
+        {tailsIn > 0.05 ? (
+          <g opacity={tailsIn * 0.9}>
+            <line x1={1584} y1={392} x2={1584} y2={606} stroke={BLUE} strokeWidth={4.5} strokeDasharray="10 8" strokeLinecap="round" />
+            <polygon points="1584,620 1570,596 1598,596" fill={BLUE} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Term banner: "Random assignment" with TEAL accent rule */}
+      {termIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 882,
+            top: 462,
+            width: 660,
+            opacity: termIn,
+            transform: `translateY(${lerp(10, 0, termIn)}px)`,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 20,
+            padding: "16px 32px",
+            textAlign: "center",
+            boxSizing: "border-box",
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          <div style={{ fontSize: 48, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.15 }}>
+            Random assignment
+          </div>
+          {noChoiceIn > 0.01 ? (
+            <div
+              style={{
+                marginTop: 6,
+                opacity: noChoiceIn,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: TEAL,
+                lineHeight: 1.15,
+              }}
+            >
+              Removes player choice
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Two empty shoe columns below (y = 634..980) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 604,
+          top: 634,
+          width: 580,
+          height: 344,
+          backgroundColor: SURFACE,
+          border: `3px solid ${AMBER}`,
+          borderRadius: 22,
+          padding: "22px 26px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 18 }}>
+          <Sprite src="sneaker_high_top.png" width={92} height={92} />
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: AMBER }}>High-tops</div>
+        </div>
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1240,
+          top: 634,
+          width: 580,
+          height: 344,
+          backgroundColor: SURFACE,
+          border: `3px solid ${BLUE}`,
+          borderRadius: 22,
+          padding: "22px 26px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 18 }}>
+          <Sprite src="sneaker_low_top.png" width={92} height={92} />
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: BLUE }}>Low-tops</div>
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Predict Stage used identically in s07a_predict_prompt & s07b_predict_hold
+// =============================================================================
+const PredictBoardStage: React.FC<{
+  haloStrength: number;
+  sameArrowOpacity: number;
+  splitArrowOpacity: number;
+  buttonsOpacity: number;
+  ringActive: boolean;
+  ringDurationSec?: number;
+}> = ({
+  haloStrength,
+  sameArrowOpacity,
+  splitArrowOpacity,
+  buttonsOpacity,
+  ringActive,
+  ringDurationSec = 8.0,
+}) => {
+  return (
+    <>
+      <PlayerFilterDefs />
+      {/* Centered row of 10 player tokens (4 tall highlighted with consistent CRISP WHITE height brackets) */}
+      {PLAYERS.map((p, idx) => (
+        <PlayerToken
+          key={p.id}
+          player={p}
+          x={248 + idx * 144}
+          y={72}
+          width={120}
+          height={180}
+          opacity={p.tall ? 1 : lerp(1, 0.65, haloStrength)}
+          halo={p.tall ? haloStrength : 0}
+        />
+      ))}
+
+      {/* Symmetrical faint curved split paths through the coin toward both columns (reveal NO landing) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Soft CRISP WHITE paths from all 4 tall tokens converging toward the waiting coin */}
+        {sameArrowOpacity > 0.01 ? (
+          <g opacity={sameArrowOpacity * 0.55}>
+            {[452, 740, 1172, 1460].map((tx, i) => (
+              <path
+                key={i}
+                d={`M ${tx},264 Q ${(tx + 960) / 2},330 960,342`}
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={3.5}
+                strokeDasharray="10 8"
+                strokeLinecap="round"
+              />
+            ))}
+            {/* Left branch from coin toward High-tops */}
+            <path
+              d="M 888,358 Q 660,368 520,424"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            <polygon points="508,432 522,412 532,432" fill={WHITE} />
+          </g>
+        ) : null}
+        {splitArrowOpacity > 0.01 ? (
+          <g opacity={splitArrowOpacity * 0.55}>
+            {/* Right branch from coin toward Low-tops */}
+            <path
+              d="M 1032,358 Q 1260,368 1400,424"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            <polygon points="1412,432 1388,432 1398,412" fill={WHITE} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Waiting neutral metallic silver coin centered between player row and empty columns */}
+      <div
+        style={{
+          position: "absolute",
+          left: 896,
+          top: 288,
+          width: 128,
+          height: 128,
+        }}
+      >
+        <CoinSprite src="coin_heads.png" size={128} />
+      </div>
+
+      {/* Left empty column: High-tops */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 136,
+          top: 444,
+          width: 720,
+          height: 326,
+          backgroundColor: SURFACE,
+          border: `3px solid ${AMBER}`,
+          borderRadius: 22,
+          padding: "22px 28px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 18 }}>
+          <Sprite src="sneaker_high_top.png" width={92} height={92} />
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: AMBER }}>High-tops</div>
+        </div>
+      </div>
+
+      {/* Right empty column: Low-tops */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1064,
+          top: 444,
+          width: 720,
+          height: 326,
+          backgroundColor: SURFACE,
+          border: `3px solid ${BLUE}`,
+          borderRadius: 22,
+          padding: "22px 28px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 18 }}>
+          <Sprite src="sneaker_low_top.png" width={92} height={92} />
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: BLUE }}>Low-tops</div>
+        </div>
+      </div>
+
+      {/* Bottom choice buttons + unnumbered circular countdown ring */}
+      {buttonsOpacity > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 392,
+              top: 836,
+              width: 420,
+              height: 108,
+              opacity: buttonsOpacity,
+              backgroundColor: SURFACE,
+              border: `3.5px solid ${WHITE}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            All in one
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 860,
+              top: 836,
+              width: 420,
+              height: 108,
+              opacity: buttonsOpacity,
+              backgroundColor: SURFACE,
+              border: `3.5px solid ${WHITE}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Some in each
+          </div>
+
+          {ringActive ? (
+            <CountdownRing
+              durationSec={ringDurationSec}
+              x={1354}
+              y={836}
+              size={108}
+              strokeWidth={8}
+              color={WHITE}
+              opacity={0.96}
+            />
+          ) : (
+            /* Empty track ring ready to sweep smoothly when s07b_predict_hold begins */
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1354,
+                top: 836,
+                width: 108,
+                height: 108,
+                opacity: buttonsOpacity * 0.92,
+                pointerEvents: "none",
+              }}
+            >
+              <svg width={108} height={108} viewBox="0 0 108 108">
+                <circle
+                  cx={54}
+                  cy={54}
+                  r={46}
+                  fill="none"
+                  stroke="rgba(248, 250, 252, 0.28)"
+                  strokeWidth={8}
+                />
+              </svg>
+            </div>
+          )}
+        </>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 7a: s07a_predict_prompt (9.975s)
+// "Four players are tall. Will all four tall players land in the same shoe
+//  group, or will some land in each? Pick your answer now."
+// =============================================================================
+const s07a_predict_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fourF = at("Four players are tall");
+  const sameF = at("same shoe group");
+  const eachF = at("some land in each");
+  const pickF = at("Pick your answer now");
+
+  const haloStrength = fadeIn(frame, fourF, 14);
+  const sameArrow = fadeIn(frame, Math.max(0, sameF - 4), 12);
+  const splitArrow = fadeIn(frame, Math.max(0, eachF - 4), 12);
+  const buttonsIn = fadeIn(frame, Math.max(0, pickF - 6), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PredictBoardStage
+        haloStrength={haloStrength}
+        sameArrowOpacity={sameArrow}
+        splitArrowOpacity={splitArrow}
+        buttonsOpacity={buttonsIn}
+        ringActive={false}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7b: s07b_predict_hold (8.0s silent — WITH visible countdown ring)
+// =============================================================================
+const s07b_predict_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PredictBoardStage
+        haloStrength={1}
+        sameArrowOpacity={1}
+        splitArrowOpacity={1}
+        buttonsOpacity={1}
+        ringActive={true}
+        ringDurationSec={durationSec}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_reveal_payoff (27.575s)
+// "In this example sort, two tall players land in high-tops and two land in
+//  low-tops. If you said some in each, that is what usually happens. If you
+//  said all in one, that can happen too. Small groups can still tilt on one
+//  flip. One example sort proves nothing on its own about what usually happens.
+//  Over many sorts, tall players usually land on both sides."
+// =============================================================================
+const s08_reveal_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const someF = at("some in each");
+  const usuallyF = at("usually happens");
+  const allOneF = at("all in one");
+  const tiltF = at("Small groups can still tilt");
+  const overManyF = at("Over many sorts");
+
+  const leftOutlineIn = fadeIn(frame, Math.max(0, someF - 4), 12);
+  const topBannerIn = fadeIn(frame, Math.max(0, usuallyF - 6), 12);
+  const rightPanelIn = fadeIn(frame, Math.max(0, allOneF - 6), 14);
+  const tiltTagIn = fadeIn(frame, Math.max(0, tiltF - 4), 12);
+  const bannerBoost = easeInOutCubic(progress(frame, Math.max(0, overManyF - 4), 18));
+
+  // Panel geometry: both panels sit side by side cleanly (x: 96..936 and 984..1824, y: 186..976)
+  const panelY = 186;
+  const panelH = 790;
+  const leftPanelX = 96;
+  const rightPanelX = 984;
+  const panelW = 840;
+
+  // After all 10 players flip and settle from the neutral top row (f=4..154),
+  // smoothly expand the two shoe boxes upward (f=168..194) to match the right panel's full height.
+  const expandT = easeInOutCubic(progress(frame, 168, 26));
+
+  const leftHighX = leftPanelX + 26;
+  const leftLowX = leftPanelX + 434;
+  const subColW = 380;
+  const leftSubColLocalY = lerp(310, 104, expandT);
+  const leftSubColH = lerp(380, 560, expandT);
+  const leftSubColAbsY = panelY + leftSubColLocalY;
+
+  const rightSubColLocalY = 104;
+  const rightSubColH = 560;
+
+  // Player token sizes: compact neutral top row -> settled inside boxes
+  const stageTokenW = 80;
+  const stageTokenH = 120;
+  const settledTokenW = lerp(110, 116, expandT);
+  const settledTokenH = lerp(166, 174, expandT);
+  const rightSettledW = 116;
+  const rightSettledH = 174;
+
+  // Right panel tilted example: same 10 players with all 4 tall + 1 short in High-tops; 5 short in Low-tops
+  const rightHighPlayers = PLAYERS.filter((p) => p.choiceGroup === "high").sort(
+    (a, b) => a.choiceSlot - b.choiceSlot
+  );
+  const rightLowPlayers = PLAYERS.filter((p) => p.choiceGroup === "low").sort(
+    (a, b) => a.choiceSlot - b.choiceSlot
+  );
+
+  // Neutral staging lane subtle backdrop fades out cleanly once all players leave the top row
+  const stagingLaneAlpha = fadeOut(frame, 152, 16);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PlayerFilterDefs />
+      {/* Top TEAL banner: "Usually some on each side" (appears on "usually happens", brightens on "Over many sorts") */}
+      {topBannerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 62,
+            width: FRAME.safeWidth,
+            opacity: topBannerIn,
+            display: "flex",
+            justifyContent: "center",
+          }}
+        >
+          <div
+            style={{
+              backgroundColor:
+                bannerBoost > 0.05
+                  ? `rgba(46, 196, 182, ${(0.12 + 0.16 * bannerBoost).toFixed(2)})`
+                  : SURFACE,
+              border: `3.5px solid ${TEAL}`,
+              borderRadius: 18,
+              padding: "14px 44px",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: bannerBoost > 0.4 ? WHITE : TEAL,
+              lineHeight: 1.15,
+              boxShadow:
+                bannerBoost > 0.05
+                  ? `0 0 ${Math.round(32 * bannerBoost)}px rgba(46, 196, 182, 0.48)`
+                  : "none",
+            }}
+          >
+            Usually some on each side
+          </div>
+        </div>
+      ) : null}
+
+      {/* LEFT PANEL: "One example sort" (always visible from frame 0, outlined in TEAL on "some in each") */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: leftPanelX,
+          top: panelY,
+          width: panelW,
+          height: panelH,
+          backgroundColor: SURFACE,
+          border: `4px solid ${leftOutlineIn > 0.25 ? TEAL : BORDER_SUBTLE}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+          boxShadow:
+            leftOutlineIn > 0.25
+              ? `0 0 28px rgba(46, 196, 182, ${(0.22 * leftOutlineIn).toFixed(2)})`
+              : "none",
+        }}
+      >
+        {/* Panel heading */}
+        <div
+          style={{
+            position: "absolute",
+            left: 28,
+            right: 28,
+            top: 22,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: leftOutlineIn > 0.25 ? TEAL : WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          One example sort
+        </div>
+
+        {/* Neutral top staging shelf above both shoe boxes (fades out once sort completes) */}
+        {stagingLaneAlpha > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 26,
+              top: 76,
+              width: panelW - 52,
+              height: 124,
+              opacity: stagingLaneAlpha * 0.75,
+              backgroundColor: "rgba(248, 250, 252, 0.03)",
+              borderBottom: `2px dashed ${BORDER_SUBTLE}`,
+              borderRadius: 14,
+              boxSizing: "border-box",
+            }}
+          />
+        ) : null}
+
+        {/* Left sub-column: High-tops */}
+        <div
+          style={{
+            position: "absolute",
+            left: 26,
+            top: leftSubColLocalY,
+            width: subColW,
+            height: leftSubColH,
+            backgroundColor: "rgba(245, 158, 11, 0.06)",
+            border: `2.5px solid ${AMBER}`,
+            borderRadius: 18,
+            boxSizing: "border-box",
+            padding: "16px 16px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12 }}>
+            <Sprite src="sneaker_high_top.png" width={72} height={72} />
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: AMBER }}>High-tops</div>
+          </div>
+        </div>
+
+        {/* Right sub-column: Low-tops */}
+        <div
+          style={{
+            position: "absolute",
+            left: 434,
+            top: leftSubColLocalY,
+            width: subColW,
+            height: leftSubColH,
+            backgroundColor: "rgba(96, 165, 250, 0.06)",
+            border: `2.5px solid ${BLUE}`,
+            borderRadius: 18,
+            boxSizing: "border-box",
+            padding: "16px 16px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12 }}>
+            <Sprite src="sneaker_low_top.png" width={72} height={72} />
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: BLUE }}>Low-tops</div>
+          </div>
+        </div>
+
+        {/* Bottom caption inside left panel */}
+        {leftOutlineIn > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 26,
+              right: 26,
+              bottom: 32,
+              textAlign: "center",
+              opacity: leftOutlineIn,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+            }}
+          >
+            Some tall in each group
+          </div>
+        ) : null}
+      </div>
+
+      {/* Dedicated open coin-flip lane right above the divider between High-tops and Low-tops */}
+      {PLAYERS.map((p) => {
+        const flipStart = 4 + p.flipOrder * 13;
+        const flipEnd = flipStart + 13;
+        if (frame < flipStart || frame >= flipEnd) return null;
+
+        const flipT = easeInOutCubic(progress(frame, flipStart, 8));
+        const coinIn = fadeIn(frame, flipStart, 2);
+        const coinOut = fadeOut(frame, flipEnd - 2, 2);
+        const coinAlpha = coinIn * coinOut;
+        const isHigh = p.splitGroup === "high";
+        const landed = flipT > 0.72;
+        const coinCenterX = leftPanelX + panelW / 2;
+        const coinY = panelY + 210;
+
+        return (
+          <React.Fragment key={`coin-${p.id}`}>
+            {/* Subtle directional chevron left (Heads -> High-tops) or right (Tails -> Low-tops) */}
+            {landed ? (
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: coinAlpha }}
+              >
+                {isHigh ? (
+                  <>
+                    <line
+                      x1={coinCenterX - 54}
+                      y1={coinY + 42}
+                      x2={coinCenterX - 118}
+                      y2={coinY + 42}
+                      stroke={AMBER}
+                      strokeWidth={4.5}
+                      strokeLinecap="round"
+                    />
+                    <polygon
+                      points={`${coinCenterX - 134},${coinY + 42} ${coinCenterX - 112},${coinY + 30} ${coinCenterX - 112},${coinY + 54}`}
+                      fill={AMBER}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <line
+                      x1={coinCenterX + 54}
+                      y1={coinY + 42}
+                      x2={coinCenterX + 118}
+                      y2={coinY + 42}
+                      stroke={BLUE}
+                      strokeWidth={4.5}
+                      strokeLinecap="round"
+                    />
+                    <polygon
+                      points={`${coinCenterX + 134},${coinY + 42} ${coinCenterX + 112},${coinY + 30} ${coinCenterX + 112},${coinY + 54}`}
+                      fill={BLUE}
+                    />
+                  </>
+                )}
+              </svg>
+            ) : null}
+            <div
+              style={{
+                position: "absolute",
+                left: coinCenterX - 42,
+                top: coinY,
+                width: 84,
+                height: 84,
+              }}
+            >
+              <FlippingCoin
+                size={84}
+                turnProgress={flipT}
+                target={isHigh ? "heads" : "tails"}
+                opacity={coinAlpha}
+              />
+            </div>
+          </React.Fragment>
+        );
+      })}
+
+      {/* 10 players start in ONE neutral top row above both boxes, then glide into assigned boxes */}
+      {PLAYERS.map((p, idx) => {
+        const flipStart = 4 + p.flipOrder * 13;
+        const dropStart = flipStart + 7;
+        const dropDur = 22;
+        const dropT = easeInOutCubic(progress(frame, dropStart, dropDur));
+
+        // Neutral top row spanning across the panel ABOVE both boxes
+        const stageX = leftPanelX + 28 + idx * 78;
+        const stageY = panelY + 76;
+
+        // Settled slot inside assigned High-tops or Low-tops box
+        const targetColX = p.splitGroup === "high" ? leftHighX : leftLowX;
+        const slotX = targetColX - 4 + p.splitSlot * 68;
+        const slotY = leftSubColAbsY + leftSubColH - settledTokenH - lerp(26, 54, expandT);
+
+        const curX = lerp(stageX, slotX, dropT);
+        const curY = lerp(stageY, slotY, dropT);
+        const curW = lerp(stageTokenW, settledTokenW, dropT);
+        const curH = lerp(stageTokenH, settledTokenH, dropT);
+
+        return (
+          <PlayerToken
+            key={p.id}
+            player={p}
+            x={curX}
+            y={curY}
+            width={curW}
+            height={curH}
+            halo={p.tall ? leftOutlineIn * 0.92 : 0}
+          />
+        );
+      })}
+
+      {/* RIGHT PANEL: "All four in one group" (CORAL exception panel, revealed on "all in one") */}
+      {rightPanelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rightPanelX,
+            top: panelY,
+            width: panelW,
+            height: panelH,
+            opacity: rightPanelIn,
+            transform: `translateY(${lerp(14, 0, rightPanelIn)}px)`,
+            backgroundColor: SURFACE,
+            border: `4px solid ${CORAL}`,
+            borderRadius: 24,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Panel heading */}
+          <div
+            style={{
+              position: "absolute",
+              left: 28,
+              right: 28,
+              top: 22,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1.15,
+            }}
+          >
+            All four in one group
+          </div>
+
+          {/* High-tops sub-column with all 4 tall + 1 short (consistent CRISP WHITE height markers) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 26,
+              top: rightSubColLocalY,
+              width: subColW,
+              height: rightSubColH,
+              backgroundColor: "rgba(245, 158, 11, 0.06)",
+              border: `2.5px solid ${AMBER}`,
+              borderRadius: 18,
+              boxSizing: "border-box",
+              padding: "16px 16px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12 }}>
+              <Sprite src="sneaker_high_top.png" width={72} height={72} />
+              <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: AMBER }}>High-tops</div>
+            </div>
+            {rightHighPlayers.map((p, sIdx) => (
+              <PlayerToken
+                key={`rh-${p.id}`}
+                player={p}
+                x={-4 + sIdx * 68}
+                y={rightSubColH - rightSettledH - 54}
+                width={rightSettledW}
+                height={rightSettledH}
+                halo={p.tall ? tiltTagIn * 0.92 : 0}
+              />
+            ))}
+          </div>
+
+          {/* Low-tops sub-column with 5 short */}
+          <div
+            style={{
+              position: "absolute",
+              left: 434,
+              top: rightSubColLocalY,
+              width: subColW,
+              height: rightSubColH,
+              backgroundColor: "rgba(96, 165, 250, 0.06)",
+              border: `2.5px solid ${BLUE}`,
+              borderRadius: 18,
+              boxSizing: "border-box",
+              padding: "16px 16px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12 }}>
+              <Sprite src="sneaker_low_top.png" width={72} height={72} />
+              <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: BLUE }}>Low-tops</div>
+            </div>
+            {rightLowPlayers.map((p, sIdx) => (
+              <PlayerToken
+                key={`rl-${p.id}`}
+                player={p}
+                x={-4 + sIdx * 68}
+                y={rightSubColH - rightSettledH - 54}
+                width={rightSettledW}
+                height={rightSettledH}
+              />
+            ))}
+          </div>
+
+          {/* Bottom note inside right panel */}
+          {tiltTagIn > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 26,
+                right: 26,
+                bottom: 32,
+                textAlign: "center",
+                opacity: tiltTagIn,
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: CORAL,
+                lineHeight: 1.15,
+              }}
+            >
+              Small groups can still tilt
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_compare_rebounds (10.3s)
+// "After the coin sorts both groups, they run the same drill on the same court
+//  for the same time. Then the coach compares each group's average rebounds
+//  per player."
+// ZERO made-up rebound scores or bar heights!
+// =============================================================================
+const s09_compare_rebounds: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const drillF = at("same drill");
+  const comparesF = at("Then the coach compares");
+  const avgF = at("average rebounds");
+
+  const matchedCheckIn = fadeIn(frame, Math.max(0, drillF - 4), 12);
+  const move2T = easeInOutCubic(progress(frame, Math.max(0, comparesF - 6), 20));
+  const gaugesIn = fadeIn(frame, Math.max(0, comparesF + 4), 14);
+  const avgHighlight = fadeIn(frame, Math.max(0, avgF - 4), 10);
+
+  // Move 1: vertically and horizontally centered (x = 358..1562, y = 250..830);
+  // Move 2: glides smoothly up-and-right (x = 620..1824, y = 62..642) as coach enters left and compare panel fades in beneath.
+  const boardX = lerp(358, 620, move2T);
+  const boardOffsetY = lerp(188, 0, move2T);
+  const colW = 580;
+  const colGap = 44;
+
+  const highPlayers = PLAYERS.filter((p) => p.splitGroup === "high").sort(
+    (a, b) => a.splitSlot - b.splitSlot
+  );
+  const lowPlayers = PLAYERS.filter((p) => p.splitGroup === "low").sort(
+    (a, b) => a.splitSlot - b.splitSlot
+  );
+  const topBoxDim = lerp(1, 0.84, avgHighlight);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PlayerFilterDefs />
+      {/* Coach Pose 2 (clipboard) enters smoothly on "Then the coach compares" */}
+      {move2T > 0.01 ? (
+        <Illustration
+          poses={[{ src: "coach_clipboard.png", atFrame: 0 }]}
+          x={96}
+          y={168}
+          width={496}
+          height={744}
+          opacity={move2T}
+        />
+      ) : null}
+
+      {/* Top badge over Low-tops column: CRISP WHITE text with subtle BLUE outline (never TEAL) */}
+      <div
+        style={{
+          position: "absolute",
+          left: boardX + colW + colGap,
+          top: 62 + boardOffsetY,
+          width: colW,
+          display: "flex",
+          justifyContent: "center",
+          opacity: topBoxDim,
+        }}
+      >
+        <PillBadge
+          text="Control group: no change"
+          color={WHITE}
+          borderColor="rgba(96, 165, 250, 0.82)"
+          bgTint="rgba(96, 165, 250, 0.14)"
+          fontSize={38}
+        />
+      </div>
+
+      {/* Left Column: High-tops with chance-assigned players */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: boardX,
+          top: 158 + boardOffsetY,
+          width: colW,
+          height: 364,
+          opacity: topBoxDim,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${AMBER}`,
+          borderRadius: 22,
+          padding: "20px 24px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 16 }}>
+          <Sprite src="sneaker_high_top.png" width={82} height={82} />
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: AMBER }}>High-tops</div>
+        </div>
+        {highPlayers.map((p, i) => (
+          <PlayerToken
+            key={`s9h-${p.id}`}
+            player={p}
+            x={32 + i * 104}
+            y={156}
+            width={106}
+            height={159}
+          />
+        ))}
+      </div>
+
+      {/* Right Column: Low-tops with chance-assigned players (crisp BLUE border, never TEAL) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: boardX + colW + colGap,
+          top: 158 + boardOffsetY,
+          width: colW,
+          height: 364,
+          opacity: topBoxDim,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${BLUE}`,
+          borderRadius: 22,
+          padding: "20px 24px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 16 }}>
+          <Sprite src="sneaker_low_top.png" width={82} height={82} />
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: BLUE }}>Low-tops</div>
+        </div>
+        {lowPlayers.map((p, i) => (
+          <PlayerToken
+            key={`s9l-${p.id}`}
+            player={p}
+            x={32 + i * 104}
+            y={156}
+            width={106}
+            height={159}
+          />
+        ))}
+      </div>
+
+      {/* Locked TEAL matched row spanning both columns */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: boardX,
+          top: 548 + boardOffsetY,
+          width: colW * 2 + colGap,
+          height: 94,
+          backgroundColor: "rgba(46, 196, 182, 0.14)",
+          border: `3px solid ${TEAL}`,
+          borderRadius: 18,
+          padding: "0 32px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 20,
+        }}
+      >
+        <div style={{ opacity: matchedCheckIn }}>
+          <CheckCircle color={TEAL} size={46} />
+        </div>
+        <div
+          style={{
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Same drill, same court, same time
+        </div>
+      </div>
+
+      {/* Move 2: Neutral CRISP WHITE outcome gauges beneath columns — ZERO made-up bar heights or numbers */}
+      {gaugesIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: boardX,
+            top: 672,
+            width: colW * 2 + colGap,
+            height: 306,
+            opacity: gaugesIn,
+            transform: `translateY(${lerp(14, 0, gaugesIn)}px)`,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${avgHighlight > 0.25 ? WHITE : BORDER_SUBTLE}`,
+            borderRadius: 22,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            boxShadow:
+              avgHighlight > 0.15
+                ? `0 0 ${Math.round(28 * avgHighlight)}px rgba(248, 250, 252, 0.22)`
+                : "none",
+          }}
+        >
+          <div
+            style={{
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Compare group average rebounds
+          </div>
+
+          <div style={{ display: "flex", gap: 40 }}>
+            {/* Neutral High-tops gauge */}
+            <div
+              style={{
+                flex: 1,
+                backgroundColor: SURFACE_CARD,
+                border: "2.5px solid rgba(248, 250, 252, 0.36)",
+                borderRadius: 16,
+                padding: "20px 26px",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 16,
+              }}
+            >
+              <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: AMBER }}>
+                High-tops average
+              </div>
+              {/* Empty neutral gauge track (no invented fill) */}
+              <div
+                style={{
+                  width: "100%",
+                  height: 22,
+                  borderRadius: 11,
+                  border: "2.5px dashed rgba(248, 250, 252, 0.42)",
+                  backgroundColor: "rgba(248, 250, 252, 0.06)",
+                }}
+              />
+              <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: WHITE }}>
+                Result: ?
+              </div>
+            </div>
+
+            {/* Neutral Low-tops gauge */}
+            <div
+              style={{
+                flex: 1,
+                backgroundColor: SURFACE_CARD,
+                border: "2.5px solid rgba(248, 250, 252, 0.36)",
+                borderRadius: 16,
+                padding: "20px 26px",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 16,
+              }}
+            >
+              <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: BLUE }}>
+                Low-tops average
+              </div>
+              <div
+                style={{
+                  width: "100%",
+                  height: 22,
+                  borderRadius: 11,
+                  border: "2.5px dashed rgba(248, 250, 252, 0.42)",
+                  backgroundColor: "rgba(248, 250, 252, 0.06)",
+                }}
+              />
+              <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: WHITE }}>
+                Result: ?
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_close (23.6s)
+// "Watching cannot show whether high-tops cause more rebounds. A match test
+//  with shoes assigned by chance can test whether high-tops raise the group
+//  average. Even then, a fair test shows group averages, not a promise for
+//  every player. Some questions can only be watched. But to show cause, a fair
+//  test is the tool."
+// =============================================================================
+const s10_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const matchF = at("match test");
+  const chanceF = at("shoes assigned by chance");
+  const avgF = at("raise the group average");
+  const notPromiseF = at("not a promise");
+  const someWatchF = at("Some questions can only be watched");
+  const toolF = at("a fair test is the tool");
+
+  const leftIn = fadeIn(frame, 0, 10);
+  const rightIn = fadeIn(frame, Math.max(0, matchF - 6), 12);
+  const check1In = fadeIn(frame, Math.max(0, matchF - 6), 10);
+  const check2In = fadeIn(frame, Math.max(0, matchF + 8), 10);
+  const check3In = fadeIn(frame, Math.max(0, chanceF - 6), 10);
+  const avgCardIn = fadeIn(frame, Math.max(0, avgF - 6), 12);
+  const caveatIn = fadeIn(frame, Math.max(0, notPromiseF - 4), 12);
+
+  // Move 3 focus shifts: neutral brighten left on "Some questions...", then bold TEAL focus right on "a fair test is the tool."
+  const watchFocus = easeInOutCubic(progress(frame, Math.max(0, someWatchF - 6), 14));
+  const toolFocus = easeInOutCubic(progress(frame, Math.max(0, toolF - 14), 16));
+
+  const leftOpacity = leftIn * (1 - 0.42 * toolFocus);
+  const rightOpacity = rightIn * lerp(1, 0.72, watchFocus * (1 - toolFocus));
+
+  const leftBorder =
+    watchFocus > 0.3 && toolFocus < 0.5 ? WHITE : CORAL;
+  const rightGlow = toolFocus > 0.05 ? `0 0 ${Math.round(36 * toolFocus)}px rgba(46, 196, 182, 0.45)` : "none";
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* LEFT PANEL: Watching (CORAL-accented) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 96,
+          width: 824,
+          height: 888,
+          opacity: leftOpacity,
+          backgroundColor: SURFACE,
+          border: `4px solid ${leftBorder}`,
+          borderRadius: 26,
+          padding: "36px 40px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            textAlign: "center",
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: watchFocus > 0.3 && toolFocus < 0.5 ? WHITE : CORAL,
+            lineHeight: 1.15,
+          }}
+        >
+          Watching
+        </div>
+
+        {/* Compact tall-skewed made-up rebound bars beside CORAL "?" */}
+        <div
+          style={{
+            position: "relative",
+            flex: 1,
+            marginTop: 28,
+            marginBottom: 28,
+            backgroundColor: SURFACE_CARD,
+            borderRadius: 20,
+            padding: "28px 36px 20px",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "space-around",
+              borderBottom: `3px solid ${BORDER_SUBTLE}`,
+              paddingLeft: 16,
+              paddingRight: 16,
+            }}
+          >
+            {/* Tall amber High-tops bar */}
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+              <Sprite src="sneaker_high_top.png" width={88} height={88} style={{ marginBottom: 10 }} />
+              <div
+                style={{
+                  width: 144,
+                  height: 280,
+                  backgroundColor: AMBER,
+                  borderTopLeftRadius: 12,
+                  borderTopRightRadius: 12,
+                }}
+              />
+            </div>
+
+            {/* CORAL ? */}
+            <div
+              style={{
+                alignSelf: "center",
+                width: 88,
+                height: 88,
+                borderRadius: 44,
+                backgroundColor: SURFACE,
+                border: `4px solid ${CORAL}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 54,
+                fontWeight: FONT.weight.bold,
+                color: CORAL,
+                lineHeight: 1,
+              }}
+            >
+              ?
+            </div>
+
+            {/* Short blue Low-tops bar */}
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+              <Sprite src="sneaker_low_top.png" width={88} height={88} style={{ marginBottom: 10 }} />
+              <div
+                style={{
+                  width: 144,
+                  height: 142,
+                  backgroundColor: BLUE,
+                  borderTopLeftRadius: 12,
+                  borderTopRightRadius: 12,
+                }}
+              />
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-around",
+              paddingTop: 14,
+            }}
+          >
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: AMBER }}>High-tops</div>
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: BLUE }}>Low-tops</div>
+          </div>
+          <div
+            style={{
+              textAlign: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: "#DCE4EF",
+              opacity: 0.9,
+              marginTop: 14,
+              lineHeight: 1.15,
+            }}
+          >
+            Schematic
+          </div>
+        </div>
+
+        <div
+          style={{
+            backgroundColor: "rgba(248, 113, 113, 0.14)",
+            border: `2.5px solid ${CORAL}`,
+            borderRadius: 16,
+            padding: "16px 24px",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+          }}
+        >
+          Pattern only — not cause
+        </div>
+      </div>
+
+      {/* RIGHT PANEL: Fair test (TEAL-accented) */}
+      {rightIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 996,
+            top: 96,
+            width: 828,
+            height: 888,
+            opacity: rightOpacity,
+            backgroundColor:
+              toolFocus > 0.1 ? `rgba(46, 196, 182, ${(0.08 * toolFocus).toFixed(2)})` : SURFACE,
+            backgroundImage: `linear-gradient(0deg, ${SURFACE}DD, ${SURFACE}DD)`,
+            border: `4.5px solid ${TEAL}`,
+            borderRadius: 26,
+            padding: "36px 44px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            boxShadow: rightGlow,
+          }}
+        >
+          <div
+            style={{
+              textAlign: "center",
+              fontSize: 56,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+            }}
+          >
+            Fair test
+          </div>
+
+          {/* Three crisp TEAL checkmarks */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 22, marginTop: 22 }}>
+            {[
+              { text: "One change", alpha: check1In },
+              { text: "Control group", alpha: check2In },
+              { text: "Chance", alpha: check3In },
+            ].map((row) => (
+              <div
+                key={row.text}
+                style={{
+                  opacity: row.alpha,
+                  transform: `translateX(${lerp(14, 0, row.alpha)}px)`,
+                  backgroundColor: "rgba(46, 196, 182, 0.14)",
+                  border: `3px solid ${TEAL}`,
+                  borderRadius: 18,
+                  padding: "20px 28px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 22,
+                }}
+              >
+                <CheckCircle color={TEAL} size={46} />
+                <div
+                  style={{
+                    fontSize: 44,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    lineHeight: 1.15,
+                  }}
+                >
+                  {row.text}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Arrow pointing down toward "Group average rebounds" */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              opacity: avgCardIn,
+              margin: "12px 0",
+            }}
+          >
+            <svg width={56} height={56} viewBox="0 0 56 56">
+              <line x1={28} y1={6} x2={28} y2={40} stroke={TEAL} strokeWidth={5} strokeLinecap="round" />
+              <polygon points="28,52 14,34 42,34" fill={TEAL} />
+            </svg>
+          </div>
+
+          {/* Outcome card: Group average rebounds + caveat */}
+          <div
+            style={{
+              opacity: avgCardIn,
+              transform: `translateY(${lerp(10, 0, avgCardIn)}px)`,
+              backgroundColor: "rgba(46, 196, 182, 0.18)",
+              border: `3.5px solid ${TEAL}`,
+              borderRadius: 18,
+              padding: "20px 28px",
+              textAlign: "center",
+            }}
+          >
+            <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.15 }}>
+              Group average rebounds
+            </div>
+            {caveatIn > 0.01 ? (
+              <div
+                style={{
+                  marginTop: 10,
+                  opacity: caveatIn,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED,
+                  lineHeight: 1.15,
+                }}
+              >
+                Not a promise for every player
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_end_card (9.0s silent — NO countdown ring, ZERO numerals)
+// 0.0..3.0s: Large centered take-home line alone.
+// 3.0..9.0s (6.0s): Take-home line in upper band + 4-rung level strip from
+// ladder.json with Middle school highlighted in TEAL and tagged 'this level',
+// keeping the entire strip cleanly above y=980 for the engine's STEMhop mark.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereSuffix=" — this level"
+        revealStripAtFrame={90}
+        startLiftAtReveal={true}
+        headlineFontSize={54}
+        stripTop={238}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question,
+  s02_topic_title,
+  s03_choice_trap,
+  s04_fair_test_matched,
+  s05_control_group,
+  s06_random_assignment,
+  s07a_predict_prompt,
+  s07b_predict_hold,
+  s08_reveal_payoff,
+  s09_compare_rebounds,
+  s10_close,
+  s11_end_card,
+};

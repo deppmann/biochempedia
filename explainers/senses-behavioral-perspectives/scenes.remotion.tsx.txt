@@ -1,0 +1,3351 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map from input/vi-col/script.json
+// =============================================================================
+const STAGE_BG = "#29303C";
+const SURFACE_DARK = "#1E2430";
+const BLOCK_SAND = "#E2C799";
+const CYAN = "#38BDF8";
+const VIOLET = "#A78BFA";
+const EMERALD = "#34D399";
+const CORAL = "#F87171";
+const AMBER_DAMAGE = "#F97316";
+const WHITE = "#F8FAFC";
+const MUTED = "#C5CEDB";
+
+// =============================================================================
+// Measured sprite geometry constants (from exact PNG pixel bounds)
+// =============================================================================
+// block_narrow.png (1254x1254): opaque x=[506..747] (w=242), top y=[325..872] (h=547), bottom y=928
+// block_wide.png   (1254x1254): opaque x=[378..874] (w=497), top y=[480..744] (h=264), bottom y=806
+const BLOCK_NATIVE = 1254;
+const BLOCK_SPECS = {
+  narrow: {
+    src: "block_narrow.png",
+    x0: 506,
+    x1: 747,
+    y0: 325,
+    topY1: 872,
+    y1: 928,
+    cx: 626.5,
+    cy: 626.5,
+  },
+  wide: {
+    src: "block_wide.png",
+    x0: 378,
+    x1: 874,
+    y0: 480,
+    topY1: 744,
+    y1: 806,
+    cx: 626,
+    cy: 643,
+  },
+} as const;
+
+interface BlockBox {
+  imgLeft: number;
+  imgTop: number;
+  imgSize: number;
+  left: number;
+  right: number;
+  top: number;
+  topFaceBottom: number;
+  bottom: number;
+  width: number;
+  topFaceHeight: number;
+}
+
+/** Computes exact screen-space bounding rect of a block sprite centered at (cx, cy). */
+function blockRect(kind: "narrow" | "wide", cx: number, cy: number, imgSize: number): BlockBox {
+  const spec = BLOCK_SPECS[kind];
+  const k = imgSize / BLOCK_NATIVE;
+  const imgLeft = cx - spec.cx * k;
+  const imgTop = cy - spec.cy * k;
+  return {
+    imgLeft,
+    imgTop,
+    imgSize,
+    left: imgLeft + spec.x0 * k,
+    right: imgLeft + spec.x1 * k,
+    top: imgTop + spec.y0 * k,
+    topFaceBottom: imgTop + spec.topY1 * k,
+    bottom: imgTop + spec.y1 * k,
+    width: (spec.x1 - spec.x0) * k,
+    topFaceHeight: (spec.topY1 - spec.y0) * k,
+  };
+}
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Crisp top-right "Schematic" corner tag (>= 38 px, inside 5% safe margins). */
+const SchematicTag: React.FC<{ opacity?: number; top?: number; right?: number }> = ({
+  opacity = 1,
+  top = 62,
+  right = FRAME.safeMarginX,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right,
+        top,
+        opacity: opacity * 0.85,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: WHITE,
+        letterSpacing: "0.01em",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Schematic
+    </div>
+  );
+};
+
+/** Small muted lower-right source line (matches shipped g7-copycat style, >= 38 px). */
+const SourceLine: React.FC<{ text: string; opacity?: number; top?: number }> = ({
+  text,
+  opacity = 1,
+  top = 970,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        opacity: opacity * 0.78,
+        whiteSpace: "nowrap",
+        lineHeight: 1.15,
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Recognizable 5-digit open reaching human hand silhouette (thumb below, 4 separated fingers reaching left). */
+const ReachingHandGlyph: React.FC<{ color: string; x?: number; y?: number; scale?: number }> = ({
+  color,
+  x = 0,
+  y = 0,
+  scale = 1,
+}) => (
+  <g transform={`translate(${x}, ${y}) scale(${scale})`}>
+    {/* Palm and wrist silhouette */}
+    <path
+      d="M 98 34 L 78 32 C 70 30, 64 24, 62 24 C 55 24, 53 34, 53 45 C 53 56, 57 65, 66 66 C 74 67, 81 62, 87 62 L 98 62 Z"
+      fill={color}
+    />
+    {/* Four distinct slightly curved fingers reaching left (pinky -> ring -> middle -> index) */}
+    <path
+      d="M 67 25 Q 49 14, 32 13"
+      fill="none"
+      stroke={color}
+      strokeWidth={6.5}
+      strokeLinecap="round"
+    />
+    <path
+      d="M 61 33 Q 40 24, 18 25"
+      fill="none"
+      stroke={color}
+      strokeWidth={7.5}
+      strokeLinecap="round"
+    />
+    <path
+      d="M 57 43 Q 34 37, 11 39"
+      fill="none"
+      stroke={color}
+      strokeWidth={8}
+      strokeLinecap="round"
+    />
+    <path
+      d="M 58 53 Q 36 51, 16 55"
+      fill="none"
+      stroke={color}
+      strokeWidth={8}
+      strokeLinecap="round"
+    />
+    {/* Distinct opposing thumb extending down-left */}
+    <path
+      d="M 68 63 Q 48 76, 26 75"
+      fill="none"
+      stroke={color}
+      strokeWidth={9}
+      strokeLinecap="round"
+    />
+  </g>
+);
+
+/** Recognizable thumb-and-forefinger pinching human hand silhouette (Show the width icon). */
+const PinchHandGlyph: React.FC<{ color: string; x?: number; y?: number; scale?: number }> = ({
+  color,
+  x = 0,
+  y = 0,
+  scale = 1,
+}) => (
+  <g transform={`translate(${x}, ${y}) scale(${scale})`}>
+    {/* Curled middle/ring/pinky fingers tucked neatly along right/back side of palm */}
+    <path
+      d="M 68 38 C 78 40, 84 48, 82 58 C 80 68, 74 75, 65 78 L 58 68 C 65 65, 69 58, 69 50 Z"
+      fill={color}
+      opacity={0.72}
+    />
+    {/* Main upright hand: wrist at bottom, palm, opposing left thumb and curved top index finger */}
+    <path
+      d="M 48 112 L 48 88 C 39 84, 31 76, 26 66 C 21 57, 15 50, 14 43 C 13 38, 19 36, 23 41 C 27 46, 33 52, 39 54 C 45 56, 51 52, 51 45 C 51 36, 47 26, 39 21 C 32 17, 23 18, 17 22 C 12 25, 9 19, 14 14 C 23 7, 39 6, 51 13 C 62 20, 68 34, 67 52 C 67 66, 65 78, 66 88 L 66 112 Z"
+      fill={color}
+    />
+    {/* Subtle finger separation creases on tucked fingers */}
+    <path
+      d="M 67 50 L 78 52 M 66 62 L 77 64"
+      fill="none"
+      stroke={SURFACE_DARK}
+      strokeWidth={2.5}
+      strokeLinecap="round"
+    />
+  </g>
+);
+
+/** Renders a sharp warm-sand block sprite (never blurred) at exact scale. */
+const BlockSprite: React.FC<{
+  kind: "narrow" | "wide";
+  cx: number;
+  cy: number;
+  size: number;
+  opacity?: number;
+}> = ({ kind, cx, cy, size, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc(BLOCK_SPECS[kind].src);
+  if (!src || opacity <= 0.005) return null;
+  const box = blockRect(kind, cx, cy, size);
+  return (
+    <Img
+      src={src}
+      style={{
+        position: "absolute",
+        left: box.imgLeft,
+        top: box.imgTop,
+        width: box.imgSize,
+        height: box.imgSize,
+        opacity,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+/** Full-stage illustrated lab table (1920x1080 transparent sprite) with optional scale/offset. */
+const LabTableLayer: React.FC<{
+  scale?: number;
+  dx?: number;
+  dy?: number;
+  pushIn?: number;
+  pushInOrigin?: string;
+  opacity?: number;
+}> = ({
+  scale = 1,
+  dx = 0,
+  dy = 0,
+  pushIn = 0,
+  pushInOrigin = "50% 60%",
+  opacity = 1,
+}) => {
+  const { frame, durationInFrames, mediaSrc } = useScene();
+  const src = mediaSrc("lab_table.png");
+  if (!src || opacity <= 0.005) return null;
+  const zoom =
+    pushIn !== 0
+      ? scale + pushIn * easeInOutCubic(progress(frame, 0, Math.max(1, durationInFrames - 1)))
+      : scale;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        opacity,
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: dx,
+          top: dy,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: zoom !== 1 ? `scale(${zoom})` : undefined,
+          transformOrigin: pushInOrigin,
+        }}
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Brain Diagram (brain_side.png 1920x1080 + pixel-locked SVG pathways)
+// Used across s02_topic_visual_cortex, s03_two_routes, s04_introduce_df, s11_limits.
+// s04_introduce_df and s11_limits render the EXACT SAME damage geometry unchanged.
+// =============================================================================
+interface BrainDiagramProps {
+  scale: number;
+  dx: number;
+  dy: number;
+  /** 0..1 progress of cyan eye -> visual cortex signal pathway */
+  cyanPathProgress?: number;
+  /** 0..1 opacity of occipital receiving region highlight */
+  cortexHighlight?: number;
+  /** Soft illumination glow on visual cortex (ONLY in s02, strictly false in s03/s04/s11) */
+  cortexGlow?: boolean;
+  /** 0..1 progress of neutral fork stub at visual cortex */
+  forkStubProgress?: number;
+  /** 0..1 progress of lower VIOLET ventral arrow */
+  ventralProgress?: number;
+  /** 0..1 opacity of sharp warm-sand block icon at ventral target */
+  ventralIconOpacity?: number;
+  /** 0..1 progress of upper EMERALD dorsal arrow */
+  dorsalProgress?: number;
+  /** 0..1 opacity of simple reaching-hand icon at dorsal target */
+  dorsalIconOpacity?: number;
+  /** 0..1 opacity of muted amber-orange schematic damage marks (s04 & s11 identical) */
+  damageOpacity?: number;
+  /** Dim ventral arrow underneath damage marks (s04 & s11) */
+  dimVentralForDamage?: boolean;
+  opacity?: number;
+}
+
+const EYE_TO_CORTEX_PATH = "M 244 726 C 300 726, 344 725, 386 722 C 510 714, 642 656, 730 624 C 865 574, 1020 582, 1152 600";
+const VENTRAL_PATH = "M 1140 606 C 1034 714, 858 784, 622 772";
+const DORSAL_PATH = "M 1140 594 C 1074 434, 944 328, 744 308";
+
+const BrainDiagram: React.FC<BrainDiagramProps> = ({
+  scale,
+  dx,
+  dy,
+  cyanPathProgress = 1,
+  cortexHighlight = 1,
+  cortexGlow = false,
+  forkStubProgress = 0,
+  ventralProgress = 0,
+  ventralIconOpacity = 0,
+  dorsalProgress = 0,
+  dorsalIconOpacity = 0,
+  damageOpacity = 0,
+  dimVentralForDamage = false,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const brainSrc = mediaSrc("brain_side.png");
+  if (!brainSrc || opacity <= 0.005) return null;
+
+  // Approximate path lengths for crisp stroke-dashoffset animation
+  const cyanLen = 960;
+  const ventralLen = 620;
+  const dorsalLen = 540;
+
+  // Two subtle unlabeled relay waypoints along the cyan eye-to-cortex path:
+  // Waypoint 1: optic chiasm crossing (~24% along path)
+  // Waypoint 2: thalamic relay / LGN (~55% along path)
+  const wp1Alpha = easeOutCubic(progress(cyanPathProgress, 0.2, 0.14));
+  const wp2Alpha = easeOutCubic(progress(cyanPathProgress, 0.5, 0.14));
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: dx,
+        top: dy,
+        width: FRAME.width,
+        height: FRAME.height,
+        transform: `scale(${scale})`,
+        transformOrigin: "0 0",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Master transparent lateral brain & eye illustration */}
+      <Img
+        src={brainSrc}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+        }}
+      />
+
+      {/* Pixel-locked schematic pathway overlay in exact 1920x1080 brain coordinate space */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        <defs>
+          {/* Muted amber-orange diagonal schematic hatching pattern for s04 & s11 */}
+          <pattern
+            id="df-damage-hatch"
+            width="18"
+            height="18"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(42)"
+          >
+            <rect width="18" height="18" fill="rgba(249, 115, 22, 0.24)" />
+            <line
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="18"
+              stroke={AMBER_DAMAGE}
+              strokeWidth="6"
+              strokeOpacity="0.88"
+            />
+          </pattern>
+          <filter id="cortex-soft-glow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="16" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        {/* Visual cortex receiving region at back of brain (occipital pole) */}
+        {cortexHighlight > 0.01 ? (
+          <g opacity={cortexHighlight}>
+            <path
+              d="M 1112 518 C 1190 502, 1256 544, 1262 612 C 1266 674, 1222 722, 1146 710 C 1094 700, 1072 650, 1076 592 C 1078 552, 1088 524, 1112 518 Z"
+              fill="rgba(56, 189, 248, 0.30)"
+              stroke={CYAN}
+              strokeWidth={5}
+              filter={cortexGlow ? "url(#cortex-soft-glow)" : undefined}
+            />
+          </g>
+        ) : null}
+
+        {/* Bright CYAN signal pathway from eye through two subtle unlabeled relay waypoints */}
+        {cyanPathProgress > 0.005 ? (
+          <g>
+            {/* Subtle dark backing stroke for crisp separation over gray-taupe cortex */}
+            <path
+              d={EYE_TO_CORTEX_PATH}
+              fill="none"
+              stroke="rgba(30, 36, 48, 0.62)"
+              strokeWidth={14}
+              strokeLinecap="round"
+              strokeDasharray={cyanLen}
+              strokeDashoffset={cyanLen * (1 - cyanPathProgress)}
+            />
+            <path
+              d={EYE_TO_CORTEX_PATH}
+              fill="none"
+              stroke={CYAN}
+              strokeWidth={8}
+              strokeLinecap="round"
+              strokeDasharray={cyanLen}
+              strokeDashoffset={cyanLen * (1 - cyanPathProgress)}
+            />
+            {/* Waypoint 1 (optic chiasm crossing — subtle unlabeled relay node) */}
+            {wp1Alpha > 0.01 ? (
+              <g opacity={wp1Alpha}>
+                <circle cx={386} cy={722} r={13} fill={SURFACE_DARK} stroke={CYAN} strokeWidth={5} />
+                <circle cx={386} cy={722} r={5} fill={WHITE} />
+              </g>
+            ) : null}
+            {/* Waypoint 2 (thalamic relay — subtle unlabeled relay node) */}
+            {wp2Alpha > 0.01 ? (
+              <g opacity={wp2Alpha}>
+                <circle cx={730} cy={624} r={13} fill={SURFACE_DARK} stroke={CYAN} strokeWidth={5} />
+                <circle cx={730} cy={624} r={5} fill={WHITE} />
+              </g>
+            ) : null}
+            {/* Arrival anchor dot at visual cortex */}
+            {cyanPathProgress > 0.94 ? (
+              <circle cx={1146} cy={600} r={11} fill={CYAN} stroke={WHITE} strokeWidth={3.5} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Clean fork stub splitting lower and upper from visual cortex (s03 Beat 1) */}
+        {forkStubProgress > 0.01 ? (
+          <g opacity={forkStubProgress}>
+            <path
+              d={`M 1140 600 Q 1098 634, ${lerp(1140, 1054, forkStubProgress)} ${lerp(600, 668, forkStubProgress)}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeDasharray="10 10"
+              opacity={ventralProgress > 0.1 ? 0 : 0.85}
+            />
+            <path
+              d={`M 1140 600 Q 1106 540, ${lerp(1140, 1084, forkStubProgress)} ${lerp(600, 492, forkStubProgress)}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeDasharray="10 10"
+              opacity={dorsalProgress > 0.1 ? 0 : 0.85}
+            />
+          </g>
+        ) : null}
+
+        {/* Lower route: soft VIOLET ventral stream arrow inside lower temporal lobe */}
+        {ventralProgress > 0.01 ? (
+          <g opacity={dimVentralForDamage ? 0.58 : 1}>
+            <path
+              d={VENTRAL_PATH}
+              fill="none"
+              stroke="rgba(30, 36, 48, 0.72)"
+              strokeWidth={18}
+              strokeLinecap="round"
+              strokeDasharray={ventralLen}
+              strokeDashoffset={ventralLen * (1 - ventralProgress)}
+            />
+            <path
+              d={VENTRAL_PATH}
+              fill="none"
+              stroke={VIOLET}
+              strokeWidth={11}
+              strokeLinecap="round"
+              strokeDasharray={ventralLen}
+              strokeDashoffset={ventralLen * (1 - ventralProgress)}
+            />
+            {ventralProgress > 0.86 ? (
+              <polygon
+                points="584,768 636,744 631,797"
+                fill={VIOLET}
+                stroke={SURFACE_DARK}
+                strokeWidth={3}
+                strokeLinejoin="round"
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Sharp warm-sand rectangular block icon at ventral target (s03 only, clear of cyan waypoint) */}
+        {ventralIconOpacity > 0.01 ? (
+          <g opacity={ventralIconOpacity} transform="translate(474, 726)">
+            <rect
+              x={0}
+              y={0}
+              width={94}
+              height={94}
+              rx={18}
+              fill={SURFACE_DARK}
+              stroke={VIOLET}
+              strokeWidth={5}
+            />
+            {/* Sharp rectangular block (zero blur) */}
+            <rect x={28} y={17} width={38} height={52} fill={BLOCK_SAND} />
+            <rect x={28} y={69} width={38} height={10} fill="#B89968" />
+          </g>
+        ) : null}
+
+        {/* Upper route: crisp EMERALD dorsal stream arrow inside upper parietal lobe */}
+        {dorsalProgress > 0.01 ? (
+          <g>
+            <path
+              d={DORSAL_PATH}
+              fill="none"
+              stroke="rgba(30, 36, 48, 0.72)"
+              strokeWidth={18}
+              strokeLinecap="round"
+              strokeDasharray={dorsalLen}
+              strokeDashoffset={dorsalLen * (1 - dorsalProgress)}
+            />
+            <path
+              d={DORSAL_PATH}
+              fill="none"
+              stroke={EMERALD}
+              strokeWidth={11}
+              strokeLinecap="round"
+              strokeDasharray={dorsalLen}
+              strokeDashoffset={dorsalLen * (1 - dorsalProgress)}
+            />
+            {dorsalProgress > 0.86 ? (
+              <polygon
+                points="706,306 756,282 753,334"
+                fill={EMERALD}
+                stroke={SURFACE_DARK}
+                strokeWidth={3}
+                strokeLinejoin="round"
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Recognizable open reaching human hand silhouette at dorsal target (s03 only) */}
+        {dorsalIconOpacity > 0.01 ? (
+          <g opacity={dorsalIconOpacity} transform="translate(590, 258)">
+            <rect
+              x={0}
+              y={0}
+              width={94}
+              height={94}
+              rx={18}
+              fill={SURFACE_DARK}
+              stroke={EMERALD}
+              strokeWidth={5}
+            />
+            {/* Target warm-sand block on left */}
+            <rect x={14} y={24} width={15} height={44} fill={BLOCK_SAND} />
+            <rect x={14} y={68} width={15} height={6} fill="#B89968" />
+            {/* Recognizable open reaching human hand silhouette reaching left toward block */}
+            <ReachingHandGlyph color={EMERALD} x={30} y={21} scale={0.56} />
+          </g>
+        ) : null}
+
+        {/* Muted amber-orange schematic damage marks (EXACT SAME in s04_introduce_df and s11_limits) */}
+        {damageOpacity > 0.01 ? (
+          <g opacity={damageOpacity}>
+            {/* Mark 1: along the lower ventral stream route */}
+            <rect
+              x={688}
+              y={692}
+              width={266}
+              height={118}
+              rx={34}
+              fill="url(#df-damage-hatch)"
+              stroke={AMBER_DAMAGE}
+              strokeWidth={5}
+              strokeDasharray="14 10"
+            />
+            {/* Mark 2: extending beyond the ventral route near occipitotemporal/parietal border, clear of cyan input pathway */}
+            <rect
+              x={882}
+              y={452}
+              width={128}
+              height={108}
+              rx={28}
+              fill="url(#df-damage-hatch)"
+              stroke={AMBER_DAMAGE}
+              strokeWidth={5}
+              strokeDasharray="14 10"
+            />
+          </g>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+/** Exact shared D.F. brain configuration reused unchanged across s04_introduce_df and s11_limits. */
+const DF_BRAIN_GEOM = { scale: 0.74, dx: 76, dy: 128 } as const;
+
+/** Shared "D.F." top-left label badge for s04_introduce_df and s11_limits. */
+const DFBadge: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: 60,
+        opacity,
+        backgroundColor: SURFACE_DARK,
+        border: `3px solid ${WHITE}`,
+        borderRadius: 14,
+        padding: "10px 30px",
+        fontSize: 46,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        lineHeight: 1.1,
+      }}
+    >
+      D.F.
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared unnumbered open-bracket range axis with scattered tick marks (s06 & s10)
+// Genuinely uneven trial-by-trial scatter spanning wide, heavily overlapping ranges.
+// No enclosing top/bottom box lines so it never reads like a ruler or progress bar.
+// =============================================================================
+const NARROW_TICKS = [0.16, 0.21, 0.34, 0.37, 0.48, 0.63, 0.67, 0.79];
+const WIDE_TICKS = [0.22, 0.27, 0.31, 0.45, 0.52, 0.56, 0.71, 0.83];
+
+const ScatterRangeBand: React.FC<{
+  ticks: number[];
+  width: number;
+  height?: number;
+  color?: string;
+  revealProgress?: number;
+}> = ({ ticks, width, height = 68, color = WHITE, revealProgress = 1 }) => {
+  const padX = 16;
+  const innerW = width - padX * 2;
+  const minFrac = ticks[0];
+  const maxFrac = ticks[ticks.length - 1];
+  const xStart = padX + minFrac * innerW;
+  const xEnd = padX + maxFrac * innerW;
+  const curEnd = lerp(xStart, xEnd, easeOutCubic(revealProgress));
+  const midY = height / 2;
+  const capH = 22;
+  const serifW = 10;
+
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ display: "block" }}>
+      {/* Common full-scale unnumbered baseline axis with subtle end stops */}
+      <line
+        x1={padX}
+        y1={midY}
+        x2={padX + innerW}
+        y2={midY}
+        stroke="rgba(248, 250, 252, 0.28)"
+        strokeWidth={3.5}
+        strokeLinecap="round"
+      />
+      <line x1={padX} y1={midY - 9} x2={padX} y2={midY + 9} stroke="rgba(248, 250, 252, 0.42)" strokeWidth={3} />
+      <line
+        x1={padX + innerW}
+        y1={midY - 9}
+        x2={padX + innerW}
+        y2={midY + 9}
+        stroke="rgba(248, 250, 252, 0.42)"
+        strokeWidth={3}
+      />
+
+      {/* Soft translucent range span (no enclosing top/bottom box lines) */}
+      {revealProgress > 0.02 ? (
+        <rect
+          x={xStart}
+          y={midY - 18}
+          width={Math.max(0, curEnd - xStart)}
+          height={36}
+          rx={6}
+          fill={color}
+          fillOpacity={0.14}
+        />
+      ) : null}
+
+      {/* Open square-bracket range caps [ ... ] marking span without box rails */}
+      {revealProgress > 0.02 ? (
+        <g stroke={color} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path d={`M ${xStart + serifW} ${midY - capH} L ${xStart} ${midY - capH} L ${xStart} ${midY + capH} L ${xStart + serifW} ${midY + capH}`} />
+          {revealProgress > 0.78 ? (
+            <path d={`M ${curEnd - serifW} ${midY - capH} L ${curEnd} ${midY - capH} L ${curEnd} ${midY + capH} L ${curEnd - serifW} ${midY + capH}`} />
+          ) : null}
+        </g>
+      ) : null}
+
+      {/* Genuinely uneven scattered trial marks (tick + dot on axis) */}
+      {ticks.map((frac, idx) => {
+        const tx = padX + frac * innerW;
+        const tickAlpha = easeOutCubic(progress(revealProgress, idx * 0.08, 0.25));
+        if (tickAlpha <= 0.01) return null;
+        return (
+          <g key={idx} opacity={tickAlpha * 0.95}>
+            <line
+              x1={tx}
+              y1={midY - 14}
+              x2={tx}
+              y2={midY + 14}
+              stroke={color}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+            <circle cx={tx} cy={midY} r={4.5} fill={color} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// =============================================================================
+// Shared two-panel trial table backdrop (identical geometry in s06 & s09)
+// Bottom sits at y=946 so lower-right source line at top=970 has zero collision.
+// =============================================================================
+const TRIAL_PANEL_LEFT = { x: 96, y: 148, w: 848, h: 798 };
+const TRIAL_PANEL_RIGHT = { x: 976, y: 148, w: 848, h: 798 };
+const TRIAL_BLOCK_SIZE = 440;
+
+const TrialPanelTableBackdrop: React.FC<{ topOffset?: number }> = ({ topOffset = -178 }) => {
+  const { mediaSrc } = useScene();
+  const tableSrc = mediaSrc("lab_table.png");
+  if (!tableSrc) return null;
+  return (
+    <Img
+      src={tableSrc}
+      style={{
+        position: "absolute",
+        left: -136,
+        top: topOffset,
+        width: 1120,
+        height: 630,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// =============================================================================
+// Shared Predict Stage (reused identically across s07, s08, and s09 Beat 1)
+// =============================================================================
+const PredictStageView: React.FC<{
+  blockKind: "narrow" | "wide";
+  promptOpacity: number;
+  leftPillOpacity: number;
+  rightPillOpacity: number;
+  leftPillPulse?: number;
+  rightPillPulse?: number;
+  showReadyRing?: boolean;
+  readyRingOpacity?: number;
+  activeCountdownSec?: number;
+}> = ({
+  blockKind,
+  promptOpacity,
+  leftPillOpacity,
+  rightPillOpacity,
+  leftPillPulse = 0,
+  rightPillPulse = 0,
+  showReadyRing = false,
+  readyRingOpacity = 1,
+  activeCountdownSec,
+}) => {
+  const { mediaSrc } = useScene();
+  const poisedSrc = mediaSrc("df_poised.png");
+  const tableSrc = mediaSrc("lab_table.png");
+
+  return (
+    <>
+      {/* Question prompt cleanly above the lab-table stage */}
+      {promptOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 64,
+            opacity: promptOpacity,
+            textAlign: "center",
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Does her grip open wider?
+        </div>
+      ) : null}
+
+      {/* Clean framed tabletop viewport so D.F.'s sleeve anchors flush with the bottom edge */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 160,
+          top: 158,
+          width: 1600,
+          height: 658,
+          borderRadius: 24,
+          backgroundColor: "#232935",
+          border: "2px solid rgba(248, 250, 252, 0.14)",
+          overflow: "hidden",
+        }}
+      >
+        {tableSrc ? (
+          <Img
+            src={tableSrc}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: -252,
+              width: 1600,
+              height: 900,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Single target block alone on the table (one target block per trial, fully inside tabletop) */}
+        <BlockSprite kind={blockKind} cx={800} cy={222} size={396} />
+
+        {/* D.F.'s poised right hand and forearm (Pose B) anchored flush at bottom edge */}
+        {poisedSrc ? (
+          <Img
+            src={poisedSrc}
+            style={{
+              position: "absolute",
+              left: 660,
+              bottom: 0,
+              width: 280,
+              height: 373,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Identically styled, equally weighted neutral CRISP WHITE option pills */}
+      {leftPillOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            top: 866,
+            width: 680,
+            height: 108,
+            opacity: leftPillOpacity,
+            backgroundColor: SURFACE_DARK,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 999,
+            boxShadow:
+              leftPillPulse > 0.02
+                ? `0 0 ${Math.round(32 * leftPillPulse)}px rgba(248, 250, 252, 0.72)`
+                : "0 8px 24px rgba(0, 0, 0, 0.28)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Grip stays the same
+        </div>
+      ) : null}
+
+      {rightPillOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 880,
+            top: 866,
+            width: 720,
+            height: 108,
+            opacity: rightPillOpacity,
+            backgroundColor: SURFACE_DARK,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 999,
+            boxShadow:
+              rightPillPulse > 0.02
+                ? `0 0 ${Math.round(32 * rightPillPulse)}px rgba(248, 250, 252, 0.72)`
+                : "0 8px 24px rgba(0, 0, 0, 0.28)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Grip widens with the block
+        </div>
+      ) : null}
+
+      {/* Ready (unstarted) circular countdown ring at lower right in s07 */}
+      {showReadyRing && readyRingOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1672,
+            top: 876,
+            width: 88,
+            height: 88,
+            opacity: readyRingOpacity * 0.92,
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={88} height={88} viewBox="0 0 88 88">
+            <circle
+              cx={44}
+              cy={44}
+              r={37}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.26)"
+              strokeWidth={6}
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Active sweeping unnumbered countdown ring ONLY during s08_predict_hold */}
+      {activeCountdownSec !== undefined ? (
+        <CountdownRing
+          durationSec={activeCountdownSec}
+          x={1672}
+          y={876}
+          size={88}
+          strokeWidth={6}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.26)"
+          opacity={0.95}
+        />
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_opening_question (6.35 s)
+// "Seeing how wide a block is and picking it up feel like one skill. Are they?"
+// Bottom-left corner stays completely clear 0-3 s for engine STEMhop mark.
+// =============================================================================
+const s01_opening_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const wideF = at("wide a block");
+  const pickF = at("picking it up");
+  const skillF = at("feel like one skill");
+  const areTheyF = at("Are they");
+
+  const narrowCx = 660;
+  const wideCx = 1250;
+  const blockCy = 630;
+  const blockSize = 600;
+
+  const narrowBox = blockRect("narrow", narrowCx, blockCy, blockSize);
+  const wideBox = blockRect("wide", wideCx, blockCy, blockSize);
+
+  const bracketT = easeOutCubic(progress(frame, skillF - 2, 16));
+  const questionIn = fadeIn(frame, skillF, 12);
+  const questionPulse = pulseWave(frame, areTheyF, 20);
+  const blockWidthPulse = pulseWave(frame, wideF, 26) + pulseWave(frame, pickF, 20) * 0.4;
+
+  // Aligned horizontal sightline above both blocks for immediate width comparison
+  const bracketY = 434;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Plain angled overhead lab table (bottom edge at y=911, clear of bottom-left STEMhop) */}
+      <LabTableLayer pushIn={0.015} pushInOrigin="50% 62%" />
+
+      {/* Sharp equal-area rectangular blocks: narrow-long left, wide-short right */}
+      <BlockSprite kind="narrow" cx={narrowCx} cy={blockCy} size={blockSize} />
+      <BlockSprite kind="wide" cx={wideCx} cy={blockCy} size={blockSize} />
+
+      {/* Clean unnumbered width-comparison end-brackets */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle width highlight pulse on "wide a block" */}
+        {blockWidthPulse > 0.02 ? (
+          <g opacity={Math.min(1, blockWidthPulse) * 0.55}>
+            <rect
+              x={narrowBox.left - 3}
+              y={narrowBox.top - 3}
+              width={narrowBox.width + 6}
+              height={narrowBox.topFaceHeight + 6}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4}
+            />
+            <rect
+              x={wideBox.left - 3}
+              y={wideBox.top - 3}
+              width={wideBox.width + 6}
+              height={wideBox.topFaceHeight + 6}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4}
+            />
+          </g>
+        ) : null}
+
+        {/* Unnumbered width-comparison end-brackets contrasting narrow vs wide */}
+        {bracketT > 0.01 ? (
+          <g opacity={bracketT}>
+            {/* Narrow bracket + drop guides */}
+            <line
+              x1={narrowBox.left}
+              y1={bracketY + 14}
+              x2={narrowBox.left}
+              y2={narrowBox.top - 10}
+              stroke="rgba(248, 250, 252, 0.36)"
+              strokeWidth={2.5}
+              strokeDasharray="6 6"
+            />
+            <line
+              x1={narrowBox.right}
+              y1={bracketY + 14}
+              x2={narrowBox.right}
+              y2={narrowBox.top - 10}
+              stroke="rgba(248, 250, 252, 0.36)"
+              strokeWidth={2.5}
+              strokeDasharray="6 6"
+            />
+            <line
+              x1={narrowBox.left}
+              y1={bracketY}
+              x2={lerp(narrowBox.left, narrowBox.right, bracketT)}
+              y2={bracketY}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <line x1={narrowBox.left} y1={bracketY - 14} x2={narrowBox.left} y2={bracketY + 14} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+            <line x1={narrowBox.right} y1={bracketY - 14} x2={narrowBox.right} y2={bracketY + 14} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+
+            {/* Wide bracket + drop guides */}
+            <line
+              x1={wideBox.left}
+              y1={bracketY + 14}
+              x2={wideBox.left}
+              y2={wideBox.top - 10}
+              stroke="rgba(248, 250, 252, 0.36)"
+              strokeWidth={2.5}
+              strokeDasharray="6 6"
+            />
+            <line
+              x1={wideBox.right}
+              y1={bracketY + 14}
+              x2={wideBox.right}
+              y2={wideBox.top - 10}
+              stroke="rgba(248, 250, 252, 0.36)"
+              strokeWidth={2.5}
+              strokeDasharray="6 6"
+            />
+            <line
+              x1={wideBox.left}
+              y1={bracketY}
+              x2={lerp(wideBox.left, wideBox.right, bracketT)}
+              y2={bracketY}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <line x1={wideBox.left} y1={bracketY - 14} x2={wideBox.left} y2={bracketY + 14} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+            <line x1={wideBox.right} y1={bracketY - 14} x2={wideBox.right} y2={bracketY + 14} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Opening question settled cleanly above the blocks */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 162,
+            opacity: questionIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(questionIn))}px) scale(${1 + questionPulse * 0.015})`,
+            textAlign: "center",
+            fontSize: 68,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: "-0.015em",
+            lineHeight: 1.15,
+          }}
+        >
+          One skill, or two?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic_visual_cortex (12.85 s; starts at 6.35 s global)
+// Poster frame at local 2.10 s = 8.45 s global ("Two Visual Streams" large & clean).
+// =============================================================================
+const s02_topic_visual_cortex: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const streamsF = at("two visual streams");
+  const oneRouteF = at("one route");
+  const actingF = at("acting on it");
+  const signalsF = at("Signals from the eyes");
+  const backBrainF = at("back of the brain");
+  const cortexF = at("visual cortex");
+
+  // Beat 1 & 2: Title card -> glide up + clean uncolored two-branch schematic fork
+  const titleIn = fadeIn(frame, 0, 10);
+  const titleOut = fadeOut(frame, Math.max(0, signalsF - 10), 8);
+  const titleAlpha = titleIn * titleOut;
+  const glideT = easeInOutCubic(progress(frame, oneRouteF - 4, 16));
+  const titleY = lerp(420, 290, glideT);
+  const accentRuleScale = easeOutCubic(progress(frame, Math.max(0, streamsF - 4), 14));
+
+  // Uncolored two-branch schematic fork draws cleanly on "one route" -> "acting on it"
+  const stemT = easeOutCubic(progress(frame, oneRouteF, 14));
+  const branch1T = easeOutCubic(progress(frame, oneRouteF + 10, 18));
+  const branch2T = easeOutCubic(progress(frame, actingF - 8, 18));
+
+  // Beat 3: Clean side-view schematic brain + CYAN pathway eye -> two unlabeled waypoints -> visual cortex
+  const brainIn = fadeIn(frame, Math.max(0, signalsF - 2), 10);
+  const cyanPathP = easeInOutCubic(progress(frame, signalsF + 2, Math.max(24, backBrainF - signalsF + 14)));
+  const cortexLit = easeOutCubic(progress(frame, backBrainF + 4, 18));
+  const cortexLabelIn = fadeIn(frame, Math.max(0, cortexF - 6), 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beats 1 & 2: Large bold CRISP WHITE title (film poster/thumbnail) + clean schematic fork */}
+      {titleAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: titleAlpha }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              width: FRAME.safeWidth,
+              top: titleY,
+              textAlign: "center",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 96,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                letterSpacing: "-0.025em",
+                lineHeight: 1.1,
+              }}
+            >
+              Two Visual Streams
+            </div>
+            <div
+              style={{
+                margin: "28px auto 0",
+                width: 180,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: WHITE,
+                opacity: 0.78 * (1 - glideT * 0.85),
+                transform: `scaleX(${accentRuleScale})`,
+              }}
+            />
+          </div>
+
+          {/* Uncolored two-branch schematic fork line beneath title (no extra labels yet) */}
+          {stemT > 0.01 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              {/* Input stem from left to fork node */}
+              <line
+                x1={560}
+                y1={640}
+                x2={lerp(560, 860, stemT)}
+                y2={640}
+                stroke={WHITE}
+                strokeWidth={7}
+                strokeLinecap="round"
+                opacity={0.9}
+              />
+              {stemT > 0.85 ? (
+                <circle cx={860} cy={640} r={10} fill={WHITE} />
+              ) : null}
+
+              {/* Lower branch (knowing what you see — uncolored crisp white) */}
+              {branch1T > 0.01 ? (
+                <path
+                  d="M 860 640 C 980 640, 1020 740, 1340 740"
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                  strokeDasharray={540}
+                  strokeDashoffset={540 * (1 - branch1T)}
+                  opacity={0.9}
+                />
+              ) : null}
+
+              {/* Upper branch (acting on it — uncolored crisp white) */}
+              {branch2T > 0.01 ? (
+                <path
+                  d="M 860 640 C 980 640, 1020 540, 1340 540"
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                  strokeDasharray={540}
+                  strokeDashoffset={540 * (1 - branch2T)}
+                  opacity={0.9}
+                />
+              ) : null}
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Beat 3: Side-view schematic brain + eye + CYAN signal pathway -> Visual cortex */}
+      {brainIn > 0.005 ? (
+        <>
+          <BrainDiagram
+            scale={0.88}
+            dx={84}
+            dy={68}
+            cyanPathProgress={cyanPathP}
+            cortexHighlight={cortexLit}
+            cortexGlow
+            opacity={brainIn}
+          />
+          <SchematicTag opacity={brainIn} />
+
+          {/* Clean leader line from occipital receiving region to Visual cortex label */}
+          {cortexLabelIn > 0.01 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: cortexLabelIn }}
+            >
+              <line
+                x1={1192}
+                y1={596}
+                x2={1294}
+                y2={596}
+                stroke={CYAN}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              <circle cx={1192} cy={596} r={7} fill={CYAN} />
+            </svg>
+          ) : null}
+
+          {/* Crisp white label "Visual cortex" revealed right as "visual cortex" is spoken */}
+          {cortexLabelIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1300,
+                top: 546,
+                width: 524,
+                opacity: cortexLabelIn,
+                transform: `translateY(${lerp(10, 0, easeOutCubic(cortexLabelIn))}px)`,
+                backgroundColor: SURFACE_DARK,
+                border: `3px solid ${CYAN}`,
+                borderRadius: 16,
+                padding: "18px 28px",
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+                boxSizing: "border-box",
+              }}
+            >
+              Visual cortex
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_two_routes (18.275 s)
+// Neutral job-and-anatomy diagram (NO activation-style glow or firing pulses).
+// =============================================================================
+const s03_two_routes: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const twoRoutesF = at("two roots");
+  const lowerRouteF = at("lower root");
+  const recognizeF = at("recognize objects");
+  const ventralF = at("ventral stream");
+  const upperRouteF = at("upper root");
+  const reachF = at("reach and grasp");
+  const graspEndF = at("reach and grasp", { end: true });
+  const dorsalF = at("dorsal stream");
+  void dorsalF;
+
+  const forkStubP = easeOutCubic(progress(frame, twoRoutesF, 18));
+  const ventralP = easeInOutCubic(progress(frame, lowerRouteF, 32));
+  const ventralIconA = fadeIn(frame, recognizeF, 10);
+  const ventralLabelA = fadeIn(frame, Math.max(0, ventralF - 6), 8);
+
+  const dorsalP = easeInOutCubic(progress(frame, upperRouteF, 32));
+  const dorsalIconA = fadeIn(frame, reachF, 10);
+  // Reveal Dorsal label ~1.8 s earlier as "and researchers call that route" begins (~34.3 s global)
+  // so viewers have ~3.1 s of clean reading time before Scene 4 starts.
+  const dorsalLabelA = fadeIn(frame, graspEndF + 10, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Exact same side-view schematic brain, neutral flat visual cortex patch (no glow) */}
+      <BrainDiagram
+        scale={0.88}
+        dx={84}
+        dy={68}
+        cyanPathProgress={1}
+        cortexHighlight={1}
+        cortexGlow={false}
+        forkStubProgress={forkStubP}
+        ventralProgress={ventralP}
+        ventralIconOpacity={ventralIconA}
+        dorsalProgress={dorsalP}
+        dorsalIconOpacity={dorsalIconA}
+      />
+
+      <SchematicTag />
+
+      {/* Steady leader line to Visual cortex */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line x1={1192} y1={596} x2={1294} y2={596} stroke={CYAN} strokeWidth={4} strokeLinecap="round" />
+        <circle cx={1192} cy={596} r={7} fill={CYAN} />
+      </svg>
+
+      {/* Upper-right dorsal label card: revealed right as "dorsal stream" is spoken */}
+      {dorsalLabelA > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1300,
+            top: 230,
+            width: 524,
+            opacity: dorsalLabelA,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(dorsalLabelA))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${EMERALD}`,
+            borderLeft: `12px solid ${EMERALD}`,
+            borderRadius: 16,
+            padding: "22px 26px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: EMERALD, lineHeight: 1.2 }}>
+            Dorsal stream:
+          </div>
+          <div style={{ marginTop: 6, fontSize: 42, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.2 }}>
+            reach &amp; grasp
+          </div>
+        </div>
+      ) : null}
+
+      {/* Middle-right steady Visual cortex label */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1300,
+          top: 546,
+          width: 524,
+          backgroundColor: SURFACE_DARK,
+          border: `3px solid ${CYAN}`,
+          borderRadius: 16,
+          padding: "18px 28px",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          boxSizing: "border-box",
+        }}
+      >
+        Visual cortex
+      </div>
+
+      {/* Lower-right ventral label card: revealed right as "ventral stream" is spoken */}
+      {ventralLabelA > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1300,
+            top: 726,
+            width: 524,
+            opacity: ventralLabelA,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(ventralLabelA))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${VIOLET}`,
+            borderLeft: `12px solid ${VIOLET}`,
+            borderRadius: 16,
+            padding: "22px 26px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: VIOLET, lineHeight: 1.2 }}>
+            Ventral stream:
+          </div>
+          <div style={{ marginTop: 6, fontSize: 42, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.2 }}>
+            recognize
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_introduce_df (11.125 s)
+// Exact brain + schematic damage marks reused unchanged in s11_limits.
+// Sharp blocks (ZERO blur or fuzz).
+// =============================================================================
+const s04_introduce_df: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const damagedF = at("damaged the ventral");
+  const dfF = at("DF");
+  const brightnessF = at("brightness");
+  const notRecF = at("could not recognize");
+  const shapesF = at("shapes");
+
+  const damageA = fadeIn(frame, Math.max(0, damagedF - 2), 14);
+  const dfLabelA = fadeIn(frame, Math.max(0, dfF - 4), 10);
+  const brightCardA = fadeIn(frame, Math.max(0, brightnessF - 4), 10);
+  const shapeCardA = fadeIn(frame, Math.max(0, notRecF - 2), 10);
+  const questionMarkPulse = pulseWave(frame, shapesF, 20);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left half: shared schematic brain with muted amber-orange damage marks */}
+      <BrainDiagram
+        scale={DF_BRAIN_GEOM.scale}
+        dx={DF_BRAIN_GEOM.dx}
+        dy={DF_BRAIN_GEOM.dy}
+        cyanPathProgress={1}
+        cortexHighlight={1}
+        cortexGlow={false}
+        ventralProgress={1}
+        dorsalProgress={1}
+        damageOpacity={damageA}
+        dimVentralForDamage={damageA > 0.3}
+      />
+
+      <DFBadge opacity={dfLabelA} />
+      <SchematicTag />
+
+      {/* Upper right: Brightness & color preserved (neutral CRISP WHITE border & check so EMERALD stays dorsal-only) */}
+      {brightCardA > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1120,
+            top: 174,
+            width: 704,
+            opacity: brightCardA,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(brightCardA))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "28px 34px",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Header row with neutral CRISP WHITE check cue */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+            <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.15 }}>
+              Brightness &amp; color
+            </div>
+            <div
+              style={{
+                width: 56,
+                height: 56,
+                borderRadius: 28,
+                backgroundColor: "rgba(248, 250, 252, 0.12)",
+                border: `3px solid ${WHITE}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              <svg width={32} height={32} viewBox="0 0 32 32">
+                <path
+                  d="M 6 16.5 L 13 23.5 L 26 9"
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          </div>
+
+          {/* Crisp brightness gradient bar */}
+          <div
+            style={{
+              marginTop: 26,
+              height: 44,
+              borderRadius: 10,
+              border: "2px solid rgba(248, 250, 252, 0.32)",
+              background: "linear-gradient(90deg, #0F172A 0%, #64748B 50%, #F8FAFC 100%)",
+            }}
+          />
+
+          {/* Crisp primary color swatches */}
+          <div style={{ marginTop: 22, display: "flex", gap: 20 }}>
+            {["#EF4444", "#FACC15", "#3B82F6", "#22C55E"].map((hex) => (
+              <div
+                key={hex}
+                style={{
+                  flex: 1,
+                  height: 54,
+                  borderRadius: 10,
+                  backgroundColor: hex,
+                  border: "2px solid rgba(248, 250, 252, 0.28)",
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Lower right: Shapes not recognized (completely SHARP blocks + crisp white '?' badge) */}
+      {shapeCardA > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1120,
+            top: 526,
+            width: 704,
+            height: 360,
+            opacity: shapeCardA,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(shapeCardA))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "28px 34px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+            <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.15 }}>
+              Shapes not recognized
+            </div>
+            <div
+              style={{
+                width: 58,
+                height: 58,
+                borderRadius: 29,
+                backgroundColor: "rgba(248, 250, 252, 0.12)",
+                border: `3px solid ${WHITE}`,
+                transform: `scale(${1 + questionMarkPulse * 0.08})`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                flexShrink: 0,
+              }}
+            >
+              ?
+            </div>
+          </div>
+
+          {/* Crisp, completely SHARP warm-sand blocks (ZERO blur or fuzz) */}
+          <div style={{ position: "relative", marginTop: 18, height: 210 }}>
+            <BlockSprite kind="narrow" cx={190} cy={104} size={360} />
+            <BlockSprite kind="wide" cx={448} cy={104} size={360} />
+          </div>
+        </div>
+      ) : null}
+
+      <SourceLine text="Goodale et al. (1991)" opacity={damageA} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_two_tasks (16.175 s)
+// Sharp equal-area blocks on table + two neutral crisp white task cards below.
+// =============================================================================
+const s05_two_tasks: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const narrowF = at("narrow");
+  const wideF = at("wide");
+  const sameAreaF = at("same top area");
+  const showWidthF = at("shows the width");
+  const inOtherF = at("In the other");
+  const pickUpF = at("picks the block up");
+
+  // Lifted tabletop so neutral task cards sit cleanly below with zero overlap
+  const narrowCx = 680;
+  const wideCx = 1240;
+  const blockCy = 468;
+  const blockSize = 510;
+  const narrowBox = blockRect("narrow", narrowCx, blockCy, blockSize);
+  const wideBox = blockRect("wide", wideCx, blockCy, blockSize);
+
+  const narrowOutlineA =
+    pulseWave(frame, narrowF, 26) * 0.8 + fadeIn(frame, sameAreaF - 2, 10) * fadeOut(frame, showWidthF - 6, 10);
+  const wideOutlineA =
+    pulseWave(frame, wideF, 26) * 0.8 + fadeIn(frame, sameAreaF - 2, 10) * fadeOut(frame, showWidthF - 6, 10);
+  const sameAreaBadgeA = fadeIn(frame, Math.max(0, sameAreaF - 6), 8) * fadeOut(frame, showWidthF - 6, 10);
+
+  const leftCardIn = fadeIn(frame, Math.max(0, showWidthF - 4), 10);
+  const rightCardIn = fadeIn(frame, Math.max(0, inOtherF - 4), 10);
+
+  const leftActive = frame >= showWidthF - 4 && frame < inOtherF - 4;
+  const rightActive = frame >= inOtherF - 4;
+  const pickReachShift = easeOutCubic(progress(frame, pickUpF - 4, 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Angled overhead lab table shifted cleanly up to make room for cards below */}
+      <LabTableLayer scale={0.86} dx={0} dy={-110} pushInOrigin="50% 45%" />
+
+      {/* Same sharp narrow-long and wide-short equal-area blocks */}
+      <BlockSprite kind="narrow" cx={narrowCx} cy={blockCy} size={blockSize} />
+      <BlockSprite kind="wide" cx={wideCx} cy={blockCy} size={blockSize} />
+
+      {/* Clean equal top-face outlines on "narrow" / "wide" / "same top area" */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {narrowOutlineA > 0.01 ? (
+          <rect
+            x={narrowBox.left}
+            y={narrowBox.top}
+            width={narrowBox.width}
+            height={narrowBox.topFaceHeight}
+            fill="rgba(248, 250, 252, 0.16)"
+            stroke={WHITE}
+            strokeWidth={5}
+            opacity={Math.min(1, narrowOutlineA)}
+          />
+        ) : null}
+        {wideOutlineA > 0.01 ? (
+          <rect
+            x={wideBox.left}
+            y={wideBox.top}
+            width={wideBox.width}
+            height={wideBox.topFaceHeight}
+            fill="rgba(248, 250, 252, 0.16)"
+            stroke={WHITE}
+            strokeWidth={5}
+            opacity={Math.min(1, wideOutlineA)}
+          />
+        ) : null}
+      </svg>
+
+      {/* Clean neutral pill "Same top area" cleanly above the table */}
+      {sameAreaBadgeA > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 740,
+            top: 112,
+            width: 440,
+            opacity: sameAreaBadgeA,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "14px 28px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Same top area
+        </div>
+      ) : null}
+
+      {/* Left neutral task card: "Show the width" (finger-and-thumb gap away from tiny block outline) */}
+      {leftCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 196,
+            top: 748,
+            width: 720,
+            height: 230,
+            opacity: leftCardIn * (leftActive ? 1 : 0.62),
+            transform: `translateY(${lerp(12, 0, easeOutCubic(leftCardIn))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `${leftActive ? 4 : 2.5}px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "26px 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 28,
+          }}
+        >
+          <div style={{ fontSize: 48, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.15 }}>
+            Show the width
+          </div>
+          {/* Recognizable thumb-and-forefinger pinching human hand silhouette AWAY from dashed block */}
+          <svg width={186} height={130} viewBox="0 0 186 130" style={{ flexShrink: 0 }}>
+            {/* Tiny dashed block outline on left */}
+            <rect
+              x={14}
+              y={32}
+              width={40}
+              height={66}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.55)"
+              strokeWidth={3.5}
+              strokeDasharray="6 5"
+            />
+            {/* Upright human pinching hand silhouette clearly separated to the right */}
+            <PinchHandGlyph color={WHITE} x={92} y={10} scale={0.98} />
+            {/* Vertical dotted gap caliper between thumb tip and index fingertip */}
+            <line x1={104} y1={35} x2={104} y2={50} stroke={WHITE} strokeWidth={3.5} strokeDasharray="3 4" />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Right neutral task card: "Pick it up" (open reaching human hand moving toward tiny block outline) */}
+      {rightCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1004,
+            top: 748,
+            width: 720,
+            height: 230,
+            opacity: rightCardIn * (rightActive ? 1 : 0.62),
+            transform: `translateY(${lerp(12, 0, easeOutCubic(rightCardIn))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `${rightActive ? 4 : 2.5}px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "26px 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 28,
+          }}
+        >
+          <div style={{ fontSize: 48, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.15 }}>
+            Pick it up
+          </div>
+          {/* Recognizable open reaching human hand silhouette moving toward tiny block outline */}
+          <svg width={186} height={130} viewBox="0 0 186 130" style={{ flexShrink: 0 }}>
+            <rect
+              x={16}
+              y={32}
+              width={40}
+              height={66}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.78)"
+              strokeWidth={3.5}
+            />
+            {/* Open reaching human hand moving left toward block */}
+            <g transform={`translate(${lerp(12, -6, pickReachShift)}, 0)`}>
+              <ReachingHandGlyph color={WHITE} x={68} y={22} scale={0.96} />
+              {/* Forward motion dashes behind wrist */}
+              <line x1={164} y1={58} x2={178} y2={58} stroke="rgba(248, 250, 252, 0.65)" strokeWidth={3.5} strokeLinecap="round" />
+              <line x1={164} y1={72} x2={176} y2={72} stroke="rgba(248, 250, 252, 0.45)" strokeWidth={3.5} strokeLinecap="round" />
+            </g>
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_show_width_result (9.575 s)
+// Two-panel side-by-side separate-trial lab-table view at EXACT SAME SCALE.
+// Pose A (df_show_width.png) away from block + crisp white bracketed range bands.
+// =============================================================================
+const s06_show_width_result: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const showingF = at("showing each block's width");
+  const acrossNarrowF = at("Across the narrow");
+  const wideBlocksF = at("wide blocks");
+  const barelyF = at("barely tracked width");
+
+  const handSrc = mediaSrc("df_show_width.png");
+
+  const leftPanelIn = fadeIn(frame, 0, 10);
+  const leftRangeP = easeOutCubic(progress(frame, showingF, 24));
+  const rightPanelIn = fadeIn(frame, Math.max(0, acrossNarrowF - 4), 10);
+  const rightRangeP = easeOutCubic(progress(frame, wideBlocksF, 24));
+  const overlapPulse = pulseWave(frame, barelyF, 28);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Single top header + Schematic corner tag */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 56,
+          textAlign: "center",
+          fontSize: 54,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Show the width
+      </div>
+      <SchematicTag top={66} />
+
+      {/* Left separate-trial panel: Narrow block + Pose A + wide scattered range band */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: TRIAL_PANEL_LEFT.x,
+          top: TRIAL_PANEL_LEFT.y,
+          width: TRIAL_PANEL_LEFT.w,
+          height: TRIAL_PANEL_LEFT.h,
+          opacity: leftPanelIn,
+          backgroundColor: "#232935",
+          border: "2px solid rgba(248, 250, 252, 0.16)",
+          borderRadius: 22,
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <TrialPanelTableBackdrop topOffset={-198} />
+
+        {/* Narrow block alone on upper-left tabletop */}
+        <BlockSprite kind="narrow" cx={246} cy={192} size={TRIAL_BLOCK_SIZE} />
+
+        {/* D.F. Pose A right hand & forearm away from block, sleeve flush at bottom edge */}
+        {handSrc ? (
+          <Img
+            src={handSrc}
+            style={{
+              position: "absolute",
+              left: 492,
+              bottom: 0,
+              width: 336,
+              height: 448,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Unnumbered crisp white open-bracket range axis with unevenly scattered tick marks */}
+        <div
+          style={{
+            position: "absolute",
+            left: 34,
+            top: 468,
+            width: 438,
+            backgroundColor: SURFACE_DARK,
+            border: `2.5px solid rgba(248, 250, 252, ${0.42 + overlapPulse * 0.52})`,
+            borderRadius: 16,
+            padding: "18px 22px 18px",
+            boxSizing: "border-box",
+          }}
+        >
+          <ScatterRangeBand ticks={NARROW_TICKS} width={394} height={68} color={WHITE} revealProgress={leftRangeP} />
+          <div
+            style={{
+              marginTop: 4,
+              padding: "0 12px",
+              display: "flex",
+              justifyContent: "space-between",
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+              opacity: 0.85,
+              lineHeight: 1.15,
+            }}
+          >
+            <span>Narrow</span>
+            <span>Wide</span>
+          </div>
+          <div
+            style={{
+              marginTop: 10,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Estimates across trials
+          </div>
+        </div>
+      </div>
+
+      {/* Clean vertical divider between separate trials */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 958,
+          top: TRIAL_PANEL_LEFT.y + 16,
+          width: 4,
+          height: TRIAL_PANEL_LEFT.h - 32,
+          borderRadius: 2,
+          backgroundColor: "rgba(248, 250, 252, 0.28)",
+          opacity: Math.max(leftPanelIn * 0.4, rightPanelIn),
+        }}
+      />
+
+      {/* Right separate-trial panel: EXACT SAME SCALE wide block + Pose A + overlapping range band */}
+      {rightPanelIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: TRIAL_PANEL_RIGHT.x,
+            top: TRIAL_PANEL_RIGHT.y,
+            width: TRIAL_PANEL_RIGHT.w,
+            height: TRIAL_PANEL_RIGHT.h,
+            opacity: rightPanelIn,
+            backgroundColor: "#232935",
+            border: "2px solid rgba(248, 250, 252, 0.16)",
+            borderRadius: 22,
+            overflow: "hidden",
+            boxSizing: "border-box",
+          }}
+        >
+          <TrialPanelTableBackdrop topOffset={-198} />
+
+          {/* Wide block alone on upper-left tabletop at EXACT SAME SCALE */}
+          <BlockSprite kind="wide" cx={246} cy={192} size={TRIAL_BLOCK_SIZE} />
+
+          {/* D.F. Pose A right hand & forearm at identical position & scale */}
+          {handSrc ? (
+            <Img
+              src={handSrc}
+              style={{
+                position: "absolute",
+                left: 492,
+                bottom: 0,
+                width: 336,
+                height: 448,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+
+          {/* Heavily overlapping unnumbered crisp white open-bracket range axis */}
+          <div
+            style={{
+              position: "absolute",
+              left: 34,
+              top: 468,
+              width: 438,
+              backgroundColor: SURFACE_DARK,
+              border: `2.5px solid rgba(248, 250, 252, ${0.42 + overlapPulse * 0.52})`,
+              borderRadius: 16,
+              padding: "18px 22px 18px",
+              boxSizing: "border-box",
+            }}
+          >
+            <ScatterRangeBand ticks={WIDE_TICKS} width={394} height={68} color={WHITE} revealProgress={rightRangeP} />
+            <div
+              style={{
+                marginTop: 4,
+                padding: "0 12px",
+                display: "flex",
+                justifyContent: "space-between",
+                fontSize: 36,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                opacity: 0.85,
+                lineHeight: 1.15,
+              }}
+            >
+              <span>Narrow</span>
+              <span>Wide</span>
+            </div>
+            <div
+              style={{
+                marginTop: 10,
+                textAlign: "center",
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Estimates across trials
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <SourceLine text="Goodale et al. (1991)" opacity={leftPanelIn} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_predict_prompt (10.70 s)
+// One target block per trial (narrow first ~3.2 s, then cleanly replaced by wide).
+// Two identically styled neutral crisp white pills + ready ring, ZERO hint.
+// =============================================================================
+const s07_predict_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const reachesF = at("reaches");
+  const doesGripF = at("Does her grip open wider");
+  const widerBlockF = at("wider block");
+  const predictF = at("Predict");
+  const staysSameF = at("stays the same");
+  const widensF = at("widens with the block");
+
+  // Keep reference to reachesF & widerBlockF for cue coverage & subtle crisp transitions
+  const _touchCue = reachesF + widerBlockF;
+  void _touchCue;
+
+  const blockKind: "narrow" | "wide" = frame >= doesGripF ? "wide" : "narrow";
+  const promptOpacity = fadeIn(frame, Math.max(0, doesGripF - 2), 10);
+  const leftPillOpacity = fadeIn(frame, Math.max(0, staysSameF - 4), 10);
+  const rightPillOpacity = fadeIn(frame, Math.max(0, widensF - 4), 10);
+  const readyRingOpacity = fadeIn(frame, Math.max(0, predictF - 2), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PredictStageView
+        blockKind={blockKind}
+        promptOpacity={promptOpacity}
+        leftPillOpacity={leftPillOpacity}
+        rightPillOpacity={rightPillOpacity}
+        showReadyRing
+        readyRingOpacity={readyRingOpacity}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_predict_hold (5.00 s silent — WITH unnumbered crisp white countdown ring)
+// Completely steady, zero hint toward either option.
+// =============================================================================
+const s08_predict_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PredictStageView
+        blockKind="wide"
+        promptOpacity={1}
+        leftPillOpacity={1}
+        rightPillOpacity={1}
+        activeCountdownSec={durationSec}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_grasp_reveal (15.625 s)
+// NO brain inset, NO activation lighting. Exact same scale as s06_show_width_result.
+// Pose C reaching forward PRE-CONTACT + crisp unnumbered EMERALD gap bars.
+// =============================================================================
+const s09_grasp_reveal: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const pickedWidensF = at("picked widens");
+  const pickedSameF = at("picked stays the same");
+  const mattersF = at("this result matters");
+  const handReachedF = at("As her hand reached");
+  const maxGripF = at("maximum grip opening");
+  const increasedF = at("increased with block width");
+
+  void mattersF;
+
+  const narrowHandSrc = mediaSrc("df_reach_narrow.png");
+  const wideHandSrc = mediaSrc("df_reach_wide.png");
+
+  // Beat 1 (0..pickedSameF): hold pills (ring cleared), softly pulse neutral "Grip widens" pill
+  const pillsPulse = pulseWave(frame, pickedWidensF, 28);
+  const pillsOut = fadeOut(frame, pickedSameF, 10);
+
+  // Beat 2 (pickedSameF..handReachedF): clean empty "Pick it up" two-panel lab-table view
+  const panelsIn = fadeIn(frame, pickedSameF + 4, 10);
+
+  // Beat 3 (handReachedF..end): smooth strictly-forward reach-in with Pose C assets from frame 1
+  const narrowReachOpacity = fadeIn(frame, handReachedF, 6);
+  const narrowReachMove = easeOutCubic(progress(frame, handReachedF, 18));
+  const narrowBarP = easeOutCubic(progress(frame, maxGripF - 6, 16));
+  const wideStartF = Math.max(handReachedF + 10, maxGripF + 2);
+  const wideReachOpacity = fadeIn(frame, wideStartF, 6);
+  const wideReachMove = easeOutCubic(progress(frame, wideStartF, 18));
+  const wideBarP = easeOutCubic(progress(frame, increasedF - 12, 16));
+
+  // Hand display box inside each 848x798 panel (same scale 336x448 as s06, raised slightly
+  // so both hands reach cleanly over the table lip while staying clearly PRE-CONTACT below
+  // both blocks and keeping D.F.'s teal sleeve comfortably framed above the bottom border).
+  const handW = 336;
+  const handH = 448;
+  const handLift = 34;
+  const sleeveExtraH = handLift + 60;
+  const handLeft = 295;
+  const handTop = TRIAL_PANEL_LEFT.h - handH - handLift; // 316
+
+  // Caliper endpoints sitting cleanly in the open air between thumb tip and index tip
+  const nThumbX = handLeft + 60;
+  const nThumbY = handTop + 119;
+  const nIndexX = handLeft + 111;
+  const nIndexY = handTop + 79;
+
+  const wThumbX = handLeft + 25;
+  const wThumbY = handTop + 143;
+  const wIndexX = handLeft + 113;
+  const wIndexY = handTop + 47;
+
+  // Horizontal EMERALD gap bar geometry (centered cleanly above the block on identical track)
+  const barTrackW = 460;
+  const barTrackLeft = (TRIAL_PANEL_LEFT.w - barTrackW) / 2;
+  const narrowBarW = 148;
+  const wideBarW = 304;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 1: Brief neutral pulse on "Grip widens with the block" before clearing pills */}
+      {pillsOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: pillsOut }}>
+          <PredictStageView
+            blockKind="wide"
+            promptOpacity={1}
+            leftPillOpacity={1}
+            rightPillOpacity={1}
+            rightPillPulse={pillsPulse}
+          />
+        </div>
+      ) : null}
+
+      {/* Beats 2 & 3: Clean two-panel "Pick it up" separate-trial lab-table view (exact same scale as s06) */}
+      {panelsIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: panelsIn }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              width: FRAME.safeWidth,
+              top: 56,
+              textAlign: "center",
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Pick it up
+          </div>
+          <SchematicTag top={66} />
+
+          {/* Left panel: Narrow block trial */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: TRIAL_PANEL_LEFT.x,
+              top: TRIAL_PANEL_LEFT.y,
+              width: TRIAL_PANEL_LEFT.w,
+              height: TRIAL_PANEL_LEFT.h,
+              backgroundColor: "#232935",
+              border: "2px solid rgba(248, 250, 252, 0.16)",
+              borderRadius: 22,
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <TrialPanelTableBackdrop topOffset={-132} />
+
+            {/* Unnumbered EMERALD grip-opening bar cleanly in top band above tabletop */}
+            {narrowBarP > 0.01 ? (
+              <svg
+                width={TRIAL_PANEL_LEFT.w}
+                height={82}
+                viewBox={`0 0 ${TRIAL_PANEL_LEFT.w} 82`}
+                style={{ position: "absolute", left: 0, top: 10, pointerEvents: "none" }}
+              >
+                <line
+                  x1={barTrackLeft}
+                  y1={38}
+                  x2={barTrackLeft + barTrackW}
+                  y2={38}
+                  stroke="rgba(248, 250, 252, 0.22)"
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+                <rect
+                  x={(TRIAL_PANEL_LEFT.w - narrowBarW * narrowBarP) / 2}
+                  y={22}
+                  width={narrowBarW * narrowBarP}
+                  height={32}
+                  rx={8}
+                  fill={EMERALD}
+                />
+                {/* Crisp end-cap ticks */}
+                <line
+                  x1={(TRIAL_PANEL_LEFT.w - narrowBarW * narrowBarP) / 2}
+                  y1={14}
+                  x2={(TRIAL_PANEL_LEFT.w - narrowBarW * narrowBarP) / 2}
+                  y2={62}
+                  stroke={WHITE}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={(TRIAL_PANEL_LEFT.w + narrowBarW * narrowBarP) / 2}
+                  y1={14}
+                  x2={(TRIAL_PANEL_LEFT.w + narrowBarW * narrowBarP) / 2}
+                  y2={62}
+                  stroke={WHITE}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+              </svg>
+            ) : null}
+
+            {/* Sharp narrow block alone on upper tabletop (exact same size=440 as s06) */}
+            <BlockSprite kind="narrow" cx={424} cy={226} size={TRIAL_BLOCK_SIZE} />
+
+            {/* Pose C narrow reaching hand PRE-CONTACT: strictly forward reach-in, raised anchor with seamless sleeve */}
+            {narrowHandSrc && narrowReachOpacity > 0.005 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: handLeft,
+                  top: handTop,
+                  width: handW,
+                  height: handH + sleeveExtraH,
+                  opacity: narrowReachOpacity,
+                  transform: `translateY(${lerp(56, 0, narrowReachMove)}px)`,
+                  pointerEvents: "none",
+                }}
+              >
+                <svg
+                  width={handW}
+                  height={handH + sleeveExtraH}
+                  viewBox={`0 0 ${handW} ${handH + sleeveExtraH}`}
+                  style={{ position: "absolute", left: 0, top: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="s09-sleeve-left" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stopColor="rgb(36, 79, 84)" />
+                      <stop offset="48%" stopColor="rgb(38, 82, 87)" />
+                      <stop offset="100%" stopColor="rgb(32, 74, 79)" />
+                    </linearGradient>
+                  </defs>
+                  <polygon
+                    points={`137.2,${handH - 8} 239.1,${handH - 8} 246.5,${handH + sleeveExtraH} 125.8,${handH + sleeveExtraH}`}
+                    fill="url(#s09-sleeve-left)"
+                  />
+                </svg>
+                <Img
+                  src={narrowHandSrc}
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    width: handW,
+                    height: handH,
+                    pointerEvents: "none",
+                  }}
+                />
+              </div>
+            ) : null}
+
+            {/* Direct EMERALD pre-contact thumb-to-index caliper in open air between fingertips */}
+            {narrowBarP > 0.02 ? (
+              <svg
+                width={TRIAL_PANEL_LEFT.w}
+                height={TRIAL_PANEL_LEFT.h}
+                viewBox={`0 0 ${TRIAL_PANEL_LEFT.w} ${TRIAL_PANEL_LEFT.h}`}
+                style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: narrowBarP }}
+              >
+                <line
+                  x1={nThumbX}
+                  y1={nThumbY}
+                  x2={lerp(nThumbX, nIndexX, narrowBarP)}
+                  y2={lerp(nThumbY, nIndexY, narrowBarP)}
+                  stroke={EMERALD}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+                <circle cx={nThumbX} cy={nThumbY} r={7} fill={EMERALD} stroke={SURFACE_DARK} strokeWidth={2.5} />
+                <circle cx={nIndexX} cy={nIndexY} r={7} fill={EMERALD} stroke={SURFACE_DARK} strokeWidth={2.5} />
+              </svg>
+            ) : null}
+          </div>
+
+          {/* Clean vertical divider */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 958,
+              top: TRIAL_PANEL_LEFT.y + 16,
+              width: 4,
+              height: TRIAL_PANEL_LEFT.h - 32,
+              borderRadius: 2,
+              backgroundColor: "rgba(248, 250, 252, 0.28)",
+            }}
+          />
+
+          {/* Right panel: Wide block trial at EXACT SAME SCALE */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: TRIAL_PANEL_RIGHT.x,
+              top: TRIAL_PANEL_RIGHT.y,
+              width: TRIAL_PANEL_RIGHT.w,
+              height: TRIAL_PANEL_RIGHT.h,
+              backgroundColor: "#232935",
+              border: "2px solid rgba(248, 250, 252, 0.16)",
+              borderRadius: 22,
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <TrialPanelTableBackdrop topOffset={-132} />
+
+            {/* Visibly WIDER unnumbered EMERALD grip-opening bar cleanly above tabletop */}
+            {wideBarP > 0.01 ? (
+              <svg
+                width={TRIAL_PANEL_RIGHT.w}
+                height={82}
+                viewBox={`0 0 ${TRIAL_PANEL_RIGHT.w} 82`}
+                style={{ position: "absolute", left: 0, top: 10, pointerEvents: "none" }}
+              >
+                <line
+                  x1={barTrackLeft}
+                  y1={38}
+                  x2={barTrackLeft + barTrackW}
+                  y2={38}
+                  stroke="rgba(248, 250, 252, 0.22)"
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+                <rect
+                  x={(TRIAL_PANEL_RIGHT.w - wideBarW * wideBarP) / 2}
+                  y={22}
+                  width={wideBarW * wideBarP}
+                  height={32}
+                  rx={8}
+                  fill={EMERALD}
+                />
+                <line
+                  x1={(TRIAL_PANEL_RIGHT.w - wideBarW * wideBarP) / 2}
+                  y1={14}
+                  x2={(TRIAL_PANEL_RIGHT.w - wideBarW * wideBarP) / 2}
+                  y2={62}
+                  stroke={WHITE}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={(TRIAL_PANEL_RIGHT.w + wideBarW * wideBarP) / 2}
+                  y1={14}
+                  x2={(TRIAL_PANEL_RIGHT.w + wideBarW * wideBarP) / 2}
+                  y2={62}
+                  stroke={WHITE}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+              </svg>
+            ) : null}
+
+            {/* Sharp wide block alone on upper tabletop (exact same size=440 as s06) */}
+            <BlockSprite kind="wide" cx={424} cy={226} size={TRIAL_BLOCK_SIZE} />
+
+            {/* Pose C wide reaching hand PRE-CONTACT at exact same scale & raised anchor */}
+            {wideHandSrc && wideReachOpacity > 0.005 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: handLeft,
+                  top: handTop,
+                  width: handW,
+                  height: handH + sleeveExtraH,
+                  opacity: wideReachOpacity,
+                  transform: `translateY(${lerp(56, 0, wideReachMove)}px)`,
+                  pointerEvents: "none",
+                }}
+              >
+                <svg
+                  width={handW}
+                  height={handH + sleeveExtraH}
+                  viewBox={`0 0 ${handW} ${handH + sleeveExtraH}`}
+                  style={{ position: "absolute", left: 0, top: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="s09-sleeve-right" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stopColor="rgb(36, 77, 82)" />
+                      <stop offset="48%" stopColor="rgb(37, 80, 84)" />
+                      <stop offset="100%" stopColor="rgb(32, 73, 77)" />
+                    </linearGradient>
+                  </defs>
+                  <polygon
+                    points={`137.2,${handH - 8} 239.4,${handH - 8} 246.8,${handH + sleeveExtraH} 125.8,${handH + sleeveExtraH}`}
+                    fill="url(#s09-sleeve-right)"
+                  />
+                </svg>
+                <Img
+                  src={wideHandSrc}
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    width: handW,
+                    height: handH,
+                    pointerEvents: "none",
+                  }}
+                />
+              </div>
+            ) : null}
+
+            {/* Visibly WIDER direct EMERALD pre-contact thumb-to-index caliper */}
+            {wideBarP > 0.02 ? (
+              <svg
+                width={TRIAL_PANEL_RIGHT.w}
+                height={TRIAL_PANEL_RIGHT.h}
+                viewBox={`0 0 ${TRIAL_PANEL_RIGHT.w} ${TRIAL_PANEL_RIGHT.h}`}
+                style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: wideBarP }}
+              >
+                <line
+                  x1={wThumbX}
+                  y1={wThumbY}
+                  x2={lerp(wThumbX, wIndexX, wideBarP)}
+                  y2={lerp(wThumbY, wIndexY, wideBarP)}
+                  stroke={EMERALD}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+                <circle cx={wThumbX} cy={wThumbY} r={7} fill={EMERALD} stroke={SURFACE_DARK} strokeWidth={2.5} />
+                <circle cx={wIndexX} cy={wIndexY} r={7} fill={EMERALD} stroke={SURFACE_DARK} strokeWidth={2.5} />
+              </svg>
+            ) : null}
+          </div>
+
+          <SourceLine text="Goodale et al. (1991)" opacity={1} />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_dissociation (10.625 s)
+// Side-by-side same-scale comparison summary:
+// Left CORAL "Show the width" (wide overlapping ranges + Pose A)
+// Right EMERALD "Pick it up" (clearly scaling pre-contact bars + Pose C narrow/wide)
+// Bold crisp white "Dissociation" revealed once centered above bridge right on cue.
+// =============================================================================
+const s10_dissociation: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fingerGapF = at("finger gap");
+  const reachingGripF = at("yet reaching grip");
+  const thatPatternF = at("That pattern");
+  const dissociationF = at("dissociation");
+  void dissociationF;
+
+  const poseASrc = mediaSrc("df_show_width.png");
+  const poseCNarrowSrc = mediaSrc("df_reach_narrow.png");
+  const poseCWideSrc = mediaSrc("df_reach_wide.png");
+
+  const leftCardA = fadeIn(frame, 0, 10);
+  const leftRangesP = easeOutCubic(progress(frame, Math.max(0, fingerGapF - 4), 22));
+  const rightCardA = fadeIn(frame, Math.max(0, reachingGripF - 2), 12);
+  const rightBarsP = easeOutCubic(progress(frame, reachingGripF + 4, 22));
+  // Bring in "Dissociation" + bracket right as "That pattern is called a dissociation." begins (~2.7 s hold)
+  const dissocA = fadeIn(frame, Math.max(0, thatPatternF - 4), 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SchematicTag top={64} />
+
+      {/* Bold crisp white "Dissociation" centered above bridge */}
+      {dissocA > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 560,
+              width: 800,
+              top: 56,
+              opacity: dissocA,
+              transform: `translateY(${lerp(-10, 0, easeOutCubic(dissocA))}px)`,
+              textAlign: "center",
+              fontSize: 60,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: "-0.015em",
+              lineHeight: 1.1,
+            }}
+          >
+            Dissociation
+          </div>
+          {/* Clean bridge bracket connecting the two cards beneath "Dissociation" */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: dissocA }}
+          >
+            <path
+              d="M 510 178 L 510 150 L 1410 150 L 1410 178"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line x1={960} y1={132} x2={960} y2={150} stroke={WHITE} strokeWidth={4} strokeLinecap="round" />
+          </svg>
+        </>
+      ) : null}
+
+      {/* LEFT CARD: Muted CORAL "Show the width" — wide overlapping scattered ranges */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 192,
+          width: 828,
+          height: 754,
+          opacity: leftCardA,
+          backgroundColor: SURFACE_DARK,
+          border: `4px solid ${CORAL}`,
+          borderRadius: 22,
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Card Header */}
+        <div
+          style={{
+            backgroundColor: "rgba(248, 113, 113, 0.16)",
+            borderBottom: `2.5px solid ${CORAL}`,
+            padding: "18px 32px",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.15,
+          }}
+        >
+          Show the width
+        </div>
+
+        {/* Two stacked same-scale trial rows showing unmistakable range overlap */}
+        <div style={{ position: "relative", width: "100%", height: 656 }}>
+          {/* Row 1: Narrow block + open-bracket overlapping scattered range */}
+          <div style={{ position: "absolute", left: 26, top: 22, width: 170, height: 178 }}>
+            <BlockSprite kind="narrow" cx={85} cy={89} size={252} />
+          </div>
+          <div style={{ position: "absolute", left: 214, top: 76 }}>
+            <ScatterRangeBand ticks={NARROW_TICKS} width={396} height={68} color={CORAL} revealProgress={leftRangesP} />
+          </div>
+
+          {/* Faint vertical overlap guide lines connecting Row 1 & Row 2 ranges */}
+          {leftRangesP > 0.4 ? (
+            <svg
+              width={396}
+              height={186}
+              viewBox="0 0 396 186"
+              style={{
+                position: "absolute",
+                left: 214,
+                top: 112,
+                pointerEvents: "none",
+                opacity: leftRangesP * 0.42,
+              }}
+            >
+              <line x1={16 + 0.22 * 364} y1={0} x2={16 + 0.22 * 364} y2={176} stroke={CORAL} strokeWidth={2.5} strokeDasharray="6 6" />
+              <line x1={16 + 0.79 * 364} y1={0} x2={16 + 0.79 * 364} y2={176} stroke={CORAL} strokeWidth={2.5} strokeDasharray="6 6" />
+            </svg>
+          ) : null}
+
+          {/* Row 2: Wide block (EXACT SAME SCALE) + heavily overlapping scattered range */}
+          <div style={{ position: "absolute", left: 26, top: 212, width: 170, height: 178 }}>
+            <BlockSprite kind="wide" cx={85} cy={89} size={252} />
+          </div>
+          <div style={{ position: "absolute", left: 214, top: 266 }}>
+            <ScatterRangeBand ticks={WIDE_TICKS} width={396} height={68} color={CORAL} revealProgress={leftRangesP} />
+          </div>
+
+          {/* Shared unnumbered Narrow / Wide endpoint cues directly under the aligned scatter axes */}
+          <div
+            style={{
+              position: "absolute",
+              left: 214,
+              top: 344,
+              width: 396,
+              padding: "0 12px",
+              boxSizing: "border-box",
+              display: "flex",
+              justifyContent: "space-between",
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+              opacity: 0.85 * Math.min(1, leftRangesP + 0.2),
+              lineHeight: 1.15,
+            }}
+          >
+            <span>Narrow</span>
+            <span>Wide</span>
+          </div>
+
+          {/* Compact Pose A hand framed cleanly at bottom-right (no overlap with rows) */}
+          {poseASrc ? (
+            <Img
+              src={poseASrc}
+              style={{
+                position: "absolute",
+                right: 12,
+                bottom: 0,
+                width: 204,
+                height: 272,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+
+          {/* Concise outcome label bottom-left (<= 5 words) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 36,
+              bottom: 34,
+              width: 520,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1.2,
+            }}
+          >
+            Barely tracked width
+          </div>
+        </div>
+      </div>
+
+      {/* RIGHT CARD: Crisp EMERALD "Pick it up" — pre-contact grips scaling clearly narrow -> wide */}
+      {rightCardA > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 996,
+            top: 192,
+            width: 828,
+            height: 754,
+            opacity: rightCardA,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(rightCardA))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `4px solid ${EMERALD}`,
+            borderRadius: 22,
+            overflow: "hidden",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Card Header */}
+          <div
+            style={{
+              backgroundColor: "rgba(52, 211, 153, 0.16)",
+              borderBottom: `2.5px solid ${EMERALD}`,
+              padding: "18px 32px",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Pick it up
+          </div>
+
+          <div style={{ position: "relative", width: "100%", height: 656 }}>
+            {/* Row 1: Narrow block + narrow EMERALD grip bar + Pose C narrow hand */}
+            <div style={{ position: "absolute", left: 26, top: 22, width: 170, height: 178 }}>
+              <BlockSprite kind="narrow" cx={85} cy={89} size={252} />
+            </div>
+            <svg
+              width={360}
+              height={76}
+              viewBox="0 0 360 76"
+              style={{ position: "absolute", left: 214, top: 72 }}
+            >
+              <line x1={12} y1={38} x2={348} y2={38} stroke="rgba(248, 250, 252, 0.22)" strokeWidth={4} strokeLinecap="round" />
+              <rect x={12} y={20} width={132 * rightBarsP} height={36} rx={8} fill={EMERALD} />
+            </svg>
+            {/* Compact framed Pose C narrow hand (identical scale to wide hand below) */}
+            {poseCNarrowSrc ? (
+              <div
+                style={{
+                  position: "absolute",
+                  right: 26,
+                  top: 20,
+                  width: 186,
+                  height: 196,
+                  borderRadius: 14,
+                  backgroundColor: "#232935",
+                  border: `2px solid rgba(52, 211, 153, 0.45)`,
+                  overflow: "hidden",
+                }}
+              >
+                <Img
+                  src={poseCNarrowSrc}
+                  style={{
+                    position: "absolute",
+                    left: 8,
+                    top: 6,
+                    width: 170,
+                    height: 226,
+                    pointerEvents: "none",
+                  }}
+                />
+              </div>
+            ) : null}
+
+            {/* Row 2: Wide block (EXACT SAME SCALE) + visibly wider EMERALD grip bar + Pose C wide hand */}
+            <div style={{ position: "absolute", left: 26, top: 212, width: 170, height: 178 }}>
+              <BlockSprite kind="wide" cx={85} cy={89} size={252} />
+            </div>
+            <svg
+              width={360}
+              height={76}
+              viewBox="0 0 360 76"
+              style={{ position: "absolute", left: 214, top: 262 }}
+            >
+              <line x1={12} y1={38} x2={348} y2={38} stroke="rgba(248, 250, 252, 0.22)" strokeWidth={4} strokeLinecap="round" />
+              <rect x={12} y={20} width={296 * rightBarsP} height={36} rx={8} fill={EMERALD} />
+            </svg>
+            {/* Compact framed Pose C wide hand at IDENTICAL scale to Pose C narrow hand */}
+            {poseCWideSrc ? (
+              <div
+                style={{
+                  position: "absolute",
+                  right: 26,
+                  top: 232,
+                  width: 186,
+                  height: 196,
+                  borderRadius: 14,
+                  backgroundColor: "#232935",
+                  border: `2px solid rgba(52, 211, 153, 0.45)`,
+                  overflow: "hidden",
+                }}
+              >
+                <Img
+                  src={poseCWideSrc}
+                  style={{
+                    position: "absolute",
+                    left: 8,
+                    top: 6,
+                    width: 170,
+                    height: 226,
+                    pointerEvents: "none",
+                  }}
+                />
+              </div>
+            ) : null}
+
+            {/* Concise outcome label bottom-left (<= 5 words) */}
+            <div
+              style={{
+                position: "absolute",
+                left: 36,
+                bottom: 34,
+                width: 640,
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: EMERALD,
+                lineHeight: 1.2,
+              }}
+            >
+              Scaled with block width
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <SourceLine text="Goodale et al. (1991)" opacity={leftCardA} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_limits (19.475 s)
+// EXACT SAME updated schematic brain diagram from s04_introduce_df unchanged.
+// Includes replication/touch-feedback note + source line naming only cited later studies.
+// =============================================================================
+const s11_limits: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const oneWomanF = at("one woman");
+  const beyondF = at("injury reached beyond");
+  const laterTestingF = at("Later testing");
+  const touchFeedbackF = at("touch feedback");
+  const partialF = at("partial separation");
+  void touchFeedbackF;
+
+  const limit1A = fadeIn(frame, Math.max(0, oneWomanF - 6), 8);
+  const limit2A = fadeIn(frame, Math.max(0, beyondF - 6), 8);
+  const pointerP = easeOutCubic(progress(frame, beyondF - 2, 14));
+  const laterNoteA = fadeIn(frame, Math.max(0, laterTestingF - 4), 10);
+  const summaryA = fadeIn(frame, Math.max(0, partialF - 6), 8);
+
+  // Screen position of repositioned Mark 2 right anchor inside DF_BRAIN_GEOM (clear of cyan input & visual cortex!)
+  // Mark 2 in native 1920x1080 brain space: x=882..1010, y=452..560 -> right-center anchor (994, 506)
+  const mark2X = DF_BRAIN_GEOM.dx + 994 * DF_BRAIN_GEOM.scale; // ~812
+  const mark2Y = DF_BRAIN_GEOM.dy + 506 * DF_BRAIN_GEOM.scale; // ~502
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* EXACT SAME schematic brain diagram from s04_introduce_df, completely unchanged */}
+      <BrainDiagram
+        scale={DF_BRAIN_GEOM.scale}
+        dx={DF_BRAIN_GEOM.dx}
+        dy={DF_BRAIN_GEOM.dy}
+        cyanPathProgress={1}
+        cortexHighlight={1}
+        cortexGlow={false}
+        ventralProgress={1}
+        dorsalProgress={1}
+        damageOpacity={1}
+        dimVentralForDamage
+      />
+
+      <DFBadge />
+      <SchematicTag />
+
+      {/* Limit 1: "One woman" */}
+      {limit1A > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1116,
+            top: 174,
+            width: 708,
+            opacity: limit1A,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(limit1A))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "20px 28px",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+            boxSizing: "border-box",
+          }}
+        >
+          One woman
+        </div>
+      ) : null}
+
+      {/* Limit 2: "Injury beyond ventral stream" + clean elbow pointer line to repositioned Mark 2 */}
+      {pointerP > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <path
+            d={`M 1116 344 L 996 344 L ${mark2X} ${mark2Y}`}
+            fill="none"
+            stroke={AMBER_DAMAGE}
+            strokeWidth={5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={420}
+            strokeDashoffset={420 * (1 - pointerP)}
+          />
+          {pointerP > 0.85 ? (
+            <circle cx={mark2X} cy={mark2Y} r={10} fill={AMBER_DAMAGE} stroke={WHITE} strokeWidth={3} />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {limit2A > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1116,
+            top: 298,
+            width: 708,
+            opacity: limit2A,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(limit2A))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${AMBER_DAMAGE}`,
+            borderRadius: 18,
+            padding: "20px 28px",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+            boxSizing: "border-box",
+          }}
+        >
+          Injury beyond ventral stream
+        </div>
+      ) : null}
+
+      {/* Neutral replication & touch-feedback note card */}
+      {laterNoteA > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1116,
+            top: 422,
+            width: 708,
+            opacity: laterNoteA,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(laterNoteA))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "20px 28px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+            boxSizing: "border-box",
+          }}
+        >
+          Held up; touch feedback matters
+        </div>
+      ) : null}
+
+      {/* Summary tag centered cleanly below diagram and limits, clear of source line */}
+      {summaryA > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 460,
+            top: 836,
+            width: 1000,
+            opacity: summaryA,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(summaryA))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "20px 36px",
+            textAlign: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Partial separation, not total
+        </div>
+      ) : null}
+
+      <SourceLine text="Schenk (2012); Whitwell et al. (2014)" opacity={laterNoteA} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_close_question (6.35 s)
+// Return directly to opening lab table + narrow/wide blocks + "One skill, or two?"
+// =============================================================================
+const s12_close_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const wideF = at("wide a block");
+  const pickF = at("picking it up");
+  const areTheyF = at("Are they");
+
+  const narrowCx = 660;
+  const wideCx = 1250;
+  const blockCy = 630;
+  const blockSize = 600;
+
+  const narrowBox = blockRect("narrow", narrowCx, blockCy, blockSize);
+  const wideBox = blockRect("wide", wideCx, blockCy, blockSize);
+  const bracketY = 434;
+
+  const widthPulse = Math.max(pulseWave(frame, wideF, 30), pulseWave(frame, pickF, 24) * 0.7);
+  const questionPulse = pulseWave(frame, areTheyF, 20);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <LabTableLayer />
+      <BlockSprite kind="narrow" cx={narrowCx} cy={blockCy} size={blockSize} />
+      <BlockSprite kind="wide" cx={wideCx} cy={blockCy} size={blockSize} />
+
+      {/* Subtle pulse on the unnumbered width-comparison brackets */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <g opacity={0.55 + widthPulse * 0.45}>
+          <line x1={narrowBox.left} y1={bracketY} x2={narrowBox.right} y2={bracketY} stroke={WHITE} strokeWidth={4 + widthPulse * 2} strokeLinecap="round" />
+          <line x1={narrowBox.left} y1={bracketY - 12} x2={narrowBox.left} y2={bracketY + 12} stroke={WHITE} strokeWidth={4} strokeLinecap="round" />
+          <line x1={narrowBox.right} y1={bracketY - 12} x2={narrowBox.right} y2={bracketY + 12} stroke={WHITE} strokeWidth={4} strokeLinecap="round" />
+
+          <line x1={wideBox.left} y1={bracketY} x2={wideBox.right} y2={bracketY} stroke={WHITE} strokeWidth={4 + widthPulse * 2} strokeLinecap="round" />
+          <line x1={wideBox.left} y1={bracketY - 12} x2={wideBox.left} y2={bracketY + 12} stroke={WHITE} strokeWidth={4} strokeLinecap="round" />
+          <line x1={wideBox.right} y1={bracketY - 12} x2={wideBox.right} y2={bracketY + 12} stroke={WHITE} strokeWidth={4} strokeLinecap="round" />
+        </g>
+      </svg>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 162,
+          transform: `scale(${1 + questionPulse * 0.015})`,
+          textAlign: "center",
+          fontSize: 68,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          letterSpacing: "-0.015em",
+          lineHeight: 1.15,
+        }}
+      >
+        One skill, or two?
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_close_pause (1.20 s silent — NO countdown ring)
+// =============================================================================
+const s13_close_pause: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <LabTableLayer />
+      <BlockSprite kind="narrow" cx={660} cy={630} size={600} />
+      <BlockSprite kind="wide" cx={1250} cy={630} size={600} />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 162,
+          textAlign: "center",
+          fontSize: 68,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          letterSpacing: "-0.015em",
+          lineHeight: 1.15,
+        }}
+      >
+        One skill, or two?
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s14_close_answer (4.35 s)
+// Clear "One skill, or two?" -> settle VIOLET "Recognize" + EMERALD "Reach & grasp".
+// =============================================================================
+const s14_close_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const inputF = at("same visual input");
+  const jobsF = at("two partly separate jobs");
+
+  const questionOut = fadeOut(frame, inputF, 10);
+  const badge1A = fadeIn(frame, Math.max(0, jobsF - 4), 8);
+  const badge2A = fadeIn(frame, jobsF + 2, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <LabTableLayer />
+      <BlockSprite kind="narrow" cx={660} cy={630} size={600} />
+      <BlockSprite kind="wide" cx={1250} cy={630} size={600} />
+
+      {/* Question fades out cleanly on "The same visual input" */}
+      {questionOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 162,
+            opacity: questionOut,
+            textAlign: "center",
+            fontSize: 68,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: "-0.015em",
+            lineHeight: 1.15,
+          }}
+        >
+          One skill, or two?
+        </div>
+      ) : null}
+
+      {/* Left job badge: soft VIOLET "Recognize" cleanly above narrow block */}
+      {badge1A > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 440,
+            top: 230,
+            width: 440,
+            opacity: badge1A,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(badge1A))}px)`,
+            backgroundColor: SURFACE_DARK,
+            backgroundImage: "linear-gradient(0deg, rgba(167, 139, 250, 0.16), rgba(167, 139, 250, 0.16))",
+            border: `4px solid ${VIOLET}`,
+            borderRadius: 999,
+            padding: "20px 36px",
+            textAlign: "center",
+            fontSize: 50,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Recognize
+        </div>
+      ) : null}
+
+      {/* Right job badge: crisp EMERALD "Reach & grasp" cleanly above wide block */}
+      {badge2A > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1030,
+            top: 230,
+            width: 440,
+            opacity: badge2A,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(badge2A))}px)`,
+            backgroundColor: SURFACE_DARK,
+            backgroundImage: "linear-gradient(0deg, rgba(52, 211, 153, 0.16), rgba(52, 211, 153, 0.16))",
+            border: `4px solid ${EMERALD}`,
+            borderRadius: 999,
+            padding: "20px 36px",
+            textAlign: "center",
+            fontSize: 50,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Reach &amp; grasp
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 15: s15_end_card (9.00 s silent — NO countdown ring)
+// 0-3.0 s: take-home line alone centered.
+// 3.0-9.0 s: take-home line anchored top + divider + 3-rung Vision level strip
+// with College highlighted in EMERALD (#34D399) + "this level" tag; bottom clear
+// for engine STEMhop stemhop.com footer.
+// =============================================================================
+const s15_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={EMERALD}
+        dividerHex="rgba(248, 250, 252, 0.34)"
+        headlineFontSize={52}
+        headlineMaxWidth={1120}
+        initialHeadlineY={420}
+        stripTop={256}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        hereBadge
+        layout="stacked"
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_opening_question,
+  s02_topic_visual_cortex,
+  s03_two_routes,
+  s04_introduce_df,
+  s05_two_tasks,
+  s06_show_width_result,
+  s07_predict_prompt,
+  s08_predict_hold,
+  s09_grasp_reveal,
+  s10_dissociation,
+  s11_limits,
+  s12_close_question,
+  s13_close_pause,
+  s14_close_answer,
+  s15_end_card,
+};

@@ -1,0 +1,429 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn, lerp,
+  progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#1E293B", ink = "#F8FAFC", gold = "#F59E0B", muted = "#64748B";
+const coral = "#F87171", purple = "#A78BFA", blue = "#60A5FA", teal = "#2EC4B6";
+const box = (left: number, top: number, width: number, height: number): React.CSSProperties =>
+  ({position:"absolute", left, top, width, height, boxSizing:"border-box"});
+const move = (f: number, start: number, length: number) => easeInOutCubic(progress(f,start,length));
+const pulse = (f: number, start: number, length: number) => Math.sin(Math.PI*progress(f,start,length));
+type Content = {children?: React.ReactNode};
+const Label = ({x,y,w,size=44,color=ink,alpha=1,style,children}: Content & {
+  x:number;y:number;w:number;size?:number;color?:string;alpha?:number;style?:React.CSSProperties;
+}) => alpha > 0 ? (
+  <div data-safe-check="true" style={{
+    ...box(x-w/2,y-size*.59,w,size*1.18),fontSize:size,fontWeight:700,lineHeight:1.18,
+    color,opacity:alpha,textAlign:"center",whiteSpace:"nowrap",...style,
+  }}>{children}</div>
+) : null;
+
+const Log = ({children}: Content) => (
+  <SceneFrame background={slate}>
+    {children}
+    <div data-safe-check="true" style={{
+      ...box(1601,64,219,68),display:"grid",placeItems:"center",color:ink,
+      fontSize:38,fontWeight:600,border:"2px solid #94A3B8",borderRadius:36,
+    }}>made-up</div>
+  </SceneFrame>
+);
+
+// Bounds of the opaque artwork, so the empty margins don't determine the layout.
+const art = {
+  shed_small_flame: [1254,98,197,1057], fire_truck: [1774,62,94,1655],
+  houseplant_shelf: [1920,28,309,1245], fair_test_shelf: [1920,193,226,1458],
+  watering_can: [1254,93,390,1095],
+};
+const Picture = ({name,x,y,w,style}:{
+  name:keyof typeof art;x:number;y:number;w:number;style?:React.CSSProperties;
+}) => {
+  const {mediaSrc} = useScene();
+  const [full,left,top,width] = art[name], scale = w/width;
+  return <Img src={mediaSrc(name+".png")!} style={{position:"absolute",left:x-left*scale,
+    top:y-top*scale,width:full*scale,...style}}/>;
+};
+
+const FireArt = ({alpha=1,flicker=false,truck=1}: {alpha?:number;flicker?:boolean;truck?:number}) => {
+  const {sec} = useScene();
+  const light = .5+.34*Math.sin(sec*6)+.16*Math.sin(sec*10);
+  const shed = {name:"shed_small_flame",x:145,y:250,w:420} as const;
+  return <div style={{opacity:alpha}}>
+    <Picture {...shed}/>
+    {flicker && <Picture {...shed} style={{
+      clipPath:"polygon(59.6% 42.5%, 66.4% 42.5%, 66.4% 32%, 59.6% 32%)",
+      filter:"brightness(1.35) saturate(1.25)",opacity:light,
+    }}/>}
+    <Picture name="fire_truck" x={104} y={674} w={514} style={{opacity:truck}}/>
+  </div>;
+};
+
+// The same observations carry across resizes. Repeated truck counts give
+// different amounts of damage, including two observations at the cursor.
+const fires = [[.10,.10],[.24,.26],[.24,.15],[.41,.42],[.41,.31],
+               [.59,.52],[.59,.65],[.76,.68],[.76,.83],[.92,.90]];
+const plants = [[.13,.16],[.37,.23],[.62,.68],[.89,.84]];
+type PlotBox = {x:number;y:number;w:number;h:number;size:number};
+const full = {x:755,y:874,w:1020,h:570,size:48};
+function between(a:PlotBox,b:PlotBox,t:number):PlotBox {
+  return {x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t),w:lerp(a.w,b.w,t),
+    h:lerp(a.h,b.h,t),size:lerp(a.size,b.size,t)};
+}
+type Trace = {slide:number;marker:number;up:number;across:number;estimate:number};
+const Plot = ({rect=full,plant=false,band=0,strength=.19,visible=1,wave=-1,
+  xAlpha=1,yAlpha=1,trace,focus=0}:{
+  rect?:PlotBox;plant?:boolean;band?:number;strength?:number;visible?:number;wave?:number;
+  xAlpha?:number;yAlpha?:number;trace?:Trace;focus?:number;
+}) => {
+  const {x,y,w,h,size} = rect;
+  const points = plant ? plants : fires;
+  const r = Math.min(23, Math.max(13,w*.023));
+  const cx = x+w*.76, cy = y-h*.755, range = h*.115;
+  const axisGap = size*1.48;
+  const cursor = x+(cx-x)*(trace?.slide??0);
+  return <>
+    <svg width={1920} height={1080} style={box(0,0,1920,1080)} fill="none">
+      <path d={`M${x} ${y-h} V${y} H${x+w}`} stroke={ink} strokeWidth={6} strokeLinecap="round"/>
+      <defs><clipPath id="band-extent"><rect x={x} y={y-h} width={w*band} height={h}/></clipPath></defs>
+      {band>0 && <path d={`M${x+5} ${y-5} V${y-h*.15} L${x+w*.85} ${y-h} H${x+w} V${y-h*.85} L${x+w*.15} ${y-5}Z`}
+        fill={gold} opacity={strength} clipPath="url(#band-extent)"/>}
+      {trace && <g stroke={gold} strokeWidth={6} strokeDasharray="14 13">
+        <path opacity={Math.min(1,trace.slide*5)} d={`M${cursor} ${y+12} V${y-lerp(55,y-cy,trace.up)}`}/>
+        <path d={`M${cx} ${cy} H${lerp(cx,x,trace.across)}`}/>
+        <path opacity={trace.estimate} strokeDasharray="none" strokeWidth={10}
+          d={`M${x+23} ${cy-range} H${x} v${range*2} h23`}/>
+      </g>}
+      {points.map(([u,v],i)=>{
+        const a = Math.min(1,Math.max(0,visible*points.length-i));
+        const lift = Math.max(0,1-Math.abs(u-wave)*4);
+        return <g key={i} transform={`translate(${x+w*u} ${y-h*v})`} opacity={a}>
+          {lift>0 && <circle stroke={gold} strokeWidth={4} r={r*(1.2+.65*lift)} opacity={lift}/>}
+          <circle fill={gold} r={r*a*(1+.24*lift+.12*focus)} />
+        </g>;
+      })}
+    </svg>
+    <Label x={x+w/2-(trace?.slide??0)*125} y={y+axisGap} w={w*.72} size={size} alpha={xAlpha}>
+      {plant?"times watered":"fire trucks sent"}
+    </Label>
+    <Label x={x-axisGap} y={y-h/2} w={h} size={size} alpha={yAlpha}
+      style={{transform:"rotate(-90deg)"}}>{plant?"droopiness":"fire damage"}</Label>
+    {trace && <>
+      <Label x={cx} y={y+axisGap} size={42} w={260} color={gold} alpha={trace.marker}>five trucks</Label>
+      <Label x={x+208} y={cy-56} size={44} w={374} color={gold} alpha={trace.estimate}>rough estimate</Label>
+    </>}
+  </>;
+};
+
+const s01_hook_question = () => {
+  const {frame:f,at} = useScene();
+  const log = at("fire log"), trucks = at("more fire trucks"), damage = at("more damage");
+  const question = at("Do fire trucks"), doubt = at("That sounds wrong"), link = at("yet the log");
+  return <Log>
+    <FireArt flicker truck={fadeIn(f,trucks,13)}/>
+    <Plot xAlpha={fadeIn(f,trucks)} yAlpha={fadeIn(f,damage)}
+      visible={.1*progress(f,log,18)+.2*progress(f,trucks,57)+.7*progress(f,damage,44)} wave={lerp(-.3,1.3,progress(f,link,48))}/>
+    <Label x={840} y={137} w={1440} size={83} alpha={fadeIn(f,question,14)}
+      style={{transform:`translateY(${10*(1-fadeIn(f,question))}px)`}}>
+      Do fire trucks cause damage<span style={{color:pulse(f,doubt,37)>.28?gold:ink}}>?</span>
+    </Label>
+  </Log>;
+};
+
+const s02_topic_title = () => {
+  const {frame:f,at} = useScene();
+  const title = fadeIn(f,at("This is about"),12)*(1-move(f,at("The pattern alone"),22));
+  const underline = move(f,at("correlation"),23);
+  return <Log>
+    <FireArt alpha={1-.24*title}/>
+    <div style={{opacity:1-.20*title}}>
+      <Plot band={move(f,at("a pattern in"),64)} strength={.12*title}/>
+    </div>
+    <Label x={960} y={157} w={1180} size={158} alpha={title} style={{letterSpacing:-4}}>Correlation</Label>
+    <div style={{...box(960-392*underline,252,784*underline,10),background:gold,borderRadius:5,opacity:title}}/>
+  </Log>;
+};
+
+const s03_correlation_predicts = () => {
+  const {frame:f,at} = useScene();
+  const band = at("steady pattern"), brighten = at("That pattern helps"), predict = at("predict");
+  const slide = at("Suppose you hear"), five = at("five trucks");
+  const up = at("In this made-up log"), across = at("five trucks suggest"), estimate = at("heavier damage");
+  return <Log>
+    <FireArt/>
+    <Plot band={progress(f,band,95)} strength={.17+.14*move(f,brighten,51)}
+      wave={lerp(-.3,1.3,progress(f,predict,69))}
+      trace={{slide:move(f,slide,five-slide),marker:f>=five?1:0,up:move(f,up,across-up),
+        across:move(f,across,estimate-across),estimate:fadeIn(f,estimate)}}/>
+  </Log>;
+};
+
+// Causal diagrams use the same node order as the horizontal and vertical axes.
+// Only the arrows change direction.
+const Tile = ({x,y,w,h=112,size=43,alpha=1,children}:Content & {
+  x:number;y:number;w:number;h?:number;size?:number;alpha?:number;
+}) => alpha>0 ? <div data-safe-check="true" style={{
+  ...box(x-w/2,y-h/2,w,h),borderRadius:21,background:ink,color:slate,fontSize:size,
+  fontWeight:700,textAlign:"center",lineHeight:1.09,display:"grid",placeItems:"center",opacity:alpha,
+}}>{children}</div> : null;
+
+const Arrow = ({x,y,to,end=y,t=1,color,width=10,opacity=1}:{
+  x:number;y:number;to:number;end?:number;t?:number;color:string;width?:number;opacity?:number;
+}) => {
+  if (t<=0 || opacity<=0) return null;
+  const length = Math.hypot(to-x,end-y)*t;
+  const tip = Math.min(length,width*2.75);
+  return <svg width="1920" height="1080" style={box(0,0,1920,1080)}>
+    <g opacity={opacity} transform={`translate(${x},${y}) rotate(${Math.atan2(end-y,to-x)*180/Math.PI})`}>
+      <path d={`M0 0 H${length-tip*.65}`} strokeWidth={width} stroke={color} strokeLinecap="round"/>
+      <path d={`M${length} 0 l${-tip} ${-tip*.63} v${tip*1.26} Z`} fill={color}/>
+    </g>
+  </svg>;
+};
+
+const Direct = ({left,right,y,dim=1,t=1,truck=1,damage=1,small=false}:{
+  left:number;right:number;y:number;dim?:number;t?:number;truck?:number;damage?:number;small?:boolean;
+}) => {
+  const w = small?304:390, size = small?39:47;
+  return <>
+    <Tile x={left} y={y} w={w} size={size} alpha={truck}>{small?"fire trucks":"fire trucks sent"}</Tile>
+    <Tile x={right} y={y} w={w} size={size} alpha={damage}>{small?"damage":"fire damage"}</Tile>
+    <Arrow x={left+w/2+19} to={right-w/2-19} y={y+18} color={muted} t={t}/>
+    <Arrow x={left+w/2+19} to={right-w/2-19} y={y+18} color={ink} t={t} opacity={1-dim}/>
+    <Label x={(left+right)/2} w={small?200:260} y={y-32} size={size} alpha={Math.min(1,t*4)}
+      color="#BBC8D9">causes<span style={{color:ink}}>?</span></Label>
+  </>;
+};
+
+const s04_third_variable = () => {
+  const {frame:f,at} = useScene();
+  const shrink = move(f,at("that pattern"),35);
+  const nodes = at("fire trucks"), direct = at("cause the damage");
+  const settle = move(f,at("In this made-up log"),34);
+  const fire = fadeIn(f,at("a big fire needs"),16);
+  const first = move(f,at("needs more trucks"),25), second = move(f,at("also does more"),27);
+  const both = pulse(f,at("drives both"),49), term = fadeIn(f,at("third variable"),12);
+  return <Log>
+    <FireArt alpha={1-fadeIn(f,at("that pattern"),18)}/>
+    <Plot rect={between(full,{x:1330,y:888,w:466,h:540,size:39},shrink)} band={1} strength={.31-.11*shrink}/>
+    <Direct left={305} right={1005} y={lerp(524,745,settle)} truck={fadeIn(f,nodes-12)}
+      damage={fadeIn(f,nodes)} t={move(f,direct,17)} dim={move(f,direct+18,19)}/>
+    <div style={{opacity:fire,transform:`translateY(${-50*(1-fire)}px)`}}>
+      <div style={{...box(428,205,454,151),borderRadius:28,background:coral}}/>
+      <Label x={655} y={280} w={420} size={72} color={slate}>big fire</Label>
+    </div>
+    {[-1,1].map(dir=>{
+      const t=dir<0?first:second;
+      return <React.Fragment key={dir}>
+        <Arrow x={655+dir*135} y={374} to={655+dir*350} end={663} color={coral} t={t} width={15+both*4}/>
+        <Label x={655+dir*393} w={213} y={487} size={48} color={coral} alpha={Math.min(1,t*3)}>causes</Label>
+      </React.Fragment>;
+    })}
+    <Label x={655} y={126} size={68} color={coral} w={660} alpha={term}>third variable</Label>
+  </Log>;
+};
+
+// From the first choice to the last explanation, the shelf and all four
+// measurements stay fixed in the left column.
+const plantRect = {x:182,y:924,w:594,h:445,size:42};
+const PlantLog = ({elapsed=60,water=1,droop=1,dots=1}:{
+  elapsed?:number;water?:number;droop?:number;dots?:number;
+}) => {
+  // Clear a lane below the shelf before moving the axes through it.
+  const shelf = move(elapsed,0,20), lift = move(elapsed,20,13);
+  const rect = between({x:1080,y:852,w:690,h:626,size:48},plantRect,move(elapsed,0,31));
+  rect.x = lerp(1080,plantRect.x,move(elapsed,33,24));
+  return <>
+    <Picture name="houseplant_shelf" x={lerp(102,105,shelf)} y={lerp(222,164,shelf)}
+      w={lerp(835,552,shelf)}/>
+    <Picture name="watering_can" x={lerp(312,676,shelf)} y={lerp(637,291,lift)}
+      w={lerp(370,157,shelf)} style={{opacity:water}}/>
+    <Plot plant rect={rect} xAlpha={water} yAlpha={droop} visible={dots}/>
+  </>;
+};
+
+const choices = [
+  <>Watering more often<br/>makes plants droop.</>,
+  <>Droopy plants get<br/>watered more often.</>,
+  <>Something else drives both.</>,
+];
+const Pick = ({heading=1,show=[1,1,1],lit=[0,0,0],ready=1,hold=false}:{
+  heading?:number;show?:number[];lit?:number[];ready?:number;hold?:boolean;
+}) => <>
+  <Label x={783} y={103} w={1320} size={68} alpha={heading}>Which explanation could be true?</Label>
+  {choices.map((choice,i)=><div key={i} data-safe-check="true" style={{
+    ...box(882-12*lit[i],226+i*262,921+24*lit[i],216),borderRadius:112,background:ink,
+    display:"flex",alignItems:"center",justifyContent:"center",fontSize:51,
+    lineHeight:1.17,fontWeight:700,textAlign:"center",color:slate,opacity:show[i],
+    outline:`6px solid rgba(248,250,252,${lit[i]})`,outlineOffset:9,
+  }}>{choice}</div>)}
+  {ready>0 && <CountdownRing x={1450} y={55} size={96} strokeWidth={9} color={ink} direction="drain"
+    durationSec={6} startFrame={hold?0:1000} opacity={ready}/>}
+</>;
+
+const s05_plant_prompt = () => {
+  const {at,frame:f} = useScene();
+  const water = at("watered more often"), droop = at("look droopier"), ask = at("Which explanation");
+  const cues = [at("Watering more often"),at("Droopy plants"),at("Something else")];
+  const pick = at("Pick one now"), fold = at("could be true");
+  return <Log>
+    <PlantLog elapsed={f-fold} water={fadeIn(f,water)} droop={fadeIn(f,droop)} dots={.25*progress(f,at("made-up log"),24)+.25*progress(f,water,24)+.5*progress(f,droop,30)}/>
+    <Pick heading={fadeIn(f,ask)} show={cues.map(c=>fadeIn(f,c,11))}
+      lit={cues.map((c,i)=>fadeIn(f,c,14)*(1-move(f,(cues[i+1]??pick)-11,11)))}
+      ready={fadeIn(f,pick)}/>
+  </Log>;
+};
+
+const s06_plant_hold = () => {
+  return <Log><PlantLog/><Pick hold/></Log>;
+};
+
+const Sun = ({x,y,color,dry=false}: {x:number;y:number;color:string;dry?:boolean}) => (
+  <svg style={box(x-37,y-37,dry?131:74,74)} stroke={color} fill="none" strokeWidth={5} strokeLinecap="round">
+    <circle cx={37} cy={37} r={16}/>
+    {Array.from({length:8},(_,i)=><path key={i} transform={`rotate(${i*45} 37 37)`} d="M37 4v8"/>)}
+    {dry && [19,37,55].map(v=><path key={v} d={`M81 ${v} q10 -8 21 0 t21 0`}/>)}
+  </svg>
+);
+
+const Panel = ({x,y,w,h,alpha=1,color,children}: Content & {
+  x:number;y:number;w:number;h:number;alpha?:number;color:string;
+}) => alpha>0?<div data-safe-check="true" style={{...box(x,y,w,h),opacity:alpha}}>
+  <div style={{...box(0,0,w,h),borderRadius:30,border:"3px solid "+color,background:color+"0E"}}/>
+  {children}
+</div>:null;
+
+// Order is invariant: more watering on the left and drooping on the right.
+const PlantPair = ({y,left=1,right=1}:{y:number;left?:number;right?:number}) => <>
+  <Tile x={198} y={y} w={330} h={104} size={39} alpha={left}>watered<br/>more often</Tile>
+  <Tile x={762} y={y} w={330} h={104} size={39} alpha={right}>droopy plant</Tile>
+</>;
+
+const PlantArrow = ({reverse=false,y,t}: {reverse?:boolean;y:number;t:number}) => {
+  const color=reverse?purple:blue;
+  return <>
+    <Arrow x={reverse?575:385} to={reverse?385:575} y={y+21} color={color} t={t}/>
+    <Label x={480} y={y-31} w={202} color={color} size={41} alpha={Math.min(1,t*3)}>causes</Label>
+  </>;
+};
+
+const s07_plant_payoff = () => {
+  const {frame:f,at} = useScene();
+  const leaves = at("droopy plants"), watering = at("get watered");
+  const back = move(f,at("can lead owners"),48), term = fadeIn(f,at("reverse direction"));
+  const stack = move(f,at("If you pick something"),27);
+  const heat = fadeIn(f,at("hot dry week"),12), both = move(f,at("could do both"),26);
+  const third = fadeIn(f,at("third variable")), start = at("Watering too often");
+  const forward = move(f,at("extra waterings can"),37);
+  const all = move(f,at("The log alone"),23);
+  const y = lerp(287,161,stack);
+  return <Log>
+    <PlantLog/>
+    <Label x={1340} y={103} w={120} size={83}>?</Label>
+    <Panel x={860} y={y} w={960} h={lerp(464,220,stack)} color={purple}
+      alpha={fadeIn(f,0)*(1-.23*stack*(1-all))}>
+      <PlantPair y={lerp(271,139,stack)} left={.75+.25*fadeIn(f,watering)} right={.75+.25*fadeIn(f,leaves)}/>
+      <PlantArrow reverse y={lerp(271,139,stack)} t={back}/>
+      <Label x={480} y={lerp(98,43,stack)} size={lerp(61,45,stack)} w={660}
+        color={purple} alpha={term}>reverse direction</Label>
+    </Panel>
+    <Panel x={860} y={403} w={960} h={398} color={coral} alpha={heat*(1-.23*fadeIn(f,start)*(1-all))}>
+      <Label x={480} y={46} size={45} color={coral} w={590} alpha={third}>third variable</Label>
+      <Sun x={298} y={124} color={coral} dry/>
+      <Label x={574} y={124} size={45} w={369}>hot, dry week</Label>
+      {[-1,1].map(dir=><React.Fragment key={dir}>
+        <Arrow x={480+dir*131} y={163} to={480+dir*282} end={250} color={coral} t={both} width={10}/>
+        <Label x={480+dir*330} y={185} size={37} color={coral} w={180} alpha={both}>causes</Label>
+      </React.Fragment>)}
+      <PlantPair y={323} left={both} right={both}/>
+    </Panel>
+    <Panel x={860} y={823} w={960} h={174} color={blue} alpha={fadeIn(f,start)}>
+      <PlantPair y={87} right={fadeIn(f,at("hurt a plant"))}/>
+      <PlantArrow y={87} t={forward}/>
+    </Panel>
+  </Log>;
+};
+
+// A cup with its fill line, sunlight, and a locked shelf. Each set is
+// identical so that only the schedule differs between the plants.
+const Conditions = ({x,y}:{x:number;y:number}) => <>
+  <svg style={box(x-159,y-43,318,86)} fill="none" stroke={teal} strokeWidth={5}
+    strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6 12 H76 L66 74 H16 Z M12 41 H70 M22 26 h11 M23 56 h10"/>
+    <path d="M231 71 H313 M240 80 H304 M250 62 V31 H294 V62Z M259 31 V21 a13 13 0 0 1 26 0 V31 M272 44 v7"/>
+  </svg>
+  <Sun x={x} y={y} color={teal}/>
+</>;
+
+const s08_fair_test = () => {
+  const {at,frame:f} = useScene();
+  const zoom = move(f,0,at("you change"));
+  const change = fadeIn(f,at("change one thing")), purpose = fadeIn(f,at("on purpose"));
+  const match = fadeIn(f,at("keep other conditions"),13);
+  const lock = move(f,at("matched"),11);
+  return <SceneFrame background={slate}>
+    <div style={{transform:`scale(${lerp(.89,1,zoom)})`,transformOrigin:"960px 520px"}}>
+      <div style={{...box(604,194,378,594),borderRadius:40,border:"7px solid "+teal,
+        background:teal+"13",opacity:change}}/>
+      <Picture name="fair_test_shelf" x={231} y={217} w={1458}/>
+      <Picture name="watering_can" x={268} y={554} w={289} style={{opacity:change}}/>
+    </div>
+    <Label x={768} y={121} w={437} size={55} color={teal} alpha={change}>extra watering</Label>
+    <Label x={1218} y={121} w={439} size={55} alpha={change}>usual schedule</Label>
+    <Label x={390} y={459} w={415} size={40} color={teal} alpha={purpose}>changed on purpose</Label>
+    <div style={{opacity:match}}>
+      <Label x={960} y={929} w={780} size={52} color={teal}>same amount, sun, and shelf</Label>
+      <Conditions x={lerp(265,331,lock)} y={929}/>
+      <Conditions x={lerp(1655,1589,lock)} y={929}/>
+    </div>
+  </SceneFrame>;
+};
+
+const s09_close = () => {
+  const {at,frame:f} = useScene();
+  const together = move(f,at("Two things moving"),60);
+  const sweep = progress(f,at("pattern to predict"),59);
+  return <Log>
+    <div style={{opacity:.65+.35*fadeIn(f,0,12)}}>
+      <Plot rect={{x:190,y:864,w:607,h:638,size:45}} band={1} strength={.17+.19*together}
+        wave={lerp(-.3,1.3,sweep)} focus={together}/>
+      <Direct small left={1040} right={1630} y={241}/>
+      <Panel x={860} y={359} w={960} h={356} color={coral}>
+        <Label x={480} y={49} w={510} color={coral} size={48}>third variable</Label>
+        <Label x={480} y={120} size={46} w={370}>big fire</Label>
+        {[-1,1].map(dir=><React.Fragment key={dir}>
+          <Arrow x={480+dir*118} y={137} to={480+dir*282} end={213} color={coral}/>
+          <Label x={480+dir*328} y={143} w={190} color={coral} size={39}>causes</Label>
+        </React.Fragment>)}
+        <Tile x={198} y={279} w={330} h={88} size={39}>fire trucks</Tile>
+        <Tile x={762} y={279} w={330} h={88} size={39}>damage</Tile>
+      </Panel>
+      <Panel x={860} y={744} w={960} h={234} color={purple}>
+        <Label x={480} y={50} w={640} size={47} color={purple}>reverse direction</Label>
+        <PlantPair y={152}/>
+        <PlantArrow reverse y={152} t={1}/>
+      </Panel>
+    </div>
+  </Log>;
+};
+
+const s10_end_card = () => {
+  const {frame,timeline,fps} = useScene();
+  const ladder=timeline.ladder!;
+  const approved = {...ladder,levels:ladder.levels.filter(level=>!level.proposed)};
+  // Cut between the two settled states. There are exactly nine seconds of
+  // silence, so a crossfade would take reading time away from the strip.
+  const reveal = fps*3;
+  return <SceneFrame background={slate}>
+    <EndCard endLine={timeline.endLine.replace(/help .+/, clause => clause.replaceAll(" ","\u00a0"))} ladder={approved} accentHex={teal} dividerHex={muted} hereBadge
+      enterAtFrame={-12} startLiftAtReveal revealStripAtFrame={frame<reveal?reveal:reveal-12}
+      headlineFontSize={76} headlineMaxWidth={1420} initialHeadlineY={447}
+      stripTop={307} hereFontSize={41} otherFontSize={37} otherLabelMuted
+      rowPadding="22px 32px 22px 38px" rowGap={20}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question, s02_topic_title, s03_correlation_predicts, s04_third_variable,
+  s05_plant_prompt, s06_plant_hold, s07_plant_payoff, s08_fair_test, s09_close, s10_end_card,
+};

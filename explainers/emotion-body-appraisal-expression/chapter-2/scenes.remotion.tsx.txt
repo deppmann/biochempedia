@@ -1,0 +1,3170 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Fixed one-color-one-meaning role color map (locked for the whole film) */
+const DEEP_SLATE = "#1E293B";
+const SURFACE = "#253349";
+const SURFACE_DARK = "#192334";
+const TEAL = "#2EC4B6"; // Strictly Context / scene-setting cues (+ end-card 'this level')
+const LAVENDER = "#C084FC"; // Strictly Display rules (s07)
+const AMBER = "#F59E0B"; // Strictly 1971 Ekman & Friesen study (s09-s12)
+const SKY = "#60A5FA"; // Strictly 2019 Barrett & colleagues review (s12)
+const WHITE = "#F8FAFC"; // Titles, bare-face frames, neutral chips, story card, neutral verdict
+const COOL_SLATE = "#94A3B8"; // Secondary neutral borders / underlines
+const NEUTRAL_BORDER = "#CBD5E1"; // Crisp neutral frame border for bare faces / pre-context panels
+const MUTED_ICON = "#64748B";
+const MUTED_TEXT = "#94A3B8";
+const MUTED_SOURCE = COLORS.inkMuted; // Matches g7-copycat lower-right source line style
+
+/** Compute crisp SVG polygon points for an arrowhead aligned strictly along (x1,y1)->(x2,y2). */
+function arrowHeadPoints(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  len = 22,
+  halfW = 10
+): string {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const d = Math.hypot(dx, dy) || 1;
+  const ux = dx / d;
+  const uy = dy / d;
+  const px = -uy;
+  const py = ux;
+  const tipX = x2 + ux * 6;
+  const tipY = y2 + uy * 6;
+  const baseX = tipX - ux * len;
+  const baseY = tipY - uy * len;
+  const lX = baseX + px * halfW;
+  const lY = baseY + py * halfW;
+  const rX = baseX - px * halfW;
+  const rY = baseY - py * halfW;
+  return `${tipX.toFixed(1)},${tipY.toFixed(1)} ${lX.toFixed(1)},${lY.toFixed(1)} ${rX.toFixed(1)},${rY.toFixed(1)}`;
+}
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/**
+ * Clean bare-face portrait crop of hs_classmate_pose_a.png (820x1200 RGBA).
+ * Shows the exact same Pose A face (tight lips, damp eyes) inside a crisp rounded frame
+ * with zero stage cues.
+ */
+const ClassmateFacePortrait: React.FC<{
+  x: number;
+  y: number;
+  size: number;
+  borderColor?: string;
+  borderWidth?: number;
+  glow?: number;
+  opacity?: number;
+  borderRadius?: number;
+}> = ({
+  x,
+  y,
+  size,
+  borderColor = NEUTRAL_BORDER,
+  borderWidth = 4,
+  glow = 0,
+  opacity = 1,
+  borderRadius = 28,
+}) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("hs_classmate_pose_a.png");
+  if (!src || opacity <= 0.005) return null;
+
+  // Source image is 820x1200; head + hair + upper collar spans x~[175..645], y~[4..470].
+  // Scale so head+hair fills the square generously and consistently at any `size`.
+  const imgW = size * 1.84;
+  const imgH = imgW * (1200 / 820);
+  const imgLeft = -size * 0.44;
+  const imgTop = -size * 0.03;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        borderRadius,
+        border: `${borderWidth}px solid ${borderColor}`,
+        backgroundColor: "#263244",
+        overflow: "hidden",
+        opacity,
+        boxSizing: "border-box",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(36 * glow)}px ${borderColor}, inset 0 0 ${Math.round(
+                18 * glow
+              )}px ${borderColor}`
+            : "0 14px 36px rgba(0, 0, 0, 0.36)",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: imgLeft,
+          top: imgTop,
+          width: imgW,
+          height: imgH,
+          maxWidth: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Reusable stage panel compositing hs_classmate_pose_a.png identically inside
+ * either stage_missed_line.png or stage_finished_speech.png (or plain slate before reveal).
+ * Optional `sceneCue` adds restrained editorial setting cues (dropped scattered note cards
+ * + cooler dim surround on "missed"; warm golden wash + neat wooden podium + subtle
+ * foreground silhouetted applauding hands on "finished") so the two contexts read apart at a glance.
+ */
+const ClassmateStagePanel: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  stageSrc?: string;
+  stageOpacity?: number;
+  sceneCue?: "missed" | "finished";
+  borderColor: string;
+  outerTealGlow?: number;
+  facePulse?: number;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  stageSrc,
+  stageOpacity = 1,
+  sceneCue,
+  borderColor,
+  outerTealGlow = 0,
+  facePulse = 0,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const classmateUrl = mediaSrc("hs_classmate_pose_a.png");
+  const stageUrl = stageSrc ? mediaSrc(stageSrc) : null;
+  if (opacity <= 0.005) return null;
+
+  // Identical classmate geometry inside both left and right panels:
+  // Standing on stage left-center, turned right toward the mic/open stage.
+  const personW = Math.round(width * 0.57);
+  const personH = Math.round(personW * (1200 / 820));
+  const personLeft = Math.round(width * 0.06);
+  const personTop = Math.round(height * 0.09);
+
+  // Face highlight box around her exact head region for the synchronized identity pulse
+  const faceBoxLeft = Math.round(personLeft + personW * 0.25);
+  const faceBoxTop = Math.round(personTop + personH * 0.02);
+  const faceBoxW = Math.round(personW * 0.5);
+  const faceBoxH = Math.round(personH * 0.32);
+
+  const stageFilter =
+    sceneCue === "missed"
+      ? "saturate(0.68) brightness(0.86) hue-rotate(-10deg)"
+      : sceneCue === "finished"
+      ? "saturate(1.22) brightness(1.08)"
+      : undefined;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        borderRadius: 22,
+        border: `4px solid ${outerTealGlow > 0.2 ? TEAL : borderColor}`,
+        backgroundColor: "#242D3B",
+        overflow: "hidden",
+        opacity,
+        boxSizing: "border-box",
+        boxShadow:
+          outerTealGlow > 0.05
+            ? `0 0 ${Math.round(34 * outerTealGlow)}px rgba(46, 196, 182, 0.7), inset 0 0 ${Math.round(
+                18 * outerTealGlow
+              )}px rgba(46, 196, 182, 0.35)`
+            : "0 14px 36px rgba(0, 0, 0, 0.36)",
+      }}
+    >
+      {/* Stage plate behind the identical classmate */}
+      {stageUrl && stageOpacity > 0.005 ? (
+        <Img
+          src={stageUrl}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            objectPosition: "44% 52%",
+            opacity: stageOpacity,
+            filter: stageFilter,
+          }}
+        />
+      ) : null}
+
+      {/* Editorial background lighting & stage-prop cues (behind the classmate) */}
+      {sceneCue && stageOpacity > 0.005 ? (
+        <svg
+          width="100%"
+          height="100%"
+          viewBox="0 0 736 640"
+          preserveAspectRatio="none"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: stageOpacity,
+            pointerEvents: "none",
+          }}
+        >
+          {sceneCue === "missed" ? (
+            <>
+              {/* Cooler dim shadowed surround outside the lone narrow spotlight */}
+              <defs>
+                <radialGradient id="missedCoolShade" cx="26%" cy="32%" r="76%">
+                  <stop offset="0%" stopColor="#0F172A" stopOpacity="0" />
+                  <stop offset="55%" stopColor="#0F172A" stopOpacity="0.18" />
+                  <stop offset="100%" stopColor="#0B1220" stopOpacity="0.54" />
+                </radialGradient>
+              </defs>
+              <rect x="0" y="0" width="736" height="640" fill="url(#missedCoolShade)" />
+
+              {/* Dropped, scattered white note cards & crumpled script pages on wooden floor near mic */}
+              {/* Contact shadows */}
+              <polygon points="418,520 486,512 496,536 426,545" fill="rgba(10,14,22,0.42)" />
+              <polygon points="528,538 594,544 584,568 518,561" fill="rgba(10,14,22,0.42)" />
+              <polygon points="596,498 656,490 668,510 608,518" fill="rgba(10,14,22,0.38)" />
+              <polygon points="462,562 522,556 528,578 468,584" fill="rgba(10,14,22,0.42)" />
+              <ellipse cx="640" cy="555" rx="22" ry="10" fill="rgba(10,14,22,0.4)" />
+
+              {/* Card 1: tilted flat note card left of mic base */}
+              <g>
+                <polygon
+                  points="416,517 484,509 494,533 424,542"
+                  fill="#F1F5F9"
+                  stroke="#94A3B8"
+                  strokeWidth="1.5"
+                />
+                <line x1="428" y1="523" x2="474" y2="517" stroke="#94A3B8" strokeWidth="2" />
+                <line x1="431" y1="530" x2="479" y2="524" stroke="#CBD5E1" strokeWidth="1.8" />
+                <line x1="434" y1="536" x2="466" y2="532" stroke="#CBD5E1" strokeWidth="1.8" />
+              </g>
+
+              {/* Card 2: scattered note card right of mic base */}
+              <g>
+                <polygon
+                  points="526,535 592,541 582,565 516,558"
+                  fill="#F8FAFC"
+                  stroke="#94A3B8"
+                  strokeWidth="1.5"
+                />
+                <line x1="534" y1="543" x2="580" y2="548" stroke="#94A3B8" strokeWidth="2" />
+                <line x1="530" y1="550" x2="574" y2="555" stroke="#CBD5E1" strokeWidth="1.8" />
+              </g>
+
+              {/* Card 3: angled script page farther back-right */}
+              <g>
+                <polygon
+                  points="594,495 654,487 666,507 606,515"
+                  fill="#E2E8F0"
+                  stroke="#94A3B8"
+                  strokeWidth="1.4"
+                />
+                <line x1="605" y1="501" x2="646" y2="495" stroke="#94A3B8" strokeWidth="1.8" />
+                <line x1="609" y1="507" x2="651" y2="501" stroke="#CBD5E1" strokeWidth="1.6" />
+              </g>
+
+              {/* Card 4: foreground note card closer to stage edge */}
+              <g>
+                <polygon
+                  points="460,559 520,553 526,575 466,581"
+                  fill="#F8FAFC"
+                  stroke="#94A3B8"
+                  strokeWidth="1.5"
+                />
+                <line x1="470" y1="566" x2="511" y2="562" stroke="#94A3B8" strokeWidth="2" />
+                <line x1="472" y1="573" x2="506" y2="569" stroke="#CBD5E1" strokeWidth="1.8" />
+              </g>
+
+              {/* Card 5: folded script sheet near right side */}
+              <g>
+                <polygon
+                  points="612,538 666,530 676,554 622,562"
+                  fill="#E2E8F0"
+                  stroke="#94A3B8"
+                  strokeWidth="1.5"
+                />
+                <polygon
+                  points="642,533 666,530 660,545"
+                  fill="#CBD5E1"
+                  stroke="#94A3B8"
+                  strokeWidth="1.3"
+                />
+                <line x1="622" y1="546" x2="650" y2="542" stroke="#94A3B8" strokeWidth="1.8" />
+                <line x1="625" y1="553" x2="660" y2="548" stroke="#CBD5E1" strokeWidth="1.6" />
+              </g>
+            </>
+          ) : (
+            <>
+              {/* Broad warm celebratory golden stage wash */}
+              <defs>
+                <radialGradient id="finishedWarmWash" cx="56%" cy="28%" r="72%">
+                  <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.34" />
+                  <stop offset="52%" stopColor="#F59E0B" stopOpacity="0.14" />
+                  <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
+                </radialGradient>
+                <linearGradient id="finishedFootGlow" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="#FDE68A" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <rect x="0" y="0" width="736" height="640" fill="url(#finishedWarmWash)" />
+              <rect x="0" y="450" width="736" height="190" fill="url(#finishedFootGlow)" />
+
+              {/* Neat wooden speech podium standing behind/right of her on the stage */}
+              <g>
+                {/* Ground shadow */}
+                <ellipse cx="562" cy="492" rx="68" ry="12" fill="rgba(26,18,10,0.42)" />
+                {/* Base plinth */}
+                <rect x="504" y="476" width="116" height="14" rx="3" fill="#4A2E1B" stroke="#2D1B0F" strokeWidth="1.5" />
+                {/* Main lectern body */}
+                <polygon points="520,282 604,282 612,476 512,476" fill="#6B4226" stroke="#3D2414" strokeWidth="2" />
+                {/* Subtle recessed front panel */}
+                <polygon points="532,300 592,300 598,460 526,460" fill="#5A361E" stroke="#7E5030" strokeWidth="1.5" />
+                {/* Angled lectern top desk */}
+                <polygon points="496,264 628,264 616,288 508,288" fill="#8C5936" stroke="#3D2414" strokeWidth="2" />
+                {/* Neat stacked speech pages resting on podium top */}
+                <polygon points="530,260 596,260 592,272 534,272" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="1.2" />
+                {/* Slim gooseneck podium microphone */}
+                <path
+                  d="M 594,264 C 594,244 584,234 570,232"
+                  fill="none"
+                  stroke="#CBD5E1"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                />
+                <ellipse cx="566" cy="232" rx="6" ry="4" fill="#94A3B8" stroke="#334155" strokeWidth="1.2" />
+              </g>
+            </>
+          )}
+        </svg>
+      ) : null}
+
+      {/* Exact identical classmate drawing */}
+      {classmateUrl ? (
+        <Img
+          src={classmateUrl}
+          style={{
+            position: "absolute",
+            left: personLeft,
+            top: personTop,
+            width: personW,
+            height: personH,
+            maxWidth: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Foreground warm stage footlights + clean silhouetted clapping hands along lower-right edge (zero crowd faces) */}
+      {sceneCue === "finished" && stageOpacity > 0.005 ? (
+        <svg
+          width="100%"
+          height="100%"
+          viewBox="0 0 736 640"
+          preserveAspectRatio="none"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: stageOpacity,
+            pointerEvents: "none",
+          }}
+        >
+          {/* Subtle warm stage footlight glow pools along the stage lip */}
+          <defs>
+            <radialGradient id="footLampGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <ellipse cx="470" cy="596" rx="52" ry="18" fill="url(#footLampGlow)" />
+          <ellipse cx="628" cy="596" rx="52" ry="18" fill="url(#footLampGlow)" />
+
+          {/* Clean, recognizable silhouetted clapping-hand pairs along bottom-right foreground (zero faces) */}
+          {/* Pair 1: angled palms clapping at center-right foreground */}
+          <g transform="translate(468, 578) scale(0.92)">
+            {/* Subtle warm applause accent lines above clapping palms */}
+            <g stroke="#FDE68A" strokeWidth="2.4" strokeLinecap="round" fill="none" opacity="0.82">
+              <line x1="-18" y1="-44" x2="-26" y2="-56" />
+              <line x1="0" y1="-48" x2="0" y2="-62" />
+              <line x1="18" y1="-44" x2="26" y2="-56" />
+            </g>
+            {/* Left angled clapping palm + thumb + wrist */}
+            <path
+              d="M -38,72 L -20,24 L -32,6 C -35,0 -30,-6 -24,-2 L -14,6 L -22,-22 C -24,-28 -16,-31 -13,-24 L -4,-4 L -10,-30 C -11,-36 -3,-38 0,-30 L 6,-4 L 4,-26 C 4,-32 11,-33 13,-26 L 14,12 L 4,34 L -12,72 Z"
+              fill="#0F172A"
+              opacity="0.92"
+            />
+            {/* Right angled clapping palm meeting left palm */}
+            <path
+              d="M 40,72 L 22,26 L 34,8 C 37,2 32,-4 26,0 L 16,8 L 25,-18 C 27,-24 19,-28 15,-21 L 7,-2 L 13,-26 C 14,-32 6,-34 3,-26 L -3,0 L -6,28 L 12,72 Z"
+              fill="#162033"
+              opacity="0.94"
+            />
+          </g>
+
+          {/* Pair 2: angled clapping hands at far bottom-right foreground */}
+          <g transform="translate(626, 568) scale(0.98)">
+            <g stroke="#FDE68A" strokeWidth="2.4" strokeLinecap="round" fill="none" opacity="0.82">
+              <line x1="-18" y1="-44" x2="-26" y2="-56" />
+              <line x1="0" y1="-48" x2="0" y2="-62" />
+              <line x1="18" y1="-44" x2="26" y2="-56" />
+            </g>
+            <path
+              d="M -38,80 L -20,24 L -32,6 C -35,0 -30,-6 -24,-2 L -14,6 L -22,-22 C -24,-28 -16,-31 -13,-24 L -4,-4 L -10,-30 C -11,-36 -3,-38 0,-30 L 6,-4 L 4,-26 C 4,-32 11,-33 13,-26 L 14,12 L 4,34 L -12,80 Z"
+              fill="#0F172A"
+              opacity="0.92"
+            />
+            <path
+              d="M 40,80 L 22,26 L 34,8 C 37,2 32,-4 26,0 L 16,8 L 25,-18 C 27,-24 19,-28 15,-21 L 7,-2 L 13,-26 C 14,-32 6,-34 3,-26 L -3,0 L -6,28 L 12,80 Z"
+              fill="#162033"
+              opacity="0.94"
+            />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Brief synchronized CRISP WHITE outline pulse confirming identical face drawings */}
+      {facePulse > 0.02 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: faceBoxLeft,
+            top: faceBoxTop,
+            width: faceBoxW,
+            height: faceBoxH,
+            borderRadius: 22,
+            border: `4px solid ${WHITE}`,
+            boxShadow: `0 0 24px rgba(248, 250, 252, 0.85)`,
+            opacity: facePulse,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Neutral or tinted choice chip for s02..s05. */
+const ChoiceChip: React.FC<{
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  borderColor?: string;
+  textColor?: string;
+  bgColor?: string;
+  fontSize?: number;
+  opacity?: number;
+  glow?: number;
+}> = ({
+  label,
+  x,
+  y,
+  width,
+  height = 96,
+  borderColor = WHITE,
+  textColor = WHITE,
+  bgColor = SURFACE,
+  fontSize = 42,
+  opacity = 1,
+  glow = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        borderRadius: 999,
+        border: `3.5px solid ${borderColor}`,
+        backgroundColor: bgColor,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: textColor,
+        opacity,
+        boxSizing: "border-box",
+        whiteSpace: "nowrap",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(28 * glow)}px ${borderColor}`
+            : "0 8px 22px rgba(0, 0, 0, 0.28)",
+      }}
+    >
+      {label}
+    </div>
+  );
+};
+
+/**
+ * Single schematic posed-photo card cropped cleanly from study_posed_faces.png (1920x1080 RGBA).
+ * index: 0 = smile (center x=330), 1 = surprise (center x=958), 2 = frown (center x=1588).
+ */
+const PosedPhotoCard: React.FC<{
+  index: 0 | 1 | 2;
+  width: number;
+  height: number;
+  borderColor?: string;
+  matched?: boolean;
+  matchOpacity?: number;
+  opacity?: number;
+}> = ({
+  index,
+  width,
+  height,
+  borderColor = "rgba(248, 250, 252, 0.58)",
+  matched = false,
+  matchOpacity = 0,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("study_posed_faces.png");
+  if (!src || opacity <= 0.005) return null;
+
+  const pad = Math.round(width * 0.055);
+  const bottomLip = Math.round(height * 0.11);
+  const innerW = width - pad * 2;
+  const innerH = height - pad - bottomLip;
+
+  // Source face segments: x centers [330, 958, 1588], y span [152..924] (772px tall)
+  const centers = [330, 958, 1588];
+  const clipPaths = [
+    "inset(0% 67.6% 0% 2.4%)",
+    "inset(0% 34.8% 0% 34.8%)",
+    "inset(0% 2.4% 0% 67.6%)",
+  ];
+  const scale = (innerH * 0.96) / 772;
+  const imgW = 1920 * scale;
+  const imgH = 1080 * scale;
+  const imgLeft = innerW / 2 - centers[index] * scale;
+  const imgTop = -152 * scale + innerH * 0.04;
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        width,
+        height,
+        borderRadius: Math.max(12, Math.round(width * 0.055)),
+        border: `${matched ? 3.5 : 3}px solid ${matched ? AMBER : borderColor}`,
+        backgroundColor: "#263348",
+        padding: `${pad}px ${pad}px ${bottomLip}px`,
+        boxSizing: "border-box",
+        opacity,
+        boxShadow: "0 10px 26px rgba(0, 0, 0, 0.32)",
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          width: innerW,
+          height: innerH,
+          borderRadius: Math.max(8, Math.round(width * 0.035)),
+          backgroundColor: "#E2E8F0",
+          overflow: "hidden",
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            position: "absolute",
+            left: imgLeft,
+            top: imgTop,
+            width: imgW,
+            height: imgH,
+            maxWidth: "none",
+            clipPath: clipPaths[index],
+          }}
+        />
+      </div>
+
+      {/* Crisp WARM AMBER checkmark badge when matched */}
+      {matchOpacity > 0.02 ? (
+        <div
+          style={{
+            position: "absolute",
+            right: -12,
+            top: -12,
+            width: Math.max(38, Math.round(width * 0.16)),
+            height: Math.max(38, Math.round(width * 0.16)),
+            borderRadius: 999,
+            backgroundColor: AMBER,
+            border: `3px solid ${DEEP_SLATE}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: matchOpacity,
+            boxShadow: "0 4px 14px rgba(0, 0, 0, 0.35)",
+          }}
+        >
+          <svg width="62%" height="62%" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M5 13l4.5 4.5L19 7.5"
+              stroke={DEEP_SLATE}
+              strokeWidth="3.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/** Compact Papua New Guinea map-pin badge for s09 & s10. */
+const PngPinBadge: React.FC<{ opacity: number; x?: number; right?: number; y: number }> = ({
+  opacity,
+  x,
+  right,
+  y,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        opacity,
+        display: "flex",
+        alignItems: "center",
+        gap: 14,
+        backgroundColor: SURFACE,
+        border: `3px solid ${AMBER}`,
+        borderRadius: 999,
+        padding: "10px 26px 10px 20px",
+        boxSizing: "border-box",
+      }}
+    >
+      <svg width={34} height={38} viewBox="0 0 34 38" fill="none">
+        <path
+          d="M17 2C9.8 2 4 7.8 4 15c0 9.6 13 21 13 21s13-11.4 13-21C30 7.8 24.2 2 17 2z"
+          fill={AMBER}
+        />
+        <circle cx="17" cy="14.5" r="5" fill={DEEP_SLATE} />
+      </svg>
+      <span
+        style={{
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Papua New Guinea
+      </span>
+    </div>
+  );
+};
+
+/** Small lower-right study source line in exact g7-copycat style (label size >= 38px, MUTED, opacity 0.78). */
+const SourceLine: React.FC<{ text: string; opacity?: number; y?: number }> = ({
+  text,
+  opacity = 1,
+  y = 974,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: y,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED_SOURCE,
+        opacity: opacity * 0.78,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Prominent centered Papua New Guinea map card for s09 Move 1 so the center canvas
+ * is never an empty void before the posed-photo cards enter.
+ * Displays the Southwest Pacific context faintly and lights up Papua New Guinea
+ * with a WARM AMBER location pin & label right as "Papua New Guinea" is spoken.
+ */
+const PngCenterMapCard: React.FC<{
+  cardOpacity: number;
+  highlightT: number;
+  dockT: number;
+}> = ({ cardOpacity, highlightT, dockT }) => {
+  const vis = cardOpacity * (1 - dockT);
+  if (vis <= 0.005) return null;
+
+  const scale = lerp(1, 0.88, dockT);
+  const shiftX = lerp(0, 140, dockT);
+  const shiftY = lerp(0, -90, dockT);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 440,
+        top: 212,
+        width: 1040,
+        height: 676,
+        borderRadius: 26,
+        border: `3px solid ${highlightT > 0.3 ? AMBER : "rgba(148, 163, 184, 0.38)"}`,
+        backgroundColor: SURFACE,
+        opacity: vis,
+        transform: `translate(${shiftX}px, ${shiftY}px) scale(${scale})`,
+        boxSizing: "border-box",
+        boxShadow: "0 16px 42px rgba(0, 0, 0, 0.36)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+        padding: "28px 36px 32px",
+      }}
+    >
+      {/* Clean stylized Southwest Pacific / Papua New Guinea map silhouette */}
+      <svg
+        width={940}
+        height={510}
+        viewBox="0 0 940 510"
+        fill="none"
+        style={{ display: "block" }}
+      >
+        {/* Subtle ocean gridlines */}
+        <g stroke="rgba(148, 163, 184, 0.12)" strokeWidth="1.5">
+          <line x1="20" y1="120" x2="920" y2="120" strokeDasharray="6 8" />
+          <line x1="20" y1="255" x2="920" y2="255" strokeDasharray="6 8" />
+          <line x1="20" y1="390" x2="920" y2="390" strokeDasharray="6 8" />
+          <line x1="240" y1="20" x2="240" y2="490" strokeDasharray="6 8" />
+          <line x1="470" y1="20" x2="470" y2="490" strokeDasharray="6 8" />
+          <line x1="700" y1="20" x2="700" y2="490" strokeDasharray="6 8" />
+        </g>
+
+        {/* Faint Western New Guinea (Indonesian Papua) for unmistakable geographic shape */}
+        <path
+          d="M 102,162 L 136,138 L 184,132 L 214,158 L 254,152 L 320,164 L 382,164 L 382,318 L 348,334 L 306,312 L 266,268 L 218,244 L 176,222 L 154,234 L 120,214 Z"
+          fill="#2D3D54"
+          stroke="#475569"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+
+        {/* Faint northern tip of Australia (Cape York) below Torres Strait for scale */}
+        <path
+          d="M 332,492 L 368,452 L 404,424 L 424,428 L 438,464 L 468,492 Z"
+          fill="#28364A"
+          stroke="#3E4E65"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+
+        {/* Papua New Guinea mainland (eastern half of New Guinea, tapering to Milne Bay) */}
+        <path
+          d="M 382,164 L 456,174 L 516,192 L 566,224 L 592,260 L 636,294 L 686,334 L 722,368 L 704,386 L 656,368 L 604,344 L 552,320 L 500,322 L 444,334 L 382,318 Z"
+          fill={highlightT > 0.2 ? "rgba(245, 158, 11, 0.28)" : "#33455E"}
+          stroke={highlightT > 0.2 ? AMBER : "#64748B"}
+          strokeWidth={highlightT > 0.2 ? 3.5 : 2.5}
+          strokeLinejoin="round"
+        />
+
+        {/* Bismarck Archipelago: New Britain */}
+        <path
+          d="M 604,228 C 638,220 676,204 714,180 C 728,176 734,188 720,200 C 686,224 646,242 608,242 Z"
+          fill={highlightT > 0.2 ? "rgba(245, 158, 11, 0.28)" : "#33455E"}
+          stroke={highlightT > 0.2 ? AMBER : "#64748B"}
+          strokeWidth={highlightT > 0.2 ? 3 : 2}
+          strokeLinejoin="round"
+        />
+
+        {/* New Ireland */}
+        <path
+          d="M 692,130 C 718,144 748,164 776,184 C 782,190 774,198 764,194 C 736,176 708,154 684,138 Z"
+          fill={highlightT > 0.2 ? "rgba(245, 158, 11, 0.28)" : "#33455E"}
+          stroke={highlightT > 0.2 ? AMBER : "#64748B"}
+          strokeWidth={highlightT > 0.2 ? 3 : 2}
+          strokeLinejoin="round"
+        />
+
+        {/* Bougainville Island */}
+        <path
+          d="M 804,218 C 822,226 842,246 854,264 C 858,272 848,278 838,272 C 822,258 806,240 796,226 Z"
+          fill={highlightT > 0.2 ? "rgba(245, 158, 11, 0.28)" : "#33455E"}
+          stroke={highlightT > 0.2 ? AMBER : "#64748B"}
+          strokeWidth={highlightT > 0.2 ? 3 : 2}
+          strokeLinejoin="round"
+        />
+
+        {/* Warm Amber location pin dropping cleanly onto Papua New Guinea highlands */}
+        {highlightT > 0.02 ? (
+          <g
+            opacity={highlightT}
+            transform={`translate(514, ${lerp(220, 250, easeOutCubic(highlightT))})`}
+          >
+            {/* Subtle warm amber location ring */}
+            <circle
+              cx="0"
+              cy="0"
+              r={lerp(10, 34, easeOutCubic(highlightT))}
+              fill="none"
+              stroke={AMBER}
+              strokeWidth="3"
+              opacity={0.55}
+            />
+            <circle cx="0" cy="0" r="8" fill={AMBER} />
+            {/* Classic map pin rising above the dot */}
+            <g transform="translate(-26, -68)">
+              <path
+                d="M26 2C14.4 2 5 11.4 5 23c0 14.8 21 34 21 34s21-19.2 21-34C47 11.4 37.6 2 26 2z"
+                fill={AMBER}
+                stroke={DEEP_SLATE}
+                strokeWidth="3"
+              />
+              <circle cx="26" cy="22" r="8" fill={DEEP_SLATE} />
+            </g>
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Crisp label revealed strictly as "Papua New Guinea" is spoken */}
+      <div
+        style={{
+          height: 62,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          opacity: highlightT,
+          transform: `translateY(${lerp(8, 0, highlightT)}px)`,
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          letterSpacing: 0.2,
+        }}
+      >
+        Papua New Guinea
+      </div>
+    </div>
+  );
+};
+
+/** Shared 1971 left comparison panel used identically in s11_evidence_swap and s12_review_debate. */
+const Study1971LeftPanel: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  dimmed?: number;
+  highlight?: number;
+}> = ({ x, y, width, height, opacity = 1, dimmed = 0, highlight = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const effOpacity = opacity * lerp(1, 0.76, dimmed);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        borderRadius: 22,
+        border: `4px solid ${AMBER}`,
+        backgroundColor: SURFACE,
+        padding: "24px 32px",
+        boxSizing: "border-box",
+        opacity: effOpacity,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+        boxShadow:
+          highlight > 0.02
+            ? `0 0 ${Math.round(34 * highlight)}px rgba(245, 158, 11, 0.55)`
+            : "0 14px 34px rgba(0, 0, 0, 0.34)",
+      }}
+    >
+      {/* Header + researcher sub-label */}
+      <div style={{ width: "100%", textAlign: "center" }}>
+        <div
+          style={{
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+          }}
+        >
+          1971 · Posed photos
+        </div>
+        <div
+          style={{
+            marginTop: 6,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: "#CBD5E1",
+            lineHeight: 1.2,
+          }}
+        >
+          Ekman &amp; Friesen
+        </div>
+      </div>
+
+      {/* Compact one-to-one story-to-posed-photo match graphic (ONE arrow, ONE checkmark) */}
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          height: 356,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        {/* Compact Emotion story card */}
+        <div
+          style={{
+            width: 390,
+            padding: "11px 24px",
+            borderRadius: 14,
+            border: `3px solid ${AMBER}`,
+            backgroundColor: SURFACE_DARK,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Emotion story
+        </div>
+
+        {/* ONE solid WARM AMBER arrow matching the single matching face (left card) */}
+        <svg
+          width={640}
+          height={60}
+          viewBox="0 0 640 60"
+          style={{ display: "block", overflow: "visible" }}
+        >
+          <line
+            x1={250}
+            y1={4}
+            x2={122}
+            y2={48}
+            stroke={AMBER}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <polygon points={arrowHeadPoints(250, 4, 122, 48, 20, 9.5)} fill={AMBER} />
+        </svg>
+
+        {/* Three compact schematic posed photo cards: ONLY card 0 matched, cards 1 & 2 dimmed */}
+        <div
+          style={{
+            display: "flex",
+            gap: 24,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <PosedPhotoCard index={0} width={196} height={206} matched matchOpacity={1} />
+          <PosedPhotoCard
+            index={1}
+            width={196}
+            height={206}
+            matched={false}
+            matchOpacity={0}
+            borderColor="rgba(148, 163, 184, 0.42)"
+            opacity={0.46}
+          />
+          <PosedPhotoCard
+            index={2}
+            width={196}
+            height={206}
+            matched={false}
+            matchOpacity={0}
+            borderColor="rgba(148, 163, 184, 0.42)"
+            opacity={0.46}
+          />
+        </div>
+      </div>
+
+      {/* Bottom qualitative tag */}
+      <div
+        style={{
+          width: "100%",
+          padding: "13px 20px",
+          borderRadius: 14,
+          backgroundColor: "rgba(245, 158, 11, 0.14)",
+          border: `2.5px solid ${AMBER}`,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.18,
+          boxSizing: "border-box",
+        }}
+      >
+        Matched more often than guessing
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (14.875s)
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+
+  const questionF = at("How much of what someone feels");
+  const titleF = at("universal faces");
+
+  const stageUrl = mediaSrc("stage_offstage.png");
+  const classmateUrl = mediaSrc("hs_classmate_pose_a.png");
+
+  // Calm single push-in across the scene (1.00 -> 1.03)
+  const pushT = easeInOutCubic(progress(frame, 0, Math.max(1, durationInFrames - 1)));
+  const bgScale = lerp(1.0, 1.03, pushT);
+
+  const qAlpha = fadeIn(frame, Math.max(0, questionF - 2), 10);
+  const titleAlpha = fadeIn(frame, Math.max(0, titleF - 2), 10);
+  const lineW = easeOutCubic(progress(frame, Math.max(0, titleF + 2), 14));
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Full-bleed offstage curtain backdrop + hs_classmate stepping past curtain */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `scale(${bgScale})`,
+          transformOrigin: "30% 40%",
+        }}
+      >
+        {stageUrl ? (
+          <Img
+            src={stageUrl}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+            }}
+          />
+        ) : null}
+
+        {/* hs_classmate Pose A stepping past curtain edge (bottom-left clear for STEMhop 0-3s) */}
+        {classmateUrl ? (
+          <Img
+            src={classmateUrl}
+            style={{
+              position: "absolute",
+              left: 332,
+              top: 64,
+              width: 700,
+              height: 1024,
+              maxWidth: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Right open slate zone (x=1040..1824): large poster title + smaller question beneath */}
+      {titleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1040,
+            top: 292,
+            width: 784,
+            opacity: titleAlpha,
+            transform: `translateY(${lerp(16, 0, titleAlpha)}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 94,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.08,
+              letterSpacing: -1,
+            }}
+          >
+            Universal Faces?
+          </div>
+          <div
+            style={{
+              marginTop: 22,
+              height: 6,
+              width: `${Math.round(lineW * 100)}%`,
+              maxWidth: 520,
+              borderRadius: 3,
+              backgroundColor: COOL_SLATE,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Core question beneath (appears as spoken, zero feeling labels) */}
+      {qAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1040,
+            top: 468,
+            width: 760,
+            opacity: qAlpha,
+            transform: `translateY(${lerp(12, 0, qAlpha)}px)`,
+            fontSize: 46,
+            fontWeight: FONT.weight.medium,
+            color: "#CBD5E1",
+            lineHeight: 1.32,
+          }}
+        >
+          Can you read what someone feels from the face alone?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_try_prompt (7.0s)
+// =============================================================================
+const s02_try_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const faceAloneF = at("face alone");
+  const embF = at("embarrassed");
+  const relF = at("relieved");
+  const cantF = at("can't tell");
+
+  const facePulse = pulseWave(frame, faceAloneF, 24);
+  const embT = fadeIn(frame, Math.max(0, embF - 2), 8);
+  const relT = fadeIn(frame, Math.max(0, relF - 2), 8);
+  const cantT = fadeIn(frame, Math.max(0, cantF - 2), 8);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Bare face alone centered on plain DEEP SLATE with neutral CRISP WHITE / COOL SLATE frame */}
+      <ClassmateFacePortrait
+        x={710}
+        y={104}
+        size={500}
+        borderColor={facePulse > 0.2 ? WHITE : NEUTRAL_BORDER}
+        borderWidth={4}
+        glow={facePulse * 0.5}
+      />
+
+      {/* Three identically styled, equally weighted neutral CRISP WHITE chips */}
+      <ChoiceChip
+        label="embarrassed"
+        x={236}
+        y={694 + lerp(18, 0, easeOutCubic(embT))}
+        width={444}
+        height={104}
+        opacity={embT}
+      />
+      <ChoiceChip
+        label="relieved"
+        x={738}
+        y={694 + lerp(18, 0, easeOutCubic(relT))}
+        width={444}
+        height={104}
+        opacity={relT}
+      />
+      <ChoiceChip
+        label="can't tell"
+        x={1240}
+        y={694 + lerp(18, 0, easeOutCubic(cantT))}
+        width={444}
+        height={104}
+        opacity={cantT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_commit_hold (6.0s silent WITH unnumbered countdown ring)
+// =============================================================================
+const s03_commit_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Exact same bare face & three neutral chips held completely steady */}
+      <ClassmateFacePortrait x={710} y={104} size={500} borderColor={NEUTRAL_BORDER} borderWidth={4} />
+
+      <ChoiceChip label="embarrassed" x={236} y={694} width={444} height={104} />
+      <ChoiceChip label="relieved" x={738} y={694} width={444} height={104} />
+      <ChoiceChip label="can't tell" x={1240} y={694} width={444} height={104} />
+
+      {/* Clean CRISP WHITE unnumbered circular countdown ring (6.0s) */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={906}
+        y={868}
+        size={108}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.22)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_two_scenes (11.95s)
+// =============================================================================
+const s04_two_scenes: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sameFaceF = at("same face");
+  const oneSceneF = at("In one scene");
+  const otherSceneF = at("In the other scene");
+
+  // Move 1: duplicate her face smoothly from center to left & right panels
+  const splitT = easeInOutCubic(progress(frame, 2, 24));
+  const leftPanelX = lerp(592, 96, splitT);
+  const rightPanelX = lerp(592, 1088, splitT);
+
+  // Brief synchronized CRISP WHITE outline pulse on "same face"
+  const identityPulse = pulseWave(frame, Math.max(0, sameFaceF - 2), 26);
+
+  // Move 2: left stage setting + SOFT TEAL context frame & CRISP WHITE header
+  const leftStageT = fadeIn(frame, Math.max(0, oneSceneF - 2), 12);
+
+  // Move 3: right stage setting + SOFT TEAL context frame & CRISP WHITE header
+  const rightStageT = fadeIn(frame, Math.max(0, otherSceneF - 2), 12);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Top headers cleanly above each panel (CRISP WHITE — never amber/sky) */}
+      {leftStageT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 62,
+            width: 736,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: leftStageT,
+            transform: `translateY(${lerp(-10, 0, leftStageT)}px)`,
+          }}
+        >
+          Missed a line
+        </div>
+      ) : null}
+
+      {rightStageT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1088,
+            top: 62,
+            width: 736,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: rightStageT,
+            transform: `translateY(${lerp(-10, 0, rightStageT)}px)`,
+          }}
+        >
+          Finished without a mistake
+        </div>
+      ) : null}
+
+      {/* Left panel: identical classmate + distinct missed-line stage (spotlight, lone mic, dropped note cards) */}
+      <ClassmateStagePanel
+        x={leftPanelX}
+        y={132}
+        width={736}
+        height={640}
+        stageSrc="stage_missed_line.png"
+        stageOpacity={leftStageT}
+        sceneCue="missed"
+        borderColor={leftStageT > 0.2 ? TEAL : NEUTRAL_BORDER}
+        facePulse={identityPulse}
+      />
+
+      {/* Right panel: identical classmate + distinct finished-speech stage (warm golden wash, podium, applause) */}
+      <ClassmateStagePanel
+        x={rightPanelX}
+        y={132}
+        width={736}
+        height={640}
+        stageSrc="stage_finished_speech.png"
+        stageOpacity={rightStageT}
+        sceneCue="finished"
+        borderColor={rightStageT > 0.2 ? TEAL : NEUTRAL_BORDER}
+        facePulse={identityPulse}
+      />
+
+      {/* Three chips tucked quietly near bottom edge, ready to link directly in s05 */}
+      <ChoiceChip
+        label="embarrassed"
+        x={268}
+        y={906}
+        width={384}
+        height={84}
+        fontSize={38}
+        borderColor="rgba(248, 250, 252, 0.65)"
+      />
+      <ChoiceChip
+        label="relieved"
+        x={768}
+        y={906}
+        width={384}
+        height={84}
+        fontSize={38}
+        borderColor="rgba(248, 250, 252, 0.65)"
+      />
+      <ChoiceChip
+        label="can't tell"
+        x={1268}
+        y={906}
+        width={384}
+        height={84}
+        fontSize={38}
+        borderColor="rgba(248, 250, 252, 0.65)"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_payoff_context (19.2s)
+// =============================================================================
+const s05_payoff_context: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const embF = at("embarrassed");
+  const relF = at("relieved");
+  const cantF = at("can't tell");
+  const contextF = at("context");
+  const contextLetsF = at("Context lets one face");
+
+  // Move 1: glide neutral CRISP WHITE 'embarrassed' up to link directly beneath left SOFT TEAL panel
+  const embGlide = easeInOutCubic(progress(frame, Math.max(0, embF - 2), 18));
+  const embX = lerp(268, 272, embGlide);
+  const embY = lerp(906, 796, embGlide);
+
+  // Move 2: glide neutral CRISP WHITE 'relieved' up to link directly beneath right SOFT TEAL panel
+  // AND SIMULTANEOUSLY glide 'can't tell' to bottom-center so it never stacks beneath 'relieved'
+  const relGlide = easeInOutCubic(progress(frame, Math.max(0, relF - 2), 18));
+  const relX = lerp(768, 1264, relGlide);
+  const relY = lerp(906, 796, relGlide);
+
+  // Move 3: nudge 'can't tell' slightly right of center as bare-face cutout fades in beside it
+  const cantNudge = easeInOutCubic(progress(frame, Math.max(0, cantF - 2), 14));
+  const cantX = lerp(1268, 768, relGlide) + lerp(0, 68, cantNudge);
+  const cantY = 906;
+  const bareCutoutT = fadeIn(frame, Math.max(0, cantF + 2), 10);
+
+  // Move 4: strictly on 'context', brighten outer SOFT TEAL borders + reveal 'Context' between panels
+  const contextT = fadeIn(frame, Math.max(0, contextF - 2), 10);
+  const contextPulse = pulseWave(frame, contextLetsF, 28);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Top headers carried identically from s04 (CRISP WHITE) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 62,
+          width: 736,
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        Missed a line
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1088,
+          top: 62,
+          width: 736,
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        Finished without a mistake
+      </div>
+
+      {/* Exact same two visually distinct side-by-side SOFT TEAL context panels */}
+      <ClassmateStagePanel
+        x={96}
+        y={132}
+        width={736}
+        height={640}
+        stageSrc="stage_missed_line.png"
+        sceneCue="missed"
+        borderColor={TEAL}
+        outerTealGlow={contextT * (0.85 + 0.15 * contextPulse)}
+      />
+      <ClassmateStagePanel
+        x={1088}
+        y={132}
+        width={736}
+        height={640}
+        stageSrc="stage_finished_speech.png"
+        sceneCue="finished"
+        borderColor={TEAL}
+        outerTealGlow={contextT * (0.85 + 0.15 * contextPulse)}
+      />
+
+      {/* Connector stems linking neutral docked chips cleanly to each scene panel + Context brackets */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {embGlide > 0.35 ? (
+          <line
+            x1={464}
+            y1={772}
+            x2={464}
+            y2={796}
+            stroke={NEUTRAL_BORDER}
+            strokeWidth={5}
+            opacity={embGlide}
+          />
+        ) : null}
+        {relGlide > 0.35 ? (
+          <line
+            x1={1456}
+            y1={772}
+            x2={1456}
+            y2={796}
+            stroke={NEUTRAL_BORDER}
+            strokeWidth={5}
+            opacity={relGlide}
+          />
+        ) : null}
+        {contextT > 0.05 ? (
+          <g opacity={contextT}>
+            <line x1={832} y1={452} x2={852} y2={452} stroke={TEAL} strokeWidth={5} />
+            <line x1={1068} y1={452} x2={1088} y2={452} stroke={TEAL} strokeWidth={5} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Move 4: SOFT TEAL 'Context' badge cleanly centered in the 256px gap between frames */}
+      {contextT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 848,
+            top: 408,
+            width: 224,
+            height: 88,
+            borderRadius: 999,
+            border: `4px solid ${TEAL}`,
+            backgroundColor: DEEP_SLATE,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            opacity: contextT,
+            boxShadow: `0 0 ${Math.round(24 + 14 * contextPulse)}px rgba(46, 196, 182, 0.45)`,
+            boxSizing: "border-box",
+          }}
+        >
+          Context
+        </div>
+      ) : null}
+
+      {/* Move 1 chip: neutral CRISP WHITE 'embarrassed' linked beneath left SOFT TEAL frame */}
+      <ChoiceChip
+        label="embarrassed"
+        x={embX}
+        y={embY}
+        width={384}
+        height={84}
+        fontSize={38}
+        borderColor={embGlide > 0.3 ? WHITE : "rgba(248, 250, 252, 0.65)"}
+        textColor={WHITE}
+        bgColor={embGlide > 0.3 ? "#334155" : SURFACE}
+        glow={embGlide > 0.5 ? pulseWave(frame, embF + 14, 24) * 0.55 : 0}
+      />
+
+      {/* Move 2 chip: neutral CRISP WHITE 'relieved' linked beneath right SOFT TEAL frame */}
+      <ChoiceChip
+        label="relieved"
+        x={relX}
+        y={relY}
+        width={384}
+        height={84}
+        fontSize={38}
+        borderColor={relGlide > 0.3 ? WHITE : "rgba(248, 250, 252, 0.65)"}
+        textColor={WHITE}
+        bgColor={relGlide > 0.3 ? "#334155" : SURFACE}
+        glow={relGlide > 0.5 ? pulseWave(frame, relF + 14, 24) * 0.55 : 0}
+      />
+
+      {/* Move 3: small bare-face cutout (neutral CRISP WHITE frame, zero teal) beside 'can't tell' */}
+      <ClassmateFacePortrait
+        x={716}
+        y={900}
+        size={96}
+        borderColor={NEUTRAL_BORDER}
+        borderWidth={3}
+        borderRadius={18}
+        opacity={bareCutoutT}
+      />
+      <ChoiceChip
+        label="can't tell"
+        x={cantX}
+        y={cantY}
+        width={384}
+        height={84}
+        fontSize={38}
+        borderColor={cantNudge > 0.3 ? WHITE : "rgba(248, 250, 252, 0.65)"}
+        textColor={WHITE}
+        bgColor={cantNudge > 0.3 ? "#334155" : SURFACE}
+        glow={cantNudge > 0.5 ? 0.5 : 0}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_player_example (13.3s)
+// =============================================================================
+const s06_player_example: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const lossF = at("After a close loss");
+  const handshakeF = at("handshake line");
+  const laterF = at("Later");
+  const friendF = at("close friend");
+
+  const handshakeUrl = mediaSrc("hs_player_handshake.png");
+  const frustratedUrl = mediaSrc("hs_player_frustrated_with_friend.png");
+
+  // Move 1: brief departing inset of classmate's two-scene comparison, fades out cleanly before Move 2
+  // Banner is revealed ONLY when the player enters at "After a close loss" — NEVER over the classmate!
+  const insetOut = fadeOut(frame, Math.max(0, lossF - 14), 12);
+  const bannerT = fadeIn(frame, Math.max(0, lossF - 2), 12);
+
+  // Move 2: left SOFT TEAL context panel (player polite smile in handshake line)
+  const leftPanelT = fadeIn(frame, Math.max(0, lossF - 2), 12);
+  const handshakeLblT = fadeIn(frame, Math.max(0, handshakeF - 2), 10);
+
+  // Move 3: right SOFT TEAL context panel (player frustrated beside close friend)
+  const rightPanelT = fadeIn(frame, Math.max(0, laterF - 2), 12);
+  const friendLblT = fadeIn(frame, Math.max(0, friendF - 2), 10);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Shared top banner: revealed strictly when player enters (Move 2) */}
+      {bannerT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 420,
+            top: 62,
+            width: 1080,
+            height: 76,
+            borderRadius: 999,
+            border: `3px solid rgba(248, 250, 252, 0.55)`,
+            backgroundColor: SURFACE,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: bannerT,
+            transform: `translateY(${lerp(-14, 0, bannerT)}px)`,
+            boxSizing: "border-box",
+          }}
+        >
+          Same close loss · Same frustration
+        </div>
+      ) : null}
+
+      {/* Departing compact inset of classmate's two-scene comparison during Move 1 only (NO sports banner!) */}
+      {insetOut > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 590,
+            top: 320,
+            width: 740,
+            height: 360,
+            opacity: insetOut * 0.9,
+            transform: `scale(${lerp(0.86, 1, insetOut)})`,
+            display: "flex",
+            gap: 28,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <ClassmateStagePanel
+            x={0}
+            y={0}
+            width={356}
+            height={320}
+            stageSrc="stage_missed_line.png"
+            sceneCue="missed"
+            borderColor={TEAL}
+          />
+          <ClassmateStagePanel
+            x={384}
+            y={0}
+            width={356}
+            height={320}
+            stageSrc="stage_finished_speech.png"
+            sceneCue="finished"
+            borderColor={TEAL}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 2: Left SOFT TEAL-framed 16:9 context panel (hs_player_handshake.png, 100% uncropped) */}
+      {leftPanelT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 178,
+            width: 824,
+            height: 468,
+            borderRadius: 20,
+            border: `4px solid ${TEAL}`,
+            backgroundColor: SURFACE_DARK,
+            overflow: "hidden",
+            opacity: leftPanelT,
+            transform: `translateY(${lerp(14, 0, leftPanelT)}px)`,
+            boxSizing: "border-box",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          {handshakeUrl ? (
+            <Img
+              src={handshakeUrl}
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {handshakeLblT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 668,
+            width: 824,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: handshakeLblT,
+          }}
+        >
+          Handshake line
+        </div>
+      ) : null}
+
+      {/* Move 3: Right SOFT TEAL-framed 16:9 context panel (hs_player_frustrated_with_friend.png, 100% uncropped) */}
+      {rightPanelT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1000,
+            top: 178,
+            width: 824,
+            height: 468,
+            borderRadius: 20,
+            border: `4px solid ${TEAL}`,
+            backgroundColor: SURFACE_DARK,
+            overflow: "hidden",
+            opacity: rightPanelT,
+            transform: `translateY(${lerp(14, 0, rightPanelT)}px)`,
+            boxSizing: "border-box",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          {frustratedUrl ? (
+            <Img
+              src={frustratedUrl}
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {friendLblT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1000,
+            top: 668,
+            width: 824,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: friendLblT,
+          }}
+        >
+          With a close friend
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_display_rules (7.675s)
+// =============================================================================
+const s07_display_rules: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const showF = at("show");
+  const hideF = at("hide");
+  const feelingF = at("feeling");
+  const displayRulesF = at("display rules");
+
+  const handshakeUrl = mediaSrc("hs_player_handshake.png");
+  const frustratedUrl = mediaSrc("hs_player_frustrated_with_friend.png");
+
+  // Move 1: draw clean WARM GOLD arched visual bridge linking left & right panels
+  const bridgeDraw = easeInOutCubic(progress(frame, 6, Math.max(20, feelingF - 6)));
+  const bridgeLen = 1040;
+  const rightPulse = pulseWave(frame, showF, 24);
+  const leftPulse = pulseWave(frame, hideF, 24);
+
+  // Move 2: strictly reveal 'Display rules' on "display rules"
+  const termT = fadeIn(frame, Math.max(0, displayRulesF - 2), 8);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Shared top banner carried identically from s06 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 420,
+          top: 62,
+          width: 1080,
+          height: 76,
+          borderRadius: 999,
+          border: `3px solid rgba(248, 250, 252, 0.55)`,
+          backgroundColor: SURFACE,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        Same close loss · Same frustration
+      </div>
+
+      {/* Left SOFT TEAL context panel carried identically */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 178,
+          width: 824,
+          height: 468,
+          borderRadius: 20,
+          border: `4px solid ${TEAL}`,
+          backgroundColor: SURFACE_DARK,
+          overflow: "hidden",
+          boxSizing: "border-box",
+          boxShadow:
+            leftPulse > 0.02
+              ? `0 0 ${Math.round(32 * leftPulse)}px rgba(46, 196, 182, 0.72)`
+              : "0 14px 36px rgba(0, 0, 0, 0.36)",
+        }}
+      >
+        {handshakeUrl ? (
+          <Img src={handshakeUrl} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        ) : null}
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 668,
+          width: 824,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        Handshake line
+      </div>
+
+      {/* Right SOFT TEAL context panel carried identically */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1000,
+          top: 178,
+          width: 824,
+          height: 468,
+          borderRadius: 20,
+          border: `4px solid ${TEAL}`,
+          backgroundColor: SURFACE_DARK,
+          overflow: "hidden",
+          boxSizing: "border-box",
+          boxShadow:
+            rightPulse > 0.02
+              ? `0 0 ${Math.round(32 * rightPulse)}px rgba(46, 196, 182, 0.72)`
+              : "0 14px 36px rgba(0, 0, 0, 0.36)",
+        }}
+      >
+        {frustratedUrl ? (
+          <Img src={frustratedUrl} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        ) : null}
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1000,
+          top: 668,
+          width: 824,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        With a close friend
+      </div>
+
+      {/* Move 1: Clean SOFT LAVENDER arched visual bridge linking left public & right private panels */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <path
+          d="M 508,742 C 560,906 1360,906 1412,742"
+          fill="none"
+          stroke={LAVENDER}
+          strokeWidth={6}
+          strokeLinecap="round"
+          strokeDasharray={bridgeLen}
+          strokeDashoffset={bridgeLen * (1 - bridgeDraw)}
+        />
+        {bridgeDraw > 0.08 ? (
+          <circle cx={508} cy={742} r={9} fill={LAVENDER} opacity={Math.min(1, bridgeDraw * 4)} />
+        ) : null}
+        {bridgeDraw > 0.92 ? (
+          <circle
+            cx={1412}
+            cy={742}
+            r={9}
+            fill={LAVENDER}
+            opacity={progress(bridgeDraw, 0.92, 0.08)}
+          />
+        ) : null}
+      </svg>
+
+      {/* Move 2: SOFT LAVENDER 'Display rules' pill seated cleanly along the bridge apex */}
+      {termT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 740,
+            top: 822,
+            width: 440,
+            height: 88,
+            borderRadius: 999,
+            border: `4px solid ${LAVENDER}`,
+            backgroundColor: DEEP_SLATE,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: LAVENDER,
+            opacity: termT,
+            transform: `scale(${lerp(0.95, 1, termT)})`,
+            boxShadow: "0 0 28px rgba(192, 132, 252, 0.38)",
+            boxSizing: "border-box",
+          }}
+        >
+          Display rules
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_ask_universal (15.925s)
+// =============================================================================
+const s08_ask_universal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const universalF = at("universal");
+  const sameF = at("same for everyone");
+  const testedF = at("Researchers tested");
+
+  const titleT = fadeIn(frame, Math.max(0, universalF - 2), 10);
+  const arrowT = easeOutCubic(progress(frame, Math.max(0, universalF - 2), 14));
+  const glossT = fadeIn(frame, Math.max(0, sameF - 2), 10);
+  const ruleT = easeOutCubic(progress(frame, Math.max(0, testedF - 2), 14));
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Move 1: classmate's bare face calmly on left half, neutral CRISP WHITE / COOL SLATE frame (never teal) */}
+      <ClassmateFacePortrait x={148} y={244} size={560} borderColor={NEUTRAL_BORDER} borderWidth={4} />
+
+      {/* Move 2: subtle arrow from bare face to large CRISP WHITE 'Universal?' */}
+      {arrowT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={744}
+            y1={444}
+            x2={lerp(744, 916, arrowT)}
+            y2={444}
+            stroke={WHITE}
+            strokeWidth={5}
+            strokeLinecap="round"
+            opacity={arrowT * 0.85}
+          />
+          {arrowT > 0.82 ? (
+            <polygon points="932,444 904,430 904,458" fill={WHITE} opacity={0.85} />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {titleT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 966,
+            top: 392,
+            width: 820,
+            fontSize: 88,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+            opacity: titleT,
+            transform: `translateY(${lerp(12, 0, titleT)}px)`,
+          }}
+        >
+          Universal?
+        </div>
+      ) : null}
+
+      {/* Move 3: plain CRISP WHITE gloss cleanly beneath 'Universal?' */}
+      {glossT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 966,
+            top: 526,
+            width: 820,
+            opacity: glossT,
+            transform: `translateY(${lerp(10, 0, glossT)}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.medium,
+              color: "#E2E8F0",
+              lineHeight: 1.3,
+            }}
+          >
+            Same for everyone, everywhere
+          </div>
+          {ruleT > 0.01 ? (
+            <div
+              style={{
+                marginTop: 22,
+                height: 5,
+                width: `${Math.round(ruleT * 520)}px`,
+                borderRadius: 3,
+                backgroundColor: COOL_SLATE,
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_study_1971_setup (19.25s)
+// =============================================================================
+const s09_study_1971_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const y1971F = at("1971");
+  const pngF = at("Papua New Guinea");
+  const photosF = at("used photos");
+  const posedF = at("posed photos");
+  const matchF = at("asked people to match");
+
+  // Move 1: 1971 header + centered PNG map card (fills center void cleanly) -> PNG highlight on "Papua New Guinea"
+  const headerT = fadeIn(frame, Math.max(0, y1971F - 2), 8);
+  const pngT = fadeIn(frame, Math.max(0, pngF - 2), 10);
+
+  // Move 2: dock map pin to top-right as 3 schematic posed-photo cards enter center stage
+  const dockT = easeInOutCubic(progress(frame, Math.max(0, photosF - 6), 12));
+  const cardsT = fadeIn(frame, Math.max(0, photosF - 2), 12);
+
+  // Move 3: sequential swap 'Made for camera' -> WARM AMBER 'Posed photos' with zero overlap
+  const madeForCamOut = fadeOut(frame, Math.max(0, posedF - 7), 5);
+  const madeForCamAlpha = cardsT * madeForCamOut;
+  const posedT = fadeIn(frame, Math.max(0, posedF - 1), 6);
+
+  // Move 4: 'Emotion story' card above photo cards + dashed candidate arrows
+  const storyT = fadeIn(frame, Math.max(0, matchF - 2), 10);
+  const arrowDraw = easeOutCubic(progress(frame, Math.max(0, matchF + 4), 16));
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Top-left WARM AMBER header: '1971 · Ekman & Friesen' */}
+      {headerT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 64,
+            opacity: headerT,
+            backgroundColor: SURFACE,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 16,
+            padding: "12px 28px",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            whiteSpace: "nowrap",
+          }}
+        >
+          1971 · Ekman &amp; Friesen
+        </div>
+      ) : null}
+
+      {/* Move 1: Prominent centered Papua New Guinea map card (docks smoothly into top-right badge on Move 2) */}
+      <PngCenterMapCard cardOpacity={headerT} highlightT={pngT} dockT={dockT} />
+
+      {/* Top-right WARM AMBER Papua New Guinea map pin (appears cleanly as map card docks on Move 2) */}
+      <PngPinBadge opacity={pngT * dockT} right={FRAME.safeMarginX} y={64} />
+
+      {/* Move 4: CRISP WHITE 'Emotion story' card above photo cards */}
+      {storyT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 660,
+            top: 198,
+            width: 600,
+            height: 124,
+            borderRadius: 18,
+            border: `3.5px solid ${WHITE}`,
+            backgroundColor: SURFACE,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 20,
+            opacity: storyT,
+            transform: `translateY(${lerp(-12, 0, storyT)}px)`,
+            boxSizing: "border-box",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          {/* Minimal story-lines icon */}
+          <svg width={44} height={44} viewBox="0 0 44 44" fill="none">
+            <rect
+              x="4"
+              y="6"
+              width="36"
+              height="32"
+              rx="6"
+              stroke={WHITE}
+              strokeWidth="3"
+            />
+            <line x1="12" y1="16" x2="32" y2="16" stroke={WHITE} strokeWidth="3" strokeLinecap="round" />
+            <line x1="12" y1="23" x2="30" y2="23" stroke={WHITE} strokeWidth="3" strokeLinecap="round" />
+            <line x1="12" y1="30" x2="24" y2="30" stroke={WHITE} strokeWidth="3" strokeLinecap="round" />
+          </svg>
+          <span
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Emotion story
+          </span>
+        </div>
+      ) : null}
+
+      {/* Dashed matching arrows from story card down to each posed-photo card */}
+      {arrowDraw > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {[560, 960, 1360].map((tx, idx) => {
+            const x1 = 960 + (idx - 1) * 110;
+            const y1 = 326;
+            const y2 = 468;
+            return (
+              <g key={idx} opacity={arrowDraw * 0.9}>
+                <line
+                  x1={x1}
+                  y1={y1}
+                  x2={lerp(x1, tx, arrowDraw)}
+                  y2={lerp(y1, y2, arrowDraw)}
+                  stroke={WHITE}
+                  strokeWidth={4}
+                  strokeDasharray="10 9"
+                  strokeLinecap="round"
+                />
+                {arrowDraw > 0.85 ? (
+                  <polygon points={arrowHeadPoints(x1, y1, tx, y2, 20, 9.5)} fill={WHITE} />
+                ) : null}
+              </g>
+            );
+          })}
+        </svg>
+      ) : null}
+
+      {/* Move 2: Row of 3 schematic framed posed-face photo cards */}
+      {cardsT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 390,
+            top: 486,
+            width: 1140,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            opacity: cardsT,
+            transform: `translateY(${lerp(18, 0, cardsT)}px)`,
+          }}
+        >
+          <PosedPhotoCard
+            index={0}
+            width={340}
+            height={372}
+            borderColor={posedT > 0.3 ? AMBER : "rgba(248, 250, 252, 0.58)"}
+          />
+          <PosedPhotoCard
+            index={1}
+            width={340}
+            height={372}
+            borderColor={posedT > 0.3 ? AMBER : "rgba(248, 250, 252, 0.58)"}
+          />
+          <PosedPhotoCard
+            index={2}
+            width={340}
+            height={372}
+            borderColor={posedT > 0.3 ? AMBER : "rgba(248, 250, 252, 0.58)"}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 2 label: camera shutter icon + 'Made for camera' */}
+      {madeForCamAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 690,
+            top: 896,
+            width: 540,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 16,
+            opacity: madeForCamAlpha,
+          }}
+        >
+          <svg width={44} height={44} viewBox="0 0 44 44" fill="none">
+            <rect x="4" y="11" width="36" height="25" rx="5" stroke={WHITE} strokeWidth="3" />
+            <path d="M15 11l3-4h8l3 4" stroke={WHITE} strokeWidth="3" strokeLinejoin="round" />
+            <circle cx="22" cy="23.5" r="6.5" stroke={WHITE} strokeWidth="3" />
+          </svg>
+          <span
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Made for camera
+          </span>
+        </div>
+      ) : null}
+
+      {/* Move 3 label: strictly swaps to WARM AMBER 'Posed photos' */}
+      {posedT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 690,
+            top: 896,
+            width: 540,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 16,
+            opacity: posedT,
+          }}
+        >
+          <svg width={44} height={44} viewBox="0 0 44 44" fill="none">
+            <rect x="4" y="11" width="36" height="25" rx="5" stroke={AMBER} strokeWidth="3" />
+            <path d="M15 11l3-4h8l3 4" stroke={AMBER} strokeWidth="3" strokeLinejoin="round" />
+            <circle cx="22" cy="23.5" r="6.5" stroke={AMBER} strokeWidth="3" />
+          </svg>
+          <span
+            style={{
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Posed photos
+          </span>
+        </div>
+      ) : null}
+
+      {/* Inline 'Schematic' sub-caption aligned directly with the posed-photo row (not a corner tag) */}
+      {cardsT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1324,
+            top: 896,
+            width: 206,
+            textAlign: "right",
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.medium,
+            color: MUTED_TEXT,
+            opacity: cardsT * 0.78,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Schematic
+        </div>
+      ) : null}
+
+      {/* Lower-right study source line (g7-copycat style, lesson-cited source only) */}
+      <SourceLine text="Ekman & Friesen (1971)" opacity={headerT} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_study_1971_result (9.925s)
+// =============================================================================
+const s10_study_1971_result: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const moreOftenF = at("more often");
+  const guessingF = at("guessing");
+  const photoTaskF = at("photo");
+  const cluesF = at("real clues");
+
+  // Smoothly shift the story+photos group slightly left at scene start so right column opens cleanly
+  const shiftT = easeInOutCubic(progress(frame, 0, 14));
+  const groupLeft = lerp(390, 134, shiftT);
+  const groupW = lerp(1140, 1080, shiftT);
+
+  // Move 1: solid WARM AMBER arrows + checkmarks + muted 'Guessing' icon + qualitative callout
+  const matchT = fadeIn(frame, Math.max(0, moreOftenF - 2), 10);
+  const guessT = fadeIn(frame, Math.max(0, guessingF - 2), 10);
+
+  // Move 2: WARM AMBER scope frame around story+posed-photos + 'Clues in photo matching' (NEVER soft teal)
+  const scopeT = fadeIn(frame, Math.max(0, photoTaskF - 2), 12);
+  const cluesPulse = pulseWave(frame, cluesF, 24);
+
+  const cardW = Math.round((groupW - 72) / 3);
+  const cardCenters = [
+    groupLeft + cardW / 2,
+    groupLeft + cardW + 36 + cardW / 2,
+    groupLeft + (cardW + 36) * 2 + cardW / 2,
+  ];
+  const storyCenterX = groupLeft + groupW / 2;
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Top headers carried identically from s09 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 64,
+          backgroundColor: SURFACE,
+          border: `3px solid ${AMBER}`,
+          borderRadius: 16,
+          padding: "12px 28px",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          whiteSpace: "nowrap",
+        }}
+      >
+        1971 · Ekman &amp; Friesen
+      </div>
+      <PngPinBadge opacity={1} right={FRAME.safeMarginX} y={64} />
+
+      {/* Move 2: WARM AMBER scope frame around the story + posed-photos pairing (bound to 1971 study) */}
+      {scopeT > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: groupLeft - 28,
+            top: 174,
+            width: groupW + 56,
+            height: 774,
+            borderRadius: 26,
+            border: `4px solid ${AMBER}`,
+            backgroundColor: "rgba(245, 158, 11, 0.06)",
+            opacity: scopeT,
+            boxShadow: `0 0 ${Math.round(24 + 14 * cluesPulse)}px rgba(245, 158, 11, 0.34)`,
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+
+      {/* Story card */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: storyCenterX - 280,
+          top: 200,
+          width: 560,
+          height: 118,
+          borderRadius: 18,
+          border: `3.5px solid ${matchT > 0.3 ? AMBER : WHITE}`,
+          backgroundColor: SURFACE,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 18,
+          boxSizing: "border-box",
+        }}
+      >
+        <svg width={42} height={42} viewBox="0 0 44 44" fill="none">
+          <rect
+            x="4"
+            y="6"
+            width="36"
+            height="32"
+            rx="6"
+            stroke={matchT > 0.3 ? AMBER : WHITE}
+            strokeWidth="3"
+          />
+          <line x1="12" y1="16" x2="32" y2="16" stroke={matchT > 0.3 ? AMBER : WHITE} strokeWidth="3" strokeLinecap="round" />
+          <line x1="12" y1="23" x2="30" y2="23" stroke={matchT > 0.3 ? AMBER : WHITE} strokeWidth="3" strokeLinecap="round" />
+          <line x1="12" y1="30" x2="24" y2="30" stroke={matchT > 0.3 ? AMBER : WHITE} strokeWidth="3" strokeLinecap="round" />
+        </svg>
+        <span
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Emotion story
+        </span>
+      </div>
+
+      {/* Matching arrows: ONLY ONE arrow (card 0) turns solid WARM AMBER; the other two dashed arrows fade out */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {cardCenters.map((tx, idx) => {
+          const x1 = storyCenterX + (idx - 1) * 104;
+          const y1 = 322;
+          const y2 = 466;
+          const isMatchedCard = idx === 0;
+          const arrowOpacity = isMatchedCard ? 1 : lerp(0.88, 0, matchT);
+          if (arrowOpacity <= 0.01) return null;
+          const isSolidAmber = isMatchedCard && matchT > 0.3;
+          return (
+            <g key={idx} opacity={arrowOpacity}>
+              <line
+                x1={x1}
+                y1={y1}
+                x2={tx}
+                y2={y2}
+                stroke={isSolidAmber ? AMBER : WHITE}
+                strokeWidth={isSolidAmber ? 5.5 : 4}
+                strokeDasharray={isSolidAmber ? undefined : "10 9"}
+                strokeLinecap="round"
+              />
+              <polygon
+                points={arrowHeadPoints(x1, y1, tx, y2, 22, 10)}
+                fill={isSolidAmber ? AMBER : WHITE}
+              />
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Three schematic posed-photo cards: ONLY card 0 matched with ONE checkmark; cards 1 & 2 gently dimmed */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: groupLeft,
+          top: 486,
+          width: groupW,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+        }}
+      >
+        <PosedPhotoCard index={0} width={cardW} height={362} matched matchOpacity={matchT} />
+        <PosedPhotoCard
+          index={1}
+          width={cardW}
+          height={362}
+          matched={false}
+          matchOpacity={0}
+          borderColor={matchT > 0.3 ? "rgba(148, 163, 184, 0.45)" : AMBER}
+          opacity={lerp(1, 0.46, matchT)}
+        />
+        <PosedPhotoCard
+          index={2}
+          width={cardW}
+          height={362}
+          matched={false}
+          matchOpacity={0}
+          borderColor={matchT > 0.3 ? "rgba(148, 163, 184, 0.45)" : AMBER}
+          opacity={lerp(1, 0.46, matchT)}
+        />
+      </div>
+
+      {/* Posed photos label beneath cards + inline Schematic sub-caption inside 1971 scope box */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: storyCenterX - 240,
+          top: 874,
+          width: 480,
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+        }}
+      >
+        Posed photos
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: groupLeft + groupW - 210,
+          top: 878,
+          width: 210,
+          textAlign: "right",
+          fontSize: FONT.size.label,
+          fontWeight: FONT.weight.medium,
+          color: MUTED_TEXT,
+          opacity: 0.78,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Schematic
+      </div>
+
+      {/* Right column: Move 1 muted 'Guessing' icon + WARM AMBER qualitative callout */}
+      {guessT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1298,
+            top: 210,
+            width: 526,
+            padding: "24px 28px",
+            borderRadius: 20,
+            border: `3px dashed ${MUTED_ICON}`,
+            backgroundColor: "rgba(100, 116, 139, 0.10)",
+            opacity: guessT,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              gap: 28,
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: MUTED_ICON,
+            }}
+          >
+            <span>?</span>
+            <span>?</span>
+            <span>?</span>
+          </div>
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_TEXT,
+            }}
+          >
+            Guessing
+          </div>
+        </div>
+      ) : null}
+
+      {matchT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1298,
+            top: 438,
+            width: 526,
+            padding: "24px 28px",
+            borderRadius: 20,
+            border: `3.5px solid ${AMBER}`,
+            backgroundColor: "rgba(245, 158, 11, 0.14)",
+            opacity: matchT,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.25,
+            boxSizing: "border-box",
+          }}
+        >
+          Matched more often than guessing
+        </div>
+      ) : null}
+
+      {/* Move 2: WARM AMBER qualitative scope tag (bound strictly to 1971 study — NEVER soft teal) */}
+      {scopeT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1298,
+            top: 688,
+            width: 526,
+            padding: "22px 26px",
+            borderRadius: 20,
+            border: `3.5px solid ${AMBER}`,
+            backgroundColor: "rgba(245, 158, 11, 0.14)",
+            opacity: scopeT,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.24,
+            boxSizing: "border-box",
+          }}
+        >
+          Clues in photo matching
+        </div>
+      ) : null}
+
+      {/* Lower-right study source line (g7-copycat style) */}
+      <SourceLine text="Ekman & Friesen (1971)" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_evidence_swap (2.0s silent — NO countdown ring, ZERO forward refs)
+// =============================================================================
+const s11_evidence_swap: React.FC = () => {
+  const { frame } = useScene();
+
+  // Cleanly slide & scale the already-introduced 1971 study into the LEFT panel
+  const moveT = easeInOutCubic(progress(frame, 0, 22));
+  const panelX = lerp(420, 96, moveT);
+  const titleT = fadeIn(frame, 4, 14);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Top center title: 'Is it universal?' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 54,
+          width: FRAME.safeWidth,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          opacity: titleT,
+        }}
+      >
+        Is it universal?
+      </div>
+
+      {/* Left WARM AMBER panel ONLY — right half completely open and empty */}
+      <Study1971LeftPanel x={panelX} y={132} width={824} height={696} />
+
+      {/* Lower-right study source line (NO floating corner Schematic tag) */}
+      <SourceLine text="Ekman & Friesen (1971)" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_review_debate (32.675s)
+// =============================================================================
+const s12_review_debate: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const cannotTellF = at("cannot tell you");
+  const y2019F = at("2019");
+  const reviewF = at("review");
+  const sameFeelingF = at("same feeling");
+  const withoutKnowingF = at("without knowing");
+  const contextF = at("knowing the context");
+  const whetherF = at("Whether");
+
+  const handshakeUrl = mediaSrc("hs_player_handshake.png");
+  const frustratedUrl = mediaSrc("hs_player_frustrated_with_friend.png");
+
+  // Move 1: gently highlight left panel, then dim slightly as focus shifts to right
+  const leftHighlight = pulseWave(frame, 8, 56);
+  const leftDimIn = easeInOutCubic(progress(frame, cannotTellF + 24, 24));
+  const leftRestore = easeInOutCubic(progress(frame, Math.max(0, whetherF - 8), 16));
+  const leftDimmed = leftDimIn * (1 - leftRestore * 0.85);
+
+  // Move 2: strictly on "2019", reveal SKY BLUE right panel (NO 'Review' label yet) & update source line
+  const rightPanelT = fadeIn(frame, Math.max(0, y2019F - 2), 10);
+  const show2019Source = frame >= Math.max(0, y2019F - 2);
+
+  // Move 3: strictly on "review", update sub-label to 'Barrett & colleagues · Review'
+  const showReview = frame >= Math.max(0, reviewF - 2);
+
+  // Move 4: reveal compact reuse of hs_player's two poses with NEUTRAL borders (NEVER amber/sky)
+  const facesReuseT = fadeIn(frame, Math.max(0, sameFeelingF - 2), 12);
+
+  // Move 5: transition BOTH mini-panel borders to SOFT TEAL on "without knowing" + reveal 'Needs context'
+  const tealOutlineT = fadeIn(frame, Math.max(0, withoutKnowingF - 2), 12);
+  const needsContextT = fadeIn(frame, Math.max(0, contextF - 4), 10);
+
+  // Move 6: reveal neutral CRISP WHITE 'Still debated' banner right at start of "Whether..." (~5.5s hold)
+  const verdictT = fadeIn(frame, Math.max(0, whetherF - 2), 12);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Top center title carried identically from s11 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 54,
+          width: FRAME.safeWidth,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        Is it universal?
+      </div>
+
+      {/* Left panel: 1971 · Posed photos (WARM AMBER, corrected one-to-one match) */}
+      <Study1971LeftPanel
+        x={96}
+        y={132}
+        width={824}
+        height={696}
+        highlight={leftHighlight}
+        dimmed={leftDimmed}
+      />
+
+      {/* Right panel: 2019 · Everyday faces (first & only SKY BLUE in film, enters strictly on "2019") */}
+      {rightPanelT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1000,
+            top: 132,
+            width: 824,
+            height: 696,
+            borderRadius: 22,
+            border: `4px solid ${SKY}`,
+            backgroundColor: SURFACE,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+            opacity: rightPanelT,
+            transform: `translateY(${lerp(16, 0, rightPanelT)}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+            boxShadow: "0 14px 34px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          {/* Header + sub-label (adds '· Review' strictly on Move 3) */}
+          <div style={{ width: "100%", textAlign: "center" }}>
+            <div
+              style={{
+                fontSize: 46,
+                fontWeight: FONT.weight.bold,
+                color: SKY,
+                lineHeight: 1.15,
+              }}
+            >
+              2019 · Everyday faces
+            </div>
+            <div
+              style={{
+                marginTop: 6,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: "#CBD5E1",
+                lineHeight: 1.2,
+              }}
+            >
+              {showReview ? "Barrett & colleagues · Review" : "Barrett & colleagues"}
+            </div>
+          </div>
+
+          {/* Move 4: Compact side-by-side reuse of hs_player's two poses (NEUTRAL borders -> SOFT TEAL on Move 5) */}
+          <div
+            style={{
+              width: "100%",
+              height: 356,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 20,
+              opacity: facesReuseT,
+            }}
+          >
+            {facesReuseT > 0.005 ? (
+              <>
+                <div
+                  style={{
+                    fontSize: 40,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    textAlign: "center",
+                  }}
+                >
+                  Same feeling, different faces
+                </div>
+                <div
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    gap: 22,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 364,
+                      height: 208,
+                      borderRadius: 16,
+                      border: `4px solid ${tealOutlineT > 0.3 ? TEAL : NEUTRAL_BORDER}`,
+                      overflow: "hidden",
+                      boxSizing: "border-box",
+                      boxShadow:
+                        tealOutlineT > 0.1
+                          ? `0 0 ${Math.round(24 * tealOutlineT)}px rgba(46, 196, 182, 0.6)`
+                          : "none",
+                    }}
+                  >
+                    {handshakeUrl ? (
+                      <Img
+                        src={handshakeUrl}
+                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                      />
+                    ) : null}
+                  </div>
+                  <div
+                    style={{
+                      width: 364,
+                      height: 208,
+                      borderRadius: 16,
+                      border: `4px solid ${tealOutlineT > 0.3 ? TEAL : NEUTRAL_BORDER}`,
+                      overflow: "hidden",
+                      boxSizing: "border-box",
+                      boxShadow:
+                        tealOutlineT > 0.1
+                          ? `0 0 ${Math.round(24 * tealOutlineT)}px rgba(46, 196, 182, 0.6)`
+                          : "none",
+                    }}
+                  >
+                    {frustratedUrl ? (
+                      <Img
+                        src={frustratedUrl}
+                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              </>
+            ) : null}
+          </div>
+
+          {/* Move 5: Bottom qualitative cue 'Needs context' (SOFT TEAL) */}
+          <div
+            style={{
+              width: "100%",
+              padding: "13px 20px",
+              borderRadius: 14,
+              backgroundColor: "rgba(46, 196, 182, 0.14)",
+              border: `2.5px solid ${TEAL}`,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.18,
+              opacity: needsContextT,
+              boxSizing: "border-box",
+            }}
+          >
+            Needs context
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 6: Clearly neutral CRISP WHITE verdict banner spanning beneath BOTH panels (~5.5s hold) */}
+      {verdictT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 854,
+            width: 800,
+            height: 84,
+            borderRadius: 999,
+            border: `3.5px solid ${WHITE}`,
+            backgroundColor: "#263449",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: verdictT,
+            transform: `translateY(${lerp(12, 0, verdictT)}px)`,
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.42)",
+            boxSizing: "border-box",
+          }}
+        >
+          Still debated
+        </div>
+      ) : null}
+
+      {/* Lower-right study source line (synced with 2019 reveal; NO corner Schematic tag) */}
+      <SourceLine
+        text={
+          show2019Source
+            ? "Ekman & Friesen (1971); Barrett & colleagues (2019)"
+            : "Ekman & Friesen (1971)"
+        }
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_close (18.275s)
+// =============================================================================
+const s13_close: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const faceAloneF = at("A face alone");
+  const contextRulesF = at("Context and display rules");
+  const decideF = at("Before you decide");
+
+  // Use the auditorium stage master so pulling back clearly shows wooden floor,
+  // left charcoal curtain edge, subtle spotlight, and background stage microphone cue.
+  const stageUrl = mediaSrc("stage_missed_line.png");
+  const classmateUrl = mediaSrc("hs_classmate_pose_a.png");
+
+  // Move 1: gentle SOFT TEAL pulse on outer scene frame around classmate
+  const framePulse = pulseWave(frame, faceAloneF, 30);
+
+  // Move 2: widen AND pull back the SOFT TEAL frame to reveal full stage-setting cues
+  const widenT = easeInOutCubic(progress(frame, Math.max(0, contextRulesF - 2), 28));
+  const winW = lerp(700, 1440, widenT);
+  const winLeft = (FRAME.width - winW) / 2;
+  const innerOffsetX = (winW - 1440) / 2;
+
+  // Pull back camera smoothly (1.20x closer in Move 1 -> 1.00x wide full-stage view in Move 2/3)
+  const pullScale = lerp(1.2, 1.0, widenT);
+  const pullShiftX = lerp(140, 0, widenT);
+  const pullShiftY = lerp(52, 0, widenT);
+
+  // Move 3: reveal take-home sentence cleanly in CRISP WHITE below the stage window
+  const takeHomeT = fadeIn(frame, Math.max(0, decideF - 2), 12);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Upper-center SOFT TEAL stage window that widens AND pulls back on Move 2 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: winLeft,
+          top: 62,
+          width: winW,
+          height: 684,
+          borderRadius: 24,
+          border: `4px solid ${TEAL}`,
+          backgroundColor: "#242D3B",
+          overflow: "hidden",
+          boxSizing: "border-box",
+          boxShadow: `0 0 ${Math.round(18 + 26 * framePulse)}px rgba(46, 196, 182, ${
+            0.35 + 0.45 * framePulse
+          })`,
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: innerOffsetX,
+            top: 0,
+            width: 1440,
+            height: 684,
+            transform: `translate(${pullShiftX}px, ${pullShiftY}px) scale(${pullScale})`,
+            transformOrigin: "40% 34%",
+          }}
+        >
+          {/* Full 16:9 stage anchored to bottom so wooden stage floor, curtain, spotlight & mic are all visible */}
+          {stageUrl ? (
+            <Img
+              src={stageUrl}
+              style={{
+                position: "absolute",
+                left: 0,
+                bottom: 0,
+                width: 1440,
+                height: 810,
+                maxWidth: "none",
+              }}
+            />
+          ) : null}
+          {classmateUrl ? (
+            <Img
+              src={classmateUrl}
+              style={{
+                position: "absolute",
+                left: 382,
+                top: 122,
+                width: 392,
+                height: 574,
+                maxWidth: "none",
+              }}
+            />
+          ) : null}
+        </div>
+      </div>
+
+      {/* Move 3: Take-home sentence cleanly below the stage window in CRISP WHITE */}
+      {takeHomeT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 792,
+            width: 1400,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.3,
+            opacity: takeHomeT,
+            transform: `translateY(${lerp(12, 0, takeHomeT)}px)`,
+          }}
+        >
+          Context and display rules can change how you read a face; check the scene first.
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s14_end (9.0s silent — NO countdown ring)
+// =============================================================================
+const s14_end: React.FC = () => {
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <EndCard
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        hereBadge={true}
+        headlineFontSize={44}
+        hereFontSize={42}
+        otherFontSize={40}
+        rowPadding="18px 28px 18px 34px"
+        rowGap={16}
+        stripTop={164}
+        initialHeadlineY={240}
+        enterAtFrame={0}
+        revealStripAtFrame={14}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_try_prompt,
+  s03_commit_hold,
+  s04_two_scenes,
+  s05_payoff_context,
+  s06_player_example,
+  s07_display_rules,
+  s08_ask_universal,
+  s09_study_1971_setup,
+  s10_study_1971_result,
+  s11_evidence_swap,
+  s12_review_debate,
+  s13_close,
+  s14_end,
+};

@@ -1,0 +1,1844 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared color map by role (from input/po-hs/script.json)
+// =============================================================================
+const NIGHT_BG = "#0E1525";
+const GRAY_BG = "#6E7785"; // Exact script.json mid-gray panel canvas
+const WHITE = "#F8FAFC";
+const GOLD = "#E6B84C";
+const SLATE = "#94A3B8";
+const BLACK = "#111318";
+const CARD_BG = "#151E32";
+const PILL_BG = "#1A2233";
+
+// =============================================================================
+// Exact star coordinates measured from media/night_sky_stars.png (1920x1080)
+// =============================================================================
+const CONSTELLATION_UPPER_RIGHT: [number, number][] = [
+  [1349.0, 221.3],
+  [1539.7, 347.0],
+  [1430.6, 446.1],
+  [1357.7, 345.6],
+];
+
+const CONSTELLATION_LOWER_RIGHT: [number, number][] = [
+  [1241.0, 608.0],
+  [1364.0, 712.9],
+  [1270.3, 875.7],
+  [1142.5, 772.8],
+];
+
+const CONSTELLATION_MID_LEFT: [number, number][] = [
+  [901.0, 262.0],
+  [1065.0, 173.4],
+  [1079.0, 407.8],
+];
+
+// =============================================================================
+// Exact proximity star positions (8 stars, 910 px total span centered at x=960)
+// Even: 130 px center-to-center
+// Paired: 70 px within-pair, 210 px between pairs
+// =============================================================================
+const PROX_Y = 560;
+const PROX_EVEN_X = [505, 635, 765, 895, 1025, 1155, 1285, 1415];
+const PROX_PAIR_X = [505, 575, 785, 855, 1065, 1135, 1345, 1415];
+const PROX_PAIR_CENTERS = [540, 820, 1100, 1380];
+
+// =============================================================================
+// Steady, non-twinkling left-half stars to balance night_sky_stars.png across full 16:9 sky.
+// Keeps the bottom-left STEMhop corner (x < 340, y > 900) completely clear.
+// =============================================================================
+const LEFT_SKY_STARS: { cx: number; cy: number; d: number; glow: number; op: number }[] = [
+  // Medium-bright stars (matching night_sky_stars.png visual weight)
+  { cx: 196, cy: 198, d: 12, glow: 5, op: 0.92 },
+  { cx: 472, cy: 146, d: 13, glow: 5, op: 0.94 },
+  { cx: 706, cy: 274, d: 11, glow: 4.5, op: 0.90 },
+  { cx: 318, cy: 482, d: 12, glow: 5, op: 0.88 },
+  { cx: 618, cy: 612, d: 13, glow: 5, op: 0.92 },
+  { cx: 468, cy: 842, d: 12, glow: 5, op: 0.90 },
+  // Medium-small stars
+  { cx: 118, cy: 332, d: 7.5, glow: 3, op: 0.82 },
+  { cx: 356, cy: 256, d: 7, glow: 3, op: 0.80 },
+  { cx: 584, cy: 214, d: 8, glow: 3, op: 0.84 },
+  { cx: 244, cy: 668, d: 8, glow: 3, op: 0.82 },
+  { cx: 514, cy: 438, d: 7.5, glow: 3, op: 0.80 },
+  { cx: 764, cy: 486, d: 7, glow: 3, op: 0.78 },
+  { cx: 158, cy: 786, d: 7.5, glow: 3, op: 0.80 },
+  { cx: 392, cy: 714, d: 6.5, glow: 2.5, op: 0.76 },
+  { cx: 734, cy: 778, d: 8, glow: 3, op: 0.82 },
+  { cx: 626, cy: 924, d: 7, glow: 2.5, op: 0.76 },
+  // Faint pinpoint background stars
+  { cx: 92, cy: 112, d: 3.5, glow: 1.5, op: 0.55 },
+  { cx: 274, cy: 96, d: 4, glow: 1.5, op: 0.62 },
+  { cx: 394, cy: 88, d: 3, glow: 0, op: 0.48 },
+  { cx: 652, cy: 108, d: 4, glow: 1.5, op: 0.60 },
+  { cx: 808, cy: 152, d: 3.5, glow: 1, op: 0.54 },
+  { cx: 146, cy: 258, d: 3, glow: 0, op: 0.46 },
+  { cx: 292, cy: 344, d: 3.5, glow: 1, op: 0.52 },
+  { cx: 438, cy: 318, d: 3, glow: 0, op: 0.48 },
+  { cx: 622, cy: 364, d: 4, glow: 1.5, op: 0.58 },
+  { cx: 788, cy: 348, d: 3, glow: 0, op: 0.46 },
+  { cx: 84, cy: 454, d: 4, glow: 1.5, op: 0.56 },
+  { cx: 214, cy: 422, d: 3, glow: 0, op: 0.44 },
+  { cx: 416, cy: 548, d: 3.5, glow: 1, op: 0.52 },
+  { cx: 548, cy: 526, d: 3, glow: 0, op: 0.46 },
+  { cx: 696, cy: 562, d: 3.5, glow: 1, op: 0.54 },
+  { cx: 128, cy: 598, d: 3.5, glow: 1, op: 0.52 },
+  { cx: 298, cy: 592, d: 3, glow: 0, op: 0.46 },
+  { cx: 522, cy: 698, d: 4, glow: 1.5, op: 0.58 },
+  { cx: 678, cy: 694, d: 3, glow: 0, op: 0.48 },
+  { cx: 814, cy: 642, d: 3.5, glow: 1, op: 0.52 },
+  { cx: 262, cy: 818, d: 3.5, glow: 1, op: 0.50 },
+  { cx: 368, cy: 904, d: 4, glow: 1.5, op: 0.56 },
+  { cx: 558, cy: 868, d: 3, glow: 0, op: 0.48 },
+  { cx: 782, cy: 912, d: 3.5, glow: 1, op: 0.54 },
+];
+
+// =============================================================================
+// Exact similarity 5x5 regular square grid (8 large 30px hollow diamond, 17 small 10px)
+// Equal horizontal and vertical center-to-center spacing (128 px); zero orthogonal adjacencies
+// =============================================================================
+const SIM_COLS = 5;
+const SIM_ROWS = 5;
+const SIM_GAP = 128;
+const SIM_X0 = 960 - ((SIM_COLS - 1) * SIM_GAP) / 2; // 704
+const SIM_Y0 = 184;
+const SIM_LARGE_SET = new Set(["0,2", "1,1", "1,3", "2,0", "2,4", "3,1", "3,3", "4,2"]);
+
+// =============================================================================
+// Exact Rubin goblet & face-profile contour measured from media/goblet_faces.png
+// Interior dark box: x=[200..1718], y=[230..946]
+// =============================================================================
+const GOBLET_LEFT_PTS: [number, number][] = [
+  [499, 239], [501, 245], [504, 251], [507, 257], [511, 263], [516, 269],
+  [520, 275], [526, 281], [532, 287], [540, 293], [548, 299], [557, 305],
+  [566, 311], [577, 317], [590, 323], [604, 329], [619, 335], [635, 341],
+  [652, 347], [670, 353], [687, 359], [704, 365], [717, 371], [731, 377],
+  [743, 383], [753, 389], [763, 395], [771, 401], [778, 407], [784, 413],
+  [790, 419], [795, 425], [799, 431], [803, 437], [806, 443], [809, 449],
+  [812, 455], [814, 461], [815, 467], [817, 473], [818, 479], [819, 485],
+  [820, 491], [820, 497], [820, 503], [820, 509], [820, 515], [820, 521],
+  [821, 527], [822, 533], [824, 539], [827, 545], [829, 551], [833, 557],
+  [837, 563], [842, 569], [846, 575], [851, 581], [856, 587], [861, 593],
+  [867, 599], [873, 605], [877, 611], [881, 617], [881, 623], [879, 629],
+  [873, 635], [860, 641], [850, 647], [847, 653], [847, 659], [849, 665],
+  [853, 671], [858, 677], [859, 683], [857, 689], [852, 695], [842, 701],
+  [848, 707], [852, 713], [854, 719], [853, 725], [849, 731], [841, 737],
+  [839, 743], [839, 749], [841, 755], [843, 761], [845, 767], [846, 773],
+  [846, 779], [846, 785], [845, 791], [843, 797], [840, 803], [835, 809],
+  [828, 815], [816, 821], [788, 827], [756, 833], [737, 839], [723, 845],
+  [712, 851], [702, 857], [694, 863], [687, 869], [681, 875], [675, 881],
+  [670, 887], [665, 893], [660, 899], [657, 905], [653, 911], [650, 917],
+  [647, 923], [644, 929], [642, 935], [642, 938],
+];
+
+const GOBLET_RIGHT_PTS: [number, number][] = [
+  [1419, 239], [1417, 245], [1415, 251], [1411, 257], [1407, 263], [1403, 269],
+  [1398, 275], [1392, 281], [1386, 287], [1379, 293], [1371, 299], [1362, 305],
+  [1352, 311], [1341, 317], [1329, 323], [1314, 329], [1300, 335], [1284, 341],
+  [1267, 347], [1249, 353], [1231, 359], [1215, 365], [1201, 371], [1187, 377],
+  [1175, 383], [1165, 389], [1156, 395], [1147, 401], [1140, 407], [1134, 413],
+  [1128, 419], [1123, 425], [1119, 431], [1115, 437], [1112, 443], [1109, 449],
+  [1107, 455], [1105, 461], [1103, 467], [1101, 473], [1100, 479], [1099, 485],
+  [1099, 491], [1098, 497], [1098, 503], [1098, 509], [1098, 515], [1098, 521],
+  [1098, 527], [1097, 533], [1094, 539], [1092, 545], [1089, 551], [1085, 557],
+  [1081, 563], [1076, 569], [1072, 575], [1067, 581], [1062, 587], [1057, 593],
+  [1052, 599], [1046, 605], [1041, 611], [1038, 617], [1037, 623], [1039, 629],
+  [1045, 635], [1058, 641], [1069, 647], [1071, 653], [1071, 659], [1069, 665],
+  [1065, 671], [1061, 677], [1060, 683], [1061, 689], [1066, 695], [1075, 701],
+  [1070, 707], [1066, 713], [1065, 719], [1066, 725], [1070, 731], [1077, 737],
+  [1080, 743], [1079, 749], [1077, 755], [1075, 761], [1074, 767], [1072, 773],
+  [1072, 779], [1072, 785], [1073, 791], [1074, 797], [1078, 803], [1082, 809],
+  [1089, 815], [1101, 821], [1127, 827], [1159, 833], [1180, 839], [1193, 845],
+  [1205, 851], [1216, 857], [1223, 863], [1231, 869], [1237, 875], [1243, 881],
+  [1248, 887], [1253, 893], [1257, 899], [1261, 905], [1265, 911], [1268, 917],
+  [1271, 923], [1274, 929], [1276, 935], [1277, 938],
+];
+
+function ptsToPath(pts: [number, number][], close = true): string {
+  const body = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ");
+  return close ? `${body} Z` : body;
+}
+
+const VASE_PATH = ptsToPath([...GOBLET_LEFT_PTS, ...[...GOBLET_RIGHT_PTS].reverse()], true);
+const LEFT_PROFILE_EDGE = ptsToPath(GOBLET_LEFT_PTS, false);
+const RIGHT_PROFILE_EDGE = ptsToPath(GOBLET_RIGHT_PTS, false);
+const LEFT_FACE_PATH = ptsToPath(
+  [[204, 234], [499, 234], ...GOBLET_LEFT_PTS, [642, 942], [204, 942]],
+  true
+);
+const RIGHT_FACE_PATH = ptsToPath(
+  [[1714, 234], [1419, 234], ...GOBLET_RIGHT_PTS, [1277, 942], [1714, 942]],
+  true
+);
+
+// Shared scale & shift for the Rubin figure across s08, s09, s10 (zero pixel jump)
+// Original white border: x=[193..1727], y=[221..954]
+// Transformed: x=[285..1635], y=[237..882] -> generous top (54..237) & bottom (882..1026) bands
+const RUBIN_SCALE = 0.88;
+const RUBIN_SHIFT_Y = -22;
+
+function rubinX(x: number): number {
+  return 960 + (x - 960) * RUBIN_SCALE;
+}
+function rubinY(y: number): number {
+  return 540 + (y - 540) * RUBIN_SCALE + RUBIN_SHIFT_Y;
+}
+
+// =============================================================================
+// Helper functions & shared visual primitives
+// =============================================================================
+function pulseWave(frame: number, startFrame: number, dur = 30): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+function polyPerimeter(pts: [number, number][]): number {
+  let len = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    len += Math.hypot(x2 - x1, y2 - y1);
+  }
+  return len;
+}
+
+/** Steady, non-twinkling white vector star with <= 6 px soft glow. */
+const VectorStar: React.FC<{
+  cx: number;
+  cy: number;
+  diameter: number;
+  glow?: number;
+  opacity?: number;
+}> = ({ cx, cy, diameter, glow = 6, opacity = 1 }) => {
+  const r = diameter / 2;
+  return (
+    <g opacity={opacity}>
+      {glow > 0 ? (
+        <circle cx={cx} cy={cy} r={r + glow} fill={WHITE} opacity={0.14} />
+      ) : null}
+      {glow > 2 ? (
+        <circle cx={cx} cy={cy} r={r + glow * 0.48} fill={WHITE} opacity={0.28} />
+      ) : null}
+      <circle cx={cx} cy={cy} r={r} fill={WHITE} />
+    </g>
+  );
+};
+
+/** Steady, non-twinkling left-half sky stars matching night_sky_stars.png across full 16:9 sky. */
+const LeftSkyStars: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      {LEFT_SKY_STARS.map((s, idx) => (
+        <VectorStar key={idx} cx={s.cx} cy={s.cy} diameter={s.d} glow={s.glow} opacity={s.op} />
+      ))}
+    </svg>
+  );
+};
+
+/** Faint, steady warm-gold geometric constellation overlay locked to night_sky_stars.png. */
+const ConstellationLines: React.FC<{
+  shapes: [number, number][][];
+  drawProgress?: number;
+  opacity?: number;
+}> = ({ shapes, drawProgress = 1, opacity = 0.72 }) => {
+  if (opacity <= 0.005 || drawProgress <= 0.005) return null;
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      {shapes.map((pts, idx) => {
+        const perim = polyPerimeter(pts);
+        const p = Math.max(0, Math.min(1, drawProgress));
+        const d = ptsToPath(pts, true);
+        return (
+          <g key={idx}>
+            <path
+              d={d}
+              fill="rgba(230, 184, 76, 0.05)"
+              fillOpacity={p}
+              stroke={GOLD}
+              strokeWidth={3}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              strokeDasharray={perim}
+              strokeDashoffset={perim * (1 - p)}
+              opacity={0.78}
+            />
+            {pts.map(([x, y], vi) => (
+              <circle
+                key={vi}
+                cx={x}
+                cy={y}
+                r={12}
+                fill="none"
+                stroke={GOLD}
+                strokeWidth={2}
+                opacity={0.55 * p}
+              />
+            ))}
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+/** Exact dashed kite geometry generator (40-42 px white dashes, 25 px gaps). */
+interface KiteSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+const KITE_VERTICES: [number, number][] = [
+  [960, 148],  // top
+  [1190, 386], // right
+  [960, 746],  // bottom
+  [730, 386],  // left
+];
+
+function buildKiteDashes(verts: [number, number][]): KiteSegment[] {
+  const segs: KiteSegment[] = [];
+  for (let i = 0; i < verts.length; i++) {
+    const [ax, ay] = verts[i];
+    const [bx, by] = verts[(i + 1) % verts.length];
+    const edgeLen = Math.hypot(bx - ax, by - ay);
+    const ux = (bx - ax) / edgeLen;
+    const uy = (by - ay) / edgeLen;
+    // Upper edges ~331 px: 5 dashes of 41.4 px + 4 gaps of 25 px + 12 px inset each end
+    // Lower edges ~427 px: 6 dashes of 46 px + 5 gaps of 25 px + 12.5 px inset each end -> use 42 px dash + 25 px gap
+    const gap = 25;
+    const cornerInset = 12.5;
+    const usable = edgeLen - 2 * cornerInset;
+    const count = edgeLen < 360 ? 5 : 6;
+    const dashLen = (usable - (count - 1) * gap) / count;
+    let cursor = cornerInset;
+    for (let k = 0; k < count; k++) {
+      const s = cursor;
+      const e = cursor + dashLen;
+      segs.push({
+        x1: ax + ux * s,
+        y1: ay + uy * s,
+        x2: ax + ux * e,
+        y2: ay + uy * e,
+      });
+      cursor = e + gap;
+    }
+  }
+  return segs;
+}
+
+const KITE_DASHES = buildKiteDashes(KITE_VERTICES);
+const KITE_CLOSED_PATH = ptsToPath(KITE_VERTICES, true);
+
+/** Shared centered Rubin figure panel with optional pixel-locked gold/slate overlays. */
+const RubinFigureStage: React.FC<{
+  vaseOutlineOpacity?: number;
+  vaseOutlineProgress?: number;
+  vaseTintOpacity?: number;
+  facesOutlineOpacity?: number;
+  facesOutlineProgress?: number;
+  facesTintOpacity?: number;
+  sharedEdgePulse?: number;
+}> = ({
+  vaseOutlineOpacity = 0,
+  vaseOutlineProgress = 1,
+  vaseTintOpacity = 0,
+  facesOutlineOpacity = 0,
+  facesOutlineProgress = 1,
+  facesTintOpacity = 0,
+  sharedEdgePulse = 0,
+}) => {
+  const vasePerim = 4000;
+  const facePerim = 3800;
+  const vaseProg = Math.max(0, Math.min(1, vaseOutlineProgress));
+  const faceProg = Math.max(0, Math.min(1, facesOutlineProgress));
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        transform: `translateY(${RUBIN_SHIFT_Y}px) scale(${RUBIN_SCALE})`,
+        transformOrigin: "50% 50%",
+      }}
+    >
+      {/* Clip tightly to the crisp white outer border [193, 221, 1727, 954] so outer #6E7785 is 100% seamless */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          clipPath: "inset(221px 193px 126px 193px)",
+        }}
+      >
+        <Illustration poses={[{ src: "goblet_faces.png", atFrame: 0 }]} fullBleed />
+      </div>
+
+      {/* Pixel-locked vector highlights & contours (never shifts a single pixel of the figure) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Soft warm-gold tint over center white vase (Beat 10d) */}
+        {vaseTintOpacity > 0.005 ? (
+          <path d={VASE_PATH} fill={GOLD} fillOpacity={0.28 * vaseTintOpacity} />
+        ) : null}
+
+        {/* Soft warm-gold tint over the two dark face profiles (Beat 10e) */}
+        {facesTintOpacity > 0.005 ? (
+          <g fill={GOLD} fillOpacity={0.22 * facesTintOpacity}>
+            <path d={LEFT_FACE_PATH} />
+            <path d={RIGHT_FACE_PATH} />
+          </g>
+        ) : null}
+
+        {/* Warm-gold contour tracing the center white vase (Beats 10a, 10d) */}
+        {vaseOutlineOpacity > 0.005 ? (
+          <path
+            d={VASE_PATH}
+            fill="none"
+            stroke={GOLD}
+            strokeWidth={7}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            strokeDasharray={vaseProg < 0.999 ? vasePerim : undefined}
+            strokeDashoffset={vaseProg < 0.999 ? vasePerim * (1 - vaseProg) : undefined}
+            opacity={vaseOutlineOpacity}
+          />
+        ) : null}
+
+        {/* Warm-gold contour tracing the two dark face profiles (Beats 10b, 10e) */}
+        {facesOutlineOpacity > 0.005 ? (
+          <g opacity={facesOutlineOpacity}>
+            <path
+              d={LEFT_FACE_PATH}
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={7}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              strokeDasharray={faceProg < 0.999 ? facePerim : undefined}
+              strokeDashoffset={faceProg < 0.999 ? facePerim * (1 - faceProg) : undefined}
+            />
+            <path
+              d={RIGHT_FACE_PATH}
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={7}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              strokeDasharray={faceProg < 0.999 ? facePerim : undefined}
+              strokeDashoffset={faceProg < 0.999 ? facePerim * (1 - faceProg) : undefined}
+            />
+          </g>
+        ) : null}
+
+        {/* Subtle pulse on the two shared S-curve edges (Beat 10e: "The shared edges stayed the same") */}
+        {sharedEdgePulse > 0.01 ? (
+          <g opacity={sharedEdgePulse}>
+            <path
+              d={LEFT_PROFILE_EDGE}
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={11}
+              strokeLinecap="round"
+              opacity={0.45}
+            />
+            <path
+              d={RIGHT_PROFILE_EDGE}
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={11}
+              strokeLinecap="round"
+              opacity={0.45}
+            />
+            <path
+              d={LEFT_PROFILE_EDGE}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <path
+              d={RIGHT_PROFILE_EDGE}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+/** Clean high-contrast rule label centered below a graphic. */
+const RuleLabel: React.FC<{
+  text: string;
+  y: number;
+  enterAtFrame: number;
+  pill?: boolean;
+  opacity?: number;
+}> = ({ text, y, enterAtFrame, pill = false, opacity = 1 }) => {
+  const { frame } = useScene();
+  const t = fadeIn(frame, enterAtFrame, 10);
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: "50%",
+        top: y,
+        transform: `translate(-50%, ${lerp(12, 0, easeOutCubic(t))}px)`,
+        opacity: eff,
+        fontSize: 58,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        letterSpacing: 0.4,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        ...(pill
+          ? {
+              backgroundColor: PILL_BG,
+              border: `2.5px solid rgba(248, 250, 252, 0.35)`,
+              borderRadius: 999,
+              padding: "10px 44px",
+              boxShadow: "0 8px 24px rgba(0, 0, 0, 0.28)",
+            }
+          : {}),
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_question (11.525 s)
+// =============================================================================
+const s01_hook_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const shapesAppearF = at("yet shapes");
+  const howF = at("How does your brain");
+
+  const lineDraw = easeInOutCubic(progress(frame, shapesAppearF, 48));
+  const questionIn = fadeIn(frame, Math.max(0, howF - 4), 14);
+  const leftStarsOpacity = lerp(1, 0.22, questionIn);
+
+  return (
+    <SceneFrame background={NIGHT_BG}>
+      {/* Steady, non-twinkling full-frame night sky (bottom-left clear during 0-3 s for STEMhop mark) */}
+      <Illustration poses={[{ src: "night_sky_stars.png", atFrame: 0 }]} fullBleed />
+      <LeftSkyStars opacity={leftStarsOpacity} />
+
+      {/* Beat 1b: faint steady warm-gold lines emerging from real star positions */}
+      <ConstellationLines
+        shapes={[
+          CONSTELLATION_UPPER_RIGHT,
+          CONSTELLATION_LOWER_RIGHT,
+          CONSTELLATION_MID_LEFT,
+        ]}
+        drawProgress={lineDraw}
+        opacity={0.75}
+      />
+
+      {/* Opening question in the open left space (appears at ~7.2 s, well after 3 s STEMhop mark) */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 348,
+            width: 710,
+            opacity: questionIn,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(questionIn))}px)`,
+            fontSize: 58,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.24,
+            letterSpacing: -0.3,
+          }}
+        >
+          How does your brain organize pieces into shapes and objects?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic_gestalt (12.45 s)
+// Clean title-over-stars poster layout ("Gestalt grouping") at ~3.8 s local (~15.33 s global)
+// =============================================================================
+const s02_topic_gestalt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const titleF = at("Gestalt grouping");
+  const psychF = at("Psychologists");
+  const principlesF = at("Gestalt principles");
+
+  // Carry over constellation lines briefly and fade them out smoothly
+  const carryFadeOut = fadeOut(frame, 0, 18);
+
+  // Beat 2a: large crisp white title "Gestalt grouping" centered over balanced full-frame star field
+  const titleIn = fadeIn(frame, Math.max(0, titleF - 4), 14);
+  const titleOut = fadeOut(frame, Math.max(0, psychF - 4), 14);
+  const titleAlpha = titleIn * titleOut;
+
+  // Beat 2b: clear central horizontal band and show clean "Gestalt principles" (no empty placeholder boxes)
+  const bandClear = easeInOutCubic(progress(frame, psychF, 36));
+  const princIn = fadeIn(frame, Math.max(0, principlesF - 2), 12);
+  const princAlpha = princIn;
+
+  return (
+    <SceneFrame background={NIGHT_BG}>
+      <Illustration poses={[{ src: "night_sky_stars.png", atFrame: 0 }]} fullBleed />
+      <LeftSkyStars opacity={1} />
+
+      {/* Carryover constellation lines gently fading out */}
+      <ConstellationLines
+        shapes={[
+          CONSTELLATION_UPPER_RIGHT,
+          CONSTELLATION_LOWER_RIGHT,
+          CONSTELLATION_MID_LEFT,
+        ]}
+        drawProgress={1}
+        opacity={0.75 * carryFadeOut}
+      />
+
+      {/* Subtle centered dark scrim behind title for crisp thumbnail/poster legibility */}
+      {titleAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: titleAlpha,
+            background:
+              "radial-gradient(ellipse 64% 38% at 50% 48%, rgba(14, 21, 37, 0.84) 0%, rgba(14, 21, 37, 0.22) 72%, rgba(14, 21, 37, 0) 100%)",
+          }}
+        />
+      ) : null}
+
+      {/* Beat 2a: Large crisp white topic title ("Gestalt grouping") — also the film poster */}
+      {titleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 416,
+            opacity: titleAlpha,
+            transform: `translateY(${lerp(18, 0, easeOutCubic(titleIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 26,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 108,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -1.2,
+              lineHeight: 1.08,
+              textAlign: "center",
+            }}
+          >
+            Gestalt grouping
+          </div>
+          <div
+            style={{
+              width: 180,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: GOLD,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 2b: Gently open a clean dark horizontal band ready for the first demonstration */}
+      {bandClear > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: FRAME.width,
+            height: FRAME.height,
+            opacity: bandClear,
+            background:
+              "linear-gradient(180deg, rgba(14,21,37,0.45) 0%, rgba(14,21,37,0.96) 28%, rgba(14,21,37,1) 50%, rgba(14,21,37,0.96) 72%, rgba(14,21,37,0.55) 100%)",
+          }}
+        />
+      ) : null}
+
+      {/* Beat 2b: "Gestalt principles" clean centered header when spoken (zero empty placeholder boxes) */}
+      {princAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 472,
+            opacity: princAlpha,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(princIn))}px)`,
+            textAlign: "center",
+            fontSize: 76,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -0.6,
+          }}
+        >
+          Gestalt principles
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_proximity_setup (15.35 s)
+// =============================================================================
+const s03_proximity_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const phoneF = at("phone");
+  const sidewaysEndF = at("sideways", { end: true });
+  const lookF = at("Look at these");
+  const watchF = at("Now watch");
+  const moveEndF = at("move", { end: true });
+  const tryF = at("Try to see");
+
+  // Beat 3a: centered full-screen brackets + rotate-phone icons over subtle fading star backdrop
+  const iconsIn = fadeIn(frame, 3, 10);
+  const phoneIn = fadeIn(frame, Math.max(0, phoneF - 6), 10);
+  const iconsOut = fadeOut(frame, sidewaysEndF + 2, 10);
+  const fullScreenAlpha = iconsIn * iconsOut;
+  const phoneAlpha = phoneIn * iconsOut;
+  const bgStarsAlpha = 0.42 * iconsOut;
+
+  // Eight stars fade in right after icons & background stars clear, holding motionless > 5.0 s
+  const starsAlpha = fadeIn(frame, Math.min(sidewaysEndF + 12, Math.max(0, lookF - 14)), 14);
+
+  // Beat 3c: smooth glide from even spacing (130 px) to 4 close pairs (70 px / 210 px)
+  const moveStart = watchF + 8;
+  const moveDur = Math.max(24, moveEndF - moveStart);
+  const moveT = easeInOutCubic(progress(frame, moveStart, moveDur));
+
+  // Beat 3d: crisp white prompt above row on "Try to see them as one row instead of pairs."
+  const promptIn = fadeIn(frame, Math.max(0, tryF - 4), 12);
+
+  return (
+    <SceneFrame background={NIGHT_BG}>
+      {/* Subtle fading full-frame star backdrop during Beat 3a (clears completely before demo stars enter) */}
+      {bgStarsAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: bgStarsAlpha, pointerEvents: "none" }}
+        >
+          <Illustration poses={[{ src: "night_sky_stars.png", atFrame: 0 }]} fullBleed />
+          <LeftSkyStars opacity={1} />
+        </div>
+      ) : null}
+
+      {/* Beat 3a: Centered, comfortably sized full-screen brackets + clear rotate-phone icon */}
+      {fullScreenAlpha > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Full-screen four corner brackets (centered left of midline) */}
+          <g
+            transform="translate(656, 474)"
+            opacity={fullScreenAlpha * 0.96}
+            stroke={WHITE}
+            strokeWidth={8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          >
+            <path d="M0,40 L0,0 L40,0" />
+            <path d="M140,0 L180,0 L180,40" />
+            <path d="M180,86 L180,126 L140,126" />
+            <path d="M40,126 L0,126 L0,86" />
+          </g>
+
+          {/* Vertical-to-horizontal rotate-phone icon (centered right of midline) */}
+          {phoneAlpha > 0.005 ? (
+            <g transform="translate(1058, 444)" opacity={phoneAlpha * 0.96}>
+              {/* Subtle vertical starting phone outline */}
+              <g
+                stroke={WHITE}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="rgba(14, 21, 37, 0.55)"
+                opacity={0.44}
+              >
+                <rect x={0} y={14} width={78} height={144} rx={15} strokeDasharray="10 8" />
+                <line x1={27} y1={28} x2={51} y2={28} strokeWidth={4} />
+                <circle cx={39} cy={144} r={3.5} fill={WHITE} stroke="none" />
+              </g>
+
+              {/* Crisp horizontal target phone outline */}
+              <g
+                stroke={WHITE}
+                strokeWidth={6.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="rgba(14, 21, 37, 0.92)"
+              >
+                <rect x={44} y={80} width={150} height={82} rx={15} />
+                <line x1={60} y1={108} x2={60} y2={134} strokeWidth={4.5} />
+                <circle cx={178} cy={121} r={4} fill={WHITE} stroke="none" />
+              </g>
+
+              {/* Clear clockwise curved rotation arrow with distinct arrowhead */}
+              <path
+                d="M96,22 A68,68 0 0,1 160,64"
+                fill="none"
+                stroke={GOLD}
+                strokeWidth={6.5}
+                strokeLinecap="round"
+              />
+              <polygon points="164,74 146,59 167,51" fill={GOLD} />
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Beat 3b & 3c: Eight steady white stars (16 px core, <= 6 px glow, zero twinkle) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {PROX_EVEN_X.map((evenX, i) => {
+          const cx = lerp(evenX, PROX_PAIR_X[i], moveT);
+          return (
+            <VectorStar
+              key={i}
+              cx={cx}
+              cy={PROX_Y}
+              diameter={16}
+              glow={6}
+              opacity={starsAlpha}
+            />
+          );
+        })}
+      </svg>
+
+      {/* Beat 3d: Crisp white prompt cleanly above the pairs */}
+      {promptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 256,
+            opacity: promptIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(promptIn))}px)`,
+            textAlign: "center",
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Try to see one row instead of pairs.
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_proximity_hold (6.0 s silent — WITH unnumbered countdown ring)
+// =============================================================================
+const s04_proximity_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={NIGHT_BG}>
+      {/* Four close star pairs completely motionless and unmarked */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {PROX_PAIR_X.map((cx, i) => (
+          <VectorStar key={i} cx={cx} cy={PROX_Y} diameter={16} glow={6} />
+        ))}
+      </svg>
+
+      {/* Same crisp white prompt carried seamlessly from s03 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 256,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Try to see one row instead of pairs.
+      </div>
+
+      {/* Calm, thin, unnumbered circular countdown ring (#94A3B8) draining over 6.0 s */}
+      <CountdownRing
+        durationSec={durationSec}
+        direction="drain"
+        x={1712}
+        y={72}
+        size={96}
+        strokeWidth={6}
+        color={SLATE}
+        trackColor="rgba(148, 163, 184, 0.22)"
+        opacity={0.9}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_proximity_payoff (22.925 s)
+// =============================================================================
+const s05_proximity_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pairsF = at("four pairs");
+  const proxF = at("proximity");
+  const stillRowF = at("If you still");
+  const quickLookF = at("One quick look");
+
+  // Beat 5a: 4 warm-gold rounded outlines hugging each close pair
+  const loopsIn = fadeIn(frame, Math.max(0, pairsF - 4), 16);
+
+  // Beat 5c: soften gold pair loops & draw faint steady horizontal guide across all 8 stars
+  const rowGuideIn = easeInOutCubic(progress(frame, stillRowF, 18));
+  const rowGuideOut = fadeOut(frame, quickLookF, 16);
+  const rowGuideAlpha = rowGuideIn * rowGuideOut;
+
+  // Gold pair loops dim during Beat 5c, then restore softly in Beat 5d
+  const loopWeight = lerp(1, 0.22, rowGuideAlpha);
+  const loopsAlpha = loopsIn * loopWeight;
+
+  // Horizontal guide draws left-to-right across all 8 stars
+  const guideWidth = lerp(0, 996, rowGuideIn);
+
+  return (
+    <SceneFrame background={NIGHT_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Beat 5c: Faint steady horizontal row guide across all eight stars */}
+        {rowGuideAlpha > 0.005 ? (
+          <g opacity={rowGuideAlpha}>
+            <rect
+              x={462}
+              y={PROX_Y - 46}
+              width={guideWidth}
+              height={92}
+              rx={46}
+              fill="rgba(248, 250, 252, 0.05)"
+              stroke={WHITE}
+              strokeWidth={3}
+              strokeOpacity={0.55}
+              strokeDasharray="12 10"
+            />
+            <line
+              x1={488}
+              y1={PROX_Y}
+              x2={488 + Math.max(0, guideWidth - 52)}
+              y2={PROX_Y}
+              stroke={WHITE}
+              strokeWidth={2}
+              strokeOpacity={0.28}
+            />
+          </g>
+        ) : null}
+
+        {/* Beat 5a/5b/5d: Four gentle warm-gold rounded outlines hugging each close pair */}
+        {loopsAlpha > 0.005 ? (
+          <g opacity={loopsAlpha}>
+            {PROX_PAIR_CENTERS.map((midX, idx) => (
+              <rect
+                key={idx}
+                x={midX - 84}
+                y={PROX_Y - 46}
+                width={168}
+                height={92}
+                rx={46}
+                fill="rgba(230, 184, 76, 0.08)"
+                stroke={GOLD}
+                strokeWidth={4}
+              />
+            ))}
+          </g>
+        ) : null}
+
+        {/* Same four close star pairs steady throughout */}
+        {PROX_PAIR_X.map((cx, i) => (
+          <VectorStar key={i} cx={cx} cy={PROX_Y} diameter={16} glow={6} />
+        ))}
+      </svg>
+
+      {/* Beat 5b: Crisp white label "proximity" revealed right as the term is spoken */}
+      <RuleLabel text="proximity" y={712} enterAtFrame={Math.max(0, proxF - 2)} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_similarity (15.05 s)
+// =============================================================================
+const s06_similarity: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const alikeF = at("Things that look");
+  const thatRuleF = at("That rule");
+
+  // Beat 6c: gentle warm-gold rings circling only the 8 large diamond stars (ZERO rings during 0..9.7 s)
+  const ringsIn = fadeIn(frame, alikeF, 18);
+
+  const gridStars: { cx: number; cy: number; large: boolean; key: string }[] = [];
+  for (let r = 0; r < SIM_ROWS; r++) {
+    for (let c = 0; c < SIM_COLS; c++) {
+      const key = `${r},${c}`;
+      gridStars.push({
+        cx: SIM_X0 + c * SIM_GAP,
+        cy: SIM_Y0 + r * SIM_GAP,
+        large: SIM_LARGE_SET.has(key),
+        key,
+      });
+    }
+  }
+
+  return (
+    <SceneFrame background={NIGHT_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Beat 6c: Warm-gold rings around ONLY the eight large hollow-diamond stars */}
+        {ringsIn > 0.005
+          ? gridStars
+              .filter((s) => s.large)
+              .map((s) => (
+                <g key={`ring-${s.key}`} opacity={ringsIn}>
+                  <circle
+                    cx={s.cx}
+                    cy={s.cy}
+                    r={33}
+                    fill="rgba(230, 184, 76, 0.09)"
+                    stroke={GOLD}
+                    strokeWidth={4}
+                  />
+                </g>
+              ))
+          : null}
+
+        {/* Beat 6a/6b: Static 5x5 regular square grid of 8 large (30 px) diamond and 17 small (10 px) white stars */}
+        {gridStars.map((s) => (
+          <VectorStar
+            key={s.key}
+            cx={s.cx}
+            cy={s.cy}
+            diameter={s.large ? 30 : 10}
+            glow={s.large ? 6 : 4}
+          />
+        ))}
+      </svg>
+
+      {/* Beat 6c: Crisp white label "similarity" revealed right as "That rule is called" begins (>2.2 s dwell) */}
+      <RuleLabel text="similarity" y={812} enterAtFrame={Math.max(0, thatRuleF - 2)} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_closure (13.225 s)
+// =============================================================================
+const s07_closure: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const gapsEndF = at("fills small gaps", { end: true });
+  const surroundsF = at("surrounds");
+  const closureF = at("closure");
+
+  // Beat 7b: Strictly AFTER "fills small gaps" finishes, briefly fade in a faint translucent
+  // warm-gold bridge across the 25 px gaps (peaking on "surrounds"), then fade completely back out.
+  const bridgeStart = gapsEndF + 2;
+  const bridgeFadeOutStart = Math.max(surroundsF + 24, closureF - 32);
+  const bridgeIn = fadeIn(frame, bridgeStart, 12);
+  const bridgeOut = fadeOut(frame, bridgeFadeOutStart, 16);
+  const bridgeAlpha = bridgeIn * bridgeOut;
+
+  return (
+    <SceneFrame background={NIGHT_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Beat 7b: Temporary faint translucent warm-gold bridge BEHIND crisp white dashes */}
+        {bridgeAlpha > 0.005 ? (
+          <path
+            d={KITE_CLOSED_PATH}
+            fill="none"
+            stroke={GOLD}
+            strokeWidth={11}
+            strokeLinejoin="round"
+            opacity={0.56 * bridgeAlpha}
+          />
+        ) : null}
+
+        {/* Beat 7a-7c: Crisp steady white dashed kite (14 px stroke, ~42 px dashes, 25 px open gaps) */}
+        {KITE_DASHES.map((seg, idx) => (
+          <line
+            key={idx}
+            x1={seg.x1}
+            y1={seg.y1}
+            x2={seg.x2}
+            y2={seg.y2}
+            stroke={WHITE}
+            strokeWidth={14}
+            strokeLinecap="butt"
+          />
+        ))}
+      </svg>
+
+      {/* Beat 7c: Crisp white label "closure" revealed right as the term is spoken (gaps fully open) */}
+      <RuleLabel text="closure" y={832} enterAtFrame={Math.max(0, closureF - 2)} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_figure_ground_setup (13.775 s)
+// =============================================================================
+const s08_figure_ground_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const whatFirstF = at("What do you see");
+  const findOtherF = at("Then find");
+
+  const promptWrapIn = fadeIn(frame, Math.max(0, whatFirstF - 4), 10);
+  const expandT = easeInOutCubic(progress(frame, Math.max(0, findOtherF - 10), 12));
+  const secondPartIn = fadeIn(frame, Math.max(0, findOtherF - 2), 10);
+
+  return (
+    <SceneFrame background={GRAY_BG}>
+      {/* Neutral bordered reversible goblet-and-faces figure immediately at 0.0 s */}
+      <RubinFigureStage />
+
+      {/* Beat 8b: Unprimed crisp white prompt cleanly centered & fitted, smoothly expanding on sentence 2 */}
+      {promptWrapIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: "50%",
+            top: 90,
+            transform: `translate(-50%, ${lerp(10, 0, easeOutCubic(promptWrapIn))}px)`,
+            opacity: promptWrapIn,
+            backgroundColor: PILL_BG,
+            border: "2.5px solid rgba(248, 250, 252, 0.34)",
+            borderRadius: 999,
+            padding: "14px 40px",
+            boxShadow: "0 8px 24px rgba(0, 0, 0, 0.22)",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+            whiteSpace: "nowrap",
+            display: "inline-flex",
+            alignItems: "baseline",
+          }}
+        >
+          <span>What do you see first?</span>
+          <span
+            style={{
+              display: "inline-block",
+              overflow: "hidden",
+              verticalAlign: "bottom",
+              whiteSpace: "pre",
+              maxWidth: lerp(0, 560, expandT),
+              opacity: secondPartIn,
+            }}
+          >
+            {" "}Find the other picture.
+          </span>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_figure_ground_hold (6.0 s silent — WITH unnumbered countdown ring)
+// =============================================================================
+const s09_figure_ground_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={GRAY_BG}>
+      {/* Neutral, uncolored, unaltered bordered reversible figure */}
+      <RubinFigureStage />
+
+      {/* Exact same prompt geometry carried seamlessly from s08 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: "50%",
+          top: 90,
+          transform: "translateX(-50%)",
+          backgroundColor: PILL_BG,
+          border: "2.5px solid rgba(248, 250, 252, 0.34)",
+          borderRadius: 999,
+          padding: "14px 40px",
+          boxShadow: "0 8px 24px rgba(0, 0, 0, 0.22)",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+          whiteSpace: "nowrap",
+        }}
+      >
+        What do you see first? Find the other picture.
+      </div>
+
+      {/* Calm, thin, unnumbered circular countdown ring (#F8FAFC subtle) draining over 6.0 s */}
+      <CountdownRing
+        durationSec={durationSec}
+        direction="drain"
+        x={1712}
+        y={72}
+        size={96}
+        strokeWidth={6}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        opacity={0.82}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_figure_ground_payoff (25.75 s)
+// =============================================================================
+const s10_figure_ground_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const vaseF = at("vase");
+  const twoFacesF = at("two faces");
+  const stillOneF = at("You might still");
+  const objF = at("became the object");
+  const bgF = at("became the background");
+  const sharedEdgesF = at("shared edges");
+  const tradeF = at("trade places");
+  const exactSameF = at("exact same edges");
+  const thatRuleF = at("That rule");
+
+  // Beat 10a: brief warm-gold outline around center white vase
+  const b10aIn = fadeIn(frame, Math.max(0, vaseF - 8), 10);
+  const b10aOut = fadeOut(frame, Math.max(0, twoFacesF - 10), 10);
+  const b10aDraw = easeOutCubic(progress(frame, Math.max(0, vaseF - 8), 22));
+  const b10aAlpha = b10aIn * b10aOut;
+
+  // Beat 10b: warm-gold outline shifts onto the two black face profiles
+  const b10bIn = fadeIn(frame, Math.max(0, twoFacesF - 6), 10);
+  const b10bOut = fadeOut(frame, Math.max(0, stillOneF - 4), 12);
+  const b10bDraw = easeOutCubic(progress(frame, Math.max(0, twoFacesF - 6), 24));
+  const b10bAlpha = b10bIn * b10bOut;
+
+  // Beat 10d: vase = object (soft warm-gold tint + gold outline), faces = background
+  const b10dIn = fadeIn(frame, Math.max(0, objF - 6), 12);
+  const b10dBgIn = fadeIn(frame, Math.max(0, bgF - 6), 12);
+  const b10dToE = easeInOutCubic(progress(frame, Math.max(0, tradeF - 6), 12));
+  const cuesOut = fadeOut(frame, Math.max(0, thatRuleF - 14), 12);
+
+  const vaseActive = b10dIn * (1 - b10dToE) * cuesOut;
+  const facesActive = b10dToE * cuesOut;
+  const sharedPulse = Math.max(
+    pulseWave(frame, Math.max(0, sharedEdgesF - 2), 42),
+    pulseWave(frame, Math.max(0, exactSameF - 2), 32) * 0.65
+  );
+
+  // Combined figure highlights (pixel-locked to goblet_faces.png)
+  const vaseOutlineOpacity = Math.max(b10aAlpha * 0.9, vaseActive * 0.9);
+  const vaseOutlineProgress = frame < stillOneF ? b10aDraw : 1;
+  const facesOutlineOpacity = Math.max(b10bAlpha * 0.9, facesActive * 0.92);
+  const facesOutlineProgress = frame < stillOneF ? b10bDraw : 1;
+
+  // Top-band cue pills (placed in clean mid-gray margin ABOVE the bordered rectangle,
+  // with crisp leader lines pointing down into the vase and the two dark silhouettes).
+  // Never displays "figure" or "ground" separately — only "object" and "background".
+  const centerLabelAlpha = b10dIn * cuesOut;
+  const sideLabelAlpha = b10dBgIn * cuesOut;
+  const isSwapped = frame >= tradeF;
+
+  const centerText = isSwapped ? "background" : "object";
+  const centerIsObj = !isSwapped;
+  const sideText = isSwapped ? "object" : "background";
+  const sideIsObj = isSwapped;
+
+  const centerTargetX = rubinX(960);
+  const centerTargetY = rubinY(305);
+  const leftTargetX = rubinX(420);
+  const rightTargetX = rubinX(1500);
+  const sideTargetY = rubinY(340);
+
+  return (
+    <SceneFrame background={GRAY_BG}>
+      <RubinFigureStage
+        vaseOutlineOpacity={vaseOutlineOpacity}
+        vaseOutlineProgress={vaseOutlineProgress}
+        vaseTintOpacity={vaseActive}
+        facesOutlineOpacity={facesOutlineOpacity}
+        facesOutlineProgress={facesOutlineProgress}
+        facesTintOpacity={facesActive}
+        sharedEdgePulse={sharedPulse}
+      />
+
+      {/* Crisp leader lines from upper gray margin down to vase and face profiles */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {centerLabelAlpha > 0.005 ? (
+          <g opacity={centerLabelAlpha}>
+            <line
+              x1={centerTargetX}
+              y1={148}
+              x2={centerTargetX}
+              y2={centerTargetY}
+              stroke={centerIsObj ? GOLD : SLATE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <circle
+              cx={centerTargetX}
+              cy={centerTargetY}
+              r={8}
+              fill={centerIsObj ? GOLD : SLATE}
+              stroke={BLACK}
+              strokeWidth={2}
+            />
+          </g>
+        ) : null}
+
+        {sideLabelAlpha > 0.005 ? (
+          <g opacity={sideLabelAlpha}>
+            <line
+              x1={leftTargetX}
+              y1={148}
+              x2={leftTargetX}
+              y2={sideTargetY}
+              stroke={sideIsObj ? GOLD : SLATE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <circle
+              cx={leftTargetX}
+              cy={sideTargetY}
+              r={8}
+              fill={sideIsObj ? GOLD : SLATE}
+              stroke={WHITE}
+              strokeWidth={2}
+            />
+            <line
+              x1={rightTargetX}
+              y1={148}
+              x2={rightTargetX}
+              y2={sideTargetY}
+              stroke={sideIsObj ? GOLD : SLATE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <circle
+              cx={rightTargetX}
+              cy={sideTargetY}
+              r={8}
+              fill={sideIsObj ? GOLD : SLATE}
+              stroke={WHITE}
+              strokeWidth={2}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Center pill pointing to white goblet ("object" -> "background") */}
+      {centerLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: centerTargetX,
+            top: 76,
+            transform: "translateX(-50%)",
+            opacity: centerLabelAlpha,
+            backgroundColor: PILL_BG,
+            border: `3px solid ${centerIsObj ? GOLD : SLATE}`,
+            borderRadius: 999,
+            padding: "10px 34px",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: centerIsObj ? GOLD : "#E2E8F0",
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxShadow: "0 6px 18px rgba(0, 0, 0, 0.24)",
+          }}
+        >
+          {centerText}
+        </div>
+      ) : null}
+
+      {/* Left pill pointing to left dark profile ("background" -> "object") */}
+      {sideLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: leftTargetX,
+            top: 76,
+            transform: "translateX(-50%)",
+            opacity: sideLabelAlpha,
+            backgroundColor: PILL_BG,
+            border: `3px solid ${sideIsObj ? GOLD : SLATE}`,
+            borderRadius: 999,
+            padding: "10px 34px",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: sideIsObj ? GOLD : "#E2E8F0",
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxShadow: "0 6px 18px rgba(0, 0, 0, 0.24)",
+          }}
+        >
+          {sideText}
+        </div>
+      ) : null}
+
+      {/* Right pill pointing to right dark profile ("background" -> "object") */}
+      {sideLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rightTargetX,
+            top: 76,
+            transform: "translateX(-50%)",
+            opacity: sideLabelAlpha,
+            backgroundColor: PILL_BG,
+            border: `3px solid ${sideIsObj ? GOLD : SLATE}`,
+            borderRadius: 999,
+            padding: "10px 34px",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: sideIsObj ? GOLD : "#E2E8F0",
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxShadow: "0 6px 18px rgba(0, 0, 0, 0.24)",
+          }}
+        >
+          {sideText}
+        </div>
+      ) : null}
+
+      {/* Beat 10f: Crisp white rule label "figure-ground" revealed as "That rule is called" begins (>2.2 s dwell) */}
+      <RuleLabel
+        text="figure-ground"
+        y={916}
+        enterAtFrame={Math.max(0, thatRuleF - 2)}
+        pill
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close_recap (33.925 s)
+// =============================================================================
+const RecapRuleCard: React.FC<{
+  title: string;
+  cue: string;
+  y: number;
+  enterAtFrame: number;
+  pulse?: number;
+  graphic: React.ReactNode;
+}> = ({ title, cue, y, enterAtFrame, pulse = 0, graphic }) => {
+  const { frame } = useScene();
+  const t = fadeIn(frame, enterAtFrame, 12);
+  if (t <= 0.005) return null;
+
+  const isLit = pulse > 0.04;
+  const borderCol = isLit ? GOLD : "rgba(248, 250, 252, 0.24)";
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: y,
+        width: 836,
+        height: 196,
+        opacity: t,
+        transform: `translateX(${lerp(-28, 0, easeOutCubic(t))}px)`,
+        backgroundColor: CARD_BG,
+        border: `${isLit ? 4 : 2.5}px solid ${borderCol}`,
+        borderRadius: 20,
+        padding: "16px 24px",
+        boxSizing: "border-box",
+        boxShadow: isLit
+          ? `0 0 ${Math.round(28 * pulse)}px rgba(230, 184, 76, 0.55)`
+          : "0 10px 26px rgba(0, 0, 0, 0.32)",
+        display: "flex",
+        alignItems: "center",
+        gap: 28,
+      }}
+    >
+      {/* Large readable graphic thumbnail showing the principle itself */}
+      <div
+        style={{
+          width: 312,
+          height: 160,
+          borderRadius: 12,
+          backgroundColor: NIGHT_BG,
+          border: "1.5px solid rgba(248, 250, 252, 0.14)",
+          overflow: "hidden",
+          flexShrink: 0,
+          position: "relative",
+        }}
+      >
+        {graphic}
+      </div>
+
+      {/* Crisp title + plain cue (>= 38 px) */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div
+          style={{
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: isLit ? GOLD : WHITE,
+            lineHeight: 1.12,
+          }}
+        >
+          {title}
+        </div>
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: COLORS.inkMuted,
+            lineHeight: 1.2,
+          }}
+        >
+          {cue}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const s11_close_recap: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const rulesF = at("grouping rules");
+  const proxF = at("Proximity");
+  const simF = at("Similarity");
+  const closF = at("Closure");
+  const fgF = at("Figure ground");
+  const nextTimeF = at("Next time");
+  const closenessF = at("closeness");
+  const sharedLookF = at("shared look");
+  const smallGapsF = at("small gaps or");
+  const standsOutF = at("stands out");
+
+  // Subtle gold constellation lines on right half: fade in at start, softly fade down on "Next time"
+  const skyLinesIn = easeOutCubic(progress(frame, 18, 36));
+  const skyLinesOut = fadeOut(frame, nextTimeF + 12, 42);
+
+  // Header "Grouping rules" above left column
+  const headerIn = fadeIn(frame, Math.max(0, rulesF - 4), 12);
+
+  // Beat 11g: warm-gold pulse around each card in turn as its plain cue is spoken
+  const p1 = pulseWave(frame, Math.max(0, closenessF - 2), 34);
+  const p2 = pulseWave(frame, Math.max(0, sharedLookF - 2), 34);
+  const p3 = pulseWave(frame, Math.max(0, smallGapsF - 2), 34);
+  const p4 = pulseWave(frame, Math.max(0, standsOutF - 2), 40);
+
+  return (
+    <SceneFrame background={NIGHT_BG}>
+      {/* Steady night sky across full canvas (stars sit cleanly on the right half) */}
+      <Illustration poses={[{ src: "night_sky_stars.png", atFrame: 0 }]} fullBleed />
+
+      {/* Two simple star shapes linked on the right half (x >= 1142, clear of left card column) */}
+      <ConstellationLines
+        shapes={[CONSTELLATION_UPPER_RIGHT, CONSTELLATION_LOWER_RIGHT]}
+        drawProgress={skyLinesIn}
+        opacity={0.72 * skyLinesOut}
+      />
+
+      {/* Left column header */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 66,
+            opacity: headerIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(headerIn))}px)`,
+            fontSize: 50,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -0.3,
+          }}
+        >
+          Grouping rules
+        </div>
+      ) : null}
+
+      {/* Card 1: Proximity (paired white stars with gold loops) */}
+      <RecapRuleCard
+        title="proximity"
+        cue="Close things group"
+        y={150}
+        enterAtFrame={Math.max(0, proxF - 4)}
+        pulse={p1}
+        graphic={
+          <svg width={312} height={160} viewBox="0 0 312 160">
+            {[46, 118, 194, 266].map((mx, i) => (
+              <g key={i}>
+                <rect
+                  x={mx - 28}
+                  y={52}
+                  width={56}
+                  height={56}
+                  rx={28}
+                  fill="rgba(230, 184, 76, 0.12)"
+                  stroke={GOLD}
+                  strokeWidth={3}
+                />
+                <circle cx={mx - 12} cy={80} r={5.5} fill={WHITE} />
+                <circle cx={mx + 12} cy={80} r={5.5} fill={WHITE} />
+              </g>
+            ))}
+          </svg>
+        }
+      />
+
+      {/* Card 2: Similarity (5x5 square hollow-diamond grid matching s06_similarity) */}
+      <RecapRuleCard
+        title="similarity"
+        cue="Alike things group"
+        y={366}
+        enterAtFrame={Math.max(0, simF - 4)}
+        pulse={p2}
+        graphic={
+          <svg width={312} height={160} viewBox="0 0 312 160">
+            {Array.from({ length: SIM_ROWS }).map((_, r) =>
+              Array.from({ length: SIM_COLS }).map((__, c) => {
+                const cx = 100 + c * 28;
+                const cy = 24 + r * 28;
+                const large = SIM_LARGE_SET.has(`${r},${c}`);
+                return (
+                  <g key={`${r}-${c}`}>
+                    {large ? (
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={11}
+                        fill="rgba(230, 184, 76, 0.12)"
+                        stroke={GOLD}
+                        strokeWidth={2.2}
+                      />
+                    ) : null}
+                    <circle cx={cx} cy={cy} r={large ? 5.8 : 2.3} fill={WHITE} />
+                  </g>
+                );
+              })
+            )}
+          </svg>
+        }
+      />
+
+      {/* Card 3: Closure (open-gapped white dashed kite) */}
+      <RecapRuleCard
+        title="closure"
+        cue="Small gaps fill in"
+        y={582}
+        enterAtFrame={Math.max(0, closF - 4)}
+        pulse={p3}
+        graphic={
+          <svg width={312} height={160} viewBox="0 0 312 160">
+            <polygon
+              points="156,16 212,68 156,144 100,68"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={6}
+              strokeDasharray="16 11"
+              strokeDashoffset={4}
+            />
+          </svg>
+        }
+      />
+
+      {/* Card 4: Figure-ground (crisp centered bordered goblet_faces.png) */}
+      <RecapRuleCard
+        title="figure-ground"
+        cue="Object vs. background"
+        y={798}
+        enterAtFrame={Math.max(0, fgF - 4)}
+        pulse={p4}
+        graphic={
+          <div style={{ width: 312, height: 160, backgroundColor: GRAY_BG, position: "relative", overflow: "hidden" }}>
+            <div
+              style={{
+                position: "absolute",
+                left: -26,
+                top: -31,
+                width: 364,
+                height: 205,
+                clipPath: "inset(42px 36px 24px 36px)",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "goblet_faces.png", atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={364}
+                height={205}
+                fit="cover"
+              />
+            </div>
+          </div>
+        }
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0 s silent — ZERO countdown ring)
+// 0.0-3.0 s: take-home line centered alone; 3.0-9.0 s: glides up + 3-rung level strip
+// Engine automatically renders "STEMhop  stemhop.com" cleanly at bottom.
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={NIGHT_BG}>
+      <EndCard
+        accentHex={GOLD}
+        dividerHex={GOLD}
+        headlineFontSize={52}
+        initialHeadlineY={456}
+        stripTop={212}
+        hereFontSize={40}
+        otherFontSize={36}
+        rowPadding="22px 24px 22px 32px"
+        rowGap={20}
+        hereBadge
+        colonBeforeBadge
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        startLiftAtReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question,
+  s02_topic_gestalt,
+  s03_proximity_setup,
+  s04_proximity_hold,
+  s05_proximity_payoff,
+  s06_similarity,
+  s07_closure,
+  s08_figure_ground_setup,
+  s09_figure_ground_hold,
+  s10_figure_ground_payoff,
+  s11_close_recap,
+  s12_end_card,
+};

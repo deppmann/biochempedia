@@ -1,0 +1,3179 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared role color map for st-g7a ("Acute and Chronic Stressors")
+// Matches Noor's painted slate backdrop (#2A2F3B) for zero-seam compositing
+// and preserves the exact fixed role palette from script.json.
+// =============================================================================
+const STAGE_BG = "#2A2F3B";
+const PANEL_BG = "#1E293B";
+const PANEL_BORDER = "rgba(148, 163, 184, 0.28)";
+const ALARM_ORANGE = "#F97316";
+const ALARM_GLOW = "#FDBA74";
+const CALM_TEAL = "#2EC4B6";
+const SOFT_AMBER = "#F59E0B";
+const MUTED_SLATE = "#64748B";
+const MUTED_TEXT = "#94A3B8";
+const CRISP_WHITE = "#F8FAFC";
+
+/** Standard Noor stage placement for s02..s08: desk rests solidly on bottom edge, head top y=279, desk right x=851. */
+const NOOR_STD = { scale: 0.78, dx: -16, dy: 238 };
+/** Opening s01 Noor placement: shifted right so bottom-left corner (x=82..276, y=976..1026) is 100% clear for STEMhop mark. */
+const NOOR_S01 = { scale: 0.74, dx: 204, dy: 281 };
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Soft edge feather on Noor's 16:9 canvas so zero background-tint seam ever shows on #2A2F3B. */
+const NOOR_EDGE_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 3.5%, #000 100%), linear-gradient(to right, transparent 0%, #000 2.5%, #000 60%, transparent 74%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 3.5%, #000 100%), linear-gradient(to right, transparent 0%, #000 2.5%, #000 60%, transparent 74%)",
+  maskComposite: "intersect",
+};
+
+/**
+ * Renders Noor's 16:9 illustration scaled and anchored cleanly to the bottom edge
+ * on matching #2A2F3B slate with optional cross-fade between poses.
+ */
+const NoorStage: React.FC<{
+  poses: { src: string; atFrame?: number }[];
+  scale?: number;
+  dx?: number;
+  dy?: number;
+  crossFadeFrames?: number;
+  opacity?: number;
+  pushIn?: number;
+}> = ({
+  poses,
+  scale = NOOR_STD.scale,
+  dx = NOOR_STD.dx,
+  dy = NOOR_STD.dy,
+  crossFadeFrames = 10,
+  opacity = 1,
+  pushIn = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
+          transformOrigin: "0 0",
+          ...NOOR_EDGE_MASK,
+        }}
+      >
+        <Illustration
+          poses={poses}
+          fullBleed
+          crossFadeFrames={crossFadeFrames}
+          pushIn={pushIn}
+          pushInOrigin="30% 60%"
+        />
+      </div>
+    </div>
+  );
+};
+
+/** Transparent teacher's hand entering cleanly from upper-right edge. */
+const TeacherHand: React.FC<{
+  scale?: number;
+  left?: number;
+  top?: number;
+  enterOffsetX?: number;
+  enterProgress?: number;
+  opacity?: number;
+}> = ({
+  scale = 0.68,
+  left = 560,
+  top = 90,
+  enterOffsetX = 180,
+  enterProgress = 1,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const shiftX = lerp(enterOffsetX, 0, enterProgress);
+  const shiftY = lerp(-40, 0, enterProgress);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left,
+          top,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: `translate(${shiftX}px, ${shiftY}px) scale(${scale})`,
+          transformOrigin: "100% 0%",
+        }}
+      >
+        <Illustration poses={[{ src: "g7a_teacher_hand.png", atFrame: 0 }]} fullBleed />
+      </div>
+    </div>
+  );
+};
+
+/** Transparent torso outline cross-fading cleanly between alarm-orange and calm-teal organs. */
+const TorsoOverlay: React.FC<{
+  x: number;
+  y: number;
+  size: number;
+  calmMix: number; // 0 = alarm orange, 1 = calm teal
+  opacity?: number;
+}> = ({ x, y, size, calmMix, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const clamped = Math.max(0, Math.min(1, calmMix));
+  const alarmSrc = mediaSrc("g7a_torso_alarm.png");
+  const calmSrc = mediaSrc("g7a_torso_calm.png");
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {alarmSrc && 1 - clamped > 0.005 ? (
+        <img
+          src={alarmSrc}
+          alt=""
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            opacity: 1 - clamped,
+          }}
+        />
+      ) : null}
+      {calmSrc && clamped > 0.005 ? (
+        <img
+          src={calmSrc}
+          alt=""
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            opacity: clamped,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Small quiet top-left corner header kept clear after the opening title clears. */
+const CornerHeader: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: FRAME.safeMarginY + 4,
+        opacity: opacity * 0.85,
+        fontSize: 36,
+        fontWeight: FONT.weight.semibold,
+        color: MUTED_TEXT,
+        letterSpacing: 0.2,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Acute and Chronic Stressors
+    </div>
+  );
+};
+
+/** Crisp pill label (<= 5 words, always >= 38px). */
+const RolePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width?: number;
+  color: string;
+  borderColor?: string;
+  bgTint?: string;
+  fontSize?: number;
+  opacity?: number;
+  centered?: boolean;
+  pulse?: number;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  color,
+  borderColor,
+  bgTint = "rgba(30, 41, 59, 0.94)",
+  fontSize = 40,
+  opacity = 1,
+  centered = false,
+  pulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const stroke = borderColor ?? color;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        transform: centered ? "translateX(-50%)" : undefined,
+        backgroundColor: PANEL_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${stroke}`,
+        borderRadius: 999,
+        padding: "10px 28px",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(28 * pulse)}px ${stroke}`
+            : "0 8px 22px rgba(0, 0, 0, 0.28)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Small muted slate 'schematic' tag (>= 36px, always placed beside the lower-right edge of the curve). */
+const SchematicCurveTag: React.FC<{
+  x?: number;
+  right?: number;
+  y: number;
+  opacity?: number;
+}> = ({ x, right, y, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        opacity: opacity * 0.85,
+        fontSize: 36,
+        fontWeight: FONT.weight.medium,
+        color: MUTED_TEXT,
+        lineHeight: 1.1,
+        whiteSpace: "nowrap",
+      }}
+    >
+      schematic
+    </div>
+  );
+};
+
+/** Clean ALARM ORANGE heartbeat mark (crisp heart + subtle pulse arcs, zero text/digits). */
+const HeartbeatMark: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  opacity?: number;
+  pulse?: number;
+}> = ({ x, y, size = 84, opacity = 1, pulse = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const s = 1 + 0.1 * pulse;
+  return (
+    <svg
+      data-background="true"
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        transform: `scale(${s})`,
+        transformOrigin: "center",
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle outer pulse arcs */}
+      <path
+        d="M 14 36 C 6 46, 6 58, 14 68"
+        fill="none"
+        stroke={ALARM_GLOW}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+        opacity={0.55 + 0.45 * pulse}
+      />
+      <path
+        d="M 86 36 C 94 46, 94 58, 86 68"
+        fill="none"
+        stroke={ALARM_GLOW}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+        opacity={0.55 + 0.45 * pulse}
+      />
+      {/* Clean editorial heart */}
+      <path
+        d="M 50 78 C 50 78, 22 60, 22 40 C 22 29, 31 22, 40 22 C 45 22, 48.5 25, 50 28 C 51.5 25, 55 22, 60 22 C 69 22, 78 29, 78 40 C 78 60, 50 78, 50 78 Z"
+        fill={ALARM_ORANGE}
+        stroke={ALARM_GLOW}
+        strokeWidth={3}
+      />
+    </svg>
+  );
+};
+
+/** Clean unnumbered clock icon (zero digits!) whose minute hand rotates smoothly with `minuteSweepDeg`. */
+const UnnumberedClock: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  minuteSweepDeg?: number;
+  opacity?: number;
+}> = ({ x, y, size = 122, minuteSweepDeg = 0, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const cx = 60;
+  const cy = 60;
+  const r = 50;
+  const ticks = Array.from({ length: 12 }, (_, i) => i * 30);
+
+  return (
+    <svg
+      data-background="true"
+      width={size}
+      height={size}
+      viewBox="0 0 120 120"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <circle cx={cx} cy={cy} r={r} fill={PANEL_BG} stroke={CRISP_WHITE} strokeWidth={4.5} />
+      {ticks.map((deg) => {
+        const rad = ((deg - 90) * Math.PI) / 180;
+        const isMajor = deg % 90 === 0;
+        const r1 = r - (isMajor ? 12 : 8);
+        const r2 = r - 3;
+        return (
+          <line
+            key={deg}
+            x1={cx + Math.cos(rad) * r1}
+            y1={cy + Math.sin(rad) * r1}
+            x2={cx + Math.cos(rad) * r2}
+            y2={cy + Math.sin(rad) * r2}
+            stroke={isMajor ? CRISP_WHITE : MUTED_TEXT}
+            strokeWidth={isMajor ? 3.5 : 2.2}
+            strokeLinecap="round"
+          />
+        );
+      })}
+      {/* Swept elapsed wedge */}
+      {minuteSweepDeg > 2 ? (
+        <path
+          d={(() => {
+            const startRad = (-90 * Math.PI) / 180;
+            const endRad = ((minuteSweepDeg - 90) * Math.PI) / 180;
+            const wr = 34;
+            const x1 = cx + Math.cos(startRad) * wr;
+            const y1 = cy + Math.sin(startRad) * wr;
+            const x2 = cx + Math.cos(endRad) * wr;
+            const y2 = cy + Math.sin(endRad) * wr;
+            const large = minuteSweepDeg > 180 ? 1 : 0;
+            return `M ${cx} ${cy} L ${x1} ${y1} A ${wr} ${wr} 0 ${large} 1 ${x2} ${y2} Z`;
+          })()}
+          fill="rgba(46, 196, 182, 0.24)"
+        />
+      ) : null}
+      {/* Hour hand */}
+      <line
+        x1={cx}
+        y1={cy}
+        x2={cx + 16}
+        y2={cy - 14}
+        stroke={CRISP_WHITE}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+      />
+      {/* Sweeping minute hand */}
+      <g transform={`rotate(${minuteSweepDeg} ${cx} ${cy})`}>
+        <line
+          x1={cx}
+          y1={cy}
+          x2={cx}
+          y2={cy - 34}
+          stroke={CALM_TEAL}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+        />
+      </g>
+      <circle cx={cx} cy={cy} r={4.5} fill={CRISP_WHITE} />
+    </svg>
+  );
+};
+
+/** Clean unnumbered multi-week calendar strip (ZERO digits). */
+const MultiWeekCalendar: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  weeks?: number;
+  highlightBorder?: boolean;
+  showDemandDots?: boolean;
+  label?: string;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  weeks = 3,
+  highlightBorder = false,
+  showDemandDots = true,
+  label = "weeks",
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const rows = Array.from({ length: weeks }, (_, r) => r);
+  const cols = [0, 1, 2, 3, 4];
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: PANEL_BG,
+        border: `3px solid ${highlightBorder ? ALARM_ORANGE : PANEL_BORDER}`,
+        borderRadius: 20,
+        padding: "18px 22px 20px",
+        boxSizing: "border-box",
+        boxShadow: highlightBorder
+          ? "0 0 28px rgba(249, 115, 22, 0.26)"
+          : "0 10px 26px rgba(0, 0, 0, 0.24)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 14,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <span
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: highlightBorder ? ALARM_GLOW : CRISP_WHITE,
+            lineHeight: 1.1,
+          }}
+        >
+          {label}
+        </span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ALARM_ORANGE }} />
+          <div style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ALARM_ORANGE }} />
+          <div style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ALARM_ORANGE }} />
+        </div>
+      </div>
+
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+        }}
+      >
+        {rows.map((r) => (
+          <div
+            key={r}
+            style={{
+              flex: 1,
+              display: "flex",
+              gap: 8,
+            }}
+          >
+            {cols.map((c) => {
+              const hasMark =
+                showDemandDots &&
+                ((r === 0 && (c === 1 || c === 3)) ||
+                  (r === 1 && (c === 0 || c === 2 || c === 4)) ||
+                  (r === 2 && (c === 1 || c === 3 || c === 4)));
+              return (
+                <div
+                  key={c}
+                  style={{
+                    flex: 1,
+                    borderRadius: 8,
+                    backgroundColor: hasMark
+                      ? "rgba(249, 115, 22, 0.24)"
+                      : "rgba(100, 116, 139, 0.16)",
+                    border: `2px solid ${
+                      hasMark ? "rgba(249, 115, 22, 0.72)" : "rgba(100, 116, 139, 0.28)"
+                    }`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  {hasMark ? (
+                    <div
+                      style={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: 6,
+                        backgroundColor: ALARM_ORANGE,
+                      }}
+                    />
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Reusable Curve Geometry Helpers (normalized 0..1000 pathLength for crisp draw)
+// =============================================================================
+
+/** Generates an acute single-peak SVG path inside (x0..x1, peakY..baseY). */
+function buildAcutePath(
+  x0: number,
+  x1: number,
+  peakY: number,
+  baseY: number,
+  peakFrac = 0.26,
+  endPeakFrac = 0.48
+): string {
+  const w = x1 - x0;
+  const xStart = x0 + w * 0.08;
+  const xPeak = x0 + w * peakFrac;
+  const xSettle = x0 + w * endPeakFrac;
+  return [
+    `M ${x0} ${baseY}`,
+    `L ${xStart} ${baseY}`,
+    `C ${xStart + w * 0.06} ${baseY}, ${xPeak - w * 0.06} ${peakY}, ${xPeak} ${peakY}`,
+    `C ${xPeak + w * 0.07} ${peakY}, ${xSettle - w * 0.07} ${baseY}, ${xSettle} ${baseY}`,
+    `L ${x1} ${baseY}`,
+  ].join(" ");
+}
+
+/**
+ * Generates a chronic repeated-demands SVG path with 3 peaks of SIMILAR height
+ * cycling in an elevated band ABOVE baseY (troughs at troughY, never touching rest,
+ * never climbing like a staircase).
+ */
+function buildChronicSegments(
+  x0: number,
+  x1: number,
+  peakY: number,
+  troughY: number,
+  baseY: number
+): {
+  seg1: string;
+  seg2: string;
+  seg3: string;
+  full: string;
+  peakXs: [number, number, number];
+  troughXs: [number, number];
+  endX: number;
+} {
+  const w = x1 - x0;
+  const s0 = x0 + w * 0.04;
+  const p1 = x0 + w * 0.19;
+  const t1 = x0 + w * 0.36;
+  const p2 = x0 + w * 0.51;
+  const t2 = x0 + w * 0.68;
+  const p3 = x0 + w * 0.83;
+  const end = x0 + w * 0.96;
+
+  // All 3 peaks share the same peakY (+/- 2px) so they sit in an elevated band, never an ever-rising staircase.
+  const seg1 = [
+    `M ${x0} ${baseY}`,
+    `L ${s0} ${baseY}`,
+    `C ${s0 + w * 0.05} ${baseY}, ${p1 - w * 0.05} ${peakY}, ${p1} ${peakY}`,
+    `C ${p1 + w * 0.06} ${peakY}, ${t1 - w * 0.06} ${troughY}, ${t1} ${troughY}`,
+  ].join(" ");
+
+  const seg2 = [
+    `M ${t1} ${troughY}`,
+    `C ${t1 + w * 0.05} ${troughY}, ${p2 - w * 0.05} ${peakY - 2}, ${p2} ${peakY - 2}`,
+    `C ${p2 + w * 0.06} ${peakY - 2}, ${t2 - w * 0.06} ${troughY}, ${t2} ${troughY}`,
+  ].join(" ");
+
+  const seg3 = [
+    `M ${t2} ${troughY}`,
+    `C ${t2 + w * 0.05} ${troughY}, ${p3 - w * 0.05} ${peakY}, ${p3} ${peakY}`,
+    `C ${p3 + w * 0.06} ${peakY}, ${end - w * 0.05} ${troughY + 4}, ${end} ${troughY + 4}`,
+  ].join(" ");
+
+  const full = [
+    `M ${x0} ${baseY}`,
+    `L ${s0} ${baseY}`,
+    `C ${s0 + w * 0.05} ${baseY}, ${p1 - w * 0.05} ${peakY}, ${p1} ${peakY}`,
+    `C ${p1 + w * 0.06} ${peakY}, ${t1 - w * 0.06} ${troughY}, ${t1} ${troughY}`,
+    `C ${t1 + w * 0.05} ${troughY}, ${p2 - w * 0.05} ${peakY - 2}, ${p2} ${peakY - 2}`,
+    `C ${p2 + w * 0.06} ${peakY - 2}, ${t2 - w * 0.06} ${troughY}, ${t2} ${troughY}`,
+    `C ${t2 + w * 0.05} ${troughY}, ${p3 - w * 0.05} ${peakY}, ${p3} ${peakY}`,
+    `C ${p3 + w * 0.06} ${peakY}, ${end - w * 0.05} ${troughY + 4}, ${end} ${troughY + 4}`,
+  ].join(" ");
+
+  return {
+    seg1,
+    seg2,
+    seg3,
+    full,
+    peakXs: [p1, p2, p3],
+    troughXs: [t1, t2],
+    endX: end,
+  };
+}
+
+// =============================================================================
+// Shared Full-Frame Side-by-Side Comparison Graphic (used in s07 & s09)
+// Key Graphic 3, Part 1: readable with sound off.
+// =============================================================================
+const SideBySideContrast: React.FC<{
+  leftBrightness: number;
+  rightBrightness: number;
+  recoverBracketT: number;
+  singlePeakFocusT: number;
+  amberGapsT: number;
+  amberPulse?: number;
+  acuteSettleT?: number;
+}> = ({
+  leftBrightness,
+  rightBrightness,
+  recoverBracketT,
+  singlePeakFocusT,
+  amberGapsT,
+  amberPulse = 0,
+  acuteSettleT = 1,
+}) => {
+  const restY = 720;
+  const peakY = 310;
+  const troughY = 535;
+
+  // Left half: x = 140 .. 900
+  const leftX0 = 140;
+  const leftX1 = 900;
+  const acutePath = buildAcutePath(leftX0, leftX1, peakY, restY, 0.25, 0.45);
+  const acuteSettleX = leftX0 + (leftX1 - leftX0) * 0.45; // 482
+
+  // Right half: x = 1020 .. 1780
+  const rightX0 = 1020;
+  const rightX1 = 1780;
+  const chronic = buildChronicSegments(rightX0, rightX1, peakY, troughY, restY);
+
+  // Acute draw fraction (0.45 = just peaked, 1.0 = fully settled to rest)
+  const acuteDraw = lerp(0.56, 1.0, acuteSettleT);
+
+  return (
+    <div style={{ position: "absolute", inset: 0 }}>
+      {/* Panel container frames */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 120,
+          width: 844,
+          height: 820,
+          borderRadius: 24,
+          backgroundColor: PANEL_BG,
+          border: `3px solid ${
+            leftBrightness > 0.8 ? "rgba(46, 196, 182, 0.48)" : PANEL_BORDER
+          }`,
+          opacity: lerp(0.55, 1, leftBrightness),
+        }}
+      />
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 980,
+          top: 120,
+          width: 844,
+          height: 820,
+          borderRadius: 24,
+          backgroundColor: PANEL_BG,
+          border: `3px solid ${
+            rightBrightness > 0.8 ? "rgba(249, 115, 22, 0.52)" : PANEL_BORDER
+          }`,
+          opacity: lerp(0.55, 1, rightBrightness),
+        }}
+      />
+
+      {/* Top Panel Labels */}
+      <RolePill
+        text="acute stressor"
+        x={518}
+        y={156}
+        color={CRISP_WHITE}
+        borderColor={CALM_TEAL}
+        bgTint="rgba(46, 196, 182, 0.16)"
+        fontSize={44}
+        centered
+        opacity={Math.max(0.5, leftBrightness)}
+      />
+      <RolePill
+        text="chronic stressor"
+        x={1402}
+        y={156}
+        color={ALARM_ORANGE}
+        borderColor={ALARM_ORANGE}
+        bgTint="rgba(249, 115, 22, 0.16)"
+        fontSize={44}
+        centered
+        opacity={Math.max(0.55, rightBrightness)}
+      />
+
+      {/* Shared SVG stage with ONE continuous horizontal dashed CALM TEAL 'rest' line */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <filter id="alarmSoftGlow" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="6" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        {/* ONE continuous dashed CALM TEAL 'rest' baseline across both halves */}
+        <line
+          x1={128}
+          y1={restY}
+          x2={1792}
+          y2={restY}
+          stroke={CALM_TEAL}
+          strokeWidth={4}
+          strokeDasharray="14 12"
+          opacity={0.85}
+        />
+
+        {/* LEFT HALF: Acute stressor curve & open recovery stretch */}
+        <g opacity={leftBrightness}>
+          {/* Calm teal ribbon along the flat rest stretch */}
+          {recoverBracketT > 0.01 ? (
+            <g opacity={recoverBracketT}>
+              <rect
+                x={acuteSettleX + 8}
+                y={restY - 12}
+                width={(leftX1 - acuteSettleX - 16) * recoverBracketT}
+                height={24}
+                rx={12}
+                fill="rgba(46, 196, 182, 0.24)"
+              />
+              {/* Clean bracket underneath flat rest line */}
+              <path
+                d={`M ${acuteSettleX + 12} ${restY + 26} L ${acuteSettleX + 12} ${restY + 46} L ${leftX1 - 12} ${restY + 46} L ${leftX1 - 12} ${restY + 26}`}
+                fill="none"
+                stroke={CALM_TEAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          ) : null}
+
+          {/* Acute curve glow + main stroke */}
+          <path
+            d={acutePath}
+            fill="none"
+            stroke={ALARM_GLOW}
+            strokeWidth={14}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={0.22}
+            pathLength={1000}
+            strokeDasharray={1000}
+            strokeDashoffset={1000 * (1 - acuteDraw)}
+          />
+          <path
+            d={acutePath}
+            fill="none"
+            stroke={ALARM_ORANGE}
+            strokeWidth={8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            pathLength={1000}
+            strokeDasharray={1000}
+            strokeDashoffset={1000 * (1 - acuteDraw)}
+          />
+          {/* Calm settled flat accent over rest stretch */}
+          {acuteSettleT > 0.8 ? (
+            <line
+              x1={acuteSettleX + 8}
+              y1={restY}
+              x2={leftX1}
+              y2={restY}
+              stroke={CALM_TEAL}
+              strokeWidth={8}
+              strokeLinecap="round"
+              opacity={easeOutCubic((acuteSettleT - 0.8) / 0.2)}
+            />
+          ) : null}
+        </g>
+
+        {/* RIGHT HALF: Chronic stressor elevated cycling peaks */}
+        <g opacity={rightBrightness}>
+          {/* Single-peak ordinary spotlight (Beat 3 of s07 — NO horizontal height guide) */}
+          {singlePeakFocusT > 0.01 ? (
+            <rect
+              x={chronic.troughXs[0] + 8}
+              y={peakY - 34}
+              width={chronic.troughXs[1] - chronic.troughXs[0] - 16}
+              height={troughY - peakY + 58}
+              rx={22}
+              fill="rgba(249, 115, 22, 0.12)"
+              stroke={ALARM_GLOW}
+              strokeWidth={3.5}
+              strokeDasharray="10 8"
+              opacity={singlePeakFocusT}
+            />
+          ) : null}
+
+          {/* Narrow SOFT AMBER recovery gaps between chronic peaks */}
+          {amberGapsT > 0.01 ? (
+            <g opacity={amberGapsT * (0.85 + 0.15 * amberPulse)}>
+              {chronic.troughXs.map((tx, idx) => (
+                <g key={idx}>
+                  <rect
+                    x={tx - 48}
+                    y={troughY - 8}
+                    width={96}
+                    height={restY - troughY + 4}
+                    rx={12}
+                    fill={`rgba(245, 158, 11, ${0.24 + 0.18 * amberPulse})`}
+                    stroke={SOFT_AMBER}
+                    strokeWidth={3.5}
+                  />
+                  {/* Tight horizontal span bracket inside the narrow trough */}
+                  <path
+                    d={`M ${tx - 36} ${restY + 26} L ${tx - 36} ${restY + 44} L ${tx + 36} ${restY + 44} L ${tx + 36} ${restY + 26}`}
+                    fill="none"
+                    stroke={SOFT_AMBER}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              ))}
+            </g>
+          ) : null}
+
+          {/* Chronic curve: dim outer peaks slightly only during single-peak spotlight */}
+          <path
+            d={chronic.seg1}
+            fill="none"
+            stroke={ALARM_ORANGE}
+            strokeWidth={8}
+            strokeLinecap="round"
+            opacity={lerp(1, 0.32, singlePeakFocusT)}
+          />
+          <path
+            d={chronic.seg2}
+            fill="none"
+            stroke={ALARM_GLOW}
+            strokeWidth={15}
+            strokeLinecap="round"
+            opacity={0.18 + 0.22 * singlePeakFocusT}
+          />
+          <path
+            d={chronic.seg2}
+            fill="none"
+            stroke={ALARM_ORANGE}
+            strokeWidth={8.5}
+            strokeLinecap="round"
+          />
+          <path
+            d={chronic.seg3}
+            fill="none"
+            stroke={ALARM_ORANGE}
+            strokeWidth={8}
+            strokeLinecap="round"
+            opacity={lerp(1, 0.32, singlePeakFocusT)}
+          />
+        </g>
+      </svg>
+
+      {/* Crisp 'rest' baseline label cleanly inside left panel */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 136,
+          top: restY - 56,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: CALM_TEAL,
+          opacity: Math.max(0.65, leftBrightness),
+        }}
+      >
+        rest
+      </div>
+
+      {/* Left recovery bracket label */}
+      {recoverBracketT > 0.02 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: acuteSettleX + 10,
+            top: restY + 62,
+            width: leftX1 - acuteSettleX - 20,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: CALM_TEAL,
+            opacity: recoverBracketT * Math.max(0.45, leftBrightness),
+          }}
+        >
+          time to recover
+        </div>
+      ) : null}
+
+      {/* Right narrow recovery label */}
+      {amberGapsT > 0.02 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1020,
+            top: restY + 62,
+            width: 760,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: SOFT_AMBER,
+            opacity: amberGapsT * Math.max(0.45, rightBrightness),
+          }}
+        >
+          too little recovery
+        </div>
+      ) : null}
+
+      {/* Schematic tag tucked cleanly beside lower-right edge of the curves */}
+      <SchematicCurveTag right={FRAME.safeMarginX + 18} y={954} />
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_question (13.95 s)
+// =============================================================================
+const s01_hook_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const heartF = at("Her heart pounds");
+  const alarmF = at("body's alarm");
+  const whyF = at("Why does a short scare");
+  const fadeFastF = at("fade fast");
+  const weeksF = at("while weeks of demands");
+
+  // Teacher's hand slides in gently on 0..1.2s, fades cleanly before curve fills right side
+  const handEnterT = easeOutCubic(progress(frame, 4, 20));
+  const handExitT = fadeOut(frame, Math.max(0, heartF - 8), 12);
+
+  // Beat 2: Heartbeat mark & rising alarm curve on "Her heart pounds... That is her body's alarm."
+  const curveBoxIn = fadeIn(frame, heartF, 12);
+  const heartPulse =
+    Math.max(
+      pulseWave(frame, heartF + 4, 16),
+      pulseWave(frame, heartF + 26, 16),
+      pulseWave(frame, alarmF, 18)
+    );
+
+  // Curve draws smoothly up to peak (0..0.46) during Beat 2, then eases down to rest (0.46..1.0) on "fade fast"
+  const riseT = easeOutCubic(progress(frame, heartF, Math.max(24, alarmF - heartF + 10)));
+  const settleT = easeInOutCubic(progress(frame, fadeFastF - 4, 34));
+  const curveDraw = riseT * 0.48 + settleT * 0.52;
+
+  // Beat 3: Multi-week calendar slides in on right on "while weeks of demands"
+  const calIn = easeOutCubic(progress(frame, weeksF - 4, 16));
+
+  // Title + Question framing across top as question lands
+  const questionIn = fadeIn(frame, whyF, 12);
+  const titleIn = fadeIn(frame, fadeFastF - 2, 14);
+
+  const curveX0 = 960;
+  const curveX1 = 1410;
+  const restY = 665;
+  const peakY = 410;
+  const acutePath = buildAcutePath(curveX0, curveX1, peakY, restY, 0.34, 0.62);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Noor Pose A on left, shifted slightly right so bottom-left STEMhop mark is 100% unobstructed */}
+      <NoorStage
+        poses={[{ src: "g7a_noor_a.png", atFrame: 0 }]}
+        scale={NOOR_S01.scale}
+        dx={NOOR_S01.dx}
+        dy={NOOR_S01.dy}
+      />
+
+      {/* Teacher's hand pointing gently toward Noor from upper right during Beat 1 */}
+      <TeacherHand
+        scale={0.68}
+        left={240}
+        top={150}
+        enterOffsetX={200}
+        enterProgress={handEnterT}
+        opacity={handExitT}
+      />
+
+      {/* Beat 2: Clean ALARM ORANGE heartbeat mark beside Noor */}
+      <HeartbeatMark
+        x={768}
+        y={496}
+        size={88}
+        opacity={curveBoxIn}
+        pulse={heartPulse}
+      />
+
+      {/* Beat 2-3: Alarm curve panel cleanly in open right space above desk height */}
+      {curveBoxIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 924,
+            top: 344,
+            width: 520,
+            height: 400,
+            borderRadius: 22,
+            backgroundColor: PANEL_BG,
+            border: `3px solid ${PANEL_BORDER}`,
+            opacity: curveBoxIn,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.28)",
+          }}
+        />
+      ) : null}
+
+      {curveBoxIn > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: curveBoxIn, pointerEvents: "none" }}
+        >
+          {/* Dashed CALM TEAL 'rest' baseline */}
+          <line
+            x1={curveX0 - 8}
+            y1={restY}
+            x2={curveX1 + 8}
+            y2={restY}
+            stroke={CALM_TEAL}
+            strokeWidth={4}
+            strokeDasharray="12 10"
+          />
+          {/* Alarm curve glow */}
+          <path
+            d={acutePath}
+            fill="none"
+            stroke={ALARM_GLOW}
+            strokeWidth={14}
+            strokeLinecap="round"
+            opacity={0.24}
+            pathLength={1000}
+            strokeDasharray={1000}
+            strokeDashoffset={1000 * (1 - curveDraw)}
+          />
+          {/* Alarm curve main stroke */}
+          <path
+            d={acutePath}
+            fill="none"
+            stroke={ALARM_ORANGE}
+            strokeWidth={8}
+            strokeLinecap="round"
+            pathLength={1000}
+            strokeDasharray={1000}
+            strokeDashoffset={1000 * (1 - curveDraw)}
+          />
+        </svg>
+      ) : null}
+
+      {/* 'rest' baseline label */}
+      {curveBoxIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 956,
+            top: restY + 12,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: CALM_TEAL,
+            opacity: curveBoxIn,
+          }}
+        >
+          rest
+        </div>
+      ) : null}
+
+      {/* 'alarm' label near peak on "body's alarm" */}
+      {fadeIn(frame, alarmF, 10) > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1185,
+            top: 368,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: ALARM_ORANGE,
+            opacity: fadeIn(frame, alarmF, 10),
+          }}
+        >
+          alarm
+        </div>
+      ) : null}
+
+      {/* Small muted slate 'schematic' tag tucked beside lower-right edge of curve */}
+      <SchematicCurveTag x={1256} y={restY + 16} opacity={curveBoxIn} />
+
+      {/* Beat 3: Unnumbered multi-week calendar strip slides cleanly in on right (within 5% safe margin) */}
+      {calIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `translateY(${lerp(18, 0, calIn)}px)`,
+          }}
+        >
+          <MultiWeekCalendar
+            x={1470}
+            y={344}
+            width={350}
+            height={400}
+            weeks={3}
+            label="weeks"
+            opacity={calIn}
+          />
+        </div>
+      ) : null}
+
+      {/* Large CRISP WHITE title across top as question lands */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 62,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            fontSize: 78,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            lineHeight: 1.08,
+            letterSpacing: -0.5,
+            opacity: titleIn,
+            transform: `translateY(${lerp(10, 0, titleIn)}px)`,
+          }}
+        >
+          Acute and Chronic Stressors
+        </div>
+      ) : null}
+
+      {/* Opening question cleanly beneath title */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 158,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: "#CBD5E1",
+            lineHeight: 1.25,
+            opacity: questionIn,
+          }}
+        >
+          Why does a short scare fade fast, while weeks of demands leave a person worn out?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic_stressor (15.725 s)
+// =============================================================================
+const s02_topic_stressor: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const shortOneF = at("a short one");
+  const lastsF = at("one that lasts");
+  const surpriseF = at("That surprise question");
+  const setsOffF = at("class sets off");
+  const rightAwayF = at("alarm right away");
+  const stressorF = at("is a stressor");
+
+  // Phase A (Beats 1-2): Title + question + side-by-side preview (brief peak left, calendar right)
+  // Phase B (Beats 3-4): Clear title to corner header, Noor Pose B + torso alarm + rising curve + 'stressor'
+  const phaseAOut = fadeOut(frame, Math.max(0, surpriseF - 6), 10);
+  const phaseBIn = fadeIn(frame, surpriseF, 10);
+
+  // Beat 2 gentle highlight toggle: left peak on "a short one", right strip on "one that lasts"
+  const shortLit = easeOutCubic(progress(frame, shortOneF, 10)) * (1 - easeOutCubic(progress(frame, lastsF, 10)));
+  const lastsLit = easeOutCubic(progress(frame, lastsF, 10));
+
+  const previewLeftOpacity = frame < shortOneF ? 0.92 : lerp(0.55, 1, shortLit);
+  const previewRightOpacity = frame < shortOneF ? 0.92 : lerp(0.55, 1, lastsLit);
+
+  // Preview acute curve (left card in Beats 1-2)
+  const prevCurvePath = buildAcutePath(210, 820, 445, 760, 0.3, 0.54);
+
+  // Beat 3-4 rising curve on right beside Noor Pose B & torso
+  const riseStart = setsOffF;
+  const riseDur = Math.max(18, rightAwayF - setsOffF + 14);
+  const riseT = easeOutCubic(progress(frame, riseStart, riseDur));
+  const torsoIn = fadeIn(frame, setsOffF - 4, 14);
+  const handBIn = easeOutCubic(progress(frame, surpriseF + 2, 16));
+  const stressorIn = fadeIn(frame, stressorF - 2, 10);
+
+  const curveX0 = 1126;
+  const curveX1 = 1790;
+  const restY = 740;
+  const peakY = 390;
+  // Rise only up to peak (fraction 0.45 of the full acute path)
+  const fullAcutePath = buildAcutePath(curveX0, curveX1, peakY, restY, 0.34, 0.56);
+  const riseDraw = riseT * 0.46;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* =================================================================== */}
+      {/* BEATS 1-2: Clean title/poster frame + preview contrast underneath   */}
+      {/* =================================================================== */}
+      {phaseAOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: phaseAOut }}>
+          {/* Large crisp title — cleanest poster frame at ~1.5 s into s02 (15.5 s) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 72,
+              width: FRAME.safeWidth,
+              textAlign: "center",
+              fontSize: 82,
+              fontWeight: FONT.weight.bold,
+              color: CRISP_WHITE,
+              lineHeight: 1.08,
+              letterSpacing: -0.5,
+            }}
+          >
+            Acute and Chronic Stressors
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 180,
+              width: FRAME.safeWidth,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.medium,
+              color: "#CBD5E1",
+              lineHeight: 1.25,
+            }}
+          >
+            Why does a short scare fade fast, while weeks of demands leave a person worn out?
+          </div>
+
+          {/* Left preview card: brief peak settling to rest */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 140,
+              top: 320,
+              width: 740,
+              height: 540,
+              borderRadius: 24,
+              backgroundColor: PANEL_BG,
+              border: `3px solid ${shortLit > 0.3 ? ALARM_ORANGE : PANEL_BORDER}`,
+              boxShadow:
+                shortLit > 0.3
+                  ? "0 0 32px rgba(249, 115, 22, 0.28)"
+                  : "0 12px 30px rgba(0, 0, 0, 0.26)",
+              opacity: previewLeftOpacity,
+            }}
+          />
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: previewLeftOpacity,
+              pointerEvents: "none",
+            }}
+          >
+            <line
+              x1={196}
+              y1={760}
+              x2={834}
+              y2={760}
+              stroke={CALM_TEAL}
+              strokeWidth={4}
+              strokeDasharray="14 10"
+            />
+            <path
+              d={prevCurvePath}
+              fill="none"
+              stroke={ALARM_GLOW}
+              strokeWidth={16}
+              strokeLinecap="round"
+              opacity={0.22}
+            />
+            <path
+              d={prevCurvePath}
+              fill="none"
+              stroke={ALARM_ORANGE}
+              strokeWidth={8.5}
+              strokeLinecap="round"
+            />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 196,
+              top: 356,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: shortLit > 0.3 ? ALARM_GLOW : CRISP_WHITE,
+              opacity: previewLeftOpacity,
+            }}
+          >
+            short demand
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 204,
+              top: 774,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: CALM_TEAL,
+              opacity: previewLeftOpacity,
+            }}
+          >
+            rest
+          </div>
+          <SchematicCurveTag x={672} y={780} opacity={previewLeftOpacity} />
+
+          {/* Right preview card: unnumbered multi-week calendar strip */}
+          <MultiWeekCalendar
+            x={1040}
+            y={320}
+            width={740}
+            height={540}
+            weeks={3}
+            label="weeks of demands"
+            highlightBorder={lastsLit > 0.3}
+            opacity={previewRightOpacity}
+          />
+        </div>
+      ) : null}
+
+      {/* =================================================================== */}
+      {/* BEATS 3-4: Noor Pose B + torso alarm + rising curve + 'stressor'    */}
+      {/* =================================================================== */}
+      {phaseBIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: phaseBIn }}>
+          <CornerHeader />
+
+          {/* Noor Pose B: seated at desk, called on and alert */}
+          <NoorStage poses={[{ src: "g7a_noor_b.png", atFrame: 0 }]} />
+
+          {/* Teacher's hand tucked cleanly in upper right above the curve */}
+          <TeacherHand
+            scale={0.48}
+            left={-12}
+            top={26}
+            enterOffsetX={140}
+            enterProgress={handBIn}
+            opacity={phaseBIn}
+          />
+
+          {/* Simple torso outline with ONLY heart & lungs glowing ALARM ORANGE */}
+          <TorsoOverlay
+            x={756}
+            y={280}
+            size={310}
+            calmMix={0}
+            opacity={torsoIn}
+          />
+
+          {/* Right rising alarm curve container */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 1094,
+              top: 320,
+              width: 730,
+              height: 520,
+              borderRadius: 24,
+              backgroundColor: PANEL_BG,
+              border: `3px solid ${PANEL_BORDER}`,
+              boxShadow: "0 12px 30px rgba(0, 0, 0, 0.26)",
+            }}
+          />
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Dashed CALM TEAL 'rest' baseline */}
+            <line
+              x1={curveX0}
+              y1={restY}
+              x2={curveX1}
+              y2={restY}
+              stroke={CALM_TEAL}
+              strokeWidth={4}
+              strokeDasharray="14 10"
+            />
+            {/* Subtle vertical cue line from 'stressor' pill to onset of rising curve */}
+            {stressorIn > 0.01 ? (
+              <line
+                x1={1226}
+                y1={276}
+                x2={1226}
+                y2={restY - 12}
+                stroke={ALARM_ORANGE}
+                strokeWidth={3.5}
+                strokeDasharray="8 8"
+                opacity={stressorIn * 0.72}
+              />
+            ) : null}
+            {/* Rising ALARM ORANGE curve */}
+            <path
+              d={fullAcutePath}
+              fill="none"
+              stroke={ALARM_GLOW}
+              strokeWidth={16}
+              strokeLinecap="round"
+              opacity={0.24}
+              pathLength={1000}
+              strokeDasharray={1000}
+              strokeDashoffset={1000 * (1 - riseDraw)}
+            />
+            <path
+              d={fullAcutePath}
+              fill="none"
+              stroke={ALARM_ORANGE}
+              strokeWidth={8.5}
+              strokeLinecap="round"
+              pathLength={1000}
+              strokeDasharray={1000}
+              strokeDashoffset={1000 * (1 - riseDraw)}
+            />
+          </svg>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1126,
+              top: restY + 18,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: CALM_TEAL,
+            }}
+          >
+            rest
+          </div>
+          <SchematicCurveTag x={1616} y={restY + 22} />
+
+          {/* Beat 4: Strictly after rising alarm, place crisp ALARM ORANGE 'stressor' label */}
+          <RolePill
+            text="stressor"
+            x={1226}
+            y={192}
+            color={ALARM_ORANGE}
+            borderColor={ALARM_ORANGE}
+            bgTint="rgba(249, 115, 22, 0.16)"
+            fontSize={42}
+            centered
+            opacity={stressorIn}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_acute_stressor (19.25 s)
+// =============================================================================
+const s03_acute_stressor: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const clearStartF = at("clear start");
+  const fewMinF = at("A few minutes later");
+  const toRestF = at("to rest");
+  const acuteF = at("acute stressor");
+  const settlesF = at("usually settles");
+  const timeRestF = at("time to rest");
+
+  // Beat 1: Withdraw teacher's hand cleanly on 0..0.6s; bracket peak width on "clear start and end"
+  const handWithdrawT = easeInOutCubic(progress(frame, 0, 18));
+  const bracketIn = easeOutCubic(progress(frame, clearStartF - 2, 16));
+
+  // Beat 2: Clock enters & minute hand ticks IN SYNC as curve drops to rest & torso dims to calm teal
+  const clockIn = fadeIn(frame, fewMinF - 4, 12);
+  const settleDur = Math.max(24, toRestF - fewMinF + 14);
+  const settleT = easeInOutCubic(progress(frame, fewMinF, settleDur));
+  const minuteSweep = lerp(0, 96, settleT);
+
+  // Curve starts held at peak (0.46), then smoothly descends and settles flat onto rest (1.0)
+  const curveDraw = lerp(0.46, 1.0, settleT);
+
+  // Beat 3: Replace 'stressor' cleanly with 'acute stressor' strictly after settling
+  const stressorOut = fadeOut(frame, Math.max(0, acuteF - 6), 8);
+  const acuteIn = fadeIn(frame, acuteF - 2, 10);
+
+  // Beat 4: Highlight flat CALM TEAL stretch along dashed 'rest' line
+  const restStretchIn = easeOutCubic(progress(frame, settlesF - 2, 22));
+  const restLabelIn = fadeIn(frame, timeRestF - 6, 12);
+
+  const curveX0 = 1126;
+  const curveX1 = 1790;
+  const restY = 740;
+  const peakY = 390;
+  const fullAcutePath = buildAcutePath(curveX0, curveX1, peakY, restY, 0.34, 0.56);
+  const peakStartX = curveX0 + (curveX1 - curveX0) * 0.08; // 1179
+  const peakEndX = curveX0 + (curveX1 - curveX0) * 0.56; // 1498
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerHeader />
+
+      {/* Noor Pose B carried seamlessly from s02 */}
+      <NoorStage poses={[{ src: "g7a_noor_b.png", atFrame: 0 }]} />
+
+      {/* Teacher's hand withdraws cleanly off upper right */}
+      <TeacherHand
+        scale={0.48}
+        left={-12}
+        top={26}
+        enterOffsetX={220}
+        enterProgress={1 - handWithdrawT}
+        opacity={1 - handWithdrawT}
+      />
+
+      {/* Torso dims smoothly from ALARM ORANGE to CALM TEAL in sync with curve descent */}
+      <TorsoOverlay x={756} y={280} size={310} calmMix={settleT} />
+
+      {/* Unnumbered clock icon in upper right above curve */}
+      <UnnumberedClock
+        x={1686}
+        y={144}
+        size={126}
+        minuteSweepDeg={minuteSweep}
+        opacity={clockIn}
+      />
+
+      {/* Right curve container */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1094,
+          top: 320,
+          width: 730,
+          height: 560,
+          borderRadius: 24,
+          backgroundColor: PANEL_BG,
+          border: `3px solid ${PANEL_BORDER}`,
+          boxShadow: "0 12px 30px rgba(0, 0, 0, 0.26)",
+        }}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Dashed CALM TEAL 'rest' baseline */}
+        <line
+          x1={curveX0}
+          y1={restY}
+          x2={curveX1}
+          y2={restY}
+          stroke={CALM_TEAL}
+          strokeWidth={4}
+          strokeDasharray="14 10"
+        />
+
+        {/* Beat 1: Clean start-and-end width bracket around the brief peak */}
+        {bracketIn > 0.01 ? (
+          <g opacity={bracketIn * (1 - 0.35 * restStretchIn)}>
+            <line
+              x1={peakStartX}
+              y1={352}
+              x2={peakStartX}
+              y2={restY}
+              stroke={CRISP_WHITE}
+              strokeWidth={2.5}
+              strokeDasharray="6 6"
+              opacity={0.42}
+            />
+            <line
+              x1={peakEndX}
+              y1={352}
+              x2={peakEndX}
+              y2={restY}
+              stroke={CRISP_WHITE}
+              strokeWidth={2.5}
+              strokeDasharray="6 6"
+              opacity={0.42}
+            />
+            <path
+              d={`M ${peakStartX} 368 L ${peakStartX} 352 L ${peakEndX} 352 L ${peakEndX} 368`}
+              fill="none"
+              stroke={CRISP_WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Alarm curve */}
+        <path
+          d={fullAcutePath}
+          fill="none"
+          stroke={ALARM_GLOW}
+          strokeWidth={16}
+          strokeLinecap="round"
+          opacity={0.22}
+          pathLength={1000}
+          strokeDasharray={1000}
+          strokeDashoffset={1000 * (1 - curveDraw)}
+        />
+        <path
+          d={fullAcutePath}
+          fill="none"
+          stroke={ALARM_ORANGE}
+          strokeWidth={8.5}
+          strokeLinecap="round"
+          pathLength={1000}
+          strokeDasharray={1000}
+          strokeDashoffset={1000 * (1 - curveDraw)}
+        />
+
+        {/* Beat 4: Flat CALM TEAL recovery highlight stretch along dashed 'rest' line (on top of settled segment) */}
+        {restStretchIn > 0.01 ? (
+          <g opacity={restStretchIn}>
+            <rect
+              x={peakEndX + 8}
+              y={restY - 12}
+              width={(curveX1 - peakEndX - 8) * restStretchIn}
+              height={24}
+              rx={12}
+              fill="rgba(46, 196, 182, 0.26)"
+            />
+            <line
+              x1={peakEndX + 8}
+              y1={restY}
+              x2={peakEndX + 8 + (curveX1 - peakEndX - 8) * restStretchIn}
+              y2={restY}
+              stroke={CALM_TEAL}
+              strokeWidth={8.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* 'rest' baseline label */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1126,
+          top: restY + 18,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: CALM_TEAL,
+        }}
+      >
+        rest
+      </div>
+
+      {/* Beat 4: 'time to rest' label cleanly beneath the highlighted stretch */}
+      {restLabelIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: peakEndX + 8,
+            top: restY + 18,
+            width: curveX1 - peakEndX - 8,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: CALM_TEAL,
+            opacity: restLabelIn,
+          }}
+        >
+          time to rest
+        </div>
+      ) : null}
+
+      <SchematicCurveTag x={1616} y={822} />
+
+      {/* Replace 'stressor' with 'acute stressor' centered above curve */}
+      <RolePill
+        text="stressor"
+        x={1226}
+        y={192}
+        color={ALARM_ORANGE}
+        borderColor={ALARM_ORANGE}
+        bgTint="rgba(249, 115, 22, 0.16)"
+        fontSize={42}
+        centered
+        opacity={stressorOut}
+      />
+      <RolePill
+        text="acute stressor"
+        x={1360}
+        y={192}
+        color={CRISP_WHITE}
+        borderColor={CALM_TEAL}
+        bgTint="rgba(46, 196, 182, 0.18)"
+        fontSize={44}
+        centered
+        opacity={acuteIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Pill Geometry for s04a_hold_prompt, s04b_hold_silent, s05_hold_payoff
+// =============================================================================
+const HOLD_PILL_Y = 748;
+const HOLD_PILL_LEFT_X = 916;
+const HOLD_PILL_RIGHT_X = 1296;
+const HOLD_PILL_W = 356;
+const HOLD_RING_X = 1692;
+const HOLD_RING_Y = 724;
+const HOLD_RING_SIZE = 126;
+
+const HoldOptionPill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  highlighted?: boolean;
+  opacity?: number;
+}> = ({ text, x, y, width, highlighted = false, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        backgroundColor: PANEL_BG,
+        backgroundImage: highlighted
+          ? "linear-gradient(0deg, rgba(245, 158, 11, 0.22), rgba(245, 158, 11, 0.22))"
+          : undefined,
+        border: `3.5px solid ${highlighted ? SOFT_AMBER : CRISP_WHITE}`,
+        borderRadius: 999,
+        padding: "16px 24px",
+        boxShadow: highlighted
+          ? "0 0 28px rgba(245, 158, 11, 0.34)"
+          : "0 8px 22px rgba(0, 0, 0, 0.26)",
+        fontSize: 38,
+        fontWeight: FONT.weight.bold,
+        color: highlighted ? "#FDE68A" : CRISP_WHITE,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04a_hold_prompt (9.65 s)
+// =============================================================================
+const s04a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const alarmHighF = at("alarm is high");
+  const alertPillF = at("help her stay alert");
+  const wayPillF = at("get in the way");
+  const pickOneF = at("Pick one");
+
+  // Beat 1: Smoothly trace curve back up to peak + torso glows ALARM ORANGE again
+  const rewindT = easeOutCubic(progress(frame, 4, Math.max(24, alarmHighF + 18)));
+  const curveDraw = lerp(0.08, 0.46, rewindT);
+
+  // Beat 2: Two identical neutral unlit pills + unstarted countdown ring
+  const pill1In = fadeIn(frame, alertPillF - 2, 10);
+  const pill2In = fadeIn(frame, wayPillF - 2, 10);
+  const ringIn = fadeIn(frame, pickOneF - 4, 10);
+
+  const curveX0 = 1126;
+  const curveX1 = 1790;
+  const restY = 610;
+  const peakY = 278;
+  const fullAcutePath = buildAcutePath(curveX0, curveX1, peakY, restY, 0.34, 0.56);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerHeader />
+
+      {/* Noor Pose B: called on and alert */}
+      <NoorStage poses={[{ src: "g7a_noor_b.png", atFrame: 0 }]} />
+
+      {/* Torso shifts back to ALARM ORANGE */}
+      <TorsoOverlay x={756} y={248} size={310} calmMix={1 - rewindT} />
+
+      {/* Curve panel positioned cleanly above the option pills */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1094,
+          top: 210,
+          width: 730,
+          height: 472,
+          borderRadius: 24,
+          backgroundColor: PANEL_BG,
+          border: `3px solid ${PANEL_BORDER}`,
+          boxShadow: "0 12px 30px rgba(0, 0, 0, 0.26)",
+        }}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={curveX0}
+          y1={restY}
+          x2={curveX1}
+          y2={restY}
+          stroke={CALM_TEAL}
+          strokeWidth={4}
+          strokeDasharray="14 10"
+        />
+        <path
+          d={fullAcutePath}
+          fill="none"
+          stroke={ALARM_GLOW}
+          strokeWidth={16}
+          strokeLinecap="round"
+          opacity={0.24}
+          pathLength={1000}
+          strokeDasharray={1000}
+          strokeDashoffset={1000 * (1 - curveDraw)}
+        />
+        <path
+          d={fullAcutePath}
+          fill="none"
+          stroke={ALARM_ORANGE}
+          strokeWidth={8.5}
+          strokeLinecap="round"
+          pathLength={1000}
+          strokeDasharray={1000}
+          strokeDashoffset={1000 * (1 - curveDraw)}
+        />
+      </svg>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1126,
+          top: restY + 14,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: CALM_TEAL,
+        }}
+      >
+        rest
+      </div>
+      <SchematicCurveTag x={1616} y={restY + 18} />
+
+      {/* Two identical neutral unlit CRISP WHITE-bordered pills */}
+      <HoldOptionPill
+        text="help stay alert"
+        x={HOLD_PILL_LEFT_X}
+        y={HOLD_PILL_Y}
+        width={HOLD_PILL_W}
+        opacity={pill1In}
+      />
+      <HoldOptionPill
+        text="get in the way"
+        x={HOLD_PILL_RIGHT_X}
+        y={HOLD_PILL_Y}
+        width={HOLD_PILL_W}
+        opacity={pill2In}
+      />
+
+      {/* Unstarted CRISP WHITE unnumbered countdown ring waiting beside them */}
+      {ringIn > 0.01 ? (
+        <svg
+          data-background="true"
+          width={HOLD_RING_SIZE}
+          height={HOLD_RING_SIZE}
+          viewBox={`0 0 ${HOLD_RING_SIZE} ${HOLD_RING_SIZE}`}
+          style={{
+            position: "absolute",
+            left: HOLD_RING_X,
+            top: HOLD_RING_Y,
+            opacity: ringIn,
+            pointerEvents: "none",
+          }}
+        >
+          <circle
+            cx={HOLD_RING_SIZE / 2}
+            cy={HOLD_RING_SIZE / 2}
+            r={HOLD_RING_SIZE / 2 - 8}
+            fill={PANEL_BG}
+            stroke="rgba(248, 250, 252, 0.32)"
+            strokeWidth={9}
+          />
+        </svg>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s04b_hold_silent (6.0 s silent WITH visible unnumbered countdown ring)
+// Exact geometry match with s04a_hold_prompt — zero layout shift, zero hint.
+// =============================================================================
+const s04b_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  const curveX0 = 1126;
+  const curveX1 = 1790;
+  const restY = 610;
+  const peakY = 278;
+  const fullAcutePath = buildAcutePath(curveX0, curveX1, peakY, restY, 0.34, 0.56);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerHeader />
+
+      <NoorStage poses={[{ src: "g7a_noor_b.png", atFrame: 0 }]} />
+      <TorsoOverlay x={756} y={248} size={310} calmMix={0} />
+
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1094,
+          top: 210,
+          width: 730,
+          height: 472,
+          borderRadius: 24,
+          backgroundColor: PANEL_BG,
+          border: `3px solid ${PANEL_BORDER}`,
+          boxShadow: "0 12px 30px rgba(0, 0, 0, 0.26)",
+        }}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={curveX0}
+          y1={restY}
+          x2={curveX1}
+          y2={restY}
+          stroke={CALM_TEAL}
+          strokeWidth={4}
+          strokeDasharray="14 10"
+        />
+        <path
+          d={fullAcutePath}
+          fill="none"
+          stroke={ALARM_GLOW}
+          strokeWidth={16}
+          strokeLinecap="round"
+          opacity={0.24}
+          pathLength={1000}
+          strokeDasharray={1000}
+          strokeDashoffset={1000 * (1 - 0.46)}
+        />
+        <path
+          d={fullAcutePath}
+          fill="none"
+          stroke={ALARM_ORANGE}
+          strokeWidth={8.5}
+          strokeLinecap="round"
+          pathLength={1000}
+          strokeDasharray={1000}
+          strokeDashoffset={1000 * (1 - 0.46)}
+        />
+      </svg>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1126,
+          top: restY + 14,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: CALM_TEAL,
+        }}
+      >
+        rest
+      </div>
+      <SchematicCurveTag x={1616} y={restY + 18} />
+
+      {/* Neutral unlit pills held completely steady with zero hint */}
+      <HoldOptionPill
+        text="help stay alert"
+        x={HOLD_PILL_LEFT_X}
+        y={HOLD_PILL_Y}
+        width={HOLD_PILL_W}
+      />
+      <HoldOptionPill
+        text="get in the way"
+        x={HOLD_PILL_RIGHT_X}
+        y={HOLD_PILL_Y}
+        width={HOLD_PILL_W}
+      />
+
+      {/* Smooth 6.0-second unnumbered circular countdown ring */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={HOLD_RING_X}
+        y={HOLD_RING_Y}
+        size={HOLD_RING_SIZE}
+        strokeWidth={9}
+        color={CRISP_WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s05_hold_payoff (9.775 s)
+// =============================================================================
+const s05_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const alertF = at("help her stay alert");
+  const canDoF = at("can do that");
+  const eitherWayF = at("Either way");
+  const easesF = at("usually eases");
+
+  // Beat 1: Highlight 'help stay alert' gently in SOFT AMBER + highlight notebook cue + qualifier note
+  const amberIn = easeOutCubic(progress(frame, alertF, 12));
+  const qualifierIn = fadeIn(frame, canDoF - 6, 10);
+
+  // Beat 2: Fade pills, qualifier, notebook highlight out together as curve drops smoothly to rest & torso calms
+  const beat1Out = fadeOut(frame, eitherWayF - 2, 14);
+  const settleT = easeInOutCubic(progress(frame, eitherWayF + 6, Math.max(24, easesF - eitherWayF + 16)));
+  const curveDraw = lerp(0.46, 1.0, settleT);
+
+  const curveX0 = 1126;
+  const curveX1 = 1790;
+  const restY = 610;
+  const peakY = 278;
+  const fullAcutePath = buildAcutePath(curveX0, curveX1, peakY, restY, 0.34, 0.56);
+
+  const amberEff = amberIn * beat1Out;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerHeader />
+
+      {/* Cross-fade immediately from Pose B to Pose C (looking directly down at notebook with finger on cue) */}
+      <NoorStage
+        poses={[
+          { src: "g7a_noor_b.png", atFrame: 0 },
+          { src: "g7a_noor_c.png", atFrame: 2 },
+        ]}
+        crossFadeFrames={10}
+      />
+
+      {/* Torso stays ALARM ORANGE during Beat 1, dims smoothly back to CALM TEAL during Beat 2 */}
+      <TorsoOverlay x={756} y={248} size={310} calmMix={settleT} />
+
+      {/* Curve panel */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1094,
+          top: 210,
+          width: 730,
+          height: 472,
+          borderRadius: 24,
+          backgroundColor: PANEL_BG,
+          border: `3px solid ${PANEL_BORDER}`,
+          boxShadow: "0 12px 30px rgba(0, 0, 0, 0.26)",
+        }}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* SOFT AMBER notebook question cue highlight right beside Noor's pointing index finger */}
+        {amberEff > 0.01 ? (
+          <g opacity={amberEff}>
+            {/* Perspective-aligned amber highlight strip on the blank right-hand page beside her fingertip */}
+            <polygon
+              points="538,832 632,824 644,854 550,862"
+              fill="rgba(245, 158, 11, 0.42)"
+              stroke={SOFT_AMBER}
+              strokeWidth={3.5}
+              strokeLinejoin="round"
+            />
+            {/* Clean subtle dashed accent linking the short alarm peak down toward her notebook cue */}
+            <path
+              d="M 1094 585 C 940 620, 770 760, 648 836"
+              fill="none"
+              stroke={SOFT_AMBER}
+              strokeWidth={4}
+              strokeDasharray="10 10"
+              strokeLinecap="round"
+              opacity={0.78}
+            />
+            <circle cx={644} cy={838} r={6} fill={SOFT_AMBER} />
+          </g>
+        ) : null}
+
+        {/* Dashed CALM TEAL 'rest' baseline */}
+        <line
+          x1={curveX0}
+          y1={restY}
+          x2={curveX1}
+          y2={restY}
+          stroke={CALM_TEAL}
+          strokeWidth={4}
+          strokeDasharray="14 10"
+        />
+
+        {/* Curve glow + main stroke */}
+        <path
+          d={fullAcutePath}
+          fill="none"
+          stroke={ALARM_GLOW}
+          strokeWidth={16}
+          strokeLinecap="round"
+          opacity={0.24}
+          pathLength={1000}
+          strokeDasharray={1000}
+          strokeDashoffset={1000 * (1 - curveDraw)}
+        />
+        <path
+          d={fullAcutePath}
+          fill="none"
+          stroke={ALARM_ORANGE}
+          strokeWidth={8.5}
+          strokeLinecap="round"
+          pathLength={1000}
+          strokeDasharray={1000}
+          strokeDashoffset={1000 * (1 - curveDraw)}
+        />
+      </svg>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1126,
+          top: restY + 14,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: CALM_TEAL,
+        }}
+      >
+        rest
+      </div>
+      <SchematicCurveTag x={1616} y={restY + 18} />
+
+      {/* Highlight ONLY 'help stay alert' in SOFT AMBER; leave 'get in the way' neutral & uncrossed */}
+      <HoldOptionPill
+        text="help stay alert"
+        x={HOLD_PILL_LEFT_X}
+        y={HOLD_PILL_Y}
+        width={HOLD_PILL_W}
+        highlighted={amberIn > 0.2}
+        opacity={beat1Out}
+      />
+      <HoldOptionPill
+        text="get in the way"
+        x={HOLD_PILL_RIGHT_X}
+        y={HOLD_PILL_Y}
+        width={HOLD_PILL_W}
+        highlighted={false}
+        opacity={beat1Out}
+      />
+
+      {/* Explicit CRISP WHITE qualifier note 'can help you stay alert' */}
+      {qualifierIn * beat1Out > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: HOLD_PILL_LEFT_X,
+            top: 868,
+            opacity: qualifierIn * beat1Out,
+            backgroundColor: PANEL_BG,
+            borderLeft: `6px solid ${SOFT_AMBER}`,
+            borderRadius: 12,
+            padding: "14px 28px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          can help you stay alert
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s06_chronic_stressor (22.85 s)
+// Key Graphic 2: Weeks of Repeated Demands (readable with sound off).
+// CRITICAL: peaks at similar heights in an elevated band above 'rest', NEVER a staircase.
+// =============================================================================
+const s06_chronic_stressor: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const planF = at("First she plans");
+  const dataF = at("Next she gathers");
+  const posterF = at("fixes her poster");
+  const eachDemandF = at("each new demand");
+  const beforeRestF = at("before her alarm settles");
+  const chronicLabelF = at("chronic stressor");
+
+  const calIn = fadeIn(frame, 4, 14);
+  const planIn = easeOutCubic(progress(frame, planF - 2, 12));
+  const seg1Draw = easeOutCubic(progress(frame, planF, 48));
+
+  const dataIn = easeOutCubic(progress(frame, dataF - 2, 12));
+  const seg2Draw = easeOutCubic(progress(frame, dataF, 48));
+
+  const posterIn = easeOutCubic(progress(frame, posterF - 2, 12));
+  const seg3Draw = easeOutCubic(progress(frame, posterF, 52));
+
+  // Beat 5: Highlight open space between elevated cycling troughs and untouched dashed 'rest' line
+  const gapHighlightIn = easeOutCubic(progress(frame, beforeRestF - 6, 22));
+
+  // Beat 6: Strictly after elevated peaks are clear, reveal persistent 'chronic stressor' label
+  const chronicIn = fadeIn(frame, chronicLabelF - 4, 12);
+
+  const chartLeft = 890;
+  const chartTop = 216;
+  const chartW = 934;
+  const chartH = 668;
+
+  const curveX0 = 924;
+  const curveX1 = 1790;
+  const peakY = 445;
+  const troughY = 615;
+  const restY = 768;
+
+  const chronic = buildChronicSegments(curveX0, curveX1, peakY, troughY, restY);
+
+  // 3 week blocks aligned directly above Peaks 1, 2, 3
+  const weekBlocks = [
+    { key: "plan", label: "plan", x: 924, w: 274, cueIn: planIn },
+    { key: "data", label: "data", x: 1220, w: 274, cueIn: dataIn },
+    { key: "poster", label: "poster", x: 1516, w: 274, cueIn: posterIn },
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerHeader />
+
+      {/* Noor Pose C (working at desk) -> cross-fades cleanly to Pose D (slumped, tired) on "each new demand" */}
+      <NoorStage
+        poses={[
+          { src: "g7a_noor_c.png", atFrame: 0 },
+          { src: "g7a_noor_d.png", atFrame: Math.max(1, eachDemandF - 4) },
+        ]}
+        crossFadeFrames={14}
+      />
+
+      {/* Beat 6: Prominent persistent ALARM ORANGE 'chronic stressor' label above chart */}
+      <RolePill
+        text="chronic stressor"
+        x={chartLeft + chartW / 2}
+        y={114}
+        color={ALARM_ORANGE}
+        borderColor={ALARM_ORANGE}
+        bgTint="rgba(249, 115, 22, 0.18)"
+        fontSize={46}
+        centered
+        opacity={chronicIn}
+      />
+
+      {/* Main Timeline & Elevated Band Panel */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: chartLeft,
+          top: chartTop,
+          width: chartW,
+          height: chartH,
+          borderRadius: 24,
+          backgroundColor: PANEL_BG,
+          border: `3px solid ${PANEL_BORDER}`,
+          opacity: calIn,
+          boxShadow: "0 12px 32px rgba(0, 0, 0, 0.28)",
+        }}
+      />
+
+      {/* Horizontal unnumbered 3-week calendar strip across top of chart */}
+      {weekBlocks.map((wb) => (
+        <div
+          key={wb.key}
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: wb.x,
+            top: 246,
+            width: wb.w,
+            height: 112,
+            borderRadius: 16,
+            backgroundColor:
+              wb.cueIn > 0.1 ? "rgba(249, 115, 22, 0.14)" : "rgba(100, 116, 139, 0.14)",
+            border: `2.5px solid ${
+              wb.cueIn > 0.1 ? ALARM_ORANGE : "rgba(100, 116, 139, 0.34)"
+            }`,
+            opacity: calIn,
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            padding: "10px 12px",
+          }}
+        >
+          {/* 5 unnumbered blank day slots */}
+          <div style={{ display: "flex", gap: 6, height: 18 }}>
+            {[0, 1, 2, 3, 4].map((d) => (
+              <div
+                key={d}
+                style={{
+                  flex: 1,
+                  borderRadius: 4,
+                  backgroundColor: "rgba(148, 163, 184, 0.22)",
+                }}
+              />
+            ))}
+          </div>
+          {/* Task cue pill drops onto the week block */}
+          <div
+            data-safe-check="true"
+            style={{
+              alignSelf: "center",
+              opacity: wb.cueIn,
+              transform: `translateY(${lerp(-14, 0, wb.cueIn)}px)`,
+              backgroundColor: ALARM_ORANGE,
+              color: "#111827",
+              borderRadius: 999,
+              padding: "4px 26px",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {wb.label}
+          </div>
+        </div>
+      ))}
+
+      {/* SVG Curves & Elevated Band Space */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, opacity: calIn, pointerEvents: "none" }}
+      >
+        {/* Beat 5: Highlight the space between the elevated curve and the untouched 'rest' line */}
+        {gapHighlightIn > 0.01 ? (
+          <g opacity={gapHighlightIn}>
+            <rect
+              x={chronic.peakXs[0] - 24}
+              y={troughY + 6}
+              width={chronic.endX - (chronic.peakXs[0] - 24)}
+              height={restY - troughY - 12}
+              rx={12}
+              fill="rgba(245, 158, 11, 0.16)"
+              stroke="rgba(245, 158, 11, 0.55)"
+              strokeWidth={2.5}
+              strokeDasharray="10 8"
+            />
+            {/* Clean vertical gap indicators under both elevated troughs */}
+            {chronic.troughXs.map((tx, idx) => (
+              <g key={idx}>
+                <line
+                  x1={tx}
+                  y1={troughY + 14}
+                  x2={tx}
+                  y2={restY - 14}
+                  stroke={SOFT_AMBER}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                />
+                <polygon points={`${tx},${troughY + 8} ${tx - 9},${troughY + 24} ${tx + 9},${troughY + 24}`} fill={SOFT_AMBER} />
+                <polygon points={`${tx},${restY - 8} ${tx - 9},${restY - 24} ${tx + 9},${restY - 24}`} fill={SOFT_AMBER} />
+              </g>
+            ))}
+          </g>
+        ) : null}
+
+        {/* Dashed CALM TEAL 'rest' baseline */}
+        <line
+          x1={curveX0}
+          y1={restY}
+          x2={curveX1}
+          y2={restY}
+          stroke={CALM_TEAL}
+          strokeWidth={4}
+          strokeDasharray="14 10"
+        />
+
+        {/* Peak 1 ('plan') */}
+        {seg1Draw > 0.005 ? (
+          <>
+            <path
+              d={chronic.seg1}
+              fill="none"
+              stroke={ALARM_GLOW}
+              strokeWidth={16}
+              strokeLinecap="round"
+              opacity={0.22}
+              pathLength={1000}
+              strokeDasharray={1000}
+              strokeDashoffset={1000 * (1 - seg1Draw)}
+            />
+            <path
+              d={chronic.seg1}
+              fill="none"
+              stroke={ALARM_ORANGE}
+              strokeWidth={8.5}
+              strokeLinecap="round"
+              pathLength={1000}
+              strokeDasharray={1000}
+              strokeDashoffset={1000 * (1 - seg1Draw)}
+            />
+          </>
+        ) : null}
+
+        {/* Peak 2 ('data') — starts while STILL ABOVE rest, rises to similar height */}
+        {seg2Draw > 0.005 ? (
+          <>
+            <path
+              d={chronic.seg2}
+              fill="none"
+              stroke={ALARM_GLOW}
+              strokeWidth={16}
+              strokeLinecap="round"
+              opacity={0.22}
+              pathLength={1000}
+              strokeDasharray={1000}
+              strokeDashoffset={1000 * (1 - seg2Draw)}
+            />
+            <path
+              d={chronic.seg2}
+              fill="none"
+              stroke={ALARM_ORANGE}
+              strokeWidth={8.5}
+              strokeLinecap="round"
+              pathLength={1000}
+              strokeDasharray={1000}
+              strokeDashoffset={1000 * (1 - seg2Draw)}
+            />
+          </>
+        ) : null}
+
+        {/* Peak 3 ('poster') — similar height in elevated band */}
+        {seg3Draw > 0.005 ? (
+          <>
+            <path
+              d={chronic.seg3}
+              fill="none"
+              stroke={ALARM_GLOW}
+              strokeWidth={16}
+              strokeLinecap="round"
+              opacity={0.22}
+              pathLength={1000}
+              strokeDasharray={1000}
+              strokeDashoffset={1000 * (1 - seg3Draw)}
+            />
+            <path
+              d={chronic.seg3}
+              fill="none"
+              stroke={ALARM_ORANGE}
+              strokeWidth={8.5}
+              strokeLinecap="round"
+              pathLength={1000}
+              strokeDasharray={1000}
+              strokeDashoffset={1000 * (1 - seg3Draw)}
+            />
+          </>
+        ) : null}
+      </svg>
+
+      {/* 'rest' baseline label */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 924,
+          top: restY + 18,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: CALM_TEAL,
+          opacity: calIn,
+        }}
+      >
+        rest
+      </div>
+
+      {/* Small muted slate 'schematic' tag tucked beside lower-right edge of curve */}
+      <SchematicCurveTag x={1616} y={restY + 22} opacity={calIn} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s07_recovery_contrast (18.875 s)
+// Key Graphic 3, Part 1: Side-by-Side Recovery Contrast (readable with sound off).
+// =============================================================================
+const s07_recovery_contrast: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const afterSurpriseF = at("After the surprise question");
+  const openStretchF = at("open stretch to rest");
+  const eachTaskF = at("Each science fair task");
+  const yetDemandsF = at("yet demands that last");
+  const tooLittleF = at("too little time to recover");
+
+  // Brightness choreography across the 4 beats
+  const beat2T = easeOutCubic(progress(frame, afterSurpriseF - 4, 14));
+  const beat3T = easeOutCubic(progress(frame, eachTaskF - 4, 14));
+  const beat4T = easeOutCubic(progress(frame, yetDemandsF - 4, 14));
+
+  const leftBrightness =
+    frame < afterSurpriseF - 4
+      ? 1
+      : frame < eachTaskF - 4
+      ? 1
+      : lerp(1, 0.38, beat3T);
+
+  const rightBrightness =
+    frame < afterSurpriseF - 4
+      ? 1
+      : frame < eachTaskF - 4
+      ? lerp(1, 0.38, beat2T)
+      : lerp(0.38, 1, beat3T);
+
+  const recoverBracketT = easeOutCubic(progress(frame, openStretchF - 6, 20));
+  const singlePeakFocusT =
+    easeOutCubic(progress(frame, eachTaskF - 4, 14)) *
+    (1 - easeOutCubic(progress(frame, yetDemandsF - 4, 14)));
+  const amberGapsT = easeOutCubic(progress(frame, yetDemandsF + 6, 20));
+  const amberPulse = pulseWave(frame, tooLittleF, 28);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerHeader />
+      <SideBySideContrast
+        leftBrightness={leftBrightness}
+        rightBrightness={rightBrightness}
+        recoverBracketT={recoverBracketT}
+        singlePeakFocusT={singlePeakFocusT}
+        amberGapsT={amberGapsT}
+        amberPulse={amberPulse}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s08_wear_over_weeks (10.425 s)
+// Key Graphic 3, Part 2: Wear Icons draining/dimming 1-by-1 in exact narrated sync.
+// =============================================================================
+const WearIconCard: React.FC<{
+  kind: "energy" | "focus" | "sleep";
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  drainT: number; // 0 = bright/full, 1 = drained/dimmed MUTED SLATE
+  opacity: number;
+}> = ({ kind, label, x, y, width, height, drainT, opacity }) => {
+  if (opacity <= 0.005) return null;
+  const d = Math.max(0, Math.min(1, drainT));
+
+  const borderCol = d > 0.5 ? MUTED_SLATE : "rgba(248, 250, 252, 0.42)";
+  const labelCol = d > 0.5 ? MUTED_TEXT : CRISP_WHITE;
+  const activeStroke = d > 0.5 ? MUTED_SLATE : CRISP_WHITE;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: PANEL_BG,
+        border: `3px solid ${borderCol}`,
+        borderRadius: 22,
+        padding: "24px 16px 20px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+      }}
+    >
+      <svg width={156} height={138} viewBox="0 0 160 140" style={{ overflow: "visible" }}>
+        {kind === "energy" ? (
+          <g>
+            {/* Battery outline */}
+            <rect
+              x={16}
+              y={34}
+              width={114}
+              height={72}
+              rx={12}
+              fill="none"
+              stroke={activeStroke}
+              strokeWidth={6}
+            />
+            {/* Battery positive cap */}
+            <rect x={132} y={54} width={12} height={32} rx={4} fill={activeStroke} />
+            {/* 4 charge bars that visibly drain left-to-right from 4 bars down to 1 low muted bar */}
+            {[0, 1, 2, 3].map((idx) => {
+              // bar 3 drains first, then 2, then 1; bar 0 stays faintly visible
+              const barThreshold = (3 - idx) * 0.28;
+              const barOp =
+                idx === 0
+                  ? lerp(1, 0.45, d)
+                  : Math.max(0, Math.min(1, 1 - (d - barThreshold) / 0.24));
+              const fillCol =
+                idx === 0 && d > 0.65 ? MUTED_SLATE : d > 0.45 ? SOFT_AMBER : CALM_TEAL;
+              return (
+                <rect
+                  key={idx}
+                  x={28 + idx * 24}
+                  y={46}
+                  width={18}
+                  height={48}
+                  rx={4}
+                  fill={fillCol}
+                  opacity={barOp}
+                />
+              );
+            })}
+          </g>
+        ) : kind === "focus" ? (
+          <g>
+            {/* Alert eye that visibly dims and softens its gaze */}
+            <path
+              d="M 18 70 C 42 32, 118 32, 142 70 C 118 108, 42 108, 18 70 Z"
+              fill={d > 0.5 ? "rgba(100, 116, 139, 0.14)" : "rgba(46, 196, 182, 0.16)"}
+              stroke={activeStroke}
+              strokeWidth={6}
+              strokeLinejoin="round"
+            />
+            <circle
+              cx={80}
+              cy={70}
+              r={24}
+              fill={d > 0.5 ? MUTED_SLATE : CALM_TEAL}
+              opacity={lerp(1, 0.45, d)}
+            />
+            <circle cx={80} cy={70} r={10} fill={PANEL_BG} />
+            <circle cx={87} cy={63} r={4.5} fill={CRISP_WHITE} opacity={1 - d * 0.85} />
+            {/* Soft lowering eyelid when dimmed */}
+            {d > 0.05 ? (
+              <path
+                d={`M 18 70 C 42 ${lerp(32, 68, d)}, 118 ${lerp(32, 68, d)}, 142 70`}
+                fill="none"
+                stroke={MUTED_SLATE}
+                strokeWidth={6}
+                strokeLinecap="round"
+                opacity={d}
+              />
+            ) : null}
+          </g>
+        ) : (
+          <g>
+            {/* Bright crescent moon + small star that softly dims to muted slate */}
+            <path
+              d="M 98 28 C 66 32, 44 58, 48 88 C 52 114, 78 128, 108 118 C 84 114, 72 94, 76 68 C 78 52, 86 38, 98 28 Z"
+              fill={d > 0.5 ? MUTED_SLATE : "#FDE68A"}
+              stroke={d > 0.5 ? MUTED_SLATE : CRISP_WHITE}
+              strokeWidth={4}
+              strokeLinejoin="round"
+              opacity={lerp(1, 0.52, d)}
+            />
+            {/* Clean 4-point star fading out as sleep dims */}
+            <path
+              d="M 118 36 L 122 48 L 134 52 L 122 56 L 118 68 L 114 56 L 102 52 L 114 48 Z"
+              fill={CRISP_WHITE}
+              opacity={1 - d * 0.9}
+            />
+          </g>
+        )}
+      </svg>
+
+      <div
+        style={{
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: labelCol,
+          lineHeight: 1.15,
+          textAlign: "center",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+const s08_wear_over_weeks: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const wornOutF = at("worn out");
+  const energyF = at("energy");
+  const focusF = at("focus");
+  const sleepF = at("sleep");
+
+  // Icons reveal left to right cleanly during Beat 1
+  const icon1In = fadeIn(frame, Math.max(8, wornOutF - 30), 12);
+  const icon2In = fadeIn(frame, Math.max(18, wornOutF - 16), 12);
+  const icon3In = fadeIn(frame, Math.max(28, wornOutF - 2), 12);
+
+  // Beat 2: Visibly drain/dim each icon one by one in exact sync as each word is spoken
+  const energyDrain = easeOutCubic(progress(frame, energyF - 3, 14));
+  const focusDrain = easeOutCubic(progress(frame, focusF - 3, 14));
+  const sleepDrain = easeOutCubic(progress(frame, sleepF - 3, 14));
+
+  const curveX0 = 936;
+  const curveX1 = 1788;
+  const peakY = 250;
+  const troughY = 368;
+  const restY = 472;
+  const chronic = buildChronicSegments(curveX0, curveX1, peakY, troughY, restY);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerHeader />
+
+      {/* Noor Pose D (slumped, tired) on left */}
+      <NoorStage poses={[{ src: "g7a_noor_d.png", atFrame: 0 }]} />
+
+      {/* Persistent ALARM ORANGE 'chronic stressor' label visible throughout */}
+      <RolePill
+        text="chronic stressor"
+        x={1362}
+        y={92}
+        color={ALARM_ORANGE}
+        borderColor={ALARM_ORANGE}
+        bgTint="rgba(249, 115, 22, 0.18)"
+        fontSize={44}
+        centered
+      />
+
+      {/* Upper-right elevated chronic stressor curve */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 900,
+          top: 192,
+          width: 924,
+          height: 368,
+          borderRadius: 22,
+          backgroundColor: PANEL_BG,
+          border: `3px solid ${PANEL_BORDER}`,
+          boxShadow: "0 10px 26px rgba(0, 0, 0, 0.26)",
+        }}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Crisp SOFT AMBER narrowed recovery gap accents matching s07/s09 */}
+        {chronic.troughXs.map((tx, idx) => (
+          <rect
+            key={idx}
+            x={tx - 40}
+            y={troughY - 4}
+            width={80}
+            height={restY - troughY + 2}
+            rx={10}
+            fill="rgba(245, 158, 11, 0.22)"
+            stroke={SOFT_AMBER}
+            strokeWidth={2.5}
+          />
+        ))}
+        <line
+          x1={curveX0}
+          y1={restY}
+          x2={curveX1}
+          y2={restY}
+          stroke={CALM_TEAL}
+          strokeWidth={4}
+          strokeDasharray="14 10"
+        />
+        <path
+          d={chronic.full}
+          fill="none"
+          stroke={ALARM_GLOW}
+          strokeWidth={15}
+          strokeLinecap="round"
+          opacity={0.22}
+        />
+        <path
+          d={chronic.full}
+          fill="none"
+          stroke={ALARM_ORANGE}
+          strokeWidth={8}
+          strokeLinecap="round"
+        />
+      </svg>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 936,
+          top: restY + 14,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: CALM_TEAL,
+        }}
+      >
+        rest
+      </div>
+      <SchematicCurveTag x={1622} y={restY + 18} />
+
+      {/* Three crisp wear icons beneath the elevated curve, left to right: energy, focus, sleep */}
+      <WearIconCard
+        kind="energy"
+        label="energy"
+        x={900}
+        y={606}
+        width={292}
+        height={292}
+        drainT={energyDrain}
+        opacity={icon1In}
+      />
+      <WearIconCard
+        kind="focus"
+        label="focus"
+        x={1216}
+        y={606}
+        width={292}
+        height={292}
+        drainT={focusDrain}
+        opacity={icon2In}
+      />
+      <WearIconCard
+        kind="sleep"
+        label="sleep"
+        x={1532}
+        y={606}
+        width={292}
+        height={292}
+        drainT={sleepDrain}
+        opacity={icon3In}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s09_close_answer (22.725 s)
+// Returns to clean full-frame side-by-side schematic comparison, keeping
+// 'chronic stressor' label visible through the final frame.
+// =============================================================================
+const s09_close_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const settlesF = at("alarm usually settles");
+  const chronicF = at("A chronic stressor");
+  const tooLittleF = at("too little time to rest");
+  const wearOutF = at("wear a person out");
+  const pileUpF = at("When demands pile up");
+  const settleAskF = at("do you have time to settle");
+
+  const beat2T = easeOutCubic(progress(frame, chronicF - 4, 14));
+  const beat4T = easeOutCubic(progress(frame, pileUpF - 4, 16));
+
+  // Beat 1: Left full (1.0), right dimmed (0.42)
+  // Beat 2-3: Left dimmed (0.42), right full (1.0)
+  // Beat 4: Both panels cleanly balanced at full brightness (1.0)
+  const leftBrightness =
+    frame < chronicF - 4
+      ? 1
+      : frame < pileUpF - 4
+      ? lerp(1, 0.42, beat2T)
+      : lerp(0.42, 1, beat4T);
+
+  const rightBrightness =
+    frame < chronicF - 4
+      ? 0.42
+      : frame < pileUpF - 4
+      ? lerp(0.42, 1, beat2T)
+      : 1;
+
+  const acuteSettleT = easeOutCubic(progress(frame, 8, Math.max(24, settlesF + 8)));
+  const recoverBracketT = easeOutCubic(progress(frame, settlesF - 6, 18));
+  const amberGapsT = easeOutCubic(progress(frame, tooLittleF - 8, 18));
+
+  // Gentle pulse on shortened recovery gaps during Beat 3 & closing contrast
+  const amberPulse = Math.max(
+    pulseWave(frame, tooLittleF, 34),
+    pulseWave(frame, wearOutF, 34),
+    pulseWave(frame, settleAskF, 42) * 0.75
+  );
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerHeader />
+      <SideBySideContrast
+        leftBrightness={leftBrightness}
+        rightBrightness={rightBrightness}
+        recoverBracketT={recoverBracketT}
+        singlePeakFocusT={0}
+        amberGapsT={amberGapsT}
+        amberPulse={amberPulse}
+        acuteSettleT={acuteSettleT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s10_takehome_card (6.0 s silent — NO timer, NO narration)
+// Display ONLY the take-home line large, high-contrast, centered in CRISP WHITE.
+// =============================================================================
+const s10_takehome_card: React.FC = () => {
+  const { frame, timeline } = useScene();
+  const line = timeline.ladder?.take ?? timeline.endLine;
+  const lineIn = fadeIn(frame, 0, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX + 64,
+          width: FRAME.safeWidth - 128,
+          top: 396,
+          opacity: lineIn,
+          textAlign: "center",
+          fontSize: 56,
+          fontWeight: FONT.weight.bold,
+          lineHeight: 1.3,
+          color: CRISP_WHITE,
+        }}
+      >
+        {line}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s11_end_card (9.0 s silent — NO timer, NO narration)
+// Clean transition from take-home card to 4-row stress-ladder level strip
+// with Middle school highlighted in CALM TEAL + 'this level' badge, keeping
+// bottom band clear for engine-added 'STEMhop  stemhop.com' footer.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={CALM_TEAL}
+        dividerHex={CALM_TEAL}
+        hereBadge={true}
+        headlineFontSize={46}
+        initialHeadlineY={396}
+        stripTop={234}
+        hereFontSize={38}
+        otherFontSize={36}
+        rowPadding="18px 30px 18px 36px"
+        rowGap={18}
+        enterAtFrame={-12}
+        revealStripAtFrame={12}
+        startLiftAtReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question,
+  s02_topic_stressor,
+  s03_acute_stressor,
+  s04a_hold_prompt,
+  s04b_hold_silent,
+  s05_hold_payoff,
+  s06_chronic_stressor,
+  s07_recovery_contrast,
+  s08_wear_over_weeks,
+  s09_close_answer,
+  s10_takehome_card,
+  s11_end_card,
+};

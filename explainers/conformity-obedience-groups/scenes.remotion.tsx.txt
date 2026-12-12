@@ -1,0 +1,498 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, FONT, FRAME, Img, SceneFrame, easeInOutCubic,
+  fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const white = "#F8FAFC", ink = "#1E2530", muted = "#64748B";
+const coral = "#EF4444", teal = "#14B8A6", paper = COLORS.inkMuted;
+const box = (left: number, top: number, width: number, height?: number): React.CSSProperties =>
+  ({position: "absolute", left, top, width, height, boxSizing: "border-box"});
+const ease = (f: number, start: number, length = 15) => easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length = 32) => Math.sin(Math.PI * progress(f, start, length));
+
+function Text({x = 96, y, w = 1728, size = 46, opacity = 1, children, style}: { children?: React.ReactNode;
+  x?: number; y: number; w?: number; size?: number; opacity?: number; style?: React.CSSProperties;
+}) {
+  if (opacity < 0.001) return null;
+  return <div data-safe-check="true" style={{...box(x,y,w), fontSize:size, fontWeight:700,
+    textAlign:"center", lineHeight:1.15, whiteSpace:"nowrap", color:white, opacity, ...style}}>
+    {children}
+  </div>;
+}
+
+function Source({year, opacity = 1}: {year:number; opacity?:number}) {
+  return <Text x={1514} y={974} w={306} size={38} opacity={opacity}
+    style={{textAlign:"right", fontWeight:500, color:paper}}>Asch ({year})</Text>;
+}
+
+const poses = {
+  cards: "hs_participant_cards", listen: "hs_participant_listening",
+  blond: "hs_helper1_pointing", navy: "hs_helper2_pointing",
+  purple: "hs_helper3_pointing", partner: "hs_helper3_correct_partner",
+};
+// Align the resting hands, accounting for each PNG's transparent lower margin.
+const hand = {cards:.985, listen:.99, blond:.957, navy:.998, purple:.987, partner:.986};
+function Person({pose, x, base, h, opacity = 1, flip=false}: {
+  pose:keyof typeof poses; x:number; base:number; h:number; opacity?:number; flip?:boolean;
+}) {
+  const {mediaSrc} = useScene();
+  return <>
+    {pose==="blond" && <svg width="0" height="0" style={{position:"absolute"}}>
+      <defs>
+        {/* Only the shirt has blue in excess of red. Preserve the skin and hair. */}
+        <filter id="taupe" colorInterpolationFilters="sRGB">
+          <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -14 0 14 0 0" result="shirt"/>
+          <feColorMatrix in="SourceGraphic" values=".3 .8 .2 0 0  .26 .66 .18 0 0  .22 .56 .14 0 0  0 0 0 1 0"/>
+          <feComposite in2="shirt" operator="in"/>
+          <feComposite in2="SourceGraphic" operator="over"/>
+        </filter>
+      </defs>
+    </svg>}
+    <Img src={mediaSrc(poses[pose]+".png")!} style={{position:"absolute", left:x, top:base-h*hand[pose],
+      height:h, width:"auto", opacity, transform:flip ? "scaleX(-1)" : undefined,
+      filter:pose==="blond" ? "url(#taupe)" : undefined}}/>
+  </>;
+}
+
+function Rail({x,base,w}: {x:number;base:number;w:number}) {
+  return <div style={{...box(x,base-2,w,4),background:muted,opacity:.8}}/>;
+}
+
+// Bounds refer to the table surface, excluding transparent margins in the PNG.
+function Table({x,y,w,h}: {x:number;y:number;w:number;h:number}) {
+  const {mediaSrc} = useScene();
+  return <Img src={mediaSrc("lab_table_overhead.png")!} style={box(x-w*0.102, y-h*0.686, w*1.205,h*2.445)}/>;
+}
+
+function Seat({x,y,s,angle=0,filled=1}: {x:number;y:number;s:number;angle?:number;filled?:number}) {
+  return <svg style={{...box(x-s/2,y-s/2,s,s),transform:`rotate(${angle}deg)`}} viewBox="0 0 100 100">
+    <rect x="13" y="21" width="74" height="68" rx="16" fill={muted} fillOpacity={filled} stroke={muted} strokeWidth="5"/>
+    <path d="M10 32 V22 Q10 10 25 10 H75 Q90 10 90 22 V32" stroke={filled ? paper : white}
+      strokeWidth="9" fill="none" strokeLinecap="round"/>
+  </svg>;
+}
+
+// All instances share the same geometry. The middle alternative is the exact
+// match. The actors' short line sits on the left, farthest from the match in length.
+function Cards({x,y,w,target=1,options=1,wrong=0,right=0,blank=false}: {
+  x:number;y:number;w:number;target?:number;options?:number;wrong?:number;right?:number;blank?:boolean;
+}) {
+  return <svg style={box(x,y,w,w/2)} viewBox="0 0 600 300">
+    <g opacity={target}>
+      <rect width="208" height="300" rx="13" fill={white}/>
+      {!blank && <path d="M104 248 V76" stroke={ink} strokeWidth="14"/>}
+      {!blank && <path d="M104 248 V76" stroke={teal} opacity={right} strokeWidth="16"/>}
+    </g>
+    <g opacity={options}>
+      <rect x="234" width="366" height="300" rx="13" fill={white}/>
+      {!blank && <>
+        <path d="M314 248 V160 M417 248 V76 M520 248 V26" stroke={ink} strokeWidth="14"/>
+        <path opacity={wrong} d="M314 248 V160" stroke={coral} strokeWidth="20"/>
+        <path opacity={right} d="M417 248 V76" stroke={teal} strokeWidth="20"/>
+        <path opacity={right} d="M71 76 H449 M71 248 H449" stroke={teal} strokeWidth="4" strokeDasharray="12 9"/>
+      </>}
+    </g>
+  </svg>;
+}
+
+// Each speech bubble repeats the selected line in its position on the card.
+function Vote({x,y,w,opacity=1,correct=false,flip=false}: {x:number;y:number;w:number;opacity?:number;correct?:boolean;flip?:boolean}) {
+  const color = correct ? teal : coral;
+  return <svg style={{...box(x,y,w,w*.82),opacity}} viewBox="0 0 110 90">
+    <path d="M17 4 H93 Q106 4 106 17 V56 Q106 69 93 69 H46 L23 86 V69 H17 Q4 69 4 56 V17 Q4 4 17 4Z"
+      transform={flip ? "translate(110 0) scale(-1 1)" : undefined}
+      fill={white} stroke={color} strokeWidth="6" strokeLinejoin="round"/>
+    <path d="M29 56 V38 M55 56 V22 M81 56 V14" stroke={muted} strokeWidth="6" opacity=".55"/>
+    <path d={correct ? "M55 56 V22" : "M29 56 V38"} stroke={color} strokeWidth="13"/>
+  </svg>;
+}
+
+const s01_topic_and_question: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const size = at("how big"), agree = at("whether everyone"), topic = at("conformity");
+  const title = fadeIn(f,topic,12), clear = fadeOut(f,at("This is about"),10);
+  return <SceneFrame>
+    <Text y={62} size={62} opacity={fadeIn(f,0)}>When a group gives a wrong answer,</Text>
+    <Text y={135} size={66} opacity={fadeIn(f,at("what makes"))}>what makes someone go along?</Text>
+    <Text x={190} y={277} w={760} size={52} opacity={fadeIn(f,size)*clear}>How big is the group?</Text>
+    <Text x={970} y={277} w={760} size={52} opacity={fadeIn(f,agree)*clear}>Does everyone agree?</Text>
+    <Text y={215+12*(1-title)} size={158} opacity={title} style={{letterSpacing:-4}}>Conformity</Text>
+    {Array.from({length:8},(_,i)=><Seat key={i} x={450+(i%4)*340} y={i<4 ? 473:953} s={115}
+      angle={i<4 ? 0:180} filled={fadeIn(f,size+8*i,8)}/>)}
+    <Seat x={186} y={711} s={131} angle={-90} filled={fadeIn(f,size+64)}/>
+    <Seat x={1734} y={711} s={138} angle={90} filled={0}/>
+    <Table x={276} y={545} w={1368} h={334}/>
+    <Cards x={684} y={574} w={552} blank/>
+  </SceneFrame>;
+};
+
+function Sheet({x,y,w,check=0}: {x:number;y:number;w:number;check?:number}) {
+  return <svg style={box(x,y,w,w*.78)} viewBox="0 0 150 117">
+    <rect width="150" height="117" rx="6" fill={white}/>
+    <path d="M19 27 H131 M19 56 H131 M19 85 H131" stroke="#D0D8E3" strokeWidth="4"/>
+    <path d="M44 57 L68 80 L109 31" fill="none" stroke={teal} strokeWidth="11" strokeLinecap="round"
+      strokeLinejoin="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1-check}/>
+  </svg>;
+}
+
+const s02_alone_baseline: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const task = at("line matching"), target = at("one target"), others = at("three others");
+  const written = at("private"), result = at("almost"), match = at("easy");
+  const grow = ease(f,at("Students matched"),22), w = lerp(460+70*ease(f,task,21),780,grow);
+  return <SceneFrame>
+    <Table x={104} y={221} w={1135} h={553}/>
+    {[0,1,2].map(i=><React.Fragment key={i}>
+      <Seat x={310+342*i} y={134} s={149}/>
+      <Sheet x={254+342*i} y={251} w={112}/>
+    </React.Fragment>)}
+    <Person pose="cards" x={1140} base={798} h={735}/>
+    <Rail x={1198} base={798} w={618}/>
+    <Sheet x={1057} y={616} w={145} check={ease(f,result,14)}/>
+    <Cards x={608-w/2} y={lerp(391,346,grow)+14} w={w} blank/>
+    <Cards x={608-w/2} y={lerp(391,346,grow)+14} w={w}
+      target={fadeIn(f,target)} options={fadeIn(f,others)} right={fadeIn(f,result)}/>
+    <Text y={810} x={106} w={840} size={50} opacity={fadeIn(f,written)}>Wrong answers · Private written</Text>
+    <div style={{opacity:fadeIn(f,result)}}>
+      <div style={{...box(156,884,164,96),borderBottom:`4px solid ${paper}`,borderLeft:`4px solid ${paper}`}}/>
+      <Bar x={239} base={977} w={88} h={13*ease(f,result,14)}/>
+      <Text y={915} x={343} w={590} size={49}>Almost no one missed</Text>
+    </div>
+    <Source year={1956} opacity={fadeIn(f,at("1956"))}/>
+    <div style={{...box(608-w/2-11,349,w+22,w/2+22),
+      border:`5px solid ${teal}`,borderRadius:22,opacity:pulse(f,match,36)}}/>
+  </SceneFrame>;
+};
+
+const helpers = ["blond","navy","purple"] as const;
+// Keep the comparison between opposing hands as the room shrinks into the chart.
+function ActorRow({n,open,show,vote,emphasis=0,listen=1,cards=0}: {
+  n:number;open:number;show:(i:number)=>number;vote:(i:number)=>number;emphasis?:number;listen?:number;cards?:number;
+}) {
+  const base = lerp(942,397,open), h = lerp(375,232,open);
+  return <>
+    {helpers.slice(0,n).map((pose,i)=>{
+      const x = lerp([100,718,1110][i],[155,1009,1312][i],open);
+      const vx = lerp([481,640,1020][i],[372,917,1220][i],open);
+      const vy = lerp(493,102,open);
+      return <React.Fragment key={pose}>
+        <Person pose={pose} x={x} base={base} h={h} flip={i>0} opacity={show(i)}/>
+        <Vote x={vx-emphasis*7} y={vy-emphasis*12} w={lerp(129,91,open)+emphasis*14} opacity={vote(i)} flip={i>0}/>
+      </React.Fragment>;
+    })}
+    {cards>0 && <Person pose="cards" x={1490} base={base} h={h} opacity={cards}/>}
+    <Person pose="listen" x={lerp(1490,1590-(3-n)*285,open)} base={base} h={h} opacity={listen}/>
+    <Rail x={104} base={base} w={1712}/>
+  </>;
+}
+
+const s03_unanimous_setup: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const actors = at("seated actors"), say = at("wrong line"), all = at("everyone agrees");
+  const reveal = fadeIn(f,at("another set"));
+  return <SceneFrame>
+    <Text x={116+18*(1-reveal)} y={60} w={1170} size={56} opacity={reveal} style={{textAlign:"left"}}>Another set of rooms</Text>
+    <Table x={100} y={150} w={1030} h={331}/>
+    <Cards x={325} y={167} w={590} wrong={fadeIn(f,say)}/>
+    <Text x={1145} y={224} w={675} size={89} opacity={fadeIn(f,at("unanimous"))}>unanimous</Text>
+    <Text x={1145} y={340} w={675} size={52} opacity={fadeIn(f,all)} style={{color:paper}}>everyone agrees</Text>
+    <ActorRow n={3} open={0} show={i=>fadeIn(f,actors+i*5)} vote={i=>fadeIn(f,say+i*4)}
+      cards={fadeOut(f,actors,12)} listen={ease(f,actors,12)}/>
+    <Source year={1955} opacity={fadeIn(f,at("1955"))}/>
+  </SceneFrame>;
+};
+
+// A single plot persists across the prompt, silent prediction and reveal.
+// The full height represents a hundred answers, including the open space.
+const counts = [1,2,3,15], misses = [4,14,32,31];
+const centres = [288,600,912,1224], floor = 924, unit = 3.7;
+const ready = -100, later = 100000;
+type ChartProps = {
+  start?:number; groups?:number[]; values?:number[]; perHundred?:number; caption?:number; flash?:number;
+  choices?:number[]; hold?:boolean; payoff?:{
+    high:number; low:number; reveal:number; close:number; fifteen:number;
+    level:number; three:number; past:number; little:number; space:number; two:number; third:number; matched:number;
+  };
+};
+
+function Room({count,show,emphasis,extra,open}: {count:number;show:number;emphasis:number;extra:number;open:number}) {
+  const n = Math.min(count,3);
+  return <>
+    <Table x={lerp(100,480,open)} y={lerp(150,48,open)} w={lerp(1030,418,open)} h={lerp(331,165,open)}/>
+    <Cards x={lerp(325,550,open)} y={lerp(167,61,open)} w={lerp(590,278,open)} wrong={1}/>
+    <Text x={393} y={225} w={592} size={47} opacity={fadeIn(open,.96,.04)}>Different groups</Text>
+    {count===15 && Array.from({length:12},(_,i)=>{
+      const t = (i-5.5)/5.5;
+      return <Seat key={i} x={689+44*(i-5.5)} y={322+40*t*t} s={44} angle={t*19} filled={extra}/>;
+    })}
+    <ActorRow n={n} open={open} show={()=>show} vote={()=>show*(fadeOut(open,0,.05)+fadeIn(open,.96,.04))}
+      emphasis={emphasis} listen={show}/>
+  </>;
+}
+
+function Chart({
+  start=ready, groups = [ready,ready,ready,ready], values=[ready,ready,ready,later],
+  perHundred=ready,caption=ready,flash=later,choices,hold,payoff:p,
+}:ChartProps) {
+  const {frame:f} = useScene();
+  const open = ease(f,start,25);
+  const groupIndex = groups.filter(start=>f>=start).length-1;
+  const group = groupIndex<0 ? 3 : counts[groupIndex];
+  const reset = groups[groupIndex] ?? ready;
+  const lift = p ? ease(f,p.reveal,35) : 0;
+  const compare = p ? pulse(f,p.close,77) : 0;
+  const guide = p ? ease(f,p.level,23) : 0;
+  const correct = p ? ease(f,p.space,24) : 0;
+  const spaceTop = floor-unit*100;
+  const plateau = floor-unit*misses[2];
+  const axis = ease(f,start+27,32);
+  const results = groupIndex>=0;
+  return <SceneFrame>
+    <Room open={open} count={group} show={fadeIn(f,reset,9)} emphasis={pulse(f,flash,35)}
+      extra={fadeIn(f,reset,16)}/>
+    <Text x={116} w={1275} opacity={fadeIn(f,start+24)} y={409} size={54}>
+      {f<caption ? "Students’ answers" : f<perHundred ? "Wrong answers" : "Wrong answers out of 100"}
+    </Text>
+    <Text x={116} w={1275} y={473} size={39} style={{color:paper,fontWeight:500}} opacity={fadeIn(f,caption)}>
+      when actors gave wrong answers
+    </Text>
+    <div style={{...box(128,floor-unit*100*axis,1256*axis,(unit*100+1)*axis),opacity:fadeIn(f,start+27),borderLeft:`4px solid ${paper}`,borderBottom:`4px solid ${paper}`}}/>
+    {p && <div style={{opacity:correct}}>
+      <div style={{...box(128,spaceTop,1256,3),background:paper,opacity:.5}}/>
+      <div style={{...box(777,spaceTop,582,plateau-spaceTop),background:"rgba(20,184,166,.22)",
+        border:"2px solid rgba(20,184,166,.55)"}}/>
+    </div>}
+    {results && centres.map((x,i)=>{
+      if(f<groups[i]) return null;
+      const rise = i===3 ? lift : ease(f,values[i],22);
+      const h = misses[i]*unit*rise, top = floor-h;
+      const focus = p ? i===2 ? pulse(f,p.three,47) : i===3 ? pulse(f,p.fifteen,42) : 0 : 0;
+      return <React.Fragment key={x}>
+        {i===3 && lift<1 && <>
+          <div style={{...box(x-106,floor-284,212,284),border:`4px dashed ${paper}`,
+            borderRadius:"10px 10px 0 0",opacity:fadeIn(f,groups[i])*(1-lift)}}/>
+          <Text x={x-100} y={714} w={200} size={86} opacity={fadeIn(f,groups[i])*(1-lift)}>?</Text>
+        </>}
+        <div style={{...box(x-106,top,212,h),background:coral,borderRadius:"7px 7px 0 0"}}/>
+        {i>=2 && <div style={{...box(x-106,top,212,7),background:white,opacity:compare}}/>}
+        <Text x={x-149} w={298} y={top-70} size={48+5*focus} opacity={fadeIn(f,values[i])*(i<2 ? 1 : 1-correct)}>
+          about {misses[i]}
+        </Text>
+        {i>=2 && <Text x={x-106} w={212} y={top+34} size={41} opacity={correct}
+          style={{color:ink}}>about {misses[i]}</Text>}
+        <Text x={x-148} y={947} w={296} size={44} opacity={fadeIn(f,groups[i])}
+          style={{color:focus>.2 ? white : paper}}>{counts[i]} {i ? "actors":"actor"}</Text>
+      </React.Fragment>;
+    })}
+    {choices && ["Higher","About the same","Lower"].map((label,i)=>{
+      const highlight = p && i!==1 ? pulse(f,i===0?p.high:p.low,26) : 0;
+      return <Text key={label} x={1414} w={400} y={554+i*104} size={41}
+        opacity={fadeIn(f,choices[i])*(p ? fadeOut(f,p.reveal-9,9) : 1)}
+        style={{padding:"15px 0", borderRadius:50,border:`4px solid ${white}`,
+          background:`rgba(248,250,252,${highlight*.22})`, boxShadow:`0 0 0 ${highlight*4}px ${white}`}}>
+        {label}
+      </Text>;
+    })}
+    {hold && <CountdownRing x={1558} y={857} size={112} strokeWidth={9} color={white} opacity={1}/>}
+    {p && <>
+      <svg style={box(767,plateau-9,602,18)} viewBox="0 0 602 18">
+        <path d={`M0 9 H${602*guide}`} stroke={white} strokeWidth="5" strokeDasharray="14 9"/>
+      </svg>
+      <Text x={764} y={603} w={608} size={47} opacity={fadeIn(f,p.past)*(1-correct)}>{f<p.little ? "Past 3 voices" : "Past 3 voices, little change"}</Text>
+      <Text x={770} y={610} w={596} size={57} opacity={fadeIn(f,p.two)}>
+        {f>=p.third ? "About 2 in 3" : "About 2"}
+      </Text>
+      <Text x={770} y={683} w={596} size={46} opacity={fadeIn(f,p.matched)}>matched the right line</Text>
+    </>}
+    <Source year={1955}/>
+  </SceneFrame>;
+}
+
+const s04_size_one_to_three: React.FC = () => {
+  const {at} = useScene();
+  return <Chart start={at("chart")} groups={[at("one actor"),at("two actors"),at("three actors"),at("15 actors")]}
+    values={[at("four"),at("14"),at("32"),later]} perHundred={at("hundred")}
+    caption={at("wrong answer")} flash={at("actors were told")}/>;
+};
+const s05_predict_prompt: React.FC = () => {
+  const {at} = useScene();
+  return <Chart choices={[at("higher"),at("about the same"),at("lower")]}/>;
+};
+const s06_predict_hold: React.FC = () => {
+  return <Chart choices={[ready,ready,ready]} hold/>;
+};
+const s07_prediction_payoff: React.FC = () => {
+  const {at} = useScene();
+  return <Chart choices={[ready,ready,ready]} values={[ready,ready,ready,at("31")]}
+    payoff={{high:at("higher"),low:at("lower"),reveal:at("new bar"),close:at("closely"),
+      fifteen:at("15 actors"),level:at("nearly level"),three:at("32"),past:at("past three",{end:true}),little:at("added little"),
+      space:at("three or 15"),two:at("two in three"),third:at("three answers"),matched:at("matched")}}/>;
+};
+
+// The 1951 study has its own qualitative scale. The seats are schematic.
+// The fan of red pointers terminates at the short line in both rooms.
+function Majority({x,partner=0,wrong,accent=0,unanimous=false}: {x:number;partner?:number;wrong:number;accent?:number;unanimous?:boolean}) {
+  return <div style={box(x,238,804,410)}>
+    <Table x={234} y={91} w={255} h={119}/>
+    <Cards x={252} y={98} w={212} wrong={wrong} right={partner}/>
+    {Array.from({length:5},(_,i)=>{
+      const sx = 191+i*86, sy = 30+Math.pow(i-2,2)*1.5;
+      return <React.Fragment key={i}>
+        <Seat x={sx} y={sy} s={52} angle={180+(i-2)*9}/>
+        <svg style={{...box(0,0,560,225),opacity:wrong}}>
+          <path d={`M${sx} ${sy+27} C${sx} 85 363 75 363 95`} stroke={coral} fill="none" strokeWidth={4+2*accent}/>
+          <circle cx={sx} cy={sy+27} r={6+2*accent} fill={coral}/>
+        </svg>
+      </React.Fragment>;
+    })}
+    {unanimous && <Seat x={134} y={233} s={104} angle={-90}/>}
+    <svg style={{...box(0,0,530,380),opacity:wrong}}>
+      {unanimous && <path d="M134 173 C134 76 363 79 363 95" stroke={coral} fill="none" strokeWidth="5"/>}
+      <path d="M363 94 V132" stroke={coral} strokeWidth="6"/>
+      <path d="M350 129 L363 147 L376 129Z" fill={coral}/>
+    </svg>
+    <Person pose="listen" x={537} base={410} h={201}/>
+    <Person pose="partner" x={146} base={410} h={201} opacity={partner}/>
+    <Vote x={521} y={92} w={107} correct opacity={partner}/>
+    <Rail x={24} base={410} w={755}/>
+  </div>;
+}
+
+function DownArrow({x,y,w,h,t}: {x:number;y:number;w:number;h:number;t:number}) {
+  const dx = w-25, dy = h-22;
+  return <svg style={{...box(x,y,w,h),overflow:"visible",opacity:Math.min(1,t*6)}}>
+    <path d={`M5 5 L${dx*t+5} ${dy*t+5}`} stroke={white} strokeWidth="8" strokeLinecap="round"/>
+    <path transform={`translate(${dx*t+5} ${dy*t+5}) rotate(${Math.atan2(dy,dx)*180/Math.PI})`}
+      d="M-28 -19 L0 0 L-28 19" stroke={white} strokeWidth="8" strokeLinejoin="round" strokeLinecap="round" fill="none"/>
+  </svg>;
+}
+function Bar({x,base,w=188,h}: {x:number;base:number;w?:number;h:number}) {
+  return <div style={{...box(x-w/2,base-h,w,h),borderRadius:"9px 9px 0 0",background:coral}}/>;
+}
+
+const s08_one_disagrees_1951: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const year = at("1951"), split = ease(f,at("On one side"),18);
+  const wrong = fadeIn(f,at("wrong answer")), other = fadeIn(f,at("other side"));
+  const right = fadeIn(f,at("right answer")), rest = at("other actors");
+  const result = at("students gave"), fewer = at("far fewer"), arrow = at("breaking");
+  return <SceneFrame>
+    <div style={{...box(99,61,1722,895),borderRadius:26,border:`3px solid ${white}`}}/>
+    <Text y={lerp(224,83,split)} size={lerp(76,54,split)}>
+      {f<year ? "A different comparison" : "A different comparison, 1951"}{wrong>0 && " · Wrong answers"}
+    </Text>
+    <div style={{...box(958,176,4,471),background:muted,opacity:other}}/>
+    <Text x={118} w={818} y={178} size={49} opacity={wrong}>Unanimous majority</Text>
+    <Text x={981} w={818} y={178} size={49} opacity={right}>One correct partner</Text>
+    <div style={{...box(0,0,1920,1080),opacity:fadeOut(f,at("On one side"),8)}}>
+      <Table x={442} y={371} w={1036} h={386}/>
+      <Cards x={620} y={394} w={680}/>
+    </div>
+    <div style={{opacity:fadeIn(f,at("On one side")+6,11)}}>
+      <Majority x={124} wrong={wrong} unanimous/>
+    </div>
+    <div style={{opacity:other}}>
+      <Majority x={981} partner={right} wrong={fadeIn(f,rest)} accent={pulse(f,at("still gave"),51)}/>
+    </div>
+    <Text x={126} y={721} w={452} size={42} opacity={wrong*fadeOut(f,arrow,8)}>All actors wrong</Text>
+    <Text x={976} y={721} w={446} size={42} opacity={right*fadeOut(f,arrow,8)}>One actor right</Text>
+    <div style={{...box(176,857,1568,4),background:paper,opacity:fadeIn(f,result)}}/>
+    <Bar x={767} base={858} h={189*ease(f,result,15)}/>
+    <Bar x={1624} base={858} h={44*ease(f,fewer,16)}/>
+    <Text x={118} w={818} y={879} size={45} opacity={fadeIn(f,result)}>Many wrong answers</Text>
+    <Text x={981} w={818} y={879} size={45} opacity={fadeIn(f,fewer)}>Far fewer wrong answers</Text>
+    <DownArrow x={879} y={670} w={636} h={155} t={ease(f,arrow,44)}/>
+    <Text x={103} y={974} w={480} size={38} style={{textAlign:"left",color:paper,fontWeight:500}}>Schematic</Text>
+    <Source year={1951} opacity={fadeIn(f,year)}/>
+  </SceneFrame>;
+};
+
+const s09_study_limit: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const college = at("college"), decade = at("1950s"), line = at("one easy");
+  const review = at("1996"), note = at("conformity"), scope = at("Still");
+  const groups = at("other groups"), tasks = at("tasks"), change = ease(f,scope,16);
+  const dx = 428*(1-change);
+  return <SceneFrame>
+    <Text y={63} size={56} opacity={fadeIn(f,note,12)}>
+      Unanimous-group conformity held up across countries
+    </Text>
+    <div data-safe-check="true" style={{position:"absolute",right:FRAME.safeMarginX,top:970,
+      fontSize:FONT.size.label,fontWeight:FONT.weight.medium,color:COLORS.inkMuted,
+      opacity:.78*fadeIn(f,review),whiteSpace:"nowrap"}}>Bond &amp; Smith (1996)</div>
+    <div style={{...box(dx,0,935,1080)}}>
+      <svg style={box(118,171,798,737)}>
+        <path d="M82 6 H6 V730 H82 M716 6 H792 V730 H716" stroke={paper} strokeWidth="6" fill="none"/>
+      </svg>
+      <Text x={138} y={229} w={762} size={55} opacity={fadeIn(f,college)}>
+        {f<decade ? "College students" : "1950s college students"}
+      </Text>
+      <Seat x={238} y={487} s={126}/>
+      <Cards x={328} y={389} w={392}/>
+      <Bar x={801} base={584} w={83} h={133}/>
+      <Text x={145} w={745} y={697} size={57} opacity={fadeIn(f,line)}>One easy line task</Text>
+    </div>
+    <div style={{...box(956,159,4,765*ease(f,scope+11,12)),background:muted}}/>
+    {[groups,tasks].map((cue,i)=>{
+      const x = 1201+i*418;
+      return <div key={cue} style={{opacity:fadeIn(f,cue)}}>
+        <Text x={x-195} w={390} y={222} size={48}>{i ? "Other tasks":"Other groups"}</Text>
+        {i ? <div style={{...box(x-78,332,156,114),border:`10px solid ${muted}`,borderRadius:16}}/> :
+          [-1,0,1].map(k=><Seat key={k} x={x+k*100} y={374+37*Math.abs(k)} s={94} angle={k*25}/>)}
+        <div style={{...box(x-90,498,180,183),border:`5px dashed ${paper}`,borderRadius:14}}/>
+        <Text x={x-90} y={523} w={180} size={109}>?</Text>
+      </div>;
+    })}
+    <Text x={982} y={737} w={834} size={52} opacity={fadeIn(f,at("rates"))}>Rates vary by culture;</Text>
+    <Text x={982} y={802} w={834} size={52} opacity={fadeIn(f,at("might give"))}>results may differ elsewhere</Text>
+  </SceneFrame>;
+};
+
+const headline = {headlineFontSize:68,headlineMaxWidth:1370,initialHeadlineY:451};
+const s10_close_and_takehome: React.FC = () => {
+  const {frame:f,at,durationInFrames} = useScene();
+  const size = at("group size"), three = at("three voices"), past = at("Past three",{end:true}), extra = at("more voices");
+  const one = at("One voice"), drop = at("cut"), close = at("Next time");
+  const split = ease(f,one,15), show = f<close ? 1 : 0;
+  return <SceneFrame>
+    <div style={{opacity:show}}>
+      <div style={{...box(423*(1-split),0,938,1080)}}>
+        <Text x={105} y={140} w={800} size={57}>Wrong answers</Text>
+        <div style={{...box(134,715,753,5),background:paper}}/>
+        {[4,14,32,31].map((v,i)=><Bar key={v} x={238+i*180} base={716} w={135}
+          h={v*10*ease(f,[ready,size,three,extra][i],18)}/>)}
+        <svg style={box(502,380,350,34)}>
+          <path d={`M0 13 H${350*ease(f,extra+14,19)}`} stroke={white} strokeWidth="6" strokeDasharray="16 10"/>
+        </svg>
+        <Text x={103} y={810} w={811} size={51} opacity={fadeIn(f,past)}>{f<at("added little") ? "Past 3 voices" : "Past 3 voices, little change"}</Text>
+      </div>
+      <div style={{opacity:fadeIn(f,one+10,12)}}>
+        <div style={{...box(956,124,4,800),background:muted}}/>
+        <Cards x={1240} y={78} w={312} right={1}/>
+        <Person pose="partner" x={1097} base={478} h={239}/>
+        <Person pose="listen" x={1478} base={478} h={239}/>
+        <Rail x={1034} base={478} w={744}/>
+        <Bar x={1245} base={716} h={207}/>
+        <Bar x={1567} base={716} h={48*ease(f,drop,19)}/>
+        <DownArrow x={1345} y={505} w={136} h={171} t={ease(f,drop,19)}/>
+        <div style={{...box(1034,715,744,5),background:paper}}/>
+        <Text x={993} y={810} w={828} size={49} opacity={fadeIn(f,one+15)}>{f<drop ? "1 voice disagrees" : "1 voice disagrees, errors drop"}</Text>
+      </div>
+    </div>
+    {f>=close && <EndCard {...headline} enterAtFrame={close-12} liftBeforeReveal revealStripAtFrame={durationInFrames}/>}
+  </SceneFrame>;
+};
+const s11_end_card: React.FC = () => {
+  return <SceneFrame>
+    <EndCard {...headline} initialHeadlineY={66} enterAtFrame={-12} revealStripAtFrame={0}
+      otherLevelsAtFrame={90} stripTop={270} hereBadge hereFontSize={46} otherFontSize={40}
+      rowGap={18} rowPadding="23px 28px 23px 34px" dividerHex={muted}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_topic_and_question, s02_alone_baseline, s03_unanimous_setup,
+  s04_size_one_to_three, s05_predict_prompt, s06_predict_hold, s07_prediction_payoff,
+  s08_one_disagrees_1951, s09_study_limit, s10_close_and_takehome, s11_end_card,
+};
