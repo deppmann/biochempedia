@@ -1,0 +1,1246 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  EndCard,
+  FONT,
+  FRAME,
+  Illustration,
+  SceneFrame,
+  fadeIn,
+  fadeOut,
+  findPhraseTiming,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+const ivory = "#fff5e4";
+const teal = "#51decb";
+const amber = "#ffbe43";
+const blue = "#ade1f4";
+const coral = "#ff9385";
+const surface = { position: "absolute", inset: 0 } as const;
+const glide = (f: number, start: number, end: number) => {
+  const t = progress(f, start, end - start);
+  return t * t * (3 - 2 * t);
+};
+type Children = { children: React.ReactNode };
+
+const Layer: React.FC<
+  Children & {
+    x?: number;
+    y?: number;
+    scale?: number;
+    alpha?: number;
+    style?: React.CSSProperties;
+  }
+> = ({ x = 0, y = 0, scale = 1, alpha = 1, style, children }) =>
+  alpha > 0.001 ? (
+    <div
+      data-background="true"
+      style={{
+        ...surface,
+        opacity: alpha,
+        transformOrigin: "0 0",
+        transform: `translate(${x}px,${y}px) scale(${scale})`,
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  ) : null;
+
+const Drawing: React.FC<Children & { alpha?: number }> = ({ children, alpha = 1 }) =>
+  alpha > 0.001 ? (
+    <svg
+      width={1920}
+      height={1080}
+      style={{ ...surface, opacity: alpha, overflow: "visible" }}
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {children}
+    </svg>
+  ) : null;
+
+const Label: React.FC<
+  Children & {
+    x: number;
+    y: number;
+    size?: number;
+    color?: string;
+    alpha?: number;
+    weight?: number;
+  }
+> = ({ x, y, size = 60, color = ivory, alpha = 1, weight = 700, children }) =>
+  alpha > 0.001 ? (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translate(-50%, -50%)",
+        fontSize: size,
+        lineHeight: 1.15,
+        color,
+        fontWeight: weight,
+        whiteSpace: "nowrap",
+        opacity: alpha,
+        textAlign: "center",
+      }}
+    >
+      {children}
+    </div>
+  ) : null;
+
+const Plate: React.FC<{ file: string; clip?: string; mask?: string }> = ({ file, clip, mask }) => (
+  <Layer style={{ clipPath: clip, WebkitMaskImage: mask }}>
+    <Illustration fullBleed poses={[{ src: file + ".png" }]} />
+  </Layer>
+);
+
+const pulse = (phase: number) => Math.sin(Math.PI * Math.min(1, phase / 0.4)) ** 2;
+
+// Clear schematic axon terminal (steady tubular shaft, small collateral fork,
+// and flattened presynaptic terminal face) replacing the legacy ovoid-bulb plate.
+const heartAxonBranch =
+  "M895 456 C962 436 1042 400 1126 376 C1138 372 1152 380 1156 394 L1162 414 C1166 428 1157 440 1144 442 C1065 454 988 478 925 504 Z";
+const heartAxonMain =
+  "M500 264 C665 344 778 418 924 474 C1018 510 1110 518 1164 494 C1184 485 1204 476 1218 480 C1224 482 1226 492 1226 508 L1226 592 C1226 608 1224 618 1218 620 C1204 624 1184 615 1164 606 C1110 582 1018 574 912 534 C762 477 648 398 484 316 Z";
+const HeartAxon: React.FC = () => (
+  <Drawing>
+    <defs>
+      <linearGradient id="he-axon-fill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#6be8da" />
+        <stop offset="48%" stopColor="#3ec4b6" />
+        <stop offset="100%" stopColor="#238c82" />
+      </linearGradient>
+      <linearGradient id="he-axon-fade" x1="490" y1="265" x2="650" y2="345" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="black" />
+        <stop offset="100%" stopColor="white" />
+      </linearGradient>
+      <mask id="he-axon-mask">
+        <rect x={0} y={0} width={1920} height={1080} fill="url(#he-axon-fade)" />
+      </mask>
+    </defs>
+    <g mask="url(#he-axon-mask)">
+      {/* Unified ivory outer silhouette behind both branches so the Y-fork has zero internal seam */}
+      <path d={heartAxonBranch} stroke={ivory} strokeWidth={14} />
+      <path d={heartAxonMain} stroke={ivory} strokeWidth={14} />
+      {/* Seamless teal fill */}
+      <path d={heartAxonBranch} fill="url(#he-axon-fill)" />
+      <path d={heartAxonMain} fill="url(#he-axon-fill)" />
+      {/* Subtle upper tubular rim highlight */}
+      <path
+        d="M565 307 C705 376 804 439 928 486 C1018 520 1106 528 1166 506"
+        stroke="#b5faf1"
+        strokeWidth={8}
+        opacity={0.72}
+      />
+      <path
+        d="M926 462 C986 442 1054 412 1128 392"
+        stroke="#b5faf1"
+        strokeWidth={6}
+        opacity={0.68}
+      />
+      {/* Flattened presynaptic terminal active-zone accent */}
+      <path d="M1212 504 V596" stroke="#b5faf1" strokeWidth={5} opacity={0.65} />
+    </g>
+  </Drawing>
+);
+
+// Separate the heart at the gap, keeping the redesigned axon terminal still.
+const HeartView: React.FC = () => {
+  const { globalFrame } = useScene();
+  const beat = pulse((globalFrame % 26) / 26);
+  return (
+    <>
+      <HeartAxon />
+      <Layer
+        style={{
+          transformOrigin: "1520px 600px",
+          transform: `scale(${1 - 0.075 * beat},${1 - 0.045 * beat})`,
+        }}
+      >
+        <Plate
+          file="heart_nerve"
+          clip="inset(0 0 0 1244px)"
+          mask="radial-gradient(ellipse 365px 340px at 1520px 600px, black 78%,transparent)"
+        />
+      </Layer>
+    </>
+  );
+};
+
+// The inner ribbon follows the painted vessel. The discs slide along its
+// centerline, leaving both translucent walls and the open ends in place.
+const flowY = (x: number) => 532 - 41 * Math.cos(((x - 790) * Math.PI) / 516);
+const Vessel: React.FC<{ organ?: boolean }> = ({ organ = false }) => {
+  const { globalFrame } = useScene();
+  const path = Array.from({ length: 57 }, (_, i) => {
+    const x = 665 + i * 21;
+    return `${i ? "L" : "M"}${x} ${flowY(x)}`;
+  }).join(" ");
+  return (
+    <>
+      <Plate
+        file={organ ? "hormone_blood_route" : "blood_route_quiet"}
+        clip={organ ? "inset(0 0 0 396px)" : "inset(0 0 0 573px)"}
+        mask="radial-gradient(ellipse 1160px 670px at 1310px 560px,black 82%,transparent)"
+      />
+      <Drawing>
+        <path d={path} stroke="#ba6056" strokeWidth={117} strokeLinecap="butt" />
+        {[0, 1, 2].map((i) => {
+          const t = (globalFrame / 330 + i / 3 + 0.1) % 1;
+          const x = 666 + 1150 * t;
+          const angle = 14 * Math.sin(((x - 790) * Math.PI) / 516);
+          return (
+            <g
+              key={i}
+              opacity={Math.min(1, t * 16, (1 - t) * 16)}
+              transform={`translate(${x},${flowY(x) + (organ ? 34 : 0)}) rotate(${angle - 11}) scale(${organ ? 0.83 : 1})`}
+            >
+              <ellipse rx={64} ry={33} fill="#ed7867" stroke="#ff9982" strokeWidth={5} />
+              <ellipse rx={42} ry={17} fill="#b34740" />
+              <path d="M-56 -12 Q-28 -40 25 -31" stroke="#ffb49a" strokeWidth={5} />
+            </g>
+          );
+        })}
+      </Drawing>
+    </>
+  );
+};
+
+const s01_question: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const title = at("chemical signals");
+  const move = glide(f, at("your heart"), durationInFrames - 1);
+  const lower = glide(f, title, title + 17);
+  const open = fadeIn(f, at("How"), 30);
+  return (
+    <SceneFrame>
+      <Layer
+        x={lerp(-286, -675, move)}
+        y={lerp(180 + lower * 125, 8, move)}
+        scale={lerp(0.675, 1.05, move)}
+      >
+        <HeartView />
+      </Layer>
+      <Layer alpha={open * (1 - move)} x={655 + move * 404} y={135 + lower * 99} scale={0.603}>
+        <Vessel />
+      </Layer>
+      <Drawing alpha={open * fadeOut(f, at("your heart"), 8)}>
+        <path d={`M963 ${308 + lower * 56} v421`} stroke={COLORS.border} strokeWidth={4} />
+      </Drawing>
+      <Label x={960} y={165} size={152} alpha={fadeIn(f, title, 12) * (1 - move)}>
+        Chemical signals
+      </Label>
+    </SceneFrame>
+  );
+};
+
+// Use the same registration for both visits to the synapse. The redesigned
+// close-up axon terminal has a steady tubular shaft, a slight collateral fork,
+// and a flattened presynaptic terminal face ending cleanly at x = 308.
+const gapAxonBranch =
+  "M52 444 C104 414 156 378 210 356 C224 350 236 360 240 374 L248 400 C252 414 242 426 228 430 C176 446 124 472 78 504 Z";
+const gapAxonMain =
+  "M-240 242 C-128 312 -22 394 74 468 C144 514 212 512 258 480 C276 467 294 458 304 464 C308 467 308 480 308 500 L308 620 C308 640 308 653 304 656 C294 662 276 653 258 640 C212 608 136 606 54 552 C-48 484 -158 394 -268 320 Z";
+const Gap: React.FC<{
+  cross: number;
+  visible: number;
+  trace?: number;
+  fit?: number;
+  spray?: number;
+}> = ({ cross, visible, trace = 0, fit = 0, spray = 0 }) => {
+  const x = lerp(352, 550, cross);
+  return (
+    <>
+      <Plate
+        file="nerve_gap"
+        clip="inset(0 0 0 555px)"
+        mask="radial-gradient(ellipse 490px 275px at 900px 550px,black 80%,transparent)"
+      />
+      <Drawing>
+        <defs>
+          <linearGradient id="he-gap-axon-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#6be8da" />
+            <stop offset="48%" stopColor="#3ec4b6" />
+            <stop offset="100%" stopColor="#238c82" />
+          </linearGradient>
+        </defs>
+        {/* Unified ivory outer silhouette behind both branches so the Y-fork has zero internal seam */}
+        <path d={gapAxonBranch} stroke={ivory} strokeWidth={14} />
+        <path d={gapAxonMain} stroke={ivory} strokeWidth={14} />
+        {/* Seamless teal fill */}
+        <path d={gapAxonBranch} fill="url(#he-gap-axon-fill)" />
+        <path d={gapAxonMain} fill="url(#he-gap-axon-fill)" />
+        {/* Upper highlight bands */}
+        <path
+          d="M-190 290 C-94 352 4 426 88 488 C154 532 214 530 264 498"
+          stroke="#b5faf1"
+          strokeWidth={9}
+          opacity={0.7}
+        />
+        <path
+          d="M84 446 C126 420 172 392 218 374"
+          stroke="#b5faf1"
+          strokeWidth={6}
+          opacity={0.65}
+        />
+        {/* Presynaptic vesicle hints tucked behind the flattened active-zone face */}
+        <circle cx={264} cy={520} r={14} fill="#8ef3e8" opacity={0.5} />
+        <circle cx={272} cy={560} r={15} fill="#8ef3e8" opacity={0.55} />
+        <circle cx={264} cy={600} r={14} fill="#8ef3e8" opacity={0.5} />
+        <path d="M294 494 V626" stroke="#b5faf1" strokeWidth={5} opacity={0.65} />
+
+        {/* Dashed crossing line starting cleanly outside the terminal edge */}
+        <path
+          d={`M318 560 H${x}`}
+          stroke={teal}
+          strokeWidth={6}
+          opacity={trace}
+          strokeDasharray="10 14"
+        />
+        {/* Emerging spray dots emitted cleanly outside the flattened terminal edge */}
+        {[-1, 1].map((sign) => (
+          <circle
+            key={sign}
+            cx={lerp(336, 496, spray)}
+            cy={560 + sign * (26 + 44 * spray)}
+            r={16}
+            fill={teal}
+            stroke={ivory}
+            strokeWidth={3}
+            opacity={Math.sin(Math.PI * spray)}
+          />
+        ))}
+        <circle
+          cx={x}
+          cy={560}
+          r={33 * visible}
+          fill={teal}
+          stroke={ivory}
+          strokeWidth={3}
+          opacity={visible}
+        />
+        <path d="M561 522 C605 537 605 584 561 600" stroke={ivory} strokeWidth={19} opacity={fit} />
+      </Drawing>
+    </>
+  );
+};
+
+const s02_gap: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const zoom = glide(f, 0, at("heart cell"));
+  const release = at("releases");
+  const depart = at("across a tiny gap");
+  const arrive = at("nearby cell");
+  const nearbyEnd = at("nearby cell", { end: true });
+  const term = at("neurotransmitter");
+  const repeat = at("milliseconds");
+  const replay = f >= repeat;
+  const cross = replay ? glide(f, repeat, repeat + 12) : glide(f, depart, arrive);
+  const termIn = fadeIn(f, term);
+  const remove = fadeOut(f, at("That messenger"));
+  return (
+    <SceneFrame>
+      <Layer x={lerp(300, 121, zoom)} y={lerp(-12, -221, zoom)} scale={lerp(1, 1.35, zoom)}>
+        <Gap
+          cross={cross}
+          visible={fadeIn(f, release, 13)}
+          spray={progress(f, release, arrive - release)}
+          trace={fadeIn(f, depart) * (1 - 0.85 * cross * (replay ? 0 : 1))}
+        />
+      </Layer>
+      <Label x={410} y={213} color={teal} size={57} alpha={fadeIn(f, at("nerve ending")) * remove}>
+        nerve ending
+      </Label>
+      <Label x={1390} y={879} color={coral} size={57} alpha={fadeIn(f, at("heart cell")) * remove}>
+        heart cell
+      </Label>
+      <Label x={710} y={346} size={48} alpha={fadeIn(f, depart, 8) * fadeOut(f, nearbyEnd, 10)}>
+        tiny gap
+      </Label>
+      <Drawing alpha={termIn}>
+        <path
+          d={`M864 226 V320 L${121 + 1.35 * lerp(352, 550, cross)} 462`}
+          stroke={teal}
+          strokeWidth={5}
+        />
+      </Drawing>
+      <Label x={864} y={152} size={90} color={teal} alpha={termIn}>
+        neurotransmitter
+      </Label>
+      <Label x={960} y={916} size={66} alpha={fadeIn(f, at("can act in milliseconds"))}>
+        can act in milliseconds
+      </Label>
+    </SceneFrame>
+  );
+};
+
+// Both strips show the same moving time window. A mark enters at the right
+// edge on the very frame of a contraction. Existing marks never change speed.
+const fast = 21,
+  slow = 42,
+  windowFrames = 144;
+// Centerline for stimulation pulse along the redesigned tubular chamber axon.
+const chamberNerveCenter = "M138 228 C184 294 238 380 302 442 C340 478 370 494 398 494";
+const Chamber: React.FC<{
+  right?: boolean;
+  onset: number;
+  salt?: number;
+  record?: number;
+  since?: number;
+  stimulate?: number;
+  outline?: number;
+  focus?: number;
+}> = ({
+  right = false,
+  onset,
+  salt = 1,
+  record = 1,
+  since = -Infinity,
+  stimulate = 0,
+  outline = 0,
+  focus = 0,
+}) => {
+  const { globalFrame: g } = useScene();
+  const center = right ? 1394 : 522;
+  const shiftX = right ? 0 : -872;
+  const beats: number[] = [];
+  let beat = onset + Math.floor((g - onset) / (g < onset ? fast : slow)) * (g < onset ? fast : slow);
+  const contraction = pulse(((g - beat) / (g < onset ? fast : slow) + 0.2) % 1);
+  while (beat >= Math.max(since, g - windowFrames)) {
+    beats.push(beat);
+    beat -= beat > onset ? slow : fast;
+  }
+  const x = (b: number) => center + 302 - ((g - b) * 604) / windowFrames;
+  const scale = 1 + 0.09 * (1 - contraction);
+  return (
+    <>
+      {/* Reuse the unblemished right chamber plate (shifted left for the left chamber)
+          so the legacy ovoid-bulb nerve never shows underneath the redesigned axon. */}
+      <Layer x={shiftX}>
+        <Plate
+          file="two_heart_chambers"
+          clip="inset(0 0 0 960px)"
+          mask="radial-gradient(ellipse 575px 395px at 1394px 450px,black 80%,transparent)"
+        />
+        <Layer
+          style={{
+            transformOrigin: "1393px 500px",
+            transform: `scale(${scale},${1 + (scale - 1) * 0.79})`,
+          }}
+        >
+          <Plate
+            file="two_heart_chambers"
+            clip={`inset(416px ${1920 - 1393 - 124}px 444px ${1393 - 122}px)`}
+          />
+        </Layer>
+      </Layer>
+      {!right && (
+        <Drawing>
+          <defs>
+            <linearGradient id="he-ch-axon" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#6be8da" />
+              <stop offset="50%" stopColor="#3ec4b6" />
+              <stop offset="100%" stopColor="#238c82" />
+            </linearGradient>
+            <linearGradient id="he-ch-fade" x1="128" y1="220" x2="188" y2="296" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="black" />
+              <stop offset="100%" stopColor="white" />
+            </linearGradient>
+            <mask id="he-ch-mask">
+              <rect x={0} y={0} width={1920} height={1080} fill="url(#he-ch-fade)" />
+            </mask>
+          </defs>
+          <g mask="url(#he-ch-mask)">
+            {/* Optional ivory highlight halo on 'Only the first heart had received the nerve signal' */}
+            {outline > 0.001 && (
+              <g opacity={outline}>
+                <path d={chamberNerveCenter} stroke={ivory} strokeWidth={34} />
+                <path d="M294 432 C328 424 358 416 382 414" stroke={ivory} strokeWidth={24} />
+                <rect x={386} y={462} width={28} height={66} rx={8} fill={ivory} stroke={ivory} strokeWidth={12} />
+              </g>
+            )}
+            {/* Unified ivory outer silhouette behind both branches */}
+            <path
+              d="M286 426 C318 416 348 408 378 406 C384 406 388 410 388 416 L388 424 C388 430 384 434 378 434 C350 436 322 444 298 452 Z"
+              stroke={ivory}
+              strokeWidth={8}
+            />
+            <path
+              d="M148 220 C196 286 248 370 310 432 C340 462 366 474 388 470 C396 468 404 468 406 474 L406 516 C404 522 396 522 388 520 C362 514 330 496 292 458 C230 396 174 308 128 236 Z"
+              stroke={ivory}
+              strokeWidth={8}
+            />
+            {/* Seamless teal fill */}
+            <path
+              d="M286 426 C318 416 348 408 378 406 C384 406 388 410 388 416 L388 424 C388 430 384 434 378 434 C350 436 322 444 298 452 Z"
+              fill="url(#he-ch-axon)"
+            />
+            <path
+              d="M148 220 C196 286 248 370 310 432 C340 462 366 474 388 470 C396 468 404 468 406 474 L406 516 C404 522 396 522 388 520 C362 514 330 496 292 458 C230 396 174 308 128 236 Z"
+              fill="url(#he-ch-axon)"
+            />
+            <path
+              d="M146 232 C192 296 244 378 304 438 C334 466 360 480 386 480"
+              stroke="#b5faf1"
+              strokeWidth={4}
+              opacity={0.75}
+            />
+            <path d="M398 476 V514" stroke="#b5faf1" strokeWidth={3} opacity={0.7} />
+            {stimulate > 0 && stimulate < 1 && (
+              <path
+                d={chamberNerveCenter}
+                pathLength={1}
+                stroke={ivory}
+                strokeWidth={14}
+                strokeDasharray=".18 2"
+                strokeDashoffset={0.18 - stimulate * 1.18}
+              />
+            )}
+          </g>
+        </Drawing>
+      )}
+      <Label x={center} y={737} color={blue} size={52} alpha={salt}>
+        salt solution
+      </Label>
+      <Drawing alpha={record}>
+        <rect
+          x={center - 326}
+          y={798}
+          width={652}
+          height={150}
+          rx={22}
+          stroke={COLORS.border}
+          strokeWidth={3}
+          fill={COLORS.bgDeep}
+        />
+        <path d={`M${center - 306} 873 h612`} stroke={COLORS.border} strokeWidth={4} />
+        {beats.map((b) => (
+          <path
+            key={b}
+            d={`M${x(b)} 832 v82`}
+            stroke={ivory}
+            strokeWidth={13}
+            opacity={progress(windowFrames, g - b, 4)}
+          />
+        ))}
+        <rect
+          x={center - 326}
+          y={798}
+          width={652}
+          height={150}
+          rx={22}
+          stroke={blue}
+          strokeWidth={6}
+          opacity={focus}
+        />
+      </Drawing>
+    </>
+  );
+};
+
+const Schematic: React.FC<{ alpha?: number }> = ({ alpha = 1 }) =>
+  alpha > 0.001 ? (
+    <Label x={1690} y={996} size={38} weight={500} color={COLORS.inkMuted} alpha={alpha}>
+      Schematic
+    </Label>
+  ) : null;
+
+// Small muted lower-right source line (matches shipped film g7-copycat style).
+const SourceLine: React.FC<{ alpha?: number; children: React.ReactNode }> = ({
+  alpha = 1,
+  children,
+}) =>
+  alpha > 0.001 ? (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: 970,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: COLORS.inkMuted,
+        opacity: 0.78 * alpha,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {children}
+    </div>
+  ) : null;
+
+// Carry the beat phases over the two edits, independent of scene rounding.
+function useOnset(sceneId: string, word: string) {
+  const { timeline, fps } = useScene();
+  const shot = timeline.scenes.find((s) => s.id === sceneId)!;
+  return shot.startFrame + Math.round(findPhraseTiming(shot.words, word)!.startSec * fps);
+}
+
+const s03_first_heart: React.FC = () => {
+  const { frame: f, at, scene } = useScene();
+  const twoHearts = at("two frog hearts");
+  const saltAt = at("salt solution");
+  const firstMark = at("Each mark");
+  const ottoAt = at("Otto");
+  const stimulate = at("stimulated");
+  const onset = scene.startFrame + at("attached");
+  // Show both separate chambers side by side from "two frog hearts", then gently
+  // quiet the right chamber (no beat strip yet) when focus moves to the first record.
+  const rightEnter = fadeIn(f, twoHearts - 6, 14);
+  const rightDim = lerp(0.88, 0.42, glide(f, firstMark - 6, firstMark + 12));
+  return (
+    <SceneFrame>
+      <Chamber
+        onset={onset}
+        salt={fadeIn(f, saltAt)}
+        record={fadeIn(f, firstMark, 6)}
+        since={scene.startFrame + firstMark - 1}
+        stimulate={progress(f, stimulate, at("attached") - stimulate)}
+        focus={fadeIn(f, at("slowed")) * fadeOut(f, at("slowed") + 19)}
+      />
+      <Layer alpha={rightEnter * rightDim}>
+        <Chamber right onset={Infinity} salt={fadeIn(f, saltAt)} record={0} />
+      </Layer>
+      <Label x={522} y={130} size={75} alpha={fadeIn(f, ottoAt)}>
+        Otto Loewi
+      </Label>
+      <Schematic alpha={fadeOut(f, ottoAt - 8, 8)} />
+      <SourceLine alpha={fadeIn(f, ottoAt, 10)}>Loewi (1921)</SourceLine>
+    </SceneFrame>
+  );
+};
+
+// Lowered apex (y = 205.5 vs 165.5) leaves clean breathing room below the top caption.
+const arc = "M766 441 Q960 -30 1154 441";
+const Transfer: React.FC<{ t: number; history?: number; drop?: boolean }> = ({
+  t,
+  history = 0,
+  drop = true,
+}) => {
+  const x = 766 + 388 * t,
+    y = 441 - 942 * t * (1 - t);
+  return (
+    <>
+      <Drawing>
+        <path d={arc} stroke={blue} strokeWidth={7} opacity={history} strokeDasharray="11 17" />
+        <path
+          d={arc}
+          stroke={blue}
+          strokeWidth={8}
+          pathLength={1}
+          strokeDasharray="1 1"
+          strokeDashoffset={1 - t}
+          opacity={t < 1 ? 1 : 0.85}
+        />
+      </Drawing>
+      {drop && t > 0 && t < 1 && (
+        <Layer alpha={Math.min(1, t * 11, (1 - t) * 11)}>
+          <Illustration
+            fullBleed
+            poses={[{ src: "salt_solution_drop.png" }]}
+            x={x - 78}
+            y={y - 75}
+            width={156}
+            height={150}
+          />
+        </Layer>
+      )}
+    </>
+  );
+};
+
+const s04_transfer: React.FC = () => {
+  const { frame: f, scene, at } = useScene();
+  const first = useOnset("s03_first_heart", "attached");
+  const start = at("moved"),
+    arrive = at("second frog heart", { end: true });
+  const only = at("Only the first");
+  const repeat = at("chemical in the fluid");
+  const again = f >= repeat;
+  return (
+    <SceneFrame>
+      <Chamber
+        onset={first}
+        outline={fadeIn(f, only) * fadeOut(f, at("nerve signal", { end: true }))}
+      />
+      <Layer alpha={lerp(0.42, 1, glide(f, 0, 16))}>
+        <Chamber
+          right
+          onset={scene.startFrame + at("second heart slowed")}
+          record={fadeIn(f, 0, 14)}
+          focus={fadeIn(f, at("slowed too")) * fadeOut(f, repeat)}
+        />
+      </Layer>
+      <Layer alpha={again ? fadeOut(f, at("effect"), 18) : fadeOut(f, arrive, 18)}>
+        <Transfer t={again ? glide(f, repeat, at("effect")) : glide(f, start, arrive)} drop={!again} />
+      </Layer>
+      <SourceLine>Loewi (1921)</SourceLine>
+    </SceneFrame>
+  );
+};
+
+const s05_repeats: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const early = at("Early results"),
+    later = at("Later tests");
+  const end = at("this frog heart setup");
+  return (
+    <SceneFrame>
+      <Chamber onset={useOnset("s03_first_heart", "attached")} />
+      <Chamber right onset={useOnset("s04_transfer", "second heart slowed")} focus={fadeIn(f, end)} />
+      <Layer alpha={fadeIn(f, at("repeated")) * fadeOut(f, end)}>
+        <Transfer t={glide(f, later, at("transfer", { end: true }))} history={0.65} drop={false} />
+      </Layer>
+      <Label x={960} y={95} size={64} alpha={fadeIn(f, early) * fadeOut(f, later - 8, 8)}>
+        early results varied
+      </Label>
+      <Label x={960} y={95} size={64} alpha={fadeIn(f, later)}>
+        later tests confirmed transfer
+      </Label>
+      <SourceLine>Loewi (1921)</SourceLine>
+    </SceneFrame>
+  );
+};
+
+// Target cell in its original plate coordinates. The leader stops on the
+// ivory membrane, separately from the amber messenger.
+const Socket: React.FC<{ fit: number; alpha?: number }> = ({ fit, alpha = 1 }) => (
+  <Layer alpha={alpha}>
+    <Plate
+      file="round_receptor_cell"
+      mask="radial-gradient(ellipse 820px 490px at 675px 550px,black 80%,transparent)"
+    />
+    <Drawing>
+      <path
+        d="M505 242 C519 441 856 448 874 242"
+        stroke={ivory}
+        strokeWidth={28}
+        pathLength={1}
+        strokeDasharray="1 1"
+        strokeDashoffset={1 - fit}
+        opacity={fit > 0 ? 1 : 0}
+      />
+    </Drawing>
+  </Layer>
+);
+
+const Round: React.FC<{ x: number; y: number; r: number; alpha?: number }> = ({
+  x,
+  y,
+  r,
+  alpha = 1,
+}) => (
+  <circle
+    cx={x}
+    cy={y}
+    r={r}
+    fill={amber}
+    stroke="#613d2d"
+    strokeWidth={Math.min(6, r * 0.095)}
+    opacity={alpha}
+  />
+);
+
+function traveling(t: number) {
+  const exit = glide(t, 0, 0.17);
+  const x = 690 + 48 * exit + 905 * progress(t, 0.17, 0.83);
+  return { x, y: lerp(384, flowY(x) - 39, exit) };
+}
+
+const BloodRoute: React.FC<{ t: number; alpha?: number; trail?: boolean }> = ({
+  t,
+  alpha = 1,
+  trail = false,
+}) => (
+  <Layer alpha={alpha}>
+    <Vessel organ />
+    <Drawing>
+      {trail && (
+        <path
+          d={Array.from({ length: 49 }, (_, i) => {
+            const p = traveling((i * t) / 48);
+            return `${i ? "L" : "M"}${p.x} ${p.y}`;
+          }).join(" ")}
+          stroke={amber}
+          strokeWidth={13}
+          strokeDasharray="17 20"
+        />
+      )}
+      {!trail &&
+        [0.12, 0.24].map((delay) => {
+          const s = t - delay;
+          return <Round key={delay} {...traveling(s)} r={24} alpha={progress(s, 0, 0.06)} />;
+        })}
+    </Drawing>
+  </Layer>
+);
+
+const s06a_hormone: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const start = at("releases"),
+    close = at("to act"),
+    seat = at("distant cell", { end: true });
+  const travel = progress(f, start, close - start);
+  const push = glide(f, close, seat);
+  const mark = traveling(travel);
+
+  // Smooth camera push-in toward the distant cell (1625, 795 in BloodRoute coords)
+  // while the hormone exits downward across the lower vessel wall toward the cell.
+  const camMove = glide(push, 0.1, 0.88);
+  const cellScreenX = lerp(1479, 697, camMove);
+  const cellScreenY = lerp(909, 642, camMove);
+  const bloodScale = lerp(1.15, 2.55, glide(push, 0.1, 0.82));
+  const bloodLeft = cellScreenX - bloodScale * 1625;
+  const bloodTop = cellScreenY - bloodScale * 795;
+
+  // Hormone dot position before exit (for the label leader line)
+  const labelDotX = -390 + 1.15 * mark.x;
+  const labelDotY = -5 + 1.15 * mark.y;
+
+  // Exit downward through the bottom vessel wall (y~578) toward the cell top (y~705)
+  const exitT = glide(push, 0, 0.52);
+  const hxBlood = lerp(mark.x, 1625, exitT);
+  const hyBlood = lerp(mark.y, 650, exitT);
+  const hxCam = bloodLeft + bloodScale * hxBlood;
+  const hyCam = bloodTop + bloodScale * hyBlood;
+  const seatBlend = glide(push, 0.42, 1);
+  const cx = lerp(hxCam, 697, seatBlend);
+  const cy = lerp(hyCam, 331, seatBlend);
+
+  // Match Socket's cell size to the zooming distant cell at handoff, then settle to s06b pose.
+  const socketScale = lerp(bloodScale * 0.3125, 0.93, glide(push, 0.45, 1));
+  const socketX = cellScreenX - 690 * socketScale;
+  const socketY = cellScreenY - 550 * socketScale;
+
+  // Swap 'hormone' -> 'seconds or longer' crisply as 'can take' leads into 'seconds' (~2.2 s readable).
+  const switchAt = at("can take");
+  const before = fadeIn(f, at("hormone"), 8) * fadeOut(f, switchAt - 8, 5);
+  const after = fadeIn(f, switchAt - 2, 6) * fadeOut(f, close + 10, 8);
+  const labelX = Math.min(Math.max(labelDotX, 796), 1500);
+  return (
+    <SceneFrame>
+      <Layer x={bloodLeft} y={bloodTop} scale={bloodScale}>
+        <BloodRoute t={travel} alpha={1 - glide(push, 0.38, 0.6)} />
+      </Layer>
+      <Layer x={socketX} y={socketY} scale={socketScale}>
+        <Socket fit={0} alpha={glide(push, 0.35, 0.56)} />
+      </Layer>
+      <Drawing>
+        <Round x={cx} y={cy} r={lerp(35, 149, glide(push, 0.15, 1))} alpha={fadeIn(f, start)} />
+        <path
+          d={`M${labelX} 204 L${cx} ${cy - 53}`}
+          stroke={ivory}
+          strokeWidth={5}
+          opacity={before + after}
+        />
+      </Drawing>
+      <Label x={labelX} y={129} color={amber} size={82} alpha={before}>
+        hormone
+      </Label>
+      <Label x={labelX} y={129} size={66} alpha={after}>
+        seconds or longer
+      </Label>
+    </SceneFrame>
+  );
+};
+
+const s06b_receptor: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const trace = glide(f, at("matching site"), at("is called"));
+  const pull = glide(f, at("receptor", { end: true }) + 8, durationInFrames);
+  const name = fadeIn(f, at("receptor"), 6) * (1 - pull);
+  return (
+    <SceneFrame>
+      <Layer x={55 + pull * 170} y={130 + pull * 115} scale={0.93 - pull * 0.22}>
+        <Socket fit={trace * (1 - pull)} />
+        <Drawing>
+          <Round x={690} y={216} r={160} alpha={1 - pull} />
+        </Drawing>
+      </Layer>
+      <Drawing alpha={name}>
+        <path d="M877 352 L1080 210 H1290" stroke={ivory} strokeWidth={5} />
+        <circle cx={877} cy={352} r={10} fill={ivory} />
+      </Drawing>
+      <Label x={1505} y={210} size={82} alpha={name}>
+        receptor
+      </Label>
+    </SceneFrame>
+  );
+};
+
+// All three poses and both answers share one set of coordinates. A round
+// messenger keeps the same diameter even when carried to the other cell.
+const nearX = 821,
+  farX = 1390,
+  tipX = 1610,
+  sourceX = 435;
+const Message: React.FC<{ x: number; y: number; pointed?: boolean; alpha?: number }> = ({
+  x,
+  y,
+  pointed = false,
+  alpha = 1,
+}) =>
+  pointed ? (
+    <path
+      transform={`translate(${x} ${y})`}
+      d="M-58 -67 H58 V8 L0 76 L-58 8 Z"
+      fill={amber}
+      stroke="#613d2d"
+      strokeWidth={5}
+      opacity={alpha}
+    />
+  ) : (
+    <Round x={x} y={y} r={68} alpha={alpha} />
+  );
+
+const Choice: React.FC<{
+  nearAt?: number;
+  bothAt?: number;
+  goal?: number;
+  extension?: number;
+  circles?: number;
+  points?: number;
+  underline?: number;
+  children?: React.ReactNode;
+}> = ({
+  nearAt,
+  bothAt,
+  goal = 1,
+  extension = 1,
+  circles = 1,
+  points = 1,
+  underline = 0,
+  children,
+}) => {
+  const end = lerp(1140, 1780, extension);
+  return (
+    <SceneFrame>
+      <Layer
+        x={-40}
+        y={-45}
+        style={{
+          WebkitMaskImage:
+            "radial-gradient(ellipse 1030px 415px at 1190px 740px, black 72%, transparent 85%)",
+        }}
+      >
+        <Illustration
+          fullBleed
+          crossFadeFrames={9}
+          poses={
+            nearAt === undefined
+              ? [{ src: "choice_cells.png" }]
+              : [
+                  { src: "choice_cells_quiet.png" },
+                  { src: "choice_cells_near_revealed.png", atFrame: nearAt },
+                  { src: "choice_cells.png", atFrame: bothAt },
+                ]
+          }
+        />
+      </Layer>
+      <Label x={960} y={109} size={83} alpha={goal}>
+        far cell <span style={{ borderBottom: `7px solid rgba(255,190,67,${underline})` }}>alone</span>
+      </Label>
+      <Drawing>
+        <path d={`M395 216 H${end} m-37 -24 l37 24 -37 24`} stroke={coral} strokeWidth={11} />
+        <Message x={sourceX} y={337} alpha={circles} />
+        <Message x={sourceX} y={547} pointed alpha={points} />
+      </Drawing>
+      <Label x={222} y={337} size={58} alpha={circles}>
+        round
+      </Label>
+      <Label x={222} y={547} size={58} alpha={points}>
+        pointed
+      </Label>
+      <Label x={816} y={960} size={63}>
+        near
+      </Label>
+      <Label x={1480} y={960} size={63}>
+        far
+      </Label>
+      {children}
+    </SceneFrame>
+  );
+};
+
+const Fits: React.FC<{ near?: number; far?: number; tip?: number }> = ({
+  near = 0,
+  far = 0,
+  tip = 0,
+}) => (
+  <Drawing>
+    <circle cx={nearX} cy={516} r={80} stroke={ivory} strokeWidth={9} opacity={near} />
+    <circle cx={farX} cy={514} r={79} stroke={ivory} strokeWidth={9} opacity={far} />
+    <path d="M1541 429 H1679 V514 L1610 593 L1541 514 Z" stroke={ivory} strokeWidth={9} opacity={tip} />
+  </Drawing>
+);
+
+const s07_far_cell_alone: React.FC = () => {
+  const { frame: f, at } = useScene();
+  return (
+    <Choice
+      goal={fadeIn(f, at("far cell alone"))}
+      extension={glide(f, at("past each cell"), at("past each cell", { end: true }) + 6)}
+      nearAt={at("Only round")}
+      bothAt={at("Both fit")}
+      circles={fadeIn(f, at("Choose round"), 10)}
+      points={fadeIn(f, at("Choose round"), 10)}
+    />
+  );
+};
+
+const s08_choice: React.FC = () => {
+  return (
+    <Choice>
+      <CountdownRing
+        x={132}
+        y={851}
+        size={130}
+        strokeWidth={10}
+        color={ivory}
+        direction="drain"
+        durationSec={8}
+      />
+    </Choice>
+  );
+};
+
+const s09a_round: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const start = at("round");
+  const far = at("far cell"),
+    but = at("but"),
+    near = at("near one");
+  const reach = glide(f, start, far);
+  const second = glide(f, but, near + 7);
+  const taken = fadeOut(f, start, 9);
+  // Spawn all moving circles cleanly downstream of the static 'round' legend icon (x=435, r=68)
+  // at full amber opacity (scale-in over 4 frames so no half-transparent brown circle appears).
+  const spawnX = 612;
+  const r1 = 68 * glide(f, start, start + 4);
+  const r2 = 68 * glide(f, but, but + 4);
+  return (
+    <Choice points={taken} underline={fadeIn(f, at("too"), 6)}>
+      <Drawing>
+        {[start + 22, start + 48, but + 24].map((t0, i) => {
+          const t = progress(f, t0, 68);
+          if (t <= 0 || t >= 1) return null;
+          return <Round key={i} x={lerp(spawnX, 1995, t)} y={337} r={68 * glide(t, 0, 0.06)} />;
+        })}
+        {r1 > 0.5 && <Round x={lerp(spawnX, farX, reach)} y={337 + 177 * glide(reach, 0.68, 1)} r={r1} />}
+        {r2 > 0.5 && <Round x={lerp(spawnX, nearX, second)} y={337 + 179 * glide(second, 0.61, 1)} r={r2} />}
+      </Drawing>
+      <Fits far={fadeIn(f, far, 7)} near={fadeIn(f, near + 7, 7)} />
+    </Choice>
+  );
+};
+
+// Smooth S-curve from the lower 'pointed' origin (435, 547) up into the upper flow row (y=332)
+// and cleanly off the right edge (x=1995).
+function pointedStreamPos(t: number) {
+  const split = 0.24;
+  if (t <= split) {
+    const u = t / split;
+    const m = 1 - u;
+    const x = m * m * m * 435 + 3 * m * m * u * 565 + 3 * m * u * u * 545 + u * u * u * 680;
+    const y = m * m * m * 547 + 3 * m * m * u * 547 + 3 * m * u * u * 332 + u * u * u * 332;
+    return { x, y };
+  }
+  const u = (t - split) / (1 - split);
+  return { x: lerp(680, 1995, u), y: 332 };
+}
+
+const s09b_pointed: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const start = at("pointed"),
+    pass = at("near cell"),
+    far = at("far one");
+  const first = glide(f, start, pass),
+    second = glide(f, pass, far + 3);
+  const x = sourceX + (nearX - sourceX) * first + (tipX - nearX) * second;
+  const y = 547 - 215 * glide(first, 0, 0.55) + 169 * glide(second, 0.8, 1);
+  // Launch trailing stream shapes smoothly from the 'pointed' origin and let each
+  // clear completely off the right edge before scene end (no mid-screen fade).
+  const streamSpecs = [
+    { t0: start + 54, dur: 84 },
+    { t0: start + 74, dur: 68 },
+  ];
+  return (
+    <Choice circles={fadeOut(f, start, 9)}>
+      <Drawing>
+        {streamSpecs.map(({ t0, dur }, i) => {
+          const t = progress(f, t0, dur);
+          if (t <= 0 || t >= 1) return null;
+          const pos = pointedStreamPos(t);
+          return <Message key={i} pointed x={pos.x} y={pos.y} alpha={1} />;
+        })}
+        <Message x={x} y={y} pointed />
+      </Drawing>
+      <Fits tip={fadeIn(f, far + 3, 7)} />
+    </Choice>
+  );
+};
+
+const s10_both_routes: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const restore = at("Whether");
+  const route = glide(f, at("reaches"), at("both cells", { end: true }) + 14);
+  const only = at("Only the far cell");
+  const gap = at("tiny gap"),
+    blood = at("through blood");
+  const across = glide(f, gap, at("or travels"));
+  const travel = glide(f, blood, at("reach"));
+  const close = glide(f, at("reach"), at("with a"));
+  const fit = fadeIn(f, at("matching receptor"), 12);
+  const zoom = glide(f, at("crosses"), gap);
+  const change = glide(f, at("travels"), blood);
+  const mark = traveling(travel);
+  const cx = lerp(746 + 0.55 * mark.x, 1419, close),
+    cy = lerp(240 + 0.55 * mark.y, 420, close);
+  const magnification = lerp(0.17, 0.64, close);
+  // Clean push-in zoom into the edge of the heart with a crisp cut (no overlapping double-exposure).
+  const cut = 0.52;
+  const heartPush = Math.min(1, zoom / cut);
+  const gapSettle = zoom >= cut ? (zoom - cut) / (1 - cut) : 0;
+  if (f < restore)
+    return (
+      <Choice circles={0}>
+        <Drawing alpha={fadeOut(f, only, 14)}>
+          <path
+            d="M435 547 C555 547 526 349 692 349 H1770"
+            pathLength={1}
+            stroke={amber}
+            strokeWidth={11}
+            strokeDasharray="1 1"
+            strokeDashoffset={1 - route}
+            opacity={route}
+          />
+        </Drawing>
+        <Drawing>
+          <Message x={tipX} y={501} pointed />
+        </Drawing>
+        <Fits tip={1} />
+      </Choice>
+    );
+  return (
+    <SceneFrame>
+      <Layer style={{ clipPath: "inset(0 960px 0 0)" }}>
+        {zoom < cut ? (
+          <Layer
+            x={lerp(-286, -906, heartPush)}
+            y={lerp(245, -72, heartPush)}
+            scale={lerp(0.675, 1.15, heartPush)}
+          >
+            <HeartView />
+          </Layer>
+        ) : (
+          <Layer
+            x={lerp(175, 125, gapSettle)}
+            y={lerp(243, 193, gapSettle)}
+            scale={lerp(0.56, 0.65, gapSettle)}
+          >
+            <Gap cross={across} visible={fadeIn(f, gap, 5)} trace={fadeIn(f, gap)} fit={fit} />
+          </Layer>
+        )}
+      </Layer>
+      <Layer x={746} y={240} scale={0.55} alpha={1 - change}>
+        <Vessel />
+      </Layer>
+      <Layer x={746} y={240} scale={0.55} alpha={change}>
+        <BloodRoute t={travel} alpha={1 - glide(close, 0, 0.4)} trail />
+      </Layer>
+      <Layer
+        x={cx - 690 * magnification}
+        y={cy - 216 * magnification + 75 * (1 - close) ** 3}
+        scale={magnification}
+      >
+        <Socket fit={fit} alpha={glide(close, 0.05, 0.4)} />
+      </Layer>
+      <Drawing>
+        <path d="M960 281 V820" stroke={COLORS.border} strokeWidth={4} />
+        <Round x={cx} y={cy} r={lerp(23, 102, close)} alpha={fadeIn(f, blood, 5)} />
+      </Drawing>
+      <Label x={490} y={164} size={68} color={teal} alpha={fadeIn(f, gap)}>
+        tiny gap
+      </Label>
+      <Label x={1419} y={164} size={68} color={amber} alpha={fadeIn(f, blood)}>
+        through blood
+      </Label>
+      <Label x={960} y={922} size={76} alpha={fit}>
+        matching receptor
+      </Label>
+    </SceneFrame>
+  );
+};
+
+const s11_takeaway: React.FC = () => {
+  const { timeline } = useScene();
+  return (
+    <SceneFrame>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 270,
+          top: 425,
+          width: 1380,
+          color: ivory,
+          fontSize: 90,
+          fontWeight: 700,
+          lineHeight: 1.22,
+          textAlign: "center",
+          textWrap: "wrap",
+        }}
+      >
+        {timeline.endLine}
+      </div>
+    </SceneFrame>
+  );
+};
+
+const s12_level_strip: React.FC = () => {
+  return (
+    <SceneFrame>
+      <EndCard
+        enterAtFrame={-24}
+        initialHeadlineY={66}
+        revealStripAtFrame={0}
+        stripFadeFrames={0}
+        headlineFontSize={67}
+        headlineMaxWidth={1028}
+        stripTop={302}
+        dividerAccent="teal"
+        hereBadge
+        hereBadgeSeparator=""
+        hereFontSize={42}
+        otherFontSize={39}
+        rowGap={22}
+        rowPadding="28px 32px 28px 40px"
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_question,
+  s02_gap,
+  s03_first_heart,
+  s04_transfer,
+  s05_repeats,
+  s06a_hormone,
+  s06b_receptor,
+  s07_far_cell_alone,
+  s08_choice,
+  s09a_round,
+  s09b_pointed,
+  s10_both_routes,
+  s11_takeaway,
+  s12_level_strip,
+};

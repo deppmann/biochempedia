@@ -1,0 +1,646 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, FONT, FRAME, Img, SceneFrame, easeInOutCubic,
+  fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const { bg, ink, inkMuted, accents: { blue, teal, gold } } = COLORS;
+const paleBlue = "#ACD8FA";
+const stage: React.CSSProperties = { position: "absolute", inset: 0 };
+const sweep = (frame: number, start: number, length = 16) =>
+  easeInOutCubic(progress(frame, start, length));
+
+const Drawing: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg width={1920} height={1080} style={stage} fill="none"
+    strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+);
+
+const Label: React.FC<{ children?: React.ReactNode;
+  x?: number; y: number; size?: number; color?: string; opacity?: number;
+  align?: "left" | "center" | "right"; weight?: number;
+}> = ({ x = 960, y, size = 50, color = ink, opacity = 1, align = "center",
+  weight = 650, children }) => opacity <= 0 ? null : (
+  <div style={{ position: "absolute", left: x, top: y,
+    transform: `translate(${align === "left" ? 0 : align === "right" ? -100 : -50}%, -50%)`,
+    color, opacity, whiteSpace: "pre", textAlign: align, fontSize: size,
+    fontWeight: weight, letterSpacing: size >= 70 ? "-0.025em" : 0, lineHeight: 1.16 }}>
+    {children}
+  </div>
+);
+
+const Schematic: React.FC<{ chart?: boolean }> = ({ chart }) => (
+  <Label x={1776} y={chart ? 163 : 974} size={38} align="right" color={inkMuted} weight={500}>
+    {chart ? "Schematic  ·  Pattern only" : "Schematic"}
+  </Label>
+);
+
+// Small lower-right source credit matching shipped STEMhop style (g7-copycat L2390).
+const SourceCredit: React.FC<{ children: React.ReactNode; opacity?: number }> = ({
+  children, opacity = 1,
+}) => opacity <= 0.005 ? null : (
+  <div
+    data-safe-check="true"
+    style={{
+      position: "absolute",
+      right: FRAME.safeMarginX,
+      top: 970,
+      fontSize: FONT.size.label,
+      fontWeight: FONT.weight.medium,
+      color: inkMuted,
+      opacity: 0.78 * opacity,
+      whiteSpace: "nowrap",
+    }}
+  >
+    {children}
+  </div>
+);
+
+// Key out opaque slate matte pixels (R <= 48/255 in sRGB) while preserving pale warm artwork untouched.
+const SlateKeyFilter: React.FC = () => (
+  <svg width={0} height={0} style={{ position: "absolute" }} aria-hidden="true">
+    <defs>
+      <filter id="slate-key" colorInterpolationFilters="sRGB">
+        <feColorMatrix
+          type="matrix"
+          values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  14 0 0 0 -2.65"
+        />
+      </filter>
+    </defs>
+  </svg>
+);
+
+// Work in the same 864 by 486 reference coordinates for every crop and overlay.
+const Art: React.FC<{ file: string; style?: React.CSSProperties; keySlate?: boolean }> =
+  ({ file, style, keySlate }) => {
+    const { mediaSrc } = useScene();
+    return <Img src={mediaSrc(file)!} style={{
+      ...stage, width: 864, height: 486,
+      ...(keySlate ? { filter: "url(#slate-key)" } : null),
+      ...style,
+    }} />;
+  };
+
+const Juggler: React.FC<{ launch: number; end: number }> = ({ launch, end }) => {
+  const { frame, mediaSrc } = useScene();
+  const readySrc = mediaSrc("juggler_ready.png")!;
+  const practiceSrc = mediaSrc("juggler_practice.png")!;
+
+  // Subtle anticipation dip before release, upward spring on throw, and soft catch cushion.
+  const flightStart = launch - 1;
+  const flightLen = 36;
+  const catchFrame = flightStart + flightLen;
+  const dip = sweep(frame, launch - 10, 8);
+  const spring = sweep(frame, launch - 2, 8);
+  const springSettle = sweep(frame, launch + 6, 14);
+  const catchCushion = sweep(frame, catchFrame, 6);
+  const catchSettle = sweep(frame, catchFrame + 6, 13);
+  const bodyY =
+    9 * dip - 17 * spring + 8 * springSettle + 6 * catchCushion - 6 * catchSettle;
+
+  // Throwing left hand (viewer-right): lifts briskly from 2 balls to 1 ball right on release.
+  const throwPose = sweep(frame, launch - 2, 5);
+
+  // Eyes smoothly track upward toward the apex, then follow the ball back down to the catch.
+  const gazeUp = sweep(frame, launch + 1, 10) * (1 - sweep(frame, launch + 22, 12));
+
+  // Receiving right forearm/hand (viewer-left): lifts around the elbow to catch, then lowers to settle.
+  const rLift = sweep(frame, launch + 13, 10) * (1 - sweep(frame, catchFrame, 14));
+
+  // Parabolic gravity arc from inner left-hand ball (1390, 686) cleanly past his chin into open slate,
+  // landing in his raised right palm at (1055, 608), then riding down with the hand to settle at (1078, 678).
+  const u = progress(frame, flightStart, flightLen);
+  const lower = sweep(frame, catchFrame, 14);
+  const inFlight = frame >= launch - 2;
+  const ballOpacity = progress(frame, launch - 2, 3);
+  const ux = Math.pow(u, 0.78);
+  const bx = u < 1 ? lerp(1390, 1055, ux) : lerp(1055, 1078, lower);
+  const by =
+    u < 1
+      ? lerp(686, 608, u) - 4 * 445 * u * (1 - u)
+      : lerp(608, 678, lower);
+  const catchShadow = progress(frame, catchFrame - 2, 6);
+
+  // Calm push-in with slight base scale so upward release spring never exposes the bottom edge.
+  const zoom = lerp(1.015, 1.045, progress(frame, 0, Math.max(1, end)));
+  const fullImg: React.CSSProperties = { position: "absolute", left: 0, top: 0, width: 1920, height: 1080 };
+  const rightArmMask = "radial-gradient(ellipse 185px 132px at 1010px 672px, black 74%, transparent 100%)";
+
+  return (
+    <div style={{
+      ...stage,
+      transformOrigin: "960px 440px",
+      transform: `translateY(${bodyY.toFixed(2)}px) scale(${zoom})`,
+    }}>
+      <div style={{
+        ...stage,
+        left: -359,
+        width: 1920,
+        height: 1080,
+        maskImage: "linear-gradient(to right, black 88%, transparent 98%)",
+      }}>
+        {/* Base figure (ready pose: 2 balls in left hand, 1 in right, neutral gaze). */}
+        <Img src={readySrc} style={fullImg} />
+
+        {/* Throwing left hand/forearm overlay (2 balls -> 1 ball lifted in release). */}
+        {throwPose > 0 && (
+          <div style={{
+            ...fullImg,
+            opacity: throwPose,
+            maskImage: "radial-gradient(ellipse 255px 155px at 1520px 695px, black 78%, transparent 100%)",
+          }}>
+            <Img src={practiceSrc} style={fullImg} />
+          </div>
+        )}
+
+        {/* Eye-tracking overlay aligned to face features so glasses/hair stay steady while eyes follow the arc. */}
+        {gazeUp > 0 && (
+          <div style={{
+            ...fullImg,
+            opacity: gazeUp,
+            maskImage: "radial-gradient(ellipse 115px 52px at 1380px 172px, black 62%, transparent 100%)",
+          }}>
+            <Img src={practiceSrc} style={{ ...fullImg, transform: "translate(6px, -2px)" }} />
+          </div>
+        )}
+
+        {/* Receiving right forearm/hand: masks static base arm and rotates cleanly around elbow with full brightness. */}
+        {rLift > 0 && (
+          <>
+            <div style={{
+              ...fullImg,
+              backgroundColor: "rgb(41, 48, 61)",
+              maskImage: rightArmMask,
+            }} />
+            {rLift < 1 && (
+              <div style={{
+                ...fullImg,
+                transformOrigin: "1166px 650px",
+                transform: `translateX(${(-22 * rLift).toFixed(2)}px) rotate(${(24 * rLift).toFixed(2)}deg)`,
+                maskImage: rightArmMask,
+              }}>
+                <Img src={readySrc} style={fullImg} />
+              </div>
+            )}
+            <div style={{
+              ...fullImg,
+              opacity: rLift,
+              transformOrigin: "1166px 650px",
+              transform: `translateX(${(22 * (1 - rLift)).toFixed(2)}px) rotate(${(-24 * (1 - rLift)).toFixed(2)}deg)`,
+              maskImage: rightArmMask,
+            }}>
+              <Img src={practiceSrc} style={fullImg} />
+            </div>
+          </>
+        )}
+
+        {/* Tossed ball cropped cleanly inside the gold perimeter from juggler_practice.png (no dark halo). */}
+        {inFlight && ballOpacity > 0 && (
+          <div style={{
+            position: "absolute",
+            left: bx - 38,
+            top: by - 38,
+            width: 76,
+            height: 76,
+            borderRadius: "50%",
+            overflow: "hidden",
+            opacity: ballOpacity,
+            transform: "scale(1.06)",
+            boxShadow: catchShadow > 0
+              ? `0 5px 10px rgba(28, 16, 8, ${(0.34 * catchShadow).toFixed(3)})`
+              : undefined,
+          }}>
+            <Img src={practiceSrc} style={{
+              position: "absolute",
+              left: -(1127.5 - 38),
+              top: -(252 - 38),
+              width: 1920,
+              height: 1080,
+            }} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const s01_question: React.FC = () => {
+  const { frame, at } = useScene();
+  const launch = at("try juggling");
+  const question = at("How did adult brains");
+  const phases = [at("beginners"), at("learned to juggle"), at("stopped practicing")];
+  const title = at("neuroplasticity");
+  const framesOut = fadeOut(frame, title + 7, 7);
+  const solo = sweep(frame, title + 13, 14);
+  return <SceneFrame>
+    {frame < question ? <Juggler launch={launch} end={question} /> : <>
+      {framesOut > 0 && <div style={{ ...stage, opacity: framesOut }}>
+        <Label y={238} size={78} opacity={frame < title ? 1 : 0}>How did adult brains change?</Label>
+        {["start", "practice", "break"].map((name, i) => {
+          const x = 440 + i * 520;
+          const active = frame >= phases[i] && frame < (phases[i + 1] ?? title);
+          return <React.Fragment key={name}>
+            <Drawing>
+              <rect x={x - 212} y={403} width={424} height={337} rx={26}
+                stroke={active ? gold : blue} strokeWidth={active ? 7 : 4} fill="#2C3848" />
+            </Drawing>
+            <Label x={x} y={826} color={active ? gold : ink}
+              opacity={fadeIn(frame, phases[i], 7)}>{name}</Label>
+          </React.Fragment>;
+        })}
+      </div>}
+      {frame >= title && <Label y={lerp(230, 520, solo)} size={lerp(134, 188, solo)}
+        weight={750}>Neuroplasticity</Label>}
+    </>}
+  </SceneFrame>;
+};
+
+// Slate matte is keyed to true transparency so panels blend cleanly onto #29303C.
+const Cells: React.FC<{ x: number; y: number; scale: number; after?: number; trace?: number }> =
+  ({ x, y, scale, after = 0, trace = 0 }) => (
+    <div style={{ position: "absolute", left: x - 540 * scale, top: y - 243 * scale,
+      transform: `scale(${scale})`, transformOrigin: "0 0", width: 864, height: 486 }}>
+      {after < 1 && <Art file="nerve_connections_before.png" keySlate />}
+      {after > 0 && <Art file="nerve_connections_after.png" keySlate style={{ opacity: after }} />}
+      {trace > 0 && <svg width={864} height={486} style={stage} fill="none">
+        <path d="M382 137 C426 141 450 169 457 217 S474 287 519 300"
+          pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - trace}
+          stroke={gold} strokeWidth={7} strokeLinecap="round" />
+        {trace === 1 && <circle cx={519} cy={300} r={7} fill={gold} />}
+      </svg>}
+    </div>
+  );
+
+const s02_connections: React.FC = () => {
+  const { frame, at } = useScene();
+  const change = at("how nerve cells connect");
+  const heading = at("change how");
+  const definition = at("Neuroplasticity");
+  const experience = at("with experience");
+  const scan = at("already juggles");
+  const unknown = frame >= scan;
+  return <SceneFrame>
+    <SlateKeyFilter />
+    <Label y={122} size={76} opacity={fadeIn(frame, heading)}>{frame < definition ? "Connections can change" : "Neuroplasticity"}</Label>
+    {frame >= definition && <Label y={219} size={48} weight={500} color={inkMuted}>
+      {frame < experience ? "Connections can change" : "Experience can change connections"}
+    </Label>}
+    <Drawing><path d="M960 310 V878" stroke={COLORS.border} strokeWidth={3} /></Drawing>
+    {unknown ? <Label x={531} y={579} size={310} color={gold}>?</Label> :
+      <Cells x={531} y={575} scale={1.36} />}
+    <Cells x={1389} y={575} scale={1.36} after={sweep(frame, change, 14)}
+      trace={sweep(frame, change + 11, 26) * fadeOut(frame, scan, 9)} />
+    <Label x={531} y={945} opacity={fadeIn(frame, change)} color={unknown ? gold : ink}>before practice</Label>
+    <Label x={1389} y={945} opacity={fadeIn(frame, change)}>after practice</Label>
+    <Label y={987} size={38} color={inkMuted} weight={500}>Schematic</Label>
+  </SceneFrame>;
+};
+
+// Each tab shape travels with its stack. The sheets stand for records, never scan images.
+const Folder: React.FC<{ x: number; y: number; square?: boolean; scale?: number; opacity?: number }> =
+  ({ x, y, square, scale = 1, opacity = 1 }) => (
+    <g transform={`translate(${x} ${y}) scale(${scale})`} opacity={opacity}>
+      <path d="M-166 84 V-88 Q-166 -104 -150 -104 H-57 L-25 -74 H150 Q166 -74 166 -58 V84Z"
+        stroke={blue} strokeWidth={4} fill="#31567B" />
+      {[0, 1, 2].map(i => <rect key={i} x={-135 + i * 7} y={-63 + i * 13}
+        width={254} height={107} rx={7} fill={["#739BC3", "#9FC9EB", "#DEECF9"][i]}
+        stroke="#31567B" strokeWidth={3} />)}
+      <path d="M-171 -1 Q-172 -12 -160 -12 H160 Q172 -12 171 -1 L162 83 Q161 98 145 98 H-145 Q-161 98 -162 83Z"
+        fill="#407EB7" stroke={blue} strokeWidth={4} />
+      {square ? <rect x={-24} y={18} width={48} height={48} rx={5} fill={ink} /> :
+        <circle cy={42} r={25} fill={ink} />}
+    </g>
+  );
+
+const Records: React.FC<{ pair?: number; practice?: number; control?: number;
+  time?: number; months?: number; heading?: string; subtitle?: string }> =
+  ({ pair = 1, practice = 1, control = 1, time = 0, months = 0, heading, subtitle }) => {
+    // Keep the pair centered until the group labels need the left column.
+    const first = lerp(960, 630, pair) + practice * 155;
+    const second = first + 400 + 260 * pair;
+    return (
+    <>
+      {heading && <Label y={108} size={72}>{heading}</Label>}
+      {subtitle && <Label y={203} size={49} color={paleBlue}>{subtitle}</Label>}
+      <Label x={first} y={289} size={46}>start</Label>
+      <Label x={second} y={289} size={46} opacity={pair}>later</Label>
+      {[practice, control].map((emphasis, i) => {
+        const y = 465 + 300 * i;
+        const color = i ? paleBlue : teal;
+        return <React.Fragment key={i}>
+          <Drawing>
+            <rect x={164} width={1592} y={y - 136} height={272} rx={32} opacity={emphasis}
+              fill={color} fillOpacity={0.052} stroke={color} strokeWidth={4} />
+            <Folder x={first} y={y} square={!!i} />
+            <path d={`M${first + 198} ${y} h${264 * pair}`} opacity={pair} stroke={blue} strokeWidth={6} strokeDasharray="12 16" />
+            <Folder x={second} y={y} square={!!i} opacity={pair} />
+          </Drawing>
+          <Label x={385} y={y} size={52} color={color} opacity={progress(emphasis, 0.28, 0.72)}>{i ? "no practice" : "practice"}</Label>
+        </React.Fragment>;
+      })}
+      {time > 0 && <>
+        <Drawing><path d="M785 923 v26 H1445 v-26" stroke={gold} strokeWidth={5}
+          pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - time} /></Drawing>
+        <Label x={1115} y={996} size={42} color={gold} opacity={time}>time alone</Label>
+      </>}
+      {months > 0 && <>
+        <Drawing><path d="M785 237 v-28 H1445 v28" stroke={gold} strokeWidth={5} opacity={months} /></Drawing>
+        <Label x={1115} y={143} size={54} color={gold} opacity={months}>three months</Label>
+      </>}
+    </>
+  );
+};
+
+const s03_longitudinal: React.FC = () => {
+  const { frame, at } = useScene();
+  const pair = sweep(frame, at("same adult beginners"), 47);
+  const term = at("longitudinal study");
+  return <SceneFrame>
+    <Records heading={frame < term ? "Draganski and colleagues" : "Longitudinal study"}
+      subtitle={pair > 0.65 ? "Same people over time" : undefined}
+      pair={pair} practice={fadeIn(frame, at("learned to juggle"))}
+      control={fadeIn(frame, at("skip training"))} time={sweep(frame, at("just with time"), 21)} />
+    {frame < term && (
+      <SourceCredit opacity={fadeIn(frame, 0, 8) * fadeOut(frame, term - 6, 6)}>
+        Draganski et al., Nature (2004)
+      </SourceCredit>
+    )}
+  </SceneFrame>;
+};
+
+// Ellipses follow the rounded bodies in the tissue art, leaving the fine branches pale.
+const bodies = [
+  [431, 124, 48, 36, -23], [575, 97, 50, 37, -24], [696, 133, 47, 37, -33],
+  [345, 208, 49, 35, -18], [490, 223, 50, 40, -22], [613, 195, 43, 35, -19],
+  [767, 244, 45, 39, 12], [338, 299, 41, 37, -25], [434, 353, 50, 39, -25],
+  [550, 323, 46, 36, -31], [657, 278, 47, 39, -15], [735, 347, 40, 36, -26],
+  [613, 390, 44, 38, -17],
+];
+
+const Tissue: React.FC<{ outline?: number; bracket?: number; limit?: boolean }> =
+  ({ outline = 0, bracket = 0, limit }) => (
+    <>
+      <div style={{ position: "absolute", left: 192, top: 96, width: 864, height: 486,
+        transform: "scale(1.81)", transformOrigin: "0 0" }}>
+        <Art file="gray_matter.png" keySlate />
+        <svg style={stage} width={864} height={486} fill="none">
+          {bodies.map(([cx, cy, rx, ry, angle], i) =>
+            <ellipse key={i} cx={cx} cy={cy} rx={rx} ry={ry} transform={`rotate(${angle} ${cx} ${cy})`}
+              stroke="#EAA80C" strokeWidth={3.4} pathLength={1} strokeDasharray="1 1"
+              strokeDashoffset={1 - outline} opacity={outline} />)}
+        </svg>
+      </div>
+      <Drawing>
+        <path d="M689 132 H598 V951 H689 M1680 132 H1771 V951 H1680" stroke={gold}
+          strokeWidth={6} opacity={bracket} />
+      </Drawing>
+      <Label x={126} y={532} size={limit ? 60 : 72} align="left" opacity={bracket}>
+        {limit ? "Scans showed\na tissue\nchange." : "Gray matter"}
+      </Label>
+      <Label x={126} y={969} align="left" size={38} color={inkMuted} weight={500}>Schematic</Label>
+    </>
+  );
+
+const s04a_gray_matter: React.FC = () => {
+  const { frame, at } = useScene();
+  return <SceneFrame>
+    <SlateKeyFilter />
+    <Tissue outline={sweep(frame, at("nerve cell bodies"), 26)}
+      bracket={fadeIn(frame, at("gray matter"), 9)} />
+  </SceneFrame>;
+};
+
+// One set of landmarks from the first measurement through the viewer's prediction.
+// The vertical positions encode only rise, partial reversal and a remaining gain.
+const startX = 256, breakX = 1324;
+const low = 805, high = 327, observed = 613;
+const options = ["still high", "partway\nback", "back to\nthe start"];
+const levels = [high, observed, low];
+
+const Segment: React.FC<{ practiceX: number; down?: boolean; fraction: number; color?: string; width?: number }> =
+  ({ practiceX, down, fraction, color = teal, width = 15 }) => {
+    const x = down ? practiceX : startX;
+    const y = down ? high : low;
+    return fraction > 0 ? <line x1={x} y1={y} x2={lerp(x, down ? breakX : practiceX, fraction)}
+      y2={lerp(y, down ? observed : high, fraction)} stroke={color} strokeWidth={width} /> : null;
+  };
+
+type ChartProps = {
+  rise?: number; extend?: number; fall?: number; filled?: boolean;
+  choices?: number; labels?: number[]; areas?: number; comparison?: number;
+  gain?: number; balls?: number; result?: "faded" | "still there";
+  bracket?: number; traceUp?: number; traceDown?: number; focus?: number;
+  focusLater?: number; later?: number; pointer?: number; center?: number; closing?: boolean;
+  measure?: number; wide?: number; unfold?: number; gapText?: number;
+};
+
+const Chart: React.FC<ChartProps> = ({
+  rise = 1, extend = 1, fall = 1, filled = true, choices = 0, labels = [1, 1, 1],
+  areas = 0, comparison = 0, gain = 0, balls = 0, result, bracket = 0,
+  traceUp = 0, traceDown = 0, focus = 0, focusLater = 0, later = 0, pointer = 0,
+  center = 0, closing = false, measure = 1, wide = 0, unfold = 1, gapText = 1,
+}) => {
+  const practiceX = lerp(790, 1445, wide);
+  const shifted = center * 170;
+  const faded = result === "faded";
+  const from = faded ? high : low;
+  return <>
+    {!closing && <>
+      <Label x={150} y={101} align="left" size={70} color={teal}>Juggling group</Label>
+      <Label x={152} y={187} align="left" size={50} opacity={measure}>Gray matter change from start</Label>
+      <Schematic chart />
+    </>}
+    <div style={{ ...stage, left: shifted }}>
+      <Drawing>
+        {unfold < 1 && <>
+          <Folder x={lerp(785, startX, unfold)} y={lerp(465, low, unfold)} scale={1 - 0.8 * unfold} opacity={1 - unfold} />
+          <Folder x={practiceX} y={lerp(465, low, unfold)} scale={1 - 0.8 * unfold} opacity={1 - unfold} />
+        </>}
+        {/* The starting level continues only when the prediction space opens. */}
+        <path d={`M${startX} ${low} H${lerp(practiceX, breakX, extend)}`}
+          opacity={unfold} stroke="#8292A7" strokeDasharray="11 17" strokeWidth={4} />
+        <path d={`M${practiceX} ${high + 42} V${low}`} stroke={COLORS.border}
+          strokeWidth={3} strokeDasharray="7 14" opacity={rise * (1 - later)} />
+        <Segment practiceX={practiceX} fraction={rise} />
+        <Segment practiceX={practiceX} down fraction={fall} />
+        <Segment practiceX={practiceX} fraction={traceUp} color={gold} width={10} />
+        <Segment practiceX={practiceX} down fraction={traceDown} color={gold} width={10} />
+        {[[startX, low], [practiceX, high], [breakX, observed]].map(([x, y], i) => {
+          const ringOpacity = i === 0
+            ? focus
+            : i === 1
+              ? focusLater
+              : (traceDown === 1 && filled ? 1 : focusLater);
+          return <g key={i} opacity={i === 2 ? Number(filled) : i === 1 ? progress(rise, 0.91, 0.09) : unfold}>
+            <circle cx={x} cy={y} r={26} fill={teal} stroke={bg} strokeWidth={5} />
+            {ringOpacity > 0 &&
+              <circle cx={x} cy={y} r={38} stroke={gold} strokeWidth={6} opacity={ringOpacity} />}
+          </g>;
+        })}
+        {choices > 0 && levels.map((y, i) => <circle key={i} cx={breakX} cy={y}
+          r={23} fill={bg} stroke={ink} strokeWidth={7} opacity={choices} />)}
+        {result && <path d={`M1566 ${from} h22 V${observed} h-22`}
+          strokeWidth={6} stroke={gold} pathLength={1} strokeDasharray="1 1"
+          strokeDashoffset={1 - bracket} />}
+      </Drawing>
+      <Label x={startX} y={913} size={52}>start</Label>
+      <Label x={practiceX} y={913} size={52}>practice</Label>
+      <Label x={breakX} y={913} size={52} opacity={extend}>break</Label>
+      {choices > 0 && levels.map((y, i) => <Label key={i} x={1372} y={y} size={40}
+        align="left" opacity={choices * labels[i]}>{options[i]}</Label>)}
+      {result && <Label x={1608} y={(from + observed) / 2} size={42} color={gold}
+        align="left" opacity={gapText}>{result}</Label>}
+      {areas > 0 && <Label x={later ? 606 : 329 + wide * 130} y={later ? 704 : 369 + wide * 25}
+        size={46} color={ink} align={later ? "left" : "center"} opacity={areas}>
+        {"Areas that\ntrack motion"}
+      </Label>}
+      {comparison > 0 && <>
+        <Drawing><Folder x={1430} y={450} scale={1.1} square opacity={comparison} /></Drawing>
+        <Label x={1430} y={645} size={48} color={paleBlue} opacity={comparison}>no practice</Label>
+        <Label x={1430} y={733} size={56} opacity={gain}>No such gain</Label>
+      </>}
+      {balls > 0 && <div style={{ position: "absolute", left: 842, top: 788 + 255 * (1 - balls),
+        transform: "scale(0.45)", transformOrigin: "0 0", opacity: balls }}>
+        <Art file="juggling_balls.png" />
+      </div>}
+      {later > 0 && <>
+        <Drawing>
+          <Folder x={199} y={398} scale={0.89} opacity={later} />
+          <path d="M366 425 L542 510" stroke={gold} strokeWidth={6} pathLength={1}
+            strokeDasharray="1 1" strokeDashoffset={1 - pointer} opacity={pointer} />
+          <path d="M512 514 L542 510 L527 484" stroke={gold} strokeWidth={6}
+            opacity={progress(pointer, 0.85, 0.15)} />
+        </Drawing>
+        <Label x={199} y={552} size={45} opacity={later} color={paleBlue}>Later studies</Label>
+      </>}
+    </div>
+  </>;
+};
+
+const s04b_practice: React.FC = () => {
+  const { frame, at } = useScene();
+  const months = fadeIn(frame, at("three months"), 6);
+  const expand = at("juggling group");
+  const rise = sweep(frame, at("more gray matter"), 31);
+  const areas = fadeIn(frame, at("areas that track motion"));
+  const compareAt = at("skipped practice");
+  const wide = 1 - sweep(frame, compareAt, 20);
+  const comparison = fadeIn(frame, compareAt + 12, 11);
+  const gain = fadeIn(frame, at("no such gain"));
+  const measure = fadeIn(frame, at("gray matter"), 7);
+  return <SceneFrame>
+    {frame < expand ? <Records months={months} /> :
+      <Chart rise={rise} wide={wide} unfold={sweep(frame, expand, 23)} measure={measure} extend={0} fall={0}
+        filled={false} areas={areas} comparison={comparison} gain={gain} />}
+  </SceneFrame>;
+};
+
+const s05_trace: React.FC = () => {
+  const { frame, at } = useScene();
+  const stop = at("practice stopped");
+  const extend = sweep(frame, stop + 6, 27);
+  const choices = fadeIn(frame, at("next scan"));
+  const labels = [fadeIn(frame, at("stay high")), fadeIn(frame, at("partway back")),
+    fadeIn(frame, at("all the way back"))];
+  return <SceneFrame>
+    <Chart extend={extend} fall={0} filled={false} areas={fadeOut(frame, stop)}
+      balls={1 - sweep(frame, stop, 17)} choices={choices} labels={labels}
+      traceUp={sweep(frame, at("line rises"), 24) * fadeOut(frame, stop, 10)} />
+  </SceneFrame>;
+};
+
+const s06_choose: React.FC = () => (
+  <SceneFrame>
+    <Chart fall={0} filled={false} choices={1} />
+    <CountdownRing x={1692} y={875} size={116} strokeWidth={9} color={gold} />
+  </SceneFrame>
+);
+
+const s07_result: React.FC = () => {
+  const { frame, at } = useScene();
+  const fall = sweep(frame, 0, at("next scan showed") + 12);
+  const top = at("stayed high");
+  const bottom = at("back to the start");
+  const retrace = at("partway back");
+  const match = at("matches the scans");
+  const gapText = fadeIn(frame, frame < bottom ? at("dropped") : at("still there"));
+  const result = frame < top || frame >= retrace ? undefined : frame < bottom ? "faded" : "still there";
+  const bracket = sweep(frame, frame < bottom ? top : bottom, 30);
+  const trace = sweep(frame, retrace, match - retrace);
+  return <SceneFrame>
+    <Chart fall={fall} choices={frame < match ? 1 : 0} filled={frame >= match}
+      result={result} bracket={bracket} gapText={gapText} traceDown={trace * fadeOut(frame, match, 10)} />
+  </SceneFrame>;
+};
+
+const s08_later_studies: React.FC = () => {
+  const { frame, at } = useScene();
+  return <SceneFrame>
+    <Chart center={sweep(frame, 0, 18)} later={fadeIn(frame, at("studies"), 14)}
+      pointer={sweep(frame, at("gains in gray matter"), 22)}
+      areas={fadeIn(frame, at("track motion"))} />
+    <SourceCredit opacity={fadeIn(frame, 0, 10)}>
+      Driemeyer et al. (2008) · Boyke et al. (2008)
+    </SourceCredit>
+  </SceneFrame>;
+};
+
+const s09_scan_limit: React.FC = () => {
+  const { frame, at } = useScene();
+  const tissueAt = at("The scans showed");
+  const bracket = fadeIn(frame, at("changes in tissue"));
+  const unknown = at("They couldn’t tell");
+  return <SceneFrame>
+    <SlateKeyFilter />
+    {frame < tissueAt ? <>
+      <Cells x={960} y={540} scale={1.82} after={1} />
+      <Schematic />
+    </> : frame < unknown ? <Tissue bracket={bracket} limit /> : <>
+      <Label y={123} size={76}>Which connections changed?</Label>
+      <Cells x={960} y={594} scale={1.82} after={1} />
+      <Schematic />
+    </>}
+  </SceneFrame>;
+};
+
+const s10_answer: React.FC = () => {
+  const { frame, at } = useScene();
+  const laterScans = at("later scans");
+  const start = at("starting scan");
+  const rise = at("increased during practice");
+  const fall = at("faded during the break");
+  return <SceneFrame>
+    <Chart center={1}
+      focusLater={fadeIn(frame, laterScans) * fadeOut(frame, start)}
+      focus={fadeIn(frame, start) * fadeOut(frame, rise)}
+      traceUp={sweep(frame, rise, 38) * fadeOut(frame, fall)}
+      traceDown={sweep(frame, fall, 33)} />
+  </SceneFrame>;
+};
+
+const headlineWidth = 1240;
+const headlineSize = 68;
+
+const s11_take_home: React.FC = () => {
+  const { timeline } = useScene();
+  return <SceneFrame>
+    <div data-safe-check="true" style={{ position: "absolute", left: (1920 - headlineWidth) / 2,
+      width: headlineWidth, top: 66, fontSize: headlineSize, fontWeight: 700, textAlign: "center",
+      lineHeight: 1.22 }}>{timeline.endLine}</div>
+    <Chart center={1} closing />
+  </SceneFrame>;
+};
+
+const s12_end: React.FC = () => (
+  <SceneFrame>
+    <EndCard enterAtFrame={-16} initialHeadlineY={66} headlineFontSize={headlineSize}
+      headlineMaxWidth={headlineWidth} revealStripAtFrame={0} stripFadeFrames={0}
+      stripTop={284} rowPadding="29px 34px" rowGap={21}
+      hereBadge hereBadgeSeparator="" hereFontSize={42} otherFontSize={40} />
+  </SceneFrame>
+);
+
+export const scenes: SceneMap = {
+  s01_question, s02_connections, s03_longitudinal, s04a_gray_matter, s04b_practice,
+  s05_trace, s06_choose, s07_result, s08_later_studies, s09_scan_limit, s10_answer,
+  s11_take_home, s12_end,
+};
