@@ -1,0 +1,577 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, Img, SceneFrame, clamp, easeInOutCubic,
+  fadeIn, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#29303C", white = "#F8FAFC", blue = "#38BDF8", gold = "#FBBF24";
+const mint = "#2DD4BF", slate = "#475569", paper = "#333D4C";
+const show = (f: number, start: number, duration = 9) => fadeIn(f + 1, start, duration);
+const move = (f: number, start: number, end: number) => easeInOutCubic(progress(f, start, end - start));
+const pulse = (f: number, start: number, duration = 30) => Math.sin(Math.PI * progress(f, start, duration));
+const pos = (left: number, top: number): React.CSSProperties => ({position:"absolute", left, top});
+
+function Label({x, y, size = 46, color = white, opacity = 1, children, center = false, weight = 700, style}: {
+  x:number; y:number; size?:number; color?:string; opacity?:number; children:React.ReactNode;
+  center?:boolean; weight?:number; style?:React.CSSProperties;
+}) {
+  if (opacity <= 0) return null;
+  return <div data-safe-check="true" style={{...pos(x,y), color, opacity, fontSize:size, fontWeight:weight,
+    lineHeight:1.16, whiteSpace:"pre", textAlign:center?"center":"left",
+    transform:center?"translateX(-50%)":undefined, ...style}}>{children}</div>;
+}
+
+function Keys({x,y,scale=1}: {x:number;y:number;scale?:number}) {
+  return <g transform={`translate(${x} ${y}) scale(${scale})`} strokeLinecap="round" strokeLinejoin="round">
+    <g stroke={bg} strokeWidth="6" fill={mint}>
+      <circle r="20" fill="none" strokeWidth="10"/>
+      <circle r="20" fill="none" stroke={white} strokeWidth="5"/>
+      {[-1,1].map(s=><g key={s} transform={`translate(${12*s} 16) rotate(${-s*17})`}>
+        <path d="M-9 16 A18 18 0 1 1 9 16 V33 H17 V45 H9 V53 H15 V65 H-9 Z"/>
+        <circle cy="-5" r="5" fill={bg} stroke="none"/>
+      </g>)}
+    </g>
+  </g>;
+}
+
+// The sweep represents the fraction of the entire seven-minute window used.
+function Dial({size, spent=0, color=gold}: {size:number; spent?:number; color?:string}) {
+  const theta=2*Math.PI*spent;
+  return <svg width={size} height={size} viewBox="-100 -100 200 200">
+    <circle r="92" fill={bg} stroke={white} strokeWidth="7"/>
+    <circle r="44" fill="none" stroke={color} strokeWidth="88" pathLength="1"
+      strokeDasharray={`${spent} 1`} transform="rotate(-90)"/>
+    {Array.from({length:12},(_,i)=><path key={i} d="M0 -73 V-83" transform={`rotate(${i*30})`}
+      stroke={white} strokeWidth={i%3===0?6:3} strokeLinecap="round"/>)}
+    <path d={`M0 0 L${68*Math.sin(theta)} ${-68*Math.cos(theta)}`} stroke={white} strokeWidth="7" strokeLinecap="round"/>
+    <circle r="9" fill={white}/>
+  </svg>;
+}
+
+function Clock({x=1310,y=64,size=144,spent=0,badge,accent=gold,number=1,beat=0,stack=0}: {
+  x?:number;y?:number;size?:number;spent?:number;badge?:string;accent?:string;number?:number;beat?:number;stack?:number;
+}) {
+  const dock=progress(stack,.63,.37);
+  const tx=lerp(x+size+25,x+size/2,dock), ty=lerp(y+size/2-65,y+size+24,stack/.63);
+  const textStyle={transform:`translateX(${-50*dock}%)`};
+  return <>
+    <div style={{...pos(x,y),width:size,height:size,transform:`scale(${1+beat*.07})`}}>
+      <Dial size={size} spent={spent} color={accent}/>
+    </div>
+    <Label x={tx} y={ty} size={lerp(49,56,stack)} style={textStyle} opacity={number} color={badge?accent:white}>{badge??"Bus in 7 min"}</Label>
+    <Label x={tx} y={ty+lerp(69,80,stack)} size={38} weight={500} style={textStyle}>made-up times</Label>
+  </>;
+}
+
+const question = "When time is short, is checking the usual spots first a smart move or a sloppy one?";
+const s01_doorway_hook: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const seven=at("7 minutes"), keys=at("keys");
+  const ask=at("When time"), usual=at("checking"), smart=at("smart"), sloppy=at("sloppy");
+  const shift=move(f,ask,ask+28);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"student_doorway.png"}]}/>
+    <Clock x={153} y={lerp(384,655,shift)} size={238} number={show(f,seven)}/>
+    <svg width="1920" height="1080" style={pos(0,0)}>
+      <g opacity={show(f,keys)*(1-shift)} transform="translate(1235 301) rotate(36)"
+        fill="none" strokeLinejoin="round">
+        {[bg,white].map((color,i)=><g key={color} stroke={color} strokeWidth={i?7:13}>
+          <path d="M-13 38 A40 40 0 1 1 13 38 V72 H30 V88 H13 V103 H28 V121 H-13 Z"/>
+          <circle cy="-10" r="11"/>
+        </g>)}
+      </g>
+    </svg>
+    {["When time is short,", "is checking the usual spots", "first a smart move", "or a sloppy one?"].map((line,i)=>
+      <Label key={line} x={118} y={121+i*98} size={70} opacity={show(f,[ask,usual,smart,sloppy][i])}>{line}</Label>)}
+  </SceneFrame>;
+};
+
+const s02_topic_heuristics: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <SceneFrame>
+    <Label x={960} y={251} size={61} weight={500} center>{question.replace("spots first","spots\nfirst")}</Label>
+    <Label x={960} y={438} size={248} center opacity={show(f,at("heuristics"),12)} style={{letterSpacing:-7}}>Heuristics</Label>
+  </SceneFrame>;
+};
+
+// All searches use the same doorways. Coordinates are local to the plan.
+type Point = [number,number];
+const entry:Point=[0,550], counter:Point=[89,129], hook:Point=[89,454], sofa:Point=[548,669];
+const route:Point[]=[entry,[365,550],[365,125],[690,125],[690,375],[690,625],[1025,625],[1025,375],[1025,125]];
+const rooms = [[0,0,456,360],[0,360,456,390],...[456,798].flatMap(x=>[0,250,500].map(y=>[x,y,342,250]))];
+const exterior = "M0 500V0H1140V750H0V600";
+const walls = exterior + " M0 360H48 M210 360H309 M421 360H456 M456 0V68 M456 182V565 M456 686V750 M798 0V566 M798 684V750 M456 250H632 M748 250H967 M1083 250H1140 M456 500H632 M748 500H967 M1083 500H1140";
+
+function House({shade=0,lit=0,unchecked=0,selected=0,open=0,doorSwing=1}:{
+  shade?:number;lit?:number;unchecked?:number;selected?:number;open?:number;doorSwing?:number;
+}) {
+  return <>
+    <rect width="1140" height="750" fill={paper}/>
+    {rooms.slice(2).map(([x,y,w,h])=><rect key={x+y} x={x} y={y} width={w} height={h} fill={slate} opacity={shade}/>)}
+    <g stroke="#A8B6C8" strokeWidth="4" strokeLinejoin="round" fill="none" opacity={1-.5*shade}>
+      {/* Bed, dining table, living-room couch, bath, desk and twin bed. */}
+      <path d="M478 156H613V232H478Z M565 156V232 M576 168H602V220H576Z M559 156V232"/>
+      <rect x="501" y="302" width="91" height="148" rx="38"/>
+      {[317,393].map(y=><g key={y}><rect x="475" y={y} width="16" height="40" rx="6"/><rect x="603" y={y} width="16" height="40" rx="6"/></g>)}
+      <g transform="translate(476 633)">
+        <rect width="144" height="86" rx="13"/><path d="M21 0V63H123V0 M72 0V63 M0 23H21 M123 23H144"/>
+      </g>
+      <rect x="826" y="28" width="105" height="192" rx="18"/><rect x="840" y="41" width="77" height="166" rx="33"/><circle cx="878" cy="67" r="6"/>
+      <path d="M824 283H900V468H824Z M840 337H878V408H840Z M900 336Q973 336 973 375T900 414"/>
+      <path d="M821 645H956V726H821Z M866 645V726 M833 657H856V714H833Z"/>
+    </g>
+    <path d={walls} stroke={white} fill="none" strokeWidth="10" strokeLinejoin="round"/>
+    <g fill="none" stroke="#BAC8D8" strokeWidth="4">
+      <path d="M0 500H100 M100 500A100 100 0 0 1 0 600" opacity={doorSwing}/>
+      <path d="M456 68H523 M523 68A67 67 0 0 1 456 135"/>
+      {[[690,250],[690,500],[1025,250],[1025,500]].map(([x,y])=>
+        <path key={x+y} transform={`translate(${x} ${y})`} d="M58 0V-65 M58 -65A65 65 0 0 0 -7 0"/>)}
+      {[[125,0],[627,0],[972,0],[245,750],[986,750]].map(([x,y])=>
+        <path key={x+y} transform={`translate(${x} ${y})`} d="M-69 0H69" stroke={bg} strokeWidth="5"/>)}
+    </g>
+    <g stroke={lit>0?white:"#BCCADB"} fill="none" strokeWidth="6" strokeLinejoin="round">
+      <path d="M34 59H149V199H34Z M34 85H149 M63 70H119 M34 175H149"/>
+      <path d="M61 409V432A22 22 0 0 0 105 432V422" strokeLinecap="round"/>
+      <circle cx="61" cy="409" r="10" fill={paper}/>
+      <path d="M36 640H146V673H36Z M50 674V696L74 674 M129 674V696L105 674"/>
+    </g>
+    <g opacity={1-open} fill={slate} stroke="#A9B6C6" strokeWidth="4">
+      <rect x="29" y="54" width="128" height="149" rx="15"/>
+      <rect x="30" y="384" width="121" height="105" rx="15"/>
+      <path d="M64 128H122 M64 435H116" strokeLinecap="round" strokeWidth="8"/>
+    </g>
+    <rect x="21" y="609" width="414" height="119" rx="16" fill={mint} opacity={unchecked*.18}/>
+    <rect x="471" y="608" width="159" height="123" rx="15" stroke={mint} strokeWidth="7" fill="none" opacity={selected}/>
+  </>;
+}
+
+function Check({x,y,t,color=blue}: {x:number;y:number;t:number;color?:string}) {
+  if(t<=0) return null;
+  return <g transform={`translate(${x} ${y}) scale(${t})`}>
+    <circle r="43" fill={bg} stroke={color} strokeWidth="6"/>
+    <path d="M-22 -1L-6 16L23 -17" stroke={color} fill="none" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round"/>
+  </g>;
+}
+
+function FullRoute({steps,opacity=1,retrace=0}: {steps:number;opacity?:number;retrace?:number}) {
+  return <g opacity={opacity}>
+    {route.slice(1).map(([x,y],i)=>{
+      const [u,v]=route[i], t=clamp(steps-i);
+      return <g key={i}>
+        <path d={`M${u} ${v}L${lerp(u,x,t)} ${lerp(v,y,t)}`} fill="none" stroke={blue} strokeWidth="12"/>
+        {t>0 && t<1 && <circle cx={lerp(u,x,t)} cy={lerp(v,y,t)} r="22" fill={blue} stroke={bg} strokeWidth="5"/>}
+      </g>;
+    })}
+    {route.slice(1).map(([x,y],i)=><Check key={i} x={x} y={y} t={clamp((steps-i-.78)/.22)*(1+.22*pulse(retrace,i,1.6))}/>)}
+  </g>;
+}
+
+function Pin({x,y,t=1,color=gold}: {x:number;y:number;t?:number;color?:string}) {
+  return <g transform={`translate(${x} ${y}) scale(${t})`}>
+    <path d="M0 0C-6 -11 -34 -35 -34 -57A34 34 0 1 1 34 -57C34 -35 6 -11 0 0Z" fill={color} stroke={bg} strokeWidth="4"/>
+    <circle cy="-57" r="12" fill={bg}/>
+  </g>;
+}
+
+// Sample two cubic arcs for a continuous trace and a marker at the exact leading edge.
+function arc(t:number, [a,b,c,d]:Point[]):Point {
+  const u=1-t;
+  const coord=(i:number)=>a[i]*u**3+3*b[i]*u*u*t+3*c[i]*u*t*t+d[i]*t**3;
+  return [coord(0),coord(1)];
+}
+const jumps:Point[][]=[[entry,[260,550],[180,258],counter],[counter,[31,222],[81,391],hook]];
+function ShortRoute({steps,opened=0,hit=false,beat=0}: {steps:number;opened?:number;hit?:boolean;beat?:number}) {
+  return <>
+    {jumps.map((curve,i)=>{
+      const t=clamp(steps-i), dots=Array.from({length:61},(_,k)=>arc(t*k/60,curve));
+      const [x,y]=dots[60];
+      return <g key={i}>
+        <polyline points={dots.join(" ")} stroke={gold} strokeWidth="10" fill="none" opacity={1-(hit?1:.72)*opened}/>
+        {t>0 && t<1 && <circle cx={x} cy={y} r="23" fill={gold} stroke={bg} strokeWidth="6"/>}
+        <Pin x={89} y={i?474:160} t={clamp((t-.91)/.09)*(1-opened)*(1+.17*beat)}/>
+        {!hit && <g opacity={opened}>
+          <circle cx={89} cy={i?436:128} r="53" fill={paper} stroke={gold} strokeWidth="5" strokeDasharray="11 8"/>
+          <path d="M-16 -16L16 16M-16 16L16 -16" transform={`translate(89 ${i?436:128})`} stroke={gold} strokeWidth="8" strokeLinecap="round"/>
+        </g>}
+      </g>;
+    })}
+  </>;
+}
+
+function Plan({children,x=115,y=241,scale=1,opacity=1}:{x?:number;y?:number;scale?:number;opacity?:number;children:React.ReactNode}) {
+  return <svg width={1140*scale} height={750*scale} viewBox="0 0 1140 750" style={{...pos(x,y),overflow:"visible",opacity}}>{children}</svg>;
+}
+
+function PlanName({quick=false,amount=1,term=0,extra,opacity=1}:{
+  quick?:boolean;amount?:number;term?:number;extra?:React.ReactNode;opacity?:number;
+}) {
+  const color=quick?gold:blue;
+  return <div style={{opacity}}>
+    <Label x={1314} y={328} color={color} size={54}>{quick?"Usual-spots plan":"Every-room plan"}</Label>
+    <Label x={1314} y={424} color={color} size={104} opacity={amount}>{quick?"~30 sec":"~6 min"}</Label>
+    {extra}
+    <Label x={1314} y={766} color={color} size={69} opacity={term}
+      style={{borderTop:`4px solid ${color}`,paddingTop:28,width:500}}>{quick?"Heuristic":"Algorithm"}</Label>
+  </div>;
+}
+
+const s03_every_room_algorithm: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const eight=at("eight rooms"), six=at("six minutes"), full=at("fully"), steps=at("step"), term=at("algorithm");
+  return <SceneFrame>
+    <Clock/>
+    <Label x={112} y={78} size={84} opacity={show(f,eight)}>8 rooms</Label>
+    <Plan opacity={1-show(f,eight,12)}>
+      <rect width="1140" height="750" fill={paper}/>
+      <path d={exterior} stroke={white} strokeWidth="10" fill="none"/>
+      <path d="M0 500H100 M100 500A100 100 0 0 1 0 600" stroke="#BAC8D8" strokeWidth="4" fill="none"/>
+      <path d="M456 0V68 M456 182V565 M456 686V750 M798 750V684 M798 566V0" stroke={white} strokeWidth="10" fill="none"
+        pathLength="1" strokeDasharray={`${.17+.83*progress(f,0,eight)} 1`}/>
+      <path d="M0 360H48 M210 360H309 M421 360H456 M456 250H632 M748 250H967 M1083 250H1140 M456 500H632 M748 500H967 M1083 500H1140" stroke={white} strokeWidth="10"
+        fill="none" opacity={progress(f,eight-20,20)}/>
+    </Plan>
+    <Plan opacity={show(f,eight,12)}>
+      <House/>
+      <FullRoute steps={8*progress(f,eight,full+17-eight)} retrace={9*progress(f,steps,term-steps)}/>
+    </Plan>
+    <PlanName opacity={show(f,at("Every Room"))} amount={show(f,six)} term={show(f,term)}/>
+  </SceneFrame>;
+};
+
+const s04_usual_spots_heuristic: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const quick=at("usual spots"), start=at("jumps"), first=at("kitchen counter"), second=at("coat hook");
+  const sec=at("30 seconds"), limit=at("only find"), both=at("those spots"), save=at("saves effort"), term=at("heuristic");
+  const trace=move(f,start,first+4)+move(f,first+6,second+5);
+  return <SceneFrame>
+    <Clock/>
+    <Label x={112} y={78} size={84} opacity={1-.45*show(f,quick)}>8 rooms</Label>
+    <Plan>
+      <House/>
+      <FullRoute steps={8} opacity={1-.76*show(f,quick,23)}/>
+      <ShortRoute steps={trace} beat={pulse(f,both)+pulse(f,save)}/>
+    </Plan>
+    <Label x={321} y={433} size={38} color={gold} opacity={show(f,first)}>{"Kitchen\ncounter"}</Label>
+    <Label x={315} y={637} size={38} color={gold} opacity={show(f,second)}>{"Coat\nhook"}</Label>
+    <PlanName quick opacity={show(f,quick)} amount={show(f,sec)} term={show(f,term)}
+      extra={<Label x={1314} y={570} size={48} opacity={show(f,limit)}>no guarantee</Label>}/>
+  </SceneFrame>;
+};
+
+function Choice({quick=false,amount,opacity=1,limit=1}: {quick?:boolean;amount:number;opacity?:number;limit?:number}) {
+  const x=quick?990:101, cx=x+414, color=quick?gold:blue;
+  return <div style={{opacity}}>
+    <div style={{...pos(x,259), width:828,height:552,boxSizing:"border-box",borderRadius:32,
+      background:paper,border:`5px solid ${color}`}}/>
+    <Label x={cx} y={294} size={62} center color={color}>{quick?"Usual-spots plan":"Every-room plan"}</Label>
+    <svg width="436" height="198" viewBox="0 0 436 198" style={pos(cx-218,388)}>
+      {quick ? <>
+        <path d="M57 156Q218 -88 379 156" stroke={gold} strokeWidth="10" fill="none"/>
+        <Pin x={57} y={163}/><Pin x={379} y={163}/>
+      </> : <g transform="translate(4 6)">
+        <path d="M0 0H428V184H0Z M107 0V184 M214 0V184 M321 0V184 M0 92H428" stroke={white} strokeWidth="5" fill="none"/>
+        <path d="M54 138V46H375V138H161" stroke={blue} strokeWidth="7" fill="none"/>
+        {Array.from({length:8},(_,i)=><g key={i} transform={`translate(${54+i%4*107} ${i<4?46:138}) scale(.68)`}><Check x={0} y={0} t={1}/></g>)}
+      </g>}
+    </svg>
+    <Label x={cx} y={590} size={81} center opacity={amount} color={color}>{quick?"~30 sec":"~6 min"}</Label>
+    <Label x={cx} y={687} size={43} center>{quick?"Counter & coat hook only":"Checks every room"}</Label>
+    {quick && <Label x={cx} y={741} size={38} center weight={500} opacity={limit}>no guarantee</Label>}
+  </div>;
+}
+
+function Decision({slow=1,fast=1,second=1,limit=1,beat=0,ask=1,hold=false}:{
+  slow?:number;fast?:number;second?:number;limit?:number;beat?:number;ask?:number;hold?:boolean;
+}) {
+  return <SceneFrame>
+    <Clock x={717} y={67} size={150} beat={beat}/>
+    <Choice amount={slow}/>
+    <Choice quick amount={fast} opacity={second} limit={limit}/>
+    <Label x={898} y={882} size={66} center opacity={ask}>Which plan would you try first?</Label>
+    {hold && <CountdownRing x={1450} y={862} size={116} strokeWidth={10} color={white} opacity={1}/>}
+  </SceneFrame>;
+}
+
+const s05_choice_setup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Decision slow={show(f,at("6 minutes"))} second={show(f,at("Usual Spots"))}
+    fast={show(f,at("30 seconds"))} limit={show(f,at("if the keys"))}
+    beat={pulse(f,at("7 minutes"))} ask={show(f,at("which plan"))}/>;
+};
+const s06_choice_hold: React.FC = () => {
+  return <Decision hold/>;
+};
+
+function Scenario({children,opacity=1}:{opacity?:number;children:React.ReactNode}) {
+  return <Label x={110} y={86} size={75} opacity={opacity}>{children}</Label>;
+}
+
+function Places({empty=0,opacity=1,first=1,second=1}:{empty?:number;opacity?:number;first?:number;second?:number}) {
+  return <div style={{opacity}}>
+    {["Kitchen counter","Coat hook"].map((name,i)=>
+      <div key={name} style={{opacity:i?second:first}}>
+        <Label x={1314} y={365+i*268} size={50} color={gold}>{name}</Label>
+        <Label x={1314} y={437+i*268} size={54} opacity={empty}>Empty</Label>
+      </div>)}
+  </div>;
+}
+
+const s07_payoff_hook_hit: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const first=at("keys"), onHook=at("coat hook"), usual=at("usual spots"), half=at("half a minute");
+  const leave=at("When the keys"), save=at("save time");
+  const trace=move(f,0,first)+move(f,first,onHook+18), land=show(f,onHook+16,13);
+  const exit=move(f,leave,save), [x,y]=arc(exit,[[83,473],[163,450],[137,550],entry]);
+  return <SceneFrame>
+    <Scenario opacity={show(f,onHook)}>If they are on the hook</Scenario>
+    <Clock spent={move(f,half,half+17)/14} beat={pulse(f,half)}/>
+    <Plan>
+      <House open={land} doorSwing={1-land}/>
+      <ShortRoute steps={trace} opened={land} hit/>
+      <g opacity={land}>
+        <path d="M83 473 C163 450 137 550 0 550" fill="none" stroke={mint} strokeWidth="9" pathLength="1" strokeDasharray={`${exit} 1`}/>
+        <Keys x={x} y={y} scale={1.08-.16*exit}/>
+      </g>
+    </Plan>
+    <Places first={show(f,first)} second={show(f,onHook)}/>
+    <Label x={1314} y={707} size={61} color={mint} opacity={show(f,usual)}>Found</Label>
+  </SceneFrame>;
+};
+
+const s08_payoff_story_miss: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const first=at("both usual"), empty=at("empty"), misses=at("misses"), half=at("half a minute");
+  const trace=move(f,0,first)+move(f,first,empty), open=show(f,empty,18);
+  return <SceneFrame>
+    <Scenario>In this story</Scenario>
+    <Clock spent={move(f,half,half+18)/14} beat={pulse(f,half)}/>
+    <Plan>
+      <House open={open} shade={show(f,misses,26)}/>
+      <ShortRoute steps={trace} opened={open}/>
+      <g opacity={show(f,misses,16)} transform="translate(703 375) scale(.85)">
+        <circle r="83" fill={bg}/>
+        <path d="M-31 -23C-31 -70 33 -72 33 -29C33 -5 0 -6 0 21 M0 52V53"
+          stroke={white} strokeWidth="16" fill="none" strokeLinecap="round"/>
+      </g>
+    </Plan>
+    <Places first={show(f,first)} second={show(f,empty)} empty={open}/>
+  </SceneFrame>;
+};
+
+const s09_payoff_every_room: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const check=at("check all"), picked=at("If you picked"), find=at("find the keys"), one=at("one minute");
+  const steps=4*progress(f,check,picked-check)+4*progress(f,picked,find+11-picked);
+  const found=show(f,find+11);
+  return <SceneFrame>
+    <Scenario>{f<picked?"If the keys are inside":"If you picked every room"}</Scenario>
+    <Clock spent={steps*6/56} accent={blue} badge={f>=one?"~1 min left":undefined} beat={pulse(f,one)}/>
+    <Plan>
+      <House/>
+      <FullRoute steps={steps}/>
+      <Check x={1025} y={125} t={found} color={mint}/>
+    </Plan>
+    <Label x={1314} y={426} size={54} color={blue} opacity={show(f,check)}>Every-room plan</Label>
+    <Label x={1314} y={526} size={89} color={mint} opacity={found}>Found</Label>
+  </SceneFrame>;
+};
+
+// The two checked locations share a room block with a third, unpinned surface.
+// Keep the labels in the empty space beside the fixtures, even at the smaller scale.
+function Inventory({kitchen=1,coat=1,checked=1,shelf=1,unseen=1,beat=0,mute=0,highlight=0,small=false}:{
+  kitchen?:number;coat?:number;checked?:number;shelf?:number;unseen?:number;beat?:number;mute?:number;highlight?:number;small?:boolean;
+}) {
+  const size=small?48:42;
+  return <>
+    {["Kitchen","Coat hook","Entry shelf"].map((item,i)=>{
+      const y=[104,431,648][i], seen=i<2;
+      return <g key={item} opacity={[kitchen,coat,shelf][i]}>
+        <text x="168" y={y} fontSize={size} fontWeight="600" fill={white}>{item}</text>
+        {i===0 && <text x="168" y={y+50} fontSize={size} fontWeight="600" fill={white}>counter</text>}
+        {seen?<g opacity={checked} transform={`translate(169 ${y+(i?60:116)})`}>
+          <g opacity={1-mute}><Pin x={22} y={9} t={.62}/></g>
+          <g opacity={mute}><Pin x={22} y={9} t={.62} color={slate}/></g>
+          <text x="52" y="0" fontSize={small?47:40} fontWeight="700" fill={mute>.5?"#B5BFCC":gold}>Checked</text>
+        </g>:<text x="168" y={y+56} fontWeight="700" fontSize={(size-1)*(1+.055*beat)} fill={highlight>.2?mint:white} opacity={unseen}>Unchecked</text>}
+      </g>;
+    })}
+  </>;
+}
+
+function Skipped({opacity=1,header=1,items=[1,1,1],highlight=0,row=false,chosen=0}:{
+  opacity?:number;header?:number;items?:number[];highlight?:number;row?:boolean;chosen?:number;
+}) {
+  const x=row?583:1304,y=row?850:303,w=row?1226:512;
+  return <div style={{opacity}}>
+    <div style={{...pos(x,y),width:w,height:row?167:631,borderRadius:25,background:slate}}/>
+    <Label x={x+w/2} y={y+(row?13:44)} center size={row?41:51} opacity={header}>
+      {row?"Where the rule never looks":"Where the rule\nnever looks"}
+    </Label>
+    {["Under cushions","Inside bags","Behind things"].map((s,i)=>{
+      const cx=x+(row?w*(i+.5)/3:w/2),cy=y+(row?83:221+i*125);
+      return <Label key={s} x={cx} y={cy} size={row?40:45} center opacity={items[i]}
+        color={chosen>.5 && i===0?bg:highlight>.3?mint:white}
+        style={{padding:row?"10px 22px":"17px 14px",borderRadius:14,
+          backgroundColor:chosen>.5&&i===0?mint:`rgba(41,48,60,${.52+.38*highlight})`}}>{s}</Label>;
+    })}
+  </div>;
+}
+
+const s10_unchecked_spots: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const k=at("kitchen counter"), c=at("coat hook"), checked=at("checked");
+  const shelf=at("entry shelf"), unseen=at("unchecked"), inside=at("Inside the rooms");
+  const never=at("rule never"), items=[at("under cushions"),at("inside bags"),at("behind things")];
+  const skipped=at("somewhere"), contrast=show(f,skipped,18);
+  return <SceneFrame>
+    <Scenario>In this story</Scenario>
+    <Clock spent={1/14}/>
+    <Plan>
+      <House lit={1} open={1} shade={show(f,inside,18)}/>
+      <Inventory kitchen={show(f,k)} coat={show(f,c)} checked={show(f,checked)} shelf={show(f,shelf)}
+        unseen={show(f,unseen)} beat={pulse(f,unseen)+pulse(f,skipped)}/>
+      <rect x="16" y="607" width="421" height="124" stroke={white} opacity={contrast} strokeWidth="4" fill="none" rx="18"/>
+    </Plan>
+    <Skipped opacity={show(f,never)} header={show(f,never)} items={items.map(start=>show(f,start))}/>
+    <div style={{...pos(1304,303),width:512,height:631,boxSizing:"border-box",border:`4px solid ${white}`,borderRadius:25,opacity:contrast}}/>
+  </SceneFrame>;
+};
+
+// Pass between the hook and its label, then share the hallway on the way out.
+const hall:Point=[383,550];
+const follow:Point[]=[[137,263],[137,550],hall,[383,598],[548,598],sofa];
+const toDoor:Point[]=[sofa,[548,620],[383,620],hall,entry,[-36,550]];
+// Convert distance traveled to a segment and fraction so short turns don't stall.
+function routePosition(points:Point[],fraction:number) {
+  const lengths=points.slice(1).map(([x,y],i)=>Math.hypot(x-points[i][0],y-points[i][1]));
+  let distance=fraction*lengths.reduce((a,b)=>a+b,0);
+  for(const [i,length] of lengths.entries()) {
+    if(distance<=length) return i+distance/length;
+    distance-=length;
+  }
+  return lengths.length;
+}
+function Trail({points,position,dot=false}: {points:Point[];position:number;dot?:boolean}) {
+  const [x,y]=along(points,position);
+  return <>
+    <polyline points={[...points.slice(0,Math.floor(position)+1),[x,y]].join(" ")}
+      stroke={mint} strokeWidth="12" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+    {dot && <circle cx={x} cy={y} r="21" fill={mint} stroke={bg} strokeWidth="6"/>}
+  </>;
+}
+function along(points:Point[],position:number):Point {
+  const i=Math.min(points.length-2,Math.floor(position));
+  const [a,b]=points[i],[c,d]=points[i+1];
+  return [lerp(a,c,position-i),lerp(b,d,position-i)];
+}
+const focus={x:746,y:239,scale:.78};
+const keyOnSeat:Point=[1385,648];
+function Sofa({open,opacity=1}:{open:number;opacity?:number}) {
+  const {mediaSrc}=useScene();
+  return <div style={{opacity}}>
+    {["couch_closed.png","couch_cushion_raised.png"].map((file,i)=>
+      <Img key={file} src={mediaSrc(file)!} style={{...pos(690,245),width:1020,opacity:i?open:1-open}}/>)}
+  </div>;
+}
+function KeyCloseup({opacity=1,x=keyOnSeat[0],y=keyOnSeat[1],onPlan=0}:{opacity?:number;x?:number;y?:number;onPlan?:number}) {
+  return <svg width={1920} height={1080} style={{...pos(0,0),opacity}}>
+    <g transform={`translate(${x+20*onPlan} ${y}) rotate(${77+13*onPlan})`}><Keys x={0} y={0} scale={1.05-.35*onPlan}/></g>
+  </svg>;
+}
+
+const s11_aimed_followup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const mute=show(f,at("better check"),22),ask=at("where did"), start=at("move past");
+  const search=at("search"), place=at("place"), lift=at("Lifting"), reveal=at("uncovers"), keys=at("the keys");
+  const highlight=show(f,ask,18), chosen=show(f,place+10,10);
+  const zoom=move(f,lift,lift+16);
+  const shelf=1-move(f,start-10,start);
+  const step=routePosition(follow,.5*move(f,start,search)+.5*move(f,search,place+10));
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"student_thinking.png"}]}/>
+    <Clock spent={1/14}/>
+    <Label x={590} y={95} size={60} opacity={1-show(f,ask,5)}>In this story</Label>
+    <Label x={580} y={85} size={43} color={white} opacity={show(f,ask+4)}
+      style={{border:`4px solid ${mint}`,borderRadius:18,padding:"22px 24px"}}>Where did the rule never look?</Label>
+    <Plan {...focus} opacity={1-zoom}>
+      <House shade={1} lit={1} open={1} unchecked={highlight*shelf} selected={show(f,place+18,8)}/>
+      <g opacity={1-show(f,lift,6)}><Inventory small mute={mute} highlight={highlight} shelf={shelf}/></g>
+      {f>=start && <g opacity={1-chosen}><Trail points={follow} position={step} dot/></g>}
+    </Plan>
+    <Skipped row opacity={1-show(f,lift,6)} highlight={highlight} chosen={chosen}/>
+    {f>=lift && <>
+      <Sofa open={move(f,reveal,keys)} opacity={show(f,lift+6,13)}/>
+      <KeyCloseup opacity={show(f,keys,7)}/>
+    </>}
+  </SceneFrame>;
+};
+
+function Bus({t}:{t:number}) {
+  return <svg width="530" height="175" style={pos(1243,688)}>
+    <path d="M0 138H530" stroke={white} strokeWidth="4" opacity=".7"/>
+    <g transform={`translate(${274*t} 8)`} fill={white}>
+      <path d="M10 10Q10 0 28 0H198Q216 0 220 21L237 78V111H10Z"/>
+      {[24,68,112].map(x=><rect key={x} x={x} y="16" width="35" height="45" rx="4" fill={slate}/>)}
+      <path d="M159 16H204L218 61H159Z" fill={slate}/>
+      {[53,190].map(x=><g key={x}><circle cx={x} cy="108" r="22" stroke={slate} strokeWidth="5"/><circle cx={x} cy="108" r="9" fill={slate}/></g>)}
+    </g>
+  </svg>;
+}
+
+const s12_bus_stop_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const stop=at("bus stop"), six=at("six minutes"), quick=at("quick rule"), miss=at("search misses");
+  const look=at("look where"), risk=at("cost too much"), time=at("take time"), careful=at("check carefully");
+  const back=move(f,0,12),exit=routePosition(toDoor,move(f,12,six-10)),elapsed=move(f,stop+5,six-6);
+  const [u,v]=along(toDoor,exit);
+  const x=lerp(keyOnSeat[0],focus.x+focus.scale*u,back),y=lerp(keyOnSeat[1],focus.y+focus.scale*v,back);
+  const arrival=move(f,six-6,six+22),arrow=show(f,look,24);
+  const pose=move(f,six-6,six);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"student_thinking.png"},{src:"student_bus_stop.png",atFrame:six-6}]} crossFadeFrames={6}/>
+    {f<six && <>
+      <Sofa open={1} opacity={1-back}/>
+      <Plan {...focus} opacity={back*(1-pose)}>
+        <House open={1} lit={1}/>
+        <Trail points={toDoor} position={exit}/>
+      </Plan>
+      <KeyCloseup opacity={1-move(f,six-10,six-6)} x={x} y={y} onPlan={back}/>
+    </>}
+    <Clock x={lerp(1310,674,arrival)} y={lerp(64,172,arrival)} size={lerp(144,236,arrival)} stack={arrival}
+      spent={lerp(1/14,1/7,elapsed)} accent={f>=six?mint:gold} badge={f>=six?"~6 min left":undefined}/>
+    <Plan x={1110} y={65} scale={.51} opacity={show(f,quick,17)}>
+      <House open={1} shade={1} selected={arrow}/>
+      <Pin x={89} y={172} t={1.33}/><Pin x={89} y={474} t={1.33}/>
+      <path d="M195 155L195 545Q195 580 230 580H535" stroke={mint} strokeWidth="25" fill="none"
+        pathLength="1" strokeDasharray={`${arrow} 1`} opacity={show(f,miss)}/>
+      <path d="M485 532L540 580L485 628" stroke={mint} strokeWidth="25" fill="none"
+        strokeLinecap="round" strokeLinejoin="round" opacity={show(f,look+12)}/>
+    </Plan>
+    <Label x={1399} y={466} size={45} center opacity={show(f,look)}
+      style={{padding:"13px 32px",border:`4px solid ${mint}`,borderRadius:16}}>Look where you have not checked</Label>
+    <div style={{opacity:show(f,risk)}}>
+      <div style={{...pos(984,590),width:828,height:418,background:slate,borderRadius:28}}/>
+      <Label x={1398} y={612} center size={48}>No time to retry?</Label>
+      <div style={pos(1034,679)}><Dial size={166} spent={progress(f,risk,time+24-risk)}/></div>
+      <Bus t={move(f,time,careful+28)}/>
+      <Label x={1398} y={890} center size={46} opacity={show(f,careful)}>Costly miss? Check carefully first.</Label>
+    </div>
+  </SceneFrame>;
+};
+
+const s13_end_card: React.FC = () => {
+  const {frame, fps, timeline}=useScene();
+  // Keep each sentence intact, then cut to the settled ladder for all six seconds.
+  const take=(timeline.ladder?.take ?? timeline.endLine).replace("If it misses,", "If\u00a0it\u00a0misses,");
+  return <SceneFrame>
+    <EndCard endLine={take} enterAtFrame={-12} accentHex={mint} dividerHex={gold} initialHeadlineY={448}
+      headlineMaxWidth={1290} headlineFontSize={77} stripTop={327} hereFontSize={59} otherFontSize={47}
+      rowGap={17} rowPadding="32px 42px" hereBadge showLines={false} revealStripAtFrame={frame<3*fps?4*fps:2*fps} liftBeforeReveal/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_doorway_hook, s02_topic_heuristics, s03_every_room_algorithm, s04_usual_spots_heuristic,
+  s05_choice_setup, s06_choice_hold, s07_payoff_hook_hit, s08_payoff_story_miss,
+  s09_payoff_every_room, s10_unchecked_spots, s11_aimed_followup, s12_bus_stop_close, s13_end_card,
+};

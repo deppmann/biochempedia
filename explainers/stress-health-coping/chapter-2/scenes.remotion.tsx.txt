@@ -1,0 +1,3193 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map locked to input/st-hs2/script.json
+// Zero numerals on screen anywhere in the film. All readable text >= 36px.
+// =============================================================================
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1F2633";
+const PANEL_BG = "#242C3A";
+const PORTRAIT_BG = "#2B323D";
+const TEAL = "#14B8A6";
+const MUTED_TEAL = "rgba(20, 184, 166, 0.74)";
+const TEAL_SOFT = "rgba(20, 184, 166, 0.16)";
+const SKY_BLUE = "#38BDF8";
+const SKY_SOFT = "rgba(56, 189, 248, 0.16)";
+const CORAL = "#F43F5E";
+const CORAL_SOFT = "rgba(244, 63, 94, 0.16)";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const MUTED_SLATE = "#64748B";
+const MUTED_INK = "#CBD5E1";
+const WHITE = "#F8FAFC";
+const BORDER_SUBTLE = "rgba(248, 250, 252, 0.14)";
+
+/** Soft edge dissolve so scaled 16:9 Maya illustrations blend seamlessly into #29303C. */
+const MAYA_EDGE_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 4%, #000 94%, transparent 100%), linear-gradient(to right, transparent 0%, #000 5%, #000 72%, transparent 96%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 4%, #000 94%, transparent 100%), linear-gradient(to right, transparent 0%, #000 5%, #000 72%, transparent 96%)",
+  maskComposite: "intersect",
+};
+
+/** Vertical-only bottom dissolve for clipped Maya art above lower-third choice pills. */
+const MAYA_BOTTOM_ONLY_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)",
+  maskImage:
+    "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)",
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Places a 16:9 Maya illustration scaled and positioned cleanly on the dark-slate stage. */
+const MayaStageArt: React.FC<{
+  src: string;
+  scale: number;
+  dx: number;
+  dy: number;
+  opacity?: number;
+  clipHeight?: number;
+  bottomDissolve?: boolean;
+  pushIn?: number;
+}> = ({
+  src,
+  scale,
+  dx,
+  dy,
+  opacity = 1,
+  clipHeight,
+  bottomDissolve = false,
+  pushIn = 0,
+}) => {
+  const { p } = useScene();
+  if (opacity <= 0.005) return null;
+  const effScale = scale * (1 + pushIn * p);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: clipHeight ?? FRAME.height,
+        overflow: "hidden",
+        opacity,
+        ...(bottomDissolve ? MAYA_BOTTOM_ONLY_MASK : undefined),
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: `translate(${dx}px, ${dy}px) scale(${effScale})`,
+          transformOrigin: "0 0",
+          ...MAYA_EDGE_MASK,
+        }}
+      >
+        <Illustration poses={[{ src, atFrame: 0 }]} fullBleed />
+      </div>
+    </div>
+  );
+};
+
+/** Framed editorial portrait window of Maya inside a coping tool card (no seam mismatch). */
+const MayaCardPortrait: React.FC<{
+  src: string;
+  borderColor: string;
+  width: number;
+  height: number;
+  objectPosition?: string;
+  zoom?: number;
+  children?: React.ReactNode;
+}> = ({
+  src,
+  borderColor,
+  width,
+  height,
+  objectPosition = "22% 38%",
+  zoom = 1.08,
+  children,
+}) => {
+  const { mediaSrc } = useScene();
+  const resolved = mediaSrc(src);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "relative",
+        width,
+        height,
+        borderRadius: 18,
+        border: `2.5px solid ${borderColor}`,
+        backgroundColor: PORTRAIT_BG,
+        overflow: "hidden",
+        flexShrink: 0,
+      }}
+    >
+      {resolved ? (
+        <Img
+          src={resolved}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            objectPosition,
+            transform: `scale(${zoom})`,
+            transformOrigin: "34% 42%",
+          }}
+        />
+      ) : null}
+      {children}
+    </div>
+  );
+};
+
+/** Transparent RGBA visitor chairs prop with optional slide-in and subtle dim/outline. */
+const VisitorChairsProp: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  translateX?: number;
+  translateY?: number;
+  scale?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  translateX = 0,
+  translateY = 0,
+  scale = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const resolved = mediaSrc("visitor_chairs.png");
+  if (opacity <= 0.005 || !resolved) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: `translate(${translateX}px, ${translateY}px) scale(${scale})`,
+        transformOrigin: "50% 65%",
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={resolved}
+        style={{ width: "100%", height: "100%", objectFit: "contain" }}
+      />
+    </div>
+  );
+};
+
+/** Crisp speech bubble with AMBER (or custom) border and downward tail pointing to chairs. */
+const SpeechBubble: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  borderColor?: string;
+  fontSize?: number;
+  opacity?: number;
+  scale?: number;
+  tailSide?: "center" | "left" | "right";
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  height = 108,
+  borderColor = AMBER,
+  fontSize = 42,
+  opacity = 1,
+  scale = 1,
+  tailSide = "center",
+}) => {
+  if (opacity <= 0.005) return null;
+  const tailLeft =
+    tailSide === "left" ? 44 : tailSide === "right" ? width - 86 : Math.round(width / 2 - 20);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: `scale(${scale})`,
+        transformOrigin: "50% 90%",
+        backgroundColor: CARD_BG,
+        border: `4px solid ${borderColor}`,
+        borderRadius: 24,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "10px 22px",
+        boxShadow: "0 12px 28px rgba(0, 0, 0, 0.36)",
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          fontSize,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          textAlign: "center",
+          lineHeight: 1.15,
+          whiteSpace: "pre-line",
+        }}
+      >
+        {text}
+      </div>
+      {/* Downward speech tail (clean V stroke with seamless interior fill) */}
+      <svg
+        data-background="true"
+        width={44}
+        height={28}
+        viewBox="0 0 44 28"
+        style={{
+          position: "absolute",
+          left: tailLeft - 2,
+          bottom: -24,
+          overflow: "visible",
+          pointerEvents: "none",
+        }}
+      >
+        <polygon points="2,-4 22,22 42,-4" fill={CARD_BG} />
+        <polyline
+          points="4,0 22,22 40,0"
+          fill="none"
+          stroke={borderColor}
+          strokeWidth={4}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>
+  );
+};
+
+/** Crisp thought bubble above Maya with trailing thought circles (third-person text only). */
+const ThoughtBubble: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  borderColor: string;
+  bgTint?: string;
+  fontSize?: number;
+  opacity?: number;
+  scale?: number;
+  dotsX?: number;
+  showDots?: boolean;
+  caption?: string;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  height,
+  borderColor,
+  bgTint = "rgba(31, 38, 51, 0.96)",
+  fontSize = 40,
+  opacity = 1,
+  scale = 1,
+  dotsX = 240,
+  showDots = true,
+  caption,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: `scale(${scale})`,
+        transformOrigin: "30% 100%",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-safe-check="true"
+        style={{
+          width: "100%",
+          height: "100%",
+          backgroundColor: CARD_BG,
+          backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+          border: `4.5px solid ${borderColor}`,
+          borderRadius: 34,
+          padding: "18px 34px",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          textAlign: "center",
+          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.4)",
+          boxSizing: "border-box",
+        }}
+      >
+        {caption ? (
+          <div style={{ fontSize: 36, fontWeight: FONT.weight.semibold, color: MUTED_INK, marginBottom: 6 }}>
+            {caption}
+          </div>
+        ) : null}
+        <div
+          style={{
+            fontSize,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          {text}
+        </div>
+      </div>
+      {showDots ? (
+        <svg
+          data-background="true"
+          width={80}
+          height={64}
+          viewBox="0 0 80 64"
+          style={{
+            position: "absolute",
+            left: dotsX,
+            bottom: -58,
+            overflow: "visible",
+          }}
+        >
+          <circle cx={26} cy={14} r={11} fill={CARD_BG} stroke={borderColor} strokeWidth={3.5} />
+          <circle cx={14} cy={42} r={7} fill={CARD_BG} stroke={borderColor} strokeWidth={3} />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+/** Crisp pill label (<= 5 words, always >= 38px). */
+const BadgePill: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y: number;
+  width?: number;
+  borderColor: string;
+  bgTint?: string;
+  textColor?: string;
+  fontSize?: number;
+  opacity?: number;
+  centered?: boolean;
+  pulse?: number;
+}> = ({
+  text,
+  x,
+  right,
+  y,
+  width,
+  borderColor,
+  bgTint = "rgba(31, 38, 51, 0.92)",
+  textColor = WHITE,
+  fontSize = 40,
+  opacity = 1,
+  centered = false,
+  pulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        width,
+        opacity,
+        transform: centered ? "translateX(-50%)" : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3.5px solid ${borderColor}`,
+        borderRadius: 999,
+        padding: "10px 28px",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(30 * pulse)}px ${borderColor}`
+            : "0 8px 22px rgba(0, 0, 0, 0.3)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: textColor,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Animated 4-slide deck graphic (no numerals).
+ * `fillProgress` in [0..1] controls how slides 3 and 4 fill cleanly in TEAL:
+ * 0 = half done (2 filled, 2 empty dashed), 1 = all 4 slides completed in crisp TEAL.
+ */
+const SlideDeckGraphic: React.FC<{
+  width: number;
+  height: number;
+  fillProgress: number;
+  accent?: string;
+  dimmed?: boolean;
+  unfinished?: boolean;
+  showCheck?: boolean;
+}> = ({
+  width,
+  height,
+  fillProgress,
+  accent = TEAL,
+  dimmed = false,
+  unfinished = false,
+  showCheck = false,
+}) => {
+  const s3 = Math.max(0, Math.min(1, fillProgress * 2));
+  const s4 = Math.max(0, Math.min(1, (fillProgress - 0.5) * 2));
+  const strokeCol = dimmed ? MUTED_SLATE : unfinished ? MUTED_TEAL : accent;
+  const fillSoft = dimmed ? "rgba(100, 116, 139, 0.25)" : unfinished ? TEAL_SOFT : "rgba(20, 184, 166, 0.28)";
+  const fillStrong = dimmed ? "rgba(100, 116, 139, 0.55)" : strokeCol;
+
+  const pad = 12;
+  const gap = 12;
+  const cellW = (width - pad * 2 - gap) / 2;
+  const cellH = (height - pad * 2 - gap) / 2;
+
+  const cells = [
+    { col: 0, row: 0, fill: 1, kind: "title" as const },
+    { col: 1, row: 0, fill: 1, kind: "bars" as const },
+    { col: 0, row: 1, fill: s3, kind: "wave" as const },
+    { col: 1, row: 1, fill: s4, kind: "split" as const },
+  ];
+
+  return (
+    <svg
+      data-background="true"
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ display: "block", overflow: "visible" }}
+    >
+      <rect
+        x={1}
+        y={1}
+        width={width - 2}
+        height={height - 2}
+        rx={16}
+        fill={CARD_BG}
+        stroke={strokeCol}
+        strokeDasharray={unfinished ? "10 7" : undefined}
+        strokeWidth={3}
+      />
+      {cells.map((c, idx) => {
+        const cx = pad + c.col * (cellW + gap);
+        const cy = pad + c.row * (cellH + gap);
+        const isFilled = c.fill > 0.05;
+        return (
+          <g key={idx}>
+            <rect
+              x={cx}
+              y={cy}
+              width={cellW}
+              height={cellH}
+              rx={9}
+              fill={isFilled ? fillSoft : "rgba(41, 48, 60, 0.55)"}
+              stroke={isFilled || unfinished ? strokeCol : MUTED_SLATE}
+              strokeWidth={2.5}
+              strokeDasharray={c.fill < 0.85 ? "7 6" : undefined}
+            />
+            {isFilled ? (
+              <g opacity={c.fill}>
+                {c.kind === "title" ? (
+                  <>
+                    <rect
+                      x={cx + cellW * 0.14}
+                      y={cy + cellH * 0.24}
+                      width={cellW * 0.68}
+                      height={cellH * 0.16}
+                      rx={4}
+                      fill={fillStrong}
+                    />
+                    <rect
+                      x={cx + cellW * 0.14}
+                      y={cy + cellH * 0.52}
+                      width={cellW * 0.48}
+                      height={cellH * 0.12}
+                      rx={3}
+                      fill={fillStrong}
+                      opacity={0.72}
+                    />
+                  </>
+                ) : null}
+                {c.kind === "bars" ? (
+                  <>
+                    <rect
+                      x={cx + cellW * 0.18}
+                      y={cy + cellH * 0.52}
+                      width={cellW * 0.14}
+                      height={cellH * 0.28}
+                      rx={3}
+                      fill={fillStrong}
+                    />
+                    <rect
+                      x={cx + cellW * 0.42}
+                      y={cy + cellH * 0.36}
+                      width={cellW * 0.14}
+                      height={cellH * 0.44}
+                      rx={3}
+                      fill={fillStrong}
+                    />
+                    <rect
+                      x={cx + cellW * 0.66}
+                      y={cy + cellH * 0.22}
+                      width={cellW * 0.14}
+                      height={cellH * 0.58}
+                      rx={3}
+                      fill={fillStrong}
+                    />
+                  </>
+                ) : null}
+                {c.kind === "wave" ? (
+                  <path
+                    d={`M ${cx + cellW * 0.12} ${cy + cellH * 0.68} Q ${cx + cellW * 0.35} ${
+                      cy + cellH * 0.24
+                    } ${cx + cellW * 0.58} ${cy + cellH * 0.54} T ${cx + cellW * 0.88} ${
+                      cy + cellH * 0.32
+                    }`}
+                    fill="none"
+                    stroke={fillStrong}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                  />
+                ) : null}
+                {c.kind === "split" ? (
+                  <>
+                    <circle
+                      cx={cx + cellW * 0.34}
+                      cy={cy + cellH * 0.5}
+                      r={Math.min(cellW, cellH) * 0.22}
+                      fill={fillStrong}
+                      opacity={0.85}
+                    />
+                    <rect
+                      x={cx + cellW * 0.62}
+                      y={cy + cellH * 0.28}
+                      width={cellW * 0.24}
+                      height={cellH * 0.14}
+                      rx={3}
+                      fill={fillStrong}
+                    />
+                    <rect
+                      x={cx + cellW * 0.62}
+                      y={cy + cellH * 0.54}
+                      width={cellW * 0.24}
+                      height={cellH * 0.14}
+                      rx={3}
+                      fill={fillStrong}
+                      opacity={0.72}
+                    />
+                  </>
+                ) : null}
+              </g>
+            ) : null}
+          </g>
+        );
+      })}
+      {showCheck && fillProgress >= 0.96 ? (
+        <g transform={`translate(${width - 20}, ${height - 20})`}>
+          <circle cx={0} cy={0} r={22} fill={strokeCol} />
+          <path
+            d="M -9 0 L -2 7 L 10 -6"
+            fill="none"
+            stroke={CARD_BG}
+            strokeWidth={5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+/** Note cards icon (either written in TEAL or blank/unready in muted dashed TEAL). */
+const NoteCardsGraphic: React.FC<{
+  width: number;
+  height: number;
+  ready: boolean;
+}> = ({ width, height, ready }) => {
+  const stroke = ready ? TEAL : MUTED_TEAL;
+  const lineCol = ready ? TEAL : "rgba(20, 184, 166, 0.45)";
+  return (
+    <svg
+      data-background="true"
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ display: "block" }}
+    >
+      {/* Back card */}
+      <rect
+        x={14}
+        y={4}
+        width={width - 18}
+        height={height - 18}
+        rx={12}
+        fill={PANEL_BG}
+        stroke={stroke}
+        strokeWidth={2.5}
+        strokeDasharray={ready ? undefined : "8 6"}
+        opacity={0.7}
+      />
+      {/* Front card */}
+      <rect
+        x={4}
+        y={14}
+        width={width - 18}
+        height={height - 18}
+        rx={12}
+        fill={CARD_BG}
+        stroke={stroke}
+        strokeWidth={3}
+        strokeDasharray={ready ? undefined : "8 6"}
+      />
+      {ready ? (
+        <>
+          <line
+            x1={22}
+            y1={42}
+            x2={width - 42}
+            y2={42}
+            stroke={lineCol}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <line
+            x1={22}
+            y1={64}
+            x2={width - 56}
+            y2={64}
+            stroke={lineCol}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={0.78}
+          />
+          <line
+            x1={22}
+            y1={86}
+            x2={width - 70}
+            y2={86}
+            stroke={lineCol}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={0.62}
+          />
+        </>
+      ) : (
+        <line
+          x1={26}
+          y1={height / 2 + 6}
+          x2={width - 40}
+          y2={height / 2 + 6}
+          stroke={lineCol}
+          strokeWidth={4}
+          strokeDasharray="8 8"
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
+  );
+};
+
+/** Subtle shoulder tension lines (CORAL) that can ease into calm SKY BLUE rim light. */
+const ShoulderTensionVisual: React.FC<{
+  x: number;
+  y: number;
+  tensionOpacity: number;
+  calmOpacity: number;
+}> = ({ x, y, tensionOpacity, calmOpacity }) => {
+  if (tensionOpacity <= 0.005 && calmOpacity <= 0.005) return null;
+  return (
+    <svg
+      data-background="true"
+      width={120}
+      height={150}
+      viewBox="0 0 120 150"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+    >
+      <defs>
+        <radialGradient id="shoulder-light">
+          <stop offset="0%" stopColor={SKY_BLUE} />
+          <stop offset="100%" stopColor={SKY_BLUE} stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      {tensionOpacity > 0.005 ? (
+        <g opacity={tensionOpacity}>
+          <path
+            d="M 52 18 L 32 34 L 46 48 L 24 64 L 40 78"
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M 28 32 L 10 46 L 22 60 L 6 74"
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={0.78}
+          />
+        </g>
+      ) : null}
+      {calmOpacity > 0.005 ? (
+        <ellipse cx={86} cy={54} rx={124} ry={130} fill="url(#shoulder-light)" opacity={calmOpacity * 0.24} />
+      ) : null}
+    </svg>
+  );
+};
+
+/** Smooth wave indicator: jagged CORAL tension wave morphing into calm SKY BLUE curve. */
+const ReactionWaveGraphic: React.FC<{
+  width: number;
+  height: number;
+  calmT: number; // 0 = jagged CORAL tension, 1 = smooth SKY BLUE calm
+  opacity?: number;
+}> = ({ width, height, calmT, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const clamped = Math.max(0, Math.min(1, calmT));
+  const midY = height / 2;
+  const points: string[] = [];
+  const steps = 40;
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const px = 14 + u * (width - 28);
+    // Jagged high-frequency tension wave eases into gentle slow calm sine wave
+    const jagged =
+      Math.sin(u * Math.PI * 11) * (height * 0.34) * (1 - clamped * 0.92);
+    const calm = Math.sin(u * Math.PI * 2.5) * (height * 0.14) * clamped;
+    const py = midY + jagged + calm;
+    points.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+  }
+
+  return (
+    <svg
+      data-background="true"
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ display: "block", opacity }}
+    >
+      <rect
+        x={1}
+        y={1}
+        width={width - 2}
+        height={height - 2}
+        rx={14}
+        fill={CARD_BG}
+        stroke={clamped < 0.45 ? CORAL : SKY_BLUE}
+        strokeWidth={2.5}
+      />
+      <path
+        d={points.join(" ")}
+        fill="none"
+        stroke={CORAL}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={1 - clamped}
+      />
+      <path
+        d={points.join(" ")}
+        fill="none"
+        stroke={SKY_BLUE}
+        strokeWidth={5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={clamped}
+      />
+    </svg>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_maya_hook (16.725s)
+// Four timed moves:
+// (1) 0-3.9s: Maya Pose A at desk + crisp desk calendar card 'Friday talk'
+// (2) 3.9-11.0s: Visitor chairs slide in on right with AMBER '?' bubble;
+//     laptop slides highlighted in TEAL on 'Her slides'
+// (3) 11.0-13.96s: Crisp white question 'What can she do about it?' at upper center
+// (4) 13.96-16.725s: Large crisp white topic title 'Coping' prominently below question
+//     (poster frame exported at 15.50s). Bottom-left clear first 3.0s for STEMhop mark.
+// =============================================================================
+const s01_maya_hook: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const visitorsF = at("A group of visitors");
+  const questionsF = at("questions she cannot predict");
+  const slidesF = at("Her slides");
+  const questionF = at("What can she do about it");
+  const copingF = at("coping");
+
+  const calIn = fadeIn(frame, 4, 12);
+  const chairsT = easeOutCubic(progress(frame, visitorsF, 16));
+  const qBubbleT = easeOutCubic(progress(frame, questionsF, 12));
+  const slideHighlightT = fadeIn(frame, slidesF, 12);
+  const slidePulse = pulseWave(frame, slidesF + 10, 28);
+  const questionIn = fadeIn(frame, questionF, 12);
+  const copingIn = fadeIn(frame, copingF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Maya Pose A scaled gently so upper band & right third stay completely clear */}
+      <MayaStageArt
+        src="maya_pose_a_desk.png"
+        scale={0.78}
+        dx={36}
+        dy={242}
+        pushIn={0.015}
+      />
+
+      {/* Clear the artwork beneath the opening mark through its last fade frame. */}
+      {frame < 114 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `radial-gradient(ellipse 380px 186px at 178px 1020px, ${STAGE_BG} 50%, transparent 100%)`,
+            opacity: fadeOut(frame, 96, 18),
+          }}
+        />
+      ) : null}
+
+      {/* Crisp desk calendar card reading 'Friday talk' (no numerals), cleanly in open slate */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 590,
+          top: 392,
+          width: 280,
+          opacity: calIn,
+          transform: `translateY(${lerp(12, 0, easeOutCubic(calIn))}px)`,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${BORDER_SUBTLE}`,
+          borderRadius: 16,
+          overflow: "hidden",
+          boxShadow: "0 10px 26px rgba(0, 0, 0, 0.34)",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            height: 24,
+            backgroundColor: TEAL,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-around",
+            padding: "0 44px",
+          }}
+        >
+          <div style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: CARD_BG }} />
+          <div style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: CARD_BG }} />
+        </div>
+        <div
+          style={{
+            padding: "18px 20px",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Friday talk
+        </div>
+      </div>
+
+      {/* Subtle TEAL highlight around Maya's half-empty laptop slides on 'Her slides' */}
+      {slideHighlightT > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: slideHighlightT }}
+        >
+          <rect
+            x={678}
+            y={584}
+            width={326}
+            height={232}
+            rx={16}
+            fill="rgba(20, 184, 166, 0.10)"
+            stroke={TEAL}
+            strokeWidth={4.5 + slidePulse * 2.5}
+            strokeDasharray="14 8"
+          />
+        </svg>
+      ) : null}
+
+      {/* Crisp TEAL pill beside calendar only on 'Her slides' */}
+      <BadgePill
+        text="Half-done slides"
+        x={900}
+        y={422}
+        borderColor={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={38}
+        opacity={slideHighlightT}
+        pulse={slidePulse}
+      />
+
+      {/* Row of empty visitor chairs sliding cleanly into the right third */}
+      <VisitorChairsProp
+        x={1160}
+        y={565}
+        width={660}
+        height={440}
+        opacity={chairsT}
+        translateX={lerp(120, 0, chairsT)}
+      />
+
+      {/* AMBER-outlined '?' speech bubble above visitor chairs */}
+      <SpeechBubble
+        text="?"
+        x={1425}
+        y={510}
+        width={126}
+        height={108}
+        borderColor={AMBER}
+        fontSize={58}
+        opacity={qBubbleT}
+        scale={lerp(0.86, 1, qBubbleT)}
+      />
+
+      {/* Move 3: Crisp white question at upper center on 'What can she do about it?' */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 460,
+            top: 58,
+            width: 1000,
+            opacity: questionIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(questionIn))}px)`,
+            textAlign: "center",
+            fontSize: 52,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED_INK,
+            lineHeight: 1.18,
+          }}
+        >
+          What can she do about it?
+        </div>
+      ) : null}
+
+      {/* Move 4: Large crisp white topic title 'Coping' directly below question (poster frame) */}
+      {copingIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 136,
+            width: 800,
+            opacity: copingIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(copingIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 112,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: "-0.02em",
+              lineHeight: 1.04,
+              textShadow: "0 6px 24px rgba(0, 0, 0, 0.45)",
+            }}
+          >
+            Coping
+          </div>
+          <div
+            style={{
+              marginTop: 14,
+              width: 220,
+              height: 7,
+              borderRadius: 4,
+              background: `linear-gradient(90deg, ${TEAL} 0%, ${TEAL} 50%, ${SKY_BLUE} 50%, ${SKY_BLUE} 100%)`,
+            }}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_problem_focused (13.475s)
+// Key Graphic 1 (Two Coping Tool Cards, part 1 — readable with sound off).
+// (1) Two unlabeled card outlines side by side (right softly muted, no text yet).
+// (2) Left card lights in TEAL; Maya Pose B appears + 4-panel slides fill to completion;
+//     ONLY as slides start filling, reveal header 'Change what causes stress'.
+// (3) On 'problem-focused coping', reveal bold crisp white label 'Problem-focused coping'.
+// =============================================================================
+const s02_problem_focused: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const laptopF = at("Maya opens her laptop");
+  const finishF = at("finish her");
+  const termF = at("problem-focused coping");
+
+  const outlineIn = fadeIn(frame, 0, 12);
+  const leftActiveT = fadeIn(frame, Math.max(0, laptopF - 6), 12);
+  const slideFillT = easeInOutCubic(progress(frame, finishF, 64));
+  const headerIn = fadeIn(frame, finishF, 12);
+  const termIn = fadeIn(frame, termF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* LEFT CARD (Problem-focused coping) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 88,
+          width: 836,
+          height: 904,
+          opacity: outlineIn,
+          backgroundColor: leftActiveT > 0.05 ? PANEL_BG : "rgba(31, 38, 51, 0.42)",
+          border: `4px solid ${leftActiveT > 0.05 ? TEAL : BORDER_SUBTLE}`,
+          borderRadius: 24,
+          padding: "28px 30px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          boxShadow:
+            leftActiveT > 0.05 ? "0 16px 40px rgba(0, 0, 0, 0.34)" : "none",
+        }}
+      >
+        {/* Top plain-language header — reveals ONLY as slides start filling */}
+        <div
+          style={{
+            height: 82,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: headerIn,
+            transform: `translateY(${lerp(-8, 0, easeOutCubic(headerIn))}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Change what causes stress
+          </div>
+        </div>
+
+        {/* Middle visual: Maya Pose B working on laptop + animated filling 4-slide deck */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 24,
+            opacity: leftActiveT,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(leftActiveT))}px)`,
+          }}
+        >
+          <MayaCardPortrait
+            src="maya_pose_b_laptop.png"
+            borderColor="rgba(20, 184, 166, 0.48)"
+            width={450}
+            height={510}
+            objectPosition="24% 44%"
+            zoom={1.06}
+          />
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 24,
+            }}
+          >
+            <SlideDeckGraphic
+              width={296}
+              height={230}
+              fillProgress={slideFillT}
+              accent={TEAL}
+              showCheck
+            />
+            {/* Clean unnumbered progress bar underneath the slides */}
+            <div
+              style={{
+                width: 260,
+                height: 18,
+                borderRadius: 9,
+                backgroundColor: CARD_BG,
+                border: `2px solid ${TEAL}`,
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  width: `${Math.round(lerp(50, 100, slideFillT))}%`,
+                  height: "100%",
+                  backgroundColor: TEAL,
+                  borderRadius: 7,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom term bar — reveals ONLY right as 'problem-focused coping' is spoken */}
+        <div
+          style={{
+            height: 112,
+            borderRadius: 16,
+            backgroundColor: termIn > 0.05 ? TEAL_SOFT : "transparent",
+            border: termIn > 0.05 ? `3px solid ${TEAL}` : "3px solid transparent",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: termIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(termIn))}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+            }}
+          >
+            Problem-focused coping
+          </div>
+        </div>
+      </div>
+
+      {/* RIGHT CARD — softly muted empty outline (nothing ahead of narration) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 988,
+          top: 88,
+          width: 836,
+          height: 904,
+          opacity: outlineIn * 0.48,
+          backgroundColor: "rgba(31, 38, 51, 0.25)",
+          border: `3.5px dashed ${MUTED_SLATE}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_emotion_focused (14.55s)
+// Key Graphic 1 (Two Coping Tool Cards, part 2 — readable with sound off).
+// (1) Dim left TEAL card into MUTED SLATE; highlight right card outline in SKY BLUE.
+// (2) On 'Maya feels tense... writes down her worries', Maya Pose C + brief subtle
+//     CORAL shoulder tension lines that ease gradually as SKY BLUE notebook lines write;
+//     reveal header 'Manage the reaction'.
+// (3) On 'emotion-focused coping', reveal bold white label 'Emotion-focused coping'.
+// =============================================================================
+const s03_emotion_focused: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tenseF = at("Maya feels tense");
+  const writesF = at("writes down her worries");
+  const managingF = at("Managing feelings");
+  // The alignment splits "emotion" incorrectly. The preceding phrase ends at its onset.
+  const termF = at("is called", { end: true });
+
+  const leftDimT = easeOutCubic(progress(frame, 0, 14));
+  const rightOutlineT = fadeIn(frame, 4, 14);
+  const mayaIn = fadeIn(frame, tenseF, 12);
+  const writeT = easeInOutCubic(progress(frame, writesF, 72));
+  // Ease tension gradually across writing (does NOT vanish on first strokes)
+  const easeT = easeInOutCubic(progress(frame, writesF + 26, Math.max(40, managingF - writesF - 10)));
+  const headerIn = fadeIn(frame, writesF, 12);
+  const termIn = fadeIn(frame, termF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* LEFT CARD dimmed into MUTED SLATE while keeping headers readable side by side */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 88,
+          width: 836,
+          height: 904,
+          opacity: lerp(1, 0.56, leftDimT),
+          backgroundColor: PANEL_BG,
+          border: `3.5px solid ${MUTED_SLATE}`,
+          borderRadius: 24,
+          padding: "28px 30px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            height: 82,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: MUTED_INK,
+              textAlign: "center",
+            }}
+          >
+            Change what causes stress
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 24,
+          }}
+        >
+          <MayaCardPortrait
+            src="maya_pose_b_laptop.png"
+            borderColor={MUTED_SLATE}
+            width={450}
+            height={510}
+            objectPosition="24% 44%"
+            zoom={1.06}
+          />
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 24,
+            }}
+          >
+            <SlideDeckGraphic
+              width={296}
+              height={230}
+              fillProgress={1}
+              dimmed
+              showCheck
+            />
+            <div
+              style={{
+                width: 260,
+                height: 18,
+                borderRadius: 9,
+                backgroundColor: CARD_BG,
+                border: `2px solid ${MUTED_SLATE}`,
+                overflow: "hidden",
+              }}
+            >
+              <div style={{ width: "100%", height: "100%", backgroundColor: MUTED_SLATE }} />
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            height: 112,
+            borderRadius: 16,
+            backgroundColor: "rgba(100, 116, 139, 0.18)",
+            border: `3px solid ${MUTED_SLATE}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: MUTED_INK,
+              textAlign: "center",
+            }}
+          >
+            Problem-focused coping
+          </div>
+        </div>
+      </div>
+
+      {/* RIGHT CARD (Emotion-focused coping) highlighted in SKY BLUE */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 988,
+          top: 88,
+          width: 836,
+          height: 904,
+          backgroundColor: mayaIn > 0.05 ? PANEL_BG : "rgba(31, 38, 51, 0.50)",
+          border: `4px solid ${SKY_BLUE}`,
+          borderRadius: 24,
+          padding: "28px 30px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          opacity: lerp(0.55, 1, rightOutlineT),
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        {/* Top plain-language header — reveals on 'writes down her worries' */}
+        <div
+          style={{
+            height: 82,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: headerIn,
+            transform: `translateY(${lerp(-8, 0, easeOutCubic(headerIn))}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: SKY_BLUE,
+              textAlign: "center",
+            }}
+          >
+            Manage the reaction
+          </div>
+        </div>
+
+        {/* Middle visual: Maya Pose C + subtle shoulder lines + open notebook & easing wave */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 24,
+            opacity: mayaIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(mayaIn))}px)`,
+          }}
+        >
+          <MayaCardPortrait
+            src="maya_pose_c_notebook.png"
+            borderColor="rgba(56, 189, 248, 0.48)"
+            width={450}
+            height={510}
+            objectPosition="6% 44%"
+            zoom={1.0}
+          >
+            {/* Subtle CORAL tense shoulder lines cleanly in empty slate outside Maya's shoulder */}
+            <div style={{ position: "absolute", left: 7, top: 120, transform: "scale(0.78)", transformOrigin: "0 0" }}>
+              <ShoulderTensionVisual
+                x={0}
+                y={0}
+                tensionOpacity={mayaIn * (1 - easeT)}
+                calmOpacity={easeT * 0.9}
+              />
+            </div>
+          </MayaCardPortrait>
+
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 24,
+            }}
+          >
+            {/* Schematic open notebook graphic with SKY BLUE lines writing progressively */}
+            <svg
+              data-background="true"
+              width={296}
+              height={208}
+              viewBox="0 0 296 208"
+              style={{ display: "block" }}
+            >
+              {/* Blue notebook cover */}
+              <rect
+                x={6}
+                y={10}
+                width={284}
+                height={188}
+                rx={14}
+                fill={SKY_SOFT}
+                stroke={SKY_BLUE}
+                strokeWidth={3.5}
+              />
+              {/* Left & right pages */}
+              <rect x={16} y={20} width={128} height={168} rx={8} fill={CARD_BG} />
+              <rect x={152} y={20} width={128} height={168} rx={8} fill={CARD_BG} />
+              <line x1={148} y1={18} x2={148} y2={190} stroke={SKY_BLUE} strokeWidth={3} />
+              {/* Writing lines appearing progressively */}
+              {[
+                { x1: 30, x2: 128, y: 54, start: 0.0 },
+                { x1: 30, x2: 118, y: 84, start: 0.2 },
+                { x1: 30, x2: 124, y: 114, start: 0.4 },
+                { x1: 168, x2: 262, y: 54, start: 0.58 },
+                { x1: 168, x2: 248, y: 84, start: 0.78 },
+              ].map((ln, idx) => {
+                const segT = Math.max(0, Math.min(1, (writeT - ln.start) / 0.24));
+                if (segT <= 0.01) return null;
+                return (
+                  <line
+                    key={idx}
+                    x1={ln.x1}
+                    y1={ln.y}
+                    x2={lerp(ln.x1, ln.x2, segT)}
+                    y2={ln.y}
+                    stroke={SKY_BLUE}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                  />
+                );
+              })}
+            </svg>
+
+            {/* Tension-to-calm wave graphic showing the body's alarm gradually easing */}
+            <ReactionWaveGraphic width={296} height={94} calmT={easeT} />
+          </div>
+        </div>
+
+        {/* Bottom term bar — reveals ONLY right as 'emotion-focused coping' is spoken */}
+        <div
+          style={{
+            height: 112,
+            borderRadius: 16,
+            backgroundColor: termIn > 0.05 ? SKY_SOFT : "transparent",
+            border: termIn > 0.05 ? `3px solid ${SKY_BLUE}` : "3px solid transparent",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: termIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(termIn))}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+            }}
+          >
+            Emotion-focused coping
+          </div>
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_usual_fit (14.425s)
+// Key Graphic 2 (Changeable vs. Unchangeable Seesaw — readable with sound off).
+// (1) Centered balance beam with open TEAL left tray 'Can change' and AMBER right tray 'Cannot change'.
+// (2) Maya's slides drop into TEAL left tray -> beam tilts left -> TEAL 'Problem-focused coping' badge.
+// (3) Empty visitor chairs drop into AMBER right tray -> beam levels out -> SKY BLUE 'Emotion-focused coping' badge.
+// =============================================================================
+const s04_usual_fit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const canChangeF = at("can change");
+  const slidesF = at("Maya can finish her slides");
+  const directF = at("direct action");
+  const cannotChooseF = at("She cannot choose");
+  const manageF = at("managing her reaction");
+
+  const beamIn = easeOutCubic(progress(frame, 0, 18));
+  const leftTrayIn = fadeIn(frame, Math.max(0, canChangeF - 10), 12);
+  const rightTrayIn = fadeIn(frame, canChangeF + 18, 12);
+
+  const slidesDropT = easeOutCubic(progress(frame, slidesF, 18));
+  const slideFillT = easeInOutCubic(progress(frame, slidesF + 8, 34));
+  const leftBadgeIn = fadeIn(frame, directF, 12);
+
+  const chairsDropT = easeOutCubic(progress(frame, cannotChooseF, 18));
+  const rightBadgeIn = fadeIn(frame, manageF, 12);
+
+  // Seesaw beam physics: tilts gently left (-5.2 deg) when slides land, levels back to 0 deg when chairs land
+  const tiltLeft = easeInOutCubic(progress(frame, slidesF + 4, 22)) * -5.2;
+  const levelBack = easeInOutCubic(progress(frame, cannotChooseF + 4, 26)) * 5.2;
+  const beamDeg = tiltLeft + levelBack;
+  const beamRad = (beamDeg * Math.PI) / 180;
+
+  // Pivot point of the balance beam
+  const pivotX = 960;
+  const pivotY = 766;
+  const armLen = 480;
+
+  // Left & right tray anchors follow beam rotation cleanly (trays stay upright!)
+  const leftAnchorX = pivotX - armLen * Math.cos(beamRad);
+  const leftAnchorY = pivotY - armLen * Math.sin(beamRad);
+  const rightAnchorX = pivotX + armLen * Math.cos(beamRad);
+  const rightAnchorY = pivotY + armLen * Math.sin(beamRad);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* SVG Balance Beam + Fulcrum */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: beamIn }}
+      >
+        {/* Base shadow & pedestal */}
+        <rect
+          x={820}
+          y={942}
+          width={280}
+          height={22}
+          rx={11}
+          fill={CARD_BG}
+          stroke={MUTED_SLATE}
+          strokeWidth={3}
+        />
+        {/* Fulcrum triangle */}
+        <polygon
+          points={`${pivotX},${pivotY + 10} ${pivotX - 96},942 ${pivotX + 96},942`}
+          fill={PANEL_BG}
+          stroke={MUTED_SLATE}
+          strokeWidth={4}
+          strokeLinejoin="round"
+        />
+
+        {/* Rotating horizontal balance beam */}
+        <g transform={`rotate(${beamDeg.toFixed(3)} ${pivotX} ${pivotY})`}>
+          <line
+            x1={pivotX - armLen - 34}
+            y1={pivotY}
+            x2={pivotX + armLen + 34}
+            y2={pivotY}
+            stroke={WHITE}
+            strokeWidth={12}
+            strokeLinecap="round"
+          />
+          {/* Left TEAL end-cap & right AMBER end-cap */}
+          <circle cx={pivotX - armLen} cy={pivotY} r={14} fill={TEAL} />
+          <circle cx={pivotX + armLen} cy={pivotY} r={14} fill={AMBER} />
+        </g>
+
+        {/* Center pivot pin */}
+        <circle
+          cx={pivotX}
+          cy={pivotY}
+          r={18}
+          fill={CARD_BG}
+          stroke={WHITE}
+          strokeWidth={5}
+        />
+
+        {/* Upright vertical tray stems connecting beam ends to trays */}
+        <line
+          x1={leftAnchorX}
+          y1={leftAnchorY - 14}
+          x2={leftAnchorX}
+          y2={leftAnchorY - 58}
+          stroke={TEAL}
+          strokeWidth={7}
+          strokeLinecap="round"
+          opacity={leftTrayIn}
+        />
+        <line
+          x1={rightAnchorX}
+          y1={rightAnchorY - 14}
+          x2={rightAnchorX}
+          y2={rightAnchorY - 58}
+          stroke={AMBER}
+          strokeWidth={7}
+          strokeLinecap="round"
+          opacity={rightTrayIn}
+        />
+      </svg>
+
+      {/* LEFT TRAY: 'Can change' (TEAL) + Slides + 'Problem-focused coping' badge */}
+      {leftTrayIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: leftAnchorX - 310,
+            top: leftAnchorY - 560,
+            width: 620,
+            height: 504,
+            opacity: leftTrayIn,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 20,
+          }}
+        >
+          {/* TEAL coping badge above the slides */}
+          <div
+            data-safe-check="true"
+            style={{
+              opacity: leftBadgeIn,
+              transform: `translateY(${lerp(-14, 0, easeOutCubic(leftBadgeIn))}px)`,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+              border: `3.5px solid ${TEAL}`,
+              borderRadius: 999,
+              padding: "12px 30px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+              boxShadow: "0 8px 22px rgba(0, 0, 0, 0.3)",
+            }}
+          >
+            Problem-focused coping
+          </div>
+
+          {/* Maya's slides dropping into the TEAL tray */}
+          <div
+            style={{
+              opacity: slidesDropT,
+              transform: `translateY(${lerp(-60, 0, slidesDropT)}px)`,
+            }}
+          >
+            <SlideDeckGraphic
+              width={320}
+              height={232}
+              fillProgress={slideFillT}
+              accent={TEAL}
+              showCheck
+            />
+          </div>
+
+          {/* Open TEAL tray platform reading 'Can change' */}
+          <div
+            data-safe-check="true"
+            style={{
+              width: 540,
+              backgroundColor: PANEL_BG,
+              border: `4px solid ${TEAL}`,
+              borderTop: `8px solid ${TEAL}`,
+              borderRadius: "10px 10px 24px 24px",
+              padding: "16px 28px",
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              boxSizing: "border-box",
+              boxShadow: "0 12px 28px rgba(0, 0, 0, 0.32)",
+            }}
+          >
+            Can change
+          </div>
+        </div>
+      ) : null}
+
+      {/* RIGHT TRAY: 'Cannot change' (AMBER) + Visitor chairs + 'Emotion-focused coping' badge */}
+      {rightTrayIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: rightAnchorX - 310,
+            top: rightAnchorY - 560,
+            width: 620,
+            height: 504,
+            opacity: rightTrayIn,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 20,
+          }}
+        >
+          {/* SKY BLUE coping badge above the visitor chairs */}
+          <div
+            data-safe-check="true"
+            style={{
+              opacity: rightBadgeIn,
+              transform: `translateY(${lerp(-14, 0, easeOutCubic(rightBadgeIn))}px)`,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${SKY_SOFT}, ${SKY_SOFT})`,
+              border: `3.5px solid ${SKY_BLUE}`,
+              borderRadius: 999,
+              padding: "12px 30px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+              boxShadow: "0 8px 22px rgba(0, 0, 0, 0.3)",
+            }}
+          >
+            Emotion-focused coping
+          </div>
+
+          {/* Empty visitor chairs dropping into the AMBER tray */}
+          <div
+            style={{
+              position: "relative",
+              width: 440,
+              height: 232,
+              opacity: chairsDropT,
+              transform: `translateY(${lerp(-60, 0, chairsDropT)}px)`,
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "center",
+            }}
+          >
+            <VisitorChairsProp x={0} y={-28} width={440} height={294} />
+          </div>
+
+          {/* Open AMBER tray platform reading 'Cannot change' */}
+          <div
+            data-safe-check="true"
+            style={{
+              width: 540,
+              backgroundColor: PANEL_BG,
+              border: `4px solid ${AMBER}`,
+              borderTop: `8px solid ${AMBER}`,
+              borderRadius: "10px 10px 24px 24px",
+              padding: "16px 28px",
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              boxSizing: "border-box",
+              boxShadow: "0 12px 28px rgba(0, 0, 0, 0.32)",
+            }}
+          >
+            Cannot change
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared viewer-choice stage for s05_hold_question and s06_hold_silent
+// (Exact identical geometry so s06_hold_silent cuts in with zero shift!)
+// =============================================================================
+const ChoiceHoldStage: React.FC<{
+  questionOpacity: number;
+  pill1Opacity: number;
+  pill2Opacity: number;
+  pill3Opacity: number;
+  ringOpacity: number;
+  ringActive: boolean;
+  ringDurationSec?: number;
+}> = ({
+  questionOpacity,
+  pill1Opacity,
+  pill2Opacity,
+  pill3Opacity,
+  ringOpacity,
+  ringActive,
+  ringDurationSec = 6.0,
+}) => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top crisp white question */}
+      {questionOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 56,
+            width: FRAME.safeWidth,
+            opacity: questionOpacity,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Before Friday and during the talk, what should Maya do?
+        </div>
+      ) : null}
+
+      {/* Maya Pose D (thinking) on the left, clipped cleanly above lower choice pills */}
+      <MayaStageArt
+        src="maya_pose_d_thinking.png"
+        scale={0.62}
+        dx={96}
+        dy={152}
+        clipHeight={768}
+        bottomDissolve
+      />
+
+      {/* Row of empty visitor chairs on the right facing Maya */}
+      <VisitorChairsProp x={1095} y={320} width={670} height={446} />
+
+      {/* AMBER-outlined 'Hard question' speech bubble above visitor chairs */}
+      <SpeechBubble
+        text="Hard question"
+        x={1230}
+        y={238}
+        width={400}
+        height={108}
+        borderColor={AMBER}
+        fontSize={42}
+      />
+
+      {/* Lower third: 3 choice pills + primed/sweeping unnumbered crisp white countdown ring */}
+      {pill1Opacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 836,
+            width: 470,
+            height: 112,
+            opacity: pill1Opacity,
+            backgroundColor: CARD_BG,
+            border: `4px solid ${TEAL}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Finish her slides
+        </div>
+      ) : null}
+
+      {pill2Opacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1100,
+            top: 836,
+            width: 470,
+            height: 112,
+            opacity: pill2Opacity,
+            backgroundColor: CARD_BG,
+            border: `4px solid ${SKY_BLUE}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Calm her nerves
+        </div>
+      ) : null}
+
+      {pill3Opacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 598,
+            top: 836,
+            width: 470,
+            height: 112,
+            opacity: pill3Opacity,
+            borderRadius: 999,
+            padding: 4,
+            background: `linear-gradient(90deg, ${TEAL} 0%, ${TEAL} 50%, ${SKY_BLUE} 50%, ${SKY_BLUE} 100%)`,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              height: "100%",
+              borderRadius: 999,
+              backgroundColor: CARD_BG,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Both
+          </div>
+        </div>
+      ) : null}
+
+      {/* Unnumbered crisp white circular countdown ring */}
+      {ringOpacity > 0.005 ? (
+        ringActive ? (
+          <CountdownRing
+            durationSec={ringDurationSec}
+            startFrame={0}
+            x={1624}
+            y={832}
+            size={120}
+            strokeWidth={9}
+            color={WHITE}
+            trackColor="rgba(248, 250, 252, 0.22)"
+            opacity={ringOpacity}
+          />
+        ) : (
+          /* Idle primed countdown ring at 12 o'clock ready to start in s06_hold_silent */
+          <svg
+            data-background="true"
+            width={120}
+            height={120}
+            viewBox="0 0 120 120"
+            style={{
+              position: "absolute",
+              left: 1624,
+              top: 832,
+              opacity: ringOpacity,
+              pointerEvents: "none",
+            }}
+          >
+            <circle
+              cx={60}
+              cy={60}
+              r={55.5}
+              fill="rgba(31, 38, 51, 0.72)"
+              stroke="rgba(248, 250, 252, 0.28)"
+              strokeWidth={9}
+            />
+            <circle cx={60} cy={4.5} r={5.5} fill={WHITE} />
+          </svg>
+        )
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_hold_question (10.0s)
+// =============================================================================
+const s05_hold_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const p1F = at("finish her slides");
+  const p2F = at("calm her nerves");
+  const p3F = at("or do both");
+  const pickF = at("Pick one");
+
+  return (
+    <ChoiceHoldStage
+      questionOpacity={fadeIn(frame, 0, 12)}
+      pill1Opacity={fadeIn(frame, p1F, 10)}
+      pill2Opacity={fadeIn(frame, p2F, 10)}
+      pill3Opacity={fadeIn(frame, p3F, 10)}
+      ringOpacity={fadeIn(frame, pickF, 10)}
+      ringActive={false}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_hold_silent (6.0s SILENT — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s06_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+  return (
+    <ChoiceHoldStage
+      questionOpacity={1}
+      pill1Opacity={1}
+      pill2Opacity={1}
+      pill3Opacity={1}
+      ringOpacity={1}
+      ringActive
+      ringDurationSec={durationSec}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_hold_payoff (32.5s)
+// Conditional walkthrough of all three viewer picks across 7 timed moves:
+// (1) 'If you picked both, that fits' -> highlight 'Both' pill (dual TEAL/SKY BLUE)
+// (2) 'Before Friday, Maya can finish her slides and practice answers...' -> TEAL connector to completed slides & notes on left
+// (3) 'During the talk, she can calm her reaction...' -> SKY BLUE connector to calm contour beside chairs & 'Hard question' on right
+// (4) 'If you picked finishing her slides alone...' -> spotlight 'Finish her slides' pill at left (completed TEAL slides & notes)
+// (5) 'Even then, a surprise question could still make her nervous' -> CORAL worry mark beside chairs & 'Hard question' on right
+// (6) 'If you picked calming her nerves alone...' -> spotlight 'Calm her nerves' pill at right (calm SKY BLUE contour beside chairs)
+// (7) 'Still, her slides stay half done, and her answers are not ready' -> half-empty slides + blank note cards on left
+// =============================================================================
+const s07_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bothF = at("picked both");
+  const beforeFriF = at("Before Friday");
+  const duringTalkF = at("During the talk");
+  const slidesAloneF = at("finishing her slides alone");
+  const nervousF = at("surprise question");
+  const calmAloneF = at("calming her nerves alone");
+  const halfDoneF = at("slides stay half done");
+
+  // Active mode: "both" | "slides" | "calm"
+  const mode: "both" | "slides" | "calm" =
+    frame >= calmAloneF ? "calm" : frame >= slidesAloneF ? "slides" : "both";
+
+  const bothConnLeftT =
+    mode === "both" ? easeOutCubic(progress(frame, beforeFriF, 18)) : 0;
+  const bothConnRightT =
+    mode === "both" ? easeOutCubic(progress(frame, duringTalkF, 18)) : 0;
+
+  const slidesConnT =
+    mode === "slides" ? easeOutCubic(progress(frame, slidesAloneF, 14)) : 0;
+  const calmConnT =
+    mode === "calm" ? easeOutCubic(progress(frame, calmAloneF, 14)) : 0;
+
+  const leftPanelOpacity =
+    mode === "both"
+      ? fadeIn(frame, beforeFriF, 12)
+      : mode === "slides"
+      ? 1
+      : frame >= halfDoneF
+      ? fadeIn(frame, halfDoneF, 12)
+      : 0.25;
+
+  const rightPanelOpacity =
+    mode === "both"
+      ? fadeIn(frame, duringTalkF, 12)
+      : mode === "slides"
+      ? frame >= nervousF
+        ? fadeIn(frame, nervousF, 12)
+        : 0.25
+      : 1;
+
+  // Left panel state: completed (TEAL) in Both & Slides-alone; half-empty + blank in Calm-alone Move 7
+  const leftIsComplete = mode !== "calm";
+  const leftSlideFill = leftIsComplete ? 1 : 0;
+
+  // Right panel state: calm (SKY BLUE) in Both & Calm-alone; nervous (CORAL) in Slides-alone Move 5
+  const rightIsCalm = mode !== "slides";
+  const worryPulse = mode === "slides" && frame >= nervousF ? pulseWave(frame, nervousF + 6, 36) : 0;
+
+  const bothHighlight = mode === "both" ? fadeIn(frame, bothF, 10) : 0;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* TOP ROW: Three choice pills aligned cleanly over Left panel / Center fork / Right panel */}
+      {/* Pill Left: Finish her slides */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 64,
+          width: 490,
+          height: 106,
+          backgroundColor: mode === "slides" ? TEAL_SOFT : CARD_BG,
+          border: `4px solid ${mode === "slides" ? TEAL : MUTED_SLATE}`,
+          borderRadius: 999,
+          opacity: mode === "slides" ? 1 : 0.5,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxShadow: mode === "slides" ? `0 0 28px rgba(20, 184, 166, 0.45)` : "none",
+          boxSizing: "border-box",
+        }}
+      >
+        Finish her slides
+      </div>
+
+      {/* Pill Center: Both */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 720,
+          top: 64,
+          width: 480,
+          height: 106,
+          borderRadius: 999,
+          padding: 4.5,
+          opacity: mode === "both" ? 1 : 0.48,
+          background:
+            mode === "both"
+              ? `linear-gradient(90deg, ${TEAL} 0%, ${TEAL} 50%, ${SKY_BLUE} 50%, ${SKY_BLUE} 100%)`
+              : MUTED_SLATE,
+          boxShadow:
+            bothHighlight > 0.1
+              ? "0 0 30px rgba(56, 189, 248, 0.35)"
+              : "none",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            width: "100%",
+            height: "100%",
+            borderRadius: 999,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              bothHighlight > 0.1
+                ? `linear-gradient(90deg, ${TEAL_SOFT} 0%, ${TEAL_SOFT} 50%, ${SKY_SOFT} 50%, ${SKY_SOFT} 100%)`
+                : undefined,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Both
+        </div>
+      </div>
+
+      {/* Pill Right: Calm her nerves */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1334,
+          top: 64,
+          width: 490,
+          height: 106,
+          backgroundColor: mode === "calm" ? SKY_SOFT : CARD_BG,
+          border: `4px solid ${mode === "calm" ? SKY_BLUE : MUTED_SLATE}`,
+          borderRadius: 999,
+          opacity: mode === "calm" ? 1 : 0.5,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxShadow: mode === "calm" ? `0 0 28px rgba(56, 189, 248, 0.45)` : "none",
+          boxSizing: "border-box",
+        }}
+      >
+        Calm her nerves
+      </div>
+
+      {/* SVG Connector Lines from active pill down into the Left & Right outcome panels */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* From 'Both' -> Left panel (TEAL) */}
+        {bothConnLeftT > 0.01 ? (
+          <path
+            d={`M 840 172 L 840 218 L 510 218 L 510 ${lerp(218, 280, bothConnLeftT)}`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={bothConnLeftT}
+          />
+        ) : null}
+
+        {/* From 'Both' -> Right panel (SKY BLUE) */}
+        {bothConnRightT > 0.01 ? (
+          <path
+            d={`M 1080 172 L 1080 218 L 1410 218 L 1410 ${lerp(218, 280, bothConnRightT)}`}
+            fill="none"
+            stroke={SKY_BLUE}
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={bothConnRightT}
+          />
+        ) : null}
+
+        {/* From 'Finish her slides' -> Left panel (TEAL) */}
+        {slidesConnT > 0.01 ? (
+          <line
+            x1={341}
+            y1={172}
+            x2={341}
+            y2={lerp(172, 280, slidesConnT)}
+            stroke={TEAL}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* From 'Calm her nerves' -> Right panel (SKY BLUE) */}
+        {calmConnT > 0.01 ? (
+          <line
+            x1={1579}
+            y1={172}
+            x2={1579}
+            y2={lerp(172, 280, calmConnT)}
+            stroke={SKY_BLUE}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+        ) : null}
+      </svg>
+
+      {/* LEFT OUTCOME PANEL: Before Friday (Slides + Note cards) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 282,
+          width: 830,
+          height: 696,
+          opacity: leftPanelOpacity,
+          backgroundColor: PANEL_BG,
+          border: leftIsComplete ? `4px solid ${TEAL}` : `4px dashed ${MUTED_TEAL}`,
+          borderRadius: 24,
+          padding: "32px 36px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: leftIsComplete ? TEAL : MUTED_TEAL,
+          }}
+        >
+          Before Friday
+        </div>
+
+        {/* Slides + Note cards side by side */}
+        <div
+          style={{
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-around",
+            gap: 32,
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 18 }}>
+            <SlideDeckGraphic
+              width={340}
+              height={248}
+              fillProgress={leftSlideFill}
+              accent={TEAL}
+              unfinished={!leftIsComplete}
+              showCheck={leftIsComplete}
+            />
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: leftIsComplete ? WHITE : MUTED_INK,
+              }}
+            >
+              {leftIsComplete ? "Finished slides" : "Half-done slides"}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 18 }}>
+            <NoteCardsGraphic width={250} height={180} ready={leftIsComplete} />
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: leftIsComplete ? WHITE : MUTED_INK,
+              }}
+            >
+              {leftIsComplete ? "Practice notes" : "Blank notes"}
+            </div>
+          </div>
+        </div>
+
+        {/* Status footer pill */}
+        <div
+          style={{
+            backgroundColor: leftIsComplete ? CARD_BG : MUTED_SLATE,
+            backgroundImage: leftIsComplete ? `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})` : undefined,
+            border: `3px solid ${leftIsComplete ? TEAL : MUTED_SLATE}`,
+            borderRadius: 999,
+            padding: "12px 36px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: leftIsComplete ? TEAL : WHITE,
+          }}
+        >
+          {leftIsComplete ? "Ready to present" : "Not ready"}
+        </div>
+      </div>
+
+      {/* RIGHT OUTCOME PANEL: During the talk (Visitor chairs + Hard question + Calm/Nervous reaction) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 994,
+          top: 282,
+          width: 830,
+          height: 696,
+          opacity: rightPanelOpacity,
+          backgroundColor: PANEL_BG,
+          border: `4px solid ${rightIsCalm ? SKY_BLUE : CORAL}`,
+          borderRadius: 24,
+          padding: "32px 36px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: rightIsCalm ? SKY_BLUE : CORAL,
+          }}
+        >
+          During the talk
+        </div>
+
+        {/* Chairs + Hard question + Reaction contour wave */}
+        <div
+          style={{
+            position: "relative",
+            width: "100%",
+            height: 410,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "flex-end",
+          }}
+        >
+          {/* AMBER 'Hard question' speech bubble fixed above chairs */}
+          <SpeechBubble
+            text="Hard question"
+            x={190}
+            y={6}
+            width={380}
+            height={96}
+            borderColor={AMBER}
+            fontSize={40}
+          />
+
+          {/* Visitor chairs */}
+          <VisitorChairsProp x={115} y={108} width={520} height={310} />
+
+          {/* Pulsing CORAL worry mark beside the fixed question */}
+          {!rightIsCalm && frame >= nervousF ? (
+            <div
+              style={{
+                position: "absolute",
+                right: 16,
+                top: 12,
+                width: 84,
+                height: 84,
+                borderRadius: 42,
+                backgroundColor: CORAL_SOFT,
+                border: `4px solid ${CORAL}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 52,
+                fontWeight: FONT.weight.bold,
+                color: CORAL,
+                boxShadow: `0 0 ${Math.round(28 * worryPulse)}px ${CORAL}`,
+              }}
+            >
+              !
+            </div>
+          ) : null}
+        </div>
+
+        {/* Reaction wave + status pill */}
+        <div
+          style={{
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 24,
+          }}
+        >
+          <ReactionWaveGraphic width={260} height={74} calmT={rightIsCalm ? 1 : 0} />
+          <div
+            style={{
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${
+                rightIsCalm ? SKY_SOFT : CORAL_SOFT
+              }, ${rightIsCalm ? SKY_SOFT : CORAL_SOFT})`,
+              border: `3px solid ${rightIsCalm ? SKY_BLUE : CORAL}`,
+              borderRadius: 999,
+              padding: "12px 32px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: rightIsCalm ? SKY_BLUE : CORAL,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {rightIsCalm ? "Calm reaction" : "Still nervous"}
+          </div>
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_reappraisal (23.7s)
+// Key Graphic 3 (Reappraisal Thought-Shift Frame — readable with sound off).
+// (1) Maya Pose D facing empty visitor chairs + AMBER 'Hard question' bubble.
+// (2) On 'At first': CORAL thought bubble 'This could go wrong.' + subtle CORAL shoulder lines.
+// (3) On 'Then she shifts her thought': visitor chairs & 'Hard question' stay 100% frozen
+//     while thought bubble shifts cleanly to SKY BLUE 'The question is hard, and Maya can answer part of it.'
+// (4) On 'Seeing the situation': CORAL shoulder lines fade into calm SKY BLUE rim light;
+//     right on 'reappraisal', reveal bold white label 'Reappraisal' directly below thought bubble.
+// (5) On 'while the outside event': gently outline unchanged chairs & 'Hard question' on right.
+// =============================================================================
+const s08_reappraisal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const atFirstF = at("At first");
+  const shiftsF = at("Then she shifts her thought");
+  const seeingF = at("Seeing the situation");
+  const reappraisalF = at("reappraisal");
+  const outsideF = at("while the outside event");
+
+  const bubble1In = fadeIn(frame, atFirstF, 12);
+  const shiftT = easeInOutCubic(progress(frame, shiftsF, 18));
+  const calmRimT = easeInOutCubic(progress(frame, seeingF, 18));
+  const labelIn = fadeIn(frame, reappraisalF, 10);
+  const outsideOutlineIn = fadeIn(frame, outsideF, 14);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Maya Pose D on left, framed with generous slate above her head for thought bubble */}
+      <MayaStageArt src="maya_pose_d_thinking.png" scale={0.72} dx={36} dy={302} />
+
+      {/* Subtle CORAL tense lines near Maya's outer back shoulder -> fade to calm SKY BLUE on 'Seeing the situation' */}
+      <ShoulderTensionVisual
+        x={92}
+        y={540}
+        tensionOpacity={bubble1In * (1 - calmRimT)}
+        calmOpacity={calmRimT}
+      />
+
+      {/* Move 5: Gentle AMBER outline around the UNCHANGED external event on the right */}
+      {outsideOutlineIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1094,
+            top: 266,
+            width: 730,
+            height: 706,
+            opacity: outsideOutlineIn,
+            border: `3.5px dashed ${AMBER}`,
+            borderRadius: 24,
+            backgroundColor: "rgba(245, 158, 11, 0.05)",
+            boxSizing: "border-box",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 22,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+            }}
+          >
+            Outside event stays same
+          </div>
+        </div>
+      ) : null}
+
+      {/* Row of empty visitor chairs + 'Hard question' — 100% IDENTICAL and UNMOVING across entire scene */}
+      <VisitorChairsProp x={1126} y={492} width={668} height={446} />
+      <SpeechBubble
+        text="Hard question"
+        x={1256}
+        y={384}
+        width={408}
+        height={108}
+        borderColor={AMBER}
+        fontSize={42}
+      />
+
+      {/* Move 2 -> Move 3: Thought bubble above Maya (CORAL -> SKY BLUE cross-fade) */}
+      <ThoughtBubble
+        text="This could go wrong."
+        x={108}
+        y={64}
+        width={864}
+        height={152}
+        borderColor={CORAL}
+        bgTint={CORAL_SOFT}
+        fontSize={44}
+        opacity={bubble1In * (1 - shiftT)}
+        scale={lerp(0.92, 1, easeOutCubic(bubble1In))}
+        dotsX={224}
+      />
+
+      <ThoughtBubble
+        text="The question is hard, and Maya can answer part of it."
+        x={108}
+        y={64}
+        width={864}
+        height={152}
+        borderColor={SKY_BLUE}
+        bgTint={SKY_SOFT}
+        fontSize={40}
+        opacity={shiftT}
+        dotsX={224}
+      />
+
+      {/* Move 4: Bold crisp white label 'Reappraisal' directly below the shifted thought bubble */}
+      {labelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 520,
+            top: 248,
+            opacity: labelIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(labelIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${SKY_SOFT}, ${SKY_SOFT})`,
+            border: `4px solid ${SKY_BLUE}`,
+            borderRadius: 18,
+            padding: "14px 40px",
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.36)",
+            whiteSpace: "nowrap",
+          }}
+        >
+          Reappraisal
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_mixed_problem (21.1s)
+// Key Graphic 4 (Mixed-Problem Graphic with Distinct Tool Targets — readable with sound off).
+// (1) ONE centered split-circle problem graphic: left TEAL 'Can change' (half-empty slides),
+//     right AMBER 'Cannot change' (empty visitor chairs + fixed 'Hard question').
+// (2) TEAL arrow 'Problem-focused coping' points directly into slides (which fill to completion).
+//     NO arrow points into 'Cannot change' or 'Hard question'! Instead, beside right side,
+//     Maya's thought pill shifts CORAL -> SKY BLUE with SKY BLUE arrow 'Reappraisal' pointing
+//     directly into Maya's changing thought bubble.
+// (3) Glow both arrows together while 'Hard question' stays locked in AMBER.
+// (4) Slide in rigid slate box 'One problem -> one tool' above softly dimmed diagram, draw
+//     soft dashed MUTED SLATE cross-out on 'does not always hold', restore full brightness.
+// =============================================================================
+const s09_mixed_problem: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const canChangeF = at("can change");
+  const cannotF = at("parts you cannot");
+  const finishSlidesF = at("Maya can finish her slides");
+  const calmerWayF = at("calmer way to think");
+  const pairF = at("pair direct action");
+  const strictRuleF = at("A strict rule");
+  const notHoldF = at("does not always hold");
+
+  const circleIn = easeOutCubic(progress(frame, 0, 18));
+  const leftLabelIn = fadeIn(frame, Math.max(0, canChangeF - 10), 10);
+  const rightLabelIn = fadeIn(frame, Math.max(0, cannotF - 6), 10);
+
+  // Move 2: Left TEAL tool arrow & slide completion
+  const leftArrowT = easeOutCubic(progress(frame, finishSlidesF, 16));
+  const slideFillT = easeInOutCubic(progress(frame, finishSlidesF + 8, 42));
+
+  // The initial thought stays fully readable for 2.5s before the arrow reaches it.
+  const thoughtIn = fadeIn(frame, finishSlidesF, 8);
+  const thoughtShiftF = calmerWayF + 14;
+  const thoughtShiftT = easeInOutCubic(progress(frame, thoughtShiftF, 16));
+  const rightArrowT = easeOutCubic(progress(frame, thoughtShiftF, 16));
+
+  // Move 3: Gentle glow on both arrows together
+  const pairGlow = frame >= pairF && frame < strictRuleF ? 0.5 + 0.5 * Math.sin((frame - pairF) * 0.14) : 0;
+
+  // Move 4: Rigid rule box slides in while diagram softly dims, then dashed cross-out + diagram restores
+  const ruleIn = easeOutCubic(progress(frame, strictRuleF, 14));
+  const crossOutT = easeOutCubic(progress(frame, notHoldF, 14));
+  const dimDiagram = ruleIn * (1 - crossOutT);
+  const diagramOpacity = lerp(1, 0.44, dimDiagram);
+
+  // Split-circle geometry centered at (960, 588), radius R = 278
+  const cx = 960;
+  const cy = 588;
+  const R = 278;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Main Mixed-Problem Diagram layer */}
+      <div style={{ position: "absolute", inset: 0, opacity: diagramOpacity }}>
+        {/* SVG Split-Circle + Distinct Tool Arrows */}
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: circleIn }}
+        >
+          {/* Left semicircle: TEAL 'Can change' */}
+          <path
+            d={`M ${cx} ${cy - R} A ${R} ${R} 0 0 0 ${cx} ${cy + R} Z`}
+            fill="rgba(20, 184, 166, 0.12)"
+            stroke={TEAL}
+            strokeWidth={5}
+          />
+          {/* Right semicircle: AMBER 'Cannot change' (locked) */}
+          <path
+            d={`M ${cx} ${cy - R} A ${R} ${R} 0 0 1 ${cx} ${cy + R} Z`}
+            fill="rgba(245, 158, 11, 0.12)"
+            stroke={AMBER}
+            strokeWidth={5}
+          />
+          {/* Center vertical divider */}
+          <line
+            x1={cx}
+            y1={cy - R}
+            x2={cx}
+            y2={cy + R}
+            stroke={WHITE}
+            strokeWidth={3.5}
+            opacity={0.75}
+          />
+
+          {/* TEAL arrow from left tool badge directly into the slides inside 'Can change' */}
+          {leftArrowT > 0.01 ? (
+            <g opacity={leftArrowT}>
+              <line
+                x1={536}
+                y1={588}
+                x2={lerp(536, 718, leftArrowT)}
+                y2={588}
+                stroke={TEAL}
+                strokeWidth={7 + pairGlow * 3}
+                strokeLinecap="round"
+              />
+              {leftArrowT > 0.8 ? (
+                <polygon points="738,588 708,570 708,606" fill={TEAL} />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* SKY BLUE arrow from 'Reappraisal' badge UP directly into Maya's changing thought bubble (NEVER into Cannot change!) */}
+          {rightArrowT > 0.01 ? (
+            <g opacity={rightArrowT}>
+              <line
+                x1={1560}
+                y1={666}
+                x2={1560}
+                y2={lerp(666, 540, rightArrowT)}
+                stroke={SKY_BLUE}
+                strokeWidth={7 + pairGlow * 3}
+                strokeLinecap="round"
+              />
+              {rightArrowT > 0.8 ? (
+                <polygon points="1560,520 1542,550 1578,550" fill={SKY_BLUE} />
+              ) : null}
+            </g>
+          ) : null}
+        </svg>
+
+        {/* Top slice labels cleanly separated above the split circle */}
+        <BadgePill
+          text="Can change"
+          x={780}
+          y={222}
+          borderColor={TEAL}
+          bgTint={TEAL_SOFT}
+          textColor={TEAL}
+          fontSize={40}
+          centered
+          opacity={leftLabelIn}
+        />
+        <BadgePill
+          text="Cannot change"
+          x={1156}
+          y={222}
+          borderColor={AMBER}
+          bgTint={AMBER_SOFT}
+          textColor={AMBER}
+          fontSize={40}
+          centered
+          opacity={rightLabelIn}
+        />
+
+        {/* Inside Left Slice: Slides graphic filling to TEAL completion */}
+        <div
+          style={{
+            position: "absolute",
+            left: 742,
+            top: 500,
+            opacity: circleIn,
+          }}
+        >
+          <SlideDeckGraphic
+            width={194}
+            height={176}
+            fillProgress={slideFillT}
+            accent={TEAL}
+            showCheck
+          />
+        </div>
+
+        {/* Inside Right Slice: Fixed AMBER 'Hard question' + empty visitor chairs (100% locked!) */}
+        <SpeechBubble
+          text={"Hard\nquestion"}
+          x={992}
+          y={426}
+          width={198}
+          height={114}
+          borderColor={AMBER}
+          fontSize={38}
+          opacity={circleIn}
+        />
+        <VisitorChairsProp x={974} y={554} width={238} height={158} opacity={circleIn} />
+
+        {/* Left Tool Badge: Problem-focused coping */}
+        {leftArrowT > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 516,
+              width: 432,
+              height: 144,
+              opacity: leftArrowT,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+              border: `4px solid ${TEAL}`,
+              borderRadius: 22,
+              padding: "16px 24px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+              boxShadow:
+                pairGlow > 0.05
+                  ? `0 0 ${Math.round(30 * pairGlow)}px ${TEAL}`
+                  : "0 12px 28px rgba(0, 0, 0, 0.32)",
+              boxSizing: "border-box",
+            }}
+          >
+            Problem-focused coping
+          </div>
+        ) : null}
+
+        {/* Right Target (OUTSIDE 'Cannot change'): Maya's thought pill shifting CORAL -> SKY BLUE */}
+        {thoughtIn > 0.005 ? (
+          <>
+            <ThoughtBubble
+              text="This could go wrong."
+              x={1304}
+              y={356}
+              width={512}
+              height={152}
+              borderColor={CORAL}
+              bgTint={CORAL_SOFT}
+              fontSize={38}
+              opacity={thoughtIn * (1 - thoughtShiftT)}
+              caption="Thought"
+              showDots={false}
+            />
+            <ThoughtBubble
+              text="Can answer part of it."
+              x={1304}
+              y={356}
+              width={512}
+              height={152}
+              borderColor={SKY_BLUE}
+              bgTint={SKY_SOFT}
+              fontSize={40}
+              opacity={thoughtIn * thoughtShiftT}
+              caption="Thought"
+              showDots={false}
+            />
+          </>
+        ) : null}
+
+        {/* Right Tool Badge: Reappraisal (below thought bubble, arrow pointing UP into thought bubble) */}
+        {rightArrowT > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1368,
+              top: 676,
+              width: 384,
+              height: 112,
+              opacity: rightArrowT,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${SKY_SOFT}, ${SKY_SOFT})`,
+              border: `4px solid ${SKY_BLUE}`,
+              borderRadius: 22,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxShadow:
+                pairGlow > 0.05
+                  ? `0 0 ${Math.round(30 * pairGlow)}px ${SKY_BLUE}`
+                  : "0 12px 28px rgba(0, 0, 0, 0.32)",
+              boxSizing: "border-box",
+            }}
+          >
+            Reappraisal
+          </div>
+        ) : null}
+      </div>
+
+      {/* Move 4: Rigid slate rule box 'One problem → one tool' + soft dashed MUTED SLATE cross-out */}
+      {ruleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 66,
+            width: 800,
+            height: 112,
+            opacity: ruleIn * lerp(1, 0.78, crossOutT),
+            transform: `translateY(${lerp(-24, 0, ruleIn)}px)`,
+            backgroundColor: CARD_BG,
+            border: `4px solid ${crossOutT > 0.3 ? MUTED_SLATE : "#94A3B8"}`,
+            borderRadius: 12,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.45)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: crossOutT > 0.3 ? MUTED_INK : WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            One problem → one tool
+          </div>
+
+          {crossOutT > 0.01 ? (
+            <svg
+              data-background="true"
+              width={800}
+              height={112}
+              viewBox="0 0 800 112"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <line
+                x1={42}
+                y1={96}
+                x2={lerp(42, 758, crossOutT)}
+                y2={lerp(96, 16, crossOutT)}
+                stroke={MUTED_SLATE}
+                strokeWidth={8}
+                strokeDasharray="18 12"
+                strokeLinecap="round"
+              />
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_friday_close (16.0s)
+// Return cleanly to carrying Friday talk scene (Pose E — steady and calm).
+// (1) Maya Pose E at talk table with finished laptop slides + visitor chairs + fixed 'Hard question';
+//     clean TEAL highlight linking finished slides to 'Finished slides'.
+// (2) Brief CORAL tension marks near shoulders fade into calm SKY BLUE + revised SKY BLUE thought
+//     bubble briefly reappears with small SKY BLUE 'Calm reaction' label.
+// (3) Pulse TEAL highlight on 'Finished slides'.
+// (4) Settle thought bubble into gentle SKY BLUE glow around Maya's steady posture ('Calm reaction')
+//     alongside TEAL 'Finished slides' while chairs & 'Hard question' remain visible.
+// =============================================================================
+const s10_friday_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const finishedF = at("Maya has finished her slides");
+  const duringF = at("During the talk");
+  const calmsF = at("calms her reaction");
+  const workOnF = at("work on what you can change");
+  const steadyF = at("steady yourself");
+
+  const slidesBadgeIn = fadeIn(frame, finishedF, 12);
+  const slidesPulse = pulseWave(frame, workOnF, 34);
+
+  const briefTensionIn = fadeIn(frame, duringF, 10);
+  const calmShiftT = easeInOutCubic(progress(frame, calmsF, 18));
+
+  const bubbleIn = fadeIn(frame, calmsF, 12);
+  const bubbleOut = fadeOut(frame, steadyF, 14);
+  const bubbleAlpha = bubbleIn * bubbleOut;
+
+  const calmBadgeIn = fadeIn(frame, calmsF + 6, 12);
+  const steadyGlowT = fadeIn(frame, steadyF, 16);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Full-bleed Maya Pose E (steady and calm at Friday talk table; ample slate above head) */}
+      <Illustration
+        poses={[{ src: "maya_pose_e_steady.png", atFrame: 0 }]}
+        fullBleed
+      />
+
+      {/* Brief subtle CORAL shoulder tension fading away into calm SKY BLUE rim light */}
+      <ShoulderTensionVisual
+        x={124}
+        y={525}
+        tensionOpacity={briefTensionIn * (1 - calmShiftT)}
+        calmOpacity={calmShiftT * (0.85 + 0.15 * steadyGlowT)}
+      />
+
+      {/* TEAL highlight bracket around Maya's finished laptop slides + leader line */}
+      {slidesBadgeIn > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: slidesBadgeIn }}
+        >
+          <rect
+            x={808}
+            y={572}
+            width={326}
+            height={272}
+            rx={16}
+            fill="rgba(20, 184, 166, 0.08)"
+            stroke={TEAL}
+            strokeWidth={4.5 + slidesPulse * 3}
+          />
+          <line
+            x1={970}
+            y1={516}
+            x2={970}
+            y2={572}
+            stroke={TEAL}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* Small TEAL 'Finished slides' label cleanly above the laptop */}
+      <BadgePill
+        text="Finished slides"
+        x={970}
+        y={442}
+        borderColor={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={40}
+        centered
+        opacity={slidesBadgeIn}
+        pulse={slidesPulse}
+      />
+
+      {/* Empty visitor chairs + unchanged AMBER 'Hard question' speech bubble fixed on right */}
+      <VisitorChairsProp x={1195} y={500} width={630} height={420} />
+      <SpeechBubble
+        text="Hard question"
+        x={1305}
+        y={390}
+        width={408}
+        height={108}
+        borderColor={AMBER}
+        fontSize={42}
+      />
+
+      {/* Revised SKY BLUE thought bubble briefly reappearing above Maya in Move 2 */}
+      <ThoughtBubble
+        text="The question is hard, and Maya can answer part of it."
+        x={96}
+        y={54}
+        width={880}
+        height={138}
+        borderColor={SKY_BLUE}
+        bgTint={SKY_SOFT}
+        fontSize={38}
+        opacity={bubbleAlpha}
+        dotsX={380}
+      />
+
+      {/* SKY BLUE 'Calm reaction' pill beside Maya's steady posture (clear of head & laptop) */}
+      <BadgePill
+        text="Calm reaction"
+        x={768}
+        y={254}
+        borderColor={SKY_BLUE}
+        bgTint={SKY_SOFT}
+        fontSize={40}
+        centered
+        opacity={calmBadgeIn}
+        pulse={steadyGlowT * 0.45}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_end_card (9.0s SILENT — NO countdown ring)
+// 0.0-3.0s: Centered take-home line alone.
+// 3.0-9.0s: Lift headline cleanly, reveal 4-rung stress-ladder level strip from
+//           ladder.json with 'High school' + 'this level' as clear reading priority,
+//           keeping bottom clear above y = 980 for engine-added 'STEMhop  stemhop.com'.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accentHex={TEAL}
+        secondaryAccent="blue"
+        dividerHex={TEAL}
+        hereBadge
+        colonBeforeBadge
+        headlineFontSize={48}
+        headlineMaxWidth={1460}
+        initialHeadlineY={420}
+        stripTop={224}
+        hereFontSize={40}
+        otherFontSize={36}
+        rowPadding="15px 28px 15px 34px"
+        rowGap={14}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_maya_hook,
+  s02_problem_focused,
+  s03_emotion_focused,
+  s04_usual_fit,
+  s05_hold_question,
+  s06_hold_silent,
+  s07_hold_payoff,
+  s08_reappraisal,
+  s09_mixed_problem,
+  s10_friday_close,
+  s11_end_card,
+};
