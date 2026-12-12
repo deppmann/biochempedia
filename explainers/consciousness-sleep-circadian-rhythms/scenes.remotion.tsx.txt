@@ -1,0 +1,3479 @@
+import React from "react";
+import {
+  clamp,
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Locked Role Color Map for cr-col ("Why the Day Does Not Slide")
+// Matches script.json roles & house-look #29303C dim dark-slate stage
+// =============================================================================
+const STAGE_BG = "#29303C";
+const SURFACE_DARK = "#1E2430";
+const BLUE = "#38BDF8"; // baseline daily wave, 24-hour bar, Day 1 — 7:00 anchor, reference marker
+const CORAL = "#FB7185"; // extra drift past 24h, 10 daily ticks, daily drift arrow, evening shift later
+const AMBER = "#F59E0B"; // bright light rays, rising sun, morning shift earlier, daily light reset
+const TEAL = "#2DD4BF"; // strictly settled 'in step with daylight' (Scene 11) and EndCard house design
+const WHITE = "#F8FAFC"; // titles, questions, choice pills, neutral correct highlight, study text, labels, countdown ring
+const MUTED = "#C5CEDB";
+const SUBTLE = "#94A1B5";
+const TRACK_LINE = "rgba(248, 250, 252, 0.34)";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 30): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Crisp lower-right "Schematic" tag (>= 36px, within 5% safe margins). */
+const SchematicTag: React.FC<{ opacity?: number; y?: number }> = ({
+  opacity = 1,
+  y = 974,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: y,
+        opacity: opacity * 0.78,
+        fontSize: 36,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Schematic
+    </div>
+  );
+};
+
+/** Build a smooth SVG polyline/path string for a sinusoidal daily wave: y = cy + amp * cos(2π * (x - troughX) / wavelength). */
+function buildCosineWavePath(
+  xStart: number,
+  xEnd: number,
+  cy: number,
+  amp: number,
+  troughX: number,
+  wavelength: number,
+  samples = 140
+): string {
+  const pts: string[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const x = lerp(xStart, xEnd, i / samples);
+    const y = cy + amp * Math.cos((2 * Math.PI * (x - troughX)) / wavelength);
+    pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+/** Build a single-cycle smooth sine wave starting & ending at midline (peak then trough). */
+function buildOneCyclePath(
+  xStart: number,
+  xEnd: number,
+  cy: number,
+  amp: number,
+  progressT = 1,
+  samples = 96
+): string {
+  const t = clamp(progressT);
+  if (t <= 0.001) return "";
+  const count = Math.max(2, Math.round(samples * t));
+  const pts: string[] = [];
+  for (let i = 0; i <= count; i++) {
+    const frac = i / samples;
+    const x = lerp(xStart, xEnd, frac);
+    const y = cy - amp * Math.sin(2 * Math.PI * frac);
+    pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+/** Soft feather mask so scaled volunteer_seated blends invisibly into STAGE_BG. */
+const SEATED_FEATHER_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "radial-gradient(ellipse 30% 42% at 21% 39%, #000 68%, transparent 96%)",
+  maskImage:
+    "radial-gradient(ellipse 30% 42% at 21% 39%, #000 68%, transparent 96%)",
+};
+
+// =============================================================================
+// Shared Picture 2 Geometry (Scenes 4, 5, 6, 7, 8)
+// Horizontal modeled wake-time axis: earlier (left) -> later (right)
+// =============================================================================
+const P2 = {
+  axisLeft: 140,
+  axisRight: 1780,
+  axisY: 468,
+  x0: 260, // Day 1 — 7:00
+  stepDx: 122, // each daily slip (+ ~11 min)
+  x10: 260 + 10 * 122, // 1480: 10 days later — near 8:50
+  spanBracketLegY: 468 - 158, // 310 (lifted +36px for generous clearance above Scene 7's '1 day' callout)
+  spanBracketTopY: 468 - 186, // 282
+  spanLabelTopY: 468 - 260, // 208
+  pillY: 736,
+  pillW: 516,
+  pillGap: 60,
+  pillStartX: 126, // 126 + 3*516 + 2*60 = 1794 (centered in 1920, inside 96..1824)
+} as const;
+
+const CHOICE_LABELS = [
+  "about ten minutes",
+  "about two hours",
+  "about ten hours",
+] as const;
+
+interface ChoicePillsProps {
+  opacities: [number, number, number];
+  states: ["neutral" | "correct" | "outline" | "dim", "neutral" | "correct" | "outline" | "dim", "neutral" | "correct" | "outline" | "dim"];
+  correctPulse?: number;
+  overallOpacity?: number;
+}
+
+const ChoicePills: React.FC<ChoicePillsProps> = ({
+  opacities,
+  states,
+  correctPulse = 0,
+  overallOpacity = 1,
+}) => {
+  if (overallOpacity <= 0.005) return null;
+  return (
+    <>
+      {CHOICE_LABELS.map((label, idx) => {
+        const op = opacities[idx] * overallOpacity;
+        if (op <= 0.005) return null;
+        const st = states[idx];
+        const x = P2.pillStartX + idx * (P2.pillW + P2.pillGap);
+        const isCorrect = st === "correct";
+        const isOutline = st === "outline";
+        const isDim = st === "dim";
+
+        const borderColor = isCorrect
+          ? WHITE
+          : isOutline
+          ? "rgba(248, 250, 252, 0.90)"
+          : isDim
+          ? "rgba(248, 250, 252, 0.28)"
+          : "rgba(248, 250, 252, 0.85)";
+        const bgColor = isCorrect
+          ? "rgba(248, 250, 252, 0.20)"
+          : isOutline
+          ? "rgba(248, 250, 252, 0.06)"
+          : SURFACE_DARK;
+        const textColor = isDim ? SUBTLE : WHITE;
+        const finalOpacity = isDim ? op * 0.45 : op;
+
+        return (
+          <div
+            key={label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: x,
+              top: P2.pillY,
+              width: P2.pillW,
+              height: 98,
+              opacity: finalOpacity,
+              backgroundColor: bgColor,
+              border: `${isCorrect ? 5 : isOutline ? 3.5 : 3}px solid ${borderColor}`,
+              borderRadius: 999,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: textColor,
+              boxShadow:
+                isCorrect && correctPulse > 0.02
+                  ? `0 0 ${Math.round(34 * correctPulse)}px rgba(248, 250, 252, 0.72)`
+                  : isCorrect
+                  ? "0 0 24px rgba(248, 250, 252, 0.36)"
+                  : "0 8px 24px rgba(0, 0, 0, 0.28)",
+              boxSizing: "border-box",
+            }}
+          >
+            {label}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+// =============================================================================
+// Shared Picture 3 Geometry (Scenes 9 & 10)
+// Persistent faint dashed SOFT SKY BLUE baseline wave + trough at x = 960
+// =============================================================================
+const P3 = {
+  xStart: 180,
+  xEnd: 1740,
+  cy: 486,
+  amp: 138,
+  troughX: 960,
+  wavelength: 1120,
+  axisY: 754,
+  shiftDx: 170,
+  neutralGap: 84, // clear neutral crossover gap around the trough marker
+} as const;
+
+const P3_REF_PATH = buildCosineWavePath(
+  P3.xStart,
+  P3.xEnd,
+  P3.cy,
+  P3.amp,
+  P3.troughX,
+  P3.wavelength
+);
+
+// =============================================================================
+// Scene 1: s01_opening_question_and_topic (18.6 s)
+// Volunteer waking in dim windowless lab; question enters upper-right;
+// schematic SOFT SKY BLUE daily wave traces 1 cycle on "circadian rhythm";
+// large crisp WHITE title "Intrinsic Period" enters on "intrinsic period".
+// Bottom-left kept completely clear 0.0..3.0s for engine STEMhop mark.
+// Zero numerals on screen. Clean poster frame at 17.5 s.
+// =============================================================================
+const s01_opening_question_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const questionF = at("So why doesn't your body clock");
+  const waveStartF = at("circadian rhythm");
+  const periodF = at("intrinsic period");
+
+  const questionIn = fadeIn(frame, Math.max(0, questionF - 8), 8);
+  const titleIn = fadeIn(frame, Math.max(0, periodF - 8), 8);
+  const waveAlpha = fadeIn(frame, Math.max(0, waveStartF - 6), 8);
+  const waveTraceT = easeInOutCubic(
+    progress(frame, waveStartF, Math.max(30, periodF - waveStartF))
+  );
+  const cycleHighlightIn = fadeIn(frame, periodF + 4, 10);
+
+  const waveX1 = 1170;
+  const waveX2 = 1790;
+  const waveCy = 668;
+  const waveAmp = 72;
+  const wavePath = buildOneCyclePath(waveX1, waveX2, waveCy, waveAmp, waveTraceT);
+
+  return (
+    <SceneFrame background="#282D3A">
+      {/* Full-bleed finished illustration of volunteer waking on lab bed (left 60%) */}
+      <Illustration
+        poses={[{ src: "volunteer_waking.png", atFrame: 0 }]}
+        fullBleed
+        initialScale={1.0}
+        pushIn={0.024}
+        pushInOrigin="35% 55%"
+      />
+
+      {/* Large high-contrast crisp WHITE title "Intrinsic Period" (poster hero) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1158,
+            top: 126,
+            width: 666,
+            opacity: titleIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(titleIn))}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 82,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.06,
+              letterSpacing: -0.8,
+            }}
+          >
+            Intrinsic Period
+          </div>
+          <div
+            data-background="true"
+            style={{
+              marginTop: 18,
+              width: 196,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: BLUE,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Self-contained crisp WHITE question in the open upper-right */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1158,
+            top: 344,
+            width: 666,
+            opacity: questionIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(questionIn))}px)`,
+            fontSize: 52,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.22,
+          }}
+        >
+          Why doesn&apos;t your body clock drift?
+        </div>
+      ) : null}
+
+      {/* Schematic SOFT SKY BLUE daily wave completing one full cycle beneath title & question */}
+      {waveAlpha > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: waveAlpha, pointerEvents: "none" }}
+        >
+          {/* Quiet midline */}
+          <line
+            x1={waveX1 - 8}
+            y1={waveCy}
+            x2={waveX2 + 8}
+            y2={waveCy}
+            stroke={TRACK_LINE}
+            strokeWidth={3}
+            strokeDasharray="10 10"
+          />
+          {/* Start & end cycle boundary ticks */}
+          <line
+            x1={waveX1}
+            y1={waveCy - 88}
+            x2={waveX1}
+            y2={waveCy + 88}
+            stroke={BLUE}
+            strokeOpacity={0.35 + cycleHighlightIn * 0.45}
+            strokeWidth={3}
+            strokeDasharray="6 6"
+          />
+          {waveTraceT > 0.96 ? (
+            <line
+              x1={waveX2}
+              y1={waveCy - 88}
+              x2={waveX2}
+              y2={waveCy + 88}
+              stroke={BLUE}
+              strokeOpacity={0.35 + cycleHighlightIn * 0.45}
+              strokeWidth={3}
+              strokeDasharray="6 6"
+            />
+          ) : null}
+          {/* Traced daily cycle wave */}
+          {wavePath ? (
+            <path
+              d={wavePath}
+              fill="none"
+              stroke={BLUE}
+              strokeWidth={8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : null}
+          {/* Moving leading dot during trace */}
+          {waveTraceT > 0.01 && waveTraceT < 0.99 ? (
+            <circle
+              cx={lerp(waveX1, waveX2, waveTraceT)}
+              cy={waveCy - waveAmp * Math.sin(2 * Math.PI * waveTraceT)}
+              r={10}
+              fill={WHITE}
+              stroke={BLUE}
+              strokeWidth={4}
+            />
+          ) : null}
+          {/* Clean full-cycle bracket beneath wave when "intrinsic period" lands */}
+          {cycleHighlightIn > 0.01 ? (
+            <path
+              d={`M ${waveX1},${waveCy + 104} L ${waveX1},${waveCy + 122} L ${waveX2},${waveCy + 122} L ${waveX2},${waveCy + 104}`}
+              fill="none"
+              stroke={WHITE}
+              strokeOpacity={cycleHighlightIn * 0.9}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* One-cycle plain label beneath bracket (zero numerals) */}
+      {cycleHighlightIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: waveX1,
+            top: waveCy + 136,
+            width: waveX2 - waveX1,
+            textAlign: "center",
+            opacity: cycleHighlightIn,
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: BLUE,
+          }}
+        >
+          natural cycle length
+        </div>
+      ) : null}
+
+      <SchematicTag opacity={waveAlpha} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_intrinsic_period_study (34.05 s)
+// Picture 1 (Intrinsic period in dim light):
+// - No head silhouette; single centered schematic daily wave & comparison bar
+//   across full dark-slate canvas.
+// - Top centered crisp WHITE study attribution card revealing strictly in sync:
+//   "Czeisler and colleagues, 1999: 24 adults, dim light" (all crisp WHITE).
+// - Lower-right MUTED label-size source line: "Czeisler et al., Science (1999)"
+//   (no source for the larger study; no unspoken numbers).
+// - Centered single schematic wave + horizontal 24 hours SOFT SKY BLUE bar,
+//   unlabeled CORAL extension past 24h, crisp WHITE full-cycle bracket with
+//   crisp WHITE "average about 24 h 11 min" centered along the full cycle,
+//   then "intrinsic period" badge beneath, held steadily through closing line.
+// =============================================================================
+const s02_intrinsic_period_study: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("1999");
+  const adultsF = at("24 healthy adults");
+  const dimLightF = at("dim light");
+  const trackF = at("The team tracked");
+  const weeksEndF = at("for weeks", { end: true });
+  const regularDayF = at("A regular day");
+  const hours24F = at("24 hours");
+  const longerF = at("slightly longer");
+  const avg2411F = at("24 hours and 11 minutes");
+  const termF = at("intrinsic period");
+
+  // Card & source enter cleanly on "1999"; "24 adults" and "dim light" appear when spoken (all crisp WHITE)
+  const cardIn = fadeIn(frame, Math.max(0, yearF - 6), 8);
+  const adultsIn = fadeIn(frame, Math.max(0, adultsF - 6), 8);
+  const dimIn = fadeIn(frame, Math.max(0, dimLightF - 6), 8);
+
+  // Single centered schematic cycle wave traces during "tracked ... for weeks"
+  const waveAlpha = fadeIn(frame, Math.max(0, trackF - 4), 8);
+  const waveTraceT = easeInOutCubic(
+    progress(frame, trackF, Math.max(30, weeksEndF - trackF))
+  );
+
+  // 24-hour SOFT SKY BLUE reference bar
+  const bar24T = easeOutCubic(progress(frame, Math.max(0, regularDayF - 2), 22));
+  const label24In = fadeIn(frame, Math.max(0, hours24F - 6), 8);
+
+  // CORAL extra segment past 24 hours: single cycle stretches smoothly from 24h -> 24h 11min
+  const coralExtT = easeOutCubic(progress(frame, Math.max(0, longerF - 2), 28));
+
+  // Crisp WHITE full-cycle bracket + crisp WHITE "average about 24 h 11 min" centered across full cycle
+  const bracketT = easeOutCubic(progress(frame, Math.max(0, avg2411F - 6), 24));
+  const avgLabelIn = fadeIn(frame, Math.max(0, avg2411F - 4), 10);
+
+  // Delay pointer stem until just before "intrinsic period" so it connects directly into the arriving badge
+  const stemT = easeOutCubic(progress(frame, Math.max(0, termF - 18), 12));
+  const termIn = fadeIn(frame, Math.max(0, termF - 8), 8);
+
+  // Centered full-canvas chart geometry (span 1240px centered at x=960)
+  const chartX0 = 340;
+  const chartX24 = 1320; // 980 px = 24 hours
+  const chartXEnd = 1580; // +260 px unlabeled schematic extra drift segment
+  const chartCenterX = (chartX0 + chartXEnd) / 2; // 960
+  const waveCy = 358;
+  const waveAmp = 58;
+  const currentCycleEndX = lerp(chartX24, chartXEnd, coralExtT);
+  const waveFullPath = buildOneCyclePath(
+    chartX0,
+    currentCycleEndX,
+    waveCy,
+    waveAmp,
+    waveTraceT
+  );
+
+  const barY = 478;
+  const barH = 62;
+  const dashedTopY = waveCy - 70; // 288
+  const dashedBottomY = barY + barH + 16; // 556 (stops cleanly above bracket & all text)
+  const bracketY = 602;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Centered compact crisp WHITE study attribution card near top */}
+      {cardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 440,
+            top: 72,
+            width: 1040,
+            opacity: cardIn,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "20px 36px",
+            textAlign: "center",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.3)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+            }}
+          >
+            Czeisler and colleagues, 1999:
+          </div>
+          <div
+            style={{
+              marginTop: 6,
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+              minHeight: 50,
+            }}
+          >
+            {adultsIn > 0.005 ? (
+              <span style={{ opacity: adultsIn, color: WHITE }}>24 adults</span>
+            ) : null}
+            {dimIn > 0.005 ? (
+              <span style={{ opacity: dimIn, color: WHITE }}>, dim light</span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* SVG layer: centered schematic single-cycle wave, 24h bar + coral stub, & full white bracket */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <clipPath id="s02-wave-blue-clip">
+            <rect x={chartX0 - 8} y={270} width={chartX24 - chartX0 + 8} height={190} />
+          </clipPath>
+          <clipPath id="s02-wave-coral-clip">
+            <rect x={chartX24} y={270} width={chartXEnd - chartX24 + 16} height={190} />
+          </clipPath>
+        </defs>
+
+        {/* Centered schematic single-cycle wave aligned above the 24-hour comparison bar */}
+        {waveAlpha > 0.005 ? (
+          <g opacity={waveAlpha}>
+            <line
+              x1={chartX0}
+              y1={waveCy}
+              x2={chartXEnd}
+              y2={waveCy}
+              stroke="rgba(248, 250, 252, 0.22)"
+              strokeWidth={3}
+              strokeDasharray="10 10"
+            />
+            {/* Start vertical alignment line */}
+            <line
+              x1={chartX0}
+              y1={dashedTopY}
+              x2={chartX0}
+              y2={dashedBottomY}
+              stroke="rgba(248, 250, 252, 0.34)"
+              strokeWidth={3}
+              strokeDasharray="6 6"
+            />
+            {/* First 24h portion of the single cycle in SOFT SKY BLUE */}
+            {waveFullPath ? (
+              <g clipPath="url(#s02-wave-blue-clip)">
+                <path
+                  d={waveFullPath}
+                  fill="none"
+                  stroke={BLUE}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ) : null}
+            {/* Extra portion past 24h completing the SAME single cycle in CORAL */}
+            {coralExtT > 0.01 && waveFullPath ? (
+              <g clipPath="url(#s02-wave-coral-clip)">
+                <path
+                  d={waveFullPath}
+                  fill="none"
+                  stroke={CORAL}
+                  strokeWidth={8.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ) : null}
+            {/* Moving leading dot during initial wave trace */}
+            {waveTraceT > 0.01 && waveTraceT < 0.99 ? (
+              <circle
+                cx={lerp(chartX0, currentCycleEndX, waveTraceT)}
+                cy={waveCy - waveAmp * Math.sin(2 * Math.PI * waveTraceT)}
+                r={10}
+                fill={WHITE}
+                stroke={BLUE}
+                strokeWidth={4}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Horizontal 24-hour SOFT SKY BLUE reference bar */}
+        {bar24T > 0.005 ? (
+          <g>
+            <rect
+              x={chartX0}
+              y={barY}
+              width={(chartX24 - chartX0) * bar24T}
+              height={barH}
+              rx={10}
+              fill="rgba(56, 189, 248, 0.26)"
+              stroke={BLUE}
+              strokeWidth={4}
+            />
+            {/* Dashed 24-hour separator line (stops cleanly above bracket & all text) */}
+            <line
+              x1={chartX24}
+              y1={dashedTopY}
+              x2={chartX24}
+              y2={dashedBottomY}
+              stroke={BLUE}
+              strokeOpacity={bar24T * 0.85}
+              strokeWidth={3.5}
+              strokeDasharray="8 6"
+            />
+          </g>
+        ) : null}
+
+        {/* Unlabeled CORAL extra segment visibly past 24-hour mark */}
+        {coralExtT > 0.005 ? (
+          <g>
+            <rect
+              x={chartX24 + 4}
+              y={barY}
+              width={Math.max(0, (chartXEnd - chartX24 - 4) * coralExtT)}
+              height={barH}
+              rx={10}
+              fill="rgba(251, 113, 133, 0.34)"
+              stroke={CORAL}
+              strokeWidth={4}
+            />
+            {coralExtT > 0.85 ? (
+              <line
+                x1={chartXEnd}
+                y1={dashedTopY}
+                x2={chartXEnd}
+                y2={dashedBottomY}
+                stroke={CORAL}
+                strokeOpacity={coralExtT * 0.85}
+                strokeWidth={3.5}
+                strokeDasharray="8 6"
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Crisp WHITE bracket spanning FULL combined 24 h 11 min cycle */}
+        {bracketT > 0.005 ? (
+          <g opacity={bracketT}>
+            <path
+              d={`M ${chartX0},${bracketY - 26} L ${chartX0},${bracketY} L ${lerp(
+                chartX0,
+                chartXEnd,
+                bracketT
+              )},${bracketY}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {bracketT > 0.94 ? (
+              <line
+                x1={chartXEnd}
+                y1={bracketY - 26}
+                x2={chartXEnd}
+                y2={bracketY}
+                stroke={WHITE}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Clean vertical pointer tick below "average about 24 h 11 min" down to term badge */}
+        {stemT > 0.01 ? (
+          <line
+            x1={chartCenterX}
+            y1={686}
+            x2={chartCenterX}
+            y2={lerp(686, 722, stemT)}
+            stroke={WHITE}
+            strokeOpacity={stemT * 0.92}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+        ) : null}
+      </svg>
+
+      {/* "24 hours" label centered inside blue bar */}
+      {label24In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: chartX0,
+            top: barY + 4,
+            width: chartX24 - chartX0,
+            height: barH - 8,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: label24In,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          24 hours
+        </div>
+      ) : null}
+
+      {/* "average about 24 h 11 min" crisp WHITE centered cleanly along the full-cycle bracket */}
+      {avgLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: chartX0,
+            top: bracketY + 18,
+            width: chartXEnd - chartX0,
+            textAlign: "center",
+            opacity: avgLabelIn,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(avgLabelIn))}px)`,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          average about 24 h 11 min
+        </div>
+      ) : null}
+
+      {/* "intrinsic period" crisp WHITE term badge centered cleanly beneath the full bracket */}
+      {termIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: chartX0,
+            top: 736,
+            width: chartXEnd - chartX0,
+            display: "flex",
+            justifyContent: "center",
+            opacity: termIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(termIn))}px)`,
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: SURFACE_DARK,
+              border: `3.5px solid ${WHITE}`,
+              borderRadius: 18,
+              padding: "16px 44px",
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxShadow: "0 12px 30px rgba(0, 0, 0, 0.34)",
+            }}
+          >
+            intrinsic period
+          </div>
+        </div>
+      ) : null}
+
+      {/* Small MUTED source line in lower right (shipped g7-copycat style; ONLY cited source) */}
+      {cardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 920,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            opacity: cardIn * 0.78,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Czeisler et al., Science (1999)
+        </div>
+      ) : null}
+
+      <SchematicTag opacity={waveAlpha} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_volunteer_setup (19.625 s)
+// Volunteer seated calmly in upper-left dim room + "no clocks, no windows" card;
+// Picture 2 opens cleanly across lower half: "volunteer's modeled wake time",
+// "Day 1 — 7:00" anchor, and rightward CORAL arrow "+ about 11 min per day".
+// =============================================================================
+const s03_volunteer_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const noClocksF = at("no clocks");
+  const dayOneF = at("On day one");
+  const sevenF = at("seven");
+  const innerDayF = at("Her inner day");
+  const min11F = at("11 minutes");
+
+  const cardIn = fadeIn(frame, Math.max(0, noClocksF - 6), 8);
+  const axisIn = fadeIn(frame, Math.max(0, dayOneF - 6), 10);
+  const sevenIn = fadeIn(frame, Math.max(0, sevenF - 6), 8);
+  const arrowT = easeOutCubic(progress(frame, Math.max(0, innerDayF - 2), 24));
+  const min11In = fadeIn(frame, Math.max(0, min11F - 6), 8);
+
+  const axisY = 824;
+  const x0 = P2.x0;
+  const x1 = P2.x0 + P2.stepDx;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Volunteer seated calmly in upper-left, cleanly clear of lower axis (y <= 575) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: 608,
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: FRAME.width,
+            height: FRAME.height,
+            transform: "translate(24px, 4px) scale(0.76)",
+            transformOrigin: "0 0",
+            ...SEATED_FEATHER_MASK,
+          }}
+        >
+          <Illustration poses={[{ src: "volunteer_seated.png", atFrame: 0 }]} fullBleed />
+        </div>
+      </div>
+
+      {/* Compact crisp WHITE card: "no clocks, no windows" cleanly beside volunteer */}
+      {cardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 610,
+            top: 230,
+            width: 560,
+            opacity: cardIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(cardIn))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "24px 36px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.3)",
+            boxSizing: "border-box",
+          }}
+        >
+          no clocks, no windows
+        </div>
+      ) : null}
+
+      {/* Picture 2 opens cleanly across lower half */}
+      {axisIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: P2.axisLeft,
+              top: 636,
+              opacity: axisIn,
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            volunteer&apos;s modeled wake time
+          </div>
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: axisIn, pointerEvents: "none" }}
+          >
+            {/* Horizontal clock-time axis */}
+            <line
+              x1={P2.axisLeft}
+              y1={axisY}
+              x2={P2.axisRight}
+              y2={axisY}
+              stroke={TRACK_LINE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {/* Subtle later arrowhead on right end of axis */}
+            <path
+              d={`M ${P2.axisRight - 18},${axisY - 12} L ${P2.axisRight + 4},${axisY} L ${P2.axisRight - 18},${axisY + 12}`}
+              fill="none"
+              stroke={TRACK_LINE}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Starting anchor tick in SOFT SKY BLUE */}
+            <line
+              x1={x0}
+              y1={axisY - 28}
+              x2={x0}
+              y2={axisY + 28}
+              stroke={BLUE}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <circle cx={x0} cy={axisY} r={11} fill={BLUE} />
+
+            {/* Rightward CORAL shift arrow leaving Day 1 — 7:00 */}
+            {arrowT > 0.01 ? (
+              <g>
+                <line
+                  x1={x0 + 12}
+                  y1={axisY - 38}
+                  x2={lerp(x0 + 12, x1 - 4, arrowT)}
+                  y2={axisY - 38}
+                  stroke={CORAL}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+                {arrowT > 0.65 ? (
+                  <path
+                    d={`M ${lerp(x0 + 12, x1 - 4, arrowT) - 18},${axisY - 52} L ${lerp(
+                      x0 + 12,
+                      x1 - 4,
+                      arrowT
+                    ) + 4},${axisY - 38} L ${lerp(x0 + 12, x1 - 4, arrowT) - 18},${axisY - 24}`}
+                    fill="none"
+                    stroke={CORAL}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                ) : null}
+                {/* First daily tick mark */}
+                {arrowT > 0.85 ? (
+                  <line
+                    x1={x1}
+                    y1={axisY - 20}
+                    x2={x1}
+                    y2={axisY + 20}
+                    stroke={CORAL}
+                    strokeOpacity={arrowT}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                  />
+                ) : null}
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Day 1 — 7:00 label ("7:00" enters right when "seven" is spoken) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: x0 - 110,
+              top: axisY + 40,
+              width: 340,
+              opacity: axisIn,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span>Day 1</span>
+            {sevenIn > 0.005 ? <span style={{ opacity: sevenIn }}> — 7:00</span> : null}
+          </div>
+        </>
+      ) : null}
+
+      {/* "+ about 11 min per day" crisp CORAL label */}
+      {min11In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: x0,
+            top: axisY - 108,
+            opacity: min11In,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(min11In))}px)`,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          + about 11 min per day
+        </div>
+      ) : null}
+
+      <SchematicTag opacity={axisIn} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_viewer_prompt (8.3 s)
+// Picture 2 fills frame cleanly. Dashed track extends to "10 days later → ?".
+// Three equal-weight word-only choice pills reveal in sync as spoken.
+// Prime crisp WHITE numberless circular countdown ring in upper right.
+// =============================================================================
+const s04_viewer_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const questionF = at("how much later");
+  const pickF = at("Pick one");
+  const opt1F = at("about ten minutes");
+  const opt2F = at("about two hours");
+  const opt3F = at("about ten hours");
+
+  // Dashed track extends across 0.0..2.2s (seeded so frame 0 already shows motion)
+  const dashT = easeOutCubic(clamp((frame + 12) / 68));
+  const markerIn = fadeIn(frame, 18, 12);
+  const questionIn = fadeIn(frame, Math.max(0, questionF - 4), 10);
+  const ringPrimeIn = fadeIn(frame, Math.max(0, pickF - 4), 10);
+
+  const opt1In = fadeIn(frame, Math.max(0, opt1F - 4), 8);
+  const opt2In = fadeIn(frame, Math.max(0, opt2F - 4), 8);
+  const opt3In = fadeIn(frame, Math.max(0, opt3F - 4), 8);
+
+  const x0 = P2.x0;
+  const x1 = P2.x0 + P2.stepDx;
+  const x10 = P2.x10;
+  const axisY = P2.axisY;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Axis title */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: P2.axisLeft,
+          top: 102,
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        volunteer&apos;s modeled wake time
+      </div>
+
+      {/* Primed crisp WHITE numberless countdown ring in upper right (static empty track) */}
+      {ringPrimeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.width - FRAME.safeMarginX - 88,
+            top: 84,
+            width: 88,
+            height: 88,
+            opacity: ringPrimeIn * 0.9,
+          }}
+        >
+          <svg width={88} height={88} viewBox="0 0 88 88">
+            <circle
+              cx={44}
+              cy={44}
+              r={37}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.34)"
+              strokeWidth={7}
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Picture 2 axis, anchor, +11 min arrow, and dashed extension to 10 days later */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Base axis */}
+        <line
+          x1={P2.axisLeft}
+          y1={axisY}
+          x2={P2.axisRight}
+          y2={axisY}
+          stroke={TRACK_LINE}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${P2.axisRight - 18},${axisY - 12} L ${P2.axisRight + 4},${axisY} L ${P2.axisRight - 18},${axisY + 12}`}
+          fill="none"
+          stroke={TRACK_LINE}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Day 1 — 7:00 anchor */}
+        <line
+          x1={x0}
+          y1={axisY - 30}
+          x2={x0}
+          y2={axisY + 30}
+          stroke={BLUE}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        <circle cx={x0} cy={axisY} r={11} fill={BLUE} />
+
+        {/* Steady + about 11 min per day CORAL arrow */}
+        <line
+          x1={x0 + 12}
+          y1={axisY - 40}
+          x2={x1 - 4}
+          y2={axisY - 40}
+          stroke={CORAL}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${x1 - 22},${axisY - 54} L ${x1},${axisY - 40} L ${x1 - 22},${axisY - 26}`}
+          fill="none"
+          stroke={CORAL}
+          strokeWidth={6}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <line
+          x1={x1}
+          y1={axisY - 20}
+          x2={x1}
+          y2={axisY + 20}
+          stroke={CORAL}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+
+        {/* Clean dashed track extending rightward to 10 days later */}
+        <line
+          x1={x1 + 14}
+          y1={axisY}
+          x2={lerp(x1 + 14, x10, dashT)}
+          y2={axisY}
+          stroke={WHITE}
+          strokeWidth={6}
+          strokeDasharray="16 14"
+          strokeLinecap="round"
+        />
+        {markerIn > 0.01 ? (
+          <g opacity={markerIn}>
+            <line
+              x1={x10}
+              y1={axisY - 30}
+              x2={x10}
+              y2={axisY + 30}
+              stroke={WHITE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <circle cx={x10} cy={axisY} r={11} fill={SURFACE_DARK} stroke={WHITE} strokeWidth={5} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* "+ about 11 min per day" steady */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x0,
+          top: axisY - 114,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: CORAL,
+          whiteSpace: "nowrap",
+        }}
+      >
+        + about 11 min per day
+      </div>
+
+      {/* "Day 1 — 7:00" steady */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x0 - 110,
+          top: axisY + 46,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Day 1 — 7:00
+      </div>
+
+      {/* "10 days later → ?" crisp WHITE endpoint marker */}
+      {markerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: x10 - 180,
+            top: axisY + 46,
+            width: 360,
+            textAlign: "center",
+            opacity: markerIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          10 days later → ?
+        </div>
+      ) : null}
+
+      {/* Question prompt above choice pills */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 632,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            opacity: questionIn,
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          How much later does she wake?
+        </div>
+      ) : null}
+
+      {/* Three equal-weight word-only choice pills */}
+      <ChoicePills
+        opacities={[opt1In, opt2In, opt3In]}
+        states={["neutral", "neutral", "neutral"]}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_silent_hold (7.0 s silent)
+// Pixel-identical Picture 2 steady hold; crisp WHITE numberless CountdownRing
+// sweeps one complete 7.0-second circle in the upper right. Zero hints.
+// =============================================================================
+const s05_silent_hold: React.FC = () => {
+  const x0 = P2.x0;
+  const x1 = P2.x0 + P2.stepDx;
+  const x10 = P2.x10;
+  const axisY = P2.axisY;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: P2.axisLeft,
+          top: 102,
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        volunteer&apos;s modeled wake time
+      </div>
+
+      {/* Crisp WHITE numberless circular countdown ring sweeping 7.0 s */}
+      <CountdownRing
+        durationSec={7.0}
+        x={FRAME.width - FRAME.safeMarginX - 88}
+        y={84}
+        size={88}
+        strokeWidth={7}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.28)"
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={P2.axisLeft}
+          y1={axisY}
+          x2={P2.axisRight}
+          y2={axisY}
+          stroke={TRACK_LINE}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${P2.axisRight - 18},${axisY - 12} L ${P2.axisRight + 4},${axisY} L ${P2.axisRight - 18},${axisY + 12}`}
+          fill="none"
+          stroke={TRACK_LINE}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <line
+          x1={x0}
+          y1={axisY - 30}
+          x2={x0}
+          y2={axisY + 30}
+          stroke={BLUE}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        <circle cx={x0} cy={axisY} r={11} fill={BLUE} />
+
+        <line
+          x1={x0 + 12}
+          y1={axisY - 40}
+          x2={x1 - 4}
+          y2={axisY - 40}
+          stroke={CORAL}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${x1 - 22},${axisY - 54} L ${x1},${axisY - 40} L ${x1 - 22},${axisY - 26}`}
+          fill="none"
+          stroke={CORAL}
+          strokeWidth={6}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <line
+          x1={x1}
+          y1={axisY - 20}
+          x2={x1}
+          y2={axisY + 20}
+          stroke={CORAL}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+
+        <line
+          x1={x1 + 14}
+          y1={axisY}
+          x2={x10}
+          y2={axisY}
+          stroke={WHITE}
+          strokeWidth={6}
+          strokeDasharray="16 14"
+          strokeLinecap="round"
+        />
+        <line
+          x1={x10}
+          y1={axisY - 30}
+          x2={x10}
+          y2={axisY + 30}
+          stroke={WHITE}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        <circle cx={x10} cy={axisY} r={11} fill={SURFACE_DARK} stroke={WHITE} strokeWidth={5} />
+      </svg>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x0,
+          top: axisY - 114,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: CORAL,
+          whiteSpace: "nowrap",
+        }}
+      >
+        + about 11 min per day
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x0 - 110,
+          top: axisY + 46,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Day 1 — 7:00
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x10 - 180,
+          top: axisY + 46,
+          width: 360,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        10 days later → ?
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 632,
+          width: FRAME.safeWidth,
+          textAlign: "center",
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        How much later does she wake?
+      </div>
+
+      <ChoicePills opacities={[1, 1, 1]} states={["neutral", "neutral", "neutral"]} />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_drift_payoff (18.65 s)
+// Countdown ring cleared. Ten unnumbered CORAL elapsed daily shift ticks step
+// steadily rightward one by one; on "about 110 minutes" reveal "about 110 min";
+// on "nearly two hours" add "nearly two hours"; on "Ten days later" / "near 850"
+// lock endpoint "10 days later" + "near 8:50" (NEVER "day 10"); on
+// "If you picked about two hours" highlight middle pill in TEAL and pulse endpoint.
+// =============================================================================
+const s06_drift_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const stackEndF = at("stack up", { end: true });
+  const min110F = at("about 110 minutes");
+  const twoHrF = at("nearly two hours");
+  const tenDaysF = at("Ten days later");
+  const wake850F = at("near 850");
+  const pickedTwoF = at("If you picked about two hours");
+  const rightF = at("you were right");
+
+  // 10 unnumbered CORAL ticks step steadily across frame 0 .. stackEndF
+  const totalStepFrames = Math.max(70, stackEndF);
+  const stepFloat = clamp((frame + 6) / (totalStepFrames / 10), 0, 10);
+
+  const spanBracketIn = fadeIn(frame, Math.max(0, min110F - 8), 10);
+  const min110In = fadeIn(frame, Math.max(0, min110F - 6), 8);
+  const twoHrIn = fadeIn(frame, Math.max(0, twoHrF - 6), 8);
+  const endLockIn = fadeIn(frame, Math.max(0, tenDaysF - 6), 8);
+  const wake850In = fadeIn(frame, Math.max(0, wake850F - 6), 8);
+  const highlightOn = frame >= Math.max(0, pickedTwoF - 6);
+  const endpointPulse = pulseWave(frame, Math.max(0, rightF - 4), 38);
+
+  const x0 = P2.x0;
+  const x10 = P2.x10;
+  const axisY = P2.axisY;
+  const currentX = x0 + stepFloat * P2.stepDx;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: P2.axisLeft,
+          top: 102,
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        volunteer&apos;s modeled wake time
+      </div>
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Base axis */}
+        <line
+          x1={P2.axisLeft}
+          y1={axisY}
+          x2={P2.axisRight}
+          y2={axisY}
+          stroke={TRACK_LINE}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${P2.axisRight - 18},${axisY - 12} L ${P2.axisRight + 4},${axisY} L ${P2.axisRight - 18},${axisY + 12}`}
+          fill="none"
+          stroke={TRACK_LINE}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Remaining dashed segment ahead of stepping CORAL ticks */}
+        {currentX < x10 - 6 ? (
+          <line
+            x1={currentX + 6}
+            y1={axisY}
+            x2={x10}
+            y2={axisY}
+            stroke={WHITE}
+            strokeOpacity={0.55}
+            strokeWidth={5}
+            strokeDasharray="16 14"
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* Solid CORAL accumulated drift bar along axis */}
+        <line
+          x1={x0}
+          y1={axisY}
+          x2={currentX}
+          y2={axisY}
+          stroke={CORAL}
+          strokeWidth={9}
+          strokeLinecap="round"
+        />
+
+        {/* Day 1 — 7:00 anchor */}
+        <line
+          x1={x0}
+          y1={axisY - 32}
+          x2={x0}
+          y2={axisY + 32}
+          stroke={BLUE}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        <circle cx={x0} cy={axisY} r={11} fill={BLUE} />
+
+        {/* Ten unnumbered CORAL elapsed daily shift ticks */}
+        {Array.from({ length: 10 }, (_, i) => {
+          const tickIdx = i + 1;
+          const tickOp = clamp((stepFloat - i) * 1.4, 0, 1);
+          if (tickOp <= 0.01) return null;
+          const tx = x0 + tickIdx * P2.stepDx;
+          const isTenth = tickIdx === 10;
+          return (
+            <g key={tickIdx} opacity={tickOp}>
+              {/* Small step hop arc above each daily interval */}
+              <path
+                d={`M ${tx - P2.stepDx + 8},${axisY - 10} Q ${tx - P2.stepDx / 2},${
+                  axisY - 46
+                } ${tx - 8},${axisY - 10}`}
+                fill="none"
+                stroke={CORAL}
+                strokeOpacity={0.62}
+                strokeWidth={3.5}
+              />
+              <line
+                x1={tx}
+                y1={axisY - (isTenth ? 32 : 24)}
+                x2={tx}
+                y2={axisY + (isTenth ? 32 : 24)}
+                stroke={isTenth && endLockIn > 0.5 ? WHITE : CORAL}
+                strokeWidth={isTenth ? 7 : 6}
+                strokeLinecap="round"
+              />
+            </g>
+          );
+        })}
+
+        {/* Endpoint pulse halo & locked dot on x10 */}
+        {endpointPulse > 0.02 ? (
+          <circle
+            cx={x10}
+            cy={axisY}
+            r={16 + 22 * endpointPulse}
+            fill="none"
+            stroke={WHITE}
+            strokeOpacity={0.85 * (1 - endpointPulse * 0.4)}
+            strokeWidth={5}
+          />
+        ) : null}
+        {stepFloat >= 9.9 ? (
+          <circle
+            cx={x10}
+            cy={axisY}
+            r={12}
+            fill={CORAL}
+            stroke={WHITE}
+            strokeWidth={4}
+          />
+        ) : null}
+
+        {/* Clean crisp WHITE span bracket above the 10 CORAL ticks (lifted for generous headroom) */}
+        {spanBracketIn > 0.01 ? (
+          <path
+            d={`M ${x0},${P2.spanBracketLegY} L ${x0},${P2.spanBracketTopY} L ${x10},${P2.spanBracketTopY} L ${x10},${P2.spanBracketLegY}`}
+            fill="none"
+            stroke={WHITE}
+            strokeOpacity={spanBracketIn * 0.92}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : null}
+      </svg>
+
+      {/* Single total span label: "about 110 min" -> + "nearly two hours" (strictly crisp WHITE, never teal) */}
+      {min110In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: x0,
+            top: P2.spanLabelTopY,
+            width: x10 - x0,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span style={{ opacity: min110In }}>about 110 min</span>
+          {twoHrIn > 0.005 ? (
+            <span style={{ opacity: twoHrIn, color: WHITE }}>
+              {" "}
+              · nearly two hours
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Day 1 — 7:00 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x0 - 110,
+          top: axisY + 46,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Day 1 — 7:00
+      </div>
+
+      {/* Endpoint label: transitions cleanly from "10 days later → ?" to "10 days later" + "near 8:50" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x10 - 200,
+          top: axisY + 46,
+          width: 400,
+          textAlign: "center",
+          lineHeight: 1.22,
+        }}
+      >
+        {endLockIn < 0.5 ? (
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            10 days later → ?
+          </div>
+        ) : (
+          <>
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                whiteSpace: "nowrap",
+              }}
+            >
+              10 days later
+            </div>
+            {wake850In > 0.005 ? (
+              <div
+                style={{
+                  marginTop: 4,
+                  opacity: wake850In,
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: CORAL,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                near 8:50
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
+
+      {/* Choice pills: middle pill highlights in TEAL on "If you picked about two hours" */}
+      <ChoicePills
+        opacities={[1, 1, 1]}
+        states={[
+          highlightOn ? "dim" : "neutral",
+          highlightOn ? "correct" : "neutral",
+          highlightOn ? "dim" : "neutral",
+        ]}
+        correctPulse={endpointPulse}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_distractor_feedback (14.8 s)
+// Stay on Picture 2:
+// (1) On "about ten minutes" / "one day's slip": outline 'about ten minutes' pill
+//     and bracket ONLY the first single tick labeled "1 day".
+// (2) On "about ten hours": remove "1 day" bracket completely, dim 'about ten hours'
+//     beside settled "nearly two hours" span, pulse "nearly two hours" on "only about two hours".
+// (3) Clear ALL three choice pills and distractor brackets cleanly BEFORE Scene 8.
+// =============================================================================
+const s07_distractor_feedback: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const tenMinF = at("about ten minutes");
+  const oneDayF = at("one day's slip");
+  const pickedTenHrF = at("If you picked about ten hours");
+  const nowhereNearF = at("nowhere near that fast");
+  const onlyTwoF = at("only about two hours");
+
+  // Phase windows tracking spoken feedback
+  const inTenMinPhase =
+    frame >= Math.max(0, tenMinF - 4) && frame < Math.max(0, pickedTenHrF - 6);
+  const oneDayBracketIn =
+    fadeIn(frame, Math.max(0, oneDayF - 6), 10) *
+    fadeOut(frame, Math.max(0, pickedTenHrF - 8), 8);
+
+  const inTenHrHighlight =
+    frame >= Math.max(0, pickedTenHrF - 4) && frame < Math.max(0, nowhereNearF - 2);
+  const twoHrPulse = pulseWave(frame, Math.max(0, onlyTwoF - 4), 34);
+
+  // Cleanly clear all choice pills before Scene 8 begins
+  const pillsClearOut = fadeOut(frame, Math.max(0, durationInFrames - 26), 16);
+
+  const x0 = P2.x0;
+  const x1 = P2.x0 + P2.stepDx;
+  const x10 = P2.x10;
+  const axisY = P2.axisY;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: P2.axisLeft,
+          top: 102,
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        volunteer&apos;s modeled wake time
+      </div>
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={P2.axisLeft}
+          y1={axisY}
+          x2={P2.axisRight}
+          y2={axisY}
+          stroke={TRACK_LINE}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${P2.axisRight - 18},${axisY - 12} L ${P2.axisRight + 4},${axisY} L ${P2.axisRight - 18},${axisY + 12}`}
+          fill="none"
+          stroke={TRACK_LINE}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Settled CORAL drift span */}
+        <line
+          x1={x0}
+          y1={axisY}
+          x2={x10}
+          y2={axisY}
+          stroke={CORAL}
+          strokeWidth={9 + twoHrPulse * 4}
+          strokeLinecap="round"
+        />
+
+        {/* Day 1 — 7:00 anchor */}
+        <line
+          x1={x0}
+          y1={axisY - 32}
+          x2={x0}
+          y2={axisY + 32}
+          stroke={BLUE}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        <circle cx={x0} cy={axisY} r={11} fill={BLUE} />
+
+        {/* Ten settled CORAL drift ticks */}
+        {Array.from({ length: 10 }, (_, i) => {
+          const tickIdx = i + 1;
+          const tx = x0 + tickIdx * P2.stepDx;
+          const isTenth = tickIdx === 10;
+          const isFirst = tickIdx === 1;
+          return (
+            <g key={tickIdx}>
+              <path
+                d={`M ${tx - P2.stepDx + 8},${axisY - 10} Q ${tx - P2.stepDx / 2},${
+                  axisY - 46
+                } ${tx - 8},${axisY - 10}`}
+                fill="none"
+                stroke={CORAL}
+                strokeOpacity={isFirst && oneDayBracketIn > 0.2 ? 0.95 : 0.62}
+                strokeWidth={isFirst && oneDayBracketIn > 0.2 ? 5 : 3.5}
+              />
+              <line
+                x1={tx}
+                y1={axisY - (isTenth ? 32 : 24)}
+                x2={tx}
+                y2={axisY + (isTenth ? 32 : 24)}
+                stroke={isTenth ? WHITE : CORAL}
+                strokeWidth={isTenth ? 7 : 6}
+                strokeLinecap="round"
+              />
+            </g>
+          );
+        })}
+
+        <circle cx={x10} cy={axisY} r={12} fill={CORAL} stroke={WHITE} strokeWidth={4} />
+
+        {/* Upper total span bracket (lifted +36px; pulses softly in crisp WHITE on "only about two hours") */}
+        <path
+          d={`M ${x0},${P2.spanBracketLegY} L ${x0},${P2.spanBracketTopY} L ${x10},${P2.spanBracketTopY} L ${x10},${P2.spanBracketLegY}`}
+          fill="none"
+          stroke={WHITE}
+          strokeOpacity={0.92 + twoHrPulse * 0.08}
+          strokeWidth={4.5 + twoHrPulse * 3.0}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Crisp WHITE bracket isolating ONLY the first single daily tick ("1 day") */}
+        {oneDayBracketIn > 0.005 ? (
+          <path
+            d={`M ${x0},${axisY - 56} L ${x0},${axisY - 78} L ${x1},${axisY - 78} L ${x1},${
+              axisY - 56
+            }`}
+            fill="none"
+            stroke={WHITE}
+            strokeOpacity={oneDayBracketIn}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : null}
+      </svg>
+
+      {/* "1 day" label cleanly centered above first-tick bracket with generous clearance below main bracket */}
+      {oneDayBracketIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: x0 - 20,
+            top: axisY - 128,
+            width: P2.stepDx + 40,
+            textAlign: "center",
+            opacity: oneDayBracketIn,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          1 day
+        </div>
+      ) : null}
+
+      {/* Settled total span label above lifted upper bracket (strictly crisp WHITE, never teal) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x0,
+          top: P2.spanLabelTopY,
+          width: x10 - x0,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+          textShadow:
+            twoHrPulse > 0.05
+              ? `0 0 ${Math.round(18 * twoHrPulse)}px rgba(248, 250, 252, 0.65)`
+              : "none",
+        }}
+      >
+        <span>about 110 min</span>
+        <span style={{ color: WHITE }}> · nearly two hours</span>
+      </div>
+
+      {/* Day 1 — 7:00 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x0 - 110,
+          top: axisY + 46,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Day 1 — 7:00
+      </div>
+
+      {/* 10 days later / near 8:50 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x10 - 200,
+          top: axisY + 46,
+          width: 400,
+          textAlign: "center",
+          lineHeight: 1.22,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          10 days later
+        </div>
+        <div
+          style={{
+            marginTop: 4,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          near 8:50
+        </div>
+      </div>
+
+      {/* Choice pills (all cleared before Scene 8 begins) */}
+      <ChoicePills
+        opacities={[1, 1, 1]}
+        states={[
+          inTenMinPhase ? "outline" : "dim",
+          "correct",
+          inTenHrHighlight ? "outline" : "dim",
+        ]}
+        correctPulse={twoHrPulse}
+        overallOpacity={pillsClearOut}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_average_caution (8.075 s)
+// Calm uncluttered hold on settled Picture 2 (zero choice pills, zero scatter dots).
+// Highlights "volunteer's modeled wake time" and reveals crisp WHITE callout
+// "Study average only. Real clocks vary." beside the modeled endpoint.
+// =============================================================================
+const s08_average_caution: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const modelF = at("only a model");
+  const averageF = at("This is an average");
+
+  const titleHighlightT = fadeIn(frame, Math.max(0, modelF - 4), 12);
+  // Reveal callout ~1 s earlier (~2:05.5) right before "This is an average" for comfortable read time
+  const cautionIn = fadeIn(frame, Math.max(0, averageF - 28), 12);
+
+  const x0 = P2.x0;
+  const x10 = P2.x10;
+  const axisY = P2.axisY;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Axis title gently highlighted on "only a model" in crisp WHITE bold + underline (never sky blue) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: P2.axisLeft,
+          top: 102,
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        volunteer&apos;s{" "}
+        <span
+          style={{
+            color: WHITE,
+            fontWeight: FONT.weight.bold,
+            borderBottom:
+              titleHighlightT > 0.05
+                ? `4px solid rgba(248, 250, 252, ${titleHighlightT.toFixed(2)})`
+                : "4px solid transparent",
+            paddingBottom: 2,
+          }}
+        >
+          modeled
+        </span>{" "}
+        wake time
+      </div>
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={P2.axisLeft}
+          y1={axisY}
+          x2={P2.axisRight}
+          y2={axisY}
+          stroke={TRACK_LINE}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${P2.axisRight - 18},${axisY - 12} L ${P2.axisRight + 4},${axisY} L ${P2.axisRight - 18},${axisY + 12}`}
+          fill="none"
+          stroke={TRACK_LINE}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        <line
+          x1={x0}
+          y1={axisY}
+          x2={x10}
+          y2={axisY}
+          stroke={CORAL}
+          strokeWidth={9}
+          strokeLinecap="round"
+        />
+
+        <line
+          x1={x0}
+          y1={axisY - 32}
+          x2={x0}
+          y2={axisY + 32}
+          stroke={BLUE}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        <circle cx={x0} cy={axisY} r={11} fill={BLUE} />
+
+        {Array.from({ length: 10 }, (_, i) => {
+          const tickIdx = i + 1;
+          const tx = x0 + tickIdx * P2.stepDx;
+          const isTenth = tickIdx === 10;
+          return (
+            <g key={tickIdx}>
+              <path
+                d={`M ${tx - P2.stepDx + 8},${axisY - 10} Q ${tx - P2.stepDx / 2},${
+                  axisY - 46
+                } ${tx - 8},${axisY - 10}`}
+                fill="none"
+                stroke={CORAL}
+                strokeOpacity={0.62}
+                strokeWidth={3.5}
+              />
+              <line
+                x1={tx}
+                y1={axisY - (isTenth ? 32 : 24)}
+                x2={tx}
+                y2={axisY + (isTenth ? 32 : 24)}
+                stroke={isTenth ? WHITE : CORAL}
+                strokeWidth={isTenth ? 7 : 6}
+                strokeLinecap="round"
+              />
+            </g>
+          );
+        })}
+
+        <circle cx={x10} cy={axisY} r={12} fill={CORAL} stroke={WHITE} strokeWidth={4} />
+
+        {/* Upper span bracket (same lifted height as Scenes 6 & 7) */}
+        <path
+          d={`M ${x0},${P2.spanBracketLegY} L ${x0},${P2.spanBracketTopY} L ${x10},${P2.spanBracketTopY} L ${x10},${P2.spanBracketLegY}`}
+          fill="none"
+          stroke={WHITE}
+          strokeOpacity={0.9}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Clean subtle leader stem connecting caution card up toward the modeled endpoint */}
+        {cautionIn > 0.01 ? (
+          <line
+            x1={x10}
+            y1={642}
+            x2={x10}
+            y2={710}
+            stroke={WHITE}
+            strokeOpacity={cautionIn * 0.72}
+            strokeWidth={4}
+            strokeDasharray="8 6"
+            strokeLinecap="round"
+          />
+        ) : null}
+      </svg>
+
+      {/* Span total */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x0,
+          top: P2.spanLabelTopY,
+          width: x10 - x0,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        about 110 min · nearly two hours
+      </div>
+
+      {/* Day 1 — 7:00 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x0 - 110,
+          top: axisY + 46,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Day 1 — 7:00
+      </div>
+
+      {/* 10 days later / near 8:50 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x10 - 200,
+          top: axisY + 46,
+          width: 400,
+          textAlign: "center",
+          lineHeight: 1.22,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          10 days later
+        </div>
+        <div
+          style={{
+            marginTop: 4,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          near 8:50
+        </div>
+      </div>
+
+      {/* Crisp WHITE caution callout card: "Study average only. Real clocks vary." */}
+      {cautionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 980,
+            top: 716,
+            width: 820,
+            opacity: cautionIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(cautionIn))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "24px 36px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.32)",
+            boxSizing: "border-box",
+          }}
+        >
+          Study average only. Real clocks vary.
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_morning_light_phase_advance (14.8 s)
+// Picture 3 (Bright-light shift pair from one faint dashed reference wave):
+// - Zero numerals, zero clock times, same earlier-left -> later-right axis.
+// - Trough anchored at x=960 ("daily temperature low").
+// - Soft tint on broad right region ("after the low") leaving neutral gap around trough.
+// - WARM AMBER "bright light" rays -> solid WARM AMBER wave shifts LEFTWARD
+//   away from persistent faint dashed reference wave, labeled "shift earlier".
+// - ONLY AFTER shift lands: reveal crisp WHITE term "phase advance".
+// =============================================================================
+const s09_morning_light_phase_advance: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lowF = at("early morning low");
+  const afterF = at("after the daily temperature low");
+  const lightF = at("bright light");
+  const shiftF = at("shift the clock earlier");
+  const thatEarlierF = at("That earlier shift");
+
+  // Wave draws smoothly left-to-right across 0.0..2.2s (seeded so frame 0 isn't empty)
+  const waveRevealT = easeOutCubic(clamp((frame + 12) / 68));
+  const lowIn = fadeIn(frame, Math.max(0, lowF - 6), 10);
+  const afterRegionIn = fadeIn(frame, Math.max(0, afterF - 6), 12);
+  const raysIn = fadeIn(frame, Math.max(0, lightF - 6), 10);
+
+  // Solid AMBER wave appears and finishes shifting LEFTWARD by end of "shift the clock earlier." (~10.3s)
+  const shiftStartF = Math.max(0, shiftF - 8);
+  const shiftWaveIn = fadeIn(frame, Math.max(0, shiftStartF - 6), 8);
+  const shiftT = easeInOutCubic(progress(frame, shiftStartF, 40));
+  const currentDx = -P3.shiftDx * shiftT;
+  const shiftLabelIn = fadeIn(frame, shiftStartF + 10, 10);
+
+  // Term "phase advance" reveals right at onset of "That earlier shift is called a phase advance."
+  // (after the leftward shift has landed) and holds ~3.2s steadily through end of scene
+  const termIn = fadeIn(frame, Math.max(0, thatEarlierF - 4), 10);
+
+  const shiftedPath = buildCosineWavePath(
+    P3.xStart,
+    P3.xEnd,
+    P3.cy,
+    P3.amp,
+    P3.troughX + currentDx,
+    P3.wavelength
+  );
+
+  const troughY = P3.cy + P3.amp;
+  const regionLeft = P3.troughX + P3.neutralGap; // 1044
+  const regionRight = P3.xEnd - 20; // 1720
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <clipPath id="s09-wave-clip">
+            <rect
+              x={P3.xStart - 10}
+              y={220}
+              width={(P3.xEnd - P3.xStart + 20) * waveRevealT}
+              height={540}
+            />
+          </clipPath>
+          <clipPath id="s09-stage-clip">
+            <rect x={P3.xStart} y={240} width={P3.xEnd - P3.xStart} height={510} />
+          </clipPath>
+        </defs>
+
+        {/* Soft tinted "after the low" region on right side, leaving neutral gap around trough */}
+        {afterRegionIn > 0.005 ? (
+          <rect
+            x={regionLeft}
+            y={254}
+            width={regionRight - regionLeft}
+            height={P3.axisY - 268}
+            rx={18}
+            fill="rgba(245, 158, 11, 0.11)"
+            stroke="rgba(245, 158, 11, 0.36)"
+            strokeWidth={2.5}
+            opacity={afterRegionIn}
+          />
+        ) : null}
+
+        {/* Clean WARM AMBER bright-light rays angled onto "after the low" region */}
+        {raysIn > 0.005 ? (
+          <g opacity={raysIn}>
+            {[1220, 1340, 1460].map((rx, idx) => (
+              <g key={idx}>
+                <line
+                  x1={rx + 56}
+                  y1={146}
+                  x2={rx}
+                  y2={244}
+                  stroke={AMBER}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${rx - 4},${222} L ${rx},${246} L ${rx + 20},${234}`}
+                  fill="none"
+                  stroke={AMBER}
+                  strokeWidth={5.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ))}
+          </g>
+        ) : null}
+
+        {/* Quiet wave midline */}
+        <line
+          x1={P3.xStart}
+          y1={P3.cy}
+          x2={P3.xEnd}
+          y2={P3.cy}
+          stroke="rgba(248, 250, 252, 0.14)"
+          strokeWidth={2.5}
+        />
+
+        {/* Persistent faint dashed SOFT SKY BLUE reference wave */}
+        <g clipPath="url(#s09-wave-clip)">
+          <path
+            d={P3_REF_PATH}
+            fill="none"
+            stroke={BLUE}
+            strokeOpacity={0.62}
+            strokeWidth={6}
+            strokeDasharray="16 12"
+            strokeLinecap="round"
+          />
+        </g>
+
+        {/* Solid WARM AMBER wave smoothly shifting LEFTWARD away from reference wave */}
+        {shiftWaveIn > 0.005 ? (
+          <g clipPath="url(#s09-stage-clip)" opacity={shiftWaveIn}>
+            <path
+              d={shiftedPath}
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Crisp leftward WARM AMBER shift arrows directly between the two waves */}
+        {shiftT > 0.18 ? (
+          <g opacity={clamp((shiftT - 0.18) / 0.35)}>
+            {/* Midline falling-slope arrow: reference crosses cy at x=680, shifted at 680+currentDx */}
+            <line
+              x1={666}
+              y1={P3.cy}
+              x2={680 + currentDx + 16}
+              y2={P3.cy}
+              stroke={AMBER}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <path
+              d={`M ${680 + currentDx + 34},${P3.cy - 14} L ${680 + currentDx + 12},${P3.cy} L ${
+                680 + currentDx + 34
+              },${P3.cy + 14}`}
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Trough leftward arrow */}
+            <line
+              x1={P3.troughX - 16}
+              y1={troughY}
+              x2={P3.troughX + currentDx + 18}
+              y2={troughY}
+              stroke={AMBER}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <path
+              d={`M ${P3.troughX + currentDx + 34},${troughY - 12} L ${
+                P3.troughX + currentDx + 14
+              },${troughY} L ${P3.troughX + currentDx + 34},${troughY + 12}`}
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx={P3.troughX + currentDx} cy={troughY} r={10} fill={AMBER} />
+          </g>
+        ) : null}
+
+        {/* Horizontal time axis: earlier <---  ---> later */}
+        <line
+          x1={P3.xStart}
+          y1={P3.axisY}
+          x2={P3.xEnd}
+          y2={P3.axisY}
+          stroke={WHITE}
+          strokeOpacity={0.78}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${P3.xStart + 20},${P3.axisY - 12} L ${P3.xStart - 2},${P3.axisY} L ${
+            P3.xStart + 20
+          },${P3.axisY + 12}`}
+          fill="none"
+          stroke={WHITE}
+          strokeOpacity={0.78}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d={`M ${P3.xEnd - 20},${P3.axisY - 12} L ${P3.xEnd + 2},${P3.axisY} L ${
+            P3.xEnd - 20
+          },${P3.axisY + 12}`}
+          fill="none"
+          stroke={WHITE}
+          strokeOpacity={0.78}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Unnumbered crisp WHITE trough marker anchored at x=960 */}
+        {lowIn > 0.005 ? (
+          <g opacity={lowIn}>
+            <line
+              x1={P3.troughX}
+              y1={troughY + 12}
+              x2={P3.troughX}
+              y2={P3.axisY + 14}
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeDasharray="7 6"
+              strokeLinecap="round"
+            />
+            <circle
+              cx={P3.troughX}
+              cy={troughY}
+              r={11}
+              fill={SURFACE_DARK}
+              stroke={WHITE}
+              strokeWidth={5}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* "bright light" label above rays */}
+      {raysIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1210,
+            top: 84,
+            width: 340,
+            textAlign: "center",
+            opacity: raysIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            whiteSpace: "nowrap",
+          }}
+        >
+          bright light
+        </div>
+      ) : null}
+
+      {/* "after the low" region label cleanly inside top of right tinted band */}
+      {afterRegionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: regionLeft + 24,
+            top: 266,
+            opacity: afterRegionIn,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            whiteSpace: "nowrap",
+          }}
+        >
+          after the low
+        </div>
+      ) : null}
+
+      {/* "← shift earlier" crisp label cleanly in upper-left open slate */}
+      {shiftLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 180,
+            top: 106,
+            opacity: shiftLabelIn,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            whiteSpace: "nowrap",
+          }}
+        >
+          ← shift earlier
+        </div>
+      ) : null}
+
+      {/* Crisp WHITE term label "phase advance" ONLY AFTER leftward shift lands */}
+      {termIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 94,
+            opacity: termIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(termIn))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 16,
+            padding: "12px 32px",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+            boxShadow: "0 10px 26px rgba(0, 0, 0, 0.3)",
+          }}
+        >
+          phase advance
+        </div>
+      ) : null}
+
+      {/* Axis direction labels & unnumbered "daily temperature low" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: P3.xStart,
+          top: P3.axisY + 24,
+          fontSize: 40,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+        }}
+      >
+        earlier
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.width - P3.xEnd,
+          top: P3.axisY + 24,
+          fontSize: 40,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+        }}
+      >
+        later
+      </div>
+
+      {lowIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: P3.troughX - 240,
+            top: P3.axisY + 24,
+            width: 480,
+            textAlign: "center",
+            opacity: lowIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          daily temperature low
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_evening_light_later (6.05 s)
+// Exact same Picture 3 baseline reference wave & trough marker.
+// Clean reset: no morning wave or phase-advance term.
+// Soft tint on left region ("before the low") leaving neutral gap around trough;
+// WARM AMBER "bright light" rays -> solid CORAL wave shifts RIGHTWARD,
+// labeled plainly "shift later" (NO "phase delay", NO numerals, NO lamp icon).
+// =============================================================================
+const s10_evening_light_later: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lowPhraseF = at("daily temperature low");
+  const lightF = at("bright light");
+  const shiftF = at("shift the clock later");
+
+  // Eliminate blank-graph lead-in: show "before the low" region & label immediately at 0.0 s
+  const beforeRegionIn = 1;
+  const beforeLabelIn = 1;
+  // Bring in warm-amber bright-light rays earlier (~2.0-2.3s, as "before the daily temperature low" lands)
+  const raysIn = fadeIn(frame, Math.max(0, lowPhraseF - 2), 8);
+
+  // Start rightward coral wave shift & "shift later ->" right at onset of "bright light" (~3.53s),
+  // completing briskly within 0.70s (21 frames) for ~1.82s of settled hold through end of 6.05s scene
+  const shiftStartF = Math.min(Math.max(0, lightF - 6), Math.max(0, shiftF - 18));
+  const shiftWaveIn = fadeIn(frame, Math.max(0, shiftStartF - 4), 6);
+  const shiftT = easeInOutCubic(progress(frame, shiftStartF, 21));
+  const currentDx = P3.shiftDx * shiftT;
+  const shiftLabelIn = fadeIn(frame, shiftStartF, 8);
+
+  const shiftedPath = buildCosineWavePath(
+    P3.xStart,
+    P3.xEnd,
+    P3.cy,
+    P3.amp,
+    P3.troughX + currentDx,
+    P3.wavelength
+  );
+
+  const troughY = P3.cy + P3.amp;
+  const regionLeft = P3.xStart + 20; // 200
+  const regionRight = P3.troughX - P3.neutralGap; // 876
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <clipPath id="s10-stage-clip">
+            <rect x={P3.xStart} y={240} width={P3.xEnd - P3.xStart} height={510} />
+          </clipPath>
+        </defs>
+
+        {/* Soft tinted "before the low" region on left side, leaving neutral gap around trough */}
+        {beforeRegionIn > 0.005 ? (
+          <rect
+            x={regionLeft}
+            y={254}
+            width={regionRight - regionLeft}
+            height={P3.axisY - 268}
+            rx={18}
+            fill="rgba(251, 113, 133, 0.10)"
+            stroke="rgba(251, 113, 133, 0.36)"
+            strokeWidth={2.5}
+            opacity={beforeRegionIn}
+          />
+        ) : null}
+
+        {/* Clean WARM AMBER bright-light rays angled onto "before the low" region */}
+        {raysIn > 0.005 ? (
+          <g opacity={raysIn}>
+            {[460, 580, 700].map((rx, idx) => (
+              <g key={idx}>
+                <line
+                  x1={rx - 56}
+                  y1={146}
+                  x2={rx}
+                  y2={244}
+                  stroke={AMBER}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${rx - 20},${234} L ${rx},${246} L ${rx + 4},${222}`}
+                  fill="none"
+                  stroke={AMBER}
+                  strokeWidth={5.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ))}
+          </g>
+        ) : null}
+
+        {/* Quiet midline */}
+        <line
+          x1={P3.xStart}
+          y1={P3.cy}
+          x2={P3.xEnd}
+          y2={P3.cy}
+          stroke="rgba(248, 250, 252, 0.14)"
+          strokeWidth={2.5}
+        />
+
+        {/* Exact same persistent faint dashed SOFT SKY BLUE reference wave */}
+        <path
+          d={P3_REF_PATH}
+          fill="none"
+          stroke={BLUE}
+          strokeOpacity={0.62}
+          strokeWidth={6}
+          strokeDasharray="16 12"
+          strokeLinecap="round"
+        />
+
+        {/* Solid CORAL wave smoothly shifting RIGHTWARD away from reference wave */}
+        {shiftWaveIn > 0.005 ? (
+          <g clipPath="url(#s10-stage-clip)" opacity={shiftWaveIn}>
+            <path
+              d={shiftedPath}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Crisp rightward CORAL shift arrows directly between the two waves */}
+        {shiftT > 0.18 ? (
+          <g opacity={clamp((shiftT - 0.18) / 0.35)}>
+            {/* Midline rising-slope arrow: reference crosses cy at x=1240, shifted at 1240+currentDx */}
+            <line
+              x1={1254}
+              y1={P3.cy}
+              x2={1240 + currentDx - 16}
+              y2={P3.cy}
+              stroke={CORAL}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <path
+              d={`M ${1240 + currentDx - 34},${P3.cy - 14} L ${1240 + currentDx - 12},${P3.cy} L ${
+                1240 + currentDx - 34
+              },${P3.cy + 14}`}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Trough rightward arrow */}
+            <line
+              x1={P3.troughX + 16}
+              y1={troughY}
+              x2={P3.troughX + currentDx - 18}
+              y2={troughY}
+              stroke={CORAL}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <path
+              d={`M ${P3.troughX + currentDx - 34},${troughY - 12} L ${
+                P3.troughX + currentDx - 14
+              },${troughY} L ${P3.troughX + currentDx - 34},${troughY + 12}`}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx={P3.troughX + currentDx} cy={troughY} r={10} fill={CORAL} />
+          </g>
+        ) : null}
+
+        {/* Horizontal time axis: earlier <---  ---> later */}
+        <line
+          x1={P3.xStart}
+          y1={P3.axisY}
+          x2={P3.xEnd}
+          y2={P3.axisY}
+          stroke={WHITE}
+          strokeOpacity={0.78}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${P3.xStart + 20},${P3.axisY - 12} L ${P3.xStart - 2},${P3.axisY} L ${
+            P3.xStart + 20
+          },${P3.axisY + 12}`}
+          fill="none"
+          stroke={WHITE}
+          strokeOpacity={0.78}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d={`M ${P3.xEnd - 20},${P3.axisY - 12} L ${P3.xEnd + 2},${P3.axisY} L ${
+            P3.xEnd - 20
+          },${P3.axisY + 12}`}
+          fill="none"
+          stroke={WHITE}
+          strokeOpacity={0.78}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Exact same unnumbered crisp WHITE trough marker */}
+        <line
+          x1={P3.troughX}
+          y1={troughY + 12}
+          x2={P3.troughX}
+          y2={P3.axisY + 14}
+          stroke={WHITE}
+          strokeWidth={4}
+          strokeDasharray="7 6"
+          strokeLinecap="round"
+        />
+        <circle
+          cx={P3.troughX}
+          cy={troughY}
+          r={11}
+          fill={SURFACE_DARK}
+          stroke={WHITE}
+          strokeWidth={5}
+        />
+      </svg>
+
+      {/* "bright light" label above rays */}
+      {raysIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            top: 84,
+            width: 340,
+            textAlign: "center",
+            opacity: raysIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            whiteSpace: "nowrap",
+          }}
+        >
+          bright light
+        </div>
+      ) : null}
+
+      {/* "before the low" region label */}
+      {beforeLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: regionLeft + 24,
+            top: 266,
+            opacity: beforeLabelIn,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          before the low
+        </div>
+      ) : null}
+
+      {/* Plain "shift later →" label cleanly in open upper-right slate */}
+      {shiftLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1320,
+            top: 106,
+            width: 400,
+            textAlign: "right",
+            opacity: shiftLabelIn,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          shift later →
+        </div>
+      ) : null}
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: P3.xStart,
+          top: P3.axisY + 24,
+          fontSize: 40,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+        }}
+      >
+        earlier
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.width - P3.xEnd,
+          top: P3.axisY + 24,
+          fontSize: 40,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+        }}
+      >
+        later
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: P3.troughX - 240,
+          top: P3.axisY + 24,
+          width: 480,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        daily temperature low
+      </div>
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_daylight_offset_and_close (21.65 s)
+// Separate schematic clock-phase graphic (ZERO people, ZERO wake-time axis,
+// ZERO 7:00, ZERO minute numbers):
+// - Horizontal track labeled "daily clock phase" (earlier left -> later right)
+//   with unnumbered SOFT SKY BLUE reference phase marker & WARM AMBER rising sun.
+// - Rightward CORAL arrow "daily drift" paired with matching opposing leftward
+//   WARM AMBER arrow "daily light reset" (schematic net daily balance).
+// - Settle onto ONE TEAL balanced phase marker: "in step with daylight".
+// - Calm pulse on closing lines.
+// =============================================================================
+const s11_daylight_offset_and_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const daylightF = at("normal daylight");
+  const longF = at("runs slightly long");
+  const counterF = at("daily light can counter");
+  const inStepF = at("in step with daylight");
+  const resetCloseF = at("daily light reset");
+  const slideCloseF = at("instead of sliding later");
+
+  const sunBright = easeOutCubic(progress(frame, Math.max(0, daylightF - 6), 24));
+  const driftT = easeOutCubic(progress(frame, Math.max(0, longF - 4), 26));
+  const resetT = easeOutCubic(progress(frame, Math.max(0, counterF - 4), 26));
+  const settleT = easeInOutCubic(progress(frame, Math.max(0, inStepF - 12), 18));
+
+  const closePulse = Math.max(
+    pulseWave(frame, Math.max(0, resetCloseF - 4), 40),
+    pulseWave(frame, Math.max(0, slideCloseF - 4), 40)
+  );
+
+  const trackLeft = 200;
+  const trackRight = 1720;
+  const trackY = 612;
+  const cx = 960;
+  const arrowY = 516;
+  const arrowSpan = 340;
+  const sunCy = 312;
+
+  // Rays around rising half-sun
+  const rayAngles = [-150, -120, -90, -60, -30];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Header: "daily clock phase" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 96,
+          width: FRAME.safeWidth,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        daily clock phase
+      </div>
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <clipPath id="s11-sun-above-horizon">
+            <rect x={cx - 120} y={sunCy - 120} width={240} height={120} />
+          </clipPath>
+        </defs>
+
+        {/* Clean WARM AMBER rising sun icon above center marker */}
+        <g opacity={0.58 + sunBright * 0.42}>
+          {/* Subtle warm glow clipped strictly ABOVE the horizon line */}
+          <g clipPath="url(#s11-sun-above-horizon)">
+            <circle
+              cx={cx}
+              cy={sunCy}
+              r={56 + sunBright * 22 + closePulse * 10}
+              fill={AMBER}
+              fillOpacity={0.14 + sunBright * 0.12 + closePulse * 0.08}
+            />
+          </g>
+          {/* Rising sun half-disc */}
+          <path
+            d={`M ${cx - 46},${sunCy} A 46,46 0 0,1 ${cx + 46},${sunCy} Z`}
+            fill={AMBER}
+          />
+          {/* Horizon line */}
+          <line
+            x1={cx - 72}
+            y1={sunCy}
+            x2={cx + 72}
+            y2={sunCy}
+            stroke={AMBER}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          {/* 5 crisp radiating sun rays */}
+          {rayAngles.map((deg) => {
+            const rad = (deg * Math.PI) / 180;
+            const r1 = 58;
+            const r2 = 76 + sunBright * 10;
+            return (
+              <line
+                key={deg}
+                x1={cx + Math.cos(rad) * r1}
+                y1={sunCy + Math.sin(rad) * r1}
+                x2={cx + Math.cos(rad) * r2}
+                y2={sunCy + Math.sin(rad) * r2}
+                stroke={AMBER}
+                strokeWidth={5.5}
+                strokeLinecap="round"
+              />
+            );
+          })}
+        </g>
+
+        {/* Horizontal schematic clock-phase track (earlier left -> later right) */}
+        <line
+          x1={trackLeft}
+          y1={trackY}
+          x2={trackRight}
+          y2={trackY}
+          stroke={WHITE}
+          strokeOpacity={0.72}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${trackLeft + 20},${trackY - 12} L ${trackLeft - 2},${trackY} L ${
+            trackLeft + 20
+          },${trackY + 12}`}
+          fill="none"
+          stroke={WHITE}
+          strokeOpacity={0.72}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d={`M ${trackRight - 20},${trackY - 12} L ${trackRight + 2},${trackY} L ${
+            trackRight - 20
+          },${trackY + 12}`}
+          fill="none"
+          stroke={WHITE}
+          strokeOpacity={0.72}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Vertical center reference line from marker to arrows */}
+        <line
+          x1={cx}
+          y1={arrowY - 20}
+          x2={cx}
+          y2={trackY + 34}
+          stroke={settleT > 0.4 ? TEAL : BLUE}
+          strokeOpacity={0.85}
+          strokeWidth={5}
+          strokeDasharray="8 6"
+          strokeLinecap="round"
+        />
+
+        {/* Rightward CORAL arrow: "daily drift" */}
+        {driftT > 0.01 ? (
+          <g>
+            <line
+              x1={cx + 18}
+              y1={arrowY}
+              x2={lerp(cx + 18, cx + arrowSpan, driftT)}
+              y2={arrowY}
+              stroke={CORAL}
+              strokeWidth={10 + closePulse * 3}
+              strokeLinecap="round"
+            />
+            {driftT > 0.4 ? (
+              <path
+                d={`M ${lerp(cx + 18, cx + arrowSpan, driftT) - 24},${arrowY - 18} L ${
+                  lerp(cx + 18, cx + arrowSpan, driftT) + 4
+                },${arrowY} L ${lerp(cx + 18, cx + arrowSpan, driftT) - 24},${arrowY + 18}`}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={9 + closePulse * 2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Opposing leftward WARM AMBER arrow of exact matching span: "daily light reset" */}
+        {resetT > 0.01 ? (
+          <g>
+            <line
+              x1={cx - 18}
+              y1={arrowY}
+              x2={lerp(cx - 18, cx - arrowSpan, resetT)}
+              y2={arrowY}
+              stroke={AMBER}
+              strokeWidth={10 + closePulse * 3}
+              strokeLinecap="round"
+            />
+            {resetT > 0.4 ? (
+              <path
+                d={`M ${lerp(cx - 18, cx - arrowSpan, resetT) + 24},${arrowY - 18} L ${
+                  lerp(cx - 18, cx - arrowSpan, resetT) - 4
+                },${arrowY} L ${lerp(cx - 18, cx - arrowSpan, resetT) + 24},${arrowY + 18}`}
+                fill="none"
+                stroke={AMBER}
+                strokeWidth={9 + closePulse * 2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Unnumbered reference phase marker -> settles into glowing TEAL balanced marker */}
+        {settleT > 0.05 ? (
+          <circle
+            cx={cx}
+            cy={trackY}
+            r={26 + settleT * 10 + closePulse * 14}
+            fill={TEAL}
+            fillOpacity={0.18 * settleT + closePulse * 0.16}
+            stroke={TEAL}
+            strokeOpacity={0.75 * settleT}
+            strokeWidth={4}
+          />
+        ) : null}
+        <circle
+          cx={cx}
+          cy={trackY}
+          r={16}
+          fill={settleT > 0.45 ? TEAL : BLUE}
+          stroke={WHITE}
+          strokeWidth={5}
+        />
+      </svg>
+
+      {/* "daily drift" label cleanly above rightward CORAL arrow */}
+      {driftT > 0.25 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cx + 28,
+            top: arrowY - 82,
+            width: arrowSpan - 20,
+            textAlign: "center",
+            opacity: clamp((driftT - 0.25) / 0.45),
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          daily drift
+        </div>
+      ) : null}
+
+      {/* "daily light reset" label cleanly above leftward WARM AMBER arrow */}
+      {resetT > 0.25 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cx - arrowSpan - 24,
+            top: arrowY - 82,
+            width: arrowSpan + 10,
+            textAlign: "center",
+            opacity: clamp((resetT - 0.25) / 0.45),
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            whiteSpace: "nowrap",
+          }}
+        >
+          daily light reset
+        </div>
+      ) : null}
+
+      {/* Track direction labels */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: trackLeft,
+          top: trackY + 26,
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+        }}
+      >
+        earlier
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.width - trackRight,
+          top: trackY + 26,
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+        }}
+      >
+        later
+      </div>
+
+      {/* Settled TEAL balanced phase badge: "in step with daylight" */}
+      {settleT > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cx - 290,
+            top: 726,
+            width: 580,
+            opacity: settleT,
+            transform: `translateY(${lerp(14, 0, settleT)}px)`,
+            backgroundColor: SURFACE_DARK,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(45, 212, 191, 0.16), rgba(45, 212, 191, 0.16))",
+            border: `4px solid ${TEAL}`,
+            borderRadius: 999,
+            padding: "18px 40px",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            boxShadow:
+              closePulse > 0.02
+                ? `0 0 ${Math.round(34 * closePulse)}px rgba(45, 212, 191, 0.65)`
+                : "0 10px 28px rgba(0, 0, 0, 0.32)",
+            boxSizing: "border-box",
+          }}
+        >
+          in step with daylight
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0 s silent — NO countdown ring)
+// 0.0..3.0 s: 15-word take-home line alone centered.
+// 3.0..9.0 s (6.0 s hold): Glide up + 4-rung level strip from ladder.json with
+// College highlighted in TEAL and badged "this level", Graduate marked (proposed),
+// keeping the bottom band completely clear above y=980 for STEMhop stemhop.com.
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex="rgba(248, 250, 252, 0.24)"
+        hereBadge={true}
+        headlineFontSize={52}
+        hereFontSize={38}
+        otherFontSize={36}
+        rowPadding="15px 28px 15px 34px"
+        rowGap={14}
+        initialHeadlineY={400}
+        stripTop={238}
+        revealStripAtFrame={90}
+        startLiftAtReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_opening_question_and_topic,
+  s02_intrinsic_period_study,
+  s03_volunteer_setup,
+  s04_viewer_prompt,
+  s05_silent_hold,
+  s06_drift_payoff,
+  s07_distractor_feedback,
+  s08_average_caution,
+  s09_morning_light_phase_advance,
+  s10_evening_light_later,
+  s11_daylight_offset_and_close,
+  s12_end_card,
+};

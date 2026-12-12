@@ -1,0 +1,3350 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map from input/at-g7b/script.json
+// =============================================================================
+const STAGE_BG = "#29303C";
+const AMBER = "#F59E0B";
+const CORAL = "#F87171";
+const TEAL = "#2EC4B6";
+const BLUE = "#60A5FA";
+const WHITE = "#F8FAFC";
+const MUTED = "#C5CEDB";
+const CARD_BG = "#202632";
+const CARD_SURFACE = "#2D3646";
+const TRACK_DIM = "#475569";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames (never flashing). */
+function singleWave(frame: number, startFrame: number, dur = 36): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Calm vector buzz-wave icon (zero flashing). */
+const BuzzWaveIcon: React.FC<{
+  cx: number;
+  cy: number;
+  size?: number;
+  color?: string;
+  opacity?: number;
+  muted?: boolean;
+}> = ({ cx, cy, size = 36, color = CORAL, opacity = 1, muted = false }) => {
+  if (opacity <= 0.005) return null;
+  const r1 = size * 0.42;
+  const r2 = size * 0.72;
+  return (
+    <g opacity={opacity} transform={`translate(${cx}, ${cy})`}>
+      {/* Center rounded tablet/bell core */}
+      <rect
+        x={-size * 0.24}
+        y={-size * 0.34}
+        width={size * 0.48}
+        height={size * 0.68}
+        rx={size * 0.12}
+        fill={muted ? "#475569" : color}
+        fillOpacity={muted ? 0.45 : 0.24}
+        stroke={muted ? "#94A3B8" : color}
+        strokeWidth={3.5}
+      />
+      {/* Left vibration arcs */}
+      <path
+        d={`M ${-r1} ${-size * 0.28} A ${r1} ${r1} 0 0 0 ${-r1} ${size * 0.28}`}
+        fill="none"
+        stroke={muted ? "#64748B" : color}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+        opacity={muted ? 0.55 : 0.95}
+      />
+      <path
+        d={`M ${-r2} ${-size * 0.46} A ${r2} ${r2} 0 0 0 ${-r2} ${size * 0.46}`}
+        fill="none"
+        stroke={muted ? "#64748B" : color}
+        strokeWidth={3}
+        strokeLinecap="round"
+        opacity={muted ? 0.35 : 0.65}
+      />
+      {/* Right vibration arcs */}
+      <path
+        d={`M ${r1} ${-size * 0.28} A ${r1} ${r1} 0 0 1 ${r1} ${size * 0.28}`}
+        fill="none"
+        stroke={muted ? "#64748B" : color}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+        opacity={muted ? 0.55 : 0.95}
+      />
+      <path
+        d={`M ${r2} ${-size * 0.46} A ${r2} ${r2} 0 0 1 ${r2} ${size * 0.46}`}
+        fill="none"
+        stroke={muted ? "#64748B" : color}
+        strokeWidth={3}
+        strokeLinecap="round"
+        opacity={muted ? 0.35 : 0.65}
+      />
+      {/* Calm diagonal slash when muted off */}
+      {muted ? (
+        <line
+          x1={-size * 0.85}
+          y1={size * 0.62}
+          x2={size * 0.85}
+          y2={-size * 0.62}
+          stroke={MUTED}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+      ) : null}
+    </g>
+  );
+};
+
+/**
+ * Warm amber attention spotlight beam descending from top edge onto an active zone.
+ * targetX = horizontal center of the illuminated zone, spreadHalf = half-width at beam base.
+ * Optional `cutoutPath` masks the beam/pool off a foreground subject (e.g., student silhouette)
+ * so the spotlight frames them on the slate backdrop without tinting hair or clothing.
+ */
+const AttentionSpotlight: React.FC<{
+  targetX: number;
+  spreadHalf: number;
+  baseY?: number;
+  opacity?: number;
+  idSuffix: string;
+  cutoutPath?: string;
+  notebookGlow?: { cx: number; cy: number; rx: number; ry: number; opacity?: number };
+}> = ({
+  targetX,
+  spreadHalf,
+  baseY = 890,
+  opacity = 1,
+  idSuffix,
+  cutoutPath,
+  notebookGlow,
+}) => {
+  if (opacity <= 0.005) return null;
+  const topLeft = targetX - spreadHalf * 0.34;
+  const topRight = targetX + spreadHalf * 0.34;
+  const botLeft = targetX - spreadHalf;
+  const botRight = targetX + spreadHalf;
+  const gradId = `amber-beam-${idSuffix}`;
+  const poolId = `amber-pool-${idSuffix}`;
+  const maskId = `amber-mask-${idSuffix}`;
+  const blurId = `amber-blur-${idSuffix}`;
+  const nbGlowId = `amber-nb-${idSuffix}`;
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={AMBER} stopOpacity={0.28} />
+          <stop offset="48%" stopColor={AMBER} stopOpacity={0.14} />
+          <stop offset="100%" stopColor={AMBER} stopOpacity={0.0} />
+        </linearGradient>
+        <radialGradient id={poolId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={AMBER} stopOpacity={0.20} />
+          <stop offset="68%" stopColor={AMBER} stopOpacity={0.06} />
+          <stop offset="100%" stopColor={AMBER} stopOpacity={0.0} />
+        </radialGradient>
+        {cutoutPath ? (
+          <>
+            <filter id={blurId} x="-5%" y="-5%" width="110%" height="110%">
+              <feGaussianBlur stdDeviation="5" />
+            </filter>
+            <mask id={maskId}>
+              <rect x={0} y={0} width={FRAME.width} height={FRAME.height} fill="white" />
+              <path d={cutoutPath} fill="black" filter={`url(#${blurId})`} />
+            </mask>
+          </>
+        ) : null}
+        {notebookGlow ? (
+          <radialGradient id={nbGlowId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={AMBER} stopOpacity={notebookGlow.opacity ?? 0.14} />
+            <stop offset="70%" stopColor={AMBER} stopOpacity={(notebookGlow.opacity ?? 0.14) * 0.35} />
+            <stop offset="100%" stopColor={AMBER} stopOpacity={0} />
+          </radialGradient>
+        ) : null}
+      </defs>
+      <g mask={cutoutPath ? `url(#${maskId})` : undefined}>
+        {/* Overhead beam cone */}
+        <polygon
+          points={`${topLeft},-20 ${topRight},-20 ${botRight},${baseY} ${botLeft},${baseY}`}
+          fill={`url(#${gradId})`}
+        />
+        {/* Soft warm pool beneath the lit object (omitted when cutoutPath isolates backdrop) */}
+        {!cutoutPath ? (
+          <ellipse
+            cx={targetX}
+            cy={baseY - 260}
+            rx={spreadHalf * 0.92}
+            ry={220}
+            fill={`url(#${poolId})`}
+          />
+        ) : null}
+      </g>
+      {/* Subtle localized warm glow on desk notebook when framing a person */}
+      {notebookGlow ? (
+        <ellipse
+          cx={notebookGlow.cx}
+          cy={notebookGlow.cy}
+          rx={notebookGlow.rx}
+          ry={notebookGlow.ry}
+          fill={`url(#${nbGlowId})`}
+        />
+      ) : null}
+      {/* Subtle overhead lamp bar */}
+      <line
+        x1={topLeft + 24}
+        y1={12}
+        x2={topRight - 24}
+        y2={12}
+        stroke={AMBER}
+        strokeWidth={6}
+        strokeLinecap="round"
+        strokeOpacity={0.55}
+      />
+    </svg>
+  );
+};
+
+// =============================================================================
+// Shared geometry for Scenes 2, 3, 4a, 4b (Counting strip left + Tablet right)
+// =============================================================================
+const LEFT_STRIP_NODES_X = [230, 455, 680, 905];
+const LEFT_STRIP_Y = 576;
+const LEFT_STRIP_CENTER_X = 568;
+const TABLET_BOX = { x: 1210, y: 452, width: 576, height: 295 };
+const TABLET_CENTER = {
+  x: TABLET_BOX.x + TABLET_BOX.width / 2,
+  y: TABLET_BOX.y + TABLET_BOX.height / 2,
+};
+
+/** Left-side counting strip shared across s02, s03, s04a, s04b. */
+const LeftCountingStrip: React.FC<{
+  opacity?: number;
+  showStart30?: boolean;
+  start30Alpha?: number;
+  highlight30?: number;
+  dotFilled?: [boolean, boolean, boolean];
+  dotRipple?: [number, number, number];
+  focusHaloIdx?: number | null; // 0, 1, 2 for the three tick dots
+  focusHaloAlpha?: number;
+}> = ({
+  opacity = 1,
+  showStart30 = false,
+  start30Alpha = 0,
+  highlight30 = 0,
+  dotFilled = [false, false, false],
+  dotRipple = [0, 0, 0],
+  focusHaloIdx = null,
+  focusHaloAlpha = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const r = 58;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle panel backing for the TEAL strip */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: LEFT_STRIP_Y - 112,
+          width: 912,
+          height: 224,
+          borderRadius: 28,
+          backgroundColor: "rgba(31, 37, 48, 0.72)",
+          border: `2.5px solid rgba(46, 196, 182, 0.38)`,
+          boxSizing: "border-box",
+        }}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Connecting TEAL horizontal track bar */}
+        <line
+          x1={LEFT_STRIP_NODES_X[0] + r}
+          y1={LEFT_STRIP_Y}
+          x2={LEFT_STRIP_NODES_X[3] - r}
+          y2={LEFT_STRIP_Y}
+          stroke={TEAL}
+          strokeWidth={7}
+          strokeOpacity={0.48}
+        />
+
+        {/* Node 0: Starting anchor slot ("30") */}
+        <circle
+          cx={LEFT_STRIP_NODES_X[0]}
+          cy={LEFT_STRIP_Y}
+          r={r}
+          fill={
+            showStart30 && start30Alpha > 0.05
+              ? `rgba(245, 158, 11, ${0.14 + 0.16 * highlight30})`
+              : "rgba(46, 196, 182, 0.08)"
+          }
+          stroke={
+            showStart30 && start30Alpha > 0.05
+              ? AMBER
+              : "rgba(46, 196, 182, 0.45)"
+          }
+          strokeWidth={showStart30 && start30Alpha > 0.05 ? 4.5 : 3.5}
+          strokeDasharray={showStart30 && start30Alpha > 0.05 ? undefined : "10 8"}
+        />
+        {highlight30 > 0.02 ? (
+          <circle
+            cx={LEFT_STRIP_NODES_X[0]}
+            cy={LEFT_STRIP_Y}
+            r={r + 12 + highlight30 * 14}
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={4}
+            strokeOpacity={0.75 * highlight30}
+          />
+        ) : null}
+
+        {/* Nodes 1, 2, 3: Three tick dots */}
+        {[0, 1, 2].map((i) => {
+          const cx = LEFT_STRIP_NODES_X[i + 1];
+          const filled = dotFilled[i];
+          const rip = dotRipple[i];
+          const isFocused = focusHaloIdx === i && focusHaloAlpha > 0.02;
+
+          return (
+            <g key={i}>
+              {rip > 0.01 ? (
+                <circle
+                  cx={cx}
+                  cy={LEFT_STRIP_Y}
+                  r={r + rip * 44}
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={4}
+                  strokeOpacity={(1 - rip) * 0.72}
+                />
+              ) : null}
+              {isFocused ? (
+                <circle
+                  cx={cx}
+                  cy={LEFT_STRIP_Y}
+                  r={r + 16}
+                  fill="none"
+                  stroke={AMBER}
+                  strokeWidth={5}
+                  strokeOpacity={0.88 * focusHaloAlpha}
+                />
+              ) : null}
+              <circle
+                cx={cx}
+                cy={LEFT_STRIP_Y}
+                r={r}
+                fill={filled ? TEAL : CARD_BG}
+                stroke={isFocused ? AMBER : TEAL}
+                strokeWidth={filled ? 5 : 4.5}
+              />
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Crisp white numeral "30" inside Node 0 ONLY when spoken */}
+      {showStart30 && start30Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: LEFT_STRIP_NODES_X[0] - 60,
+            top: LEFT_STRIP_Y - 38,
+            width: 120,
+            height: 76,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: start30Alpha,
+            lineHeight: 1,
+          }}
+        >
+          30
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/** Isolated tablet cutout prop on the right side (shared across s02, s03, s04a, s04b). */
+const RightTabletProp: React.FC<{
+  opacity?: number;
+  showBuzzIcon?: boolean;
+  buzzIconAlpha?: number;
+  buzzRingT?: number; // 0..1 single calm expanding ring
+}> = ({
+  opacity = 1,
+  showBuzzIcon = false,
+  buzzIconAlpha = 0,
+  buzzRingT = 0,
+}) => {
+  const { mediaSrc } = useScene();
+  const tabletSrc = mediaSrc("tablet.png");
+  if (opacity <= 0.005) return null;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: TABLET_BOX.x,
+          top: TABLET_BOX.y,
+          width: TABLET_BOX.width,
+          height: TABLET_BOX.height,
+          opacity,
+        }}
+      >
+        {tabletSrc ? (
+          <Img
+            src={tabletSrc}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Single calm CORAL buzz pulse ring + crisp buzz icon on tablet screen */}
+      {buzzRingT > 0.01 || (showBuzzIcon && buzzIconAlpha > 0.01) ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0 }}
+        >
+          {buzzRingT > 0.01 && buzzRingT < 0.99 ? (
+            <ellipse
+              cx={TABLET_CENTER.x - 10}
+              cy={TABLET_CENTER.y - 10}
+              rx={lerp(130, 320, easeOutCubic(buzzRingT))}
+              ry={lerp(64, 178, easeOutCubic(buzzRingT))}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={5}
+              strokeOpacity={(1 - buzzRingT) * 0.85}
+            />
+          ) : null}
+          {showBuzzIcon && buzzIconAlpha > 0.01 ? (
+            <BuzzWaveIcon
+              cx={TABLET_CENTER.x - 12}
+              cy={TABLET_CENTER.y - 16}
+              size={58}
+              color={CORAL}
+              opacity={buzzIconAlpha}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared full-width centered counting strip for s05a, s05b, s06
+// =============================================================================
+const FULL_STRIP_Y = 580;
+// 7 node centers symmetrically centered inside [112..1808] (midpoint 960)
+const FULL_NODES_X = [292, 492, 692, 892, 1228, 1428, 1628];
+const BUZZ_GAP_X = 1060;
+
+// =============================================================================
+// Scene 1: s01_hook_topic (13.775 s)
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const buzzF = at("buzzes");
+  const loseF = at("lose your place");
+  const topicF = at("placekeeping");
+  const nextStepF = at("which step comes next");
+
+  // Single calm expanding CORAL buzz ring around desk tablet (centered at 945, 845)
+  const buzzRingT = progress(frame, buzzF, 48);
+  const buzzIconIn = fadeIn(frame, buzzF, 8);
+  const buzzIconOut = fadeOut(frame, Math.max(buzzF + 38, loseF - 32), 14);
+  const buzzIconAlpha = buzzIconIn * buzzIconOut;
+
+  // Beat 2: soft edge dim + question "Lose your place?"
+  const dimEdgeT = fadeIn(frame, Math.max(0, loseF - 24), 22);
+  const questionAlpha = fadeIn(frame, Math.max(0, loseF - 6), 12);
+
+  // Beat 3: "Placekeeping" large crisp white title + thin warm amber underline
+  const titleT = fadeIn(frame, topicF, 12);
+  const underlineT = easeOutCubic(progress(frame, topicF + 4, 24));
+  const softDimDesk = fadeIn(frame, topicF, 18);
+
+  // Beat 2 -> Beat 3: single uniform full-canvas dim across character, desk, and backdrop
+  const uniformDimAlpha = 0.16 * dimEdgeT + 0.14 * softDimDesk;
+
+  // Question glides smoothly down underneath the title when "Placekeeping" arrives
+  const qSlideT = easeInOutCubic(progress(frame, topicF, 14));
+  const questionTop = lerp(356, 484, qSlideT);
+  const questionScale = lerp(1.0, 0.88, qSlideT);
+
+  // Subtle highlight on underline when "which step comes next" is spoken
+  const stepGlow = singleWave(frame, nextStepF, 36);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Full-bleed Pose A: girl seated at study desk looking calmly toward tablet */}
+      <Illustration
+        poses={[{ src: "student_desk_tablet.png", atFrame: 0 }]}
+        fullBleed
+        fit="cover"
+      />
+
+      {/* Single calm non-flashing CORAL buzz pulse ring around the tablet on desk */}
+      {buzzRingT > 0.005 || buzzIconAlpha > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {buzzRingT > 0.005 && buzzRingT < 0.99 ? (
+            <ellipse
+              cx={945}
+              cy={844}
+              rx={lerp(92, 224, easeOutCubic(buzzRingT))}
+              ry={lerp(42, 112, easeOutCubic(buzzRingT))}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={4.5}
+              strokeOpacity={(1 - buzzRingT) * 0.88}
+            />
+          ) : null}
+          {buzzIconAlpha > 0.005 ? (
+            <BuzzWaveIcon
+              cx={945}
+              cy={746}
+              size={34}
+              color={CORAL}
+              opacity={buzzIconAlpha * 0.92}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Uniform full-canvas dim on Beat 2 (0.16) deepening calmly on Beat 3 (0.30) */}
+      {uniformDimAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: `rgba(22, 27, 36, ${uniformDimAlpha.toFixed(4)})`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Beat 3: Large thumbnail-grade CRISP WHITE title "Placekeeping" + WARM AMBER underline
+          placed cleanly in the wide open right stage (zero overlap with girl, desk, or tablet) */}
+      {titleT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 840,
+            top: 266,
+            width: 960,
+            opacity: titleT,
+            transform: `translateY(${lerp(18, 0, easeOutCubic(titleT))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 112,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: "-0.02em",
+              lineHeight: 1.08,
+            }}
+          >
+            Placekeeping
+          </div>
+          {/* Thin WARM AMBER underline */}
+          <div
+            style={{
+              marginTop: 22,
+              width: Math.round(lerp(0, 620, underlineT)),
+              height: 7,
+              borderRadius: 4,
+              backgroundColor: AMBER,
+              boxShadow:
+                stepGlow > 0.02
+                  ? `0 0 ${Math.round(22 * stepGlow)}px rgba(245, 158, 11, 0.72)`
+                  : undefined,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 2: Crisp white question "Lose your place?" cleanly in open right area */}
+      {questionAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 840,
+            top: questionTop,
+            width: 960,
+            opacity: questionAlpha * lerp(1, 0.92, qSlideT),
+            transform: `translateY(${lerp(12, 0, easeOutCubic(questionAlpha))}px) scale(${questionScale})`,
+            transformOrigin: "center top",
+            textAlign: "center",
+            fontSize: 64,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Lose your place?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_attention_setup (13.425 s)
+// =============================================================================
+const s02_attention_setup: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const say30F = at("Say 30");
+  const thirtyF = at("30");
+  const tickF = at("each tick");
+  const downBy3F = at("down by 3");
+
+  const stageIn = fadeIn(frame, 0, 12);
+  const startLabelIn = fadeIn(frame, say30F, 10);
+  const num30In = fadeIn(frame, thirtyF, 8);
+  const highlight30 = singleWave(frame, thirtyF, 34);
+  const downRuleIn = fadeIn(frame, Math.max(0, downBy3F - 4), 10);
+
+  // Subtle WARM AMBER focus halo traces across the 3 empty dots in sequence during Beat 3
+  let focusIdx: number | null = null;
+  let focusAlpha = 0;
+  if (frame >= tickF) {
+    const span = Math.max(30, durationInFrames - tickF - 6);
+    const local = frame - tickF;
+    const slotLen = span / 3;
+    const idx = Math.min(2, Math.floor(local / slotLen));
+    const slotT = (local - idx * slotLen) / slotLen;
+    focusIdx = idx;
+    focusAlpha = Math.sin(Math.min(1, Math.max(0, slotT)) * Math.PI);
+  }
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Single WARM AMBER spotlight beam illuminating only the left TEAL counting strip */}
+      <AttentionSpotlight
+        targetX={LEFT_STRIP_CENTER_X}
+        spreadHalf={510}
+        opacity={stageIn}
+        idSuffix="s02"
+      />
+
+      {/* Quiet tablet sits dimmed outside the beam on the right */}
+      <RightTabletProp opacity={stageIn * 0.34} />
+
+      {/* Horizontal TEAL counting strip */}
+      <LeftCountingStrip
+        opacity={stageIn}
+        showStart30={frame >= thirtyF}
+        start30Alpha={num30In}
+        highlight30={highlight30}
+        focusHaloIdx={focusIdx}
+        focusHaloAlpha={focusAlpha}
+      />
+
+      {/* Beat 2: ONLY "Start at 30" appears when "Say 30" is spoken */}
+      {startLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 120,
+            top: 296,
+            opacity: startLabelIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(startLabelIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 18,
+            padding: "16px 32px",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Start at 30
+        </div>
+      ) : null}
+
+      {/* Beat 3: "Go down by 3 on each dot" revealed right as "down by 3" is spoken */}
+      {downRuleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 446,
+            top: 296,
+            opacity: downRuleIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(downRuleIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 18,
+            padding: "16px 32px",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Go down by 3 on each dot
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_try_count_buzz (6.0 s silent — NO countdown ring, ZERO numerals)
+// =============================================================================
+const s03_try_count_buzz: React.FC = () => {
+  const { frame, fps } = useScene();
+
+  const t1 = 0; // 0.0 s -> dot 1 fills in TEAL
+  const t2 = Math.round(1.4 * fps); // 1.4 s -> dot 2 fills in TEAL
+  const t3 = Math.round(2.8 * fps); // 2.8 s -> dot 3 fills in TEAL
+  const buzzF = Math.round(4.4 * fps); // 4.4 s -> calm coral buzz & spotlight swings to tablet
+
+  const swingT = easeInOutCubic(progress(frame, buzzF, 18));
+  const spotlightX = lerp(LEFT_STRIP_CENTER_X, TABLET_CENTER.x, swingT);
+  const spotlightSpread = lerp(510, 390, swingT);
+
+  const stripOpacity = lerp(1.0, 0.28, swingT);
+  const tabletOpacity = lerp(0.34, 1.0, swingT);
+
+  const dotFilled: [boolean, boolean, boolean] = [
+    frame >= t1,
+    frame >= t2,
+    frame >= t3,
+  ];
+  const dotRipple: [number, number, number] = [
+    progress(frame, t1, 20),
+    progress(frame, t2, 20),
+    progress(frame, t3, 20),
+  ];
+
+  const activeDot: number | null =
+    frame >= buzzF ? null : frame >= t3 ? 2 : frame >= t2 ? 1 : 0;
+  const activeDotAlpha =
+    activeDot === null
+      ? 0
+      : frame >= t3
+      ? fadeOut(frame, buzzF - 6, 8)
+      : 0.9;
+
+  const buzzRingT = progress(frame, buzzF, 36);
+  const buzzIconAlpha = fadeIn(frame, buzzF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Spotlight swings smoothly from counting strip onto the buzzing tablet at 4.4 s */}
+      <AttentionSpotlight
+        targetX={spotlightX}
+        spreadHalf={spotlightSpread}
+        opacity={1}
+        idSuffix="s03"
+      />
+
+      {/* Counting strip: zero numerals, 3 dots fill cleanly in TEAL on 0.0 / 1.4 / 2.8 s */}
+      <LeftCountingStrip
+        opacity={stripOpacity}
+        showStart30={false}
+        dotFilled={dotFilled}
+        dotRipple={dotRipple}
+        focusHaloIdx={activeDot}
+        focusHaloAlpha={activeDotAlpha}
+      />
+
+      {/* Tablet receives single calm coral buzz pulse at 4.4 s */}
+      <RightTabletProp
+        opacity={tabletOpacity}
+        showBuzzIcon={frame >= buzzF}
+        buzzIconAlpha={buzzIconAlpha}
+        buzzRingT={buzzRingT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared interrupt prompt card geometry (locked across s04a and s04b)
+// =============================================================================
+const INTERRUPT_CARD = { x: 1094, y: 150, width: 730, height: 210 };
+const INTERRUPT_RING = { x: 1682, y: 202, size: 106 };
+
+// =============================================================================
+// Scene 4a: s04a_interrupt_prompt (2.925 s — ZERO numerals)
+// =============================================================================
+const s04a_interrupt_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const nameF = at("Name three things");
+  const cardIn = fadeIn(frame, nameF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Spotlight stays steady on the right tablet */}
+      <AttentionSpotlight
+        targetX={TABLET_CENTER.x}
+        spreadHalf={390}
+        opacity={1}
+        idSuffix="s04a"
+      />
+
+      {/* Counting strip stays dimmed on the left */}
+      <LeftCountingStrip
+        opacity={0.28}
+        showStart30={false}
+        dotFilled={[true, true, true]}
+      />
+
+      {/* Tablet lit with steady calm coral buzz icon */}
+      <RightTabletProp opacity={1} showBuzzIcon buzzIconAlpha={1} />
+
+      {/* Clean crisp white prompt card above tablet + empty progress ring ready to sweep */}
+      {cardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: INTERRUPT_CARD.x,
+            top: INTERRUPT_CARD.y,
+            width: INTERRUPT_CARD.width,
+            minHeight: INTERRUPT_CARD.height,
+            opacity: cardIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(cardIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 22,
+            padding: "32px 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 28,
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.22,
+            }}
+          >
+            Name three things you can see
+          </div>
+          {/* Empty circular CRISP WHITE track ready to sweep in s04b */}
+          <svg
+            width={INTERRUPT_RING.size}
+            height={INTERRUPT_RING.size}
+            viewBox={`0 0 ${INTERRUPT_RING.size} ${INTERRUPT_RING.size}`}
+            style={{ flexShrink: 0 }}
+          >
+            <circle
+              cx={INTERRUPT_RING.size / 2}
+              cy={INTERRUPT_RING.size / 2}
+              r={(INTERRUPT_RING.size - 14) / 2}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.28)"
+              strokeWidth={7}
+            />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4b: s04b_interrupt_hold (4.0 s silent — WITH visible countdown ring)
+// =============================================================================
+const s04b_interrupt_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <AttentionSpotlight
+        targetX={TABLET_CENTER.x}
+        spreadHalf={390}
+        opacity={1}
+        idSuffix="s04b"
+      />
+
+      <LeftCountingStrip
+        opacity={0.28}
+        showStart30={false}
+        dotFilled={[true, true, true]}
+      />
+
+      <RightTabletProp opacity={1} showBuzzIcon buzzIconAlpha={1} />
+
+      {/* Exact locked prompt card from s04a */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: INTERRUPT_CARD.x,
+          top: INTERRUPT_CARD.y,
+          width: INTERRUPT_CARD.width,
+          minHeight: INTERRUPT_CARD.height,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 22,
+          padding: "32px 36px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 28,
+          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        <div
+          style={{
+            flex: 1,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.22,
+          }}
+        >
+          Name three things you can see
+        </div>
+        <div style={{ width: INTERRUPT_RING.size, height: INTERRUPT_RING.size, flexShrink: 0 }} />
+      </div>
+
+      {/* Smooth CRISP WHITE unnumbered circular progress ring filling over exact 4.0 s */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={INTERRUPT_RING.x}
+        y={INTERRUPT_RING.y}
+        size={INTERRUPT_RING.size}
+        strokeWidth={7}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.28)"
+        direction="fill"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Resume Counting Strip visual for s05a and s05b (ZERO numerals)
+// =============================================================================
+const RESUME_HEADER = { x: 160, y: 120, width: 1600, height: 152 };
+const RESUME_RING = { x: 1624, y: 144, size: 104 };
+
+const ResumeCountingStage: React.FC<{
+  spotlightX: number;
+  spotlightSpread: number;
+  headingText: string;
+  headingAlpha: number;
+  showPostDots: boolean;
+  postDotsAlpha: number;
+  ringActive: boolean;
+  ringDurationSec?: number;
+  tabletExitAlpha?: number;
+  tabletExitShiftX?: number;
+  idSuffix: string;
+}> = ({
+  spotlightX,
+  spotlightSpread,
+  headingText,
+  headingAlpha,
+  showPostDots,
+  postDotsAlpha,
+  ringActive,
+  ringDurationSec = 8.0,
+  tabletExitAlpha = 0,
+  tabletExitShiftX = 0,
+  idSuffix,
+}) => {
+  const { mediaSrc } = useScene();
+  const tabletSrc = mediaSrc("tablet.png");
+  const r = 62;
+  // Pre-buzz 3 dots at indices 1, 2, 3 -> X = 412, 612, 812; Post-buzz 3 dots at indices 4, 5, 6 -> X = 1148, 1348, 1548
+  const preDotsX = [FULL_NODES_X[1], FULL_NODES_X[2], FULL_NODES_X[3]];
+  const postDotsX = [FULL_NODES_X[4], FULL_NODES_X[5], FULL_NODES_X[6]];
+
+  return (
+    <>
+      <AttentionSpotlight
+        targetX={spotlightX}
+        spreadHalf={spotlightSpread}
+        baseY={920}
+        opacity={1}
+        idSuffix={idSuffix}
+      />
+
+      {/* Dimmed tablet fades cleanly off-screen at full scale during s05a transition (absent in s05b) */}
+      {tabletExitAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: TABLET_BOX.x + tabletExitShiftX,
+            top: TABLET_BOX.y,
+            width: TABLET_BOX.width,
+            height: TABLET_BOX.height,
+            opacity: tabletExitAlpha,
+            pointerEvents: "none",
+          }}
+        >
+          {tabletSrc ? (
+            <Img
+              src={tabletSrc}
+              style={{ width: "100%", height: "100%", objectFit: "contain" }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Heading card with reserved progress ring slot */}
+      {headingAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: RESUME_HEADER.x,
+            top: RESUME_HEADER.y,
+            width: RESUME_HEADER.width,
+            minHeight: RESUME_HEADER.height,
+            opacity: headingAlpha,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 22,
+            padding: "26px 40px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 28,
+            boxShadow: "0 12px 34px rgba(0, 0, 0, 0.30)",
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              fontSize: 50,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+            }}
+          >
+            {headingText}
+          </div>
+          {ringActive ? (
+            <div style={{ width: RESUME_RING.size, height: RESUME_RING.size, flexShrink: 0 }} />
+          ) : (
+            <svg
+              width={RESUME_RING.size}
+              height={RESUME_RING.size}
+              viewBox={`0 0 ${RESUME_RING.size} ${RESUME_RING.size}`}
+              style={{ flexShrink: 0, opacity: postDotsAlpha }}
+            >
+              <circle
+                cx={RESUME_RING.size / 2}
+                cy={RESUME_RING.size / 2}
+                r={(RESUME_RING.size - 14) / 2}
+                fill="none"
+                stroke="rgba(248, 250, 252, 0.28)"
+                strokeWidth={7}
+              />
+            </svg>
+          )}
+        </div>
+      ) : null}
+
+      {ringActive ? (
+        <CountdownRing
+          durationSec={ringDurationSec}
+          x={RESUME_RING.x}
+          y={RESUME_RING.y}
+          size={RESUME_RING.size}
+          strokeWidth={7}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.28)"
+          direction="fill"
+          opacity={0.96}
+        />
+      ) : null}
+
+      {/* Main centered horizontal counting strip panel */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: FULL_STRIP_Y - 122,
+          width: 1696,
+          height: 244,
+          borderRadius: 30,
+          backgroundColor: "rgba(31, 37, 48, 0.78)",
+          border: `2.5px solid rgba(46, 196, 182, 0.40)`,
+          boxSizing: "border-box",
+        }}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Left pre-buzz TEAL track */}
+        <line
+          x1={preDotsX[0]}
+          y1={FULL_STRIP_Y}
+          x2={preDotsX[2] + r}
+          y2={FULL_STRIP_Y}
+          stroke={TEAL}
+          strokeWidth={7}
+          strokeOpacity={0.55}
+        />
+        {/* Right post-buzz track */}
+        {showPostDots && postDotsAlpha > 0.01 ? (
+          <line
+            x1={postDotsX[0] - r}
+            y1={FULL_STRIP_Y}
+            x2={postDotsX[2]}
+            y2={FULL_STRIP_Y}
+            stroke={TEAL}
+            strokeWidth={7}
+            strokeOpacity={0.42 * postDotsAlpha}
+            strokeDasharray="10 10"
+          />
+        ) : null}
+
+        {/* Subtle start-slot anchor on far left (empty during try-along, zero numerals) */}
+        <circle
+          cx={FULL_NODES_X[0]}
+          cy={FULL_STRIP_Y}
+          r={r}
+          fill="rgba(46, 196, 182, 0.06)"
+          stroke="rgba(46, 196, 182, 0.30)"
+          strokeWidth={3.5}
+          strokeDasharray="10 8"
+        />
+
+        {/* Three filled pre-buzz TEAL dots */}
+        {preDotsX.map((cx, idx) => (
+          <circle
+            key={`pre-${idx}`}
+            cx={cx}
+            cy={FULL_STRIP_Y}
+            r={r}
+            fill={TEAL}
+            stroke={TEAL}
+            strokeWidth={4}
+          />
+        ))}
+
+        {/* CORAL buzz-gap divider + icon in the middle */}
+        <line
+          x1={BUZZ_GAP_X}
+          y1={FULL_STRIP_Y - 88}
+          x2={BUZZ_GAP_X}
+          y2={FULL_STRIP_Y + 88}
+          stroke={CORAL}
+          strokeWidth={4}
+          strokeDasharray="10 10"
+          strokeOpacity={0.72}
+        />
+        <circle
+          cx={BUZZ_GAP_X}
+          cy={FULL_STRIP_Y}
+          r={46}
+          fill={CARD_BG}
+          stroke={CORAL}
+          strokeWidth={3.5}
+        />
+        <BuzzWaveIcon cx={BUZZ_GAP_X} cy={FULL_STRIP_Y} size={34} color={CORAL} opacity={0.96} />
+
+        {/* Three empty post-buzz dots */}
+        {showPostDots && postDotsAlpha > 0.01
+          ? postDotsX.map((cx, idx) => (
+              <circle
+                key={`post-${idx}`}
+                cx={cx}
+                cy={FULL_STRIP_Y}
+                r={r}
+                fill={CARD_BG}
+                stroke={WHITE}
+                strokeWidth={4}
+                strokeOpacity={0.82 * postDotsAlpha}
+              />
+            ))
+          : null}
+      </svg>
+
+      {/* Crisp white ? ? ? inside the three empty post-buzz dots */}
+      {showPostDots && postDotsAlpha > 0.01
+        ? postDotsX.map((cx, idx) => (
+            <div
+              key={`q-${idx}`}
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: cx - 44,
+                top: FULL_STRIP_Y - 38,
+                width: 88,
+                height: 76,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 58,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                opacity: postDotsAlpha,
+                lineHeight: 1,
+              }}
+            >
+              ?
+            </div>
+          ))
+        : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 5a: s05a_resume_prompt (5.375 s — ZERO numerals)
+// =============================================================================
+const s05a_resume_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const keepF = at("Now keep counting");
+  const nextThreeF = at("next three numbers");
+
+  const swingBackT = easeInOutCubic(progress(frame, 0, 18));
+  const spotlightX = lerp(TABLET_CENTER.x, 960, swingBackT);
+  const spotlightSpread = lerp(390, 740, swingBackT);
+  const tabletExitAlpha = lerp(0.55, 0, easeOutCubic(progress(frame, 0, 14)));
+  const tabletExitShiftX = lerp(0, 110, swingBackT);
+
+  const headingAlpha = fadeIn(frame, keepF, 10);
+  const postDotsAlpha = fadeIn(frame, Math.max(0, nextThreeF - 4), 10);
+  const fullHeading = frame >= Math.max(0, nextThreeF - 4);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ResumeCountingStage
+        spotlightX={spotlightX}
+        spotlightSpread={spotlightSpread}
+        headingText={
+          fullHeading
+            ? "Keep counting down: next three numbers"
+            : "Keep counting down"
+        }
+        headingAlpha={headingAlpha}
+        showPostDots={frame >= Math.max(0, nextThreeF - 4)}
+        postDotsAlpha={postDotsAlpha}
+        ringActive={false}
+        tabletExitAlpha={tabletExitAlpha}
+        tabletExitShiftX={tabletExitShiftX}
+        idSuffix="s05a"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5b: s05b_resume_hold (8.0 s silent — WITH visible countdown ring)
+// =============================================================================
+const s05b_resume_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ResumeCountingStage
+        spotlightX={960}
+        spotlightSpread={740}
+        headingText="Keep counting down: next three numbers"
+        headingAlpha={1}
+        showPostDots
+        postDotsAlpha={1}
+        ringActive
+        ringDurationSec={durationSec}
+        idSuffix="s05b"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_payoff (33.375 s — ONLY spoken numbers 30, 27, 24, 21, 18, 15, 12)
+// =============================================================================
+const s06_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const beforeF = at("Before the buzz");
+  const f30 = at("30");
+  const f27 = at("27");
+  const f24 = at("24");
+  const f21 = at("21");
+  const afterF = at("After the buzz");
+  const f18 = at("18");
+  const f15 = at("15");
+  const f12 = at("12");
+  const straightF = at("straight on");
+  const keptF = at("kept your place");
+  const repeatF = at("repeated 21");
+  const skipF = at("skipped past 18");
+  const lostF = at("lost your place");
+  const fineF = at("lost count before");
+  const checkF = at("check the count");
+  const oneTryF = at("One quick try");
+
+  const r = 62;
+  const nums = ["30", "27", "24", "21", "18", "15", "12"];
+  const numFrames = [f30, f27, f24, f21, f18, f15, f12];
+
+  // Move 3: TEAL forward arc 21 -> 18
+  const keptArcIn = easeOutCubic(progress(frame, straightF, 16));
+  const keptArcOut = fadeOut(frame, Math.max(straightF + 20, repeatF - 8), 10);
+  const keptArcAlpha = keptArcIn * keptArcOut;
+  const keptPillAlpha = fadeIn(frame, keptF, 10) * keptArcOut;
+
+  // Move 4: CORAL repeat loop on 21 + CORAL skip arc 21 -> 15
+  const slipsOut = fadeOut(frame, Math.max(lostF + 16, fineF - 6), 12);
+  const repeatArcT = easeOutCubic(progress(frame, repeatF, 16));
+  const skipArcT = easeOutCubic(progress(frame, skipF, 18));
+  const lostPillAlpha = fadeIn(frame, lostF, 10) * slipsOut;
+
+  // Move 5: calm check-the-count neutral focus
+  const checkHeaderAlpha =
+    fadeIn(frame, checkF, 10) * fadeOut(frame, oneTryF - 4, 10);
+
+  // Move 6: soft dim transition into the lab study
+  const endDim = lerp(1.0, 0.40, easeInOutCubic(progress(frame, oneTryF, 24)));
+
+  const beforeLblAlpha = fadeIn(frame, beforeF, 10);
+  const afterLblAlpha = fadeIn(frame, afterF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div style={{ position: "absolute", inset: 0, opacity: endDim }}>
+        {/* Main centered horizontal counting strip panel */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: FULL_STRIP_Y - 122,
+            width: 1696,
+            height: 244,
+            borderRadius: 30,
+            backgroundColor: "rgba(31, 37, 48, 0.80)",
+            border: `2.5px solid rgba(46, 196, 182, 0.36)`,
+            boxSizing: "border-box",
+          }}
+        />
+
+        {/* SVG tracks, circles, buzz gap, TEAL kept arc, CORAL repeat & skip arrows */}
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Left track (30..21) */}
+          <line
+            x1={FULL_NODES_X[0] + r}
+            y1={FULL_STRIP_Y}
+            x2={FULL_NODES_X[3] - r}
+            y2={FULL_STRIP_Y}
+            stroke={TEAL}
+            strokeWidth={7}
+            strokeOpacity={0.55}
+          />
+          {/* Right track (18..12) drawn strictly between circle edges */}
+          <line
+            x1={FULL_NODES_X[4] + r}
+            y1={FULL_STRIP_Y}
+            x2={FULL_NODES_X[5] - r}
+            y2={FULL_STRIP_Y}
+            stroke={TEAL}
+            strokeWidth={7}
+            strokeOpacity={0.55}
+          />
+          <line
+            x1={FULL_NODES_X[5] + r}
+            y1={FULL_STRIP_Y}
+            x2={FULL_NODES_X[6] - r}
+            y2={FULL_STRIP_Y}
+            stroke={TEAL}
+            strokeWidth={7}
+            strokeOpacity={0.55}
+          />
+
+          {/* Buzz gap */}
+          <line
+            x1={BUZZ_GAP_X}
+            y1={FULL_STRIP_Y - 88}
+            x2={BUZZ_GAP_X}
+            y2={FULL_STRIP_Y + 88}
+            stroke={CORAL}
+            strokeWidth={4}
+            strokeDasharray="10 10"
+            strokeOpacity={0.72}
+          />
+          <circle
+            cx={BUZZ_GAP_X}
+            cy={FULL_STRIP_Y}
+            r={46}
+            fill={CARD_BG}
+            stroke={CORAL}
+            strokeWidth={3.5}
+          />
+          <BuzzWaveIcon cx={BUZZ_GAP_X} cy={FULL_STRIP_Y} size={34} color={CORAL} opacity={0.95} />
+
+          {/* Seven strip nodes */}
+          {FULL_NODES_X.map((cx, idx) => {
+            const revealed = frame >= numFrames[idx];
+            const isStart = idx === 0;
+            const isPre = idx >= 1 && idx <= 3;
+            const isKeptHighlight =
+              keptArcAlpha > 0.1 && (idx === 3 || idx === 4);
+            const isRepeatHighlight =
+              repeatArcT > 0.1 && slipsOut > 0.1 && idx === 3;
+            const isSkipHighlight =
+              skipArcT > 0.1 && slipsOut > 0.1 && idx === 5;
+
+            let fill = CARD_BG;
+            let stroke: string = TEAL;
+            if (isStart) {
+              fill = revealed ? "rgba(245, 158, 11, 0.20)" : "rgba(46, 196, 182, 0.06)";
+              stroke = revealed ? AMBER : "rgba(46, 196, 182, 0.30)";
+            } else if (isPre) {
+              fill = TEAL;
+              stroke = isRepeatHighlight ? CORAL : TEAL;
+            } else {
+              fill = revealed ? "#244D52" : CARD_BG;
+              stroke = isSkipHighlight ? CORAL : revealed ? TEAL : WHITE;
+            }
+
+            return (
+              <g key={idx}>
+                {isKeptHighlight ? (
+                  <circle
+                    cx={cx}
+                    cy={FULL_STRIP_Y}
+                    r={r + 14}
+                    fill="none"
+                    stroke={TEAL}
+                    strokeWidth={5}
+                    strokeOpacity={0.85 * keptArcAlpha}
+                  />
+                ) : null}
+                {isRepeatHighlight || isSkipHighlight ? (
+                  <circle
+                    cx={cx}
+                    cy={FULL_STRIP_Y}
+                    r={r + 14}
+                    fill="none"
+                    stroke={CORAL}
+                    strokeWidth={5}
+                    strokeOpacity={0.9 * slipsOut}
+                  />
+                ) : null}
+                <circle
+                  cx={cx}
+                  cy={FULL_STRIP_Y}
+                  r={r}
+                  fill={fill}
+                  stroke={stroke}
+                  strokeWidth={4.5}
+                />
+              </g>
+            );
+          })}
+
+          {/* Move 3: Clean TEAL forward arc from 21 across buzz gap directly onto 18 */}
+          {keptArcAlpha > 0.01 ? (
+            <g opacity={keptArcAlpha}>
+              <path
+                d={`M ${FULL_NODES_X[3]} ${FULL_STRIP_Y - r - 12} Q ${BUZZ_GAP_X} ${FULL_STRIP_Y - 246} ${FULL_NODES_X[4]} ${FULL_STRIP_Y - r - 18}`}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeDasharray="480"
+                strokeDashoffset={lerp(480, 0, keptArcIn)}
+              />
+              {keptArcIn > 0.78 ? (
+                <polygon
+                  points={`${FULL_NODES_X[4] + 2},${FULL_STRIP_Y - r - 10} ${FULL_NODES_X[4] - 20},${FULL_STRIP_Y - r - 28} ${FULL_NODES_X[4] + 10},${FULL_STRIP_Y - r - 38}`}
+                  fill={TEAL}
+                />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Move 4a: Curved CORAL repeat arrow looping back onto 21 */}
+          {repeatArcT > 0.01 && slipsOut > 0.01 ? (
+            <g opacity={repeatArcT * slipsOut}>
+              <path
+                d={`M ${FULL_NODES_X[3] - 26} ${FULL_STRIP_Y - r - 12} C ${FULL_NODES_X[3] - 110} ${FULL_STRIP_Y - 236}, ${FULL_NODES_X[3] + 64} ${FULL_STRIP_Y - 236}, ${FULL_NODES_X[3] + 16} ${FULL_STRIP_Y - r - 18}`}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeDasharray="360"
+                strokeDashoffset={lerp(360, 0, repeatArcT)}
+              />
+              {repeatArcT > 0.78 ? (
+                <polygon
+                  points={`${FULL_NODES_X[3] + 14},${FULL_STRIP_Y - r - 8} ${FULL_NODES_X[3] - 4},${FULL_STRIP_Y - r - 34} ${FULL_NODES_X[3] + 26},${FULL_STRIP_Y - r - 30}`}
+                  fill={CORAL}
+                />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Move 4b: Curved CORAL skip arrow jumping past 18 directly onto 15 */}
+          {skipArcT > 0.01 && slipsOut > 0.01 ? (
+            <g opacity={skipArcT * slipsOut}>
+              <path
+                d={`M ${FULL_NODES_X[3] + 34} ${FULL_STRIP_Y - r - 12} Q ${(FULL_NODES_X[3] + FULL_NODES_X[5]) / 2 + 12} ${FULL_STRIP_Y - 294} ${FULL_NODES_X[5] - 8} ${FULL_STRIP_Y - r - 18}`}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeDasharray="720"
+                strokeDashoffset={lerp(720, 0, skipArcT)}
+              />
+              {skipArcT > 0.78 ? (
+                <polygon
+                  points={`${FULL_NODES_X[5] - 2},${FULL_STRIP_Y - r - 8} ${FULL_NODES_X[5] - 28},${FULL_STRIP_Y - r - 24} ${FULL_NODES_X[5] + 2},${FULL_STRIP_Y - r - 38}`}
+                  fill={CORAL}
+                />
+              ) : null}
+            </g>
+          ) : null}
+        </svg>
+
+        {/* Numbers (or "?" before spoken) inside the 7 strip nodes */}
+        {FULL_NODES_X.map((cx, idx) => {
+          const revealed = frame >= numFrames[idx];
+          const isPost = idx >= 4;
+          const isPre = idx >= 1 && idx <= 3;
+          const label = revealed ? nums[idx] : isPost ? "?" : "";
+          if (!label) return null;
+          const popT = revealed ? fadeIn(frame, numFrames[idx], 6) : 1;
+
+          return (
+            <div
+              key={`num-${idx}`}
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: cx - 56,
+                top: FULL_STRIP_Y - 38,
+                width: 112,
+                height: 76,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 56,
+                fontWeight: FONT.weight.bold,
+                color: isPre ? "#111827" : WHITE,
+                opacity: popT,
+                lineHeight: 1,
+              }}
+            >
+              {label}
+            </div>
+          );
+        })}
+
+        {/* Move 3 label: Kept your place */}
+        {keptPillAlpha > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: BUZZ_GAP_X - 210,
+              top: 294,
+              width: 420,
+              opacity: keptPillAlpha,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${TEAL}`,
+              borderRadius: 999,
+              padding: "12px 28px",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              textAlign: "center",
+              boxSizing: "border-box",
+            }}
+          >
+            Kept your place
+          </div>
+        ) : null}
+
+        {/* Move 4 labels: Repeat, Skip, and Lost your place */}
+        {repeatArcT > 0.05 && slipsOut > 0.01 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FULL_NODES_X[3] - 135,
+              top: 286,
+              width: 240,
+              opacity: repeatArcT * slipsOut,
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              textAlign: "center",
+            }}
+          >
+            Repeat
+          </div>
+        ) : null}
+        {skipArcT > 0.05 && slipsOut > 0.01 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: (FULL_NODES_X[3] + FULL_NODES_X[5]) / 2 - 90,
+              top: 266,
+              width: 200,
+              opacity: skipArcT * slipsOut,
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              textAlign: "center",
+            }}
+          >
+            Skip
+          </div>
+        ) : null}
+        {lostPillAlpha > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 740,
+              top: 138,
+              width: 440,
+              opacity: lostPillAlpha,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${CORAL}`,
+              borderRadius: 999,
+              padding: "12px 28px",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              textAlign: "center",
+              boxSizing: "border-box",
+            }}
+          >
+            Lost your place
+          </div>
+        ) : null}
+
+        {/* Move 5 calm neutral check header */}
+        {checkHeaderAlpha > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 610,
+              top: 264,
+              width: 700,
+              opacity: checkHeaderAlpha,
+              fontSize: 46,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              textAlign: "center",
+            }}
+          >
+            Check the count on the strip
+          </div>
+        ) : null}
+
+        {/* Clean group captions beneath the strip */}
+        {beforeLblAlpha > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 292,
+              top: 746,
+              width: 600,
+              opacity: beforeLblAlpha,
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: TEAL,
+              textAlign: "center",
+            }}
+          >
+            Before the buzz
+          </div>
+        ) : null}
+        {afterLblAlpha > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1178,
+              top: 746,
+              width: 500,
+              opacity: afterLblAlpha,
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              textAlign: "center",
+            }}
+          >
+            After the buzz
+          </div>
+        ) : null}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Unified Altmann et al. (2014) Study Frame for s07, s08, s09
+// Zero numerals on the 7 step tiles; never displays the word "schematic".
+// =============================================================================
+const LOOP_Y = 264;
+const TILE_W = 132;
+const TILE_H = 82;
+const CLOSED_TILES_X = [276, 482, 688, 894, 1100, 1306, 1512];
+const OPEN_TILES_X = [174, 340, 954, 1120, 1286, 1452, 1618];
+const GAP_CENTER_X = 636;
+
+interface UnifiedStudyProps {
+  headerAlpha: number;
+  loopAlpha: number;
+  loopOffsetY?: number; // 0 = upper band; >0 shifts 7-step loop vertically to center before chart opens
+  taskTagAlpha: number;
+  gapOpenT: number; // 0 = closed 7-tile loop, 1 = opened CORAL break gap
+  spotTagAlpha: number;
+  keyboardAlpha: number;
+  variedBarsAlpha: number;
+  avgLabelAlpha: number;
+  firstBackHighlight: number; // 0..1
+  nextFourHighlight: number; // 0..1
+  chartAlpha: number;
+  connectorAlpha?: number;
+  barGrowT: number; // 0..1
+  noBreakSubAlpha: number;
+  // s08 right panel
+  keyPanelAlpha?: number;
+  noClearRiseAlpha?: number;
+  wrongKeyTitleAlpha?: number;
+  rightStepCheckAlpha?: number;
+  wrongKeyPulse?: number; // subtle emphasis on mismatch mark when "wrong key" is spoken
+  // s08 closing emphasis
+  emphasizeLeft?: number; // 0..1
+  // s09 background dim
+  contentDimOpacity?: number;
+}
+
+const UnifiedStudyFrame: React.FC<UnifiedStudyProps> = ({
+  headerAlpha,
+  loopAlpha,
+  loopOffsetY = 0,
+  taskTagAlpha,
+  gapOpenT,
+  spotTagAlpha,
+  keyboardAlpha,
+  variedBarsAlpha,
+  avgLabelAlpha,
+  firstBackHighlight,
+  nextFourHighlight,
+  chartAlpha,
+  connectorAlpha,
+  barGrowT,
+  noBreakSubAlpha,
+  keyPanelAlpha = 0,
+  noClearRiseAlpha = 0,
+  wrongKeyTitleAlpha = 0,
+  rightStepCheckAlpha = 0,
+  wrongKeyPulse = 0,
+  emphasizeLeft = 0,
+  contentDimOpacity = 1,
+}) => {
+  const effectiveConnectorAlpha = connectorAlpha ?? chartAlpha;
+  const { mediaSrc } = useScene();
+  const keyPressSrc = mediaSrc("computer_key_press.png");
+
+  const tileX = CLOSED_TILES_X.map((cx, i) => lerp(cx, OPEN_TILES_X[i], gapOpenT));
+  const firstTileX = tileX[2];
+  const nextFourLeft = tileX[3] - TILE_W / 2;
+  const nextFourRight = tileX[6] + TILE_W / 2;
+  const nextFourMid = (nextFourLeft + nextFourRight) / 2;
+
+  const leftCardOpacity = contentDimOpacity;
+  const rightCardOpacity = contentDimOpacity * lerp(1, 0.76, emphasizeLeft);
+
+  // Bar heights (exact 3 : 1 ratio)
+  const coralBarH = Math.round(234 * barGrowT);
+  const tealBarH = Math.round(78 * barGrowT);
+
+  return (
+    <>
+      {/* Top study header: "Altmann and colleagues, 2014" */}
+      {headerAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 56,
+            opacity: headerAlpha * lerp(1, 0.84, 1 - contentDimOpacity),
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Altmann and colleagues, 2014
+        </div>
+      ) : null}
+
+      {/* Top-right tag: "Example: 7-step task" */}
+      {taskTagAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 58,
+            opacity: taskTagAlpha * contentDimOpacity,
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Example: 7-step task
+        </div>
+      ) : null}
+
+      {/* Upper band: 7-step closed loop task (vertically centered during Moves 1-4, glides up for Move 5) */}
+      {loopAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: loopAlpha * contentDimOpacity,
+            transform: loopOffsetY ? `translateY(${loopOffsetY}px)` : undefined,
+          }}
+        >
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Connectors between consecutive tiles */}
+            {[0, 1, 2, 3, 4, 5].map((i) => {
+              const x1 = tileX[i] + TILE_W / 2 + 4;
+              const x2 = tileX[i + 1] - TILE_W / 2 - 8;
+              // Skip drawing solid connector across the opened CORAL break gap (between tile 1 and 2)
+              if (i === 1 && gapOpenT > 0.15) {
+                return (
+                  <line
+                    key={`gap-dash-${i}`}
+                    x1={x1}
+                    y1={LOOP_Y}
+                    x2={x2}
+                    y2={LOOP_Y}
+                    stroke={CORAL}
+                    strokeWidth={3.5}
+                    strokeDasharray="10 10"
+                    strokeOpacity={0.35 * gapOpenT}
+                  />
+                );
+              }
+              return (
+                <g key={`arr-${i}`}>
+                  <line
+                    x1={x1}
+                    y1={LOOP_Y}
+                    x2={x2}
+                    y2={LOOP_Y}
+                    stroke={TEAL}
+                    strokeWidth={4}
+                    strokeOpacity={0.68}
+                  />
+                  <polygon
+                    points={`${x2 + 6},${LOOP_Y} ${x2 - 8},${LOOP_Y - 7} ${x2 - 8},${LOOP_Y + 7}`}
+                    fill={TEAL}
+                    fillOpacity={0.78}
+                  />
+                </g>
+              );
+            })}
+
+            {/* Smooth loop-back return arrow from Tile 7 right edge cleanly into Tile 1 bottom */}
+            <path
+              d={`M ${tileX[6] + TILE_W / 2} ${LOOP_Y} L ${tileX[6] + TILE_W / 2 + 40} ${LOOP_Y} Q ${tileX[6] + TILE_W / 2 + 64} ${LOOP_Y} ${tileX[6] + TILE_W / 2 + 64} ${LOOP_Y + 24} L ${tileX[6] + TILE_W / 2 + 64} ${LOOP_Y + 60} Q ${tileX[6] + TILE_W / 2 + 64} ${LOOP_Y + 84} ${tileX[6] + TILE_W / 2 + 40} ${LOOP_Y + 84} L ${tileX[0] + 24} ${LOOP_Y + 84} Q ${tileX[0]} ${LOOP_Y + 84} ${tileX[0]} ${LOOP_Y + 62} L ${tileX[0]} ${LOOP_Y + TILE_H / 2 + 12}`}
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={3.5}
+              strokeOpacity={0.52}
+            />
+            <polygon
+              points={`${tileX[0]},${LOOP_Y + TILE_H / 2 + 4} ${tileX[0] - 8},${LOOP_Y + TILE_H / 2 + 18} ${tileX[0] + 8},${LOOP_Y + TILE_H / 2 + 18}`}
+              fill={TEAL}
+              fillOpacity={0.72}
+            />
+
+            {/* Seven unnumbered step tiles */}
+            {tileX.map((cx, i) => {
+              const isFirstBack = i === 2 && firstBackHighlight > 0.02;
+              const isNextFour = i >= 3 && nextFourHighlight > 0.02;
+              const fill = isFirstBack
+                ? `rgba(248, 113, 113, ${0.26 + 0.22 * emphasizeLeft})`
+                : isNextFour
+                ? "rgba(46, 196, 182, 0.28)"
+                : "rgba(46, 196, 182, 0.14)";
+              const stroke = isFirstBack
+                ? CORAL
+                : isNextFour
+                ? TEAL
+                : "rgba(46, 196, 182, 0.72)";
+              const sw = isFirstBack ? 5 + emphasizeLeft * 2 : isNextFour ? 4.5 : 3.5;
+
+              return (
+                <g key={`tile-${i}`}>
+                  {isFirstBack && emphasizeLeft > 0.02 ? (
+                    <rect
+                      x={cx - TILE_W / 2 - 8}
+                      y={LOOP_Y - TILE_H / 2 - 8}
+                      width={TILE_W + 16}
+                      height={TILE_H + 16}
+                      rx={20}
+                      fill="none"
+                      stroke={CORAL}
+                      strokeWidth={3.5}
+                      strokeOpacity={0.75 * emphasizeLeft}
+                    />
+                  ) : null}
+                  <rect
+                    x={cx - TILE_W / 2}
+                    y={LOOP_Y - TILE_H / 2}
+                    width={TILE_W}
+                    height={TILE_H}
+                    rx={15}
+                    fill={fill}
+                    stroke={stroke}
+                    strokeWidth={sw}
+                  />
+                  {/* Subtle unnumbered abstract step bars inside each tile */}
+                  <line
+                    x1={cx - 32}
+                    y1={LOOP_Y - 8}
+                    x2={cx + 32}
+                    y2={LOOP_Y - 8}
+                    stroke={isFirstBack ? CORAL : TEAL}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                    strokeOpacity={isFirstBack || isNextFour ? 0.95 : 0.6}
+                  />
+                  <line
+                    x1={cx - 22}
+                    y1={LOOP_Y + 12}
+                    x2={cx + 18}
+                    y2={LOOP_Y + 12}
+                    stroke={isFirstBack ? CORAL : TEAL}
+                    strokeWidth={4}
+                    strokeLinecap="round"
+                    strokeOpacity={isFirstBack || isNextFour ? 0.72 : 0.42}
+                  />
+                </g>
+              );
+            })}
+
+            {/* CORAL break box + keyboard icon + varied duration bars inside the opened gap */}
+            {gapOpenT > 0.08 ? (
+              <g opacity={gapOpenT}>
+                <rect
+                  x={GAP_CENTER_X - 186}
+                  y={LOOP_Y - 58}
+                  width={372}
+                  height={116}
+                  rx={18}
+                  fill="rgba(248, 113, 113, 0.11)"
+                  stroke={CORAL}
+                  strokeWidth={3.5}
+                  strokeDasharray="10 8"
+                />
+
+                {/* Clean CORAL keyboard icon (no letters/digits) */}
+                {keyboardAlpha > 0.01 ? (
+                  <g
+                    opacity={keyboardAlpha}
+                    transform={`translate(${GAP_CENTER_X}, ${LOOP_Y - (variedBarsAlpha > 0.05 ? 12 : 0)})`}
+                  >
+                    <rect
+                      x={-72}
+                      y={-32}
+                      width={144}
+                      height={64}
+                      rx={10}
+                      fill={CARD_BG}
+                      stroke={CORAL}
+                      strokeWidth={3.5}
+                    />
+                    {/* Row 1 keys */}
+                    {[-52, -30, -8, 14, 36].map((kx, ki) => (
+                      <rect
+                        key={`k1-${ki}`}
+                        x={kx}
+                        y={-20}
+                        width={16}
+                        height={12}
+                        rx={3}
+                        fill={CORAL}
+                        fillOpacity={0.78}
+                      />
+                    ))}
+                    {/* Row 2 keys */}
+                    {[-46, -24, -2, 20, 40].map((kx, ki) => (
+                      <rect
+                        key={`k2-${ki}`}
+                        x={kx}
+                        y={-2}
+                        width={16}
+                        height={12}
+                        rx={3}
+                        fill={CORAL}
+                        fillOpacity={0.62}
+                      />
+                    ))}
+                    {/* Space bar */}
+                    <rect
+                      x={-34}
+                      y={16}
+                      width={68}
+                      height={10}
+                      rx={3}
+                      fill={CORAL}
+                      fillOpacity={0.85}
+                    />
+                  </g>
+                ) : null}
+
+                {/* Beat 3: Varied shorter & longer duration bars beneath keyboard icon */}
+                {variedBarsAlpha > 0.01 ? (
+                  <g opacity={variedBarsAlpha}>
+                    {[
+                      { x: GAP_CENTER_X - 148, w: 32 },
+                      { x: GAP_CENTER_X - 104, w: 68 },
+                      { x: GAP_CENTER_X - 24, w: 22 },
+                      { x: GAP_CENTER_X + 10, w: 92 },
+                      { x: GAP_CENTER_X + 114, w: 42 },
+                    ].map((b, bi) => (
+                      <rect
+                        key={`vb-${bi}`}
+                        x={b.x}
+                        y={LOOP_Y + 34}
+                        width={b.w}
+                        height={11}
+                        rx={5.5}
+                        fill={CORAL}
+                        fillOpacity={0.82}
+                      />
+                    ))}
+                  </g>
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* Bracket above "Next four steps" */}
+            {nextFourHighlight > 0.02 ? (
+              <path
+                d={`M ${nextFourLeft + 10} ${LOOP_Y - TILE_H / 2 - 14} L ${nextFourLeft + 10} ${LOOP_Y - TILE_H / 2 - 26} L ${nextFourRight - 10} ${LOOP_Y - TILE_H / 2 - 26} L ${nextFourRight - 10} ${LOOP_Y - TILE_H / 2 - 14}`}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={3.5}
+                strokeOpacity={nextFourHighlight * 0.9}
+              />
+            ) : null}
+
+            {/* Subtle connector tick above "First step back" */}
+            {firstBackHighlight > 0.02 ? (
+              <line
+                x1={firstTileX}
+                y1={LOOP_Y - TILE_H / 2 - 28}
+                x2={firstTileX}
+                y2={LOOP_Y - TILE_H / 2 - 10}
+                stroke={CORAL}
+                strokeWidth={4}
+                strokeOpacity={firstBackHighlight * 0.92}
+              />
+            ) : null}
+          </svg>
+
+          {/* Upper tags: Example spot | First step back | Next four steps */}
+          {spotTagAlpha > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: GAP_CENTER_X - 150,
+                top: 142,
+                width: 300,
+                opacity: spotTagAlpha,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: CORAL,
+                textAlign: "center",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Example spot
+            </div>
+          ) : null}
+
+          {firstBackHighlight > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: firstTileX - 150,
+                top: 142,
+                width: 300,
+                opacity: firstBackHighlight,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: CORAL,
+                textAlign: "center",
+                whiteSpace: "nowrap",
+              }}
+            >
+              First step back
+            </div>
+          ) : null}
+
+          {nextFourHighlight > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: nextFourMid - 170,
+                top: 142,
+                width: 340,
+                opacity: nextFourHighlight,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                textAlign: "center",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Next four steps
+            </div>
+          ) : null}
+
+          {/* Typing break average label cleanly beneath the gap (only when 4.4 s is spoken) */}
+          {avgLabelAlpha > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: GAP_CENTER_X - 270,
+                top: 358,
+                width: 540,
+                opacity: avgLabelAlpha,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: CORAL,
+                textAlign: "center",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Typing break · 4.4 s average
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Clean orthogonal-rounded connector channels linking upper-band loop to bar chart */}
+      {effectiveConnectorAlpha > 0.02 && loopOffsetY < 4 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: effectiveConnectorAlpha * contentDimOpacity * 0.70,
+          }}
+        >
+          {/* CORAL connector: First step back tile (954) -> clean channel y=424 -> left bar top (336) */}
+          <path
+            d={`M ${firstTileX} ${LOOP_Y + TILE_H / 2 + 6} L ${firstTileX} 410 Q ${firstTileX} 424 ${firstTileX - 14} 424 L 350 424 Q 336 424 336 438 L 336 464`}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={3.5}
+            strokeDasharray="8 8"
+          />
+          {/* TEAL connector: Next four steps midpoint (1370) -> clean channel y=442 -> right bar top (740) */}
+          <path
+            d={`M ${nextFourMid} ${LOOP_Y + TILE_H / 2 + 6} L ${nextFourMid} 428 Q ${nextFourMid} 442 ${nextFourMid - 14} 442 L 754 442 Q 740 442 740 456 L 740 464`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={3.5}
+            strokeDasharray="8 8"
+          />
+        </svg>
+      ) : null}
+
+      {/* Lower Left Card: "Skipped or repeated step" bar chart (height 548 px = >50% of 1080p) */}
+      {chartAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 466,
+            width: 904,
+            height: 548,
+            opacity: chartAlpha * leftCardOpacity,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${
+              emphasizeLeft > 0.05 ? CORAL : "rgba(248, 250, 252, 0.16)"
+            }`,
+            borderRadius: 24,
+            padding: "26px 34px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            boxShadow:
+              emphasizeLeft > 0.05
+                ? `0 0 ${Math.round(28 * emphasizeLeft)}px rgba(248, 113, 113, 0.30)`
+                : "0 12px 30px rgba(0, 0, 0, 0.28)",
+          }}
+        >
+          {/* Chart title + Relative error rate subtitle */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: 16,
+              marginBottom: 8,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Skipped or repeated step
+            </div>
+            <div
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Relative error rate
+            </div>
+          </div>
+
+          {/* Plot area */}
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "space-around",
+              borderBottom: `3px solid ${COLORS.border}`,
+              paddingLeft: 32,
+              paddingRight: 32,
+              paddingBottom: 0,
+            }}
+          >
+            {/* Left Bar: CORAL 3-unit bar ("About 3x" + mini repeat & skip icons) */}
+            <div
+              style={{
+                width: 340,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "flex-end",
+              }}
+            >
+              {/* Mini CORAL repeat & skip icon row + "About 3x" value label */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 14,
+                  marginBottom: 10,
+                  opacity: barGrowT,
+                }}
+              >
+                <svg width={76} height={36} viewBox="0 0 76 36">
+                  {/* Small repeat loop */}
+                  <path
+                    d="M 10 26 C 4 6, 30 6, 26 24"
+                    fill="none"
+                    stroke={CORAL}
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                  />
+                  <polygon points="25,28 19,19 31,21" fill={CORAL} />
+                  {/* Small skip arc */}
+                  <path
+                    d="M 40 26 Q 55 4 68 24"
+                    fill="none"
+                    stroke={CORAL}
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                  />
+                  <polygon points="70,28 60,23 69,17" fill={CORAL} />
+                </svg>
+                <div
+                  style={{
+                    fontSize: 44,
+                    fontWeight: FONT.weight.bold,
+                    color: CORAL,
+                    lineHeight: 1.1,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  About 3x
+                </div>
+              </div>
+              <div
+                style={{
+                  width: 196,
+                  height: Math.max(6, coralBarH),
+                  backgroundColor: CORAL,
+                  borderTopLeftRadius: 12,
+                  borderTopRightRadius: 12,
+                }}
+              />
+            </div>
+
+            {/* Right Bar: TEAL 1-unit reference bar ("Next four steps") */}
+            <div
+              style={{
+                width: 380,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "flex-end",
+              }}
+            >
+              <div
+                style={{
+                  width: 196,
+                  height: Math.max(6, tealBarH),
+                  backgroundColor: TEAL,
+                  borderTopLeftRadius: 12,
+                  borderTopRightRadius: 12,
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Category labels under bars */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              justifyContent: "space-around",
+              paddingTop: 14,
+              paddingLeft: 32,
+              paddingRight: 32,
+              minHeight: 100,
+            }}
+          >
+            <div
+              style={{
+                width: 340,
+                textAlign: "center",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.18,
+              }}
+            >
+              First step back
+            </div>
+            <div
+              style={{
+                width: 380,
+                textAlign: "center",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 4,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.18,
+                }}
+              >
+                Next four steps
+              </div>
+              {noBreakSubAlpha > 0.005 ? (
+                <div
+                  style={{
+                    fontSize: 36,
+                    fontWeight: FONT.weight.medium,
+                    color: TEAL,
+                    opacity: noBreakSubAlpha,
+                    lineHeight: 1.15,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  No break right before
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Lower Right Card (s08 & s09): Neutral BLUE computer-key visual (NO bars) */}
+      {keyPanelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1032,
+            top: 466,
+            width: 792,
+            height: 548,
+            opacity: keyPanelAlpha * rightCardOpacity,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${BLUE}`,
+            borderRadius: 24,
+            padding: "26px 34px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.28)",
+          }}
+        >
+          {/* Card header: "Wrong key on the right step" */}
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.18,
+              opacity: wrongKeyTitleAlpha,
+              minHeight: 48,
+            }}
+          >
+            Wrong key on the right step
+          </div>
+
+          {/* Center visual: isolated finger pressing lowered BLUE key + TEAL right-step check */}
+          <div
+            style={{
+              position: "relative",
+              width: "100%",
+              height: 312,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {/* TEAL right-step check badge positioned cleanly in open upper-left of panel */}
+            {rightStepCheckAlpha > 0.005 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 8,
+                  top: 6,
+                  opacity: rightStepCheckAlpha,
+                  backgroundColor: "rgba(46, 196, 182, 0.16)",
+                  border: `2.5px solid ${TEAL}`,
+                  borderRadius: 999,
+                  padding: "8px 22px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <svg width={28} height={28} viewBox="0 0 28 28">
+                  <path
+                    d="M 5 14 L 11 21 L 23 7"
+                    fill="none"
+                    stroke={TEAL}
+                    strokeWidth={4}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                Right step
+              </div>
+            ) : null}
+
+            {/* Crisp editorial cutout: finger pressing wrong BLUE middle key beside dashed TEAL intended key */}
+            {keyPressSrc ? (
+              <div
+                style={{
+                  position: "relative",
+                  width: 468,
+                  height: 312,
+                  marginLeft: 108,
+                }}
+              >
+                <Img
+                  src={keyPressSrc}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                    maskImage:
+                      "linear-gradient(to right, #000 0%, #000 71%, rgba(0,0,0,0.45) 81%, transparent 89%)",
+                    WebkitMaskImage:
+                      "linear-gradient(to right, #000 0%, #000 71%, rgba(0,0,0,0.45) 81%, transparent 89%)",
+                  }}
+                />
+                {/* Aligned 1536x1024 SVG overlay: dashed TEAL target on intended left key + BLUE mismatch X on pressed center key */}
+                <svg
+                  data-background="true"
+                  viewBox="0 0 1536 1024"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    pointerEvents: "none",
+                  }}
+                >
+                  {/* Intended adjacent key: dashed TEAL outline hugging left gray keycap */}
+                  <path
+                    d="M 332 652 L 494 652 Q 514 652 518 672 L 530 806 Q 532 828 510 828 L 298 828 Q 276 828 280 806 L 308 672 Q 312 652 332 652 Z"
+                    fill="rgba(46, 196, 182, 0.16)"
+                    stroke={TEAL}
+                    strokeWidth={12}
+                    strokeDasharray="24 14"
+                    strokeLinejoin="round"
+                  />
+                  {/* Small TEAL target checkmark ring above intended left key */}
+                  <line
+                    x1={408}
+                    y1={614}
+                    x2={408}
+                    y2={644}
+                    stroke={TEAL}
+                    strokeWidth={9}
+                    strokeLinecap="round"
+                  />
+                  <circle
+                    cx={408}
+                    cy={558}
+                    r={48}
+                    fill={CARD_BG}
+                    stroke={TEAL}
+                    strokeWidth={11}
+                  />
+                  <path
+                    d="M 384 559 L 402 577 L 434 539"
+                    fill="none"
+                    stroke={TEAL}
+                    strokeWidth={12}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+
+                  {/* Pressed wrong BLUE center key: clean BLUE mismatch mark (X) on front bezel directly beneath it */}
+                  {wrongKeyPulse > 0.02 ? (
+                    <circle
+                      cx={610}
+                      cy={868}
+                      r={52 + wrongKeyPulse * 24}
+                      fill="none"
+                      stroke={BLUE}
+                      strokeWidth={9}
+                      strokeOpacity={0.75 * wrongKeyPulse}
+                    />
+                  ) : null}
+                  <circle
+                    cx={610}
+                    cy={868}
+                    r={44}
+                    fill={CARD_BG}
+                    stroke={BLUE}
+                    strokeWidth={11}
+                  />
+                  <line
+                    x1={590}
+                    y1={848}
+                    x2={630}
+                    y2={888}
+                    stroke={BLUE}
+                    strokeWidth={12}
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={630}
+                    y1={848}
+                    x2={590}
+                    y2={888}
+                    stroke={BLUE}
+                    strokeWidth={12}
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Plain BLUE status badge: "No clear rise" (NO bars!) */}
+          <div
+            style={{
+              opacity: noClearRiseAlpha,
+              backgroundColor: "rgba(96, 165, 250, 0.18)",
+              border: `3px solid ${BLUE}`,
+              borderRadius: 999,
+              padding: "12px 44px",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              textAlign: "center",
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            No clear rise
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_study_skips (36.675 s — ONLY spoken numbers 2014, 7, 4.4, 3x)
+// =============================================================================
+const s07_study_skips: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("2014");
+  const sevenF = at("seven");
+  const partwayF = at("Partway through");
+  const codeF = at("type a short code");
+  const shorterF = at("shorter");
+  const avg44F = at("averaging 4");
+  const firstBackF = at("first step back");
+  const nextFourF = at("next four steps");
+  const threeXF = at("about three times");
+  const noBreakF = at("no break right before");
+
+  // Keep 7-step loop vertically centered during Moves 1-4; smoothly glide up into upper band right as Move 5 begins
+  const loopGlideT = easeInOutCubic(progress(frame, Math.max(0, threeXF - 14), 16));
+  const loopOffsetY = lerp(246, 0, loopGlideT);
+  const chartAlpha = fadeIn(frame, threeXF, 12);
+  const connectorAlpha = fadeIn(frame, threeXF + 4, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <UnifiedStudyFrame
+        headerAlpha={fadeIn(frame, yearF, 10)}
+        loopAlpha={fadeIn(frame, sevenF, 12)}
+        loopOffsetY={loopOffsetY}
+        taskTagAlpha={fadeIn(frame, sevenF, 10)}
+        gapOpenT={easeInOutCubic(progress(frame, partwayF, 18))}
+        spotTagAlpha={fadeIn(frame, partwayF + 8, 10)}
+        keyboardAlpha={fadeIn(frame, codeF, 10)}
+        variedBarsAlpha={fadeIn(frame, shorterF, 12)}
+        avgLabelAlpha={fadeIn(frame, avg44F, 10)}
+        firstBackHighlight={fadeIn(frame, firstBackF, 10)}
+        nextFourHighlight={fadeIn(frame, nextFourF, 10)}
+        chartAlpha={chartAlpha}
+        connectorAlpha={connectorAlpha}
+        barGrowT={easeOutCubic(progress(frame, threeXF, 22))}
+        noBreakSubAlpha={fadeIn(frame, noBreakF, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_study_wrong_key (10.85 s — ZERO new numerals, NO bars on right)
+// =============================================================================
+const s08_study_wrong_key: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const wrongKeyF = at("wrong key");
+  const rightStepF = at("right step");
+  const extraF = at("extra mistakes");
+
+  const cardOpen = fadeIn(frame, 0, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <UnifiedStudyFrame
+        headerAlpha={1}
+        loopAlpha={1}
+        taskTagAlpha={1}
+        gapOpenT={1}
+        spotTagAlpha={1}
+        keyboardAlpha={1}
+        variedBarsAlpha={1}
+        avgLabelAlpha={1}
+        firstBackHighlight={1}
+        nextFourHighlight={1}
+        chartAlpha={1}
+        barGrowT={1}
+        noBreakSubAlpha={1}
+        keyPanelAlpha={cardOpen}
+        wrongKeyTitleAlpha={cardOpen}
+        rightStepCheckAlpha={cardOpen}
+        wrongKeyPulse={singleWave(frame, wrongKeyF, 28)}
+        noClearRiseAlpha={fadeIn(frame, rightStepF, 10)}
+        emphasizeLeft={fadeIn(frame, extraF, 14)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_study_limit (16.125 s — ONLY spoken numeral 2017; NO source line)
+// =============================================================================
+const s09_study_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const limitsF = at("limits");
+  const collegeF = at("college students");
+  const followUpF = at("2017");
+  const triplingF = at("exact tripling");
+
+  const dimT = easeInOutCubic(progress(frame, limitsF, 18));
+  const contentDim = lerp(1.0, 0.26, dimT);
+  const bannerIn = fadeIn(frame, collegeF, 12);
+  const followUpIn = fadeIn(frame, followUpF, 12);
+  const liftT = easeInOutCubic(progress(frame, followUpF, 14));
+  const bannerTop = lerp(636, 560, liftT);
+  const triplingGlow = singleWave(frame, triplingF, 28);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <UnifiedStudyFrame
+        headerAlpha={1}
+        loopAlpha={1}
+        taskTagAlpha={1}
+        gapOpenT={1}
+        spotTagAlpha={1}
+        keyboardAlpha={1}
+        variedBarsAlpha={1}
+        avgLabelAlpha={1}
+        firstBackHighlight={1}
+        nextFourHighlight={1}
+        chartAlpha={1}
+        barGrowT={1}
+        noBreakSubAlpha={1}
+        keyPanelAlpha={1}
+        noClearRiseAlpha={1}
+        wrongKeyTitleAlpha={1}
+        rightStepCheckAlpha={1}
+        emphasizeLeft={0}
+        contentDimOpacity={contentDim}
+      />
+
+      {/* Full-contrast BLUE-edged scope banner across lower center */}
+      {bannerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            top: bannerTop,
+            width: 1600,
+            opacity: bannerIn,
+            transform: `translateY(${lerp(18, 0, easeOutCubic(bannerIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `4px solid ${BLUE}`,
+            borderRadius: 24,
+            padding: "32px 52px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 16,
+            boxShadow:
+              triplingGlow > 0.02
+                ? `0 18px 46px rgba(0, 0, 0, 0.48), 0 0 ${Math.round(24 * triplingGlow)}px rgba(96, 165, 250, 0.32)`
+                : "0 18px 46px rgba(0, 0, 0, 0.48)",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              letterSpacing: "0.02em",
+              lineHeight: 1.15,
+            }}
+          >
+            Study limits
+          </div>
+          <div
+            style={{
+              fontSize: 50,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.2,
+            }}
+          >
+            College students doing a computer task
+          </div>
+          {followUpIn > 0.005 ? (
+            <>
+              <div
+                style={{
+                  width: "84%",
+                  height: 2,
+                  backgroundColor: "rgba(96, 165, 250, 0.30)",
+                  opacity: followUpIn,
+                  marginTop: 4,
+                  marginBottom: 4,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  textAlign: "center",
+                  lineHeight: 1.28,
+                  maxWidth: 1420,
+                  opacity: followUpIn,
+                }}
+              >
+                2017 follow-up saw the same pattern; exact tripling not directly repeated
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_return_answer (16.625 s — ZERO numerals)
+// =============================================================================
+const s10_return_answer: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const buzzF = at("A buzz");
+  const loseNextF = at("lose which step comes next");
+  const knowRulesF = at("know the rules");
+  const beforeJobF = at("Before a job");
+  const turnOffF = at("turning off that buzz");
+  const keepPlaceF = at("keep your place");
+
+  // Beat 1: faint dimmed CORAL buzz icon above tablet (switches to muted off on turnOffF)
+  const buzzShow = fadeIn(frame, buzzF, 10);
+  const isMuted = frame >= turnOffF;
+  const mutedAlpha = fadeIn(frame, turnOffF, 10);
+
+  // Beat 2 & 3: interrupted TEAL step track with CORAL "?" + "Rules still known" badge
+  // Fade track1 out completely with a clean 6+ frame gap BEFORE fading track2 in so headings never overlap
+  const track1In = fadeIn(frame, loseNextF, 10);
+  const track1FadeStart = Math.max(knowRulesF + 22, beforeJobF - 18);
+  const track1Out = fadeOut(frame, track1FadeStart, 10);
+  const track1Alpha = track1In * track1Out;
+  const rulesAlpha = fadeIn(frame, knowRulesF, 10) * track1Out;
+
+  // Beat 4: fresh unstarted step track -> mute FIRST -> then amber marker glides smoothly across steps
+  const track2Start = Math.max(beforeJobF, track1FadeStart + 16);
+  const track2In = fadeIn(frame, track2Start, 12);
+  // Glide begins cleanly AFTER the buzz is turned off (turnOffF + 10 -> durationInFrames - 8)
+  const glideStart = turnOffF + 10;
+  const glideDur = Math.max(24, durationInFrames - glideStart - 8);
+  const glideT = easeInOutCubic(progress(frame, glideStart, glideDur));
+  const keepAlpha = fadeIn(frame, keepPlaceF, 10);
+
+  // Step track geometry in clean open right stage (zero overlap with girl, desk, notebook, or tablet)
+  const CARD_X = 1130;
+  const CARD_Y = 236;
+  const CARD_W = 690;
+  const STEP_CENTERS_X = [1235, 1395, 1555, 1715];
+  const STEP_Y = 394;
+
+  const markerX = lerp(STEP_CENTERS_X[0], STEP_CENTERS_X[3], glideT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose B: same student looking calmly down at her open notebook */}
+      <Illustration
+        poses={[{ src: "student_desk_notebook.png", atFrame: 0 }]}
+        fullBleed
+      />
+
+      {/* WARM AMBER spotlight framing the girl and her notebook on the slate backdrop,
+          masked off her silhouette so her black hair and teal top stay true to Pose A */}
+      <AttentionSpotlight
+        targetX={510}
+        spreadHalf={350}
+        baseY={840}
+        opacity={0.92}
+        idSuffix="s10"
+        cutoutPath="M 490 144 L 443 160 L 415 190 L 396 220 L 382 250 L 371 280 L 364 310 L 359 340 L 347 370 L 331 400 L 316 430 L 305 460 L 299 490 L 291 520 L 206 550 L 198 580 L 199 610 L 201 640 L 210 670 L 231 700 L 233 730 L 235 760 L 165 785 L 165 1080 L 760 1080 L 760 775 L 715 760 L 713 730 L 711 700 L 710 670 L 717 640 L 719 610 L 718 580 L 713 550 L 697 520 L 682 490 L 636 460 L 642 430 L 645 400 L 666 370 L 672 340 L 668 310 L 668 280 L 664 250 L 651 220 L 630 190 L 576 160 L 525 144 Z"
+        notebookGlow={{ cx: 520, cy: 845, rx: 225, ry: 72, opacity: 0.13 }}
+      />
+
+      {/* Tablet buzz icon floating in open dark slate directly above tablet (no overlap) */}
+      {buzzShow > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <BuzzWaveIcon
+            cx={945}
+            cy={704}
+            size={42}
+            color={CORAL}
+            opacity={isMuted ? 0.85 : buzzShow * 0.72}
+            muted={isMuted}
+          />
+        </svg>
+      ) : null}
+
+      {/* Quiet "Buzz off" tag cleanly above the muted icon when turned off */}
+      {mutedAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 845,
+            top: 590,
+            width: 200,
+            opacity: mutedAlpha,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${MUTED}`,
+            borderRadius: 999,
+            padding: "8px 20px",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            textAlign: "center",
+            boxSizing: "border-box",
+            whiteSpace: "nowrap",
+          }}
+        >
+          Buzz off
+        </div>
+      ) : null}
+
+      {/* Beats 2 & 3: Interrupted TEAL step track with CORAL "?" in open right stage */}
+      {track1Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: track1Alpha }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: CARD_X,
+              top: CARD_Y,
+              width: CARD_W,
+              height: 256,
+              backgroundColor: CARD_BG,
+              border: `3px solid rgba(46, 196, 182, 0.55)`,
+              borderRadius: 24,
+              padding: "24px 32px",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+              }}
+            >
+              Which step comes next?
+            </div>
+          </div>
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <line
+              x1={STEP_CENTERS_X[0]}
+              y1={STEP_Y}
+              x2={STEP_CENTERS_X[3]}
+              y2={STEP_Y}
+              stroke={TEAL}
+              strokeWidth={6}
+              strokeOpacity={0.42}
+            />
+            {STEP_CENTERS_X.map((cx, i) => {
+              const isLost = i === 2;
+              const isDone = i < 2;
+              return (
+                <rect
+                  key={`t1-${i}`}
+                  x={cx - 46}
+                  y={STEP_Y - 38}
+                  width={92}
+                  height={76}
+                  rx={16}
+                  fill={
+                    isLost
+                      ? "#3B2D38"
+                      : isDone
+                      ? TEAL
+                      : CARD_SURFACE
+                  }
+                  stroke={isLost ? CORAL : TEAL}
+                  strokeWidth={4}
+                />
+              );
+            })}
+          </svg>
+
+          {/* Crisp CORAL "?" inside the interrupted step */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: STEP_CENTERS_X[2] - 40,
+              top: STEP_Y - 34,
+              width: 80,
+              height: 68,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1,
+            }}
+          >
+            ?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 3: Calm TEAL checkmark badge "Rules still known" beneath the track */}
+      {rulesAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1215,
+            top: 526,
+            width: 520,
+            opacity: rulesAlpha,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(rulesAlpha))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 999,
+            padding: "14px 32px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 14,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            boxSizing: "border-box",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <svg width={34} height={34} viewBox="0 0 34 34">
+            <path
+              d="M 6 17 L 13 25 L 28 8"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          Rules still known
+        </div>
+      ) : null}
+
+      {/* Beat 4: Fresh unstarted TEAL step track + smooth WARM AMBER step marker after muting */}
+      {track2In > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: track2In }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: CARD_X,
+              top: CARD_Y,
+              width: CARD_W,
+              height: 256,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${TEAL}`,
+              borderRadius: 24,
+              padding: "24px 32px",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+              }}
+            >
+              Fresh job, step by step
+            </div>
+          </div>
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Base track */}
+            <line
+              x1={STEP_CENTERS_X[0]}
+              y1={STEP_Y}
+              x2={STEP_CENTERS_X[3]}
+              y2={STEP_Y}
+              stroke={TRACK_DIM}
+              strokeWidth={6}
+            />
+            {/* Active completed progress segment */}
+            {frame >= glideStart ? (
+              <line
+                x1={STEP_CENTERS_X[0]}
+                y1={STEP_Y}
+                x2={markerX}
+                y2={STEP_Y}
+                stroke={TEAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+            ) : null}
+
+            {/* Four clean step tiles */}
+            {STEP_CENTERS_X.map((cx, i) => {
+              const reached = frame >= glideStart && markerX >= cx - 18;
+              return (
+                <rect
+                  key={`t2-${i}`}
+                  x={cx - 46}
+                  y={STEP_Y - 38}
+                  width={92}
+                  height={76}
+                  rx={16}
+                  fill={reached ? TEAL : CARD_SURFACE}
+                  stroke={reached ? TEAL : "rgba(46, 196, 182, 0.55)"}
+                  strokeWidth={4}
+                />
+              );
+            })}
+
+            {/* Gliding WARM AMBER step marker */}
+            {frame >= glideStart ? (
+              <g transform={`translate(${markerX}, ${STEP_Y})`}>
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={28}
+                  fill={AMBER}
+                  stroke={WHITE}
+                  strokeWidth={4}
+                />
+              </g>
+            ) : null}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Beat 4 closing badge: "Keep your place" */}
+      {keepAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1245,
+            top: 526,
+            width: 460,
+            opacity: keepAlpha,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(keepAlpha))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 999,
+            padding: "14px 32px",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            textAlign: "center",
+            boxSizing: "border-box",
+            whiteSpace: "nowrap",
+          }}
+        >
+          Keep your place
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_end_card (9.0 s silent — NO countdown ring)
+// Take-home line alone 3.0 s (frames 0..90), then 4-rung level strip for 6.0 s
+// above engine-added STEMhop / stemhop.com footer.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={48}
+        headlineMaxWidth={1180}
+        initialHeadlineY={416}
+        stripTop={220}
+        hereFontSize={38}
+        otherFontSize={36}
+        rowPadding="16px 28px 16px 34px"
+        rowGap={14}
+        hereBadge
+        colonBeforeBadge
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        startLiftAtReveal
+        layout="stacked"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene Registry
+// =============================================================================
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_attention_setup,
+  s03_try_count_buzz,
+  s04a_interrupt_prompt,
+  s04b_interrupt_hold,
+  s05a_resume_prompt,
+  s05b_resume_hold,
+  s06_payoff,
+  s07_study_skips,
+  s08_study_wrong_key,
+  s09_study_limit,
+  s10_return_answer,
+  s11_end_card,
+};

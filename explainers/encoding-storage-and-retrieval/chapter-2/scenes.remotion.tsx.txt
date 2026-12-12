@@ -1,0 +1,462 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, FONT, FRAME, Img, SceneFrame, easeInOutCubic, fadeIn,
+  fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#131A26", white = "#F8FAFC", ink = "#111827", slate = "#94A3B8";
+const blue = "#38BDF8", amber = "#F59E0B", green = "#10B981";
+const roles = [
+  { label: "letters", study: "letter case", icon: "eye_icon.png", color: blue },
+  { label: "sound", study: "rhyme", icon: "ear_icon.png", color: amber },
+  { label: "meaning", study: "meaning", icon: "thought_bubble_icon.png", color: green },
+];
+const ease = (f: number, start: number, n: number) => easeInOutCubic(progress(f, start, n));
+type WithChildren<P = {}> = P & {children?: React.ReactNode};
+const Stage: React.FC<WithChildren> = ({children}) =>
+  <SceneFrame background={bg}>{children}</SceneFrame>;
+
+// All positions are centers in the 1080p stage.
+type Style = React.CSSProperties;
+function rect(x: number, y: number, w: number, h: number): Style {
+  return {position: "absolute", left: x-w/2, top: y-h/2, width: w, height: h, boxSizing: "border-box"};
+}
+const paper: Style = {borderRadius: 36, background: white, boxShadow: "0 12px 0 #0B101A"};
+const centered: Style = {display:"flex", alignItems:"center", justifyContent:"center", whiteSpace:"nowrap"};
+type LabelProps = WithChildren<{
+  x?: number; y: number; size: number; color?: string; opacity?: number; style?: Style;
+}>;
+const Label: React.FC<LabelProps> = ({x=960,y,size,color=white,opacity=1,style,children}) =>
+  opacity > 0 ? <div style={{position:"absolute",left:x,top:y,transform:"translate(-50%,-50%)",
+    textAlign:"center",fontSize:size,fontWeight:700,lineHeight:1.12,whiteSpace:"nowrap",
+    color,opacity,letterSpacing:size>=78 ? "-0.025em" : 0,...style}}>{children}</div> : null;
+
+const Art: React.FC<{src:string; x:number; y:number; size:number; color?:string; opacity?:number}> =
+  ({src,x,y,size,color,opacity=1}) => {
+    const {mediaSrc} = useScene();
+    const url = mediaSrc(src)!;
+    // Use the alpha silhouette of the supplied icon for an exact palette tint.
+    return <div style={{...rect(x,y,size,size),opacity,overflow:"hidden"}}>
+      <Img src={url} style={{width:"100%",height:"100%",objectFit:"contain",
+        transform:color ? "translateX(-100%)" : undefined,
+        filter:color ? "drop-shadow("+size+"px 0 0 "+color+")" : undefined}} />
+    </div>;
+  };
+
+const bars = [133, 216, 113, 166, 202, 124];
+const WordLine: React.FC<{x:number; y:number; width:number; h:number}> = ({x,y,width,h}) =>
+  <div style={{...rect(x,y,width,h),display:"flex",gap:width*.025}}>
+    {bars.map((v,i)=><div key={i} style={{flex:v,background:"#8996A9",borderRadius:h*.25}}/>)}
+  </div>;
+
+const Question: React.FC = () => <>
+  <Label y={410} size={104}>Letters, sound, or meaning:</Label>
+  <Label y={580} size={94}>which leaves the strongest memory?</Label>
+</>;
+
+const s01_hook_question: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const lift = ease(f,at("If you"),32);
+  const cues = [at("letters"),at("sound"),at("meaning")];
+  const ask = at("which leaves");
+  const y = 540-170*lift;
+  return <Stage>
+    {f<ask ? <>
+      <div style={{...rect(960,y,1140,452),...paper}}/>
+      <div style={{...rect(960,y,554,76),background:slate,borderRadius:15}}/>
+      {roles.map(({icon,label},i)=>
+        <Art key={label} src={icon} x={580+i*380} y={811} size={250}
+          color={slate} opacity={fadeIn(f,cues[i],9)}/>)}
+    </> : <div style={{transform:"translateY("+24*(1-ease(f,ask,10))+"px)"}}><Question/></div>}
+  </Stage>;
+};
+
+const s02_topic_depth: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const title = at("depth of processing");
+  const lift = ease(f,at("how deeply"),28);
+  return <Stage>
+    {f<title && <div style={{opacity:fadeOut(f,title-7,10)}}><Question/></div>}
+    <Label size={184} y={530-112*lift} opacity={fadeIn(f+2,title,8)}
+      style={{lineHeight:1.01,letterSpacing:"-0.045em"}}>Depth of<br/>processing</Label>
+    {roles.map((role,i)=><Art key={role.label} src={role.icon} x={660+i*300} y={778}
+      size={164} color={slate} opacity={lift*.78}/>)}
+  </Stage>;
+};
+
+const s03_encoding_setup: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const take = ease(f,at("information"),36);
+  const term = fadeIn(f,at("encoding"))*fadeOut(f,at("You can encode"),12);
+  const cues = [at("looks"),at("sounds"),at("means")];
+  const reset = at("Try");
+  const deck = ease(f,reset+9,26);
+  const cx=lerp(595,960,deck), cy=lerp(540,564,deck);
+  const w=lerp(854,1080,deck), h=lerp(514,446,deck);
+  return <Stage>
+    {[2,1].map(i=><div key={i} style={{...rect(cx,cy+23*deck*i,w-44*deck*i,h),
+      borderRadius:36,background:i===1 ? "#BCC7D5" : slate,opacity:deck}}/>)}
+    <div style={{...rect(cx,cy,w,h),...paper,boxShadow:"none"}}/>
+    <div style={{opacity:fadeOut(f,reset,10)}}>
+      <WordLine x={595} y={540} width={610} h={48}/>
+      <svg width={1920} height={1080} style={{position:"absolute",opacity:fadeOut(f,at("You can"),12)}}>
+        <path d="M 1350 540 H 1090 M 1150 480 L 1090 540 L 1150 600" stroke={slate}
+          strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" fill="none"
+          transform={"translate("+((1-take)*180)+" 0)"}/>
+      </svg>
+      <Label x={1580} y={540} size={79} opacity={term}>Encoding</Label>
+      {roles.map(({icon,label,color},i)=>{
+        const a=fadeIn(f,cues[i],10), y=310+i*230;
+        return <div key={label} style={{opacity:a,transform:"translateX("+((1-a)*32)+"px)"}}>
+          <Art src={icon} color={color} x={1240} y={y} size={185}/>
+          <Label x={1390} y={y} size={78} color={color} style={{transform:"translateY(-50%)"}}>{label}</Label>
+        </div>;
+      })}
+    </div>
+    <Label size={78} y={185} opacity={fadeIn(f,at("Answer each"))}>Answer each question in your head</Label>
+  </Stage>;
+};
+
+const cards = [
+  ["TRAIN","Capital letters?"], ["candle","Rhymes with handle?"],
+  ["river","The boat floated down the ___."], ["LEMON","Capital letters?"],
+  ["pillow","Rhymes with willow?"], ["bucket","She filled the ___ with sand."],
+];
+
+// Use a single clock across each spoken question and its answer pause.
+const Trial: React.FC<{index:number}> = ({index}) => {
+  const {scene,timeline,globalFrame}=useScene();
+  const start=scene.index-(scene.silent ? 1 : 0);
+  const q=timeline.scenes[start], hold=timeline.scenes[start+1];
+  const elapsed=progress(globalFrame,q.startFrame,q.durationInFrames+hold.durationInFrames-1);
+  const [word,prompt]=cards[index];
+  return <Stage>
+    <Label y={175} size={84}>{prompt}</Label>
+    <div style={{...rect(960,515,1140,452),...paper,overflow:"hidden"}}>
+      <div style={{...rect(570,446,1140,12),background:"#DBE2EA"}}>
+        <div style={{height:"100%",background:slate,width:elapsed*100+"%"}}/>
+      </div>
+    </div>
+    <Label y={505} size={196} color={ink}>{word}</Label>
+    {["Yes","No"].map((answer,i)=><Label key={answer} x={780+360*i} y={892} size={64}
+      style={{...centered,width:300,height:126,border:"4px solid "+slate,borderRadius:22}}>{answer}</Label>)}
+  </Stage>;
+};
+const s04a_card1_q = () => <Trial index={0}/>;
+const s04a_card1_hold = () => <Trial index={0}/>;
+const s04b_card2_q = () => <Trial index={1}/>;
+const s04b_card2_hold = () => <Trial index={1}/>;
+const s04c_card3_q = () => <Trial index={2}/>;
+const s04c_card3_hold = () => <Trial index={2}/>;
+const s04d_card4_q = () => <Trial index={3}/>;
+const s04d_card4_hold = () => <Trial index={3}/>;
+const s04e_card5_q = () => <Trial index={4}/>;
+const s04e_card5_hold = () => <Trial index={4}/>;
+const s04f_card6_q = () => <Trial index={5}/>;
+const s04f_card6_hold = () => <Trial index={5}/>;
+
+const grid = ["ladder","candle","window","train","river","mitten","lemon","garden",
+  "pencil","bucket","ribbon","pillow"];
+const column = (i:number) => 420+540*i;
+type GridProps = {
+  prompt?:number; ring?:boolean; reveal?:number; sortFrame?:number;
+  colors?:number[]; tags?:number[]; focus?:number;
+};
+const Recognition: React.FC<GridProps> = ({
+  prompt=0,ring=false,reveal=0,sortFrame=-1,colors=[0,0,0],tags=[0,0,0],focus=0,
+}) => {
+  // Each selected word has its own horizontal path between the grid and its pair.
+  const spread=ease(sortFrame,12,23), slide=ease(sortFrame,35,39), settle=ease(sortFrame,74,24);
+
+  const h=lerp(lerp(174,122,spread),186,settle);
+  return <>
+    <Label y={145} size={78} opacity={prompt}>Pick the six words from the list</Label>
+    {grid.map((word,j)=>{
+      const idx=cards.findIndex(([item])=>item.toLowerCase()===word);
+      const pair=idx%3, role=roles[pair], selected=idx>=0;
+      const x0=330+(j%4)*420, y0=346+Math.floor(j/4)*205;
+      const x=selected ? lerp(x0,column(pair),slide) : x0;
+      const y=selected ? lerp(lerp(y0,145+idx*156,spread),idx<3?462:680,settle) : y0;
+      const color=selected ? colors[pair] : 0;
+      const emphasis=pair===2 ? focus : 0;
+      return <div key={word} style={{
+        ...rect(x,y,lerp(384,460,settle),h),...centered,borderRadius:24,background:"#1C2636",
+        opacity:selected ? 1 : (1-.5*reveal)*fadeOut(sortFrame,0,11),
+        fontSize:lerp(68,78,settle),fontWeight:600,color:!selected && reveal ? slate : white,
+        border:"3px solid #627288",
+      }}>
+        {selected && <>
+          <div style={{position:"absolute",inset:-3,borderRadius:24,border:"5px solid "+white,opacity:reveal*(1-color)}}/>
+          <div style={{position:"absolute",inset:-3,borderRadius:24,border:(5+emphasis*4)+"px solid "+role.color,
+            opacity:color,background:role.color+"16"}}/>
+          <div style={{position:"absolute",inset:3,background:role.color,opacity:emphasis*.24,borderRadius:20}}/>
+        </>}
+        <span style={{position:"relative"}}>{word}</span>
+      </div>;
+    })}
+    {roles.map(({label,icon,color},i)=>tags[i]>0 &&
+      <div key={label} style={{opacity:tags[i]}}>
+        <Art src={icon} color={color} x={column(i)} y={162} size={176}/>
+        <Label x={column(i)} y={291} size={62} color={color}>{label}</Label>
+      </div>)}
+    {ring && <CountdownRing color={slate} direction="drain" size={98} strokeWidth={7}
+      trackColor="#354152" opacity={1}/>}
+  </>;
+};
+
+const s05_pick_setup: React.FC = () => {
+  const {frame,at}=useScene();
+  return <Stage><Recognition prompt={fadeIn(frame,at("pick the six"),10)}/></Stage>;
+};
+const s06_pick_hold = () => <Stage><Recognition prompt={1} ring/></Stage>;
+const s07a_reveal_check: React.FC = () => {
+  const {frame}=useScene();
+  return <Stage><Recognition reveal={fadeIn(frame,0,8)}/></Stage>;
+};
+const s07b_pair_tally: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const colors=[at("Train"),at("Candle"),at("River")].map(t=>fadeIn(f,t,14));
+  const tags=[at("letters"),at("sound"),at("meaning")].map(t=>fadeIn(f,t,10));
+  return <Stage><Recognition reveal={1} sortFrame={f} colors={colors} tags={tags}/></Stage>;
+};
+const Comparison: React.FC<{caution:number;once:number;compare:number;real:number;surprise:number}> =
+  ({caution,once,compare,real,surprise}) => <>
+    <Label x={960-370*compare} y={920+30*(1-caution)} size={48} color={slate} opacity={caution}
+      style={{padding:"15px 38px",border:"3px solid #54657A",borderRadius:60}}>
+      Six words<span style={{opacity:once,display:once ? "inline" : "none"}}>, one try</span>
+    </Label>
+    <Label x={1325} y={920} size={48} opacity={real}
+      style={{padding:"15px 38px",border:"3px solid "+white,borderRadius:60}}>
+      Real experiment<span style={{opacity:surprise,display:surprise ? "inline" : "none"}}>: surprise test</span>
+    </Label>
+  </>;
+
+const s08_conditional_payoff: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const focus=ease(f,at("more meaning"),26)*fadeOut(f,at("Either way"),16);
+  const caution=fadeIn(f,at("six words"),14);
+  const once=fadeIn(f,at("one try"),10);
+  const compare=ease(f,at("you may have expected"),32);
+  const real=fadeIn(f,at("real experiment"));
+  const surprise=fadeIn(f,at("surprise test"));
+  return <Stage>
+    <Recognition reveal={1} sortFrame={110} colors={[1,1,1]} tags={[1,1,1]} focus={focus}/>
+    <Comparison caution={caution} once={once} compare={compare} real={real} surprise={surprise}/>
+  </Stage>;
+};
+
+// Order only. Heights show the reported ranking, with no numeric scale.
+const Results: React.FC<{growth:number[]; repeat?:boolean; focus?:number; heading?:number}> =
+  ({growth,repeat=false,focus=0,heading=1}) => {
+    const centers=[424,960,1496];
+    const base=repeat ? 668 : 750;
+    const heights=repeat ? [132,262,416] : [150,298,463];
+    const labelY=repeat ? 752 : 846;
+    const iconSize=repeat ? 114 : 130;
+    const labelSize=repeat ? 52 : 56;
+    return <>
+      <Label y={repeat ? 102 : 209} size={repeat ? 74 : 61} opacity={heading}>
+        {repeat ? "Standard recognition" : "Unexpected recognition test"}
+      </Label>
+      <div style={{...rect(960,base,1608,6),background:slate,borderRadius:3}}/>
+      {roles.map(({study,icon,color},i)=>{
+        const h=heights[i]*growth[i];
+        const x=centers[i], w=298;
+        return <div key={study} style={{opacity:i<2 ? 1-.34*focus : 1}}>
+          <div style={{...rect(x,base-h/2-3,w,h),background:color,borderRadius:"19px 19px 0 0",
+            filter:i===2 ? "brightness("+(1+focus*.19)+")" : undefined}}/>
+          <div style={{...rect(x,labelY,490,144),...centered,gap:16,
+            filter:i===2 ? "brightness("+(1+focus*.19)+")" : undefined}}>
+            <div style={{position:"relative",width:iconSize,height:iconSize}}>
+              <Art src={icon} color={color} x={iconSize/2} y={iconSize/2} size={iconSize}/>
+            </div>
+            <span style={{fontSize:labelSize,color,fontWeight:700}}>{study}</span>
+          </div>
+        </div>;
+      })}
+    </>;
+  };
+
+const Source: React.FC<WithChildren<{opacity:number}>>=({opacity,children})=>
+  <div data-safe-check="true" style={{position:"absolute",right:FRAME.safeMarginX,top:970,
+    fontSize:FONT.size.label,fontWeight:FONT.weight.medium,color:slate,opacity:.78*opacity}}>{children}</div>;
+
+const StudyHeader: React.FC<{dock:number; credit:number}> = ({dock,credit}) => <>
+  <Label x={lerp(960,231,dock)} y={lerp(520,114,dock)} size={lerp(188,96,dock)}>1975</Label>
+  <Source opacity={credit}>Craik &amp; Tulving (1975)</Source>
+</>;
+
+const s09_craik_tulving_1975: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const year=at("1975"), names=at("Fergus"), source=at("Tullving"), give=at("gave learners");
+  const types=at("three kinds"), mix=at("mixed together"), test=at("On an unexpected");
+  const chart=fadeIn(f,test+9,10);
+  const growth=[ease(f,at("letter case"),15),ease(f,at("rhyme"),23),ease(f,at("meaning"),23)];
+  const stack=ease(f,mix+20,29);
+  const dock=ease(f,year+21,23);
+  const spread=ease(f,mix,22);
+  if(f<year) return <Stage>
+    <Recognition reveal={1} sortFrame={110} colors={[1,1,1]} tags={[1,1,1]}/>
+    <Comparison caution={1} once={1} compare={1} real={1} surprise={1}/>
+  </Stage>;
+  return <Stage>
+    <StudyHeader dock={dock} credit={fadeIn(f,source)}/>
+    <Label x={1798} y={112} size={50} opacity={fadeIn(f,types)*fadeOut(f,test,10)}
+      style={{transform:"translate(-100%,-50%)"}}>Three kinds of questions</Label>
+    <Label y={524} size={94} opacity={fadeIn(f,names)*fadeOut(f,give,10)}>
+      Fergus Craik<span style={{opacity:fadeIn(f,at("and Endell"))}}> and Endel Tulving</span>
+    </Label>
+    <div style={{opacity:fadeIn(f,give+10,14)*fadeOut(f,test,9)}}>
+      {roles.map(({icon,study,color},i)=>{
+        const x=lerp(column(i),960,stack);
+        const y=lerp(554,320+230*[2,0,1][i],spread);
+        const w=lerp(492,688,stack), h=lerp(456,202,spread);
+        const side=fadeOut(f,mix,9), row=fadeIn(f,mix+20,10);
+        return <div key={study}>
+          <div style={{...rect(x,y,w,h),background:"#1D2838",borderRadius:32,border:"4px solid "+color}}/>
+          <Art src={icon} color={color} x={x-(143+59*stack)*spread} y={y-55*(1-spread)} size={lerp(262,152,spread)}/>
+          <Label x={x} y={y+126} size={60} color={color} opacity={side}>{study}</Label>
+          <Label x={x+80} y={y} size={54} color={color} opacity={row}>{study}</Label>
+        </div>;
+      })}
+    </div>
+    <div style={{opacity:chart}}>
+      <Results growth={growth} heading={fadeIn(f,at("recognition"))}/>
+    </div>
+  </Stage>;
+};
+
+// The same word, in the same position on both sides. Only its connections change.
+const Thread: React.FC<{path:string; amount:number; thin?:boolean; color?:string}> =
+  ({path,amount,thin,color=green})=>
+  <svg width={1920} height={1080} style={{position:"absolute",inset:0}}>
+    <path d={path} fill="none" stroke={color} strokeOpacity={thin && color===blue ? .69 : 1}
+      strokeWidth={thin?5:11} strokeLinecap="round" pathLength={1}
+      strokeDasharray="1 1" strokeDashoffset={1-amount} opacity={amount>0?1:0}/>
+  </svg>;
+
+// Common outline weight on both the dark schematic and the white study card.
+const links = [
+  // Curling wave and waterline
+  <path d="M9 111 C56 106 54 24 115 24 C142 24 160 41 163 65
+    C143 44 110 53 110 79 C110 103 141 121 183 106
+    M12 134 Q33 121 54 134 T96 134 T138 134 T180 134"/>,
+  // Rowboat, oar and wake
+  <path d="M10 55 Q47 66 82 66 M113 66 Q150 65 182 55
+    Q171 92 146 106 H48 Q21 92 10 55 M132 25 L83 82
+    M15 132 Q35 120 55 132 T95 132 T135 132 T175 132"/>,
+  // Reeds above a curving bank, ripples on the water side
+  <path d="M13 64 C93 65 126 76 100 95 S65 132 180 140
+    M87 108 C116 111 149 116 180 114
+    M139 85 Q136 54 111 43 M139 85 Q139 41 152 21 M139 85 Q155 60 181 58
+    M125 88 Q147 83 171 87
+    M14 90 Q26 82 38 90 T62 90 M24 115 H48 M14 140 Q26 132 38 140 T62 140"/>,
+];
+const River: React.FC<{closing?:boolean; left:number; right:number; branches:number[]; light:number}> =
+  ({closing=false,left,right,branches,light}) => {
+    const y=closing ? 480 : 462;
+    const center=1350;
+    return <>
+      {closing ? <>
+        <div style={{...rect(960,540,1640,850),...paper}}/>
+        <div style={{...rect(960,540,4,766),background:"#CFD8E4"}}/>
+        <Label x={570} y={205} size={61} color={ink}>Letters or sound</Label>
+        <Label x={center} y={205} size={61} color={ink} opacity={right}>Meaning links</Label>
+      </> : <>
+        <div style={{...rect(960,540,3,812),background:"#354152"}}/>
+        <Label x={110} y={970} size={38} color={slate} style={{transform:"translateY(-50%)",fontWeight:500}}>Schematic</Label>
+        {[0,2].map(i=><div key={i} style={{opacity:i===0?1:right}}>
+          <Art src={roles[i].icon} color={roles[i].color} x={i===0?394:1174} y={155} size={170}/>
+          <Label x={i===0?661:1441} y={155} size={65} color={roles[i].color}>{roles[i].study}</Label>
+        </div>)}
+      </>}
+      <Thread path={closing ? "M430 260 C430 326 570 303 570 390" : "M394 222 C394 288 570 265 570 352"}
+        amount={left} thin color={closing ? slate : blue}/>
+      {!closing && <Thread path="M1174 234 C1174 292 1350 265 1350 352" amount={right}/>}
+      {branches.map((v,i)=>{
+        const x=center+252*(i-1);
+        const end=closing?708:698;
+        return <React.Fragment key={i}>
+          <Thread amount={v} path={"M1350 "+(y+86)+" C1350 "+(y+192)+" "+x+" "+(end-115)+" "+x+" "+end}/>
+          <svg viewBox="0 0 192 160" style={rect(x,end+94,192,160)} opacity={progress(v,.76,.24)}
+            fill="none" stroke={green} strokeWidth={9} strokeLinecap="round" strokeLinejoin="round">
+            {links[i]}
+          </svg>
+        </React.Fragment>;
+      })}
+      {[570,center].map((x,i)=><div key={x}>
+        <div style={{...rect(x,y,452,closing?180:220),...paper,boxShadow:i && light ?
+          "0 0 0 "+((closing?10:7)*light)+"px "+green+",0 0 48px rgba(16,185,129,"+((closing ? .65 : .43)*light)+")" : "none",
+          border:closing?"4px solid "+(i && light ? green : "#B3BECC"):undefined}}/>
+        <Label x={x} y={y-5} size={111} color={ink}>river</Label>
+      </div>)}
+      {!closing && <Label x={center} y={957} size={54} color={green} opacity={branches[0]}>Meaning links</Label>}
+    </>;
+  };
+
+const s10_why_meaning_works: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const explain=at("offered");
+  if(f<explain) return <Stage>
+    <StudyHeader dock={1} credit={1}/>
+    <Results growth={[1,1,1]}/>
+  </Stage>;
+  const start=at("links a word");
+  return <Stage>
+    <River left={ease(f,explain,35)} right={ease(f,at("meaning"),15)}
+      branches={[start,at("what you"),at("already know")+12].map(t=>ease(f,t,31))}
+      light={ease(f,at("can make words"),37)}/>
+  </Stage>;
+};
+
+const s11_replication_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const result=at("found the same");
+  const difference=at("meaning advantage");
+  const caveat=fadeIn(f,at("on tests"),14);
+  const back=at("When you study"), web=at("links them");
+  const bloom=at("to what you")-web;
+  const r=ease(f,result,32), d=ease(f,difference,27);
+  return <Stage>
+    {f<back && <>
+      <Results repeat growth={[r,r,(262*r+154*d)/416]}
+        focus={ease(f,at("word's meaning"),34)}/>
+      <Label y={172} size={40} color="#CBD5E1" style={{fontWeight:600}}>
+        Later studies — Craik (2002)
+      </Label>
+      {caveat>0 && <div data-safe-check="true" style={{
+        ...rect(960,928+14*(1-caveat),1608,136),opacity:caveat,
+        display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:8,
+        background:"#1C2636",border:"3px solid #54657A",borderRadius:24,padding:"0 36px",
+      }}>
+        <div style={{fontSize:40,fontWeight:700,color:white,lineHeight:1.15,whiteSpace:"nowrap"}}>
+          Caveat: depends on study–test match — rhyme tests can favor rhyme
+        </div>
+        <div style={{fontSize:38,fontWeight:500,color:"#CBD5E1",lineHeight:1.15,whiteSpace:"nowrap"}}>
+          Transfer-appropriate processing · Morris, Bransford &amp; Franks (1977)
+        </div>
+      </div>}
+    </>}
+    {f>=back && <River closing left={ease(f,back,25)} right={ease(f,at("asking what"),21)}
+      branches={[0,1,2].map(i=>ease(f,web+2*i,bloom-4))} light={ease(f,web,bloom)}/>}
+  </Stage>;
+};
+
+const s12_end_card: React.FC = () => <Stage>
+  <div style={{textWrap:"balance"}}>
+  <EndCard enterAtFrame={-12} revealStripAtFrame={89} liftBeforeReveal initialHeadlineY={454}
+    headlineMaxWidth={1110} headlineFontSize={68} stripTop={279}
+    hereBadge colonBeforeBadge accentHex={green} dividerHex={green}
+    hereFontSize={40} otherFontSize={37} rowPadding="23px 28px 23px 36px" rowGap={16}/>
+  </div>
+</Stage>;
+
+export const scenes: SceneMap = {
+  s01_hook_question, s02_topic_depth, s03_encoding_setup,
+  s04a_card1_q, s04a_card1_hold, s04b_card2_q, s04b_card2_hold,
+  s04c_card3_q, s04c_card3_hold, s04d_card4_q, s04d_card4_hold,
+  s04e_card5_q, s04e_card5_hold, s04f_card6_q, s04f_card6_hold,
+  s05_pick_setup, s06_pick_hold, s07a_reveal_check, s07b_pair_tally,
+  s08_conditional_payoff, s09_craik_tulving_1975, s10_why_meaning_works,
+  s11_replication_close, s12_end_card,
+};
