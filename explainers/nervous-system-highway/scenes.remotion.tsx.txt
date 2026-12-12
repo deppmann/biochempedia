@@ -1,0 +1,537 @@
+import React from "react";
+import {
+  COLORS, EndCard, FRAME, Illustration, SceneFrame, easeInOutCubic, fadeIn, fadeOut,
+  lerp, progress, useScene, type LadderData, type SceneMap,
+} from "../../engine/src";
+import { HEX_STAMP } from "../../engine/src/brandAssets";
+
+const contact = "walker_shell_contact.png";
+const raised = "walker_foot_raised.png";
+const landed = "walker_clear_sand.png";
+const white = "#F8FAFC", blue = "#60C5FF", orange = "#FFAA50";
+const violet = COLORS.accents.purple, dark = "#192333", pale = "#D8E6F2";
+const abs: React.CSSProperties = {position:"absolute"};
+const sweep = (f:number, start:number, n:number) => easeInOutCubic(progress(f,start,n));
+const segment = (t:number, a:number, b:number) => progress(t,a,b-a);
+const plane = (left:number,top:number,scale=1):React.CSSProperties =>
+  ({...abs,left,top,transformOrigin:"0 0",transform:"scale("+scale+")"});
+
+const Label:React.FC<{
+  x:number; y:number; size:number; text:string; alpha?:number; color?:string;
+  center?:boolean; tag?:boolean;
+}> = ({x,y,size,text,alpha=1,color=white,center=false,tag=false}) => alpha<=0 ? null :
+  <div data-safe-check="true" style={{...abs,left:x,top:y,fontSize:size,color,
+    opacity:alpha,whiteSpace:"pre",lineHeight:1.1,fontWeight:700,
+    transform:center?"translate(-50%,-50%)":"translateY(-50%)",textAlign:center?"center":"left",
+    ...(tag?{padding:"10px 28px",border:"3px solid "+color,borderRadius:99,background:COLORS.bgDeep}:{})}}>
+    {text}
+  </div>;
+
+const Overlay:React.FC<{children?:React.ReactNode}> = ({children}) =>
+  <svg style={{...abs,inset:0}} width={1920} height={1080} fill="none"
+    strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+
+// All crops and maps share coordinates in the supplied artwork, relative to x=800.
+// The shell at (558,969) is the registration point for changes of pose.
+const Art:React.FC<{src?:string; lift?:number}> = ({src=raised,lift}) =>
+  <div style={plane(-800,0)}>
+    <Illustration fullBleed poses={lift===undefined?[{src}]:[{src:contact},{src:raised,atFrame:lift}]}
+      crossFadeFrames={4}/>
+  </div>;
+
+const Feather:React.FC<{x:number; y:number; scale:number; width?:number; alpha?:number}> =
+  ({x,y,scale,width=710,alpha=1}) =>
+  <div style={{...plane(x,y,scale),width,height:1080,overflow:"hidden",opacity:alpha,
+    WebkitMaskImage:"linear-gradient(90deg,transparent,black 12%,black 88%,transparent)"}}>
+    <Art/>
+  </div>;
+
+// Extract a cool, pale-edged map from the actual raised pose. The flat slate
+// has more blue than red. Clip out the sand before keying and dilating the rim.
+const walkerCrop = "M0 0 H710 V910 H201 L184 941 Q209 960 229 971 C242 976 247 979 253 980 "+
+  "Q269 976 270 987 Q270 996 260 1000 Q257 1004 251 1004 Q246 1007 241 1007 "+
+  "Q236 1010 230 1008 Q223 1010 216 1007 Q193 1007 168 1001 C145 997 123 1001 112 993 "+
+  "Q100 983 109 961 L116 946 L110 910 H0 Z";
+const MapKey:React.FC = () =>
+  <svg width={0} height={0} style={abs}>
+    <defs>
+      <filter id="walker-edge" colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
+        <feColorMatrix type="matrix" values="0 0 0 0 .72  0 0 0 0 .81  0 0 0 0 .89  14 0 -14 .79 0" result="keyed"/>
+        <feMorphology in="keyed" operator="dilate" radius="3" result="rim"/>
+        <feColorMatrix in="SourceGraphic" type="matrix"
+          values=".18 .16 0 0 .12   .18 .17 0 0 .17   .18 .17 0 0 .23   14 0 -14 .79 0" result="ink"/>
+        <feMerge><feMergeNode in="rim"/><feMergeNode in="ink"/></feMerge>
+      </filter>
+    </defs>
+  </svg>;
+
+const Draw:React.FC<{d:string; t:number; color:string; w:number; alpha?:number}> =
+  ({d,t,color,w,alpha=1}) => t<=0?null:
+  <path d={d} pathLength={1} stroke={color} strokeWidth={w} opacity={alpha}
+    strokeDasharray={t<1?"1 1":undefined} strokeDashoffset={1-t}/>;
+
+type Tip = [number,number,number];
+const Route:React.FC<{d:string; t:number; tip?:Tip; out?:boolean; w?:number}> =
+  ({d,t,tip,out=false,w=13}) => {
+    if(t<=0)return null;
+    const color=out?orange:blue;
+    return <g>
+      <Draw d={d} t={t} color={dark} w={w+6}/>
+      <Draw d={d} t={t} color={color} w={w}/>
+      {out && <Draw d={d} t={t} color={dark} w={w*.31}/>}
+      {tip && <g opacity={segment(t,.9,1)} transform={`translate(${tip[0]} ${tip[1]}) rotate(${tip[2]}) scale(${w/13})`}>
+        <path d="M10 0 L-17 -15 L-12 0 L-17 15 Z" fill={color} stroke={dark} strokeWidth={2.6}/>
+      </g>}
+    </g>;
+  };
+
+const cortex = "M251 137 C227 135 223 114 233 100 Q229 79 248 70 Q253 49 278 50 Q294 36 318 46 Q339 42 354 59 Q379 62 381 86 Q393 112 369 120 Q352 123 341 117 Q329 141 301 136 Q288 153 270 146 Q257 147 251 137 Z";
+const spine = "M267 132 C244 177 254 197 236 245 S224 322 235 362 Q244 403 242 442";
+const branches = [
+  "M248 199 Q280 217 303 241 T343 305 M294 233 Q316 240 321 264",
+  "M234 236 C206 245 195 274 185 320 S163 393 173 452 S185 515 176 568 M172 416 Q193 447 187 487 M185 311 L211 282 M176 562 L160 585 M176 563 L187 599 M176 559 L203 580",
+  "M231 279 Q271 286 305 319 L328 335 M281 299 L315 292",
+  "M229 327 Q277 332 316 381 M261 339 Q270 365 291 388",
+  "M237 384 C268 391 305 424 321 454 M289 414 L324 422",
+  "M241 435 C207 474 237 532 211 609 S160 729 155 788 L145 944 Q153 975 236 990 M171 723 Q151 732 139 781 M157 784 L172 856 M145 940 Q131 953 130 973",
+];
+const skin = "M520 871 Q451 861 429 837 C405 792 427 690 437 636 Q449 602 414 592 C343 573 266 519 242 432";
+const news = "M242 432 C235 383 202 318 222 258 S244 180 256 147 L279 112";
+const down = "M304 103 C274 147 271 202 252 259 S260 357 259 432";
+const turn = "M242 432 Q270 463 287 490 Q315 528 367 548";
+const fromBrain = down+" Q274 467 294 491 Q319 523 367 548";
+const section = "M301 494 L390 542 L356 603 L267 555 Z";
+
+type MapProps = {
+  x?:number; y?:number; scale?:number; alpha?:number;
+  brain?:number; skull?:number; cord?:number; bone?:number; united?:number;
+  network?:number; zoomBox?:number; touch?:number; incoming?:number; up?:number;
+  muscle?:number; short?:number; long?:number; sight?:number;
+  atBrain?:number; atCord?:number; eye?:number; highlight?:number; sensoryAlpha?:number; commandAlpha?:number;
+};
+const BodyMap:React.FC<MapProps> = ({
+  x=126,y=22,scale=.96,alpha=1,brain=1,skull=1,cord=1,bone=1,united=1,
+  network=1,zoomBox=0,touch=0,incoming=0,up=0,muscle=0,short=0,long=0,
+  sight=0,atBrain=0,atCord=0,eye=0,highlight=0,sensoryAlpha=1,commandAlpha=1,
+}) => {
+  if(alpha<=0)return null;
+  const branching = network*(1-.49*Math.max(incoming,short,long,sight));
+  return <div style={{...plane(x,y,scale),width:710,height:1080,opacity:alpha}}>
+    <div style={{...abs,inset:0,overflow:"hidden",
+      WebkitMaskImage:"linear-gradient(90deg,transparent,black 12%,black 85%,transparent)"}}>
+      <div style={{...abs,inset:0,WebkitMaskImage:"linear-gradient(transparent 895px,black 919px)"}}>
+        <Art/>
+      </div>
+      <div style={{...abs,inset:0,filter:"url(#walker-edge)"}}>
+        <div style={{...abs,inset:0,clipPath:`path("${walkerCrop}")`}}><Art/></div>
+      </div>
+    </div>
+    <svg width={710} height={1080} style={{...abs,inset:0}} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <g opacity={branching}>
+        {branches.map((d,i)=><Draw key={i} d={d} color={pale} w={4.5} t={segment(network,i*.055,.67+i*.055)}/>)}
+        <Draw d="M242 432 C268 521 363 555 424 589 Q449 603 437 636 C427 690 405 792 429 837 Q451 861 520 871" color={pale} w={7} t={network}/>
+        <Draw d="M435 629 Q406 672 411 705 M425 749 L442 789 M427 827 L405 849 M440 849 L497 854 M337 550 L347 607"
+          color={pale} w={4} t={segment(network,.78,1)}/>
+      </g>
+      <g opacity={skull*(1-.59*united)}>
+        <path d="M232 151 C186 104 231 24 304 30 Q398 30 394 105 L382 132 L353 130 L333 151 L305 158 L273 174 Z"
+          fill="#C9DAE6" fillOpacity={.3} stroke={pale} strokeWidth={6}/>
+      </g>
+      <g opacity={1-.57*united}>
+        <Draw d={spine} color={pale} w={65} t={bone}/>
+        <path d={spine} stroke="#627187" strokeWidth={62} strokeDasharray="3 17"
+          opacity={bone===1?.65:0}/>
+      </g>
+      {/* Two contiguous silhouettes, then their common fill, give a single outline. */}
+      <Draw d={spine} color={white} w={51} t={cord} alpha={united}/>
+      <path d={cortex} stroke={white} strokeWidth={12} opacity={united}/>
+      <Draw d={spine} color={violet} w={41} t={cord}/>
+      <g opacity={brain}>
+        <path d={cortex} fill={violet} stroke="#BFAAFF" strokeWidth={3}/>
+        <path d="M248 71 Q266 65 267 86 Q271 99 289 93 M278 50 Q298 58 290 76 M313 48 Q328 56 321 68 Q303 76 310 94 Q317 110 337 98 Q354 90 349 73 M355 59 Q346 68 360 76 Q376 81 368 97 M251 137 C245 119 269 124 263 107 Q257 94 243 103 M302 135 Q305 115 322 116 M278 119 Q291 103 304 110"
+          stroke="#66509F" strokeWidth={5} opacity={.9}/>
+      </g>
+      <Draw d={spine} color="#F0E6FF" w={9} t={highlight}/>
+      <g opacity={muscle}>
+        <path d="M299 510 Q362 500 427 578 Q357 583 299 510Z" fill="#B95443" stroke="#FFC382" strokeWidth={4}/>
+        <path d="M324 524 Q375 544 407 568 M353 528 L387 544" stroke="#FFAD80" strokeWidth={4}/>
+      </g>
+      <g opacity={touch}><circle cx={520} cy={871} r={16} fill={blue} stroke={dark} strokeWidth={4}/></g>
+      <g opacity={sensoryAlpha}>
+        <Route d={skin} t={incoming}/>
+        <Route d={news} t={up} tip={[279,112,-55]}/>
+      </g>
+      <g opacity={eye}>
+        <circle cx={349} cy={143} r={10} stroke={white} strokeWidth={4} fill={dark}/>
+        <circle cx={350} cy={143} r={4} fill={blue}/>
+      </g>
+      <Route d="M349 143 Q336 109 312 89" t={sight} tip={[312,89,-140]} w={10}/>
+      <g opacity={commandAlpha}>
+        <Route d={turn} t={short} tip={[367,548,21]} out w={16}/>
+        <Route d={fromBrain} t={long} tip={[367,548,21]} out w={16}/>
+      </g>
+      <circle cx={303} cy={102} r={32} stroke={white} strokeWidth={6} opacity={atBrain}/>
+      <circle cx={245} cy={432} r={32} stroke={white} strokeWidth={6} opacity={atCord}/>
+      <Draw d={section} t={zoomBox} color={white} w={5}/>
+    </svg>
+  </div>;
+};
+
+// Keep the shell and the empty landing place in the very same crop at the close.
+const Beach:React.FC<{wide:number; lift?:number; planted?:boolean; title?:number}> =
+  ({wide,lift,planted=false,title=0}) => {
+    const k=lerp(3.65,1.76,wide);
+    const x=lerp(990,850,wide)-558*k, y=lerp(574,859,wide)-969*k;
+    return <>
+      <div style={{...abs,inset:0}}>
+        <div style={plane(x,y,k)}>
+          <Art src={planted?landed:raised} lift={lift}/>
+          {planted&&<Patch t={1} planted/>}
+        </div>
+      </div>
+      <Label x={1339} y={342} size={150} text={"Two-Way\nNerves"} center alpha={title}/>
+    </>;
+  };
+
+// Occlude the back of the same sand oval along the planted heel and instep.
+const Patch:React.FC<{t:number; planted?:boolean}> = ({t,planted=false}) => {
+  const outline="M761 948 C809 947 878 957 880 983 C882 1017 674 1026 664 985 Q659 969 679 961 Q703 947 761 948 Z";
+  return <svg width={1100} height={1080} style={{...abs,inset:0}} fill="none" strokeLinecap="round">
+    {planted&&<clipPath id="landing-sand">
+      <path d="M640 920 H689 Q698 940 691 962 L690 980 L835 984 L823 963 Q803 956 760 931 L750 920 H900 V1030 H640 Z"/>
+    </clipPath>}
+    <g clipPath={planted?"url(#landing-sand)":undefined}>
+      <Draw d={outline} t={t} color="#775638" w={8}/>
+      <Draw d={outline} t={t} color={white} w={5}/>
+    </g>
+  </svg>;
+};
+
+// A detail from the master, never a different beach. Coordinates are in master pixels.
+const Detail:React.FC<{
+  x:number; y:number; width:number; height:number; cx:number; cy:number; k:number;
+  alpha?:number; patch?:number;
+}> = ({x,y,width,height,cx,cy,k,alpha=1,patch=0}) => alpha<=0?null:
+  <div style={{...abs,left:x,top:y,width,height,opacity:alpha,borderRadius:34,
+    boxShadow:"0 0 0 4px #748598",background:COLORS.bg,overflow:"hidden"}}>
+    <div style={plane(width/2-cx*k,height/2-cy*k,k)}>
+      <Art/>{patch>0&&<Patch t={patch}/>}
+    </div>
+  </div>;
+
+const s01_shell:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const lift=at("pull back");
+  return <SceneFrame>
+    <Beach lift={lift} wide={sweep(f,lift+5,60)} title={fadeIn(f,at("two-way nerves"),8)}/>
+  </SceneFrame>;
+};
+
+const IntroPair:React.FC<MapProps & {brainText:number; cordText:number; group?:string; groupAlpha?:number; shift?:number}> =
+  ({brainText,cordText,group,groupAlpha=0,shift=0,...map}) => <>
+    <MapKey/>
+    <Feather x={45} y={22} scale={.96} alpha={1-segment(shift,0,.23)}/>
+    <BodyMap {...map} x={lerp(742,126,shift)}/>
+    <Overlay>
+      <Draw d="M1144 120 H1242" color={pale} w={4} t={brainText}/>
+      <Draw d="M1075 358 H1242" color={pale} w={4} t={cordText}/>
+    </Overlay>
+    <Label x={1270} y={120} text="Brain" size={64} alpha={brainText}/>
+    <Label x={1270} y={358} text="Spinal cord" size={64} alpha={cordText}/>
+    {group&&<Label x={1280} y={625} text={group} size={62}
+      color={group==="Control center"?white:"#CAB9FF"} alpha={groupAlpha}/>}
+  </>;
+
+const s02_spinal_cord:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const brain=fadeIn(f,at("brain")),cord=at("spinal cord");
+  return <SceneFrame>
+    <IntroPair brain={brain} brainText={brain} skull={fadeIn(f,at("inside your skull"))}
+      cord={sweep(f,cord-3,45)} cordText={fadeIn(f,cord)} bone={sweep(f,at("inside your backbone"),34)}
+      network={0} united={fadeIn(f,at("together"),16)} group="Control center"
+      groupAlpha={fadeIn(f,at("control center"),0)}/>
+  </SceneFrame>;
+};
+
+const s03_control_center:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const start=at("central nervous system"), branches=at("branching nerves");
+  const clear=fadeOut(f,branches+4,15);
+  return <SceneFrame>
+    <IntroPair brainText={clear} cordText={clear} highlight={sweep(f,at("spinal cord"),38)*fadeOut(f,start,14)}
+      group={f<start?"Control center":"Central nervous\nsystem"} groupAlpha={clear}
+      network={sweep(f,branches,74)} shift={sweep(f,branches+20,62)}
+      zoomBox={sweep(f,at("body"),20)}/>
+  </SceneFrame>;
+};
+
+// Show direction within the nerve without revealing the command's origin.
+const channel = {y:202,width:126,height:676,rx:61};
+const NerveDetail:React.FC<{open:number; paths:number; inward:number; outward:number; border?:number}> =
+  ({open,paths,inward,outward,border=0}) => {
+    if(open<=0)return null;
+    const a=segment(open,.91,1);
+    const x=lerp(440,1290,open), y=540;
+    return <>
+      <Overlay>
+        <g opacity={open*.62} stroke="#B6C8DB" strokeWidth={3} strokeDasharray="10 12">
+          <path d={`M500 543 L${x-346*open} ${y-329*open}`}/>
+          <path d={`M468 601 L${x-346*open} ${y+329*open}`}/>
+        </g>
+        <g transform={`translate(${x} ${y}) scale(${open}) translate(-1290 -540)`}>
+          <rect x={924} y={163} width={732} height={754} rx={60} fill={COLORS.bgDeep}
+            stroke={white} strokeWidth={5+4*border}/>
+          <g opacity={paths}>
+            {[1113,1467].map(px=><g key={px}>
+              <rect x={px-63} {...channel} fill="#303F50" stroke="#65778C" strokeWidth={4}/>
+            </g>)}
+          </g>
+          <Route d="M1113 810 V270" t={inward} w={32} tip={[1113,270,-90]}/>
+          <clipPath id="cut-nerve"><rect x={1467-63} {...channel}/></clipPath>
+          <g clipPath="url(#cut-nerve)">
+            <Route d="M1467 270 V810" t={outward} out w={38} tip={[1467,810,90]}/>
+          </g>
+          <circle cx={1113} cy={813} r={20} fill={blue} opacity={inward}/>
+        </g>
+      </Overlay>
+      <Label x={1113} y={104} text="In" size={72} color={blue} center alpha={a*segment(inward,.87,1)}/>
+      <Label x={1113} y={973} text="From skin" size={53} center alpha={a*segment(inward,.46,.81)}/>
+      <Label x={1467} y={104} text="Out" size={72} color={orange} center alpha={a*segment(outward,.81,1)}/>
+      <Label x={1467} y={973} text="To muscles" size={53} center alpha={a*segment(outward,.3,.68)}/>
+    </>;
+  };
+
+const s04_two_paths:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const inward=sweep(f,at("news from your skin"),33);
+  const outward=sweep(f,at("commands"),31);
+  return <SceneFrame>
+    <MapKey/>
+    <BodyMap zoomBox={1} incoming={inward} touch={inward} muscle={outward}/>
+    <NerveDetail open={sweep(f,0,44)} paths={.58*fadeIn(f,at("leg nerves"),19)+.42*fadeIn(f,at("both ways"),15)}
+      inward={inward} outward={outward} border={sweep(f,at("each direction"),33)}/>
+  </SceneFrame>;
+};
+
+const s05_clues:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const open=1-sweep(f,0,24),up=sweep(f,at("sting"),34);
+  const widen=sweep(f,at("foot is up"),59), muscle=fadeIn(f,at("command"),15);
+  return <SceneFrame>
+    <MapKey/>
+    <BodyMap zoomBox={open} incoming={1} touch={1} up={up} muscle={Math.max(open,muscle)}
+      atBrain={up*fadeOut(f,at("chosen"),18)}/>
+    <NerveDetail open={open} paths={1} inward={1} outward={1}/>
+    <Detail x={830} y={220} width={920} height={640} cx={lerp(500,660,widen)}
+      cy={lerp(913,797,widen)} k={lerp(3.05,1.22,widen)} alpha={fadeIn(f,at("your foot"),16)}/>
+    <Label x={1290} y={963} center size={64} color={orange} text="Follow the command" alpha={muscle}/>
+  </SceneFrame>;
+};
+
+const Divider:React.FC<{alpha?:number}> = ({alpha=1}) =>
+  <div style={{...abs,left:958,top:96,width:4,height:794,background:COLORS.border,opacity:alpha}}/>;
+
+const choicePose = {y:55,scale:.815,touch:1,incoming:1,muscle:1};
+const leftX=67,rightX=951;
+const leftLabel=707,rightLabel=1591;
+
+const Choices:React.FC<{
+  brain?:number; cord?:number; long?:number; short?:number; up?:number;
+  left?:number; right?:number; quiet?:number; prompt?:number;
+}> = ({brain=1,cord=1,long=1,short=1,up=1,left=0,right=0,quiet=0,prompt=0}) =>
+  <>
+    <MapKey/><Divider/>
+    <BodyMap {...choicePose} x={leftX} up={1} long={long} atBrain={brain}/>
+    <BodyMap {...choicePose} x={rightX} up={up} short={short} atCord={cord}/>
+    <Label x={leftLabel} y={399} center size={68} text="Brain" alpha={brain}/>
+    <Label x={rightLabel} y={399} center size={68} text="Spinal cord" alpha={cord}/>
+    <Label x={leftLabel} y={508} center size={50} text="Left hand" tag color={pale} alpha={left}/>
+    <Label x={rightLabel} y={508} center size={50} text="Right hand" tag color={pale} alpha={right}/>
+    <Label x={960} y={965} center size={55} text="Where does it start?" alpha={prompt}/>
+    <Label x={960} y={965} center size={54} text="Or pick silently" alpha={quiet}/>
+  </>;
+
+const s06_two_drawings:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const fork=at("starts the pullback");
+  return <SceneFrame>
+    <Choices brain={fadeIn(f,at("brain"))} cord={fadeIn(f,at("spinal cord"))}
+      long={sweep(f,at("first"),43)} short={sweep(f,fork,35)}
+      up={sweep(f,fork,67)}/>
+  </SceneFrame>;
+};
+
+const s07_pick:React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <SceneFrame>
+    <Choices left={fadeIn(f,at("left hand"))} right={fadeIn(f,at("right"))}
+      prompt={fadeIn(f,at("first command"))*fadeOut(f,at("you can"),8)}
+      quiet={fadeIn(f,at("pick silently"))}/>
+  </SceneFrame>;
+};
+
+const s08_hold:React.FC = () => {
+  return <SceneFrame><Choices left={1} right={1} quiet={1}/></SceneFrame>;
+};
+
+// The second map registers exactly over the first. Only the command from
+// the cord survives. Both branches are traced outwards from this junction.
+const answerPose={x:208,y:22,scale:.96};
+const Outcome:React.FC<{feel:number; pull:number; reflex?:number}> = ({feel,pull,reflex=0}) =>
+  <>
+    <Overlay>
+      <Draw t={feel} color={blue} w={4} d="M614 137 H819"/>
+      <Draw t={Math.max(pull,reflex)} color={orange} w={4} d="M699 561 H819"/>
+    </Overlay>
+    <Label x={850} y={137} size={68} text="Feel the sting" color={blue} alpha={feel}/>
+    <Label x={850} y={561} size={68} text="Pull back" color={orange} alpha={pull}/>
+    <Label x={850} y={561} size={66} text="Spinal reflex" color={orange} alpha={reflex}/>
+  </>;
+
+const s09_both_picks:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const remove=fadeOut(f,0,11),brain=at("brain"),cord=at("spinal cord");
+  const focus=sweep(f,brain,35);
+  const refocus=sweep(f,at("if you picked the spinal cord"),18);
+  const headings=fadeOut(f,cord,12), slide=cord+12;
+  const replay=at("pullback starts")-6;
+  const merge=sweep(f,slide,replay-slide);
+  const feel=fadeIn(f,at("feel the sting"));
+  const x=lerp(leftX,answerPose.x,merge), y=lerp(55,22,merge), scale=lerp(.815,.96,merge);
+  const rightAlpha=1-.68*focus*(1-refocus);
+  const trace=sweep(f,replay,37), turnProgress=sweep(f,replay,27);
+
+  return <SceneFrame>
+    <MapKey/>
+    <Divider alpha={headings}/>
+    <BodyMap {...choicePose} x={x} y={y} scale={scale} up={1} long={1} commandAlpha={1-focus} atBrain={1-merge}
+      alpha={1-segment(merge,0,.48)}/>
+    <BodyMap {...choicePose} x={lerp(rightX,x,merge)} y={y} scale={scale}
+      up={1} short={1} atCord={1} alpha={rightAlpha}/>
+    <Label x={leftLabel} y={399} center size={68} text="Brain" alpha={1-focus}/>
+    <Label x={rightLabel} y={399} center size={68} text="Spinal cord" alpha={headings*rightAlpha}/>
+    <Label x={leftLabel} y={508} center size={50} text="Left hand" tag color={pale} alpha={remove}/>
+    <Label x={rightLabel} y={508} center size={50} text="Right hand" tag color={pale} alpha={remove}/>
+    <Label x={960} y={965} center size={54} text="Or pick silently" alpha={remove}/>
+    <Label x={lerp(530,850,merge)} y={lerp(146,137,merge)} size={lerp(57,68,merge)}
+      text="Feel the sting" color={blue} alpha={feel}/>
+    <Overlay>
+      <Draw t={segment(merge,.74,1)} color={blue} w={4} d="M614 137 H819"/>
+      <g transform="translate(208 22) scale(.96)" opacity={fadeOut(f,replay+37,15)}>
+        <Draw d={news} t={trace} color="#D4F4FF" w={6}/>
+        <Draw d={turn} t={turnProgress} color="#FFE4B0" w={5}/>
+      </g>
+    </Overlay>
+    <Outcome feel={0} pull={fadeIn(f,at("pullback starts"))}/>
+  </SceneFrame>;
+};
+
+const s10_spinal_reflex:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const cord=at("spinal cord"), lift=at("lift"), together=at("at the same time");
+  const blueBranch=at("branch"), reflex=at("spinal reflex");
+  const wide=sweep(f,at("automatic"),47);
+  const orangeTrace=sweep(f,at("tells"),35), blueTrace=sweep(f,blueBranch,59);
+  return <SceneFrame>
+    <MapKey/>
+    <BodyMap {...answerPose} incoming={1} touch={1} muscle={1} atCord={1}
+      short={f<cord+15?1:orangeTrace} commandAlpha={f<cord+15?fadeOut(f,cord,15):1} up={1}
+      atBrain={fadeIn(f,together)*fadeOut(f,reflex,14)}/>
+    <Overlay>
+      <g transform="translate(208 22) scale(.96)">
+        <Draw d={news} t={blueTrace} color="#D4F4FF" w={5} alpha={fadeOut(f,blueBranch+61,18)}/>
+      </g>
+    </Overlay>
+    <Outcome feel={1-.35*sweep(f,0,20)*(1-sweep(f,together,17))}
+      pull={f<reflex?1:0} reflex={f>=reflex?1:0}/>
+    <Detail x={932} y={638} width={823} height={360} alpha={fadeIn(f,lift,14)}
+      cx={lerp(511,653,wide)} cy={lerp(907,903,wide)} k={lerp(1.85,1.12,wide)}/>
+  </SceneFrame>;
+};
+
+const s11_clear_sand:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const look=at("look"), view=sweep(f,look,39), frameView=sweep(f,at("your brain"),28);
+  const reflex=fadeOut(f,look+7,6);
+  const sight=sweep(f,at("uses"),30), mark=sweep(f,at("pick a clear spot"),34);
+  const send=at("sends"), descending=sweep(f,at("command"),73);
+  return <SceneFrame>
+    <MapKey/>
+    <BodyMap {...answerPose} incoming={1} up={1} sensoryAlpha={1-view} touch={1-view} muscle={1}
+      short={1} commandAlpha={1-sweep(f,send,12)} atCord={1-view} sight={sight} eye={view}
+      atBrain={fadeIn(f,send,12)}/>
+    <Overlay>
+      <g transform="translate(208 22) scale(.96)">
+        <Route d={fromBrain} t={descending} out w={16} tip={[367,548,21]}/>
+      </g>
+      <path d="M620 158 L918 158 M620 175 L918 366" opacity={frameView*.73}
+        stroke={pale} strokeDasharray="8 12" strokeWidth={4}/>
+    </Overlay>
+    <Outcome feel={0} pull={0} reflex={reflex}/>
+    <Detail x={932} y={lerp(638,123,sweep(f,look,46))} width={823} height={lerp(360,269,view)}
+      cx={lerp(653,750,view)} cy={lerp(903,981,view)} k={lerp(1.12,1.48,view)} patch={mark}/>
+    <Label x={1344} y={475} center text="A clear spot" size={60} alpha={mark}/>
+    <Label x={1344} y={647} center text="Command to leg muscles" size={55} color={orange}
+      alpha={segment(descending,.78,1)}/>
+  </SceneFrame>;
+};
+
+const s12_close:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const pull=sweep(f,at("start the pullback"),29);
+  const choice=at("choosing"), move=sweep(f,choice,16), other=fadeIn(f,choice+12,10);
+  const sight=sweep(f,at("takes longer"),49);
+  const mark=sweep(f,at("pick a clear spot"),25);
+  const command=sweep(f,at("send"),23);
+  const land=at("down",{offsetSec:.14});
+  if(f>=land)return <SceneFrame><Beach wide={1} planted/></SceneFrame>;
+  return <SceneFrame>
+    <MapKey/>
+    <Divider alpha={other}/>
+    <Label x={lerp(960,522,move)} y={112} center size={68} text="Pull back"/>
+    <BodyMap x={lerp(671,236,move)} y={170} scale={.81}
+      muscle={1} touch={1} incoming={1} up={pull} short={pull} atCord={fadeIn(f,at("spinal cord"))}/>
+    <Label x={1413} y={112} center size={65} text="Choose where to step" alpha={other}/>
+    <BodyMap x={976} y={170} scale={.81} alpha={other} muscle={1}
+      eye={other} sight={sight} atBrain={fadeIn(f,at("your brain"))} long={command}/>
+    <Detail x={1387} y={218} width={419} height={142} alpha={other}
+      cx={750} cy={981} k={.763} patch={mark}/>
+    <Overlay>
+      <path d="M1314 280 L1380 254 M1314 296 L1380 340" opacity={other*.8}
+        stroke={pale} strokeDasharray="7 8" strokeWidth={3}/>
+    </Overlay>
+  </SceneFrame>;
+};
+
+const s13_end_card:React.FC = () => {
+  const {frame,timeline}=useScene();
+  const lessonLadder:LadderData = {
+    take: timeline.endLine,
+    here: "Middle school",
+    here_tag: "this level",
+    levels: [
+      {label: "Middle school", line: "Two-way nerves route spinal reflexes and choices."},
+      {label: "High school", line: "Sensory and motor neurons relay signals across synapses."},
+      {label: "College", line: "Myelin speeds nerve impulses; spinal circuits shape reflex arcs."},
+      {label: "Graduate", line: "Descending brain pathways adjust spinal reflexes to the task.", proposed: true},
+    ],
+  };
+  // FilmComposition stops stamping at the scene boundary, 45 frames before the card.
+  if(frame<45)return <SceneFrame>
+    <Beach wide={1} planted/>
+    <img data-background="true" src={HEX_STAMP} style={{...abs,height:Math.round(FRAME.height*.07/2)*2,
+      top:Math.round(FRAME.height*.028),right:Math.round(FRAME.height*.028),opacity:.6}}/>
+  </SceneFrame>;
+  return <SceneFrame>
+    <EndCard ladder={lessonLadder} accent="teal" secondaryAccent="gold" dividerAccent="gold" hereBadge
+      revealStripAtFrame={135} stripFadeFrames={0} liftBeforeReveal enterAtFrame={45-12}
+      initialHeadlineY={449} headlineFontSize={69} headlineMaxWidth={1310} stripTop={313}
+      hereFontSize={41} otherFontSize={38} rowPadding="32px 30px 32px 36px" rowGap={18}/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap = {
+  s01_shell,s02_spinal_cord,s03_control_center,s04_two_paths,s05_clues,
+  s06_two_drawings,s07_pick,s08_hold,s09_both_picks,s10_spinal_reflex,
+  s11_clear_sand,s12_close,s13_end_card,
+};

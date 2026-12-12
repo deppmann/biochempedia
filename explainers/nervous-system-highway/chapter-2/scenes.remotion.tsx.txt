@@ -1,0 +1,448 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const white = "#FAFBFD";
+const teal = COLORS.accents.teal;
+const amber = "#F6C553";
+const topic = "Autonomic Nervous System";
+
+// Stage and landmark coordinates use a half-resolution viewBox. Type is in output pixels.
+type Point = [number, number];
+type Shot = [left:number, top:number, width:number, height:number, cx:number, cy:number, scale:number];
+const move = (f:number, start:number, length:number) => easeInOutCubic(progress(f,start,length));
+// Interpolate screen offsets, so a landmark visible at both ends stays in frame.
+const mix = (a:Shot, b:Shot, t:number):Shot => {
+  const shot=a.map((v,i)=>lerp(v,b[i],t)) as Shot;
+  for(const i of [4,5]) shot[i]=lerp(a[i]*a[6],b[i]*b[6],t)/shot[6];
+  return shot;
+};
+const point = ([l,t,w,h,cx,cy,s]:Shot, x:number, y:number):Point =>
+  [l+w/2+(x-cx)*s,t+h/2+(y-cy)*s];
+
+const Label:React.FC<{
+  x:number; y:number; size?:number; color?:string; show?:number; children:React.ReactNode;
+}> = ({x,y,size=52,color=white,show=1,children}) => show<=0 ? null : (
+  <div data-safe-check="true" style={{position:"absolute",left:x*2,top:y*2,
+    transform:"translate(-50%, -50%)",whiteSpace:"pre",textAlign:"center",lineHeight:1.12,
+    fontWeight:700,letterSpacing:"-0.018em",fontSize:size,color,opacity:show}}>
+    {children}
+  </div>
+);
+
+const Drawing:React.FC<{children:React.ReactNode}> = ({children}) =>
+  <svg width="1920" height="1080" viewBox="0 0 960 540"
+    style={{position:"absolute",inset:0,overflow:"visible"}}>{children}</svg>;
+
+// The thin dark edge keeps white marks readable on ivory and pink alike.
+const Trace:React.FC<{d:string; amount?:number; color?:string; width?:number; opacity?:number}> =
+({d,amount=1,color=white,width=3,opacity=1}) => amount<=0 || opacity<=0 ? null : (
+  <g opacity={opacity} strokeLinecap="round" strokeLinejoin="round" fill="none">
+    <path d={d} pathLength={1} strokeDasharray={`${amount} 2`} stroke="#19202C"
+      strokeOpacity={0.68} strokeWidth={width+2.6}/>
+    <path d={d} pathLength={1} strokeDasharray={`${amount} 2`} stroke={color} strokeWidth={width}/>
+  </g>
+);
+
+// A partial cubic and its tangent keep the moving head and the shaft together,
+// even while the destination camera moves. The given endpoint is the very tip.
+const Route:React.FC<{
+  from:Point; via:[Point,Point]; to:Point; amount:number; color:string; replay?:number; width?:number;
+}> = ({from,via:[b,c],to,amount:t,color,replay=0,width=5}) => {
+  if(t<=0) return null;
+  const blend = (p:Point,q:Point,v:number):Point => [lerp(p[0],q[0],v),lerp(p[1],q[1],v)];
+  const sample = (v:number) => {
+    const ab=blend(from,b,v), bc=blend(b,c,v), cd=blend(c,to,v);
+    const p=blend(ab,bc,v), end=blend(p,blend(bc,cd,v),v);
+    return {ab,p,end};
+  };
+  const {ab,p,end:[x,y]}=sample(t);
+  const angle=Math.atan2(y-p[1],x-p[0]);
+  const k=Math.min(1,t*6)*width/5;
+  const tipBack:Point=[x-9*k*Math.cos(angle),y-9*k*Math.sin(angle)];
+  const dot=sample(replay).end;
+  return <Drawing>
+    <Trace d={`M${from} C${ab} ${p} ${tipBack}`} color={color} width={width}/>
+    <circle cx={from[0]} cy={from[1]} r={width+1} fill={color} stroke="#1B2635" strokeWidth="1.6"/>
+    <path transform={`translate(${x} ${y}) rotate(${angle*180/Math.PI}) scale(${k})`}
+      d="M0 0 L-19 -9 L-16 0 L-19 9 Z" fill={color} stroke="#1B2635" strokeWidth="1.4" strokeLinejoin="round"/>
+    {replay>0 && replay<1 && <circle cx={dot[0]} cy={dot[1]} r="7" fill={white} stroke={color} strokeWidth="3"/>}
+  </Drawing>;
+};
+
+const Art:React.FC<{
+  shot:Shot; src:string; pose?:string; blend?:number; show?:number; children?:React.ReactNode;
+}> = ({shot,src,pose,blend=0,show=1,children}) => {
+  const {mediaSrc}=useScene();
+  if(show<=0) return null;
+  const [l,t,w,h,cx,cy,s]=shot;
+  const layer=(file:string,opacity:number)=><Img key={file} src={mediaSrc(file+".png")!}
+    style={{position:"absolute",width:1920*s,height:1080*s,left:w-2*cx*s,top:h-2*cy*s,opacity}}/>;
+  return <div style={{position:"absolute",left:l*2,top:t*2,width:w*2,height:h*2,opacity:show,
+    overflow:"hidden",background:COLORS.bg,borderRadius:32}}>
+    {(!pose || blend<1) && layer(src,1)}
+    {pose && blend>0 && layer(pose,blend)}
+    {children && <svg width={w*2} height={h*2} viewBox={`${cx-w/(2*s)} ${cy-h/(2*s)} ${w/s} ${h/s}`}
+      style={{position:"absolute",inset:0}}>{children}</svg>}
+    <div style={{position:"absolute",inset:0,borderRadius:32,border:"3px solid rgba(230,239,252,.22)"}}/>
+  </div>;
+};
+
+const dome="M101 425 Q159 340 242 348 Q282 355 316 348 Q391 342 443 406 Q427 419 426 435 Q355 375 282 382 Q196 380 111 478";
+const wall="M344 199 C338 275 278 263 234 301 M218 379 C283 454 479 438 522 303 C554 187 482 116 399 137";
+const rib="M399 399 Q418 399 429 414 Q448 411 452 399 Q458 426 433 439 Q414 446 401 426 Q392 412 399 399 Z";
+// Only the short seam where the pale tendon fans into the underside of the bone.
+const tendon="M582 408 C583 401 592 400 600 404 S612 416 607 420 C601 425 580 418 582 408 Z";
+const cord="M263 167 C239 196 254 224 223 264 S161 330 172 416 Q185 500 171 540";
+const brain="M191 154 C163 127 216 43 287 49 C369 46 417 137 337 143 Q322 175 260 154 Q218 205 199 156 Z";
+const gland="M282 259 Q308 261 312 309 Q298 316 296 337 Q277 357 261 319 Q254 283 282 259 Z";
+
+type View = {shot:Shot; show?:number; mark?:number; outline?:number; pose?:number};
+const Chest:React.FC<View & {markOpacity?:number}> = ({shot,show,mark=0,markOpacity=1,outline=0,pose=0}) =>
+  <Art shot={shot} show={show} src="diaphragm_rest" pose="diaphragm_inhale" blend={pose}>
+    <Trace d={rib} amount={mark} opacity={markOpacity} width={3/shot[6]}/>
+    <Trace d={dome} amount={outline} width={3/shot[6]}/>
+  </Art>;
+const Hand:React.FC<View> = ({shot,show,mark=0}) =>
+  <Art shot={shot} show={show} src="finger_muscle">
+    <Trace d={tendon} amount={mark} width={2.3/shot[6]}/>
+  </Art>;
+const Stomach:React.FC<View> = ({shot,show,outline=0,pose=0,mark=0}) =>
+  <Art shot={shot} show={show} src="stomach_wall" pose="stomach_squeeze" blend={pose}>
+    {/* Track the two edges of the contracting band, leaving the food unobscured. */}
+    <g transform={`translate(${-12*pose} ${9*pose})`}>
+      <Trace d="M267 282 Q247 287 228 308 Q219 317 202 309 L180 307"
+        width={3/shot[6]} opacity={mark}/>
+    </g>
+    <g transform={`translate(${-12*pose} ${-1*pose})`}>
+      <Trace d="M266 413 Q235 401 213 378 Q206 369 180 371"
+        width={3/shot[6]} opacity={mark}/>
+    </g>
+    <Trace d={wall} amount={outline} width={3/shot[6]}/>
+  </Art>;
+
+const nearFold:Shot=[48,47,850,418,413,426,2.87];
+const wideFold:Shot=[48,47,850,418,467,270,.89];
+const leftChest:Shot=[48,74,420,392,266,321,.91];
+const rightStomach:Shot=[492,74,420,392,313,261,.89];
+const s01_fold:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const flatten=move(f,0,14);
+  const breathe=at("breathe"), lunch=at("digest"), compare=at("Does the same system");
+  const pull=move(f,breathe,23), pair=move(f,compare,32);
+  const highlight=move(f,at("both sets"),32);
+  const title=at("autonomic nervous system");
+  const light=move(f,lunch,21)-move(f,lunch+44,21)+move(f,compare+20,24);
+  return <SceneFrame>
+    {f<title ? <>
+      <Art src="student_fold" shot={mix(nearFold,[48,73,334,362,310,270,.68],pull)} show={1-move(f,compare,11)}>
+        {/* The loose paper edge settles around a fixed crease under the index finger. */}
+        {flatten<1 && <path d={`M384 480 L${321-6*flatten} ${466+24*flatten} L315 490 Z`}
+          fill="#FFE6BF" stroke="#E8C596" strokeWidth=".65"/>}
+      </Art>
+      <Chest shot={mix([397+516*(1-pull),126,244,256,266,324,.59],leftChest,pair)}
+        show={move(f,breathe,17)} outline={highlight}/>
+      <Stomach shot={mix([656,126,244,256,310,262,.52],rightStomach,pair)}
+        show={move(f,lunch,13)} pose={light} outline={highlight}/>
+    </> : <Label x={480} y={264} size={180}>{"Autonomic\nNervous System"}</Label>}
+  </SceneFrame>;
+};
+
+const profile:Shot=[48,48,351,417,255,270,.79];
+const fullArm:Shot=[426,133,482,264,480,270,.505];
+const fingerDetail:Shot=[426,98,482,335,364,322,.78];
+const s02_finger_muscle:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const pull=move(f,at("fold a paper crane"),34);
+  const trace=at("long cord"), name=at("spinal cord");
+  const head=at("brain"), spine=at("or spinal cord")+6;
+  const send=at("to a muscle");
+  const detail=move(f,at("moves your fingers"),26);
+  const attach=move(f,at("attaches to bone"),26);
+  const skeletal=fadeIn(f,at("skeletal muscle"));
+  const hand=mix(fullArm,fingerDetail,detail);
+  const cutaway=move(f,send,12);
+  const origin=point(profile,226,259);
+  return <SceneFrame>
+    <Art src="student_neural_profile" shot={profile}>
+      <Trace d={cord} amount={move(f,trace,46)} width={5} opacity={1-move(f,name+30,15)*.65}/>
+      <Trace d={brain} amount={move(f,head,12)} color={amber} opacity={1-move(f,spine,10)} width={5}/>
+      <Trace d={cord} amount={move(f,spine,17)} color={amber} opacity={1-move(f,send+26,15)} width={5}/>
+    </Art>
+    {cutaway<1 && <Art src="student_fold" shot={[426,133,482,264,410,427,1.47]}/>}
+    <Hand shot={hand} mark={attach} show={cutaway}/>
+    {pull<1 && <div style={{position:"absolute",inset:0,background:COLORS.bg,opacity:1-move(pull,.65,.35)}}>
+      <Art src="student_fold" shot={mix(nearFold,wideFold,pull)}/>
+    </div>}
+    <Label x={224} y={492} show={fadeIn(f,name)}>Spinal cord</Label>
+    {detail<1 && <div style={{opacity:1-detail}}>
+      <Route from={origin} via={[[279,365],[419,170]]} to={point(fullArm,148,267)}
+        amount={move(f,send,28)} color={amber}/>
+    </div>}
+    <Label x={667} y={466} size={58} color={amber} show={skeletal}>Skeletal muscle</Label>
+  </SceneFrame>;
+};
+
+const headBox:Shot=[48,90,390,360,256,270,.68];
+const gutBox:Shot=[463,90,444,360,309,261,.86];
+const mouth:Shot=[48,90,390,360,314,246,.84];
+const mouthDetail:Shot=[48,90,390,360,328,236,1.23];
+const brainstem=(shot:Shot)=>point(shot,259,168);
+const GutRoute:React.FC<{origin:Point; amount:number}>=({origin,amount})=>
+  <Route from={origin} via={[[424,111],[562,120]]} to={point(gutBox,344,225)} amount={amount} color={teal}/>;
+
+const s03_stomach_wall:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const swap=move(f,0,17);
+  const squeeze=at("squeezes automatically"), food=at("move food");
+  const system=at("autonomic nervous system"), adjust=at("adjusts"), strong=at("how your stomach");
+  const pose=.65*(move(f,squeeze,24)-move(f,squeeze+29,19))+
+    .72*(move(f,food,23)-move(f,food+32,25))+move(f,strong,18)-move(f,strong+32,20);
+  return <SceneFrame>
+    <Art src="student_neural_profile" shot={mix(profile,headBox,swap)}/>
+    {swap<1 && <Hand shot={fingerDetail} mark={1} show={1-swap}/>}
+    <Stomach shot={gutBox} show={swap} pose={pose} mark={move(f,squeeze,10)-move(f,food+26,17)+move(f,strong,10)-move(f,strong+28,17)}/>
+    <Label x={685} y={483} show={fadeIn(f,at("wall"))}>Stomach wall</Label>
+    <Label x={480} y={50} size={63} color={teal} show={fadeIn(f,system)}>{topic}</Label>
+    <GutRoute origin={brainstem(headBox)} amount={move(f,adjust,22)}/>
+  </SceneFrame>;
+};
+
+const s04_gland:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const underline=move(f,at("This system"),22);
+  const reveal=move(f,at("also controls"),16);
+  const second=move(f,at("controls"),34);
+  const water=at("mouth water"), drop=move(f,water,22);
+  const zoom=move(f,at("Those parts"),31);
+  const name=at("glands");
+  const face=mix(mouth,mouthDetail,zoom);
+  const start=brainstem(headBox), base=point(face,246,191);
+  const origin:Point=[lerp(start[0],base[0],reveal),lerp(start[1],base[1],reveal)];
+  const target=point(face,286,276);
+  return <SceneFrame>
+    <Label x={480} y={50} size={63} color={teal}>{topic}</Label>
+    <Drawing><Trace d="M273 74 H687" amount={underline} color={teal} width={2}/></Drawing>
+    {reveal<1 && <Art src="student_neural_profile" shot={headBox}/>}
+    <Art src="student_salivary_before_drop" shot={face} show={reveal} pose="student_salivary_profile" blend={move(f,water+16,7)}>
+      {drop>0 && drop<1 && <Trace d="M299 306 C352 310 353 334 389 335 L392 344" amount={drop}
+        width={4} color="#B6F0FF" opacity={1-move(f,water+16,6)}/>}
+      {drop>0 && <circle cx={302+90*drop} cy={306+28*drop+10*Math.pow(drop,7)}
+        r={3+2*drop} fill="#DDF8FF" stroke="#68929F" opacity={1-move(f,water+25,9)}/>}
+      <Trace d={gland} width={2.4} amount={zoom}/>
+    </Art>
+    <Stomach shot={gutBox} pose={move(f,22,23)-move(f,60,25)+move(f,125,24)-move(f,164,26)}/>
+    <GutRoute origin={origin} amount={1}/>
+    <Route from={origin} via={[[origin[0]+18,origin[1]+12],[target[0],target[1]-32]]}
+      to={target} amount={second} color={teal} width={4}/>
+    <Label x={685} y={483}>Stomach wall</Label>
+    <Label x={191} y={483} show={fadeIn(f,name)}>Gland</Label>
+  </SceneFrame>;
+};
+
+const torso:Shot=[172,109,616,393,268,326,1.18];
+const junction:Shot=[172,109,616,393,294,365,1.49];
+const upper:Shot=[286,99,388,170,288,367,.87];
+const fingerOption:Shot=[66,290,354,176,363,336,.57];
+const stomachOption:Shot=[540,290,354,176,309,314,.67];
+
+const Prompt:React.FC<{attach?:boolean; name?:number; note?:number}> =
+({attach=true,name=1,note=1})=><>
+  <Label x={480} y={45} size={62} show={name}>Diaphragm</Label>
+  {attach && <Label x={480} y={78} size={45} color={COLORS.inkMuted} show={note}>Attaches to bones</Label>}
+</>;
+
+const s05_diaphragm:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const curve=at("muscle below");
+  const breath=at("breathe in");
+  const name=at("diaphragm"), attach=at("attaches");
+  const focus=move(f,attach,25);
+  return <SceneFrame>
+    <Chest shot={mix(torso,junction,focus)}
+      pose={move(f,breath,14)-move(f,breath+32,15)}
+      outline={move(f,curve,21)*(1-move(f,breath-9,9))}
+      mark={move(f,attach+9,18)}/>
+    <Prompt name={fadeIn(f,name)} note={fadeIn(f,attach)}/>
+  </SceneFrame>;
+};
+
+const Options:React.FC<{show?:number; finger?:number; stomach?:number}> =
+({show=1,finger=1,stomach=1})=><>
+  <Hand shot={fingerOption} show={show}/>
+  <Stomach shot={stomachOption} show={show}/>
+  <Label x={243} y={492} show={finger}>Finger muscle</Label>
+  <Label x={717} y={492} show={stomach}>Stomach wall</Label>
+</>;
+
+const s06_match:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const look=at("look at the picture");
+  return <SceneFrame>
+    <Chest shot={mix(junction,upper,move(f,look,27))} mark={1-move(f,0,12)}/>
+    <Prompt/>
+    <Options show={move(f,look+23,16)}
+      finger={fadeIn(f,at("finger muscle"))} stomach={fadeIn(f,at("stomach wall"))}/>
+  </SceneFrame>;
+};
+
+const Choice:React.FC<{attach?:boolean}>=({attach=false})=><>
+  <Chest shot={upper}/>
+  <Prompt attach={attach}/>
+  <Options/>
+</>;
+
+const s07_choose:React.FC=()=>{
+  return <SceneFrame>
+    <Choice attach/>
+    <CountdownRing direction="drain" x={916} y={712} size={88} strokeWidth={7}/>
+  </SceneFrame>;
+};
+
+const s08_stomach_choice:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const start=move(f,at("stomach wall"),22);
+  const link=move(f,at("breathing and digestion"),38);
+  const both=fadeIn(f,at("Both can"));
+  return <SceneFrame>
+    <Choice/>
+    <Drawing>
+      <Trace d="M899 378 H910 V275" amount={start} width={3}/>
+      <Trace d="M910 277 V223 Q910 208 895 208 H692 Q682 208 682 198 V177" amount={link} width={3}/>
+    </Drawing>
+    <Label x={795} y={150} size={46} show={both}>{"Can happen\non their own"}</Label>
+  </SceneFrame>;
+};
+
+// Bring the two bone contacts to the same height without moving the unchosen
+// stomach into the pair. All three crops remain still until the second answer.
+const handClose:Shot=[50,268,283,194,384,312,.49];
+const chestClose:Shot=[351,72,283,194,360,405,1.2];
+const gutAside:Shot=[705,205,205,170,309,264,.42];
+const organNames={hand:"Finger muscle",chest:"Diaphragm",gut:"Stomach wall"};
+const Caption:React.FC<{shot:Shot; organ:keyof typeof organNames; show?:number; size?:number}> =
+({shot:[l,t,w,h],organ,show=1,size=48}) =>
+  <Label x={l+w/2} y={t+h+26} show={show} size={size}>{organNames[organ]}</Label>;
+
+const s09_finger_choice:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const match=at("two skeletal muscles");
+  const separate=move(f,match,34);
+  const meet=move(f,at("meets the bone"),23);
+  const edge=at("edge of the diaphragm");
+  const beside=move(f,edge,32);
+  const mark=move(f,edge+13,22);
+  const align=move(f,at("both attach to bone"),26);
+  const hand=mix(fingerOption,handClose,separate);
+  const chest=mix(upper,chestClose,separate);
+  chest[1]=lerp(chest[1],hand[1],beside);
+  // Pan inside the settled frames to bring both contact points to y=402.
+  hand[5]+=23*align;
+  chest[5]-=16*align;
+  const stomach=mix(stomachOption,gutAside,separate);
+  // Clear the diaphragm's right edge before lifting the stomach alongside it.
+  stomach[1]=lerp(stomachOption[1],gutAside[1],move(f,match+13,24));
+  return <SceneFrame>
+    <Hand shot={hand} mark={meet}/>
+    <Chest shot={chest} mark={mark}/>
+    <Stomach shot={stomach}/>
+    <Caption shot={hand} organ="hand"/>
+    <Caption shot={stomach} organ="gut"/>
+    <Label x={chest[0]+chest[2]/2} y={chest[1]-lerp(54,27,separate)}
+      size={lerp(62,48,separate)}>Diaphragm</Label>
+    <Label x={342} y={151} size={56} show={align}>Both attach to bone</Label>
+  </SceneFrame>;
+};
+
+const sortCord:Shot=[48,107,225,354,261,266,.66];
+const sortChest:Shot=[308,99,293,157,308,365,.81];
+const sortHand:Shot=[308,317,293,140,374,340,.49];
+const sortGut:Shot=[652,147,257,229,311,261,.55];
+
+const s10_sort:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const widen=at("which path");
+  const out=move(f,widen,31);
+  const follow=move(f,at("follow the arrow"),40);
+  const reach=move(f,at("reaching your diaphragm"),24);
+  const group=fadeIn(f,at("a skeletal muscle")-12,12);
+  const chest=mix(mix(junction,sortChest,out),[308,99,293,157,326,382,1.02],reach);
+  const tip=point(chest,215,371);
+  const origin=point(sortCord,233,246);
+  const reveal=move(f,widen+29,16);
+  return <SceneFrame>
+    <Art shot={sortCord} src="student_neural_profile" show={reveal}/>
+    <Hand shot={sortHand} mark={1} show={reveal}/>
+    <Stomach shot={sortGut} show={reveal}/>
+    <Chest shot={chest} mark={1}/>
+    <Label x={480} y={60} size={62} show={1-out}>Diaphragm</Label>
+    <Caption shot={sortChest} organ="chest" show={reveal} size={44}/>
+    <Caption shot={sortHand} organ="hand" show={reveal} size={44}/>
+    <Caption shot={sortGut} organ="gut" show={reveal} size={44}/>
+    <Label x={160} y={487} size={44} show={reveal}>Spinal cord</Label>
+    <div style={{opacity:group}}>
+      <Drawing><rect x="293" y="83" width="323" height="426" rx="21"
+        fill="none" stroke={amber} strokeWidth="3"/></Drawing>
+      <Label x={455} y={51} size={57} color={amber}>Skeletal muscle</Label>
+    </div>
+    <Route from={origin} via={[[259,359],[285,tip[1]+47]]} to={tip} amount={follow} color={amber}/>
+  </SceneFrame>;
+};
+
+const finalChest:Shot=[48,115,288,317,283,321,.745];
+const finalHead:Shot=[352,90,256,372,260,270,.69];
+const finalGut:Shot=[624,115,288,317,312,265,.61];
+
+const s11_two_paths:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const stomach=at("stomach and"), chest=at("diaphragm keep");
+  const slide=move(f,stomach-3,15);
+  const student=mix([248,61,464,418,290,264,.8],[48,74,420,392,286,270,.74],slide);
+  const paths=at("Different nerve paths");
+  const separate=move(f,paths,31);
+  const ans=at("autonomic nervous system"), adjust=at("adjusts");
+  const send=at("command to your diaphragm"), skeletal=at("skeletal muscle path");
+  const sort=at("To sort a nerve command"), destination=at("what it controls");
+  const ribFade=move(f,sort-24,16);
+  const track=move(f,sort,48), end=move(f,destination,19);
+  const left=mix(leftChest,finalChest,separate), right=mix(rightStomach,finalGut,separate);
+  const pose=.69*(move(f,stomach,22)-move(f,stomach+47,24)+move(f,paths,20)-move(f,paths+39,21))
+    +move(f,adjust+12,18)-move(f,adjust+49,24)+move(f,send+31,20)-move(f,send+63,22)
+    +move(f,skeletal+66,21)-move(f,skeletal+97,22)+move(f,sort+10,22);
+  const tipA=point(right,344,225), tipB=point(left,341,372);
+  const brainStart=brainstem(finalHead), cordStart=point(finalHead,227,258);
+  return <SceneFrame>
+    {f<chest+17 && <Art src="student_fold" shot={student} show={1-move(f,chest,15)}/>}
+    <Stomach shot={right} pose={pose} mark={move(f,adjust+14,12)-move(f,adjust+56,14)} show={move(f,stomach+7,10)}/>
+    <Chest shot={left} mark={1} markOpacity={1-ribFade} show={move(f,chest,15)}/>
+    <Art src="student_neural_profile" shot={finalHead} show={move(f,paths+23,16)}/>
+    <Caption shot={right} organ="gut" show={fadeIn(f,stomach+17)}/>
+    <Caption shot={left} organ="chest" show={fadeIn(f,chest+14)}/>
+    <Label x={768} y={64} size={49} color={teal} show={fadeIn(f,ans)}>{"Autonomic\nNervous System"}</Label>
+    <Route from={brainStart} via={[[617,124],[687,135]]} to={tipA}
+      amount={move(f,adjust,24)} color={teal} replay={track}/>
+    <Route from={cordStart} via={[[404,272],[342,295]]} to={tipB}
+      amount={move(f,send,33)} color={amber} replay={track}/>
+    <Label x={192} y={64} size={49} color={amber} show={fadeIn(f,skeletal)}>{"Skeletal\nmuscle path"}</Label>
+    <Drawing>
+      {[tipA,tipB].map(([x,y],i)=><Trace key={i} d={`M${x} ${y-20} a20 20 0 1 1 -.01 0`} amount={end}/>)}
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s12_end:React.FC=()=>{
+  return <SceneFrame>
+    <EndCard accent="teal" secondaryAccent="gold" dividerAccent="gold"
+      hereBadge hereBadgeSeparator="" hereFontSize={41} otherFontSize={39}
+      enterAtFrame={-12} initialHeadlineY={437} headlineFontSize={72} headlineMaxWidth={1180}
+      liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0} stripTop={292}
+      rowPadding="32px 30px 32px 36px" rowGap={18}/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap={
+  s01_fold,s02_finger_muscle,s03_stomach_wall,s04_gland,s05_diaphragm,s06_match,
+  s07_choose,s08_stomach_choice,s09_finger_choice,s10_sort,s11_two_paths,s12_end,
+};

@@ -1,0 +1,537 @@
+import React from "react";
+import {
+  COLORS, EndCard, Illustration, Img, SceneFrame, easeInOutCubic,
+  fadeIn, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const { ink, inkMuted, bg, bgDeep } = COLORS;
+const coral = "#FF7975", gold = "#FFD059", orange = "#FFA653", blue = "#6BC5FF";
+const teal = "#66DFCF";
+const abs: React.CSSProperties = {position:"absolute"};
+const ramp = (f:number, start:number, length:number) => easeInOutCubic(progress(f,start,length));
+const between = (f:number, a:number, b:number) => ramp(f,a,b-a);
+const place = (x:number,y:number,scale=1):React.CSSProperties =>
+  ({...abs,left:x,top:y,transformOrigin:"0 0",transform:"scale("+scale+")"});
+
+const Text:React.FC<{
+  x:number; y:number; size:number; color?:string; alpha?:number; children:React.ReactNode;
+}> = ({x,y,size,color=ink,alpha=1,children}) => alpha<=0?null:
+  <div data-safe-check="true" style={{...abs,left:x,top:y,transform:"translate(-50%,-50%)",
+    opacity:alpha,fontSize:size,fontWeight:700,color,lineHeight:1.14,letterSpacing:"-0.018em",
+    whiteSpace:"pre",textAlign:"center"}}>{children}</div>;
+
+const Art:React.FC<{
+  file:string; x:number; y:number; w:number; h?:number; alpha?:number; clip?:string;
+}> = ({file,x,y,w,h=w,alpha=1,clip}) => {
+  const {mediaSrc}=useScene();
+  return alpha<=0?null:<Img src={mediaSrc(file+".png")!}
+    style={{...abs,left:x-w/2,top:y-h/2,width:w,height:h,opacity:alpha,clipPath:clip}}/>;
+};
+
+const Clock:React.FC<{x:number;y:number;size:number;angle:number}> = ({x,y,size,angle}) =>
+  <div style={place(x-size/2,y-size/2,size/300)}>
+    <Art file="numberless_clock_face" x={150} y={150} w={300} clip="circle(48% at 49.5% 50%)"/>
+    <svg style={abs} width={300} height={300}>
+      <path d="M150 161V54" transform={"rotate("+angle+" 150 150)"} stroke="#3A302D" strokeWidth={12} strokeLinecap="round"/>
+      <circle cx={150} cy={150} r={10} fill="#3A302D"/>
+    </svg>
+  </div>;
+
+// Beat spacing and the heart contraction use the same cycle. Keep the center
+// of the row fixed so a widening interval is visible without a numbered scale.
+const contraction = (phase:number) => Math.pow(.5+.5*Math.cos(2*Math.PI*phase),5);
+const Heart:React.FC<{x:number;y:number;size:number;phase:number;still?:boolean}> =
+  ({x,y,size,phase,still}) =>
+    <Art file="anatomical_heart" x={x} y={y} w={size*(still?1:1-.057*contraction(phase))}/>;
+
+const Beats:React.FC<{
+  x:number;y:number;gap:number;phase:number;scale?:number;still?:boolean;guide?:number;
+}> = ({x,y,gap,phase,scale=1,still=false,guide=0}) => {
+  const beat=still?0:contraction(phase);
+  return <div style={place(x,y,scale)}>
+    <svg style={{...abs,overflow:"visible"}} width={1} height={1}>
+      {[-2,-1,0,1,2].map(i=>
+        <path key={i} d="M-29 4H-16L-7 -13L2 28L11 -29L18 4H29"
+          transform={"translate("+i*gap+" 0) scale(1 "+(1+beat*.26)+")"}
+          fill="none" stroke={coral} strokeWidth={9} strokeLinecap="round" strokeLinejoin="round"/>)}
+      {[-2,-1,0,1].map((i,j)=>
+        <path key={i} d={"M"+(gap*i+9)+" 58v15h"+(gap-18)+"v-15"} strokeWidth={5} fill="none"
+          stroke={ink} opacity={progress(guide,j/5,.2)} strokeLinecap="round" strokeLinejoin="round"/>)}
+    </svg>
+  </div>;
+};
+
+const Trace:React.FC<{d:string;t:number;color:string;w:number}> = ({d,t,color,w}) =>
+  t<=0?null:<path d={d} fill="none" pathLength={1} stroke={color} strokeWidth={w}
+    strokeDasharray={t>=1?undefined:t+" 1"} strokeLinecap="round"/>;
+
+// A common close-up, from the incoming nerve at left to its terminal on
+// the outer edge of the heart. The signal never continues into the loop.
+const Target:React.FC<{
+  x:number;y:number;scale:number;phase:number;reach?:number;signal?:string;
+  retrace?:number;light?:number;still?:boolean;visibleLength?:number;
+}> = ({x,y,scale,phase,reach=1,signal=orange,retrace=0,light=0,still,visibleLength=1}) => {
+  const d="M-450 -194C-336 -196 -353 -49 -251 -49S-178 -116 -103 -76";
+  return <div style={place(x,y,scale)}>
+    <Heart x={0} y={0} size={470} phase={phase} still={still}/>
+    <svg style={{...abs,overflow:"visible"}} width={1} height={1}>
+      <Trace d={d} t={visibleLength} color="#1F2530" w={32}/>
+      <Trace d={d} t={visibleLength} color="#8593A7" w={17}/>
+      <Trace d={d} t={reach} color={signal} w={20}/>
+      <Trace d={d} t={retrace} color={ink} w={7}/>
+      {visibleLength>=1 && <circle cx={-103} cy={-76} r={18+light*10} fill={reach>=1?signal:inkMuted}
+        stroke={light>0?ink:bgDeep} strokeWidth={6}/>}
+    </svg>
+  </div>;
+};
+
+// Seam coordinates on the supplied finished landscape, measured from
+// (576,150) at 1536 x 864. Keep each painted tab with its own piece.
+const pieces:[number,number,string][]=[
+  [174,196,"M41 163L244 118L268 159C274 166 283 149 304 162C323 176 305 192 292 188Q281 186 286 196L309 230L231 247C218 250 243 254 235 268C227 282 184 280 191 263Q194 254 182 257L102 274Z"],
+  [369,155,"M245 118L424 80L450 120Q454 128 442 125C412 119 424 166 458 152Q467 145 472 153L495 191L425 205C412 209 443 213 429 228C418 240 378 236 386 222Q389 212 375 216L310 230L286 195Q282 187 294 188C321 190 320 153 282 157Q273 163 269 159Z"],
+  [552,118,"M425 80L596 44L677 152L612 166C600 169 624 174 618 184C611 199 566 198 573 181Q576 173 563 176L496 190L472 152Q468 146 460 151C432 167 409 121 444 125Q456 128 450 118Z"],
+  [239,310,"M102 275L182 257Q194 255 191 264C185 284 239 281 237 261Q236 256 230 253Q223 248 233 247L309 231L333 271Q337 280 326 277C299 272 301 317 338 307Q348 297 354 308L375 345L298 362Q286 364 292 355C297 331 231 343 245 365Q259 375 247 376L166 392Z"],
+  [438,269,"M310 231L377 216Q389 214 386 222C377 241 438 240 432 216Q430 211 423 209Q419 206 428 204L495 191L519 229Q523 234 529 229C554 210 585 261 547 257Q534 255 539 264L565 302L496 317Q484 321 488 310C491 290 438 295 440 314Q441 320 449 323Q455 329 445 330L375 345L353 307Q348 298 339 306C309 322 290 272 328 277Q338 279 333 269Z"],
+  [628,227,"M496 191L563 176Q576 174 572 183C569 201 622 199 619 178Q618 173 610 170Q604 167 615 165L677 152L758 261L690 276Q678 279 682 270C684 248 630 255 634 274Q635 277 642 280Q650 286 638 288L566 302L539 263Q535 255 548 257C582 258 556 212 529 229Q523 234 519 228Z"],
+  [300,419,"M166 393L247 376Q261 373 246 365C231 345 298 332 292 356Q288 365 301 362L375 346L396 381Q400 389 407 383C435 365 461 416 423 411Q410 409 416 419L432 446L219 492Z"],
+  [500,375,"M376 346L445 330Q457 328 447 322C419 303 493 285 488 311Q485 320 497 317L566 303L589 340Q592 346 599 340C626 320 654 372 615 369Q603 367 608 377L625 404L433 446L416 418Q412 410 425 411C460 412 436 366 407 383Q400 389 395 380Z"],
+  [700,333,"M567 303L639 288Q652 285 641 279C611 261 689 243 682 271Q679 279 690 276L758 262L832 356L626 404L608 377Q604 368 616 369C653 370 626 321 599 340Q592 346 589 339Z"],
+];
+
+// Scatter the nine cutouts in the table plane at true 1/3 x 1/3 tray scale.
+// Piece 0 moves into the far-left corner of the tray under the working fingers.
+const loose:[number,number,number][]=[
+  [1245,848,0],[1435,920,3],[1175,930,-3],
+  [1638,914,-4],[1330,978,2],[1548,974,4],
+  [1045,996,-2],[1230,1030,3],[1460,1028,-3],
+];
+const Piece:React.FC<{index:number;seated:boolean}>=({index,seated})=>{
+  const [cx,cy,path]=pieces[index];
+  const [x,y,angle]=seated?[806,815,0]:loose[index];
+  const mat=seated?"matrix(.2762,.1332,-.9383,.1944,0,0)":"matrix(.2928,.1412,-.9946,.2061,0,0)";
+  return <div style={{...abs,left:x-150,top:y-70,width:300,height:140,
+    filter:seated?"blur(.35px) drop-shadow(0 2px 0 #7C5232) drop-shadow(0 2px 2px #4A280A55)":
+      "blur(.45px) drop-shadow(0 3px 0 #815330) drop-shadow(1px 3px 2px #50260672)"}}>
+    <div style={{...abs,left:150,top:70,transformOrigin:"0 0",
+      transform:"rotate("+angle+"deg) "+mat}}>
+      <div style={{...abs,left:-cx,top:-cy,width:864,height:500,clipPath:"path('"+path+"')"}}>
+        <Art file="puzzle_complete" x={192} y={282} w={1536} h={864}/>
+      </div>
+    </div>
+  </div>;
+};
+
+const Table:React.FC<{fitting?:boolean;close?:boolean;flagAt?:number}>=({fitting=false,close=false,flagAt})=>{
+  const {frame:f}=useScene();
+  const flag=flagAt!==undefined && f>=flagAt;
+  const lift=flag?ramp(f,flagAt,16):0;
+  return <div style={{...abs,inset:0,width:1920,height:1080,transformOrigin:"66% 95%",
+    transform:close?"scale("+(1.17+.035*ramp(f,0,108))+")":undefined}}>
+    <Illustration fullBleed poses={[{src:fitting?"contestant_first_piece.png":"contestant_poised.png"}]}/>
+    {/* Sample the clear grain at the right of the same desk to cover the old pieces. */}
+    <div style={{...abs,left:1040,top:806,width:490,height:226,
+      WebkitMaskImage:[
+        [166,40,73,29],[409,115,84,36],[217,97,79,36],
+        [82,118,78,38],[176,173,80,42],[323,167,77,44],
+        ...(fitting?[]:[[329,62,76,32]]),
+      ].map(([x,y,w,h])=>"radial-gradient(ellipse "+w+"px "+h+"px at "+x+"px "+y+"px,black 81%,transparent)").join(",")}}>
+      <div style={{...abs,transformOrigin:"0 0",transform:"scale(3.4,2.2)"}}>
+        <Art file="contestant_poised" x={-560} y={-343} w={1920} h={1080}/>
+      </div>
+    </div>
+    {fitting && <>
+      <div style={{...abs,inset:0,WebkitMaskImage:"linear-gradient(90deg,black 49%,transparent 57.5%)"}}>
+        <Art file="contestant_poised" x={960} y={540} w={1920} h={1080}
+          clip="polygon(680px 740px,980px 740px,1106px 777px,1106px 904px,680px 904px)"/>
+      </div>
+      <div style={{...abs,left:685,top:660,width:420,height:120,background:bg,
+        clipPath:"polygon(0 0,100% 0,100% 97%,57% 91%,25% 75%,0 71%)"}}/>
+    </>}
+    {pieces.map((_,i)=><Piece key={i} index={i} seated={fitting && i===0}/>)}
+    {fitting && <div style={{...abs,transformOrigin:"1105px 600px",transform:"skewY(9deg)",width:1920,height:1080,WebkitMaskImage:"linear-gradient(90deg,black 57.7%,transparent 60.7%)"}}>
+      <Art file="contestant_first_piece" x={960} y={540} w={1920} h={1080}
+        clip="path('M710 530H1170V745L1105 771L1040 765L969 771L942 775Q919 780 906 763Q892 790 877 797Q850 824 837 851Q822 879 813 855Q811 842 822 819Q837 799 839 791Q825 798 801 827Q805 865 793 866Q786 868 783 848Q770 843 760 816Q739 801 745 790L768 750L780 713L710 696Z')"/>
+    </div>}
+    {flag && <>
+      {/* Register the two head poses about the ear. Keep the hands and desk fixed. */}
+      <div style={{...abs,inset:0,WebkitMaskImage:"radial-gradient(ellipse 390px 350px at 1350px 148px,black 88%,transparent)"}}>
+        {["contestant_poised","contestant_start_flag"].map((file,i)=>
+          <div key={file} style={{...abs,inset:0,transformOrigin:"1500px 284px",
+            transform:"rotate("+((lift-i)*15)+"deg)",opacity:i?ramp(lift,.21,.46):1}}>
+            <Art file={file} x={960} y={540} w={1920} h={1080}/>
+          </div>)}
+      </div>
+      <Art file="contestant_start_flag" x={816} y={408} w={1920} h={1080}
+        clip="path('M736 256A12 12 0 1 1 751 256L925 325L752 396V719Q797 723 796 739V762Q793 779 743 779Q692 778 692 761V737Q691 721 736 719Z')"/>
+    </>}
+  </div>;
+};
+
+const Desk:React.FC<{angle:number;phase:number;gap:number;flagAt?:number;close?:boolean}> =
+  ({angle,phase,gap,flagAt,close=false}) =>
+    <>
+      <Table close={close} flagAt={flagAt}/>
+      <Clock x={close?232:338} y={close?181:192} size={close?215:238} angle={angle}/>
+      <Heart x={close?232:338} y={close?425:476} size={close?216:245} phase={phase}/>
+      <Beats x={close?286:338} y={close?615:688} gap={gap} phase={phase} scale={close ? .97 : .88}/>
+    </>;
+
+const s01_alarm:React.FC=()=>{
+  const {frame:f,globalFrame,at,timeline}=useScene();
+  const set=at("set off"), title=at("body's alarm"), question=at("When the challenge"),
+    second=at("does the whole"), back=at("Imagine");
+  const phase=globalFrame/27+Math.max(0,f-set)/58;
+  const angle=-50+f*.22;
+  if(f>=title && f<question) return <SceneFrame>
+    <Text x={960} y={530} size={184}>{timeline.title}</Text>
+  </SceneFrame>;
+  if(f>=question && f<back) return <SceneFrame>
+    <Text x={960} y={256} size={93}>When the challenge ends,</Text>
+    <Text x={960} y={382} size={87} alpha={fadeIn(f,second,6)}>does the whole body settle at once?</Text>
+    <Clock x={452} y={731} size={338} angle={angle}/>
+    <Heart x={922} y={727} size={340} phase={phase}/>
+    <Beats x={1420} y={733} gap={96} phase={phase} scale={1.31}/>
+  </SceneFrame>;
+  return <SceneFrame>
+    <Table/>
+    <Clock x={338} y={192} size={238} angle={angle}/>
+    <div style={{opacity:fadeIn(f,at("can set"),7)}}>
+      <Heart x={338} y={476} size={245} phase={phase}/>
+      <Beats x={338} y={688} gap={lerp(148,96,between(f,set,title))} phase={phase} scale={.88}/>
+    </div>
+    {f>=back && <Text x={852} y={199} size={47} color={teal} alpha={fadeIn(f,back,7)}>One possible example</Text>}
+  </SceneFrame>;
+};
+
+const s02_start_flag:React.FC=()=>{
+  const {frame:f,at,globalFrame}=useScene();
+  const flag=at("When you see"), eyes=at("your eyes"), brain=at("your brain"),
+    nerve=at("nerve signal"), end=at("to your heart",{end:true});
+  const phase=globalFrame/18, gap=96-10*ramp(f,at("beat faster"),16)-14*ramp(f,end,12);
+  const angle=30+f*.22;
+  if(f<eyes) return <SceneFrame>
+    <Desk angle={angle} phase={phase} gap={gap} close={f<flag} flagAt={flag}/>
+  </SceneFrame>;
+  const white=between(f,eyes,brain+4), travel=between(f,nerve,end);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"contestant_profile.png"}]}/>
+    <div style={{...place(1126,79,.765),opacity:fadeIn(f,brain,8)}}>
+      <Art file="brain_profile" x={384} y={256} w={768} h={512}
+        clip="path('M123 235 Q120 177 175 143 Q202 86 279 54 Q320 25 392 26 Q474 26 522 67 Q595 100 613 186 Q644 247 604 312 L575 329 Q572 396 437 401 L434 436 L398 437 Q381 345 337 341 Q269 365 213 306 Q125 290 123 235Z')"/>
+    </div>
+    <div style={{opacity:fadeIn(f,at("Your brain sends"),10)}}>
+      <Heart x={1370} y={816} size={202} phase={phase}/>
+    </div>
+    <svg width={1920} height={1080} style={abs}>
+      <Trace d="M1280 340L1395 304" t={white} color={ink} w={11}/>
+      <Trace d="M1443 403C1457 497 1500 557 1420 633S1424 731 1370 784" t={travel} color={bgDeep} w={23}/>
+      <Trace d="M1443 403C1457 497 1500 557 1420 633S1424 731 1370 784" t={travel} color={orange} w={13}/>
+    </svg>
+    <Text x={563} y={270} size={72} alpha={fadeIn(f,brain)}>Brain</Text>
+    <Text x={563} y={463} size={62} alpha={fadeIn(f,nerve)} color={orange}>Nerve signal</Text>
+    <Beats x={563} y={679} gap={gap} phase={phase} scale={1.42}/>
+  </SceneFrame>;
+};
+
+const ActionRow:React.FC<{y:number;fast:boolean;travel:number;show:boolean;phase:number}> =
+  ({y,fast,travel,show,phase}) => {
+    const color=fast?orange:blue;
+    return <>
+      <div style={{...abs,left:118,top:y-190,width:1684,height:380,background:bgDeep,borderRadius:34}}/>
+      <Target x={610} y={y} scale={.69} phase={phase} reach={travel} signal={color}/>
+      {show && <>
+        <Text x={1272} y={y-79} size={68} color={color}>{fast?"Faster":"Slower"}</Text>
+        <Beats x={1272} y={y+60} phase={phase} gap={lerp(116,fast?74:166,fast?progress(travel,.55,.45):travel)} scale={1.24}/>
+      </>}
+    </>;
+  };
+
+const s03_heartbeat:React.FC=()=>{
+  const {frame:f,globalFrame,at}=useScene();
+  const name=at("autonomic nervous system"), rows=at("One part"), fast=at("speed your heart"),
+    setup=at("seconds",{end:true,offsetSec:.4}), other=at("Another"), can=at("can slow");
+  const phase=globalFrame/17;
+  if(f<at("The autonomic")) return <SceneFrame>
+    <Desk angle={71} phase={phase} gap={82-10*ramp(f,at("speeds up"),13)}/>
+  </SceneFrame>;
+  return <SceneFrame>
+    <Text x={960} y={123} size={81} alpha={fadeIn(f,name,8)}>Autonomic nervous system</Text>
+    {f<rows?<>
+      <Target x={806} y={598} scale={1.38} phase={phase}
+        retrace={ramp(f,at("adjusts"),27)}/>
+      <Beats x={1435} y={600} phase={phase} gap={lerp(125,75,ramp(f,at("heartbeat"),32))} scale={1.26}/>
+    </>:<>
+      <ActionRow y={398} fast phase={phase} show={f>=fast} travel={ramp(f,fast,17)}/>
+      {f>=setup && <div style={{opacity:fadeIn(f,setup,9)}}>
+        <ActionRow y={802} fast={false} phase={f/29} show={f>=other} travel={progress(f,other,can-other)}/>
+      </div>}
+    </>}
+  </SceneFrame>;
+};
+
+// Constant-speed path around the centerline of a round-ended vessel.
+// Slot positions never redistribute when a dot appears or is cleared.
+function vesselPoint(turn:number,straight:number,r:number){
+  const arc=Math.PI*r;
+  let d=(turn-Math.floor(turn))*2*(straight+arc);
+  if(d<straight) return [d-straight/2,-r];
+  d-=straight;
+  if(d<arc) return [straight/2+r*Math.sin(d/r),-r*Math.cos(d/r)];
+  d-=arc;
+  if(d<straight) return [straight/2-d,r];
+  d-=straight;
+  return [-straight/2-r*Math.sin(d/r),r*Math.cos(d/r)];
+}
+const slots=[0,6,3,9,1,7,4,10,2,8,5,11];
+const Loop:React.FC<{
+  x:number;y:number;width:number;height:number;turn:number;count:number;
+  focus?:number;pointer?:number;extra?:number;
+}> = ({x,y,width,height,turn,count,focus=0,pointer=0,extra=0}) => {
+  const band=height*.24, r=(height-band)/2, straight=width-height;
+  const [tx,ty]=vesselPoint(turn,straight,r);
+  const dir=Math.atan2(ty,tx), start=Math.min(164/Math.abs(Math.cos(dir)),57/Math.abs(Math.sin(dir)));
+  const tube={x:-(width-band)/2,y:-r,width:width-band,height:r*2,rx:r,fill:"none"};
+  return <div style={place(x,y)}>
+    <svg style={{...abs,overflow:"visible"}} width={1} height={1}>
+      <rect {...tube} stroke="#C96165" strokeWidth={band}/>
+      <rect {...tube} stroke="#672636" strokeWidth={band-9}/>
+      <rect {...tube} stroke="#852F40" strokeWidth={band*.65}/>
+      {pointer>0 && <line x1={start*Math.cos(dir)} y1={start*Math.sin(dir)} x2={tx} y2={ty}
+        stroke={gold} strokeWidth={5} opacity={pointer}/>}
+      {slots.map((slot,i)=>{
+        if(i>=count) return null;
+        const [cx,cy]=vesselPoint(turn+slot/slots.length,straight,r);
+        const rad=band*.284*(1+.17*focus+(i>0 ? .17*extra : 0));
+        return <circle key={slot} cx={cx} cy={cy} r={rad} opacity={Math.min(1,count-i)}
+          stroke={i>0 && extra>.1?"#FFF0B8":"#562534"} strokeWidth={4} fill={gold}/>;
+      })}
+    </svg>
+  </div>;
+};
+
+const s04_hormone:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const trace=at("different kind"), label=at("hormone"), dot=fadeIn(f,at("gold dot"),8);
+  return <SceneFrame>
+    <Text x={960} y={122} size={47} color={teal}>One possible example</Text>
+    <Text x={516} y={270} size={60} color={orange}>Nerve signal</Text>
+    <Target x={642} y={588} scale={1.16} phase={f/17} retrace={ramp(f,trace,35)}/>
+    <Text x={1392} y={270} size={60} alpha={fadeIn(f,at("blood"))}>Blood</Text>
+    <Loop x={1392} y={592} width={840} height={526} count={1}
+      turn={.04+(f-n)/177} focus={1-dot} pointer={fadeIn(f,label,8)}/>
+    <Text x={1392} y={592} size={62} color={gold} alpha={fadeIn(f,label,8)}>Hormone</Text>
+  </SceneFrame>;
+};
+
+const Comparison:React.FC<{
+  x:number;turn:number;count:number;name:string;extra?:number;attention?:number;
+}> = ({x,turn,count,name,extra,attention}) =>
+  <>
+    <Text x={x} y={115} size={68} color={gold}>{name}</Text>
+    <Loop x={x} y={378} width={776} height={358} turn={.04} count={1}/>
+    <Text x={x} y={378} size={54}>At the start</Text>
+    <Loop x={x} y={788} width={776} height={358} turn={turn} count={count} extra={extra} focus={attention}/>
+    <Text x={x} y={788} size={54}>Now</Text>
+  </>;
+
+// Crop to the actual four sides of the wooden tray. The supplied last-piece
+// and complete illustrations have identical registration at this resolution.
+const trayEdge="polygon(37.3% 33.6%,77.5% 18.3%,95.3% 59.6%,94.9% 66%,50.6% 84.1%,37.3% 42.4%)";
+const Finished:React.FC<{x:number;y:number;scale:number;alpha?:number}> = ({x,y,scale,alpha=1}) =>
+  <div style={{...place(x-510*scale,y-221*scale,scale),opacity:alpha}}>
+    <Art file="puzzle_complete" x={384} y={216} w={768} h={432} clip={trayEdge}/>
+  </div>;
+
+// Expose the painted puzzle in courses along its exact traced piece seams.
+// When the hand enters, the remaining gap and the piece are both in the original still.
+const hiddenByStage=[[3,4,5,6,7,8],[6,7,8],[8]];
+const Jigsaw:React.FC<{stage:number;hand:boolean;complete:boolean}> = ({stage,hand,complete}) => {
+  const hidden=hiddenByStage[stage];
+  return <div style={{...place(475,298,1.90),width:768,height:432}}>
+    <Art file={hand?"contestant_last_piece":"puzzle_complete"} x={384} y={216} w={768} h={432}/>
+    {!hand && !complete && <svg width={768} height={432} style={abs}>
+      <defs>
+        <linearGradient id="tray-wood" gradientUnits="userSpaceOnUse" x1={100} y1={150} x2={830} y2={490}>
+          <stop stopColor="#D48B4E"/><stop offset="1" stopColor="#EEB270"/>
+        </linearGradient>
+      </defs>
+      <g transform="translate(288 75) scale(0.5)">
+        {hidden.map(i=>
+          <path key={"e"+i} d={pieces[i][2]} fill="none" stroke="#854F27" strokeWidth={4.8} strokeLinejoin="round"/>)}
+        {hidden.map(i=>
+          <path key={"f"+i} d={pieces[i][2]} fill="url(#tray-wood)" stroke="url(#tray-wood)" strokeWidth={3.6} strokeLinejoin="round"/>)}
+      </g>
+    </svg>}
+  </div>;
+};
+
+const s05_cortisol:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const contest=at("contest goes on"), name=at("cortisol"), build=at("build up"),
+    time=at("tens of minutes"), example=at("In this example"), more=at("more cortisol"),
+    last=at("last piece"), fits=at("fits");
+  const count=1+2*ramp(f,contest,48)+4*between(f,build,example)+5*between(f,more,last);
+  const finish=f>=fits;
+  return <SceneFrame>
+    <div style={{...abs,inset:0,WebkitMaskImage:"linear-gradient(90deg,transparent 46%,black 51%)"}}>
+      <div style={{...abs,inset:0,WebkitMaskImage:"linear-gradient(transparent 28%,black 38%)"}}>
+        {f<build?
+          <div style={place(726,408,672/1080)}><Table fitting/></div>:
+          <Jigsaw stage={f<time+20?0:f<example+12?1:2} hand={f>=last-18&&!finish} complete={finish}/>}
+      </div>
+    </div>
+    <Comparison x={493} turn={.04+(f-n)/192} count={count} name={f<name?"Hormone":"Cortisol"}
+      attention={ramp(f,more,10)*(1-ramp(f,last,10))}/>
+    <Clock x={1060} y={146} size={170} angle={80+f*.07+202*between(f,time,last)}/>
+    {f>=time && f<example &&
+      <Text x={1455} y={137} size={53} alpha={fadeIn(f,time,6)}>Tens of minutes</Text>}
+    {f>=example && <Text x={1455} y={137} size={46} color={teal}>One possible example</Text>}
+    <Beats x={1398} y={307} gap={74} phase={f/17} scale={1.14}/>
+    {finish && <Text x={1360} y={415} size={59} color={teal}>Finish</Text>}
+  </SceneFrame>;
+};
+
+const Choices:React.FC<{alpha:number;correct:boolean}> = ({alpha,correct}) =>
+  alpha<=0?null:<>
+    {["Heart alone","Both"].map((option,i)=>{
+      const checked=correct && i===0;
+      return <div key={option} data-safe-check="true" style={{...abs,left:206+i*862,top:844,
+        width:646,height:142,borderRadius:28,display:"flex",justifyContent:"center",alignItems:"center",
+        fontSize:63,fontWeight:700,opacity:alpha,color:checked?teal:ink,
+        border:"4px solid "+(checked?teal:inkMuted),boxSizing:"border-box",
+        background:checked?"#224649":COLORS.surface}}>
+        {checked && <svg width={68} height={68} style={{marginRight:22}}>
+          <path d="M7 35L27 53L62 13" stroke={teal} strokeWidth={10} fill="none" strokeLinecap="round"/>
+        </svg>}
+        {option}
+      </div>;
+    })}
+  </>;
+
+// The last frame of the question, all 240 silent frames and the first
+// frame of the explanation share these exact defaults.
+const paused=.65;
+const Decision:React.FC<{
+  reach?:number;trace?:number;light?:number;turn?:number;slow?:number;phase?:number;
+  cards?:number;correct?:boolean;fade?:number;bloodNamed?:boolean;visibleLength?:number;
+}> = ({reach=paused,trace=0,light=0,turn=.04,slow=0,phase=0,cards=1,correct=false,fade=0,bloodNamed=true,visibleLength=paused}) =>
+  <>
+    <Finished x={960} y={168} scale={.82}/>
+    <Text x={492} y={194} size={59} color={reach>0?blue:ink}>Nerve signal</Text>
+    <Text x={1416} y={194} size={59} color={bloodNamed?gold:ink}>Cortisol</Text>
+    <Target x={618} y={493} scale={.91} signal={blue} reach={reach} retrace={trace}
+      visibleLength={visibleLength} light={light} phase={phase} still={slow===0}/>
+    <Beats x={538} y={769} gap={lerp(74,151,slow)} phase={phase} scale={1.04} still={slow===0}/>
+    <Loop x={1391} y={530} width={804} height={465} turn={turn} count={12}/>
+    <Choices alpha={cards} correct={correct}/>
+    {fade>0 && <div style={{opacity:fade}}>
+      <Clock x={198} y={145} angle={307} size={146}/>
+      <Loop x={1400} y={904} width={412} height={190} turn={.04} count={1}/>
+      <Text x={1400} y={904} size={40}>At the start</Text>
+    </div>}
+  </>;
+
+const s06_finish:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const signal=at("signal to slow"), question=at("this nerve signal"), blood=at("clear cortisol"),
+    pick=at("heart alone");
+  return <SceneFrame>
+    <Decision reach={paused*ramp(f,signal,37)} cards={fadeIn(f,pick,7)} fade={1-ramp(f,0,20)}
+      trace={paused*ramp(f,question,21)*(1-ramp(f,question+30,12))}
+      bloodNamed={f>=blood}/>
+  </SceneFrame>;
+};
+
+const s07_choice:React.FC=()=> <SceneFrame><Decision/></SceneFrame>;
+
+const s08_nerve_target:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const both=at("chose both"), look=at("look where"), node=at("nerve ends",{end:true}), end=at("ends on your heart"),
+    heart=at("heart"), move=at("keeps moving"), chosen=at("If you chose the heart"),
+    alone=at("heart alone"), correct=at("only place");
+  const travel=between(f,end,heart), visibleLength=lerp(paused,1,between(f,look,node));
+  return <SceneFrame>
+    <Decision reach={lerp(paused,1,travel)} visibleLength={visibleLength}
+      trace={visibleLength*between(f,both,look)*(1-ramp(f,end,11))}
+      turn={.04+Math.max(0,f-move)/235} phase={(f-alone)/29}
+      light={ramp(f,chosen,32)} slow={ramp(f,alone,39)} correct={f>=correct}/>
+  </SceneFrame>;
+};
+
+const Recovery:React.FC<{
+  phase:number;guide?:number;turn:number;count:number;focus?:number;extra?:number;
+  time?:number;angle?:number;compare?:number;finish?:number;gap?:number;
+}> = ({phase,guide=0,turn,count,focus=0,extra=0,time=0,angle=307,compare=1,finish=0,gap=151})=>{
+  const x=1391;
+  // Finish moving the live view before revealing the saved view, and
+  // leave the bottom lane clear until the heartbeat has moved up.
+  const labels=progress(compare,.88,.12);
+  return <>
+    <Text x={505} y={115} size={65} color={blue}>Slower heartbeat</Text>
+    <Target x={lerp(625,592,finish)} y={lerp(450,331,finish)}
+      scale={lerp(1.08,.62,finish)} phase={phase} signal={blue} light={1}/>
+    <Beats x={510} y={lerp(775,550,finish)} gap={gap} phase={phase} guide={guide} scale={1.03}/>
+    {time>0 && <div style={{opacity:time}}>
+      <Clock x={267} y={937} size={159} angle={angle}/>
+      <Text x={611} y={936} size={51}>Tens of minutes</Text>
+    </div>}
+    <Finished x={492} y={824} scale={1.19} alpha={progress(finish,.79,.21)}/>
+    <Text x={x} y={115} size={68} color={gold}>Cortisol</Text>
+    {labels>0 && <div style={{opacity:labels}}>
+      <Loop x={x} y={378} width={776} height={358} turn={.04} count={1}/>
+      <Text x={x} y={378} size={54}>At the start</Text>
+    </div>}
+    <Loop x={x} y={lerp(530,788,compare)} width={lerp(804,776,compare)}
+      height={lerp(465,358,compare)} turn={turn} count={count} focus={focus} extra={extra}/>
+    <Text x={x} y={788} size={54} alpha={labels}>Now</Text>
+  </>;
+};
+
+// Continue the same rotation through both cuts, without resetting the dots.
+function useBloodTurn(){
+  const {timeline,globalFrame}=useScene();
+  const previous=timeline.scenes.find(s=>s.id==="s08_nerve_target")!;
+  const resume=previous.startFrame+Math.round(previous.words.find(w=>w[2]==="keeps")![0]*timeline.fps);
+  return .04+(globalFrame-resume)/235;
+}
+
+const s09_clearing_cortisol:React.FC=()=>{
+  const {frame:f,at,durationInFrames:n,globalFrame}=useScene();
+  const gap=at("more time"), dots=at("just as many"), clearing=at("Clearing cortisol"),
+    time=at("tens of minutes"), advance=at("minutes",{end:true}), clear=at("body clears"),
+    thin=at("thin out",{end:true});
+  const turn=useBloodTurn();
+  return <SceneFrame>
+    <Recovery phase={globalFrame/29} guide={progress(f,gap,43)*(1-ramp(f,dots,16))}
+      focus={ramp(f,dots,14)*(1-ramp(f,clearing,22))}
+      turn={turn} count={12-8*progress(f,clear,thin-clear)}
+      compare={ramp(f,advance,31)} time={fadeIn(f,time,8)*(1-ramp(f,n-16,15))}
+      angle={307+186*between(f,advance,thin)}/>
+  </SceneFrame>;
+};
+
+const s10_close:React.FC=()=>{
+  const {frame:f,at,globalFrame}=useScene();
+  const fewer=at("fewer dots"), more=at("still more"), stages=at("in stages"),
+    slow=at("heart can slow"), above=at("still above");
+  const turn=useBloodTurn();
+  return <SceneFrame>
+    <Recovery phase={globalFrame/29} turn={turn} count={4}
+      focus={ramp(f,fewer,13)*(1-ramp(f,more,14))}
+      extra={ramp(f,more,16)*(1-ramp(f,stages,16))+ramp(f,above,12)}
+      finish={ramp(f,stages,32)} gap={151-7*ramp(f,slow,25)}/>
+  </SceneFrame>;
+};
+
+const s11_end_card:React.FC=()=> <SceneFrame>
+  <EndCard enterAtFrame={-12} liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}
+    headlineFontSize={81} initialHeadlineY={435} headlineMaxWidth={985}
+    accent="teal" secondaryAccent="gold" hereBadge dividerAccent="gold" stripTop={334}
+    hereFontSize={40} otherFontSize={39} rowGap={15} rowPadding="33px 32px 33px 36px"/>
+</SceneFrame>;
+
+export const scenes:SceneMap={
+  s01_alarm,s02_start_flag,s03_heartbeat,s04_hormone,s05_cortisol,s06_finish,
+  s07_choice,s08_nerve_target,s09_clearing_cortisol,s10_close,s11_end_card,
+};
