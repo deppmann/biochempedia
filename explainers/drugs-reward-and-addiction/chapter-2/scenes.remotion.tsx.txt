@@ -1,0 +1,4268 @@
+import React from "react";
+import {
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map from input/dt-col2/script.json (carried across all scenes)
+// =============================================================================
+const BG = "#29303C"; // Dark-slate stage
+const SURFACE = "#1F2633"; // Deep card surface
+const SURFACE_SOFT = "#313A4A"; // Elevated slate card
+const BORDER = "#4A5568";
+
+const WARM_AMBER = "#F59E0B"; // Strictly drug-paired setting cues (warm room, heroin-paired tiles/bars, s09 'Drug-paired: fewer deaths')
+const WARM_AMBER_BG = "rgba(245, 158, 11, 0.16)";
+const MUTED_SLATE = "#94A3B8"; // Other / drug-free-paired setting & muted caveats/exclusions ('Cannot isolate setting', crossed-out icon, 'Other factors')
+const MUTED_SLATE_BG = "rgba(148, 163, 184, 0.14)";
+const WHITE = "#F8FAFC"; // Fixed-size 'Same dose', titles, questions, pills, labels, 'Body adapts' (s02), mortality comparison arrow (s07/s10), 'May strengthen effect' (s08/s10), generic 'Setting?' (s09)
+const INK_MUTED = "#CBD5E1";
+const INK_SUBTLE = "#94A3B8";
+const TEAL = "#2DD4BF"; // Separate 'Effect' bar (s01-s02), 'May weaken effect' badge (s08, s10), 'Same drug history', 'Shows tolerance', 'Measured survival', EndCard
+const TEAL_BG = "rgba(45, 212, 191, 0.15)";
+const CORAL = "#FB7185"; // STRICTLY ONE ROLE: pre-dose 'Proposed learned response' upward arrow & its term frame (s08, s10 Move 2)
+const CORAL_BG = "rgba(251, 113, 133, 0.16)";
+
+// Exact room sub-rectangle measured inside 1920x1080 visitor_warm_room.png & visitor_plain_room.png
+const ROOM_SRC = {
+  fullW: 1920,
+  fullH: 1080,
+  x: 30,
+  y: 26,
+  w: 1116,
+  h: 1026,
+};
+
+// Strictly fixed-size schematic 'Same dose' block height (never resized to represent effect!)
+const FIXED_DOSE_BAR_H = 144;
+const FIXED_DOSE_BAR_W = 68;
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 30): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/**
+ * Clean framed room panel rendering the exact illustrated room region
+ * from visitor_warm_room.png or visitor_plain_room.png with zero dark seam
+ * and full head-to-shoe visibility of col2_room_visitor.
+ */
+const RoomPanel: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  borderColor: string;
+  borderWidth?: number;
+  glow?: number;
+  opacity?: number;
+  pushIn?: number;
+}> = ({
+  src,
+  x,
+  y,
+  width,
+  height,
+  borderColor,
+  borderWidth = 5,
+  glow = 0,
+  opacity = 1,
+  pushIn = 0,
+}) => {
+  const { frame, durationInFrames, mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const url = mediaSrc(src);
+  const innerW = width - borderWidth * 2;
+  const innerH = height - borderWidth * 2;
+  const baseScale = Math.max(innerW / ROOM_SRC.w, innerH / ROOM_SRC.h);
+  const t = pushIn !== 0 ? easeInOutCubic(progress(frame, 0, Math.max(1, durationInFrames - 1))) : 0;
+  const zoom = 1 + pushIn * t;
+  const scale = baseScale * zoom;
+
+  const imgW = ROOM_SRC.fullW * scale;
+  const imgH = ROOM_SRC.fullH * scale;
+  const cropW = ROOM_SRC.w * scale;
+  const cropH = ROOM_SRC.h * scale;
+  const imgLeft = -ROOM_SRC.x * scale - (cropW - innerW) / 2;
+  const imgTop = -ROOM_SRC.y * scale - (cropH - innerH) / 2;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        borderRadius: 20,
+        border: `${borderWidth}px solid ${borderColor}`,
+        backgroundColor: SURFACE,
+        overflow: "hidden",
+        boxSizing: "border-box",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(32 * glow)}px ${borderColor}, 0 12px 28px rgba(0,0,0,0.34)`
+            : "0 12px 28px rgba(0, 0, 0, 0.34)",
+      }}
+    >
+      {url ? (
+        <Img
+          src={url}
+          style={{
+            position: "absolute",
+            left: imgLeft,
+            top: imgTop,
+            width: imgW,
+            height: imgH,
+            maxWidth: "none",
+            maxHeight: "none",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Strictly FIXED-SIZE schematic 'Same dose' symbol (CRISP WHITE).
+ * Identical constant bar height (144px) across s01, s02, s08, and s10.
+ * Never resized to represent effect.
+ */
+const SameDoseSymbol: React.FC<{
+  opacity?: number;
+  label?: string;
+  pulse?: number;
+  compact?: boolean;
+}> = ({ opacity = 1, label = "Same dose", pulse = 0, compact = false }) => {
+  if (opacity <= 0.005) return null;
+  const barW = compact ? 58 : FIXED_DOSE_BAR_W;
+
+  return (
+    <div
+      style={{
+        opacity,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 14,
+      }}
+    >
+      {/* Fixed-height caliper enclosure + crisp white dose block */}
+      <div
+        style={{
+          position: "relative",
+          width: barW + 32,
+          height: FIXED_DOSE_BAR_H + 16,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {/* Top & bottom fixed-reference caliper ticks */}
+        <div
+          style={{
+            position: "absolute",
+            top: 4,
+            left: 4,
+            right: 4,
+            height: 3,
+            backgroundColor: "rgba(248, 250, 252, 0.55)",
+            borderRadius: 2,
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            bottom: 4,
+            left: 4,
+            right: 4,
+            height: 3,
+            backgroundColor: "rgba(248, 250, 252, 0.55)",
+            borderRadius: 2,
+          }}
+        />
+        {/* Constant-height crisp white dose block */}
+        <div
+          style={{
+            width: barW,
+            height: FIXED_DOSE_BAR_H,
+            borderRadius: 12,
+            backgroundColor: WHITE,
+            boxShadow:
+              pulse > 0.02
+                ? `0 0 ${Math.round(28 * pulse)}px rgba(248, 250, 252, 0.85)`
+                : "0 6px 18px rgba(0, 0, 0, 0.28)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-evenly",
+            alignItems: "center",
+            padding: "14px 10px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ width: "60%", height: 3, borderRadius: 2, backgroundColor: "rgba(41, 48, 60, 0.25)" }} />
+          <div style={{ width: "60%", height: 3, borderRadius: 2, backgroundColor: "rgba(41, 48, 60, 0.25)" }} />
+          <div style={{ width: "60%", height: 3, borderRadius: 2, backgroundColor: "rgba(41, 48, 60, 0.25)" }} />
+        </div>
+      </div>
+
+      <div
+        style={{
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          textAlign: "center",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Separate schematic TEAL 'Effect' meter used ONLY in s01 and s02.
+ * Supports smooth shrinking (level: 0..1) or neutral '?' mode.
+ */
+const EffectMeter: React.FC<{
+  level: number; // 0..1
+  questionMode?: boolean;
+  showShrinkArrow?: boolean;
+  referenceLevel?: number;
+  opacity?: number;
+  trackHeight?: number;
+}> = ({
+  level,
+  questionMode = false,
+  showShrinkArrow = false,
+  referenceLevel,
+  opacity = 1,
+  trackHeight = 220,
+}) => {
+  if (opacity <= 0.005) return null;
+  const barW = 74;
+  const fillH = Math.max(12, Math.round(trackHeight * clamp(level, 0.05, 1)));
+
+  return (
+    <div
+      style={{
+        opacity,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 14,
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          width: barW + 20,
+          height: trackHeight,
+          borderRadius: 14,
+          backgroundColor: SURFACE,
+          border: questionMode
+            ? `3px dashed ${MUTED_SLATE}`
+            : `2.5px solid rgba(45, 212, 191, 0.45)`,
+          display: "flex",
+          alignItems: questionMode ? "center" : "flex-end",
+          justifyContent: "center",
+          padding: 8,
+          boxSizing: "border-box",
+          overflow: "hidden",
+        }}
+      >
+        {questionMode ? (
+          <div
+            style={{
+              fontSize: 72,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1,
+            }}
+          >
+            ?
+          </div>
+        ) : (
+          <>
+            {referenceLevel !== undefined ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 6,
+                  right: 6,
+                  bottom: Math.round(trackHeight * referenceLevel),
+                  borderTop: `2.5px dashed rgba(45, 212, 191, 0.55)`,
+                }}
+              />
+            ) : null}
+            {showShrinkArrow ? (
+              <svg
+                width={38}
+                height={68}
+                viewBox="0 0 38 68"
+                style={{
+                  position: "absolute",
+                  top: 16,
+                  left: "50%",
+                  transform: "translateX(-50%)",
+                }}
+              >
+                <line
+                  x1={19}
+                  y1={6}
+                  x2={19}
+                  y2={48}
+                  stroke={TEAL}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+                <polyline
+                  points="8,38 19,52 30,38"
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            ) : null}
+            <div
+              style={{
+                width: barW,
+                height: fillH - 12,
+                borderRadius: 10,
+                backgroundColor: TEAL,
+                opacity: lerp(0.72, 1, clamp((level - 0.35) / 0.55, 0, 1)),
+              }}
+            />
+          </>
+        )}
+      </div>
+
+      <div
+        style={{
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: questionMode ? INK_MUTED : TEAL,
+          lineHeight: 1.15,
+          textAlign: "center",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Effect
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Non-proportional TEAL directional outcome badge used in s08 and s10.
+ * Never uses proportional bars (survival != effect magnitude).
+ */
+const DirectionalBadge: React.FC<{
+  text: string;
+  direction: "down" | "up";
+  color?: string;
+  bgTint?: string;
+  opacity?: number;
+  width?: number;
+}> = ({
+  text,
+  direction,
+  color = TEAL,
+  bgTint = TEAL_BG,
+  opacity = 1,
+  width,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      style={{
+        opacity,
+        width,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 12,
+        backgroundColor: SURFACE,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "10px 24px",
+        boxSizing: "border-box",
+      }}
+    >
+      <svg width={26} height={26} viewBox="0 0 26 26" style={{ flexShrink: 0 }}>
+        {direction === "down" ? (
+          <polyline
+            points="4,8 13,19 22,8"
+            fill="none"
+            stroke={color}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : (
+          <polyline
+            points="4,18 13,7 22,18"
+            fill="none"
+            stroke={color}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+      </svg>
+      <span
+        style={{
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {text}
+      </span>
+    </div>
+  );
+};
+
+/** Neutral schematic tag (always >= 36px, clear of top-right Hex corner & bottom-left opening mark). */
+const SchematicTag: React.FC<{
+  text?: string;
+  x?: number;
+  right?: number;
+  y?: number;
+  opacity?: number;
+}> = ({ text = "Schematic", x, right, y = 972, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        opacity: opacity * 0.85,
+        fontSize: 36,
+        fontWeight: FONT.weight.medium,
+        color: INK_SUBTLE,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Small crisp rat cutout helper (cross-fades smoothly between sitting and stepping). */
+const LabRatCutout: React.FC<{
+  width: number;
+  height: number;
+  stepping?: boolean;
+  steppingT?: number;
+}> = ({ width, height, stepping = false, steppingT }) => {
+  const { mediaSrc } = useScene();
+  const sitUrl = mediaSrc("lab_rat_sitting.png");
+  const stepUrl = mediaSrc("lab_rat_stepping.png");
+  const t = steppingT !== undefined ? clamp(steppingT, 0, 1) : stepping ? 1 : 0;
+
+  return (
+    <div style={{ position: "relative", width, height, flexShrink: 0 }}>
+      {sitUrl ? (
+        <Img
+          src={sitUrl}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            opacity: t >= 0.99 ? 0 : 1,
+          }}
+        />
+      ) : null}
+      {stepUrl && t > 0.01 ? (
+        <Img
+          src={stepUrl}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            opacity: t,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Neutral grayscale isometric chamber cutaway (door = A, window = B). */
+const ChamberIcon: React.FC<{
+  variant: "a" | "b";
+  size: number;
+}> = ({ variant, size }) => {
+  const { mediaSrc } = useScene();
+  const url = mediaSrc(variant === "a" ? "neutral_chamber_a.png" : "neutral_chamber_b.png");
+  if (!url) return null;
+  return (
+    <Img
+      src={url}
+      style={{
+        width: size,
+        height: size,
+        objectFit: "contain",
+        flexShrink: 0,
+      }}
+    />
+  );
+};
+
+/** Reusable compact upper training summary used identically across s04, s05, and s06. */
+const CompactTrainingSummary: React.FC<{
+  bracketPulse?: number;
+  opacity?: number;
+}> = ({ bracketPulse = 0, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+
+  const renderTile = (
+    variant: "a" | "b",
+    pairing: "heroin" | "drugfree",
+    doseBarH?: number,
+    key?: string
+  ) => {
+    const isHeroin = pairing === "heroin";
+    return (
+      <div
+        key={key}
+        style={{
+          width: 118,
+          height: 62,
+          borderRadius: 10,
+          backgroundColor: isHeroin ? WARM_AMBER_BG : MUTED_SLATE_BG,
+          border: `2.5px solid ${isHeroin ? WARM_AMBER : MUTED_SLATE}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 10,
+          boxSizing: "border-box",
+          padding: "0 8px",
+        }}
+      >
+        <ChamberIcon variant={variant} size={46} />
+        {isHeroin && doseBarH ? (
+          <div
+            style={{
+              width: 14,
+              height: 44,
+              display: "flex",
+              alignItems: "flex-end",
+            }}
+          >
+            <div
+              style={{
+                width: 14,
+                height: doseBarH,
+                borderRadius: 3,
+                backgroundColor: WHITE,
+              }}
+            />
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: 120,
+        width: FRAME.safeWidth,
+        height: 230,
+        opacity,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Row 1 (Trained 1) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+        }}
+      >
+        <LabRatCutout width={116} height={60} stepping />
+        {renderTile("a", "heroin", 18, "r1-1")}
+        {renderTile("b", "drugfree", undefined, "r1-2")}
+        {renderTile("a", "heroin", 36, "r1-3")}
+        {renderTile("b", "drugfree", undefined, "r1-4")}
+        <span style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE, marginLeft: 4 }}>
+          ...
+        </span>
+      </div>
+
+      {/* Row 2 (Trained 2) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 74,
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+        }}
+      >
+        <LabRatCutout width={116} height={60} stepping />
+        {renderTile("a", "heroin", 18, "r2-1")}
+        {renderTile("b", "drugfree", undefined, "r2-2")}
+        {renderTile("a", "heroin", 36, "r2-3")}
+        {renderTile("b", "drugfree", undefined, "r2-4")}
+        <span style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE, marginLeft: 4 }}>
+          ...
+        </span>
+      </div>
+
+      {/* TEAL bracket spanning Rows 1 & 2 */}
+      <svg
+        width={40}
+        height={136}
+        viewBox="0 0 40 136"
+        style={{ position: "absolute", left: 726, top: 2 }}
+      >
+        <path
+          d="M 4 6 L 22 6 L 22 130 L 4 130 M 22 68 L 38 68"
+          fill="none"
+          stroke={TEAL}
+          strokeWidth={4.5 + bracketPulse * 2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <div
+        style={{
+          position: "absolute",
+          left: 778,
+          top: 40,
+          backgroundColor: SURFACE,
+          backgroundImage: `linear-gradient(0deg, ${TEAL_BG}, ${TEAL_BG})`,
+          border: `3px solid ${TEAL}`,
+          borderRadius: 14,
+          padding: "8px 22px",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: TEAL,
+          whiteSpace: "nowrap",
+          boxShadow:
+            bracketPulse > 0.02
+              ? `0 0 ${Math.round(28 * bracketPulse)}px rgba(45, 212, 191, 0.7)`
+              : "none",
+        }}
+      >
+        Same drug history
+      </div>
+
+      {/* Row 3 (Drug-free only) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 158,
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+        }}
+      >
+        <LabRatCutout width={116} height={60} />
+        {renderTile("a", "drugfree", undefined, "r3-1")}
+        {renderTile("b", "drugfree", undefined, "r3-2")}
+        {renderTile("a", "drugfree", undefined, "r3-3")}
+        {renderTile("b", "drugfree", undefined, "r3-4")}
+        <span style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE, marginLeft: 4 }}>
+          ...
+        </span>
+        <span
+          style={{
+            marginLeft: 32,
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED_SLATE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Only drug-free training
+        </span>
+      </div>
+    </div>
+  );
+};
+
+/** Single Test-Day slot card used cleanly across s04, s05, and s06. */
+const TestSlotCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label: string;
+  labelColor: string;
+  borderColor: string;
+  bgTint: string;
+  chamberVariant: "a" | "b";
+  showGroup?: boolean;
+  groupAlpha?: number;
+  dosePulse?: number;
+  glow?: number;
+  dimmed?: boolean;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  label,
+  labelColor,
+  borderColor,
+  bgTint,
+  chamberVariant,
+  showGroup = true,
+  groupAlpha = 1,
+  dosePulse = 0,
+  glow = 0,
+  dimmed = false,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const effOpacity = opacity * (dimmed ? 0.45 : 1);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: effOpacity,
+        borderRadius: 18,
+        backgroundColor: SURFACE,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `4px solid ${borderColor}`,
+        padding: "18px 22px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(32 * glow)}px ${borderColor}, 0 10px 26px rgba(0,0,0,0.34)`
+            : "0 10px 26px rgba(0, 0, 0, 0.28)",
+      }}
+    >
+      {/* Upper graphic row: rat + neutral chamber + fixed high white dose bar */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          height: 162,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            opacity: showGroup ? groupAlpha : 0,
+          }}
+        >
+          <LabRatCutout width={186} height={96} stepping />
+          <ChamberIcon variant={chamberVariant} size={114} />
+        </div>
+
+        {/* Fixed-size tall white high-dose bar (identical across all 3 slots) */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            height: 152,
+            width: 58,
+            flexShrink: 0,
+          }}
+        >
+          <div
+            style={{
+              width: 44,
+              height: 142,
+              borderRadius: 9,
+              backgroundColor: WHITE,
+              boxShadow:
+                dosePulse > 0.02
+                  ? `0 0 ${Math.round(28 * dosePulse)}px rgba(248, 250, 252, 0.92)`
+                  : "0 4px 12px rgba(0, 0, 0, 0.28)",
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Bottom label cleanly separated below visuals */}
+      <div
+        style={{
+          opacity: showGroup ? groupAlpha : 0,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: labelColor,
+          textAlign: "center",
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (16.400s)
+// Beats:
+//   (1) 0.0-5.38s: Warm-amber room (Pose A) + fixed 'Same dose' + shrinking TEAL 'Effect'
+//   (2) 5.38-10.76s: Shift to muted-slate room (Pose B) + identical 'Same dose' + '?' + question
+//   (3) 10.76-16.4s: Large crisp WHITE title 'Conditioned Tolerance' + question + two-room contrast
+//       + fixed 'Same dose' cleanly beneath (poster frame at 13.8s).
+// Bottom-left clear 0-3.2s for engine STEMhop mark; top-right 110x110 clear for Hex.
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sameDoseF = at("same dose");
+  const weakerF = at("weaker effect");
+  const changeSettingF = at("Can changing the setting");
+  const topicF = at("condition tolerance");
+
+  const doseIn = fadeIn(frame, Math.max(0, sameDoseF - 6), 10);
+  const shrinkT = easeInOutCubic(progress(frame, weakerF, 24));
+  const effectLevel = lerp(0.9, 0.42, shrinkT);
+
+  const beat2T = easeInOutCubic(progress(frame, changeSettingF - 4, 14));
+  const singleStageAlpha = fadeOut(frame, topicF - 12, 6);
+  const dualStageAlpha = fadeIn(frame, topicF - 5, 8);
+
+  const questionIn = fadeIn(frame, changeSettingF, 12);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* BEATS 1 & 2: Single framed room on left + fixed 'Same dose' & 'Effect' meter on right */}
+      {singleStageAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: singleStageAlpha }}>
+          {/* Left room panel: Warm Amber Pose A -> cross-fade to Muted Slate Pose B */}
+          <RoomPanel
+            src="visitor_warm_room.png"
+            x={96}
+            y={236}
+            width={740}
+            height={680}
+            borderColor={WARM_AMBER}
+            opacity={1 - beat2T}
+            pushIn={0.02}
+          />
+          <RoomPanel
+            src="visitor_plain_room.png"
+            x={96}
+            y={236}
+            width={740}
+            height={680}
+            borderColor={MUTED_SLATE}
+            opacity={beat2T}
+          />
+
+          {/* Right schematic card: FIXED 'Same dose' + SEPARATE TEAL 'Effect' (or '?') */}
+          {doseIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 916,
+                top: 236,
+                width: 908,
+                height: 680,
+                opacity: doseIn,
+                borderRadius: 22,
+                backgroundColor: SURFACE,
+                border: `2.5px solid ${BORDER}`,
+                display: "flex",
+                alignItems: "flex-end",
+                justifyContent: "space-evenly",
+                padding: "40px 44px 180px 44px",
+                boxSizing: "border-box",
+              }}
+            >
+              <SameDoseSymbol />
+
+              {/* Divider arrow between dose and effect */}
+              <svg width={76} height={44} viewBox="0 0 76 44" style={{ marginBottom: 112 }}>
+                <line
+                  x1={6}
+                  y1={22}
+                  x2={58}
+                  y2={22}
+                  stroke={INK_SUBTLE}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+                <polyline
+                  points="46,10 62,22 46,34"
+                  fill="none"
+                  stroke={INK_SUBTLE}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+
+              <EffectMeter
+                level={effectLevel}
+                questionMode={beat2T > 0.5}
+                showShrinkArrow={beat2T <= 0.5 && shrinkT > 0.35}
+                trackHeight={260}
+              />
+            </div>
+          ) : null}
+
+          {/* Beat 2 short question cleanly above */}
+          {questionIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: FRAME.safeMarginX,
+                top: 94,
+                width: FRAME.safeWidth - 120,
+                opacity: questionIn * singleStageAlpha,
+                transform: `translateY(${lerp(12, 0, easeOutCubic(questionIn))}px)`,
+                textAlign: "center",
+                fontSize: 58,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Same dose. Different effect?
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* BEAT 3 (Poster frame): Large title 'Conditioned Tolerance' + question + two-room contrast & fixed 'Same dose' */}
+      {dualStageAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: dualStageAlpha }}>
+          {/* Large high-contrast title centered in upper band (well clear of top-right Hex) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 140,
+              top: 66,
+              width: 1560,
+              textAlign: "center",
+              fontSize: 84,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -0.6,
+              lineHeight: 1.08,
+            }}
+          >
+            Conditioned Tolerance
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 140,
+              top: 174,
+              width: 1560,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.semibold,
+              color: INK_MUTED,
+              lineHeight: 1.2,
+            }}
+          >
+            Same dose. Different effect?
+          </div>
+
+          {/* Two-room contrast flanking the strictly fixed-size 'Same dose' symbol */}
+          <RoomPanel
+            src="visitor_warm_room.png"
+            x={96}
+            y={274}
+            width={656}
+            height={604}
+            borderColor={WARM_AMBER}
+          />
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 792,
+              top: 410,
+              width: 336,
+              height: 320,
+              borderRadius: 20,
+              backgroundColor: SURFACE,
+              border: `2.5px solid ${BORDER}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxSizing: "border-box",
+            }}
+          >
+            <SameDoseSymbol />
+          </div>
+
+          <RoomPanel
+            src="visitor_plain_room.png"
+            x={1168}
+            y={274}
+            width={656}
+            height={604}
+            borderColor={MUTED_SLATE}
+          />
+        </div>
+      ) : null}
+
+      {/* Neat 'Schematic' tag at lower-right (completely clear of bottom-left STEMhop & top-right Hex) */}
+      <SchematicTag right={FRAME.safeMarginX} y={966} opacity={doseIn} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_internal_tolerance (14.275s)
+// Side-by-side two-room contrast under 'Bodily tolerance only' + 'Schematic'.
+// Beat 1: Left CRISP WHITE 'Body adapts' badge illuminates with leader pointer
+//         directly onto visitor's torso.
+// Beat 2: Left 'Body adapts' pulses while left TEAL 'Effect' bar shrinks.
+// Beat 3: Exact same CRISP WHITE 'Body adapts' travels across to right visitor's
+//         torso; right TEAL 'Effect' bar shrinks by the exact same amount.
+// Generous horizontal spacing + separator arrow between 'Same dose' and 'Effect'.
+// Zero liver/receptor drawings; zero numerals.
+// =============================================================================
+const s02_internal_tolerance: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bodyF = at("builds inside the body");
+  const liverF = at("The liver");
+  const cellsF = at("cells");
+  const travelF = at("Those changes travel");
+
+  const leftBadgeIn = fadeIn(frame, Math.max(0, bodyF - 4), 10);
+  const leftPulse = Math.max(pulseWave(frame, liverF, 34), pulseWave(frame, cellsF, 34));
+  const leftShrinkT = easeInOutCubic(progress(frame, liverF, 32));
+  const leftEffectLevel = lerp(0.9, 0.42, leftShrinkT);
+
+  const travelArrowT = easeInOutCubic(progress(frame, travelF, 22));
+  const rightBadgeIn = fadeIn(frame, travelF + 10, 10);
+  const rightShrinkT = easeInOutCubic(progress(frame, travelF + 14, 28));
+  const rightEffectLevel = lerp(0.9, 0.42, rightShrinkT);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Neat top-left 'Schematic' tag & centered prominent 'Bodily tolerance only' header */}
+      <SchematicTag x={FRAME.safeMarginX} y={76} opacity={0.9} />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 340,
+          top: 64,
+          width: 1240,
+          textAlign: "center",
+          fontSize: 54,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Bodily tolerance only
+      </div>
+
+      {/* LEFT SIDE: Warm-amber room + fixed 'Same dose' -> shrinking TEAL 'Effect' */}
+      <RoomPanel
+        src="visitor_warm_room.png"
+        x={96}
+        y={178}
+        width={416}
+        height={424}
+        borderColor={WARM_AMBER}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 524,
+          top: 178,
+          width: 412,
+          height: 424,
+          borderRadius: 18,
+          backgroundColor: SURFACE,
+          border: `2.5px solid ${BORDER}`,
+          display: "flex",
+          alignItems: "flex-end",
+          justifyContent: "space-between",
+          padding: "20px 26px 66px 26px",
+          boxSizing: "border-box",
+        }}
+      >
+        <SameDoseSymbol compact />
+
+        {/* Subtle horizontal separator arrow matching s01 */}
+        <svg
+          width={46}
+          height={32}
+          viewBox="0 0 46 32"
+          style={{ marginBottom: 112, flexShrink: 0 }}
+        >
+          <line
+            x1={4}
+            y1={16}
+            x2={34}
+            y2={16}
+            stroke={INK_SUBTLE}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+          />
+          <polyline
+            points="25,7 37,16 25,25"
+            fill="none"
+            stroke={INK_SUBTLE}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+
+        <EffectMeter
+          level={leftEffectLevel}
+          showShrinkArrow={leftShrinkT > 0.35}
+          referenceLevel={0.42}
+          trackHeight={220}
+        />
+      </div>
+
+      {/* RIGHT SIDE: Muted-slate room + identical fixed 'Same dose' -> equally shrinking TEAL 'Effect' */}
+      <RoomPanel
+        src="visitor_plain_room.png"
+        x={984}
+        y={178}
+        width={416}
+        height={424}
+        borderColor={MUTED_SLATE}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1412,
+          top: 178,
+          width: 412,
+          height: 424,
+          borderRadius: 18,
+          backgroundColor: SURFACE,
+          border: `2.5px solid ${BORDER}`,
+          display: "flex",
+          alignItems: "flex-end",
+          justifyContent: "space-between",
+          padding: "20px 26px 66px 26px",
+          boxSizing: "border-box",
+        }}
+      >
+        <SameDoseSymbol compact />
+
+        {/* Subtle horizontal separator arrow matching s01 */}
+        <svg
+          width={46}
+          height={32}
+          viewBox="0 0 46 32"
+          style={{ marginBottom: 112, flexShrink: 0 }}
+        >
+          <line
+            x1={4}
+            y1={16}
+            x2={34}
+            y2={16}
+            stroke={INK_SUBTLE}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+          />
+          <polyline
+            points="25,7 37,16 25,25"
+            fill="none"
+            stroke={INK_SUBTLE}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+
+        <EffectMeter
+          level={rightEffectLevel}
+          showShrinkArrow={rightShrinkT > 0.35}
+          referenceLevel={0.42}
+          trackHeight={220}
+        />
+      </div>
+
+      {/* CRISP WHITE leader pointers extending directly onto visitor's torso/chest + dashed transfer arrow */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Left curved CRISP WHITE leader pointer from pill onto visitor's torso */}
+        {leftBadgeIn > 0.01 ? (
+          <g opacity={leftBadgeIn}>
+            <path
+              d="M 358 694 Q 404 516 304 342"
+              fill="none"
+              stroke="rgba(31, 38, 51, 0.88)"
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 358 694 Q 404 516 304 342"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <circle
+              cx={304}
+              cy={342}
+              r={15 + leftPulse * 5}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={2.5}
+              opacity={0.45 + leftPulse * 0.45}
+            />
+            <circle
+              cx={304}
+              cy={342}
+              r={8.5}
+              fill={WHITE}
+              stroke={SURFACE}
+              strokeWidth={3}
+            />
+          </g>
+        ) : null}
+
+        {/* Traveling CRISP WHITE dashed arrow carrying 'Body adapts' unchanged to the right room */}
+        {travelArrowT > 0.01 ? (
+          <g opacity={travelArrowT}>
+            <line
+              x1={480}
+              y1={734}
+              x2={lerp(480, 1004, travelArrowT)}
+              y2={734}
+              stroke={WHITE}
+              strokeWidth={6}
+              strokeDasharray="14 10"
+              strokeLinecap="round"
+            />
+            {travelArrowT > 0.8 ? (
+              <polygon points="1022,734 996,720 996,748" fill={WHITE} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Right curved CRISP WHITE leader pointer from pill onto visitor's torso */}
+        {rightBadgeIn > 0.01 ? (
+          <g opacity={rightBadgeIn}>
+            <path
+              d="M 1246 694 Q 1292 516 1192 342"
+              fill="none"
+              stroke="rgba(31, 38, 51, 0.88)"
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 1246 694 Q 1292 516 1192 342"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <circle
+              cx={1192}
+              cy={342}
+              r={15}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={2.5}
+              opacity={0.45}
+            />
+            <circle
+              cx={1192}
+              cy={342}
+              r={8.5}
+              fill={WHITE}
+              stroke={SURFACE}
+              strokeWidth={3}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {leftBadgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 144,
+            top: 694,
+            width: 320,
+            opacity: leftBadgeIn,
+            transform: `scale(${1 + leftPulse * 0.05})`,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "14px 26px",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow:
+              leftPulse > 0.02
+                ? `0 0 ${Math.round(32 * leftPulse)}px rgba(248, 250, 252, 0.72)`
+                : "0 8px 22px rgba(0, 0, 0, 0.3)",
+            boxSizing: "border-box",
+          }}
+        >
+          Body adapts
+        </div>
+      ) : null}
+
+      {rightBadgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1032,
+            top: 694,
+            width: 320,
+            opacity: rightBadgeIn,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "14px 26px",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow: "0 8px 22px rgba(0, 0, 0, 0.3)",
+            boxSizing: "border-box",
+          }}
+        >
+          Body adapts
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_siegel_setup (27.475s)
+// Three-group rat study board (Siegel et al., 1982).
+// ONLY '1982' appears as a numeral (when spoken).
+// Counterbalancing: colors strictly code drug pairing (WARM AMBER = Heroin,
+// MUTED SLATE = Drug-free injection), paired with neutral room icons +
+// 'Which room was paired varied' + '...' ellipsis.
+// =============================================================================
+const s03_siegel_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("1982");
+  const shepardF = at("Shepard");
+  const altF = at("Two groups alternated");
+  const heroinF = at("rising heroin doses");
+  const drugFreeF = at("drug-free injections");
+  const bothRoomsF = at("visited both rooms");
+  const sameHistF = at("same drug history");
+  const thirdGroupF = at("The third group");
+
+  const headerIn = fadeIn(frame, yearF, 8);
+  const rows12In = fadeIn(frame, Math.max(yearF + 18, shepardF - 10), 14);
+  const tracksIn = fadeIn(frame, altF, 12);
+  const ratStepT = easeInOutCubic(progress(frame, altF, 12));
+  const heroinT = easeInOutCubic(progress(frame, heroinF, 14));
+  const drugFreeT = easeInOutCubic(progress(frame, drugFreeF, 14));
+  const bothRoomsIn = fadeIn(frame, bothRoomsF, 10);
+  const bracketIn = fadeIn(frame, sameHistF, 12);
+  const thirdRowIn = fadeIn(frame, thirdGroupF, 12);
+
+  const renderTile = (
+    variant: "a" | "b",
+    mode: "heroin" | "drugfree",
+    doseBarH: number,
+    revealAlpha: number,
+    colorT: number,
+    key: string
+  ) => {
+    const isHeroin = mode === "heroin";
+    const activeBorder = isHeroin ? WARM_AMBER : MUTED_SLATE;
+    const activeBg = isHeroin ? WARM_AMBER_BG : MUTED_SLATE_BG;
+
+    return (
+      <div
+        key={key}
+        style={{
+          width: 210,
+          height: 178,
+          opacity: revealAlpha,
+          borderRadius: 16,
+          backgroundColor: colorT > 0.05 ? SURFACE : SURFACE,
+          backgroundImage:
+            colorT > 0.05 ? `linear-gradient(0deg, ${activeBg}, ${activeBg})` : undefined,
+          border: `3.5px solid ${colorT > 0.5 ? activeBorder : BORDER}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "14px 18px",
+          boxSizing: "border-box",
+          position: "relative",
+        }}
+      >
+        <ChamberIcon variant={variant} size={118} />
+
+        {/* Stepwise rising white dose bar on Heroin tiles */}
+        {isHeroin && doseBarH > 0 ? (
+          <div
+            style={{
+              width: 42,
+              height: 124,
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "center",
+              opacity: colorT,
+            }}
+          >
+            <div
+              style={{
+                width: 34,
+                height: Math.round(doseBarH * colorT),
+                borderRadius: 7,
+                backgroundColor: WHITE,
+                boxShadow: "0 4px 12px rgba(0, 0, 0, 0.25)",
+              }}
+            />
+          </div>
+        ) : (
+          <div style={{ width: 22 }} />
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Top-left header 'Siegel et al., 1982' (enters ONLY at '1982') */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 58,
+            opacity: headerIn,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Siegel et al., 1982
+        </div>
+      ) : null}
+
+      {/* Counterbalancing sub-label beside header (well clear of top-right Hex corner) */}
+      {tracksIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 530,
+            top: 58,
+            opacity: tracksIn,
+            backgroundColor: SURFACE,
+            border: `2.5px solid ${BORDER}`,
+            borderRadius: 999,
+            padding: "6px 24px",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Which room was paired varied
+        </div>
+      ) : null}
+
+      {/* Color-coded legend row: reveals as each pairing is narrated */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 342,
+          top: 138,
+          display: "flex",
+          alignItems: "center",
+          gap: 24,
+        }}
+      >
+        {heroinT > 0.01 ? (
+          <div
+            style={{
+              opacity: heroinT,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 12,
+              backgroundColor: SURFACE,
+              backgroundImage: `linear-gradient(0deg, ${WARM_AMBER_BG}, ${WARM_AMBER_BG})`,
+              border: `3px solid ${WARM_AMBER}`,
+              borderRadius: 999,
+              padding: "6px 24px",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WARM_AMBER,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 4,
+                backgroundColor: WARM_AMBER,
+                display: "inline-block",
+              }}
+            />
+            Heroin
+          </div>
+        ) : null}
+
+        {drugFreeT > 0.01 ? (
+          <div
+            style={{
+              opacity: drugFreeT,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 12,
+              backgroundColor: SURFACE,
+              backgroundImage: `linear-gradient(0deg, ${MUTED_SLATE_BG}, ${MUTED_SLATE_BG})`,
+              border: `3px solid ${MUTED_SLATE}`,
+              borderRadius: 999,
+              padding: "6px 24px",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: MUTED_SLATE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 4,
+                backgroundColor: MUTED_SLATE,
+                display: "inline-block",
+              }}
+            />
+            Drug-free injection
+          </div>
+        ) : null}
+
+        {bothRoomsIn > 0.01 ? (
+          <div
+            style={{
+              opacity: bothRoomsIn,
+              backgroundColor: SURFACE,
+              border: `2.5px solid ${WHITE}`,
+              borderRadius: 999,
+              padding: "6px 24px",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Both rooms visited
+          </div>
+        ) : null}
+      </div>
+
+      {/* ROW 1 (Trained group 1) */}
+      {rows12In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 226,
+            opacity: rows12In,
+            display: "flex",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <LabRatCutout width={224} height={116} steppingT={ratStepT} />
+          {renderTile("a", "heroin", 56, tracksIn, heroinT, "t1-1")}
+          {renderTile("b", "drugfree", 0, tracksIn, drugFreeT, "t1-2")}
+          {renderTile("a", "heroin", 112, tracksIn, heroinT, "t1-3")}
+          {renderTile("b", "drugfree", 0, tracksIn, drugFreeT, "t1-4")}
+          <span
+            style={{
+              opacity: tracksIn,
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              marginLeft: 6,
+            }}
+          >
+            ...
+          </span>
+        </div>
+      ) : null}
+
+      {/* ROW 2 (Trained group 2 — identical alternating training track) */}
+      {rows12In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 432,
+            opacity: rows12In,
+            display: "flex",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <LabRatCutout width={224} height={116} steppingT={ratStepT} />
+          {renderTile("a", "heroin", 56, tracksIn, heroinT, "t2-1")}
+          {renderTile("b", "drugfree", 0, tracksIn, drugFreeT, "t2-2")}
+          {renderTile("a", "heroin", 112, tracksIn, heroinT, "t2-3")}
+          {renderTile("b", "drugfree", 0, tracksIn, drugFreeT, "t2-4")}
+          <span
+            style={{
+              opacity: tracksIn,
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              marginLeft: 6,
+            }}
+          >
+            ...
+          </span>
+        </div>
+      ) : null}
+
+      {/* TEAL bracket locking Rows 1 & 2 together: 'Same drug history' */}
+      {bracketIn > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: bracketIn }}
+          >
+            <path
+              d="M 1344 242 L 1378 242 L 1378 594 L 1344 594 M 1378 418 L 1412 418"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1424,
+              top: 356,
+              width: 396,
+              opacity: bracketIn,
+              backgroundColor: SURFACE,
+              backgroundImage: `linear-gradient(0deg, ${TEAL_BG}, ${TEAL_BG})`,
+              border: `3.5px solid ${TEAL}`,
+              borderRadius: 16,
+              padding: "18px 22px",
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.18,
+              boxSizing: "border-box",
+            }}
+          >
+            Same drug history
+          </div>
+        </>
+      ) : null}
+
+      {/* ROW 3 (Third group: ONLY drug-free training across BOTH neutral room icons) */}
+      {thirdRowIn > 0.005 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 660,
+              width: FRAME.safeWidth,
+              height: 2,
+              backgroundColor: BORDER,
+              opacity: thirdRowIn * 0.7,
+            }}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 706,
+              opacity: thirdRowIn,
+              display: "flex",
+              alignItems: "center",
+              gap: 18,
+            }}
+          >
+            <LabRatCutout width={224} height={116} />
+            {renderTile("a", "drugfree", 0, 1, 1, "t3-1")}
+            {renderTile("b", "drugfree", 0, 1, 1, "t3-2")}
+            {renderTile("a", "drugfree", 0, 1, 1, "t3-3")}
+            {renderTile("b", "drugfree", 0, 1, 1, "t3-4")}
+            <span
+              style={{
+                fontSize: 54,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                marginLeft: 6,
+              }}
+            >
+              ...
+            </span>
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1424,
+              top: 734,
+              width: 396,
+              opacity: thirdRowIn,
+              backgroundColor: SURFACE,
+              backgroundImage: `linear-gradient(0deg, ${MUTED_SLATE_BG}, ${MUTED_SLATE_BG})`,
+              border: `3px solid ${MUTED_SLATE}`,
+              borderRadius: 16,
+              padding: "16px 20px",
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: MUTED_SLATE,
+              lineHeight: 1.2,
+              boxSizing: "border-box",
+            }}
+          >
+            Only drug-free training
+          </div>
+        </>
+      ) : null}
+
+      <SchematicTag x={FRAME.safeMarginX} y={966} opacity={rows12In} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_test_day_question (20.850s)
+// Keeps Siegel header + compact training tracks in upper band, opens 3 test slots
+// under 'Same high dose', asks 'Which two groups test the setting?', reveals 2
+// equal unmarked choice pills, pulses each as named, primes numberless countdown ring.
+// =============================================================================
+const s04_test_day_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sameHighF = at("same high dose");
+  const oneTrainedF = at("One trained group");
+  const otherGotF = at("The other got it");
+  const whichTwoF = at("Which two groups");
+  const bothOptF = at("Both trained groups");
+  const firstOptF = at("first-time group");
+
+  const slotsIn = fadeIn(frame, Math.max(0, sameHighF - 8), 10);
+  const slot1In = fadeIn(frame, oneTrainedF, 12);
+  const slot2In = fadeIn(frame, otherGotF, 12);
+  const slot3In = fadeIn(frame, otherGotF + 38, 12);
+  const qIn = fadeIn(frame, whichTwoF, 12);
+  const pillsIn = fadeIn(frame, whichTwoF + 14, 12);
+  const ringPrimeIn = fadeIn(frame, firstOptF, 10);
+
+  const pill1Pulse = pulseWave(frame, bothOptF, 28);
+  const pill2Pulse = pulseWave(frame, firstOptF - 14, 28);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Top header */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 56,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Siegel et al., 1982
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 506,
+          top: 56,
+          fontSize: 36,
+          fontWeight: FONT.weight.medium,
+          color: INK_MUTED,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Which room was paired varied
+      </div>
+
+      {/* Upper compact training summary */}
+      <CompactTrainingSummary />
+
+      {/* Centered banner 'Same high dose' */}
+      {slotsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 690,
+            top: 374,
+            width: 540,
+            opacity: slotsIn,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            backgroundColor: SURFACE,
+            border: `2.5px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "6px 28px",
+            boxSizing: "border-box",
+          }}
+        >
+          Same high dose
+        </div>
+      ) : null}
+
+      {/* Three side-by-side test slots */}
+      <TestSlotCard
+        x={96}
+        y={454}
+        width={544}
+        height={272}
+        label="Heroin-paired room"
+        labelColor={WARM_AMBER}
+        borderColor={slot1In > 0.3 ? WARM_AMBER : BORDER}
+        bgTint={slot1In > 0.3 ? WARM_AMBER_BG : "transparent"}
+        chamberVariant="a"
+        showGroup={slot1In > 0.01}
+        groupAlpha={slot1In}
+        opacity={slotsIn}
+      />
+      <TestSlotCard
+        x={688}
+        y={454}
+        width={544}
+        height={272}
+        label="Drug-free-paired room"
+        labelColor={MUTED_SLATE}
+        borderColor={slot2In > 0.3 ? MUTED_SLATE : BORDER}
+        bgTint={slot2In > 0.3 ? MUTED_SLATE_BG : "transparent"}
+        chamberVariant="b"
+        showGroup={slot2In > 0.01}
+        groupAlpha={slot2In}
+        opacity={slotsIn}
+      />
+      <TestSlotCard
+        x={1280}
+        y={454}
+        width={544}
+        height={272}
+        label="First-time group"
+        labelColor={WHITE}
+        borderColor={slot3In > 0.3 ? "#64748B" : BORDER}
+        bgTint="transparent"
+        chamberVariant="a"
+        showGroup={slot3In > 0.01}
+        groupAlpha={slot3In}
+        opacity={slotsIn}
+      />
+
+      {/* Question */}
+      {qIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 760,
+            width: 1560,
+            opacity: qIn,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Which two groups test the setting?
+        </div>
+      ) : null}
+
+      {/* Two equal unmarked CRISP WHITE choice pills */}
+      {pillsIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 846,
+              width: 710,
+              height: 92,
+              opacity: pillsIn,
+              backgroundColor: SURFACE,
+              border: `${3.5 + pill1Pulse * 2}px solid ${WHITE}`,
+              borderRadius: 999,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxShadow:
+                pill1Pulse > 0.02 ? `0 0 ${Math.round(28 * pill1Pulse)}px rgba(248,250,252,0.75)` : "none",
+              boxSizing: "border-box",
+            }}
+          >
+            Both trained groups
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 842,
+              top: 846,
+              width: 710,
+              height: 92,
+              opacity: pillsIn,
+              backgroundColor: SURFACE,
+              border: `${3.5 + pill2Pulse * 2}px solid ${WHITE}`,
+              borderRadius: 999,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxShadow:
+                pill2Pulse > 0.02 ? `0 0 ${Math.round(28 * pill2Pulse)}px rgba(248,250,252,0.75)` : "none",
+              boxSizing: "border-box",
+            }}
+          >
+            Trained vs. first-time
+          </div>
+        </>
+      ) : null}
+
+      {/* Primed empty track of numberless CRISP WHITE countdown ring at lower-right */}
+      {ringPrimeIn > 0.005 ? (
+        <CountdownRing
+          durationSec={7.0}
+          startFrame={9999}
+          x={1712}
+          y={844}
+          size={96}
+          strokeWidth={7}
+          color={WHITE}
+          opacity={ringPrimeIn * 0.9}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_hold_predict (7.000s silent — WITH visible numberless countdown ring)
+// Exact static match of s04 end state, identical brightness on both choice pills,
+// ZERO hint toward either answer.
+// =============================================================================
+const s05_hold_predict: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 56,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Siegel et al., 1982
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 506,
+          top: 56,
+          fontSize: 36,
+          fontWeight: FONT.weight.medium,
+          color: INK_MUTED,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Which room was paired varied
+      </div>
+
+      <CompactTrainingSummary />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 690,
+          top: 374,
+          width: 540,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          backgroundColor: SURFACE,
+          border: `2.5px solid ${WHITE}`,
+          borderRadius: 999,
+          padding: "6px 28px",
+          boxSizing: "border-box",
+        }}
+      >
+        Same high dose
+      </div>
+
+      <TestSlotCard
+        x={96}
+        y={454}
+        width={544}
+        height={272}
+        label="Heroin-paired room"
+        labelColor={WARM_AMBER}
+        borderColor={WARM_AMBER}
+        bgTint={WARM_AMBER_BG}
+        chamberVariant="a"
+      />
+      <TestSlotCard
+        x={688}
+        y={454}
+        width={544}
+        height={272}
+        label="Drug-free-paired room"
+        labelColor={MUTED_SLATE}
+        borderColor={MUTED_SLATE}
+        bgTint={MUTED_SLATE_BG}
+        chamberVariant="b"
+      />
+      <TestSlotCard
+        x={1280}
+        y={454}
+        width={544}
+        height={272}
+        label="First-time group"
+        labelColor={WHITE}
+        borderColor="#64748B"
+        bgTint="transparent"
+        chamberVariant="a"
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 760,
+          width: 1560,
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Which two groups test the setting?
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 846,
+          width: 710,
+          height: 92,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 999,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        Both trained groups
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 842,
+          top: 846,
+          width: 710,
+          height: 92,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 999,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        Trained vs. first-time
+      </div>
+
+      {/* Visible numberless CRISP WHITE countdown ring sweeping 7.0 full silent seconds */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1712}
+        y={844}
+        size={96}
+        strokeWidth={7}
+        color={WHITE}
+        direction="fill"
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_comparison_payoff (22.575s)
+// Clears countdown ring, highlights 'Both trained groups' in TEAL + glows two
+// trained slots, pulses 'Same drug history' & fixed dose bars -> 'Only setting
+// pairing differed', then dims 'Trained vs. first-time' + dashed bracket
+// 'Prior heroin differs' -> cross 'Cannot isolate setting' -> transitions cleanly
+// into 'Percent that died' workspace.
+// =============================================================================
+const s06_comparison_payoff: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const compareF = at("compare both");
+  const matchedF = at("drug history and dose matched");
+  const differedF = at("They differed");
+  const firstTimeF = at("first time group");
+  const priorF = at("prior heroin exposure");
+  const cannotF = at("cannot tell you");
+
+  const boardOut = fadeOut(frame, durationInFrames - 32, 18);
+  const chartTitleIn = fadeIn(frame, durationInFrames - 24, 16);
+
+  const highlightBothT = easeOutCubic(progress(frame, compareF, 12));
+  const matchPulse = pulseWave(frame, matchedF, 40);
+  const onlySettingIn = fadeIn(frame, differedF, 10) * fadeOut(frame, firstTimeF - 8, 10);
+
+  const dimRightT = easeOutCubic(progress(frame, firstTimeF, 12));
+  const priorIn = fadeIn(frame, priorF, 10);
+  const cannotIn = fadeIn(frame, cannotF - 4, 10);
+
+  const showBothGlow = highlightBothT * (1 - dimRightT * 0.55);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Persistent top-left credit carried seamlessly into Scene 7 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 56,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Siegel et al., 1982
+      </div>
+
+      {/* Main comparison board (fades smoothly into chart workspace at end) */}
+      {boardOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: boardOut }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 506,
+              top: 56,
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: INK_MUTED,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Which room was paired varied
+          </div>
+
+          <CompactTrainingSummary bracketPulse={matchPulse} />
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 690,
+              top: 374,
+              width: 540,
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              backgroundColor: SURFACE,
+              border: `2.5px solid ${WHITE}`,
+              borderRadius: 999,
+              padding: "6px 28px",
+              boxShadow:
+                matchPulse > 0.02
+                  ? `0 0 ${Math.round(28 * matchPulse)}px rgba(248, 250, 252, 0.7)`
+                  : "none",
+              boxSizing: "border-box",
+            }}
+          >
+            Same high dose
+          </div>
+
+          {/* Three test slots */}
+          <TestSlotCard
+            x={96}
+            y={454}
+            width={544}
+            height={272}
+            label="Heroin-paired room"
+            labelColor={WARM_AMBER}
+            borderColor={WARM_AMBER}
+            bgTint={WARM_AMBER_BG}
+            chamberVariant="a"
+            dosePulse={matchPulse}
+            glow={showBothGlow * 0.85}
+          />
+          <TestSlotCard
+            x={688}
+            y={454}
+            width={544}
+            height={272}
+            label="Drug-free-paired room"
+            labelColor={MUTED_SLATE}
+            borderColor={MUTED_SLATE}
+            bgTint={MUTED_SLATE_BG}
+            chamberVariant="b"
+            dosePulse={matchPulse}
+            glow={showBothGlow * 0.85}
+          />
+          <TestSlotCard
+            x={1280}
+            y={454}
+            width={544}
+            height={272}
+            label="First-time group"
+            labelColor={WHITE}
+            borderColor="#64748B"
+            bgTint="transparent"
+            chamberVariant="a"
+            dimmed={highlightBothT > 0.5 && dimRightT < 0.2}
+          />
+
+          {/* Move 2 callout cleanly between Slots 1 & 2: 'Only setting pairing differed' */}
+          {onlySettingIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 332,
+                top: 750,
+                width: 664,
+                opacity: onlySettingIn,
+                backgroundColor: SURFACE,
+                backgroundImage: `linear-gradient(0deg, ${TEAL_BG}, ${TEAL_BG})`,
+                border: `3px solid ${TEAL}`,
+                borderRadius: 999,
+                padding: "10px 28px",
+                textAlign: "center",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                boxSizing: "border-box",
+              }}
+            >
+              Only setting pairing differed
+            </div>
+          ) : null}
+
+          {/* Move 3 & 4 dashed bracket linking a trained slot to 'First-time group' */}
+          {priorIn > 0.005 ? (
+            <>
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: priorIn }}
+              >
+                <path
+                  d="M 960 732 L 960 756 L 1552 756 L 1552 732"
+                  fill="none"
+                  stroke={MUTED_SLATE}
+                  strokeWidth={4}
+                  strokeDasharray="12 8"
+                  strokeLinecap="round"
+                />
+              </svg>
+
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 880,
+                  top: 766,
+                  width: 944,
+                  opacity: priorIn,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 20,
+                }}
+              >
+                <div
+                  style={{
+                    backgroundColor: SURFACE,
+                    border: `2.5px solid ${MUTED_SLATE}`,
+                    borderRadius: 999,
+                    padding: "8px 24px",
+                    fontSize: 36,
+                    fontWeight: FONT.weight.bold,
+                    color: INK_MUTED,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Prior heroin differs
+                </div>
+
+                {cannotIn > 0.01 ? (
+                  <div
+                    style={{
+                      opacity: cannotIn,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 10,
+                      backgroundColor: SURFACE,
+                      border: `2.5px solid ${MUTED_SLATE}`,
+                      borderRadius: 999,
+                      padding: "8px 24px",
+                      fontSize: 36,
+                      fontWeight: FONT.weight.bold,
+                      color: MUTED_SLATE,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <span>✕</span>
+                    <span>Cannot isolate setting</span>
+                  </div>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+
+          {/* Bottom two choice pills: left highlighted in TEAL, right dimmed on Move 3 */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 860,
+              width: 710,
+              height: 92,
+              backgroundColor: SURFACE,
+              backgroundImage:
+                highlightBothT > 0.05
+                  ? `linear-gradient(0deg, ${TEAL_BG}, ${TEAL_BG})`
+                  : undefined,
+              border: `4px solid ${highlightBothT > 0.3 ? TEAL : WHITE}`,
+              borderRadius: 999,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: highlightBothT > 0.3 ? TEAL : WHITE,
+              boxShadow:
+                highlightBothT > 0.2
+                  ? `0 0 ${Math.round(28 * highlightBothT)}px rgba(45, 212, 191, 0.48)`
+                  : "none",
+              boxSizing: "border-box",
+            }}
+          >
+            Both trained groups
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 842,
+              top: 860,
+              width: 710,
+              height: 92,
+              opacity: lerp(1, 0.4, dimRightT),
+              backgroundColor: SURFACE,
+              border: `3.5px solid ${dimRightT > 0.3 ? MUTED_SLATE : WHITE}`,
+              borderRadius: 999,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: dimRightT > 0.3 ? MUTED_SLATE : WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Trained vs. first-time
+          </div>
+        </div>
+      ) : null}
+
+      {/* Clean transition into Scene 7 chart workspace */}
+      {chartTitleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            top: 66,
+            width: 1200,
+            opacity: chartTitleIn,
+            textAlign: "center",
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Percent that died
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_death_rate_bars (26.100s)
+// Large 3-bar chart (ZERO animals; ONLY spoken numerals: 1982, 32.4%, 64.3%, 96.4%).
+// Each group label appears BEFORE its bar and exact percentage rise!
+// Move 4: TEAL brace across 32.4% & 64.3% -> 'Shows tolerance'
+// Move 5: Fade TEAL brace -> crisp WHITE comparison bracket 32.4% -> 64.3% 'Roughly doubled' (NEVER coral)
+// =============================================================================
+const s07_death_rate_bars: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lbl1F = at("heroin-paired room");
+  const val1F = at("32");
+  const lbl2F = at("In the room paired");
+  const val2F = at("64");
+  const lbl3F = at("Among rats");
+  const val3F = at("96");
+  const bothTrainedF = at("Both trained groups");
+  const tolF = at("showing tolerance");
+  const betweenF = at("Between the trained groups");
+  const doubledF = at("roughly doubled");
+
+  const lbl1In = fadeIn(frame, Math.max(0, lbl1F - 10), 10);
+  const bar1T = easeOutCubic(progress(frame, val1F, 22));
+
+  const lbl2In = fadeIn(frame, lbl2F, 10);
+  const bar2T = easeOutCubic(progress(frame, val2F, 22));
+
+  const lbl3In = fadeIn(frame, lbl3F, 10);
+  const bar3T = easeOutCubic(progress(frame, val3F, 24));
+
+  const tolFadeOut = fadeOut(frame, betweenF - 6, 12);
+  const tolBraceIn = fadeIn(frame, bothTrainedF, 12) * tolFadeOut;
+  const tolLabelIn = fadeIn(frame, tolF, 10) * tolFadeOut;
+
+  const gapIn = easeOutCubic(progress(frame, betweenF + 6, 18));
+  const gapLabelIn = fadeIn(frame, doubledF - 8, 10);
+
+  // Chart geometry (baseline y=840, 100% = 540px tall -> y=300)
+  const baseY = 840;
+  const maxBarH = 540;
+  const barW = 248;
+
+  const bars = [
+    {
+      cx: 430,
+      pct: 32.4,
+      pctText: "32.4%",
+      label: "Heroin-paired room",
+      color: WARM_AMBER,
+      labelAlpha: lbl1In,
+      growT: bar1T,
+    },
+    {
+      cx: 960,
+      pct: 64.3,
+      pctText: "64.3%",
+      label: "Drug-free-paired room",
+      color: MUTED_SLATE,
+      labelAlpha: lbl2In,
+      growT: bar2T,
+    },
+    {
+      cx: 1490,
+      pct: 96.4,
+      pctText: "96.4%",
+      label: "First time getting heroin",
+      color: "#CBD5E1",
+      labelAlpha: lbl3In,
+      growT: bar3T,
+    },
+  ];
+
+  const bar1TopY = baseY - (32.4 / 100) * maxBarH; // 665
+  const bar2TopY = baseY - (64.3 / 100) * maxBarH; // 493
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Top-left credit & centered title */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 56,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Siegel et al., 1982
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 360,
+          top: 66,
+          width: 1200,
+          textAlign: "center",
+          fontSize: 54,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Percent that died
+      </div>
+
+      {/* Baseline axis & subtle horizontal guides */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={180}
+          y1={baseY}
+          x2={1740}
+          y2={baseY}
+          stroke={BORDER}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+
+        {/* Move 4: TEAL brace spanning Bar 1 (32.4%) and Bar 2 (64.3%) */}
+        {tolBraceIn > 0.01 ? (
+          <g opacity={tolBraceIn}>
+            <path
+              d="M 330 412 L 330 378 L 1060 378 L 1060 412 M 695 378 L 695 344"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Move 5: Crisp WHITE comparison bracket rising from 32.4% up to 64.3% (NEVER coral) */}
+        {gapIn > 0.01 ? (
+          <g opacity={gapIn}>
+            {/* Horizontal dashed reference line from top of Bar 1 across to vertical bracket */}
+            <line
+              x1={430 + barW / 2 + 10}
+              y1={bar1TopY}
+              x2={960 - barW / 2 - 14}
+              y2={bar1TopY}
+              stroke="rgba(248, 250, 252, 0.78)"
+              strokeWidth={4}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            {/* Horizontal top reference tick to top of Bar 2 */}
+            <line
+              x1={695}
+              y1={bar2TopY}
+              x2={960 - barW / 2 - 14}
+              y2={bar2TopY}
+              stroke="rgba(248, 250, 252, 0.78)"
+              strokeWidth={4}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            {/* Vertical CRISP WHITE rising arrow between 32.4% level and 64.3% level */}
+            <line
+              x1={695}
+              y1={bar1TopY}
+              x2={695}
+              y2={lerp(bar1TopY, bar2TopY + 12, gapIn)}
+              stroke={WHITE}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+            {gapIn > 0.72 ? (
+              <polygon
+                points={`695,${bar2TopY} 676,${bar2TopY + 30} 714,${bar2TopY + 30}`}
+                fill={WHITE}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Move 4 TEAL label 'Shows tolerance' */}
+      {tolLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 485,
+            top: 256,
+            width: 420,
+            opacity: tolLabelIn,
+            backgroundColor: SURFACE,
+            backgroundImage: `linear-gradient(0deg, ${TEAL_BG}, ${TEAL_BG})`,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 999,
+            padding: "12px 26px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            boxSizing: "border-box",
+          }}
+        >
+          Shows tolerance
+        </div>
+      ) : null}
+
+      {/* Move 5 CRISP WHITE label 'Roughly doubled' cleanly centered above the rising bracket */}
+      {gapLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 410,
+            top: 390,
+            width: 420,
+            opacity: gapLabelIn,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "12px 26px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow: "0 10px 26px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          Roughly doubled
+        </div>
+      ) : null}
+
+      {/* Bars, exact percentage readouts, and pre-revealed x-axis labels */}
+      {bars.map((b) => {
+        const curH = Math.round((b.pct / 100) * maxBarH * b.growT);
+        const topY = baseY - curH;
+
+        return (
+          <React.Fragment key={b.label}>
+            {/* Exact percentage above bar — appears ONLY as bar rises when spoken */}
+            {b.growT > 0.04 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: b.cx - 140,
+                  top: topY - 64,
+                  width: 280,
+                  opacity: Math.min(1, b.growT * 2),
+                  textAlign: "center",
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.1,
+                }}
+              >
+                {b.pctText}
+              </div>
+            ) : null}
+
+            {/* Bar fill */}
+            {curH > 0 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: b.cx - barW / 2,
+                  top: topY,
+                  width: barW,
+                  height: curH,
+                  backgroundColor: b.color,
+                  borderTopLeftRadius: 14,
+                  borderTopRightRadius: 14,
+                  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.28)",
+                }}
+              />
+            ) : null}
+
+            {/* X-axis label revealed BEFORE bar rises */}
+            {b.labelAlpha > 0.005 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: b.cx - 220,
+                  top: baseY + 24,
+                  width: 440,
+                  opacity: b.labelAlpha,
+                  textAlign: "center",
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.18,
+                }}
+              >
+                {b.label}
+              </div>
+            ) : null}
+          </React.Fragment>
+        );
+      })}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_mechanism_and_term (29.075s)
+// Two-panel pre-dose TIME-ORDER diagram.
+// (1) Left WARM AMBER chamber opens EMPTY first ('Heroin-paired room').
+// (2) CORAL upward opposing arrow ('Proposed learned response') rises FIRST;
+//     ONLY AFTER it is raised do FIXED-SIZE 'Same dose' and non-proportional
+//     TEAL badge 'May weaken effect' enter.
+// (3) ONLY AFTER sequence plays: 'Conditioned compensatory response' reveals.
+// (4) Right MUTED SLATE chamber opens with explicit empty pre-dose slot ('No cue').
+// (5) Identical FIXED-SIZE 'Same dose' + non-proportional TEAL 'May strengthen effect'.
+// Steady 'Schematic: proposed explanation' lower left. Zero numerals; zero animals.
+// =============================================================================
+const s08_mechanism_and_term: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const proposedF = at("One proposed explanation");
+  const respondBeforeF = at("respond before the dose");
+  const counteringF = at("partly countering");
+  const termF = at("conditioned compensatory response");
+  const otherRoomF = at("The room paired only");
+  const lacksCueF = at("lacks that cue");
+  const sameDoseRightF = at("same dose");
+  const hitHarderF = at("hit harder");
+
+  const leftPanelIn = fadeIn(frame, 0, 12);
+  const schematicIn = fadeIn(frame, proposedF, 10);
+
+  // Move 2: CORAL arrow rises FIRST (f314..f344), THEN dose enters (f356), THEN badge (f368)
+  const coralArrowT = easeOutCubic(progress(frame, respondBeforeF, 26));
+  const leftDoseIn = fadeIn(frame, Math.max(respondBeforeF + 30, counteringF - 10), 12);
+  const leftBadgeIn = fadeIn(frame, counteringF + 6, 12);
+
+  // Move 3: Formal term ONLY AFTER pre-dose sequence has played
+  const termIn = fadeIn(frame, termF, 12);
+
+  // Move 4 & 5: Right panel opens empty -> 'No cue' -> identical 'Same dose' -> 'May strengthen effect'
+  const rightPanelIn = fadeIn(frame, otherRoomF, 12);
+  const noCueIn = fadeIn(frame, lacksCueF, 10);
+  const rightDoseIn = fadeIn(frame, Math.max(lacksCueF + 18, sameDoseRightF - 8), 10);
+  const rightBadgeIn = fadeIn(frame, hitHarderF - 6, 10);
+
+  const arrowHeight = Math.round(128 * coralArrowT);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* LEFT PANEL: Heroin-paired room */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 128,
+          width: 824,
+          height: 816,
+          opacity: leftPanelIn,
+          borderRadius: 22,
+          backgroundColor: SURFACE,
+          backgroundImage: `linear-gradient(180deg, rgba(245, 158, 11, 0.10) 0%, transparent 32%)`,
+          border: `4px solid ${WARM_AMBER}`,
+          padding: "24px 32px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          gap: 18,
+        }}
+      >
+        {/* Header: neutral room icon + drug-pairing title */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 22,
+            paddingBottom: 18,
+            borderBottom: `2px solid ${BORDER}`,
+          }}
+        >
+          <ChamberIcon variant="a" size={96} />
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WARM_AMBER,
+              lineHeight: 1.15,
+            }}
+          >
+            Heroin-paired room
+          </div>
+        </div>
+
+        {/* Middle Time-Order Stage: Left = Pre-dose opposing arrow; Right = Fixed-size Same dose */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "8px 16px 0 16px",
+            gap: 28,
+          }}
+        >
+          {/* Step 1 slot: CORAL upward pre-dose arrow rises FIRST */}
+          <div
+            style={{
+              width: 348,
+              height: 300,
+              borderRadius: 16,
+              backgroundColor: coralArrowT > 0.02 ? "rgba(251, 113, 133, 0.09)" : "transparent",
+              border: coralArrowT > 0.02 ? `2.5px solid rgba(251, 113, 133, 0.5)` : "2.5px solid transparent",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "16px 14px",
+              boxSizing: "border-box",
+            }}
+          >
+            {coralArrowT > 0.02 ? (
+              <>
+                <div
+                  style={{
+                    fontSize: 36,
+                    fontWeight: FONT.weight.bold,
+                    color: CORAL,
+                    textAlign: "center",
+                    lineHeight: 1.16,
+                    opacity: Math.min(1, coralArrowT * 1.4),
+                  }}
+                >
+                  Proposed learned response
+                </div>
+                <svg width={84} height={152} viewBox="0 0 84 152">
+                  <line
+                    x1={42}
+                    y1={144}
+                    x2={42}
+                    y2={144 - arrowHeight}
+                    stroke={CORAL}
+                    strokeWidth={13}
+                    strokeLinecap="round"
+                  />
+                  {coralArrowT > 0.65 ? (
+                    <polygon
+                      points={`42,${144 - arrowHeight - 16} 20,${144 - arrowHeight + 16} 64,${144 - arrowHeight + 16}`}
+                      fill={CORAL}
+                    />
+                  ) : null}
+                </svg>
+              </>
+            ) : null}
+          </div>
+
+          {/* Step 2 slot: FIXED-SIZE 'Same dose' enters AFTER arrow */}
+          <div
+            style={{
+              width: 348,
+              height: 300,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxSizing: "border-box",
+            }}
+          >
+            <SameDoseSymbol opacity={leftDoseIn} />
+          </div>
+        </div>
+
+        {/* Dedicated full-width centered row for non-proportional TEAL directional badge (zero overlap!) */}
+        <div
+          style={{
+            height: 82,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <DirectionalBadge
+            text="May weaken effect"
+            direction="down"
+            opacity={leftBadgeIn}
+          />
+        </div>
+
+        {/* Bottom slot: Formal term revealed ONLY AFTER sequence completes */}
+        <div
+          style={{
+            height: 112,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {termIn > 0.005 ? (
+            <div
+              style={{
+                width: "100%",
+                opacity: termIn,
+                transform: `translateY(${lerp(12, 0, easeOutCubic(termIn))}px)`,
+                backgroundColor: BG,
+                border: `3px solid ${CORAL}`,
+                borderRadius: 16,
+                padding: "16px 24px",
+                textAlign: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.18,
+                boxSizing: "border-box",
+              }}
+            >
+              Conditioned compensatory response
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* RIGHT PANEL: Drug-free-paired room */}
+      {rightPanelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1000,
+            top: 128,
+            width: 824,
+            height: 816,
+            opacity: rightPanelIn,
+            borderRadius: 22,
+            backgroundColor: SURFACE,
+            backgroundImage: `linear-gradient(180deg, rgba(148, 163, 184, 0.10) 0%, transparent 32%)`,
+            border: `4px solid ${MUTED_SLATE}`,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            gap: 18,
+          }}
+        >
+          {/* Header */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 22,
+              paddingBottom: 18,
+              borderBottom: `2px solid ${BORDER}`,
+            }}
+          >
+            <ChamberIcon variant="b" size={96} />
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: MUTED_SLATE,
+                lineHeight: 1.15,
+              }}
+            >
+              Drug-free-paired room
+            </div>
+          </div>
+
+          {/* Middle Stage: Left = explicitly EMPTY (NO pre-dose arrow); Right = identical 'Same dose' */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "8px 16px 0 16px",
+              gap: 28,
+            }}
+          >
+            <div
+              style={{
+                width: 348,
+                height: 300,
+                borderRadius: 16,
+                border: `3px dashed ${BORDER}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 20,
+                boxSizing: "border-box",
+              }}
+            >
+              {noCueIn > 0.01 ? (
+                <div
+                  style={{
+                    opacity: noCueIn,
+                    fontSize: 38,
+                    fontWeight: FONT.weight.semibold,
+                    color: MUTED_SLATE,
+                    textAlign: "center",
+                    lineHeight: 1.2,
+                  }}
+                >
+                  No drug-paired cue
+                </div>
+              ) : null}
+            </div>
+
+            <div
+              style={{
+                width: 348,
+                height: 300,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                boxSizing: "border-box",
+              }}
+            >
+              <SameDoseSymbol opacity={rightDoseIn} />
+            </div>
+          </div>
+
+          {/* Dedicated full-width centered row for visually distinct CRISP WHITE directional badge (zero overlap!) */}
+          <div
+            style={{
+              height: 82,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <DirectionalBadge
+              text="May strengthen effect"
+              direction="up"
+              color={WHITE}
+              bgTint="transparent"
+              opacity={rightBadgeIn}
+            />
+          </div>
+
+          {/* Matching bottom space so both panels stay symmetrically aligned */}
+          <div style={{ height: 112 }} />
+        </div>
+      ) : null}
+
+      {/* Steady lower-left tag across both panels */}
+      <SchematicTag
+        text="Schematic: proposed explanation"
+        x={FRAME.safeMarginX}
+        y={970}
+        opacity={schematicIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_replication_and_limits (33.025s)
+// TWO clean, spacious SEQUENTIAL full-stage beats (Beat 1 clears completely
+// before Beat 2 enters; NO stacked giant outer boxes; ZERO coral anywhere!).
+// Beat 1: 'Siegel et al., 1982' + open-canvas 'Animal experiments' unboxed rows
+//         + lightweight pentobarbital directional row (NO source line).
+// Beat 2: Full-stage 'Human evidence' (MUTED SLATE crossed-out test icon +
+//         CRISP WHITE 'Setting?' + MUTED SLATE 'Other factors' -> associations
+//         + MUTED SLATE 'Cannot isolate setting').
+// ONLY '1982' appears as a numeral, in Beat 1 when spoken.
+// =============================================================================
+const s09_replication_and_limits: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const year1982F = at("1982");
+  const survivalF = at("measured survival");
+  const notPrepF = at("not whether rats");
+  const doubledF = at("roughly doubled");
+  const laterRodentF = at("Later rodent studies");
+  const higherDeathF = at("higher death rates");
+  const changedSetF = at("changed settings");
+  const ethicalF = at("Ethical limits");
+  const humanStudiesF = at("Human studies");
+  const assocF = at("associations");
+  const otherFactorsF = at("Other factors");
+  const cannotIsolateF = at("cannot isolate");
+
+  // Beat 1 clears completely before Beat 2 opens on "Ethical limits"
+  const beat1Out = fadeOut(frame, ethicalF - 12, 8);
+  const beat1HeaderIn = fadeIn(frame, year1982F, 8) * beat1Out;
+  const siegelPulse = pulseWave(frame, doubledF, 42);
+  const chipSurvIn = fadeIn(frame, survivalF, 10) * beat1Out;
+  const chipNotPrepIn = fadeIn(frame, notPrepF, 10) * beat1Out;
+
+  const pentoRowIn = fadeIn(frame, laterRodentF, 12) * beat1Out;
+  const pentoBadge1Alpha = fadeIn(frame, Math.max(laterRodentF + 14, higherDeathF - 10), 12);
+  const pentoBadge2Alpha = fadeIn(frame, Math.max(higherDeathF + 8, changedSetF - 8), 12);
+
+  // Beat 2: Human evidence limits (full open stage)
+  const beat2In = fadeIn(frame, ethicalF - 4, 10);
+  const retroNodeIn = fadeIn(frame, humanStudiesF, 12);
+  const settingArrowT = easeOutCubic(progress(frame, assocF - 10, 18));
+  const otherArrowsT = easeOutCubic(progress(frame, otherFactorsF, 20));
+  const cannotTagIn = fadeIn(frame, cannotIsolateF - 4, 10);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* ===================================================================== */}
+      {/* BEAT 1: Animal study scope & pentobarbital replication (open canvas)  */}
+      {/* ===================================================================== */}
+      {beat1HeaderIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat1Out }}>
+          {/* Top-left credit: 'Siegel et al., 1982' ONLY (pulses gently on "roughly doubled", no box) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 64,
+              opacity: fadeIn(frame, year1982F, 8),
+              transform: `scale(${1 + siegelPulse * 0.04})`,
+              transformOrigin: "left center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textShadow:
+                siegelPulse > 0.02
+                  ? `0 0 ${Math.round(28 * siegelPulse)}px rgba(248, 250, 252, 0.85)`
+                  : "none",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Siegel et al., 1982
+          </div>
+
+          {/* Open-canvas TEAL section header + thin accent rule */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 162,
+              opacity: fadeIn(frame, year1982F, 10),
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+            }}
+          >
+            Animal experiments
+          </div>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 236,
+              width: FRAME.safeWidth,
+              height: 3,
+              backgroundColor: TEAL,
+              opacity: fadeIn(frame, year1982F, 10) * 0.45,
+            }}
+          />
+
+          {/* Clean unboxed status row 1: ✓ Measured survival */}
+          {chipSurvIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 132,
+                top: 294,
+                opacity: fadeIn(frame, survivalF, 10),
+                display: "flex",
+                alignItems: "center",
+                gap: 24,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 50,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  lineHeight: 1,
+                }}
+              >
+                ✓
+              </span>
+              <span
+                style={{
+                  fontSize: 46,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                }}
+              >
+                Measured survival
+              </span>
+            </div>
+          ) : null}
+
+          {/* Clean unboxed status row 2: ✕ Pre-dose response not measured */}
+          {chipNotPrepIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 132,
+                top: 396,
+                opacity: fadeIn(frame, notPrepF, 10),
+                display: "flex",
+                alignItems: "center",
+                gap: 24,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: MUTED_SLATE,
+                  lineHeight: 1,
+                }}
+              >
+                ✕
+              </span>
+              <span
+                style={{
+                  fontSize: 44,
+                  fontWeight: FONT.weight.semibold,
+                  color: INK_MUTED,
+                  lineHeight: 1.2,
+                }}
+              >
+                Pre-dose response not measured
+              </span>
+            </div>
+          ) : null}
+
+          {/* Lightweight, unboxed pentobarbital replication row (NO source line) */}
+          {pentoRowIn > 0.005 ? (
+            <>
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: FRAME.safeMarginX,
+                  top: 526,
+                  width: FRAME.safeWidth,
+                  height: 2,
+                  backgroundColor: BORDER,
+                  opacity: fadeIn(frame, laterRodentF, 12) * 0.75,
+                }}
+              />
+
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 132,
+                  top: 576,
+                  opacity: fadeIn(frame, laterRodentF, 12),
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                }}
+              >
+                Pentobarbital (rodents):
+              </div>
+
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 132,
+                  top: 668,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 36,
+                }}
+              >
+                <DirectionalBadge
+                  text="Drug-paired: fewer deaths"
+                  direction="down"
+                  color={WARM_AMBER}
+                  bgTint={WARM_AMBER_BG}
+                  opacity={pentoBadge1Alpha}
+                />
+                <DirectionalBadge
+                  text="Changed setting: more deaths"
+                  direction="up"
+                  color={MUTED_SLATE}
+                  bgTint={MUTED_SLATE_BG}
+                  opacity={pentoBadge2Alpha}
+                />
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ===================================================================== */}
+      {/* BEAT 2: Human evidence limits (full open stage, ZERO coral/amber)     */}
+      {/* ===================================================================== */}
+      {beat2In > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat2In }}>
+          {/* Open-canvas MUTED SLATE section header + thin rule */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 112,
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: MUTED_SLATE,
+              lineHeight: 1.15,
+            }}
+          >
+            Human evidence
+          </div>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 186,
+              width: FRAME.safeWidth,
+              height: 3,
+              backgroundColor: MUTED_SLATE,
+              opacity: 0.45,
+            }}
+          />
+
+          {/* LEFT ZONE: Crossed-out lab-test icon (X in MUTED SLATE, NEVER coral) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 320,
+              width: 570,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 32,
+            }}
+          >
+            <svg width={156} height={156} viewBox="0 0 116 116" style={{ flexShrink: 0 }}>
+              <rect
+                x={16}
+                y={16}
+                width={84}
+                height={84}
+                rx={14}
+                fill={SURFACE}
+                stroke={MUTED_SLATE}
+                strokeWidth={4}
+              />
+              <line x1={34} y1={42} x2={82} y2={42} stroke={MUTED_SLATE} strokeWidth={4} strokeLinecap="round" />
+              <line x1={34} y1={60} x2={72} y2={60} stroke={MUTED_SLATE} strokeWidth={4} strokeLinecap="round" />
+              <line x1={34} y1={78} x2={62} y2={78} stroke={MUTED_SLATE} strokeWidth={4} strokeLinecap="round" />
+              <line x1={12} y1={12} x2={104} y2={104} stroke={MUTED_SLATE} strokeWidth={7} strokeLinecap="round" />
+              <line x1={104} y1={12} x2={12} y2={104} stroke={MUTED_SLATE} strokeWidth={7} strokeLinecap="round" />
+            </svg>
+
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+                lineHeight: 1.24,
+              }}
+            >
+              Cannot deliberately induce overdose
+            </div>
+          </div>
+
+          {/* Subtle vertical separator when Right zone enters */}
+          {retroNodeIn > 0.005 ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: 716,
+                top: 268,
+                width: 2,
+                height: 540,
+                backgroundColor: BORDER,
+                opacity: retroNodeIn * 0.7,
+              }}
+            />
+          ) : null}
+
+          {/* RIGHT ZONE: Converging arrows ('Setting?' in CRISP WHITE + 'Other factors' in MUTED SLATE) */}
+          {retroNodeIn > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 760,
+                top: 280,
+                width: 1064,
+                height: 520,
+                opacity: retroNodeIn,
+              }}
+            >
+              {/* Converging SVG arrows */}
+              <svg
+                width={1064}
+                height={520}
+                viewBox="0 0 1064 520"
+                style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+              >
+                {/* Arrow 1: CRISP WHITE generic 'Setting?' -> node (NEVER warm amber) */}
+                {settingArrowT > 0.02 ? (
+                  <g opacity={settingArrowT}>
+                    <line
+                      x1={296}
+                      y1={104}
+                      x2={lerp(296, 488, settingArrowT)}
+                      y2={lerp(104, 152, settingArrowT)}
+                      stroke={WHITE}
+                      strokeWidth={5.5}
+                      strokeLinecap="round"
+                    />
+                    {settingArrowT > 0.78 ? (
+                      <polygon points="502,156 476,140 480,164" fill={WHITE} />
+                    ) : null}
+                  </g>
+                ) : null}
+
+                {/* Arrows 2 & 3: MUTED SLATE 'Other factors' -> node */}
+                {otherArrowsT > 0.02 ? (
+                  <g opacity={otherArrowsT}>
+                    <line
+                      x1={324}
+                      y1={246}
+                      x2={lerp(324, 488, otherArrowsT)}
+                      y2={lerp(246, 204, otherArrowsT)}
+                      stroke={MUTED_SLATE}
+                      strokeWidth={5.5}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={324}
+                      y1={314}
+                      x2={lerp(324, 488, otherArrowsT)}
+                      y2={lerp(314, 240, otherArrowsT)}
+                      stroke={MUTED_SLATE}
+                      strokeWidth={5.5}
+                      strokeLinecap="round"
+                    />
+                    {otherArrowsT > 0.78 ? (
+                      <>
+                        <polygon points="502,200 476,192 480,214" fill={MUTED_SLATE} />
+                        <polygon points="502,236 474,234 482,254" fill={MUTED_SLATE} />
+                      </>
+                    ) : null}
+                  </g>
+                ) : null}
+              </svg>
+
+              {/* Input 1: CRISP WHITE generic 'Setting?' (NEVER warm amber) */}
+              {settingArrowT > 0.02 ? (
+                <div
+                  data-safe-check="true"
+                  style={{
+                    position: "absolute",
+                    left: 16,
+                    top: 66,
+                    width: 268,
+                    opacity: settingArrowT,
+                    backgroundColor: SURFACE,
+                    border: `3px solid ${WHITE}`,
+                    borderRadius: 999,
+                    padding: "12px 24px",
+                    textAlign: "center",
+                    fontSize: 40,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  Setting?
+                </div>
+              ) : null}
+
+              {/* Input 2: MUTED SLATE 'Other factors' */}
+              {otherArrowsT > 0.02 ? (
+                <div
+                  data-safe-check="true"
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 238,
+                    width: 312,
+                    opacity: otherArrowsT,
+                    backgroundColor: SURFACE,
+                    backgroundImage: `linear-gradient(0deg, ${MUTED_SLATE_BG}, ${MUTED_SLATE_BG})`,
+                    border: `3px solid ${MUTED_SLATE}`,
+                    borderRadius: 999,
+                    padding: "14px 22px",
+                    textAlign: "center",
+                    fontSize: 40,
+                    fontWeight: FONT.weight.bold,
+                    color: MUTED_SLATE,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  Other factors
+                </div>
+              ) : null}
+
+              {/* Retrospective node */}
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 514,
+                  top: 96,
+                  width: 546,
+                  backgroundColor: SURFACE,
+                  border: `3px solid ${WHITE}`,
+                  borderRadius: 18,
+                  padding: "28px 30px",
+                  textAlign: "center",
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.24,
+                  boxSizing: "border-box",
+                }}
+              >
+                Human studies can find associations
+              </div>
+
+              {/* Summary tag: MUTED SLATE 'Cannot isolate setting' (NEVER coral) */}
+              {cannotTagIn > 0.01 ? (
+                <div
+                  data-safe-check="true"
+                  style={{
+                    position: "absolute",
+                    left: 546,
+                    top: 320,
+                    width: 484,
+                    opacity: cannotTagIn,
+                    backgroundColor: SURFACE,
+                    backgroundImage: `linear-gradient(0deg, ${MUTED_SLATE_BG}, ${MUTED_SLATE_BG})`,
+                    border: `3px solid ${MUTED_SLATE}`,
+                    borderRadius: 999,
+                    padding: "12px 26px",
+                    textAlign: "center",
+                    fontSize: 40,
+                    fontWeight: FONT.weight.bold,
+                    color: MUTED_SLATE,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  Cannot isolate setting
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_close (18.150s)
+// Keeps observed heroin rat study result distinct from proposed explanation:
+//   (1) 0.0-6.36s: Compact 2-bar 'Heroin rat study' + subtitle 'Percent that died'
+//       (NO numerals!) with upward CRISP WHITE comparison arrow (NEVER coral).
+//   (2) 6.36-13.2s: Carrying two-room col2_room_visitor frame ('Schematic: proposed
+//       explanation') with STRICT TIME-ORDER ENTRANCE: empty dose spaces first ->
+//       pre-dose CORAL arrow rises FIRST left -> fixed-size 'Same dose' arrives
+//       SECOND in both cards -> visually distinct directional badges ('May weaken
+//       effect' in TEAL vs 'May strengthen effect' in CRISP WHITE).
+//   (3) 13.2-18.15s: Hold beneath resolved 'Same dose. Different effect?' with crisp
+//       highlight outlining both room frames.
+// =============================================================================
+const s10_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const moreDiedF = at("more rats died");
+  const oneExplF = at("One explanation");
+  const mayStartF = at("may start");
+  const doseArrivesF = at("the dose arrives");
+  const compareF = at("When you compare");
+  const changedF = at("setting changed");
+
+  const move1Out = fadeOut(frame, oneExplF - 14, 10);
+  const bar1T = easeOutCubic(progress(frame, 4, 18));
+  const bar2T = easeOutCubic(progress(frame, moreDiedF, 20));
+
+  // STRICT TIME ORDER:
+  // 1) Move 2 enters cleanly after Move 1 clears, with empty dose spaces at oneExplF (6.36s)
+  // 2) CORAL pre-dose arrow rises FIRST at mayStartF - 8 (~8.93s..9.80s)
+  // 3) 'Same dose' enters BOTH cards ONLY AFTER arrow is raised, on doseArrivesF (10.96s)
+  // 4) Distinct directional badges enter after dose arrives (~11.50s)
+  const move2In = fadeIn(frame, oneExplF - 4, 10);
+  const preArrowT = easeOutCubic(progress(frame, mayStartF - 8, 26));
+  const doseIn = fadeIn(frame, doseArrivesF, 12);
+  const badgesIn = fadeIn(frame, doseArrivesF + 16, 12);
+
+  const qIn = fadeIn(frame, compareF, 12);
+  const roomGlow = easeOutCubic(progress(frame, changedF - 6, 16));
+
+  const m1BaseY = 776;
+  const bar1H = Math.round(186 * bar1T);
+  const bar2H = Math.round(370 * bar2T);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* MOVE 1: Compact observed 'Heroin rat study' comparison (ZERO numerals) */}
+      {move1Out > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move1Out }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 360,
+              top: 96,
+              width: 1200,
+              textAlign: "center",
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Heroin rat study
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 360,
+              top: 170,
+              width: 1200,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: INK_MUTED,
+              lineHeight: 1.15,
+            }}
+          >
+            Percent that died
+          </div>
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <line
+              x1={420}
+              y1={m1BaseY}
+              x2={1500}
+              y2={m1BaseY}
+              stroke={BORDER}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            {bar2T > 0.35 ? (
+              <g opacity={clamp((bar2T - 0.35) / 0.65, 0, 1)}>
+                <line
+                  x1={780}
+                  y1={m1BaseY - 186}
+                  x2={1140}
+                  y2={m1BaseY - 186}
+                  stroke="rgba(248, 250, 252, 0.78)"
+                  strokeWidth={4}
+                  strokeDasharray="10 8"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={960}
+                  y1={m1BaseY - 186}
+                  x2={960}
+                  y2={m1BaseY - 354}
+                  stroke={WHITE}
+                  strokeWidth={9}
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points={`960,${m1BaseY - 370} 940,${m1BaseY - 338} 980,${m1BaseY - 338}`}
+                  fill={WHITE}
+                />
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Left shorter WARM AMBER bar */}
+          <div
+            style={{
+              position: "absolute",
+              left: 530,
+              top: m1BaseY - bar1H,
+              width: 240,
+              height: bar1H,
+              backgroundColor: WARM_AMBER,
+              borderTopLeftRadius: 14,
+              borderTopRightRadius: 14,
+            }}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 390,
+              top: m1BaseY + 26,
+              width: 520,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WARM_AMBER,
+            }}
+          >
+            Heroin-paired setting
+          </div>
+
+          {/* Right taller MUTED SLATE bar */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1150,
+              top: m1BaseY - bar2H,
+              width: 240,
+              height: bar2H,
+              backgroundColor: MUTED_SLATE,
+              borderTopLeftRadius: 14,
+              borderTopRightRadius: 14,
+            }}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1010,
+              top: m1BaseY + 26,
+              width: 520,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: MUTED_SLATE,
+            }}
+          >
+            Drug-free-paired setting
+          </div>
+        </div>
+      ) : null}
+
+      {/* MOVES 2 & 3: Carrying two-room col2_room_visitor 'Schematic: proposed explanation' */}
+      {move2In > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move2In }}>
+          {/* Move 3 resolved opening short question cleanly centered above */}
+          {qIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 240,
+                top: 62,
+                width: 1440,
+                opacity: qIn,
+                textAlign: "center",
+                fontSize: 56,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Same dose. Different effect?
+            </div>
+          ) : null}
+
+          {/* LEFT GROUP: Drug-paired setting (WARM AMBER) */}
+          <RoomPanel
+            src="visitor_warm_room.png"
+            x={96}
+            y={168}
+            width={418}
+            height={446}
+            borderColor={WARM_AMBER}
+            borderWidth={roomGlow > 0.1 ? 6 : 5}
+            glow={roomGlow * 0.9}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 630,
+              width: 418,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WARM_AMBER,
+            }}
+          >
+            Drug-paired setting
+          </div>
+
+          {/* Left schematic card: Pre-dose CORAL arrow FIRST -> FIXED 'Same dose' SECOND */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 526,
+              top: 168,
+              width: 406,
+              height: 446,
+              borderRadius: 18,
+              backgroundColor: SURFACE,
+              border: `2.5px solid ${BORDER}`,
+              padding: "20px 18px 22px 18px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 18,
+            }}
+          >
+            {/* Upper row: left pre-dose CORAL arrow slot + right fixed 'Same dose' slot */}
+            <div
+              style={{
+                width: "100%",
+                height: 248,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "0 14px",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  width: 96,
+                  height: 214,
+                  borderRadius: 14,
+                  backgroundColor: preArrowT > 0.02 ? "rgba(251, 113, 133, 0.09)" : "transparent",
+                  border:
+                    preArrowT > 0.02
+                      ? "2.5px solid rgba(251, 113, 133, 0.45)"
+                      : "2.5px solid transparent",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  opacity: preArrowT > 0.02 ? 1 : 0,
+                  boxSizing: "border-box",
+                }}
+              >
+                <svg width={56} height={156} viewBox="0 0 56 156">
+                  <line
+                    x1={28}
+                    y1={146}
+                    x2={28}
+                    y2={lerp(146, 26, preArrowT)}
+                    stroke={CORAL}
+                    strokeWidth={11}
+                    strokeLinecap="round"
+                  />
+                  {preArrowT > 0.6 ? (
+                    <polygon points="28,8 10,36 46,36" fill={CORAL} />
+                  ) : null}
+                </svg>
+              </div>
+
+              <div
+                style={{
+                  width: 204,
+                  height: 224,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <SameDoseSymbol compact opacity={doseIn} />
+              </div>
+            </div>
+
+            {/* Dedicated compact CORAL sub-panel with comfortable bottom padding */}
+            <div
+              style={{
+                width: "100%",
+                minHeight: 112,
+                borderRadius: 14,
+                backgroundColor: preArrowT > 0.05 ? "rgba(251, 113, 133, 0.09)" : "transparent",
+                border:
+                  preArrowT > 0.05
+                    ? "2.5px solid rgba(251, 113, 133, 0.45)"
+                    : "2.5px solid transparent",
+                padding: "12px 14px",
+                boxSizing: "border-box",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: preArrowT > 0.05 ? preArrowT : 0,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: CORAL,
+                  textAlign: "center",
+                  lineHeight: 1.15,
+                }}
+              >
+                Proposed learned response
+              </div>
+            </div>
+          </div>
+
+          {/* Left non-proportional TEAL directional badge */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 722,
+              width: 836,
+              display: "flex",
+              justifyContent: "center",
+            }}
+          >
+            <DirectionalBadge
+              text="May weaken effect"
+              direction="down"
+              opacity={badgesIn}
+            />
+          </div>
+
+          {/* RIGHT GROUP: Other setting (MUTED SLATE) */}
+          <RoomPanel
+            src="visitor_plain_room.png"
+            x={988}
+            y={168}
+            width={418}
+            height={446}
+            borderColor={MUTED_SLATE}
+            borderWidth={roomGlow > 0.1 ? 6 : 5}
+            glow={roomGlow * 0.9}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 988,
+              top: 630,
+              width: 418,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: MUTED_SLATE,
+            }}
+          >
+            Other setting
+          </div>
+
+          {/* Right schematic card: Empty dashed pre-dose slot + IDENTICAL fixed 'Same dose' SECOND */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1418,
+              top: 168,
+              width: 406,
+              height: 446,
+              borderRadius: 18,
+              backgroundColor: SURFACE,
+              border: `2.5px solid ${BORDER}`,
+              padding: "20px 18px 22px 18px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 18,
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                height: 248,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "0 14px",
+                boxSizing: "border-box",
+              }}
+            >
+              {/* Matching empty dashed pre-dose slot showing absence of cue */}
+              <div
+                style={{
+                  width: 96,
+                  height: 214,
+                  borderRadius: 14,
+                  border: `2.5px dashed ${BORDER}`,
+                  boxSizing: "border-box",
+                }}
+              />
+
+              <div
+                style={{
+                  width: 204,
+                  height: 224,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <SameDoseSymbol compact opacity={doseIn} />
+              </div>
+            </div>
+
+            <div
+              style={{
+                width: "100%",
+                minHeight: 112,
+                borderRadius: 14,
+                border: `2.5px dashed ${BORDER}`,
+                padding: "12px 14px",
+                boxSizing: "border-box",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 36,
+                fontWeight: FONT.weight.medium,
+                color: MUTED_SLATE,
+                textAlign: "center",
+                lineHeight: 1.15,
+              }}
+            >
+              No pre-dose cue
+            </div>
+          </div>
+
+          {/* Right visually distinct CRISP WHITE directional badge */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 988,
+              top: 722,
+              width: 836,
+              display: "flex",
+              justifyContent: "center",
+            }}
+          >
+            <DirectionalBadge
+              text="May strengthen effect"
+              direction="up"
+              color={WHITE}
+              bgTint="transparent"
+              opacity={badgesIn}
+            />
+          </div>
+
+          <SchematicTag
+            text="Schematic: proposed explanation"
+            x={FRAME.safeMarginX}
+            y={966}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_end_card (9.000s silent)
+// Shared STEMhop EndCard: 3.0s take-home line alone, then 6.0s 4-rung strip
+// with 'College — this level' prominently highlighted and Hex standing on it.
+// Bottom clear above y=980 for engine-added 'STEMhop  stemhop.com'.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={48}
+        headlineMaxWidth={940}
+        initialHeadlineY={410}
+        stripTop={212}
+        hereBadge={true}
+        hereBadgeSeparator="—"
+        hereFontSize={38}
+        otherFontSize={36}
+        otherRowOpacity={0.78}
+        otherLabelMuted={true}
+        rowPadding="14px 36px 14px 34px"
+        rowGap={14}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_internal_tolerance,
+  s03_siegel_setup,
+  s04_test_day_question,
+  s05_hold_predict,
+  s06_comparison_payoff,
+  s07_death_rate_bars,
+  s08_mechanism_and_term,
+  s09_replication_and_limits,
+  s10_close,
+  s11_end_card,
+};

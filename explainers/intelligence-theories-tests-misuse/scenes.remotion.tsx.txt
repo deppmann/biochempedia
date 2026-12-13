@@ -1,0 +1,3232 @@
+import React from "react";
+import {
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Role color map (consistent across every scene; house slate matched to PNGs)
+// =============================================================================
+const STAGE_BG = "#29303C"; // House dark slate matching hs1_student_{a,b} PNGs (#282E3A..#2B343D)
+const SURFACE = "#1B222F"; // Elevated editorial card surface
+const SURFACE_DEEP = "#131924"; // Recessed track / plot interior
+const BORDER = "#3E4C63";
+
+const BLUE = "#38BDF8"; // Symbol-lock puzzle card, puzzle bars, Fluid intelligence panel
+const BLUE_SOFT = "rgba(56, 189, 248, 0.14)";
+const GOLD = "#F59E0B"; // Word deck card, word-deck bars, Crystallized intelligence panel
+const GOLD_SOFT = "rgba(245, 158, 11, 0.14)";
+const TEAL = "#2DD4BF"; // Positive cross-task trend ribbon, General intelligence (g), EndCard rung
+const TEAL_SOFT = "rgba(45, 212, 191, 0.16)";
+const WHITE = "#F8FAFC"; // Titles, question, axes, score slips, 6 dots, choice pills, bracket
+const MUTED_SLATE = "#94A3B8"; // Readable muted labels, Made-up scores tags, source lines
+const DIM_SLATE = "#64748B"; // Dimmed pill borders, muted secondary strokes
+
+/** Soft radial feather so portrait desk/folder PNGs blend seamlessly into #29303C. */
+const PORTRAIT_FEATHER: React.CSSProperties = {
+  WebkitMaskImage:
+    "radial-gradient(ellipse 90% 92% at 50% 48%, #000 68%, transparent 98%)",
+  maskImage:
+    "radial-gradient(ellipse 90% 92% at 50% 48%, #000 68%, transparent 98%)",
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 28): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+// =============================================================================
+// Shared UI primitives & crisp vector icons (zero numerals, zero decoration)
+// =============================================================================
+
+/** Subtle upper-left or plot-anchored "Made-up scores" tag (>= 38px). */
+const MadeUpTag: React.FC<{
+  x?: number;
+  y?: number;
+  opacity?: number;
+}> = ({ x = FRAME.safeMarginX, y = 56, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity: opacity * 0.9,
+        fontSize: 38,
+        fontWeight: FONT.weight.medium,
+        color: MUTED_SLATE,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Made-up scores
+    </div>
+  );
+};
+
+/** Compact SKY BLUE geometric symbol-lock icon (used on task card & plot axis). */
+const PuzzleIcon: React.FC<{ size?: number }> = ({ size = 48 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 48 48"
+    style={{ flexShrink: 0, display: "block" }}
+  >
+    <rect
+      x={3}
+      y={3}
+      width={42}
+      height={42}
+      rx={10}
+      fill={BLUE_SOFT}
+      stroke={BLUE}
+      strokeWidth={3}
+    />
+    <polygon points="16,13 22,22 10,22" fill={BLUE} />
+    <circle cx={32} cy={17.5} r={5} fill="none" stroke={BLUE} strokeWidth={3} />
+    <rect x={11} y={27} width={10} height={10} rx={2} fill="none" stroke={BLUE} strokeWidth={3} />
+    <polygon points="32,27 38,32 32,37 26,32" fill={BLUE} />
+  </svg>
+);
+
+/** Compact WARM GOLD stacked word-deck icon (used on task card & plot axis). */
+const WordDeckIcon: React.FC<{ size?: number }> = ({ size = 48 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 48 48"
+    style={{ flexShrink: 0, display: "block" }}
+  >
+    <rect
+      x={10}
+      y={5}
+      width={32}
+      height={32}
+      rx={7}
+      fill={SURFACE_DEEP}
+      stroke={GOLD}
+      strokeWidth={2.5}
+      opacity={0.55}
+    />
+    <rect
+      x={5}
+      y={11}
+      width={32}
+      height={32}
+      rx={7}
+      fill={GOLD_SOFT}
+      stroke={GOLD}
+      strokeWidth={3}
+    />
+    <line x1={12} y1={21} x2={30} y2={21} stroke={GOLD} strokeWidth={3.2} strokeLinecap="round" />
+    <line x1={12} y1={29} x2={25} y2={29} stroke={GOLD} strokeWidth={3.2} strokeLinecap="round" />
+    <line x1={12} y1={36} x2={21} y2={36} stroke={GOLD} strokeWidth={3.2} strokeLinecap="round" />
+  </svg>
+);
+
+/** Rotating abstract geometric lock glyph (0, 90, 180, 270 deg) for puzzle tiles. */
+const LockGlyph: React.FC<{ angleDeg: number; color?: string; size?: number }> = ({
+  angleDeg,
+  color = BLUE,
+  size = 66,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 64 64" style={{ display: "block" }}>
+    <g transform={`rotate(${angleDeg} 32 32)`}>
+      {/* Asymmetric notched key-ring & pointer so 90° rotation is unmistakable */}
+      <circle cx={32} cy={32} r={19} fill="none" stroke={color} strokeWidth={4.5} />
+      <polygon points="32,6 42,22 22,22" fill={color} />
+      <circle cx={32} cy={38} r={5.5} fill={color} />
+      <line x1={32} y1={43} x2={32} y2={52} stroke={color} strokeWidth={4.5} strokeLinecap="round" />
+    </g>
+  </svg>
+);
+
+/** Clean portrait wrapper for transparent-alpha character PNGs on #29303C. */
+const StudentPortrait: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  objectPosition?: string;
+}> = ({ src, x, y, width, height, opacity = 1, objectPosition = "50% 50%" }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+      }}
+    >
+      <Illustration
+        poses={[{ src, atFrame: 0 }]}
+        fullBleed
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        fit="contain"
+        objectPosition={objectPosition}
+      />
+    </div>
+  );
+};
+
+/** Dashed CRISP WHITE outside scope card ("Not measured": Personal worth, Motivation, Creativity). */
+const NotMeasuredCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  enterAtFrame?: number;
+  itemFrames?: [number, number, number];
+  animateEnter?: boolean;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  enterAtFrame = 0,
+  itemFrames,
+  animateEnter = true,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  const cardT = animateEnter ? easeOutCubic(progress(frame, enterAtFrame, 12)) : 1;
+  const eff = cardT * opacity;
+  if (eff <= 0.005) return null;
+
+  const items = ["Personal worth", "Motivation", "Creativity"];
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(16, 0, cardT)}px)` : undefined,
+        backgroundColor: "rgba(27, 34, 47, 0.72)",
+        border: `3.5px dashed rgba(248, 250, 252, 0.78)`,
+        borderRadius: 24,
+        padding: "32px 34px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          textAlign: "center",
+          lineHeight: 1.15,
+          paddingBottom: 18,
+          borderBottom: `2px dashed rgba(148, 163, 184, 0.45)`,
+        }}
+      >
+        Not measured
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 22, flex: 1, justifyContent: "center" }}>
+        {items.map((label, idx) => {
+          const itemT =
+            itemFrames !== undefined
+              ? easeOutCubic(progress(frame, itemFrames[idx], 10))
+              : 1;
+          return (
+            <div
+              key={label}
+              style={{
+                opacity: itemT,
+                transform: `translateY(${lerp(10, 0, itemT)}px)`,
+                display: "flex",
+                alignItems: "center",
+                gap: 20,
+                backgroundColor: SURFACE_DEEP,
+                border: `2px solid rgba(148, 163, 184, 0.42)`,
+                borderRadius: 16,
+                padding: "18px 24px",
+                boxSizing: "border-box",
+              }}
+            >
+              {/* Clean crossed-circle icon communicating excluded scope */}
+              <svg width={38} height={38} viewBox="0 0 38 38" style={{ flexShrink: 0 }}>
+                <circle
+                  cx={19}
+                  cy={19}
+                  r={15}
+                  fill="none"
+                  stroke={MUTED_SLATE}
+                  strokeWidth={3}
+                />
+                <line
+                  x1={9}
+                  y1={29}
+                  x2={29}
+                  y2={9}
+                  stroke={MUTED_SLATE}
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                />
+              </svg>
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                {label}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Key Graphic 2 geometry & scatter plot (s03, s04a, s04b, s05, s06)
+// =============================================================================
+const PLOT = {
+  x: 344,
+  y: 174,
+  w: 876,
+  h: 536,
+  padX: 74,
+  padY: 54,
+};
+
+const RANK_STRIP = {
+  y: 780,
+  h: 92,
+};
+
+/** Six made-up students: evenly ranked along puzzle axis, rising with natural scatter on word axis. */
+const SIX_STUDENTS: Array<{ xNorm: number; yNorm: number }> = [
+  { xNorm: 0.08, yNorm: 0.19 },
+  { xNorm: 0.25, yNorm: 0.30 },
+  { xNorm: 0.42, yNorm: 0.54 },
+  { xNorm: 0.58, yNorm: 0.47 },
+  { xNorm: 0.75, yNorm: 0.74 },
+  { xNorm: 0.92, yNorm: 0.85 },
+];
+
+function dotPlotPos(s: { xNorm: number; yNorm: number }, box = PLOT) {
+  const cx = box.x + box.padX + s.xNorm * (box.w - box.padX * 2);
+  const cy = box.y + box.h - box.padY - s.yNorm * (box.h - box.padY * 2);
+  return { cx, cy };
+}
+
+interface ScoreScatterStageProps {
+  /** 0..1 visibility of the six dots (per-dot stagger via dotAppearFrames if given) */
+  dotAppearFrames?: number[];
+  /** 0..1 visibility of the empty plot frame & vertical Word deck axis */
+  plotAlpha?: number;
+  /** 0..1 visibility of "Hidden" marker inside blank plot */
+  hiddenMarkerAlpha?: number;
+  /** 0..1 lift progress from separate rank strip (0) into plot cloud (1) */
+  liftT?: number;
+  /** 0..1 visibility of the temporary separate rank strip container */
+  rankStripAlpha?: number;
+  /** 0..1 progress of subtle SOFT TEAL upward arrow alongside Word deck axis */
+  upArrowT?: number;
+  /** 0..1 opacity of faint dotted comparison guide lines from dots to axes */
+  guideLinesAlpha?: number;
+  /** 0..1 sweep progress of the SOFT TEAL upward trend ribbon */
+  trendRibbonT?: number;
+  /** Optional subtle pulse (0..1) on the trend ribbon */
+  trendPulse?: number;
+  /** Place "Made-up scores" anchored inside the upper-left corner of the plot frame */
+  tagInsidePlot?: boolean;
+  /** Overall opacity */
+  opacity?: number;
+}
+
+const ScoreScatterStage: React.FC<ScoreScatterStageProps> = ({
+  dotAppearFrames,
+  plotAlpha = 1,
+  hiddenMarkerAlpha = 0,
+  liftT = 0,
+  rankStripAlpha = 1,
+  upArrowT = 0,
+  guideLinesAlpha = 0,
+  trendRibbonT = 0,
+  trendPulse = 0,
+  tagInsidePlot = false,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const stripDotY = RANK_STRIP.y + RANK_STRIP.h / 2;
+  const xLabelY = lerp(902, PLOT.y + PLOT.h + 34, liftT);
+
+  // Ribbon path endpoints inside plot
+  const rX1 = PLOT.x + 68;
+  const rY1 = PLOT.y + PLOT.h - 84;
+  const rX2 = PLOT.x + PLOT.w - 68;
+  const rY2 = PLOT.y + 82;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {/* Upper-left Made-up scores tag (either screen top-left or anchored at plot upper-left) */}
+      {!tagInsidePlot ? <MadeUpTag x={FRAME.safeMarginX} y={56} opacity={1} /> : null}
+
+      {/* Empty / Active Plot Frame */}
+      {plotAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: PLOT.x,
+            top: PLOT.y,
+            width: PLOT.w,
+            height: PLOT.h,
+            opacity: plotAlpha,
+            backgroundColor: SURFACE_DEEP,
+            borderRadius: 20,
+            border: `2.5px solid rgba(148, 163, 184, 0.32)`,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Left vertical CRISP WHITE axis + bottom horizontal CRISP WHITE axis */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 4,
+              backgroundColor: WHITE,
+              borderRadius: 2,
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 4,
+              backgroundColor: WHITE,
+              borderRadius: 2,
+            }}
+          />
+
+          {/* Subtle "Word scores hidden" cue inside blank plot before payoff */}
+          {hiddenMarkerAlpha > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: hiddenMarkerAlpha * 0.72,
+                fontSize: 40,
+                fontWeight: FONT.weight.medium,
+                color: MUTED_SLATE,
+                letterSpacing: 0.4,
+              }}
+            >
+              Word scores hidden
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Anchored "Made-up scores" tag at plot upper-left position (stays steady from s03 start across s03->s04a cut) */}
+      {tagInsidePlot ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: PLOT.x + 26,
+            top: PLOT.y + 18,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED_SLATE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Made-up scores
+        </div>
+      ) : null}
+
+      {/* Vertical "Word deck" axis label on the left of the plot */}
+      {plotAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: PLOT.y + PLOT.h / 2 - 72,
+            width: 224,
+            opacity: plotAlpha,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+          }}
+        >
+          <WordDeckIcon size={50} />
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Word deck
+          </div>
+        </div>
+      ) : null}
+
+      {/* Separate horizontal puzzle-rank strip below plot (fades as dots lift into plot) */}
+      {rankStripAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: PLOT.x,
+            top: RANK_STRIP.y,
+            width: PLOT.w,
+            height: RANK_STRIP.h,
+            opacity: rankStripAlpha,
+            backgroundColor: SURFACE,
+            border: `2.5px solid rgba(56, 189, 248, 0.55)`,
+            borderRadius: 18,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 56,
+              right: 56,
+              top: "50%",
+              height: 3,
+              backgroundColor: "rgba(56, 189, 248, 0.35)",
+              transform: "translateY(-50%)",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* SVG layer: comparison guide lines, upward arrow, SOFT TEAL trend ribbon, and 6 student dots */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle SOFT TEAL upward arrow alongside vertical Word deck axis */}
+        {upArrowT > 0.01 ? (
+          <g opacity={upArrowT}>
+            <line
+              x1={PLOT.x - 24}
+              y1={PLOT.y + PLOT.h - 40}
+              x2={PLOT.x - 24}
+              y2={lerp(PLOT.y + PLOT.h - 40, PLOT.y + 52, upArrowT)}
+              stroke={TEAL}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+            {upArrowT > 0.35 ? (
+              <polygon
+                points={`${PLOT.x - 24},${lerp(PLOT.y + PLOT.h - 40, PLOT.y + 32, upArrowT)} ${PLOT.x - 40},${lerp(PLOT.y + PLOT.h - 40, PLOT.y + 66, upArrowT)} ${PLOT.x - 8},${lerp(PLOT.y + PLOT.h - 40, PLOT.y + 66, upArrowT)}`}
+                fill={TEAL}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Faint dotted guide lines linking each dot to both axes */}
+        {guideLinesAlpha > 0.01 ? (
+          <g opacity={guideLinesAlpha * 0.52}>
+            {SIX_STUDENTS.map((s, idx) => {
+              const { cx, cy } = dotPlotPos(s);
+              return (
+                <g key={idx}>
+                  <line
+                    x1={cx}
+                    y1={cy}
+                    x2={cx}
+                    y2={PLOT.y + PLOT.h - 4}
+                    stroke={BLUE}
+                    strokeWidth={2.5}
+                    strokeDasharray="7 7"
+                  />
+                  <line
+                    x1={cx}
+                    y1={cy}
+                    x2={PLOT.x + 4}
+                    y2={cy}
+                    stroke={GOLD}
+                    strokeWidth={2.5}
+                    strokeDasharray="7 7"
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Broad translucent SOFT TEAL upward trend ribbon */}
+        {trendRibbonT > 0.01 ? (
+          <g>
+            <line
+              x1={rX1}
+              y1={rY1}
+              x2={lerp(rX1, rX2, trendRibbonT)}
+              y2={lerp(rY1, rY2, trendRibbonT)}
+              stroke={TEAL}
+              strokeWidth={112 + trendPulse * 14}
+              strokeLinecap="round"
+              opacity={0.18 + trendPulse * 0.1}
+            />
+            <line
+              x1={rX1}
+              y1={rY1}
+              x2={lerp(rX1, rX2, trendRibbonT)}
+              y2={lerp(rY1, rY2, trendRibbonT)}
+              stroke={TEAL}
+              strokeWidth={7 + trendPulse * 2}
+              strokeLinecap="round"
+              opacity={0.85}
+            />
+            {trendRibbonT > 0.85 ? (
+              <polygon
+                points={`${rX2 + 12},${rY2 - 6} ${rX2 - 18},${rY2 - 10} ${rX2 - 4},${rY2 + 18}`}
+                fill={TEAL}
+                opacity={0.9}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Six unnumbered CRISP WHITE student dots */}
+        {SIX_STUDENTS.map((s, idx) => {
+          const dotIn = dotAppearFrames
+            ? easeOutCubic(progress(frame, dotAppearFrames[idx], 10))
+            : 1;
+          if (dotIn <= 0.01) return null;
+          const target = dotPlotPos(s);
+          const cx = target.cx;
+          const cy = lerp(stripDotY, target.cy, liftT);
+          const r = lerp(10, 18, dotIn);
+          return (
+            <g key={idx} opacity={dotIn}>
+              <circle cx={cx} cy={cy} r={r + 5} fill="rgba(248, 250, 252, 0.16)" />
+              <circle cx={cx} cy={cy} r={r} fill={WHITE} stroke={SURFACE_DEEP} strokeWidth={3} />
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Horizontal axis label ("Lowest" ... "Symbol-lock puzzle" ... "Highest") */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: PLOT.x,
+          top: xLabelY,
+          width: PLOT.w,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED_SLATE,
+            lineHeight: 1.15,
+          }}
+        >
+          Lowest
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <PuzzleIcon size={44} />
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Symbol-lock puzzle
+          </div>
+        </div>
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED_SLATE,
+            lineHeight: 1.15,
+          }}
+        >
+          Highest
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Key Graphic 3 paired task-bar module (s08, s09, s10)
+// Bars are strictly labeled with exact task names — never relabeled as abilities.
+// =============================================================================
+interface PairedTaskBarsProps {
+  x: number;
+  y: number;
+  width: number;
+  barHeight: number;
+  puzzleScore: number;
+  wordScore: number;
+  puzzleFillT: number; // 0..1
+  wordFillT: number; // 0..1
+  puzzleHighlight?: number; // 0..1
+  wordHighlight?: number; // 0..1
+  showAvgBadge?: number; // 0..1
+  avgPulse?: number; // 0..1
+  compact?: boolean;
+  studentTitle?: string;
+}
+
+const PairedTaskBars: React.FC<PairedTaskBarsProps> = ({
+  x,
+  y,
+  width,
+  barHeight,
+  puzzleScore,
+  wordScore,
+  puzzleFillT,
+  wordFillT,
+  puzzleHighlight = 0,
+  wordHighlight = 0,
+  showAvgBadge = 0,
+  avgPulse = 0,
+  compact = false,
+  studentTitle,
+}) => {
+  const badgeH = compact ? 64 : 74;
+  const connectorH = compact ? 38 : 48;
+  const trackTop = badgeH + connectorH;
+  const colW = Math.floor((width - 24) / 2);
+  const barW = compact ? 96 : 124;
+
+  const pH = Math.round((puzzleScore / 100) * barHeight * clamp(puzzleFillT));
+  const wH = Math.round((wordScore / 100) * barHeight * clamp(wordFillT));
+
+  const leftColCenterX = colW / 2;
+  const rightColCenterX = colW + 24 + colW / 2;
+  const badgeW = compact ? 270 : 310;
+  const badgeLeft = (width - badgeW) / 2;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Optional compact student title above/left of badge in s09 */}
+      {studentTitle ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 10,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {studentTitle}
+        </div>
+      ) : null}
+
+      {/* Matching CRISP WHITE 'Average: 80' badge */}
+      {showAvgBadge > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: studentTitle ? width - badgeW : badgeLeft,
+            top: 0,
+            width: badgeW,
+            height: badgeH,
+            opacity: showAvgBadge,
+            transform: `scale(${lerp(0.92, 1, showAvgBadge) + avgPulse * 0.03})`,
+            backgroundColor: avgPulse > 0.05 ? "rgba(248, 250, 252, 0.16)" : SURFACE,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 16,
+            boxShadow:
+              avgPulse > 0.05
+                ? `0 0 ${Math.round(24 * avgPulse)}px rgba(248, 250, 252, 0.45)`
+                : "0 8px 20px rgba(0,0,0,0.3)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: compact ? 38 : 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Average: 80
+        </div>
+      ) : null}
+
+      {/* Crisp connector lines from 'Average: 80' badge straight down to both bars */}
+      {showAvgBadge > 0.005 ? (
+        <svg
+          width={width}
+          height={connectorH + 4}
+          viewBox={`0 0 ${width} ${connectorH + 4}`}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: badgeH,
+            opacity: showAvgBadge,
+            pointerEvents: "none",
+          }}
+        >
+          {(() => {
+            const stemX = studentTitle ? width - badgeW / 2 : width / 2;
+            const midY = Math.round(connectorH * 0.48);
+            return (
+              <g stroke={WHITE} strokeWidth={3.5} fill="none" strokeLinecap="round">
+                <line x1={stemX} y1={0} x2={stemX} y2={midY} />
+                <line x1={leftColCenterX} y1={midY} x2={rightColCenterX} y2={midY} />
+                <line x1={leftColCenterX} y1={midY} x2={leftColCenterX} y2={connectorH} />
+                <line x1={rightColCenterX} y1={midY} x2={rightColCenterX} y2={connectorH} />
+              </g>
+            );
+          })()}
+        </svg>
+      ) : null}
+
+      {/* Two labeled vertical bar tracks */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: trackTop,
+          width,
+          display: "flex",
+          justifyContent: "space-between",
+          gap: 24,
+        }}
+      >
+        {/* Left bar: Symbol-lock puzzle (SKY BLUE) */}
+        <div
+          style={{
+            width: colW,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              width: barW,
+              height: barHeight,
+              backgroundColor: SURFACE_DEEP,
+              borderRadius: 14,
+              border: `2.5px solid ${
+                puzzleHighlight > 0.05 ? BLUE : "rgba(56, 189, 248, 0.36)"
+              }`,
+              boxShadow:
+                puzzleHighlight > 0.05
+                  ? `0 0 ${Math.round(28 * puzzleHighlight)}px rgba(56, 189, 248, 0.55)`
+                  : "none",
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            {pH > 1 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: pH,
+                  backgroundColor: BLUE,
+                  borderTopLeftRadius: 10,
+                  borderTopRightRadius: 10,
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent: "center",
+                  paddingTop: compact ? 8 : 14,
+                  boxSizing: "border-box",
+                }}
+              >
+                {puzzleFillT > 0.15 ? (
+                  <div
+                    data-safe-check="true"
+                    style={{
+                      fontSize: compact ? 40 : 48,
+                      fontWeight: FONT.weight.bold,
+                      color: "#0F172A",
+                      lineHeight: 1,
+                    }}
+                  >
+                    {puzzleScore}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              marginTop: compact ? 10 : 14,
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: BLUE,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Symbol-lock
+            <br />
+            puzzle
+          </div>
+        </div>
+
+        {/* Right bar: Word deck (WARM GOLD) */}
+        <div
+          style={{
+            width: colW,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              width: barW,
+              height: barHeight,
+              backgroundColor: SURFACE_DEEP,
+              borderRadius: 14,
+              border: `2.5px solid ${
+                wordHighlight > 0.05 ? GOLD : "rgba(245, 158, 11, 0.36)"
+              }`,
+              boxShadow:
+                wordHighlight > 0.05
+                  ? `0 0 ${Math.round(28 * wordHighlight)}px rgba(245, 158, 11, 0.55)`
+                  : "none",
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            {wH > 1 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: wH,
+                  backgroundColor: GOLD,
+                  borderTopLeftRadius: 10,
+                  borderTopRightRadius: 10,
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent: "center",
+                  paddingTop: compact ? 8 : 14,
+                  boxSizing: "border-box",
+                }}
+              >
+                {wordFillT > 0.15 ? (
+                  <div
+                    data-safe-check="true"
+                    style={{
+                      fontSize: compact ? 40 : 48,
+                      fontWeight: FONT.weight.bold,
+                      color: "#0F172A",
+                      lineHeight: 1,
+                    }}
+                  >
+                    {wordScore}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              marginTop: compact ? 10 : 14,
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: GOLD,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Word
+            <br />
+            deck
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (15.775s)
+// Opening hook, identical '80' slips, core question, and large topic title.
+// Keeps bottom-left clear for 3.0s (STEMhop mark) and top-right clear (Hex).
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tasksF = at("screening");
+  const eightyF = at("80");
+  const questionF = at("Did they do");
+  const topicF = at("general intelligence");
+  const sharedF = at("shared ability");
+
+  const tasksT = easeOutCubic(progress(frame, Math.max(0, tasksF - 8), 12));
+  const slipsT = easeOutCubic(progress(frame, eightyF, 12));
+  const questionT = easeOutCubic(progress(frame, questionF, 12));
+  const titleT = easeOutCubic(progress(frame, topicF, 14));
+  const sharedT = easeOutCubic(progress(frame, sharedF, 14));
+
+  // Question enters cleanly at y=110, then settles neatly under the big title at y=156
+  const questionY = lerp(110, 156, titleT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper-left Made-up scores tag (top-right 110x110 clear for Hex) */}
+      <MadeUpTag x={FRAME.safeMarginX} y={50} opacity={1} />
+
+      {/* Large bold topic title on "general intelligence" (also serves as clean thumbnail/poster) */}
+      {titleT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 420,
+            top: 46,
+            width: 1080,
+            textAlign: "center",
+            opacity: titleT,
+            transform: `translateY(${lerp(-14, 0, titleT)}px)`,
+            fontSize: 80,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -0.6,
+            lineHeight: 1.1,
+          }}
+        >
+          General Intelligence
+        </div>
+      ) : null}
+
+      {/* Subtle SOFT TEAL accent bar under title as "shared ability" is spoken */}
+      {sharedT > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 960 - 190 * sharedT,
+            top: 140,
+            width: 380 * sharedT,
+            height: 5,
+            borderRadius: 3,
+            backgroundColor: TEAL,
+            opacity: 0.9,
+          }}
+        />
+      ) : null}
+
+      {/* Core opening question */}
+      {questionT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 320,
+            top: questionY,
+            width: 1280,
+            textAlign: "center",
+            opacity: questionT,
+            transform: `translateY(${lerp(12, 0, questionT)}px)`,
+            fontSize: 48,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Did they do equally well on both tasks?
+        </div>
+      ) : null}
+
+      {/* Student A (left, Pose 1 seated at desk, no glasses; bottom-left below desk stays clear for STEMhop) */}
+      <StudentPortrait
+        src="hs1_student_a_desk.png"
+        x={96}
+        y={442}
+        width={480}
+        height={510}
+      />
+
+      {/* Student B (right, Pose 1 seated at desk, no glasses, matched head scale) */}
+      <StudentPortrait
+        src="hs1_student_b_desk.png"
+        x={1344}
+        y={442}
+        width={480}
+        height={510}
+      />
+
+      {/* Two identical CRISP WHITE '80' score slips paired directly above/beside each student on left & right */}
+      {slipsT > 0.005 ? (
+        <>
+          {[220, 1468].map((slipX, idx) => (
+            <div
+              key={idx}
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: slipX,
+                top: 244,
+                width: 232,
+                height: 176,
+                opacity: slipsT,
+                transform: `translateY(${lerp(20, 0, slipsT)}px)`,
+                backgroundColor: WHITE,
+                borderRadius: 18,
+                padding: "16px 22px",
+                boxShadow: "0 14px 34px rgba(0, 0, 0, 0.36)",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 88,
+                  fontWeight: FONT.weight.bold,
+                  color: "#0F172A",
+                  lineHeight: 1.0,
+                }}
+              >
+                80
+              </div>
+              {/* Subtle folded/hidden task lines beneath the summary score */}
+              <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 8 }}>
+                <div
+                  style={{
+                    height: 10,
+                    borderRadius: 5,
+                    backgroundColor: "#CBD5E1",
+                    width: "100%",
+                  }}
+                />
+                <div
+                  style={{
+                    height: 10,
+                    borderRadius: 5,
+                    backgroundColor: "#CBD5E1",
+                    width: "76%",
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </>
+      ) : null}
+
+      {/* Two central screening task cards clearly separated from the outer student+slip pairs */}
+      {tasksT > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 648,
+              top: 478,
+              width: 290,
+              height: 320,
+              opacity: tasksT,
+              transform: `translateY(${lerp(18, 0, tasksT)}px)`,
+              backgroundColor: SURFACE,
+              border: `3.5px solid ${BLUE}`,
+              borderRadius: 20,
+              padding: "24px 20px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              textAlign: "center",
+            }}
+          >
+            <div style={{ display: "flex", gap: 16, alignItems: "center", marginTop: 8 }}>
+              <LockGlyph angleDeg={0} size={62} />
+              <LockGlyph angleDeg={90} size={62} />
+            </div>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: BLUE,
+                lineHeight: 1.18,
+              }}
+            >
+              Symbol-lock
+              <br />
+              puzzle
+            </div>
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 982,
+              top: 478,
+              width: 290,
+              height: 320,
+              opacity: tasksT,
+              transform: `translateY(${lerp(18, 0, tasksT)}px)`,
+              backgroundColor: SURFACE,
+              border: `3.5px solid ${GOLD}`,
+              borderRadius: 20,
+              padding: "24px 20px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              textAlign: "center",
+            }}
+          >
+            <div style={{ marginTop: 8 }}>
+              <WordDeckIcon size={76} />
+            </div>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: GOLD,
+                lineHeight: 1.18,
+              }}
+            >
+              Word
+              <br />
+              deck
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {/* Subtle SOFT TEAL connector linking the two task cards when "shared ability" is spoken */}
+      {sharedT > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: sharedT }}
+        >
+          <path
+            d="M 793 812 Q 960 868 1127 812"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={5}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+          />
+          <circle cx={793} cy={812} r={6} fill={TEAL} />
+          <circle cx={1127} cy={812} r={6} fill={TEAL} />
+        </svg>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_task_inference_scope (26.200s)
+// Key Graphic 1 (part 2): Two task cards -> Intelligence bracket -> Clues -> Not measured
+// ZERO numerals.
+// =============================================================================
+const s02_task_inference_scope: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const puzzleF = at("symbol lock puzzle");
+  const wordF = at("word deck");
+  const intelF = at("Intelligence");
+  const cluesF = at("use scores");
+  const scopeF = at("A score shows");
+  const notMeasF = at("never measures");
+  const worthF = at("personal worth");
+  const motivF = at("motivation");
+  const creatF = at("creativity");
+
+  const puzzlePulse = pulseWave(frame, puzzleF, 36);
+  const wordPulse = pulseWave(frame, wordF, 36);
+  const scopePulse = pulseWave(frame, scopeF, 36);
+
+  const bracketT = easeOutCubic(progress(frame, intelF, 16));
+  const cluesT = easeOutCubic(progress(frame, cluesF, 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Dotted CRISP WHITE bracket & clue lines above the two task cards */}
+      {bracketT > 0.005 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Main dotted bracket spanning left card (362) to right card (890) */}
+          <path
+            d="M 196 392 L 196 312 L 1056 312 L 1056 392"
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeDasharray="12 10"
+            strokeLinecap="round"
+            opacity={bracketT * 0.9}
+          />
+          <line
+            x1={626}
+            y1={312}
+            x2={626}
+            y2={258}
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeDasharray="8 8"
+            strokeLinecap="round"
+            opacity={bracketT * 0.9}
+          />
+
+          {/* Subtle dotted upward clue arrows from both task cards on "use scores ... as clues" */}
+          {cluesT > 0.01 ? (
+            <g opacity={cluesT}>
+              <line
+                x1={362}
+                y1={426}
+                x2={362}
+                y2={lerp(426, 336, cluesT)}
+                stroke={BLUE}
+                strokeWidth={5}
+                strokeDasharray="8 8"
+                strokeLinecap="round"
+              />
+              {cluesT > 0.7 ? (
+                <polygon points="362,322 348,346 376,346" fill={BLUE} />
+              ) : null}
+
+              <line
+                x1={890}
+                y1={426}
+                x2={890}
+                y2={lerp(426, 336, cluesT)}
+                stroke={GOLD}
+                strokeWidth={5}
+                strokeDasharray="8 8"
+                strokeLinecap="round"
+              />
+              {cluesT > 0.7 ? (
+                <polygon points="890,322 876,346 904,346" fill={GOLD} />
+              ) : null}
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Label: Intelligence (strictly after both task cards are shown) */}
+      {bracketT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 196,
+            top: 96,
+            width: 860,
+            textAlign: "center",
+            opacity: bracketT,
+            transform: `translateY(${lerp(12, 0, bracketT)}px)`,
+            fontSize: 64,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Intelligence
+        </div>
+      ) : null}
+
+      {/* Sub-label: Clues from thinking tasks */}
+      {cluesT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 196,
+            top: 184,
+            width: 860,
+            textAlign: "center",
+            opacity: cluesT,
+            transform: `translateY(${lerp(10, 0, cluesT)}px)`,
+            fontSize: 42,
+            fontWeight: FONT.weight.medium,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Clues from thinking tasks
+        </div>
+      ) : null}
+
+      {/* Card 1: SKY BLUE Symbol-lock puzzle (crisp abstract lock symbols, zero words inside graphic) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 122,
+          top: 438,
+          width: 480,
+          height: 460,
+          backgroundColor: SURFACE,
+          border: `4px solid ${BLUE}`,
+          borderRadius: 24,
+          boxShadow:
+            puzzlePulse > 0.02 || scopePulse > 0.02
+              ? `0 0 ${Math.round(34 * Math.max(puzzlePulse, scopePulse))}px rgba(56, 189, 248, 0.55)`
+              : "0 14px 36px rgba(0, 0, 0, 0.34)",
+          padding: "32px 32px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: BLUE,
+            textAlign: "center",
+            lineHeight: 1.15,
+          }}
+        >
+          Symbol-lock puzzle
+        </div>
+
+        {/* 2x2 abstract rotating lock-symbol tile matrix */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 20,
+            width: 316,
+          }}
+        >
+          {[0, 90, 180, 270].map((deg, idx) => (
+            <div
+              key={deg}
+              style={{
+                height: 122,
+                borderRadius: 16,
+                backgroundColor: idx === 3 ? BLUE_SOFT : SURFACE_DEEP,
+                border:
+                  idx === 3
+                    ? `3px dashed ${BLUE}`
+                    : `2.5px solid rgba(56, 189, 248, 0.42)`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <LockGlyph angleDeg={deg} size={74} />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Card 2: WARM GOLD Word deck (civics and science card tiles) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 650,
+          top: 438,
+          width: 480,
+          height: 460,
+          backgroundColor: SURFACE,
+          border: `4px solid ${GOLD}`,
+          borderRadius: 24,
+          boxShadow:
+            wordPulse > 0.02 || scopePulse > 0.02
+              ? `0 0 ${Math.round(34 * Math.max(wordPulse, scopePulse))}px rgba(245, 158, 11, 0.55)`
+              : "0 14px 36px rgba(0, 0, 0, 0.34)",
+          padding: "32px 32px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            textAlign: "center",
+            lineHeight: 1.15,
+          }}
+        >
+          Word deck
+        </div>
+
+        {/* Two stacked editorial word-deck tiles: Civics & Science */}
+        <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 22 }}>
+          <div
+            style={{
+              backgroundColor: SURFACE_DEEP,
+              border: `2.5px solid rgba(245, 158, 11, 0.55)`,
+              borderRadius: 16,
+              padding: "20px 24px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: GOLD, lineHeight: 1.1 }}>
+                Civics
+              </div>
+              <div style={{ width: 220, height: 8, borderRadius: 4, backgroundColor: "rgba(248,250,252,0.28)" }} />
+              <div style={{ width: 168, height: 8, borderRadius: 4, backgroundColor: "rgba(248,250,252,0.18)" }} />
+            </div>
+            {/* Simple columns icon */}
+            <svg width={56} height={56} viewBox="0 0 56 56">
+              <polygon points="28,8 48,19 8,19" fill={GOLD} opacity={0.88} />
+              <rect x={12} y={23} width={6} height={18} rx={2} fill={GOLD} opacity={0.78} />
+              <rect x={25} y={23} width={6} height={18} rx={2} fill={GOLD} opacity={0.78} />
+              <rect x={38} y={23} width={6} height={18} rx={2} fill={GOLD} opacity={0.78} />
+              <rect x={8} y={44} width={40} height={5} rx={2} fill={GOLD} />
+            </svg>
+          </div>
+
+          <div
+            style={{
+              backgroundColor: SURFACE_DEEP,
+              border: `2.5px solid rgba(245, 158, 11, 0.55)`,
+              borderRadius: 16,
+              padding: "20px 24px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: GOLD, lineHeight: 1.1 }}>
+                Science
+              </div>
+              <div style={{ width: 220, height: 8, borderRadius: 4, backgroundColor: "rgba(248,250,252,0.28)" }} />
+              <div style={{ width: 152, height: 8, borderRadius: 4, backgroundColor: "rgba(248,250,252,0.18)" }} />
+            </div>
+            {/* Simple atom rings icon */}
+            <svg width={56} height={56} viewBox="0 0 56 56">
+              <ellipse cx={28} cy={28} rx={22} ry={9} fill="none" stroke={GOLD} strokeWidth={3} transform="rotate(-30 28 28)" />
+              <ellipse cx={28} cy={28} rx={22} ry={9} fill="none" stroke={GOLD} strokeWidth={3} transform="rotate(30 28 28)" />
+              <circle cx={28} cy={28} r={5} fill={GOLD} />
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      {/* Outside scope card on right third (clearly separated from bracketed tasks) */}
+      <NotMeasuredCard
+        x={1238}
+        y={290}
+        width={586}
+        height={608}
+        enterAtFrame={notMeasF}
+        itemFrames={[worthF, motivF, creatF]}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_hold_setup (10.375s)
+// Key Graphic 2 (part 1): Six unnumbered dots parked on separate horizontal
+// puzzle-rank strip below an empty Word-deck plot frame. ZERO numerals.
+// =============================================================================
+const s03_hold_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sixF = at("six");
+  const lowestF = at("lowest");
+  const highestF = at("highest");
+  const deckF = at("deck scores");
+  const hiddenF = at("stay hidden");
+
+  const dotStep = Math.max(4, Math.round((highestF - lowestF) / 5));
+  const dotAppearFrames = SIX_STUDENTS.map((_, i) =>
+    i === 0 ? sixF : Math.min(highestF + 4, lowestF + (i - 1) * dotStep)
+  );
+
+  const plotAlpha = easeOutCubic(progress(frame, deckF - 4, 16));
+  const hiddenAlpha = easeOutCubic(progress(frame, hiddenF, 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ScoreScatterStage
+        dotAppearFrames={dotAppearFrames}
+        plotAlpha={plotAlpha}
+        hiddenMarkerAlpha={hiddenAlpha}
+        liftT={0}
+        rankStripAlpha={1}
+        tagInsidePlot
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Choice Pills for s04a, s04b, s05
+// =============================================================================
+interface ChoicePillProps {
+  text: string;
+  y: number;
+  state: "neutral" | "dimmed" | "teal";
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+}
+
+const ChoicePill: React.FC<ChoicePillProps> = ({
+  text,
+  y,
+  state,
+  enterAtFrame = 0,
+  animateEnter = true,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? easeOutCubic(progress(frame, enterAtFrame, 10)) : 1;
+  if (t <= 0.005) return null;
+
+  const isTeal = state === "teal";
+  const isDimmed = state === "dimmed";
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 1284,
+        top: y,
+        width: 540,
+        height: 108,
+        opacity: t * (isDimmed ? 0.42 : 1),
+        transform: animateEnter ? `translateY(${lerp(12, 0, t)}px)` : undefined,
+        backgroundColor: isTeal ? TEAL_SOFT : SURFACE,
+        border: `3.5px solid ${isTeal ? TEAL : isDimmed ? DIM_SLATE : WHITE}`,
+        borderRadius: 999,
+        padding: "0 34px",
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        boxShadow: isTeal ? "0 0 26px rgba(45, 212, 191, 0.34)" : "0 8px 20px rgba(0,0,0,0.28)",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: isTeal ? TEAL : isDimmed ? MUTED_SLATE : WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {text}
+      </div>
+      {isTeal ? (
+        <svg width={40} height={40} viewBox="0 0 40 40" style={{ flexShrink: 0 }}>
+          <circle cx={20} cy={20} r={17} fill={TEAL} />
+          <polyline
+            points="12,20 18,26 29,14"
+            fill="none"
+            stroke="#0F172A"
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 4a: s04a_hold_prompt (8.400s)
+// Question bar + 3 equal-weight CRISP WHITE choice pills + primed countdown ring track.
+// ZERO numerals, ZERO hinting.
+// =============================================================================
+const s04a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const higherF = at("higher on words");
+  const lowerF = at("lower on words");
+  const noPatF = at("no pattern");
+  const pickF = at("Pick one");
+
+  const qT = easeOutCubic(progress(frame, 0, 12));
+  const ringPrimeT = easeOutCubic(progress(frame, pickF, 10));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ScoreScatterStage
+        plotAlpha={1}
+        hiddenMarkerAlpha={1}
+        liftT={0}
+        rankStripAlpha={1}
+        tagInsidePlot
+      />
+
+      {/* Crisp white question bar across upper center (clear of Made-up scores & Hex) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 420,
+          top: 56,
+          width: 960,
+          textAlign: "center",
+          opacity: qT,
+          fontSize: 50,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+        }}
+      >
+        Top puzzle scorers on words?
+      </div>
+
+      {/* Three equal-weight neutrally styled choice pills (top-to-bottom: Higher / No pattern / Lower) */}
+      <ChoicePill text="Higher on words" y={184} state="neutral" enterAtFrame={higherF} />
+      <ChoicePill text="No pattern" y={322} state="neutral" enterAtFrame={noPatF} />
+      <ChoicePill text="Lower on words" y={460} state="neutral" enterAtFrame={lowerF} />
+
+      {/* Primed digit-free circular countdown ring track beneath pills on "Pick one." */}
+      {ringPrimeT > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1494,
+            top: 632,
+            width: 120,
+            height: 120,
+            opacity: ringPrimeT,
+          }}
+        >
+          <svg width={120} height={120} viewBox="0 0 120 120">
+            <circle
+              cx={60}
+              cy={60}
+              r={50}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.28)"
+              strokeWidth={8}
+            />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4b: s04b_hold_silent (6.000s SILENT)
+// 100% still viewer commitment hold + full 6.0-second unnumbered countdown ring.
+// =============================================================================
+const s04b_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ScoreScatterStage
+        plotAlpha={1}
+        hiddenMarkerAlpha={1}
+        liftT={0}
+        rankStripAlpha={1}
+        tagInsidePlot
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 420,
+          top: 56,
+          width: 960,
+          textAlign: "center",
+          fontSize: 50,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+        }}
+      >
+        Top puzzle scorers on words?
+      </div>
+
+      <ChoicePill text="Higher on words" y={184} state="neutral" animateEnter={false} />
+      <ChoicePill text="No pattern" y={322} state="neutral" animateEnter={false} />
+      <ChoicePill text="Lower on words" y={460} state="neutral" animateEnter={false} />
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={1494}
+        y={632}
+        size={120}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_payoff (23.100s)
+// Key Graphic 2 (part 3): Conditional payoff + dots lift into upward cloud.
+// ZERO numerals.
+// =============================================================================
+const s05_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const dimF = at("no pattern or lower");
+  const arrowF = at("People who score");
+  const higherPillF = at("picked higher on words");
+  const liftStartF = at("higher puzzle scores");
+
+  const dimmed = frame >= dimF;
+  const higherLit = frame >= higherPillF;
+
+  const upArrowT = easeOutCubic(progress(frame, arrowF, 20));
+  const liftT = easeInOutCubic(progress(frame, liftStartF, 42));
+  const rankStripAlpha = 1 - easeOutCubic(progress(frame, liftStartF + 14, 24));
+  const hiddenAlpha = 1 - easeOutCubic(progress(frame, liftStartF - 4, 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ScoreScatterStage
+        plotAlpha={1}
+        hiddenMarkerAlpha={hiddenAlpha}
+        liftT={liftT}
+        rankStripAlpha={rankStripAlpha}
+        upArrowT={upArrowT}
+        tagInsidePlot
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 420,
+          top: 56,
+          width: 960,
+          textAlign: "center",
+          fontSize: 50,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+        }}
+      >
+        Top puzzle scorers on words?
+      </div>
+
+      <ChoicePill
+        text="Higher on words"
+        y={184}
+        state={higherLit ? "teal" : "neutral"}
+        animateEnter={false}
+      />
+      <ChoicePill
+        text="No pattern"
+        y={322}
+        state={dimmed ? "dimmed" : "neutral"}
+        animateEnter={false}
+      />
+      <ChoicePill
+        text="Lower on words"
+        y={460}
+        state={dimmed ? "dimmed" : "neutral"}
+        animateEnter={false}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_spearman_g (26.000s)
+// Key Graphic 2 (part 4): Separated Spearman (1904) source card, guide lines,
+// SOFT TEAL upward trend ribbon, proposed shared reasoning ability, General intelligence (g).
+// Only spoken numeral '1904' appears, right when spoken.
+// =============================================================================
+const s06_spearman_g: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const year1904F = at("1904");
+  const comparedF = at("compared");
+  const riseF = at("tended to rise");
+  const sharedF = at("shared reasoning ability");
+  const genIntelF = at("General Intelligence");
+  const calledGF = at("called G");
+
+  const sourceCardT = easeOutCubic(progress(frame, year1904F, 12));
+  const guideIn = easeOutCubic(progress(frame, comparedF, 16));
+  const guideOut = fadeOut(frame, riseF + 10, 18);
+  const guideAlpha = guideIn * guideOut;
+
+  const ribbonT = easeInOutCubic(progress(frame, riseF, 34));
+  const sharedT = easeOutCubic(progress(frame, sharedF, 14));
+  const genIntelT = easeOutCubic(progress(frame, genIntelF, 14));
+  const gPulse = pulseWave(frame, calledGF, 28);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Main framed made-up plot on left-center (exact geometry from s05!) */}
+      <ScoreScatterStage
+        plotAlpha={1}
+        hiddenMarkerAlpha={0}
+        liftT={1}
+        rankStripAlpha={0}
+        guideLinesAlpha={guideAlpha}
+        trendRibbonT={ribbonT}
+        trendPulse={gPulse}
+        tagInsidePlot
+      />
+
+      {/* Quiet dashed evidence placeholder before 1904 arrives */}
+      {frame < year1904F + 12 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1280,
+            top: 204,
+            width: 544,
+            height: 112,
+            opacity: (1 - sourceCardT) * 0.45,
+            border: `2.5px dashed ${DIM_SLATE}`,
+            borderRadius: 20,
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+
+      {/* Visually separated bordered MUTED SLATE source card (outside made-up plot axes; Spearman 1904 only in s06) */}
+      {sourceCardT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1280,
+            top: 204,
+            width: 544,
+            opacity: sourceCardT,
+            transform: `translateY(${lerp(14, 0, sourceCardT)}px)`,
+            backgroundColor: SURFACE,
+            border: `3px solid ${DIM_SLATE}`,
+            borderRadius: 20,
+            padding: "28px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Spearman, 1904
+          </div>
+        </div>
+      ) : null}
+
+      {/* SOFT TEAL concept card anchored cleanly beside trend ribbon */}
+      {sharedT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1280,
+            top: 454,
+            width: 544,
+            opacity: sharedT,
+            transform: `translateY(${lerp(16, 0, sharedT)}px)`,
+            backgroundColor: SURFACE,
+            backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 22,
+            padding: "28px 26px",
+            boxShadow:
+              gPulse > 0.02
+                ? `0 0 ${Math.round(30 * gPulse)}px rgba(45, 212, 191, 0.45)`
+                : "0 12px 28px rgba(0,0,0,0.3)",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            gap: 18,
+          }}
+        >
+          {/* Bold SOFT TEAL 'General intelligence (g)' arrives strictly on cue ABOVE the explanation */}
+          {genIntelT > 0.005 ? (
+            <div
+              style={{
+                opacity: genIntelT,
+                transform: `translateY(${lerp(-8, 0, genIntelT)}px)`,
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+              }}
+            >
+              General intelligence (g)
+            </div>
+          ) : null}
+
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.22,
+            }}
+          >
+            Proposed shared reasoning ability
+          </div>
+        </div>
+      ) : null}
+
+      {/* Crisp SOFT TEAL leader extending inside the plot frame directly onto the trend ribbon */}
+      {sharedT > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: sharedT }}
+        >
+          <path
+            d="M 1278 518 L 1044 518 Q 1026 518 1026 500 L 1026 319"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={4}
+            strokeDasharray="8 6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx={1026} cy={319} r={11} fill={TEAL} stroke={SURFACE_DEEP} strokeWidth={3} />
+        </svg>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_replication_transition (10.425s)
+// Key Graphic 2 (part 5): Main plot + companion 'Other thinking tests' schematic inset
+// + separated Spearman 1904 source card, then clean fade away to transition to score slips.
+// ZERO new numerals (only carried '1904' on source card).
+// =============================================================================
+const OTHER_DOTS: Array<{ xNorm: number; yNorm: number }> = [
+  { xNorm: 0.11, yNorm: 0.24 },
+  { xNorm: 0.27, yNorm: 0.36 },
+  { xNorm: 0.43, yNorm: 0.44 },
+  { xNorm: 0.60, yNorm: 0.62 },
+  { xNorm: 0.76, yNorm: 0.70 },
+  { xNorm: 0.90, yNorm: 0.86 },
+];
+
+const CompactScatterPanel: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tag: string;
+  title: string;
+  dots: Array<{ xNorm: number; yNorm: number }>;
+  ribbonT: number;
+  gBadge?: boolean;
+  opacity?: number;
+  slideX?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  tag,
+  title,
+  dots,
+  ribbonT,
+  gBadge = false,
+  opacity = 1,
+  slideX = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const padX = 56;
+  const padY = 56;
+  const plotH = height - 86;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: slideX !== 0 ? `translateY(${slideX}px)` : undefined,
+      }}
+    >
+      {/* Framed plot */}
+      <div
+        style={{
+          position: "relative",
+          width,
+          height: plotH,
+          backgroundColor: SURFACE_DEEP,
+          borderRadius: 20,
+          border: `2.5px solid rgba(148, 163, 184, 0.34)`,
+          boxSizing: "border-box",
+          overflow: "hidden",
+        }}
+      >
+        <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 4, backgroundColor: WHITE }} />
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 4, backgroundColor: WHITE }} />
+
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 24,
+            top: 16,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED_SLATE,
+            lineHeight: 1.15,
+          }}
+        >
+          {tag}
+        </div>
+
+        <svg width={width} height={plotH} viewBox={`0 0 ${width} ${plotH}`}>
+          {ribbonT > 0.01 ? (
+            <g>
+              <line
+                x1={56}
+                y1={plotH - 72}
+                x2={lerp(56, width - 56, ribbonT)}
+                y2={lerp(plotH - 72, 74, ribbonT)}
+                stroke={TEAL}
+                strokeWidth={96}
+                strokeLinecap="round"
+                opacity={0.18}
+              />
+              <line
+                x1={56}
+                y1={plotH - 72}
+                x2={lerp(56, width - 56, ribbonT)}
+                y2={lerp(plotH - 72, 74, ribbonT)}
+                stroke={TEAL}
+                strokeWidth={6}
+                strokeLinecap="round"
+                opacity={0.88}
+              />
+            </g>
+          ) : null}
+          {dots.map((d, idx) => {
+            const cx = padX + d.xNorm * (width - padX * 2);
+            const cy = plotH - padY - d.yNorm * (plotH - padY * 2);
+            return (
+              <circle
+                key={idx}
+                cx={cx}
+                cy={cy}
+                r={15}
+                fill={WHITE}
+                stroke={SURFACE_DEEP}
+                strokeWidth={3}
+              />
+            );
+          })}
+        </svg>
+
+        {gBadge ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              right: 22,
+              bottom: 22,
+              backgroundColor: "rgba(19, 25, 36, 0.9)",
+              border: `2.5px solid ${TEAL}`,
+              borderRadius: 12,
+              padding: "8px 20px",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+            }}
+          >
+            General intelligence (g)
+          </div>
+        ) : null}
+      </div>
+
+      {/* Panel caption cleanly below plot */}
+      <div
+        data-safe-check="true"
+        style={{
+          marginTop: 18,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        {title}
+      </div>
+    </div>
+  );
+};
+
+const s07_replication_transition: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const otherF = at("other thinking tests");
+  const patternF = at("same positive pattern");
+  const stillF = at("Still, some students");
+  const betterF = at("do better");
+
+  const insetIn = easeOutCubic(progress(frame, otherF - 4, 16));
+  const repIn = easeOutCubic(progress(frame, otherF - 4, 14));
+  const insetRibbonT = easeInOutCubic(progress(frame, patternF, 26));
+  // Smooth clean clear on "Still, some students do better on one task than the other."
+  const stageFade = fadeOut(frame, betterF + 4, 48);
+  const transitionPromptIn =
+    easeOutCubic(progress(frame, stillF, 14)) * fadeOut(frame, betterF + 38, 16);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Separated MUTED SLATE source card across upper-left (clear of both plots and Hex) */}
+      {stageFade > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 64,
+            opacity: stageFade,
+            backgroundColor: SURFACE,
+            border: `2.5px solid ${DIM_SLATE}`,
+            borderRadius: 16,
+            padding: "16px 32px",
+            display: "flex",
+            alignItems: "center",
+            gap: 28,
+          }}
+        >
+          <span style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE }}>
+            Spearman, 1904
+          </span>
+          {repIn > 0.005 ? (
+            <span
+              style={{
+                opacity: repIn,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED_SLATE,
+              }}
+            >
+              Positive pattern replicated
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Left plot: Main made-up puzzle vs word chart */}
+      <CompactScatterPanel
+        x={96}
+        y={216}
+        width={820}
+        height={640}
+        tag="Made-up scores"
+        title="Puzzle and word deck"
+        dots={SIX_STUDENTS}
+        ribbonT={1}
+        gBadge
+        opacity={stageFade}
+      />
+
+      {/* Right companion inset: Other thinking tests (Schematic) */}
+      <CompactScatterPanel
+        x={1004}
+        y={216}
+        width={820}
+        height={640}
+        tag="Schematic"
+        title="Other thinking tests"
+        dots={OTHER_DOTS}
+        ribbonT={insetRibbonT}
+        opacity={insetIn * stageFade}
+        slideX={lerp(18, 0, insetIn)}
+      />
+
+      {/* Brief calm bottom caption during "Still, some students do better on one task..." */}
+      {transitionPromptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            top: 924,
+            width: 1200,
+            textAlign: "center",
+            opacity: transitionPromptIn,
+            fontSize: 44,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Individual tasks can still differ
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_open_slips (20.075s)
+// Key Graphic 3 (part 1): Swapped task bars (92/68 vs 68/92) then connected
+// 'Average: 80' badges and 'Both tasks count the same' header.
+// Numerals 92, 68, 80 appear ONLY at the exact moment spoken.
+// =============================================================================
+const s08_open_slips: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const a92F = at("92 on the puzzle");
+  const a68F = at("68 on the word");
+  const b68F = at("68 on the puzzle");
+  const b92F = at("92 on the word");
+  const avg80F = at("average to 80");
+  const equalF = at("both tasks count");
+  const sampleF = at("What did those tasks");
+
+  const a92T = easeOutCubic(progress(frame, a92F, 18));
+  const a68T = easeOutCubic(progress(frame, a68F, 18));
+  const b68T = easeOutCubic(progress(frame, b68F, 18));
+  const b92T = easeOutCubic(progress(frame, b92F, 18));
+
+  const avgT = easeOutCubic(progress(frame, avg80F, 14));
+  const headerT = easeOutCubic(progress(frame, equalF, 14));
+  const samplePulse = pulseWave(frame, sampleF, 26);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper-left Made-up scores tag */}
+      <MadeUpTag x={FRAME.safeMarginX} y={56} opacity={1} />
+
+      {/* Shared CRISP WHITE header on "both tasks count equally" */}
+      {headerT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 520,
+            top: 56,
+            width: 880,
+            textAlign: "center",
+            opacity: headerT,
+            transform: `translateY(${lerp(-10, 0, headerT)}px)`,
+            fontSize: 50,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Both tasks count the same
+        </div>
+      ) : null}
+
+      {/* Student A (left, Pose 2 holding open score folder) */}
+      <StudentPortrait
+        src="hs1_student_a_folder.png"
+        x={92}
+        y={342}
+        width={384}
+        height={408}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 92,
+          top: 786,
+          width: 384,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Student A
+      </div>
+
+      {/* Student A's paired task-labeled bars (92 puzzle / 68 word) */}
+      <PairedTaskBars
+        x={486}
+        y={178}
+        width={452}
+        barHeight={470}
+        puzzleScore={92}
+        wordScore={68}
+        puzzleFillT={a92T}
+        wordFillT={a68T}
+        puzzleHighlight={samplePulse * 0.7}
+        wordHighlight={samplePulse * 0.7}
+        showAvgBadge={avgT}
+      />
+
+      {/* Subtle center divider separating Student A and Student B halves */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 196,
+          width: 2,
+          height: 680,
+          backgroundColor: "rgba(148, 163, 184, 0.25)",
+        }}
+      />
+
+      {/* Student B's paired task-labeled bars (68 puzzle / 92 word) */}
+      <PairedTaskBars
+        x={982}
+        y={178}
+        width={452}
+        barHeight={470}
+        puzzleScore={68}
+        wordScore={92}
+        puzzleFillT={b68T}
+        wordFillT={b92T}
+        puzzleHighlight={samplePulse * 0.7}
+        wordHighlight={samplePulse * 0.7}
+        showAvgBadge={avgT}
+      />
+
+      {/* Student B (right, Pose 2 holding open score folder) */}
+      <StudentPortrait
+        src="hs1_student_b_folder.png"
+        x={1444}
+        y={342}
+        width={384}
+        height={408}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1444,
+          top: 786,
+          width: 384,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Student B
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_fluid_crystallized (35.375s)
+// Key Graphic 3 (part 2): Left half retains Student A & B with connected Average: 80
+// and strictly task-labeled numeric bars. Right half builds concrete-action Fluid
+// and Crystallized intelligence panels (action BEFORE term) + Horn & Cattell, 1966.
+// =============================================================================
+const s09_fluid_crystallized: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const matchF = at("match symbols");
+  const ruleF = at("unfamiliar rule");
+  const fluidF = at("fluid intelligence");
+  const wordDeckF = at("word deck");
+  const pickWordF = at("pick a word");
+  const defF = at("learned definition");
+  const crystF = at("crystallized intelligence");
+  const year1966F = at("1966");
+  const laterWorkF = at("Later work");
+
+  const fluidPanelIn = easeOutCubic(progress(frame, Math.max(0, matchF - 14), 14));
+  const fourthLockT = easeInOutCubic(progress(frame, ruleF, 22));
+  const fluidTermT = easeOutCubic(progress(frame, fluidF, 14));
+
+  const crystPanelIn = easeOutCubic(progress(frame, wordDeckF, 14));
+  const wordPickT = easeOutCubic(progress(frame, defF, 16));
+  const pickIntroT = easeOutCubic(progress(frame, pickWordF, 12));
+  const crystTermT = easeOutCubic(progress(frame, crystF, 14));
+
+  const sourceT = easeOutCubic(progress(frame, year1966F, 14));
+  const repT = easeOutCubic(progress(frame, laterWorkF, 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left half header: Made-up scores + Both tasks count the same */}
+      <MadeUpTag x={FRAME.safeMarginX} y={54} opacity={1} />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 108,
+          width: 814,
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Both tasks count the same
+      </div>
+
+      {/* Left half Row 1: Student A portrait + label below + symmetrically centered Average: 80 & task-labeled bars (92 / 68) */}
+      <StudentPortrait
+        src="hs1_student_a_folder.png"
+        x={96}
+        y={194}
+        width={260}
+        height={276}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 484,
+          width: 260,
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Student A
+      </div>
+      <PairedTaskBars
+        x={372}
+        y={180}
+        width={534}
+        barHeight={184}
+        puzzleScore={92}
+        wordScore={68}
+        puzzleFillT={1}
+        wordFillT={1}
+        showAvgBadge={1}
+        compact
+      />
+
+      {/* Left half Row 2: Student B portrait + label below + symmetrically centered Average: 80 & task-labeled bars (68 / 92) */}
+      <StudentPortrait
+        src="hs1_student_b_folder.png"
+        x={96}
+        y={606}
+        width={260}
+        height={276}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 896,
+          width: 260,
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Student B
+      </div>
+      <PairedTaskBars
+        x={372}
+        y={592}
+        width={534}
+        barHeight={184}
+        puzzleScore={68}
+        wordScore={92}
+        puzzleFillT={1}
+        wordFillT={1}
+        showAvgBadge={1}
+        compact
+      />
+
+      {/* Right half Upper Panel: Concrete mini-puzzle action -> Fluid intelligence (SKY BLUE) */}
+      {fluidPanelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 968,
+            top: 146,
+            width: 856,
+            height: 326,
+            opacity: fluidPanelIn,
+            transform: `translateY(${lerp(18, 0, fluidPanelIn)}px)`,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${BLUE}`,
+            borderRadius: 24,
+            padding: "22px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Term header (appears strictly on "fluid intelligence") */}
+          <div
+            style={{
+              height: 54,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            {fluidTermT > 0.005 ? (
+              <div
+                style={{
+                  opacity: fluidTermT,
+                  transform: `translateY(${lerp(-8, 0, fluidTermT)}px)`,
+                  fontSize: 46,
+                  fontWeight: FONT.weight.bold,
+                  color: BLUE,
+                  lineHeight: 1.1,
+                }}
+              >
+                Fluid intelligence
+              </div>
+            ) : (
+              <div style={{ height: 50 }} />
+            )}
+          </div>
+
+          {/* Concrete mini-puzzle action: 3 rotating lock symbols + 4th matching symbol sliding in */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 18,
+            }}
+          >
+            {[0, 90, 180].map((deg) => (
+              <div
+                key={deg}
+                style={{
+                  flex: 1,
+                  height: 124,
+                  borderRadius: 16,
+                  backgroundColor: SURFACE_DEEP,
+                  border: `2.5px solid rgba(56, 189, 248, 0.48)`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <LockGlyph angleDeg={deg} size={74} />
+              </div>
+            ))}
+
+            {/* 4th blank slot where matching 270° symbol slides cleanly into place */}
+            <div
+              style={{
+                flex: 1,
+                height: 124,
+                borderRadius: 16,
+                backgroundColor: fourthLockT > 0.7 ? BLUE_SOFT : SURFACE_DEEP,
+                border:
+                  fourthLockT > 0.7 ? `3px solid ${BLUE}` : `3px dashed ${BLUE}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                overflow: "hidden",
+              }}
+            >
+              {fourthLockT > 0.01 ? (
+                <div
+                  style={{
+                    opacity: fourthLockT,
+                    transform: `translateY(${lerp(-34, 0, fourthLockT)}px)`,
+                  }}
+                >
+                  <LockGlyph angleDeg={270} size={74} />
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Plain CRISP WHITE caption (<= 5 words) */}
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Match symbols by new rule
+          </div>
+        </div>
+      ) : null}
+
+      {/* Right half Lower Panel: Concrete mini word-deck action -> Crystallized intelligence (WARM GOLD) */}
+      {crystPanelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 968,
+            top: 500,
+            width: 856,
+            height: 326,
+            opacity: crystPanelIn,
+            transform: `translateY(${lerp(18, 0, crystPanelIn)}px)`,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${GOLD}`,
+            borderRadius: 24,
+            padding: "22px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Term header (appears strictly on "crystallized intelligence") */}
+          <div style={{ height: 54, display: "flex", alignItems: "center" }}>
+            {crystTermT > 0.005 ? (
+              <div
+                style={{
+                  opacity: crystTermT,
+                  transform: `translateY(${lerp(-8, 0, crystTermT)}px)`,
+                  fontSize: 46,
+                  fontWeight: FONT.weight.bold,
+                  color: GOLD,
+                  lineHeight: 1.1,
+                }}
+              >
+                Crystallized intelligence
+              </div>
+            ) : (
+              <div style={{ height: 50 }} />
+            )}
+          </div>
+
+          {/* Concrete word-deck action: Definition card beside two stacked word tiles */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 24,
+            }}
+          >
+            {/* Left: Definition card */}
+            <div
+              style={{
+                width: 320,
+                height: 138,
+                borderRadius: 16,
+                backgroundColor: SURFACE_DEEP,
+                border: `2.5px solid rgba(245, 158, 11, 0.58)`,
+                padding: "16px 22px",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "center",
+                gap: 12,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: GOLD,
+                  lineHeight: 1.1,
+                }}
+              >
+                Definition
+              </div>
+              <div style={{ width: "92%", height: 8, borderRadius: 4, backgroundColor: "rgba(248,250,252,0.3)" }} />
+              <div style={{ width: "70%", height: 8, borderRadius: 4, backgroundColor: "rgba(248,250,252,0.2)" }} />
+            </div>
+
+            {/* Crisp arrow */}
+            <svg width={44} height={44} viewBox="0 0 44 44" style={{ flexShrink: 0, opacity: pickIntroT }}>
+              <line x1={4} y1={22} x2={30} y2={22} stroke={GOLD} strokeWidth={4.5} strokeLinecap="round" />
+              <polygon points="40,22 26,13 26,31" fill={GOLD} />
+            </svg>
+
+            {/* Right: Two stacked word tiles (Matching word highlights with check; non-matching dims) */}
+            <div
+              style={{
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+                opacity: pickIntroT,
+              }}
+            >
+              <div
+                style={{
+                  height: 64,
+                  borderRadius: 14,
+                  backgroundColor: wordPickT > 0.2 ? GOLD_SOFT : SURFACE_DEEP,
+                  border: `3px solid ${wordPickT > 0.2 ? GOLD : "rgba(248,250,252,0.5)"}`,
+                  padding: "0 20px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  boxSizing: "border-box",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 38,
+                    fontWeight: FONT.weight.bold,
+                    color: wordPickT > 0.2 ? GOLD : WHITE,
+                    lineHeight: 1.1,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Matching word
+                </div>
+                {wordPickT > 0.2 ? (
+                  <svg width={34} height={34} viewBox="0 0 34 34" style={{ opacity: wordPickT, flexShrink: 0 }}>
+                    <circle cx={17} cy={17} r={15} fill={GOLD} />
+                    <polyline
+                      points="10,17 15,22 24,12"
+                      fill="none"
+                      stroke="#0F172A"
+                      strokeWidth={3.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ) : null}
+              </div>
+
+              <div
+                style={{
+                  height: 60,
+                  borderRadius: 14,
+                  backgroundColor: SURFACE_DEEP,
+                  border: `2px solid ${DIM_SLATE}`,
+                  padding: "0 20px",
+                  display: "flex",
+                  alignItems: "center",
+                  opacity: lerp(1, 0.36, wordPickT),
+                  boxSizing: "border-box",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 38,
+                    fontWeight: FONT.weight.medium,
+                    color: MUTED_SLATE,
+                    lineHeight: 1.1,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Other word
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Plain CRISP WHITE caption (<= 5 words) */}
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Pick word for definition
+          </div>
+        </div>
+      ) : null}
+
+      {/* Separate MUTED SLATE source card beneath right-half panels */}
+      {sourceT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 968,
+            top: 854,
+            width: 856,
+            height: 150,
+            opacity: sourceT,
+            transform: `translateY(${lerp(14, 0, sourceT)}px)`,
+            backgroundColor: SURFACE,
+            border: `3px solid ${DIM_SLATE}`,
+            borderRadius: 20,
+            padding: "20px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            gap: 10,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Horn &amp; Cattell, 1966
+          </div>
+          {repT > 0.005 ? (
+            <div
+              style={{
+                opacity: repT,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED_SLATE,
+                lineHeight: 1.15,
+              }}
+            >
+              Conceptually replicated
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_close (17.200s)
+// Key Graphic 3 (part 3): Direct closing answer over Student A & B slips +
+// swapped bars + returning dashed 'Not measured' scope card + closing footer.
+// =============================================================================
+const s10_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const noF = at("No.");
+  const swapF = at("swapped task scores");
+  const avg80F = at("averaged 80");
+  const equalF = at("both tasks counted");
+  const narrowF = at("One score samples");
+  const checkF = at("check which tasks");
+
+  const highSpot = easeOutCubic(progress(frame, noF, 14));
+  const swapT = easeInOutCubic(progress(frame, swapF, 22));
+  const avgPulse = Math.max(pulseWave(frame, avg80F, 28), pulseWave(frame, equalF, 28));
+  const headerPulse = pulseWave(frame, equalF, 30);
+  const footerT = easeOutCubic(progress(frame, checkF, 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper-left Made-up scores tag */}
+      <MadeUpTag x={FRAME.safeMarginX} y={54} opacity={1} />
+
+      {/* Shared header centered over the left two-thirds */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 416,
+          top: 54,
+          width: 820,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          textShadow:
+            headerPulse > 0.05
+              ? `0 0 ${Math.round(22 * headerPulse)}px rgba(248, 250, 252, 0.55)`
+              : "none",
+          lineHeight: 1.15,
+        }}
+      >
+        Both tasks count the same
+      </div>
+
+      {/* Left two-thirds: Student A (left) and Student B (right) with connected Average: 80 + swapped bars */}
+      {/* Student A block (x = 96..646) */}
+      <StudentPortrait
+        src="hs1_student_a_folder.png"
+        x={104}
+        y={136}
+        width={216}
+        height={230}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 334,
+          top: 222,
+          width: 264,
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Student A
+      </div>
+      <PairedTaskBars
+        x={124}
+        y={406}
+        width={510}
+        barHeight={274}
+        puzzleScore={92}
+        wordScore={68}
+        puzzleFillT={1}
+        wordFillT={1}
+        puzzleHighlight={highSpot}
+        showAvgBadge={1}
+        avgPulse={Math.max(avgPulse, highSpot * 0.35)}
+        compact
+      />
+
+      {/* Student B block (x = 714..1264) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 758,
+          top: 222,
+          width: 264,
+          textAlign: "right",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Student B
+      </div>
+      <StudentPortrait
+        src="hs1_student_b_folder.png"
+        x={1036}
+        y={136}
+        width={216}
+        height={230}
+      />
+      <PairedTaskBars
+        x={726}
+        y={406}
+        width={510}
+        barHeight={274}
+        puzzleScore={68}
+        wordScore={92}
+        puzzleFillT={1}
+        wordFillT={1}
+        wordHighlight={highSpot}
+        showAvgBadge={1}
+        avgPulse={Math.max(avgPulse, highSpot * 0.35)}
+        compact
+      />
+
+      {/* Subtle CRISP WHITE swap double-arrow indicator cleanly in the gutter between Student A and Student B bars */}
+      {swapT > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: swapT }}
+        >
+          {/* Upper left-to-right arc */}
+          <path
+            d="M 624 612 Q 680 576 736 612"
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <polygon points="746,618 726,616 736,600" fill={WHITE} />
+          {/* Lower right-to-left arc */}
+          <path
+            d="M 736 664 Q 680 700 624 664"
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <polygon points="614,658 634,660 624,676" fill={WHITE} />
+        </svg>
+      ) : null}
+
+      {/* Right third: returning dashed CRISP WHITE outside scope card */}
+      <NotMeasuredCard
+        x={1302}
+        y={214}
+        width={522}
+        height={640}
+        enterAtFrame={narrowF}
+      />
+
+      {/* Crisp closing footer across lower band on "check which tasks the screening sampled." */}
+      {footerT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 460,
+            top: 944,
+            width: 1000,
+            textAlign: "center",
+            opacity: footerT,
+            transform: `translateY(${lerp(12, 0, footerT)}px)`,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Check the sampled tasks
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_end_card (9.000s SILENT)
+// Shared STEMhop EndCard: 3.0s take-home line alone, then 6.0s 4-rung strip
+// with 'High school (this level)' highlighted in SOFT TEAL + engine-added Hex.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={48}
+        headlineMaxWidth={1120}
+        initialHeadlineY={416}
+        stripTop={212}
+        hereBadge={false}
+        hereFontSize={38}
+        otherFontSize={36}
+        otherRowOpacity={0.82}
+        otherLabelMuted={true}
+        rowPadding="14px 40px 14px 34px"
+        rowGap={14}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_task_inference_scope,
+  s03_hold_setup,
+  s04a_hold_prompt,
+  s04b_hold_silent,
+  s05_payoff,
+  s06_spearman_g,
+  s07_replication_transition,
+  s08_open_slips,
+  s09_fluid_crystallized,
+  s10_close,
+  s11_end_card,
+};
