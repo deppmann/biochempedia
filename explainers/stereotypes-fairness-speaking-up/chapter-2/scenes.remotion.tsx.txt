@@ -1,0 +1,526 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Illustration, SceneFrame,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const white = COLORS.ink;
+const muted = COLORS.inkMuted;
+const slate = COLORS.bg;
+const ink = COLORS.bgDeep;
+const teal = COLORS.accents.teal;
+const coral = "#FF9287";
+const yard = "courtyard_exclusion.png";
+const joined = "courtyard_joined_group.png";
+const invite = "move_invite_sit.png";
+const move = (f: number, start: number, frames: number) => easeInOutCubic(progress(f, start, frames));
+const box = (left: number, top: number, width: number, height: number): React.CSSProperties =>
+  ({position:"absolute", left, top, width, height, boxSizing:"border-box"});
+
+// Contour path traced cleanly inside the ink outline of target_binder.png (normalized 0..1)
+// so g7b_target composites seamlessly into move_change_subject.png without a gray silhouette.
+const targetCutoutPath =
+  "M0.4989,0.0700 0.5167,0.0708 0.5344,0.0792 0.5378,0.0767 0.5344,0.0717 0.5467,0.0842 " +
+  "0.5589,0.0833 0.5556,0.0858 0.5700,0.0942 0.5800,0.1067 0.5856,0.1200 0.5833,0.1258 " +
+  "0.5844,0.1383 0.5778,0.1533 0.5811,0.1633 0.5800,0.1708 0.5722,0.1825 0.5578,0.1917 " +
+  "0.5522,0.2008 0.5456,0.2050 0.5456,0.2267 0.5522,0.2325 0.5622,0.2333 0.6200,0.2550 " +
+  "0.6378,0.2658 0.6533,0.2967 0.6611,0.3483 0.6622,0.3975 0.6589,0.4183 0.6522,0.4342 " +
+  "0.6189,0.4500 0.6189,0.4708 0.6233,0.4883 0.6144,0.5017 0.6167,0.5225 0.6100,0.5283 " +
+  "0.6144,0.5883 0.6111,0.5967 0.6100,0.6142 0.6089,0.6867 0.6122,0.6958 0.6111,0.7150 " +
+  "0.6156,0.7258 0.6144,0.7408 0.6222,0.7767 0.6222,0.8042 0.6189,0.8158 0.6178,0.8392 " +
+  "0.6244,0.8542 0.6244,0.8617 0.6189,0.8708 0.6178,0.8817 0.6133,0.8850 0.6133,0.8900 " +
+  "0.6211,0.9167 0.6211,0.9317 0.6167,0.9375 0.6056,0.9425 0.5778,0.9467 0.5511,0.9433 " +
+  "0.5411,0.9375 0.5389,0.9325 0.5400,0.9225 0.5511,0.8983 0.5533,0.8850 0.5478,0.8817 " +
+  "0.5467,0.8717 0.5422,0.8642 0.5467,0.8458 0.5389,0.8358 0.5411,0.7900 0.5322,0.7517 " +
+  "0.5333,0.7367 0.5233,0.7158 0.5189,0.6833 0.5044,0.6283 0.5011,0.6258 0.4967,0.6292 " +
+  "0.4911,0.6750 0.4922,0.7033 0.4889,0.7092 0.4922,0.7225 0.4889,0.7358 0.4933,0.7708 " +
+  "0.4867,0.8150 0.4922,0.8408 0.4922,0.8458 0.4867,0.8550 0.4878,0.8717 0.4844,0.8742 " +
+  "0.4878,0.8983 0.4789,0.9033 0.4422,0.9092 0.4133,0.9192 0.3956,0.9225 0.3567,0.9225 " +
+  "0.3456,0.9200 0.3367,0.9150 0.3378,0.9042 0.3456,0.8975 0.3800,0.8833 0.3956,0.8733 " +
+  "0.4122,0.8742 0.4178,0.8717 0.4300,0.8767 0.4344,0.8733 0.4278,0.8683 0.4300,0.8667 " +
+  "0.4267,0.8642 0.4122,0.8608 0.4078,0.8617 0.4100,0.8508 0.4156,0.8425 0.4089,0.8300 " +
+  "0.4089,0.8250 0.4167,0.8017 0.4167,0.7875 0.4100,0.7408 0.4122,0.7158 0.4056,0.7033 " +
+  "0.4056,0.6708 0.3967,0.6158 0.3944,0.5867 0.3967,0.5275 0.3922,0.5233 0.3944,0.5017 " +
+  "0.3878,0.4917 0.3956,0.4575 0.3922,0.4483 0.3978,0.4400 0.3933,0.4358 0.3556,0.4358 " +
+  "0.3422,0.4317 0.3356,0.4233 0.3300,0.4033 0.3356,0.3900 0.3367,0.3725 0.3500,0.3517 " +
+  "0.3544,0.3325 0.3644,0.3167 0.3733,0.2917 0.3867,0.2717 0.4056,0.2592 0.4622,0.2417 " +
+  "0.4744,0.2350 0.4733,0.2283 0.4567,0.2175 0.4467,0.2075 0.4389,0.1917 0.4278,0.1800 " +
+  "0.4222,0.1650 0.4267,0.1558 0.4144,0.1358 0.4189,0.1192 0.4156,0.1167 0.4122,0.1183 " +
+  "0.4233,0.1008 0.4400,0.0892 0.4333,0.0867 0.4433,0.0850 0.4756,0.0725Z";
+
+const Text: React.FC<{
+  x: number; y: number; w: number; size?: number; color?: string; alpha?: number;
+  style?: React.CSSProperties; children: React.ReactNode;
+}> = ({x,y,w,size=50,color=white,alpha=1,style,children}) => alpha > 0 ?
+  <div data-safe-check="true" style={{position:"absolute",left:x,top:y,width:w,opacity:alpha,
+    fontSize:size,lineHeight:1.13,fontWeight:700,textAlign:"center",color,...style}}>{children}</div> : null;
+
+const tag: React.CSSProperties = {
+  padding:"13px 16px", backgroundColor:coral, borderRadius:18, color:ink,
+};
+const Example: React.FC = () =>
+  <Text x={1420} y={966} w={390} size={38} color={muted} style={{textAlign:"right",fontWeight:500}}>Example drawing</Text>;
+
+const s01_courtyard: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const kids = at("kids with");
+  const refuse = at("you cannot");
+  const watch = at("Classmates");
+  const title = at("bystander sees");
+  const question = at("How can");
+  const speak = fadeIn(f,kids,6)*fadeOut(f,watch,6);
+  const second = fadeIn(f,refuse,6);
+  const focus = fadeIn(f,watch,11)*fadeOut(f,title,7);
+  const named = fadeIn(f,title,10);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:yard}]} opacity={1-0.09*named}/>
+    {speak>0 && <div style={{...box(376,66,1012,126+second*65),opacity:speak,
+      border:"6px solid #E26A5C",background:"#FFFCF9",borderRadius:44}}>
+      <svg width="92" height="54" style={{position:"absolute",bottom:-51,left:482}}>
+        <path d="M4 0 L32 46 L84 0" fill="#FFFCF9" stroke="#E26A5C" strokeWidth="6"/>
+      </svg>
+      <Text x={14} y={24} w={972} size={53} color={ink}>Kids with those stickers are weird.</Text>
+      <Text x={14} y={89} w={972} size={53} color="#A93930" alpha={second}>You cannot sit here.</Text>
+    </div>}
+    {focus>0 && <div style={{...box(1137,342,563,672),opacity:focus,border:"6px solid white",
+      borderRadius:50,boxShadow:"0 0 0 2100px rgba(28,37,54,.53)"}}/>}
+    {named>0 && <div style={{...box(0,0,1920,290),background:slate,opacity:named}}>
+      <div data-safe-check="true" style={{...box(110,56,1700,126),display:"flex",alignItems:"baseline",
+        justifyContent:"center",gap:26,whiteSpace:"nowrap"}}>
+        <span style={{fontSize:112,fontWeight:700,letterSpacing:-3,color:white,lineHeight:1.1}}>Bystanders:</span>
+        <span style={{fontSize:74,fontWeight:700,letterSpacing:-1,color:teal,lineHeight:1.1}}>Stepping In Safely</span>
+      </div>
+      <Text x={110} y={196} w={1700} size={58} alpha={fadeIn(f,question)}>How can a bystander help safely?</Text>
+    </div>}
+  </SceneFrame>;
+};
+
+// Matte the two supplied slate classmates directly out of the bench illustration.
+// Blue excess isolates their gray ink. A second channel rejects the light blue sky.
+const Mattes: React.FC = () => <svg width={0} height={0} style={{position:"absolute"}}>
+  <defs>
+    {["gray","help","focus","dim"].map((id,i)=>
+      <filter key={id} id={id} colorInterpolationFilters="sRGB" x="0%" y="0%" width="100%" height="100%">
+        <feColorMatrix in="SourceGraphic" type="matrix" result="grayInk"
+          values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -32 0 32 0 -1.9"/>
+        <feColorMatrix in="SourceGraphic" type="matrix" result="dark"
+          values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -24 0 0 0 12"/>
+        <feComposite in="grayInk" in2="dark" operator="in" result="matte"/>
+        <feFlood floodColor={["#99A9C0",teal,"#D0D9E7","#63748B"][i]} result="fillColor"/>
+        <feComposite in="fillColor" in2="matte" operator="in"/>
+      </filter>)}
+    <clipPath id="targetCutout" clipPathUnits="objectBoundingBox">
+      <path d={targetCutoutPath}/>
+    </clipPath>
+  </defs>
+</svg>;
+
+const Witness: React.FC<{
+  x:number; base:number; h:number; open?:boolean; flip?:boolean;
+  tint?:"help"|"gray"|"focus"|"dim"; alpha?:number;
+}> = ({x,base,h,open=false,flip=false,tint="gray",alpha=1}) => {
+  const [sx,sy,w,height] = open ? [861,355,260,625] : [1655,391,195,654];
+  const k=h/height;
+  return alpha>0 ? <div style={{...box(x-w*k/2,base-h,w*k,h),overflow:"hidden",opacity:alpha,
+    transform:flip?"scaleX(-1)":undefined,filter:"url(#"+tint+")"}}>
+    <Illustration fullBleed poses={[{src:joined}]} x={-sx*k} y={-sy*k} width={1920*k} height={1080*k}/>
+  </div> : null;
+};
+
+const s02_lab_hesitation: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const lab=at("In safe lab tests");
+  const unclear=at("unclear");
+  const more=at("more witnesses");
+  const lower=move(f,at("less likely"),36);
+  const level=lerp(430,170,lower);
+  if(f<lab) return <SceneFrame>
+    <div style={{...box(0,0,1920,1080),filter:"blur(7px)"}}>
+      <Illustration fullBleed poses={[{src:yard}]} opacity={0.16}/>
+    </div>
+    <div style={{...box(477,0,966,1080),background:slate,
+      maskImage:"linear-gradient(to right,transparent,black 10%,black 91%,transparent)"}}>
+      <Illustration fullBleed poses={[{src:"witness_hesitant.png"}]} x={145} y={46} width={676} height={901}/>
+    </div>
+    <Text x={410} y={64} w={1100} size={62}>Will this person help?</Text>
+    <Text x={550} y={900} w={820} size={84} color={teal} alpha={fadeIn(f,at("one bystander"))}>bystander</Text>
+  </SceneFrame>;
+  return <SceneFrame>
+    <Mattes/>
+    <Text x={120} y={78} w={930} size={63}>Lab tests</Text>
+    <div style={{...box(108,204,954,695),background:ink,borderRadius:32,overflow:"hidden"}}>
+      <svg width="954" height="695">
+        <path d="M0 695 L120 520 H834 L954 695Z" fill="#364050"/>
+        <path d="M0 695 L120 520 V0 M120 520 H834 V0 M834 520 L954 695" fill="none" stroke="#566377" strokeWidth="4"/>
+      </svg>
+      <Text x={90} y={48} w={770} size={53} color={muted} alpha={fadeIn(f,unclear)}>Does someone need help?</Text>
+      <Witness x={477} h={433} base={627} tint="focus"/>
+      <Witness x={260} h={395} base={605} open alpha={fadeIn(f,more,12)}/>
+      <Witness x={707} h={390} base={605} open flip alpha={fadeIn(f,more+10,12)}/>
+    </div>
+    <Text x={1110} y={118} w={680} size={58}>Each person’s chance</Text>
+    <div style={{...box(1300,248,300,632),borderRadius:34,border:"5px solid #77869D",background:ink,overflow:"hidden"}}>
+      <div style={{...box(0,622-level,290,level),background:teal,borderTop:"9px solid #A5FFF4"}}/>
+    </div>
+    <Example/>
+  </SceneFrame>;
+};
+
+const Camera: React.FC<{x?:number;y?:number}> = ({x=112,y=70}) =>
+  <svg style={box(x,y,122,108)} viewBox="0 0 122 108" fill="none" stroke={white} strokeWidth="7" strokeLinejoin="round" strokeLinecap="round">
+    <path d="M8 69 V100 M8 85 H40 L56 56"/>
+    <g transform="rotate(20 60 39)">
+      <rect x="18" y="21" width="78" height="38" rx="7" fill={white}/>
+      <path d="M98 29 H111 V52 H98 M10 12 H104"/>
+    </g>
+  </svg>;
+
+// A curb, crossing and viewfinder mark the extent of the camera's field.
+const Street: React.FC<{w:number;h:number;helper?:boolean}> = ({w,h,helper=false}) =>
+  <div style={{...box(0,0,w,h),background:ink,overflow:"hidden",borderRadius:26}}>
+    <svg width={w} height={h} viewBox="0 0 800 560" preserveAspectRatio="none">
+      <path d="M0 0 H800 V470 H0Z" fill="#394454"/>
+      <path d="M0 461 H800" stroke="#667589" strokeWidth="12"/>
+      <path d="M90 478 H720" stroke="#647086" strokeWidth="45" strokeDasharray="65 36" transform="skewX(-12) translate(102 38)"/>
+    </svg>
+    <Witness x={w*.24} h={h*.53} base={h*.71} flip/>
+    <Witness x={w*.52} h={h*.58} base={h*.79} open tint={helper?"help":"gray"}/>
+    <Witness x={w*.77} h={h*.53} base={h*.76}/>
+    <svg style={box(0,0,w,h)}>
+      <path d={`M30 105 V30 H105 M${w-105} 30 H${w-30} V105 M30 ${h-105} v75 h75 M${w-105} ${h-30} h75 v-75`}
+        stroke={white} strokeWidth={7} fill="none"/>
+    </svg>
+  </div>;
+
+const s03_philpot_data: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const street=at("street camera");
+  const paper=at("Philpott");
+  const pan=move(f,at("studied"),27);
+  const total=at("219");
+  const conflicts=at("public conflicts");
+  const cities=at("three cities");
+  const outcome=at("at least one");
+  const pct=at("90");
+  const arc=move(f,pct,at("of clips")-pct);
+  const about=at("about 9");
+  const ten=at("10");
+  return <SceneFrame>
+    <Mattes/>
+    <div style={{opacity:fadeIn(f,street,8)}}>
+      <Camera/>
+      <Text x={272} y={83} w={1400} size={66} style={{textAlign:"left"}}>Street-camera video</Text>
+      <div style={{...box(112,215,1696,4),background:COLORS.border}}/>
+    </div>
+    {f<outcome && <div style={{...box(lerp(565,996,pan),lerp(260,298,pan),790,560),opacity:fadeOut(f,outcome-10,10)}}>
+      <Street w={790} h={560}/>
+    </div>}
+    <div style={{...box(130,274,820,602)}}>
+      <Text x={0} y={0} w={820} size={146} color={white} alpha={fadeIn(f,total,6)} style={{textAlign:"left",letterSpacing:-3}}>
+        219
+        <div style={{fontSize:65,letterSpacing:0,opacity:fadeIn(f,conflicts,6)}}>public conflicts</div>
+      </Text>
+      <Text x={0} y={322} w={820} size={90} color={muted} alpha={fadeIn(f,cities,6)} style={{textAlign:"left"}}>3 cities</Text>
+    </div>
+    <Text x={130} y={896} w={850} size={38} color={muted} alpha={fadeIn(f,paper,6)} style={{fontWeight:500,textAlign:"left",lineHeight:1.25}}>
+      Philpot et al. (2020), American Psychologist.<br/>One study of street video.
+    </Text>
+    {f>=outcome && <>
+      <Text x={870} y={257} w={939} size={49} alpha={fadeIn(f,outcome,8)}>
+        At least one bystander <span style={{opacity:fadeIn(f,at("stepped in"),6)}}>stepped in</span>
+      </Text>
+      <svg style={{...box(1039,336,600,600),opacity:fadeIn(f,outcome,10)}} viewBox="0 0 600 600">
+        <circle cx={300} cy={300} r={262} fill={ink} stroke={COLORS.border} strokeWidth={56}/>
+        <circle cx={300} cy={300} r={262} fill="none" stroke={teal} strokeWidth={56} pathLength="100"
+          strokeDasharray={`${90.9*arc} 100`} transform="rotate(-90 300 300)"/>
+      </svg>
+      <Text x={1060} y={573} w={558} size={113} alpha={fadeIn(f,pct,8)} style={{letterSpacing:-3}}>90.9%</Text>
+      <Text x={939} y={941} w={800} color={teal} size={58} alpha={fadeIn(f,about,6)}>
+        about <span style={{opacity:fadeIn(f,at("9 in"),4)}}>9 in </span><span style={{opacity:fadeIn(f,ten,4)}}>10</span>
+      </Text>
+    </>}
+  </SceneFrame>;
+};
+
+// Part 1: street-camera crowd-level trend (single rising teal meter, no individual dipping bar).
+// Part 2: side-by-side conceptual contrast (no camera icon) explaining per-person vs. at-least-one.
+const s04_crowd_pattern: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const bigger=at("bigger crowds");
+  const both=at("Here is how");
+  const patterns=at("both patterns");
+  const each=at("each person");
+  const hesitates=at("hesitates");
+  const morePeople=at("having more");
+  const raise=at("raise");
+  const atLeast=at("at least one");
+
+  if(f<both) {
+    const t=move(f,bigger,at("step in",{end:true})-bigger);
+    const x=lerp(521,1399,t);
+    const y=lerp(868,712,t);
+    const rightTick=progress(t,0.85,0.15);
+    return <SceneFrame>
+      <Mattes/><Camera/>
+      <Text x={315} y={87} w={920} size={66} style={{textAlign:"left"}}>Will anyone help?</Text>
+      <div style={{...box(106,218,1708,713),border:"5px solid white",borderRadius:38,background:ink}}/>
+      {[false,true].map((large,i)=>{
+        const cx=large?1399:521;
+        return <div key={i} style={{opacity:large?fadeIn(f,bigger,10):1}}>
+          <div style={{...box(cx-358,264,716,284),background:"#3B4759",border:"3px solid #75849A",borderRadius:27,overflow:"hidden"}}>
+            <svg width="716" height={284} viewBox="0 0 716 284" preserveAspectRatio="none">
+              <path d="M0 239 H716" stroke="#64748B" strokeWidth="6"/>
+              <path d="M0 269 H716" stroke="#546277" strokeWidth="30" strokeDasharray="60 45" transform="skewX(-20)"/>
+            </svg>
+            <Witness x={large?270:258} base={226} h={198} open/>
+            <Witness x={large?440:452} base={226} h={187}/>
+            {large && <>
+              <Witness x={108} base={219} h={183} flip/>
+              <Witness x={600} base={224} h={192} open flip/>
+            </>}
+          </div>
+          <Text x={cx-346} y={566} w={692} size={51}>{large?"Larger crowd":"Smaller crowd"}</Text>
+        </div>;
+      })}
+      <div style={{opacity:fadeIn(f,bigger,8)}}>
+        <Text x={360} y={638} w={1200} size={46} color={white} alpha={fadeIn(f,at("more likely"),8)}>
+          Chance at least one person helps
+        </Text>
+        <svg style={box(0,0,1920,1080)}>
+          <path d="M521 640V840" stroke="#97A7BC" strokeWidth="4" strokeDasharray="9 10"/>
+          {rightTick>0 && <path d="M1399 640V682" stroke="#97A7BC" strokeWidth="4" strokeDasharray="9 10" opacity={rightTick}/>}
+          <path d={`M521 868 L${x} ${y} V898 H521Z`} fill="#2EC4B6" opacity=".15"/>
+          <path d={`M521 868 L${x} ${y}`} stroke={teal} strokeWidth="18" strokeLinecap="round"/>
+          <circle cx="521" cy="868" r="19" fill={teal}/>
+          <circle cx={x} cy={y} r={26} fill={white} stroke={teal} strokeWidth="10"/>
+        </svg>
+      </div>
+      <Example/>
+    </SceneFrame>;
+  }
+
+  const enter=fadeIn(f,both,10);
+  const down=move(f,hesitates,28);
+  const rightOn=fadeIn(f,morePeople,10);
+  const up=move(f,raise,30);
+  const lit=fadeIn(f,atLeast,8);
+  const downY=lerp(130,360,down);
+  const upY=lerp(360,130,up);
+  return <SceneFrame>
+    <Mattes/>
+    <Text x={200} y={62} w={1520} size={56} alpha={fadeIn(f,patterns,10)}>How both patterns happen</Text>
+
+    {/* Left muted slate card: one highlighted witness + downward arrow */}
+    <div style={{...box(106,154,826,776),border:"4px solid #75849A",borderRadius:32,background:ink,opacity:enter}}>
+      <div style={{...box(36,46,560,510),background:"#354052",borderRadius:24,overflow:"hidden"}}>
+        <Witness x={128} base={462} h={310} open tint="dim"/>
+        <Witness x={436} base={462} h={305} open flip tint="dim"/>
+        <Witness x={282} base={482} h={355} tint="focus"/>
+      </div>
+      {/* Downward arrow dedicated column */}
+      <svg style={{...box(620,46,174,510),opacity:fadeIn(f,hesitates,6)}} viewBox="0 0 174 510">
+        <line x1="87" y1="110" x2="87" y2={downY} stroke="#B8C7DC" strokeWidth="18" strokeLinecap="round"/>
+        <path d={`M47 ${downY-34} L87 ${downY+16} L127 ${downY-34}`} fill="none" stroke="#B8C7DC" strokeWidth="18" strokeLinecap="round" strokeLinejoin="round"/>
+      </svg>
+      <Text x={36} y={630} w={754} size={50} color={white} alpha={fadeIn(f,each,8)}>Each person’s chance</Text>
+    </div>
+
+    {/* Right teal-framed card: larger crowd with one silhouette lighting up in teal + upward teal arrow */}
+    <div style={{...box(988,154,826,776),border:"5px solid "+teal,borderRadius:32,background:ink,
+      opacity:enter*(0.18+0.82*rightOn)}}>
+      <div style={{...box(36,46,560,510),background:"#354052",borderRadius:24,overflow:"hidden"}}>
+        <Witness x={86} base={444} h={272} flip tint="dim"/>
+        <Witness x={210} base={442} h={275} open tint="dim"/>
+        <Witness x={362} base={442} h={275} open flip tint="dim"/>
+        <Witness x={476} base={444} h={272} tint="dim"/>
+        <Witness x={146} base={486} h={318} open tint="gray"/>
+        <Witness x={418} base={486} h={314} tint="gray"/>
+        <Witness x={282} base={494} h={342} open tint="gray" alpha={1-lit}/>
+        <Witness x={282} base={494} h={342} open tint="help" alpha={lit}/>
+      </div>
+      {/* Upward teal arrow dedicated column */}
+      <svg style={{...box(620,46,174,510),opacity:fadeIn(f,raise,6)}} viewBox="0 0 174 510">
+        <line x1="87" y1="380" x2="87" y2={upY} stroke={teal} strokeWidth="18" strokeLinecap="round"/>
+        <path d={`M47 ${upY+34} L87 ${upY-16} L127 ${upY+34}`} fill="none" stroke={teal} strokeWidth="18" strokeLinecap="round" strokeLinejoin="round"/>
+      </svg>
+      <Text x={28} y={632} w={770} size={46} color={teal} alpha={fadeIn(f,raise,8)}>
+        Chance at least one person helps
+      </Text>
+    </div>
+
+    <Example/>
+  </SceneFrame>;
+};
+
+const s05_limits: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const clips=at("public conflicts");
+  const split=at("They do");
+  const shift=move(f,split,22);
+  const excl=at("quiet school");
+  const safety=at("stay safe");
+  const left=lerp(558,105,shift);
+  return <SceneFrame>
+    <Mattes/>
+    <div style={box(left,262,804,556)}>
+      <Street w={804} h={556} helper/>
+    </div>
+    <Camera x={left+5} y={109}/>
+    <Text x={left+136} y={136} w={672} size={48} alpha={fadeIn(f,clips,8)} style={{textAlign:"left"}}>
+      Public conflicts in this study
+    </Text>
+    <div style={{...box(957,118,6,696),borderLeft:"6px dashed "+coral,opacity:fadeIn(f,split+20,8)}}/>
+    {f>=excl && <div style={{opacity:fadeIn(f,excl,10)}}>
+      <Illustration fullBleed poses={[{src:yard}]} x={1011} y={262} width={804} height={556}
+        fit="cover" objectPosition="59% center" initialScale={1.22} pushInOrigin="59% 96%" borderRadius={26}/>
+      <Text x={1011} y={134} w={804} size={54} color={coral}>Quiet school exclusion</Text>
+    </div>}
+    {f>=safety && <div data-safe-check="true" style={{...box(430,876,1060,92),opacity:fadeIn(f,safety,8),
+      backgroundColor:coral,borderRadius:24,display:"flex",alignItems:"center",justifyContent:"center",gap:22}}>
+      <svg width="46" height="52" viewBox="0 0 400 450" fill="none" stroke={ink} strokeWidth="32" strokeLinejoin="round">
+        <path d="M200 26 Q275 74 360 76 V195 Q354 342 200 420 Q46 342 40 195 V76 Q125 74 200 26Z"/>
+        <path d="M200 132 V236 M200 296 v4" strokeWidth="42" strokeLinecap="round"/>
+      </svg>
+      <span style={{fontSize:50,fontWeight:700,color:ink,lineHeight:1.1}}>Stay safe: get a trusted adult</span>
+    </div>}
+  </SceneFrame>;
+};
+
+const choices = ["Change the subject","Invite them to sit","Check in later"];
+const Choice: React.FC<{shift?:number;prompt?:number;visibility?:number[];answer?:number}> =
+  ({shift=1,prompt=1,visibility=[1,1,1],answer=0}) => {
+    const w=lerp(1920,1570,shift);
+    const h=lerp(1080,627,shift);
+    return <>
+      <div style={{...box((1920-w)/2,0,w,h),overflow:"hidden",borderRadius:`0 0 ${shift*27}px ${shift*27}px`}}>
+        <Illustration fullBleed poses={[{src:yard}]} y={h-w*9/16} width={w} height={w*9/16}/>
+      </div>
+      <Text x={120} y={650} w={1680} size={62} alpha={prompt}>Which safe move first?</Text>
+      {choices.map((label,i)=>
+        <Text key={label} x={105+i*580} y={756} w={550} size={46} color={ink} alpha={visibility[i]}
+          style={{borderRadius:60,padding:"25px 0",border:"5px solid "+(answer>0?teal:white),
+            background:`rgb(${lerp(248,88,answer)},${lerp(250,224,answer)},${lerp(252,205,answer)})`}}>
+          {label}
+        </Text>
+      )}
+    </>;
+  };
+
+const s06_school_choice: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const shift=move(f,at("Back at"),32);
+  return <SceneFrame>
+    <Choice shift={shift} prompt={fadeIn(f,at("which safe move"))} visibility={[
+      fadeIn(f,at("change the subject")),fadeIn(f,at("invite them")),fadeIn(f,at("check in later")),
+    ]}/>
+  </SceneFrame>;
+};
+
+const s07_hold: React.FC = () => {
+  return <SceneFrame>
+    <Choice/>
+    <CountdownRing x={900} y={899} size={120} durationSec={6} strokeWidth={10} direction="drain"/>
+  </SceneFrame>;
+};
+
+const panels = [
+  {src:"move_change_subject.png", label:choices[0], center:"37% 42%"},
+  {src:invite, label:choices[1], center:"88% 85%"},
+  {src:"move_check_in.png", label:"Check in privately", center:"34% 12%"},
+  {src:"move_tell_adult.png", label:"Tell a trusted adult", center:"50% 42%"},
+];
+
+// Keep the caption in its own gutter even when the grid changes size.
+const Panel: React.FC<{id:number;x:number;y:number;w:number;h:number;active?:number;alpha?:number;label?:number}> =
+  ({id,x,y,w,h,active=1,alpha=1,label=1})=>{
+    const shot=panels[id];
+    const compact=h<450;
+    const cover=Math.max(w/1920,h/1080);
+    const ox=0.37*(w-1920*cover);
+    const oy=0.42*(h-1080*cover);
+    const tw=900*1.12*cover;
+    const th=1200*1.12*cover;
+    return <div style={{...box(x,y,w,h),opacity:alpha}}>
+      {id===0 ? <div style={{...box(0,0,w,h),borderRadius:24,overflow:"hidden",opacity:0.56+0.44*active}}>
+        <Illustration fullBleed poses={[{src:shot.src}]} width={w} height={h} fit="cover" objectPosition={shot.center}/>
+        <div style={{...box(ox+1340*cover-tw/2,oy+174*cover,tw,th),transform:"scaleX(-1)",clipPath:"url(#targetCutout)"}}>
+          <Illustration fullBleed poses={[{src:"target_binder.png"}]} width={tw} height={th}/>
+        </div>
+      </div> : <Illustration fullBleed poses={[{src:shot.src}]} width={w} height={h} fit="cover" objectPosition={shot.center}
+        borderRadius={24} opacity={0.56+0.44*active} initialScale={id===3?1.45:id===1&&compact?1.24:1}
+        pushInOrigin={shot.center}/>}
+      <div style={{...box(0,0,w,h),borderRadius:24,border:"6px solid "+teal,opacity:active}}/>
+      <Text x={0} y={h+14} w={w} size={compact?43:59} color={active>0?teal:muted} alpha={label}>{shot.label}</Text>
+    </div>;
+  };
+
+const s08_moves_payoff_1: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const first=at("If you picked change");
+  const ask=at("ask about");
+  const next=at("invite them");
+  if(f<first) return <SceneFrame><Choice answer={fadeIn(f,at("all three"),17)}/></SceneFrame>;
+  if(f<next) return <SceneFrame>
+    <Mattes/>
+    <Panel id={0} x={120} y={116} w={1680} h={763} label={fadeIn(f,at("change the subject"))}/>
+    {f>=ask && <div style={{...box(856,134,724,114),border:"6px solid #11887D",borderRadius:44,
+      background:white,opacity:fadeIn(f,ask,7)}}>
+      <Text x={0} y={20} w={712} color={ink} size={52}>Hey, what class is next?</Text>
+      <svg width="98" height="69" style={{position:"absolute",left:44,bottom:-65}}>
+        <path d="M34 0 L8 60 L92 0" stroke="#11887D" strokeWidth="6" fill={white}/>
+      </svg>
+    </div>}
+  </SceneFrame>;
+  return <SceneFrame>
+    <Mattes/>
+    <Panel id={0} x={100} y={161} w={842} h={665} active={0}/>
+    <Panel id={1} x={978} y={161} w={842} h={665} active={0.6+0.4*fadeIn(f,at("wave"),10)}/>
+  </SceneFrame>;
+};
+
+const s09_moves_payoff_2: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const adult=at("Tell a trusted adult");
+  const prepare=move(f,at("fourth safe move")+36,34);
+  return <SceneFrame>
+    <Mattes/>
+    <Panel id={0} x={105} y={54} w={820} h={352} active={0}/>
+    <Panel id={1} x={105} y={496} w={820} h={352} active={0}/>
+    <Panel id={2} x={975} y={54} w={820} h={lerp(794,352,prepare)}
+      label={fadeIn(f,at("talk privately"))} active={1-prepare}/>
+    {f>=adult && <Panel id={3} x={975} y={496} w={820} h={352} alpha={fadeIn(f,adult,8)}/>}
+    <Text x={1067} y={928} w={636} size={41} style={tag} alpha={fadeIn(f,at("could get hurt"),8)}>
+      If unsafe or repeated
+    </Text>
+  </SceneFrame>;
+};
+
+const s10_close: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const sit=at("sit together");
+  const join=at("join them");
+  const frameIn=move(f,at("Even one"),36);
+  return <SceneFrame>
+    {f<join ? <Illustration fullBleed poses={[{src:yard},{src:invite,atFrame:at("invites")},{src:"courtyard_sitting_two.png",atFrame:sit}]} crossFadeFrames={7}/> :
+      <Illustration fullBleed poses={[{src:joined}]}/>}
+    {frameIn>0 && <div style={{...box(836,334,1030,696),backgroundColor:"transparent",
+      borderRadius:36,border:"4px solid rgba(46, 196, 182, 0.85)",
+      boxShadow:"0 0 10px rgba(46, 196, 182, 0.45), inset 0 0 14px rgba(46, 196, 182, 0.22)",
+      opacity:frameIn}}/>}
+  </SceneFrame>;
+};
+
+const s11_end_card: React.FC = () => {
+  return <SceneFrame>
+    <EndCard liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0} enterAtFrame={-12}
+      initialHeadlineY={454} headlineFontSize={64} headlineMaxWidth={1250} dividerAccent="teal"
+      stripTop={272} hereBadge hereBadgeSeparator="" hereFontSize={39} otherFontSize={38}
+      rowPadding="19px 24px 19px 32px" rowGap={15}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_courtyard, s02_lab_hesitation, s03_philpot_data, s04_crowd_pattern,
+  s05_limits, s06_school_choice, s07_hold, s08_moves_payoff_1, s09_moves_payoff_2,
+  s10_close, s11_end_card,
+};

@@ -1,0 +1,582 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame,
+  easeInOutCubic, fadeIn, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const ink = "#F8FAFC", sky = "#38BDF8", teal = "#2DD4BF", violet = "#A78BFA", amber = "#F59E0B";
+const slate = "#94A3B8", light = "#CBD5E1", rail = "#64748B", paper = "#323B4A";
+const move = (f: number, start: number, length = 18) => easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length = 42) => Math.sin(Math.PI * progress(f, start, length));
+const box = (left: number, top: number, width: number, height: number): React.CSSProperties =>
+  ({position: "absolute", left, top, width, height, boxSizing: "border-box"});
+const panel = (color: string, radius = 22, fill = paper): React.CSSProperties =>
+  ({border: "3px solid " + color, borderRadius: radius, background: fill});
+
+type Content = {children: React.ReactNode};
+type LabelProps = Content & {
+  x: number; y: number; w: number; h: number; size: number; color?: string;
+  opacity?: number; style?: React.CSSProperties;
+};
+const Label = ({x,y,w,h,size,color=ink,opacity=1,style,children}: LabelProps) =>
+  opacity <= 0.001 ? null : <div data-safe-check="true" style={{
+    ...box(x,y,w,h), opacity, color, display:"flex", justifyContent:"center", alignItems:"center",
+    fontSize:size, fontWeight:700, lineHeight:1.14, textAlign:"center", whiteSpace:"pre", ...style,
+  }}>{children}</div>;
+
+const Lines = ({children}: Content) => <svg width="1920" height="1080" style={{position:"absolute",inset:0}}
+  fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth={5}>{children}</svg>;
+
+// A line with its arrowhead attached to the moving end.
+const Arrow = ({x,y,dx=0,dy=0,t=1,color=slate,dots=false}: {
+  x:number; y:number; dx?:number; dy?:number; t?:number; color?:string; dots?:boolean;
+}) => {
+  const length = Math.hypot(dx,dy)*t;
+  return <Lines><g transform={"translate("+x+" "+y+") rotate("+Math.atan2(dy,dx)*180/Math.PI+")"}
+    stroke={color} opacity={Math.min(1,length/20)}>
+    <path d={"M0 0 H"+length} strokeDasharray={dots ? "2 15" : undefined}/>
+    <path d="M-15 -12 L0 0 L-15 12" transform={"translate("+length+" 0)"}/>
+  </g></Lines>;
+};
+
+const SpeechIcon = ({size, color=sky}: {size:number; color?:string}) =>
+  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round" style={{flexShrink:0}}>
+    <path d="M14 8 H50 Q60 8 60 18 V37 Q60 46 50 46 H29 L12 58 L14 46 Q4 46 4 37 V18 Q4 8 14 8 Z"/>
+  </svg>;
+
+const ThoughtIcon = ({size, color=violet}: {size:number; color?:string}) =>
+  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round" style={{flexShrink:0}}>
+    <path d="M18 41 C2 40 1 20 14 18 Q14 4 29 8 Q42 -1 49 13 C63 13 64 35 51 36 Q47 48 34 42 Q25 49 18 41Z"/>
+    <circle cx="16" cy="51" r="4"/><circle cx="6" cy="59" r="2" fill={color}/>
+  </svg>;
+
+// Crisp neutral banknote motif for $1 and $20 — visually equal, zero extra numerals.
+const BillCard = ({x,y,w,h,size,opacity=1,focus=0,children}: LabelProps & {focus?:number}) =>
+  opacity <= 0.001 ? null : <div style={{opacity}}>
+    <svg style={{...box(x,y,w,h), overflow:"visible"}} width={w} height={h} fill="none">
+      {focus > 0.001 && <rect x={-8} y={-8} width={w+16} height={h+16} rx={24} stroke={ink} strokeWidth={focus*5}/>}
+      <rect x={1.5} y={1.5} width={w-3} height={h-3} rx={18} fill={paper} stroke={slate} strokeWidth={3}/>
+      <path d={
+        `M${22} ${11} H${w-22} A11 11 0 0 0 ${w-11} ${22} V${h-22} A11 11 0 0 0 ${w-22} ${h-11} H${22} A11 11 0 0 0 ${11} ${h-22} V${22} A11 11 0 0 0 ${22} ${11} Z`
+      } stroke={slate} strokeOpacity="0.45" strokeWidth="2"/>
+      <ellipse cx={w/2} cy={h/2} rx={w*0.26} ry={h*0.34} fill="rgba(148,163,184,0.08)" stroke={slate} strokeOpacity="0.35" strokeWidth="2"/>
+    </svg>
+    <Label {...{x,y,w,h,size}} color={ink}>{children}</Label>
+  </div>;
+
+const Excuse = ({x,y,w,h,size,opacity=1,focus=0,children}:LabelProps & {focus?:number}) =>
+  <Label {...{x,y,w,h,size,opacity}} color={amber} style={{...panel(amber,22,"#45382A"),
+    outline: (focus*5)+"px solid "+amber, outlineOffset:6}}>{children}</Label>;
+
+// Distinguish what he says from what he thinks even without color.
+const ViewCard = ({x,y,w,h,size,opacity=1,spoken=false,children}: LabelProps & {spoken?:boolean}) => {
+  const c = spoken ? sky : violet;
+  return <div style={{opacity}}>
+    <Label {...{x,y,w,h,size}} color={ink}
+      style={{...panel(c,spoken ? 24 : h/2, spoken ? "#203E51" : "#383450"),gap:20}}>
+      {spoken ? <SpeechIcon size={size*1.12} color={c}/> : <ThoughtIcon size={size*1.12} color={c}/>}
+      {children}
+    </Label>
+  </div>;
+};
+
+const Clash = ({y,gap,large,stress,say=1,think=1,leftAnchor=0}:{
+  y:number;gap:number;large:number;stress:number;say?:number;think?:number;leftAnchor?:number;
+}) => {
+  const wBase = lerp(526,568,large), hBase = lerp(132,174,large), sizeBase = lerp(51,57,large);
+  const sayX = lerp(960-gap-wBase, 148, leftAnchor);
+  const sayY = lerp(y, 58, leftAnchor);
+  const sayW = lerp(wBase, 486, leftAnchor);
+  const sayH = lerp(hBase, 102, leftAnchor);
+  const saySize = lerp(sizeBase, 46, leftAnchor);
+
+  const thinkX = lerp(960+gap, 248, leftAnchor);
+  const thinkY = lerp(y, 172, leftAnchor);
+  const thinkW = lerp(wBase, 396, leftAnchor);
+  const thinkH = lerp(hBase, 102, leftAnchor);
+  const thinkSize = lerp(sizeBase, 46, leftAnchor);
+
+  return <>
+    <ViewCard x={sayX} y={sayY} w={sayW} h={sayH} size={saySize} spoken opacity={say}>That was great!</ViewCard>
+    <ViewCard x={thinkX} y={thinkY} w={thinkW} h={thinkH} size={thinkSize} opacity={think}>So boring</ViewCard>
+    <Lines>{[-1,1].map(sign=><g key={sign} opacity={stress} stroke={ink} strokeWidth={6}
+      transform={"translate(960 "+(sign===1?y+hBase-8:y+8)+") scale(1 "+sign+")"}>
+      <path d="M-16 17 l-17 20 M0 22 v28 M16 17 l17 20"/>
+    </g>)}</Lines>
+  </>;
+};
+
+const Title = ({opacity}: {opacity:number}) => <Label x={100} y={255} w={1720} h={190}
+  size={148} style={{letterSpacing:-4}} opacity={opacity}>Cognitive Dissonance</Label>;
+
+const s01_hook_topic: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const contact = move(f,at("saying"),45);
+  const dim = move(f,at("This is about"),18);
+  const settle = move(f,at("cognitive"),26);
+  const tension = pulse(f,at("clashes"),32);
+  return <SceneFrame>
+    <div style={{...box(246,24,2440,1372.5),opacity:1-dim,maskImage:"linear-gradient(90deg,transparent,black 3%,black 60%,transparent 68%)"}}>
+      <Illustration fullBleed width={2440} height={1372.5} poses={[{src:"slideshow_pose_a.png"}]}/>
+    </div>
+    <Title opacity={move(f,at("dissonance")+10,15)}/>
+    <Clash y={lerp(98,565,settle)} gap={0} large={settle} leftAnchor={1-contact}
+      stress={move(f,at("believe"),10)*(.78+.22*tension)}
+      say={fadeIn(f,at("praised"))} think={fadeIn(f,at("dull"))}/>
+  </SceneFrame>;
+};
+
+const s02_outside_excuse: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const insert = move(f,at("friend"),28);
+  const remove = move(f,at("Without"),15);
+  const gap = insert-move(f,at("Without")+15,24);
+  const up = move(f,at("dissonance"),26);
+  const y = 565-140*move(f,0,29)-170*up;
+  const relief = move(f,at("ease the tension"),22);
+  const tag = move(f,at("outside"),20)*(1-remove);
+  return <SceneFrame>
+    <Title opacity={1-move(f,0,15)}/>
+    <Clash y={y} large={1} gap={260*gap+64*relief}
+      stress={.78*(1-Math.min(1,gap*5))*(1-relief)}/>
+    <Excuse x={728} y={y+7-180*(1-tag)} w={464} h={160} size={51} opacity={tag}
+      focus={pulse(f,at("ease the clash"))}>Spared a friend</Excuse>
+    <Arrow x={1244} y={464} dy={238} color={violet} dots t={move(f,at("predicts"),39)}/>
+    <Label x={1275} y={534} w={419} h={82} color={violet} size={44}
+      opacity={fadeIn(f,at("theory"))}>Theory predicts</Label>
+    <ViewCard x={825} y={743} w={838} h={165} size={58} opacity={fadeIn(f,at("private view"),16)}>Some parts were okay</ViewCard>
+  </SceneFrame>;
+};
+
+// The year is spoken first: start flush at the left margin and glide right as author names enter.
+const Study = ({year=1,names=1,slide=1,recent=false,y=56,opacity=1}: {
+  year?:number;names?:number;slide?:number;recent?:boolean;y?:number;opacity?:number;
+}) =>
+  opacity <= 0.001 ? null : <Label x={110} y={y} w={680} h={60} size={41} opacity={opacity} style={{justifyContent:"flex-start"}}>
+    <span style={{opacity:names}}>{recent?"Vaidis et al., ":"Festinger & Carlsmith, "}</span>
+    <span style={{
+      opacity:year,
+      display:"inline-block",
+      transform: slide < 0.999 ? "translateX("+lerp(recent?-230:-432,0,slide)+"px)" : undefined,
+    }}>{recent?"2024":"1959"}</span>
+  </Label>;
+
+const Bench = ({enter=0,opacity=1}:{enter?:number;opacity?:number}) =>
+  <div style={{...box(305,0,1920,1080),opacity,maskImage:"linear-gradient(90deg,transparent,black 4%,black 64%,transparent 77%)"}}>
+    <Illustration fullBleed crossFadeFrames={12} poses={[
+      {src:"lab_bench.png"}, {src:"lab_participant_pose_a.png",atFrame:enter},
+    ]}/>
+  </div>;
+
+const s03_1959_setup: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const turn = at("turning");
+  const leon = at("Leon");
+  return <SceneFrame>
+    <Bench enter={at("College men")}/>
+    <Study year={fadeIn(f,at("1959"))} slide={move(f,leon,24)} names={fadeIn(f,leon+6,18)}/>
+    <Lines>{[0,20].map(delay=>{
+      const p=progress(f,turn+delay,16);
+      return <g key={delay} opacity={Math.sin(Math.PI*p)**.5} transform={"translate(1081 552) rotate("+(-90+90*p)+")"}
+        stroke={ink} strokeWidth={4}>
+        <path d="M-40 0 A40 40 0 0 1 0 -40 M-11 -50 L0 -40 L-11 -30"/>
+      </g>;
+    })}</Lines>
+  </SceneFrame>;
+};
+
+// Blank forms remain blank through the prediction. Only the routes change.
+const Sheet = ({x,y,w,h,opacity=1,focus=0,policy=false}:{
+  x:number;y:number;w:number;h:number;opacity?:number;focus?:number;policy?:boolean;
+}) => opacity <= 0.001 ? null : <div style={{opacity}}>
+  <svg style={box(x,y,w,h)} width={w} height={h} fill="#34334C" stroke={violet}
+    strokeWidth={3+focus*4} strokeLinejoin="round">
+    <path d={"M3 3 H"+(w-38)+" L"+(w-3)+" 38 V"+(h-3)+" H3 Z"}/>
+    <path d={"M"+(w-38)+" 3 v35 h35"} fill="none"/>
+    <path d={"M42 "+(h-24)+" H"+(w-42)} opacity=".55" strokeWidth="3"/>
+  </svg>
+  <Label x={x} y={y} w={w} h={h-16} size={42} color={ink}>{policy?"Policy rating":"Private rating"}</Label>
+</div>;
+
+type RouteState = {
+  control?:number; bypass?:number; amounts?:number[]; praise?:number;
+  finish?:number; bracket?:number; term?:number; speaking?:number; payment?:number;
+  privateFocus?:number; compact?:number;
+};
+const Routes = ({control=1,bypass=1,amounts=[1,1],praise=1,finish=1,bracket=0,
+  term=0,speaking=0,payment=0,privateFocus=0,compact=0}:RouteState) => {
+  const height = lerp(146,104,compact);
+  return <>
+    <Study y={56}/>
+    {[0,1,2].map(i=>{
+      const y = lerp([232,620,868][i], 200+126*i, compact);
+      const a = i===0 ? control : amounts[i-1];
+      const end = i===0 ? bypass : finish;
+      return <React.Fragment key={i}>
+        {i===0 ? (
+          <Label x={110} y={y-height/2} w={336} h={height} size={38} opacity={a}
+            style={panel(slate,20,paper)} color={ink}>{"Control\n(no payment)"}</Label>
+        ) : (
+          <BillCard x={110} y={y-height/2} w={336} h={height} size={lerp(56,48,compact)}
+            opacity={a} focus={payment}>{i===1?"$1":"$20"}</BillCard>
+        )}
+        {i===0 ? <Arrow x={460} y={y} dx={916} color={slate} t={bypass}/> : <>
+          <Arrow x={460} y={y} dx={72} color={slate} t={a}/>
+          <Label x={548} y={y-height/2} w={736} h={height} size={lerp(40,38,compact)} opacity={praise}
+            style={{...panel(sky,22,"#203E51"),borderWidth:3+speaking*5,gap:14}} color={ink}>
+            <SpeechIcon size={lerp(42,38,compact)} color={sky}/>
+            <span>Praised chores to next student</span>
+          </Label>
+          <Arrow x={1298} y={y} dx={78} t={finish} color={slate}/>
+        </>}
+        <Sheet x={1392} y={y-height/2} w={412} h={height} opacity={move(end,0.52,0.48)} focus={privateFocus}/>
+      </React.Fragment>;
+    })}
+    <Lines><path d="M102 536 V508 H1812 V536 M102 954 V982 H1812 V954" stroke={ink}
+      opacity={bracket} pathLength={1} strokeDasharray="1" strokeDashoffset={1-bracket}/></Lines>
+    <Label x={170} y={374} w={1580} h={104} size={76} opacity={term}>Induced compliance</Label>
+  </>;
+};
+
+const s04_three_tracks: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <SceneFrame>
+    <Bench enter={-12} opacity={1-move(f,0,at("unpaid"))}/>
+    <Routes control={fadeIn(f,at("unpaid"))} bypass={move(f,at("rated"),39)}
+      amounts={[move(f,at("$1"),16),move(f,at("$20"),16)]} praise={fadeIn(f,at("praise them"))}
+      finish={move(f,at("Then they"),33)}/>
+  </SceneFrame>;
+};
+const s05_induced_compliance: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <SceneFrame>
+    <Routes bracket={move(f,at("called"),30)} term={fadeIn(f,at("induced compliance"),18)}
+      speaking={pulse(f,at("say"),66)} payment={pulse(f,at("change"),94)}
+      privateFocus={pulse(f,at("ask what"),50)}/>
+  </SceneFrame>;
+};
+
+const choices = ["one-dollar group","twenty-dollar group","a tie"];
+const Prediction = ({compact=1,question=1,options=[1,1,1],hold=false}:{
+  compact?:number;question?:number;options?:number[];hold?:boolean;
+}) => <SceneFrame>
+  <Routes compact={compact} bracket={1-Math.min(1,compact*6)} term={1-Math.min(1,compact*6)}/>
+  <Label x={100} y={554} w={1720} h={84} size={58} opacity={question}>Who rated the chores more interesting in private:</Label>
+  <Label x={100} y={648} w={1720} h={70} size={49}>
+    <span style={{opacity:options[0]}}>the one-dollar group, </span>
+    <span style={{opacity:options[1]}}>the twenty-dollar group, </span>
+    <span style={{opacity:options[2]}}>or was it a tie?</span>
+  </Label>
+  {choices.map((label,i)=><Label key={label} x={122+i*513} y={796} w={486} h={122} size={42}
+    style={panel(slate,70)} opacity={options[i]}>{label}</Label>)}
+  {hold && <CountdownRing x={1681} y={800} size={114} strokeWidth={9} color={ink} trackColor={rail} opacity={1}/>}
+</SceneFrame>;
+
+const s06_predict_prompt: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <Prediction compact={move(f,0,22)} question={fadeIn(f,at("chores"),24)}
+    options={[fadeIn(f,at("$1")),fadeIn(f,at("$20")),fadeIn(f,at("tie"))]}/>;
+};
+const s06b_predict_hold: React.FC = () => <Prediction hold/>;
+
+// All marks share a signed, linear scale. The thin endpoint is centered 3.3px below neutral.
+const zero = 558, unit = 66;
+const ratingY = (value:number) => zero - unit*value;
+const high = ratingY(1.35), low = ratingY(-.05), controlY = ratingY(-.45);
+type ChartState = {
+  axis?:number; min?:number; max?:number; neutral?:number; groups?:number[]; marks?:number[];
+  confirm?:number; compare?:number; gap?:number; count?:number; campus?:number;
+  theory?:number; easy?:number; weak?:number; highlight?:number;
+};
+const RatingChart = ({axis=1,min=1,max=1,neutral=1,groups=[1,1,1],marks=[1,1,1],
+  confirm=0,compare=0,gap=0,count=0,campus=0,theory=0,easy=0,weak=0,highlight=0}:ChartState) => {
+  const [small,big,unpaid] = marks;
+  const tip = lerp(zero,high,small);
+  return <SceneFrame>
+    <Study/>
+    <Label x={760} y={59} w={1032} h={80} size={60}>Average private task rating</Label>
+    <Lines>
+      <path d="M420 888 V228" pathLength={1} strokeDasharray="1" strokeDashoffset={1-axis} stroke={ink}/>
+      <path d="M405 888 H435" stroke={ink} opacity={min}/>
+      <path d="M405 228 H435" stroke={ink} opacity={max}/>
+      <path d="M420 558 H1796" stroke={ink} strokeWidth={3} strokeDasharray="15 16" opacity={neutral*.78}/>
+      <rect x={557} y={tip} width={166} height={zero-tip} rx={3} fill={teal}/>
+      <rect x={548} y={high-9} width={184} height={zero-high+18} rx={9} stroke={teal}
+        opacity={confirm} strokeWidth={4+highlight*5}/>
+      <rect x={992} y={low-9} width={186} height={18} rx={7} opacity={compare} stroke={ink} strokeWidth={3}/>
+      <path d={"M"+(1085-84*big)+" "+low+" h"+168*big} opacity={big} stroke={light} strokeWidth={5}/>
+      <path d={"M1085 "+low+" l46 58 h47"} stroke={light} strokeWidth={3} opacity={big}/>
+      <rect x={1472} y={zero} width={166} height={(controlY-zero)*unpaid} rx={2} fill={slate}/>
+      <path d={"M973 "+low+" H948 V"+high+" H973"} stroke={ink} strokeWidth={5}
+        pathLength={1} strokeDasharray="1" strokeDashoffset={1-gap} opacity={gap}/>
+      <path d={"M744 "+high+" H937 M955 "+low+" H992"} stroke={ink} strokeWidth={2}
+        strokeDasharray="4 10" opacity={gap*.7}/>
+    </Lines>
+    {[max,min].map((a,i)=><React.Fragment key={i}>
+      <Label x={100} y={i?801:157} w={290} h={80} size={70} opacity={a}>{i?"−5":"+5"}</Label>
+      <Label x={100} y={i?877:238} w={290} h={100} size={40} opacity={a}>{i?"Extremely dull":"Extremely\ninteresting"}</Label>
+    </React.Fragment>)}
+    <Label x={741} y={383} w={186} h={77} size={59} color={teal} opacity={small}>+1.35</Label>
+    <Label x={1186} y={583} w={180} h={74} size={55} color={light} opacity={big}>−0.05</Label>
+    <Label x={1639} y={584} w={181} h={76} size={55} color={light} opacity={unpaid}>−0.45</Label>
+    {["$1","$20","Control\n(no payment)"].map((label,i)=>
+      <Label key={label} x={[460,905,1375][i]} y={695} w={360} h={120} size={i===2?43:63}
+        color={light} opacity={groups[i]}>{label}</Label>)}
+    <Label x={420} y={923} w={1378} h={75} size={41} color={slate}>
+      <span style={{opacity:count}}>60 men</span><span style={{opacity:campus}}>, 1 university</span>
+    </Label>
+    <Lines>
+      <path d={"M1002 "+low+" h166"} stroke={amber} strokeWidth={7} opacity={easy}/>
+      <path d={"M1085 354 V"+(low-16)} stroke={violet} strokeDasharray="2 13" opacity={easy}/>
+      <path d={"M640 330 V"+(high-24)} stroke={violet} strokeDasharray="2 13" opacity={weak}/>
+    </Lines>
+    <Label x={569} y={149} w={615} h={70} size={45} color={violet} opacity={theory}>Theory predicts</Label>
+    <Excuse x={887} y={232} w={396} h={122} size={54} opacity={easy}>Paid $20</Excuse>
+    <Label x={452} y={250} w={376} h={80} size={38} color={light} opacity={weak}
+      style={panel(rail,18)}>Weak excuse ($1)</Label>
+  </SceneFrame>;
+};
+
+const s07_1959_results: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <RatingChart axis={move(f,0,32)} min={fadeIn(f,at("minus 5"))} max={fadeIn(f,at("plus 5"))}
+    neutral={fadeIn(f,at("extremely interesting"),24)}
+    groups={[fadeIn(f,at("$1")),fadeIn(f,at("$20")),fadeIn(f,at("no payment"))]}
+    marks={[move(f,at("plus 1"),36),move(f,at("minus 0 05"),34),move(f,at("minus 0 45"),34)]}/>;
+};
+const s08_1959_payoff: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <RatingChart confirm={move(f,at("$1"),25)} compare={move(f,at("$20"))}
+    gap={move(f,at("compare"),36)} highlight={pulse(f,at("higher"),48)}
+    count={fadeIn(f,at("60"))} campus={fadeIn(f,at("one university"))}/>;
+};
+const s09_theory_excuse: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <RatingChart confirm={1} count={1} campus={1} compare={1-move(f,0)} gap={1-move(f,0)}
+    theory={fadeIn(f,at("theory"))} easy={move(f,at("$20"))}
+    weak={move(f,at("weak"))} highlight={pulse(f,at("$1 group"),73)}/>;
+};
+
+// s10: Separate computer workstations — reading prompt, instructions, then typing.
+const s10_2024_setup: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const y2024 = at("2024");
+  const david = at("David");
+  const artIn = fadeIn(f, at("essay test"), 22);
+  const not1959 = fadeIn(f, at("1959"), 16);
+  const labs38 = fadeIn(f, at("38 labs"), 16);
+  const tuition = fadeIn(f, at("usually"), 16);
+  const leftInstr = fadeIn(f, at("reminded they could decline"), 16);
+  const rightInstr = fadeIn(f, at("told to begin"), 16);
+  const typingAt = at("Dissonance theory");
+  const outsideReason = move(f, at("outside reason"), 18);
+  const weakerReason = move(f, at("reason feel weaker"), 14);
+
+  return <SceneFrame>
+    <Illustration fullBleed crossFadeFrames={14} opacity={artIn} poses={[
+      {src:"essay_prompt_pose.png"},
+      {src:"essay_typing_pose.png", atFrame:typingAt},
+    ]}/>
+    <Study recent y={56} year={fadeIn(f, y2024, 14)} slide={move(f, david, 22)} names={fadeIn(f, david+6, 16)}/>
+    <Label x={110} y={114} w={540} h={46} size={36} color={slate} opacity={not1959}
+      style={{justifyContent:"flex-start", fontWeight:500}}>Not the 1959 payment task</Label>
+    <Label x={620} y={56} w={1130} h={60} size={44} color={ink} opacity={labs38}>
+      <span>38 labs</span>
+      <span style={{opacity:tuition}}> · Mostly tuition essays</span>
+    </Label>
+
+    <Label x={110} y={182} w={704} h={58} size={40} color={ink} opacity={leftInstr}>
+      Reminded they could decline
+    </Label>
+    <Label x={1104} y={182} w={704} h={58} size={40} color={ink} opacity={rightInstr}>
+      Told to begin (no reminder)
+    </Label>
+
+    {/* Subtle dotted SOFT VIOLET theory cue paired with the WARM AMBER outside-reason tag (right) */}
+    <Lines>
+      <rect x={1168} y={248} width={576} height={84} rx={26} stroke={violet} strokeWidth={3.5}
+        strokeDasharray="4 11" opacity={outsideReason*0.85}/>
+      <rect x={136} y={258} width={652} height={70} rx={22} stroke={violet} strokeWidth={2.5}
+        strokeDasharray="4 11" opacity={weakerReason*0.45}/>
+    </Lines>
+    <Excuse x={1176} y={256} w={560} h={68} size={38} opacity={outsideReason}>Theory: outside reason</Excuse>
+    <Label x={144} y={265} w={636} h={56} size={36} color={light} opacity={weakerReason*0.85}
+      style={panel(rail, 18, paper)}>Theory: weaker outside reason</Label>
+  </SceneFrame>;
+};
+
+// s11: 2024 Average Post-Essay Policy Rating Chart (1 to 9 linear scale, mirroring s07).
+const pBottom = 816, pTop = 216, pStep = (pBottom - pTop) / 8; // 75 px per rating unit
+const policyY = (v: number) => pBottom - (v - 1) * pStep;
+const pMidY = policyY(5); // 516
+const pLeftTop = policyY(2.60); // 696
+const pRightTop = policyY(2.66); // 691.5
+const pGhostTop = policyY(6.0); // 441
+
+const s11_2024_result: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const prevOut = 1 - move(f, 0, 14);
+  const chartIn = move(f, 8, 22);
+  const axis = move(f, 10, 28);
+  const minLab = fadeIn(f, at("1"), 16);
+  const maxLab = fadeIn(f, at("9"), 16);
+  const midLine = fadeIn(f, at("strongly agree"), 20);
+  const xLabs = fadeIn(f, at("rated"), 20);
+
+  const predictIn = fadeIn(f, at("predicts"), 16);
+  const ghostRise = move(f, at("choice reminder"), 34);
+  const higherTag = fadeIn(f, at("higher"), 14);
+  const ghostClear = 1 - move(f, at("Instead"), 18);
+
+  const leftBar = move(f, at("2 60"), 30);
+  const rightBar = move(f, at("2 66"), 30);
+  const midPulse = pulse(f, at("disagreed"), 48);
+  const verdict = fadeIn(f, at("not reliably"), 18);
+  const debated = fadeIn(f, at("increase support"), 18);
+
+  const ghostH = (pBottom - pGhostTop) * ghostRise;
+  const leftH = (pBottom - pLeftTop) * leftBar;
+  const rightH = (pBottom - pRightTop) * rightBar;
+
+  return <SceneFrame>
+    {prevOut > 0.005 && <Illustration fullBleed opacity={prevOut} poses={[{src:"essay_typing_pose.png"}]}/>}
+    <Study recent y={56} opacity={chartIn}/>
+    <Label x={640} y={54} w={1130} h={76} size={54} opacity={chartIn}>Average post-essay policy rating</Label>
+
+    <Lines>
+      {/* Vertical axis (1..9) and baseline */}
+      <path d={`M490 ${pBottom} V${pTop}`} pathLength={1} strokeDasharray="1" strokeDashoffset={1-axis} stroke={ink}/>
+      <path d={`M490 ${pBottom} H1770`} stroke={ink} strokeWidth={3} opacity={axis*0.7}/>
+      <path d={`M475 ${pBottom} H505`} stroke={ink} opacity={minLab}/>
+      <path d={`M475 ${pTop} H505`} stroke={ink} opacity={maxLab}/>
+      {/* Unlabeled dashed horizontal neutral midline (no '5' digit) */}
+      <path d={`M490 ${pMidY} H1770`} stroke={ink} strokeWidth={3 + midPulse*2.5}
+        strokeDasharray="15 16" opacity={midLine*(0.72 + midPulse*0.28)}/>
+
+      {/* Dotted SOFT VIOLET ghost prediction bar over Choice reminder */}
+      {ghostClear > 0.005 && ghostRise > 0.005 && <>
+        <rect x={740} y={pBottom - ghostH} width={200} height={ghostH} rx={6}
+          fill="rgba(167,139,250,0.10)" stroke={violet} strokeWidth={4}
+          strokeDasharray="10 10" opacity={ghostClear}/>
+        <g stroke={violet} strokeWidth={4.5} opacity={ghostClear * ghostRise}>
+          <path d={`M982 ${pBottom - 90} V${lerp(pBottom - 90, pGhostTop + 18, ghostRise)}`} strokeDasharray="3 12"/>
+          <path d="M970 14 L982 0 L994 14" transform={`translate(0 ${lerp(pBottom - 90, pGhostTop + 18, ghostRise)})`}/>
+        </g>
+      </>}
+
+      {/* Measured neutral LIGHT SLATE bars (2.60 left, slightly taller 2.66 right) */}
+      {leftBar > 0.005 && <>
+        <rect x={740} y={pBottom - leftH} width={200} height={leftH} rx={4} fill={slate}/>
+        <path d={`M740 ${pBottom - leftH} H940`} stroke={light} strokeWidth={5}/>
+      </>}
+      {rightBar > 0.005 && <>
+        <rect x={1330} y={pBottom - rightH} width={200} height={rightH} rx={4} fill={slate}/>
+        <path d={`M1330 ${pBottom - rightH} H1530`} stroke={light} strokeWidth={5}/>
+      </>}
+    </Lines>
+
+    {/* Y-axis endpoint labels */}
+    <Label x={100} y={162} w={365} h={66} size={62} opacity={maxLab}>9</Label>
+    <Label x={100} y={228} w={365} h={50} size={38} color={light} opacity={maxLab}>Strongly agree</Label>
+    <Label x={100} y={744} w={365} h={66} size={62} opacity={minLab}>1</Label>
+    <Label x={100} y={810} w={365} h={50} size={38} color={light} opacity={minLab}>Strongly disagree</Label>
+
+    {/* Theory predicts: higher — placed cleanly above the dashed midline (y=516) */}
+    {ghostClear > 0.005 && <Label x={1014} y={424} w={480} h={58} size={40} color={violet}
+      opacity={predictIn * ghostClear} style={{justifyContent:"flex-start"}}>
+      <span>Theory predicts</span><span style={{opacity:higherTag}}>: higher</span>
+    </Label>}
+
+    {/* Bar value readouts */}
+    <Label x={740} y={pLeftTop - 70} w={200} h={60} size={52} color={ink} opacity={leftBar}>2.60</Label>
+    <Label x={1330} y={pRightTop - 70} w={200} h={60} size={52} color={ink} opacity={rightBar}>2.66</Label>
+
+    {/* X-axis group labels preserving left-right order from s10 */}
+    <Label x={640} y={834} w={400} h={58} size={44} color={ink} opacity={xLabs}>Choice reminder</Label>
+    <Label x={1230} y={834} w={400} h={58} size={44} color={ink} opacity={xLabs}>Told to begin</Label>
+
+    {/* Quiet footer well above bottom safe margin */}
+    <Label x={490} y={924} w={1280} h={52} size={38} color={slate} opacity={chartIn}>
+      38 labs, post-essay ratings
+    </Label>
+
+    {/* Plain closing takeaway labels in open upper space (no box, no X icon) */}
+    <Label x={560} y={260} w={1150} h={64} size={50} color={ink} opacity={verdict}>
+      No reliable choice advantage
+    </Label>
+    <Label x={560} y={336} w={1150} h={52} size={40} color={slate} opacity={debated}>
+      Choice effect still debated
+    </Label>
+  </SceneFrame>;
+};
+
+// s12: Direct return to slideshow living room — no 1959/2024 recap badges, no X icon, zero numerals.
+const s12_close: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const roomIn = fadeIn(f, 0, 18);
+  const reminder = move(f, at("sparing"), 22);
+  const arrowT = move(f, at("Dissonance theory"), 24);
+  const predicts = fadeIn(f, at("predicts"), 14);
+  const lessIn = fadeIn(f, at("less pressure"), 16);
+
+  // Move 2: dim 'Spared a friend' halfway on weaker excuse, brighten arrow & switch tag to 'more pressure',
+  // then settle arrow back to faint and restore 'less pressure' only as 'Spared a friend' returns warmly.
+  const dimExcuse = move(f, at("weaker"), 18);
+  const restoreExcuse = move(f, at("still an open"), 20);
+  const excuseLevel = 1 - 0.58 * dimExcuse + 0.58 * restoreExcuse;
+
+  const moreOn = move(f, at("more pressure"), 14);
+  const morePhase = moreOn * (1 - restoreExcuse); // 0 -> 1 on "more pressure", back to 0 on "still an open"
+
+  const arrowOpacity = arrowT * (0.44 + 0.56 * morePhase - 0.04 * restoreExcuse);
+  const arrowWidth = 5 + 1.8 * morePhase;
+
+  const reflect = move(f, at("Next time"), 36);
+  const question = fadeIn(f, at("what made"), 12);
+
+  return <SceneFrame>
+    <Illustration fullBleed opacity={roomIn}
+      poses={[{src:"slideshow_pose_b.png"}]}
+      initialScale={1.034} pushIn={0.037} pushInRange={[at("slideshow"), at("Next time")]}
+      pushInOrigin="24% 72%"/>
+    <Excuse x={1180} y={158 - 28*(1-reminder)} w={540} h={116} size={47}
+      opacity={reminder * excuseLevel} focus={reflect}>Spared a friend</Excuse>
+    <ViewCard x={1120} y={312} w={680} h={134} size={54} opacity={roomIn}>So boring</ViewCard>
+
+    {/* Dotted SOFT VIOLET L-arrow anchored directly from 'So boring' */}
+    <Lines>
+      <g stroke={violet} strokeWidth={arrowWidth} opacity={arrowOpacity}>
+        <path d={"M1200 458 V" + (458 + 80*Math.min(1, arrowT/0.55))} strokeDasharray="2 15"/>
+        {arrowT > 0.55 && <path d={"M1200 538 H" + (1200 + 68*Math.min(1, (arrowT-0.55)/0.45))} strokeDasharray="2 15"/>}
+        <path d="M1253 526 L1268 538 L1253 550" opacity={Math.max(0, (arrowT-0.78)/0.22)}/>
+      </g>
+    </Lines>
+    <Label x={1286} y={480} w={514} h={58} size={44} color={violet} opacity={predicts}
+      style={{justifyContent:"flex-start"}}>Theory predicts:</Label>
+    <Label x={1286} y={540} w={514} h={58} size={44} color={ink} opacity={lessIn * (1 - morePhase)}
+      style={{justifyContent:"flex-start"}}>less pressure</Label>
+    <Label x={1286} y={540} w={514} h={58} size={44} color={ink} opacity={morePhase}
+      style={{justifyContent:"flex-start"}}>more pressure</Label>
+
+    <Label x={1120} y={762} w={680} h={150} size={56} opacity={question}>What made you say it?</Label>
+  </SceneFrame>;
+};
+
+const s13_end_card: React.FC = () => {
+  const {timeline} = useScene();
+  const ladder = timeline.ladder!;
+  return <SceneFrame>
+    <EndCard endLine={timeline.endLine.split(". ").map(sentence=>sentence.replaceAll(" ","\u00a0")).join(". ")}
+      ladder={{...ladder,levels:ladder.levels.filter(level=>!level.proposed)}}
+      enterAtFrame={-12} initialHeadlineY={450} headlineFontSize={41} headlineMaxWidth={1724}
+      revealStripAtFrame={90} stripFadeFrames={0} liftBeforeReveal stripTop={248}
+      hereBadge hereBadgeSeparator="" accentHex={sky} hereFontSize={41} otherFontSize={39}
+      rowGap={19} rowPadding="28px 30px 28px 36px"/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic, s02_outside_excuse, s03_1959_setup, s04_three_tracks, s05_induced_compliance,
+  s06_predict_prompt, s06b_predict_hold, s07_1959_results, s08_1959_payoff, s09_theory_excuse,
+  s10_2024_setup, s11_2024_result, s12_close, s13_end_card,
+};
