@@ -1,0 +1,3998 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared house-look palette & role color map (ap-col1: Finding Words Without Pauses)
+// Background matches the finished illustrations (#29303C) edge-to-edge so there
+// are zero rectangular seams around characters.
+// =============================================================================
+const STAGE_BG = COLORS.bg; // #29303C
+const PANEL_BG = "#1B2230";
+const PANEL_ALT = "#222A3A";
+const RULE = "#475569";
+
+const TEAL = "#2DD4BF";
+const AMBER = "#F59E0B";
+const CORAL = "#FB7185";
+const WHITE = "#F8FAFC";
+const MUTED = "#94A3B8";
+const SLATE_DIM = "#64748B";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Deterministic smooth continuous speech waveform path (never drops to zero -> no pauses). */
+function buildContinuousWavePath(
+  x0: number,
+  yMid: number,
+  width: number,
+  amp: number,
+  samples = 140,
+  mode: "continuous" | "flat" | "lively" = "continuous",
+  phase = 0
+): string {
+  const pts: string[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const u = i / samples;
+    const x = x0 + u * width;
+    let y = yMid;
+    if (mode === "flat") {
+      // Uniform monotone computer-made speech envelope: steady amplitude, zero gaps
+      const carrier = Math.sin(u * Math.PI * 26 + phase);
+      const env = 0.78 + 0.14 * Math.sin(u * Math.PI * 8);
+      y = yMid + carrier * amp * env;
+    } else if (mode === "lively") {
+      // Everyday talk: varied height, lively pitch/stress swells & uneven phrasing
+      const carrier =
+        Math.sin(u * Math.PI * 19 + phase) * 0.65 +
+        Math.sin(u * Math.PI * 7 + 1.1) * 0.35;
+      const env =
+        0.35 +
+        0.65 * Math.pow(Math.abs(Math.sin(u * Math.PI * 3.4 + 0.4)), 0.75) *
+          (0.6 + 0.4 * Math.cos(u * Math.PI * 5.2));
+      y = yMid + carrier * amp * env;
+    } else {
+      // Continuous natural-looking speech envelope with ZERO silent gaps
+      const carrier =
+        Math.sin(u * Math.PI * 24 + phase) * 0.72 +
+        Math.sin(u * Math.PI * 11 + 0.7) * 0.28;
+      const env =
+        0.52 +
+        0.26 * Math.sin(u * Math.PI * 6 + 0.3) +
+        0.22 * Math.cos(u * Math.PI * 10 - 0.5);
+      y = yMid + carrier * amp * env;
+    }
+    pts.push(`${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+/** Upper-left compact tag pill (e.g. "Demonstration"), always >= 38px and inside 5% safe margins. */
+const CornerTag: React.FC<{
+  text: string;
+  x?: number;
+  y?: number;
+  opacity?: number;
+  color?: string;
+}> = ({ text, x = FRAME.safeMarginX, y = 58, opacity = 1, color = MUTED }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        backgroundColor: PANEL_BG,
+        border: `2px solid ${SLATE_DIM}`,
+        borderRadius: 999,
+        padding: "8px 24px",
+        fontSize: 38,
+        fontWeight: FONT.weight.semibold,
+        color,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Study citation header locked at upper left (leaves top-right 110x110 px clear for Hex). */
+const StudyHeader: React.FC<{
+  text: string;
+  suffix?: string;
+  suffixOpacity?: number;
+  opacity?: number;
+}> = ({ text, suffix, suffixOpacity = 1, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: 58,
+        opacity,
+        fontSize: 42,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        lineHeight: 1.18,
+        whiteSpace: "nowrap",
+        letterSpacing: -0.2,
+      }}
+    >
+      <span>{text}</span>
+      {suffix && suffixOpacity > 0.005 ? (
+        <span style={{ opacity: suffixOpacity, color: MUTED, fontWeight: FONT.weight.semibold }}>
+          {suffix}
+        </span>
+      ) : null}
+    </div>
+  );
+};
+
+/** Subtle blinking speaker indicator light strictly <= 1 blink/s at exact speaker lens (600.5, 400.5). */
+const SpeakerLight: React.FC<{
+  opacity?: number;
+  dx?: number;
+  dy?: number;
+  scale?: number;
+}> = ({ opacity = 1, dx = 0, dy = 0, scale = 1 }) => {
+  const { frame, fps } = useScene();
+  if (opacity <= 0.005) return null;
+  // 0.75 Hz gentle pulse (strictly <= 1 blink/s)
+  const blink = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin((frame / fps) * Math.PI * 1.5));
+  const cx = dx + 600.5 * scale;
+  const cy = dy + 400.5 * scale;
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <circle cx={cx} cy={cy} r={22 * scale} fill={TEAL} fillOpacity={0.14 * blink} />
+      <circle cx={cx} cy={cy} r={12 * scale} fill={TEAL} fillOpacity={0.32 * blink} />
+      <circle cx={cx} cy={cy} r={5.5 * scale} fill={WHITE} fillOpacity={0.55 + 0.45 * blink} />
+    </svg>
+  );
+};
+
+/** Scaled/positioned park bench parent artwork so upper band y<290 and right half x>920 stay completely open. */
+const ParkBenchArt: React.FC<{ opacity?: number; pushIn?: number }> = ({
+  opacity = 1,
+  pushIn = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  // Original bbox: (132,260)-(996,920). At scale 0.90, dx=-24, dy=76 -> (95,310)-(872,904).
+  // Completely clear of top band y<300, right half x>900, and bottom-left STEMhop mark (y>950).
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        overflow: "hidden",
+        opacity,
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: "translate(-24px, 76px) scale(0.9)",
+          transformOrigin: "0 0",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "park_bench_parent.png", atFrame: 0 }]}
+          fullBleed
+          pushIn={pushIn}
+          pushInOrigin="28% 58%"
+        />
+      </div>
+    </div>
+  );
+};
+
+/** Left-third lab caregiver + infant + side speaker (Pose A -> optional Pose B cross-fade). */
+const LabPairArt: React.FC<{
+  poseBAtFrame?: number;
+  opacity?: number;
+}> = ({ poseBAtFrame, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  // Original bbox: (140,208)-(704,968). Fits cleanly in left third with right x>=740 and top y<190 empty.
+  const poses =
+    poseBAtFrame !== undefined
+      ? [
+          { src: "lab_caregiver_infant_forward.png", atFrame: 0 },
+          { src: "lab_caregiver_infant_looking.png", atFrame: poseBAtFrame },
+        ]
+      : [{ src: "lab_caregiver_infant_forward.png", atFrame: 0 }];
+
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity }}>
+      <Illustration poses={poses} fullBleed crossFadeFrames={8} />
+      <SpeakerLight opacity={opacity} />
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (17.95s)
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const winterStartF = at("Winter coat");
+  const windEndF = at("wind", { end: true });
+  const everydayF = at("Everyday speech");
+  const wordsEndF = at("words", { end: true });
+  const questionF = at("Where does one word end");
+  const topicF = at("transitional probability");
+  const chanceF = at("the chance");
+  const anotherEndF = at("another", { end: true });
+
+  // Move 1: unbroken waveform reveals steadily across "winter coat winter park winter wind"
+  const revealT = easeOutCubic(progress(frame, Math.max(0, winterStartF - 8), windEndF - winterStartF + 14));
+  // Move 2: playhead sweeps smoothly across entire unbroken waveform during "Everyday speech rarely pauses between words."
+  const sweepT = progress(frame, everydayF, Math.max(24, wordsEndF - everydayF + 8));
+  const sweepVisible = frame >= everydayF - 4 && frame <= wordsEndF + 18;
+  const sweepAlpha =
+    fadeIn(frame, everydayF - 4, 6) * fadeOut(frame, wordsEndF + 6, 12);
+
+  // Move 3: question appears cleanly above waveform, then lifts slightly under the big title
+  const questionAlpha = fadeIn(frame, Math.max(0, questionF - 4), 10);
+  // Move 4: large opening title "Transitional Probability" appears right as spoken
+  const titleT = easeOutCubic(progress(frame, Math.max(0, topicF - 4), 12));
+
+  // Subtle highlight glide across adjacent beats during "the chance that one beat in speech comes right after another"
+  const pairHighlightT = progress(frame, chanceF, Math.max(24, anotherEndF - chanceF));
+  const pairHighlightAlpha = fadeIn(frame, chanceF, 10) * fadeOut(frame, anotherEndF - 4, 10);
+
+  const waveX = 958;
+  const waveY = 532;
+  const waveW = 824;
+  const wavePath = buildContinuousWavePath(waveX, waveY, waveW, 74, 150, "continuous", 0.3);
+  const clipW = Math.max(0, waveW * (0.14 + 0.86 * revealT));
+  const playheadX = lerp(waveX, waveX + waveW, sweepT);
+
+  // Question moves from right-aligned above waveform to centered cleanly under the main title
+  const questionCenterX = lerp(1370, 960, titleT);
+  const questionTopY = lerp(310, 178, titleT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ParkBenchArt pushIn={0.025} />
+
+      {/* Compact muted tag at upper left (clear of title and bottom-left STEMhop card) */}
+      <CornerTag text="Demonstration" x={FRAME.safeMarginX} y={58} />
+
+      {/* Move 4: Large CRISP WHITE opening title centered cleanly across top band (clear of top-right Hex) */}
+      {titleT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 440,
+            top: 64,
+            width: 1040,
+            textAlign: "center",
+            opacity: titleT,
+            transform: `translateY(${lerp(-14, 0, titleT)}px)`,
+            fontSize: 80,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.08,
+            letterSpacing: -1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Transitional Probability
+        </div>
+      ) : null}
+
+      {/* Move 3: Opening question cleanly above waveform, gliding cleanly beneath title */}
+      {questionAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: questionCenterX - 380,
+            top: questionTopY,
+            width: 760,
+            textAlign: "center",
+            opacity: questionAlpha,
+            fontSize: 48,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Where does one word end?
+        </div>
+      ) : null}
+
+      {/* Right-half unbroken TEAL speech waveform panel + unbroken letter ribbon */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 924,
+          top: 406,
+          width: 896,
+          height: 364,
+          borderRadius: 24,
+          backgroundColor: PANEL_BG,
+          border: `2.5px solid rgba(45, 212, 191, 0.45)`,
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.28)",
+          boxSizing: "border-box",
+        }}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <clipPath id="s01-wave-clip">
+            <rect x={waveX} y={waveY - 105} width={clipW} height={210} />
+          </clipPath>
+        </defs>
+
+        {/* Subtle center baseline */}
+        <line
+          x1={waveX}
+          y1={waveY}
+          x2={waveX + waveW}
+          y2={waveY}
+          stroke={RULE}
+          strokeWidth={2}
+          strokeOpacity={0.5}
+        />
+
+        {/* Subtle moving beat-transition highlight during "the chance that one beat... comes right after another" */}
+        {pairHighlightAlpha > 0.01 ? (
+          <rect
+            x={lerp(waveX + 40, waveX + waveW - 220, pairHighlightT)}
+            y={waveY - 90}
+            width={180}
+            height={180}
+            rx={18}
+            fill={TEAL}
+            fillOpacity={0.14 * pairHighlightAlpha}
+            stroke={TEAL}
+            strokeWidth={2.5}
+            strokeOpacity={0.55 * pairHighlightAlpha}
+          />
+        ) : null}
+
+        {/* Continuous unbroken TEAL waveform (zero silent gaps) */}
+        <g clipPath="url(#s01-wave-clip)">
+          <path
+            d={wavePath}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={7}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeOpacity={0.22}
+          />
+          <path
+            d={wavePath}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+
+        {/* Move 2: Gentle CRISP WHITE playhead sweeping left-to-right across continuous waveform */}
+        {sweepVisible && sweepAlpha > 0.01 ? (
+          <g opacity={sweepAlpha}>
+            <line
+              x1={playheadX}
+              y1={waveY - 94}
+              x2={playheadX}
+              y2={waveY + 94}
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <circle cx={playheadX} cy={waveY - 94} r={7} fill={WHITE} />
+            <circle cx={playheadX} cy={waveY + 94} r={7} fill={WHITE} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Unbroken continuous text ribbon beneath the waveform (zero spaces, >= 38px) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 948,
+          top: 668,
+          width: 848,
+          height: 76,
+          borderRadius: 16,
+          backgroundColor: "rgba(45, 212, 191, 0.12)",
+          border: `2px solid rgba(45, 212, 191, 0.55)`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            letterSpacing: -0.4,
+            whiteSpace: "nowrap",
+            clipPath: `inset(0 ${((1 - (0.14 + 0.86 * revealT)) * 100).toFixed(1)}% 0 0)`,
+          }}
+        >
+          wintercoatwinterparkwinterwind
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_winter_demo (24.20s)
+// Key Graphic 1: Unfold into 3 stacked strips -> tap win / ter -> label "Syllable"
+// -> thick solid AMBER link (win -> ter) vs 3 thin diverging CORAL branches (coat/park/wind)
+// -> label "Transitional probability" -> single dashed CORAL "Possible break" after ter.
+// =============================================================================
+const s02_winter_demo: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const winBeatF = at("win");
+  const terBeatF = at("and tour");
+  const syllableF = at("syllable");
+  const winLeadsF = at("win always leads");
+  const branchesF = at("branches");
+  const coatF = at("coat");
+  const parkF = at("park");
+  const windF = at("wind");
+  const tpF = at("transitional probability");
+  const dropsF = at("Those drops");
+  const breakF = at("possible word breaks");
+
+  // Move 1: unfold 3 stacked strips cleanly
+  const unfoldT = easeOutCubic(progress(frame, 4, 24));
+
+  // Move 2: beat pulses on "win" and "ter", then "Syllable" label strictly after both beats
+  const winPulse = pulseWave(frame, winBeatF, 26);
+  const terPulse = pulseWave(frame, terBeatF, 26);
+  const beatMarkersAlpha =
+    fadeIn(frame, winBeatF - 2, 6) * fadeOut(frame, winLeadsF - 8, 10);
+  const syllableAlpha =
+    fadeIn(frame, Math.max(0, syllableF - 3), 10) * fadeOut(frame, winLeadsF - 8, 10);
+
+  // Move 3: collapse the 3 identical "win"+"ter" prefixes cleanly into ONE shared row at center
+  // with thick solid WARM AMBER link bar (win -> ter), while coat/park/wind remain stacked on the right
+  // receiving 3 thin diverging SOFT CORAL branch arrows!
+  const linkPhaseT = easeInOutCubic(progress(frame, Math.max(0, winLeadsF - 6), 18));
+  const amberLinkT = easeOutCubic(progress(frame, winLeadsF + 4, 18));
+
+  const branch1T = easeOutCubic(progress(frame, Math.max(branchesF, coatF - 8), 14));
+  const branch2T = easeOutCubic(progress(frame, Math.max(branchesF + 4, parkF - 8), 14));
+  const branch3T = easeOutCubic(progress(frame, Math.max(branchesF + 8, windF - 8), 14));
+
+  // Move 4: "Transitional probability" anchored cleanly across the AMBER vs CORAL contrast
+  const tpAlpha = fadeIn(frame, Math.max(0, tpF - 4), 12);
+
+  // Move 5: single crisp SOFT CORAL dashed vertical clue marker labeled "Possible break" right after "ter"
+  const breakT = easeOutCubic(progress(frame, Math.max(dropsF, breakF - 16), 16));
+  const breakPulse = pulseWave(frame, breakF, 28);
+
+  // Layout coordinates
+  const rowYs = [226, 456, 626];
+  const centerY = 456; // middle row Y where pooled win -> ter locks
+  const tileH = 104;
+
+  // Before linkPhaseT: stacked strips centered cleanly around x=960:
+  // win (x=594..794), ter (x=798..998), endWord (x=1052..1308) -> center = 951
+  // After linkPhaseT:
+  // win (x=210..410), AMBER LINK (410..676), ter (x=676..876), CORAL BRANCHES (876..1336), coat/park/wind (x=1336..1592)
+  const winX = lerp(594, 210, linkPhaseT);
+  const winW = 200;
+  const terX = lerp(798, 676, linkPhaseT);
+  const terW = 200;
+  const endX = lerp(1052, 1336, linkPhaseT);
+  const endW = 256;
+
+  const endWords = ["coat", "park", "wind"];
+  const branchTs = [branch1T, branch2T, branch3T];
+  const breakLineX = 958; // cleanly right after ter (ends at 876) and before branches diverge widely
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Demonstration" x={FRAME.safeMarginX} y={58} />
+
+      {/* SVG layer for thick AMBER link bar, thin diverging CORAL branch arrows, and dashed CORAL break line */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Move 2: Beat tap arcs over "win" and "ter" on top strip */}
+        {beatMarkersAlpha > 0.01 ? (
+          <g opacity={beatMarkersAlpha}>
+            {/* Arc over "win" */}
+            <path
+              d={`M ${winX + 26} ${rowYs[0] - 18} Q ${winX + winW / 2} ${rowYs[0] - 58 - winPulse * 14} ${winX + winW - 26} ${rowYs[0] - 18}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={5 + winPulse * 3}
+              strokeLinecap="round"
+            />
+            <circle
+              cx={winX + winW / 2}
+              cy={rowYs[0] - 50 - winPulse * 10}
+              r={7 + winPulse * 4}
+              fill={WHITE}
+            />
+            {/* Arc over "ter" */}
+            {frame >= terBeatF - 2 ? (
+              <>
+                <path
+                  d={`M ${terX + 26} ${rowYs[0] - 18} Q ${terX + terW / 2} ${rowYs[0] - 58 - terPulse * 14} ${terX + terW - 26} ${rowYs[0] - 18}`}
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={5 + terPulse * 3}
+                  strokeLinecap="round"
+                />
+                <circle
+                  cx={terX + terW / 2}
+                  cy={rowYs[0] - 50 - terPulse * 10}
+                  r={7 + terPulse * 4}
+                  fill={WHITE}
+                />
+              </>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Move 3a: Single THICK SOLID WARM AMBER link bar connecting win -> ter */}
+        {amberLinkT > 0.01 ? (
+          <g opacity={amberLinkT}>
+            <line
+              x1={winX + winW + 10}
+              y1={centerY + tileH / 2}
+              x2={lerp(winX + winW + 10, terX - 30, amberLinkT)}
+              y2={centerY + tileH / 2}
+              stroke={AMBER}
+              strokeWidth={18}
+              strokeLinecap="round"
+            />
+            {amberLinkT > 0.72 ? (
+              <polygon
+                points={`${terX - 6},${centerY + tileH / 2} ${terX - 38},${centerY + tileH / 2 - 22} ${terX - 38},${centerY + tileH / 2 + 22}`}
+                fill={AMBER}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Move 3b: Three THIN DIVERGING SOFT CORAL branch arrows fanning from ter -> coat, park, wind */}
+        {endWords.map((w, i) => {
+          const bt = branchTs[i];
+          if (bt <= 0.01) return null;
+          const sx = terX + terW + 14;
+          const sy = centerY + tileH / 2;
+          const tx = endX - 20;
+          const ty = rowYs[i] + tileH / 2;
+          const cx1 = sx + 170;
+          const cx2 = tx - 150;
+          const d = `M ${sx} ${sy} C ${cx1} ${sy}, ${cx2} ${ty}, ${tx} ${ty}`;
+          return (
+            <g key={w} opacity={bt}>
+              <path
+                d={d}
+                pathLength={1}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeDasharray={bt < 0.99 ? `${bt} 1` : undefined}
+              />
+              {bt > 0.8 ? (
+                <polygon
+                  points={`${tx + 10},${ty} ${tx - 14},${ty - 12} ${tx - 14},${ty + 12}`}
+                  fill={CORAL}
+                />
+              ) : null}
+            </g>
+          );
+        })}
+
+        {/* Move 5: Single crisp SOFT CORAL dashed vertical clue marker right after "ter" */}
+        {breakT > 0.01 ? (
+          <g opacity={breakT}>
+            <line
+              x1={breakLineX}
+              y1={214}
+              x2={breakLineX}
+              y2={lerp(214, 756, breakT)}
+              stroke={CORAL}
+              strokeWidth={6 + breakPulse * 3}
+              strokeDasharray="16 14"
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Move 4: Clean visual span bracket below linking AMBER certainty vs CORAL branching */}
+        {tpAlpha > 0.01 ? (
+          <g opacity={tpAlpha * 0.85}>
+            <path
+              d={`M 310 784 L 310 808 L 1464 808 L 1464 784`}
+              fill="none"
+              stroke={RULE}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line x1={887} y1={808} x2={887} y2={832} stroke={RULE} strokeWidth={3.5} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Stacked TEAL demonstration strips transitioning cleanly into pooled win -> ter -> {coat, park, wind} */}
+      {endWords.map((word, idx) => {
+        const yInit = lerp(centerY, rowYs[idx], unfoldT);
+        // For rows 0 and 2, win & ter smoothly merge vertically into the pooled center row during linkPhaseT
+        const prefixY = lerp(yInit, centerY, linkPhaseT);
+        const prefixOpacity = idx === 1 ? 1 : 1 - linkPhaseT;
+        const winHighlight = idx === 0 && winPulse > 0.02;
+        const terHighlight = idx === 0 && terPulse > 0.02;
+
+        return (
+          <React.Fragment key={word}>
+            {prefixOpacity > 0.01 ? (
+              <>
+                {/* "win" beat tile */}
+                <div
+                  data-safe-check="true"
+                  style={{
+                    position: "absolute",
+                    left: winX,
+                    top: prefixY,
+                    width: winW,
+                    height: tileH,
+                    opacity: prefixOpacity,
+                    borderRadius: linkPhaseT > 0.15 ? 18 : "18px 0 0 18px",
+                    backgroundColor:
+                      idx === 1 && amberLinkT > 0.1
+                        ? "rgba(245, 158, 11, 0.16)"
+                        : winHighlight
+                        ? "rgba(248, 250, 252, 0.2)"
+                        : "rgba(45, 212, 191, 0.16)",
+                    border: `3.5px solid ${
+                      winHighlight ? WHITE : idx === 1 && amberLinkT > 0.1 ? AMBER : TEAL
+                    }`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 52,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  win
+                </div>
+
+                {/* "ter" beat tile */}
+                <div
+                  data-safe-check="true"
+                  style={{
+                    position: "absolute",
+                    left: terX,
+                    top: prefixY,
+                    width: terW,
+                    height: tileH,
+                    opacity: prefixOpacity,
+                    borderRadius: linkPhaseT > 0.15 ? 18 : "0 18px 18px 0",
+                    backgroundColor:
+                      idx === 1 && amberLinkT > 0.1
+                        ? "rgba(245, 158, 11, 0.16)"
+                        : terHighlight
+                        ? "rgba(248, 250, 252, 0.2)"
+                        : "rgba(45, 212, 191, 0.16)",
+                    border: `3.5px solid ${
+                      terHighlight ? WHITE : idx === 1 && amberLinkT > 0.1 ? AMBER : TEAL
+                    }`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 52,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  ter
+                </div>
+              </>
+            ) : null}
+
+            {/* Following word tile: coat, park, wind */}
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: endX,
+                top: yInit,
+                width: endW,
+                height: tileH,
+                borderRadius: 18,
+                backgroundColor:
+                  branchTs[idx] > 0.2
+                    ? "rgba(251, 113, 133, 0.15)"
+                    : "rgba(45, 212, 191, 0.14)",
+                border: `3.5px solid ${branchTs[idx] > 0.2 ? CORAL : TEAL}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 52,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              {word}
+            </div>
+          </React.Fragment>
+        );
+      })}
+
+      {/* Move 2: CRISP WHITE "Syllable" label directly under win & ter on top strip */}
+      {syllableAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: winX + 82,
+            top: rowYs[0] + tileH + 28,
+            width: 240,
+            textAlign: "center",
+            opacity: syllableAlpha,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "8px 20px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Syllable
+        </div>
+      ) : null}
+
+      {/* Move 5: SOFT CORAL "Possible break" pill directly atop the dashed vertical clue marker */}
+      {breakT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: breakLineX - 180,
+            top: 128,
+            width: 360,
+            textAlign: "center",
+            opacity: breakT,
+            backgroundColor: PANEL_BG,
+            backgroundImage: "linear-gradient(0deg, rgba(251, 113, 133, 0.18), rgba(251, 113, 133, 0.18))",
+            border: `3px solid ${CORAL}`,
+            borderRadius: 999,
+            padding: "10px 26px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Possible break
+        </div>
+      ) : null}
+
+      {/* Move 4: CRISP WHITE "Transitional probability" anchored cleanly across the contrast */}
+      {tpAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 846,
+            width: 654,
+            textAlign: "center",
+            opacity: tpAlpha,
+            transform: `translateY(${lerp(10, 0, tpAlpha)}px)`,
+            backgroundColor: PANEL_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "16px 32px",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Transitional probability
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared 20-letter TEAL ribbon geometry for s03, s04, s05 (ZERO spaces, ZERO numerals)
+// Monospace 84px -> ~50.4px/char -> 2-char beat = 104px -> zero gaps between adjacent beats!
+// =============================================================================
+const RIBBON_BEATS = ["da", "po", "me", "bi", "da", "po", "da", "po", "me", "bi"] as const;
+const RIBBON_X = 320;
+const RIBBON_Y = 236;
+const RIBBON_W = 1280;
+const RIBBON_H = 148;
+const BEAT_W = 106; // 10 * 106 = 1060px centered inside 1280px ribbon (reads seamlessly unbroken!)
+const RIBBON_TEXT_X0 = RIBBON_X + (RIBBON_W - BEAT_W * 10) / 2; // 430
+
+const RibbonBox: React.FC<{
+  spotlightIdx?: number;
+  spotlightAlpha?: number;
+  highlightAmberIdxs?: number[];
+  highlightCoralIdxs?: number[];
+  yOffset?: number;
+  opacity?: number;
+}> = ({
+  spotlightIdx = -1,
+  spotlightAlpha = 0,
+  highlightAmberIdxs = [],
+  highlightCoralIdxs = [],
+  yOffset = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const amberSet = new Set(highlightAmberIdxs);
+  const coralSet = new Set(highlightCoralIdxs);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: RIBBON_X,
+        top: RIBBON_Y + yOffset,
+        width: RIBBON_W,
+        height: RIBBON_H,
+        opacity,
+        borderRadius: 24,
+        backgroundColor: PANEL_BG,
+        backgroundImage: "linear-gradient(0deg, rgba(45, 212, 191, 0.14), rgba(45, 212, 191, 0.14))",
+        border: `3.5px solid ${TEAL}`,
+        boxShadow: "0 14px 36px rgba(0, 0, 0, 0.3)",
+        boxSizing: "border-box",
+        overflow: "hidden",
+      }}
+    >
+      {/* Neutral reading spotlight gliding evenly across each two-letter beat */}
+      {spotlightIdx >= 0 && spotlightAlpha > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: RIBBON_TEXT_X0 - RIBBON_X + spotlightIdx * BEAT_W - 6,
+            top: 14,
+            width: BEAT_W + 12,
+            height: RIBBON_H - 28,
+            borderRadius: 16,
+            backgroundColor: `rgba(248, 250, 252, ${0.18 * spotlightAlpha})`,
+            border: `2.5px solid rgba(248, 250, 252, ${0.55 * spotlightAlpha})`,
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+
+      {/* Continuous unbroken 20-letter string: zero spaces, exact equal-width 2-char cells */}
+      <div
+        style={{
+          position: "absolute",
+          left: RIBBON_TEXT_X0 - RIBBON_X,
+          top: 0,
+          width: BEAT_W * 10,
+          height: RIBBON_H,
+          display: "flex",
+          alignItems: "center",
+        }}
+      >
+        {RIBBON_BEATS.map((beat, i) => {
+          const isAmber = amberSet.has(i);
+          const isCoral = coralSet.has(i);
+          return (
+            <div
+              key={i}
+              style={{
+                width: BEAT_W,
+                textAlign: "center",
+                fontSize: 84,
+                fontWeight: FONT.weight.bold,
+                fontFamily: "'SF Mono', 'Menlo', 'Monaco', 'Courier New', monospace",
+                letterSpacing: 0,
+                color: isCoral ? CORAL : isAmber ? AMBER : WHITE,
+                lineHeight: 1,
+              }}
+            >
+              {beat}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_ribbon_prompt (9.90s)
+// =============================================================================
+const s03_ribbon_prompt: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const beatsStartF = at("da");
+  const whichF = at("Which beat");
+  const daOptF = at("da or");
+  const poOptF = at("or po", { end: true, offsetSec: -0.22 });
+
+  // Ten beats read steadily across ~2.24s..4.14s (frame 67..124)
+  const beatDurF = Math.max(1, (4.16 - 2.24) * fps);
+  const beatProgress = (frame - beatsStartF) / beatDurF;
+  const activeBeat =
+    beatProgress >= 0 && beatProgress < 1
+      ? Math.min(9, Math.floor(beatProgress * 10))
+      : -1;
+  const spotlightAlpha =
+    activeBeat >= 0
+      ? Math.min(1, fadeIn(frame, beatsStartF, 3), fadeOut(frame, Math.round(4.16 * fps), 6))
+      : 0;
+
+  const qAlpha = fadeIn(frame, Math.max(0, whichF - 4), 10);
+  const pillsAlpha = fadeIn(frame, Math.max(0, whichF + 14), 10);
+  const ringPrimeAlpha = fadeIn(frame, Math.max(0, poOptF + 4), 8);
+
+  // Subtle neutral white pulse on da / po as spoken, returning to 100% identical weight before hold
+  const daNeutral = pulseWave(frame, daOptF, 12);
+  const poNeutral = pulseWave(frame, poOptF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Demonstration" x={FRAME.safeMarginX} y={58} />
+
+      <RibbonBox spotlightIdx={activeBeat} spotlightAlpha={spotlightAlpha} />
+
+      {/* Question below ribbon */}
+      {qAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 200,
+            top: 462,
+            width: 1520,
+            textAlign: "center",
+            opacity: qAlpha,
+            fontSize: 50,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Which beat can be followed by different beats?
+        </div>
+      ) : null}
+
+      {/* Two equal-sized, equal-weight CRISP WHITE choice pills */}
+      {pillsAlpha > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 604,
+              top: 586,
+              width: 300,
+              height: 112,
+              opacity: pillsAlpha,
+              borderRadius: 999,
+              backgroundColor:
+                daNeutral > 0.05
+                  ? `rgba(248, 250, 252, ${0.14 * daNeutral})`
+                  : PANEL_BG,
+              border: `3.5px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 58,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            da
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1016,
+              top: 586,
+              width: 300,
+              height: 112,
+              opacity: pillsAlpha,
+              borderRadius: 999,
+              backgroundColor:
+                poNeutral > 0.05
+                  ? `rgba(248, 250, 252, ${0.14 * poNeutral})`
+                  : PANEL_BG,
+              border: `3.5px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 58,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            po
+          </div>
+        </>
+      ) : null}
+
+      {/* Primed unnumbered circular countdown ring ready to sweep in s04_hold1_silent */}
+      {ringPrimeAlpha > 0.005 ? (
+        <CountdownRing
+          durationSec={5.0}
+          startFrame={9999}
+          x={904}
+          y={782}
+          size={112}
+          strokeWidth={8}
+          color={WHITE}
+          opacity={ringPrimeAlpha * 0.9}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_hold1_silent (5.00s silent viewer commit hold — WITH countdown ring)
+// =============================================================================
+const s04_hold1_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Demonstration" x={FRAME.safeMarginX} y={58} />
+
+      <RibbonBox />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 200,
+          top: 462,
+          width: 1520,
+          textAlign: "center",
+          fontSize: 50,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Which beat can be followed by different beats?
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 604,
+          top: 586,
+          width: 300,
+          height: 112,
+          borderRadius: 999,
+          backgroundColor: PANEL_BG,
+          border: `3.5px solid ${WHITE}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 58,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        da
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1016,
+          top: 586,
+          width: 300,
+          height: 112,
+          borderRadius: 999,
+          backgroundColor: PANEL_BG,
+          border: `3.5px solid ${WHITE}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 58,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        po
+      </div>
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={904}
+        y={782}
+        size={112}
+        strokeWidth={8}
+        color={WHITE}
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_hold1_payoff (23.35s)
+// =============================================================================
+const s05_hold1_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pickedPoF = at("If you picked Po");
+  const pickedDaF = at("If you picked Da");
+  const daLeadsF = at("Da always leads");
+  const meanwhileF = at("Meanwhile");
+  const sometimesDaF = at("sometimes to Da");
+  const spotAfterF = at("spot after Po");
+  const scanningF = at("Scanning letters");
+  const researchersF = at("so researchers tested");
+
+  // Move 1: highlight po pill softly in CORAL, dim da pill to MUTED SLATE
+  const pillHighlightT = easeOutCubic(progress(frame, pickedPoF, 12));
+  // Move 2: clear choice pills cleanly on "If you picked Da, look again"
+  const pillsExitAlpha = fadeOut(frame, pickedDaF + 14, 12);
+
+  // Move 2: thick solid WARM AMBER arrows along top of ribbon (da -> po at 0->1, 4->5, 6->7)
+  // and pooled summary link below left
+  const amberT = easeOutCubic(progress(frame, Math.max(pickedDaF + 26, daLeadsF - 4), 18));
+  const amberSummaryAlpha =
+    fadeIn(frame, daLeadsF + 4, 12) * fadeOut(frame, scanningF, 14);
+
+  // Move 3: single thin SOFT CORAL arrow along bottom of ribbon from each po to its actual next beat
+  // (1->2: po->me, 5->6: po->da, 7->8: po->me — strictly ONE outgoing arrow per po!)
+  // and pooled fork on lower right
+  const coralT = easeOutCubic(progress(frame, meanwhileF + 8, 20));
+  const coralBranch2T = easeOutCubic(progress(frame, Math.max(meanwhileF + 24, sometimesDaF - 6), 14));
+  const coralSummaryAlpha =
+    fadeIn(frame, meanwhileF + 12, 12) * fadeOut(frame, scanningF, 14);
+
+  // Move 4: dashed SOFT CORAL clue markers ONLY right after each "po" (between 1|2, 5|6, 7|8)
+  const breakT = easeOutCubic(progress(frame, Math.max(0, spotAfterF - 8), 16));
+  const breakAlpha = breakT * fadeOut(frame, researchersF, 18);
+
+  // Move 5: gently fade the demonstration ribbon downward into the infant lab study
+  const ribbonExitT = easeInOutCubic(progress(frame, researchersF, 26));
+  const ribbonOpacity = 1 - ribbonExitT * 0.85;
+  const ribbonYOffset = ribbonExitT * 96;
+
+  // Beat center X coordinates
+  const beatCenter = (i: number) => RIBBON_TEXT_X0 + i * BEAT_W + BEAT_W / 2;
+  const beatBoundary = (afterIdx: number) => RIBBON_TEXT_X0 + (afterIdx + 1) * BEAT_W;
+
+  const daPairs: [number, number][] = [
+    [0, 1],
+    [4, 5],
+    [6, 7],
+  ];
+  const poPairs: [number, number][] = [
+    [1, 2],
+    [5, 6],
+    [7, 8],
+  ];
+  const poBreaks = [1, 5, 7];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag
+        text="Demonstration"
+        x={FRAME.safeMarginX}
+        y={58}
+        opacity={1 - ribbonExitT * 0.7}
+      />
+
+      {/* Center ribbon (same geometry as s03/s04) */}
+      <RibbonBox
+        highlightAmberIdxs={amberT > 0.25 && coralT < 0.2 ? [0, 4, 6] : amberT > 0.25 ? [0, 4, 6] : []}
+        highlightCoralIdxs={coralT > 0.25 ? [1, 5, 7] : []}
+        yOffset={ribbonYOffset}
+        opacity={ribbonOpacity}
+      />
+
+      {/* SVG arrows above (AMBER da->po), below (CORAL po->next), and dashed CORAL break markers */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <g transform={`translate(0, ${ribbonYOffset})`} opacity={ribbonOpacity}>
+          {/* Move 2: Thick solid WARM AMBER arrows ABOVE ribbon (da -> po at each occurrence) */}
+          {amberT > 0.01
+            ? daPairs.map(([a, b]) => {
+                const x1 = beatCenter(a);
+                const x2 = beatCenter(b);
+                const yBase = RIBBON_Y - 8;
+                const yArch = RIBBON_Y - 58;
+                const d = `M ${x1} ${yBase} Q ${(x1 + x2) / 2} ${yArch} ${x2 - 8} ${yBase - 6}`;
+                return (
+                  <g key={`da-${a}`} opacity={amberT}>
+                    <path
+                      d={d}
+                      pathLength={1}
+                      fill="none"
+                      stroke={AMBER}
+                      strokeWidth={11}
+                      strokeLinecap="round"
+                      strokeDasharray={amberT < 0.99 ? `${amberT} 1` : undefined}
+                    />
+                    {amberT > 0.78 ? (
+                      <polygon
+                        points={`${x2 + 2},${yBase + 2} ${x2 - 22},${yBase - 4} ${x2 - 8},${yBase - 24}`}
+                        fill={AMBER}
+                      />
+                    ) : null}
+                  </g>
+                );
+              })
+            : null}
+
+          {/* Move 3: Strictly ONE thin SOFT CORAL arrow BELOW ribbon from each po to its immediate next beat */}
+          {coralT > 0.01
+            ? poPairs.map(([a, b], idx) => {
+                const x1 = beatCenter(a);
+                const x2 = beatCenter(b);
+                const yBase = RIBBON_Y + RIBBON_H + 8;
+                const yArch = RIBBON_Y + RIBBON_H + 62;
+                const t = idx === 1 ? coralBranch2T : coralT;
+                if (t <= 0.01) return null;
+                const d = `M ${x1} ${yBase} Q ${(x1 + x2) / 2} ${yArch} ${x2 - 6} ${yBase + 6}`;
+                return (
+                  <g key={`po-${a}`} opacity={t}>
+                    <path
+                      d={d}
+                      pathLength={1}
+                      fill="none"
+                      stroke={CORAL}
+                      strokeWidth={5}
+                      strokeLinecap="round"
+                      strokeDasharray={t < 0.99 ? `${t} 1` : undefined}
+                    />
+                    {t > 0.78 ? (
+                      <polygon
+                        points={`${x2 + 2},${yBase - 2} ${x2 - 16},${yBase + 4} ${x2 - 6},${yBase + 20}`}
+                        fill={CORAL}
+                      />
+                    ) : null}
+                  </g>
+                );
+              })
+            : null}
+
+          {/* Move 4: Dashed SOFT CORAL possible-break clue markers ONLY right after each po */}
+          {breakAlpha > 0.01
+            ? poBreaks.map((idx) => {
+                const bx = beatBoundary(idx);
+                return (
+                  <line
+                    key={`brk-${idx}`}
+                    x1={bx}
+                    y1={RIBBON_Y - 18}
+                    x2={bx}
+                    y2={lerp(RIBBON_Y - 18, RIBBON_Y + RIBBON_H + 18, breakT)}
+                    stroke={CORAL}
+                    strokeWidth={6}
+                    strokeDasharray="14 12"
+                    strokeLinecap="round"
+                    opacity={breakAlpha}
+                  />
+                );
+              })
+            : null}
+        </g>
+      </svg>
+
+      {/* Move 4: "Possible breaks" pill cleanly above ribbon */}
+      {breakAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 760,
+            top: 86 + ribbonYOffset,
+            width: 400,
+            textAlign: "center",
+            opacity: breakAlpha,
+            backgroundColor: PANEL_BG,
+            backgroundImage: "linear-gradient(0deg, rgba(251, 113, 133, 0.16), rgba(251, 113, 133, 0.16))",
+            border: `3px solid ${CORAL}`,
+            borderRadius: 999,
+            padding: "10px 28px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Possible breaks
+        </div>
+      ) : null}
+
+      {/* Move 1: Choice pills briefly remain so "po" highlights CORAL and "da" dims MUTED SLATE */}
+      {pillsExitAlpha > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 200,
+              top: 462,
+              width: 1520,
+              textAlign: "center",
+              opacity: pillsExitAlpha,
+              fontSize: 50,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+            }}
+          >
+            Which beat can be followed by different beats?
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 604,
+              top: 586,
+              width: 300,
+              height: 112,
+              opacity: pillsExitAlpha * lerp(1, 0.45, pillHighlightT),
+              borderRadius: 999,
+              backgroundColor: PANEL_BG,
+              border: `3.5px solid ${SLATE_DIM}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 58,
+              fontWeight: FONT.weight.bold,
+              color: MUTED,
+              boxSizing: "border-box",
+            }}
+          >
+            da
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1016,
+              top: 586,
+              width: 300,
+              height: 112,
+              opacity: pillsExitAlpha,
+              borderRadius: 999,
+              backgroundColor: PANEL_BG,
+              backgroundImage: `linear-gradient(0deg, rgba(251, 113, 133, ${0.22 * pillHighlightT}), rgba(251, 113, 133, ${0.22 * pillHighlightT}))`,
+              border: `3.5px solid ${CORAL}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 58,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            po
+          </div>
+        </>
+      ) : null}
+
+      {/* Move 2: Pooled WARM AMBER summary card below left (da -> po) */}
+      {amberSummaryAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 196,
+            top: 556,
+            width: 720,
+            height: 348,
+            opacity: amberSummaryAlpha,
+            borderRadius: 24,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid rgba(245, 158, 11, 0.55)`,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 24,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+            }}
+          >
+            Always the same next beat
+          </div>
+          <svg
+            data-background="true"
+            width={720}
+            height={348}
+            viewBox="0 0 720 348"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <line
+              x1={250}
+              y1={206}
+              x2={450}
+              y2={206}
+              stroke={AMBER}
+              strokeWidth={18}
+              strokeLinecap="round"
+            />
+            <polygon points="478,206 442,184 442,228" fill={AMBER} />
+          </svg>
+          <div
+            style={{
+              position: "absolute",
+              left: 86,
+              top: 156,
+              width: 152,
+              height: 100,
+              borderRadius: 18,
+              backgroundColor: "rgba(245, 158, 11, 0.18)",
+              border: `3.5px solid ${AMBER}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            da
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              left: 486,
+              top: 156,
+              width: 152,
+              height: 100,
+              borderRadius: 18,
+              backgroundColor: "rgba(245, 158, 11, 0.18)",
+              border: `3.5px solid ${AMBER}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            po
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 3: Pooled SOFT CORAL fork card below right (po -> me / da) */}
+      {coralSummaryAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1004,
+            top: 556,
+            width: 720,
+            height: 348,
+            opacity: coralSummaryAlpha,
+            borderRadius: 24,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid rgba(251, 113, 133, 0.55)`,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 24,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+            }}
+          >
+            Branches to different beats
+          </div>
+          <svg
+            data-background="true"
+            width={720}
+            height={348}
+            viewBox="0 0 720 348"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Upper fork: po -> me */}
+            <path
+              d="M 232 206 C 326 206, 352 142, 454 142"
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <polygon points="472,142 446,130 446,154" fill={CORAL} />
+            {/* Lower fork: po -> da */}
+            {coralBranch2T > 0.01 ? (
+              <g opacity={coralBranch2T}>
+                <path
+                  d="M 232 206 C 326 206, 352 266, 454 266"
+                  fill="none"
+                  stroke={CORAL}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <polygon points="472,266 446,254 446,278" fill={CORAL} />
+              </g>
+            ) : null}
+          </svg>
+          <div
+            style={{
+              position: "absolute",
+              left: 72,
+              top: 156,
+              width: 152,
+              height: 100,
+              borderRadius: 18,
+              backgroundColor: "rgba(251, 113, 133, 0.18)",
+              border: `3.5px solid ${CORAL}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            po
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              left: 482,
+              top: 100,
+              width: 152,
+              height: 84,
+              borderRadius: 16,
+              backgroundColor: "rgba(251, 113, 133, 0.14)",
+              border: `3px solid ${CORAL}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            me
+          </div>
+          {coralBranch2T > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 482,
+                top: 224,
+                width: 152,
+                height: 84,
+                opacity: coralBranch2T,
+                borderRadius: 16,
+                backgroundColor: "rgba(251, 113, 133, 0.14)",
+                border: `3px solid ${CORAL}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              da
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6a: s06a_exp2_setup (22.50s)
+// Key Graphic 3 setup: ONLY spoken numerals synced to speech ('1996', '24', '2', '4').
+// =============================================================================
+const s06a_exp2_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("1996");
+  const count24F = at("24");
+  const exp2F = at("Experiment 2");
+  const twoMinF = at("two minutes");
+  const fourWordsF = at("four");
+  const noPausesF = at("no pauses");
+  const labF = at("Researchers timed");
+
+  const headerAlpha = fadeIn(frame, Math.max(0, yearF - 4), 10);
+  const exp2Alpha = fadeIn(frame, Math.max(0, exp2F - 3), 10);
+  const badge24Alpha = fadeIn(frame, Math.max(0, count24F - 3), 10);
+  const ribbonAlpha = fadeIn(frame, Math.max(0, twoMinF - 14), 12);
+  const badge2mAlpha = fadeIn(frame, Math.max(0, twoMinF - 3), 10);
+  const badge4wAlpha = fadeIn(frame, Math.max(0, fourWordsF - 3), 10);
+  const noPausesAlpha = fadeIn(frame, Math.max(0, noPausesF - 4), 10);
+
+  // Move 6: finish sliding schematic panel into right two-thirds BEFORE lab illustration fades in
+  // so the ribbon never overlaps the caregiver, baby, or speaker on a single frame.
+  const shiftT = easeInOutCubic(progress(frame, Math.max(0, labF - 24), 16));
+  const labAlpha = fadeIn(frame, Math.max(0, labF - 6), 10);
+
+  const panelX = lerp(220, 760, shiftT);
+  const panelW = lerp(1480, 1056, shiftT);
+  const wavePath = buildContinuousWavePath(
+    panelX + 42,
+    508,
+    panelW - 84,
+    56,
+    130,
+    "flat",
+    frame * 0.08
+  );
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 6: Caregiver holding forward-facing infant beside side speaker on left third */}
+      <LabPairArt opacity={labAlpha} />
+
+      {/* Move 1 & 3: Study header strictly synced to "1996" and "Experiment 2" */}
+      <StudyHeader
+        text="Saffran, Aslin & Newport, 1996"
+        suffix=" · Experiment 2"
+        suffixOpacity={exp2Alpha}
+        opacity={headerAlpha}
+      />
+
+      {/* Spec badges row: "24 infants", "2 minutes", "4 words" (each strictly on its spoken cue) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: panelX,
+          top: 214,
+          width: panelW,
+          display: "flex",
+          justifyContent: "flex-start",
+          gap: 24,
+          boxSizing: "border-box",
+        }}
+      >
+        {badge24Alpha > 0.005 ? (
+          <div
+            style={{
+              opacity: badge24Alpha,
+              backgroundColor: PANEL_BG,
+              border: `2.5px solid ${WHITE}`,
+              borderRadius: 16,
+              padding: "14px 30px",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            24 infants
+          </div>
+        ) : null}
+
+        {badge2mAlpha > 0.005 ? (
+          <div
+            style={{
+              opacity: badge2mAlpha,
+              backgroundColor: PANEL_BG,
+              border: `2.5px solid ${TEAL}`,
+              borderRadius: 16,
+              padding: "14px 30px",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              whiteSpace: "nowrap",
+            }}
+          >
+            2 minutes
+          </div>
+        ) : null}
+
+        {badge4wAlpha > 0.005 ? (
+          <div
+            style={{
+              opacity: badge4wAlpha,
+              backgroundColor: PANEL_BG,
+              border: `2.5px solid ${AMBER}`,
+              borderRadius: 16,
+              padding: "14px 30px",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              whiteSpace: "nowrap",
+            }}
+          >
+            4 words
+          </div>
+        ) : null}
+      </div>
+
+      {/* Move 4: Schematic unbroken flat TEAL speech ribbon */}
+      {ribbonAlpha > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: panelX,
+              top: 344,
+              width: panelW,
+              height: 316,
+              opacity: ribbonAlpha,
+              borderRadius: 24,
+              backgroundColor: PANEL_BG,
+              border: `3px solid rgba(45, 212, 191, 0.55)`,
+              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.28)",
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Subtle 4-word repeating blocks inside the flat ribbon once "4 words" is spoken */}
+            {badge4wAlpha > 0.01 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 38,
+                  right: 38,
+                  top: 28,
+                  height: 52,
+                  opacity: badge4wAlpha,
+                  display: "flex",
+                  gap: 10,
+                }}
+              >
+                {[0, 1, 2, 3].map((k) => (
+                  <div
+                    key={k}
+                    style={{
+                      flex: 1,
+                      borderRadius: 10,
+                      backgroundColor: "rgba(245, 158, 11, 0.14)",
+                      border: `2px solid rgba(245, 158, 11, 0.55)`,
+                    }}
+                  />
+                ))}
+              </div>
+            ) : null}
+
+            {/* Schematic tag cleanly inside lower right of the card */}
+            <div
+              style={{
+                position: "absolute",
+                right: 28,
+                bottom: 18,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                lineHeight: 1.1,
+              }}
+            >
+              Schematic
+            </div>
+          </div>
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: ribbonAlpha }}
+          >
+            <line
+              x1={panelX + 40}
+              y1={508}
+              x2={panelX + panelW - 40}
+              y2={508}
+              stroke={RULE}
+              strokeWidth={2}
+              strokeOpacity={0.45}
+            />
+            <path
+              d={wavePath}
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </>
+      ) : null}
+
+      {/* Move 5: Compact muted slate tag beneath schematic ribbon */}
+      {noPausesAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: panelX,
+            top: 706,
+            opacity: noPausesAlpha,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid ${SLATE_DIM}`,
+            borderRadius: 999,
+            padding: "14px 32px",
+            fontSize: 40,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          No pauses, stress, or rewards
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Schematic Test Stream panel for s06b, s06c, s07a (right two-thirds x=756..1824)
+// Exact character-grid alignment for "...pabikudaropigolatu..." (24 chars)
+//   0..2: "..."   3..8: "pabiku" (Whole word)   9..14: "daropi"   15..20: "golatu"   21..23: "..."
+//   "pigola" = indices 13..18 crossing seam between 14 and 15!
+// =============================================================================
+const STREAM_TEXT = "...pabikudaropigolatu...";
+const STREAM_PANEL_X = 756;
+const STREAM_PANEL_W = 1068;
+const STREAM_BAND_Y = 278;
+const STREAM_BAND_H = 126;
+const CHAR_W = 41; // 24 * 41 = 984px centered inside 1068px
+const STREAM_TEXT_X0 = STREAM_PANEL_X + (STREAM_PANEL_W - CHAR_W * 24) / 2; // 798
+
+const TestStreamGraphic: React.FC<{
+  textAlpha: number;
+  wholeBracketT: number;
+  seamAlpha: number;
+  partBracketT: number;
+  partLabelAlpha: number;
+  bothPulse?: number;
+  daroHighlight?: number;
+  golaHighlight?: number;
+  opacity?: number;
+}> = ({
+  textAlpha,
+  wholeBracketT,
+  seamAlpha,
+  partBracketT,
+  partLabelAlpha,
+  bothPulse = 0,
+  daroHighlight = 0,
+  golaHighlight = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const charX = (idx: number) => STREAM_TEXT_X0 + idx * CHAR_W;
+  // Whole word "pabiku": indices 3..8
+  const wholeX1 = charX(3) + 4;
+  const wholeX2 = charX(9) - 4;
+  const wholeMid = (wholeX1 + wholeX2) / 2;
+  // Seam between "daropi" and "golatu": boundary at index 15
+  const seamX = charX(15);
+  // Part-word "pigola": indices 13..18
+  const partX1 = charX(13) + 4;
+  const partX2 = charX(19) - 4;
+  const partMid = (partX1 + partX2) / 2;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity }}>
+      {/* Muted header "Schematic sketch" aligned cleanly on right above the TEAL band */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: STREAM_PANEL_X + STREAM_PANEL_W - 360,
+          top: STREAM_BAND_Y - 88,
+          width: 360,
+          textAlign: "right",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Schematic sketch
+      </div>
+
+      {/* Unbroken TEAL speech band */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: STREAM_PANEL_X,
+          top: STREAM_BAND_Y,
+          width: STREAM_PANEL_W,
+          height: STREAM_BAND_H,
+          borderRadius: 22,
+          backgroundColor: PANEL_BG,
+          backgroundImage: "linear-gradient(0deg, rgba(45, 212, 191, 0.14), rgba(45, 212, 191, 0.14))",
+          border: `3.5px solid ${TEAL}`,
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* SVG brackets, seam marker, and subtle word highlights */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle highlight inside band for pabiku (AMBER) */}
+        {wholeBracketT > 0.01 ? (
+          <rect
+            x={wholeX1 - 4}
+            y={STREAM_BAND_Y + 14}
+            width={wholeX2 - wholeX1 + 8}
+            height={STREAM_BAND_H - 28}
+            rx={12}
+            fill={AMBER}
+            fillOpacity={(0.16 + 0.16 * bothPulse) * wholeBracketT}
+          />
+        ) : null}
+
+        {/* Brief flowing highlight on daropi & golatu as spoken */}
+        {daroHighlight > 0.01 ? (
+          <rect
+            x={charX(9)}
+            y={STREAM_BAND_Y + 14}
+            width={CHAR_W * 6}
+            height={STREAM_BAND_H - 28}
+            rx={12}
+            fill={TEAL}
+            fillOpacity={0.2 * daroHighlight}
+          />
+        ) : null}
+        {golaHighlight > 0.01 ? (
+          <rect
+            x={charX(15)}
+            y={STREAM_BAND_Y + 14}
+            width={CHAR_W * 6}
+            height={STREAM_BAND_H - 28}
+            rx={12}
+            fill={TEAL}
+            fillOpacity={0.2 * golaHighlight}
+          />
+        ) : null}
+
+        {/* Subtle highlight inside band for pigola (CORAL) */}
+        {partBracketT > 0.01 ? (
+          <rect
+            x={partX1 - 4}
+            y={STREAM_BAND_Y + 14}
+            width={partX2 - partX1 + 8}
+            height={STREAM_BAND_H - 28}
+            rx={12}
+            fill={CORAL}
+            fillOpacity={(0.18 + 0.16 * bothPulse) * partBracketT}
+          />
+        ) : null}
+
+        {/* Seam marker between daropi and golatu */}
+        {seamAlpha > 0.01 ? (
+          <line
+            x1={seamX}
+            y1={STREAM_BAND_Y - 10}
+            x2={seamX}
+            y2={STREAM_BAND_Y + STREAM_BAND_H + 10}
+            stroke={CORAL}
+            strokeWidth={4}
+            strokeDasharray="10 8"
+            strokeOpacity={0.85 * seamAlpha}
+          />
+        ) : null}
+
+        {/* WARM AMBER bracket ABOVE pabiku */}
+        {wholeBracketT > 0.01 ? (
+          <path
+            d={`M ${wholeX1} ${STREAM_BAND_Y - 8} L ${wholeX1} ${STREAM_BAND_Y - 30} L ${wholeX2} ${STREAM_BAND_Y - 30} L ${wholeX2} ${STREAM_BAND_Y - 8}`}
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={5.5 + bothPulse * 2.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={wholeBracketT}
+          />
+        ) : null}
+
+        {/* SOFT CORAL bracket BELOW pigola crossing the seam */}
+        {partBracketT > 0.01 ? (
+          <path
+            d={`M ${partX1} ${STREAM_BAND_Y + STREAM_BAND_H + 8} L ${partX1} ${STREAM_BAND_Y + STREAM_BAND_H + 32} L ${partX2} ${STREAM_BAND_Y + STREAM_BAND_H + 32} L ${partX2} ${STREAM_BAND_Y + STREAM_BAND_H + 8}`}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={5.5 + bothPulse * 2.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={partBracketT}
+          />
+        ) : null}
+      </svg>
+
+      {/* Fixed-grid 24-char unbroken stream text */}
+      {textAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: STREAM_TEXT_X0,
+            top: STREAM_BAND_Y,
+            width: CHAR_W * 24,
+            height: STREAM_BAND_H,
+            opacity: textAlpha,
+            display: "flex",
+            alignItems: "center",
+          }}
+        >
+          {STREAM_TEXT.split("").map((ch, idx) => {
+            const inWhole = wholeBracketT > 0.3 && idx >= 3 && idx <= 8;
+            const inPart = partBracketT > 0.3 && idx >= 13 && idx <= 18;
+            return (
+              <span
+                key={idx}
+                style={{
+                  width: CHAR_W,
+                  textAlign: "center",
+                  fontSize: 58,
+                  fontWeight: FONT.weight.bold,
+                  fontFamily: "'SF Mono', 'Menlo', 'Monaco', 'Courier New', monospace",
+                  color: inPart ? CORAL : inWhole ? AMBER : WHITE,
+                  lineHeight: 1,
+                }}
+              >
+                {ch}
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* WARM AMBER "Whole word" label above pabiku bracket */}
+      {wholeBracketT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: wholeMid - 140,
+            top: STREAM_BAND_Y - 88,
+            width: 280,
+            textAlign: "center",
+            opacity: wholeBracketT,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Whole word
+        </div>
+      ) : null}
+
+      {/* SOFT CORAL "Part-word" label strictly AFTER bracket settles, beneath pigola */}
+      {partLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: partMid - 140,
+            top: STREAM_BAND_Y + STREAM_BAND_H + 44,
+            width: 280,
+            textAlign: "center",
+            opacity: partLabelAlpha,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Part-word
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 6b: s06b_partword_demo (19.75s)
+// =============================================================================
+const s06b_partword_demo: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const wholeF = at("Whole words");
+  const pabikuF = at("pabiku");
+  const daroF = at("daro");
+  const golaF = at("golatu");
+  const seamF = at("crossing a break");
+  const pigolaF = at("pi-gola");
+  const partWordF = at("part word");
+  const heardBothF = at("Babies heard both");
+  const questionF = at("If they noticed");
+  const matchOptF = at("match");
+  const differOptF = at("differ?");
+
+  const textAlpha = fadeIn(frame, Math.max(0, wholeF - 6), 10);
+  const wholeBracketT = easeOutCubic(progress(frame, Math.max(0, pabikuF - 3), 12));
+  const daroPulse = pulseWave(frame, daroF, 26);
+  const golaPulse = pulseWave(frame, golaF, 26);
+  const seamAlpha = fadeIn(frame, Math.max(0, seamF - 2), 10);
+  const partBracketT = easeOutCubic(progress(frame, Math.max(0, pigolaF - 3), 12));
+  const partLabelAlpha = fadeIn(frame, Math.max(0, partWordF - 2), 10);
+  const bothPulse = pulseWave(frame, heardBothF, 34);
+
+  const qAlpha = fadeIn(frame, Math.max(0, questionF - 2), 10);
+  const pillsAlpha = fadeIn(frame, Math.max(0, questionF + 18), 10);
+  const ringPrimeAlpha = fadeIn(frame, Math.max(0, differOptF + 2), 8);
+
+  const matchPulse = pulseWave(frame, matchOptF, 10);
+  const differPulse = pulseWave(frame, differOptF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <LabPairArt />
+      <StudyHeader text="Saffran, Aslin & Newport, 1996" suffix=" · Experiment 2" />
+
+      <TestStreamGraphic
+        textAlpha={textAlpha}
+        wholeBracketT={wholeBracketT}
+        seamAlpha={seamAlpha}
+        partBracketT={partBracketT}
+        partLabelAlpha={partLabelAlpha}
+        bothPulse={bothPulse}
+        daroHighlight={daroPulse}
+        golaHighlight={golaPulse}
+      />
+
+      {/* Move 5: Question + equal-weight "Match" and "Differ" pills + primed countdown ring */}
+      {qAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: STREAM_PANEL_X,
+            top: 564,
+            width: STREAM_PANEL_W,
+            textAlign: "center",
+            opacity: qAlpha,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Heard both before. Match or differ?
+        </div>
+      ) : null}
+
+      {pillsAlpha > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 938,
+              top: 668,
+              width: 312,
+              height: 104,
+              opacity: pillsAlpha,
+              borderRadius: 999,
+              backgroundColor:
+                matchPulse > 0.05
+                  ? `rgba(248, 250, 252, ${0.14 * matchPulse})`
+                  : PANEL_BG,
+              border: `3.5px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Match
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1330,
+              top: 668,
+              width: 312,
+              height: 104,
+              opacity: pillsAlpha,
+              borderRadius: 999,
+              backgroundColor:
+                differPulse > 0.05
+                  ? `rgba(248, 250, 252, ${0.14 * differPulse})`
+                  : PANEL_BG,
+              border: `3.5px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Differ
+          </div>
+        </>
+      ) : null}
+
+      {ringPrimeAlpha > 0.005 ? (
+        <CountdownRing
+          durationSec={5.0}
+          startFrame={9999}
+          x={1234}
+          y={824}
+          size={112}
+          strokeWidth={8}
+          color={WHITE}
+          opacity={ringPrimeAlpha * 0.9}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6c: s06c_hold2_silent (5.00s silent viewer commit hold — WITH countdown ring)
+// =============================================================================
+const s06c_hold2_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <LabPairArt />
+      <StudyHeader text="Saffran, Aslin & Newport, 1996" suffix=" · Experiment 2" />
+
+      <TestStreamGraphic
+        textAlpha={1}
+        wholeBracketT={1}
+        seamAlpha={1}
+        partBracketT={1}
+        partLabelAlpha={1}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: STREAM_PANEL_X,
+          top: 564,
+          width: STREAM_PANEL_W,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Heard both before. Match or differ?
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 938,
+          top: 668,
+          width: 312,
+          height: 104,
+          borderRadius: 999,
+          backgroundColor: PANEL_BG,
+          border: `3.5px solid ${WHITE}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        Match
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1330,
+          top: 668,
+          width: 312,
+          height: 104,
+          borderRadius: 999,
+          backgroundColor: PANEL_BG,
+          border: `3.5px solid ${WHITE}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        Differ
+      </div>
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={1234}
+        y={824}
+        size={112}
+        strokeWidth={8}
+        color={WHITE}
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Zero-Based Paired Bar Chart for s07a_exp2_results & s07b_exp2_control
+// Honest zero-based scale (max 8.5s) with crisp difference bracket.
+// =============================================================================
+const LookingTimeBars: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  plotHeight: number;
+  headingAlpha: number;
+  bar1T: number;
+  bar2T: number;
+  diffAlpha: number;
+  diffPulse?: number;
+  compact?: boolean;
+}> = ({
+  x,
+  y,
+  width,
+  plotHeight,
+  headingAlpha,
+  bar1T,
+  bar2T,
+  diffAlpha,
+  diffPulse = 0,
+  compact = false,
+}) => {
+  if (headingAlpha <= 0.005) return null;
+
+  const maxSec = 8.5;
+  const val1 = 6.77;
+  const val2 = 7.6;
+
+  const headerH = compact ? 58 : 74;
+  const topValBand = compact ? 52 : 66;
+  const baselineY = y + headerH + topValBand + plotHeight;
+
+  const h1 = (val1 / maxSec) * plotHeight * bar1T;
+  const h2 = (val2 / maxSec) * plotHeight * bar2T;
+  const top1 = baselineY - h1;
+  const top2 = baselineY - h2;
+
+  const barW = compact ? 220 : 210;
+  const bar1X = compact ? x + 220 : x + 64;
+  const bar2X = compact ? bar1X + barW + 130 : bar1X + barW + 96;
+  const bracketX = bar2X + barW + 30;
+  const fullTop1 = baselineY - (val1 / maxSec) * plotHeight;
+  const fullTop2 = baselineY - (val2 / maxSec) * plotHeight;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: headingAlpha }}>
+      {/* Chart heading */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width,
+          fontSize: compact ? 42 : 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          textAlign: compact ? "center" : "left",
+        }}
+      >
+        Average looking time toward speaker
+      </div>
+
+      {/* Zero-based baseline & subtle grid + difference bracket */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Baseline */}
+        <line
+          x1={bar1X - 40}
+          y1={baselineY}
+          x2={bar2X + barW + 40}
+          y2={baselineY}
+          stroke={RULE}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+
+        {/* Subtle dashed guide from Familiar words top across to bracket */}
+        {diffAlpha > 0.01 ? (
+          <g opacity={diffAlpha}>
+            <line
+              x1={bar1X + barW}
+              y1={fullTop1}
+              x2={bracketX}
+              y2={fullTop1}
+              stroke={WHITE}
+              strokeWidth={2.5}
+              strokeDasharray="8 8"
+              strokeOpacity={0.55}
+            />
+            <line
+              x1={bar2X + barW}
+              y1={fullTop2}
+              x2={bracketX}
+              y2={fullTop2}
+              stroke={WHITE}
+              strokeWidth={2.5}
+              strokeDasharray="8 8"
+              strokeOpacity={0.55}
+            />
+            {/* Crisp vertical bracket spanning the height gap */}
+            <path
+              d={`M ${bracketX - 10} ${fullTop2} L ${bracketX + 6} ${fullTop2} L ${bracketX + 6} ${fullTop1} L ${bracketX - 10} ${fullTop1}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4 + diffPulse * 2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Bar 1: Familiar words (6.77 s) in WARM AMBER */}
+      {bar1T > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: bar1X - 40,
+              top: top1 - (compact ? 52 : 60),
+              width: barW + 80,
+              textAlign: "center",
+              opacity: bar1T,
+              fontSize: compact ? 40 : 46,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            6.77 s
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              left: bar1X,
+              top: top1,
+              width: barW,
+              height: Math.max(4, h1),
+              backgroundColor: AMBER,
+              borderTopLeftRadius: 14,
+              borderTopRightRadius: 14,
+            }}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: bar1X - 44,
+              top: baselineY + 18,
+              width: barW + 88,
+              textAlign: "center",
+              opacity: bar1T,
+              fontSize: compact ? 38 : 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Familiar words
+          </div>
+        </>
+      ) : null}
+
+      {/* Bar 2: Part-words (7.60 s) in SOFT CORAL */}
+      {bar2T > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: bar2X - 40,
+              top: top2 - (compact ? 52 : 60),
+              width: barW + 80,
+              textAlign: "center",
+              opacity: bar2T,
+              fontSize: compact ? 40 : 46,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            7.60 s
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              left: bar2X,
+              top: top2,
+              width: barW,
+              height: Math.max(4, h2),
+              backgroundColor: CORAL,
+              borderTopLeftRadius: 14,
+              borderTopRightRadius: 14,
+            }}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: bar2X - 44,
+              top: baselineY + 18,
+              width: barW + 88,
+              textAlign: "center",
+              opacity: bar2T,
+              fontSize: compact ? 38 : 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Part-words
+          </div>
+        </>
+      ) : null}
+
+      {/* Difference callout "about 0.8 s longer" beside the gap bracket */}
+      {diffAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: bracketX + 20,
+            top: (fullTop1 + fullTop2) / 2 - (compact ? 28 : 54),
+            width: compact ? 420 : 352,
+            opacity: diffAlpha,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid ${WHITE}`,
+            borderRadius: 14,
+            padding: compact ? "8px 18px" : "12px 18px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          about 0.8 s longer
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 7a: s07a_exp2_results (22.65s)
+// =============================================================================
+const s07a_exp2_results: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const matchF = at("If you picked match");
+  const differF = at("If you picked differ");
+  const matchesBabiesF = at("that matches the babies");
+  const averagedF = at("Babies averaged");
+  const val677F = at("6");
+  const val760F = at("7");
+  const diffF = at("about");
+  const showsF = at("That shows");
+
+  const matchHighlightT = easeOutCubic(progress(frame, matchF, 12));
+  const differHighlightT = easeOutCubic(progress(frame, differF, 12));
+
+  // Clear pills/stream cleanly to open the bar chart right before "Babies averaged"
+  const preChartAlpha = fadeOut(frame, Math.max(0, averagedF - 20), 12);
+  const chartHeadingAlpha = fadeIn(frame, Math.max(0, averagedF - 8), 10);
+
+  // Bars rise strictly on their exact spoken numbers
+  const bar1T = easeOutCubic(progress(frame, Math.max(0, val677F - 3), 18));
+  const bar2T = easeOutCubic(progress(frame, Math.max(0, val760F - 3), 18));
+  const diffAlpha = fadeIn(frame, Math.max(0, diffF - 2), 12);
+  const diffPulse = pulseWave(frame, showsF, 32);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose A -> Pose B clear head turn toward side speaker right as "that matches the babies" is spoken */}
+      <LabPairArt poseBAtFrame={Math.max(1, matchesBabiesF - 8)} />
+      <StudyHeader text="Saffran, Aslin & Newport, 1996" suffix=" · Experiment 2" />
+
+      {/* Moves 1 & 2: Match / Differ payoff before clearing to the bar chart */}
+      {preChartAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: preChartAlpha }}>
+          <TestStreamGraphic
+            textAlpha={1}
+            wholeBracketT={1}
+            seamAlpha={1}
+            partBracketT={1}
+            partLabelAlpha={1}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: STREAM_PANEL_X,
+              top: 564,
+              width: STREAM_PANEL_W,
+              textAlign: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+            }}
+          >
+            Heard both before. Match or differ?
+          </div>
+
+          {/* Match pill highlighted softly in MUTED SLATE */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 938,
+              top: 668,
+              width: 312,
+              height: 104,
+              opacity: lerp(1, 0.55, differHighlightT),
+              borderRadius: 999,
+              backgroundColor: PANEL_BG,
+              backgroundImage: `linear-gradient(0deg, rgba(148, 163, 184, ${0.22 * matchHighlightT}), rgba(148, 163, 184, ${0.22 * matchHighlightT}))`,
+              border: `3.5px solid ${matchHighlightT > 0.2 ? MUTED : WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Match
+          </div>
+
+          {/* Differ pill highlighted in SOFT CORAL */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1330,
+              top: 668,
+              width: 312,
+              height: 104,
+              borderRadius: 999,
+              backgroundColor: PANEL_BG,
+              backgroundImage: `linear-gradient(0deg, rgba(251, 113, 133, ${0.24 * differHighlightT}), rgba(251, 113, 133, ${0.24 * differHighlightT}))`,
+              border: `3.5px solid ${differHighlightT > 0.2 ? CORAL : WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Differ
+          </div>
+        </div>
+      ) : null}
+
+      {/* Moves 3, 4, 5: Large paired zero-based looking-time bar chart in right two-thirds */}
+      <LookingTimeBars
+        x={764}
+        y={168}
+        width={1056}
+        plotHeight={540}
+        headingAlpha={chartHeadingAlpha}
+        bar1T={bar1T}
+        bar2T={bar2T}
+        diffAlpha={diffAlpha}
+        diffPulse={diffPulse}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7b: s07b_exp2_control (14.70s)
+// Keep the paired bars shifted cleanly upward, open 2-stage control & limit panel beneath.
+// ZERO new numerals.
+// =============================================================================
+const s07b_exp2_control: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const notReactingF = at("not reacting");
+  const lessOftenF = at("Still");
+  const flatSpeechF = at("This test used");
+  const everydayF = at("How well");
+
+  // Stage A (Moves 1 & 2): Both heard in stream + Part-words occurred less often
+  const stageAExit = fadeOut(frame, Math.max(0, flatSpeechF - 10), 10);
+  const leftCtrlAlpha = fadeIn(frame, Math.max(0, notReactingF - 6), 10) * stageAExit;
+  const rightCtrlAlpha = fadeIn(frame, Math.max(0, lessOftenF - 6), 10) * stageAExit;
+  const stackGrowT = easeOutCubic(progress(frame, Math.max(0, lessOftenF - 8), 16));
+
+  // Stage B (Moves 3 & 4): Flat lab speech vs Everyday talk?
+  const flatCardAlpha = fadeIn(frame, Math.max(0, flatSpeechF - 2), 10);
+  const everydayCardAlpha = fadeIn(frame, Math.max(0, everydayF - 2), 10);
+
+  const flatWavePath = buildContinuousWavePath(168, 780, 712, 46, 100, "flat", 0.2);
+  const livelyWavePath = buildContinuousWavePath(1036, 780, 712, 66, 100, "lively", 0.5);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <StudyHeader text="Saffran, Aslin & Newport, 1996" suffix=" · Experiment 2" />
+
+      {/* Paired bars shifted neatly into upper band */}
+      <LookingTimeBars
+        x={380}
+        y={136}
+        width={1160}
+        plotHeight={240}
+        headingAlpha={1}
+        bar1T={1}
+        bar2T={1}
+        diffAlpha={1}
+        compact
+      />
+
+      {/* Divider line separating bars from control / limit panel */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 120,
+          top: 562,
+          width: 1680,
+          height: 2,
+          backgroundColor: RULE,
+          opacity: 0.55,
+        }}
+      />
+
+      {/* Move 1: Mini-stream showing both whole word & part-word seated inside same TEAL stream */}
+      {leftCtrlAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 120,
+            top: 594,
+            width: 816,
+            height: 382,
+            opacity: leftCtrlAlpha,
+            borderRadius: 22,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid rgba(45, 212, 191, 0.5)`,
+            padding: "28px 34px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Mini unbroken TEAL ribbon with AMBER and CORAL highlights */}
+          <div style={{ position: "relative", paddingTop: 20, paddingBottom: 14 }}>
+            <div
+              style={{
+                borderRadius: 16,
+                backgroundColor: "rgba(45, 212, 191, 0.14)",
+                border: `3px solid ${TEAL}`,
+                padding: "22px 18px",
+                textAlign: "center",
+                fontFamily: "'SF Mono', 'Menlo', 'Monaco', 'Courier New', monospace",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                letterSpacing: -0.5,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <span style={{ color: MUTED }}>...</span>
+              <span
+                style={{
+                  color: AMBER,
+                  borderBottom: `4px solid ${AMBER}`,
+                  paddingBottom: 2,
+                }}
+              >
+                pabiku
+              </span>
+              <span style={{ color: WHITE }}>daro</span>
+              <span
+                style={{
+                  color: CORAL,
+                  borderBottom: `4px solid ${CORAL}`,
+                  paddingBottom: 2,
+                }}
+              >
+                pigola
+              </span>
+              <span style={{ color: WHITE }}>tu</span>
+              <span style={{ color: MUTED }}>...</span>
+            </div>
+          </div>
+
+          {/* Check badge: "Both heard in stream" */}
+          <div
+            style={{
+              alignSelf: "center",
+              backgroundColor: "rgba(45, 212, 191, 0.16)",
+              border: `2.5px solid ${TEAL}`,
+              borderRadius: 999,
+              padding: "12px 30px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              whiteSpace: "nowrap",
+            }}
+          >
+            ✓ Both heard in stream
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 2: Unnumbered schematic repeat comparison (tall AMBER stack vs shorter CORAL stack) */}
+      {rightCtrlAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 984,
+            top: 594,
+            width: 816,
+            height: 382,
+            opacity: rightCtrlAlpha,
+            borderRadius: 22,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid rgba(251, 113, 133, 0.5)`,
+            padding: "24px 34px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Unnumbered block stacks (ZERO numerals) */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "center",
+              gap: 96,
+              height: 190,
+              paddingTop: 10,
+            }}
+          >
+            {/* Taller AMBER stack: Whole words */}
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <div
+                    key={i}
+                    style={{
+                      width: 170,
+                      height: 18,
+                      borderRadius: 6,
+                      backgroundColor: AMBER,
+                      opacity: stackGrowT > (5 - i) * 0.14 ? 1 : 0.15,
+                    }}
+                  />
+                ))}
+              </div>
+              <div style={{ fontSize: 38, fontWeight: FONT.weight.semibold, color: AMBER }}>
+                Whole words
+              </div>
+            </div>
+
+            {/* Shorter CORAL stack: Part-words */}
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {[0, 1].map((i) => (
+                  <div
+                    key={i}
+                    style={{
+                      width: 170,
+                      height: 18,
+                      borderRadius: 6,
+                      backgroundColor: CORAL,
+                      opacity: stackGrowT > (1 - i) * 0.25 ? 1 : 0.15,
+                    }}
+                  />
+                ))}
+              </div>
+              <div style={{ fontSize: 38, fontWeight: FONT.weight.semibold, color: CORAL }}>
+                Part-words
+              </div>
+            </div>
+          </div>
+
+          {/* Caution badge */}
+          <div
+            style={{
+              alignSelf: "center",
+              backgroundColor: "rgba(251, 113, 133, 0.16)",
+              border: `2.5px solid ${CORAL}`,
+              borderRadius: 999,
+              padding: "10px 28px",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Part-words occurred less often
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 3: Flat lab speech card (monotone TEAL wave) */}
+      {flatCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 120,
+            top: 594,
+            width: 816,
+            height: 382,
+            opacity: flatCardAlpha,
+            borderRadius: 22,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid rgba(45, 212, 191, 0.55)`,
+            padding: "24px 34px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: TEAL }}>
+            Flat lab speech
+          </div>
+          <div
+            style={{
+              alignSelf: "flex-end",
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+            }}
+          >
+            Schematic
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 4: Everyday talk? card (lively varied-height muted wave) */}
+      {everydayCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 984,
+            top: 594,
+            width: 816,
+            height: 382,
+            opacity: everydayCardAlpha,
+            borderRadius: 22,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid ${SLATE_DIM}`,
+            padding: "24px 34px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: WHITE }}>
+            Everyday talk?
+          </div>
+          <div
+            style={{
+              alignSelf: "flex-end",
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+            }}
+          >
+            Schematic
+          </div>
+        </div>
+      ) : null}
+
+      {/* SVG waves for Moves 3 & 4 */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {flatCardAlpha > 0.01 ? (
+          <g opacity={flatCardAlpha}>
+            <line x1={168} y1={780} x2={880} y2={780} stroke={RULE} strokeWidth={2} strokeOpacity={0.5} />
+            <path d={flatWavePath} fill="none" stroke={TEAL} strokeWidth={4.5} strokeLinecap="round" />
+          </g>
+        ) : null}
+        {everydayCardAlpha > 0.01 ? (
+          <g opacity={everydayCardAlpha}>
+            <line x1={1036} y1={780} x2={1748} y2={780} stroke={RULE} strokeWidth={2} strokeOpacity={0.5} />
+            <path d={livelyWavePath} fill="none" stroke={MUTED} strokeWidth={4.5} strokeLinecap="round" />
+          </g>
+        ) : null}
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_replication_review (34.575s)
+// Key Graphic 4: ONLY spoken numeral '2017' synced to speech; ZERO study counts or directional icons.
+// =============================================================================
+const s08_replication_review: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const year2017F = at("2017");
+  const combinedF = at("combined their results");
+  const similarF = at("Tests much like");
+  const reliableF = at("reliable evidence");
+  const widerF = at("Across a wider set");
+  const noClearF = at("no clear overall");
+  const speechTypeF = at("Evidence was more reliable");
+  const naturalF = at("natural speech");
+  const patternF = at("Pattern tracking");
+  const bioF = at("biological readiness");
+  const careF = at("responsive caregivers");
+
+  // Move 1: neutral schematic cluster of lab-speaker outlines (fades out cleanly as result panels open)
+  const clusterAlpha = fadeIn(frame, 4, 12) * fadeOut(frame, Math.max(year2017F + 10, combinedF - 8), 12);
+
+  // Move 2: study header strictly on "2017", side-by-side result frames on "combined their results"
+  const headerAlpha = fadeIn(frame, Math.max(0, year2017F - 3), 10);
+  const framesAlpha = fadeIn(frame, Math.max(0, combinedF - 6), 12);
+
+  // Move 3: Left panel ("Similar tests")
+  const leftHeadAlpha = fadeIn(frame, Math.max(0, similarF - 4), 10);
+  const leftBarT = easeOutCubic(progress(frame, Math.max(similarF + 12, reliableF - 6), 18));
+
+  // Move 4: Right panel ("Wider set of tests")
+  const rightHeadAlpha = fadeIn(frame, Math.max(0, widerF - 4), 10);
+  const rightBadgeAlpha = fadeIn(frame, Math.max(widerF + 14, noClearF - 6), 12);
+
+  // Move 5: Lower comparison strip ("Speech type tested")
+  const speechStripAlpha = fadeIn(frame, Math.max(0, speechTypeF - 4), 12);
+  const naturalSideAlpha = fadeIn(frame, Math.max(speechTypeF + 24, naturalF - 10), 12);
+
+  // Move 6: Dim upper panels softly & reveal balanced 3-part bottom strip
+  const dimT = easeInOutCubic(progress(frame, Math.max(0, patternF - 4), 14));
+  const upperDim = lerp(1, 0.36, dimT);
+  const bottomStripAlpha = fadeIn(frame, Math.max(0, patternF - 2), 12);
+  const bioLit = easeOutCubic(progress(frame, Math.max(0, bioF - 4), 10));
+  const careLit = easeOutCubic(progress(frame, Math.max(0, careF - 4), 10));
+
+  const flatWavePath = buildContinuousWavePath(156, 672, 240, 26, 56, "flat", 0.1);
+  const natWavePath = buildContinuousWavePath(1004, 672, 240, 34, 56, "lively", 0.6);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Neutral unlabeled schematic lab-speaker outlines (no arrows, no tilts, no counts) */}
+      {clusterAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: clusterAlpha }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {[360, 660, 960, 1260, 1560].map((cx, i) => (
+              <g key={i} transform={`translate(${cx}, 430)`}>
+                {/* Simple neutral lab speaker outline on stand */}
+                <rect
+                  x={-54}
+                  y={-120}
+                  width={108}
+                  height={146}
+                  rx={14}
+                  fill={PANEL_BG}
+                  stroke={MUTED}
+                  strokeWidth={4}
+                />
+                <rect
+                  x={-36}
+                  y={-76}
+                  width={72}
+                  height={84}
+                  rx={8}
+                  fill="none"
+                  stroke={SLATE_DIM}
+                  strokeWidth={3}
+                />
+                <circle cx={-22} cy={-98} r={7} fill={MUTED} />
+                <line x1={0} y1={26} x2={0} y2={132} stroke={MUTED} strokeWidth={6} />
+                <line x1={-44} y1={132} x2={44} y2={132} stroke={MUTED} strokeWidth={6} strokeLinecap="round" />
+              </g>
+            ))}
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 840,
+              top: 616,
+              width: 240,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED,
+            }}
+          >
+            Schematic
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 2: Study header strictly synced to "2017" */}
+      <StudyHeader text="Black & Bergmann, 2017" opacity={headerAlpha} />
+
+      {/* Upper two side-by-side result panel frames */}
+      {framesAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: framesAlpha * upperDim }}>
+          {/* LEFT PANEL: Similar tests (TEAL) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 138,
+              width: 824,
+              height: 368,
+              borderRadius: 22,
+              backgroundColor: PANEL_BG,
+              border: `3px solid ${leftHeadAlpha > 0.2 ? TEAL : RULE}`,
+              padding: "22px 32px",
+              boxSizing: "border-box",
+            }}
+          >
+            {leftHeadAlpha > 0.005 ? (
+              <>
+                <div
+                  style={{
+                    opacity: leftHeadAlpha,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "baseline",
+                  }}
+                >
+                  <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE }}>
+                    Similar tests
+                  </div>
+                  <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: MUTED }}>
+                    Schematic summary
+                  </div>
+                </div>
+
+                {/* Solid TEAL summary bar cleanly past faint dashed "No difference" baseline */}
+                <div
+                  style={{
+                    position: "relative",
+                    marginTop: 22,
+                    height: 152,
+                    borderRadius: 16,
+                    backgroundColor: PANEL_ALT,
+                    border: `2px solid ${RULE}`,
+                  }}
+                >
+                  {/* Faint dashed "No difference" baseline at x=250 inside box */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: 266,
+                      top: 12,
+                      bottom: 12,
+                      borderLeft: `3px dashed ${SLATE_DIM}`,
+                    }}
+                  />
+                  {/* Solid TEAL schematic effect bar sitting cleanly past baseline */}
+                  {leftBarT > 0.01 ? (
+                    <div
+                      style={{
+                        position: "absolute",
+                        left: 280,
+                        top: 44,
+                        width: Math.max(12, 220 * leftBarT),
+                        height: 62,
+                        borderRadius: 12,
+                        backgroundColor: TEAL,
+                      }}
+                    />
+                  ) : null}
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: 18,
+                      top: 52,
+                      fontSize: 38,
+                      fontWeight: FONT.weight.medium,
+                      color: MUTED,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    No difference
+                  </div>
+                </div>
+
+                {/* Direct TEAL result label */}
+                {leftBarT > 0.01 ? (
+                  <div
+                    style={{
+                      marginTop: 18,
+                      opacity: leftBarT,
+                      fontSize: 40,
+                      fontWeight: FONT.weight.bold,
+                      color: TEAL,
+                      textAlign: "center",
+                    }}
+                  >
+                    Small reliable effect
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+
+          {/* RIGHT PANEL: Wider set of tests (MUTED SLATE) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 984,
+              top: 138,
+              width: 824,
+              height: 368,
+              borderRadius: 22,
+              backgroundColor: PANEL_BG,
+              border: `3px solid ${rightHeadAlpha > 0.2 ? SLATE_DIM : RULE}`,
+              padding: "22px 32px",
+              boxSizing: "border-box",
+            }}
+          >
+            {rightHeadAlpha > 0.005 ? (
+              <>
+                <div style={{ opacity: rightHeadAlpha, fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE }}>
+                  Wider set of tests
+                </div>
+
+                {/* Text badge resting cleanly on the faint "No difference" baseline (no interval width) */}
+                <div
+                  style={{
+                    position: "relative",
+                    marginTop: 22,
+                    height: 152,
+                    borderRadius: 16,
+                    backgroundColor: PANEL_ALT,
+                    border: `2px solid ${RULE}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: "50%",
+                      top: 12,
+                      bottom: 12,
+                      borderLeft: `3px dashed ${SLATE_DIM}`,
+                    }}
+                  />
+                  {rightBadgeAlpha > 0.005 ? (
+                    <div
+                      style={{
+                        position: "relative",
+                        zIndex: 1,
+                        opacity: rightBadgeAlpha,
+                        backgroundColor: PANEL_BG,
+                        border: `3px solid ${SLATE_DIM}`,
+                        borderRadius: 999,
+                        padding: "12px 32px",
+                        fontSize: 40,
+                        fontWeight: FONT.weight.bold,
+                        color: MUTED,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      No clear overall result
+                    </div>
+                  ) : null}
+                </div>
+
+                <div
+                  style={{
+                    marginTop: 18,
+                    opacity: rightHeadAlpha,
+                    fontSize: 38,
+                    fontWeight: FONT.weight.medium,
+                    color: MUTED,
+                    textAlign: "center",
+                  }}
+                >
+                  Baseline: No difference
+                </div>
+              </>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 5: Separate lower comparison strip "Speech type tested" */}
+      {speechStripAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: speechStripAlpha * upperDim }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 534,
+              width: 1696,
+              height: 282,
+              borderRadius: 22,
+              backgroundColor: PANEL_BG,
+              border: `2.5px solid ${RULE}`,
+              padding: "18px 32px",
+              boxSizing: "border-box",
+            }}
+          >
+            <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE }}>
+              Speech type tested
+            </div>
+
+            {/* Left side: Computer-made speech -> More reliable evidence */}
+            <div
+              style={{
+                position: "absolute",
+                left: 326,
+                top: 84,
+                display: "flex",
+                flexDirection: "column",
+                gap: 14,
+              }}
+            >
+              <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: TEAL, whiteSpace: "nowrap" }}>
+                Computer-made speech
+              </div>
+              <div
+                style={{
+                  alignSelf: "flex-start",
+                  backgroundColor: "rgba(45, 212, 191, 0.16)",
+                  border: `2.5px solid ${TEAL}`,
+                  borderRadius: 999,
+                  padding: "8px 22px",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                More reliable evidence
+              </div>
+            </div>
+
+            {/* Vertical divider */}
+            <div
+              style={{
+                position: "absolute",
+                left: 848,
+                top: 74,
+                bottom: 24,
+                width: 2,
+                backgroundColor: RULE,
+              }}
+            />
+
+            {/* Right side: Natural speech -> Less reliable evidence */}
+            {naturalSideAlpha > 0.005 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 1172,
+                  top: 84,
+                  opacity: naturalSideAlpha,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 14,
+                }}
+              >
+                <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: WHITE, whiteSpace: "nowrap" }}>
+                  Natural speech
+                </div>
+                <div
+                  style={{
+                    alignSelf: "flex-start",
+                    backgroundColor: PANEL_ALT,
+                    border: `2.5px solid ${SLATE_DIM}`,
+                    borderRadius: 999,
+                    padding: "8px 22px",
+                    fontSize: 38,
+                    fontWeight: FONT.weight.bold,
+                    color: MUTED,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Less reliable evidence
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Schematic waveforms for Computer-made speech (TEAL) and Natural speech (MUTED) */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <rect
+              x={140}
+              y={618}
+              width={272}
+              height={108}
+              rx={14}
+              fill={PANEL_ALT}
+              stroke={TEAL}
+              strokeOpacity={0.45}
+              strokeWidth={2}
+            />
+            <path d={flatWavePath} fill="none" stroke={TEAL} strokeWidth={4} strokeLinecap="round" />
+
+            {naturalSideAlpha > 0.01 ? (
+              <g opacity={naturalSideAlpha}>
+                <rect
+                  x={988}
+                  y={618}
+                  width={272}
+                  height={108}
+                  rx={14}
+                  fill={PANEL_ALT}
+                  stroke={SLATE_DIM}
+                  strokeOpacity={0.6}
+                  strokeWidth={2}
+                />
+                <path d={natWavePath} fill="none" stroke={MUTED} strokeWidth={4} strokeLinecap="round" />
+              </g>
+            ) : null}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Move 6: Balanced three-part CRISP WHITE bottom strip */}
+      {bottomStripAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 868,
+            width: 1696,
+            opacity: bottomStripAlpha,
+            transform: `translateY(${lerp(16, 0, bottomStripAlpha)}px)`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 24,
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: PANEL_BG,
+              border: `3px solid ${bioLit > 0.2 ? WHITE : RULE}`,
+              borderRadius: 999,
+              padding: "16px 34px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: bioLit > 0.2 ? WHITE : MUTED,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Biological readiness
+          </div>
+          <div style={{ fontSize: 46, fontWeight: FONT.weight.bold, color: WHITE }}>+</div>
+          <div
+            style={{
+              backgroundColor: PANEL_BG,
+              backgroundImage: "linear-gradient(0deg, rgba(45, 212, 191, 0.16), rgba(45, 212, 191, 0.16))",
+              border: `3px solid ${TEAL}`,
+              borderRadius: 999,
+              padding: "16px 34px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Pattern tracking
+          </div>
+          <div style={{ fontSize: 46, fontWeight: FONT.weight.bold, color: WHITE }}>+</div>
+          <div
+            style={{
+              backgroundColor: PANEL_BG,
+              border: `3px solid ${careLit > 0.2 ? WHITE : RULE}`,
+              borderRadius: 999,
+              padding: "16px 34px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: careLit > 0.2 ? WHITE : MUTED,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Responsive caregivers
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_return_and_close (20.775s)
+// Return to park bench scene + link-and-branch grammar + lifted word chips + final pulse.
+// ZERO numerals.
+// =============================================================================
+const s09_return_and_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const dropsF = at("Drops in syllable");
+  const spotBreaksF = at("Spotting possible breaks");
+  const pickWordsF = at("pick out words");
+  const harderF = at("harder to guess");
+  const goodPlaceF = at("good place");
+
+  const grammarT = easeOutCubic(progress(frame, Math.max(0, dropsF - 4), 18));
+  const chipsT = easeOutCubic(progress(frame, Math.max(spotBreaksF + 8, pickWordsF - 10), 16));
+  const branchHighlight = pulseWave(frame, harderF, 34);
+  const breakHighlight = pulseWave(frame, goodPlaceF, 36);
+
+  // Right-half continuous waveform panel: x=924..1820, y=224..534
+  const waveX = 958;
+  const waveY = 342;
+  const waveW = 824;
+  const wavePath = buildContinuousWavePath(waveX, waveY, waveW, 56, 140, "continuous", 0.3);
+
+  // 30-char "wintercoatwinterparkwinterwind" inside x=958..1782 (width=824 -> ~27.47px/char)
+  // "win" starts at char 0, 10, 20; "ter" at 3, 13, 23; breaks right after char 5 (idx 6), 15 (idx 16), 25 (idx 26)
+  const strX0 = 964;
+  const charStep = 27.1; // 30 * 27.1 = 813px
+  const cx = (idx: number) => strX0 + idx * charStep;
+  const winStarts = [0, 10, 20];
+  const breakIdxs = [6, 16, 26];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ParkBenchArt pushIn={0.02} />
+      <CornerTag text="Demonstration" x={FRAME.safeMarginX} y={58} />
+
+      {/* Move 2: "Possible breaks" pill cleanly above the right-half waveform panel (clear of Hex) */}
+      {grammarT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1184,
+            top: 124,
+            width: 376,
+            textAlign: "center",
+            opacity: grammarT,
+            backgroundColor: PANEL_BG,
+            backgroundImage: `linear-gradient(0deg, rgba(251, 113, 133, ${0.16 + 0.16 * breakHighlight}), rgba(251, 113, 133, ${0.16 + 0.16 * breakHighlight}))`,
+            border: `3px solid ${CORAL}`,
+            borderRadius: 999,
+            padding: "10px 26px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Possible breaks
+        </div>
+      ) : null}
+
+      {/* Right-half continuous TEAL waveform & unbroken text panel */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 924,
+          top: 222,
+          width: 896,
+          height: 320,
+          borderRadius: 24,
+          backgroundColor: PANEL_BG,
+          border: `2.5px solid rgba(45, 212, 191, 0.45)`,
+          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.28)",
+          boxSizing: "border-box",
+        }}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Continuous TEAL waveform */}
+        <line x1={waveX} y1={waveY} x2={waveX + waveW} y2={waveY} stroke={RULE} strokeWidth={2} strokeOpacity={0.45} />
+        <path
+          d={wavePath}
+          fill="none"
+          stroke={TEAL}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Move 2: Thick WARM AMBER link bars locking each win -> ter, diverging CORAL branches after each ter, and dashed CORAL clue markers */}
+        {grammarT > 0.01 ? (
+          <g opacity={grammarT}>
+            {winStarts.map((s) => {
+              const x1 = cx(s + 1.5);
+              const x2 = cx(s + 4.5);
+              return (
+                <g key={`win-${s}`}>
+                  <line
+                    x1={x1}
+                    y1={432}
+                    x2={x2}
+                    y2={432}
+                    stroke={AMBER}
+                    strokeWidth={10}
+                    strokeLinecap="round"
+                  />
+                  <polygon
+                    points={`${x2 + 10},432 ${x2 - 6},422 ${x2 - 6},442`}
+                    fill={AMBER}
+                  />
+                </g>
+              );
+            })}
+
+            {breakIdxs.map((bi) => {
+              const bx = cx(bi);
+              const sw = 5.5 + breakHighlight * 3;
+              const branchW = 3.5 + branchHighlight * 3;
+              return (
+                <g key={`b-${bi}`}>
+                  {/* Dashed vertical CORAL break line */}
+                  <line
+                    x1={bx}
+                    y1={242}
+                    x2={bx}
+                    y2={520}
+                    stroke={CORAL}
+                    strokeWidth={sw}
+                    strokeDasharray="12 10"
+                    strokeLinecap="round"
+                  />
+                  {/* Small diverging CORAL branch fork right after ter */}
+                  <path
+                    d={`M ${bx - 16} 432 L ${bx + 28} 412 M ${bx - 16} 432 L ${bx + 28} 432 M ${bx - 16} 432 L ${bx + 28} 452`}
+                    fill="none"
+                    stroke={CORAL}
+                    strokeWidth={branchW}
+                    strokeLinecap="round"
+                    strokeOpacity={0.85 + 0.15 * branchHighlight}
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Gentle arrow from waveform panel down into lifted word chips */}
+        {chipsT > 0.01 ? (
+          <g opacity={chipsT}>
+            <line
+              x1={1050}
+              y1={550}
+              x2={1050}
+              y2={lerp(550, 610, chipsT)}
+              stroke={AMBER}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {chipsT > 0.7 ? (
+              <polygon points="1050,624 1036,604 1064,604" fill={AMBER} />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Unbroken 30-letter string inside the panel */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: strX0,
+          top: 462,
+          width: Math.ceil(charStep * 30),
+          height: 58,
+          display: "flex",
+          alignItems: "center",
+        }}
+      >
+        {"wintercoatwinterparkwinterwind".split("").map((ch, idx) => {
+          const inWinter =
+            grammarT > 0.25 &&
+            ((idx >= 0 && idx < 6) || (idx >= 10 && idx < 16) || (idx >= 20 && idx < 26));
+          return (
+            <span
+              key={idx}
+              style={{
+                width: charStep,
+                textAlign: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                fontFamily: "'SF Mono', 'Menlo', 'Monaco', 'Courier New', monospace",
+                color: inWinter ? AMBER : TEAL,
+                lineHeight: 1,
+              }}
+            >
+              {ch}
+            </span>
+          );
+        })}
+      </div>
+
+      {/* Move 3: Lifted WARM AMBER "winter" chip joining row of word chips labeled "Words to build language" */}
+      {chipsT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 924,
+            top: 636,
+            width: 896,
+            height: 238,
+            opacity: chipsT,
+            transform: `translateY(${lerp(18, 0, chipsT)}px)`,
+            borderRadius: 22,
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid ${RULE}`,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE }}>
+            Words to build language
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+            <div
+              style={{
+                backgroundColor: "rgba(245, 158, 11, 0.2)",
+                border: `3.5px solid ${AMBER}`,
+                borderRadius: 16,
+                padding: "14px 30px",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+              }}
+            >
+              winter
+            </div>
+            {["coat", "park", "wind"].map((w) => (
+              <div
+                key={w}
+                style={{
+                  backgroundColor: "rgba(45, 212, 191, 0.14)",
+                  border: `2.5px solid ${TEAL}`,
+                  borderRadius: 16,
+                  padding: "14px 28px",
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                }}
+              >
+                {w}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_end_card (9.00s silent STEMhop end card)
+// Uses shared EndCard (engine adds Hex on "this level" rung + STEMhop stemhop.com).
+// 3.0s take-home alone -> 6.0s level strip with College (this level) highlighted in TEAL.
+// =============================================================================
+const s10_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={52}
+        headlineMaxWidth={1540}
+        initialHeadlineY={416}
+        stripTop={238}
+        hereFontSize={38}
+        otherFontSize={36}
+        otherRowOpacity={0.78}
+        otherLabelMuted
+        rowPadding="20px 30px 20px 36px"
+        rowGap={16}
+        liftBeforeReveal
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_winter_demo,
+  s03_ribbon_prompt,
+  s04_hold1_silent,
+  s05_hold1_payoff,
+  s06a_exp2_setup,
+  s06b_partword_demo,
+  s06c_hold2_silent,
+  s07a_exp2_results,
+  s07b_exp2_control,
+  s08_replication_review,
+  s09_return_and_close,
+  s10_end_card,
+};

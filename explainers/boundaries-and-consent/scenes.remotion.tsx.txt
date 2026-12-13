@@ -1,0 +1,2430 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Shared palette roles from input/al-g7a/script.json */
+const STAGE_BG = "#29303C";
+const GREEN = "#34D399";
+const GREEN_SOFT = "rgba(52, 211, 153, 0.18)";
+const GOLD = COLORS.accents.gold;
+const GOLD_SOFT = "rgba(242, 193, 78, 0.18)";
+const TEAL = COLORS.accents.teal;
+const TEAL_SOFT = "rgba(46, 196, 182, 0.18)";
+const CORAL = COLORS.accents.coral;
+const CORAL_SOFT = "rgba(240, 100, 100, 0.18)";
+const WHITE = COLORS.ink;
+const MUTED = COLORS.inkMuted;
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/**
+ * Renders a transparent RGBA character cutout cleanly on the stage.
+ * Always marked as background so DOM safe-margin checks focus on UI/labels.
+ */
+const Figure: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+}> = ({ src, x, y, width, height, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const url = mediaSrc(src);
+  if (!url) return null;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={url}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          objectPosition: "center bottom",
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Clean dark-slate pill badge (>= 38px) for panel headers, terms, and short tags.
+ */
+const TagPill: React.FC<{
+  text: string;
+  x?: number;
+  y: number;
+  color?: string;
+  bgTint?: string;
+  borderColor?: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  centered?: boolean;
+  width?: number;
+  padding?: string;
+  glow?: number;
+}> = ({
+  text,
+  x = 96,
+  y,
+  color = WHITE,
+  bgTint = "rgba(31, 37, 48, 0.92)",
+  borderColor = COLORS.border,
+  fontSize = FONT.size.label,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  centered = false,
+  width,
+  padding = "10px 26px",
+  glow = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity: eff,
+        transform: centered
+          ? `translate(-50%, ${animateEnter ? lerp(-8, 0, easeOutCubic(t)) : 0}px)`
+          : animateEnter
+          ? `translateY(${lerp(-8, 0, easeOutCubic(t))}px)`
+          : undefined,
+        backgroundColor: COLORS.bgDeep,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${borderColor}`,
+        borderRadius: 999,
+        padding,
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(28 * glow)}px ${borderColor}`
+            : "0 8px 22px rgba(0, 0, 0, 0.30)",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Clean spoken dialogue bubble positioned in the open sky above a speaker,
+ * with a small triangular pointer toward the speaker.
+ */
+const SpeechBubble: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  tailSide: "left" | "right";
+  borderColor?: string;
+  bgTint?: string;
+  textColor?: string;
+  accentCheck?: boolean;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+}> = ({
+  text,
+  x,
+  y,
+  tailSide,
+  borderColor = TEAL,
+  bgTint = TEAL_SOFT,
+  textColor = WHITE,
+  accentCheck = false,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)` : undefined,
+        backgroundColor: COLORS.bgDeep,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3.5px solid ${borderColor}`,
+        borderRadius: 22,
+        padding: "16px 30px",
+        display: "flex",
+        alignItems: "center",
+        gap: 14,
+        boxShadow: "0 12px 28px rgba(0, 0, 0, 0.34)",
+        boxSizing: "border-box",
+      }}
+    >
+      {accentCheck ? (
+        <svg width={38} height={38} viewBox="0 0 38 38" style={{ flexShrink: 0 }}>
+          <circle cx={19} cy={19} r={17} fill="rgba(52, 211, 153, 0.22)" stroke={GREEN} strokeWidth={3} />
+          <path
+            d="M11 19.5 L16.5 25 L27.5 13.5"
+            fill="none"
+            stroke={GREEN}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+      <div
+        style={{
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: textColor,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {text}
+      </div>
+      {/* Clean pointer tail below bubble */}
+      <svg
+        width={30}
+        height={20}
+        viewBox="0 0 30 20"
+        style={{
+          position: "absolute",
+          bottom: -19,
+          left: tailSide === "left" ? 42 : undefined,
+          right: tailSide === "right" ? 42 : undefined,
+          pointerEvents: "none",
+        }}
+      >
+        <path
+          d={tailSide === "left" ? "M2 0 L14 17 L26 0 Z" : "M4 0 L16 17 L28 0 Z"}
+          fill={COLORS.bgDeep}
+        />
+        <path
+          d={tailSide === "left" ? "M2 0 L14 17 L26 0" : "M4 0 L16 17 L28 0"}
+          fill="none"
+          stroke={borderColor}
+          strokeWidth={3.5}
+          strokeLinejoin="round"
+        />
+      </svg>
+    </div>
+  );
+};
+
+/** Small crisp editorial raffle-ticket SVG icon (zero text, pure visual cue). */
+const RaffleTicketIcon: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ x, y, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        transform: `scale(${scale}) rotate(-8deg)`,
+        transformOrigin: "center center",
+        pointerEvents: "none",
+        filter: "drop-shadow(0 8px 16px rgba(0,0,0,0.34))",
+      }}
+    >
+      <svg width={104} height={62} viewBox="0 0 104 62">
+        <path
+          d="M8 4 H96 A4 4 0 0 1 100 8 V21 A10 10 0 0 0 100 41 V54 A4 4 0 0 1 96 58 H8 A4 4 0 0 1 4 54 V41 A10 10 0 0 0 4 21 V8 A4 4 0 0 1 8 4 Z"
+          fill="#F4C95D"
+          stroke="#FFF7DF"
+          strokeWidth={3}
+        />
+        <line
+          x1={26}
+          y1={10}
+          x2={26}
+          y2={52}
+          stroke="#7C5A14"
+          strokeWidth={2.5}
+          strokeDasharray="4 4"
+        />
+        <line
+          x1={78}
+          y1={10}
+          x2={78}
+          y2={52}
+          stroke="#7C5A14"
+          strokeWidth={2.5}
+          strokeDasharray="4 4"
+        />
+        <polygon
+          points="52,15 56,26 68,26 58,33 62,44 52,37 42,44 46,33 36,26 48,26"
+          fill="#7C5A14"
+        />
+      </svg>
+    </div>
+  );
+};
+
+/** Clean schematic icon card (>= 38px label) used for space, belongings, gaze-away, weekend trip, consent, etc. */
+const IconCard: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  x: number;
+  y: number;
+  width?: number;
+  borderColor: string;
+  bgTint: string;
+  textColor?: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  glow?: number;
+}> = ({
+  icon,
+  label,
+  x,
+  y,
+  width,
+  borderColor,
+  bgTint,
+  textColor = WHITE,
+  fontSize = 40,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  glow = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 9) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)` : undefined,
+        backgroundColor: COLORS.bgDeep,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3.5px solid ${borderColor}`,
+        borderRadius: 18,
+        padding: "16px 26px",
+        display: "flex",
+        alignItems: "center",
+        gap: 18,
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(30 * glow)}px ${borderColor}`
+            : "0 10px 26px rgba(0, 0, 0, 0.34)",
+        boxSizing: "border-box",
+      }}
+    >
+      <div style={{ flexShrink: 0, display: "flex", alignItems: "center" }}>{icon}</div>
+      <div
+        style={{
+          fontSize,
+          fontWeight: FONT.weight.bold,
+          color: textColor,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+/** Reusable crisp SVG icons matching the house editorial style */
+const CheckCircleSvg: React.FC<{ size?: number; color?: string }> = ({
+  size = 44,
+  color = GREEN,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 44 44">
+    <circle cx={22} cy={22} r={19} fill="rgba(52, 211, 153, 0.18)" stroke={color} strokeWidth={3.5} />
+    <path
+      d="M12.5 22.5 L19 29 L31.5 15.5"
+      fill="none"
+      stroke={color}
+      strokeWidth={4.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const CrossCircleSvg: React.FC<{ size?: number; color?: string }> = ({
+  size = 44,
+  color = CORAL,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 44 44">
+    <circle cx={22} cy={22} r={19} fill="rgba(240, 100, 100, 0.20)" stroke={color} strokeWidth={3.5} />
+    <path
+      d="M14.5 14.5 L29.5 29.5 M29.5 14.5 L14.5 29.5"
+      fill="none"
+      stroke={color}
+      strokeWidth={4.5}
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+const SpacingArrowsSvg: React.FC<{ size?: number; color?: string }> = ({
+  size = 48,
+  color = GREEN,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 48 48">
+    <line x1={8} y1={12} x2={8} y2={36} stroke={color} strokeWidth={3.5} strokeLinecap="round" />
+    <line x1={40} y1={12} x2={40} y2={36} stroke={color} strokeWidth={3.5} strokeLinecap="round" />
+    <line x1={14} y1={24} x2={34} y2={24} stroke={color} strokeWidth={3.5} strokeLinecap="round" />
+    <polyline
+      points="19,18 13,24 19,30"
+      fill="none"
+      stroke={color}
+      strokeWidth={3.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <polyline
+      points="29,18 35,24 29,30"
+      fill="none"
+      stroke={color}
+      strokeWidth={3.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const BeanieSvg: React.FC<{ size?: number }> = ({ size = 48 }) => (
+  <svg width={size} height={size} viewBox="0 0 48 48">
+    <path
+      d="M10 30 C10 17 16 10 24 10 C32 10 38 17 38 30 Z"
+      fill="#5C7FA3"
+      stroke={GREEN}
+      strokeWidth={2.5}
+    />
+    <line x1={18} y1={12} x2={16} y2={29} stroke="#3B5674" strokeWidth={2} />
+    <line x1={24} y1={10} x2={24} y2={29} stroke="#3B5674" strokeWidth={2} />
+    <line x1={30} y1={12} x2={32} y2={29} stroke="#3B5674" strokeWidth={2} />
+    <rect x={8} y={29} width={32} height={9} rx={4} fill="#6E92B7" stroke={GREEN} strokeWidth={2.5} />
+  </svg>
+);
+
+const GazeAwaySvg: React.FC<{ size?: number; color?: string }> = ({
+  size = 50,
+  color = GOLD,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 50 50">
+    {/* Simple stylized eye glancing off to the right/down */}
+    <path
+      d="M5 24 Q18 11 31 24 Q18 37 5 24 Z"
+      fill="rgba(242, 193, 78, 0.14)"
+      stroke={color}
+      strokeWidth={3}
+      strokeLinejoin="round"
+    />
+    <circle cx={22} cy={25} r={5} fill={color} />
+    {/* Dotted gaze-away arrow angling away */}
+    <line
+      x1={32}
+      y1={28}
+      x2={44}
+      y2={37}
+      stroke={color}
+      strokeWidth={3.5}
+      strokeDasharray="4 4"
+      strokeLinecap="round"
+    />
+    <polyline
+      points="38,38 45,38 44,31"
+      fill="none"
+      stroke={color}
+      strokeWidth={3.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const AskBubbleSvg: React.FC<{ size?: number; color?: string }> = ({
+  size = 46,
+  color = TEAL,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 46 46">
+    <path
+      d="M7 9 H39 A4 4 0 0 1 43 13 V30 A4 4 0 0 1 39 34 H21 L12 41 V34 H7 A4 4 0 0 1 3 30 V13 A4 4 0 0 1 7 9 Z"
+      fill="rgba(46, 196, 182, 0.16)"
+      stroke={color}
+      strokeWidth={3}
+      strokeLinejoin="round"
+    />
+    <path
+      d="M19 17.5 C19 15 21 13.5 23.2 13.5 C25.6 13.5 27.2 15 27.2 17 C27.2 19 25.5 20 23.8 21.2 C23.1 21.7 23 22.4 23 23.5"
+      fill="none"
+      stroke={WHITE}
+      strokeWidth={3.2}
+      strokeLinecap="round"
+    />
+    <circle cx={23} cy={28.5} r={2.2} fill={WHITE} />
+  </svg>
+);
+
+const WeekendBagSvg: React.FC<{ size?: number; color?: string }> = ({
+  size = 46,
+  color = TEAL,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 46 46">
+    <path
+      d="M16 15 V11 A4 4 0 0 1 20 7 H26 A4 4 0 0 1 30 11 V15"
+      fill="none"
+      stroke={color}
+      strokeWidth={3.2}
+      strokeLinecap="round"
+    />
+    <rect
+      x={6}
+      y={15}
+      width={34}
+      height={24}
+      rx={6}
+      fill="rgba(46, 196, 182, 0.16)"
+      stroke={color}
+      strokeWidth={3.2}
+    />
+    <line x1={15} y1={15} x2={15} y2={39} stroke={color} strokeWidth={2.5} opacity={0.7} />
+    <line x1={31} y1={15} x2={31} y2={39} stroke={color} strokeWidth={2.5} opacity={0.7} />
+  </svg>
+);
+
+const ChangedMindSvg: React.FC<{ size?: number; color?: string }> = ({
+  size = 44,
+  color = TEAL,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 44 44">
+    <path
+      d="M34 22 A12 12 0 1 1 28 11.5"
+      fill="none"
+      stroke={color}
+      strokeWidth={3.8}
+      strokeLinecap="round"
+    />
+    <polyline
+      points="21,11 29,11.5 28,19.5"
+      fill="none"
+      stroke={color}
+      strokeWidth={3.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+/**
+ * Reusable split-panel walkway view (Left: Yesterday side hug, Right: Today step back).
+ * Used in s01_hook_and_topic, s02_yesterday_and_today, and s03_define_boundary.
+ */
+const SplitWalkwayPanels: React.FC<{
+  leftDim?: number;
+  rightDim?: number;
+  raffleScale?: number;
+  showYesterdayLabel?: boolean;
+  yesterdayLabelFrame?: number;
+  showTodayLabel?: boolean;
+  todayLabelFrame?: number;
+  yesterdayRing?: boolean;
+  todayRing?: boolean;
+  todayFaintBubbles?: boolean;
+  labelY?: number;
+  bubblesY?: number;
+  labelOpacity?: number;
+}> = ({
+  leftDim = 1,
+  rightDim = 1,
+  raffleScale = 1,
+  showYesterdayLabel = false,
+  yesterdayLabelFrame = 0,
+  showTodayLabel = false,
+  todayLabelFrame = 0,
+  yesterdayRing = false,
+  todayRing = false,
+  todayFaintBubbles = false,
+  labelY = 176,
+  bubblesY = 214,
+  labelOpacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const bgUrl = mediaSrc("school_front_walkway.png");
+
+  return (
+    <>
+      {/* Left panel: Yesterday */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 958,
+          height: FRAME.height,
+          overflow: "hidden",
+          opacity: leftDim,
+        }}
+      >
+        {bgUrl ? (
+          <Img
+            src={bgUrl}
+            style={{
+              position: "absolute",
+              left: -140,
+              top: 0,
+              width: 1920,
+              height: 1080,
+              objectFit: "cover",
+            }}
+          />
+        ) : null}
+
+        {/* Optional smaller GREEN boundary ring around student on Yesterday */}
+        {yesterdayRing ? (
+          <svg
+            data-background="true"
+            width={958}
+            height={1080}
+            viewBox="0 0 958 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <ellipse
+              cx={415}
+              cy={672}
+              rx={150}
+              ry={292}
+              fill="rgba(52, 211, 153, 0.13)"
+              stroke={GREEN}
+              strokeWidth={6}
+            />
+          </svg>
+        ) : null}
+
+        <RaffleTicketIcon x={136} y={472} scale={raffleScale} />
+        <Figure src="walkway_yesterday_side_hug.png" x={215} y={380} width={570} height={570} />
+      </div>
+
+      {/* Right panel: Today */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 962,
+          top: 0,
+          width: 958,
+          height: FRAME.height,
+          overflow: "hidden",
+          opacity: rightDim,
+        }}
+      >
+        {bgUrl ? (
+          <Img
+            src={bgUrl}
+            style={{
+              position: "absolute",
+              left: -520,
+              top: 0,
+              width: 1920,
+              height: 1080,
+              objectFit: "cover",
+            }}
+          />
+        ) : null}
+
+        {/* Optional noticeably wider GREEN boundary ring around student on Today */}
+        {todayRing ? (
+          <svg
+            data-background="true"
+            width={958}
+            height={1080}
+            viewBox="0 0 958 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <ellipse
+              cx={260}
+              cy={680}
+              rx={238}
+              ry={304}
+              fill="rgba(52, 211, 153, 0.14)"
+              stroke={GREEN}
+              strokeWidth={6}
+            />
+            <ellipse
+              cx={260}
+              cy={680}
+              rx={254}
+              ry={318}
+              fill="none"
+              stroke={GREEN}
+              strokeWidth={2.5}
+              strokeDasharray="10 10"
+              opacity={0.72}
+            />
+          </svg>
+        ) : null}
+
+        <Figure src="walkway_a_step_back.png" x={76} y={380} width={380} height={570} />
+        <Figure src="walkway_b_relaxed.png" x={450} y={380} width={380} height={570} />
+      </div>
+
+      {/* Crisp vertical center divider */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 958,
+          top: 0,
+          width: 4,
+          height: FRAME.height,
+          backgroundColor: STAGE_BG,
+        }}
+      />
+
+      {/* Panel labels */}
+      {showYesterdayLabel ? (
+        <TagPill
+          text="Yesterday"
+          x={108}
+          y={labelY}
+          color={WHITE}
+          borderColor="rgba(245, 247, 250, 0.55)"
+          bgTint="rgba(31, 37, 48, 0.85)"
+          fontSize={38}
+          enterAtFrame={yesterdayLabelFrame}
+          animateEnter={yesterdayLabelFrame > 0}
+          opacity={leftDim * labelOpacity}
+        />
+      ) : null}
+      {showTodayLabel ? (
+        <TagPill
+          text="Today"
+          x={1000}
+          y={labelY}
+          color={WHITE}
+          borderColor="rgba(245, 247, 250, 0.55)"
+          bgTint="rgba(31, 37, 48, 0.85)"
+          fontSize={38}
+          enterAtFrame={todayLabelFrame}
+          animateEnter={todayLabelFrame > 0}
+          opacity={rightDim * labelOpacity}
+        />
+      ) : null}
+
+      {/* Preserved faint Today bubbles for s03 moment-to-moment split */}
+      {todayFaintBubbles ? (
+        <>
+          <SpeechBubble
+            text={'"Not today."'}
+            x={1004}
+            y={bubblesY}
+            tailSide="right"
+            animateEnter={false}
+            opacity={0.62}
+          />
+          <SpeechBubble
+            text={'"Want a hug?"'}
+            x={1402}
+            y={bubblesY}
+            tailSide="left"
+            animateEnter={false}
+            opacity={0.62}
+          />
+        </>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (14.05s)
+// Split Yesterday/Today walkway + opening question -> dims behind large centered
+// white title 'Boundaries and Consent' with question cleanly underneath (poster).
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yesterdayF = at("yesterday");
+  const todayF = at("today");
+  const topicF = at("This is about");
+  const boundariesF = at("boundaries and consent");
+
+  const questionIn = fadeIn(frame, 0, 10);
+  const titleT = easeInOutCubic(progress(frame, topicF, 16));
+  const titleAlpha = fadeIn(frame, Math.max(0, boundariesF - 8), 12);
+
+  // Question starts cleanly at top sky band (y = 74), then glides smoothly beneath
+  // the large centered title in the open sky so both Yesterday & Today figures stay unobstructed.
+  const questionY = lerp(74, 248, titleT);
+  const questionFontSize = lerp(52, 44, titleT);
+  const splitLabelDim = 1 - titleT;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SplitWalkwayPanels
+        showYesterdayLabel
+        yesterdayLabelFrame={yesterdayF}
+        showTodayLabel
+        todayLabelFrame={todayF}
+        labelY={184}
+        labelOpacity={splitLabelDim}
+      />
+
+      {/* Soft dark-slate dim scrim behind the large topic title */}
+      {titleT > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(180deg, rgba(24, 30, 40, 0.90) 0%, rgba(24, 30, 40, 0.78) 38%, rgba(24, 30, 40, 0.42) 100%)",
+            opacity: titleT,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Large centered white topic title in open sky (serves as thumbnail / poster, zero overlap on people) */}
+      {titleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 98,
+            opacity: titleAlpha,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(titleAlpha))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 92,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -0.5,
+              lineHeight: 1.08,
+              textAlign: "center",
+              textShadow: "0 8px 30px rgba(0, 0, 0, 0.45)",
+            }}
+          >
+            Boundaries and Consent
+          </div>
+          <div
+            data-background="true"
+            style={{
+              width: 340,
+              height: 6,
+              borderRadius: 999,
+              background: `linear-gradient(90deg, ${GREEN} 0%, ${TEAL} 100%)`,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Crisp white short question: starts across top sky, glides cleanly beneath title */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: questionY,
+          opacity: questionIn * Math.max(splitLabelDim, titleAlpha),
+          display: "flex",
+          justifyContent: "center",
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: titleT > 0.5 ? "transparent" : "rgba(31, 37, 48, 0.88)",
+            border:
+              titleT > 0.5
+                ? "2px solid transparent"
+                : "2.5px solid rgba(245, 247, 250, 0.28)",
+            borderRadius: 16,
+            padding: titleT > 0.5 ? "8px 24px" : "14px 36px",
+            fontSize: questionFontSize,
+            fontWeight: titleT > 0.5 ? FONT.weight.semibold : FONT.weight.bold,
+            color: titleT > 0.5 ? "#E6ECF5" : WHITE,
+            lineHeight: 1.2,
+            textAlign: "center",
+            whiteSpace: "nowrap",
+          }}
+        >
+          Same hug. Why too close today?
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_yesterday_and_today (17.20s)
+// Beat 1: Split walkway spotlighting Yesterday side hug + raffle ticket.
+// Beat 2: Full Today walkway -> Girl starts offering hug -> Boy steps back ->
+//         Girl pauses relaxed -> TEAL bubbles '"Want a hug?"' and '"Not today."'.
+// =============================================================================
+const s02_yesterday_and_today: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const raffleF = at("raffle win");
+  const todayF = at("Today");
+  const stepsBackF = at("steps back");
+  const stopsF = at("friend stops");
+  const wantHugF = at("want a hug");
+  const notTodayF = at("Not today");
+
+  const splitOut = fadeOut(frame, Math.max(0, todayF - 6), 10);
+  const todayIn = fadeIn(frame, Math.max(0, todayF - 4), 10);
+
+  const rafflePulse = pulseWave(frame, raffleF, 26);
+
+  // Boy starts in neutral standing pose at Today, then transitions into redrawn
+  // backward-weight step-back pose with subtle leftward shift on "steps back"
+  const stepPoseCross = easeInOutCubic(progress(frame, stepsBackF, 8));
+  const boyNeutralAlpha = 1 - stepPoseCross;
+  const boyStepBackAlpha = stepPoseCross;
+  const stepT = easeInOutCubic(progress(frame, stepsBackF, 14));
+  const boyX = lerp(555, 470, stepT);
+
+  // Girl switches from open-arm hug offer -> paused relaxed hands on "friend stops"
+  const stopCross = easeInOutCubic(progress(frame, stopsF, 8));
+  const girlOfferAlpha = 1 - stopCross;
+  const girlRelaxedAlpha = stopCross;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 1: Split walkway spotlighting left Yesterday panel */}
+      {splitOut > 0.005 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: splitOut }}>
+          <SplitWalkwayPanels
+            leftDim={1}
+            rightDim={0.3}
+            raffleScale={1 + 0.14 * rafflePulse}
+            showYesterdayLabel
+            yesterdayLabelFrame={0}
+            showTodayLabel
+            todayLabelFrame={0}
+            labelY={84}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 2: Full Today walkway */}
+      {todayIn > 0.005 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: todayIn }}>
+          <Illustration poses={[{ src: "school_front_walkway.png", atFrame: 0 }]} fullBleed />
+
+          {/* Boy starts in calm neutral standing pose, then steps back cleanly on cue */}
+          <Figure
+            src="walkway_a_neutral_beanie.png"
+            x={boyX}
+            y={355}
+            width={440}
+            height={660}
+            opacity={boyNeutralAlpha}
+          />
+          <Figure
+            src="walkway_a_step_back.png"
+            x={boyX}
+            y={355}
+            width={440}
+            height={660}
+            opacity={boyStepBackAlpha}
+          />
+
+          {/* Girl offering side hug -> stopping mid-offer with lowered relaxed hands */}
+          <Figure
+            src="walkway_b_offer.png"
+            x={980}
+            y={355}
+            width={440}
+            height={660}
+            opacity={girlOfferAlpha}
+          />
+          <Figure
+            src="walkway_b_relaxed.png"
+            x={1010}
+            y={355}
+            width={440}
+            height={660}
+            opacity={girlRelaxedAlpha}
+          />
+        </div>
+      ) : null}
+
+      {/* Top-left Today context pill once full walkway opens */}
+      <TagPill
+        text="Today"
+        x={96}
+        y={78}
+        color={WHITE}
+        borderColor="rgba(245, 247, 250, 0.55)"
+        bgTint="rgba(31, 37, 48, 0.85)"
+        enterAtFrame={todayF}
+        opacity={todayIn}
+      />
+
+      {/* Spoken TEAL dialogue bubbles cleanly in the open sky above each speaker */}
+      <SpeechBubble
+        text={'"Want a hug?"'}
+        x={1120}
+        y={162}
+        tailSide="left"
+        enterAtFrame={Math.max(0, wantHugF - 3)}
+      />
+      <SpeechBubble
+        text={'"Not today."'}
+        x={448}
+        y={162}
+        tailSide="right"
+        enterAtFrame={Math.max(0, notTodayF - 3)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_define_boundary (11.375s)
+// Beat 1: GREEN ring around Boy + 'space' & 'belongings' icons -> 'boundary' label.
+// Beat 2: Direct two-person comparison (wider GREEN ring on Boy, smaller on Girl).
+// Beat 3: Yesterday/Today split comparison of same student (smaller ring vs wider ring).
+// =============================================================================
+const s03_define_boundary: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const spaceF = at("space");
+  const belongingsF = at("belongings");
+  const boundaryF = at("boundary");
+  const differF = at("Boundaries differ");
+  const shiftF = at("They also shift");
+
+  const singleStageOut = fadeOut(frame, Math.max(0, shiftF - 6), 10);
+  const splitStageIn = fadeIn(frame, Math.max(0, shiftF - 4), 10);
+
+  // Beat 1 ring expands smoothly around Boy
+  const ring1Expand = easeOutCubic(progress(frame, 4, 20));
+  const beat1IconsOut = fadeOut(frame, Math.max(0, differF - 6), 8);
+
+  // Beat 2: Two differently sized GREEN rings simultaneously (person to person)
+  const differT = easeInOutCubic(progress(frame, differF, 14));
+  const boyRx = lerp(220, 268, differT) * ring1Expand;
+  const boyRy = lerp(346, 360, differT) * ring1Expand;
+  const girlRingScale = easeOutCubic(progress(frame, differF, 16));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beats 1 & 2: Full Today walkway */}
+      {singleStageOut > 0.005 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: singleStageOut }}
+        >
+          <Illustration poses={[{ src: "school_front_walkway.png", atFrame: 0 }]} fullBleed />
+
+          {/* GREEN personal boundary rings drawn behind/around the two friends */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {ring1Expand > 0.01 ? (
+              <g>
+                <ellipse
+                  cx={690}
+                  cy={685}
+                  rx={boyRx}
+                  ry={boyRy}
+                  fill="rgba(52, 211, 153, 0.14)"
+                  stroke={GREEN}
+                  strokeWidth={6}
+                />
+                <ellipse
+                  cx={690}
+                  cy={685}
+                  rx={boyRx + 18}
+                  ry={boyRy + 16}
+                  fill="none"
+                  stroke={GREEN}
+                  strokeWidth={2.5}
+                  strokeDasharray="10 10"
+                  opacity={0.65}
+                />
+              </g>
+            ) : null}
+
+            {/* Second smaller GREEN ring around Girl on "Boundaries differ from person to person" */}
+            {girlRingScale > 0.01 ? (
+              <ellipse
+                cx={1245}
+                cy={685}
+                rx={164 * girlRingScale}
+                ry={326 * girlRingScale}
+                fill="rgba(52, 211, 153, 0.14)"
+                stroke={GREEN}
+                strokeWidth={6}
+              />
+            ) : null}
+          </svg>
+
+          <Figure src="walkway_a_step_back.png" x={470} y={355} width={440} height={660} />
+          <Figure src="walkway_b_relaxed.png" x={1040} y={355} width={440} height={660} />
+        </div>
+      ) : null}
+
+      {/* Beat 1 icons on open left flank: 'space' and 'belongings' (cleanly outside GREEN ring) */}
+      <IconCard
+        icon={<SpacingArrowsSvg size={44} />}
+        label="space"
+        x={98}
+        y={380}
+        width={326}
+        fontSize={38}
+        borderColor={GREEN}
+        bgTint={GREEN_SOFT}
+        enterAtFrame={Math.max(0, spaceF - 3)}
+        opacity={beat1IconsOut * singleStageOut}
+      />
+      <IconCard
+        icon={<BeanieSvg size={44} />}
+        label="belongings"
+        x={98}
+        y={496}
+        width={326}
+        fontSize={38}
+        borderColor={GREEN}
+        bgTint={GREEN_SOFT}
+        enterAtFrame={Math.max(0, belongingsF - 3)}
+        opacity={beat1IconsOut * singleStageOut}
+      />
+
+      {/* Beat 1 term label 'boundary' placed cleanly along the top of the GREEN ring */}
+      <TagPill
+        text="boundary"
+        x={690}
+        y={216}
+        centered
+        color={WHITE}
+        borderColor={GREEN}
+        bgTint={GREEN_SOFT}
+        fontSize={48}
+        enterAtFrame={Math.max(0, boundaryF - 3)}
+        opacity={beat1IconsOut * singleStageOut}
+      />
+
+      {/* Beat 2 header: 'Person to person' comparing wider vs smaller GREEN rings */}
+      <TagPill
+        text="Person to person"
+        x={960}
+        y={74}
+        centered
+        color={WHITE}
+        borderColor={GREEN}
+        bgTint={GREEN_SOFT}
+        fontSize={44}
+        enterAtFrame={Math.max(0, differF - 3)}
+        opacity={singleStageOut}
+      />
+
+      {/* Beat 3: Yesterday/Today split comparison showing same student's ring shifting */}
+      {splitStageIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: splitStageIn }}
+        >
+          <SplitWalkwayPanels
+            showYesterdayLabel
+            yesterdayLabelFrame={0}
+            showTodayLabel
+            todayLabelFrame={0}
+            yesterdayRing
+            todayRing
+            todayFaintBubbles
+            labelY={154}
+            bubblesY={240}
+          />
+        </div>
+      ) : null}
+
+      <TagPill
+        text="Moment to moment"
+        x={960}
+        y={58}
+        centered
+        color={WHITE}
+        borderColor={GREEN}
+        bgTint={GREEN_SOFT}
+        fontSize={44}
+        enterAtFrame={shiftF}
+        opacity={splitStageIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_define_nonverbal_cue (20.525s)
+// GOLD floor arrow for backward step -> GOLD gaze-away icon -> 'nonverbal cue' ->
+// TEAL pause-and-ask bubble -> dim GOLD cues so 'Pause and ask' stands out.
+// =============================================================================
+const s04_define_nonverbal_cue: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const stepBackF = at("stepped back");
+  const lookAwayF = at("looking away");
+  const cueTermF = at("nonverbal cue");
+  const moreRoomF = at("wants more room");
+  const pauseAskF = at("Pause and ask");
+  const noClearYesF = at("A step back or a look away");
+
+  const arrowDraw = easeOutCubic(progress(frame, stepBackF, 18));
+  const dimGoldT = easeInOutCubic(progress(frame, noClearYesF, 14));
+  const goldOpacity = lerp(1, 0.46, dimGoldT);
+
+  const roomSpanIn = fadeIn(frame, moreRoomF, 10) * fadeOut(frame, pauseAskF, 10);
+  const askPulse = pulseWave(frame, noClearYesF + 10, 26);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration poses={[{ src: "school_front_walkway.png", atFrame: 0 }]} fullBleed />
+
+      {/* Students on Today walkway */}
+      <Figure src="walkway_a_step_back.png" x={470} y={355} width={440} height={660} />
+      <Figure src="walkway_b_relaxed.png" x={1020} y={355} width={440} height={660} />
+
+      {/* GOLD backward-step floor arrow + optional spacing cue on walkway */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {arrowDraw > 0.01 ? (
+          <g opacity={goldOpacity}>
+            <line
+              x1={515}
+              y1={966}
+              x2={lerp(515, 224, arrowDraw)}
+              y2={966}
+              stroke={GOLD}
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+            {arrowDraw > 0.7 ? (
+              <polygon points="200,966 244,942 244,990" fill={GOLD} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Gentle GOLD room-span bracket between them on "wants more room" */}
+        {roomSpanIn > 0.01 ? (
+          <g opacity={roomSpanIn * 0.92}>
+            <line
+              x1={880}
+              y1={966}
+              x2={1060}
+              y2={966}
+              stroke={GOLD}
+              strokeWidth={5}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            <line x1={880} y1={950} x2={880} y2={982} stroke={GOLD} strokeWidth={5} />
+            <line x1={1060} y1={950} x2={1060} y2={982} stroke={GOLD} strokeWidth={5} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* GOLD step-back floor pill right above the floor arrow (clear of Boy) */}
+      <TagPill
+        text="Step back"
+        x={152}
+        y={852}
+        color={GOLD}
+        borderColor={GOLD}
+        bgTint={GOLD_SOFT}
+        fontSize={38}
+        enterAtFrame={stepBackF + 6}
+        opacity={goldOpacity}
+      />
+
+      {/* GOLD schematic gaze-away cue icon on open left flank */}
+      <IconCard
+        icon={<GazeAwaySvg />}
+        label="Looking away"
+        x={102}
+        y={420}
+        borderColor={GOLD}
+        bgTint={GOLD_SOFT}
+        textColor={WHITE}
+        enterAtFrame={Math.max(0, lookAwayF - 3)}
+        opacity={goldOpacity}
+      />
+
+      {/* GOLD-accented white term label 'nonverbal cue' in open dark-slate sky (clear of tree foliage) */}
+      <TagPill
+        text="nonverbal cue"
+        x={480}
+        y={128}
+        color={WHITE}
+        borderColor={GOLD}
+        bgTint={GOLD_SOFT}
+        fontSize={48}
+        enterAtFrame={Math.max(0, cueTermF - 3)}
+        opacity={goldOpacity}
+      />
+
+      {/* Calm TEAL pause-and-ask bubble beside Girl on open right flank */}
+      <IconCard
+        icon={<AskBubbleSvg />}
+        label="Pause and ask"
+        x={1420}
+        y={390}
+        width={392}
+        borderColor={TEAL}
+        bgTint={TEAL_SOFT}
+        textColor={WHITE}
+        fontSize={42}
+        enterAtFrame={Math.max(0, pauseAskF - 3)}
+        glow={askPulse}
+      />
+
+      {/* Secondary clarity pill on "gives no clear yes" right under Pause and ask */}
+      <TagPill
+        text="No clear yes"
+        x={1420}
+        y={506}
+        width={392}
+        color={MUTED}
+        borderColor="rgba(245, 247, 250, 0.35)"
+        bgTint="rgba(31, 37, 48, 0.90)"
+        fontSize={38}
+        enterAtFrame={Math.max(0, noClearYesF - 3)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared unnumbered floor geometry for Scenes 5, 6, and 7
+// Zero numbers, zero centimeters, zero ruler marks or track lines.
+// =============================================================================
+const FLOOR_SPOTS = [
+  { id: "near", label: "near", cx: 640 },
+  { id: "middle", label: "middle", cx: 1010 },
+  { id: "far", label: "far", cx: 1380 },
+] as const;
+
+const YOU_CX = 270;
+const SPOT_Y = 890;
+const WALKER_REST_CX = 1650;
+const WALKER_W = 420;
+const WALKER_H = 630;
+const WALKER_TOP = 282;
+
+const ComfortFloorStage: React.FC<{
+  activeSpots?: Record<string, number>; // intensity 0..1 per spot id
+}> = ({ activeSpots = {} }) => {
+  return (
+    <>
+      {/* Quiet open unnumbered floor area across lower half (no ruler marks or track line) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 716,
+          width: FRAME.width,
+          height: 364,
+          background: "linear-gradient(180deg, #323B4B 0%, #2B3341 100%)",
+          borderTop: "2px solid rgba(245, 247, 250, 0.14)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Floor spot ovals (purely neutral TEAL; no numbers, no right/wrong marks) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* 'You' marker on the left (floor marker only, no drawn viewer figure) */}
+        <ellipse
+          cx={YOU_CX}
+          cy={SPOT_Y}
+          rx={78}
+          ry={26}
+          fill="rgba(46, 196, 182, 0.22)"
+          stroke={TEAL}
+          strokeWidth={4.5}
+        />
+        <circle cx={YOU_CX} cy={SPOT_Y} r={8} fill={TEAL} />
+
+        {/* Three fixed neutral TEAL floor spot circles: near, middle, far */}
+        {FLOOR_SPOTS.map((spot) => {
+          const glow = activeSpots[spot.id] ?? 0;
+          return (
+            <g key={spot.id}>
+              {glow > 0.02 ? (
+                <ellipse
+                  cx={spot.cx}
+                  cy={SPOT_Y}
+                  rx={lerp(82, 102, glow)}
+                  ry={lerp(28, 36, glow)}
+                  fill={`rgba(46, 196, 182, ${0.14 * glow})`}
+                  stroke={TEAL}
+                  strokeWidth={3.5}
+                  opacity={glow * 0.9}
+                />
+              ) : null}
+              <ellipse
+                cx={spot.cx}
+                cy={SPOT_Y}
+                rx={72}
+                ry={24}
+                fill={`rgba(46, 196, 182, ${lerp(0.10, 0.28, glow)})`}
+                stroke={TEAL}
+                strokeWidth={lerp(3.5, 5, glow)}
+              />
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Crisp floor labels safely above bottom margin (y = 944, height ~48 -> bottom 992 <= 1026) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: YOU_CX - 90,
+          top: 942,
+          width: 180,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        You
+      </div>
+      {FLOOR_SPOTS.map((spot) => {
+        const glow = activeSpots[spot.id] ?? 0;
+        return (
+          <div
+            key={spot.id}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: spot.cx - 100,
+              top: 942,
+              width: 200,
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: glow > 0.35 ? FONT.weight.bold : FONT.weight.semibold,
+              color: glow > 0.35 ? WHITE : TEAL,
+              lineHeight: 1.15,
+            }}
+          >
+            {spot.label}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_hold_setup (7.45s)
+// Unnumbered dark-slate floor ('You', 'near', 'middle', 'far') + walker to the
+// right of 'far' + static white instruction 'Pick a comfortable spot'.
+// =============================================================================
+const s05_hold_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pickF = at("pick a comfortable spot");
+  const nearF = at("near");
+  const middleF = at("middle");
+  const farF = at("far");
+
+  const activeSpots: Record<string, number> = {
+    near: pulseWave(frame, nearF, 22),
+    middle: pulseWave(frame, middleF, 22),
+    far: pulseWave(frame, farF, 22),
+  };
+
+  const instIn = fadeIn(frame, pickF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ComfortFloorStage activeSpots={activeSpots} />
+
+      {/* Classmate standing neutrally to the right of 'far', facing left toward 'You' */}
+      <Figure
+        src="walker_standing.png"
+        x={WALKER_REST_CX - WALKER_W / 2}
+        y={WALKER_TOP}
+        width={WALKER_W}
+        height={WALKER_H}
+      />
+
+      {/* Calm static white instruction at top center */}
+      {instIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 480,
+            top: 78,
+            width: 960,
+            opacity: instIn,
+            textAlign: "center",
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Pick a comfortable spot
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_hold_silent (6.0s silent — WITH visible 6.0s countdown ring)
+// Classmate stands cleanly at each fixed spot in turn: far (2s), middle (2s),
+// near (2s), with identical neutral TEAL highlight and NO right/wrong marks.
+// =============================================================================
+const s06_hold_silent: React.FC = () => {
+  const { frame, durationInFrames, durationSec } = useScene();
+
+  const beat2 = Math.round(durationInFrames / 3); // 60 (2.0s)
+  const beat3 = Math.round((durationInFrames * 2) / 3); // 120 (4.0s)
+
+  const farAlpha = 1 - easeInOutCubic(progress(frame, beat2, 6));
+  const midAlpha =
+    easeInOutCubic(progress(frame, beat2, 6)) *
+    (1 - easeInOutCubic(progress(frame, beat3, 6)));
+  const nearAlpha = easeInOutCubic(progress(frame, beat3, 6));
+
+  const activeSpots: Record<string, number> = {
+    far: farAlpha,
+    middle: midAlpha,
+    near: nearAlpha,
+  };
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ComfortFloorStage activeSpots={activeSpots} />
+
+      {/* Walker cleanly standing at each fixed spot in turn (far -> middle -> near) */}
+      <Figure
+        src="walker_standing.png"
+        x={1380 - WALKER_W / 2}
+        y={WALKER_TOP}
+        width={WALKER_W}
+        height={WALKER_H}
+        opacity={farAlpha}
+      />
+      <Figure
+        src="walker_standing.png"
+        x={1010 - WALKER_W / 2}
+        y={WALKER_TOP}
+        width={WALKER_W}
+        height={WALKER_H}
+        opacity={midAlpha}
+      />
+      <Figure
+        src="walker_standing.png"
+        x={640 - WALKER_W / 2}
+        y={WALKER_TOP}
+        width={WALKER_W}
+        height={WALKER_H}
+        opacity={nearAlpha}
+      />
+
+      {/* Static white instruction at top center (matches s05 exact geometry) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 480,
+          top: 78,
+          width: 960,
+          textAlign: "center",
+          fontSize: 54,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+        }}
+      >
+        Pick a comfortable spot
+      </div>
+
+      {/* Visible 6.0s white circular countdown ring beside the instruction (clear of Hex) */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1460}
+        y={62}
+        size={96}
+        strokeWidth={7}
+        color={WHITE}
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_hold_payoff_and_bridge (16.90s)
+// Pulse near/middle/far -> illuminate two equal neutral choices side by side ->
+// shift over time -> dissolve cleanly back to the walkway with both friends.
+// =============================================================================
+const s07_hold_payoff_and_bridge: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const nearF = at("near");
+  const middleF = at("middle");
+  const farF = at("far");
+  const yourSpotF = at("Your spot");
+  const someoneElseF = at("Someone else");
+  const differsF = at("differs by person");
+  const shiftsF = at("shifts over time");
+  const walkwayF = at("Back on the walkway");
+
+  const floorOut = fadeOut(frame, Math.max(0, walkwayF - 6), 12);
+  const walkwayIn = fadeIn(frame, Math.max(0, walkwayF - 2), 14);
+
+  // Equal neutral illumination: middle (choice 1) + far (choice 2), then gently
+  // shifts to near + middle on "shifts over time" to visualize change over time.
+  const choice1In = fadeIn(frame, yourSpotF, 10);
+  const choice2In = fadeIn(frame, someoneElseF, 10);
+  const timeShiftT = easeInOutCubic(progress(frame, shiftsF, 22));
+
+  const activeSpots: Record<string, number> = {
+    near: Math.max(pulseWave(frame, nearF, 20), timeShiftT * 0.9),
+    middle: Math.max(pulseWave(frame, middleF, 20), choice1In * 0.9),
+    far: Math.max(pulseWave(frame, farF, 20), choice2In * (1 - timeShiftT) * 0.9),
+  };
+
+  const label1X = lerp(1010, 640, timeShiftT);
+  const label2X = lerp(1380, 1010, timeShiftT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Floor payoff */}
+      {floorOut > 0.005 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: floorOut }}>
+          <ComfortFloorStage activeSpots={activeSpots} />
+
+          {/* Classmate paused neutrally to the right of the three fixed spots */}
+          <Figure
+            src="walker_standing.png"
+            x={WALKER_REST_CX - WALKER_W / 2}
+            y={WALKER_TOP}
+            width={WALKER_W}
+            height={WALKER_H}
+          />
+
+          {/* Subtle vertical dashed pointers from the two equal neutral choice pills down to spots */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {choice1In > 0.02 ? (
+              <line
+                x1={label1X}
+                y1={246}
+                x2={label1X}
+                y2={852}
+                stroke={TEAL}
+                strokeWidth={3.5}
+                strokeDasharray="10 10"
+                opacity={choice1In * 0.55}
+              />
+            ) : null}
+            {choice2In > 0.02 ? (
+              <line
+                x1={label2X}
+                y1={246}
+                x2={label2X}
+                y2={852}
+                stroke={TEAL}
+                strokeWidth={3.5}
+                strokeDasharray="10 10"
+                opacity={choice2In * 0.55}
+              />
+            ) : null}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Two equal neutral choice pills (identical TEAL styling, no right/wrong) */}
+      <TagPill
+        text="One choice"
+        x={label1X}
+        y={168}
+        centered
+        color={WHITE}
+        borderColor={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={40}
+        enterAtFrame={yourSpotF}
+        opacity={floorOut}
+      />
+      <TagPill
+        text="Another choice"
+        x={label2X}
+        y={168}
+        centered
+        color={WHITE}
+        borderColor={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={40}
+        enterAtFrame={someoneElseF}
+        opacity={floorOut}
+      />
+
+      {/* Summary line top-left on "Comfort differs by person and shifts over time" */}
+      <TagPill
+        text="Differs by person and time"
+        x={96}
+        y={74}
+        color={WHITE}
+        borderColor="rgba(245, 247, 250, 0.45)"
+        bgTint="rgba(31, 37, 48, 0.90)"
+        fontSize={42}
+        enterAtFrame={differsF}
+        opacity={floorOut}
+      />
+
+      {/* Bridge dissolve back to daytime school front walkway */}
+      {walkwayIn > 0.005 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: walkwayIn }}>
+          <Illustration
+            poses={[{ src: "school_front_walkway.png", atFrame: 0 }]}
+            fullBleed
+            pushIn={0.02}
+            pushInRange={[walkwayF, 506]}
+            pushInOrigin="50% 60%"
+          />
+          <Figure src="walkway_a_beanie_smile.png" x={540} y={355} width={440} height={660} />
+          <Figure src="walkway_b_relaxed.png" x={940} y={355} width={440} height={660} />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_beanie_and_consent (14.225s)
+// Friend asks plainly to borrow beanie -> Boy smiles and hands beanie over ->
+// GREEN check card 'Clear yes: walk home' -> bold GREEN label 'consent'.
+// =============================================================================
+const s08_beanie_and_consent: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const asksF = at("asks plainly");
+  const smilesF = at("student smiles");
+  const clearYesF = at("clear yes");
+  const specificReqF = at("specific request");
+  const consentF = at("consent");
+
+  const handoffT = easeInOutCubic(progress(frame, smilesF, 10));
+  const beforeAlpha = 1 - handoffT;
+  const loanAlpha = handoffT;
+  const consentPulse = pulseWave(frame, consentF, 22);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration poses={[{ src: "school_front_walkway.png", atFrame: 0 }]} fullBleed />
+
+      {/* Beat 1: Friend asks plainly while Boy holds his knit beanie */}
+      <Figure
+        src="walkway_a_beanie_smile.png"
+        x={540}
+        y={355}
+        width={440}
+        height={660}
+        opacity={beforeAlpha}
+      />
+      <Figure
+        src="walkway_b_relaxed.png"
+        x={940}
+        y={355}
+        width={440}
+        height={660}
+        opacity={beforeAlpha}
+      />
+
+      {/* Beat 2: Boy smiles and hands blue knit beanie over to Girl's open hand */}
+      <Figure
+        src="walkway_beanie_loan.png"
+        x={625}
+        y={350}
+        width={670}
+        height={670}
+        opacity={loanAlpha}
+      />
+
+      {/* Asking TEAL speech bubble above Girl before the hand-off */}
+      <SpeechBubble
+        text={'"Borrow for the walk home?"'}
+        x={1060}
+        y={152}
+        tailSide="left"
+        enterAtFrame={asksF}
+        opacity={beforeAlpha}
+      />
+
+      {/* GREEN check card above them on "clear yes" */}
+      <IconCard
+        icon={<CheckCircleSvg />}
+        label="Clear yes: walk home"
+        x={220}
+        y={128}
+        borderColor={GREEN}
+        bgTint={GREEN_SOFT}
+        fontSize={44}
+        enterAtFrame={clearYesF}
+      />
+
+      {/* Bold GREEN-accented white term label 'consent' beside the card (cued on 'specific request' for >=2.5s read time, pulsed on 'consent') */}
+      <TagPill
+        text="consent"
+        x={836}
+        y={132}
+        color={WHITE}
+        borderColor={GREEN}
+        bgTint={GREEN_SOFT}
+        fontSize={50}
+        padding="14px 36px"
+        enterAtFrame={Math.max(0, specificReqF - 3)}
+        glow={consentPulse}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_changed_plan_and_shrug (17.375s)
+// Keeps 'Clear yes: walk home' softly visible -> 'Weekend trip?' bag icon ->
+// scope contrast -> Boy looks away & shrugs -> CORAL card 'Shrug is not a yes'.
+// =============================================================================
+const s09_changed_plan_and_shrug: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tripF = at("weekend trip");
+  const specificF = at("specific request");
+  const changedPlanF = at("changed plan");
+  const shrugF = at("looks away and shrugs");
+  const neverYesF = at("Silence looking away");
+
+  // Subtle highlight on "Clear yes: walk home" when "specific request" is spoken
+  const specificPulse = pulseWave(frame, specificF, 34);
+  const clearYesOpacity = lerp(0.76, 1.0, Math.max(specificPulse, fadeIn(frame, specificF, 8) * fadeOut(frame, shrugF, 12)));
+
+  // Connector between the first yes and the new request on "changed plan"
+  const freshCheckIn = fadeIn(frame, changedPlanF, 10);
+
+  // Boy switches to looking away and shrugging on "looks away and shrugs"
+  const shrugT = easeInOutCubic(progress(frame, shrugF, 8));
+  const listenAlpha = 1 - shrugT;
+  const shrugAlpha = shrugT;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration poses={[{ src: "school_front_walkway.png", atFrame: 0 }]} fullBleed />
+
+      {/* Boy in calm empty-handed neutral listening pose -> redrawn look-away shrug on cue */}
+      <Figure
+        src="walkway_a_listen.png"
+        x={610}
+        y={355}
+        width={440}
+        height={660}
+        opacity={listenAlpha}
+      />
+      <Figure
+        src="walkway_a_shrug.png"
+        x={610}
+        y={355}
+        width={440}
+        height={660}
+        opacity={shrugAlpha}
+      />
+
+      {/* Girl holding the knit beanie with an open questioning gesture as she asks */}
+      <Figure src="walkway_b_beanie_ask.png" x={1010} y={355} width={440} height={660} />
+
+      {/* Earlier GREEN card softly visible at upper left so scope change reads clearly */}
+      <IconCard
+        icon={<CheckCircleSvg size={40} />}
+        label="Clear yes: walk home"
+        x={102}
+        y={96}
+        borderColor={GREEN}
+        bgTint={GREEN_SOFT}
+        fontSize={40}
+        animateEnter={false}
+        opacity={clearYesOpacity}
+        glow={specificPulse}
+      />
+
+      {/* Schematic weekend-bag icon labeled 'Weekend trip?' beside Girl in open sky */}
+      <IconCard
+        icon={<WeekendBagSvg />}
+        label="Weekend trip?"
+        x={1060}
+        y={96}
+        borderColor={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={42}
+        enterAtFrame={Math.max(0, tripF - 3)}
+      />
+
+      {/* Crisp dashed scope-change arrow & 'Fresh check' badge between the two requests */}
+      {freshCheckIn > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: freshCheckIn }}
+        >
+          <line
+            x1={640}
+            y1={140}
+            x2={1028}
+            y2={140}
+            stroke={TEAL}
+            strokeWidth={5}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+          />
+          <polygon points="1044,140 1020,126 1020,154" fill={TEAL} />
+        </svg>
+      ) : null}
+
+      <TagPill
+        text="Fresh check"
+        x={844}
+        y={178}
+        centered
+        color={TEAL}
+        borderColor={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={38}
+        enterAtFrame={Math.max(0, changedPlanF - 3)}
+      />
+
+      {/* Crisp CORAL-RED cross card beside Boy's shrug on open left flank */}
+      <IconCard
+        icon={<CrossCircleSvg />}
+        label="Shrug is not a yes"
+        x={96}
+        y={436}
+        borderColor={CORAL}
+        bgTint={CORAL_SOFT}
+        fontSize={38}
+        enterAtFrame={Math.max(0, neverYesF - 3)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_changed_mind (13.50s)
+// Earlier 'Clear yes' card fades out -> calm TEAL 'Changed mind' card ->
+// Boy asks calmly for beanie back -> Girl hands beanie back without pushing.
+// =============================================================================
+const s10_changed_mind: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const changeMindF = at("change their mind");
+  const asksBackF = at("asks for the beanie back");
+  const handsBackF = at("hands the beanie back");
+
+  const oldLoanOut = fadeOut(frame, 4, 24) * 0.72;
+  const requestT = easeInOutCubic(progress(frame, Math.max(0, asksBackF - 6), 8));
+  const returnT = easeInOutCubic(progress(frame, handsBackF, 10));
+  const beforeAlpha = 1 - returnT;
+  const returnAlpha = returnT;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration poses={[{ src: "school_front_walkway.png", atFrame: 0 }]} fullBleed />
+
+      {/* Beat 1: Boy starts in calm empty-handed neutral stance, then calmly asks for beanie back on cue; Girl holds beanie */}
+      <Figure
+        src="walkway_a_listen.png"
+        x={540}
+        y={355}
+        width={440}
+        height={660}
+        opacity={(1 - requestT) * beforeAlpha}
+      />
+      <Figure
+        src="walkway_a_request.png"
+        x={540}
+        y={355}
+        width={440}
+        height={660}
+        opacity={requestT * beforeAlpha}
+      />
+      <Figure
+        src="walkway_b_beanie.png"
+        x={940}
+        y={355}
+        width={440}
+        height={660}
+        opacity={beforeAlpha}
+      />
+
+      {/* Beat 2: Girl calmly hands the knit beanie back to Boy's open receiving palm */}
+      <Figure
+        src="walkway_beanie_return.png"
+        x={593}
+        y={350}
+        width={733}
+        height={670}
+        opacity={returnAlpha}
+      />
+
+      {/* Earlier 'Clear yes: walk home' card fades out cleanly at start */}
+      {oldLoanOut > 0.005 ? (
+        <IconCard
+          icon={<CheckCircleSvg size={40} />}
+          label="Clear yes: walk home"
+          x={102}
+          y={96}
+          borderColor={GREEN}
+          bgTint={GREEN_SOFT}
+          fontSize={40}
+          animateEnter={false}
+          opacity={oldLoanOut}
+        />
+      ) : null}
+
+      {/* Calm TEAL 'Changed mind' card */}
+      <IconCard
+        icon={<ChangedMindSvg />}
+        label="Changed mind"
+        x={102}
+        y={96}
+        borderColor={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={44}
+        enterAtFrame={Math.max(26, changeMindF)}
+      />
+
+      {/* Calm spoken request bubble directly above Boy */}
+      <SpeechBubble
+        text={'"Can I have it back?"'}
+        x={338}
+        y={192}
+        tailSide="right"
+        enterAtFrame={Math.max(0, asksBackF - 3)}
+        opacity={beforeAlpha}
+      />
+
+      {/* Calm acceptance confirmation on open right flank when beanie is returned */}
+      <TagPill
+        text="No pushing"
+        x={1430}
+        y={440}
+        color={TEAL}
+        borderColor={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={42}
+        enterAtFrame={handsBackF + 6}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_parting_and_close (27.40s)
+// Parting ask ("Want a hug?" -> "Fist bump instead?" -> "Yes.") -> fist bump
+// with subtle GREEN arc -> animated varying GREEN boundary rings -> clean
+// three-part recap above both friends: Ask plainly -> Clear yes -> Changed mind.
+// =============================================================================
+const s11_parting_and_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const wantHugF = at("want a hug");
+  const fistAskF = at("fist bump instead");
+  const saysYesF = at("says yes");
+  const fistBumpF = at("share a fist bump");
+  const limitsDifferF = at("Personal limits differ");
+  const shiftDayF = at("shift from day to day");
+  const askPlainlyF = at("Ask plainly");
+  const clearYesF = at("clear yes");
+  const changesMindF = at("changes their mind");
+
+  // Dialogue bubble phases (clear cleanly before next beat)
+  const earlierBubblesOut = fadeOut(frame, Math.max(0, saysYesF - 4), 6);
+  const yesBubbleOut = fadeOut(frame, Math.max(0, fistBumpF - 4), 6);
+
+  // Character phase transitions with smooth spacing ease (zero abrupt snap):
+  // Phase 1 (0 .. fistBumpF): standing at arm's length talking, easing smoothly closer right before bump
+  // Phase 2 (fistBumpF .. limitsDifferF): friendly fist bump (beanie stays on boy's right side throughout)
+  // Phase 3 (limitsDifferF .. end): easing smoothly back apart into relaxed friendly agreement
+  const approachT = easeInOutCubic(progress(frame, Math.max(0, fistBumpF - 14), 18));
+  const bumpIn = easeInOutCubic(progress(frame, fistBumpF, 8));
+  const bumpOut = easeInOutCubic(progress(frame, limitsDifferF, 8));
+  const departT = easeInOutCubic(progress(frame, limitsDifferF + 2, 22));
+
+  const phase1Alpha = 1 - bumpIn;
+  const phase2Alpha = bumpIn * (1 - bumpOut);
+  const phase3Alpha = bumpOut;
+
+  const phase1BoyX = lerp(540, 587, approachT);
+  const phase1GirlX = lerp(940, 882, approachT);
+  const phase3BoyX = lerp(587, 490, departT);
+  const phase3GirlX = lerp(882, 1010, departT);
+
+  // Beat 3: Varying GREEN boundary rings (expand on "Personal limits differ",
+  // shift sizes smoothly on "shift from day to day", clear cleanly on "Ask plainly")
+  const ringsIn = easeOutCubic(progress(frame, limitsDifferF + 4, 16));
+  const ringsOut = fadeOut(frame, Math.max(0, askPlainlyF - 6), 10);
+  const ringsAlpha = ringsIn * ringsOut;
+  const ringShift = easeInOutCubic(progress(frame, shiftDayF, 34));
+
+  const boyRingRx = lerp(252, 188, ringShift);
+  const girlRingRx = lerp(164, 232, ringShift);
+
+  // Beat 4: Clean recap strip across top sky (Ask plainly -> Clear yes -> Changed mind)
+  const arrow1In = fadeIn(frame, clearYesF, 8);
+  const arrow2In = fadeIn(frame, changesMindF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <Illustration poses={[{ src: "school_front_walkway.png", atFrame: 0 }]} fullBleed />
+
+      {/* Phase 3 varying GREEN boundary rings behind the two relaxed friends */}
+      {ringsAlpha > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: ringsAlpha }}
+        >
+          <ellipse
+            cx={700}
+            cy={685}
+            rx={boyRingRx}
+            ry={340}
+            fill="rgba(52, 211, 153, 0.14)"
+            stroke={GREEN}
+            strokeWidth={6}
+          />
+          <ellipse
+            cx={1240}
+            cy={685}
+            rx={girlRingRx}
+            ry={330}
+            fill="rgba(52, 211, 153, 0.14)"
+            stroke={GREEN}
+            strokeWidth={6}
+          />
+        </svg>
+      ) : null}
+
+      {/* Phase 1: Standing at arm's length talking (beanie on right side), easing smoothly closer for fist bump */}
+      <Figure
+        src="walkway_a_beanie_right.png"
+        x={phase1BoyX}
+        y={362}
+        width={440}
+        height={660}
+        opacity={phase1Alpha}
+      />
+      <Figure
+        src="walkway_b_relaxed.png"
+        x={phase1GirlX}
+        y={362}
+        width={440}
+        height={660}
+        opacity={phase1Alpha}
+      />
+
+      {/* Phase 2: Friendly fist bump + subtle crisp single GREEN vector accent line */}
+      <Figure
+        src="walkway_fist_bump.png"
+        x={593}
+        y={350}
+        width={733}
+        height={670}
+        opacity={phase2Alpha}
+      />
+      {phase2Alpha > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: phase2Alpha }}
+        >
+          <path
+            d="M 936 516 Q 958 502 980 516"
+            fill="none"
+            stroke={GREEN}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            opacity={0.88}
+          />
+        </svg>
+      ) : null}
+
+      {/* Phase 3: Easing smoothly back apart in friendly agreement (beanie stays on right side) */}
+      <Figure
+        src="walkway_a_beanie_right.png"
+        x={phase3BoyX}
+        y={362}
+        width={440}
+        height={660}
+        opacity={phase3Alpha}
+      />
+      <Figure
+        src="walkway_b_relaxed.png"
+        x={phase3GirlX}
+        y={362}
+        width={440}
+        height={660}
+        opacity={phase3Alpha}
+      />
+
+      {/* Parting spoken dialogue bubbles (strictly above heads in open sky) */}
+      <SpeechBubble
+        text={'"Want a hug?"'}
+        x={1110}
+        y={152}
+        tailSide="left"
+        enterAtFrame={wantHugF}
+        opacity={earlierBubblesOut}
+      />
+      <SpeechBubble
+        text={'"Fist bump instead?"'}
+        x={336}
+        y={152}
+        tailSide="right"
+        enterAtFrame={fistAskF}
+        opacity={earlierBubblesOut}
+      />
+      <SpeechBubble
+        text={'"Yes."'}
+        x={1140}
+        y={152}
+        tailSide="left"
+        borderColor={GREEN}
+        bgTint={GREEN_SOFT}
+        accentCheck
+        enterAtFrame={saysYesF}
+        opacity={yesBubbleOut}
+      />
+
+      {/* Beat 4 closing recap strip cleanly in open sky band (y = 114, clear of Hex & heads) */}
+      <IconCard
+        icon={<AskBubbleSvg size={42} />}
+        label="Ask plainly"
+        x={140}
+        y={114}
+        width={430}
+        borderColor={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={42}
+        enterAtFrame={askPlainlyF}
+      />
+
+      <IconCard
+        icon={<CheckCircleSvg size={42} />}
+        label="Clear yes"
+        x={670}
+        y={114}
+        width={410}
+        borderColor={GREEN}
+        bgTint={GREEN_SOFT}
+        fontSize={42}
+        enterAtFrame={clearYesF}
+      />
+
+      <IconCard
+        icon={<ChangedMindSvg size={42} />}
+        label="Changed mind"
+        x={1180}
+        y={114}
+        width={510}
+        borderColor={TEAL}
+        bgTint={TEAL_SOFT}
+        fontSize={42}
+        enterAtFrame={Math.max(0, changesMindF - 3)}
+      />
+
+      {/* Crisp connecting arrows between the three recap cards */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {arrow1In > 0.01 ? (
+          <g opacity={arrow1In}>
+            <line
+              x1={586}
+              y1={154}
+              x2={644}
+              y2={154}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <polygon points="658,154 638,142 638,166" fill={WHITE} />
+          </g>
+        ) : null}
+        {arrow2In > 0.01 ? (
+          <g opacity={arrow2In}>
+            <line
+              x1={1096}
+              y1={154}
+              x2={1154}
+              y2={154}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <polygon points="1168,154 1148,142 1148,166" fill={WHITE} />
+          </g>
+        ) : null}
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0s silent — shared STEMhop EndCard)
+// 3.0s centered white take-home line alone -> 6.0s steady level strip with Hex
+// standing on 'Middle school' ('this level') and STEMhop + stemhop.com below.
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accentHex={GREEN}
+        dividerHex={TEAL}
+        initialHeadlineY={404}
+        headlineFontSize={52}
+        headlineMaxWidth={1360}
+        stripTop={220}
+        hereFontSize={38}
+        otherFontSize={36}
+        rowPadding="15px 28px 15px 34px"
+        rowGap={14}
+        hereBadge
+        liftBeforeReveal
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_yesterday_and_today,
+  s03_define_boundary,
+  s04_define_nonverbal_cue,
+  s05_hold_setup,
+  s06_hold_silent,
+  s07_hold_payoff_and_bridge,
+  s08_beanie_and_consent,
+  s09_changed_plan_and_shrug,
+  s10_changed_mind,
+  s11_parting_and_close,
+  s12_end_card,
+};

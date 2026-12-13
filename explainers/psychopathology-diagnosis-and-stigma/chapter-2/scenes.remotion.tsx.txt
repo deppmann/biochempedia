@@ -1,0 +1,3813 @@
+import React from "react";
+import { Img } from "remotion";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared Visual Palette & Constants (matching input/ms-col2/script.json)
+// =============================================================================
+const BG_DEEP = "#111827";
+const BG_CLINIC_SPLIT = "#28313A";
+const BG_CLINIC_GROUP = "#27303B";
+const BG_BOOKSHOP = "#282F3B";
+
+const CARD_BG = "#1B2434";
+const CARD_BG_ELEVATED = "#222E42";
+const BORDER_SUBTLE = "#334155";
+
+const TEAL = "#2DD4BF";
+const TEAL_SOFT = "rgba(45, 212, 191, 0.16)";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const SKY = "#60A5FA";
+const SKY_SOFT = "rgba(96, 165, 250, 0.16)";
+const VIOLET = "#A78BFA";
+const VIOLET_SOFT = "rgba(167, 139, 250, 0.16)";
+const WHITE = "#F8FAFC";
+const WHITE_SOFT = "rgba(248, 250, 252, 0.14)";
+const MUTED = "#94A3B8";
+const MUTED_LIGHT = "#CBD5E1";
+
+/** Shared horizontal Intraclass Kappa axis geometry across s03–s09. */
+const KAPPA_X_LEFT = 200; // Below 0 extension endpoint
+const KAPPA_X_ZERO = 560; // 0 · Chance
+const KAPPA_X_ONE = 1660; // 1 · Perfect
+const KAPPA_SPAN = KAPPA_X_ONE - KAPPA_X_ZERO; // 1100 px for [0, 1]
+
+function kappaToX(val: number): number {
+  return KAPPA_X_ZERO + val * KAPPA_SPAN;
+}
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 28): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+// =============================================================================
+// Reusable Vector Motifs & Shared Graphics
+// =============================================================================
+
+/** Closed private manila folder icon with subtle privacy latch & "Notes hidden" label. */
+const ClosedFolderCard: React.FC<{
+  roomLabel?: string;
+  subLabel?: string;
+  accent?: string;
+  width?: number;
+  height?: number;
+  compact?: boolean;
+  pulse?: number;
+}> = ({
+  roomLabel,
+  subLabel = "Notes hidden",
+  accent = SKY,
+  width = 340,
+  height = 230,
+  compact = false,
+  pulse = 0,
+}) => {
+  const iconW = compact ? 108 : 126;
+  const iconH = compact ? 84 : 98;
+  return (
+    <div
+      style={{
+        width,
+        height,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(180deg, rgba(96, 165, 250, 0.10) 0%, rgba(17, 24, 39, 0.0) 100%)`,
+        border: `3px solid ${accent}`,
+        borderRadius: 20,
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(30 * pulse)}px ${accent}`
+            : "0 10px 28px rgba(0, 0, 0, 0.34)",
+        padding: compact ? "16px 20px" : "22px 26px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: compact ? 10 : 14,
+      }}
+    >
+      {roomLabel ? (
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {roomLabel}
+        </div>
+      ) : null}
+      <svg width={iconW} height={iconH} viewBox="0 0 126 98">
+        {/* Back folder tab */}
+        <path
+          d="M 10 22 C 10 15, 15 10, 22 10 H 50 L 60 22 H 104 C 111 22, 116 27, 116 34 V 82 C 116 88, 111 92, 104 92 H 22 C 15 92, 10 88, 10 82 Z"
+          fill="#D9C39A"
+          stroke={accent}
+          strokeWidth={3.5}
+          strokeLinejoin="round"
+        />
+        {/* Closed front flap */}
+        <path
+          d="M 10 34 H 116 V 82 C 116 88, 111 92, 104 92 H 22 C 15 92, 10 88, 10 82 Z"
+          fill="#E8D6B3"
+          stroke={accent}
+          strokeWidth={3.5}
+          strokeLinejoin="round"
+        />
+        {/* Privacy band & clasp */}
+        <rect x={10} y={54} width={106} height={14} fill="rgba(17, 24, 39, 0.22)" />
+        <rect
+          x={52}
+          y={48}
+          width={22}
+          height={26}
+          rx={5}
+          fill={BG_DEEP}
+          stroke={accent}
+          strokeWidth={3}
+        />
+        <circle cx={63} cy={61} r={3.8} fill={accent} />
+      </svg>
+      <div
+        style={{
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: accent,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {subLabel}
+      </div>
+    </div>
+  );
+};
+
+/** Small crisp outpatient clinic site icon for the 11-site North American grid. */
+const ClinicSiteIcon: React.FC<{
+  color: string;
+  bgTint: string;
+  opacity: number;
+  scale?: number;
+}> = ({ color, bgTint, opacity, scale = 1 }) => (
+  <div
+    style={{
+      width: 118,
+      height: 112,
+      borderRadius: 16,
+      backgroundColor: CARD_BG_ELEVATED,
+      backgroundImage: `linear-gradient(180deg, ${bgTint}, ${bgTint})`,
+      border: `3px solid ${color}`,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      opacity,
+      transform: `scale(${scale})`,
+      boxSizing: "border-box",
+    }}
+  >
+    <svg width={64} height={64} viewBox="0 0 64 64">
+      <rect
+        x={12}
+        y={16}
+        width={40}
+        height={38}
+        rx={4}
+        fill="rgba(17, 24, 39, 0.45)"
+        stroke={color}
+        strokeWidth={3.2}
+      />
+      <path d="M 8 18 L 32 6 L 56 18" fill="none" stroke={color} strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" />
+      {/* Simple clinical cross */}
+      <line x1={32} y1={24} x2={32} y2={38} stroke={WHITE} strokeWidth={3.6} strokeLinecap="round" />
+      <line x1={25} y1={31} x2={39} y2={31} stroke={WHITE} strokeWidth={3.6} strokeLinecap="round" />
+      {/* Door */}
+      <rect x={26} y={43} width={12} height={11} rx={1.5} fill={color} />
+    </svg>
+  </div>
+);
+
+/**
+ * Shared plain Intraclass Kappa horizontal number line (ZERO shaded bands, ZERO formal band labels).
+ * Supports progressive drawing in s03 and steady full display in s04–s09.
+ */
+const KappaAxis: React.FC<{
+  y: number;
+  baseProgress?: number; // 0..1 base horizontal segment around zero
+  zeroAlpha?: number; // 0..1 visibility of "0 · Chance"
+  rightProgress?: number; // 0..1 extension to "1 · Perfect"
+  leftProgress?: number; // 0..1 extension left past 0 to "Below 0 · Worse than chance"
+  spanHighlight?: number; // 0..1 highlight segment between 0.20 and 0.78
+  opacity?: number;
+}> = ({
+  y,
+  baseProgress = 1,
+  zeroAlpha = 1,
+  rightProgress = 1,
+  leftProgress = 1,
+  spanHighlight = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const xRightEnd = lerp(KAPPA_X_ZERO, KAPPA_X_ONE, rightProgress);
+  const xLeftEnd = lerp(KAPPA_X_ZERO, KAPPA_X_LEFT, leftProgress);
+
+  const x020 = kappaToX(0.2);
+  const x078 = kappaToX(0.78);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Left extension (below zero) */}
+        {leftProgress > 0.01 ? (
+          <>
+            <line
+              x1={KAPPA_X_ZERO}
+              y1={y}
+              x2={xLeftEnd}
+              y2={y}
+              stroke={MUTED_LIGHT}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {leftProgress > 0.8 ? (
+              <polygon
+                points={`${KAPPA_X_LEFT - 18},${y} ${KAPPA_X_LEFT + 6},${y - 12} ${KAPPA_X_LEFT + 6},${y + 12}`}
+                fill={MUTED_LIGHT}
+              />
+            ) : null}
+          </>
+        ) : null}
+
+        {/* Main 0..1 axis segment (never draws a stray stub before rightProgress begins) */}
+        {rightProgress > 0.01 ? (
+          <line
+            x1={KAPPA_X_ZERO}
+            y1={y}
+            x2={xRightEnd}
+            y2={y}
+            stroke={WHITE}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* Optional neutral crisp-white / slate highlight bar along the wide 0.20..0.78 spread */}
+        {spanHighlight > 0.01 ? (
+          <>
+            <line
+              x1={x020}
+              y1={y}
+              x2={lerp(x020, x078, spanHighlight)}
+              y2={y}
+              stroke={MUTED_LIGHT}
+              strokeWidth={18}
+              strokeLinecap="round"
+              strokeOpacity={0.34 * spanHighlight}
+            />
+            <line
+              x1={x020}
+              y1={y}
+              x2={lerp(x020, x078, spanHighlight)}
+              y2={y}
+              stroke={WHITE}
+              strokeWidth={10}
+              strokeLinecap="round"
+              strokeOpacity={0.95 * spanHighlight}
+            />
+          </>
+        ) : null}
+
+        {/* Tick at 0 */}
+        {zeroAlpha > 0.01 ? (
+          <line
+            x1={KAPPA_X_ZERO}
+            y1={y - 22}
+            x2={KAPPA_X_ZERO}
+            y2={y + 22}
+            stroke={WHITE}
+            strokeWidth={6}
+            strokeLinecap="round"
+            opacity={zeroAlpha}
+          />
+        ) : null}
+
+        {/* Tick at 1 */}
+        {rightProgress > 0.78 ? (
+          <line
+            x1={KAPPA_X_ONE}
+            y1={y - 22}
+            x2={KAPPA_X_ONE}
+            y2={y + 22}
+            stroke={WHITE}
+            strokeWidth={6}
+            strokeLinecap="round"
+            opacity={progress(rightProgress, 0.78, 0.22)}
+          />
+        ) : null}
+      </svg>
+
+      {/* Label: Below 0 · Worse than chance */}
+      {leftProgress > 0.72 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: y + 36,
+            width: 356,
+            textAlign: "center",
+            opacity: progress(leftProgress, 0.72, 0.28),
+          }}
+        >
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: MUTED_LIGHT, lineHeight: 1.15 }}>
+            Below 0
+          </div>
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: MUTED, marginTop: 4, lineHeight: 1.18 }}>
+            Worse than chance
+          </div>
+        </div>
+      ) : null}
+
+      {/* Label: 0 · Chance */}
+      {zeroAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: KAPPA_X_ZERO - 130,
+            top: y + 36,
+            width: 260,
+            textAlign: "center",
+            opacity: zeroAlpha,
+          }}
+        >
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.1 }}>
+            0
+          </div>
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: MUTED_LIGHT, marginTop: 4, lineHeight: 1.15 }}>
+            Chance
+          </div>
+        </div>
+      ) : null}
+
+      {/* Label: 1 · Perfect */}
+      {rightProgress > 0.8 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: KAPPA_X_ONE - 130,
+            top: y + 36,
+            width: 260,
+            textAlign: "center",
+            opacity: progress(rightProgress, 0.8, 0.2),
+          }}
+        >
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.1 }}>
+            1
+          </div>
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: MUTED_LIGHT, marginTop: 4, lineHeight: 1.15 }}>
+            Perfect
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Shared Two-Dot Intraclass Kappa Plot (0.78 COOL TEAL + 0.20 WARM AMBER)
+ * used seamlessly across s07, s08, and s09.
+ */
+const TwoDotKappaStage: React.FC<{
+  axisY?: number;
+  dot1Alpha?: number;
+  dot1SubAlpha?: number;
+  dot2Alpha?: number;
+  dot2SubAlpha?: number;
+  sourceAlpha?: number;
+  pulseBoth?: number;
+  spanHighlight?: number;
+  dot2RingPulse?: number;
+  replicationTagAlpha?: number;
+  replicationTagOpacity?: number;
+  causalBracketProgress?: number;
+}> = ({
+  axisY = 665,
+  dot1Alpha = 1,
+  dot1SubAlpha = 1,
+  dot2Alpha = 1,
+  dot2SubAlpha = 1,
+  sourceAlpha = 1,
+  pulseBoth = 0,
+  spanHighlight = 0,
+  dot2RingPulse = 0,
+  replicationTagAlpha = 0,
+  replicationTagOpacity = 1,
+  causalBracketProgress = 0,
+}) => {
+  const x020 = kappaToX(0.2); // 780
+  const x078 = kappaToX(0.78); // 1418
+
+  return (
+    <>
+      {/* Clean top-left header (top-right 110x110 completely clear for Hex) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 66,
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Selected adult estimates
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 132,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          lineHeight: 1.15,
+        }}
+      >
+        Intraclass kappa
+      </div>
+
+      {/* Plain horizontal Intraclass Kappa axis */}
+      <KappaAxis y={axisY} spanHighlight={spanHighlight} />
+
+      {/* SVG stems, dots, subtle pulses, and optional s09 causal bracket */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Dot 1 (0.78, COOL TEAL) stem & dot */}
+        {dot1Alpha > 0.01 ? (
+          <g opacity={dot1Alpha}>
+            <line
+              x1={x078}
+              y1={384}
+              x2={x078}
+              y2={axisY - 22}
+              stroke={TEAL}
+              strokeWidth={4}
+              strokeDasharray="8 6"
+            />
+            {pulseBoth > 0.02 ? (
+              <circle
+                cx={x078}
+                cy={axisY}
+                r={22 + 26 * pulseBoth}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={4}
+                strokeOpacity={0.75 * (1 - pulseBoth * 0.4)}
+              />
+            ) : null}
+            <circle cx={x078} cy={axisY} r={20} fill={TEAL} stroke={BG_DEEP} strokeWidth={5} />
+          </g>
+        ) : null}
+
+        {/* Dot 2 (0.20, WARM AMBER) stem & dot */}
+        {dot2Alpha > 0.01 ? (
+          <g opacity={dot2Alpha}>
+            <line
+              x1={x020}
+              y1={384}
+              x2={x020}
+              y2={axisY - 22}
+              stroke={AMBER}
+              strokeWidth={4}
+              strokeDasharray="8 6"
+            />
+            {pulseBoth > 0.02 ? (
+              <circle
+                cx={x020}
+                cy={axisY}
+                r={22 + 26 * pulseBoth}
+                fill="none"
+                stroke={AMBER}
+                strokeWidth={4}
+                strokeOpacity={0.75 * (1 - pulseBoth * 0.4)}
+              />
+            ) : null}
+            {dot2RingPulse > 0.02 ? (
+              <circle
+                cx={x020}
+                cy={axisY}
+                r={28 + 18 * dot2RingPulse}
+                fill="none"
+                stroke={AMBER}
+                strokeWidth={5}
+                strokeOpacity={0.85}
+              />
+            ) : null}
+            <circle cx={x020} cy={axisY} r={20} fill={AMBER} stroke={BG_DEEP} strokeWidth={5} />
+          </g>
+        ) : null}
+
+        {/* Optional s09 neutral crisp-white / muted-slate horizontal bracket between 0.20 and 0.78 */}
+        {causalBracketProgress > 0.01 ? (
+          <g opacity={causalBracketProgress}>
+            {/* Left vertical leg at 0.20 */}
+            <line
+              x1={x020 + 24}
+              y1={axisY - 22}
+              x2={x020 + 24}
+              y2={axisY - 64}
+              stroke={MUTED_LIGHT}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            {/* Right vertical leg at 0.78 */}
+            <line
+              x1={x078 - 24}
+              y1={axisY - 22}
+              x2={x078 - 24}
+              y2={axisY - 64}
+              stroke={MUTED_LIGHT}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            {/* Horizontal span connecting both legs */}
+            <line
+              x1={x020 + 24}
+              y1={axisY - 64}
+              x2={lerp(x020 + 24, x078 - 24, causalBracketProgress)}
+              y2={axisY - 64}
+              stroke={MUTED_LIGHT}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            {/* Short center pointer up to label */}
+            <line
+              x1={(x020 + x078) / 2}
+              y1={axisY - 64}
+              x2={(x020 + x078) / 2}
+              y2={axisY - 102}
+              stroke={MUTED_LIGHT}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Dot 2 Card (Generalized anxiety disorder: 0.20) — upper left */}
+      {dot2Alpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 140,
+            top: 222,
+            width: 780,
+            opacity: dot2Alpha,
+            transform: `translateY(${lerp(-14, 0, easeOutCubic(dot2Alpha))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(180deg, ${AMBER_SOFT}, rgba(17, 24, 39, 0))`,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 20,
+            padding: "22px 28px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 16 }}>
+            <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.18 }}>
+              Generalized anxiety disorder
+            </div>
+            <div style={{ fontSize: 52, fontWeight: FONT.weight.bold, color: AMBER, lineHeight: 1, flexShrink: 0 }}>
+              0.20
+            </div>
+          </div>
+          <div
+            style={{
+              marginTop: 12,
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED_LIGHT,
+              opacity: dot2SubAlpha,
+              lineHeight: 1.2,
+            }}
+          >
+            Slightly above chance · one site
+          </div>
+        </div>
+      ) : null}
+
+      {/* Dot 1 Card (Major neurocognitive disorder: 0.78) — upper right */}
+      {dot1Alpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1000,
+            top: 222,
+            width: 824,
+            opacity: dot1Alpha,
+            transform: `translateY(${lerp(-14, 0, easeOutCubic(dot1Alpha))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(180deg, ${TEAL_SOFT}, rgba(17, 24, 39, 0))`,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 20,
+            padding: "22px 28px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 16 }}>
+            <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.18 }}>
+              Major neurocognitive disorder
+            </div>
+            <div style={{ fontSize: 52, fontWeight: FONT.weight.bold, color: TEAL, lineHeight: 1, flexShrink: 0 }}>
+              0.78
+            </div>
+          </div>
+          <div
+            style={{
+              marginTop: 12,
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED_LIGHT,
+              opacity: dot1SubAlpha,
+              lineHeight: 1.2,
+            }}
+          >
+            Well above chance · pooled across sites
+          </div>
+        </div>
+      ) : null}
+
+      {/* Optional s09 "Cause of gap untested" badge directly above the bracket (neutral crisp white / slate) */}
+      {causalBracketProgress > 0.2 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: (x020 + x078) / 2 - 280,
+            top: axisY - 186,
+            width: 560,
+            opacity: progress(causalBracketProgress, 0.2, 0.8),
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${WHITE_SOFT}, ${WHITE_SOFT})`,
+            border: `3px solid ${MUTED_LIGHT}`,
+            borderRadius: 16,
+            padding: "14px 24px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 16,
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 48,
+              height: 48,
+              borderRadius: 24,
+              backgroundColor: WHITE,
+              color: BG_DEEP,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              lineHeight: 1,
+              flexShrink: 0,
+            }}
+          >
+            ?
+          </span>
+          <span style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: WHITE, whiteSpace: "nowrap" }}>
+            Cause of gap untested
+          </span>
+        </div>
+      ) : null}
+
+      {/* Lower-left quiet source tag */}
+      {sourceAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 930,
+            opacity: sourceAlpha,
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            lineHeight: 1.2,
+          }}
+        >
+          Regier et al. (2013), Am. J. Psychiatry
+        </div>
+      ) : null}
+
+      {/* Compact MUTED SLATE replication status tag beside source line (s08 & dimmed in s09) */}
+      {replicationTagAlpha * replicationTagOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 912,
+            opacity: replicationTagAlpha * replicationTagOpacity,
+            transform: `translateX(${lerp(18, 0, easeOutCubic(replicationTagAlpha))}px)`,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${MUTED}`,
+            borderRadius: 14,
+            padding: "12px 24px",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED_LIGHT,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Exact comparison not directly replicated
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (29.275 s)
+// Move 1 (0..13s): Split clinic view + core question + Room A / Room B labels.
+// Move 2 (13..20.8s): Highlight identical manuals ('Same manual') & closed
+//   folders ('Notes hidden') without touching any person.
+// Move 3 (20.8..29.3s): Clean #111827 poster frame ('Diagnostic Reliability' +
+//   'Do both reach the same answer?') -> poster_time.txt = 22.4 s -> then two
+//   closed 'Notes hidden' folders glide inward with '?' between them.
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const questionF = at("do both reach the same answer"); // ~4.86 s
+  const roomAF = at("room A on Tuesday"); // ~8.72 s
+  const roomBF = at("room B on Thursday"); // ~10.52 s
+  const manualF = at("same diagnostic manual"); // ~14.38 s
+  const hiddenF = at("neither clinician sees"); // ~16.74 s
+  const topicF = at("diagnostic reliability"); // ~20.86 s
+  const consistF = at("how consistently"); // ~23.22 s
+
+  // Clean transition from clinic split to #111827 poster/topic slate on "diagnostic reliability"
+  const topicIn = easeInOutCubic(progress(frame, topicF, 12));
+  const clinicAlpha = 1 - topicIn;
+
+  // Move 1 labels
+  const qTopAlpha = fadeIn(frame, questionF, 10) * clinicAlpha;
+  const roomAAlpha = fadeIn(frame, roomAF, 8) * clinicAlpha;
+  const roomBAlpha = fadeIn(frame, roomBF, 8) * clinicAlpha;
+
+  // Move 2 callouts: strictly sequential (Same manual retires cleanly before Notes hidden lands)
+  const manualAlpha = fadeIn(frame, manualF, 8) * fadeOut(frame, hiddenF - 12, 6) * clinicAlpha;
+  const hiddenAlpha = fadeIn(frame, Math.max(0, hiddenF - 4), 8) * clinicAlpha;
+  const folderCloseT = easeOutCubic(progress(frame, Math.max(0, hiddenF - 2), 14));
+
+  // Move 3 folders gliding smoothly toward center after clean poster moment (21.5..23.2 s)
+  const foldersT = easeOutCubic(progress(frame, consistF, 20));
+  const qMarkAlpha = fadeIn(frame, consistF + 10, 12);
+
+  // Shifted & scaled clinic split panels (leaving clean #111827 margin y=935..1080 clear of STEMhop badge)
+  const panelScale = 0.89;
+  const panelLeft = 136;
+  const panelTop = 296;
+  const panelW = 1648;
+  const panelH = 639;
+  const roomBLeft = Math.round(panelLeft + (974 - 34) * panelScale); // 973
+
+  return (
+    <SceneFrame background={BG_DEEP}>
+      {/* Shifted-up split clinic panels with clean #111827 bottom margin (y=935..1080) clear of STEMhop */}
+      {clinicAlpha > 0.005 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: clinicAlpha }}>
+          {/* Clipped room panels container (top=296, bottom=935 -> 145px clean bottom margin) */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: panelLeft,
+              top: panelTop,
+              width: panelW,
+              height: panelH,
+              overflow: "hidden",
+              borderRadius: 10,
+              backgroundColor: BG_CLINIC_SPLIT,
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                left: -34 * panelScale,
+                top: -326 * panelScale,
+                width: FRAME.width,
+                height: FRAME.height,
+                transform: `scale(${panelScale})`,
+                transformOrigin: "0 0",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "clinic_room_split.png", atFrame: 0 }]}
+                fullBleed
+              />
+            </div>
+          </div>
+
+          {/* Move 1: Upper-band opening question (strictly clear of top-right 110x110 Hex mark) */}
+          {qTopAlpha > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 160,
+                width: 1600,
+                top: 66,
+                textAlign: "center",
+                opacity: qTopAlpha,
+                transform: `translateY(${lerp(12, 0, qTopAlpha)}px)`,
+                fontSize: 60,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Do both reach the same answer?
+            </div>
+          ) : null}
+
+          {/* Room A · Tuesday label cleanly above left clinic panel */}
+          {roomAAlpha > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: panelLeft,
+                top: 204,
+                opacity: roomAAlpha,
+                backgroundColor: CARD_BG,
+                border: `2.5px solid ${SKY}`,
+                borderRadius: 12,
+                padding: "10px 26px",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Room A · Tuesday
+            </div>
+          ) : null}
+
+          {/* Room B · Thursday label cleanly above right clinic panel */}
+          {roomBAlpha > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: roomBLeft,
+                top: 204,
+                opacity: roomBAlpha,
+                backgroundColor: CARD_BG,
+                border: `2.5px solid ${SKY}`,
+                borderRadius: 12,
+                padding: "10px 26px",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Room B · Thursday
+            </div>
+          ) : null}
+
+          {/* Move 2a: Highlight identical dark-blue diagnostic manuals on both desks */}
+          {manualAlpha > 0.01 ? (
+            <>
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, opacity: manualAlpha, pointerEvents: "none" }}
+              >
+                {/* Room A book highlight & clean vertical leader from window space */}
+                <rect x={496} y={564} width={122} height={50} rx={10} fill="none" stroke={SKY} strokeWidth={5} />
+                <line x1={557} y1={426} x2={557} y2={560} stroke={SKY} strokeWidth={4} strokeLinecap="round" />
+                <circle cx={557} cy={560} r={6} fill={SKY} />
+
+                {/* Room B book highlight & clean vertical leader */}
+                <rect x={1333} y={564} width={122} height={50} rx={10} fill="none" stroke={SKY} strokeWidth={5} />
+                <line x1={1394} y1={426} x2={1394} y2={560} stroke={SKY} strokeWidth={4} strokeLinecap="round" />
+                <circle cx={1394} cy={560} r={6} fill={SKY} />
+              </svg>
+
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 408,
+                  top: 356,
+                  width: 298,
+                  opacity: manualAlpha,
+                  backgroundColor: BG_DEEP,
+                  border: `3px solid ${SKY}`,
+                  borderRadius: 14,
+                  padding: "10px 20px",
+                  textAlign: "center",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  boxSizing: "border-box",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Same manual
+              </div>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 1245,
+                  top: 356,
+                  width: 298,
+                  opacity: manualAlpha,
+                  backgroundColor: BG_DEEP,
+                  border: `3px solid ${SKY}`,
+                  borderRadius: 14,
+                  padding: "10px 20px",
+                  textAlign: "center",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  boxSizing: "border-box",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Same manual
+              </div>
+            </>
+          ) : null}
+
+          {/* Move 2b: Highlight each clinician's ACTUAL illustrated closed cream folder directly on the desk (never hands, never blue manual) */}
+          {hiddenAlpha > 0.01 ? (
+            <>
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, opacity: hiddenAlpha, pointerEvents: "none" }}
+              >
+                {[0, 835].map((dx, idx) => {
+                  const glow = 0.20 + 0.14 * folderCloseT;
+                  return (
+                    <g key={`closed-desk-folder-${idx}`}>
+                      {/* Subtle perspective highlight strictly over the visible closed cream folder surface below her fingertips */}
+                      <polygon
+                        points={`${575 + dx},615 ${597 + dx},614 ${626 + dx},615 ${657 + dx},618 ${692 + dx},626 ${624 + dx},642`}
+                        fill={`rgba(96, 165, 250, ${glow.toFixed(2)})`}
+                      />
+                      {/* Crisp SKY BLUE perspective accent hugging ONLY the front closed spine & lower edge of the illustrated folder */}
+                      <polyline
+                        points={`${575 + dx},615 ${624 + dx},642 ${692 + dx},626`}
+                        fill="none"
+                        stroke={SKY}
+                        strokeWidth={5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      {/* Clean vertical leader from 'Notes hidden' pill to the exposed front-left corner of the illustrated closed folder */}
+                      <line
+                        x1={586 + dx}
+                        y1={426}
+                        x2={586 + dx}
+                        y2={615}
+                        stroke={SKY}
+                        strokeWidth={4}
+                        strokeLinecap="round"
+                      />
+                      <circle cx={586 + dx} cy={615} r={6} fill={SKY} />
+                    </g>
+                  );
+                })}
+              </svg>
+
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 408,
+                  top: 356,
+                  width: 298,
+                  opacity: hiddenAlpha,
+                  backgroundColor: BG_DEEP,
+                  border: `3px solid ${SKY}`,
+                  borderRadius: 14,
+                  padding: "10px 20px",
+                  textAlign: "center",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: SKY,
+                  boxSizing: "border-box",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Notes hidden
+              </div>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 1243,
+                  top: 356,
+                  width: 298,
+                  opacity: hiddenAlpha,
+                  backgroundColor: BG_DEEP,
+                  border: `3px solid ${SKY}`,
+                  borderRadius: 14,
+                  padding: "10px 20px",
+                  textAlign: "center",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: SKY,
+                  boxSizing: "border-box",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Notes hidden
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 3: Clean #111827 Topic / Poster Slate (poster_time.txt = 22.4 s) */}
+      {topicIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: BG_DEEP,
+            opacity: topicIn,
+          }}
+        >
+          {/* Large CRISP WHITE topic title (shifts gently up only slightly as folders arrive) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              width: FRAME.safeWidth,
+              top: lerp(356, 206, foldersT),
+              textAlign: "center",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 102,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                letterSpacing: -1.4,
+                lineHeight: 1.08,
+              }}
+            >
+              Diagnostic Reliability
+            </div>
+            <div
+              data-background="true"
+              style={{
+                width: 240,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: SKY,
+                margin: "24px auto 0",
+              }}
+            />
+            <div
+              style={{
+                marginTop: 28,
+                fontSize: 50,
+                fontWeight: FONT.weight.medium,
+                color: MUTED_LIGHT,
+                lineHeight: 1.25,
+              }}
+            >
+              Do both reach the same answer?
+            </div>
+          </div>
+
+          {/* Two closed 'Notes hidden' folders gliding gently inward toward a crisp '?' */}
+          {foldersT > 0.01 ? (
+            <>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: lerp(240, 440, foldersT),
+                  top: 576,
+                  opacity: foldersT,
+                }}
+              >
+                <ClosedFolderCard roomLabel="Room A" subLabel="Notes hidden" width={360} height={272} />
+              </div>
+
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: lerp(1320, 1120, foldersT),
+                  top: 576,
+                  opacity: foldersT,
+                }}
+              >
+                <ClosedFolderCard roomLabel="Room B" subLabel="Notes hidden" width={360} height={272} />
+              </div>
+
+              {qMarkAlpha > 0.01 ? (
+                <div
+                  data-safe-check="true"
+                  style={{
+                    position: "absolute",
+                    left: 880,
+                    top: 632,
+                    width: 160,
+                    height: 160,
+                    borderRadius: 80,
+                    backgroundColor: CARD_BG,
+                    border: `4px solid ${WHITE}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 88,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    opacity: qMarkAlpha,
+                    transform: `scale(${lerp(0.84, 1, qMarkAlpha)})`,
+                  }}
+                >
+                  ?
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_field_trials (28.80 s) — Key Graphic 1
+// Spoken numerals ONLY on spoken cues: 2013, DSM-5, 11, 2,246, 86%.
+// NEVER print 10, 1, or 2 as numerals.
+// =============================================================================
+const s02_field_trials: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("2013 report"); // ~3.76 s
+  const dsm5F = at("DSM-5"); // ~5.90 s
+  const sites11F = at("11 North American sites"); // ~9.60 s
+  const patientsF = at("2,246 patients"); // ~12.02 s
+  const usTenF = at("Ten were in the United States"); // ~17.38 s
+  const caOneF = at("one was in Canada"); // ~19.26 s
+  const over86F = at("Over 86"); // ~21.48 s
+  const neitherF = at("neither clinician saw"); // ~25.96 s
+
+  // Opening pullback bridge from s01's clinic pair fades out smoothly right as 2013 report opens
+  const introOut = fadeOut(frame, Math.max(0, yearF - 6), 12);
+
+  // Header & unnumbered frame reveals (fixed final positions — zero jumping, zero blank screen)
+  const yearAlpha = fadeIn(frame, yearF, 10);
+  const dsm5Alpha = fadeIn(frame, dsm5F, 10);
+  const frameAlpha = fadeIn(frame, yearF, 12);
+  const sourceAlpha = fadeIn(frame, dsm5F, 12);
+
+  // 11-site grid & stat reveals (strictly gated to spoken numerals)
+  const gridAlpha = fadeIn(frame, sites11F, 12);
+  const preSitesAlpha = frameAlpha * fadeOut(frame, sites11F - 4, 8);
+  const patientsAlpha = fadeIn(frame, patientsF, 12);
+  const usTint = easeOutCubic(progress(frame, usTenF, 14));
+  const caTint = easeOutCubic(progress(frame, caOneF, 14));
+  const badge86Alpha = fadeIn(frame, over86F, 12);
+  const barFillT = easeOutCubic(progress(frame, over86F + 6, 22));
+  const folderPulse = pulseWave(frame, neitherF, 34);
+
+  return (
+    <SceneFrame background={BG_DEEP}>
+      {/* Opening carry-over bridge ("Real clinic tests answer that question.") before DSM-5 grid */}
+      {introOut > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: introOut,
+            transform: `scale(${lerp(1, 0.92, 1 - introOut)})`,
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 440,
+              top: 380,
+            }}
+          >
+            <ClosedFolderCard roomLabel="Room A" subLabel="Notes hidden" width={360} height={272} />
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1120,
+              top: 380,
+            }}
+          >
+            <ClosedFolderCard roomLabel="Room B" subLabel="Notes hidden" width={360} height={272} />
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 880,
+              top: 436,
+              width: 160,
+              height: 160,
+              borderRadius: 80,
+              backgroundColor: CARD_BG,
+              border: `4px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 88,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            ?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Top header row: 2013 badge + DSM-5 Field Trials in fixed final positions (no jump) */}
+      {yearAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 68,
+            opacity: yearAlpha,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${SKY}`,
+            borderRadius: 12,
+            padding: "8px 22px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: SKY,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          2013
+        </div>
+      ) : null}
+      {dsm5Alpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX + 168,
+            top: 66,
+            opacity: dsm5Alpha,
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          DSM-5 Field Trials
+        </div>
+      ) : null}
+
+      {/* Left/Center Main Panel: Unnumbered North America frame enters immediately; 11 sites populate strictly on "11" */}
+      {frameAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 176,
+            width: 896,
+            height: 706,
+            opacity: frameAlpha,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${SKY}`,
+            borderRadius: 24,
+            padding: "30px 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", position: "relative", minHeight: 54 }}>
+            {preSitesAlpha > 0.01 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  opacity: preSitesAlpha,
+                  fontSize: 46,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                Clinic field trial
+              </div>
+            ) : null}
+            {gridAlpha > 0.01 ? (
+              <div
+                style={{
+                  opacity: gridAlpha,
+                  fontSize: 46,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                11 sites
+              </div>
+            ) : (
+              <div style={{ width: 1 }} />
+            )}
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: MUTED_LIGHT }}>
+              North America
+            </div>
+          </div>
+
+          {/* Pre-numeral framing message (so screen never sits empty during 33-38 s; no numerals) */}
+          {preSitesAlpha > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 36,
+                right: 36,
+                top: 290,
+                opacity: preSitesAlpha,
+                textAlign: "center",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 18,
+              }}
+            >
+              <div style={{ fontSize: 42, fontWeight: FONT.weight.semibold, color: MUTED_LIGHT, lineHeight: 1.25 }}>
+                Routine outpatient clinics
+              </div>
+              <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: MUTED, lineHeight: 1.25 }}>
+                Independent test-retest interviews
+              </div>
+            </div>
+          ) : null}
+
+          {/* Upper row: 1 Canadian site (distinguished in neutral CRISP WHITE / pale slate — NEVER cool teal) */}
+          {gridAlpha > 0.01 ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 28, marginTop: 12, opacity: gridAlpha }}>
+              <ClinicSiteIcon
+                color={caTint > 0.2 ? WHITE : SKY}
+                bgTint={caTint > 0.2 ? WHITE_SOFT : SKY_SOFT}
+                opacity={fadeIn(frame, sites11F + 2, 8)}
+                scale={lerp(0.92, 1, fadeIn(frame, sites11F + 2, 8))}
+              />
+              {caTint > 0.02 ? (
+                <div
+                  style={{
+                    opacity: caTint,
+                    fontSize: 40,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                  }}
+                >
+                  Canada
+                </div>
+              ) : null}
+            </div>
+          ) : <div style={{ height: 124 }} />}
+
+          {/* Subtle horizontal border line representing northern border */}
+          <div
+            data-background="true"
+            style={{
+              height: 2,
+              backgroundColor: BORDER_SUBTLE,
+              width: "100%",
+              opacity: Math.max(usTint, caTint) * 0.9,
+            }}
+          />
+
+          {/* Lower two rows: 10 United States sites (tint SKY BLUE on "Ten were in the United States") */}
+          {gridAlpha > 0.01 ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 18, opacity: gridAlpha }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 16 }}>
+                {[0, 1, 2, 3, 4].map((idx) => {
+                  const iconT = fadeIn(frame, sites11F + 4 + idx * 2, 8);
+                  return (
+                    <ClinicSiteIcon
+                      key={`us-r1-${idx}`}
+                      color={SKY}
+                      bgTint={usTint > 0.1 ? "rgba(96, 165, 250, 0.28)" : SKY_SOFT}
+                      opacity={iconT}
+                      scale={lerp(0.92, 1, iconT)}
+                    />
+                  );
+                })}
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 16 }}>
+                {[5, 6, 7, 8, 9].map((idx) => {
+                  const iconT = fadeIn(frame, sites11F + 6 + idx * 2, 8);
+                  return (
+                    <ClinicSiteIcon
+                      key={`us-r2-${idx}`}
+                      color={SKY}
+                      bgTint={usTint > 0.1 ? "rgba(96, 165, 250, 0.28)" : SKY_SOFT}
+                      opacity={iconT}
+                      scale={lerp(0.92, 1, iconT)}
+                    />
+                  );
+                })}
+              </div>
+              <div
+                style={{
+                  height: 46,
+                  display: "flex",
+                  alignItems: "center",
+                  opacity: usTint,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: SKY,
+                }}
+              >
+                United States
+              </div>
+            </div>
+          ) : <div style={{ height: 306 }} />}
+        </div>
+      ) : null}
+
+      {/* Right Column Top: 2,246 first interviews (revealed strictly on "2,246 patients") */}
+      {patientsAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1032,
+            top: 176,
+            width: 792,
+            height: 214,
+            opacity: patientsAlpha,
+            transform: `translateY(${lerp(14, 0, patientsAlpha)}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${SKY}`,
+            borderRadius: 24,
+            padding: "26px 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            gap: 8,
+          }}
+        >
+          <div style={{ fontSize: 72, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.05 }}>
+            2,246
+          </div>
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.medium, color: MUTED_LIGHT, lineHeight: 1.2 }}>
+            first interviews
+          </div>
+        </div>
+      ) : null}
+
+      {/* Right Column Bottom: Over 86%: two separate visits + closed Notes hidden folders */}
+      {badge86Alpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1032,
+            top: 424,
+            width: 792,
+            height: 458,
+            opacity: badge86Alpha,
+            transform: `translateY(${lerp(18, 0, badge86Alpha)}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(180deg, ${SKY_SOFT}, rgba(17, 24, 39, 0))`,
+            border: `3px solid ${SKY}`,
+            borderRadius: 24,
+            padding: "28px 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 48, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.18 }}>
+              <span style={{ color: SKY }}>Over 86%:</span> two separate visits
+            </div>
+            {/* Visual proportional bar showing >86% completion */}
+            <div
+              data-background="true"
+              style={{
+                marginTop: 22,
+                width: "100%",
+                height: 26,
+                borderRadius: 13,
+                backgroundColor: BG_DEEP,
+                border: `2px solid ${BORDER_SUBTLE}`,
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  width: `${86.5 * barFillT}%`,
+                  height: "100%",
+                  backgroundColor: SKY,
+                  borderRadius: 11,
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Two closed Notes hidden folders */}
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 24, marginTop: 14 }}>
+            <ClosedFolderCard subLabel="Notes hidden" width={344} height={210} compact pulse={folderPulse} />
+            <ClosedFolderCard subLabel="Notes hidden" width={344} height={210} compact pulse={folderPulse} />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Quiet MUTED SLATE source citation along lower left */}
+      {sourceAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 932,
+            opacity: sourceAlpha,
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            lineHeight: 1.2,
+          }}
+        >
+          DSM-5 Field Trials (Clarke et al., 2013; Regier et al., 2013)
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_intraclass_kappa (18.25 s) — Open Key Graphic 2
+// Move 1: Tuck trial header up, brief match-by-luck cue, draw axis + reveal
+//   'Intraclass kappa' strictly on "intraclass kappa".
+// Move 2: '0 · Chance' on "Zero", extend right to '1 · Perfect' on "one".
+// Move 3: Extend left past zero to 'Below 0 · Worse than chance' on "Scores below zero".
+// ZERO shaded bands, ZERO formal band labels.
+// =============================================================================
+const s03_intraclass_kappa: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const luckF = at("match purely by luck"); // ~1.30 s
+  const beyondF = at("measure agreement beyond chance"); // ~3.90 s
+  const kappaF = at("interclass kappa"); // ~6.86 s
+  const zeroF = at("Zero means chance"); // ~9.28 s
+  const oneF = at("one means perfect"); // ~11.10 s
+  const belowF = at("Scores below zero"); // ~14.08 s
+
+  // Brief schematic match-by-luck cue cross-fades smoothly into 'Intraclass kappa' (no empty gap, no stray axis stub)
+  const luckAlpha = fadeIn(frame, 0, 8) * fadeOut(frame, Math.max(0, kappaF - 6), 10);
+  const tapSlide = easeInOutCubic(progress(frame, luckF, 18));
+
+  // Header & progressive axis reveals (middle axis stays 100% clean until 'Zero' is spoken)
+  const titleAlpha = fadeIn(frame, kappaF, 10);
+  const zeroAlpha = fadeIn(frame, zeroF, 10);
+  const rightDraw = easeOutCubic(progress(frame, oneF, 20));
+  const leftDraw = easeOutCubic(progress(frame, belowF, 22));
+
+  return (
+    <SceneFrame background={BG_DEEP}>
+      {/* Quiet compact trial header tucked cleanly at top left */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 66,
+          backgroundColor: CARD_BG,
+          border: `2px solid ${BORDER_SUBTLE}`,
+          borderRadius: 12,
+          padding: "10px 24px",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED_LIGHT,
+        }}
+      >
+        DSM-5 Field Trials
+      </div>
+
+      {/* Brief schematic match-by-luck cue before axis opens */}
+      {luckAlpha > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: luckAlpha,
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: lerp(540, 740, tapSlide),
+              top: 390,
+              width: 196,
+              height: 196,
+              borderRadius: 24,
+              backgroundColor: CARD_BG,
+              border: `4px solid ${MUTED_LIGHT}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <svg width={88} height={88} viewBox="0 0 88 88">
+              <circle cx={44} cy={44} r={28} fill="none" stroke={WHITE} strokeWidth={6} />
+            </svg>
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: lerp(1184, 984, tapSlide),
+              top: 390,
+              width: 196,
+              height: 196,
+              borderRadius: 24,
+              backgroundColor: CARD_BG,
+              border: `4px solid ${MUTED_LIGHT}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <svg width={88} height={88} viewBox="0 0 88 88">
+              <circle cx={44} cy={44} r={28} fill="none" stroke={WHITE} strokeWidth={6} />
+            </svg>
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 560,
+              width: 800,
+              top: 632,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_LIGHT,
+            }}
+          >
+            Match by luck alone
+          </div>
+        </div>
+      ) : null}
+
+      {/* Bold CRISP WHITE header 'Intraclass kappa' revealed strictly on spoken term */}
+      {titleAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 244,
+            textAlign: "center",
+            opacity: titleAlpha,
+            transform: `translateY(${lerp(14, 0, titleAlpha)}px)`,
+          }}
+        >
+          <div style={{ fontSize: 72, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.1 }}>
+            Intraclass kappa
+          </div>
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.medium, color: MUTED_LIGHT, marginTop: 14 }}>
+            Agreement beyond chance
+          </div>
+        </div>
+      ) : null}
+
+      {/* Plain horizontal Intraclass Kappa number line (clean empty area until 'Zero' is spoken) */}
+      <KappaAxis
+        y={560}
+        baseProgress={0}
+        zeroAlpha={zeroAlpha}
+        rightProgress={rightDraw}
+        leftProgress={leftDraw}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_two_diagnoses (18.95 s)
+// Introduce two selected adult diagnoses one at a time above empty KappaAxis.
+// Description FIRST, term SECOND. Zero choice pills yet. Zero new numerals.
+// =============================================================================
+const s04_two_diagnoses: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const headerF = at("two selected adult diagnoses"); // ~0.66 s
+  const desc1F = at("clear cognitive loss"); // ~5.76 s
+  const term1F = at("Major Neurocognitive Disorder"); // ~7.80 s
+  const desc2F = at("persistent, excessive worry"); // ~12.70 s
+  const term2F = at("Generalized Anxiety Disorder"); // ~16.40 s
+
+  const headerAlpha = fadeIn(frame, headerF, 10);
+  const card1Alpha = fadeIn(frame, desc1F, 10);
+  const term1Alpha = fadeIn(frame, term1F, 10);
+  const card2Alpha = fadeIn(frame, desc2F, 10);
+  const term2Alpha = fadeIn(frame, term2F, 10);
+
+  return (
+    <SceneFrame background={BG_DEEP}>
+      {/* Top-left header */}
+      {headerAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 66,
+            opacity: headerAlpha,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Two selected adult diagnoses
+        </div>
+      ) : null}
+
+      {/* Card 1: COOL TEAL — description first, name second */}
+      {card1Alpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 192,
+            width: 832,
+            height: 368,
+            opacity: card1Alpha,
+            transform: `translateY(${lerp(18, 0, card1Alpha)}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(180deg, ${TEAL_SOFT}, rgba(17, 24, 39, 0))`,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 24,
+            padding: "36px 40px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.medium, color: TEAL, lineHeight: 1.3 }}>
+            Clear cognitive loss
+          </div>
+          <div
+            style={{
+              opacity: term1Alpha,
+              transform: `translateY(${lerp(10, 0, term1Alpha)}px)`,
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Major neurocognitive disorder
+          </div>
+        </div>
+      ) : null}
+
+      {/* Card 2: WARM AMBER — description first, name second */}
+      {card2Alpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 992,
+            top: 192,
+            width: 832,
+            height: 368,
+            opacity: card2Alpha,
+            transform: `translateY(${lerp(18, 0, card2Alpha)}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(180deg, ${AMBER_SOFT}, rgba(17, 24, 39, 0))`,
+            border: `3.5px solid ${AMBER}`,
+            borderRadius: 24,
+            padding: "36px 40px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.medium, color: AMBER, lineHeight: 1.3 }}>
+            Persistent, excessive worry
+            <br />
+            about many things
+          </div>
+          <div
+            style={{
+              opacity: term2Alpha,
+              transform: `translateY(${lerp(10, 0, term2Alpha)}px)`,
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Generalized anxiety disorder
+          </div>
+        </div>
+      ) : null}
+
+      {/* Empty Intraclass Kappa number line cleanly across lower band */}
+      <KappaAxis y={772} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Prediction Layout (pixel-identical between s05_predict_prompt & s06_predict_hold)
+// =============================================================================
+const PredictStageLayout: React.FC<{
+  pill1Alpha: number;
+  pill2Alpha: number;
+  pill3Alpha: number;
+  ringTrackAlpha: number;
+  sweepRing: boolean;
+  ringDurationSec?: number;
+}> = ({ pill1Alpha, pill2Alpha, pill3Alpha, ringTrackAlpha, sweepRing, ringDurationSec = 5.0 }) => {
+  const pills = [
+    { label: "Neurocognitive higher", alpha: pill1Alpha, x: 96, width: 492 },
+    { label: "Anxiety higher", alpha: pill2Alpha, x: 612, width: 432 },
+    { label: "About the same", alpha: pill3Alpha, x: 1068, width: 444 },
+  ];
+
+  return (
+    <>
+      {/* Two compact diagnosis cards neatly along top band (stopping at x=1656, well clear of Hex) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 64,
+          width: 760,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${TEAL}`,
+          borderRadius: 16,
+          padding: "16px 26px",
+          boxSizing: "border-box",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Major neurocognitive disorder
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 884,
+          top: 64,
+          width: 760,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${AMBER}`,
+          borderRadius: 16,
+          padding: "16px 26px",
+          boxSizing: "border-box",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Generalized anxiety disorder
+      </div>
+
+      {/* Complete spoken prediction prompt cleanly across upper-middle band */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 184,
+          width: FRAME.safeWidth,
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${BORDER_SUBTLE}`,
+          borderRadius: 22,
+          padding: "28px 40px",
+          boxSizing: "border-box",
+          fontSize: 42,
+          fontWeight: FONT.weight.semibold,
+          color: WHITE,
+          lineHeight: 1.32,
+          textAlign: "left",
+        }}
+      >
+        Across those separate visits, did clinicians agree more closely on major neurocognitive
+        disorder, more closely on generalized anxiety disorder, or about the same?{" "}
+        <span style={{ color: SKY, fontWeight: FONT.weight.bold }}>Pick one.</span>
+      </div>
+
+      {/* Three identical, equal-brightness CRISP WHITE choice pills */}
+      {pills.map((pill) =>
+        pill.alpha > 0.01 ? (
+          <div
+            key={pill.label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: pill.x,
+              top: 486,
+              width: pill.width,
+              height: 112,
+              opacity: pill.alpha,
+              transform: `translateY(${lerp(14, 0, pill.alpha)}px)`,
+              backgroundColor: CARD_BG_ELEVATED,
+              border: `3.5px solid ${WHITE}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+              boxSizing: "border-box",
+            }}
+          >
+            {pill.label}
+          </div>
+        ) : null
+      )}
+
+      {/* Unnumbered radial countdown ring slot cleanly beside the three pills */}
+      {sweepRing ? (
+        <CountdownRing
+          durationSec={ringDurationSec}
+          x={1680}
+          y={490}
+          size={104}
+          strokeWidth={8}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.22)"
+          opacity={0.96}
+        />
+      ) : ringTrackAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1680,
+            top: 490,
+            width: 104,
+            height: 104,
+            opacity: ringTrackAlpha,
+          }}
+        >
+          <svg width={104} height={104} viewBox="0 0 104 104">
+            <circle
+              cx={52}
+              cy={52}
+              r={44}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.28)"
+              strokeWidth={8}
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Empty Intraclass Kappa axis held cleanly below */}
+      <KappaAxis y={772} />
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_predict_prompt (13.70 s)
+// =============================================================================
+const s05_predict_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pill1F = at("major neurocognitive disorder"); // ~4.66 s
+  const pill2F = at("generalized anxiety disorder"); // ~7.94 s
+  const pill3F = at("about the same"); // ~10.28 s
+  const pickF = at("Pick one"); // ~12.52 s
+
+  return (
+    <SceneFrame background={BG_DEEP}>
+      <PredictStageLayout
+        pill1Alpha={fadeIn(frame, pill1F, 10)}
+        pill2Alpha={fadeIn(frame, pill2F, 10)}
+        pill3Alpha={fadeIn(frame, pill3F, 10)}
+        ringTrackAlpha={fadeIn(frame, pickF, 8)}
+        sweepRing={false}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_predict_hold (5.00 s silent — WITH unnumbered CountdownRing)
+// 100% STILL cards/pills/axis; clean white 5.0 s radial countdown sweep.
+// =============================================================================
+const s06_predict_hold: React.FC = () => {
+  const { durationSec } = useScene();
+  return (
+    <SceneFrame background={BG_DEEP}>
+      <PredictStageLayout
+        pill1Alpha={1}
+        pill2Alpha={1}
+        pill3Alpha={1}
+        ringTrackAlpha={1}
+        sweepRing
+        ringDurationSec={durationSec}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_reveal_estimates (28.85 s) — Key Graphic 2 Payoff
+// Move 1 (0..10s): Highlight 'Neurocognitive higher' in TEAL, dim other two.
+// Move 2 (10..19s): Glide pills off, drop Dot 1 at 0.78 on "0.78".
+// Move 3 (19..28.85s): Drop Dot 2 at 0.20 on "0.20", anchor source tag,
+//   pulse both dots above 0 and highlight wide 0.20..0.78 span.
+// =============================================================================
+const s07_reveal_estimates: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const matchF = at("you match the trials"); // ~2.94 s
+  const notEqualF = at("Agreement was not equal"); // ~5.26 s
+  const notHigherF = at("anxiety did not score higher"); // ~7.04 s
+  const mndScoredF = at("Major Neurocognitive Disorder scored"); // ~10.02 s
+  const dot1F = at("0.78"); // ~11.86 s
+  const wellAboveF = at("well above chance"); // ~13.72 s
+  const dot2F = at("0.20"); // ~19.26 s
+  const slightlyF = at("slightly above chance"); // ~21.02 s
+  const beatChanceF = at("Both selected estimates beat chance"); // ~23.10 s
+  const splitF = at("scores split sharply"); // ~27.02 s
+
+  // Phase 1 pills visible from 0 until mndScoredF, then glide off cleanly
+  const pillsOut = fadeOut(frame, mndScoredF - 4, 10);
+  const pill1Lit = easeOutCubic(progress(frame, Math.max(0, matchF - 4), 10));
+  const pill3Dim = easeOutCubic(progress(frame, notEqualF, 10));
+  const pill2Dim = easeOutCubic(progress(frame, notHigherF, 10));
+
+  // Smooth axis lift from y=772 (predict) to y=665 (data plot) as pills exit
+  const axisShift = easeInOutCubic(progress(frame, mndScoredF, 16));
+  const axisY = lerp(772, 665, axisShift);
+
+  const dot1Alpha = fadeIn(frame, dot1F, 10);
+  const dot1SubAlpha = fadeIn(frame, wellAboveF, 10);
+  const dot2Alpha = fadeIn(frame, dot2F, 10);
+  const dot2SubAlpha = fadeIn(frame, slightlyF, 10);
+  const sourceAlpha = fadeIn(frame, dot2F + 6, 12);
+  const pulseBoth = pulseWave(frame, beatChanceF + 12, 36);
+  // Neutral crisp-white/slate gap highlight on "scores split sharply", fading cleanly back to plain axis before s08
+  const spanHighlight =
+    easeOutCubic(progress(frame, splitF, 16)) * fadeOut(frame, Math.max(0, durationInFrames - 16), 14);
+
+  return (
+    <SceneFrame background={BG_DEEP}>
+      <TwoDotKappaStage
+        axisY={axisY}
+        dot1Alpha={dot1Alpha}
+        dot1SubAlpha={dot1SubAlpha}
+        dot2Alpha={dot2Alpha}
+        dot2SubAlpha={dot2SubAlpha}
+        sourceAlpha={sourceAlpha}
+        pulseBoth={pulseBoth}
+        spanHighlight={spanHighlight}
+      />
+
+      {/* Move 1: Choice pills payoff (glide off cleanly before Dot 1 drops) */}
+      {pillsOut > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: pillsOut,
+            transform: `translateY(${lerp(-24, 0, pillsOut)}px)`,
+          }}
+        >
+          {/* Pill 1: Neurocognitive higher -> highlighted softly in COOL TEAL */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 340,
+              width: 540,
+              height: 120,
+              backgroundColor: CARD_BG,
+              backgroundImage:
+                pill1Lit > 0.05 ? `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})` : undefined,
+              border: `4px solid ${pill1Lit > 0.05 ? TEAL : WHITE}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+              boxSizing: "border-box",
+            }}
+          >
+            Neurocognitive higher
+          </div>
+
+          {/* Pill 2: Anxiety higher -> dimmed to MUTED SLATE */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 680,
+              top: 340,
+              width: 520,
+              height: 120,
+              opacity: lerp(1, 0.42, pill2Dim),
+              backgroundColor: CARD_BG,
+              border: `3px solid ${pill2Dim > 0.2 ? MUTED : WHITE}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: pill2Dim > 0.2 ? MUTED : WHITE,
+              whiteSpace: "nowrap",
+              boxSizing: "border-box",
+            }}
+          >
+            Anxiety higher
+          </div>
+
+          {/* Pill 3: About the same -> dimmed to MUTED SLATE */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1244,
+              top: 340,
+              width: 580,
+              height: 120,
+              opacity: lerp(1, 0.42, pill3Dim),
+              backgroundColor: CARD_BG,
+              border: `3px solid ${pill3Dim > 0.2 ? MUTED : WHITE}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: pill3Dim > 0.2 ? MUTED : WHITE,
+              whiteSpace: "nowrap",
+              boxSizing: "border-box",
+            }}
+          >
+            About the same
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_replication_limit (13.55 s)
+// Source-linked replication qualification directly on the steady two-dot plot.
+// =============================================================================
+const s08_replication_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const noSecondF = at("no second team"); // ~0.90 s
+  const higherGadF = at("higher agreement for generalized anxiety"); // ~10.40 s
+
+  const tagAlpha = fadeIn(frame, noSecondF, 12);
+  const dot2Ring = pulseWave(frame, higherGadF, 48);
+
+  return (
+    <SceneFrame background={BG_DEEP}>
+      <TwoDotKappaStage
+        spanHighlight={0}
+        replicationTagAlpha={tagAlpha}
+        replicationTagOpacity={1}
+        dot2RingPulse={dot2Ring}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_causal_limit (10.15 s)
+// Non-causal limit directly on the same two-dot plot: neutral crisp-white / slate
+// bracket + '?' labeled 'Cause of gap untested' spanning between 0.20 and 0.78.
+// =============================================================================
+const s09_causal_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const manipF = at("did not manipulate causes"); // ~1.76 s
+  const aloneF = at("Agreement scores alone"); // ~4.96 s
+
+  const tagDim = lerp(1, 0.45, easeOutCubic(progress(frame, manipF, 14)));
+  const bracketT = easeOutCubic(progress(frame, Math.max(0, aloneF - 6), 16));
+
+  return (
+    <SceneFrame background={BG_DEEP}>
+      <TwoDotKappaStage
+        spanHighlight={0}
+        replicationTagAlpha={1}
+        replicationTagOpacity={tagDim}
+        causalBracketProgress={bracketT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_bookshop_analogy (24.80 s) — Key Graphic 3
+// Brief fictional used-book-shop cutaway staged strictly to narration in 3 beats:
+//   Beat 1 (0..bothPickF): Graders hold labeled tags at the ready beside the
+//     empty labeled 'Damaged pages' bin and torn-jacket closed hardcover book.
+//   Beat 2 (bothPickF..openBookF): Strictly on "Both pick that bin," both
+//     graders place their labeled tags into the labeled 'Damaged pages' bin.
+//   Beat 3 (openBookF..end): Open book reveals spotless printed pages (subtle
+//     perspective text lines, SOFT VIOLET 'Clean pages') beside the labeled bin
+//     with the two tags resting naturally inside (never propped rigidly upright).
+// Left third (x=0..720) is clean dark slate -> zero overlap on people/book.
+// =============================================================================
+const s10_bookshop_analogy: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fictionalF = at("fictional"); // ~3.28 s
+  const tornF = at("torn dust jacket"); // ~8.76 s
+  const bothPickF = at("Both pick that bin"); // ~13.14 s
+  const openBookF = at("open the book"); // ~14.72 s
+  const cleanPagesF = at("clean pages"); // ~15.54 s
+  const fineF = at("The pages are fine"); // ~19.58 s
+  const evidenceF = at("What counts as evidence"); // ~22.02 s
+
+  // Persistent top-left 'Fictional example' badge stays continuously visible across all of Scene 10
+  const badgeAlpha = 1;
+  const badgePulse = pulseWave(frame, fictionalF, 24);
+
+  const ruleAlpha = fadeIn(frame, tornF, 10);
+  const tornAccent = fadeIn(frame, tornF, 10);
+  // Strictly gate 'Both choose' & Beat 2 action to "Both pick that bin"
+  const agreeAlpha = fadeIn(frame, bothPickF, 8);
+  const openRevealAlpha = fadeIn(frame, cleanPagesF, 10);
+  const fineAlpha = fadeIn(frame, fineF, 10);
+  const questionAlpha = fadeIn(frame, Math.max(0, evidenceF - 4), 10);
+
+  // 3-beat visual staging cross-fades
+  const beat2In = easeInOutCubic(progress(frame, bothPickF, 6));
+  const beat3In = easeInOutCubic(progress(frame, openBookF, 8));
+  const beat1Alpha = 1 - beat2In;
+  const beat2Alpha = beat2In * (1 - beat3In);
+  const beat3Alpha = beat3In;
+
+  // Upper empty-slate callouts on open-book reveal
+  const openCalloutsAlpha = fadeIn(frame, openBookF + 8, 10);
+
+  const grader1Url = mediaSrc("grader_1.png");
+  const grader2Url = mediaSrc("grader_2.png");
+  const sortingUrl = mediaSrc("bookshop_sorting_scene.png");
+  const openBookUrl = mediaSrc("bookshop_open_book.png");
+
+  // Helper to build perspective-curved printed book lines across a 4-corner page quad
+  const makePageLines = (
+    tl: [number, number],
+    tr: [number, number],
+    bl: [number, number],
+    br: [number, number],
+    lineSpecs: Array<{ v: number; u0: number; u1: number }>,
+    archPx: number
+  ) =>
+    lineSpecs.map((spec, idx) => {
+      const interp = (u: number, v: number): [number, number] => {
+        const topX = lerp(tl[0], tr[0], u);
+        const topY = lerp(tl[1], tr[1], u);
+        const botX = lerp(bl[0], br[0], u);
+        const botY = lerp(bl[1], br[1], u);
+        return [lerp(topX, botX, v), lerp(topY, botY, v)];
+      };
+      const p0 = interp(spec.u0, spec.v);
+      const p1 = interp(spec.u1, spec.v);
+      const pm = interp((spec.u0 + spec.u1) / 2, spec.v);
+      return (
+        <path
+          key={`pg-ln-${idx}`}
+          d={`M ${p0[0].toFixed(1)} ${p0[1].toFixed(1)} Q ${pm[0].toFixed(1)} ${(pm[1] + archPx).toFixed(1)} ${p1[0].toFixed(1)} ${p1[1].toFixed(1)}`}
+          fill="none"
+          stroke="#595047"
+          strokeWidth={2.2}
+          strokeLinecap="round"
+          strokeOpacity={0.46}
+        />
+      );
+    });
+
+  const leftPageSpecs = [
+    { v: 0.13, u0: 0.34, u1: 0.68 },
+    { v: 0.21, u0: 0.14, u1: 0.88 },
+    { v: 0.265, u0: 0.10, u1: 0.90 },
+    { v: 0.32, u0: 0.10, u1: 0.87 },
+    { v: 0.375, u0: 0.10, u1: 0.89 },
+    { v: 0.43, u0: 0.10, u1: 0.64 },
+    { v: 0.515, u0: 0.14, u1: 0.88 },
+    { v: 0.57, u0: 0.10, u1: 0.90 },
+    { v: 0.625, u0: 0.10, u1: 0.86 },
+    { v: 0.68, u0: 0.10, u1: 0.89 },
+    { v: 0.735, u0: 0.10, u1: 0.84 },
+    { v: 0.79, u0: 0.10, u1: 0.56 },
+  ];
+
+  const rightPageSpecs = [
+    { v: 0.13, u0: 0.32, u1: 0.66 },
+    { v: 0.21, u0: 0.13, u1: 0.88 },
+    { v: 0.265, u0: 0.09, u1: 0.90 },
+    { v: 0.32, u0: 0.09, u1: 0.87 },
+    { v: 0.375, u0: 0.09, u1: 0.89 },
+    { v: 0.43, u0: 0.09, u1: 0.72 },
+    { v: 0.515, u0: 0.13, u1: 0.88 },
+    { v: 0.57, u0: 0.09, u1: 0.90 },
+    { v: 0.625, u0: 0.09, u1: 0.86 },
+    { v: 0.68, u0: 0.09, u1: 0.89 },
+    { v: 0.735, u0: 0.09, u1: 0.85 },
+    { v: 0.79, u0: 0.09, u1: 0.62 },
+  ];
+
+  // Tight outer ink silhouette clip-paths for grader_1.png and grader_2.png (wide open above bookshelves, tight below y=340)
+  const grader1Clip =
+    "polygon(0.00% 0.00%, 100.00% 0.00%, 100.00% 28.47%, 62.38% 29.51%, 62.96% 31.60%, 63.43% 33.68%, 63.66% 35.76%, 64.12% 37.85%, 64.81% 39.93%, 65.28% 42.01%, 65.97% 44.10%, 66.32% 46.18%, 67.01% 48.26%, 66.90% 50.35%, 66.90% 52.43%, 67.36% 54.51%, 67.59% 56.60%, 65.97% 58.68%, 61.57% 60.76%, 61.11% 62.85%, 60.53% 64.93%, 59.95% 67.01%, 59.61% 69.10%, 58.91% 71.18%, 58.80% 73.26%, 58.45% 75.35%, 58.10% 77.43%, 57.87% 79.51%, 57.75% 81.60%, 57.52% 83.68%, 59.26% 85.76%, 61.81% 87.85%, 39.58% 87.85%, 40.16% 85.76%, 38.77% 83.68%, 38.66% 81.60%, 38.31% 79.51%, 38.08% 77.43%, 38.08% 75.35%, 38.31% 73.26%, 38.77% 71.18%, 38.77% 69.10%, 38.77% 67.01%, 38.43% 64.93%, 38.08% 62.85%, 37.62% 60.76%, 37.15% 58.68%, 36.81% 56.60%, 36.81% 54.51%, 37.04% 52.43%, 37.50% 50.35%, 37.62% 48.26%, 37.50% 46.18%, 33.91% 44.10%, 32.29% 42.01%, 32.18% 39.93%, 32.52% 37.85%, 33.22% 35.76%, 33.68% 33.68%, 34.14% 31.60%, 34.84% 29.51%, 0.00% 28.47%)";
+  const grader2Clip =
+    "polygon(35.00% 0.00%, 72.00% 0.00%, 72.00% 28.47%, 67.48% 29.51%, 68.06% 31.60%, 68.75% 33.68%, 69.21% 35.76%, 69.79% 37.85%, 69.44% 39.93%, 61.57% 42.01%, 61.92% 44.10%, 61.34% 46.18%, 61.23% 48.26%, 61.57% 50.35%, 61.81% 52.43%, 61.92% 54.51%, 61.81% 56.60%, 61.81% 58.68%, 61.92% 60.76%, 61.92% 62.85%, 62.04% 64.93%, 62.38% 67.01%, 62.62% 69.10%, 62.85% 71.18%, 63.43% 73.26%, 63.66% 75.35%, 63.54% 77.43%, 63.43% 79.51%, 63.31% 81.60%, 63.77% 83.68%, 63.43% 85.76%, 62.85% 87.85%, 37.50% 87.85%, 41.55% 85.76%, 42.36% 83.68%, 42.13% 81.60%, 42.59% 79.51%, 42.59% 77.43%, 42.36% 75.35%, 42.13% 73.26%, 42.01% 71.18%, 41.78% 69.10%, 41.32% 67.01%, 41.20% 64.93%, 40.86% 62.85%, 40.51% 60.76%, 40.16% 58.68%, 40.05% 56.60%, 39.81% 54.51%, 36.92% 52.43%, 36.46% 50.35%, 35.88% 48.26%, 35.30% 46.18%, 35.53% 44.10%, 35.53% 42.01%, 35.76% 39.93%, 36.23% 37.85%, 36.81% 35.76%, 37.27% 33.68%, 37.73% 31.60%, 38.08% 29.51%, 35.00% 28.47%)";
+  // Exact foreground silhouette of the wooden sorting table, wooden bin, legs, and closed torn-jacket book from bookshop_sorting_scene.png
+  const sortingTableBinClip =
+    "polygon(852px 882px, 1038px 832px, 1038px 766px, 1304px 712px, 1526px 742px, 1526px 811px, 1886px 864px, 1886px 886px, 1858px 900px, 1858px 1080px, 1810px 1080px, 1810px 962px, 1440px 1080px, 1342px 1080px, 946px 982px, 946px 1080px, 888px 1080px, 888px 914px, 852px 904px)";
+
+  return (
+    <SceneFrame background={BG_DEEP}>
+      {/* =====================================================================
+          UNIFIED RIGHT PANEL (x=720..1920): Warm used-book-shop room confined
+          strictly to the right panel across ALL THREE BEATS (Pose A, B, C),
+          while the left UI column (x=0..720) remains solid #111827 throughout.
+         ===================================================================== */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 720,
+          top: 0,
+          width: FRAME.width - 720,
+          height: FRAME.height,
+          overflow: "hidden",
+          backgroundColor: BG_BOOKSHOP,
+        }}
+      >
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: -720,
+            top: 0,
+            width: FRAME.width,
+            height: FRAME.height,
+          }}
+        >
+          {/* =====================================================================
+              BEAT 1 (0.0..bothPickF): Exact same warm bookshop bookshelves, floor,
+              wooden sorting table, empty labeled 'Damaged pages' bin, and closed
+              torn-jacket book as Beat 2, with Grader 1 & Grader 2 at matching
+              head/torso scale holding their labeled tags at the ready!
+             ===================================================================== */}
+          {beat1Alpha > 0.005 ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                opacity: beat1Alpha,
+                overflow: "hidden",
+              }}
+            >
+              {/* Layer 1a: Warm beige bookshop floor matching bookshop_sorting_scene.png */}
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: 720,
+                  top: 780,
+                  width: 1200,
+                  height: 300,
+                  background: "linear-gradient(180deg, #9C836A 0%, #AC9376 38%, #A68C73 100%)",
+                }}
+              />
+
+              {/* Layer 1b: Completely unobstructed warm bookshop bookshelves pixel-aligned with Beat 2 (zero bin behind graders!) */}
+              {openBookUrl ? (
+                <>
+                  {/* Full-width top wooden bookcase rim + upper books (y=514..578, completely above open-book bin) */}
+                  <div
+                    data-background="true"
+                    style={{
+                      position: "absolute",
+                      left: 720,
+                      top: 514,
+                      width: 1200,
+                      height: 64,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Img
+                      src={openBookUrl}
+                      style={{
+                        position: "absolute",
+                        left: -720,
+                        top: 151 - 514,
+                        width: FRAME.width,
+                        height: FRAME.height,
+                        objectFit: "cover",
+                      }}
+                    />
+                  </div>
+                  {/* Right bookcase middle shelf rows (x=1390..1920, y=578..728 — 100% unobstructed in openBookUrl) */}
+                  <div
+                    data-background="true"
+                    style={{
+                      position: "absolute",
+                      left: 1390,
+                      top: 578,
+                      width: 530,
+                      height: 150,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Img
+                      src={openBookUrl}
+                      style={{
+                        position: "absolute",
+                        left: -1390,
+                        top: 151 - 578,
+                        width: FRAME.width,
+                        height: FRAME.height,
+                        objectFit: "cover",
+                      }}
+                    />
+                  </div>
+                  {/* Right bookcase inner-left strip (x=1306..1390, y=578..728 — sourced from clean books x=1470..1554, zero bin edge!) */}
+                  <div
+                    data-background="true"
+                    style={{
+                      position: "absolute",
+                      left: 1306,
+                      top: 578,
+                      width: 84,
+                      height: 150,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Img
+                      src={openBookUrl}
+                      style={{
+                        position: "absolute",
+                        left: -1470,
+                        top: 151 - 578,
+                        width: FRAME.width,
+                        height: FRAME.height,
+                        objectFit: "cover",
+                      }}
+                    />
+                  </div>
+                  {/* Left bookcase middle shelf rows (x=720..1296, y=578..728 — populated from unobstructed books x=1395..1910, zero bin!) */}
+                  <div
+                    data-background="true"
+                    style={{
+                      position: "absolute",
+                      left: 720,
+                      top: 578,
+                      width: 515,
+                      height: 150,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Img
+                      src={openBookUrl}
+                      style={{
+                        position: "absolute",
+                        left: -1395,
+                        top: 151 - 578,
+                        width: FRAME.width,
+                        height: FRAME.height,
+                        objectFit: "cover",
+                      }}
+                    />
+                  </div>
+                  <div
+                    data-background="true"
+                    style={{
+                      position: "absolute",
+                      left: 1235,
+                      top: 578,
+                      width: 61,
+                      height: 150,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Img
+                      src={openBookUrl}
+                      style={{
+                        position: "absolute",
+                        left: -1560,
+                        top: 151 - 578,
+                        width: FRAME.width,
+                        height: FRAME.height,
+                        objectFit: "cover",
+                      }}
+                    />
+                  </div>
+                  {/* Lower shelf continuation behind table/hips (y=728..838 — sourced cleanly from x=1395..1910) */}
+                  <div
+                    data-background="true"
+                    style={{
+                      position: "absolute",
+                      left: 720,
+                      top: 728,
+                      width: 515,
+                      height: 110,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Img
+                      src={openBookUrl}
+                      style={{
+                        position: "absolute",
+                        left: -1395,
+                        top: 292 - 728,
+                        width: FRAME.width,
+                        height: FRAME.height,
+                        objectFit: "cover",
+                      }}
+                    />
+                  </div>
+                  <div
+                    data-background="true"
+                    style={{
+                      position: "absolute",
+                      left: 1390,
+                      top: 728,
+                      width: 530,
+                      height: 110,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Img
+                      src={openBookUrl}
+                      style={{
+                        position: "absolute",
+                        left: -1390,
+                        top: 292 - 728,
+                        width: FRAME.width,
+                        height: FRAME.height,
+                        objectFit: "cover",
+                      }}
+                    />
+                  </div>
+                </>
+              ) : null}
+
+              {/* Layer 1c: Exact lower-left & lower-right bookcase edges meeting the beige floor from bookshop_sorting_scene.png */}
+              {sortingUrl ? (
+                <>
+                  <div
+                    data-background="true"
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      clipPath: "polygon(720px 690px, 804px 690px, 804px 895px, 720px 895px)",
+                    }}
+                  >
+                    <Img
+                      src={sortingUrl}
+                      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+                    />
+                  </div>
+                  <div
+                    data-background="true"
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      clipPath: "polygon(1808px 690px, 1920px 690px, 1920px 940px, 1808px 940px)",
+                    }}
+                  >
+                    <Img
+                      src={sortingUrl}
+                      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+                    />
+                  </div>
+                </>
+              ) : null}
+
+              {/* Layer 2: Finished Grader 1 (scale 1.16x matching Beat 2 head/body framing, tightly clipped over bookshelves) */}
+              {grader1Url ? (
+                <Img
+                  src={grader1Url}
+                  style={{
+                    position: "absolute",
+                    left: 478,
+                    top: 79,
+                    width: 1002,
+                    height: 1336,
+                    clipPath: grader1Clip,
+                    WebkitClipPath: grader1Clip,
+                  }}
+                />
+              ) : null}
+
+              {/* Layer 2: Finished Grader 2 (scale 1.34x matching Beat 2 head/body framing, tightly clipped over bookshelves) */}
+              {grader2Url ? (
+                <Img
+                  src={grader2Url}
+                  style={{
+                    position: "absolute",
+                    left: 1012,
+                    top: -6,
+                    width: 1158,
+                    height: 1544,
+                    clipPath: grader2Clip,
+                    WebkitClipPath: grader2Clip,
+                  }}
+                />
+              ) : null}
+
+              {/* Subtle label print lines on Grader 1's and Grader 2's held tags */}
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+              >
+                <g transform="translate(1052, 576) rotate(-18)">
+                  <line x1={-17} y1={-6} x2={17} y2={-6} stroke="#3D291A" strokeWidth={2.6} strokeLinecap="round" />
+                  <line x1={-17} y1={3} x2={12} y2={3} stroke="#6E5239" strokeWidth={2.2} strokeLinecap="round" />
+                </g>
+                <g transform="translate(1545, 512) rotate(14)">
+                  <line x1={-19} y1={-6} x2={19} y2={-6} stroke="#3D291A" strokeWidth={2.6} strokeLinecap="round" />
+                  <line x1={-19} y1={4} x2={13} y2={4} stroke="#6E5239" strokeWidth={2.2} strokeLinecap="round" />
+                </g>
+              </svg>
+
+              {/* Layer 3: Exact wooden sorting table, wooden bin, and closed torn-jacket book directly from bookshop_sorting_scene.png */}
+              {sortingUrl ? (
+                <div
+                  data-background="true"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    clipPath: sortingTableBinClip,
+                    WebkitClipPath: sortingTableBinClip,
+                  }}
+                >
+                  <Img
+                    src={sortingUrl}
+                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                </div>
+              ) : null}
+
+              {/* Layer 3 overlays: Clean empty wooden bin interior (hiding Beat 2 dipping tags), identical 'DAMAGED PAGES' plaque & torn jacket accent */}
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+              >
+                {/* Clean EMPTY wooden bin interior matching exact Beat 2 wood tones */}
+                <polygon
+                  points="1062,766 1304,720 1304,796 1268,798 1062,766"
+                  fill="#875A3D"
+                />
+                <polygon
+                  points="1304,720 1370,730 1370,783 1304,796"
+                  fill="#92704F"
+                />
+                {/* Subtle inner corner seam */}
+                <line x1={1304} y1={720} x2={1304} y2={796} stroke="#5B3B26" strokeWidth={2.2} />
+                {/* Continuous uninterrupted wooden top back-left & back-right bin rim */}
+                <polygon
+                  points="1040,764 1304,712 1304,722 1062,768"
+                  fill="#B68D64"
+                />
+                <polygon
+                  points="1304,712 1392,724 1392,734 1304,722"
+                  fill="#B68D64"
+                />
+                <line x1={1040} y1={764} x2={1304} y2={712} stroke="#4E3323" strokeWidth={2.4} strokeLinecap="round" />
+                <line x1={1062} y1={768} x2={1304} y2={722} stroke="#4E3323" strokeWidth={2.2} strokeLinecap="round" />
+                <line x1={1304} y1={712} x2={1392} y2={724} stroke="#4E3323" strokeWidth={2.4} strokeLinecap="round" />
+                <line x1={1304} y1={722} x2={1392} y2={734} stroke="#4E3323" strokeWidth={2.2} strokeLinecap="round" />
+
+                {/* Identical crisp 'Damaged pages' bin label plaque at exact Beat 2 coordinates */}
+                <g transform="translate(1398, 834) skewY(-16)">
+                  <rect
+                    x={-106}
+                    y={-35}
+                    width={212}
+                    height={70}
+                    rx={6}
+                    fill="#F7F1E3"
+                    stroke="#3B2618"
+                    strokeWidth={2.6}
+                  />
+                  <rect x={-98} y={-27} width={196} height={54} rx={3} fill="none" stroke="#B79E7A" strokeWidth={1.6} />
+                  <text
+                    data-background="true"
+                    x={0}
+                    y={-3}
+                    textAnchor="middle"
+                    fill="#1E293B"
+                    fontSize={22}
+                    fontWeight={800}
+                    fontFamily={FONT.family}
+                  >
+                    DAMAGED
+                  </text>
+                  <text
+                    data-background="true"
+                    x={0}
+                    y={21}
+                    textAnchor="middle"
+                    fill="#1E293B"
+                    fontSize={22}
+                    fontWeight={800}
+                    fontFamily={FONT.family}
+                  >
+                    PAGES
+                  </text>
+                </g>
+
+                {/* Identical unmistakable peeling torn paper corner on the closed book's olive-tan jacket */}
+                <path
+                  d="M 1492 894 L 1528 880 L 1520 896 L 1554 906 C 1546 884, 1534 868, 1510 856 C 1498 866, 1492 878, 1492 894 Z"
+                  fill="#EFE7CE"
+                  stroke="#3B2618"
+                  strokeWidth={2.4}
+                  strokeLinejoin="round"
+                />
+
+                {/* Subtle crisp white accent ring on torn dust jacket when "torn dust jacket" is spoken */}
+                {tornAccent > 0.02 ? (
+                  <ellipse
+                    cx={1526}
+                    cy={892}
+                    rx={68}
+                    ry={40}
+                    fill="none"
+                    stroke={WHITE}
+                    strokeWidth={3.5}
+                    strokeDasharray="9 6"
+                    opacity={0.85 * tornAccent}
+                  />
+                ) : null}
+              </svg>
+            </div>
+          ) : null}
+
+          {/* =====================================================================
+              BEAT 2 (bothPickF..openBookF): Strictly on "Both pick that bin," both
+              graders visibly place their labeled tags into the labeled bin!
+             ===================================================================== */}
+          {beat2Alpha > 0.005 ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                opacity: beat2Alpha,
+              }}
+            >
+              {sortingUrl ? (
+                <Img
+                  src={sortingUrl}
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+                />
+              ) : null}
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+              >
+                {/* Subtle label print lines on the two tags being placed into the bin */}
+                <g transform="translate(1157, 731) rotate(-28)">
+                  <line x1={-16} y1={-6} x2={16} y2={-6} stroke="#3B2618" strokeWidth={2.6} strokeLinecap="round" />
+                  <line x1={-16} y1={2} x2={12} y2={2} stroke="#6E5239" strokeWidth={2.2} strokeLinecap="round" />
+                </g>
+                <g transform="translate(1330, 731) rotate(26)">
+                  <line x1={-16} y1={-6} x2={16} y2={-6} stroke="#3B2618" strokeWidth={2.6} strokeLinecap="round" />
+                  <line x1={-16} y1={2} x2={12} y2={2} stroke="#6E5239" strokeWidth={2.2} strokeLinecap="round" />
+                </g>
+
+                {/* Matching crisp 'Damaged pages' bin label plaque on the bin's front-right oak face */}
+                <g transform="translate(1398, 834) skewY(-16)">
+                  <rect
+                    x={-106}
+                    y={-35}
+                    width={212}
+                    height={70}
+                    rx={6}
+                    fill="#F7F1E3"
+                    stroke="#3B2618"
+                    strokeWidth={2.6}
+                  />
+                  <rect x={-98} y={-27} width={196} height={54} rx={3} fill="none" stroke="#B79E7A" strokeWidth={1.6} />
+                  <text
+                    data-background="true"
+                    x={0}
+                    y={-3}
+                    textAnchor="middle"
+                    fill="#1E293B"
+                    fontSize={22}
+                    fontWeight={800}
+                    fontFamily={FONT.family}
+                  >
+                    DAMAGED
+                  </text>
+                  <text
+                    data-background="true"
+                    x={0}
+                    y={21}
+                    textAnchor="middle"
+                    fill="#1E293B"
+                    fontSize={22}
+                    fontWeight={800}
+                    fontFamily={FONT.family}
+                  >
+                    PAGES
+                  </text>
+                </g>
+
+                {/* Enhanced unmistakable peeling torn paper corner on the closed book's olive-tan jacket */}
+                <path
+                  d="M 1492 894 L 1528 880 L 1520 896 L 1554 906 C 1546 884, 1534 868, 1510 856 C 1498 866, 1492 878, 1492 894 Z"
+                  fill="#EFE7CE"
+                  stroke="#3B2618"
+                  strokeWidth={2.4}
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          ) : null}
+
+          {/* =====================================================================
+              BEAT 3 (openBookF..end): Open book reveals spotless PRINTED pages
+              beside the labeled 'Damaged pages' bin with two tags resting naturally
+              inside (seamlessly replacing the rigid upright blank cards).
+             ===================================================================== */}
+          {beat3Alpha > 0.005 ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                opacity: beat3Alpha,
+              }}
+            >
+              {openBookUrl ? (
+                <>
+                  <Img
+                    src={openBookUrl}
+                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                  {/* Seamless bookshelf patch covering the upper half of the rigid upright white cards */}
+                  <div
+                    data-background="true"
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      clipPath: "polygon(892px 424px, 1020px 424px, 1020px 482px, 892px 508px)",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Img
+                      src={openBookUrl}
+                      style={{
+                        position: "absolute",
+                        left: 150,
+                        top: 0,
+                        width: FRAME.width,
+                        height: FRAME.height,
+                        objectFit: "cover",
+                      }}
+                    />
+                  </div>
+                  <div
+                    data-background="true"
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      clipPath: "polygon(1018px 424px, 1138px 424px, 1138px 456px, 1018px 482px)",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Img
+                      src={openBookUrl}
+                      style={{
+                        position: "absolute",
+                        left: -126,
+                        top: 0,
+                        width: FRAME.width,
+                        height: FRAME.height,
+                        objectFit: "cover",
+                      }}
+                    />
+                  </div>
+                </>
+              ) : null}
+
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+              >
+                {/* Restore continuous wooden back rim & shadowed inner back wall seamlessly matching original bin slope */}
+                <polygon
+                  points="888,510 1139,456 1139,548 1028,572 888,546"
+                  fill="#7E5432"
+                />
+                <polygon
+                  points="886,504 1140,450 1140,464 886,518"
+                  fill="#B68555"
+                />
+                <line x1={886} y1={504} x2={1140} y2={450} stroke="#3B2618" strokeWidth={2.4} strokeLinecap="round" />
+                <line x1={886} y1={518} x2={1140} y2={464} stroke="#3B2618" strokeWidth={2.4} strokeLinecap="round" />
+
+                {/* Two labeled sorting tags resting NATURALLY inside the open wooden bin (clipped neatly inside cavity) */}
+                <defs>
+                  <clipPath id="bin-cavity-clip">
+                    <polygon points="815,526 1138,466 1344,504 1036,568" />
+                  </clipPath>
+                </defs>
+                <g clipPath="url(#bin-cavity-clip)">
+                  <g transform="translate(982, 538) rotate(10)">
+                    <rect x={-46} y={-24} width={92} height={48} rx={3} fill="#EFE8D4" stroke="#3B2618" strokeWidth={2.2} />
+                    <line x1={-32} y1={-8} x2={28} y2={-8} stroke="#3B2618" strokeWidth={2.4} strokeLinecap="round" />
+                    <line x1={-32} y1={4} x2={18} y2={4} stroke="#6E5239" strokeWidth={2} strokeLinecap="round" />
+                  </g>
+                  <g transform="translate(1092, 520) rotate(-14)">
+                    <rect x={-46} y={-24} width={92} height={48} rx={3} fill="#F7F2E3" stroke="#3B2618" strokeWidth={2.2} />
+                    <line x1={-32} y1={-8} x2={28} y2={-8} stroke="#3B2618" strokeWidth={2.4} strokeLinecap="round" />
+                    <line x1={-32} y1={4} x2={18} y2={4} stroke="#6E5239" strokeWidth={2} strokeLinecap="round" />
+                  </g>
+                </g>
+
+                {/* Matching crisp 'Damaged pages' bin label plaque on the bin's front-right oak face */}
+                <g transform="translate(1192, 616) skewY(-10.5)">
+                  <rect
+                    x={-114}
+                    y={-36}
+                    width={228}
+                    height={72}
+                    rx={6}
+                    fill="#F7F1E3"
+                    stroke="#3B2618"
+                    strokeWidth={2.6}
+                  />
+                  <rect x={-106} y={-28} width={212} height={56} rx={3} fill="none" stroke="#B79E7A" strokeWidth={1.6} />
+                  <text
+                    data-background="true"
+                    x={0}
+                    y={-3}
+                    textAnchor="middle"
+                    fill="#1E293B"
+                    fontSize={24}
+                    fontWeight={800}
+                    fontFamily={FONT.family}
+                  >
+                    DAMAGED
+                  </text>
+                  <text
+                    data-background="true"
+                    x={0}
+                    y={22}
+                    textAnchor="middle"
+                    fill="#1E293B"
+                    fontSize={24}
+                    fontWeight={800}
+                    fontFamily={FONT.family}
+                  >
+                    PAGES
+                  </text>
+                </g>
+
+                {/* Subtle, crisp perspective-curved printed book text lines across BOTH spotless open pages */}
+                {makePageLines([1248, 624], [1502, 650], [1058, 796], [1312, 868], leftPageSpecs, -9)}
+                {makePageLines([1518, 654], [1786, 694], [1322, 872], [1606, 938], rightPageSpecs, -9)}
+              </svg>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Subtle crisp vertical split-screen divider between solid #111827 left UI column and right bookshop panel */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 719,
+          top: 0,
+          width: 2,
+          height: FRAME.height,
+          backgroundColor: BORDER_SUBTLE,
+        }}
+      />
+
+      {/* Open-book top-band labels in empty dark slate above bookshelves (clear of Hex) */}
+      {openCalloutsAlpha > 0.01 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: openCalloutsAlpha, pointerEvents: "none" }}
+          >
+            {/* Leader from 'Damaged pages' down to labeled wooden bin */}
+            <line x1={960} y1={246} x2={1026} y2={486} stroke={WHITE} strokeWidth={4} strokeLinecap="round" />
+            <circle cx={1026} cy={486} r={6} fill={WHITE} />
+            {/* Leader from 'Clean pages' (SOFT VIOLET) down to spotless printed open pages */}
+            <line x1={1440} y1={246} x2={1415} y2={628} stroke={VIOLET} strokeWidth={4} strokeLinecap="round" />
+            <circle cx={1415} cy={628} r={6} fill={VIOLET} />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 786,
+              top: 168,
+              width: 348,
+              opacity: openCalloutsAlpha,
+              backgroundColor: BG_DEEP,
+              border: `3px solid ${WHITE}`,
+              borderRadius: 14,
+              padding: "12px 20px",
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Damaged pages
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1272,
+              top: 168,
+              width: 336,
+              opacity: openCalloutsAlpha,
+              backgroundColor: BG_DEEP,
+              border: `3px solid ${VIOLET}`,
+              borderRadius: 14,
+              padding: "12px 20px",
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: VIOLET,
+              boxSizing: "border-box",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Clean pages
+          </div>
+        </>
+      ) : null}
+
+      {/* LEFT THIRD (x=96..696): Clean vertical stack of cards — ZERO overlap on graders, bin, or book */}
+      {/* 1. Neutral MUTED SLATE / CRISP WHITE 'Fictional example' badge at upper left (NEVER amber) */}
+      {badgeAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 66,
+            opacity: badgeAlpha,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${MUTED}`,
+            borderRadius: 14,
+            boxShadow: badgePulse > 0.02 ? `0 0 ${Math.round(20 * badgePulse)}px ${MUTED_LIGHT}` : undefined,
+            padding: "12px 26px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: MUTED_LIGHT,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Fictional example
+        </div>
+      ) : null}
+
+      {/* 2. One sorting rule card */}
+      {ruleAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 186,
+            width: 600,
+            opacity: ruleAlpha,
+            transform: `translateY(${lerp(12, 0, ruleAlpha)}px)`,
+            backgroundColor: BG_DEEP,
+            border: `2.5px solid ${BORDER_SUBTLE}`,
+            borderRadius: 18,
+            padding: "22px 28px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 36, fontWeight: FONT.weight.semibold, color: MUTED, lineHeight: 1.15 }}>
+            One sorting rule
+          </div>
+          <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE, marginTop: 8, lineHeight: 1.24 }}>
+            Torn dust jacket → Damaged pages bin
+          </div>
+        </div>
+      ) : null}
+
+      {/* 3. Matching judgment card ('Both choose: Damaged pages · High agreement' in SKY BLUE) */}
+      {agreeAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 392,
+            width: 600,
+            opacity: agreeAlpha,
+            transform: `translateY(${lerp(12, 0, agreeAlpha)}px)`,
+            backgroundColor: BG_DEEP,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "20px 26px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.2, whiteSpace: "nowrap" }}>
+            Both choose: Damaged pages
+          </div>
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: SKY, marginTop: 10, lineHeight: 1.15 }}>
+            High agreement
+          </div>
+        </div>
+      ) : null}
+
+      {/* 4. Clean pages contrast card in SOFT VIOLET (never cool teal) */}
+      {openRevealAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 562,
+            width: 600,
+            opacity: openRevealAlpha,
+            transform: `translateY(${lerp(12, 0, openRevealAlpha)}px)`,
+            backgroundColor: BG_DEEP,
+            backgroundImage: `linear-gradient(0deg, ${VIOLET_SOFT}, ${VIOLET_SOFT})`,
+            border: `3px solid ${VIOLET}`,
+            borderRadius: 18,
+            padding: "20px 26px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: VIOLET, lineHeight: 1.2 }}>
+            Open book: Clean pages
+          </div>
+          {fineAlpha > 0.01 ? (
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: WHITE, marginTop: 10, lineHeight: 1.22, opacity: fineAlpha }}>
+              They agreed.
+              <br />
+              The pages are fine.
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* 5. Bridge question to clinic validity in SOFT VIOLET (never amber) */}
+      {questionAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 794,
+            width: 600,
+            opacity: questionAlpha,
+            transform: `translateY(${lerp(12, 0, questionAlpha)}px)`,
+            backgroundColor: BG_DEEP,
+            backgroundImage: `linear-gradient(0deg, ${VIOLET_SOFT}, rgba(17, 24, 39, 0))`,
+            border: `3px solid ${VIOLET}`,
+            borderRadius: 18,
+            padding: "20px 26px",
+            boxSizing: "border-box",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.25,
+          }}
+        >
+          What counts as evidence that the label fits?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_diagnostic_validity (18.525 s)
+// Return to clinic trio (clinic_validity_group.png, panel sits y=192..752).
+// Dedicated SOFT VIOLET (#A78BFA) accent for 'Diagnostic validity' header &
+// all three clinical-evidence tiles (never sky blue or cool teal).
+// =============================================================================
+const s11_diagnostic_validity: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const validityF = at("diagnostic validity"); // ~2.34 s
+  const evidenceF = at("independent clinical evidence"); // ~7.18 s
+  const timeF = at("unfolds over time"); // ~13.74 s
+  const familyF = at("family patterns"); // ~15.62 s
+  const andTreatF = at("and treatment response"); // ~16.80 s
+
+  const titleAlpha = fadeIn(frame, validityF, 10);
+  const subAlpha = fadeIn(frame, evidenceF, 10);
+  const tile1Alpha = fadeIn(frame, timeF, 7);
+  const tile2Alpha = fadeIn(frame, familyF, 7);
+  // Brisk reveal right at the start of "and treatment response" (~16.73 s) so tile holds cleanly ~1.6 s
+  const tile3Alpha = fadeIn(frame, Math.max(0, andTreatF - 2), 6);
+
+  const tiles = [
+    {
+      label: "Course over time",
+      alpha: tile1Alpha,
+      x: 144,
+      icon: (
+        <svg width={56} height={56} viewBox="0 0 56 56">
+          <polyline
+            points="6,40 20,26 32,32 48,14"
+            fill="none"
+            stroke={VIOLET}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx={48} cy={14} r={5} fill={VIOLET} />
+        </svg>
+      ),
+    },
+    {
+      label: "Family patterns",
+      alpha: tile2Alpha,
+      x: 708,
+      icon: (
+        <svg width={56} height={56} viewBox="0 0 56 56">
+          <circle cx={28} cy={12} r={6} fill={VIOLET} />
+          <line x1={28} y1={18} x2={28} y2={28} stroke={VIOLET} strokeWidth={3.8} />
+          <line x1={12} y1={28} x2={44} y2={28} stroke={VIOLET} strokeWidth={3.8} strokeLinecap="round" />
+          <line x1={12} y1={28} x2={12} y2={38} stroke={VIOLET} strokeWidth={3.8} />
+          <line x1={28} y1={28} x2={28} y2={38} stroke={VIOLET} strokeWidth={3.8} />
+          <line x1={44} y1={28} x2={44} y2={38} stroke={VIOLET} strokeWidth={3.8} />
+          <circle cx={12} cy={43} r={5} fill={WHITE} />
+          <circle cx={28} cy={43} r={5} fill={VIOLET} />
+          <circle cx={44} cy={43} r={5} fill={WHITE} />
+        </svg>
+      ),
+    },
+    {
+      label: "Treatment response",
+      alpha: tile3Alpha,
+      x: 1272,
+      icon: (
+        <svg width={56} height={56} viewBox="0 0 56 56">
+          <circle cx={28} cy={28} r={21} fill="none" stroke={VIOLET} strokeWidth={4} />
+          <polyline
+            points="18,29 25,36 39,20"
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+    },
+  ];
+
+  return (
+    <SceneFrame background={BG_CLINIC_GROUP}>
+      {/* Full-bleed clinic trio illustration (panel y=192..752) */}
+      <Illustration poses={[{ src: "clinic_validity_group.png", atFrame: 0 }]} fullBleed />
+
+      {/* Upper dark slate band (y=54..184): SOFT VIOLET header + CRISP WHITE subtitle */}
+      {titleAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 196,
+            width: 1528,
+            top: 54,
+            textAlign: "center",
+            opacity: titleAlpha,
+            transform: `translateY(${lerp(8, 0, titleAlpha)}px)`,
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: VIOLET,
+            lineHeight: 1.1,
+          }}
+        >
+          Diagnostic validity
+        </div>
+      ) : null}
+
+      {subAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 196,
+            width: 1528,
+            top: 124,
+            textAlign: "center",
+            opacity: subAlpha,
+            transform: `translateY(${lerp(8, 0, subAlpha)}px)`,
+            fontSize: 40,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Does evidence support the category?
+        </div>
+      ) : null}
+
+      {/* Lower dark slate band (y=792..980): 3 SOFT VIOLET clinical-evidence tiles */}
+      {tiles.map((tile) =>
+        tile.alpha > 0.01 ? (
+          <div
+            key={tile.label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: tile.x,
+              top: 804,
+              width: 504,
+              height: 164,
+              opacity: tile.alpha,
+              transform: `translateY(${lerp(18, 0, tile.alpha)}px)`,
+              backgroundColor: BG_DEEP,
+              backgroundImage: `linear-gradient(180deg, ${VIOLET_SOFT}, rgba(17, 24, 39, 0))`,
+              border: `3.5px solid ${VIOLET}`,
+              borderRadius: 20,
+              padding: "20px 26px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 20,
+            }}
+          >
+            {tile.icon}
+            <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.18 }}>
+              {tile.label}
+            </div>
+          </div>
+        ) : null
+      )}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_close (19.425 s) — Key Graphic 4 Synthesis
+// Move 1: Balanced clinic folders (left) + compact Intraclass Kappa chart (right)
+//   with already-spoken 0.20 (AMBER) and 0.78 (TEAL) dots above 0.
+// Move 2: Clean CRISP WHITE plain-word banner across lower band:
+//   'Agreement alone does not prove validity' (no inequality symbol).
+// =============================================================================
+const s12_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const beatChanceF = at("agreed more closely than chance"); // ~3.24 s
+  const variedF = at("varied sharply"); // ~8.74 s
+  const bannerF = at("agreement alone never validates"); // ~15.28 s
+
+  const stageIn = fadeIn(frame, 0, 12);
+  const pulseDots = pulseWave(frame, beatChanceF + 6, 34);
+  const spreadT = easeOutCubic(progress(frame, variedF, 18));
+  const bannerAlpha = fadeIn(frame, Math.max(0, bannerF - 4), 10);
+
+  // Compact chart coordinates inside the right synthesis card (1104 x 516)
+  const cZero = 190;
+  const cOne = 990;
+  const cSpan = cOne - cZero; // 800 px
+  const cx020 = cZero + 0.2 * cSpan; // 350
+  const cx078 = cZero + 0.78 * cSpan; // 814
+  const cAxisY = 336;
+
+  return (
+    <SceneFrame background={BG_DEEP}>
+      {/* Top-left header */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 66,
+          opacity: stageIn,
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Diagnostic Reliability &amp; Validity
+      </div>
+
+      {/* Left Synthesis Card: Two closed 'Notes hidden' clinic folders */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 174,
+          width: 580,
+          height: 536,
+          opacity: stageIn,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${SKY}`,
+          borderRadius: 24,
+          padding: "28px 30px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          alignItems: "center",
+        }}
+      >
+        <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: SKY, lineHeight: 1.15 }}>
+          Independent clinic visits
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 22, width: "100%", alignItems: "center" }}>
+          <ClosedFolderCard roomLabel="Room A" subLabel="Notes hidden" width={480} height={192} compact />
+          <ClosedFolderCard roomLabel="Room B" subLabel="Notes hidden" width={480} height={192} compact />
+        </div>
+      </div>
+
+      {/* Right Synthesis Card: Compact plain Intraclass Kappa line with 0.20 & 0.78 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 716,
+          top: 174,
+          width: 1108,
+          height: 536,
+          opacity: stageIn,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${BORDER_SUBTLE}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 36,
+            top: 28,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Selected adult agreement (intraclass kappa)
+        </div>
+
+        {/* SVG compact kappa axis & two dots */}
+        <svg
+          data-background="true"
+          width={1108}
+          height={536}
+          viewBox="0 0 1108 536"
+          style={{ position: "absolute", inset: 0 }}
+        >
+          {/* Left below-0 arrow */}
+          <line x1={cZero} y1={cAxisY} x2={72} y2={cAxisY} stroke={MUTED} strokeWidth={5} strokeLinecap="round" />
+          <polygon points="56,336 78,325 78,347" fill={MUTED} />
+          {/* Main 0..1 axis */}
+          <line x1={cZero} y1={cAxisY} x2={cOne} y2={cAxisY} stroke={WHITE} strokeWidth={6} strokeLinecap="round" />
+          {/* Neutral crisp-white / slate spread highlight between 0.20 and 0.78 (NEVER amber) */}
+          {spreadT > 0.01 ? (
+            <>
+              <line
+                x1={cx020}
+                y1={cAxisY}
+                x2={lerp(cx020, cx078, spreadT)}
+                y2={cAxisY}
+                stroke={MUTED_LIGHT}
+                strokeWidth={18}
+                strokeLinecap="round"
+                strokeOpacity={0.34 * spreadT}
+              />
+              <line
+                x1={cx020}
+                y1={cAxisY}
+                x2={lerp(cx020, cx078, spreadT)}
+                y2={cAxisY}
+                stroke={WHITE}
+                strokeWidth={10}
+                strokeLinecap="round"
+                strokeOpacity={0.95 * spreadT}
+              />
+            </>
+          ) : null}
+          {/* Ticks at 0 and 1 */}
+          <line x1={cZero} y1={cAxisY - 18} x2={cZero} y2={cAxisY + 18} stroke={WHITE} strokeWidth={5} />
+          <line x1={cOne} y1={cAxisY - 18} x2={cOne} y2={cAxisY + 18} stroke={WHITE} strokeWidth={5} />
+
+          {/* Stems to dot cards */}
+          <line x1={cx020} y1={186} x2={cx020} y2={cAxisY - 20} stroke={AMBER} strokeWidth={3.5} strokeDasharray="7 5" />
+          <line x1={cx078} y1={186} x2={cx078} y2={cAxisY - 20} stroke={TEAL} strokeWidth={3.5} strokeDasharray="7 5" />
+
+          {/* Pulses */}
+          {pulseDots > 0.02 ? (
+            <>
+              <circle cx={cx020} cy={cAxisY} r={20 + 22 * pulseDots} fill="none" stroke={AMBER} strokeWidth={4} strokeOpacity={0.8} />
+              <circle cx={cx078} cy={cAxisY} r={20 + 22 * pulseDots} fill="none" stroke={TEAL} strokeWidth={4} strokeOpacity={0.8} />
+            </>
+          ) : null}
+
+          {/* 0.20 & 0.78 dots */}
+          <circle cx={cx020} cy={cAxisY} r={18} fill={AMBER} stroke={CARD_BG} strokeWidth={4} />
+          <circle cx={cx078} cy={cAxisY} r={18} fill={TEAL} stroke={CARD_BG} strokeWidth={4} />
+        </svg>
+
+        {/* Compact label above 0.20 */}
+        <div
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 116,
+            width: 460,
+            backgroundColor: BG_DEEP,
+            border: `2.5px solid ${AMBER}`,
+            borderRadius: 14,
+            padding: "12px 20px",
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.15 }}>
+            Anxiety: <span style={{ color: AMBER }}>0.20</span>
+          </div>
+        </div>
+
+        {/* Compact label above 0.78 */}
+        <div
+          style={{
+            position: "absolute",
+            left: 600,
+            top: 116,
+            width: 460,
+            backgroundColor: BG_DEEP,
+            border: `2.5px solid ${TEAL}`,
+            borderRadius: 14,
+            padding: "12px 20px",
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.15 }}>
+            Neurocognitive: <span style={{ color: TEAL }}>0.78</span>
+          </div>
+        </div>
+
+        {/* Tick labels 0 · Chance and 1 · Perfect */}
+        <div
+          style={{
+            position: "absolute",
+            left: cZero - 110,
+            top: cAxisY + 30,
+            width: 220,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          0 · Chance
+        </div>
+        <div
+          style={{
+            position: "absolute",
+            left: cOne - 110,
+            top: cAxisY + 30,
+            width: 220,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          1 · Perfect
+        </div>
+
+        {/* Neutral crisp-white wide spread note on "varied sharply" (NEVER amber) */}
+        {spreadT > 0.05 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 420,
+              top: 430,
+              width: 340,
+              textAlign: "center",
+              opacity: spreadT,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Varied sharply
+          </div>
+        ) : null}
+      </div>
+
+      {/* Move 2: Clean CRISP WHITE plain-word closing banner */}
+      {bannerAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 180,
+            top: 774,
+            width: 1560,
+            height: 150,
+            opacity: bannerAlpha,
+            transform: `translateY(${lerp(16, 0, bannerAlpha)}px)`,
+            backgroundColor: CARD_BG,
+            border: `4px solid ${WHITE}`,
+            borderRadius: 22,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          Agreement alone does not prove validity
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.00 s silent — NO countdown ring)
+// Uses shared engine EndCard verbatim so Hex stands on College ("this level")
+// and "STEMhop stemhop.com" sits cleanly in the bottom margin.
+// Phase 1 (0.0..3.0s): Take-home line alone centered.
+// Phase 2 (3.0..9.0s): Exact 6.0s steady hold of 4-rung level strip in COOL TEAL.
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BG_DEEP}>
+      <EndCard
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        otherLabelMuted
+        otherRowOpacity={0.82}
+        initialHeadlineY={400}
+        headlineFontSize={52}
+        headlineMaxWidth={1480}
+        hereFontSize={40}
+        otherFontSize={38}
+        rowPadding="20px 28px 20px 34px"
+        rowGap={14}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+        stripTop={234}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_field_trials,
+  s03_intraclass_kappa,
+  s04_two_diagnoses,
+  s05_predict_prompt,
+  s06_predict_hold,
+  s07_reveal_estimates,
+  s08_replication_limit,
+  s09_causal_limit,
+  s10_bookshop_analogy,
+  s11_diagnostic_validity,
+  s12_close,
+  s13_end_card,
+};

@@ -1,0 +1,504 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic,
+  fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#1E293B", white = "#F8FAFC", muted = "#94A3B8";
+const amber = "#F59E0B", teal = "#2EC4B6", green = "#22C55E";
+const coral = "#EF4444", blue = "#38BDF8", line = "#506077";
+const question = "Can expectations change scores?";
+const prompt = "Which label helped more?";
+const bothYears = "Rosenthal & Jacobson (1966, 1968)";
+const firstYear = "Rosenthal & Jacobson (1966)";
+
+const move = (f: number, start: number, len = 20) => easeInOutCubic(progress(f, start, len));
+const pulse = (f: number, start: number, len = 36) => Math.sin(Math.PI * progress(f, start, len));
+const Stage: React.FC<React.PropsWithChildren> = ({children}) =>
+  <SceneFrame background={bg}>{children}</SceneFrame>;
+const Graphic: React.FC<React.PropsWithChildren> = ({children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0}}
+    strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+
+function label(x:number, y:number, text:string, size=48, color=white, opacity=1,
+  weight=700, anchor:"start"|"middle"|"end"="middle") {
+  return opacity <= 0 ? null :
+    <text x={x} y={y} dy="0.34em" textAnchor={anchor} fontSize={size}
+      fontWeight={weight} fill={color} opacity={opacity}
+      style={{fontVariantNumeric:"tabular-nums"}}>{text}</text>;
+}
+function panel(x:number, y:number, width:number, height:number, color:string,
+  opacity=1, dashed=false, radius=24) {
+  return <rect x={x} y={y} width={width} height={height} rx={radius}
+    fill={color} fillOpacity={0.065} stroke={color} strokeWidth={3}
+    strokeDasharray={dashed?"14 14":undefined} opacity={opacity}/>;
+}
+function path(d:string, color:string, thickness=5, t=1) {
+  return t<=0 ? null : <path d={d} stroke={color} fill="none" strokeWidth={thickness}
+    pathLength={1} strokeDasharray={t<1?"1":undefined} strokeDashoffset={1-t}/>;
+}
+function arrow(x:number, y:number, u:number, v:number, color:string, t=1, width=7) {
+  if(t<=0) return null;
+  const head=width*2+10;
+  const length=Math.hypot(u-x,v-y)*t;
+  return <g transform={`translate(${x} ${y}) rotate(${Math.atan2(v-y,u-x)*180/Math.PI})`} opacity={Math.min(1,t*4)}>
+    {path(`M0 0 H${length}`,color,width)}
+    {path(`M${length-head} ${-head*.73} L${length} 0 l${-head} ${head*.73}`,color,width)}
+  </g>;
+}
+const source = (s:string) => label(960,994,s,38,muted,1,500);
+const schematic = (x=1798,y=994) => label(x,y,"Schematic",37,muted,1,500,"end");
+
+function chain(y:number, expect:number, reach:number, spill:number) {
+  return <g transform={`translate(0 ${y})`}>
+    {label(625,0,"Expects clumsiness",51,amber,expect)}
+    {arrow(912,0,1020,0,amber,reach)}
+    {label(1196,0,"Reaches in",51,amber,reach)}
+    {arrow(1370,0,1478,0,amber,spill)}
+    {label(1580,0,"Spill",51,amber,spill)}
+  </g>;
+}
+
+const s01_hook_topic: React.FC = () => {
+  const {frame:f,at,timeline} = useScene();
+  const expect=at("expects"), reach=at("reaches"), splash=at("splashes");
+  const ask=at("Can a teacher's"), clear=at("This is about"), title=at("self-fulfilling prophecy");
+  const a=at("expectation changes"), b=at("treated"), c=at("outcome");
+  const lab=fadeOut(f,clear,16);
+  // Only the empty lab wall carries text. The chain has its own space below the bench.
+  return <Stage>
+    <div style={{position:"absolute",inset:0, height:912,overflow:"hidden",
+      maskImage:"linear-gradient(black 95%,transparent)"}}>
+      <Illustration fullBleed poses={[{src:"lab_bench_reach.png"},
+        {src:"lab_bench_splash.png",atFrame:splash}]} crossFadeFrames={5}
+        opacity={lab*(1-.32*fadeIn(f,ask))}/>
+    </div>
+    <Graphic>
+      {label(1490,218,"Everyday example",45,muted,fadeOut(f,ask),600)}
+      <g opacity={lab}>
+        <g opacity={fadeIn(f,ask)}>
+          {label(1508,316,"Can expectations",59)}
+          {label(1508,392,"change scores?",59)}
+        </g>
+      </g>
+      <g opacity={fadeOut(f,clear+16,8)}>
+        {chain(966,fadeIn(f,expect),fadeIn(f,reach),fadeIn(f,splash))}
+      </g>
+      {label(960,404+18*(1-fadeIn(f,title)) ,timeline.title,139,white,fadeIn(f,title))}
+      {label(960,594,question,74,white,fadeIn(f,clear+15),500)}
+      {chain(820,fadeIn(f,a),fadeIn(f,b),fadeIn(f,c))}
+    </Graphic>
+  </Stage>;
+};
+
+const s02_bridge_to_study: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const treatment=at("treatment"), scores=at("test performance");
+  const study=at("school study"), teacher=at("teacher's"), connect=at("change pupil");
+  const before=fadeOut(f,teacher,7), after=fadeIn(f,teacher+7,8);
+  return <Stage><Graphic>
+    {label(960,253,"School study",80,white,fadeIn(f,study))}
+    {panel(120,416,906,248,amber)}
+    {label(348,540,"Expectation",57,amber,before)}
+    {arrow(540,540,630,540,amber,fadeIn(f,at("can change"))*before)}
+    {label(824,540,"Treatment",57,amber,fadeIn(f,treatment)*before)}
+    {label(573,540,"Teacher expectation",66,amber,after)}
+    {panel(1280,416,504,248,white,fadeIn(f,scores),true)}
+    {label(1532,540,"Test scores?",64,white,fadeIn(f,scores))}
+    {arrow(1065,540,1240,540,white,move(f,connect,23))}
+    {schematic()}
+  </Graphic></Stage>;
+};
+
+// Each mark is one pupil in the analyzed sample. A fixed shuffle keeps the
+// scattered subset identical on every rendered frame.
+const sample=Array.from({length:320},(_,i)=>i);
+let seed=1966;
+for(let i=319;i>0;i--){
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  const j=seed%(i+1);
+  [sample[i],sample[j]]=[sample[j],sample[i]];
+}
+const s03_oak_school_setup: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const early=at("1966"), later=at("1968"), name=at("Rosenthal"), partner=at("Lenore",{end:true});
+  const oak=at("Oak School"), pool=at("320"), one=at("1 through"), six=at("6");
+  const measure=at("IQ test"), subgroup=at("65"), random=at("randomly"), gains=at("big gains");
+  // The aligner includes the preceding pause in "255". Speech resumes at 26.27 s.
+  const rest=at("255",{offsetSec:1.31}), unlabeled=at("unlabeled",{offsetSec:0.81}), none=at("no prediction");
+  const dock=move(f,at("analysis"),26), split=move(f,subgroup,24);
+  const years=f<early?"":f<later?"1966":"1966, 1968";
+  const authors=f<name?"":f<partner?"Rosenthal":"Rosenthal & Jacobson";
+  return <Stage><Graphic>
+    {label(960,lerp(355,118,dock),f<oak?"School study":"Oak School",82)}
+    {label(960,lerp(550,994,dock),authors?authors+" ("+years+")":years,
+      lerp(70,38,dock),muted,1,600)}
+    <g opacity={fadeIn(f,pool)}>
+      {panel(276,222,1368,155,line)}
+      {label(595,298,"320 analyzed",68)}
+      {label(1030,298,f<six?"Grade 1":"Grades 1–6",48,white,fadeIn(f,one))}
+      {label(1420,270,"Measure",39,muted,fadeIn(f,measure),500)}
+      {label(1420,326,"IQ score change",42,white,fadeIn(f,measure))}
+      <g transform={`translate(0 ${-64*split})`}>
+        {sample.map((rank,i)=>
+          <circle key={i} cx={277.5+(i%40)*35} cy={522+Math.floor(i/40)*35} r={12}
+            opacity={fadeIn(f,pool+Math.floor(i/40)*2)}
+            fill={rank<65 && f>=random+rank*.6 ? amber : f>=rest && rank>=65 ? teal : muted}/>)}
+      </g>
+    </g>
+    <g opacity={fadeIn(f,subgroup)}>
+      {panel(226,768,690,156,amber)}
+      {label(358,846,"65",86,amber)}
+      {label(667,846,f<gains?"Randomly labeled":"Labeled for big gains",44,amber,fadeIn(f,random))}
+    </g>
+    <g opacity={fadeIn(f,rest)}>
+      {panel(1004,768,690,156,teal)}
+      {label(1142,846,"255",86,teal)}
+      {label(1460,846-move(f,none)*26,"Unlabeled pupils",45,teal,fadeIn(f,unlabeled))}
+      {label(1460,881,"No prediction",38,white,fadeIn(f,none),500)}
+    </g>
+    {f>=pool && schematic()}
+  </Graphic></Stage>;
+};
+
+const floor=752;
+function axes(bottom=floor,top=185) {
+  return <g>
+    {path(`M207 ${top} V${bottom} H1794`,white,4)}
+    <g transform={`translate(132 ${(bottom+top)/2}) rotate(-90)`}>
+      {label(0,0,"Average IQ points gained",43,white,1,600)}
+    </g>
+  </g>;
+}
+function column(x:number,base:number,w:number,h:number,color:string) {
+  if(h<=0) return null;
+  const r=Math.min(10,h/2);
+  return <path fill={color} d={`M${x-w/2} ${base} v${r-h} q0 ${-r} ${r} ${-r} h${w-2*r} q${r} 0 ${r} ${r} V${base}Z`}/>;
+}
+function bracket(x:number,top:number,bottom:number,color:string,t:number,width=6){
+  return path(`M${x-28} ${top} H${x} V${bottom} h28`,color,width,t);
+}
+const s04_overall_headline: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const time=at("Eight months later"), a=at("12.22"), b=at("8.42"), difference=at("3.80");
+  const heightA=12.22*42, heightB=8.42*42, base=804;
+  const left=move(f,at("gained 12"),34), right=move(f,at("gained 8"),32);
+  const gap=fadeIn(f,difference,18);
+  return <Stage><Graphic>
+    {label(960,106,"Eight months later",70,white,fadeIn(f,time))}
+    {axes(base,190)}
+    {column(571,base-2,398,heightA*left,amber)}
+    {column(1349,base-2,398,heightB*right,teal)}
+    {label(571,887,"Labeled",56,amber)}
+    {label(1349,887,"Unlabeled pupils",56,teal)}
+    {label(571,base-62-heightA*left,"+12.22",77,amber,fadeIn(f,a))}
+    {label(1349,base-62-heightB*right,"+8.42",77,teal,fadeIn(f,b))}
+    {path(`M778 ${base-heightA-2} H894 M950 ${base-heightB-2} H1141`,green,4,gap)}
+    {bracket(922,base-heightA-2,base-heightB-2,green,gap)}
+    {label(1050,base-2-(heightA+heightB)/2,"+3.80",62+6*pulse(f,at("four extra")),green,gap)}
+    {source("Rosenthal & Jacobson (1968)")}
+  </Graphic></Stage>;
+};
+
+// The same plot coordinates survive the question, silence, reveal and subtraction.
+// No dashed slot predicts its answer. Both placeholders have the same height.
+type Pair = {
+  grade:number; gain:number; control:number; show?:number; rise?:number;
+  drop?:number; value?:number; gap?:number; opacity?:number; emphasis?:number;
+};
+function gradePair({grade,gain,control,show=1,rise=1,drop=0,value=0,gap=0,
+  opacity=1,emphasis=0}:Pair, legend=0, focus=0, flash=0) {
+  const x=grade===2?594:1402;
+  const left=x-188,right=x+188,w=264,scale=28,base=floor-2;
+  const h=gain*scale,k=control*scale, slot=490;
+  const color=grade===2?green:coral;
+  const text=grade===2?"9.5 IQ points more":"0.1 IQ point less";
+  const y=base-k-64*(1-drop);
+  return <g opacity={show*opacity}>
+    {label(x,810,"Grade "+grade,53)}
+    {column(left,base,w,h*rise,amber)}
+    {label(left,base-h*rise-43,(legend<.5?"Labeled: ":"")+"+"+gain,
+      legend<.5?40:56,amber,Math.min(1,rise*5))}
+    <g opacity={1-drop}>
+      <rect x={right-w/2} y={base-slot} width={w} height={slot-2} rx={12}
+        fill="none" stroke={focus>.25?white:muted} strokeWidth={4+5*focus} strokeDasharray="13 13"/>
+      {label(right,base-slot-43,"Unlabeled ?",41,muted,1-legend)}
+    </g>
+    <g opacity={drop}>
+      {column(right,y+k,w,k,teal)}
+      {emphasis>0 && <rect x={right-w/2-6} y={y-6} width={w+12} height={k+5} rx={12}
+        stroke={teal} strokeWidth={5} opacity={emphasis} fill="none"/>}
+      {label(right,base-k-43,"+"+control.toFixed(1),56,teal,value)}
+    </g>
+    <g opacity={gap}>
+      {path(`M${left+w/2+2} ${base-h} H${x-28} M${x+28} ${base-k} H${right-w/2-2}`,color,4)}
+      {bracket(x,base-h,base-k,color,gap,6+flash*3)}
+      {label(x,904,text,51+flash*4,color)}
+    </g>
+  </g>;
+}
+const grade2={grade:2,gain:16.5,control:7};
+const grade5={grade:5,gain:17.4,control:17.5};
+function gradeChart(a:Pair,b:Pair,legend=0,defined=0,focus=0,flash=0,credit=bothYears,legendOpacity=1) {
+  return <g>
+    {axes()}
+    {gradePair(a,legend,focus,flash)}
+    {gradePair(b,legend,focus,flash)}
+    {legend>0 && <g opacity={legend*legendOpacity}>
+      <g transform={`translate(${defined<.5?665:429} 105)`}>
+        <rect x={0} y={-19} width={38} height={38} rx={5} fill={amber}/>
+        {label(60,0,"Labeled",53,amber,1,600,"start")}
+        <rect x={335} y={-19} width={38} height={38} rx={5} fill={teal}/>
+        {label(395,0,defined>=.5?"Unlabeled (control baseline)":"Unlabeled",53,teal,1,600,"start")}
+      </g>
+    </g>}
+    {credit && source(credit)}
+  </g>;
+}
+
+const s05_grade_table_labeled: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const first=at("second graders"), second=at("fifth graders");
+  return <Stage><Graphic>
+    {gradeChart({...grade2,show:fadeIn(f,first),rise:move(f,at("16.5",{offsetSec:0.44}),30)},
+      {...grade5,show:fadeIn(f,second),rise:move(f,at("17.4",{offsetSec:0.34}),30)})}
+    {label(960,105,f<at("labeled pupils")?"Grade table":"Labeled pupils alone",63,white,fadeIn(f,at("grade table")))}
+  </Graphic></Stage>;
+};
+
+function choices(times=[1,1,1],selected=0) {
+  return ["Grade 2","Grade 5","Too soon to tell"].map((text,i)=>{
+    const x=475+i*425;
+    return <g key={text} opacity={times[i]}>
+      {panel(x-196,865,392,84,white,1,false,42)}
+      {i===2 && <rect x={x-196} y={865} width={392} height={84} rx={42}
+        fill={white} opacity={selected*.22}/>}
+      {label(x,907,text,43)}
+    </g>;
+  });
+}
+const timer={x:1574,y:856,size:102,strokeWidth:8,color:white,trackColor:"#697B93",opacity:1};
+const s06_hold_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const last=at("too soon");
+  return <Stage>
+    <Graphic>
+      {gradeChart(grade2,grade5)}
+      {label(960,105,prompt,68,white,fadeIn(f,at("Which label")))}
+      {choices([fadeIn(f,at("Grade 2")),fadeIn(f,at("Grade 5")),fadeIn(f,last)])}
+      <circle cx={1625} cy={907} r={43} fill="none" stroke={white} strokeWidth={8} opacity={fadeIn(f,last)}/>
+    </Graphic>
+  </Stage>;
+};
+
+const s07_hold_silent: React.FC = () => {
+  return <Stage>
+    <Graphic>
+      {gradeChart(grade2,grade5)}
+      {label(960,105,prompt,68)}
+      {choices()}
+    </Graphic>
+    <CountdownRing {...timer} direction="drain" durationSec={7}/>
+  </Stage>;
+};
+
+const s08_payoff_baseline: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const pick=at("too soon"), clear=at("need gains"), watch=at("watch");
+  const revealA=at("unlabeled pupils"),revealB=at("These pupils");
+  const no=at("no prediction"), definition=at("control baseline");
+  const lit=pulse(f,definition,40);
+  return <Stage><Graphic>
+    {gradeChart({...grade2,drop:move(f,revealA,26),emphasis:lit},
+      {...grade5,drop:move(f,revealB,26),emphasis:lit},
+      fadeIn(f,watch),fadeIn(f,definition),pulse(f,at("without"),57))}
+    <g opacity={fadeOut(f,clear,15)}>
+      {label(960,105,prompt,68)}
+      {choices(undefined,fadeIn(f,pick))}
+    </g>
+    {label(960,105,"Gains without the label",60,white,fadeIn(f,at("without"))*fadeOut(f,watch-10))}
+    {label(960,902,"No prediction",47,teal,fadeIn(f,no)*fadeOut(f,at("How much")))}
+  </Graphic></Stage>;
+};
+
+const s09_grade_subtractions: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const begin=at("Subtract"), first=at("Grade 2"), second=at("Grade 5");
+  const a=at("7.0",{offsetSec:0.50}),b=at("17.5",{offsetSec:0.39}),more=at("9.5"),less=at("0.1");
+  const focus=move(f,begin,20)*(1-move(f,second));
+  return <Stage><Graphic>
+    {gradeChart({...grade2,drop:1,value:fadeIn(f,a),gap:fadeIn(f,more,19),
+        emphasis:pulse(f,at("control baseline"))+pulse(f,first,45)},
+      {...grade5,drop:1,value:fadeIn(f,b),gap:fadeIn(f,less,19),
+        opacity:1-.45*focus,emphasis:pulse(f,second,47)},1,1,0,pulse(f,at("almost no difference"),48), firstYear)}
+  </Graphic></Stage>;
+};
+
+// Keep the sign and size of all six differences, even in the two small reprises.
+// Zero is exactly the axis. No minimum-height substitution for the negative bars.
+const gaps=[15.4,9.5,0,3.4,-.1,-.7];
+function differencePlot(x:number,y:number,step:number,unit:number,rise=1,zero=0) {
+  return <g>
+    {path(`M${x} ${y} h${6*step}`,white,2)}
+    {path(`M${x+step*2} ${y} h${4*step}`,white,4,zero)}
+    {gaps.map((n,i)=>{
+      const h=n*unit*rise;
+      const cx=x+step*(i+.5);
+      return <rect key={i} x={cx-step*.305} y={y-Math.max(0,h)} width={step*.61}
+        height={Math.abs(h)} fill={i<2?green:n<0?coral:muted}/>;
+    })}
+  </g>;
+}
+
+const s10_six_grade_chart: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const start=at("six grades"), first=at("1 and"), second=at("2"), left=at("19");
+  const older=at("3 through"), last=at("6"), right=at("46"), limit=at("no clear");
+  const transition=move(f,0,14), x=284,step=249;
+  const complete={drop:1,value:1,gap:1};
+  return <Stage><Graphic>
+    {transition<1 && <g opacity={1-transition}
+      transform={`translate(960 540) scale(${1-.045*transition}) translate(-960 -540)`}>
+      {gradeChart({...grade2,...complete},{...grade5,...complete},1,1,0,0,"",fadeOut(f,0,6))}
+    </g>}
+    {label(960,107,"Oak School",67,white,fadeIn(f,6,7))}
+    <g opacity={fadeIn(f,14,9)}>
+      {label(960,172,"Labeled minus unlabeled",42,muted,1,500)}
+      {path("M284 240 V860",white,3)}
+      <g transform="translate(155 572) rotate(-90)">{label(0,0,"Gap in IQ points",45)}</g>
+      {differencePlot(x,790,step,28,move(f,start,31),move(f,at("four older"),48))}
+      {label(1768,738,"No difference",40,white,1,600,"end")}
+      {[first,second,older,last,last,last].map((cue,i)=>
+        <g key={i}>{label(x+step*(i+.5),888,"Grade "+(i+1),43,white,fadeIn(f,cue))}</g>)}
+      {path("M305 338 V316 H761 V338",green,5,fadeIn(f,left,19))}
+      {label(533,225,"19 labeled",53,green,fadeIn(f,left))}
+      {label(533,280,"Most of the average gap",38,white,fadeIn(f,at("most of")))}
+      {path("M805 338 V316 H1757 V338",coral,5,fadeIn(f,right,19))}
+      {label(1281,225,"46 labeled",53,coral,fadeIn(f,right))}
+      {label(1281,280,"No clear advantage",41,white,fadeIn(f,limit))}
+    </g>
+    {source(firstYear)}
+  </Graphic></Stage>;
+};
+
+function reprise(x:number,y:number,step:number,unit:number,stamp:number) {
+  const cx=x+3*step;
+  return <g>
+    {label(cx,y-15.4*unit-68,"Oak School",58)}
+    {differencePlot(x,y,step,unit)}
+    {label(cx,y+62,"Labeled minus unlabeled",39,muted,1,500)}
+    <g opacity={stamp}>
+      {panel(cx-180,y+116,360,85,coral,1,false,16)}
+      {label(cx,y+158,"Contested",51,coral)}
+    </g>
+  </g>;
+}
+const reviewSource="Jussim & Harber (2005)";
+// The strip communicates "just over" qualitatively, without an invented percentage.
+function thirds(x:number,y:number,w:number,h:number,t:number){
+  return <g opacity={Math.min(1,t*5)}>
+    <rect x={x} y={y} width={w} height={h} fill={blue} fillOpacity={.12}/>
+    <rect x={x} y={y} width={w*.357*t} height={h} fill={blue}/>
+    <rect x={x} y={y} width={w} height={h} stroke={blue} strokeWidth={4} fill="none"/>
+    {path(`M${x+w/3} ${y} v${h} M${x+2*w/3} ${y} v${h}`,white,5)}
+  </g>;
+}
+function iqBox(x:number,y:number,w:number,h:number,title=1,body=1) {
+  return <g opacity={title}>
+    {panel(x,y,w,h,coral)}
+    {label(x+w/2,y+h*.33,"Separate IQ evidence",47,coral)}
+    {label(x+w/2,y+h*.69,"IQ effects remain uncertain",42,white,body,600)}
+  </g>;
+}
+const s11_jussim_harber_review: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const slide=move(f,0,32),stamp=at("contested"),year=at("2005"),authors=at("Kent",{end:true});
+  const dock=move(f,at("reviewed"),24);
+  const span=at("35"),narrow=at("Narrow"),test=at("IQ or achievement"),fraction=at("one-third");
+  const sig=at("statistically significant"),separate=at("Separate",{offsetSec:1.55}),uncertain=at("uncertain");
+  return <Stage><Graphic>
+    {reprise(lerp(284,125,slide),lerp(790,462,slide),lerp(249,113,slide),
+      lerp(28,15,slide),fadeIn(f,stamp))}
+    <g opacity={fadeIn(f,year)}>
+      {panel(875,133,915,810,blue)}
+      {label(1332,245,"35 years of classroom research",51,blue,fadeIn(f,span))}
+      {path("M935 322 H1730",blue,3,fadeIn(f,span,22))}
+      {label(1332,406,f<test?"Narrow follow-ups":"Narrow IQ & achievement follow-ups",43,white,fadeIn(f,narrow))}
+      {label(1204,498,"1/3",55,blue,fadeIn(f,fraction))}
+      {thirds(948,562,768,87,move(f,fraction,28))}
+      {label(1332,714,"Just over one-third",48,white,fadeIn(f,fraction))}
+      {label(1332,773,"statistically significant",48,white,fadeIn(f,sig))}
+      {label(1332,lerp(534,866,dock),f<authors?"2005":reviewSource,lerp(64,41,dock),blue,1,600)}
+      {f>=narrow && schematic(1789)}
+    </g>
+    {iqBox(111,725,716,218,fadeIn(f,separate),fadeIn(f,uncertain))}
+  </Graphic></Stage>;
+};
+
+const s12_everyday_classrooms: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const room=at("everyday classrooms"),prior=at("prior work"),teacher=at("teachers");
+  const score=at("scores accurately"), accurate=at("accurately");
+  const expect=at("expectations"),change=at("change scores"),small=at("usually small");
+  return <Stage><Graphic>
+    {panel(117,70,889,284,blue)}
+    {label(561,123,"Narrow IQ & achievement follow-ups",42,white)}
+    {thirds(180,181,763,70,1)}
+    {label(561,302,"Just over one-third statistically significant",38,blue)}
+    {iqBox(1063,70,726,284)}
+    {label(960,450,"Everyday classrooms",62,white,fadeIn(f,room))}
+    <g opacity={fadeIn(f,prior)}>
+      {panel(131,644,498,140,blue)}
+      {label(380,714,"Prior student work",46,blue)}
+    </g>
+    {arrow(650,690,1062,590,blue,fadeIn(f,teacher,19),10)}
+    {arrow(650,738,1062,838,blue,fadeIn(f,score,19),10)}
+    {panel(1088,526,678,124,blue,fadeIn(f,teacher))}
+    {label(1427,588,f<expect?"Teacher prediction":"Teacher expectation",49,
+      f<expect?white:amber,fadeIn(f,teacher))}
+    {panel(1088,796,678,124,blue,fadeIn(f,score))}
+    {label(1427,858,"Later score",49,white,fadeIn(f,score))}
+    {label(380,844,"Often predicts accurately",39,blue,fadeIn(f,accurate))}
+    {arrow(1164,669,1164,775,amber,move(f,change),5)}
+    {label(1479,721,"Usually a small change",42,amber,fadeIn(f,small))}
+    {label(119,994,reviewSource,38,muted,1,500,"start")}
+    {schematic()}
+  </Graphic></Stage>;
+};
+
+const s13_close_answer: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const nudge=at("nudge"), grades=at("grade table"), disputed=at("contested");
+  const checks=[at("Subtract"),at("check how many"),at("check follow-up")];
+  return <Stage><Graphic>
+    {label(960,141,question,80)}
+    {label(960,253,"Expectations can nudge performance.",53,white,fadeIn(f,nudge),500)}
+    <g opacity={fadeIn(f,grades,18)}>
+      {reprise(137,737,115,18,fadeIn(f,disputed))}
+    </g>
+    {["Subtract control baseline","Check group counts","Check follow-ups"].map((text,i)=>{
+      const y=500+i*157,t=fadeIn(f,checks[i],17);
+      return <g key={text} opacity={t}>
+        {path(`M954 ${y} l17 18 l36 -44`,green,10,t)}
+        {label(1051,y,text,53,white,1,600,"start")}
+      </g>;
+    })}
+  </Graphic></Stage>;
+};
+
+const s14_end_card: React.FC = () => {
+  return <Stage>
+    <EndCard accent="teal" dividerAccent="teal" hereBadge
+      enterAtFrame={-12} initialHeadlineY={495} headlineFontSize={68}
+      revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+      stripTop={226} rowGap={17} rowPadding="24px 32px 24px 38px"
+      otherFontSize={38} hereFontSize={40}/>
+  </Stage>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic, s02_bridge_to_study, s03_oak_school_setup, s04_overall_headline,
+  s05_grade_table_labeled, s06_hold_prompt, s07_hold_silent, s08_payoff_baseline,
+  s09_grade_subtractions, s10_six_grade_chart, s11_jussim_harber_review,
+  s12_everyday_classrooms, s13_close_answer, s14_end_card,
+};

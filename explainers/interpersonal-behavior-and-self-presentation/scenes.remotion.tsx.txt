@@ -1,0 +1,2449 @@
+import React from "react";
+import {
+  CountdownRing,
+  EndCard,
+  Img,
+  SceneFrame,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+import shopSplitImg from "./assets/shop_split_rgba.png";
+import shopCounterFgImg from "./assets/shop_counter_fg_rgba.png";
+import shopBackroomClosedImg from "./assets/shop_backroom_closed_rgba.png";
+import shopBackroomOpenNoLeafImg from "./assets/shop_backroom_open_no_leaf_rgba.png";
+import backroomDoorClosedLeafImg from "./assets/backroom_door_closed_leaf_rgba.png";
+import backroomDoorOpenLeafImg from "./assets/backroom_door_open_leaf_rgba.png";
+import floristPoseAImg from "./assets/florist_pose_a_rgba.png";
+import floristPoseBImg from "./assets/florist_pose_b_rgba.png";
+import floristPoseCImg from "./assets/florist_pose_c_rgba.png";
+import floristPoseDOpenImg from "./assets/florist_pose_d_open_rgba.png";
+import floristPoseDRestrainedImg from "./assets/florist_pose_d_restrained_rgba.png";
+import customerPoseAImg from "./assets/customer_pose_a_rgba.png";
+import customerPoseBImg from "./assets/customer_pose_b_rgba.png";
+import coworkerPoseAImg from "./assets/coworker_pose_a_rgba.png";
+
+// =============================================================================
+// Carried studio palette (strict single-meaning color map)
+// DEEP BLUE (#3B82F6): front stage / watching audience / audience norms only
+// SOFT SAGE (#2E8B6E): back stage / private staff room only
+// WARM GOLD (#D99B26): study-limitation callout boxes only
+// WHITE / SLATE RAMP:  titles, display rules, audience cards, choice chips, reveal winner
+// =============================================================================
+const BG = "#1E293B";
+const PANEL_BG = "#141E2E";
+const CARD_BG = "#243247";
+const WINNER_BG = "#2C3D55";
+const GOLD = "#D99B26";
+const GOLD_LIGHT = "#F5C869";
+const BLUE = "#3B82F6";
+const BLUE_LIGHT = "#60A5FA";
+const SAGE = "#2E8B6E";
+const SAGE_LIGHT = "#4ADEB0";
+const WHITE = "#F8FAFC";
+const IVORY = "#FEF3C7";
+const MUTED = "#94A3B8";
+const SLATE_MID = "#64748B";
+const SOFT_INK = "#CBD5E1";
+const BORDER_SLATE = "#475569";
+
+const move = (f: number, start: number, dur = 16) =>
+  easeInOutCubic(progress(f, start, dur));
+const pulse = (f: number, start: number, dur = 32) =>
+  Math.sin(Math.PI * progress(f, start, dur));
+
+// =============================================================================
+// Architectural coordinates of shop_split_rgba.png & shop_backroom_open_rgba.png
+// Outer cutaway: x=290..1630 (w=1340), y=312..890 (h=578)
+// Left room interior:  x=316..1058 (w=742), y=338..865 (h=527)
+// Center divider wall: x=1059..1081 (w=23, center x=1070)
+// Right room interior: x=1082..1603 (w=521), y=338..865 (h=527)
+// Full backroom open interior: x=316..1603 (w=1287), y=338..865 (h=527)
+// =============================================================================
+const SHOP_OUTER = { x: 290, y: 312, w: 1340, h: 578 };
+const LEFT_INNER = { x: 316, y: 338, w: 742, h: 527 };
+const RIGHT_INNER = { x: 1082, y: 338, w: 521, h: 527 };
+const FULL_INNER = { x: 316, y: 338, w: 1287, h: 527 };
+
+/** Places a transparent character cutout (864x1152) flush with the room's inner floor edge. */
+const RoomFigure: React.FC<{
+  src: string;
+  cx: number;
+  bottomY?: number;
+  height: number;
+  opacity?: number;
+  dx?: number;
+}> = ({ src, cx, bottomY = 865, height, opacity = 1, dx = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const width = (height * 864) / 1152;
+  return (
+    <Img
+      src={src}
+      style={{
+        position: "absolute",
+        left: cx - width / 2 + dx,
+        top: bottomY - height,
+        width,
+        height,
+        opacity,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+/**
+ * Animated DEEP BLUE audience gaze sightline in source room coordinates (1920x1080).
+ * Shows without sound that an audience member is watching the focal performer.
+ */
+const GazeSightline: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  t: number;
+  opacity?: number;
+}> = ({ x1, y1, x2, y2, t, opacity = 1 }) => {
+  if (t <= 0.01 || opacity <= 0.005) return null;
+  const ex = lerp(x1, x2, t);
+  const ey = lerp(y1, y2, t);
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  const headLen = 18;
+  const ax1 = ex - headLen * Math.cos(angle - 0.45);
+  const ay1 = ey - headLen * Math.sin(angle - 0.45);
+  const ax2 = ex - headLen * Math.cos(angle + 0.45);
+  const ay2 = ey - headLen * Math.sin(angle + 0.45);
+
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        opacity,
+      }}
+    >
+      {/* Subtle dark contrast halo so blue sightline pops cleanly over warm sunlit walls */}
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke="#0F172A"
+        strokeWidth={11}
+        strokeOpacity={0.35}
+        strokeLinecap="round"
+      />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke={BLUE}
+        strokeWidth={6}
+        strokeDasharray="16 12"
+        strokeLinecap="round"
+      />
+      {/* Origin gaze ring near viewer's eyes */}
+      <circle
+        cx={x1}
+        cy={y1}
+        r={9}
+        fill={BLUE_LIGHT}
+        stroke="#0F172A"
+        strokeWidth={3}
+      />
+      {/* Directional arrowhead pointing to the focal performer */}
+      {t > 0.65 ? (
+        <polygon
+          points={`${ex},${ey} ${ax1},${ay1} ${ax2},${ay2}`}
+          fill={BLUE}
+          stroke="#0F172A"
+          strokeWidth={2}
+          strokeLinejoin="round"
+        />
+      ) : null}
+    </svg>
+  );
+};
+
+/**
+ * Full two-room neighborhood flower shop cutaway with cleanly clipped people,
+ * per-room dimming/highlight borders, and optional audience sightline.
+ */
+const SplitShopCutaway: React.FC<{
+  scale?: number;
+  top?: number;
+  cx?: number;
+  leftDim?: number;
+  rightDim?: number;
+  leftHighlight?: number;
+  rightHighlight?: number;
+  doorHighlight?: number;
+  sightlineT?: number;
+  showCustomer?: boolean;
+  showFrontFlorist?: boolean;
+  showBackFlorist?: boolean;
+  showCoworker?: boolean;
+  opacity?: number;
+}> = ({
+  scale = 1.22,
+  top = 278,
+  cx = 960,
+  leftDim = 0,
+  rightDim = 0,
+  leftHighlight = 0,
+  rightHighlight = 0,
+  doorHighlight = 0,
+  sightlineT = 0,
+  showCustomer = true,
+  showFrontFlorist = true,
+  showBackFlorist = true,
+  showCoworker = true,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const scaledW = SHOP_OUTER.w * scale;
+  const leftEdge = cx - scaledW / 2;
+  const dx = leftEdge - SHOP_OUTER.x * scale;
+  const dy = top - SHOP_OUTER.y * scale;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
+          transformOrigin: "0 0",
+        }}
+      >
+        {/* Base cutaway illustration */}
+        <Img
+          src={shopSplitImg}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+          }}
+        />
+
+        {/* Left room (Front counter) clipped cast */}
+        <div
+          style={{
+            position: "absolute",
+            left: LEFT_INNER.x,
+            top: LEFT_INNER.y,
+            width: LEFT_INNER.w,
+            height: LEFT_INNER.h,
+            overflow: "hidden",
+          }}
+        >
+          <div style={{ position: "relative", left: -LEFT_INNER.x, top: -LEFT_INNER.y }}>
+            {/* Florist staged BEHIND the curved wooden flower counter (clipped above counter base y=788) */}
+            {showFrontFlorist ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: 1920,
+                  height: 788,
+                  overflow: "hidden",
+                }}
+              >
+                <RoomFigure src={floristPoseAImg} cx={868} bottomY={812} height={400} />
+              </div>
+            ) : null}
+            {/* Foreground curved wooden flower counter layered cleanly in front of florist's lower torso */}
+            <Img
+              src={shopCounterFgImg}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 1920,
+                height: 1080,
+                pointerEvents: "none",
+              }}
+            />
+            {/* Customer on the customer side facing the florist across the counter */}
+            {showCustomer ? (
+              <RoomFigure src={customerPoseAImg} cx={634} bottomY={866} height={432} />
+            ) : null}
+          </div>
+          {leftDim > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundColor: "#0F172A",
+                opacity: leftDim,
+              }}
+            />
+          ) : null}
+        </div>
+
+        {/* Right room (Back workroom) clipped cast */}
+        <div
+          style={{
+            position: "absolute",
+            left: RIGHT_INNER.x,
+            top: RIGHT_INNER.y,
+            width: RIGHT_INNER.w,
+            height: RIGHT_INNER.h,
+            overflow: "hidden",
+          }}
+        >
+          <div style={{ position: "relative", left: -RIGHT_INNER.x, top: -RIGHT_INNER.y }}>
+            {showBackFlorist ? (
+              <RoomFigure src={floristPoseBImg} cx={1232} bottomY={866} height={426} />
+            ) : null}
+            {showCoworker ? (
+              <RoomFigure src={coworkerPoseAImg} cx={1468} bottomY={866} height={452} />
+            ) : null}
+          </div>
+          {rightDim > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundColor: "#0F172A",
+                opacity: rightDim,
+              }}
+            />
+          ) : null}
+        </div>
+
+        {/* Audience sightline in front room (customer eyes -> florist behind counter) */}
+        <GazeSightline
+          x1={686}
+          y1={534}
+          x2={826}
+          y2={514}
+          t={sightlineT}
+          opacity={1 - leftDim * 0.65}
+        />
+
+        {/* Room border highlights */}
+        {leftHighlight > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: LEFT_INNER.x - 4,
+              top: LEFT_INNER.y - 4,
+              width: LEFT_INNER.w + 8,
+              height: LEFT_INNER.h + 8,
+              border: `6px solid ${BLUE}`,
+              boxShadow: `0 0 24px rgba(59, 130, 246, ${0.42 * leftHighlight})`,
+              opacity: leftHighlight,
+              boxSizing: "border-box",
+            }}
+          />
+        ) : null}
+        {rightHighlight > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: RIGHT_INNER.x - 4,
+              top: RIGHT_INNER.y - 4,
+              width: RIGHT_INNER.w + 8,
+              height: RIGHT_INNER.h + 8,
+              border: `6px solid ${SAGE}`,
+              boxShadow: `0 0 24px rgba(46, 139, 110, ${0.45 * rightHighlight})`,
+              opacity: rightHighlight,
+              boxSizing: "border-box",
+            }}
+          />
+        ) : null}
+
+        {/* Subtle divider door emphasis when narration notes "away from that audience" */}
+        {doorHighlight > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 1058,
+              top: LEFT_INNER.y - 4,
+              width: 24,
+              height: LEFT_INNER.h + 8,
+              backgroundColor: SAGE_LIGHT,
+              opacity: 0.35 * doorHighlight,
+              boxShadow: `0 0 22px ${SAGE_LIGHT}`,
+            }}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Cropped single-room framed window from shop_split_rgba.png (used for Beat 1a,
+ * Beat 1b, and Scene 6 single-panel front-counter callback).
+ */
+const SingleRoomWindow: React.FC<{
+  side: "left" | "right";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  borderColor: string;
+  showCustomer?: boolean;
+  showFrontFlorist?: boolean;
+  frontFloristCx?: number;
+  showBackFlorist?: boolean;
+  showCoworker?: boolean;
+  zoom?: number;
+  alignX?: number;
+  opacity?: number;
+}> = ({
+  side,
+  x,
+  y,
+  width,
+  height,
+  borderColor,
+  showCustomer = true,
+  showFrontFlorist = true,
+  frontFloristCx = 868,
+  showBackFlorist = true,
+  showCoworker = true,
+  zoom = 1,
+  alignX = 0.5,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const srcBox = side === "left" ? LEFT_INNER : RIGHT_INNER;
+  const baseScale = Math.max(width / srcBox.w, height / srcBox.h) * zoom;
+  const contentW = srcBox.w * baseScale;
+  const contentH = srcBox.h * baseScale;
+  const offsetX = (width - contentW) * alignX - srcBox.x * baseScale;
+  const offsetY = height - contentH - srcBox.y * baseScale;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        borderRadius: 20,
+        border: `5px solid ${borderColor}`,
+        backgroundColor: "#E5DEC9",
+        overflow: "hidden",
+        boxShadow: "0 18px 48px rgba(0, 0, 0, 0.42)",
+        opacity,
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transform: `translate(${offsetX}px, ${offsetY}px) scale(${baseScale})`,
+          transformOrigin: "0 0",
+        }}
+      >
+        <Img
+          src={shopSplitImg}
+          style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}
+        />
+        {side === "left" ? (
+          <>
+            {showFrontFlorist ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: 1920,
+                  height: 788,
+                  overflow: "hidden",
+                }}
+              >
+                <RoomFigure
+                  src={floristPoseAImg}
+                  cx={frontFloristCx}
+                  bottomY={812}
+                  height={400}
+                />
+              </div>
+            ) : null}
+            <Img
+              src={shopCounterFgImg}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 1920,
+                height: 1080,
+                pointerEvents: "none",
+              }}
+            />
+            {showCustomer ? (
+              <RoomFigure src={customerPoseAImg} cx={634} bottomY={866} height={432} />
+            ) : null}
+          </>
+        ) : (
+          <>
+            {showBackFlorist ? (
+              <RoomFigure src={floristPoseBImg} cx={1232} bottomY={866} height={430} />
+            ) : null}
+            {showCoworker ? (
+              <RoomFigure src={coworkerPoseAImg} cx={1468} bottomY={866} height={455} />
+            ) : null}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/** Clean high-contrast pill badge (all text >= 38px). */
+const Pill: React.FC<{
+  text: string;
+  x?: number;
+  y: number;
+  centered?: boolean;
+  color: string;
+  borderColor: string;
+  bgTint?: string;
+  fontSize?: number;
+  opacity?: number;
+  translateY?: number;
+}> = ({
+  text,
+  x = 960,
+  y,
+  centered = true,
+  color,
+  borderColor,
+  bgTint = "rgba(20, 30, 46, 0.92)",
+  fontSize = 42,
+  opacity = 1,
+  translateY = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: centered
+          ? `translate(-50%, ${translateY}px)`
+          : `translateY(${translateY}px)`,
+        opacity,
+        backgroundColor: PANEL_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${borderColor}`,
+        borderRadius: 999,
+        padding: "12px 34px",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        whiteSpace: "nowrap",
+        lineHeight: 1.15,
+        boxShadow: "0 10px 26px rgba(0, 0, 0, 0.34)",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Non-person geometric audience symbol: overlapping rings (close) vs. separated rings (acquaintance). */
+const AudienceRingsIcon: React.FC<{
+  variant: "close" | "acquaintance";
+  color?: string;
+  size?: number;
+}> = ({ variant, color = WHITE, size = 124 }) => {
+  const leftCx = variant === "close" ? 54 : 38;
+  const rightCx = variant === "close" ? 86 : 102;
+  return (
+    <svg
+      width={size}
+      height={Math.round(size * 0.6)}
+      viewBox="0 0 140 84"
+      fill="none"
+      style={{ display: "block" }}
+    >
+      <circle cx={leftCx} cy="42" r="26" stroke={color} strokeWidth="5" fill="none" />
+      <circle cx={rightCx} cy="42" r="26" stroke={color} strokeWidth="5" fill="none" />
+    </svg>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (16.125s)
+// Beat 1a: front flower counter (customer pointing + warm florist)
+// Beat 1b: back workroom (sighing florist + coworker by stem buckets)
+// Beat 1c: full doorway split + question "Why sound different across rooms?"
+// Beat 1d: large bold title "Impression Management" (poster frame at 15.2s)
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const behindF = at("Behind the door");
+  const whyF = at("Why do you sound different");
+  const topicF = at("This is about");
+  const titleF = at("impression management");
+  const shapeF = at("shaping how others see you");
+
+  const isBeat1a = frame < behindF;
+  const isBeat1b = frame >= behindF && frame < whyF - 4;
+  const splitIn = fadeIn(frame, whyF - 4, 10);
+  const questionIn = fadeIn(frame, whyF, 12);
+  const titleShift = move(frame, topicF - 2, 16);
+  const titleIn = fadeIn(frame, titleF - 2, 12);
+  const ruleIn = move(frame, shapeF - 4, 14);
+
+  const zoom1a = lerp(1.0, 1.03, easeOutCubic(progress(frame, 0, Math.max(1, behindF))));
+  const zoom1b = lerp(1.0, 1.03, easeOutCubic(progress(frame, behindF, Math.max(1, whyF - behindF))));
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Beat 1a: Sunlit front flower counter (clean cut at behindF, zero ghosting; bottom-left clear 0..3s) */}
+      {isBeat1a ? (
+        <SingleRoomWindow
+          side="left"
+          x={400}
+          y={128}
+          width={1120}
+          height={796}
+          borderColor={BLUE}
+          zoom={zoom1a}
+        />
+      ) : null}
+
+      {/* Beat 1b: Back workroom behind the swinging door (clean cut from Beat 1a) */}
+      {isBeat1b ? (
+        <SingleRoomWindow
+          side="right"
+          x={576}
+          y={132}
+          width={768}
+          height={778}
+          borderColor={SAGE}
+          zoom={zoom1b}
+          opacity={fadeOut(frame, whyF - 8, 6)}
+        />
+      ) : null}
+
+      {/* Beat 1c & 1d: Full doorway split cleanly below question / title */}
+      {splitIn > 0.005 ? (
+        <SplitShopCutaway
+          scale={lerp(1.22, 1.15, titleShift)}
+          top={lerp(282, 336, titleShift)}
+          leftHighlight={0.6}
+          rightHighlight={0.6}
+          opacity={splitIn}
+        />
+      ) : null}
+
+      {/* Beat 1d: Large bold WHITE title "Impression Management" (also poster frame) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            top: lerp(96, 76, titleIn),
+            width: 1600,
+            textAlign: "center",
+            fontSize: 104,
+            fontWeight: 800,
+            letterSpacing: -1.6,
+            lineHeight: 1.08,
+            color: WHITE,
+            opacity: titleIn,
+          }}
+        >
+          Impression Management
+        </div>
+      ) : null}
+
+      {/* Subtle accent bar on "shaping how others see you" (front blue -> neutral white -> back sage) */}
+      {ruleIn > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 960 - 210 * ruleIn,
+            top: 194,
+            width: 420 * ruleIn,
+            height: 5,
+            borderRadius: 3,
+            background: `linear-gradient(90deg, ${BLUE}, ${WHITE}, ${SAGE})`,
+            opacity: 0.9,
+          }}
+        />
+      ) : null}
+
+      {/* Beat 1c -> 1d: Crisp WHITE short question above the split, settling neatly beneath title */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 180,
+            top: lerp(132, 222, titleShift),
+            width: 1560,
+            textAlign: "center",
+            fontSize: lerp(62, 48, titleShift),
+            fontWeight: titleShift > 0.5 ? FONT.weight.semibold : FONT.weight.bold,
+            color: titleShift > 0.5 ? SOFT_INK : WHITE,
+            lineHeight: 1.2,
+            opacity: questionIn,
+          }}
+        >
+          Why sound different across rooms?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_front_stage (7.875s)
+// Left front counter bright + DEEP BLUE gaze sightline; right back room dimmed.
+// Label "Front stage" enters strictly on "front stage".
+// =============================================================================
+const s02_front_stage: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const watchingF = at("customer is watching");
+  const frontStageF = at("front stage");
+
+  const sightT = move(frame, watchingF - 2, 20);
+  const labelIn = fadeIn(frame, frontStageF - 2, 10);
+
+  // Left room center in scaled split (scale=1.22, leftEdge=142.6, dx=-211.2):
+  // LEFT_INNER center x = 316 + 742/2 = 687 -> screen x = -211.2 + 687*1.22 = 627
+  const leftLabelX = 627;
+
+  return (
+    <SceneFrame background={BG}>
+      <SplitShopCutaway
+        scale={1.22}
+        top={274}
+        leftDim={0}
+        rightDim={0.62}
+        leftHighlight={1}
+        rightHighlight={0}
+        sightlineT={sightT}
+      />
+
+      <Pill
+        text="Front stage"
+        x={leftLabelX}
+        y={144}
+        color={BLUE_LIGHT}
+        borderColor={BLUE}
+        bgTint="rgba(59, 130, 246, 0.16)"
+        fontSize={48}
+        opacity={labelIn}
+        translateY={lerp(12, 0, labelIn)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_back_stage (9.45s)
+// Shift brightness to right back workroom; label "Back stage" enters on cue;
+// then both panels settle evenly side by side separated by the closed door.
+// =============================================================================
+const s03_back_stage: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const awayF = at("away from that audience");
+  const backStageF = at("back stage");
+
+  const shiftIn = move(frame, 0, 14);
+  const settleBoth = move(frame, backStageF + 6, 18);
+  const leftDim = lerp(0, 0.56, shiftIn) * (1 - settleBoth);
+  const rightDim = lerp(0.62, 0, shiftIn);
+  const doorGlow = pulse(frame, awayF, 36);
+  const backLabelIn = fadeIn(frame, backStageF - 8, 10);
+
+  const leftLabelX = 627;
+  // RIGHT_INNER center x = 1082 + 521/2 = 1342.5 -> screen x = -211.2 + 1342.5*1.22 = 1427
+  const rightLabelX = 1427;
+
+  return (
+    <SceneFrame background={BG}>
+      <SplitShopCutaway
+        scale={1.22}
+        top={274}
+        leftDim={leftDim}
+        rightDim={rightDim}
+        leftHighlight={lerp(0.35, 1, settleBoth)}
+        rightHighlight={1}
+        doorHighlight={doorGlow}
+        sightlineT={1}
+      />
+
+      <Pill
+        text="Front stage"
+        x={leftLabelX}
+        y={144}
+        color={BLUE_LIGHT}
+        borderColor={BLUE}
+        bgTint="rgba(59, 130, 246, 0.16)"
+        fontSize={48}
+        opacity={lerp(0.55, 1, settleBoth)}
+      />
+
+      <Pill
+        text="Back stage"
+        x={rightLabelX}
+        y={144}
+        color={SAGE_LIGHT}
+        borderColor={SAGE}
+        bgTint="rgba(46, 139, 110, 0.18)"
+        fontSize={48}
+        opacity={backLabelIn}
+        translateY={lerp(12, 0, backLabelIn)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared static schematic hotel doorway (used by s04_goffman_doorway & s05_observation_limit)
+// Aligned to exact same left/right front/back split. Zero swinging/kick-door;
+// zero extra drawn people.
+// =============================================================================
+const GoffmanDoorwayStage: React.FC<{
+  sourceText: string;
+  sourceOpacity?: number;
+  schematicOpacity?: number;
+  diningRuleOpacity?: number;
+  kitchenRuleOpacity?: number;
+  statusPart1Opacity?: number;
+  statusPart2Opacity?: number;
+  limitOpacity?: number;
+  limitHighlight?: number;
+  doorwayGlow?: number;
+}> = ({
+  sourceText,
+  sourceOpacity = 1,
+  schematicOpacity = 1,
+  diningRuleOpacity = 1,
+  kitchenRuleOpacity = 1,
+  statusPart1Opacity = 1,
+  statusPart2Opacity = 1,
+  limitOpacity = 0,
+  limitHighlight = 0,
+  doorwayGlow = 0,
+}) => {
+  // Architectural schematic floor plan aligned with shop left/right split:
+  // Outer box: x=142..1778 (w=1636), y=206..732 (h=526)
+  // Left (Dining room): x=142..992 (w=850) — DEEP BLUE border
+  // Center wall + static open passage: x=992..1034 (w=42)
+  // Right (Kitchen): x=1034..1778 (w=744) — SOFT SAGE border
+  return (
+    <>
+      {/* Subtle top-left Schematic tag (clear of top-right Hex and bottom text) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 72,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          opacity: schematicOpacity * 0.85,
+          lineHeight: 1.15,
+        }}
+      >
+        Schematic
+      </div>
+
+      {/* Upper-center source tag (builds cleanly in sync with speech; never ahead of numbers) */}
+      {sourceOpacity > 0.005 && sourceText ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 330,
+            top: 66,
+            width: 1260,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: sourceOpacity,
+            lineHeight: 1.2,
+          }}
+        >
+          {sourceText}
+        </div>
+      ) : null}
+
+      {/* Large static schematic hotel doorway (fills ~49% of frame height) */}
+      <svg
+        data-background="true"
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, opacity: schematicOpacity }}
+      >
+        {/* Left panel: Dining room (DEEP BLUE) */}
+        <rect
+          x={142}
+          y={202}
+          width={848}
+          height={524}
+          rx={18}
+          fill="rgba(59, 130, 246, 0.10)"
+          stroke={BLUE}
+          strokeWidth={5 + doorwayGlow * 2}
+        />
+
+        {/* Right panel: Kitchen (SOFT SAGE) */}
+        <rect
+          x={1032}
+          y={202}
+          width={746}
+          height={524}
+          rx={18}
+          fill="rgba(46, 139, 110, 0.11)"
+          stroke={SAGE}
+          strokeWidth={5 + doorwayGlow * 2}
+        />
+
+        {/* Static solid hotel partition wall with plain framed doorway threshold (NO swinging door) */}
+        <rect x={990} y={202} width={42} height={154} fill="#334155" stroke="#64748B" strokeWidth={2.5} />
+        <rect x={990} y={572} width={42} height={154} fill="#334155" stroke="#64748B" strokeWidth={2.5} />
+        {/* Static doorway jambs and flat threshold line */}
+        <rect x={990} y={356} width={42} height={10} fill="#94A3B8" />
+        <rect x={990} y={562} width={42} height={10} fill="#94A3B8" />
+        <line
+          x1={1011}
+          y1={366}
+          x2={1011}
+          y2={562}
+          stroke="#CBD5E1"
+          strokeWidth={4}
+          strokeDasharray="10 10"
+        />
+
+        {/* Architectural top-down schematic furniture: Formal symmetrical dining tables (Left) */}
+        {[
+          { cx: 360, cy: 486 },
+          { cx: 685, cy: 486 },
+        ].map((tbl, idx) => (
+          <g key={`tbl-${idx}`} opacity={0.9}>
+            {/* 4 neatly aligned chairs */}
+            <rect x={tbl.cx - 26} y={tbl.cy - 92} width={52} height={20} rx={6} fill="none" stroke={BLUE_LIGHT} strokeWidth={3.5} />
+            <rect x={tbl.cx - 26} y={tbl.cy + 72} width={52} height={20} rx={6} fill="none" stroke={BLUE_LIGHT} strokeWidth={3.5} />
+            <rect x={tbl.cx - 92} y={tbl.cy - 26} width={20} height={52} rx={6} fill="none" stroke={BLUE_LIGHT} strokeWidth={3.5} />
+            <rect x={tbl.cx + 72} y={tbl.cy - 26} width={20} height={52} rx={6} fill="none" stroke={BLUE_LIGHT} strokeWidth={3.5} />
+            {/* Round formal dining table with neat place settings */}
+            <circle cx={tbl.cx} cy={tbl.cy} r={60} fill="rgba(59, 130, 246, 0.14)" stroke={BLUE_LIGHT} strokeWidth={4} />
+            <circle cx={tbl.cx} cy={tbl.cy - 34} r={10} fill="none" stroke={WHITE} strokeWidth={2.5} opacity={0.7} />
+            <circle cx={tbl.cx} cy={tbl.cy + 34} r={10} fill="none" stroke={WHITE} strokeWidth={2.5} opacity={0.7} />
+            <circle cx={tbl.cx - 34} cy={tbl.cy} r={10} fill="none" stroke={WHITE} strokeWidth={2.5} opacity={0.7} />
+            <circle cx={tbl.cx + 34} cy={tbl.cy} r={10} fill="none" stroke={WHITE} strokeWidth={2.5} opacity={0.7} />
+          </g>
+        ))}
+
+        {/* Architectural top-down schematic furniture: Informal kitchen prep bench & stove (Right) */}
+        <g opacity={0.9}>
+          {/* Prep worktable */}
+          <rect
+            x={1118}
+            y={404}
+            width={244}
+            height={146}
+            rx={10}
+            fill="rgba(46, 139, 110, 0.16)"
+            stroke={SAGE_LIGHT}
+            strokeWidth={4}
+          />
+          <rect x={1146} y={432} width={88} height={56} rx={5} fill="none" stroke={WHITE} strokeWidth={2.5} opacity={0.65} />
+          <line x1={1260} y1={434} x2={1334} y2={434} stroke={WHITE} strokeWidth={3} opacity={0.65} />
+          <line x1={1260} y1={458} x2={1320} y2={458} stroke={WHITE} strokeWidth={3} opacity={0.65} />
+          <line x1={1260} y1={482} x2={1334} y2={482} stroke={WHITE} strokeWidth={3} opacity={0.65} />
+
+          {/* Kitchen stove / burners */}
+          <rect
+            x={1432}
+            y={404}
+            width={254}
+            height={146}
+            rx={10}
+            fill="rgba(46, 139, 110, 0.16)"
+            stroke={SAGE_LIGHT}
+            strokeWidth={4}
+          />
+          {[
+            [1495, 448],
+            [1622, 448],
+            [1495, 506],
+            [1622, 506],
+          ].map(([bx, by], i) => (
+            <circle
+              key={`burner-${i}`}
+              cx={bx}
+              cy={by}
+              r={21}
+              fill="none"
+              stroke={SAGE_LIGHT}
+              strokeWidth={3.5}
+            />
+          ))}
+        </g>
+      </svg>
+
+      {/* Left panel header: starts "Dining room", expands cleanly to "Dining room: formal guest rules" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 168,
+          top: 244,
+          width: 796,
+          textAlign: "center",
+          opacity: schematicOpacity,
+          fontSize: diningRuleOpacity > 0.05 ? 42 : 48,
+          fontWeight: FONT.weight.bold,
+          lineHeight: 1.2,
+        }}
+      >
+        <span style={{ color: BLUE_LIGHT }}>
+          {diningRuleOpacity > 0.05 ? "Dining room:" : "Dining room"}
+        </span>
+        {diningRuleOpacity > 0.05 ? (
+          <span style={{ color: WHITE, opacity: diningRuleOpacity, fontWeight: FONT.weight.semibold }}>
+            {" "}formal guest rules
+          </span>
+        ) : null}
+      </div>
+
+      {/* Left bottom badge inside panel */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 172,
+          top: 646,
+          width: 788,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: BLUE_LIGHT,
+          opacity: schematicOpacity * 0.88,
+        }}
+      >
+        Front stage
+      </div>
+
+      {/* Right panel header: starts "Kitchen", expands cleanly to "Kitchen: informal staff customs" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1054,
+          top: 244,
+          width: 702,
+          textAlign: "center",
+          opacity: schematicOpacity,
+          fontSize: kitchenRuleOpacity > 0.05 ? 42 : 48,
+          fontWeight: FONT.weight.bold,
+          lineHeight: 1.2,
+        }}
+      >
+        <span style={{ color: SAGE_LIGHT }}>
+          {kitchenRuleOpacity > 0.05 ? "Kitchen:" : "Kitchen"}
+        </span>
+        {kitchenRuleOpacity > 0.05 ? (
+          <span style={{ color: WHITE, opacity: kitchenRuleOpacity, fontWeight: FONT.weight.semibold }}>
+            {" "}informal staff customs
+          </span>
+        ) : null}
+      </div>
+
+      {/* Right bottom badge inside panel */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1062,
+          top: 646,
+          width: 686,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: SAGE_LIGHT,
+          opacity: schematicOpacity * 0.88,
+        }}
+      >
+        Back stage
+      </div>
+
+      {/* Compact status line cleanly beneath the static schematic doorway (always centered) */}
+      {statusPart1Opacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 142,
+            top: 760,
+            width: 1636,
+            textAlign: "center",
+            backgroundColor: PANEL_BG,
+            border: `2.5px solid ${BORDER_SLATE}`,
+            borderRadius: 14,
+            padding: "16px 28px",
+            fontSize: 39,
+            fontWeight: FONT.weight.semibold,
+            color: SOFT_INK,
+            lineHeight: 1.22,
+            opacity: statusPart1Opacity,
+            boxSizing: "border-box",
+          }}
+        >
+          {statusPart2Opacity > 0.05
+            ? "Not directly repeated; one later restaurant study saw a similar shift"
+            : "Not directly repeated"}
+        </div>
+      ) : null}
+
+      {/* Attached limit line directly beneath the status line (Scene 5) */}
+      {limitOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 240,
+            top: 868,
+            width: 1440,
+            textAlign: "center",
+            backgroundColor: `rgba(217, 155, 38, ${0.14 + 0.1 * limitHighlight})`,
+            border: `3px solid ${limitHighlight > 0.2 ? GOLD_LIGHT : GOLD}`,
+            borderRadius: 14,
+            padding: "18px 34px",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: IVORY,
+            lineHeight: 1.2,
+            opacity: limitOpacity,
+            boxShadow:
+              limitHighlight > 0.05
+                ? `0 0 ${Math.round(28 * limitHighlight)}px rgba(217, 155, 38, 0.45)`
+                : undefined,
+            boxSizing: "border-box",
+          }}
+        >
+          Observation alone cannot establish cause
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_goffman_doorway (23.525s)
+// Transition smoothly from flower shop split to static schematic hotel doorway.
+// Years 1956 and 1959 appear strictly as spoken!
+// =============================================================================
+const s04_goffman_doorway: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const goffmanF = at("Goffman");
+  const y1956F = at("1956");
+  const y1959F = at("1959");
+  const diningF = at("formal dining room rules");
+  const kitchenF = at("informal kitchen customs");
+  const obsF = at("His hotel observations");
+  const notRepF = at("not directly repeated");
+  const restStudyF = at("later restaurant study");
+
+  const crossT = move(frame, 4, 18);
+
+  // Build source tag strictly in spoken order (Rule 17: no number before it is said!)
+  let sourceText = "";
+  if (frame >= obsF) {
+    sourceText = "Goffman (1956, 1959): field observations";
+  } else if (frame >= y1959F) {
+    sourceText = "Goffman (1956, 1959)";
+  } else if (frame >= y1956F) {
+    sourceText = "Goffman (1956)";
+  } else if (frame >= goffmanF) {
+    sourceText = "Erving Goffman: Shetland Islands hotel";
+  }
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Brief smooth fade-out from carried flower shop split and stage pills */}
+      {crossT < 0.995 ? (
+        <>
+          <SplitShopCutaway
+            scale={1.22}
+            top={274}
+            leftHighlight={1}
+            rightHighlight={1}
+            sightlineT={1}
+            opacity={1 - crossT}
+          />
+          <Pill
+            text="Front stage"
+            x={627}
+            y={144}
+            color={BLUE_LIGHT}
+            borderColor={BLUE}
+            bgTint="rgba(59, 130, 246, 0.16)"
+            fontSize={48}
+            opacity={1 - crossT}
+          />
+          <Pill
+            text="Back stage"
+            x={1427}
+            y={144}
+            color={SAGE_LIGHT}
+            borderColor={SAGE}
+            bgTint="rgba(46, 139, 110, 0.18)"
+            fontSize={48}
+            opacity={1 - crossT}
+          />
+        </>
+      ) : null}
+
+      <GoffmanDoorwayStage
+        sourceText={sourceText}
+        sourceOpacity={fadeIn(frame, goffmanF, 10)}
+        schematicOpacity={crossT}
+        diningRuleOpacity={fadeIn(frame, diningF, 12)}
+        kitchenRuleOpacity={fadeIn(frame, kitchenF, 12)}
+        statusPart1Opacity={fadeIn(frame, notRepF, 12)}
+        statusPart2Opacity={fadeIn(frame, restStudyF, 12)}
+        limitOpacity={0}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_observation_limit (7.175s)
+// Stay directly on Goffman schematic doorway + status line; highlight limit line.
+// =============================================================================
+const s05_observation_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const obsAloneF = at("observation alone");
+  const causeF = at("cannot establish cause");
+
+  const limitIn = fadeIn(frame, obsAloneF - 2, 12);
+  const limitGlow = Math.max(fadeIn(frame, causeF, 14), pulse(frame, causeF, 34));
+
+  return (
+    <SceneFrame background={BG}>
+      <GoffmanDoorwayStage
+        sourceText="Goffman (1956, 1959): field observations"
+        sourceOpacity={1}
+        schematicOpacity={1}
+        diningRuleOpacity={1}
+        kitchenRuleOpacity={1}
+        statusPart1Opacity={1}
+        statusPart2Opacity={1}
+        limitOpacity={limitIn}
+        limitHighlight={limitGlow}
+        doorwayGlow={pulse(frame, 8, 42) * 0.6}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_display_rules (11.575s)
+// Single-panel front counter callback (florist pose A ONLY; no restrained smile,
+// no audience pairing). Three visual expression-regulation bars carry the principle;
+// header "Display rules" arrives right on "display rules".
+// =============================================================================
+const s06_display_rules: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const openlyF = at("show openly");
+  const toneDownF = at("tone down");
+  const hideF = at("or hide");
+  const displayRulesF = at("display rules");
+
+  const headerIn = fadeIn(frame, displayRulesF - 2, 10);
+  const slideLeft = move(frame, openlyF - 14, 16);
+  const openlyIn = fadeIn(frame, openlyF - 2, 10);
+  const toneIn = fadeIn(frame, toneDownF - 2, 10);
+  const hideIn = fadeIn(frame, hideF - 2, 10);
+  const push = lerp(1.0, 1.03, easeOutCubic(progress(frame, 0, 260)));
+
+  const levels = [
+    {
+      label: "Show openly",
+      fillPct: 1.0,
+      barColor: WHITE,
+      textColor: WHITE,
+      border: SOFT_INK,
+      enter: openlyIn,
+    },
+    {
+      label: "Tone down",
+      fillPct: 0.48,
+      barColor: SOFT_INK,
+      textColor: SOFT_INK,
+      border: SLATE_MID,
+      enter: toneIn,
+    },
+    {
+      label: "Hide",
+      fillPct: 0.08,
+      barColor: SLATE_MID,
+      textColor: MUTED,
+      border: BORDER_SLATE,
+      enter: hideIn,
+    },
+  ];
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Upper-center header "Display rules" arriving right on cue */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 64,
+            width: 1400,
+            textAlign: "center",
+            fontSize: 62,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            opacity: headerIn,
+            transform: `translateY(${lerp(12, 0, headerIn)}px)`,
+            lineHeight: 1.15,
+          }}
+        >
+          Display rules
+        </div>
+      ) : null}
+
+      {/* Single-panel front flower counter with ONLY florist pose A behind counter (DEEP BLUE front-stage border) */}
+      <SingleRoomWindow
+        side="left"
+        x={lerp(470, 124, slideLeft)}
+        y={202}
+        width={980}
+        height={740}
+        borderColor={BLUE}
+        showCustomer={false}
+        showFrontFlorist
+        frontFloristCx={868}
+        zoom={push * 1.18}
+        alignX={0.95}
+      />
+
+      {/* Right-third neutral white-to-slate meter showing what display rules govern: open / tone down / hide */}
+      <div
+        style={{
+          position: "absolute",
+          left: 1170,
+          top: 268,
+          width: 630,
+          display: "flex",
+          flexDirection: "column",
+          gap: 36,
+        }}
+      >
+        {levels.map((lv) =>
+          lv.enter > 0.005 ? (
+            <div
+              key={lv.label}
+              data-safe-check="true"
+              style={{
+                opacity: lv.enter,
+                transform: `translateX(${lerp(20, 0, lv.enter)}px)`,
+                backgroundColor: PANEL_BG,
+                border: `3px solid ${lv.border}`,
+                borderRadius: 18,
+                padding: "24px 30px",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: lv.textColor,
+                  lineHeight: 1.15,
+                  marginBottom: 18,
+                }}
+              >
+                {lv.label}
+              </div>
+              {/* Visual openness bar in clean neutral ivory-to-slate ramp */}
+              <div
+                style={{
+                  width: "100%",
+                  height: 22,
+                  borderRadius: 11,
+                  backgroundColor: "#263348",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.round(lv.fillPct * 100 * lv.enter)}%`,
+                    height: "100%",
+                    borderRadius: 11,
+                    backgroundColor: lv.barColor,
+                  }}
+                />
+              </div>
+            </div>
+          ) : null
+        )}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Survey / Prediction Stage (used seamlessly across s07, s08, s09, and s10a)
+// Guarantees pixel-for-pixel zero-jump continuity and zero visual bias before reveal.
+// =============================================================================
+const SurveyPredictBoard: React.FC<{
+  tag1Opacity?: number;
+  tag2Opacity?: number;
+  tag3Opacity?: number;
+  friendsCardOpacity?: number;
+  acqCardOpacity?: number;
+  acqGlossOpacity?: number;
+  questionOpacity?: number;
+  chip1Opacity?: number;
+  chip2Opacity?: number;
+  chip3Opacity?: number;
+  revealMatch?: number; // 0 = neutral unbiased; 1 = Close friends highlighted, others dimmed
+  boardOpacity?: number;
+}> = ({
+  tag1Opacity = 1,
+  tag2Opacity = 1,
+  tag3Opacity = 1,
+  friendsCardOpacity = 1,
+  acqCardOpacity = 1,
+  acqGlossOpacity = 1,
+  questionOpacity = 0,
+  chip1Opacity = 0,
+  chip2Opacity = 0,
+  chip3Opacity = 0,
+  revealMatch = 0,
+  boardOpacity = 1,
+}) => {
+  if (boardOpacity <= 0.005) return null;
+
+  const friendsBorder = WHITE;
+  const friendsBg = revealMatch > 0.35 ? WINNER_BG : PANEL_BG;
+  const friendsText = WHITE;
+  const dimmedAlpha = lerp(1, 0.42, revealMatch);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: boardOpacity }}>
+      {/* Study tags row: fixed pre-allocated positions so each fades in without shifting earlier tags */}
+      <div
+        style={{
+          position: "absolute",
+          left: 160,
+          top: 148,
+          width: 1600,
+          display: "flex",
+          justifyContent: "center",
+          gap: 32,
+        }}
+      >
+        {[
+          { text: "University students", op: tag1Opacity },
+          { text: "32 countries", op: tag2Opacity },
+          { text: "7 emotions", op: tag3Opacity },
+        ].map((tag) => (
+          <div
+            key={tag.text}
+            data-safe-check="true"
+            style={{
+              opacity: tag.op,
+              visibility: tag.op > 0.005 ? "visible" : "hidden",
+              transform: `translateY(${lerp(10, 0, tag.op)}px)`,
+              backgroundColor: PANEL_BG,
+              border: `2.5px solid ${BORDER_SLATE}`,
+              borderRadius: 999,
+              padding: "12px 32px",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {tag.text}
+          </div>
+        ))}
+      </div>
+
+      {/* Two equally weighted, identically styled neutral WHITE geometric-ring cards */}
+      <div
+        style={{
+          position: "absolute",
+          left: 260,
+          top: 248,
+          width: 1400,
+          display: "flex",
+          justifyContent: "center",
+          gap: 96,
+        }}
+      >
+        {/* Left: Close friends (overlapping rings) */}
+        <div
+          data-safe-check="true"
+          style={{
+            width: 580,
+            height: 236,
+            opacity: friendsCardOpacity,
+            transform: `translateY(${lerp(14, 0, friendsCardOpacity)}px)`,
+            backgroundColor: friendsBg,
+            border: `${revealMatch > 0.35 ? 4.5 : 3.5}px solid ${friendsBorder}`,
+            borderRadius: 22,
+            boxShadow:
+              revealMatch > 0.35
+                ? `0 0 28px rgba(248, 250, 252, ${0.34 * revealMatch})`
+                : "0 10px 26px rgba(0, 0, 0, 0.26)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+            padding: "20px 24px",
+            boxSizing: "border-box",
+          }}
+        >
+          <AudienceRingsIcon variant="close" color={friendsText} size={124} />
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: friendsText,
+              lineHeight: 1.15,
+            }}
+          >
+            Close friends
+          </div>
+          {/* Reserve exact line height matching right card's clarifier so both cards are identical */}
+          <div style={{ fontSize: 36, lineHeight: 1.2, opacity: 0 }} aria-hidden="true">
+            &nbsp;
+          </div>
+        </div>
+
+        {/* Right: Acquaintances (separated rings) */}
+        <div
+          data-safe-check="true"
+          style={{
+            width: 580,
+            height: 236,
+            opacity: acqCardOpacity * dimmedAlpha,
+            transform: `translateY(${lerp(14, 0, acqCardOpacity)}px)`,
+            backgroundColor: PANEL_BG,
+            border: `3.5px solid ${revealMatch > 0.35 ? SLATE_MID : WHITE}`,
+            borderRadius: 22,
+            boxShadow: "0 10px 26px rgba(0, 0, 0, 0.26)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+            padding: "20px 24px",
+            boxSizing: "border-box",
+          }}
+        >
+          <AudienceRingsIcon
+            variant="acquaintance"
+            color={revealMatch > 0.35 ? SLATE_MID : WHITE}
+            size={124}
+          />
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: revealMatch > 0.35 ? MUTED : WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Acquaintances
+          </div>
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: revealMatch > 0.35 ? SLATE_MID : SOFT_INK,
+              lineHeight: 1.2,
+              opacity: acqGlossOpacity,
+              whiteSpace: "nowrap",
+            }}
+          >
+            People you know a little
+          </div>
+        </div>
+      </div>
+
+      {/* Written comparison question */}
+      {questionOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 180,
+            top: 520,
+            width: 1560,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.26,
+            opacity: questionOpacity,
+          }}
+        >
+          Did students favor more openness with close friends,
+          <br />
+          acquaintances, or about the same?
+        </div>
+      ) : null}
+
+      {/* Pre-allocated fixed 3-column grid so chips enter into permanent 1/3 slots without reflow */}
+      <div
+        style={{
+          position: "absolute",
+          left: 190,
+          top: 668,
+          width: 1540,
+          display: "grid",
+          gridTemplateColumns: "repeat(3, 1fr)",
+          gap: 44,
+        }}
+      >
+        {[
+          { text: "Close friends", op: chip1Opacity, isMatch: true },
+          { text: "Acquaintances", op: chip2Opacity, isMatch: false },
+          { text: "About the same", op: chip3Opacity, isMatch: false },
+        ].map((chip) => {
+          if (chip.op <= 0.005) {
+            return <div key={chip.text} aria-hidden="true" />;
+          }
+          const matched = chip.isMatch && revealMatch > 0.35;
+          const dimmed = !chip.isMatch && revealMatch > 0.35;
+          return (
+            <div
+              key={chip.text}
+              data-safe-check="true"
+              style={{
+                opacity: chip.op * (dimmed ? dimmedAlpha : 1),
+                transform: `translateY(${lerp(16, 0, chip.op)}px)`,
+                backgroundColor: matched ? WINNER_BG : CARD_BG,
+                border: `${matched ? 4.5 : 3.5}px solid ${
+                  matched ? WHITE : dimmed ? SLATE_MID : WHITE
+                }`,
+                borderRadius: 18,
+                padding: "22px 24px",
+                textAlign: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: dimmed ? MUTED : WHITE,
+                boxShadow: matched
+                  ? `0 0 28px rgba(248, 250, 252, ${0.38 * revealMatch})`
+                  : "0 8px 20px rgba(0, 0, 0, 0.25)",
+                whiteSpace: "nowrap",
+                boxSizing: "border-box",
+              }}
+            >
+              {chip.text}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_survey_setup (16.775s)
+// Unnamed 32-country survey across 7 emotions. Numbers appear strictly on cue.
+// =============================================================================
+const s07_survey_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const uniF = at("university students");
+  const countriesF = at("32 countries");
+  const emotionsF = at("seven emotions");
+  const friendsF = at("close friends");
+  const acqF = at("acquaintances");
+  const glossF = at("people you know a little");
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Persistent Display rules header */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 260,
+          top: 64,
+          width: 1400,
+          textAlign: "center",
+          fontSize: 62,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Display rules
+      </div>
+
+      <SurveyPredictBoard
+        tag1Opacity={fadeIn(frame, uniF - 2, 10)}
+        tag2Opacity={fadeIn(frame, countriesF - 2, 10)}
+        tag3Opacity={fadeIn(frame, emotionsF - 2, 10)}
+        friendsCardOpacity={fadeIn(frame, friendsF - 2, 10)}
+        acqCardOpacity={fadeIn(frame, acqF - 2, 10)}
+        acqGlossOpacity={fadeIn(frame, glossF - 2, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_predict_prompt (8.775s)
+// Written comparison question + 3 choice chips sliding in as spoken +
+// poised full unnumbered WHITE countdown ring on "Pick one."
+// =============================================================================
+const s08_predict_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const qF = at("did students favor");
+  const c1F = at("close friends");
+  const c2F = at("acquaintances");
+  const c3F = at("about the same");
+  const pickF = at("Pick one");
+
+  const ringPoiseIn = fadeIn(frame, pickF - 6, 8);
+
+  return (
+    <SceneFrame background={BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 260,
+          top: 64,
+          width: 1400,
+          textAlign: "center",
+          fontSize: 62,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Display rules
+      </div>
+
+      <SurveyPredictBoard
+        questionOpacity={fadeIn(frame, qF - 2, 10)}
+        chip1Opacity={fadeIn(frame, c1F - 2, 10)}
+        chip2Opacity={fadeIn(frame, c2F - 2, 10)}
+        chip3Opacity={fadeIn(frame, c3F - 2, 10)}
+      />
+
+      {/* Poised full unnumbered WHITE circular countdown ring (drains in s09_predict_hold) */}
+      {ringPoiseIn > 0.005 ? (
+        <CountdownRing
+          durationSec={6.0}
+          startFrame={10000}
+          x={902}
+          y={816}
+          size={116}
+          strokeWidth={8}
+          color={WHITE}
+          direction="drain"
+          opacity={ringPoiseIn * 0.96}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_predict_hold (6.0s silent — WITH visible unnumbered countdown ring)
+// Zero hints, zero color bias, zero florist faces. Smooth full -> empty sweep.
+// =============================================================================
+const s09_predict_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 260,
+          top: 64,
+          width: 1400,
+          textAlign: "center",
+          fontSize: 62,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Display rules
+      </div>
+
+      <SurveyPredictBoard
+        questionOpacity={1}
+        chip1Opacity={1}
+        chip2Opacity={1}
+        chip3Opacity={1}
+      />
+
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={902}
+        y={816}
+        size={116}
+        strokeWidth={8}
+        color={WHITE}
+        direction="drain"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Framed Portrait Reveal (used by s10_survey_reveal beat 10b & s11_survey_limit)
+// Displays florist_pose_d_open (Close friends) & florist_pose_d_restrained (Acquaintances)
+// AT THE EXACT SAME TIME as framing label above and attached limit line directly beneath.
+// =============================================================================
+const SurveyRevealStage: React.FC<{
+  opacity: number;
+  limitHighlight?: number;
+  cardsDim?: number;
+}> = ({ opacity, limitHighlight = 0, cardsDim = 0 }) => {
+  if (opacity <= 0.005) return null;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity }}>
+      {/* Framing label above paired portraits */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 160,
+          top: 152,
+          width: 1600,
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Illustration of what students thought was appropriate
+      </div>
+
+      {/* Paired florist Pose D portraits */}
+      <div
+        style={{
+          position: "absolute",
+          left: 290,
+          top: 232,
+          width: 1340,
+          display: "flex",
+          justifyContent: "center",
+          gap: 100,
+          opacity: 1 - cardsDim,
+        }}
+      >
+        {/* Left: Close friends (warm open smile — crisp bright WHITE/IVORY emphasis, zero sage/gold) */}
+        <div
+          data-safe-check="true"
+          style={{
+            width: 600,
+            height: 580,
+            backgroundColor: PANEL_BG,
+            border: `4.5px solid ${WHITE}`,
+            borderRadius: 24,
+            boxShadow:
+              "0 16px 40px rgba(0, 0, 0, 0.38), 0 0 26px rgba(248, 250, 252, 0.22)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            overflow: "hidden",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Portrait container (upper 428px, completely free of text) */}
+          <div
+            style={{
+              width: "100%",
+              height: 428,
+              backgroundColor: "#243247",
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "center",
+              overflow: "hidden",
+            }}
+          >
+            <Img
+              src={floristPoseDOpenImg}
+              style={{ width: 416, height: 416, objectFit: "contain" }}
+            />
+          </div>
+          {/* Dedicated lower label band (crisp bright neutral white/ivory emphasis) */}
+          <div
+            style={{
+              width: "100%",
+              flex: 1,
+              backgroundColor: WINNER_BG,
+              borderTop: `2.5px solid ${WHITE}`,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              padding: "10px 20px",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Close friends
+            </div>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: SOFT_INK,
+                lineHeight: 1.15,
+              }}
+            >
+              More open
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Acquaintances (calm restrained smile — subdued slate) */}
+        <div
+          data-safe-check="true"
+          style={{
+            width: 600,
+            height: 580,
+            backgroundColor: PANEL_BG,
+            border: `3px solid ${BORDER_SLATE}`,
+            borderRadius: 24,
+            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.30)",
+            opacity: 0.84,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            overflow: "hidden",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Portrait container */}
+          <div
+            style={{
+              width: "100%",
+              height: 428,
+              backgroundColor: "#243247",
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "center",
+              overflow: "hidden",
+            }}
+          >
+            <Img
+              src={floristPoseDRestrainedImg}
+              style={{ width: 416, height: 416, objectFit: "contain" }}
+            />
+          </div>
+          {/* Dedicated lower label band */}
+          <div
+            style={{
+              width: "100%",
+              flex: 1,
+              backgroundColor: PANEL_BG,
+              borderTop: `2.5px solid ${BORDER_SLATE}`,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              padding: "10px 20px",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: SOFT_INK,
+                lineHeight: 1.15,
+              }}
+            >
+              Acquaintances
+            </div>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                lineHeight: 1.15,
+              }}
+            >
+              More restrained
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Attached limit line directly beneath paired faces */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 200,
+          top: 862,
+          width: 1520,
+          textAlign: "center",
+          backgroundColor:
+            limitHighlight > 0.05
+              ? `rgba(217, 155, 38, ${0.14 + 0.12 * limitHighlight})`
+              : PANEL_BG,
+          border: `3px solid ${
+            limitHighlight > 0.2 ? GOLD_LIGHT : BORDER_SLATE
+          }`,
+          borderRadius: 16,
+          padding: "20px 34px",
+          fontSize: 42,
+          fontWeight: limitHighlight > 0.2 ? FONT.weight.bold : FONT.weight.semibold,
+          color: limitHighlight > 0.2 ? IVORY : SOFT_INK,
+          lineHeight: 1.2,
+          boxShadow:
+            limitHighlight > 0.05
+              ? `0 0 ${Math.round(28 * limitHighlight)}px rgba(217, 155, 38, 0.44)`
+              : undefined,
+          boxSizing: "border-box",
+        }}
+      >
+        What felt appropriate, not live behavior under stress
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_survey_reveal (9.45s)
+// Beat 10a: clear ring immediately, highlight "Close friends" chip & icon.
+// Beat 10b (on "Overall"): fade chips/question and reveal Pose D portraits
+// simultaneously with framing label above and attached limit line below.
+// =============================================================================
+const s10_survey_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const friendsF = at("close friends");
+  const overallF = at("Overall");
+
+  const matchT = move(frame, friendsF - 2, 12);
+  // Clean rapid clear -> reveal with zero blank frame and zero overlapping text ghosting
+  const boardOut = 1 - move(frame, overallF - 8, 7);
+  const revealIn = move(frame, overallF - 2, 8);
+
+  return (
+    <SceneFrame background={BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 260,
+          top: 64,
+          width: 1400,
+          textAlign: "center",
+          fontSize: 62,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Display rules
+      </div>
+
+      <SurveyPredictBoard
+        questionOpacity={1}
+        chip1Opacity={1}
+        chip2Opacity={1}
+        chip3Opacity={1}
+        revealMatch={matchT}
+        boardOpacity={boardOut}
+      />
+
+      <SurveyRevealStage opacity={revealIn} limitHighlight={0} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_survey_limit (6.35s)
+// Hold exact framed reveal layout; warmly highlight attached limit line.
+// =============================================================================
+const s11_survey_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const doesNotF = at("does not show");
+  const stressF = at("live behavior under stress");
+
+  const highlightT = Math.max(
+    move(frame, doesNotF - 2, 14),
+    pulse(frame, stressF, 34)
+  );
+
+  return (
+    <SceneFrame background={BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 260,
+          top: 64,
+          width: 1400,
+          textAlign: "center",
+          fontSize: 62,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Display rules
+      </div>
+
+      <SurveyRevealStage
+        opacity={1}
+        limitHighlight={highlightT}
+        cardsDim={0.2 * move(frame, doesNotF - 2, 16)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_close_transfer (17.5s)
+// Fixed back workroom starting with left oval-porthole door CLOSED (SOFT SAGE border).
+// Beat 12a: door swings open as customer enters FIRST in neutral watching pose B.
+// Beat 12b: florist switches from pose B to pose C (straightens) inside same room.
+// Beat 12c: border shifts to DEEP BLUE + DEEP BLUE sightline + Audience norms (BLUE)
+//           & Display rules (crisp neutral WHITE/IVORY) pills.
+// Beat 12d: hold cleanly on settled transfer frame.
+// =============================================================================
+const s12_close_transfer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const customerF = at("the customer steps into view");
+  const straightF = at("The florist straightens");
+  const normsF = at("Audience norms");
+  const rulesF = at("display rules");
+
+  // Door starts strictly closed, swings smoothly open inward right as customer arrives
+  const doorStartF = Math.max(8, customerF - 14);
+  const doorOpen = move(frame, doorStartF, 22);
+  const openLightAlpha = easeOutCubic(Math.min(1, doorOpen * 1.45));
+  const closedLeafScaleX = doorOpen < 0.45 ? Math.max(0, 1 - doorOpen / 0.45) : 0;
+  const openLeafScaleX = doorOpen >= 0.45 ? Math.min(1, (doorOpen - 0.45) / 0.55) : 0;
+
+  // Customer steps cleanly out through the open doorway in neutral watching Pose B
+  const customerIn = move(frame, customerF - 2, 18);
+  // Opaque-underlay pose cross-fade: pose C fades 0->1 over pose B, then pose B retires
+  const poseCIn = easeInOutCubic(progress(frame, straightF - 2, 10));
+  const poseBAlpha = poseCIn >= 1 ? 0 : 1;
+  const sightlineT = move(frame, normsF - 2, 22);
+
+  const normsPillIn = fadeIn(frame, normsF - 2, 10);
+  const rulesPillIn = fadeIn(frame, rulesF - 2, 10);
+
+  const scale = 1.22;
+  const top = 248;
+  const scaledW = SHOP_OUTER.w * scale;
+  const dx = 960 - scaledW / 2 - SHOP_OUTER.x * scale;
+  const dy = top - SHOP_OUTER.y * scale;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Upper slate band pills: Audience norms (DEEP BLUE) + Display rules (crisp neutral WHITE) */}
+      <Pill
+        text="Audience norms"
+        x={690}
+        y={110}
+        color={BLUE_LIGHT}
+        borderColor={BLUE}
+        bgTint="rgba(59, 130, 246, 0.16)"
+        fontSize={44}
+        opacity={normsPillIn}
+        translateY={lerp(12, 0, normsPillIn)}
+      />
+      <Pill
+        text="Display rules"
+        x={1230}
+        y={110}
+        color={WHITE}
+        borderColor={WHITE}
+        bgTint="rgba(248, 250, 252, 0.10)"
+        fontSize={44}
+        opacity={rulesPillIn}
+        translateY={lerp(12, 0, rulesPillIn)}
+      />
+
+      {/* Fixed back workroom stage */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          pointerEvents: "none",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
+            transformOrigin: "0 0",
+          }}
+        >
+          {/* Base room with door CLOSED and calm back-room lighting */}
+          <Img
+            src={shopBackroomClosedImg}
+            style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}
+          />
+
+          {/* Sunlit open doorway + warm backroom floor glow fading in as door opens */}
+          {openLightAlpha > 0.005 ? (
+            <Img
+              src={shopBackroomOpenNoLeafImg}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 1920,
+                height: 1080,
+                opacity: openLightAlpha,
+              }}
+            />
+          ) : null}
+
+          {/* Phase 1: Closed door leaf swinging inward around right jamb hinge (x=499) */}
+          {closedLeafScaleX > 0.01 ? (
+            <Img
+              src={backroomDoorClosedLeafImg}
+              style={{
+                position: "absolute",
+                left: 421,
+                top: 480,
+                width: 80,
+                height: 336,
+                transformOrigin: "78px 168px",
+                transform: `scaleX(${closedLeafScaleX})`,
+              }}
+            />
+          ) : null}
+
+          {/* Phase 2: Open door leaf unfolding inward into the backroom around left hinge (x=502) */}
+          {openLeafScaleX > 0.01 ? (
+            <Img
+              src={backroomDoorOpenLeafImg}
+              style={{
+                position: "absolute",
+                left: 500,
+                top: 486,
+                width: 124,
+                height: 288,
+                transformOrigin: "2px 144px",
+                transform: `scaleX(${openLeafScaleX})`,
+              }}
+            />
+          ) : null}
+
+          {/* Clipped interior figures */}
+          <div
+            style={{
+              position: "absolute",
+              left: FULL_INNER.x,
+              top: FULL_INNER.y,
+              width: FULL_INNER.w,
+              height: FULL_INNER.h,
+              overflow: "hidden",
+            }}
+          >
+            <div style={{ position: "relative", left: -FULL_INNER.x, top: -FULL_INNER.y }}>
+              {/* Coworker stays casually beside the stem buckets on the right */}
+              <RoomFigure src={coworkerPoseAImg} cx={1360} bottomY={866} height={458} />
+
+              {/* Florist starts relaxed (Pose B), then straightens upright facing doorway (Pose C) */}
+              <RoomFigure
+                src={floristPoseBImg}
+                cx={965}
+                bottomY={866}
+                height={435}
+                opacity={poseBAlpha}
+              />
+              <RoomFigure
+                src={floristPoseCImg}
+                cx={965}
+                bottomY={866}
+                height={435}
+                opacity={poseCIn}
+              />
+
+              {/* Customer enters cleanly through open doorway in neutral watching Pose B (clipped to doorway x>=423) */}
+              {customerIn > 0.005 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 423,
+                    top: FULL_INNER.y,
+                    width: FULL_INNER.w - (423 - FULL_INNER.x),
+                    height: FULL_INNER.h,
+                    overflow: "hidden",
+                  }}
+                >
+                  <div style={{ position: "relative", left: -423, top: -FULL_INNER.y }}>
+                    <RoomFigure
+                      src={customerPoseBImg}
+                      cx={534}
+                      bottomY={866}
+                      height={455}
+                      opacity={customerIn}
+                      dx={lerp(-92, 0, customerIn)}
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Quiet DEEP BLUE sightline from watching customer to upright florist */}
+          <GazeSightline x1={590} y1={520} x2={905} y2={540} t={sightlineT} />
+
+          {/* Clean architectural frame border shifting from SOFT SAGE to DEEP BLUE on Audience norms */}
+          <div
+            style={{
+              position: "absolute",
+              left: FULL_INNER.x - 4,
+              top: FULL_INNER.y - 4,
+              width: FULL_INNER.w + 8,
+              height: FULL_INNER.h + 8,
+              border: `6px solid ${sightlineT > 0.3 ? BLUE : SAGE}`,
+              boxSizing: "border-box",
+            }}
+          />
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.0s silent — NO countdown ring)
+// Standard shared STEMhop EndCard:
+// 0..3s: take-home line alone; 3..9s: lifted cleanly above four-level strip
+// from ladder.json with College highlighted ("this level") + Hex standing on it.
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BG}>
+      <EndCard
+        accentHex={GOLD_LIGHT}
+        dividerHex={GOLD}
+        headlineFontSize={52}
+        headlineMaxWidth={1120}
+        initialHeadlineY={416}
+        stripTop={238}
+        hereFontSize={36}
+        otherFontSize={36}
+        otherRowOpacity={0.86}
+        rowPadding="16px 28px 16px 32px"
+        rowGap={14}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_front_stage,
+  s03_back_stage,
+  s04_goffman_doorway,
+  s05_observation_limit,
+  s06_display_rules,
+  s07_survey_setup,
+  s08_predict_prompt,
+  s09_predict_hold,
+  s10_survey_reveal,
+  s11_survey_limit,
+  s12_close_transfer,
+  s13_end_card,
+};
