@@ -1,0 +1,487 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, useScene,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress, type SceneMap,
+} from "../../engine/src";
+
+const BG = "#111827", WHITE = "#F8FAFC", MUTED = "#94A3B8";
+const CORAL = "#F87171", SKY = "#38BDF8", GOLD = "#FACC15";
+const PANEL = "#202B3D", EDGE = "#495970";
+const wood = "hs3_maker_woodshop.png", craft = "hs3_maker_craft.png";
+const peer = "hs3_peer_craft.png", board = "woodshop_pegboard.png", table = "weekend_craft_table.png";
+const PEER_SHIRT_CLIP =
+  "M0.1740,0.3176L0.1823,0.3176L0.1719,0.3324L0.1729,0.3481L0.1776,0.3657L0.1885,0.3880L0.2005,0.4019L0.2135,0.4093L0.2276,0.4065L0.2333,0.4000L0.2401,0.3843L0.2411,0.3630L0.2380,0.3546L0.2396,0.3491L0.2458,0.3491L0.2547,0.3565L0.2609,0.3574L0.2667,0.3528L0.2708,0.3407L0.2734,0.3407L0.2891,0.3500L0.3010,0.3648L0.3521,0.4593L0.3516,0.4667L0.3443,0.4639L0.3365,0.4713L0.3167,0.5093L0.3125,0.5222L0.3125,0.5296L0.3187,0.5407L0.3135,0.5463L0.3036,0.5491L0.2865,0.5185L0.2807,0.5185L0.2698,0.5907L0.2682,0.6130L0.2677,0.6167L0.1151,0.6167L0.1151,0.5657L0.0880,0.5454L0.0813,0.5454L0.0750,0.5333L0.0703,0.5333L0.0682,0.5398L0.0604,0.5241L0.0604,0.5102L0.0880,0.4037L0.0974,0.3787L0.1052,0.3657L0.1187,0.3528Z";
+const move = (f: number, t: number, n = 16) => easeInOutCubic(progress(f,t,n));
+const pulse = (f: number, t: number, n = 34) => Math.sin(Math.PI * progress(f,t,n));
+const box = (left: number, top: number, width: number, height: number): React.CSSProperties =>
+  ({position:"absolute", left, top, width, height, boxSizing:"border-box"});
+
+const Stage: React.FC<React.PropsWithChildren> = ({children}) =>
+  <SceneFrame background={BG}>{children}</SceneFrame>;
+
+type TextProps = React.PropsWithChildren<{
+  x?: number; y: number; size?: number; color?: string; opacity?: number;
+  weight?: number; style?: React.CSSProperties;
+}>;
+const Text = ({x=960,y,size=48,color=WHITE,opacity=1,weight=700,style,children}: TextProps) =>
+  opacity <= .001 ? null : <div data-safe-check="true" style={{position:"absolute", left:x, top:y,
+    width:"max-content", transform:"translate(-50%,-50%)", textAlign:"center",
+    fontSize:size, color, opacity, fontWeight:weight, lineHeight:1.16, whiteSpace:"nowrap", ...style}}>
+    {children}
+  </div>;
+
+const pill: React.CSSProperties = {background:PANEL,border:"2px solid "+EDGE,borderRadius:60,padding:"11px 26px"};
+const Ratings = ({opacity=1}:{opacity?:number}) =>
+  <Text x={302} y={102} size={40} weight={600} opacity={opacity} style={pill}>Made-up ratings</Text>;
+
+// The source plates have empty slate to the right. Crop around the work, with
+// the top of each student's hair and the materials on the desk kept in frame.
+function Art({src,x,y,w,h,opacity=1,light=0,radius=26,zoom=1,outline=0,list=0,zIndex}:{
+  src:string; x:number; y:number; w:number; h:number; opacity?:number;
+  light?:number; radius?:number; zoom?:number; outline?:number; list?:number; zIndex?:number;
+}) {
+  if(opacity<=.001) return null;
+  const center = src===wood ? .43 : src===craft ? .37 : src===peer ? .305 : src===board ? .39 : .355;
+  const width = Math.max(h*16/9, w/(src===wood?.755:src===peer?.64:src===board?.725:.70))*zoom;
+  const height = width*9/16;
+  const left = Math.min(0,Math.max(w-width,w/2-width*center));
+  return <div data-background="true" style={{...box(x-w/2,y,w,h),borderRadius:radius,overflow:"hidden",opacity,
+    background:"#29303C",boxShadow:"0 0 0 2px #ffffff22",zIndex}}>
+    {src===peer ? (
+      <div style={{...box(0,0,w,h),transform:"scaleX(-1)"}}>
+        <svg width={0} height={0} style={{position:"absolute"}}>
+          <defs>
+            <clipPath id="peer-shirt-clip" clipPathUnits="objectBoundingBox">
+              <path d={PEER_SHIRT_CLIP}/>
+            </clipPath>
+          </defs>
+        </svg>
+        <Illustration poses={[{src}]} x={left} width={width} height={height} fullBleed />
+        <div style={{...box(left,0,width,height),clipPath:"url(#peer-shirt-clip)",
+          filter:"hue-rotate(182deg) saturate(1.18) brightness(1.18)"}}>
+          <Illustration poses={[{src}]} x={0} width={width} height={height} fullBleed />
+        </div>
+      </div>
+    ) : (
+      <Illustration poses={[{src}]} x={left} width={width} height={height} fullBleed />
+    )}
+    {src===board && <svg width={width} height={height} viewBox="0 0 760 427.5"
+      style={{position:"absolute",left,top:0}} fill="none" stroke={WHITE} strokeWidth={4}>
+      <rect x={411} y={73} width={44} height={138} rx={19} opacity={outline}/>
+      <rect x={475} y={70} width={78} height={116} rx={7} opacity={list}/>
+    </svg>}
+    {light>0 && <div style={{...box(0,0,w,h),borderRadius:radius,border:"5px solid "+WHITE,opacity:light}}/>}
+  </div>;
+}
+
+const s01_hook_and_topic: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const split = move(f,at("At a weekend"),21);
+  const question = fadeIn(f,at("How can he"),12);
+  const ask = move(f,at("trait"),12);
+  const topic = at("density distributions");
+  const title = fadeIn(f,topic,12);
+  const lower = move(f,topic,7);
+  const y = 180 + 92*question;
+  const h = 695 - 30*question;
+  return <Stage>
+    <Art src={wood} x={lerp(855,520,split)} y={y} w={lerp(1150,830,split)} h={h}
+      zoom={1+.035*move(f,0,135)} light={pulse(f,at("neat scattered"))}/>
+    <Art src={craft} x={1400} y={y} w={830} h={h} opacity={move(f,at("weekend craft table")+9,15)}
+      light={pulse(f,at("scattered or"))}/>
+    <Text y={120} size={114} opacity={title*lower}
+      style={{letterSpacing:-3}}>Density Distribution</Text>
+    <Text x={960+182*(1-ask)} y={190+30*lower} size={53} opacity={question} weight={600}>
+      Neat in one room, scattered in another.<span style={{opacity:ask}}> Where is the trait?</span>
+    </Text>
+  </Stage>;
+};
+
+// Identical tick geometry for the moment ratings and both distributions.
+const tick = (score:number) => 234+(score-1)*242;
+function Scale({y,draw=1,one=1,seven=1,left=1,right=1}:{
+  y:number; draw?:number; one?:number; seven?:number; left?:number; right?:number;
+}) {
+  return <>
+    <div style={{...box(tick(1),y-3,1452*draw,6),background:WHITE,borderRadius:4}}/>
+    {[1,2,3,4,5,6,7].map(i=><div key={i} style={{...box(tick(i)-3,y-12,6,29),background:WHITE,
+      borderRadius:3,opacity:Math.min(1, Math.max(0, (draw*6-i+1)*3+draw))}}/>)}
+    <Text x={tick(1)} y={y+55} size={57} opacity={one}>1</Text>
+    <Text x={tick(7)} y={y+55} size={57} opacity={seven}>7</Text>
+    <Text x={tick(1)} y={y+116} size={45} opacity={left}>Scattered</Text>
+    <Text x={tick(7)} y={y+116} size={45} opacity={right}>Very neat</Text>
+  </>;
+}
+
+const s02_behavioral_state: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const swap = move(f,2,26);
+  const scale = at("Picture");
+  const shrink = move(f,scale,22);
+  const six = at("6"), two = at("2");
+  const state = fadeIn(f,at("behavioral state"),7);
+  const ring = fadeIn(f,at("one single moment"));
+  const define = move(f,at("usual tendency"),14);
+  return <Stage>
+    <Text x={960+324*(1-define)} y={157} size={73} opacity={fadeIn(f,0,8)*fadeOut(f,scale)}>A trait
+      <span style={{opacity:define}}> is a usual tendency.</span>
+    </Text>
+    <Ratings opacity={fadeIn(f,at("made-up"))}/>
+    <Scale y={795} draw={move(f,at("scale"),47)}
+      one={fadeIn(f,at("1"),5)} left={fadeIn(f,at("scattered"))}
+      seven={fadeIn(f,at("7"),5)} right={fadeIn(f,at("very neat"))}/>
+    {([2,6] as const).map(score=>{
+      const t = score===2?two:six;
+      const x = tick(score);
+      const drop = move(f,t,15);
+      const startX = score===2 ? lerp(1400,520,swap) : lerp(520,1400,swap);
+      const arcY = Math.sin(Math.PI*swap)*(score===2 ? 22 : -22);
+      return <React.Fragment key={score}>
+        <Art src={score===2?craft:wood} x={lerp(startX,x,shrink)}
+          y={lerp(lerp(272,259,swap)+arcY,170,shrink)} w={lerp(830,554,shrink)}
+          h={lerp(lerp(665,655,swap),413,shrink)}
+          zoom={score===6 ? lerp(1.035,1,swap) : 1}
+          zIndex={score===2 ? 2 : 1}
+          light={pulse(f,t,45)}/>
+        <Text x={x} y={631} color={CORAL} size={72} opacity={fadeIn(f,t,5)*fadeOut(f,at("How a person"))}>{score}</Text>
+        <div style={{...box(x-39,lerp(712,736,drop)-39,78,78),opacity:fadeIn(f,t,7),
+          background:CORAL,borderRadius:"50%",boxShadow:"0 0 0 5px "+BG}}/>
+        <div style={{...box(x-55,681,110,110),borderRadius:"50%",border:"4px solid "+WHITE,
+          opacity:ring+.82*pulse(f,score===2?at("acts"):at("feels"),30)}}/>
+      </React.Fragment>;
+    })}
+    <Text y={736} size={60} opacity={state}>Behavioral state</Text>
+    {[536,1225].map(x=><div key={x} style={{...box(x,734,159,4),background:WHITE,opacity:state}}/>)}
+  </Stage>;
+};
+
+type Shape = "circle" | "diamond" | "square";
+const Mark = ({x,y,kind,size,opacity=1,highlight=0,ring=0}:{
+  x:number; y:number; kind:Shape; size:number; opacity?:number; highlight?:number; ring?:number;
+}) => {
+  const d = kind==="diamond"?size/Math.SQRT2:size;
+  const shadow = highlight>0
+    ? "0 0 0 4px "+BG+", 0 0 0 9px rgba(250,204,21,"+highlight+")"
+    : ring>0
+      ? "0 0 0 4px "+BG+", 0 0 0 8px rgba(248,250,252,"+ring+")"
+      : undefined;
+  return <div style={{...box(x-d/2,y-d/2,d,d),opacity,
+    background:kind==="diamond"?SKY:kind==="square"?MUTED:CORAL,
+    borderRadius:kind==="circle"?"50%":kind==="square"?5:3,
+    transform:kind==="diamond"?"rotate(45deg)":undefined,
+    boxShadow:shadow}}/>;
+};
+
+const rooms = ["Woodshop pegboard","Weekend craft table"];
+function Choices({prompt=0,choices=0,pick=0}: {prompt?:number; choices?:number; pick?:number}) {
+  return <>
+    <Text y={698} size={63} opacity={prompt}>Where do students differ more in neatness?</Text>
+    {[...rooms,"Both equally"].map((name,i)=>
+      <Text key={name} x={960+(i-1)*572} y={826} size={44}
+        opacity={choices*(i===1?1:1-pick)} color={i===1 && pick>.5?BG:WHITE}
+        style={{...pill,width:534,padding:"19px 0",border:"3px solid "+WHITE,
+          background:i===1 && pick>.5?WHITE:PANEL}}>{name}</Text>)}
+  </>;
+}
+
+// For the room comparison a mark stands for a student. The two classmates
+// share the same horizontal position in woodshop, in separate vertical slots.
+type Token = [number,number,Shape];
+const wide:Token[] = [
+  [.02,0,"square"],[.32,0,"square"],[.43,0,"square"],[.56,0,"square"],
+  [.69,0,"square"],[.82,0,"square"],[1/6,0,"circle"],[.98,0,"diamond"],
+];
+const tight:Token[] = [
+  [.54,0,"square"],[.74,0,"square"],[.93,0,"square"],[.74,1,"square"],
+  [.93,1,"square"],[1,0,"square"],[5/6,0,"circle"],[5/6,1,"diamond"],
+];
+
+type RoomProps = {
+  outline?:number; list?:number; shop?:boolean; opacity?:number; expand?:number; focus?:number; light?:number;
+  legend?:number; keyPulse?:number; ratingsPulse?:number; bar?:number; drops?:number[];
+  people?:number; classmate?:number; makerPulse?:number; peerPulse?:number;
+  bracket?:number; term?:number; solo?:number;
+};
+function Room({outline=0,list=0,shop=false,opacity=1,expand=0,focus=0,light=0,legend=0,keyPulse=0,
+  ratingsPulse=0,bar=0,drops=[],people=0,classmate=0,makerPulse=0,peerPulse=0,
+  bracket=0,term=0,solo=0}:RoomProps) {
+  if(opacity<=.001) return null;
+  const x = shop?526+309*solo:1394;
+  const width = 826+340*solo;
+  const imgW = lerp(678,625,expand)+280*solo;
+  const imgH = lerp(436,382,expand)+176*solo;
+  const top = 72+108*solo, height = 548+372*expand+176*solo;
+  const tokens = shop?tight:wide;
+  const start = x-346;
+  const left = shop?start+475:start-8;
+  const right = start+708;
+  return <div style={{opacity}}>
+    <div style={{...box(x-width/2,top,width,height),background:PANEL,borderRadius:35,
+      border:"3px solid "+EDGE,boxShadow:"inset 0 0 0 4px rgba(248,250,252,"+focus+")"}}/>
+    <Text x={x} y={top+54} size={49+9*solo}>{rooms[shop?0:1]}</Text>
+    <Art src={shop?board:table} x={x} y={top+96} w={imgW} h={imgH} light={light} radius={20}
+      opacity={1-people} outline={outline} list={list}/>
+    {people>0 && <>
+      <Art src={craft} x={x-198} y={top+96} w={367} h={imgH} opacity={people} light={makerPulse}/>
+      <Art src={peer} x={x+198} y={top+96} w={367} h={imgH} opacity={classmate} light={peerPulse}/>
+    </>}
+    <Text x={x-225} y={607} size={38} weight={600} opacity={legend}
+      style={{...pill,padding:"9px 13px",background:BG,borderColor:ratingsPulse>.1?WHITE:EDGE}}>
+      Made-up ratings
+    </Text>
+    <Text x={x+166} y={607} size={38} weight={600} opacity={legend}
+      style={{borderRadius:18,padding:"10px 11px",background:"rgba(248,250,252,"+keyPulse*.18+")"}}>
+      Each dot = one student
+    </Text>
+    <div style={{...box(start,797,692*bar,6),background:WHITE,borderRadius:5}}/>
+    <Text x={start+78} y={868} size={40} opacity={bar}>Scattered</Text>
+    <Text x={start+611} y={868} size={40} opacity={bar}>Very neat</Text>
+    {tokens.map(([pos,level,kind],i)=>{
+      const fall = drops[i]??0;
+      const pop = kind==="circle"?makerPulse:kind==="diamond"?peerPulse:0;
+      return <Mark key={i} kind={kind} x={start+692*pos} y={762-level*63-(1-fall)*(level?24:52)}
+        opacity={Math.min(1,fall*4)} size={(kind==="square"?38:kind==="circle"?48:56)+pop*8}/>;
+    })}
+    {bracket>0 && <div style={{...box(left,815,(right-left)*bracket,18),opacity:bracket,
+      border:"4px solid "+WHITE,borderTop:0,borderRadius:"0 0 6px 6px"}}/>}
+    <Text x={x} y={938} size={55} opacity={term}>{shop?"Strong situation":"Weak situation"}</Text>
+  </div>;
+}
+
+const s03_hold_setup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const second = at("At the weekend");
+  const pick = at("Pick one");
+  return <Stage>
+    <Room shop solo={1-move(f,second,18)}
+      outline={pulse(f,at("painted outline"),40)} list={pulse(f,at("check off"),45)}/>
+    <Room opacity={fadeIn(f,second+15,14)} light={pulse(f,at("decides"),46)}/>
+    <Choices prompt={fadeIn(f,at("where would"))} choices={fadeIn(f,at("neatness"))}/>
+    <CountdownRing x={905} y={905} size={110} strokeWidth={9} startFrame={9999}
+      color={WHITE} opacity={fadeIn(f,pick)}/>
+  </Stage>;
+};
+
+const s04_hold_silent: React.FC = () => {
+  return <Stage>
+    <Room shop/><Room/>
+    <Choices prompt={1} choices={1}/>
+    <CountdownRing x={905} y={905} size={110} strokeWidth={9} color={WHITE} opacity={1}/>
+  </Stage>;
+};
+
+const s05_payoff_weak: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const answer = at("weekend craft table");
+  const pick = move(f,answer,12);
+  const grow = move(f,at("right")+14,24);
+  const intro = at("made up ratings");
+  const students = at("eight students");
+  const first = at("first student"), other = at("classmate");
+  const leave = fadeOut(f,at("open setting"),14);
+  const drops = wide.map((_,i)=>move(f,i<6 ? students+i*14 :
+    i===6?at("scattered"):at("very neat"),14));
+  return <Stage>
+    <Room shop expand={grow}/>
+    <Room expand={grow} focus={pick} legend={fadeIn(f,intro)} bar={move(f,at("open choices"),22)}
+      ratingsPulse={pulse(f,intro)} light={pulse(f,at("no posted rules"),38)}
+      drops={drops} bracket={move(f,at("spread wide"),56)}
+      people={fadeIn(f,first)*leave} classmate={fadeIn(f,other)*leave}
+      makerPulse={pulse(f,first,54)} peerPulse={pulse(f,other,58)}
+      term={fadeIn(f,at("weak situation"))}/>
+    <Choices choices={fadeOut(f,at("right"),11)} pick={pick}/>
+  </Stage>;
+};
+
+const settled = {expand:1,legend:1,bar:1,drops:wide.map(()=>1),bracket:1,term:1};
+const s06_payoff_strong: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const drops = tight.map((_,i)=>move(f,at("eight students")+i*8,13));
+  const both = pulse(f,at("both classmates"),44);
+  return <Stage>
+    <Room {...settled} focus={fadeOut(f,at("picked"))}/>
+    <Room shop expand={1} focus={fadeIn(f,at("picked"))*fadeOut(f,at("narrow"),23)}
+      legend={fadeIn(f,at("look at"))} bar={move(f,at("scores"),20)}
+      outline={pulse(f,at("painted tool"),40)} list={pulse(f,at("posted cleanup"),44)}
+      light={pulse(f,at("strict rules"),44)}
+      ratingsPulse={pulse(f,at("made-up example"))} drops={drops}
+      makerPulse={both} peerPulse={both} bracket={move(f,at("more alike"),48)}
+      term={fadeIn(f,at("strong situation"),9)}/>
+  </Stage>;
+};
+
+// After the reset each mark records one occasion. Keep scores in drop order.
+// Compute the height of each mark and the means from those same observations.
+const makerScores = [2,6,3,4,5,3,4,2,3,4];
+const peerScores = [6,7,5,4,3,5,6,4,5,5];
+const mean = (scores:number[]) => scores.reduce((sum,n)=>sum+n,0)/scores.length;
+const complete = makerScores.map(()=>1);
+const axisY = 846;
+
+function Key({dock=1,opacity=1,two=0,compact=0,beat=0}:{
+  dock?:number; opacity?:number; two?:number; compact?:number; beat?:number;
+}) {
+  const x = lerp(1018,1523,dock), y = lerp(515,102+compact*277,dock);
+  const size = lerp(87,44,dock);
+  return <>
+    <Text x={x} y={y} size={size} opacity={opacity} weight={600}>Each dot = one occasion</Text>
+    <Mark kind="circle" size={size*(1+.22*beat)} x={x-6.55*size-70*two} y={y} opacity={opacity}/>
+    <Mark kind="diamond" size={size*1.23} x={x-6.55*size} y={y} opacity={progress(two,.75,.25)*opacity}/>
+  </>;
+}
+function Header({two=false,opacity=1}:{two?:boolean; opacity?:number}) {
+  return <Text y={218} size={75} opacity={opacity} style={{letterSpacing:-1}}>
+    {two?"Two students — ten occasions each":"One student — ten occasions"}
+  </Text>;
+}
+
+const s07_dot_reset: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const now = at("Now");
+  const sweep = move(f,now,14);
+  const beat = pulse(f,at("each dot was"),52);
+  const dock = move(f,at("This chart"),24);
+  return <Stage>
+    {sweep<1 && <div style={{...box(0,0,1920,1080),clipPath:"inset("+sweep*100+"% 0 0 0)"}}>
+      <Room {...settled} shop keyPulse={beat}/>
+      <Room {...settled} keyPulse={beat}/>
+    </div>}
+    <Ratings opacity={fadeIn(f,now+6)}/>
+    <Key dock={dock} opacity={fadeIn(f,at("each dot is")+3)} beat={pulse(f,at("same student"),36)}/>
+    <Header opacity={fadeIn(f,at("10 occasions"))}/>
+    <Scale y={axisY} draw={move(f,at("1 to 7"),15)}
+      one={fadeIn(f,at("1 to 7"),5)} left={fadeIn(f,at("1 to 7"))}
+      seven={fadeIn(f,at("7 scale"),5)} right={fadeIn(f,at("7 scale"))}/>
+  </Stage>;
+};
+
+type PlotProps = {
+  maker?:number[]; second?:number[]; pair?:number; overlap?:number; shared?:number;
+  firstMean?:number; secondMean?:number; emphasis?:number; frameIn?:number;
+  trait?:number; compact?:number; focus?:number; repeat?:number; stackPulse?:number;
+};
+function Plot({maker=complete,second=[],pair=0,overlap=0,shared=0,firstMean=0,secondMean=0,
+  emphasis=0,frameIn=0,trait=0,compact=0,focus=1,repeat=0,stackPulse=0}:PlotProps) {
+  const base = axisY+6*compact;
+  const pitch = 94-20*compact;
+  const labelY = 343+129*compact;
+  const frameY = 284+136*compact;
+  const spread = (45-4*compact+3*shared)*pair;
+  return <div style={{opacity:focus}}>
+    <div style={{...box(112,frameY,1696,1006-frameY),borderRadius:32,opacity:frameIn,
+      border:"3px solid "+EDGE,background:"#182235"}}/>
+    <div style={{...box(tick(3)-116,371,958,base-371),background:"#ffffff10",opacity:overlap,
+      border:"3px solid #ffffff70",borderRadius:24}}/>
+    <Scale y={base}/>
+    {[makerScores,peerScores].map((scores,k)=>{
+      const avg=mean(scores), col=k?SKY:CORAL, alpha=k?secondMean:firstMean;
+      return <React.Fragment key={k}>
+        {scores.map((score,i)=>{
+          const row = scores.slice(0,i).filter(s=>s===score).length;
+          const totalAtTick = scores.filter(s=>s===score).length;
+          const isTallStack = k===0 && totalAtTick>1;
+          const amount = (k?second:maker)[i]??0;
+          // The lower diamond is the one woodshop observation. Its repeat stays plain.
+          const woodshop = score===6 && row===0;
+          const x = tick(score)+(score===2 || score===7 ? 0 : k?spread:-spread);
+          const y = base-(58-6*compact)-pitch*row;
+          const size = (k?66:60)-compact*(k?8:10);
+          const dotAlpha = Math.min(1,amount*6)*(k===0 && !isTallStack ? 1-.35*stackPulse : 1);
+          const boost = k ? emphasis*8 : (row>0 ? repeat*8 : 0) + (isTallStack ? stackPulse*7 : 0);
+          return <Mark key={i} kind={k?"diamond":"circle"} x={x}
+            y={y-(1-amount)*(y-336)} opacity={dotAlpha}
+            size={size+boost} highlight={woodshop?shared:0}
+            ring={isTallStack ? stackPulse*.85 : 0}/>;
+        })}
+        {alpha>0 && <>
+          <Text x={tick(avg)} y={labelY} size={51} color={col} opacity={Math.min(1,alpha*5)}>
+            Average: {avg.toFixed(1)}
+          </Text>
+          <div style={{...box(tick(avg)-3,labelY+44,6,(base-labelY-44)*alpha),
+            borderRadius:3,background:col}}/>
+        </>}
+      </React.Fragment>;
+    })}
+    <Text y={343} x={tick(6)} size={54} color={GOLD} opacity={shared}>Shared woodshop score: 6</Text>
+    <Text y={frameY+59} x={244} opacity={trait} size={53}>Trait</Text>
+  </div>;
+}
+
+const s08_first_stack: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const here = at("Here are"), doneAll = at("10 scores",{end:true});
+  const dropDur = 12;
+  const span = Math.max(14, doneAll - here - dropDur);
+  const maker = makerScores.map((_,i)=>{
+    if(i===0) return move(f,at("Each dot"),15);
+    if(i===1) return move(f,at("first student"),15);
+    const start = here + Math.round(((i-2)/7)*span);
+    return move(f,start,dropDur);
+  });
+  return <Stage>
+    <Ratings/><Header/><Key beat={pulse(f,at("one moment"))}/>
+    <Plot maker={maker} stackPulse={pulse(f,at("Repeated scores"),66)}
+      repeat={pulse(f,at("how often"),42)}/>
+    <Text y={349} size={63} color={WHITE} opacity={fadeIn(f,at("density distribution"))}>
+      Density distribution
+    </Text>
+  </Stage>;
+};
+
+const s09_second_stack_overlap: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const add = at("second student's");
+  const pair = move(f,add,16);
+  const drops = peerScores.map((_,i)=>move(f,at("ten scores")+i*7,16));
+  const overlap = move(f,at("often"),34)*fadeOut(f,at("woodshop day"),19);
+  const six = at("six");
+  return <Stage>
+    <Ratings/><Key two={pair}/>
+    <Header opacity={fadeOut(f,add,7)}/><Header two opacity={fadeIn(f,add+7)}/>
+    <Plot pair={pair} second={drops} overlap={overlap} shared={fadeIn(f,six,5)}/>
+  </Stage>;
+};
+
+const s10_personal_averages: React.FC = () => {
+  const {frame:f,at}=useScene();
+  // The word alignment splits decimals and transcribes "trait" as "trade".
+  const first = at("3 .6"), second = at("5 .0");
+  return <Stage>
+    <Ratings/><Key two={1}/><Header two/>
+    <Plot pair={1} second={complete} shared={fadeOut(f,at("all"),17)}
+      emphasis={pulse(f,at("second student's"),74)}
+      firstMean={move(f,first,17)} secondMean={move(f,second,17)}
+      frameIn={move(f,at("full pattern"),32)} trait={fadeIn(f,at("trade"),8)}/>
+  </Stage>;
+};
+
+const s11_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const arrive = fadeIn(f,0,19);
+  const focus = move(f,at("Repeated ratings"),32);
+  return <Stage>
+    <Plot pair={1} second={complete} firstMean={1} secondMean={1} compact={1}
+      frameIn={1} focus={.78+.22*focus} emphasis={pulse(f,at("each student"),36)}/>
+    <div style={{transform:"translateY(277px)"}}><Ratings/></div>
+    <Key compact={1} two={1}/>
+    <Art src={craft} x={742-120*(1-arrive)} y={57} w={398} h={276}
+      opacity={arrive*(1-.27*focus)} light={pulse(f,at("act alike"),43)}/>
+    <Art src={wood} x={1178+120*(1-arrive)} y={57} w={398} h={276}
+      opacity={arrive*(1-.27*focus)} light={pulse(f,at("rules"),43)}/>
+  </Stage>;
+};
+
+const s12_end_card: React.FC = () => {
+  return <Stage>
+    <EndCard enterAtFrame={-12} initialHeadlineY={455} headlineFontSize={64} headlineMaxWidth={1660}
+      accentHex={GOLD} revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+      showLines={false} stripTop={296} otherFontSize={52} hereFontSize={60}
+      otherLabelMuted otherRowOpacity={.82} rowGap={20} rowPadding="33px 42px"/>
+  </Stage>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic, s02_behavioral_state, s03_hold_setup, s04_hold_silent,
+  s05_payoff_weak, s06_payoff_strong, s07_dot_reset, s08_first_stack,
+  s09_second_stack_overlap, s10_personal_averages, s11_close, s12_end_card,
+};

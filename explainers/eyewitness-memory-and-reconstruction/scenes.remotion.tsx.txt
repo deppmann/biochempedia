@@ -1,0 +1,379 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, SceneFrame, easeInOutCubic, fadeIn, fadeOut,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const white = "#F8FAFC", blue = "#60A5FA", teal = "#2EC4B6";
+const grey = "#94A3B8", amber = "#F59E0B", ink = COLORS.bgDeep;
+const move = (f: number, start: number, span = 16) => easeInOutCubic(progress(f, start, span));
+const beat = (f: number, start: number, span = 30) => Math.sin(Math.PI * progress(f, start, span));
+
+// Diagram coordinates are centers. Text and shapes share the same anchor as the
+// storage chamber moves from the exercise to the worked example.
+type CellProps = { children?: React.ReactNode;
+  x: number; y: number; w?: number; h?: number; size?: number;
+  color?: string; alpha?: number; style?: React.CSSProperties;
+};
+const Cell: React.FC<CellProps> = ({
+  x, y, w, h, size = 54, color = white, alpha = 1, style, children,
+}) => alpha <= 0 ? null : (
+  <div data-safe-check="true" style={{
+    position: "absolute", left: x, top: y, transform: "translate(-50%, -50%)",
+    width: w ?? "max-content", height: h, display: "flex", alignItems: "center",
+    justifyContent: "center", color, fontSize: size, fontWeight: 700, lineHeight: 1.15,
+    whiteSpace: "nowrap", textAlign: "center", boxSizing: "border-box", opacity: alpha, ...style,
+  }}>{children}</div>
+);
+
+const outline = (color: string, radius = 30, width = 4): React.CSSProperties => ({
+  border: `${width}px solid ${color}`, borderRadius: radius, background: ink,
+});
+const Tag: React.FC<CellProps> = ({color = white, size = 46, style, ...props}) =>
+  <Cell {...props} color={color} size={size} style={{...outline(color, 80, 3), padding: "14px 36px", ...style}}/>;
+
+const Term: React.FC<{children?: string; alpha: number; accent?: string; y?: number; size?: number}> = ({
+  children, alpha, accent = teal, y = 910, size = 100,
+}) => <Cell x={960} y={y + 12 * (1 - alpha)} size={size} alpha={alpha}
+  style={{letterSpacing: "-0.025em", paddingBottom: 13}}>
+  {children}
+  <div style={{position: "absolute", bottom: 0, height: 7, borderRadius: 5,
+    background: accent, width: `${alpha * 100}%`}}/>
+</Cell>;
+
+const Dot: React.FC<CellProps & {d?: number}> = ({d = 98, color = blue, ...props}) =>
+  <Cell {...props} w={d} h={d} style={{borderRadius: "50%", background: color}}/>;
+
+const Badge: React.FC<CellProps & {d?: number}> = ({d = 202, color = teal, ...props}) =>
+  <Cell {...props} w={d} h={d} size={d * .67} color={ink}
+    style={{background: color, borderRadius: d * .22, boxShadow: `0 0 36px ${color}30`}}>M</Cell>;
+
+const Arrow: React.FC<{from: number; to: number; y: number; t: number; color?: string; alpha?: number}> =
+({from, to, y, t, color = teal, alpha = 1}) => {
+  const length = (to - from) * t;
+  if (length < 4) return null;
+  const tip = Math.min(length, 44);
+  return <svg style={{position: "absolute", left: from, top: y - 36, opacity: alpha}}
+    width={length} height={72}>
+    <path fill={color} d={`M0 28 H${length-tip} V2 L${length} 36 L${length-tip} 70 V44 H0 Z`}/>
+  </svg>;
+};
+
+const Recall: React.FC<CellProps & {question?: number}> = ({
+  w = 550, h = 164, size = 112, question = 1, ...props
+}) => <Cell {...props} w={w} h={h} size={size} color={ink} style={{background: white, borderRadius: 26}}>
+  <span style={{opacity: question}}>?</span>
+</Cell>;
+
+// The route out is at the top. The separate door on the left controls entry.
+// Both move independently of the dot, which can stay stored behind a shut gate.
+const Store: React.FC<CellProps & {gate?: number; door?: number; label?: string}> = ({
+  x, y, w = 620, h = 384, alpha = 1, gate = 0, door = 0, label = "stored", size = 58,
+}) => <>
+  <Cell x={x} y={y} w={w} h={h} alpha={alpha} style={outline(blue, 36, 7)}/>
+  <Cell x={x} y={y + h/2 - size * 1.13} size={size} color={blue} alpha={alpha}>{label}</Cell>
+  {gate > 0 && <Cell x={x} y={y-h/2} w={w * .54 * gate} h={32} alpha={alpha}
+    style={{background: grey, borderRadius: 10}}/>}
+  {door > 0 && <Cell x={x-w/2} y={y-40} w={36} h={h * .62 * door} alpha={alpha}
+    style={{background: grey, borderRadius: 9}}/>}
+</>;
+
+const Unknown: React.FC<{y: number; blank?: number; stored?: number; alpha?: number; showBox?: number}> =
+({y, blank = 0, stored = 0, alpha = 1, showBox = 1}) => <>
+  <Recall x={lerp(944,600,showBox)} y={y} w={562} h={186} size={132 + blank * 20} alpha={alpha}/>
+  <Cell x={lerp(1536,1320,showBox)} y={y} w={562} h={250} size={94 + stored * 8} alpha={showBox * alpha}
+    style={outline(blue, 32, 7)}>stored?</Cell>
+</>;
+
+const s01_hook_question: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const title = fadeIn(f, at("retrieval failure"), 16);
+  const lift = move(f, at("This is about"), 24);
+  const gone = at("gone"), reach = at("just out");
+  return <SceneFrame>
+    <Term y={208} size={164} alpha={title}>Retrieval failure</Term>
+    <Cell x={960} y={lerp(278, 442, lift)} size={65} alpha={fadeIn(f, 0)}>
+      When you blank on something you once knew,
+    </Cell>
+    <Cell x={960} y={lerp(364, 528, lift)} size={65}>
+      <span style={{opacity: fadeIn(f, at("is the memory"))}}>is the memory gone,</span>
+      <span style={{opacity: fadeIn(f, at("or just"))}}>&nbsp;or just out of reach?</span>
+    </Cell>
+    <Unknown y={lerp(646, 784, lift)} showBox={move(f, at("memory gone"), 15)}
+      blank={beat(f, gone) + beat(f, at("hint is missing"))}
+      stored={beat(f, reach) + beat(f, at("stored memory"))}/>
+  </SceneFrame>;
+};
+
+// The same prompt and timer geometry persists across each narration/silence cut.
+const Test: React.FC<{second?: boolean; running?: boolean; intro?: number; ask?: number;
+  subject?: number; limit?: number; hint?: number}> = ({
+  second = false, running = false, intro = 0, ask = 1, subject = 1, limit = 1, hint = 1,
+}) => {
+  const {durationInFrames} = useScene();
+  const cx = lerp(960, 680, ask);
+  return <SceneFrame>
+    <Cell x={cx} y={540} w={1108} h={610} style={outline(white, 40, 5)}/>
+    <Cell x={cx} y={second ? lerp(540,393,ask) : 540} alpha={intro} size={80}>{second ? "Here is one hint." : "Test your own memory."}</Cell>
+    {second ? <>
+      <Badge x={cx} y={393} d={210} alpha={hint}/>
+      <Cell x={cx} y={610} size={79} alpha={ask}>Now say every U.S. state</Cell>
+      <Cell x={cx} y={720} size={79} alpha={subject}>that starts with
+        <span style={{opacity: hint, color: teal}}>&nbsp;M</span>
+      </Cell>
+    </> : <>
+      <Cell x={cx} y={400} size={85} alpha={ask}>Say as many</Cell>
+      <Cell x={cx} y={520} size={85} alpha={subject}>U.S. states as you can</Cell>
+      <Cell x={cx} y={660} size={98} alpha={limit}>in 10 seconds</Cell>
+    </>}
+    <CountdownRing x={1330} y={300} size={480} strokeWidth={22} color={white}
+      direction="drain" startFrame={running ? 0 : durationInFrames} opacity={progress(ask, .55, .45)}/>
+  </SceneFrame>;
+};
+const s02_hold_a_prompt: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const ask = at("Say as many");
+  return <Test intro={fadeOut(f, ask, 8)} ask={fadeIn(f, ask, 14)}
+    subject={fadeIn(f, at("states"))} limit={fadeIn(f, at("10"), 6)}/>;
+};
+const s03_hold_a_silent: React.FC = () => <Test running/>;
+const s04_hold_b_prompt: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const now = at("Now"), letter = at("M");
+  return <Test second intro={fadeOut(f, letter-8, 8)} ask={fadeIn(f, now, 14)}
+    subject={fadeIn(f, at("that starts"))} hint={fadeIn(f, letter, 6)}/>;
+};
+const s05_hold_b_silent: React.FC = () => <Test second running/>;
+
+const states = ["Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana"];
+const s06_payoff_and_cue: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const first = at("first letter"), extra = at("Extra time"), explain = at("A hint that");
+  const check = fadeIn(f, at("already have named")) * fadeOut(f, at("That letter"));
+  const dim = move(f, at("not have matched"), 26);
+  const reset = move(f, explain, 18);
+  const line = move(f, first, 31) * fadeOut(f, extra, 16) + move(f, at("helps you reach"), 29);
+  const y = lerp(508, 540, reset);
+  const split = move(f, at("that suggests"), 24);
+  const stored = fadeIn(f, at("was stored"), 12);
+  const warning = fadeIn(f, at("hint not"), 10);
+  const dotBeat = beat(f, at("reach it")) + beat(f, at("stored memory"));
+  const caution = fadeIn(f, at("one try is")) * (1 - reset);
+  return <SceneFrame>
+    <Cell x={960} y={154} size={38}
+      alpha={fadeIn(f, at("M state")) * (1-reset) * (1-.32*move(f, extra) + .32*check)}
+      style={{gap: 12, fontWeight: 600}}>
+      {states.map((name,i) => <React.Fragment key={name}>
+        {i > 0 && <span style={{color: grey}}>·</span>}
+        <span><b style={{color: teal}}>M</b>{name.slice(1)}</span>
+      </React.Fragment>)}
+    </Cell>
+    <Badge x={lerp(960,438,split)} y={y} d={258} alpha={1 - .68 * dim * (1-reset)}/>
+    <Store x={1330} y={y + 42} alpha={stored}/>
+    <Arrow from={603} to={1281} y={y} t={line}/>
+    <Dot x={1330} y={y} d={98 + dotBeat * 26} alpha={stored}/>
+    <Cell x={802} y={y-90} color={teal} size={80} alpha={fadeIn(f, at("cue"), 6)}>Cue</Cell>
+    <Cell x={960} y={870} size={62} alpha={fadeIn(f, extra) * fadeOut(f, at("so one"), 5)}>Extra time can help too.</Cell>
+    <Tag x={960} y={870} size={54} alpha={caution}
+      style={{borderWidth: 3 + 3 * beat(f, at("proves little"))}}>
+      One try<span style={{opacity: warning, maxWidth: 430*warning, overflow: "hidden"}}>: hint, not proof</span>
+    </Tag>
+    <Cell x={960} y={264} alpha={check} color={white} size={50}>✓ Already named?</Cell>
+    <Cell x={960} y={264} size={50} color={white} alpha={fadeIn(f, at("not have matched")) * fadeOut(f, at("Either way"))}>No match?</Cell>
+  </SceneFrame>;
+};
+
+// The aligner transcribed several spoken instances of "cue" as "queue".
+const s07_retrieval_failure: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const letter = at("letter"), helped = at("helped");
+  const before = at("Before"), missing = at("missing"), term = at("retrieval failure");
+  const blocked = f >= before;
+  const cueIn = move(f, letter - 12, 14);
+  const open = move(f, letter, 10);
+  const lift = move(f, helped + 3, 20);
+  const retract = move(f, helped + 3, 14);
+  const arrowT = cueIn * (1 - retract);
+  const cueAlpha = fadeIn(f, letter - 12, 8) * (1 - retract);
+  const point = beat(f, at("stored")) + beat(f, at("sat in storage")) + beat(f, at("stored memory"));
+  return <SceneFrame>
+    <Tag x={960} y={118} alpha={fadeIn(f, 0)} size={42}>Example</Tag>
+    {!blocked ? <>
+      <Recall x={1330} y={265} h={145} alpha={fadeIn(f, 6, 12)}
+        question={1 - move(f, helped + 17, 6)} size={100}/>
+      <Store x={1330} y={582} gate={fadeIn(f, 6, 12) * (1 - open)}/>
+      <Badge x={438} y={540} d={258}/>
+      <Arrow from={603} to={1281} y={540} t={arrowT}/>
+      <Cell x={802} y={450} color={teal} size={80 + 8 * beat(f, letter)} alpha={cueAlpha}>Cue</Cell>
+      <Dot x={1330} y={lerp(540, 265, lift)} d={98 + 20 * point}/>
+    </> : <>
+      <Recall x={960} y={265} h={145} question={1}
+        size={100 + 18 * beat(f, at("temporarily"))}/>
+      <Store x={960} y={574} gate={1} w={690} h={402}/>
+      <Dot x={960} y={532} d={98 + 20 * point}/>
+      <Tag x={365} y={411} color={grey} size={58 + 5 * beat(f, missing)}
+        alpha={fadeIn(f, before, 10)}>No cue</Tag>
+      <Cell x={365} y={565} size={55} alpha={fadeIn(f, at("out of reach"))}>Out of reach</Cell>
+      <Term alpha={fadeIn(f, term, 8)}>Retrieval failure</Term>
+    </>}
+  </SceneFrame>;
+};
+
+const s08_encoding_failure: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const shift = move(f, at("not the only"), 34);
+  const x = lerp(960, 1260, shift);
+  const door = move(f, at("cause"), 16);
+  const strike = at("skipped it");
+  const name = at("state name");
+  const slide = move(f, name, strike - name);
+  const bounce = move(f, strike, 22);
+  const dotX = 318 + 532 * slide - 298 * bounce;
+  const never = at("never enters");
+  const skip = fadeIn(f, at("skimmed")) * fadeOut(f, at("skips a detail"), 38);
+  const find = beat(f, at("nothing to find"), 42);
+  return <SceneFrame>
+    <Recall x={x} y={265} h={145} size={100 + 14*(beat(f, at("blank"))+find)}/>
+    <Store x={x} y={574} w={690} h={402} door={door}/>
+    <Dot x={dotX} y={534} color={grey} d={94} alpha={skip}/>
+    <Cell x={Math.min(dotX, 713)} y={658} size={54} alpha={skip * fadeIn(f, name)}>state name</Cell>
+    <Tag x={552} y={534} color={grey} size={60} alpha={fadeIn(f, never, 12)}>Never stored</Tag>
+    <Term alpha={fadeIn(f, at("encoding failure"), 9)} accent={grey}>Encoding failure</Term>
+  </SceneFrame>;
+};
+
+const s09_interference: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const similar = at("Similar"), compete = at("compete");
+  const widen = move(f, at("another cause"), 36);
+  const names = ["Michigan", "Minnesota", "Mississippi", "Missouri"];
+  const calls = [at("Michigan"), at("Minnesota"), at("Mississippi"), at("Missouri")];
+  const alike = at("sound alike"), target = at("reach for one"), rival = at("neighbor");
+  const pop = at("come up");
+  const rise = move(f, pop, 22);
+  const dock = move(f, pop + 11, 16);
+  const crowd = beat(f, rival, 26);
+  const aim = move(f, target, 16);
+  const sx = lerp(1260, 960, widen);
+  return <SceneFrame>
+    <Store x={sx} y={lerp(574, 581, widen)} w={lerp(690, 1630, widen)} h={lerp(402, 440, widen)}
+      door={1-widen}/>
+    <Recall x={sx} y={lerp(265, 192, widen)} h={145 + 26*widen} question={1-move(f, rival+9, 10)}/>
+    {names.map((name,i) => {
+      const enter = move(f, similar + 5*i, 19);
+      const called = fadeIn(f, calls[i], 6);
+      const highlight = fadeIn(f, alike, 10);
+      const other = i === 2;
+      const win = other ? move(f, rival, 12) : 0;
+      const baseX = 384 + 384*i + (i === 1 ? -28 : other ? -44 : 0)*crowd;
+      const baseY = 539 + (i%2 ? -22 : 22) + (1-enter)*46 - 21*beat(f, calls[i], 17);
+      return <Cell key={name} x={lerp(baseX, 960, other ? dock : 0)}
+        y={lerp(baseY, 192, other ? rise : 0)} alpha={enter} size={60}
+        w={410} h={148} style={{
+          ...outline(win > .4 ? amber : COLORS.border, 24, 4),
+          background: win > .4 ? amber : COLORS.surfaceElevated,
+          zIndex: other ? 2 : 1,
+          boxShadow: "0px 8px 14px #11192544",
+        }}>
+        <div style={{position: "absolute", width: 54, height: 54, borderRadius: "50%",
+          opacity: 1 - called, background: blue}}/>
+        <span style={{opacity: called, color: win>.4 ? ink : white}}>
+          <span style={{color: win>.4 ? ink : highlight > 0 ? amber : white}}>Mi</span>{name.slice(2)}
+        </span>
+      </Cell>;
+    })}
+    <Cell x={960} y={908} size={60} alpha={fadeIn(f, compete) * fadeOut(f, calls[0]-15, 10)}>Similar memories compete</Cell>
+    {aim > 0 && <svg width={80} height={142} style={{position: "absolute", left: 728, top: 289, opacity: aim}}>
+      <path fill={white} d={`M30 0 H50 V${94*aim} H78 L40 ${94*aim+40} L2 ${94*aim} H30Z`}/>
+    </svg>}
+    <Term accent={amber} alpha={fadeIn(f, at("interference"), 8)}>Interference</Term>
+  </SceneFrame>;
+};
+
+const s10_cue_works_vs_fails: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const works = at("works"), fails = at("fails");
+  const left = move(f, works, 28), right = move(f, fails, 21);
+  const split = move(f, at("A queue that fails"), 24);
+  const stored = at("was stored"), gone = at("gone");
+  const first = at("never have been");
+  const reasons = [
+    {label: "Never stored", color: grey, start: first},
+    {label: "Crowded out", color: amber, start: at("crowd it out")},
+    {label: "Faded", color: grey, start: at("faded")},
+    {label: "Right cue not tried yet", color: teal, start: at("or you may")},
+  ];
+  const a = lerp(850, 515, split);
+  const divide = progress(split, .79, .21);
+  const compact = move(f, at("That detail"), 24);
+  const b = lerp(474, 313, compact);
+  return <SceneFrame>
+    <Cell x={960} y={540} w={4} h={875*divide} alpha={divide} style={{background: COLORS.border}}/>
+    <Cell x={a} y={154} size={94} color={teal} alpha={fadeIn(f, works, 7)}>Cue works</Cell>
+    <Store x={a+110} y={505} w={470} h={354} size={54}/>
+    <Arrow from={a-333} to={a+60} y={460} t={left}/>
+    <Dot x={a+110} y={460} d={100 + 18*beat(f, stored)} alpha={fadeIn(f, at("memory was"))}/>
+    <Cell x={a} y={892} size={76} color={teal} alpha={fadeIn(f, at("stored"), 9)}>It was stored</Cell>
+
+    <Cell x={1405} y={154} size={94} color={grey} alpha={fadeIn(f, fails)}>Cue fails</Cell>
+    <Cell x={1532} y={b} w={lerp(456, 366, compact)} h={lerp(320, 158, compact)}
+      size={lerp(156, 100, compact)} alpha={split} style={outline(grey, 30, 6)}>?</Cell>
+    <Arrow from={1067} to={1247} y={b} t={right} color={grey}/>
+    {reasons.map(({label, color, start},i) => {
+      const show = fadeIn(f, start, 10);
+      return <Cell key={label} x={1405} y={462 + i*98 + (1-show)*12} w={710} h={84}
+        alpha={show} size={48} style={outline(color, 20, 3)} color={color}>{label}</Cell>;
+    })}
+    <Cell x={1405} y={892} size={61} alpha={fadeIn(f, gone, 9)}>Not shown to be gone</Cell>
+  </SceneFrame>;
+};
+
+const s11_close: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const start = at("Sometimes it"), lost = at("is gone"), kept = at("sometimes just");
+  // Match-cut at the answer. The two copies then separate in their own lanes.
+  const pair = f >= start ? 1 : 0;
+  const spread = move(f, start, 18);
+  const l = lerp(600,509,spread), r = lerp(1320,1464,spread);
+  const cue = at("and a cue");
+  const open = move(f, cue + 11, 10), lift = move(f, cue + 16, 20);
+  const retract = move(f, cue + 16, 14);
+  return <SceneFrame>
+    <Cell x={960} y={273} size={76} alpha={1-pair}>
+      When you blank, is the memory gone
+    </Cell>
+    <Cell x={960} y={370} size={76} alpha={fadeIn(f, at("or just")) * (1-pair)}>or just out of reach?</Cell>
+    <Unknown y={675} blank={beat(f, at("blank"))} stored={beat(f, at("out of reach"))} alpha={1-pair}/>
+    <Recall x={l} y={222} alpha={pair} h={152}/>
+    <Store x={l} y={553} w={566} h={362} alpha={pair}/>
+    <Dot x={l} y={515} alpha={pair * fadeOut(f, lost, 24)}/>
+    <Cell x={l} y={885} size={68} color={grey} alpha={fadeIn(f, lost)}>Sometimes gone</Cell>
+    <Recall x={r} y={222} alpha={pair} h={152} question={1 - move(f, cue + 30, 6)}/>
+    <Store x={r} y={553} w={566} h={362} alpha={pair} gate={move(f, kept, 12)*(1-open)}/>
+    <Dot x={r} y={lerp(515, 222, lift)} alpha={fadeIn(f, kept)}/>
+    <Cell x={1410} y={885} size={65} color={blue} alpha={fadeIn(f, kept + 11) * pair}>
+      Sometimes out of reach
+    </Cell>
+    <Arrow from={942} to={1415} y={515} t={move(f, cue, 14) * (1 - retract)}/>
+    <Cell x={1041} y={437} size={64} color={teal} alpha={fadeIn(f, cue, 8) * (1 - retract)}>Cue</Cell>
+  </SceneFrame>;
+};
+
+// Cut between settled EndCard states, preserving 90 / 180 fully readable frames.
+const s12_end: React.FC = () => {
+  const {frame, fps, timeline} = useScene();
+  return <SceneFrame>
+    <EndCard enterAtFrame={-12} revealStripAtFrame={frame < 3*fps ? 120 : 60}
+      endLine={timeline.ladder?.take?.replace(/: (.*)$/, (_, clause: string) =>
+        ": " + clause.replaceAll(" ", "\u00a0"))}
+      initialHeadlineY={453} headlineFontSize={66} headlineMaxWidth={1580}
+      stripTop={292} dividerAccent="teal" hereBadge hereFontSize={41} otherFontSize={40}
+      rowGap={16} rowPadding="20px 42px 20px 42px"/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question, s02_hold_a_prompt, s03_hold_a_silent, s04_hold_b_prompt,
+  s05_hold_b_silent, s06_payoff_and_cue, s07_retrieval_failure, s08_encoding_failure,
+  s09_interference, s10_cue_works_vs_fails, s11_close, s12_end,
+};

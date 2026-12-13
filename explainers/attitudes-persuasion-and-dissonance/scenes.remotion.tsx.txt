@@ -1,0 +1,409 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic,
+  fadeIn, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#1E293B", white = "#F8FAFC", soft = "#94A3B8";
+const blue = "#38BDF8", amber = "#F59E0B", teal = "#2EC4B6", coral = "#EF4444";
+const high = .92, low = .08, between = .44;
+const move = (f: number, start: number, frames = 18) => easeInOutCubic(progress(f, start, frames));
+const pulse = (f: number, start: number, frames = 36) => Math.sin(Math.PI * progress(f, start, frames));
+const box = (left: number, top: number, width: number, height?: number, opacity = 1): React.CSSProperties =>
+  ({position:"absolute", left, top, width, height, opacity});
+
+type LabelProps = React.PropsWithChildren<{
+  x: number; y: number; w: number; size?: number; color?: string;
+  opacity?: number; align?: "left" | "right" | "center"; weight?: number;
+}>;
+const Label: React.FC<LabelProps> = ({x,y,w,size=44,color=white,opacity=1,align="center",weight=700,children}) =>
+  opacity > .001 ? <div data-safe-check="true" style={{...box(x,y,w,undefined,opacity), color, textAlign:align,
+    fontWeight:weight, fontSize:size, lineHeight:1.12, whiteSpace:"pre-line"}}>{children}</div> : null;
+
+// One printing plate for every view, from the noticeboard to the route symbols.
+// Two facing pages with a sprout in the binding.
+const Emblem: React.FC = () => <g fill={slate}>
+  <path d="M-52 -15 Q-22 -17 -4 1 V31 Q-25 16 -52 18 Z M52 -15 Q22 -17 4 1 V31 Q25 16 52 18 Z"/>
+  <path d="M-61 -7 V26 Q-28 23 -7 37 M61 -7 V26 Q28 23 7 37" stroke={slate} strokeWidth="5" fill="none" strokeLinecap="round"/>
+  <path d="M0 -6 Q-3 -36 30 -38 Q27 -13 0 -6 M-4 -13 Q-21 -13 -26 -32 Q-7 -32 -4 -13"/>
+</g>;
+
+const Book: React.FC = () => <g stroke={slate} strokeWidth={4} strokeLinejoin="round">
+  <path d="M0 9 Q0 2 7 2 H44 V34 H7 Q0 34 0 27 Z" fill={blue}/>
+  <path d="M44 24 H6 Q-5 28 6 34 H44" fill={white}/>
+  <path d="M10 3 V23" />
+</g>;
+
+type Print = {banner?: number; costs?: number; claims?: number; ink?: number; reveal?: number};
+const Flyer: React.FC<Print & {vague?: boolean}> = ({
+  vague=false,banner=0,costs=0,claims=0,ink=1,reveal=1,
+}) => <svg viewBox="0 0 360 470" width="100%" height="100%" style={{display:"block"}}>
+  <rect x="1" y="1" width="358" height="468" rx="8" fill="#FFF9ED"/>
+  <g transform="translate(180 78)">
+    <rect x="-179" y="-64" width="358" height="128" fill={amber}/>
+    <rect x="-173" y="-58" width="346" height="116" fill="none" stroke={white} strokeWidth="7" opacity={banner}/>
+    <g transform={"scale("+ (1.18 + .23*banner) +")"}><Emblem/></g>
+  </g>
+  <g opacity={reveal}>
+    {vague ? <g>
+      <rect x="18" y="166" width="324" height="277" rx="9" fill={amber} opacity={.17*claims}/>
+      {[236,284,166,246,190].map((w,i) => <rect key={i} x={180-w/2} y={208+i*43}
+        width={w} height="17" rx="8" fill={i===0 ? amber : "#8795A4"}/>)}
+    </g> : <g opacity={ink}>
+      <rect x="18" y="166" width="324" height="277" rx="9" fill={blue} opacity={.10+.31*costs}/>
+      <rect x="18" y="166" width="324" height="277" rx="9" stroke="#0988BF" strokeWidth="8" fill="none" opacity={costs}/>
+      {[0,1,2].map(i=><g key={i} transform={"translate(39 "+(186+i*53)+")"}>
+        <Book/>
+        <rect x="66" y="11" width={98+i*14} height="14" rx="6" fill={blue}/>
+        <rect x="223" y="10" width="58" height="16" rx="5" fill="#147AA8"/>
+      </g>)}
+      <path d="M38 353 H321" stroke={slate} strokeWidth="4"/>
+      <path d="M39 379 H77 L96 397 L77 417 H39Z" stroke={slate} strokeWidth="4" fill={blue}/>
+      <circle cx="79" cy="398" r="4" fill={slate}/>
+      <rect x="106" y="389" width="174" height="18" rx="6" fill={blue}/>
+    </g>}
+  </g>
+</svg>;
+
+const Flyers: React.FC<Print & {cx:number; y:number; h:number; gap?:number; opacity?:number}> = ({
+  cx,y,h,gap=56,opacity=1,...print
+}) => {
+  const w=h*360/470;
+  return <>{[false,true].map((vague,i)=><div key={i} style={{
+    ...box(cx+(vague?gap/2:-gap/2-w),y,w,h,opacity),
+    boxShadow:"0 10px 18px #08142255",borderRadius:8,
+  }}><Flyer {...print} vague={vague}/></div>)}</>;
+};
+
+const Board: React.FC<Print & {cx:number; y:number; w:number}> = ({cx,y,w,...print}) => {
+  const k=w/576;
+  return <>
+    <div style={{...box(cx-w/2-47*k,y-78*k,920*k,517*k),
+      maskImage:"linear-gradient(to right,transparent,#000 4%,#000 69%,transparent 74%),linear-gradient(transparent 10%,#000 14%,#000 85%,transparent 90%)",
+      maskComposite:"intersect"}}>
+      <Illustration fullBleed width={920*k} height={517*k} poses={[{src:"bookstore_noticeboard.png"}]}/>
+    </div>
+    <Flyers cx={cx} y={y+31*k} h={282*k} gap={43*k} {...print}/>
+  </>;
+};
+
+// Crop only the empty side of each plate. The desk and the student's hands
+// always finish above the scale, and text lives outside the portrait.
+const Student: React.FC<{x:number;y:number;w:number;h:number;tired?:number;opacity?:number}> = ({
+  x,y,w,h,tired=0,opacity=1
+}) => <div style={{...box(x,y,w,h,opacity),overflow:"hidden",borderRadius:22}}>
+  {tired<1 && <Illustration fullBleed width={w} height={h} poses={[{src:"student_quiet.png"}]}
+    fit="cover" objectPosition="left center"/>}
+  {tired>0 && <Illustration fullBleed width={w} height={h} poses={[{src:"student_tired.png"}]}
+    fit="cover" objectPosition="87% center" opacity={tired}/>}
+</div>;
+
+const Cap: React.FC = () => <svg width="120" height="92" viewBox="0 0 120 92" fill={white}>
+  <path d="M2 31 60 5 118 31 60 57Z M25 49 60 65 95 49 V68 Q60 92 25 68Z"/>
+  <path d="M110 34 V68" stroke={white} strokeWidth="5"/><circle cx="110" cy="70" r="6"/>
+</svg>;
+
+type GateProps = {x:number;y:number;w:number;name:"Motivation"|"Ability";state:number;
+  detail?:string;opacity?:number;detailIn?:number;light?:number;size?:number};
+const Gate: React.FC<GateProps> = ({x,y,w,name,state,detail,opacity=1,detailIn=1,light=0,size=48}) => {
+  const color=Math.abs(state)<.12 ? soft : state>0 ? teal : coral;
+  const cy=62-38*state;
+  return <div style={box(x,y,w,124,opacity)}>
+    <svg width={90} height={124} viewBox="0 0 90 124">
+      <rect x="18" y="3" width="54" height="118" rx="27" fill="#111C2C" stroke={color} strokeWidth={3+light*3}/>
+      <path d="M45 99 V25" stroke="#53647A" strokeWidth="8" strokeLinecap="round"/>
+      <path d={"M45 62 V"+cy} stroke={color} strokeWidth="10" strokeLinecap="round"/>
+      <circle cx="45" cy={cy} r={22+light*4} fill={color} stroke={white} strokeWidth={2+light*2}/>
+      {Math.abs(state)>.35 && <path d={"M35 "+(cy+4*Math.sign(state))+" l10 "+(-10*Math.sign(state))+" l10 "+(10*Math.sign(state))}
+        fill="none" stroke="#102031" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/>}
+    </svg>
+    <Label x={95} y={detail?7:62-size*.56} w={w-95} size={size} color={light>.4 && state>0?teal:white} align="left">{name}</Label>
+    {detail && <Label x={95} y={15+size} w={w-95} size={38} weight={500} color="#CDD7E4" align="left" opacity={detailIn}>{detail}</Label>}
+  </div>;
+};
+
+const Route: React.FC<{right:boolean;opacity:number}> = ({right,opacity}) =>
+  <div style={{display:"flex",gap:16,alignItems:"center",opacity,flexDirection:right?"row-reverse":"row"}}>
+    <svg width="74" height="54" viewBox="0 0 74 54">
+      <rect x="1" y="1" width="72" height="52" rx="6" fill={right?blue:amber}/>
+      {right ? [12,24,36].map(y=><path key={y} d={"M11 "+y+" h28 m8 0 h15"} stroke={slate} strokeWidth="6"/>)
+        : <g transform="translate(37 27) scale(.48)"><Emblem/></g>}
+    </svg>
+    <div style={{fontSize:44,fontWeight:700,color:right?blue:amber}}>{right?"Central route":"Peripheral route"}</div>
+  </div>;
+
+type ScaleProps = {x:number;y:number;w:number;value:number;opacity?:number;pointer?:number;central?:number;peripheral?:number;light?:number};
+const Scale: React.FC<ScaleProps> = ({x,y,w,value,opacity=1,pointer=1,central=0,peripheral=0,light=0}) =>
+  opacity > .001 ? <div style={box(x,y,w,190,opacity)}>
+    <Label x={0} y={0} w={w} size={46}>Mental effort</Label>
+    <svg width={w} height="74" style={box(0,56,w,74)}>
+      <path d={"M32 37 H"+(w-32)} stroke={soft} strokeWidth="16" strokeLinecap="round"/>
+      <circle opacity={pointer} cx={32+(w-64)*value} cy="37" r={25+light*5} fill={teal} stroke={white} strokeWidth="5"/>
+    </svg>
+    <div style={{...box(0,139,w), display:"flex",justifyContent:"space-between"}}>
+      {peripheral>0 ? <Route right={false} opacity={peripheral}/> : <div/>}
+      {central>0 && <Route right opacity={central}/>}
+    </div>
+  </div> : null;
+
+// Same baseline, scale and bracket geometry in every comparison. Empty slots
+// share a height and have no colored fill before the prediction is resolved.
+type BarsProps = {x:number; y:number; w:number; h:number; near?:boolean; blank?:number;
+  left?:number;right?:number;gap?:number;light?:number;accent?:number;opacity?:number};
+const Bars: React.FC<BarsProps> = ({x,y,w,h,near=false,blank=0,left=1,right=1,gap=1,light=0,accent=0,opacity=1}) => {
+  const a=h*(near?.72:.96)*left, b=h*(near?.56:.31)*right;
+  const mid=w/2, top=h-a, bottom=h-b, barW=w*.28;
+  return <div style={box(x,y,w,h+110,opacity)}>
+    <svg width={w} height={h+8} style={{display:"block"}}>
+      {[a,b].map((height,i)=>{
+        const start=w*(i?.75:.25)-barW/2;
+        return <g key={i}>
+          {blank>0 && <rect x={start} y={6} width={barW} height={h-6} rx="10"
+            fill="none" stroke={soft} strokeWidth="5" strokeDasharray="14 10" opacity={blank}/>}
+          <rect x={start} y={h-height} width={barW} height={height} rx="8" fill={i?amber:blue}/>
+          {accent>0 && <path d={"M"+start+" "+(h-height)+"h"+barW} stroke={white} strokeWidth="8" opacity={accent}/>}
+        </g>;
+      })}
+      <path d={"M4 "+h+" H"+(w-4)} stroke={soft} strokeWidth="5" strokeLinecap="round"/>
+      {gap>0 && <g opacity={gap} fill="none" stroke={white} strokeWidth={5+light*4} strokeLinecap="round" strokeLinejoin="round">
+        <path d={"M"+(w*.39+7)+" "+top+" H"+(mid+24)+" M"+(mid-24)+" "+bottom+" H"+(w*.61-7)} strokeWidth="3"/>
+        <path d={"M"+mid+" "+(top+7)+" V"+(bottom-7)+" M"+(mid-11)+" "+(top+18)+"l11 -11 11 11 M"+(mid-11)+" "+(bottom-18)+"l11 11 11 -11"}/>
+      </g>}
+    </svg>
+    <Label x={0} y={h+22} w={w/2} color={blue} size={40}>{"Cost\ncomparison"}</Label>
+    <Label x={w/2} y={h+22} w={w/2} color={amber} size={40}>{"Vague\nclaims"}</Label>
+  </div>;
+};
+
+const Tag: React.FC<{x:number;y:number;w:number;light?:number}> = ({x,y,w,light=0}) =>
+  <Label x={x} y={y} w={w} size={38} color={light>.25?white:soft} weight={light>.25?700:500}>model illustration · schematic</Label>;
+
+const s01_hook_question: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const shift=move(f,at("Why"),26);
+  const ask=fadeIn(f,at("deeply"),16);
+  return <SceneFrame background={slate}>
+    <Label x={106} y={65} w={620} align="left" size={40} color={soft} weight={500}
+      opacity={fadeIn(f,at("fictional"))}>fictional illustration</Label>
+    <Board cx={960-273*shift} y={137+53*shift} w={1320-159*shift}
+      reveal={.82+.18*move(f,at("flat-fee"),18)} costs={pulse(f,at("saves money"),54)}/>
+    <Label x={1306+30*(1-ask)} y={399} w={482} size={90} align="left" opacity={ask}>{"Is caring\nenough?"}</Label>
+  </SceneFrame>;
+};
+
+const s02_topic_scale: React.FC = () => {
+  const {frame:f,at,timeline}=useScene();
+  const title=fadeIn(f,at("Elaboration"),12);
+  const shrink=move(f,at("how"),16);
+  const mental=fadeIn(f,at("mental effort"),20);
+  const clear=move(f,at("Motivation")-15,15);
+  return <SceneFrame background={slate}>
+    <Label x={192-83*shrink} y={83-5*shrink} w={1615} size={116-40*shrink} align="left" opacity={title}>{timeline.title}</Label>
+    {clear<1 && <div style={{opacity:1-clear}}>
+      <Board cx={960} w={1200-390*shrink} y={266-47*shrink}/>
+    </div>}
+    <Scale x={200} y={lerp(760,735,clear)} w={1520} value={.5} opacity={mental} light={pulse(f,at("one scale"))}/>
+    <Gate name="Motivation" x={222} y={391} w={680} size={62} state={0}
+      opacity={fadeIn(f,at("Motivation"))} detail="caring about the choice" detailIn={fadeIn(f,at("caring"))}/>
+    <Gate name="Ability" x={1070} y={391} w={680} size={62} state={0}
+      opacity={fadeIn(f,at("Ability"))} detail="room to concentrate" detailIn={fadeIn(f,at("room"))}/>
+  </SceneFrame>;
+};
+
+const Quiet: React.FC<{motivation:number;ability:number;value:number;detail?:number;focus?:number;
+  central?:number;light?:number;chart?:number;left?:number;right?:number;gap?:number;support?:number}> = ({
+  motivation,ability,value,detail=1,focus=0,central=0,light=0,chart=0,left,right,gap,support
+}) => <>
+  <Student x={52} y={80} w={969} h={884}/>
+  <Scale x={1060} y={780} w={744} value={value} central={central} light={light}/>
+  {chart<.5 && <div style={{opacity:1-2*chart}}>
+    <Gate x={1110} y={83} w={666} state={motivation} name="Motivation" detail="needs books next term" detailIn={detail}/>
+    <Gate x={1110} y={239} w={666} state={ability} name="Ability" detail="quiet room" detailIn={detail}/>
+    <Flyers cx={1430} y={403} h={320} costs={focus}/>
+  </div>}
+  {chart>.5 && <div style={{opacity:2*chart-1}}>
+    <Label x={1060} y={114} w={736} size={48} opacity={support}>Support for rental plan</Label>
+    <Bars x={1080} y={184} w={696} h={378} left={left} right={right} gap={gap}/>
+    <Tag x={1060} y={701} w={744}/>
+  </div>}
+</>;
+
+const s03_quiet_setup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const cost=fadeIn(f,at("compares")), vague=fadeIn(f,at("vague claims"));
+  const study=at("student");
+  const m=move(f,at("Caring raises"),28), a=move(f,at("concentrate raises"),32);
+  return <SceneFrame background={slate}>
+    {f<study ? <>
+      <Board cx={960} w={1300} y={84} banner={pulse(f,at("same friendly"),65)}
+        costs={pulse(f,at("compares"),60)} claims={pulse(f,at("vague"),44)}/>
+      <Label x={385} y={907} w={560} size={52} color={blue} opacity={cost}>Cost comparison</Label>
+      <Label x={975} y={907} w={560} size={52} color={amber} opacity={vague}>Vague claims</Label>
+    </> : <Quiet motivation={m} ability={a} value={.5+.39*move(f,at("raises her ability"),47)}
+      detail={fadeIn(f,at("quiet corner"))}/>}
+  </SceneFrame>;
+};
+
+const s04_central_route: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const chart=at("cost comparison");
+  return <SceneFrame background={slate}>
+    <Quiet motivation={1} ability={1} value={.89+.03*move(f,at("both gates"),32)}
+      focus={Math.max(pulse(f,at("checks"),68),pulse(f,at("weighs reasons"),69))}
+      light={pulse(f,at("high effort"),40)} central={fadeIn(f,at("central route"),14)}
+      chart={move(f,chart,16)} support={fadeIn(f,at("support"))}
+      left={move(f,at("wins"),42)} right={move(f,at("vague claims"),32)}
+      gap={fadeIn(f,at("wide gap"),12)}/>
+  </SceneFrame>;
+};
+
+const s05_peripheral_route: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const drop=move(f,at("low motivation"),27);
+  const slide=move(f,at("slides"),68);
+  const warm=move(f,at("friendly banner"),25);
+  const cap=fadeIn(f,at("graduating"),13);
+  return <SceneFrame background={slate}>
+    <Flyers cx={618} y={123} h={548} gap={84} ink={1-.72*slide}
+      banner={warm*(.7+.3*pulse(f,at("surface cues"),41))}/>
+    <Label x={113} y={697} w={506} color={blue} size={46}>Cost comparison</Label>
+    <Label x={619} y={697} w={506} color={amber} size={46}>Vague claims</Label>
+    <div style={box(1186,114,120,92,cap)}><Cap/></div>
+    <Gate x={1175} y={238} w={620} name="Motivation" state={1-2*drop}
+      detail="no books next term" detailIn={fadeIn(f,at("does not need"))}/>
+    <Gate x={1175} y={466} w={620} name="Ability" state={1} detail="quiet room"
+      light={pulse(f,at("Ability stays"),47)}/>
+    <Scale x={144} y={812} w={1632} value={lerp(high,low,slide)} central={1}
+      peripheral={fadeIn(f,at("peripheral route"),15)} light={pulse(f,at("low effort"),41)}/>
+  </SceneFrame>;
+};
+
+const Choices: React.FC<{wide?:number;smaller?:number;ring?:"ready"|"running";answer?:number}> = ({
+  wide=1, smaller=1, ring, answer=0
+}) => <>
+  {["stay wide","get smaller"].map((choice,i)=><div key={choice} data-safe-check="true"
+    style={{...box(i?1050:434,905,436,110,i?smaller:wide),display:"flex",alignItems:"center",
+      justifyContent:"center",borderRadius:60,border:"4px solid "+white,boxSizing:"border-box",
+      color:i && answer>.48?slate:white,background:i?"rgba(248,250,252,"+answer+")":"transparent",
+      fontSize:50,fontWeight:700}}>{choice}</div>)}
+  {ring && <CountdownRing x={898} y={898} size={124} strokeWidth={9} color={white}
+    opacity={1} direction="drain" startFrame={ring==="ready"?9999:0} durationSec={6}/>}
+</>;
+
+type ComparisonProps = {
+  intro?:boolean; scale?:number; fatigue?:number; tired?:number; lounge?:number; slots?:number; controls?:number; m?:number; a?:number;
+  mLight?:number; aLight?:number; gapLight?:number; print?:number;
+  slide?:number; fill?:number; gap?:number; banner?:number; connect?:number;
+  tagLight?:number; accent?:number; quietLight?:number;
+};
+const Comparison: React.FC<ComparisonProps> = ({
+  intro=false,scale=0,fatigue=1,tired=1,lounge=1,slots=1,controls=1,m=1,a=-1,mLight=0,aLight=0,gapLight=0,
+  print=0,slide=0,fill=0,gap=0,banner=0,connect=0,tagLight=0,accent=0,quietLight=0,
+}) => <>
+  <Label x={98} y={66} w={550} size={46}>Support for rental plan</Label>
+  <Tag x={98} y={134} w={550} light={tagLight}/>
+  <Label x={98} y={224} w={550} size={48}>Quiet room</Label>
+  <Bars x={98} y={308} w={550} h={392} light={gapLight} accent={quietLight}/>
+  <Gate x={680} y={64} w={580} name="Motivation" state={m} detail="needs books next term"
+    opacity={controls} light={mLight}/>
+  <Gate x={1275} y={64} w={518} name="Ability" state={a} detail="tired and distracted"
+    opacity={controls} detailIn={fatigue} light={aLight}/>
+  {intro ? <Student x={765} y={135} w={965} h={823} tired={tired}/> :
+    print<.5 && <Student x={676} y={221} w={568} h={486} tired={tired} opacity={1-2*print}/>}
+  {print>.5 && <Flyers cx={960} y={284} h={331} gap={34} opacity={2*print-1} banner={banner} costs={.6}/>}
+  <Label x={1268} y={226} w={554} size={42} opacity={lounge}>Noisy lounge after shift</Label>
+  <Bars x={1272} y={308} w={550} h={392} near blank={1-fill} left={fill} right={fill} gap={gap}
+    opacity={slots} accent={accent}/>
+  {connect>0 && <svg width={1920} height={1080} style={box(0,0,1920,1080)}>
+    <path d="M1291 162 Q1257 168 1257 203 V275 Q1257 295 1277 295 H1527 Q1547 295 1547 315 V394"
+      stroke={coral} fill="none" strokeWidth={6} strokeLinecap="round" pathLength={1}
+      strokeDasharray="1" strokeDashoffset={1-connect}/>
+    <circle cx="1547" cy="394" r="8" fill={coral} opacity={connect===1?1:0}/>
+  </svg>}
+  <Scale x={146} y={828} w={1628} value={lerp(high,between,slide)}
+    opacity={scale} pointer={1} peripheral={1} central={1}/>
+</>;
+
+const s06_tired_setup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const lift=move(f,at("Motivation"),23), drop=move(f,at("lower"),25);
+  const noise=move(f,at("noisy lounge"),14);
+  const panel=at("late shift");
+  return <SceneFrame background={slate}>
+    <Comparison intro={f<panel} tired={noise} lounge={fadeIn(f,panel)} fatigue={fadeIn(f,at("fatigue"))}
+      quietLight={pulse(f,at("still needs"),41)} controls={fadeIn(f,at("Motivation"))}
+      m={lift} a={1-2*drop} slots={fadeIn(f,panel,16)}/>
+  </SceneFrame>;
+};
+
+const s07_hold_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <SceneFrame background={slate}>
+    <Comparison gapLight={pulse(f,at("wide gap"),67)}/>
+    <Choices wide={fadeIn(f,at("get smaller"),9)} smaller={fadeIn(f,at("get smaller"),9)}
+      ring={f>=at("smaller",{end:true})?"ready":undefined}/>
+  </SceneFrame>;
+};
+
+const s08_hold_silent: React.FC = () => {
+  return <SceneFrame background={slate}><Comparison/><Choices ring="running"/></SceneFrame>;
+};
+
+const s09_payoff_smaller: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const clear=move(f,at("you spotted"),17);
+  const resolve=at("Mental effort");
+  return <SceneFrame background={slate}>
+    <Comparison mLight={pulse(f,at("keeps motivation"),48)} aLight={pulse(f,at("fatigue"),64)}
+      print={move(f,resolve,16)} scale={fadeIn(f,resolve,18)}
+      slide={move(f,at("slides partway"),54)} banner={move(f,at("surface cues"),36)}
+      fill={move(f,at("carry more weight"),49)} gap={fadeIn(f,at("gap gets"),12)}/>
+    {clear<1 && <Choices wide={1-clear} smaller={1-clear} answer={move(f,at("smaller"),10)}/>}
+  </SceneFrame>;
+};
+
+const s10_payoff_wide_limit: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const limit=at("This comparison");
+  return <SceneFrame background={slate}>
+    <Comparison print={1} scale={1} slide={1} banner={1} fill={1} gap={1}
+      gapLight={pulse(f,at("stay wide"),35)} mLight={pulse(f,at("caring deeply"),72)}
+      aLight={pulse(f,at("without room"),48)}
+      connect={move(f,at("concentrate"),99)*(1-move(f,limit,18))}
+      accent={pulse(f,at("looking closer"),56)}
+      tagLight={move(f,at("illustrates"),26)}/>
+  </SceneFrame>;
+};
+
+const s11_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const open=move(f,at("opens"),23);
+  const dip=move(f,at("yet without"),28);
+  const fall=move(f,at("Mental effort"),60);
+  const both=move(f,at("Careful thinking"),38);
+  const warm=move(f,at("quick surface"),24)*(1-both);
+  return <SceneFrame background={slate}>
+    <Student x={54} y={78} w={842} h={710} tired={dip*(1-both)}/>
+    <Gate x={1050} y={61} w={732} name="Motivation" state={open} light={pulse(f,at("both motivation"),36)}/>
+    <Gate x={1050} y={202} w={732} name="Ability" state={1-2*dip+2*both} light={pulse(f,at("and ability"),32)}/>
+    <Flyers cx={1366} y={360} h={419} gap={69} banner={warm} costs={both}
+      ink={1-.42*move(f,at("lose part"),26)*(1-both)}/>
+    <Scale x={136} y={819} w={1648} value={lerp(lerp(high,between,fall),high,both)} peripheral={1} central={1}/>
+  </SceneFrame>;
+};
+
+const s12_end_card: React.FC = () => {
+  return <SceneFrame background={slate}>
+    <EndCard accentHex={teal} hereBadge hereBadgeSeparator="" enterAtFrame={-12}
+      initialHeadlineY={455} headlineFontSize={68} headlineMaxWidth={1210}
+      liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}
+      stripTop={276} rowPadding="20px 25px 20px 34px" rowGap={16}
+      hereFontSize={40} otherFontSize={39}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question, s02_topic_scale, s03_quiet_setup, s04_central_route,
+  s05_peripheral_route, s06_tired_setup, s07_hold_prompt, s08_hold_silent,
+  s09_payoff_smaller, s10_payoff_wide_limit, s11_close, s12_end_card,
+};

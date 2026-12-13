@@ -1,0 +1,501 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, FONT, FRAME, SceneFrame, easeInOutCubic, fadeIn, fadeOut,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const ivory = "#FFF9EB";
+const { teal, purple: violet, gold: amber } = COLORS.accents;
+const muted = COLORS.inkMuted;
+const move = (f: number, start: number, frames: number) =>
+  easeInOutCubic(progress(f, start, frames));
+
+const Drawing: React.FC<React.PropsWithChildren<{ opacity?: number }>> = ({children, opacity = 1}) => (
+  <svg width={1920} height={1080} style={{position: "absolute", inset: 0, opacity}}>
+    {children}
+  </svg>
+);
+
+const Text: React.FC<{
+  children: string; y: number; x?: number; size?: number; color?: string;
+  opacity?: number; weight?: number; anchor?: "start" | "middle" | "end";
+}> = ({children, x = 960, y, size = 60, color = ivory, weight = 650, opacity = 1, anchor = "middle"}) =>
+  opacity > 0 && <text x={x} y={y} dy="0.34em" fill={color} fontSize={size}
+    fontWeight={weight} opacity={opacity} textAnchor={anchor}
+    style={{fontVariantNumeric: "tabular-nums", letterSpacing: size > 105 ? -3 : -0.5}}>
+    {children}
+  </text>;
+
+const Schematic = () => <Text x={1800} y={985} anchor="end" size={40} weight={500} color={muted}>Schematic</Text>;
+
+// A measuring bracket always sits outside the marks it measures.
+const Bracket: React.FC<{
+  left: number; right: number; y: number; draw?: number; depth?: number; stroke?: number;
+}> = ({left, right, y, draw = 1, depth = 32, stroke = 8}) => draw > 0 && (
+  <path d={`M${left} ${y-depth} V${y} H${right} V${y-depth}`}
+    fill="none" stroke={ivory} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round"
+    pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-draw}/>
+);
+
+// The same unpartitioned dot plot opens and closes the film. The horizontal
+// coordinate encodes a score. Vertical packing only keeps marks distinct.
+const counts = [1,1,2,1,3,4,3,5,6,5,7,6,4,5,4,3,2,3,1,2,1];
+const Scores: React.FC<{zoom?: number; focus?: number; y?: number}> = ({
+  zoom = 1, focus = 1, y = 525,
+}) => (
+  <g transform={`translate(960 ${y}) scale(${zoom})`} fill={teal}>
+    {counts.map((count, i) => Array.from({length: count}, (_, j) => (
+      <circle key={i*10+j} cx={(i-10)*73} cy={(j-(count-1)/2)*63}
+        r={24} opacity={lerp(.48 + .12*((i+2*j)%4), 1, focus)}/>
+    )))}
+  </g>
+);
+
+const Spread: React.FC<{draw: number; label: number}> = ({draw, label}) => <>
+  <Bracket left={230} right={1690} y={823} depth={46} draw={draw}/>
+  <Text y={910} size={60} opacity={label}>Spread of scores</Text>
+</>;
+
+const s01_question: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const focus = move(f, at("consider"), 53);
+  const lift = move(f, at("twin resemblance"), 75);
+  return <SceneFrame>
+    <Drawing>
+      <Text y={292-118*lift} size={149} weight={750} opacity={fadeOut(f, at("scores"), 19)}>Estimating heritability</Text>
+      <Text y={165} size={94} opacity={fadeIn(f, at("social values"), 16)}>Social values</Text>
+      <Scores focus={focus} y={lerp(665,525,lift)} zoom={1.11}/>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s02a_spread: React.FC = () => {
+  const {frame: f, at, durationInFrames: end} = useScene();
+  return <SceneFrame>
+    <Drawing opacity={f < end-8 ? fadeOut(f, end-19, 18) : 0}>
+      <Text y={165} size={94}>Social values</Text>
+      <Scores zoom={lerp(1.11, 1, move(f,at("this group’s"),20))}/>
+      <Spread draw={move(f,at("spread"),39)} label={fadeIn(f,at("scores"),18)}/>
+    </Drawing>
+    <Drawing opacity={f >= end-8 ? 1 : 0}><GenePair y={545}/><Schematic/></Drawing>
+  </SceneFrame>;
+};
+
+// Symbols denote versions at corresponding positions. Only matches get guides.
+const versions = [0,2,1,0,1,2,2,0,1,2,0,1,0,2,1,2];
+const shared = new Set([0,2,3,6,9,10,13,15]);
+const SymbolMark: React.FC<{kind: number; y: number}> = ({kind,y}) =>
+  <g transform={`translate(0 ${y})`} fill={violet}>
+    {kind === 0 ? <circle r={19}/> : kind === 1 ?
+      <rect x={-18} y={-18} width={36} height={36} rx={4}/> :
+      <path d="M0 -23 L23 0 L0 23 L-23 0 Z"/>}
+  </g>;
+
+const GenePair: React.FC<{
+  y: number; lower?: boolean; guides?: number; trace?: number; inset?: number;
+}> = ({y, lower=false, guides=0, trace=0, inset=0}) => (
+  <g transform={`translate(${960+inset} ${y})`}>
+    {[-86,86].map(cy => <rect key={cy} x={-600} y={cy-38} width={1200} height={76}
+      rx={19} stroke={violet} strokeWidth={3} fill={COLORS.accentSoft.purple}/>)}
+    {versions.map((kind,i) => {
+      const same = lower ? shared.has(i) : i !== 12;
+      const lit = progress(trace*17, i, 1);
+      return <g key={i} transform={`translate(${(i-7.5)*74} 0)`}>
+        {same && <path d={`M0 -47 V${-47+94*guides}`} opacity={guides}
+          stroke={lit > 0 ? ivory : violet} strokeWidth={3+3*lit}/>}
+        <SymbolMark kind={kind} y={-86}/>
+        <SymbolMark kind={same ? kind : (kind+1)%3} y={86}/>
+      </g>;
+    })}
+  </g>
+);
+
+const s02b_genes: React.FC = () => {
+  const {frame: f, at, durationInFrames: end} = useScene();
+  const settle = move(f,at("information"),end-at("information")-1);
+  return <SceneFrame>
+    <Drawing>
+      <Text y={lerp(218,121,settle)} size={lerp(112,84,settle)} opacity={fadeIn(f,at("Genes"),9)}>Genes</Text>
+      <GenePair y={lerp(545,380,settle)} inset={225*settle} guides={move(f,end-17,16)}/>
+      <Schematic/>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const TwinNames = ["Identical twins","Fraternal twins"];
+const s03_twins: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const second = at("Fraternal twins");
+  const fraternalTrace = at("share about");
+  const fraternalLabel = at("about half");
+  return <SceneFrame>
+    <Drawing>
+      <Text y={121} size={84}>Genes</Text>
+      {[380,768].map((y,i) => {
+        const start = i ? second : at("Identical twins");
+        const trace = i ? fraternalTrace : at("nearly all");
+        const labelAt = i ? fraternalLabel : trace;
+        return <g key={i} opacity={i ? fadeIn(f,second-29,16) : 1}>
+          <GenePair y={y} lower={!!i} inset={225} guides={i ? move(f,second-22,20) : 1}
+            trace={progress(f,trace,i ? 20 : 71)}/>
+          <Text x={337} y={i ? y-48 : y-39} size={53} opacity={fadeIn(f,start)}>{TwinNames[i]}</Text>
+          {i ? <>
+            <Text x={337} y={y+24} size={41} weight={500} opacity={fadeIn(f,labelAt)}>about half</Text>
+            <Text x={337} y={y+72} size={41} weight={500} opacity={fadeIn(f,labelAt)}>on average</Text>
+          </> : (
+            <Text x={337} y={y+39} size={41} weight={500} opacity={fadeIn(f,labelAt)}>nearly all</Text>
+          )}
+        </g>;
+      })}
+      <Schematic/>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const pairs = [[873,826],[816,875],[760,662],[697,764],[631,542],[572,606],[510,378],[446,487],[388,320],[324,426]];
+const s04a_correlation: React.FC = () => {
+  const {frame:f, at, durationInFrames:end} = useScene();
+  const name = at("correlation");
+  const first = at("one twin");
+  const partner = at("other");
+  const sweep = at("how closely");
+  return <SceneFrame>
+    <Drawing opacity={1-.8*move(f,end-13,13)}>
+      <Text y={134} size={84} opacity={fadeIn(f,at("raised together"))*fadeOut(f,name-12,12)}>Raised together</Text>
+      <Text y={134} size={84} opacity={fadeIn(f,name,13)}>Correlation</Text>
+      {[432,1488].map((x,i) => <g key={x}>
+        <Text x={x} y={246} size={52} opacity={fadeIn(f,i ? partner : first)}>{i ? "Other twin" : "One twin"}</Text>
+        <path d={`M${x} 904 V${904-610*fadeIn(f,-18,38)}`}
+          strokeWidth={6} stroke={muted} strokeLinecap="round"/>
+      </g>)}
+      {pairs.map(([a,b],i) => {
+        const connect = move(f,partner+i*6,12);
+        const emphasize = Math.sin(Math.PI*progress(f,sweep+8*i,27));
+        const r = 20+5*emphasize;
+        return <g key={i}>
+          <line x1={432} y1={a} x2={432+1056*connect} y2={lerp(a,b,connect)}
+            stroke={teal} strokeOpacity={.58+.42*emphasize} strokeWidth={5+5*emphasize}/>
+          <circle cx={432} cy={a} fill={teal} r={r*fadeIn(f,first+8*i,9)}/>
+          <circle cx={1488} cy={b} fill={teal} r={r*fadeIn(f,partner+i*6+9,8)}/>
+        </g>;
+      })}
+      <Schematic/>
+    </Drawing>
+  </SceneFrame>;
+};
+
+// The study and the subtraction use the same origin and pixels per unit.
+// No measured bar ever gets subdivided into inferred components.
+const origin = 200;
+const measured = [0.489, 0.414];
+const tips = measured.map(v => origin + 2640*v);
+const gapCenter = (tips[0]+tips[1])/2;
+const gapWidth = tips[0]-tips[1];
+const chartRows = [368,638];
+const SourceLine: React.FC<{ opacity?: number }> = ({ opacity = 1 }) =>
+  opacity > 0.005 ? (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: 970,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: muted,
+        opacity: 0.78 * opacity,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Polderman et al. (2015)
+    </div>
+  ) : null;
+
+const Measures: React.FC<{
+  bars: number[]; values: number[]; credit?: number; pooled?: number; title?: number; traces?: number[]; guides?: number;
+}> = ({bars, values, credit, pooled = 0, title = 1, traces, guides = 0}) => <>
+  <Text size={84} y={lerp(366,117,credit ?? 1)} opacity={title}>Social values</Text>
+  {credit !== undefined && <>
+    <Text y={lerp(506,460,credit)} size={lerp(88,64,credit)}
+      color={muted} weight={550} opacity={Math.max(0, 1 - 2 * credit)}>Polderman and colleagues</Text>
+    <Text y={lerp(612,215,credit)} size={lerp(54,48,credit)}
+      color={muted} weight={550} opacity={pooled}>Pooled twin studies</Text>
+  </>}
+  {chartRows.map((y,i) => {
+    const x = tips[i];
+    const draw = bars[i];
+    return <g key={i}>
+      <Text x={origin} y={y-62} size={56} anchor="start" opacity={Math.min(draw*6,1)}>{TwinNames[i]}</Text>
+      <rect x={origin} y={y} width={(x-origin)*draw} height={136} fill={teal} rx={5}/>
+      <Text x={x} y={y-65} anchor="end" size={81} opacity={values[i]}>{measured[i].toFixed(3)}</Text>
+      {traces && <path d={`M${x} ${y} v${136*traces[i]}`} strokeWidth={8} stroke={ivory}/>}
+      {guides > 0 && <path d={`M${x} ${y+136} V${lerp(y+136,823,guides)}`}
+        strokeWidth={4} strokeDasharray="10 9" stroke={ivory}/>}
+    </g>;
+  })}
+</>;
+
+const s04b_identical: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const credit = move(f,at("social values",{end:true}),39);
+  return <SceneFrame>
+    <Drawing>
+      <Measures title={fadeIn(f,at("social values"),15)} credit={credit}
+        pooled={fadeIn(f,at("pooled"),15)}
+        bars={[move(f,at("identical twins"),54),0]} values={[fadeIn(f,at("0.489"),9),0]}/>
+    </Drawing>
+    <SourceLine opacity={Math.max(0, 2 * credit - 1)}/>
+  </SceneFrame>;
+};
+
+const s04c_fraternal: React.FC = () => {
+  const {frame:f, at} = useScene();
+  return <SceneFrame>
+    <Drawing>
+      <Measures credit={1} pooled={1} bars={[1,move(f,at("fraternal twins"),40)]}
+        values={[1,fadeIn(f,at("0.414"),9)]}/>
+    </Drawing>
+    <SourceLine/>
+  </SceneFrame>;
+};
+
+// This schematic has its own scale. Violet is fixed throughout. The two
+// experiences pieces have equal lengths until the counterexample.
+const rowY = [394,680];
+const geneWidths = [760,380];
+const experienceWidth = 546;
+const barHeight = 142;
+const geneTip = geneWidths.map(w => origin+w);
+const oldTip = geneTip[0]+experienceWidth;
+const Hatch: React.FC<{x: number; y: number; w: number; h: number}> = ({x,y,w,h}) =>
+  <rect x={x} y={y} width={w} height={h} fill="url(#experience)" stroke={amber} strokeWidth={4}/>;
+
+const ModelRows: React.FC<{
+  assumption?: number; append?: number; outline?: number; align?: number; cancel?: number;
+  extra?: number; compare?: number; full?: number; half?: number;
+}> = ({assumption = 0, append = 1, outline = 0, align = 0, cancel = 0,
+  extra = 0, compare = 0, full = 0, half = 0}) => <>
+  <defs>
+    <pattern id="experience" patternUnits="userSpaceOnUse" width={26} height={26}>
+      <rect width={26} height={26} fill="#514535"/>
+      <path d="M-2 2 L2 -2 M-2 28 L28 -2 M24 28 L28 24" stroke={amber} strokeWidth={9}/>
+    </pattern>
+  </defs>
+  <Text y={115} size={82} opacity={Math.max(0,1-2*assumption)}>In this model</Text>
+  <Text y={115} size={82} opacity={Math.max(0,2*assumption-1)}>One assumption</Text>
+  <g transform="translate(533 0)">
+    <rect x={0} y={203} width={66} height={46} rx={4} fill={violet}/>
+    <Text x={89} anchor="start" y={226} size={48} weight={550}>Genes</Text>
+  </g>
+  <g opacity={append*(1-cancel)}>
+    <Hatch x={882} y={205} w={64} h={42}/>
+    <Text x={970} anchor="start" y={226} size={48} weight={550}>Shared experiences</Text>
+  </g>
+  {rowY.map((y,i) => {
+    const x = geneTip[i]+(i ? align*geneWidths[1] : 0);
+    const w = experienceWidth*append+(i ? 0 : extra);
+    return <g key={i}>
+      <Text x={origin} y={y-54} size={54} anchor="start">{TwinNames[i]}</Text>
+      <rect x={origin} y={y} width={geneWidths[i]} height={barHeight} fill={violet}/>
+      {w>0 && cancel<1 && <g transform={`translate(0 ${-68*cancel})`} opacity={1-cancel}>
+        <Hatch x={x+2} y={y+2} w={Math.max(0,w-4)} h={barHeight-4}/>
+        <rect x={x} y={y} width={w} height={barHeight}
+          fill="none" stroke={ivory} strokeWidth={6} opacity={outline}/>
+      </g>}
+      {compare>0 && <g opacity={compare}>
+        <Bracket left={x} right={x+experienceWidth} y={y-25} depth={-16} draw={compare} stroke={4}/>
+      </g>}
+      {!i && full>0 && <path d={`M${origin} ${y+barHeight} V${y} h760 v142 H${origin}`}
+        stroke={ivory} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-full} strokeWidth={7} fill="none"/>}
+      {half>0 && <path d={`M${origin} ${y+barHeight} V${y} h380 v142 H${origin}`}
+        stroke={ivory} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-half} strokeWidth={7} fill="none"/>}
+    </g>;
+  })}
+  <Schematic/>
+</>;
+
+const s05a_shared_experiences: React.FC = () => {
+  const {frame:f, at} = useScene();
+  return <SceneFrame>
+    <Drawing>
+      <ModelRows append={move(f,at("experiences"),45)} outline={fadeIn(f,at("equally similar"),23)}
+        align={move(f,at("subtract"),49)} cancel={move(f,at("cancels out"),31)}/>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s05b_genetic_share: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const halves = at("half for");
+  const difference = move(f,at("difference"),24);
+  const halfIn = fadeIn(f,halves,18);
+  const halfOut = Math.max(0, 1 - 1.8 * difference);
+  const halfTucked = Math.max(0, (difference - 0.35) / 0.65);
+  return <SceneFrame>
+    <Drawing>
+      <ModelRows append={0} full={move(f,at("full genetic share"),45)*fadeOut(f,halves-14,14)}
+        half={move(f,halves,38)}/>
+      <Text x={1040} y={465} size={54} weight={550} anchor="start"
+        opacity={fadeIn(f,at("full genetic share"),18)}>Full genetic share</Text>
+      <Text x={lerp(660, 616, Math.min(1, difference * 1.6))} y={751} size={54} weight={550} anchor="start"
+        opacity={halfIn * halfOut}>Half</Text>
+      <Text x={origin + geneWidths[1] / 2} y={751} size={52} weight={650} color={COLORS.bgDeep}
+        opacity={halfIn * halfTucked}>Half</Text>
+      <path d="M960 536 V864" stroke={ivory} strokeWidth={4} strokeDasharray="10 9" opacity={difference}/>
+      <Bracket left={geneTip[1]} right={geneTip[0]} y={897} draw={difference}/>
+      <Text x={770} y={974} size={55} opacity={fadeIn(f,at("half the genetic share"),13)}>Half the genetic share</Text>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const Gap: React.FC<{x?: number; y?: number; width?: number; draw?: number; label?: number; size?: number}> =
+  ({x=960,y=250,width=566,draw=1,label=1,size=98}) => <>
+    <Bracket left={x-width/2} right={x+width/2} y={y} draw={draw} stroke={9} depth={44}/>
+    <Text x={x} y={y+96} size={size} opacity={label}>0.075</Text>
+  </>;
+
+const s06_subtract: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const readings = [at("0.489"),at("0.414")];
+  return <SceneFrame>
+    <Drawing>
+      <Measures bars={[1,1]} values={readings.map(t=>fadeIn(f,t,9))}
+        traces={readings.map(t=>move(f,t,25))} guides={move(f,at("0.414",{end:true}),45)}/>
+      <Gap x={gapCenter} y={865} width={gapWidth} size={86}
+        draw={move(f,at("gap"),17)} label={fadeIn(f,at("0.075"),10)}/>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const Choices: React.FC<{prompt?: number; first?: number; second?: number}> = ({
+  prompt=1, first=1, second=1,
+}) => <>
+  <Text y={491} size={77} opacity={prompt}>Whole share?</Text>
+  {[644,1276].map((x,i) => <g key={x} opacity={i ? second : first}>
+    <rect x={x-278} y={558} width={556} height={194} rx={32}
+      stroke={muted} strokeWidth={4} fill={COLORS.surface}/>
+    <Text x={x} y={653} size={100}>{i ? "0.15" : "0.075"}</Text>
+  </g>)}
+</>;
+
+const s07_whole_share: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const release = move(f,0,15);
+  const travel = move(f,15,41);
+  const expand = move(f,at("half"),37);
+  return <SceneFrame>
+    <Drawing>
+      <g opacity={1-release}>
+        <Measures bars={[1,1]} values={[1,1]} traces={[1,1]} guides={1-release}/>
+      </g>
+      <Gap x={lerp(gapCenter,960,travel)} y={865-35*release-580*travel}
+        width={lerp(gapWidth,566,expand)} size={lerp(86,98,expand)}/>
+      {/* The aligner split the first choice into four tokens. */}
+      <Choices prompt={fadeIn(f,at("whole share"))} first={fadeIn(f,at("0.0 7 .5"))}
+        second={fadeIn(f,at("0.15"))}/>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s08_choose: React.FC = () => {
+  return <SceneFrame>
+    <Drawing><Gap/><Choices/></Drawing>
+    <CountdownRing x={879} y={820} size={162} strokeWidth={12} direction="drain" color={ivory}/>
+  </SceneFrame>;
+};
+
+const s09_both_halves: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const relocate = move(f,at("If you chose 0.15"),27);
+  const answer = at("0.15");
+  const copy = at("both halves");
+  return <SceneFrame>
+    <Drawing>
+      <Gap x={960-291*relocate} y={250+378*relocate}/>
+      <Text y={514} size={77}
+        opacity={fadeIn(f,at("one half"),13)*fadeOut(f,at("If you chose 0.15")-12,12)}>One half</Text>
+      <Text y={153} size={72} opacity={fadeIn(f,answer,14)}>In this model</Text>
+      <Text y={326} size={133} opacity={fadeIn(f,answer,14)}>0.15</Text>
+      <g opacity={fadeIn(f,copy,15)}>
+        <Gap x={lerp(1496,1251,move(f,copy,36))} y={628}/>
+      </g>
+      <Bracket left={386} right={1534} y={466} depth={-53} stroke={10} draw={move(f,at("Doubling"),34)}/>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s10_assumption: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const extra = 220*move(f,at("If"),78);
+  const gap = move(f,at("equally similar"),45);
+  const trace = move(f,at("overstate"),28);
+  const start = geneTip[1]+experienceWidth;
+  return <SceneFrame>
+    <Drawing>
+      <ModelRows assumption={move(f,at("One is"),15)} compare={move(f,at("One is"),43)}
+        outline={fadeIn(f,at("equally similar"),13)*fadeOut(f,at("If"),12)} extra={extra}/>
+      <g opacity={gap}>
+        <path d={`M${oldTip} 536 V871 M${start} 822 V871`}
+          stroke={ivory} strokeWidth={4} strokeDasharray="10 9" fill="none"/>
+        <Bracket left={start} right={oldTip} y={911} depth={40} draw={gap}/>
+        <Text x={(start+oldTip+extra)/2} y={979} size={49}>Gap</Text>
+      </g>
+      {extra > 0 && <g>
+        <path d={`M${oldTip} 394 V536 M${oldTip+extra} 536 V871`}
+          stroke={ivory} strokeWidth={5} strokeDasharray="10 9" fill="none"/>
+        <Hatch x={oldTip} y={871} w={extra} h={40}/>
+        <path d={`M${oldTip} 871 h${extra} v40 h${-extra} Z`}
+          fill="none" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-trace}
+          strokeWidth={7} stroke={ivory}/>
+      </g>}
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s11_close: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const clear = fadeOut(f,at("The estimate applies"),18);
+  const spread = at("spread of scores");
+  return <SceneFrame>
+    <Drawing>
+      <Text y={111} size={60} weight={500}>Under those assumptions</Text>
+      <Text y={221} size={84}>Social values</Text>
+      <Scores/>
+      <g opacity={clear}>
+        <Text y={842} size={60} opacity={fadeIn(f,at("twice"),22)}>Twice the difference</Text>
+        <Text y={922} size={60} opacity={fadeIn(f,at("estimates heritability"),17)}>estimates heritability.</Text>
+      </g>
+      <Spread draw={move(f,spread,51)} label={fadeIn(f,at("scores"),18)}/>
+      <Text y={989} size={46} weight={500} opacity={fadeIn(f,at("settings studied"),25)}>in the settings studied</Text>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s12_takeaway: React.FC = () => {
+  const {timeline} = useScene();
+  const split = timeline.endLine.indexOf(" by doubling");
+  return <SceneFrame>
+    <Drawing>
+      <Text y={475} size={79}>{timeline.endLine.slice(0,split)}</Text>
+      <Text y={586} size={79}>{timeline.endLine.slice(split+1)}</Text>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s13_level_strip: React.FC = () => {
+  return <SceneFrame>
+    <div className="he-col2-level-strip" style={{position: "absolute", inset: 0}}>
+      <style>{`.he-col2-level-strip [data-safe-check] > div:has(img) > div:last-child { padding-right: 52px; }`}</style>
+      <EndCard endLine="" enterAtFrame={-18} revealStripAtFrame={0} stripFadeFrames={0}
+        liftBeforeReveal stripTop={155} rowGap={26} rowPadding="45px 36px 45px 42px"
+        otherFontSize={42} hereFontSize={45} hereBadge hereBadgeSeparator="" accent="teal"/>
+    </div>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_question, s02a_spread, s02b_genes, s03_twins, s04a_correlation,
+  s04b_identical, s04c_fraternal, s05a_shared_experiences, s05b_genetic_share,
+  s06_subtract, s07_whole_share, s08_choose, s09_both_halves, s10_assumption,
+  s11_close, s12_takeaway, s13_level_strip,
+};

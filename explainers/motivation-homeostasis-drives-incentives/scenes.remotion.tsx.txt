@@ -1,0 +1,428 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic, fadeIn, fadeOut,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const ivory = "#FFF9ED";
+const water = "#6CDEF0";
+const thirst = "#FFBE55";
+const signal = "#BBA1FF";
+const quiet = COLORS.inkMuted;
+const line = "#65758B";
+const raised = "mover_cup_raised.png";
+const lowered = "mover_cup_lowered.png";
+const untouched = "mover_cup_untouched.png";
+const drink = "mover_drinking.png";
+const reach = "mover_reaching_for_cup.png";
+const move = (frame: number, start: number, length: number) =>
+  easeInOutCubic(progress(frame, start, length));
+
+type Box = { x: number; y: number; w: number; h: number };
+const rect = ({x, y, w, h}: Box): React.CSSProperties =>
+  ({ position: "absolute", left: x, top: y, width: w, height: h });
+
+const Text: React.FC<{ children?: React.ReactNode;
+  x: number; y: number; w: number; size?: number; color?: string; weight?: number;
+  show?: number; align?: "left" | "center" | "right";
+}> = ({x, y, w, size = 52, color = ivory, weight = 650, show = 1, align = "center", children}) =>
+  show <= 0 ? null : (
+    <div data-safe-check="true" style={{position:"absolute", left:x, top:y, width:w, opacity:show,
+      textAlign:align, fontWeight:weight, color, fontSize:size, letterSpacing:size > 60 ? "-0.035em" : "-0.012em",
+      lineHeight:1.14, whiteSpace:"nowrap"}}>{children}</div>
+  );
+
+const Tag: React.FC<{show?:number; top?:boolean}> = ({show, top}) =>
+  <Text x={1560} y={top ? 63 : 972} w={236} align="right" size={38} weight={500} color={quiet} show={show}>Schematic</Text>;
+
+// The wheel stops to the left of the opening wordmark. All seated poses
+// share this camera, including the return to the raised glass.
+const Van: React.FC<{src:string; from?:string; cue?:number; x?:number; show?:number}> =
+  ({src, from, cue = 0, x = -150, show = 1}) => (
+    <div style={{...rect({x,y:0,w:1300,h:1080}),opacity:show,
+      maskImage:"linear-gradient(to right, black 80%, transparent 100%)"}}>
+      <Illustration fullBleed crossFadeFrames={8}
+        poses={from ? [{src:from},{src,atFrame:cue}] : [{src}]} />
+    </div>
+  );
+
+const Question: React.FC<{a:number; b:number; c:number}> = ({a,b,c}) => (
+  <>
+    <Text x={814} y={383} w={990} align="left" size={77} show={a}>Can another sip tell you</Text>
+    <Text x={814} y={478} w={990} align="left" size={77} show={b} color={water}>how much water</Text>
+    <Text x={814} y={573} w={990} align="left" size={77} show={c}>your body still needs?</Text>
+  </>
+);
+
+const s00_hook: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const title = at("homeostasis");
+  return <SceneFrame>
+    <Van src={raised}/>
+    <div style={{opacity:fadeOut(f, at("This is about"), 10)}}>
+      <Question a={fadeIn(f,at("Can another sip"))} b={fadeIn(f,at("how much water"))}
+        c={fadeIn(f,at("your body"))}/>
+    </div>
+    <Text x={730} y={414} w={1090} size={155} weight={750} show={fadeIn(f,title,8)}>Homeostasis</Text>
+  </SceneFrame>;
+};
+
+// A fixed shaded interval and an independently moving pointer. The low
+// position stays below the band until water actually reaches the blood.
+const Level: React.FC<Box & {low:number; outline?:number; show?:number}> =
+  ({x,y,w,h,low,outline=1,show=1}) => {
+    const marker = h * lerp(.315,.825,low);
+    return <div style={{...rect({x,y,w,h}),opacity:show}}>
+      <Text x={w/2-180} y={-84} w={360} size={51}>Body water</Text>
+      <svg width={w} height={h} style={{overflow:"visible"}}>
+        <rect x={w*.19} y={0} width={w*.62} height={h} rx={27} fill={COLORS.bgDeep} stroke={line} strokeWidth={3}/>
+        <rect x={0} y={h*.18} width={w} height={h*.27} rx={14}
+          fill={water} fillOpacity={.19} stroke={water} strokeOpacity={outline} strokeWidth={4}/>
+        <path d={`M${w*.15} ${marker} h${w*.70}`} stroke={water} strokeWidth={17} strokeLinecap="round"/>
+        <circle cx={w*.5} cy={marker} r={24} fill={water} stroke={COLORS.bgDeep} strokeWidth={6}/>
+      </svg>
+    </div>;
+  };
+
+// Each particle retains its identity and its location relative to the
+// liquid surface. Every comparison uses the very same sample.
+const dots = [
+  [.10,.12],[.33,.16],[.54,.10],[.77,.16],[.92,.11],
+  [.19,.35],[.42,.31],[.62,.38],[.85,.34],
+  [.08,.54],[.32,.55],[.53,.60],[.72,.52],[.93,.57],
+  [.17,.77],[.39,.85],[.60,.80],[.85,.82],
+];
+const Blood: React.FC<Box & {full?:number; particles?:number; show?:number; label?:boolean}> =
+  ({x,y,w,h,full=0,particles=1,show=1,label=true}) => {
+    const depth = (h-20)*lerp(.50,1,full);
+    const surface = h-10-depth;
+    return <div style={{...rect({x,y,w,h}),opacity:show}}>
+      {label && <Text x={0} y={-84} w={w} size={51}>Blood</Text>}
+      <svg width={w} height={h}>
+        <rect x={2} y={2} width={w-4} height={h-4} rx={26} fill={COLORS.bgDeep} stroke={line} strokeWidth={3}/>
+        <rect x={10} y={surface} width={w-20} height={depth} rx={17} fill="#B9EBF2"/>
+        <g fill="#263B50" opacity={particles}>
+          {dots.map(([u,v],i) => <circle key={i} cx={10+(w-20)*u} cy={surface+depth*v} r={w*.027}/>)}
+        </g>
+      </svg>
+    </div>;
+  };
+
+const tall = {x:1450,y:247,w:310,h:622};
+const s01_homeostasis: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const reveal = fadeIn(f,at("lost water"),12);
+  const name = at("homeostasis");
+  return <SceneFrame>
+    <Van src="mover_carrying_box.png" x={-95}/>
+    <Text x={971} y={180} w={390} size={62} show={fadeOut(f,at("His water level"))}>Earlier</Text>
+    <Level {...tall} low={move(f,at("fell"),44)} outline={fadeIn(f,at("within a range"),17)} show={reveal}/>
+    <Text x={965} y={410} w={450} size={54} color={water} show={fadeIn(f,at("usual range"))}>Usual range</Text>
+    <Text x={947} y={492} w={485} size={68} show={fadeIn(f,name)}>Homeostasis</Text>
+    <Tag show={reveal}/>
+  </SceneFrame>;
+};
+
+const AmberMark: React.FC<{cx:number; cy:number; strength?:number; show?:number; width?:number}> =
+  ({cx,cy,strength=1,show=1,width=270}) => {
+    const w = width*strength;
+    return <div style={{...rect({x:cx-w/2,y:cy-16,w,h:32}),borderRadius:16,background:thirst,opacity:show}}/>;
+  };
+
+const s02_drive: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const onset = at("Thirst");
+  const shift = fadeIn(f,onset,9);
+  const blood = at("blood");
+  const drive = at("is a drive");
+  return <SceneFrame>
+    {f < blood && <Van src="mover_carrying_box.png" x={-95}/>}
+    {f >= blood && f < onset && <>
+      <Blood x={172} y={247} w={840} h={622} full={1-move(f,at("less water"),36)}
+        particles={fadeIn(f,at("same amount"))}/>
+      <Text x={1010} y={442} w={438} size={53} show={fadeIn(f,at("more concentrated"))}>
+        More<br/>concentrated
+      </Text>
+    </>}
+    {f >= onset && <>
+      <div style={{...rect({x:502,y:54,w:794,h:968}),borderRadius:32,overflow:"hidden"}}>
+        <Illustration fullBleed x={-70} width={1721} height={968}
+          poses={[{src:untouched},{src:reach,atFrame:at("reach")}]}/>
+      </div>
+      <Text x={102} y={382} w={348} size={77} color={thirst} show={shift}>Thirst</Text>
+      <AmberMark cx={276} cy={518} show={shift}/>
+      <Text x={102} y={590} w={348} size={68} show={fadeIn(f,at("An urge"))*fadeOut(f,drive,3)}>An urge</Text>
+      <Text x={102} y={590} w={348} size={82} show={fadeIn(f,drive+3,4)}>Drive</Text>
+    </>}
+    <Level {...tall} low={1}/>
+    <Tag/>
+  </SceneFrame>;
+};
+
+// The distance between events denotes order only. The amber mark lives
+// in the gap, never at either endpoint of the water sequence.
+const SequenceGraphic: React.FC<{
+  start?:number; travel?:number; arrived?:number; full?:number; low?:number;
+  ease?:number; relief?:number; gauge?:boolean; from?:string; cue?:number;
+}> = ({start=1,travel=1,arrived=1,full=0,low=1,ease=0,relief=0,gauge=false,from,cue}) => (
+  <>
+    <Van src={drink} from={from} cue={cue}/>
+    <Blood x={gauge ? 810 : 995} y={192} w={gauge ? 475 : 590} h={352} full={full}/>
+    {gauge && <Level x={1496} y={192} w={255} h={352} low={low}/>}
+    <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}>
+      <path d="M839 735 H1602" stroke={line} strokeWidth={7} strokeLinecap="round" opacity={start}/>
+      <path d="M839 735 H1602" stroke={water} strokeWidth={8} pathLength={1}
+        strokeDasharray={1} strokeDashoffset={1-travel} opacity={start}/>
+      <circle cx={839} cy={735} r={23} fill={water} opacity={start}/>
+      <circle cx={1602} cy={735} r={23} fill={COLORS.bg} stroke={water} strokeWidth={6} opacity={arrived}/>
+      <circle cx={1602} cy={735} r={20} fill={water} opacity={full}/>
+      {travel > 0 && travel < 1 && <circle cx={839+763*travel} cy={735} r={14} fill={water}/>}
+      <path d="M1200 710 V762" stroke={thirst} strokeWidth={10} strokeLinecap="round" opacity={ease}/>
+    </svg>
+    <Text x={700} y={798} w={278} size={52} show={start}>Swallow</Text>
+    <AmberMark cx={1200} cy={658} strength={lerp(1,.22,relief)} show={ease}/>
+    <Text x={986} y={798} w={428} size={49} color={thirst} show={ease}>Thirst can ease</Text>
+    <Text x={1415} y={798} w={374} size={49} show={arrived}>Water reaches<br/>the blood</Text>
+    <Tag/>
+  </>
+);
+
+const s03_swallow: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const transit = at("takes time");
+  const dilution = at("dilutes");
+  return <SceneFrame>
+    <SequenceGraphic gauge start={fadeIn(f,at("swallows"))}
+      travel={progress(f,transit,dilution-transit)} arrived={fadeIn(f,at("reach his blood"))}
+      full={move(f,dilution,35)} low={1-.89*move(f,at("moves back"),47)}/>
+  </SceneFrame>;
+};
+
+// The same close framing keeps both the face and the cup legible in each row.
+const Pair: React.FC<{
+  drank?:number; left?:number; sample?:number; blank?:number; first?:number;
+  second?:number; answer?:number; prediction?:boolean; spread?:number;
+}> = ({drank=1,left=1,sample=1,blank=1,first=1,second=1,answer=0,prediction=false,spread=1}) => (
+  <>
+    <Text x={114} y={59} w={1500} align="left" size={67}>Only blood concentration counts</Text>
+    <Text x={920} y={151} w={408} size={49} show={sample}>Blood</Text>
+    <Text x={1400} y={151} w={398} size={49} show={blank}>Thirst</Text>
+    {[drank,left].map((opacity,index)=>{
+      const y = lerp(164+index*434,222+index*322,spread);
+      const x = lerp(420,115,spread);
+      const h = lerp(410,300,spread);
+      const w = h*1.20;
+      return <div key={index} style={{opacity}}>
+        <div style={{...rect({x,y,w,h}),borderRadius:21,overflow:"hidden"}}>
+          <Illustration fullBleed x={-h*.125} y={-h*.015} width={h*2.42} height={h*2.42*9/16}
+            poses={[{src:index ? untouched : lowered}]}/>
+        </div>
+        <Text x={x+w+40} y={y+h*.4} w={lerp(660,383,spread)} size={lerp(74,51,spread)} align="left">{index ? "Cup untouched" : "Drank water"}</Text>
+        <Blood x={938} y={y+28} w={372} h={244} label={false} show={sample}/>
+        <div style={{...rect({x:1414,y:y+28,w:370,h:244}),opacity:blank,
+          borderRadius:23,border:"3px dashed "+line,boxSizing:"border-box"}}/>
+        <AmberMark cx={1599} cy={y+150} show={answer} strength={answer}/>
+      </div>;
+    })}
+    {prediction ?
+      <Text x={192} y={907} w={1536} size={64}>The rule predicts</Text> :
+      [first,second].map((show,i) => {
+        const x = 115 + 852*i;
+        return <div key={i} style={{opacity:show}}>
+          <div style={{...rect({x,y:890,w:818,h:120}),background:COLORS.surface,
+            border:"3px solid "+quiet,borderRadius:22,boxSizing:"border-box"}}/>
+          <Text x={x} y={919} w={818} size={52}>{i ? "Less thirsty after drinking" : "Equally thirsty"}</Text>
+        </div>;
+      })}
+    <Tag top show={sample}/>
+  </>
+);
+
+const s04_rule: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const versions = at("takes a drink");
+  // Rewind to the concentrated state before branching into the two versions.
+  return <SceneFrame>
+    {f < versions ? <>
+      <Van src={drink}/>
+      <Text x={795} y={124} w={997} size={60} color={quiet}>Imagine</Text>
+      <Text x={788} y={216} w={1012} size={64} show={fadeIn(f,at("only"))}>
+        Only blood concentration counts
+      </Text>
+      <Blood x={948} y={468} w={680} h={409}/>
+      <Tag/>
+    </> : <Pair spread={0} left={fadeIn(f,at("untouched"),8)}
+        sample={0} blank={0} first={0} second={0}/>}
+  </SceneFrame>;
+};
+
+const s05_compare: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <SceneFrame>
+    <Pair spread={move(f,at("water"),23)} sample={fadeIn(f,at("blood yet"))} blank={fadeIn(f,at("would the mover"))}
+      first={fadeIn(f,at("equally thirsty"))} second={fadeIn(f,at("less thirsty"),9)}/>
+  </SceneFrame>;
+};
+
+// Only the ring changes during the silent hold.
+const s06_choose: React.FC = () => <SceneFrame><Pair/></SceneFrame>;
+const s07_hold: React.FC = () => <SceneFrame>
+  <Pair/>
+  <CountdownRing x={1080} y={64} size={66} color={quiet} direction="drain"/>
+</SceneFrame>;
+
+const s08_predictions: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const real = at("less thirsty");
+  return <SceneFrame>
+    {f < real ? <Pair prediction answer={move(f,at("same answer"),16)}/> :
+      <SequenceGraphic start={fadeIn(f,real,9)} arrived={fadeIn(f,at("real life"),12)}
+        travel={.16*move(f,real,40)}/>}
+  </SceneFrame>;
+};
+
+const s09_relief: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const start = at("can ease");
+  const dilution = at("dilutes");
+  return <SceneFrame>
+    <SequenceGraphic ease={fadeIn(f,start,7)} relief={move(f,at("within minutes"),23)}
+      travel={lerp(.16,1,progress(f,0,dilution))} full={move(f,dilution,22)}/>
+  </SceneFrame>;
+};
+
+// Both mouse records use the same horizontal positions for drinking and
+// the early sample. Only the continuously measured signal has a line.
+const baselineEnd = 219;
+const trace = "M2 42 H221 C285 42 273 196 400 201 S537 198 644 202";
+// Single continuous path revealed by stroke-dashoffset at one fixed width.
+const bendLength = 410;
+const traceLength = 718;
+const Recording: React.FC<{draw:number; drinking?:number; samples?:number; focus?:number;
+  compact?:boolean}> =
+  ({draw,drinking=0,samples=0,focus=0,compact=false}) => (
+    <div style={{...rect({x:1115,y:compact ? 244 : 119,w:675,h:compact ? 347 : 777})}}>
+      <Text x={0} y={0} w={675} size={55} color={signal}>Brain cell activity</Text>
+      <svg width={675} height={compact ? 355 : 778} style={{position:"absolute",left:0,top:0}}>
+        <g transform="translate(14 92)">
+          <path d="M0 0 V243 H648" stroke={line} strokeWidth={4} fill="none"/>
+          {!compact && <path d="M221 0 V244" stroke={quiet} strokeWidth={4}
+            strokeDasharray="10 10" opacity={drinking*.76}/>}
+          {draw>0 && <path d={trace} fill="none" stroke={signal} strokeWidth={8}
+            strokeLinecap="butt" strokeDasharray={traceLength} strokeDashoffset={traceLength-draw}/>}
+          {!compact && <g opacity={samples*(1-.52*focus)}>
+            <path d="M221 499 V684" stroke={quiet} strokeWidth={4} strokeDasharray="10 10" opacity={.76}/>
+            <path d="M0 490 V684 H648" stroke={line} strokeWidth={4} fill="none"/>
+            {[87,561].map(cx=><circle key={cx} cx={cx} cy={538} r={20} fill={ivory}/>)}
+          </g>}
+        </g>
+      </svg>
+      {!compact && <>
+        <Text x={40} y={353} w={390} size={42} color={water} show={drinking}>Drinking starts</Text>
+        <Text x={0} y={477} w={675} size={54} show={samples*(1-.42*focus)}>Blood concentration</Text>
+      </>}
+    </div>
+  );
+
+const Mouse: React.FC = () => (
+  <>
+    <div style={{...rect({x:0,y:0,w:1110,h:1080}),maskImage:"linear-gradient(to right, black 96%,transparent)"}}>
+      <Illustration fullBleed poses={[{src:"mouse_drinking_water.png"}]}/>
+    </div>
+    <Text x={130} y={146} w={830} size={69}>in mice</Text>
+  </>
+);
+
+const s10_mice: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const early = at("drank water");
+  const fall = at("Activity fell");
+  const check = at("blood concentration");
+  const focus = fadeIn(f,at("couldn't measure"),14);
+  const track = at("tracked");
+  const draw = baselineEnd*progress(f,track,early-track)
+    + (bendLength-baselineEnd)*move(f,early,43) + (traceLength-bendLength)*move(f,fall,48);
+  return <SceneFrame>
+    <Mouse/>
+    <Recording draw={draw} drinking={fadeIn(f,early)}
+      samples={fadeIn(f,check,9)} focus={focus}/>
+    <Tag/>
+  </SceneFrame>;
+};
+
+// Signal routes are registered to the illustration at its native resolution.
+// The labels are outside the silhouette, with only the signals on the mouse.
+const Pulse: React.FC<{path:string; t:number; alpha:number}> = ({path,t,alpha}) => (
+  <g opacity={alpha} strokeLinecap="round" fill="none">
+    <path d={path} stroke="#2D2348" strokeWidth={14}/>
+    <path d={path} stroke={signal} strokeWidth={7}/>
+    {t>0 && t<1 && <path d={path} pathLength={1} stroke={ivory} strokeWidth={16}
+      strokeDasharray=".085 1" strokeDashoffset={-.915*t}/>}
+  </g>
+);
+
+const s11_feedforward: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const mouth = at("mouth");
+  const gut = at("gut");
+  const a = progress(f,at("throat"),38);
+  const b = progress(f,at("brain"),41);
+  const response = move(f,at("brain"),49);
+  return <SceneFrame>
+    <Mouse/>
+    <svg width={1080} height={1080} style={{position:"absolute",left:0,top:0}}>
+      <g opacity={fadeIn(f,mouth)}>
+        <path d="M872 634 L970 445" fill="none" stroke={quiet} strokeWidth={4} strokeDasharray="8 9"/>
+        <Pulse path="M861 645 Q818 633 791 584 Q780 541 786 502" t={a} alpha={fadeIn(f,at("throat"))}/>
+        <circle cx={861} cy={645} r={13} fill={signal} stroke="#2D2348" strokeWidth={5}/>
+      </g>
+      <g opacity={fadeIn(f,gut)}>
+        <path d="M463 598 L554 671 L568 819" fill="none" stroke={quiet} strokeWidth={4} strokeDasharray="8 9"/>
+        <Pulse path="M451 588 C540 481 668 582 786 492" t={b} alpha={1}/>
+        <circle cx={451} cy={588} r={13} fill={signal} stroke="#2D2348" strokeWidth={5}/>
+      </g>
+      <ellipse cx={786} cy={491} rx={36} ry={26} transform="rotate(24 786 491)"
+        fill={signal} stroke={ivory} strokeWidth={5} opacity={fadeIn(f,at("Signals"),10)}/>
+    </svg>
+    <Text x={823} y={316} w={278} color={signal} size={49} show={fadeIn(f,mouth)}>Mouth and<br/>throat</Text>
+    <Text x={388} y={840} w={360} color={signal} size={49} show={fadeIn(f,gut)}>Gut</Text>
+    <Recording compact draw={lerp(baselineEnd,traceLength,response)}/>
+    <Text x={1060} y={691} w={758} size={70} show={fadeIn(f,at("feedforward control"),9)}>Feedforward control</Text>
+    <Tag/>
+  </SceneFrame>;
+};
+
+const s12_return: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const no = at("No");
+  const later = at("Even after");
+  const balance = at("returns");
+  return <SceneFrame>
+    {f < no ? <>
+      <Van src={raised}/>
+      <Question a={1} b={fadeIn(f,at("how much water"))} c={fadeIn(f,at("your body"))}/>
+    </> : f < later ?
+      <SequenceGraphic from={raised} cue={no} travel={lerp(.16,.87,progress(f,no,later-no))}
+        ease={fadeIn(f,at("Thirst"))} relief={move(f,at("can ease"),37)}/> :
+      <>
+        <Van src={raised} from={lowered} cue={at("returns",{end:true})}/>
+        <Text x={959} y={94} w={470} size={52} color={quiet}>Later</Text>
+        <Text x={806} y={177} w={776} size={54} show={fadeOut(f,balance,5)}>Suppose he’s back in range</Text>
+        <Text x={806} y={177} w={776} size={54} show={fadeIn(f,balance+5,6)}>Back in range</Text>
+        <Level x={1449} y={373} w={295} h={483} low={0}/>
+        <Tag/>
+      </>}
+  </SceneFrame>;
+};
+
+const s13_end: React.FC = () => <SceneFrame>
+  <EndCard accentHex={water} dividerHex={water} hereBadge hereBadgeSeparator=""
+    initialHeadlineY={448} headlineFontSize={70} headlineMaxWidth={1250}
+    enterAtFrame={-12} liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}
+    stripTop={302} hereFontSize={39} otherFontSize={38} rowPadding="28px 28px 28px 38px" rowGap={18}/>
+</SceneFrame>;
+
+export const scenes: SceneMap = {
+  s00_hook, s01_homeostasis, s02_drive, s03_swallow, s04_rule, s05_compare, s06_choose,
+  s07_hold, s08_predictions, s09_relief, s10_mice, s11_feedforward, s12_return, s13_end,
+};

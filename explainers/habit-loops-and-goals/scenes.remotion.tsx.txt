@@ -1,0 +1,508 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, FONT, FRAME, Illustration, SceneFrame, useScene,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress, type SceneMap,
+} from "../../engine/src";
+
+const paper = "#FBF7EE";
+const navy = "#172F4D";
+const slateInk = "#52657A";
+const slateTrack = "#D3DAE0";
+const blue = "#145AA0";
+const teal = "#006F67";
+const ochre = "#935600";
+const slate = COLORS.bg;
+const move = (frame: number, start: number, duration = 14) =>
+  easeInOutCubic(progress(frame, start, duration));
+type Box = [number, number, number, number];
+const rect = ([left, top, width, height]: Box): React.CSSProperties =>
+  ({position: "absolute", left, top, width, height});
+function mix(a: Box, b: Box, t: number): Box {
+  return a.map((v, i) => lerp(v, b[i], t)) as Box;
+}
+const full: Box = [0, 0, 1920, 1080];
+const wide: Box = [96, 176, 1728, 864];
+
+const Label: React.FC<{
+  children: React.ReactNode; x?: number; y: number; size?: number;
+  color?: string; alpha?: number; weight?: number; vertical?: boolean;
+}> = ({children, x=960, y, size=72, color=navy, alpha=1, weight=700, vertical}) =>
+  alpha <= 0 ? null : (
+    <div data-safe-check="true" style={{
+      position:"absolute", left:x, top:y, opacity:alpha, whiteSpace:"nowrap",
+      transform:"translate(-50%, -50%)" + (vertical ? " rotate(-90deg)" : ""),
+      color, fontWeight:weight, fontSize:size, lineHeight:1.12, letterSpacing:-size*.02,
+    }}>{children}</div>
+  );
+
+type Pose = "open_wet_hands" | "earlier_stop" | "earlier_reach" | "earlier_wipe" |
+  "earlier_dry" | "today_hang" | "today_running" | "today_stop" |
+  "today_start_left" | "today_miss" | "today_wipe";
+const file = (pose: Pose) => "sink_" + pose + ".png";
+
+// Patch the two detached wall droplets above the left fingertips in today_miss
+// using the exact pixel-aligned clean navy wall from today_stop.
+const CleanMiss = () => <>
+  {[[191,423,15], [231,445,14]].map(([x,y,r]) =>
+    <div key={x} style={{...rect([x-r,y-r,2*r,2*r]), overflow:"hidden",
+      WebkitMaskImage:"radial-gradient(circle, black 68%, transparent 100%)"}}>
+      <Illustration fullBleed x={r-x} y={r-y} poses={[{src:file("today_stop")}]}/>
+    </div>)}
+</>;
+
+// The art stays in its original 1920 × 1080 coordinates. Only the camera window
+// changes. Register all detail layers to that window, including the last drops.
+const Photo: React.FC<{
+  pose: Pose; box: Box; next?: [Pose, number]; zoom?: number; fx?: number;
+  fy?: number; alpha?: number; border?: string; radius?: number; fade?: number;
+  children?: React.ReactNode;
+}> = ({pose, box, next, zoom=1, fx=.5, fy=1, alpha=1, border, radius=26, fade=6, children}) => {
+  if (alpha <= 0) return null;
+  const scale = Math.max(box[2]/1920, box[3]/1080)*zoom;
+  const poses = [{src:file(pose), atFrame:0}];
+  if (next) poses.push({src:file(next[0]), atFrame:next[1]});
+  return <div style={{...rect(box), borderRadius:radius, overflow:"hidden", opacity:alpha}}>
+    <div style={{
+      ...rect([(box[2]-1920*scale)*fx, (box[3]-1080*scale)*fy, 1920, 1080]),
+      transformOrigin:"0 0", transform:"scale("+scale+")",
+    }}>
+      <Illustration fullBleed poses={poses} crossFadeFrames={fade}/>
+      {pose === "today_miss" && <CleanMiss/>}
+      {children}
+    </div>
+    {border && <div style={{...rect([0,0,box[2],box[3]]), borderRadius:radius,
+      boxShadow:"inset 0 0 0 9px "+border}}/>}
+  </div>;
+};
+
+// Both taps occupy the same pixels. Borrow only the running stream for the
+// earlier view so neither the student nor the towel ever changes sides.
+const Stream = ({alpha}: {alpha:number}) => alpha <= 0 ? null :
+  <div style={{...rect(full), opacity:alpha, clipPath:"inset(490px 913px 75px 913px)"}}>
+    <Illustration fullBleed poses={[{src:file("today_running")}]}/>
+  </div>;
+
+// Fade each bead into the adjoining dry texture from the same finished still.
+const Absorb = ({start, today=false}: {start:number; today?:boolean}) => {
+  const {frame} = useScene();
+  const drops = today
+    ? [[1778,791,10,19,0], [1759,808,12,-23,0], [1764,835,10,19,0]]
+    : [[262,940,13,0,-23], [224,929,17,31,-19]];
+  return <>{drops.map(([x,y,r,dx,dy],i) =>
+    <div key={x} style={{...rect([x-r,y-r,2*r,2*r]), overflow:"hidden",
+      opacity:move(frame,start+i*5,12),
+      WebkitMaskImage:"radial-gradient(circle, black 76%, transparent 100%)"}}>
+      <Illustration fullBleed x={r-x-dx} y={r-y-dy}
+        poses={[{src:file(today?"today_wipe":"earlier_wipe")}]}/>
+    </div>)}</>;
+};
+
+const s01_wet_hands: React.FC = () => {
+  const {frame,at} = useScene();
+  const title = fadeIn(frame,at("habit"),10);
+  return <SceneFrame>
+    <Photo pose="open_wet_hands" box={[58,0,1920,1080]} radius={0}/>
+    <div style={{...rect([114,79,728,292]),background:paper,borderRadius:32,opacity:title}}/>
+    <Label x={478} y={220} size={228} alpha={title}>Habit</Label>
+  </SceneFrame>;
+};
+
+const terms = ["Cue","Routine","Reward"];
+const captions = ["Water stops","Reach left","Dry hands"];
+const inks = [blue,teal,ochre];
+const rowPoses: Pose[] = ["earlier_stop","earlier_reach","earlier_dry"];
+const slot = (i:number, top=300): Box => [96+584*i,top,560,568];
+const focus = [.5,0,.5];
+const magnify = [1.27,1.4,1];
+const Names = ({i,x,y,term=1,caption=1}:{
+  i:number;x:number;y:number;term?:number;caption?:number;
+}) => <>
+  <Label x={x} y={y} size={76} color={inks[i]} alpha={term}>{terms[i]}</Label>
+  <Label x={x} y={y+83} size={56} weight={500} alpha={caption}>{captions[i]}</Label>
+</>;
+
+const s02_earlier_days: React.FC = () => {
+  const {frame,at} = useScene();
+  const stop = at("turn off");
+  const reach = move(frame,at("reach left"));
+  const andDry = at("and dry");
+  const wipe = move(frame,andDry-4,7);
+  const dry = at("dry your hands");
+  const wash = move(frame,andDry+4,6);
+  const repeat = move(frame,Math.min(dry-6,andDry+5),10);
+  const stopBox = mix(mix(wide,[96,220,850,712],reach),slot(0,300+38*repeat),wipe);
+  const reachBox = mix([974,220,850,712],slot(1,300+38*repeat),wipe);
+  const startReach = stopBox[0]+stopBox[2]+24;
+  const startWipe = reachBox[0]+reachBox[2]+24;
+  const top = 300 + 38*repeat;
+  return <SceneFrame background={paper}>
+    <Label y={107} size={88} alpha={Math.max(0,1-repeat*2)}>Earlier days</Label>
+    {rowPoses.map((pose,i) =>
+      <Photo key={pose} pose={pose} box={slot(i,282-182*repeat)}
+        fx={focus[i]} fy={i===1?.84:1} zoom={magnify[i]} alpha={repeat*.68}/>)}
+    <Photo pose="earlier_stop"
+      box={stopBox}
+      zoom={1+.14*reach+.13*wipe} border={repeat ? paper : undefined}>
+      <Stream alpha={fadeOut(frame,stop,6)}/>
+    </Photo>
+    <Photo pose="earlier_reach" box={[startReach,reachBox[1],Math.max(0,reachBox[0]+reachBox[2]-startReach),reachBox[3]]}
+      fx={0} fy={.84} zoom={1.4} alpha={reach} border={repeat ? paper : undefined}/>
+    {wash<1 && <Photo pose="earlier_wipe" box={[startWipe,top,Math.max(0,1824-startWipe),568]}
+      zoom={1.3} fx={0} alpha={wipe}/>}
+    <Photo pose="earlier_dry" box={slot(2,top)} alpha={wash} border={repeat ? paper : undefined}/>
+  </SceneFrame>;
+};
+
+const s03_habit: React.FC = () => {
+  const {frame,at} = useScene();
+  const title = fadeIn(frame,at("habit"));
+  const link = move(frame,at("link"),22);
+  const first = fadeIn(frame,at("familiar moment"));
+  const second = fadeIn(frame,at("something you do"));
+  return <SceneFrame background={paper}>
+    <Label x={668} y={132} size={114} alpha={title}>Habit</Label>
+    {link>0 && <svg style={rect(full)}>
+      <path d={`M${668-540*link} 287 V248 H${668+540*link} V287`}
+        fill="none" stroke={navy} strokeWidth={10} strokeLinejoin="round" strokeLinecap="round"/>
+    </svg>}
+    {rowPoses.map((pose,i) => <Photo key={pose} pose={pose} box={slot(i,338)}
+      fx={focus[i]} fy={i===1?.84:1} zoom={magnify[i]}
+      alpha={1-(i===2 ? .45*link : i===1 ? .35*first*(1-second) : .3*second)}
+      border={i===0 && first>0 ? blue : i===1 && second>0 ? teal : undefined}/>)}
+  </SceneFrame>;
+};
+
+// Tuck the repeated stopped-faucet day cleanly above the Cue panel so the Cue
+// panel stays wide enough to keep both hands intact, and uncover the left side
+// of the reach-left still on "start an action".
+const cueBox: Box = [682,146,1044,820];
+
+const CueStage: React.FC<{
+  cue?: number; water?: number; back?: number; preview?: number;
+}> = ({cue=1, water=1, back=1, preview=1}) => {
+  const x = lerp(682, 640, back);
+  const frontTop = lerp(146, 280, back);
+  const frontH = lerp(820, 686, back);
+  const w = lerp(1044, 1084, back) - 344*preview;
+  return <>
+    <Names i={0} x={lerp(376,356,back)} y={lerp(466,582,back)} term={cue} caption={water}/>
+    <Photo pose="earlier_stop" box={[x, lerp(146,64,back), w, frontH]} alpha={back*.72}
+      zoom={1.38} fx={.5} fy={1}/>
+    <Photo pose="earlier_stop" box={[x, frontTop, w, frontH]}
+      zoom={lerp(1.06, 1, back)} fx={.5} fy={1} border={blue}/>
+    <Photo pose="earlier_reach" box={[1404, 280, 420, 686]} zoom={1.08}
+      alpha={preview} fx={0} fy={.92}/>
+  </>;
+};
+
+const s04_cue: React.FC = () => {
+  const {at,frame} = useScene();
+  const water = fadeIn(frame,at("water stops"));
+  const cue = fadeIn(frame,at("cue"));
+  const back = move(frame,at("familiar moment"));
+  const preview = move(frame,at("start an action"));
+  return <SceneFrame background={paper}>
+    <CueStage cue={cue} water={water} back={back} preview={preview}/>
+  </SceneFrame>;
+};
+
+const s05_routine: React.FC = () => {
+  const {frame,at} = useScene();
+  const way = move(frame,at("which way"),15);
+  const back = move(frame,at("each time"));
+  const left = fadeIn(frame,at("reach left"));
+  const routine = fadeIn(frame,at("routine"));
+  const pair = move(frame,at("after the cue"),16);
+  return <SceneFrame background={paper}>
+    <div style={{opacity:1-way}}>
+      <CueStage/>
+    </div>
+    <Photo pose="earlier_reach" box={[646,146,840,820]} fx={0} zoom={1.1}
+      alpha={back*Math.max(0,1-pair*4)*.68}/>
+    <Photo pose="earlier_reach" box={mix([646+426*back,146,1080-426*back,820],
+      [976,116,848,642],pair)} fx={0} fy={1-.32*pair} zoom={1.1+.16*left+.39*pair}
+      border={routine>0 ? teal:paper} alpha={way}/>
+    <Names i={1} x={365} y={466} term={pair===0?routine:0} caption={pair===0?left:0}/>
+    <Names i={1} x={1400} y={840} term={pair>.95?pair:0} caption={pair>.95?pair:0}/>
+    <Photo pose="earlier_stop" box={[96,116,848,642]} alpha={Math.max(0,(pair-.25)/.75)} zoom={1.23} border={blue}/>
+    <Names i={0} x={520} y={840} term={pair>.95?pair:0} caption={pair>.95?pair:0}/>
+  </SceneFrame>;
+};
+
+const s06_reward: React.FC = () => {
+  const {frame,at,durationInFrames} = useScene();
+  const soak = at("soaks up");
+  const dry = at("Dry hands");
+  const reward = fadeIn(frame,at("reward"),7);
+  const row = move(frame,at("repeat the reach"),7);
+  const labels = fadeOut(frame,durationInFrames-4,3);
+  return <SceneFrame background={paper}>
+    {rowPoses.slice(0,2).map((pose,i)=>
+      <Photo key={pose} pose={pose} box={slot(i,154)} fx={focus[i]} fy={i===1?.84:1}
+        zoom={magnify[i]} border={inks[i]} alpha={i===0?row:Math.max(0,4*row-3)}/>)}
+    {frame<dry+6 && <Photo pose="earlier_wipe" box={cueBox} fx={0} zoom={1.64}>
+      <Absorb start={soak}/>
+    </Photo>}
+    <Photo pose="earlier_dry" box={mix(cueBox,slot(2,154),row)}
+      alpha={move(frame,dry,6)} border={reward>0 ? ochre:undefined}/>
+    <div style={{opacity:labels}}>
+      <Names i={2} x={376} y={466} caption={row===0?fadeIn(frame,dry):0} term={row===0?reward:0}/>
+      {terms.map((name,i)=><Names key={name} i={i} x={376+i*584} y={816}
+        term={row>.98?row:0} caption={row>.98?row:0}/>)}
+    </div>
+  </SceneFrame>;
+};
+
+// The two peg centers fall at 12% and 88% of the stage. Keep the entire
+// option row above the photo and reserve a separate space below for the ring.
+const choiceBox: Box = [96,224,1728,662];
+const s07_today: React.FC = () => {
+  const {at} = useScene();
+  const running = at("where it is");
+  return <SceneFrame background={paper}>
+    <Label y={107} size={88}>Today</Label>
+    <Photo pose="today_hang" box={wide} next={["today_running",running]}/>
+  </SceneFrame>;
+};
+
+const Choice: React.FC<{stop?:number;point?:number;options?:number;hold?:boolean}> =
+({stop=0,point=0,options=0,hold=false}) => {
+  const {frame} = useScene();
+  const ask = hold ? 1 : fadeIn(frame,point);
+  const show = hold ? 1 : fadeIn(frame,options);
+  return <SceneFrame background={paper}>
+    <Photo box={mix(wide,choiceBox,ask)} fy={1-.37*ask} pose={hold?"today_stop":"today_running"}
+      next={hold?undefined:["today_stop",stop]}/>
+    <Label y={107} size={88} alpha={ask===0?1:0}>Today</Label>
+    <Label y={106} size={88} alpha={ask}>Where first?</Label>
+    <Label y={182} size={46} alpha={Math.max(0,2*ask-1)*(1-show)} weight={500}>Point or choose silently</Label>
+    <Label x={230} y={163} size={56} alpha={show}>Old spot</Label>
+    <Label x={1690} y={163} size={56} alpha={show}>Towel</Label>
+    {hold && <CountdownRing x={902} y={904} size={116} strokeWidth={11}
+      color={navy} trackColor={slateTrack} direction="drain" durationSec={8}/>}
+  </SceneFrame>;
+};
+
+const s08_where_first: React.FC = () => {
+  const {at} = useScene();
+  return <Choice stop={at("stops")} point={at("Point")} options={at("Would it go")}/>;
+};
+
+const s09_point: React.FC = () => {
+  return <Choice hold/>;
+};
+
+const s10_left: React.FC = () => {
+  const {at,frame} = useScene();
+  const left = at("left");
+  const start = move(frame,at("If you"),12);
+  return <SceneFrame background={paper}>
+    <Label y={107} size={88} alpha={start}>First</Label>
+    <Photo pose={frame<left ? "today_stop" : "today_miss"} fade={0}
+      box={mix(choiceBox,wide,start)} fy={.63+.37*start}/>
+  </SceneFrame>;
+};
+
+const first:Box = [62,342,882,496];
+const then:Box = [976,342,882,496];
+const s11_right: React.FC = () => {
+  const {at,frame} = useScene();
+  const right = move(frame,at("right"),18);
+  const either = at("Either way");
+  const dry = at("dry your hands");
+  return <SceneFrame background={paper}>
+    {frame < either ? (
+      <Photo pose="today_stop" box={wide} zoom={1+.16*right}
+        fx={lerp(.5,1,right)} fy={lerp(1,.58,right)}/>
+    ) : (
+      <>
+        <Label x={503} y={245} size={88}>First</Label>
+        <Photo pose="today_miss" box={first} zoom={1.13} fx={0}/>
+        <Label x={1417} y={245} size={88}>Then</Label>
+        <Photo pose="today_wipe" box={then} zoom={1.13} fx={1}>
+          <Absorb start={dry} today/>
+        </Photo>
+      </>
+    )}
+  </SceneFrame>;
+};
+
+const s12_one_choice: React.FC = () => {
+  const {frame,at} = useScene();
+  const zoom = 1.13-.13*move(frame,at("One choice"),57);
+  return <SceneFrame background={paper}>
+    <Label x={503} y={245} size={88}>First</Label>
+    <Photo pose="today_miss" box={first} zoom={zoom} fx={0}/>
+    <Label x={1417} y={245} size={88}>Then</Label>
+    <Photo pose="today_wipe" box={then} zoom={zoom} fx={1}><Absorb start={-40} today/></Photo>
+  </SceneFrame>;
+};
+
+const s13_first_move: React.FC = () => {
+  const {frame,at} = useScene();
+  const reach = at("reach left");
+  const right = at("on the right");
+  const practice = at("With practice");
+  const startMoving = at("start moving");
+  const toRight = move(frame,right,18);
+  const nudge = move(frame,startMoving,18);
+  return <SceneFrame>
+    {frame < practice ? (
+      <Photo pose={frame<reach ? "today_stop" : "today_start_left"} fade={0}
+        box={full} zoom={1+.14*toRight} fx={1} fy={.55} radius={0}/>
+    ) : (
+      <Photo pose={frame<startMoving ? "today_stop" : "today_start_left"} fade={0}
+        box={full} zoom={1.32+.04*nudge} fx={0} fy={.82} radius={0}/>
+    )}
+  </SceneFrame>;
+};
+
+// The credit, "Schematic", and source line always live outside the writing/plot area.
+// The sink never appears in a study graphic.
+const Study: React.FC<{later?:boolean; tag?:number; open?:number; children:React.ReactNode}> =
+({later=false, tag=1, open=1, children}) => <SceneFrame>
+  <Label x={lerp(960,508,open)} y={lerp(520,96,open)} size={lerp(104,62,open)} color={COLORS.ink}>
+    {later ? "Later adult studies" : "Lally and colleagues"}
+  </Label>
+  <Label x={1610} y={99} size={42} color={COLORS.inkMuted} alpha={tag}>Schematic</Label>
+  <div style={{...rect([96,166+480*(1-open),1728,790*open]),background:paper,borderRadius:26}}/>
+  {children}
+  {open > 0 && <div
+    data-safe-check="true"
+    style={{
+      position: "absolute",
+      right: FRAME.safeMarginX,
+      top: 974,
+      fontSize: FONT.size.label,
+      fontWeight: FONT.weight.medium,
+      color: COLORS.inkMuted,
+      opacity: 0.78 * open,
+      whiteSpace: "nowrap",
+    }}
+  >
+    {later ? "2024 review, Healthcare (PMC11641623)" : "Lally et al. (2010)"}
+  </div>}
+</SceneFrame>;
+
+const Sheet:React.FC<{choose:number;setting:number;day:number;score:number;alpha?:number}> =
+({choose,setting,day,score,alpha=1}) => {
+  const {frame} = useScene();
+  const complete = fadeIn(frame,setting);
+  const rows = fadeIn(frame,day+16);
+  return <div style={{opacity:alpha}}>
+    <Label y={lerp(540,252,move(frame,day,17))} size={80} alpha={fadeIn(frame,choose)}>
+      Same action<span style={{opacity:complete,display:complete>0?"inline":"none"}}>, same setting</span>
+    </Label>
+    <Label y={368} size={56} color={slateInk} alpha={fadeIn(frame,score)}>How automatic did it feel?</Label>
+    <svg style={rect(full)}>
+      <path d="M245 318 H1675" stroke="#CBD2D3" strokeWidth={4} opacity={rows}/>
+      {[616,764,711,1018,1102].map((x,i)=>{
+        const y = 472+i*92;
+        const stroke = progress(frame,score+14+i*21,11);
+        return <g key={x} opacity={fadeIn(frame,day+14+i*5)}>
+          <rect x={236} y={y-38} width={1448} height={76} rx={14} fill="#E5EBEA"/>
+          <path d={`M332 ${y} H1588 M332 ${y-13} v26 M1588 ${y-13} v26`}
+            fill="none" stroke="#8395A3" strokeWidth={5} strokeLinecap="round"/>
+          {stroke>0 && <path d={`M${x-13} ${y-22} l28 44 m1 -46 l-33 47`} fill="none"
+            stroke={navy} strokeWidth={11} strokeLinecap="round" pathLength={1}
+            strokeDasharray="1" strokeDashoffset={1-stroke}/>}
+        </g>;
+      })}
+    </svg>
+  </div>;
+};
+
+const s14_adult_ratings: React.FC = () => {
+  const {frame,at} = useScene();
+  const open = move(frame,at("asked adults"),24);
+  const choose = at("choose an action");
+  const setting = at("same setting");
+  const day = at("Each day");
+  const score = at("score");
+  return <Study open={open} tag={fadeIn(frame,day)}>
+    {open===1 && frame<day && <svg style={rect(full)}>
+      <g opacity={.65*fadeOut(frame,day-14,14)} stroke="#CBD2D3" strokeWidth={4}>
+        {[294,390,686,782,878].map(y=><path key={y} d={`M245 ${y} H1675`}/>)}
+      </g>
+    </svg>}
+    <Sheet choose={choose} setting={setting} day={day} score={score}/>
+  </Study>;
+};
+
+const Axes = ({alpha}: {alpha:number}) => <div style={{opacity:alpha}}>
+  <svg style={rect(full)}>
+    <path d="M334 326 V832 H1654 M312 349 L334 317 L356 349 M1630 810 L1661 832 L1630 854"
+      stroke={navy} strokeWidth={8} fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>
+  <Label x={225} y={574} size={49} vertical>Felt more automatic</Label>
+  <Label x={995} y={900} size={50}>More practice</Label>
+</div>;
+
+const s15_some_adults: React.FC = () => {
+  const {frame,at} = useScene();
+  const some = at("some");
+  const axes = at("clear pattern");
+  const rise = at("scores rose");
+  const level = at("leveled off");
+  const draw = frame<level ? .68*progress(frame,rise,level-rise)
+    : .68+.32*progress(frame,level,23);
+  return <Study>
+    {frame<some && <Sheet choose={-400} setting={-400} day={-400} score={-400}/>}
+    {frame>=some && <Label y={lerp(540,236,move(frame,axes,15))} size={78}>Some adults</Label>}
+    <Axes alpha={fadeIn(frame,axes+6,15)}/>
+    {draw>0 && <svg style={rect(full)}>
+      <defs><clipPath id="scores"><rect x={350} y={299} width={1260*draw} height={520}/></clipPath></defs>
+      <path d="M361 806 C626 582 862 424 1208 378 C1328 362 1474 362 1596 362"
+        stroke={navy} strokeWidth={17} strokeLinecap="round" fill="none" clipPath="url(#scores)"/>
+    </svg>}
+  </Study>;
+};
+
+const s16_later_studies: React.FC = () => {
+  const {at,frame} = useScene();
+  const start = at("rose with practice");
+  const faster = at("faster");
+  const draw = progress(frame,start,faster-start+28);
+  const gap = move(frame,faster,20);
+  const x = 361+1159*draw;
+  const high = 806-451*draw;
+  const low = 806-167*draw;
+  return <Study later>
+    <Label y={238} size={70} alpha={fadeIn(frame,faster)}>Scores rose at different speeds.</Label>
+    <Axes alpha={fadeIn(frame,-4,14)}/>
+    {draw>0 && <svg style={rect(full)}>
+      <path d={`M361 806 L${x} ${high}`} strokeWidth={17} stroke={navy} strokeLinecap="round"/>
+      <path d={`M361 806 L${x} ${low}`} strokeWidth={15} stroke={slateInk}
+        strokeDasharray="34 26" strokeLinecap="round"/>
+      {gap>0 && <path d={`M${x+30} ${high} h35 V${lerp(high,low,gap)} h-35`}
+        strokeWidth={9} stroke={slateInk} fill="none" strokeLinecap="round" strokeLinejoin="round"/>}
+    </svg>}
+  </Study>;
+};
+
+const s17_answer: React.FC = () => {
+  const {at,frame} = useScene();
+  const off = at("off the water");
+  const start = at("start the old reach");
+  return <SceneFrame>
+    <Photo pose="today_running" next={["today_stop",off]} box={full} radius={0}/>
+    <Photo pose="today_start_left" box={full} radius={0} alpha={move(frame,start,6)}/>
+  </SceneFrame>;
+};
+
+const s18_end: React.FC = () => {
+  return <SceneFrame background={slate}>
+    <EndCard enterAtFrame={-12} liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}
+      initialHeadlineY={450} headlineMaxWidth={1320} headlineFontSize={72}
+      accent="teal" secondaryAccent="gold" hereBadge hereBadgeSeparator="—"
+      stripTop={292} rowGap={20} rowPadding="30px 32px 30px 38px"
+      hereFontSize={41} otherFontSize={39}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_wet_hands, s02_earlier_days, s03_habit, s04_cue, s05_routine, s06_reward,
+  s07_today, s08_where_first, s09_point, s10_left, s11_right, s12_one_choice,
+  s13_first_move, s14_adult_ratings, s15_some_adults, s16_later_studies,
+  s17_answer, s18_end,
+};

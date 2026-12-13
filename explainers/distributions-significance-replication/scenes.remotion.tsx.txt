@@ -1,0 +1,934 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  EndCard,
+  Illustration,
+  SceneFrame,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+const white = COLORS.ink,
+  ice = "#85CDFF",
+  gold = "#FFD064",
+  teal = "#53DDCA";
+const navy = "#182333",
+  rule = "#48576B";
+const holding = "volunteer_holding_ticket.png";
+const watching = "volunteer_checking_board.png";
+const teams = ["Moons", "Suns"] as const;
+type Team = (typeof teams)[number];
+const color = (team: Team) => (team === "Moons" ? ice : gold);
+const average = (team: Team) => (team === "Moons" ? 4 : 5);
+const scores = [2, 3, 4, 5, 6, 7];
+const col = (n: number) => 350 + 152 * (n - 2);
+const mid = (col(4) + col(5)) / 2;
+const players = { Moons: [2, 3, 3, 6, 6], Suns: [3, 4, 5, 6, 7] };
+const seat = (team: Team, i: number) => (team === "Suns" ? 745 : i === 2 || i === 4 ? 442 : 560);
+const move = (f: number, start: number, len: number) => easeInOutCubic(progress(f, start, len));
+const box = (x: number, y: number, w: number, h: number): React.CSSProperties => ({
+  position: "absolute",
+  left: x - w / 2,
+  top: y - h / 2,
+  width: w,
+  height: h,
+  boxSizing: "border-box",
+});
+const center: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "center" };
+const panel = (x: number, y: number, w: number, h: number): React.CSSProperties => ({
+  ...box(x, y, w, h),
+  border: "2px solid " + rule,
+  background: navy,
+  borderRadius: 32,
+  boxShadow: "0 12px 28px #10182438",
+});
+const Text: React.FC<
+  React.PropsWithChildren<{
+    x: number;
+    y: number;
+    size: number;
+    ink?: string;
+    opacity?: number;
+  }>
+> = ({ x, y, size, ink = white, opacity = 1, children }) =>
+  opacity > 0 ? (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translate(-50%, -50%)",
+        color: ink,
+        fontWeight: 700,
+        fontSize: size,
+        lineHeight: 1.08,
+        letterSpacing: size > 80 ? "-0.035em" : "-0.015em",
+        whiteSpace: "nowrap",
+        opacity,
+      }}
+    >
+      {children}
+    </div>
+  ) : null;
+
+const Emblem: React.FC<{ team: Team; x: number; y: number; size: number; dark?: boolean }> = ({
+  team,
+  x,
+  y,
+  size,
+  dark,
+}) => (
+  <svg style={box(x, y, size, size)} viewBox="0 0 100 100" fill={dark ? navy : color(team)}>
+    {team === "Moons" ? (
+      <path d="M61 6 A45 45 0 1 0 94 63 A37 37 0 0 1 61 6Z" />
+    ) : (
+      <>
+        <circle cx="50" cy="50" r="28" />
+        {Array.from({ length: 10 }, (_, i) => (
+          <path
+            key={i}
+            d="M50 4 V13"
+            stroke={dark ? navy : gold}
+            strokeWidth="7"
+            strokeLinecap="round"
+            transform={`rotate(${i * 36} 50 50)`}
+          />
+        ))}
+      </>
+    )}
+  </svg>
+);
+
+const Trace: React.FC<{ d: string; amount?: number; ink?: string; width?: number; alpha?: number }> = ({
+  d,
+  amount = 1,
+  ink = white,
+  width = 5,
+  alpha = 1,
+}) =>
+  amount <= 0 || alpha <= 0 ? null : (
+    <svg style={{ position: "absolute", inset: 0, opacity: alpha }} width={1920} height={1080}>
+      <path
+        d={d}
+        fill="none"
+        stroke={ink}
+        strokeWidth={width}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pathLength={1}
+        strokeDasharray="1 1"
+        strokeDashoffset={1 - amount}
+      />
+    </svg>
+  );
+
+const CaseTag: React.FC = () => (
+  <div
+    data-safe-check="true"
+    style={{
+      ...box(1240, 88, 212, 66),
+      ...center,
+      borderRadius: 36,
+      border: "2px solid #8A99AC",
+      background: COLORS.bgDeep,
+      fontSize: 38,
+      fontWeight: 600,
+    }}
+  >
+    Made up
+  </div>
+);
+
+// Both poses share the grip, neckline and cuffs. Use the opening framing for
+// the artwork and the printed face, and map the stem into board coordinates.
+const poseScale = 0.87;
+const poseStyle: React.CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  transformOrigin: "100% 100%",
+  transform: `scale(${poseScale})`,
+};
+const Volunteer: React.FC<{ front?: boolean; turn?: number }> = ({ front = false, turn }) => {
+  const pose = (
+    <Illustration
+      fullBleed
+      fit="cover"
+      crossFadeFrames={7}
+      poses={[
+        { src: front ? holding : watching },
+        ...(turn === undefined ? [] : [{ src: front ? watching : holding, atFrame: turn }]),
+      ]}
+    />
+  );
+  return (
+    <div
+      style={{
+        ...poseStyle,
+        maskImage:
+          "linear-gradient(to right, transparent 48%, black 63%), linear-gradient(to bottom,transparent,black 2%)",
+        maskComposite: "intersect",
+      }}
+    >
+      {pose}
+      <svg width="0" height="0" style={{ position: "absolute" }}>
+        <defs>
+          {/* Mask in source pixels from (1072,280) of the 1672 x 941 art.
+              Cut out the ticket and hand together to retain the illustrated grip. */}
+          <clipPath id="sweater">
+            <path
+              transform={`translate(960 540) scale(${1920 / 1672}) translate(236 -190.5)`}
+              clipRule="evenodd"
+              d="M10 490 V110 L238 36 Q228 55 241 67 C263 93 345 82 373 39
+                 L362 26 L550 110 V540 L504 525 Q473 497 434 516 L433 607
+                 Q422 606 405 608 Q230 648 97 601 L94 490 Z
+                 M186 138 H281 V272 H191 Q201 280 192 290 L184 290 Q190 304 171 303
+                 L158 319 Q157 336 145 345 L132 402 C122 439 60 425 64 376
+                 Q64 361 82 349 L108 315 L101 279 Q94 260 106 248 Q103 232 114 229
+                 L149 212 Q154 211 186 219 Z"
+            />
+          </clipPath>
+          {/* Shift ochre to coral in proportion to the warm pigment, retaining folds. */}
+          <filter id="coral" colorInterpolationFilters="sRGB">
+            <feColorMatrix values="1 1 -1 0 .045  0 .93 .07 0 -.003  0 .7 .3 0 .031  0 0 0 1 0" />
+          </filter>
+        </defs>
+      </svg>
+      <div style={{ position: "absolute", inset: 0, clipPath: "url(#sweater)", filter: "url(#coral)" }}>
+        {pose}
+      </div>
+    </div>
+  );
+};
+
+const s01_question: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const toss = at("ring toss"),
+    sun = at("Suns"),
+    avg = at("average");
+  const five = at("five points"),
+    moon = at("Moon's"),
+    four = at("four");
+  const ask = at("Can a"),
+    mystery = at("mystery score");
+  const clear = at("This is about"),
+    title = at("score distributions");
+  const slide = move(f, toss + 5, sun - toss - 5);
+  const leave = fadeOut(f, clear, 9);
+  const pose = move(f, ask, 10);
+  return (
+    <SceneFrame>
+      {pose < 1 && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: 1 - pose,
+            transformOrigin: "75% 55.5%",
+            transform: `translateX(${lerp(-480, -42, slide)}px) scale(${lerp(1.88, 1.22, slide)})`,
+          }}
+        >
+          <Illustration fullBleed poses={[{ src: "ring_toss_peg.png" }]} />
+        </div>
+      )}
+      {pose > 0 && (
+        <div style={{ opacity: pose }}>
+          <Volunteer front />
+        </div>
+      )}
+      <CaseTag />
+      <div style={{ opacity: leave }}>
+        <div style={{ ...panel(500, 540, 808, 548), opacity: fadeIn(f, sun, 7) }} />
+        <Text x={500} y={349} size={64} opacity={fadeIn(f, avg)}>
+          Average
+        </Text>
+        {(["Suns", "Moons"] as const).map((team, i) => {
+          const y = i ? 686 : 495;
+          return (
+            <div key={team} style={{ opacity: fadeIn(f, i ? moon : sun, 7) }}>
+              <Emblem team={team} x={224} y={y} size={115} />
+              <Text x={463} y={y} size={78}>
+                {team}
+              </Text>
+              <Text x={759} y={y} size={142} ink={color(team)} opacity={fadeIn(f + 1, i ? four : five, 5)}>
+                {average(team)}
+              </Text>
+            </div>
+          );
+        })}
+        <Text x={1116} y={558} size={158} opacity={fadeIn(f, mystery)}>
+          ?
+        </Text>
+      </div>
+      <div style={{ opacity: fadeIn(f + 1, title, 8) }}>
+        <Text x={667} y={419} size={196}>
+          Score
+        </Text>
+        <Text x={667} y={618} size={174} ink={teal}>
+          Distributions
+        </Text>
+      </div>
+    </SceneFrame>
+  );
+};
+
+const Marker: React.FC<{ team: Team; x: number; y: number; size?: number; alpha?: number }> = ({
+  team,
+  x,
+  y,
+  size = 60,
+  alpha = 1,
+}) => (
+  <div style={{ opacity: alpha }}>
+    <Emblem team={team} x={x - size * 0.55} y={y} size={size * 0.92} />
+    <Text x={x + size * 0.56} y={y} size={size}>
+      {average(team)}
+    </Text>
+  </div>
+);
+
+// Card backs carry only a team emblem. The face has a cut-out at each end
+// and the same emblem beside the score, so the individual records stay legible.
+const Ticket: React.FC<{
+  team: Team;
+  x: number;
+  y: number;
+  n?: number;
+  turn?: number;
+  scale?: number;
+  angle?: number;
+}> = ({ team, x, y, n, turn = 1, scale = 1, angle = 0 }) => {
+  const face = n !== undefined;
+  return (
+    <div style={{ ...box(x, y, 120, 94), transform: `rotate(${angle}deg) scale(${scale * turn},${scale})` }}>
+      <svg width="120" height="94" style={{ position: "absolute" }}>
+        <path
+          d="M13 2H107Q118 2 118 13V37a10 10 0 0 0 0 20V81Q118 92 107 92H13Q2 92 2 81V57a10 10 0 0 0 0-20V13Q2 2 13 2Z"
+          fill={face ? color(team) : navy}
+          stroke={color(team)}
+          strokeWidth="3.5"
+        />
+      </svg>
+      <Emblem team={team} dark={face} x={face ? 34 : 60} y={47} size={face ? 38 : 57} />
+      {face && (
+        <Text x={81} y={47} size={70} ink={navy}>
+          {n}
+        </Text>
+      )}
+    </div>
+  );
+};
+
+const teamX = (t: Team) => (t === "Moons" ? 369 : 947);
+const Fan: React.FC<{ team: Team; y: number; open?: number; dock?: number; flips?: number[] }> = ({
+  team,
+  y,
+  open = 1,
+  dock = 0,
+  flips = [],
+}) => {
+  const { frame: f } = useScene();
+  const x = lerp(teamX(team), 190, dock);
+  return (
+    <>
+      {players[team].map((n, i) => {
+        const cue = flips[i] ?? Infinity;
+        if (f >= cue) return null;
+        const j = i - 2;
+        const startX = x + j * lerp(96, 15, dock) * open;
+        const startY = lerp(y, team === "Moons" ? 547 : 786, dock) + j * j * lerp(10, 3, dock) * open;
+        // Only a back is in transit. It turns edge-on at the spoken score.
+        const t = move(f, cue - 8, 8);
+        return (
+          <Ticket
+            key={i}
+            team={team}
+            x={lerp(startX, col(n), t)}
+            y={lerp(startY, seat(team, i), t)}
+            angle={j * 9 * open * (1 - t)}
+            scale={lerp(lerp(1, 0.61, dock), 0.95, t)}
+            turn={1 - t}
+          />
+        );
+      })}
+    </>
+  );
+};
+
+const Groups: React.FC<{ lift?: number; spread?: number; dock?: number }> = ({
+  lift = 0,
+  spread = 1,
+  dock = 0,
+}) => (
+  <>
+    <Text x={658} y={237} size={69} opacity={1 - progress(lift, 0, 0.25)}>
+      Average
+    </Text>
+    {teams.map((team) => {
+      const x = teamX(team);
+      return (
+        <div key={team}>
+          <div style={{ opacity: 1 - progress(dock, 0, 0.32) }}>
+            <div
+              style={{
+                ...panel(x, lerp(571, 640, lift), 546, lerp(528, 424, lift)),
+                borderColor: color(team) + "88",
+              }}
+            />
+            <Text
+              x={x}
+              y={lerp(394, 516, lift)}
+              size={59}
+              opacity={1 - progress(lift, 0, 0.09) + progress(lift, 0.69, 0.31)}
+              ink={color(team)}
+            >
+              {team}
+            </Text>
+          </div>
+          {lift < 1 && (
+            <Marker
+              team={team}
+              x={lerp(x, col(average(team)), lift)}
+              y={lerp(537, 258, lift)}
+              size={lerp(112, 60, lift)}
+            />
+          )}
+          {spread > 0 && dock < 1 && (
+            <div style={{ opacity: Math.min(1, spread * 4) }}>
+              <Fan team={team} open={spread} y={lerp(697, 662, lift)} dock={dock} />
+            </div>
+          )}
+        </div>
+      );
+    })}
+  </>
+);
+
+const s02_average: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const fan = at("five players");
+  const turn = at("from this round");
+  return (
+    <SceneFrame>
+      <Volunteer front turn={turn} />
+      <CaseTag />
+      <Groups spread={move(f, fan, 19)} />
+    </SceneFrame>
+  );
+};
+
+const Band: React.FC<{
+  alpha?: number;
+  bracket?: number;
+  point?: number;
+  trace?: number;
+  lift?: number;
+  sun?: number;
+}> = ({ alpha = 1, bracket = 1, point = 1, trace = 0, lift = 1, sun = 0 }) => (
+  <>
+    <div style={{ ...panel(658, 245, 1124, 212), opacity: lift * alpha }} />
+    <Text x={210} y={258} size={44} opacity={alpha * progress(lift, 0.48, 0.52)}>
+      Average
+    </Text>
+    <Text x={mid} y={166} size={42} opacity={alpha * point}>
+      1 point
+    </Text>
+    <Trace d={`M${col(4)} 219V202H${col(5)}V219`} amount={bracket} alpha={alpha} width={5} />
+    {trace > 0 && <Trace d={`M${col(4)} 202h152`} ink={teal} width={9} amount={trace} />}
+    {lift === 1 &&
+      teams.map((t) => (
+        <Marker key={t} team={t} x={col(average(t))} y={258} alpha={t === "Suns" ? Math.max(alpha, sun) : alpha} />
+      ))}
+    {scores.map((n) => (
+      <div
+        key={n}
+        style={{
+          ...box(col(n), 315, 5, 16),
+          opacity: alpha * progress(lift, 0.97, 0.03),
+          background: COLORS.inkMuted,
+        }}
+      />
+    ))}
+    <div
+      style={{
+        ...box(mid, 307, 764, 3),
+        background: COLORS.inkMuted,
+        opacity: alpha * progress(lift, 0.97, 0.03),
+      }}
+    />
+  </>
+);
+
+const s03_effect_size: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const lift = move(f, 0, 20);
+  const lead = at("lead"),
+    one = at("one point"),
+    gap = at("how big"),
+    effect = at("effect size");
+  const measure = at("measured in points");
+  return (
+    <SceneFrame>
+      <Volunteer />
+      <CaseTag />
+      <Band
+        lift={lift}
+        bracket={move(f, lead, 10)}
+        point={fadeIn(f, one, 7)}
+        trace={move(f, gap, 17) * fadeOut(f, effect, 7) + move(f, measure, 22)}
+      />
+      <Groups lift={lift} />
+      <Text x={mid} y={89} size={60} ink={teal} opacity={fadeIn(f, effect)}>
+        Effect size
+      </Text>
+    </SceneFrame>
+  );
+};
+
+// Every view after the deal uses these exact centers, including the pause,
+// the span comparison, and the fork from the volunteer's copy.
+const outline = (
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  opacity = 1,
+  ink: string = white
+): React.CSSProperties => ({
+  ...box(x, y, w, h),
+  border: "5px solid " + ink,
+  borderRadius: 19,
+  opacity,
+});
+type Deal = Partial<Record<Team, number[]>>;
+const Board: React.FC<
+  React.PropsWithChildren<{
+    flips?: Deal;
+    dock?: number;
+    columns?: number;
+    band?: number;
+    sun?: number;
+    focus?: number;
+    trace?: number;
+    sweep?: number;
+  }>
+> = ({ flips = {}, dock = 1, columns = 1, band = 0.68, sun = 0, focus = 0, trace = 0, sweep, children }) => {
+  const { frame: f } = useScene();
+  const ready = (t: Team, i: number) => f >= (flips[t]?.[i] ?? -100);
+  const grid = progress(dock, 0.84, 0.16);
+  return (
+    <>
+      <div style={{ ...panel(658, 499, 1124, 722), opacity: grid }} />
+      <Band alpha={band} sun={sun} trace={trace} />
+      <div style={{ opacity: grid }}>
+        <div style={{ ...box(658, 584, 1120, 538), background: navy, borderRadius: "0 0 30px 30px" }} />
+        {scores.map((n) => {
+          const known =
+            n === 4 || n === 5 || teams.some((t) => players[t].some((score, i) => score === n && ready(t, i)));
+          return (
+            <div key={n}>
+              {known && (
+                <Text x={col(n)} y={352} size={44} ink={COLORS.inkMuted}>
+                  {n}
+                </Text>
+              )}
+              {n < 7 && (
+                <div style={{ ...box(col(n) + 76, 382 + 214 * columns, 2, 428 * columns), background: rule }} />
+              )}
+              {teams.map((team) => (
+                <div
+                  key={team}
+                  style={{
+                    ...box(col(n), seat(team, 0), 116, 90),
+                    border: "3px dashed #455569",
+                    borderRadius: 14,
+                    opacity: players[team].some((score, i) => score === n && ready(team, i)) ? 0 : 1,
+                  }}
+                />
+              ))}
+            </div>
+          );
+        })}
+        {teams.map((team) => {
+          const y = team === "Moons" ? 489 : 745;
+          const waiting = progress(f, flips[team]?.[4] ?? -100, 9);
+          return (
+            <div key={team}>
+              <Emblem team={team} x={190} y={lerp(y - 94, y - 30, waiting)} size={62} />
+              <Text x={190} y={lerp(y - 31, y + 36, waiting)} size={40} ink={color(team)}>
+                {team}
+              </Text>
+            </div>
+          );
+        })}
+        {sweep !== undefined && sweep > 0 && sweep < 1 && (
+          <div
+            style={{
+              ...box(mid, 383 + 419 * sweep, 898, 130),
+              opacity: Math.sin(Math.PI * sweep),
+              background: "linear-gradient(transparent, #ffffff3b, transparent)",
+            }}
+          />
+        )}
+        {teams.map((team) => (
+          <React.Fragment key={team}>
+            {flips[team] && dock === 1 && <Fan team={team} y={0} dock={1} flips={flips[team]} />}
+            {players[team].map((n, i) => {
+              if (!ready(team, i)) return null;
+              const turn = fadeIn(f + 1, flips[team]?.[i] ?? -100, 5);
+              const dim = team === "Moons" && i === 4 ? 1 : 1 - 0.71 * focus;
+              return (
+                <div key={i} style={{ opacity: dim }}>
+                  <Ticket team={team} n={n} x={col(n)} y={seat(team, i)} turn={turn} />
+                </div>
+              );
+            })}
+          </React.Fragment>
+        ))}
+        {children}
+      </div>
+      {dock < 1 && <Groups lift={1} dock={dock} />}
+    </>
+  );
+};
+
+const FrameTicket: React.FC<{ team: Team; index: number; alpha?: number }> = ({ team, index, alpha = 1 }) => (
+  <div style={outline(col(players[team][index]), seat(team, index), 138, 110, alpha)} />
+);
+
+const s04_moons: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const dock = move(f, 0, 33);
+  const moons = [at("two three"), at("three three"), at("three six"), at("six and"), at("and", { end: true })];
+  const pair = at("two threes"),
+    taller = at("taller stack"),
+    more = at("more players");
+  const span = move(f, taller, 14);
+  return (
+    <SceneFrame>
+      <Volunteer />
+      <CaseTag />
+      <Board
+        dock={dock}
+        columns={0}
+        band={lerp(1, 0.73, dock)}
+        flips={{ Moons: moons, Suns: players.Suns.map(() => Infinity) }}
+      >
+        <div style={outline(col(3), 501, 139, 228, fadeIn(f, pair))} />
+        <div style={outline(col(2), 560, 139, 110, span)} />
+        <Trace d={`M${col(2) - 62} 496h124`} ink={ice} amount={span} width={6} />
+        <Trace d={`M${col(3) - 62} 377h124`} ink={ice} amount={span} width={6} />
+        <div style={outline(col(6), 501, 139, 228, fadeIn(f, more))} />
+      </Board>
+    </SceneFrame>
+  );
+};
+
+const s05_distributions: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const suns = [at("three"), at("four"), at("five"), at("six"), at("seven")];
+  const columns = at("own column"),
+    down = at("straight down"),
+    define = at("score distribution");
+  return (
+    <SceneFrame>
+      <Volunteer />
+      <CaseTag />
+      <Board flips={{ Suns: suns }} columns={move(f, columns, 19)} sweep={progress(f, down, 41)} />
+      <Text x={658} y={88} size={62} ink={teal} opacity={fadeIn(f, define)}>
+        Score Distributions
+      </Text>
+    </SceneFrame>
+  );
+};
+
+const Choices: React.FC<{ alpha?: number; hold?: boolean }> = ({ alpha = 1, hold = false }) => (
+  <>
+    {[5, 6].map((n, i) => (
+      <div key={n} style={{ opacity: alpha }}>
+        <div
+          style={{
+            ...box(i ? 851 : 465, 949, 218, 130),
+            ...center,
+            border: "4px solid " + white,
+            borderRadius: 27,
+            background: navy,
+            color: white,
+            fontWeight: 700,
+            fontSize: 86,
+          }}
+        >
+          {n}
+        </div>
+      </div>
+    ))}
+    {hold && <CountdownRing direction="drain" size={98} x={609} y={900} strokeWidth={9} />}
+  </>
+);
+
+const s06_pick: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const moons = [at("two"), at("three three"), at("three six"), at("six and six"), at("six the")];
+  const suns = [at("three four"), at("four"), at("five six"), at("six and seven"), at("seven")];
+  const pick = at("six pick");
+  return (
+    <SceneFrame>
+      <Volunteer />
+      <CaseTag />
+      <Board band={0.46}>
+        {teams.map((team) => {
+          const cues = team === "Moons" ? moons : suns;
+          return cues.map((cue, i) =>
+            f >= cue && f < (cues[i + 1] ?? cue + 22) ? <FrameTicket key={team + i} team={team} index={i} /> : null
+          );
+        })}
+      </Board>
+      <Choices alpha={fadeIn(f + 1, pick, 7)} />
+    </SceneFrame>
+  );
+};
+
+const s07_hold: React.FC = () => {
+  return (
+    <SceneFrame>
+      <Volunteer />
+      <CaseTag />
+      <Board band={0.46} />
+      <Choices hold />
+    </SceneFrame>
+  );
+};
+
+const ColumnFrame: React.FC<{ n: number; t: number; high?: boolean }> = ({ n, t, high = true }) => {
+  const top = high ? 386 : 505;
+  return (
+    <div
+      style={{ ...outline(col(n), (802 + top) / 2, 140, 802 - top), clipPath: `inset(${100 * (1 - t)}% 0 0)` }}
+    />
+  );
+};
+
+const s08_overlap: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const five = at("five only"),
+    six = at("six both"),
+    one = at("One player"),
+    two = at("two on");
+  const counted = at("scored six"),
+    three = at("three"),
+    word = at("overlap");
+  const onFive = move(f, five, 20);
+  const onSix = move(f, six, 20);
+  return (
+    <SceneFrame>
+      <Volunteer />
+      <CaseTag />
+      <Board band={0.51}>
+        <div style={{ opacity: fadeOut(f, six, 6) }}>
+          <ColumnFrame n={5} t={onFive} high={false} />
+        </div>
+        <Trace d={`M${col(5)} 677v-52m-12 12l12-12 12 12`} amount={onFive} alpha={fadeOut(f, six, 6)} width={4} />
+        <div style={outline(col(5), 560, 115, 90, fadeIn(f, five + 16) * fadeOut(f, six, 5))} />
+        <ColumnFrame n={6} t={onSix} />
+        <ColumnFrame n={3} t={move(f, three, 18)} />
+        <FrameTicket team="Suns" index={3} alpha={fadeIn(f, one, 6) * fadeOut(f, two, 5)} />
+        <FrameTicket team="Moons" index={3} alpha={fadeIn(f, two, 5) * fadeOut(f, counted, 6)} />
+        <FrameTicket team="Moons" index={4} alpha={fadeIn(f, two + 12, 5) * fadeOut(f, counted, 6)} />
+      </Board>
+      <Text x={mid} y={89} size={62} ink={teal} opacity={fadeIn(f, word)}>
+        Overlap
+      </Text>
+    </SceneFrame>
+  );
+};
+
+const Span: React.FC<{ team: Team; t: number; ticks: number; opacity: number }> = ({
+  team,
+  t,
+  ticks,
+  opacity,
+}) => {
+  const x = col(team === "Moons" ? 2 : 3),
+    y = team === "Moons" ? 641 : 823;
+  return (
+    <div style={{ opacity }}>
+      <Trace d={`M${x} ${y}h608`} ink={color(team)} width={6} amount={t} />
+      {[0, 1, 2, 3, 4].map((i) => (
+        <div
+          key={i}
+          style={{
+            ...box(x + i * 152, y, 7, 28),
+            borderRadius: 4,
+            background: color(team),
+            opacity: i === 0 ? Number(t > 0) : i === 4 ? Number(t === 1) : progress(ticks, (i - 1) * 0.3, 0.3),
+          }}
+        />
+      ))}
+    </div>
+  );
+};
+
+const LeadQuestion: React.FC<{ opacity: number }> = ({ opacity }) => (
+  <Text x={658} y={949} size={57} opacity={opacity}>
+    Can the lead tell you which team?
+  </Text>
+);
+
+const s09_spans: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const m = at("two"),
+    mEnd = at("six the"),
+    s = at("three"),
+    sEnd = at("seven");
+  const ticks = progress(f, at("four points"), 24);
+  const gap = at("one point apart"),
+    look = at("Look"),
+    isolate = at("one of the"),
+    six = at("six that");
+  const sun = at("sun's average");
+  const restore = move(f, at("five", { end: true }), 8);
+  const focus = move(f, isolate, six - isolate + 5) * (1 - restore),
+    compare = fadeIn(f, sun, 10);
+  return (
+    <SceneFrame>
+      <Volunteer />
+      <CaseTag />
+      <Board
+        focus={focus}
+        band={0.54 + 0.46 * move(f, gap, 8) - 0.54 * focus}
+        sun={compare}
+        trace={move(f, gap, 17) * fadeOut(f, look, 10)}
+      >
+        <Span team="Moons" t={move(f, m, mEnd - m + 8)} ticks={ticks} opacity={fadeOut(f, look, 8)} />
+        <Span team="Suns" t={move(f, s, sEnd - s + 8)} ticks={ticks} opacity={fadeOut(f, look, 8)} />
+        <FrameTicket team="Moons" index={4} alpha={fadeIn(f, six, 7) * (1 - restore)} />
+        <Trace d={`M${col(5)} 381V496`} width={4} ink={gold} amount={compare} alpha={1 - restore} />
+      </Board>
+      <LeadQuestion opacity={restore} />
+    </SceneFrame>
+  );
+};
+
+const s10_reveal: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const ticket = at("the ticket says"),
+    flip = at("six"),
+    fork = at("either team"),
+    settle = at("settle");
+  const t = move(f, fork, 26);
+  const matches = fadeIn(f, fork + 19, 9);
+  // Flip the inset paper face, keeping the illustrated fingertips in front.
+  const turn = progress(f + 1, flip - 7, 16);
+  const angle = (turn < 0.5 ? turn : turn - 1) * 180;
+  const shade = Math.sin(Math.PI * turn);
+  const stemX = lerp(1920, 1445, poseScale);
+  const stemY = lerp(1080, 544, poseScale);
+  return (
+    <SceneFrame>
+      <Volunteer turn={0} />
+      <CaseTag />
+      <Board band={1 - 0.32 * move(f, flip, 10)}>
+        <div style={outline(col(6), 501, 138, 226, matches * fadeOut(f, settle, 12))} />
+        <div style={outline(col(6), 745, 138, 110, matches * fadeOut(f, settle, 12))} />
+      </Board>
+      <LeadQuestion opacity={fadeOut(f, ticket - 12, 9)} />
+      {/* The revealed face is printed inside the supplied blank card, above the grip. */}
+      {turn > 0 && (
+        <div style={poseStyle}>
+          <div
+            style={{
+              ...box(1499, 544, 101, 120),
+              clipPath: "polygon(0 0,100% 0,100% 100%,22% 100%,22% 89%,15% 80%,0 75%)",
+            }}
+          >
+            <div
+              style={{
+                ...center,
+                width: "100%",
+                height: "100%",
+                color: navy,
+                fontSize: 94,
+                fontWeight: 700,
+                background: `rgba(255,250,237,${shade})`,
+                boxShadow: `0 0 10px rgba(87,54,29,${shade * 0.4})`,
+                transform: `perspective(500px) rotateY(${angle}deg)`,
+              }}
+            >
+              {turn > 0.5 ? 6 : null}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Enter the clear lane between rows before splitting. Both paths have
+        the same length, duration and weight. Neither runs across a score. */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          // Occlude the stem from the sleeve's outer edge to its seam.
+          maskImage: `linear-gradient(to right, black ${stemX - 120}px, transparent 0 ${stemX - 69}px, black 0)`,
+        }}
+      >
+        <Trace
+          d={`M${stemX} ${stemY} H1300 C1240 ${stemY} 1240 652.5 1174 652.5 H1084`}
+          amount={progress(t, 0, 0.52)}
+        />
+      </div>
+      {[-1, 1].map((sign) => (
+        <Trace
+          key={sign}
+          amount={progress(t, 0.52, 0.48)}
+          d={`M1084 652.5 Q1035 652.5 1035 ${652.5 + sign * 44} V${652.5 + sign * 84}
+        Q1035 ${652.5 + sign * 92.5} 1026 ${652.5 + sign * 92.5}`}
+        />
+      ))}
+      <div style={outline(col(6), 594, 138, 410, fadeIn(f, settle, 12))} />
+    </SceneFrame>
+  );
+};
+
+const s11_end: React.FC = () => {
+  return (
+    <SceneFrame>
+      <EndCard
+        enterAtFrame={-12}
+        liftBeforeReveal
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        initialHeadlineY={449}
+        headlineFontSize={70}
+        headlineMaxWidth={994}
+        stripTop={290}
+        rowGap={22}
+        rowPadding="33px 24px 33px 32px"
+        hereBadge
+        hereBadgeSeparator=""
+        hereFontSize={36}
+        otherFontSize={36}
+        accent="teal"
+        secondaryAccent="gold"
+        dividerAccent="gold"
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_question,
+  s02_average,
+  s03_effect_size,
+  s04_moons,
+  s05_distributions,
+  s06_pick,
+  s07_hold,
+  s08_overlap,
+  s09_spans,
+  s10_reveal,
+  s11_end,
+};
