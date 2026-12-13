@@ -1,0 +1,3532 @@
+import React from "react";
+import {
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Role color map matching input/bt-col1/script.json & media PNGs (#282F3B)
+// Strictly one color -> one meaning across the entire film.
+// =============================================================================
+const STAGE_BG = "#282F3B"; // Seamless match to editorial illustrations
+const END_BG = "#1E293B"; // Clean silent end card dark slate
+const SURFACE = "#1D2432"; // Subtle elevated surface where needed
+const SURFACE_DEEP = "#161C27"; // Recessed badge / pill well
+const BORDER_SUBTLE = "#3E4A5E";
+
+const WHITE = "#F8FAFC"; // CRISP WHITE: titles, question, choice pills, citation banner, countdown ring, neutral outcomes (incl. Acceptability)
+const LIGHT_SLATE = "#CBD5E1"; // LIGHT SLATE: generic ungrouped participant dots, generic outcome bars & retention tracks
+const TEAL = "#2EC4B6"; // CALM TEAL: EXCLUSIVELY talk therapy / psychotherapy alone, 1.17 marker & CI, highlighted College rung
+const TEAL_SOFT = "rgba(46, 196, 182, 0.16)";
+const SKY = "#38BDF8"; // SKY BLUE: EXCLUSIVELY daily pill / antidepressants alone
+const SKY_SOFT = "rgba(56, 189, 248, 0.16)";
+const AMBER = "#F59E0B"; // WARM AMBER: 1.00 centerline, 0.99 marker & CI, 50% threshold highlights, group-average accents
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const CORAL = "#FB7185"; // SOFT CORAL: scope-and-limit caution accent
+const MUTED = "#94A3B8"; // Secondary ink & lower-right muted source line (opacity 0.78)
+const MUTED_BORDER = "#64748B"; // Dimmed options, blank yardstick, secondary rails
+
+// =============================================================================
+// Shared Proportional Relative-Risk Axis (s07a, s07b, s08, s09)
+// Log-ratio scale centered cleanly at 1.00 so 0.92-1.08 & 1.02-1.32 plot
+// proportionally with ample horizontal room and ZERO extra axis numbers.
+// =============================================================================
+const AXIS_LEFT = 610;
+const AXIS_RIGHT = 1470;
+const AXIS_CENTER_X = 1040; // Exact 1.00 = equal rates vertical centerline
+const AXIS_HALF_W = 430;
+const AXIS_LOG_SPAN = 0.32; // RR ~ 0.726 .. 1.377
+
+function rrToX(
+  rr: number,
+  centerX = AXIS_CENTER_X,
+  halfW = AXIS_HALF_W,
+  logSpan = AXIS_LOG_SPAN
+): number {
+  return centerX + (Math.log(rr) / logSpan) * halfW;
+}
+
+/** Safe wrapper around Remotion <Img> that resolves mediaSrc() cleanly. */
+const SpotImg: React.FC<{
+  name: string;
+  style?: React.CSSProperties;
+}> = ({ name, style }) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc(name);
+  if (!src) return null;
+  return <Img src={src} style={style} />;
+};
+
+/** Soft radial feather so square spot illustrations blend with zero edge seam. */
+const SPOT_FEATHER: React.CSSProperties = {
+  WebkitMaskImage:
+    "radial-gradient(ellipse 46% 46% at 50% 50%, #000 56%, transparent 94%)",
+  maskImage:
+    "radial-gradient(ellipse 46% 46% at 50% 50%, #000 56%, transparent 94%)",
+};
+
+/** Soft four-edge feather for vertical standing portrait cutouts on #282F3B. */
+const PORTRAIT_FEATHER: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 7%, #000 92%, transparent 100%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 7%, #000 92%, transparent 100%)",
+  maskComposite: "intersect",
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Circular/rounded rimmed participant vignette (therapy or daily pill). */
+const ParticipantVignette: React.FC<{
+  src: string;
+  borderColor: string;
+  size: number;
+  scale?: number;
+  objectPosition?: string;
+  borderWidth?: number;
+}> = ({
+  src,
+  borderColor,
+  size,
+  scale = 1.18,
+  objectPosition = "50% 34%",
+  borderWidth = 3.5,
+}) => (
+  <div
+    style={{
+      width: size,
+      height: size,
+      borderRadius: "50%",
+      overflow: "hidden",
+      backgroundColor: STAGE_BG,
+      border: `${borderWidth}px solid ${borderColor}`,
+      boxShadow: `0 6px 20px rgba(0, 0, 0, 0.32)`,
+      flexShrink: 0,
+      boxSizing: "border-box",
+    }}
+  >
+    <SpotImg
+      name={src}
+      style={{
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        objectPosition,
+        transform: `scale(${scale})`,
+      }}
+    />
+  </div>
+);
+
+/** Pinned source citation banner for s06..s09 (strictly left of top-right 110x110 Hex zone). */
+const CitationBanner: React.FC<{
+  show2020?: boolean;
+  show101?: boolean;
+  show11910?: boolean;
+  fade2020?: number;
+  fade101?: number;
+  fade11910?: number;
+}> = ({
+  show2020 = true,
+  show101 = true,
+  show11910 = true,
+  fade2020 = 1,
+  fade101 = 1,
+  fade11910 = 1,
+}) => {
+  if (!show2020 || fade2020 <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: 56,
+        maxWidth: 1656,
+        opacity: fade2020,
+        backgroundColor: SURFACE_DEEP,
+        border: `2.5px solid ${BORDER_SUBTLE}`,
+        borderLeft: `6px solid ${AMBER}`,
+        borderRadius: 14,
+        padding: "10px 24px",
+        fontSize: 36,
+        fontWeight: FONT.weight.semibold,
+        color: WHITE,
+        lineHeight: 1.2,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      <span>Cuijpers et al., 2020</span>
+      {show101 && fade101 > 0.005 ? (
+        <span style={{ opacity: fade101, color: WHITE }}>
+          {" · Review total: 101 randomized trials"}
+        </span>
+      ) : null}
+      {show11910 && fade11910 > 0.005 ? (
+        <span style={{ opacity: fade11910, color: WHITE }}>
+          {" · 11,910 adults"}
+        </span>
+      ) : null}
+    </div>
+  );
+};
+
+/** Small lower-right muted source line for s06..s09 (names only the source cited in lesson.mdx). */
+const SourceLine: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: 974,
+        fontSize: 36,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        opacity: opacity * 0.78,
+        lineHeight: 1.08,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Cuijpers et al. (2020)
+    </div>
+  );
+};
+
+/**
+ * Shared Row 1 relative-risk stage for s07a, s07b, and s08.
+ * Uses the exact same horizontal scale coordinates as s09 so Row 1 glides seamlessly
+ * upward into the dual aligned comparison chart in s09.
+ */
+const SharedRow1Stage: React.FC<{
+  showTopGroup: boolean;
+  topOpacity: number;
+  showBottomGroup: boolean;
+  bottomOpacity: number;
+  show099: boolean;
+  dot099Opacity: number;
+  dot099Pulse?: number;
+  anchor100Spotlight?: number;
+  bracketProgress?: number;
+  ciProgress?: number;
+  ciLabelOpacity?: number;
+  children?: React.ReactNode;
+}> = ({
+  showTopGroup,
+  topOpacity,
+  showBottomGroup,
+  bottomOpacity,
+  show099,
+  dot099Opacity,
+  dot099Pulse = 0,
+  anchor100Spotlight = 0,
+  bracketProgress = 0,
+  ciProgress = 0,
+  ciLabelOpacity = 0,
+  children,
+}) => {
+  const railY = 424;
+  const x099 = rrToX(0.99); // ~1026.5
+  const x092 = rrToX(0.92); // ~928.0
+  const x108 = rrToX(1.08); // ~1143.4
+
+  const curLeft = lerp(x099, x092, ciProgress);
+  const curRight = lerp(x099, x108, ciProgress);
+
+  return (
+    <>
+      {/* Row 1 Header cleanly below CitationBanner */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 152,
+          width: FRAME.safeWidth,
+          display: "flex",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: 24,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Short-term response
+        </div>
+        <div
+          style={{
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Scores down at least 50%
+        </div>
+      </div>
+
+      {/* Left Participant-Anchored Relative-Risk Fraction (division bar aligned dead-level with railY=424) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 264,
+          width: 472,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 18,
+        }}
+      >
+        {/* Numerator: Psychotherapy alone */}
+        <div
+          style={{
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            gap: 20,
+            opacity: showTopGroup ? topOpacity : 0,
+            transform: `translateY(${lerp(-10, 0, topOpacity)}px)`,
+          }}
+        >
+          <ParticipantVignette
+            src="participant_therapy_session.png"
+            borderColor={TEAL}
+            size={140}
+            scale={1.36}
+            objectPosition="44% 28%"
+          />
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.16,
+            }}
+          >
+            Psychotherapy
+            <br />
+            alone
+          </div>
+        </div>
+
+        {/* Crisp horizontal division bar */}
+        <div
+          style={{
+            width: "100%",
+            height: 4,
+            backgroundColor: WHITE,
+            borderRadius: 2,
+            opacity: Math.max(topOpacity, bottomOpacity) * 0.92,
+          }}
+        />
+
+        {/* Denominator: Antidepressants alone */}
+        <div
+          style={{
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            gap: 20,
+            opacity: showBottomGroup ? bottomOpacity : 0,
+            transform: `translateY(${lerp(10, 0, bottomOpacity)}px)`,
+          }}
+        >
+          <ParticipantVignette
+            src="participant_daily_pill.png"
+            borderColor={SKY}
+            size={140}
+            scale={1.34}
+            objectPosition="56% 28%"
+          />
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: SKY,
+              lineHeight: 1.16,
+            }}
+          >
+            Antidepressants
+            <br />
+            alone
+          </div>
+        </div>
+      </div>
+
+      {/* Common Horizontal Relative-Risk Scale (center-right) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle link arrow from fraction bar into axis */}
+        <line
+          x1={578}
+          y1={railY}
+          x2={AXIS_LEFT - 10}
+          y2={railY}
+          stroke={MUTED_BORDER}
+          strokeWidth={3}
+          strokeDasharray="6 6"
+          opacity={0.75}
+        />
+
+        {/* Horizontal scale rail (unnumbered, ample room for 0.92..1.08 and 1.02..1.32) */}
+        <line
+          x1={AXIS_LEFT}
+          y1={railY}
+          x2={AXIS_RIGHT}
+          y2={railY}
+          stroke={MUTED_BORDER}
+          strokeWidth={5.5}
+          strokeLinecap="round"
+        />
+        <line
+          x1={AXIS_LEFT}
+          y1={railY - 12}
+          x2={AXIS_LEFT}
+          y2={railY + 12}
+          stroke={MUTED_BORDER}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        <line
+          x1={AXIS_RIGHT}
+          y1={railY - 12}
+          x2={AXIS_RIGHT}
+          y2={railY + 12}
+          stroke={MUTED_BORDER}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+
+        {/* Spotlight halo on 1.00 during s08 Move 2 */}
+        {anchor100Spotlight > 0.01 ? (
+          <circle
+            cx={AXIS_CENTER_X}
+            cy={railY}
+            r={30 + anchor100Spotlight * 8}
+            fill="rgba(245, 158, 11, 0.16)"
+            stroke={AMBER}
+            strokeWidth={3}
+            opacity={anchor100Spotlight}
+          />
+        ) : null}
+
+        {/* Vertical WARM AMBER dashed 1.00 = equal rates centerline */}
+        <line
+          x1={AXIS_CENTER_X}
+          y1={256}
+          x2={AXIS_CENTER_X}
+          y2={554}
+          stroke={AMBER}
+          strokeWidth={4}
+          strokeDasharray="10 8"
+          opacity={0.78 + 0.22 * anchor100Spotlight}
+        />
+        <line
+          x1={AXIS_CENTER_X}
+          y1={railY - 26}
+          x2={AXIS_CENTER_X}
+          y2={railY + 26}
+          stroke={AMBER}
+          strokeWidth={6 + anchor100Spotlight * 2}
+          strokeLinecap="round"
+        />
+
+        {/* Proximity bracket linking 0.99 and 1.00 cleanly above spotlight halo */}
+        {bracketProgress > 0.01 ? (
+          <g opacity={bracketProgress}>
+            <path
+              d={`M ${x099} ${railY - 46} L ${x099} ${railY - 64} L ${AXIS_CENTER_X} ${railY - 64} L ${AXIS_CENTER_X} ${railY - 46}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Unnumbered WARM AMBER uncertainty-range whisker (proportional 0.92 .. 1.08 crossing 1.00) */}
+        {ciProgress > 0.01 ? (
+          <g opacity={clamp(ciProgress * 1.4, 0, 1)}>
+            <line
+              x1={curLeft}
+              y1={railY}
+              x2={curRight}
+              y2={railY}
+              stroke={AMBER}
+              strokeWidth={9}
+              strokeLinecap="round"
+            />
+            <line
+              x1={curLeft}
+              y1={railY - 18}
+              x2={curLeft}
+              y2={railY + 18}
+              stroke={AMBER}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={curRight}
+              y1={railY - 18}
+              x2={curRight}
+              y2={railY + 18}
+              stroke={AMBER}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Plotted 0.99 marker immediately left of 1.00 + clean leader stem up-left */}
+        {show099 && dot099Opacity > 0.01 ? (
+          <g opacity={dot099Opacity}>
+            {dot099Pulse > 0.02 ? (
+              <circle
+                cx={x099}
+                cy={railY}
+                r={18 + dot099Pulse * 22}
+                fill="none"
+                stroke={AMBER}
+                strokeWidth={4}
+                opacity={dot099Pulse * 0.85}
+              />
+            ) : null}
+            <line
+              x1={x099 - 8}
+              y1={railY - 10}
+              x2={x099 - 82}
+              y2={railY - 82}
+              stroke={AMBER}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+            <circle
+              cx={x099}
+              cy={railY}
+              r={13 + dot099Pulse * 3}
+              fill={AMBER}
+              stroke={WHITE}
+              strokeWidth={3}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* '0.99' badge cleanly above-left of its dot (zero overlap with bracket or 1.00 line) */}
+      {show099 && dot099Opacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: Math.round(x099 - 224),
+            top: railY - 144,
+            opacity: dot099Opacity,
+            backgroundColor: SURFACE_DEEP,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 12,
+            padding: "4px 20px",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.12,
+            boxShadow:
+              dot099Pulse > 0.02
+                ? `0 0 ${Math.round(24 * dot099Pulse)}px ${AMBER}`
+                : "none",
+          }}
+        >
+          0.99
+        </div>
+      ) : null}
+
+      {/* 'Uncertainty range' label cleanly to the right of the whisker in s08 (zero extra digits) */}
+      {ciLabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: Math.round(x108 + 26),
+            top: railY - 76,
+            opacity: ciLabelOpacity,
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Uncertainty range
+        </div>
+      ) : null}
+
+      {/* '1.00 = equal rates' label cleanly below the dashed centerline */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: AXIS_CENTER_X - 200,
+          top: 564,
+          width: 400,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.15,
+          textShadow:
+            anchor100Spotlight > 0.05
+              ? `0 0 ${Math.round(18 * anchor100Spotlight)}px rgba(245, 158, 11, 0.7)`
+              : "none",
+        }}
+      >
+        1.00 = equal rates
+      </div>
+
+      {/* Reserved lower band (choice pills / countdown ring / verdict) */}
+      {children}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_question_and_topic (16.4 s)
+// =============================================================================
+const s01_question_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const talkF = at("Talk therapy");
+  const pillF = at("daily pill");
+  const compareF = at("How do trials compare");
+  const titleF = at("treatment trials");
+
+  const talkIn = fadeIn(frame, talkF, 10);
+  const pillIn = fadeIn(frame, pillF, 10);
+  const yardT = easeOutCubic(progress(frame, compareF, 26));
+  const questionIn = fadeIn(frame, compareF, 14);
+  const titleIn = fadeIn(frame, titleF, 14);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Full-bleed finished split clinic desk illustration (no static text cards!) */}
+      <Illustration
+        poses={[{ src: "clinic_desk_split.png", atFrame: 0 }]}
+        fullBleed
+        pushIn={0.015}
+        pushInOrigin="50% 68%"
+      />
+
+      {/* Move 3: Large CRISP WHITE title 'Treatment Trials' cleanly above question (poster frame!) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            width: 1400,
+            top: 76,
+            opacity: titleIn,
+            transform: `translateY(${lerp(-12, 0, titleIn)}px)`,
+            textAlign: "center",
+            fontSize: 88,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -0.6,
+            lineHeight: 1.08,
+          }}
+        >
+          Treatment Trials
+        </div>
+      ) : null}
+
+      {/* Move 2: Short opening question 'How do trials compare them?' across upper-center band */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            width: 1400,
+            top: 206,
+            opacity: questionIn,
+            transform: `translateY(${lerp(10, 0, questionIn)}px)`,
+            textAlign: "center",
+            fontSize: 54,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          How do trials compare them?
+        </div>
+      ) : null}
+
+      {/* Move 1: Clean floating CALM TEAL 'Talk therapy' label above left side of desk (no box) */}
+      {talkIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 340,
+            top: 396,
+            width: 520,
+            opacity: talkIn,
+            transform: `translateY(${lerp(10, 0, talkIn)}px)`,
+            textAlign: "center",
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            textShadow: "0 4px 18px rgba(0, 0, 0, 0.35)",
+          }}
+        >
+          Talk therapy
+        </div>
+      ) : null}
+
+      {/* Move 1: Clean floating SKY BLUE 'Daily pill' label above right side of desk (no box) */}
+      {pillIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1060,
+            top: 396,
+            width: 520,
+            opacity: pillIn,
+            transform: `translateY(${lerp(10, 0, pillIn)}px)`,
+            textAlign: "center",
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: SKY,
+            lineHeight: 1.15,
+            textShadow: "0 4px 18px rgba(0, 0, 0, 0.35)",
+          }}
+        >
+          Daily pill
+        </div>
+      ) : null}
+
+      {/* Move 2: Clean blank MUTED SLATE horizontal comparison yardstick beneath desk (zero digits) */}
+      {yardT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {(() => {
+            const cx = 960;
+            const halfW = 540 * yardT;
+            const x1 = cx - halfW;
+            const x2 = cx + halfW;
+            const y = 934;
+            const ticks = [-450, -300, -150, 0, 150, 300, 450];
+            return (
+              <g opacity={clamp(yardT * 1.2, 0, 1)}>
+                <rect
+                  x={x1}
+                  y={y - 16}
+                  width={x2 - x1}
+                  height={32}
+                  rx={8}
+                  fill="rgba(29, 36, 50, 0.72)"
+                  stroke={MUTED_BORDER}
+                  strokeWidth={3}
+                />
+                {ticks.map((dx) =>
+                  Math.abs(dx) <= halfW - 16 ? (
+                    <line
+                      key={dx}
+                      x1={cx + dx}
+                      y1={y - 16}
+                      x2={cx + dx}
+                      y2={dx === 0 ? y + 12 : y + 2}
+                      stroke={MUTED_BORDER}
+                      strokeWidth={dx === 0 ? 3.5 : 2.5}
+                    />
+                  ) : null
+                )}
+              </g>
+            );
+          })()}
+        </svg>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_relative_risk (22.825 s)
+// =============================================================================
+const s04_relative_risk: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const chanceF = at("chance");
+  const talkF = at("talk therapy");
+  const pillF = at("daily pill");
+  const compareF = at("To compare unlike treatments");
+  const divideF = at("divide");
+  const topF = at("top group's");
+  const bottomF = at("bottom group's");
+  const rrF = at("relative risk");
+  // Speech onset of "One" in s04_relative_risk.wav is 19.90s (1.3s after words.json silent gap start 18.6s)
+  const oneF = at("1.00", { offsetSec: 1.3 });
+
+  // Act 1 -> Act 2 morph transition starting on "To compare unlike treatments"
+  const morphT = easeInOutCubic(progress(frame, compareF, 34));
+  const forkDrawT = easeOutCubic(progress(frame, chanceF, 28));
+  const forkOut = 1 - morphT;
+
+  const talkIn = fadeIn(frame, talkF, 12);
+  const pillIn = fadeIn(frame, pillF, 12);
+
+  const barT = easeOutCubic(progress(frame, divideF, 18));
+  const topRateIn = fadeIn(frame, topF, 12);
+  const bottomRateIn = fadeIn(frame, bottomF, 12);
+  const scaleDrawT = easeOutCubic(progress(frame, bottomF + 10, 28));
+  const rrIn = easeOutCubic(progress(frame, rrF, 14));
+  const oneT = easeOutCubic(progress(frame, oneF, 14));
+
+  // Icon positions glide smoothly from Move 1 fork endpoints directly into Move 2 fraction slots!
+  const fracShiftX = lerp(0, 170, rrIn);
+  const talkIconX = lerp(1250, 670 + fracShiftX, morphT);
+  const talkIconY = lerp(170, 174, morphT);
+  const talkIconSize = lerp(220, 134, morphT);
+
+  const pillIconX = lerp(1250, 670 + fracShiftX, morphT);
+  const pillIconY = lerp(590, 386, morphT);
+  const pillIconSize = lerp(220, 134, morphT);
+
+  // Animated participant dots sorting along exact cubic Bezier chance-split branches
+  const dotSeeds = [0, 1, 2, 3, 4, 5, 6, 7];
+  const branchPt = (u: number, upper: boolean) => {
+    // Stem: (510, 500) -> fork hub (760, 500)
+    if (u <= 0.35) {
+      const k = u / 0.35;
+      return { x: lerp(510, 760, k), y: 500 };
+    }
+    // Exact cubic Bezier matching M 760 500 C 920 500, 960 ty, 1210 ty
+    const t = (u - 0.35) / 0.65;
+    const mt = 1 - t;
+    const ty = upper ? 280 : 700;
+    const x =
+      mt * mt * mt * 760 +
+      3 * mt * mt * t * 920 +
+      3 * mt * t * t * 960 +
+      t * t * t * 1210;
+    const y =
+      mt * mt * mt * 500 +
+      3 * mt * mt * t * 500 +
+      3 * mt * t * t * ty +
+      t * t * t * ty;
+    return { x, y };
+  };
+
+  const railY = 768;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: col1_clinic_adult standing calmly on far left, gliding smoothly off left in Move 2 */}
+      {forkOut > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: FRAME.width,
+            height: FRAME.height,
+            opacity: forkOut,
+            transform: `translateX(${lerp(0, -440, morphT)}px)`,
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: FRAME.width,
+              height: FRAME.height,
+              WebkitMaskImage:
+                "linear-gradient(to right, #000 0%, #000 28%, transparent 38%)",
+              maskImage:
+                "linear-gradient(to right, #000 0%, #000 28%, transparent 38%)",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "clinic_adult_facing_doors.png", atFrame: 0 }]}
+              fullBleed
+              pushIn={0.012}
+              pushInOrigin="18% 45%"
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 1: Animated chance-split fork & sorting neutral LIGHT SLATE participant dots */}
+      {forkDrawT > 0.01 && forkOut > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <g opacity={forkOut}>
+            {/* Stem from participant to split node */}
+            <line
+              x1={510}
+              y1={500}
+              x2={lerp(510, 760, clamp(forkDrawT * 2.2, 0, 1))}
+              y2={500}
+              stroke={LIGHT_SLATE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {/* Split node ring */}
+            {forkDrawT > 0.35 ? (
+              <circle
+                cx={760}
+                cy={500}
+                r={14}
+                fill={SURFACE_DEEP}
+                stroke={WHITE}
+                strokeWidth={4}
+                opacity={clamp((forkDrawT - 0.35) * 3, 0, 1)}
+              />
+            ) : null}
+            {/* Upper & lower curved branches */}
+            {forkDrawT > 0.4 ? (
+              <>
+                <path
+                  d="M 760 500 C 920 500, 960 280, 1210 280"
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeDasharray="600"
+                  strokeDashoffset={600 * (1 - clamp((forkDrawT - 0.4) / 0.6, 0, 1))}
+                />
+                <path
+                  d="M 760 500 C 920 500, 960 700, 1210 700"
+                  fill="none"
+                  stroke={SKY}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeDasharray="600"
+                  strokeDashoffset={600 * (1 - clamp((forkDrawT - 0.4) / 0.6, 0, 1))}
+                />
+              </>
+            ) : null}
+            {/* Moving LIGHT SLATE participant dots sorting along both branches */}
+            {forkDrawT > 0.65 &&
+              dotSeeds.map((idx) => {
+                const cycle = ((frame - chanceF - idx * 14) % 96) / 96;
+                if (frame < chanceF + idx * 14 || cycle < 0) return null;
+                const upper = idx % 2 === 0;
+                const pt = branchPt(cycle, upper);
+                const fadeEdge = Math.min(cycle * 5, (1 - cycle) * 5, 1);
+                return (
+                  <circle
+                    key={`sort-${idx}`}
+                    cx={pt.x}
+                    cy={pt.y}
+                    r={9}
+                    fill={LIGHT_SLATE}
+                    opacity={clamp(fadeEdge, 0, 1) * 0.92}
+                  />
+                );
+              })}
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Move 1: Clean minimal label 'Assigned by chance' cleanly above stem, clear of rising curve */}
+      {forkDrawT > 0.3 && forkOut > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 448,
+            top: 416,
+            width: 350,
+            textAlign: "center",
+            opacity: clamp((forkDrawT - 0.3) * 2.5, 0, 1) * forkOut,
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Assigned by chance
+        </div>
+      ) : null}
+
+      {/* Drawn Talk Therapy vignette (glides smoothly from Move 1 fork endpoint into Move 2 numerator!) */}
+      {talkIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: talkIconX,
+            top: talkIconY,
+            width: talkIconSize,
+            height: talkIconSize,
+            opacity: talkIn,
+            borderRadius: lerp(24, 18, morphT),
+            overflow: "hidden",
+            border: `${lerp(2.5, 3, morphT)}px solid ${TEAL}`,
+            backgroundColor: STAGE_BG,
+            boxSizing: "border-box",
+          }}
+        >
+          <SpotImg
+            name="talk_therapy_icon.png"
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              transform: "scale(1.18)",
+              ...SPOT_FEATHER,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 1 floating label 'Talk therapy' (fades out cleanly during morph into 'Top group rate') */}
+      {talkIn > 0.005 && forkOut > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1500,
+            top: 252,
+            opacity: talkIn * forkOut,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Talk therapy
+        </div>
+      ) : null}
+
+      {/* Drawn Daily Pill vignette (glides smoothly from Move 1 fork endpoint into Move 2 denominator!) */}
+      {pillIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: pillIconX,
+            top: pillIconY,
+            width: pillIconSize,
+            height: pillIconSize,
+            opacity: pillIn,
+            borderRadius: lerp(24, 18, morphT),
+            overflow: "hidden",
+            border: `${lerp(2.5, 3, morphT)}px solid ${SKY}`,
+            backgroundColor: STAGE_BG,
+            boxSizing: "border-box",
+          }}
+        >
+          <SpotImg
+            name="daily_pill_icon.png"
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              transform: "scale(1.14)",
+              ...SPOT_FEATHER,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 1 floating label 'Daily pill' (fades out cleanly during morph into 'Bottom group rate') */}
+      {pillIn > 0.005 && forkOut > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1500,
+            top: 672,
+            opacity: pillIn * forkOut,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: SKY,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Daily pill
+        </div>
+      ) : null}
+
+      {/* Move 2: Clean centered Fraction Labels & Division Bar */}
+      {topRateIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 838 + fracShiftX,
+            top: 214,
+            opacity: topRateIn,
+            transform: `translateY(${lerp(-10, 0, topRateIn)}px)`,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Top group rate
+        </div>
+      ) : null}
+
+      {barT > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 656 + fracShiftX,
+            top: 344,
+            width: Math.round(690 * barT),
+            height: 6,
+            backgroundColor: WHITE,
+            borderRadius: 3,
+          }}
+        />
+      ) : null}
+
+      {bottomRateIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 838 + fracShiftX,
+            top: 426,
+            opacity: bottomRateIn,
+            transform: `translateY(${lerp(10, 0, bottomRateIn)}px)`,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Bottom group rate
+        </div>
+      ) : null}
+
+      {/* Move 3: CRISP WHITE 'Relative risk =' strictly AFTER fraction forms */}
+      {rrIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 204,
+            top: 310,
+            width: 560,
+            opacity: rrIn,
+            transform: `translateX(${lerp(-20, 0, rrIn)}px)`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 26,
+            fontSize: 58,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span>Relative risk</span>
+          <span style={{ color: AMBER }}>=</span>
+        </div>
+      ) : null}
+
+      {/* Move 2-3: Unnumbered horizontal relative-risk scale line + WARM AMBER 1.00 anchor */}
+      {scaleDrawT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {(() => {
+            const halfW = 720 * scaleDrawT;
+            const x1 = 960 - halfW;
+            const x2 = 960 + halfW;
+            return (
+              <g>
+                <line
+                  x1={x1}
+                  y1={railY}
+                  x2={x2}
+                  y2={railY}
+                  stroke={MUTED_BORDER}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                {scaleDrawT > 0.85 ? (
+                  <>
+                    <line x1={x1} y1={railY - 14} x2={x1} y2={railY + 14} stroke={MUTED_BORDER} strokeWidth={4} />
+                    <line x1={x2} y1={railY - 14} x2={x2} y2={railY + 14} stroke={MUTED_BORDER} strokeWidth={4} />
+                  </>
+                ) : null}
+              </g>
+            );
+          })()}
+
+          {oneT > 0.01 ? (
+            <g opacity={oneT}>
+              <circle cx={960} cy={railY} r={42} fill="rgba(245, 158, 11, 0.16)" />
+              <line
+                x1={960}
+                y1={railY - lerp(0, 44, oneT)}
+                x2={960}
+                y2={railY + lerp(0, 44, oneT)}
+                stroke={AMBER}
+                strokeWidth={8}
+                strokeLinecap="round"
+              />
+              <circle cx={960} cy={railY} r={11} fill={AMBER} />
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Move 3: '1.00 = equal rates' strictly when 'One point zero zero' is spoken */}
+      {oneT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 640,
+            top: railY + 62,
+            width: 640,
+            opacity: oneT,
+            transform: `translateY(${lerp(12, 0, oneT)}px)`,
+            textAlign: "center",
+            backgroundColor: SURFACE_DEEP,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 16,
+            padding: "12px 30px",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            boxSizing: "border-box",
+          }}
+        >
+          1.00 = equal rates
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_two_outcomes (21.85 s)
+// NO static definition text cards: two live drawn-participant + animated-chart
+// visual stages side by side beneath the compact relative-risk header.
+// Strictly NO CALM TEAL or SKY BLUE for generic bars or retention dots!
+// =============================================================================
+const s05_two_outcomes: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const twoF = at("two outcomes");
+  const firstF = at("First");
+  const dropF = at("depression scores drop");
+  const fiftyF = at("50%");
+  const respF = at("short-term response");
+  const secondF = at("Second");
+  const staysF = at("who stays");
+  const dropOutF = at("dropping out");
+  const diffF = at("different from");
+
+  const stagesIn = fadeIn(frame, twoF, 12);
+  const leftIn = fadeIn(frame, firstF, 12);
+  const barsDropT = easeInOutCubic(progress(frame, dropF, 56));
+  const fiftyIn = fadeIn(frame, fiftyF, 10);
+  const respHeaderIn = fadeIn(frame, respF, 12);
+
+  const rightIn = fadeIn(frame, secondF, 12);
+  const stayHeaderIn = fadeIn(frame, staysF, 12);
+  const trackT = easeInOutCubic(progress(frame, staysF, 92));
+  const peelT = easeInOutCubic(progress(frame, dropOutF, 34));
+  const subCaptionIn = fadeIn(frame, diffF, 12);
+
+  // 7 illustrative participant bars: EVERY bar starts at 100% of its own starting score (no extra digits).
+  // Some stop above 50% halfway line, one reaches exactly 50%, some fall below 50%.
+  // Highlight ONLY bars reaching or falling below the 50% halfway line softly in WARM AMBER.
+  const barSpec = [
+    { finalFrac: 0.78, qualifies: false },
+    { finalFrac: 0.36, qualifies: true },
+    { finalFrac: 0.5, qualifies: true }, // reaches halfway line
+    { finalFrac: 0.82, qualifies: false },
+    { finalFrac: 0.28, qualifies: true },
+    { finalFrac: 0.68, qualifies: false },
+    { finalFrac: 0.42, qualifies: true },
+  ];
+
+  // Retention track cohort dots (9 neutral LIGHT SLATE dots; 2 gently peel off downward mid-track;
+  // staying dots land in a clean staggered cluster beside participant_completing_study.png)
+  const retentionDots = [
+    { laneY: -54, offset: 0.0, drops: false, dropAt: 0, endX: 1516 },
+    { laneY: -24, offset: 0.06, drops: true, dropAt: 0.44, endX: 1516 },
+    { laneY: 0, offset: 0.03, drops: false, dropAt: 0, endX: 1524 },
+    { laneY: 28, offset: 0.08, drops: false, dropAt: 0, endX: 1514 },
+    { laneY: 48, offset: 0.04, drops: true, dropAt: 0.62, endX: 1516 },
+    { laneY: -40, offset: 0.14, drops: false, dropAt: 0, endX: 1478 },
+    { laneY: -12, offset: 0.12, drops: false, dropAt: 0, endX: 1486 },
+    { laneY: 16, offset: 0.16, drops: false, dropAt: 0, endX: 1480 },
+    { laneY: 50, offset: 0.11, drops: false, dropAt: 0, endX: 1492 },
+  ];
+
+  // Left chart SVG geometry
+  const barBaseY = 390;
+  const barFullH = 290;
+  const halfwayY = barBaseY - barFullH * 0.5; // 245
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Compact Relative Risk header + 1.00 scale in upper band (strictly left of top-right Hex) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 58,
+          width: 1656,
+          height: 196,
+          backgroundColor: SURFACE,
+          border: `2px solid ${BORDER_SUBTLE}`,
+          borderRadius: 18,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-around",
+          padding: "0 36px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 22 }}>
+          <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE, whiteSpace: "nowrap" }}>
+            Relative risk <span style={{ color: AMBER }}>=</span>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+            <div style={{ fontSize: 36, fontWeight: FONT.weight.semibold, color: WHITE, whiteSpace: "nowrap" }}>
+              Top group rate
+            </div>
+            <div style={{ width: 310, height: 3.5, backgroundColor: WHITE, borderRadius: 2 }} />
+            <div style={{ fontSize: 36, fontWeight: FONT.weight.semibold, color: WHITE, whiteSpace: "nowrap" }}>
+              Bottom group rate
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+          <svg width={520} height={58} viewBox="0 0 520 58">
+            <line x1={24} y1={30} x2={496} y2={30} stroke={MUTED_BORDER} strokeWidth={5} strokeLinecap="round" />
+            <line x1={260} y1={8} x2={260} y2={52} stroke={AMBER} strokeWidth={6} strokeLinecap="round" />
+            <circle cx={260} cy={30} r={8} fill={AMBER} />
+          </svg>
+          <div style={{ fontSize: 36, fontWeight: FONT.weight.bold, color: AMBER, whiteSpace: "nowrap" }}>
+            1.00 = equal rates
+          </div>
+        </div>
+      </div>
+
+      {/* Subtle center divider separating the two unboxed outcome stages */}
+      {stagesIn > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 960,
+            top: 300,
+            width: 2,
+            height: 676,
+            backgroundColor: BORDER_SUBTLE,
+            opacity: stagesIn * 0.65,
+          }}
+        />
+      ) : null}
+
+      {/* ===================================================================== */}
+      {/* LEFT UNBOXED STAGE: Short-term response (drawn participant + live bars) */}
+      {/* ===================================================================== */}
+      {leftIn > 0.005 ? (
+        <>
+          {/* Header settled strictly when 'short-term response' is spoken */}
+          {respHeaderIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: FRAME.safeMarginX,
+                top: 294,
+                width: 824,
+                opacity: respHeaderIn,
+                transform: `translateY(${lerp(8, 0, respHeaderIn)}px)`,
+                textAlign: "center",
+                fontSize: 46,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Short-term response
+            </div>
+          ) : null}
+
+          {/* Drawn participant_therapy_session.png compactly at left edge (feathered cleanly) */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 48,
+              top: 428,
+              width: 348,
+              height: 348,
+              opacity: leftIn,
+            }}
+          >
+            <SpotImg
+              name="participant_therapy_session.png"
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+                ...SPOT_FEATHER,
+              }}
+            />
+          </div>
+
+          {/* Live animated symptom-score bars (% of each person's own starting score; NO extra axis digits) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 382,
+              top: 392,
+              width: 544,
+              height: 440,
+              opacity: leftIn,
+            }}
+          >
+            <svg width={544} height={440} viewBox="0 0 544 440">
+              {/* Quiet starting-score top guide (all bars start at full height) */}
+              <line
+                x1={26}
+                y1={barBaseY - barFullH}
+                x2={518}
+                y2={barBaseY - barFullH}
+                stroke={BORDER_SUBTLE}
+                strokeWidth={2}
+                strokeDasharray="6 6"
+                opacity={0.7}
+              />
+
+              {/* Baseline */}
+              <line
+                x1={26}
+                y1={barBaseY}
+                x2={518}
+                y2={barBaseY}
+                stroke={MUTED_BORDER}
+                strokeWidth={3.5}
+                strokeLinecap="round"
+              />
+
+              {/* Bars */}
+              {barSpec.map((b, i) => {
+                const x = 44 + i * 66;
+                const curFrac = lerp(1.0, b.finalFrac, barsDropT);
+                const curH = barFullH * curFrac;
+                const highlightAmber = b.qualifies && fiftyIn > 0.1;
+                const fill = highlightAmber
+                  ? AMBER
+                  : barsDropT > 0.5 && !b.qualifies
+                  ? MUTED_BORDER
+                  : LIGHT_SLATE;
+                return (
+                  <g key={`resp-bar-${i}`}>
+                    {/* Ghost original starting-height outline */}
+                    {barsDropT > 0.04 ? (
+                      <rect
+                        x={x}
+                        y={barBaseY - barFullH}
+                        width={42}
+                        height={barFullH}
+                        rx={7}
+                        fill="none"
+                        stroke="rgba(203, 213, 225, 0.22)"
+                        strokeWidth={2}
+                        strokeDasharray="5 4"
+                      />
+                    ) : null}
+                    <rect
+                      x={x}
+                      y={barBaseY - curH}
+                      width={42}
+                      height={curH}
+                      rx={7}
+                      fill={fill}
+                      opacity={highlightAmber ? 0.92 : 0.88}
+                    />
+                  </g>
+                );
+              })}
+
+              {/* Glowing dashed horizontal halfway line ('50% drop' strictly on '50%') */}
+              <line
+                x1={20}
+                y1={halfwayY}
+                x2={524}
+                y2={halfwayY}
+                stroke={AMBER}
+                strokeWidth={fiftyIn > 0.1 ? 4 : 2.5}
+                strokeDasharray="10 8"
+                opacity={lerp(0.28, 0.96, fiftyIn)}
+              />
+            </svg>
+          </div>
+
+          {/* '50% drop' label strictly on '50%', cleanly beneath chart baseline with zero bar collision */}
+          {fiftyIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 392,
+                top: 856,
+                width: 524,
+                opacity: fiftyIn,
+                transform: `translateY(${lerp(8, 0, fiftyIn)}px)`,
+                textAlign: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                lineHeight: 1.15,
+              }}
+            >
+              50% drop
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {/* ===================================================================== */}
+      {/* RIGHT UNBOXED STAGE: Staying in the study (live retention track + woman) */}
+      {/* ===================================================================== */}
+      {rightIn > 0.005 ? (
+        <>
+          {/* Header settled on 'who stays' */}
+          {stayHeaderIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1000,
+                top: 294,
+                width: 824,
+                opacity: stayHeaderIn,
+                transform: `translateY(${lerp(8, 0, stayHeaderIn)}px)`,
+                textAlign: "center",
+                fontSize: 46,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Staying in the study
+            </div>
+          ) : null}
+
+          {/* Drawn participant_completing_study.png standing calmly at the right finish */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 1554,
+              top: 382,
+              width: 286,
+              height: 430,
+              opacity: rightIn,
+            }}
+          >
+            <SpotImg
+              name="participant_completing_study.png"
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+                ...PORTRAIT_FEATHER,
+              }}
+            />
+          </div>
+
+          {/* Live animated cohort retention track across trial weeks */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <g opacity={rightIn}>
+              {/* Horizontal cohort track guide & unnumbered trial-week ticks */}
+              <line
+                x1={1016}
+                y1={598}
+                x2={1544}
+                y2={598}
+                stroke={MUTED_BORDER}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              {[0, 1, 2, 3, 4].map((w) => {
+                const tx = 1016 + w * 132;
+                return (
+                  <line
+                    key={`wk-${w}`}
+                    x1={tx}
+                    y1={526}
+                    x2={tx}
+                    y2={670}
+                    stroke={BORDER_SUBTLE}
+                    strokeWidth={2}
+                    strokeDasharray="6 8"
+                    opacity={0.7}
+                  />
+                );
+              })}
+
+              {/* Animated participant dots gliding left -> right; 2 peel off gently downward on 'dropping out' */}
+              {retentionDots.map((d, idx) => {
+                const localP = clamp((trackT - d.offset) / (1 - d.offset), 0, 1);
+                const xFull = lerp(1024, d.endX, localP);
+                let cx = xFull;
+                let cy = 598 + d.laneY;
+                let op = 0.92;
+                let fill = LIGHT_SLATE;
+
+                if (d.drops) {
+                  const stopX = lerp(1024, d.endX, d.dropAt);
+                  if (localP > d.dropAt) {
+                    const dropFrac = clamp(peelT, 0, 1);
+                    cx = stopX + dropFrac * 42;
+                    cy = 598 + d.laneY + dropFrac * 144;
+                    op = lerp(0.92, 0.42, dropFrac);
+                    fill = MUTED_BORDER;
+                  }
+                }
+
+                return (
+                  <g key={`ret-${idx}`}>
+                    {d.drops && localP > d.dropAt && peelT > 0.05 ? (
+                      <path
+                        d={`M ${lerp(1024, d.endX, d.dropAt)} ${598 + d.laneY} Q ${lerp(1024, d.endX, d.dropAt) + 28} ${598 + d.laneY + 40}, ${cx} ${cy}`}
+                        fill="none"
+                        stroke={MUTED_BORDER}
+                        strokeWidth={2.5}
+                        strokeDasharray="5 5"
+                        opacity={0.55}
+                      />
+                    ) : null}
+                    <circle cx={cx} cy={cy} r={10} fill={fill} opacity={op} />
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+
+          {/* Quiet muted sub-caption '(trial dropout — not everyday care)' cleanly below track */}
+          {subCaptionIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1000,
+                top: 856,
+                width: 824,
+                opacity: subCaptionIn,
+                transform: `translateY(${lerp(8, 0, subCaptionIn)}px)`,
+                textAlign: "center",
+                fontSize: 36,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                lineHeight: 1.2,
+              }}
+            >
+              (trial dropout — not everyday care)
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_cuijpers_review (21.775 s)
+// Animated pooled-synthesis network of randomized trials & participant field
+// staying intact in the upper background (never sorted into 2 bins!),
+// while highlighting the two treatment categories below above the 1.00 axis.
+// =============================================================================
+const s06_cuijpers_review: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yr2020F = at("2020");
+  const trials101F = at("101 randomized trials");
+  const adultsF = at("11,910");
+  const scopeF = at("Most studies");
+  const psychoF = at("psychotherapy alone");
+  const medsF = at("antidepressants alone");
+
+  const fade2020 = fadeIn(frame, yr2020F, 10);
+  const fade101 = fadeIn(frame, trials101F, 10);
+  const fade11910 = fadeIn(frame, adultsF, 10);
+  const scopeIn = fadeIn(frame, scopeF, 12);
+  const psychoIn = fadeIn(frame, psychoF, 12);
+  const medsIn = fadeIn(frame, medsF, 12);
+
+  // Network moves smoothly upward & softens gently when the two comparison scenes enter
+  const networkLiftT = easeInOutCubic(progress(frame, psychoF, 26));
+  const linkDrawT = easeOutCubic(progress(frame, trials101F, 40));
+  const adultsDotT = easeOutCubic(progress(frame, adultsF, 44));
+  const axisDrawT = easeOutCubic(progress(frame, medsF, 22));
+
+  // 14 scattered randomized trial clusters (coordinates in 1920x1080 space, y in 230..570)
+  const trialNodes = [
+    { x: 300, y: 310, r: 24 },
+    { x: 460, y: 248, r: 28 },
+    { x: 620, y: 344, r: 22 },
+    { x: 770, y: 254, r: 30 },
+    { x: 960, y: 320, r: 34 },
+    { x: 1140, y: 246, r: 26 },
+    { x: 1310, y: 338, r: 28 },
+    { x: 1480, y: 258, r: 24 },
+    { x: 1620, y: 346, r: 22 },
+    { x: 390, y: 468, r: 26 },
+    { x: 640, y: 492, r: 28 },
+    { x: 910, y: 472, r: 24 },
+    { x: 1210, y: 486, r: 26 },
+    { x: 1510, y: 464, r: 24 },
+  ];
+
+  // Edges linking scattered trials into one pooled review network
+  const networkEdges: Array<[number, number]> = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8],
+    [0, 9], [2, 9], [2, 10], [4, 10], [4, 11], [6, 12], [7, 13], [8, 13],
+    [9, 10], [10, 11], [11, 12], [12, 13], [3, 11], [5, 12], [1, 3], [5, 7],
+  ];
+
+  // Deterministic participant dots filling the trial network on '11,910 adults' (stay intact!)
+  const participantDots: Array<{ x: number; y: number; delay: number }> = [];
+  trialNodes.forEach((n, idx) => {
+    for (let k = 0; k < 6; k++) {
+      const ang = (k / 6) * Math.PI * 2 + idx * 0.6;
+      const dist = (k % 2 === 0 ? 0.45 : 0.88) * (n.r + 14);
+      participantDots.push({
+        x: n.x + Math.cos(ang) * dist,
+        y: n.y + Math.sin(ang) * dist,
+        delay: (idx * 3 + k * 2) / 55,
+      });
+    }
+  });
+
+  // Interpolate each node's y and radius cleanly into upper background (keeping circles geometrically round!)
+  const nodePos = (n: { x: number; y: number; r: number }) => ({
+    x: n.x,
+    y: lerp(n.y, 206 + (n.y - 230) * 0.46, networkLiftT),
+    r: lerp(n.r, n.r * 0.74, networkLiftT),
+  });
+  const netOpacity = lerp(1.0, 0.44, networkLiftT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pinned Citation Banner building strictly on each spoken number */}
+      <CitationBanner
+        show2020={frame >= yr2020F}
+        show101={frame >= trials101F}
+        show11910={frame >= adultsF}
+        fade2020={fade2020}
+        fade101={fade101}
+        fade11910={fade11910}
+      />
+
+      {/* Quiet scope line directly beneath banner on 'Most studies' */}
+      {scopeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 138,
+            opacity: scopeIn,
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+          }}
+        >
+          Most studies: moderate-to-severe depression
+        </div>
+      ) : null}
+
+      {/* Moves 1-3 (and intact upper background in Move 4): Pooled Review Trial Network */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <g opacity={netOpacity}>
+          {/* Connecting pooled synthesis edges on '101 randomized trials' */}
+          {linkDrawT > 0.01 &&
+            networkEdges.map(([a, b], idx) => {
+              const na = nodePos(trialNodes[a]);
+              const nb = nodePos(trialNodes[b]);
+              const segP = clamp((linkDrawT - (idx / networkEdges.length) * 0.45) / 0.55, 0, 1);
+              if (segP <= 0.01) return null;
+              return (
+                <line
+                  key={`edge-${idx}`}
+                  x1={na.x}
+                  y1={na.y}
+                  x2={lerp(na.x, nb.x, segP)}
+                  y2={lerp(na.y, nb.y, segP)}
+                  stroke={MUTED_BORDER}
+                  strokeWidth={2.5}
+                  opacity={0.72 * segP}
+                />
+              );
+            })}
+
+          {/* Scattered randomized trial cluster nodes appearing on '2020' */}
+          {trialNodes.map((n, idx) => {
+            const nodeIn = fadeIn(frame, yr2020F + idx * 3, 10);
+            if (nodeIn <= 0.01) return null;
+            const np = nodePos(n);
+            const armOff = lerp(7, 5, networkLiftT);
+            const armR = lerp(4, 3, networkLiftT);
+            return (
+              <g key={`tn-${idx}`} opacity={nodeIn}>
+                <circle
+                  cx={np.x}
+                  cy={np.y}
+                  r={np.r}
+                  fill={SURFACE}
+                  stroke={linkDrawT > 0.3 ? LIGHT_SLATE : MUTED_BORDER}
+                  strokeWidth={2.5}
+                />
+                {/* Tiny paired-arm dots inside each randomized trial */}
+                <circle cx={np.x - armOff} cy={np.y} r={armR} fill={LIGHT_SLATE} opacity={0.85} />
+                <circle cx={np.x + armOff} cy={np.y} r={armR} fill={MUTED} opacity={0.85} />
+              </g>
+            );
+          })}
+
+          {/* Neutral LIGHT SLATE enrolled participant dots filling the review-total network */}
+          {adultsDotT > 0.01 &&
+            participantDots.map((d, idx) => {
+              const dp = clamp((adultsDotT - d.delay * 0.55) / 0.45, 0, 1);
+              if (dp <= 0.01) return null;
+              const dy = lerp(d.y, 206 + (d.y - 230) * 0.46, networkLiftT);
+              return (
+                <circle
+                  key={`pd-${idx}`}
+                  cx={d.x}
+                  cy={dy}
+                  r={lerp(4.2, 3.2, networkLiftT)}
+                  fill={LIGHT_SLATE}
+                  opacity={dp * 0.78}
+                />
+              );
+            })}
+        </g>
+      </svg>
+
+      {/* Move 4: Two drawn participant treatment categories highlighted below the intact network */}
+      {psychoIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 380,
+            top: 416,
+            width: 460,
+            opacity: psychoIn,
+            transform: `translateY(${lerp(18, 0, psychoIn)}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <ParticipantVignette
+            src="participant_therapy_session.png"
+            borderColor={TEAL}
+            size={280}
+            scale={1.24}
+            objectPosition="46% 36%"
+            borderWidth={4}
+          />
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              textAlign: "center",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Psychotherapy alone
+          </div>
+        </div>
+      ) : null}
+
+      {medsIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 900,
+              top: 536,
+              width: 120,
+              opacity: medsIn,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            vs.
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1080,
+              top: 416,
+              width: 460,
+              opacity: medsIn,
+              transform: `translateY(${lerp(18, 0, medsIn)}px)`,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 18,
+            }}
+          >
+            <ParticipantVignette
+              src="participant_daily_pill.png"
+              borderColor={SKY}
+              size={280}
+              scale={1.24}
+              objectPosition="54% 36%"
+              borderWidth={4}
+            />
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: SKY,
+                textAlign: "center",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Antidepressants alone
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {/* Move 4: Horizontal relative-risk axis ('1.00 = equal rates') drawing neatly below, ready for Row 1 */}
+      {axisDrawT > 0.01 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {(() => {
+              const halfW = 420 * axisDrawT;
+              const y = 860;
+              return (
+                <g opacity={axisDrawT}>
+                  <line
+                    x1={960 - halfW}
+                    y1={y}
+                    x2={960 + halfW}
+                    y2={y}
+                    stroke={MUTED_BORDER}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={960}
+                    y1={y - 24}
+                    x2={960}
+                    y2={y + 24}
+                    stroke={AMBER}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                  />
+                  <circle cx={960} cy={y} r={8} fill={AMBER} />
+                </g>
+              );
+            })()}
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 740,
+              top: 896,
+              width: 440,
+              opacity: axisDrawT,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+            }}
+          >
+            1.00 = equal rates
+          </div>
+        </>
+      ) : null}
+
+      <SourceLine opacity={fade2020} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7a: s07a_hold_prompt (17.35 s)
+// =============================================================================
+const s07a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const topF = at("psychotherapy alone");
+  const bottomF = at("antidepressants alone");
+  const dot099F = at("0.99");
+  const gapF = at("A wide gap");
+  const eqF = at("nearly equal rates");
+  const pickF = at("Pick one");
+
+  const topOp = fadeIn(frame, topF, 10);
+  const bottomOp = fadeIn(frame, bottomF, 10);
+  const dot099Op = fadeIn(frame, dot099F, 10);
+  const gapOp = fadeIn(frame, gapF, 10);
+  const eqOp = fadeIn(frame, eqF, 10);
+  const ringPrimeOp = fadeIn(frame, pickF, 8);
+
+  // Brief neutral border pulse strictly while each option is spoken; identical neutral brightness on 'Pick one.'
+  const gapPulse = frame < pickF ? pulseWave(frame, gapF, 24) : 0;
+  const eqPulse = frame < pickF ? pulseWave(frame, eqF, 24) : 0;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CitationBanner />
+
+      <SharedRow1Stage
+        showTopGroup={frame >= topF}
+        topOpacity={topOp}
+        showBottomGroup={frame >= bottomF}
+        bottomOpacity={bottomOp}
+        show099={frame >= dot099F}
+        dot099Opacity={dot099Op}
+      >
+        {/* Two equal-weight CRISP WHITE choice pills side by side below the scale */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 254,
+            top: 716,
+            width: 540,
+            height: 112,
+            opacity: gapOp,
+            backgroundColor: SURFACE_DEEP,
+            border: `${gapPulse > 0.1 ? 4.5 : 3}px solid ${WHITE}`,
+            borderRadius: 18,
+            boxShadow:
+              gapPulse > 0.05
+                ? `0 0 ${Math.round(22 * gapPulse)}px rgba(248, 250, 252, 0.5)`
+                : "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          A wide gap
+        </div>
+
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 854,
+            top: 716,
+            width: 540,
+            height: 112,
+            opacity: eqOp,
+            backgroundColor: SURFACE_DEEP,
+            border: `${eqPulse > 0.1 ? 4.5 : 3}px solid ${WHITE}`,
+            borderRadius: 18,
+            boxShadow:
+              eqPulse > 0.05
+                ? `0 0 ${Math.round(22 * eqPulse)}px rgba(248, 250, 252, 0.5)`
+                : "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Nearly equal rates
+        </div>
+
+        {/* Primed unnumbered circular countdown ring cleanly to the right of the pills */}
+        {ringPrimeOp > 0.01 ? (
+          <svg
+            width={116}
+            height={116}
+            viewBox="0 0 116 116"
+            style={{
+              position: "absolute",
+              left: 1474,
+              top: 714,
+              opacity: ringPrimeOp,
+            }}
+          >
+            <circle
+              cx={58}
+              cy={58}
+              r={48}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.28)"
+              strokeWidth={8}
+            />
+          </svg>
+        ) : null}
+      </SharedRow1Stage>
+
+      <SourceLine />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7b: s07b_hold_silent (6.0 s SILENT — WITH unnumbered countdown ring)
+// =============================================================================
+const s07b_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CitationBanner />
+
+      <SharedRow1Stage
+        showTopGroup
+        topOpacity={1}
+        showBottomGroup
+        bottomOpacity={1}
+        show099
+        dot099Opacity={1}
+      >
+        {/* Identical neutral brightness on both choice pills — 100% STILL */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 254,
+            top: 716,
+            width: 540,
+            height: 112,
+            backgroundColor: SURFACE_DEEP,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          A wide gap
+        </div>
+
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 854,
+            top: 716,
+            width: 540,
+            height: 112,
+            backgroundColor: SURFACE_DEEP,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Nearly equal rates
+        </div>
+      </SharedRow1Stage>
+
+      {/* Smooth unnumbered CRISP WHITE circular countdown ring sweeping exact 6.0 s */}
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={1474}
+        y={714}
+        size={116}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        direction="fill"
+        opacity={0.96}
+      />
+
+      <SourceLine />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_payoff_and_relief (22.25 s)
+// =============================================================================
+const s08_payoff_and_relief: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const eqF = at("nearly equal rates");
+  const dot099F = at("0.99");
+  const oneF = at("1.00");
+  const clearPillsF = at("The review's");
+  const uncF = at("uncertainty range");
+  const trialsF = at("short-term trials");
+  const noDiffF = at("no clear difference");
+
+  const highlightEqT = fadeIn(frame, eqF, 10);
+  const dotPulse = pulseWave(frame, dot099F, 36);
+  const spotlight100 =
+    fadeIn(frame, oneF, 12) * fadeOut(frame, clearPillsF, 12);
+  const bracketT =
+    easeOutCubic(progress(frame, oneF, 16)) * fadeOut(frame, clearPillsF, 10);
+
+  const pillsOut = fadeOut(frame, clearPillsF, 12);
+  const ciT = easeOutCubic(progress(frame, uncF, 24));
+  const ciLabelOp = fadeIn(frame, uncF + 6, 12);
+  const scopeIn = fadeIn(frame, trialsF, 12);
+  const verdictIn = fadeIn(frame, noDiffF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CitationBanner />
+
+      <SharedRow1Stage
+        showTopGroup
+        topOpacity={1}
+        showBottomGroup
+        bottomOpacity={1}
+        show099
+        dot099Opacity={1}
+        dot099Pulse={dotPulse}
+        anchor100Spotlight={spotlight100}
+        bracketProgress={bracketT}
+        ciProgress={ciT}
+        ciLabelOpacity={ciLabelOp}
+      >
+        {/* Moves 1 & 2: Choice pills ('Nearly equal rates' in AMBER, 'A wide gap' dimmed) */}
+        {pillsOut > 0.005 ? (
+          <>
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 254,
+                top: 716,
+                width: 540,
+                height: 112,
+                opacity: pillsOut * lerp(1, 0.42, highlightEqT),
+                backgroundColor: SURFACE_DEEP,
+                border: `3px solid ${highlightEqT > 0.2 ? MUTED_BORDER : WHITE}`,
+                borderRadius: 18,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: highlightEqT > 0.2 ? MUTED : WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              A wide gap
+            </div>
+
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 854,
+                top: 716,
+                width: 540,
+                height: 112,
+                opacity: pillsOut,
+                backgroundColor: SURFACE_DEEP,
+                backgroundImage:
+                  highlightEqT > 0.1
+                    ? `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`
+                    : undefined,
+                border: `4px solid ${highlightEqT > 0.1 ? AMBER : WHITE}`,
+                borderRadius: 18,
+                boxShadow:
+                  highlightEqT > 0.2
+                    ? "0 0 24px rgba(245, 158, 11, 0.34)"
+                    : "none",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: highlightEqT > 0.1 ? AMBER : WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              Nearly equal rates
+            </div>
+          </>
+        ) : null}
+
+        {/* Move 3: Crisp WHITE verdict 'No clear difference' + plain scope tag (no empty placeholder box) */}
+        {verdictIn > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 610,
+              top: 696,
+              width: 700,
+              opacity: verdictIn,
+              transform: `translateY(${lerp(10, 0, verdictIn)}px)`,
+              backgroundColor: SURFACE_DEEP,
+              border: `3px solid ${WHITE}`,
+              borderRadius: 18,
+              padding: "16px 36px",
+              textAlign: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              boxSizing: "border-box",
+            }}
+          >
+            No clear difference
+          </div>
+        ) : null}
+
+        {scopeIn > 0.005 ? (
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 560,
+              top: 806,
+              width: 800,
+              opacity: scopeIn,
+              textAlign: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+              lineHeight: 1.2,
+            }}
+          >
+            Short-term adult depression trials
+          </div>
+        ) : null}
+      </SharedRow1Stage>
+
+      <SourceLine />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_acceptability (31.0 s audio + 0.7 s hold = 31.7 s)
+// Key Graphic 2: Dual Aligned Comparison Scales sharing ONE continuous vertical
+// WARM AMBER '1.00 = equal rates' centerline across Row 1 (0.99, CI 0.92-1.08)
+// and Row 2 (1.17, CI 1.02-1.32). ZERO static dropout text tiles, NO stacked
+// fraction on Row 2, NO glowing gap bar.
+// =============================================================================
+const s09_acceptability: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const halfF = at("Response is only half");
+  const dropoutF = at("dropout for any reason");
+  const acceptF = at("acceptability");
+  const higherF = at("Higher acceptability");
+  const est117F = at("1.17");
+  const ci2F = at("uncertainty range");
+  const lowerF = at("lower dropout rate");
+
+  // Move 1: Row 1 smoothly glides upward & vertical 1.00 centerline extends straight into Row 2
+  const glideT = easeInOutCubic(progress(frame, halfF + 6, 32));
+  const row2AxisT = easeOutCubic(progress(frame, halfF + 18, 28));
+  const acceptIn = fadeIn(frame, acceptF, 10);
+  const subLabelIn = fadeIn(frame, dropoutF, 10);
+  const dirLabelIn = fadeIn(frame, higherF, 12);
+  const est117In = fadeIn(frame, est117F, 12);
+  const est117Pulse = pulseWave(frame, est117F, 28);
+  const ci2T = easeOutCubic(progress(frame, ci2F, 26));
+  const verdictIn = fadeIn(frame, lowerF, 14);
+
+  // Exact shared horizontal coordinates with s07a..s08!
+  const x092 = rrToX(0.92); // ~928.0
+  const x099 = rrToX(0.99); // ~1026.5
+  const x108 = rrToX(1.08); // ~1143.4
+  const x102 = rrToX(1.02); // ~1066.6
+  const x117 = rrToX(1.17); // ~1251.0
+  const x132 = rrToX(1.32); // ~1413.1
+
+  const railY1 = lerp(424, 280, glideT);
+  const railY2 = 696;
+
+  const ci2Left = lerp(x117, x102, ci2T);
+  const ci2Right = lerp(x117, x132, ci2T);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CitationBanner />
+
+      {/* =================================================================== */}
+      {/* ROW 1 (Compact upper-middle band, keeping exact aligned 0.99 & CI)  */}
+      {/* =================================================================== */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: lerp(152, 174, glideT),
+          width: 492,
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Short-term response
+        </div>
+        <div
+          style={{
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span style={{ color: AMBER, fontWeight: FONT.weight.bold }}>0.99</span>
+          {" · No clear difference"}
+        </div>
+      </div>
+
+      {/* Shared '1.00 = equal rates' header cleanly anchored at top of continuous vertical centerline */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: AXIS_CENTER_X - 200,
+          top: lerp(564, 142, glideT),
+          width: 400,
+          textAlign: "center",
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.15,
+        }}
+      >
+        1.00 = equal rates
+      </div>
+
+      {/* Subtle horizontal separator between Row 1 and Row 2 */}
+      {row2AxisT > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 372,
+            width: 1410,
+            height: 2,
+            backgroundColor: BORDER_SUBTLE,
+            opacity: row2AxisT * 0.65,
+          }}
+        />
+      ) : null}
+
+      {/* =================================================================== */}
+      {/* CONTINUOUS SHARED SVG LAYER: ONE aligned 1.00 centerline & both rails */}
+      {/* =================================================================== */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Row 1 horizontal rail */}
+        <line
+          x1={AXIS_LEFT}
+          y1={railY1}
+          x2={AXIS_RIGHT}
+          y2={railY1}
+          stroke={MUTED_BORDER}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <line x1={AXIS_LEFT} y1={railY1 - 10} x2={AXIS_LEFT} y2={railY1 + 10} stroke={MUTED_BORDER} strokeWidth={3.5} />
+        <line x1={AXIS_RIGHT} y1={railY1 - 10} x2={AXIS_RIGHT} y2={railY1 + 10} stroke={MUTED_BORDER} strokeWidth={3.5} />
+
+        {/* ONE continuous vertical WARM AMBER dashed 1.00 centerline dropping from Row 1 straight through Row 2 */}
+        <line
+          x1={AXIS_CENTER_X}
+          y1={lerp(256, 194, glideT)}
+          x2={AXIS_CENTER_X}
+          y2={lerp(554, 742, row2AxisT)}
+          stroke={AMBER}
+          strokeWidth={4}
+          strokeDasharray="10 8"
+          opacity={0.88}
+        />
+        {/* Solid 1.00 tick on Row 1 */}
+        <line
+          x1={AXIS_CENTER_X}
+          y1={railY1 - 22}
+          x2={AXIS_CENTER_X}
+          y2={railY1 + 22}
+          stroke={AMBER}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+
+        {/* Row 1 unnumbered WARM AMBER uncertainty-range whisker (0.92..1.08 crossing 1.00) */}
+        <line x1={x092} y1={railY1} x2={x108} y2={railY1} stroke={AMBER} strokeWidth={8} strokeLinecap="round" />
+        <line x1={x092} y1={railY1 - 15} x2={x092} y2={railY1 + 15} stroke={AMBER} strokeWidth={4.5} strokeLinecap="round" />
+        <line x1={x108} y1={railY1 - 15} x2={x108} y2={railY1 + 15} stroke={AMBER} strokeWidth={4.5} strokeLinecap="round" />
+        <circle cx={x099} cy={railY1} r={12} fill={AMBER} stroke={WHITE} strokeWidth={2.5} />
+
+        {/* Row 2 identical horizontal rail anchored to the exact same 1.00 centerline */}
+        {row2AxisT > 0.01 ? (
+          <g opacity={row2AxisT}>
+            <line
+              x1={AXIS_LEFT}
+              y1={railY2}
+              x2={AXIS_RIGHT}
+              y2={railY2}
+              stroke={MUTED_BORDER}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+            />
+            <line x1={AXIS_LEFT} y1={railY2 - 12} x2={AXIS_LEFT} y2={railY2 + 12} stroke={MUTED_BORDER} strokeWidth={4} />
+            <line x1={AXIS_RIGHT} y1={railY2 - 12} x2={AXIS_RIGHT} y2={railY2 + 12} stroke={MUTED_BORDER} strokeWidth={4} />
+            <line
+              x1={AXIS_CENTER_X}
+              y1={railY2 - 24}
+              x2={AXIS_CENTER_X}
+              y2={railY2 + 24}
+              stroke={AMBER}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Move 2: Subtle rightward directional cue arrow strictly right of 1.00 ('Favors psychotherapy alone') */}
+        {dirLabelIn > 0.01 ? (
+          <g opacity={dirLabelIn}>
+            <line
+              x1={AXIS_CENTER_X + 22}
+              y1={642}
+              x2={AXIS_CENTER_X + 360}
+              y2={642}
+              stroke={TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <polygon
+              points={`${AXIS_CENTER_X + 372},642 ${AXIS_CENTER_X + 350},631 ${AXIS_CENTER_X + 350},653`}
+              fill={TEAL}
+            />
+          </g>
+        ) : null}
+
+        {/* Move 3: Unnumbered CALM TEAL uncertainty-range whisker (1.02..1.32 staying cleanly RIGHT of 1.00; NO gap bar!) */}
+        {ci2T > 0.01 ? (
+          <g opacity={clamp(ci2T * 1.4, 0, 1)}>
+            <line
+              x1={ci2Left}
+              y1={railY2}
+              x2={ci2Right}
+              y2={railY2}
+              stroke={TEAL}
+              strokeWidth={9}
+              strokeLinecap="round"
+            />
+            <line x1={ci2Left} y1={railY2 - 18} x2={ci2Left} y2={railY2 + 18} stroke={TEAL} strokeWidth={5} strokeLinecap="round" />
+            <line x1={ci2Right} y1={railY2 - 18} x2={ci2Right} y2={railY2 + 18} stroke={TEAL} strokeWidth={5} strokeLinecap="round" />
+          </g>
+        ) : null}
+
+        {/* Move 3: Bright CALM TEAL 1.17 marker with crisp CRISP WHITE ring */}
+        {est117In > 0.01 ? (
+          <g opacity={est117In}>
+            {est117Pulse > 0.02 ? (
+              <circle
+                cx={x117}
+                cy={railY2}
+                r={18 + est117Pulse * 20}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={4}
+                opacity={est117Pulse * 0.85}
+              />
+            ) : null}
+            <circle
+              cx={x117}
+              cy={railY2}
+              r={14}
+              fill={TEAL}
+              stroke={WHITE}
+              strokeWidth={3.5}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Row 1 compact '0.99' badge cleanly above-left of Row 1 dot */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: Math.round(x099 - 144),
+          top: Math.round(railY1 - 74),
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.1,
+        }}
+      >
+        0.99
+      </div>
+
+      {/* =================================================================== */}
+      {/* ROW 2: Staying in the study · Acceptability (CRISP WHITE header!)   */}
+      {/* =================================================================== */}
+      {row2AxisT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 392,
+            width: 920,
+            opacity: row2AxisT,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            <span>Staying in the study</span>
+            {acceptIn > 0.005 ? (
+              <span style={{ opacity: acceptIn, color: WHITE }}>
+                {"  ·  Acceptability"}
+              </span>
+            ) : null}
+          </div>
+
+          {subLabelIn > 0.005 ? (
+            <div
+              style={{
+                opacity: subLabelIn,
+                fontSize: 36,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                lineHeight: 1.15,
+              }}
+            >
+              Assessed by dropout for any reason
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Row 2 Left Anchor: Side-by-side participant vignettes with 'vs.' (NO stacked fraction!) */}
+      {row2AxisT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 540,
+            width: 472,
+            opacity: row2AxisT,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 16,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 18,
+            }}
+          >
+            <ParticipantVignette
+              src="participant_therapy_session.png"
+              borderColor={TEAL}
+              size={146}
+              scale={1.36}
+              objectPosition="44% 28%"
+            />
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              vs.
+            </span>
+            <ParticipantVignette
+              src="participant_daily_pill.png"
+              borderColor={SKY}
+              size={146}
+              scale={1.34}
+              objectPosition="56% 28%"
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              textAlign: "center",
+              lineHeight: 1.22,
+            }}
+          >
+            <span style={{ color: TEAL }}>Psychotherapy alone</span>
+            <span style={{ color: WHITE }}>{" vs. "}</span>
+            <span style={{ color: SKY }}>antidepressants alone</span>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 2: Strictly BEFORE 1.17 — CRISP WHITE direction label + 'Favors psychotherapy alone' strictly right of 1.00 centerline */}
+      {dirLabelIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: AXIS_CENTER_X + 22,
+              top: 484,
+              width: 460,
+              opacity: dirLabelIn,
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Higher acceptability
+            <br />
+            means less dropout
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: AXIS_CENTER_X + 22,
+              top: 586,
+              opacity: dirLabelIn,
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: TEAL,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Favors psychotherapy alone
+          </div>
+        </>
+      ) : null}
+
+      {/* Move 3: '1.17 · Reported acceptability estimate' cleanly below railY2, well clear of centerline & right figure */}
+      {est117In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 966,
+            top: 734,
+            width: 556,
+            opacity: est117In,
+            textAlign: "center",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 6,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.1,
+            }}
+          >
+            1.17
+          </span>
+          <span
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Reported acceptability estimate
+          </span>
+        </div>
+      ) : null}
+
+      {/* Move 4: Drawn participant_completing_study.png subtly in right margin beside Row 2 */}
+      {verdictIn > 0.005 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 1540,
+              top: 404,
+              width: 316,
+              height: 474,
+              opacity: verdictIn,
+              transform: `translateX(${lerp(20, 0, verdictIn)}px)`,
+            }}
+          >
+            <SpotImg
+              name="participant_completing_study.png"
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+                ...PORTRAIT_FEATHER,
+              }}
+            />
+          </div>
+
+          {/* Crisp CALM TEAL verdict cleanly along bottom-left/center, clear of SourceLine */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 882,
+              width: 1380,
+              opacity: verdictIn,
+              transform: `translateY(${lerp(10, 0, verdictIn)}px)`,
+              backgroundColor: SURFACE_DEEP,
+              backgroundImage: `linear-gradient(90deg, ${TEAL_SOFT} 0%, rgba(22, 28, 39, 0) 68%)`,
+              border: `3px solid ${TEAL}`,
+              borderRadius: 16,
+              padding: "12px 28px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+              boxSizing: "border-box",
+            }}
+          >
+            Lower dropout rate with psychotherapy alone
+          </div>
+        </>
+      ) : null}
+
+      <SourceLine />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_close (17.175 s audio + 0.8 s hold = 17.975 s)
+// Two-act moving visual close (ZERO text checklist, ZERO plain text card stack):
+// Act 1: participant_completing_study.png + SOFT CORAL boundary arc + swirling
+//        dot cloud condensing into WARM AMBER 'Group average' dot.
+// Act 2: Live three-part moving visual recap (paired participants + chance fork,
+//        mini 0.99 scale with CI crossing 1.00, mini 1.17 scale with direction
+//        cue & CI right of 1.00) holding steady for ~1.45 s after narration ends.
+// =============================================================================
+const s10_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const avgF = at("short-term averages");
+  const limitF = at("cannot tell");
+  const judgeF = at("To judge any treatment trial");
+  const compF = at("what was compared");
+  const impF = at("who improved");
+  const stayF = at("who stayed in the study");
+
+  // Act 1 fades cleanly out at 'To judge any treatment trial'
+  const act1Out = fadeOut(frame, judgeF, 12);
+  const condenseT = easeInOutCubic(progress(frame, avgF, 130));
+  const avgDotIn = fadeIn(frame, avgF + 28, 18);
+  const boundaryT = easeOutCubic(progress(frame, limitF, 22));
+  const limitTextIn = fadeIn(frame, limitF, 12);
+
+  // Act 2 three-part moving visual recap
+  const col1In = fadeIn(frame, compF, 12);
+  const col1ForkT = easeOutCubic(progress(frame, compF, 22));
+  const col2In = fadeIn(frame, impF, 12);
+  const col2CiT = easeOutCubic(progress(frame, impF + 4, 20));
+  const col3In = fadeIn(frame, stayF, 12);
+  const col3CiT = easeOutCubic(progress(frame, stayF + 4, 20));
+
+  // Swirling cloud of 32 neutral LIGHT SLATE participant dots condensing toward (1310, 444)
+  const cloudCenter = { x: 1310, y: 444 };
+  const cloudDots = Array.from({ length: 32 }, (_, i) => {
+    const baseAngle = (i / 32) * Math.PI * 2 + (i % 3) * 0.35;
+    const baseRadius = 120 + (i % 5) * 58;
+    return { baseAngle, baseRadius, speed: i % 2 === 0 ? 0.018 : -0.014 };
+  });
+
+  // Mini scale proportional coordinates (width 440, halfW = 200, logSpan = 0.32 — exact same proportions!)
+  const miniCenter = 220;
+  const miniHalf = 196;
+  const m092 = rrToX(0.92, miniCenter, miniHalf, AXIS_LOG_SPAN);
+  const m099 = rrToX(0.99, miniCenter, miniHalf, AXIS_LOG_SPAN);
+  const m108 = rrToX(1.08, miniCenter, miniHalf, AXIS_LOG_SPAN);
+  const m102 = rrToX(1.02, miniCenter, miniHalf, AXIS_LOG_SPAN);
+  const m117 = rrToX(1.17, miniCenter, miniHalf, AXIS_LOG_SPAN);
+  const m132 = rrToX(1.32, miniCenter, miniHalf, AXIS_LOG_SPAN);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Subtle return of opening question at top center (clear of top-right Hex) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 260,
+          width: 1400,
+          top: 58,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+        }}
+      >
+        How do trials compare them?
+      </div>
+
+      {/* =================================================================== */}
+      {/* ACT 1: Individual participant vs. condensing Group average dot cloud */}
+      {/* =================================================================== */}
+      {act1Out > 0.005 ? (
+        <div style={{ opacity: act1Out }}>
+          {/* Drawn participant_completing_study.png standing calmly in left foreground */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 220,
+              top: 148,
+              width: 416,
+              height: 624,
+            }}
+          >
+            <SpotImg
+              name="participant_completing_study.png"
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+                ...PORTRAIT_FEATHER,
+              }}
+            />
+          </div>
+
+          {/* Animated dot cloud + WARM AMBER Group average dot + SOFT CORAL boundary arc */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Swirling LIGHT SLATE participant dots condensing inward */}
+            {cloudDots.map((d, idx) => {
+              const ang = d.baseAngle + frame * d.speed;
+              const rad = lerp(d.baseRadius, 28 + (idx % 4) * 16, condenseT * 0.72);
+              const cx = cloudCenter.x + Math.cos(ang) * rad;
+              const cy = cloudCenter.y + Math.sin(ang) * rad * 0.68;
+              return (
+                <circle
+                  key={`cd-${idx}`}
+                  cx={cx}
+                  cy={cy}
+                  r={7.5}
+                  fill={LIGHT_SLATE}
+                  opacity={lerp(0.86, 0.42, condenseT)}
+                />
+              );
+            })}
+
+            {/* Single glowing WARM AMBER Group average dot */}
+            {avgDotIn > 0.01 ? (
+              <g opacity={avgDotIn}>
+                <circle
+                  cx={cloudCenter.x}
+                  cy={cloudCenter.y}
+                  r={46}
+                  fill="rgba(245, 158, 11, 0.2)"
+                />
+                <circle
+                  cx={cloudCenter.x}
+                  cy={cloudCenter.y}
+                  r={22}
+                  fill={AMBER}
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                />
+              </g>
+            ) : null}
+
+            {/* SOFT CORAL curved boundary separating individual participant from group average */}
+            {boundaryT > 0.01 ? (
+              <path
+                d="M 790 166 C 708 350, 708 560, 790 744"
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={6}
+                strokeLinecap="round"
+                strokeDasharray="720"
+                strokeDashoffset={720 * (1 - boundaryT)}
+              />
+            ) : null}
+          </svg>
+
+          {/* 'Group average' label cleanly below the condensed dot cloud */}
+          {avgDotIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: cloudCenter.x - 190,
+                top: cloudCenter.y + 92,
+                width: 380,
+                opacity: avgDotIn,
+                textAlign: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+              }}
+            >
+              Group average
+            </div>
+          ) : null}
+
+          {/* Concise scope-and-limit caption cleanly across lower band */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 816,
+              width: FRAME.safeWidth,
+              textAlign: "center",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: WHITE,
+                lineHeight: 1.2,
+              }}
+            >
+              Short-term outcomes · Adults with mostly moderate-to-severe depression
+            </div>
+            {limitTextIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: limitTextIn,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: CORAL,
+                  lineHeight: 1.2,
+                }}
+              >
+                Averages cannot predict one person
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* =================================================================== */}
+      {/* ACT 2: Live Three-Part Moving Visual Recap (ZERO text checklist!)   */}
+      {/* =================================================================== */}
+
+      {/* COLUMN 1: What was compared (paired participants + subtle chance-sort fork) */}
+      {col1In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 224,
+            width: 536,
+            height: 690,
+            opacity: col1In,
+            transform: `translateY(${lerp(18, 0, col1In)}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 28,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            What was compared
+          </div>
+
+          <div style={{ width: 220, height: 3, backgroundColor: BORDER_SUBTLE, borderRadius: 2 }} />
+
+          {/* Subtle chance-sort fork linking into the paired participant vignettes */}
+          <svg width={440} height={150} viewBox="0 0 440 150">
+            <line
+              x1={220}
+              y1={14}
+              x2={220}
+              y2={lerp(14, 64, clamp(col1ForkT * 2, 0, 1))}
+              stroke={LIGHT_SLATE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            {col1ForkT > 0.35 ? (
+              <>
+                <circle cx={220} cy={64} r={9} fill={SURFACE_DEEP} stroke={WHITE} strokeWidth={3} />
+                <path
+                  d="M 220 64 C 220 106, 114 96, 114 140"
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  strokeDasharray="180"
+                  strokeDashoffset={180 * (1 - clamp((col1ForkT - 0.35) / 0.65, 0, 1))}
+                />
+                <path
+                  d="M 220 64 C 220 106, 326 96, 326 140"
+                  fill="none"
+                  stroke={SKY}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  strokeDasharray="180"
+                  strokeDashoffset={180 * (1 - clamp((col1ForkT - 0.35) / 0.65, 0, 1))}
+                />
+                <circle cx={154} cy={96} r={6} fill={LIGHT_SLATE} opacity={0.85} />
+                <circle cx={286} cy={96} r={6} fill={LIGHT_SLATE} opacity={0.85} />
+              </>
+            ) : null}
+          </svg>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 32,
+              marginTop: -12,
+            }}
+          >
+            <ParticipantVignette
+              src="participant_therapy_session.png"
+              borderColor={TEAL}
+              size={196}
+              scale={1.34}
+              objectPosition="44% 28%"
+              borderWidth={4}
+            />
+            <ParticipantVignette
+              src="participant_daily_pill.png"
+              borderColor={SKY}
+              size={196}
+              scale={1.32}
+              objectPosition="56% 28%"
+              borderWidth={4}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* COLUMN 2: Who improved (live mini 0.99 scale with proportional 0.92-1.08 CI crossing 1.00) */}
+      {col2In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 692,
+            top: 224,
+            width: 536,
+            height: 690,
+            opacity: col2In,
+            transform: `translateY(${lerp(18, 0, col2In)}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 28,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Who improved
+          </div>
+
+          <div style={{ width: 220, height: 3, backgroundColor: BORDER_SUBTLE, borderRadius: 2 }} />
+
+          {/* Space aligned with Column 3's direction cue */}
+          <div
+            style={{
+              minHeight: 88,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: AMBER,
+              textAlign: "center",
+            }}
+          >
+            0.99
+          </div>
+
+          <svg width={440} height={190} viewBox="0 0 440 190">
+            {/* Horizontal mini rail */}
+            <line x1={24} y1={96} x2={416} y2={96} stroke={MUTED_BORDER} strokeWidth={5} strokeLinecap="round" />
+            <line x1={24} y1={84} x2={24} y2={108} stroke={MUTED_BORDER} strokeWidth={3.5} />
+            <line x1={416} y1={84} x2={416} y2={108} stroke={MUTED_BORDER} strokeWidth={3.5} />
+            {/* 1.00 dashed centerline */}
+            <line
+              x1={miniCenter}
+              y1={24}
+              x2={miniCenter}
+              y2={166}
+              stroke={AMBER}
+              strokeWidth={3.5}
+              strokeDasharray="8 7"
+            />
+            <line x1={miniCenter} y1={74} x2={miniCenter} y2={118} stroke={AMBER} strokeWidth={5.5} strokeLinecap="round" />
+            {/* Proportional 0.92..1.08 unnumbered WARM AMBER CI whisker crossing 1.00 */}
+            <line
+              x1={lerp(m099, m092, col2CiT)}
+              y1={96}
+              x2={lerp(m099, m108, col2CiT)}
+              y2={96}
+              stroke={AMBER}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+            <line
+              x1={lerp(m099, m092, col2CiT)}
+              y1={80}
+              x2={lerp(m099, m092, col2CiT)}
+              y2={112}
+              stroke={AMBER}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={lerp(m099, m108, col2CiT)}
+              y1={80}
+              x2={lerp(m099, m108, col2CiT)}
+              y2={112}
+              stroke={AMBER}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            {/* 0.99 dot */}
+            <circle cx={m099} cy={96} r={12} fill={AMBER} stroke={WHITE} strokeWidth={3} />
+          </svg>
+
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              marginTop: -24,
+            }}
+          >
+            1.00
+          </div>
+        </div>
+      ) : null}
+
+      {/* COLUMN 3: Who stayed in the study (live mini 1.17 scale with direction cue & 1.02-1.32 CI right of 1.00) */}
+      {col3In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1288,
+            top: 224,
+            width: 536,
+            height: 690,
+            opacity: col3In,
+            transform: `translateY(${lerp(18, 0, col3In)}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 28,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Who stayed in the study
+          </div>
+
+          <div style={{ width: 220, height: 3, backgroundColor: BORDER_SUBTLE, borderRadius: 2 }} />
+
+          {/* Required direction cue repeated cleanly on the s10_close mini scale */}
+          <div
+            style={{
+              minHeight: 88,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 4,
+              textAlign: "center",
+            }}
+          >
+            <div style={{ fontSize: 36, fontWeight: FONT.weight.medium, color: WHITE, lineHeight: 1.15 }}>
+              Higher acceptability
+              <br />
+              means less dropout
+            </div>
+          </div>
+
+          <svg width={440} height={190} viewBox="0 0 440 190">
+            {/* Horizontal mini rail with ample space for 1.02..1.32 */}
+            <line x1={24} y1={96} x2={416} y2={96} stroke={MUTED_BORDER} strokeWidth={5} strokeLinecap="round" />
+            <line x1={24} y1={84} x2={24} y2={108} stroke={MUTED_BORDER} strokeWidth={3.5} />
+            <line x1={416} y1={84} x2={416} y2={108} stroke={MUTED_BORDER} strokeWidth={3.5} />
+            {/* 1.00 dashed centerline */}
+            <line
+              x1={miniCenter}
+              y1={24}
+              x2={miniCenter}
+              y2={166}
+              stroke={AMBER}
+              strokeWidth={3.5}
+              strokeDasharray="8 7"
+            />
+            <line x1={miniCenter} y1={74} x2={miniCenter} y2={118} stroke={AMBER} strokeWidth={5.5} strokeLinecap="round" />
+            {/* Proportional 1.02..1.32 unnumbered CALM TEAL CI whisker staying cleanly right of 1.00 (NO gap bar!) */}
+            <line
+              x1={lerp(m117, m102, col3CiT)}
+              y1={96}
+              x2={lerp(m117, m132, col3CiT)}
+              y2={96}
+              stroke={TEAL}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+            <line
+              x1={lerp(m117, m102, col3CiT)}
+              y1={80}
+              x2={lerp(m117, m102, col3CiT)}
+              y2={112}
+              stroke={TEAL}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={lerp(m117, m132, col3CiT)}
+              y1={80}
+              x2={lerp(m117, m132, col3CiT)}
+              y2={112}
+              stroke={TEAL}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            {/* 1.17 marker */}
+            <circle cx={m117} cy={96} r={12} fill={TEAL} stroke={WHITE} strokeWidth={3} />
+          </svg>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 36,
+              marginTop: -24,
+            }}
+          >
+            <span style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: AMBER }}>1.00</span>
+            <span style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: TEAL }}>1.17</span>
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_end_card (9.0 s SILENT — shared STEMhop EndCard)
+// Matches ladder.json verbatim (College line & Graduate (proposed) untouched).
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  const { timeline } = useScene();
+
+  return (
+    <SceneFrame background={END_BG}>
+      <EndCard
+        ladder={timeline.ladder}
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={52}
+        headlineMaxWidth={1440}
+        initialHeadlineY={400}
+        stripTop={220}
+        hereSuffix=" — this level"
+        hereBadge={false}
+        hereFontSize={38}
+        otherFontSize={36}
+        otherRowOpacity={0.78}
+        otherLabelMuted={true}
+        rowPadding="18px 34px 18px 38px"
+        rowGap={16}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_question_and_topic,
+  s04_relative_risk,
+  s05_two_outcomes,
+  s06_cuijpers_review,
+  s07a_hold_prompt,
+  s07b_hold_silent,
+  s08_payoff_and_relief,
+  s09_acceptability,
+  s10_close,
+  s11_end_card,
+};

@@ -1,0 +1,5033 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map for ep-hs1 ("Psychological Disorder Categories")
+// =============================================================================
+const BG = "#1E2430"; // Deep Slate stage
+const ART_BG = "#29303C"; // Matches finished editorial illustration matte
+const CARD_BG = "#242C3B"; // Clean subtle panel surface over #1E2430
+const PAGE_BG = "#263042"; // Open manual page surface
+const WHITE = "#F8FAFC"; // Primary typography, title, question, pills, ring, neutral UI
+const AMBER = "#F59E0B"; // Time & duration cues only
+const CORAL = "#F43F5E"; // Shared-fear pulse highlights & daily-life disruption dips
+const TEAL = "#2DD4BF"; // Anxiety disorder / Anxiety chapter & High school rung
+const SKY = "#38BDF8"; // Obsessive-compulsive disorder (OCD) / OCD & related
+const VIOLET = "#A78BFA"; // Post-traumatic stress disorder (PTSD) / Trauma-related
+const SLATE = "#64748B"; // Dividers, secondary outlines, filter gates, open '?' slots
+const SLATE_TEXT = "#CBD5E1"; // High-contrast secondary text on #1E2430
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 32): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Clamp helper. */
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+/** Normalized 0..1 progress from startFrame to endFrame. */
+function span(frame: number, startFrame: number, endFrame: number): number {
+  return progress(frame, startFrame, Math.max(1, endFrame - startFrame));
+}
+
+// =============================================================================
+// Shared Framed Illustration & Pose Sequence Helpers
+// =============================================================================
+
+/** Clean rounded illustration frame matching #29303C matte seamlessly. */
+const ArtBox: React.FC<{
+  src: string;
+  width: number;
+  height: number;
+  borderColor?: string;
+  borderWidth?: number;
+  radius?: number;
+  objectPosition?: string;
+  opacity?: number;
+  boxShadow?: string;
+}> = ({
+  src,
+  width,
+  height,
+  borderColor = "rgba(148, 163, 184, 0.28)",
+  borderWidth = 2.5,
+  radius = 18,
+  objectPosition = "center center",
+  opacity = 1,
+  boxShadow,
+}) => {
+  const { mediaSrc } = useScene();
+  const url = mediaSrc(src);
+  return (
+    <div
+      style={{
+        width,
+        height,
+        borderRadius: radius,
+        overflow: "hidden",
+        backgroundColor: ART_BG,
+        border: `${borderWidth}px solid ${borderColor}`,
+        boxShadow,
+        opacity,
+        flexShrink: 0,
+        boxSizing: "border-box",
+        position: "relative",
+      }}
+    >
+      {url ? (
+        <Img
+          src={url}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            objectPosition,
+            display: "block",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Smooth multi-pose crossfade inside a single clean frame. */
+const PoseBox: React.FC<{
+  poses: { src: string; atFrame: number }[];
+  width: number;
+  height: number;
+  crossFadeFrames?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  radius?: number;
+  boxShadow?: string;
+}> = ({
+  poses,
+  width,
+  height,
+  crossFadeFrames = 10,
+  borderColor = "rgba(148, 163, 184, 0.28)",
+  borderWidth = 2.5,
+  radius = 18,
+  boxShadow,
+}) => {
+  const { frame, mediaSrc } = useScene();
+  return (
+    <div
+      style={{
+        width,
+        height,
+        borderRadius: radius,
+        overflow: "hidden",
+        backgroundColor: ART_BG,
+        border: `${borderWidth}px solid ${borderColor}`,
+        boxShadow,
+        flexShrink: 0,
+        boxSizing: "border-box",
+        position: "relative",
+      }}
+    >
+      {poses.map((pose, idx) => {
+        const url = mediaSrc(pose.src);
+        if (!url) return null;
+        const op =
+          idx === 0
+            ? 1
+            : easeOutCubic(
+                span(frame, pose.atFrame, pose.atFrame + crossFadeFrames)
+              );
+        if (op <= 0.002) return null;
+        return (
+          <Img
+            key={`${pose.src}-${idx}`}
+            src={url}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              display: "block",
+              opacity: op,
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+// =============================================================================
+// Reusable Motion Primitives (Ribbons, Loop Arrow, Unnumbered Clock, Waves)
+// =============================================================================
+
+/** Continuous unbroken TEAL worry wave (never drops to zero). */
+const WorryRibbonSvg: React.FC<{
+  width: number;
+  height: number;
+  drawProgress?: number; // 0..1 reveal left-to-right
+  phase?: number; // animates flow continuously
+  strokeWidth?: number;
+  glow?: number;
+}> = ({
+  width,
+  height,
+  drawProgress = 1,
+  phase = 0,
+  strokeWidth = 5,
+  glow = 0,
+}) => {
+  const p = clamp01(drawProgress);
+  const steps = 64;
+  const maxIdx = Math.max(2, Math.round(steps * p));
+  const midY = height * 0.5;
+  const amp1 = height * 0.24;
+  const amp2 = height * 0.1;
+
+  const pts: string[] = [];
+  for (let i = 0; i <= maxIdx; i++) {
+    const t = i / steps;
+    const x = 6 + t * (width - 12);
+    const y =
+      midY +
+      Math.sin(t * Math.PI * 5 - phase) * amp1 +
+      Math.cos(t * Math.PI * 11 - phase * 1.4) * amp2;
+    pts.push(`${i === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`);
+  }
+  const d = pts.join(" ");
+  const endT = maxIdx / steps;
+  const headX = 6 + endT * (width - 12);
+  const headY =
+    midY +
+    Math.sin(endT * Math.PI * 5 - phase) * amp1 +
+    Math.cos(endT * Math.PI * 11 - phase * 1.4) * amp2;
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      fill="none"
+      style={{ display: "block", overflow: "visible" }}
+    >
+      {/* Subtle elevated baseline showing worry stays elevated (never 0) */}
+      <line
+        x1={6}
+        y1={height - 4}
+        x2={width - 6}
+        y2={height - 4}
+        stroke="rgba(45, 212, 191, 0.25)"
+        strokeWidth={2}
+        strokeDasharray="6 6"
+      />
+      {glow > 0.05 ? (
+        <path
+          d={d}
+          stroke={TEAL}
+          strokeWidth={strokeWidth + 7 * glow}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={0.28 * glow}
+        />
+      ) : null}
+      <path
+        d={d}
+        stroke={TEAL}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {p > 0.04 ? (
+        <circle
+          cx={headX}
+          cy={headY}
+          r={strokeWidth * 1.15}
+          fill={WHITE}
+          stroke={TEAL}
+          strokeWidth={2.5}
+        />
+      ) : null}
+    </svg>
+  );
+};
+
+/** Continuously tracing SKY BLUE circular checking-loop arrow. */
+const CheckingLoopSvg: React.FC<{
+  size: number;
+  rotationDeg?: number;
+  activeStep?: number; // 0, 1, 2 for subtle step node lighting
+  strokeWidth?: number;
+  highlight?: number;
+}> = ({
+  size,
+  rotationDeg = 0,
+  activeStep = -1,
+  strokeWidth = 6,
+  highlight = 0,
+}) => {
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = size * 0.36;
+
+  // Three curved arrow arcs around the circle
+  const arcSegments = [0, 120, 240];
+  const polar = (deg: number, rad: number) => {
+    const a = ((deg - 90) * Math.PI) / 180;
+    return { x: cx + Math.cos(a) * rad, y: cy + Math.sin(a) * rad };
+  };
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      fill="none"
+      style={{ display: "block", overflow: "visible" }}
+    >
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        stroke="rgba(56, 189, 248, 0.2)"
+        strokeWidth={strokeWidth}
+      />
+      <g transform={`rotate(${rotationDeg} ${cx} ${cy})`}>
+        {arcSegments.map((startDeg, idx) => {
+          const p0 = polar(startDeg + 14, r);
+          const p1 = polar(startDeg + 100, r);
+          const tip = polar(startDeg + 106, r);
+          const wing1 = polar(startDeg + 88, r - strokeWidth * 1.9);
+          const wing2 = polar(startDeg + 88, r + strokeWidth * 1.9);
+          const lit = activeStep === idx || highlight > 0.2;
+          return (
+            <g key={idx}>
+              <path
+                d={`M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`}
+                stroke={lit ? WHITE : SKY}
+                strokeWidth={strokeWidth + (lit ? 1.5 : 0)}
+                strokeLinecap="round"
+              />
+              <polygon
+                points={`${tip.x.toFixed(1)},${tip.y.toFixed(1)} ${wing1.x.toFixed(1)},${wing1.y.toFixed(1)} ${wing2.x.toFixed(1)},${wing2.y.toFixed(1)}`}
+                fill={lit ? WHITE : SKY}
+              />
+            </g>
+          );
+        })}
+      </g>
+      {/* Center subtle plug-prong silhouette cue */}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r * 0.36}
+        fill="rgba(56, 189, 248, 0.14)"
+        stroke={SKY}
+        strokeWidth={2.5}
+      />
+      <line
+        x1={cx - r * 0.12}
+        y1={cy - r * 0.16}
+        x2={cx - r * 0.12}
+        y2={cy + r * 0.04}
+        stroke={WHITE}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+      />
+      <line
+        x1={cx + r * 0.12}
+        y1={cy - r * 0.16}
+        x2={cx + r * 0.12}
+        y2={cy + r * 0.04}
+        stroke={WHITE}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+      />
+      <rect
+        x={cx - r * 0.18}
+        y={cy + r * 0.04}
+        width={r * 0.36}
+        height={r * 0.16}
+        rx={3}
+        fill={SKY}
+      />
+    </svg>
+  );
+};
+
+/** Unnumbered WARM AMBER analog clock face (clean tick marks, ZERO digits). */
+const UnnumberedClockSvg: React.FC<{
+  size: number;
+  sweepDeg: number; // minute hand sweep (e.g. 0 -> 420 deg for > 1 hour)
+  opacity?: number;
+}> = ({ size, sweepDeg, opacity = 1 }) => {
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = size * 0.44;
+  const ticks = Array.from({ length: 12 }, (_, i) => i * 30);
+
+  // Shaded elapsed sweep wedge (capped visually at full circle + bright outer ring past 360)
+  const clampedDeg = Math.max(0, Math.min(359.5, sweepDeg));
+  const rad = ((clampedDeg - 90) * Math.PI) / 180;
+  const ex = cx + Math.cos(rad) * (r * 0.78);
+  const ey = cy + Math.sin(rad) * (r * 0.78);
+  const largeArc = clampedDeg > 180 ? 1 : 0;
+
+  // Minute hand angle
+  const minRad = ((sweepDeg - 90) * Math.PI) / 180;
+  const mx = cx + Math.cos(minRad) * (r * 0.72);
+  const my = cy + Math.sin(minRad) * (r * 0.72);
+
+  // Hour hand moves 1/12 as fast starting from 6 o'clock (evening)
+  const hourDeg = 180 + sweepDeg / 12;
+  const hrRad = ((hourDeg - 90) * Math.PI) / 180;
+  const hx = cx + Math.cos(hrRad) * (r * 0.46);
+  const hy = cy + Math.sin(hrRad) * (r * 0.46);
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      fill="none"
+      style={{ display: "block", opacity }}
+    >
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        fill={CARD_BG}
+        stroke={AMBER}
+        strokeWidth={Math.max(3, size * 0.04)}
+      />
+      {sweepDeg > 2 ? (
+        sweepDeg >= 360 ? (
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r * 0.78}
+            fill="rgba(245, 158, 11, 0.26)"
+          />
+        ) : (
+          <path
+            d={`M ${cx} ${cy} L ${cx} ${(cy - r * 0.78).toFixed(1)} A ${(r * 0.78).toFixed(1)} ${(r * 0.78).toFixed(1)} 0 ${largeArc} 1 ${ex.toFixed(1)} ${ey.toFixed(1)} Z`}
+            fill="rgba(245, 158, 11, 0.24)"
+          />
+        )
+      ) : null}
+      {/* Extra outer arc once sweep exceeds 1 full hour (> 360 deg) */}
+      {sweepDeg > 360 ? (
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r + 5}
+          stroke={AMBER}
+          strokeWidth={3}
+          strokeDasharray="10 6"
+          opacity={clamp01((sweepDeg - 360) / 30)}
+        />
+      ) : null}
+      {/* 12 clean tick marks, ZERO digits */}
+      {ticks.map((deg) => {
+        const a = ((deg - 90) * Math.PI) / 180;
+        const major = deg % 90 === 0;
+        const r1 = r * (major ? 0.78 : 0.85);
+        const r2 = r * 0.94;
+        return (
+          <line
+            key={deg}
+            x1={cx + Math.cos(a) * r1}
+            y1={cy + Math.sin(a) * r1}
+            x2={cx + Math.cos(a) * r2}
+            y2={cy + Math.sin(a) * r2}
+            stroke={major ? WHITE : AMBER}
+            strokeWidth={major ? 3.2 : 2}
+            strokeLinecap="round"
+          />
+        );
+      })}
+      {/* Hour hand */}
+      <line
+        x1={cx}
+        y1={cy}
+        x2={hx}
+        y2={hy}
+        stroke={AMBER}
+        strokeWidth={Math.max(3.5, size * 0.045)}
+        strokeLinecap="round"
+      />
+      {/* Minute hand */}
+      <line
+        x1={cx}
+        y1={cy}
+        x2={mx}
+        y2={my}
+        stroke={WHITE}
+        strokeWidth={Math.max(3, size * 0.036)}
+        strokeLinecap="round"
+      />
+      <circle cx={cx} cy={cy} r={Math.max(4, size * 0.048)} fill={AMBER} />
+    </svg>
+  );
+};
+
+/** Animated SOFT VIOLET acoustic waves pulsing off the rain-lashed window on the right. */
+const AcousticWaveOverlay: React.FC<{
+  width: number;
+  height: number;
+  phase: number; // continuous wave phase
+  intensity?: number; // 0..1
+  originXRatio?: number;
+  originYRatio?: number;
+}> = ({
+  width,
+  height,
+  phase,
+  intensity = 1,
+  originXRatio = 0.96,
+  originYRatio = 0.42,
+}) => {
+  if (intensity <= 0.01) return null;
+  const ox = width * originXRatio;
+  const oy = height * originYRatio;
+  const arcs = [0, 1, 2];
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      fill="none"
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+      }}
+    >
+      {arcs.map((idx) => {
+        const cycle = (phase + idx / arcs.length) % 1;
+        const r = lerp(width * 0.04, width * 0.24, cycle);
+        const op = Math.sin(cycle * Math.PI) * 0.92 * intensity;
+        // Left-facing arc (130 deg to 230 deg) emanating cleanly from the right rain window
+        const startA = (132 * Math.PI) / 180;
+        const endA = (228 * Math.PI) / 180;
+        const x1 = ox + Math.cos(startA) * r;
+        const y1 = oy + Math.sin(startA) * r;
+        const x2 = ox + Math.cos(endA) * r;
+        const y2 = oy + Math.sin(endA) * r;
+        return (
+          <path
+            key={idx}
+            d={`M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`}
+            stroke={VIOLET}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            opacity={op}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+/** Compact vertical wave column (used beside Person C inside side-by-side panels). */
+const AcousticWaveColumn: React.FC<{
+  width: number;
+  height: number;
+  phase: number;
+  intensity?: number;
+}> = ({ width, height, phase, intensity = 1 }) => {
+  const cy = height * 0.46;
+  const ox = width - 14;
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      fill="none"
+      style={{ display: "block" }}
+    >
+      {/* Subtle rain streaks on far right edge */}
+      {[0.18, 0.34, 0.52, 0.68].map((yr, i) => (
+        <line
+          key={i}
+          x1={width - 8}
+          y1={height * yr}
+          x2={width - 20}
+          y2={height * yr + 24}
+          stroke="rgba(167, 139, 250, 0.45)"
+          strokeWidth={3}
+          strokeLinecap="round"
+        />
+      ))}
+      {[0, 1, 2].map((idx) => {
+        const cycle = (phase + idx / 3) % 1;
+        const r = lerp(20, width - 22, cycle);
+        const op = Math.sin(cycle * Math.PI) * 0.95 * intensity;
+        const a1 = (135 * Math.PI) / 180;
+        const a2 = (225 * Math.PI) / 180;
+        return (
+          <path
+            key={idx}
+            d={`M ${(ox + Math.cos(a1) * r).toFixed(1)} ${(cy + Math.sin(a1) * r).toFixed(1)} A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${(ox + Math.cos(a2) * r).toFixed(1)} ${(cy + Math.sin(a2) * r).toFixed(1)}`}
+            stroke={VIOLET}
+            strokeWidth={5}
+            strokeLinecap="round"
+            opacity={op}
+          />
+        );
+      })}
+      {/* Sharp trigger-spike waveform at bottom of column */}
+      <path
+        d={`M 10 ${height - 46} L ${width * 0.3} ${height - 46} L ${width * 0.44} ${height - 86} L ${width * 0.56} ${height - 28} L ${width * 0.68} ${height - 54} L ${width - 10} ${height - 46}`}
+        stroke={VIOLET}
+        strokeWidth={4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.85}
+      />
+    </svg>
+  );
+};
+
+// =============================================================================
+// Shared Three Illustrated Action Panels (s07a, s07b, s08a, s08b, s09, s10)
+// =============================================================================
+const PANEL_X = [96, 686, 1276] as const;
+const PANEL_W = 548;
+
+interface ActionPanelProps {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  person: "A" | "B" | "C";
+  opacity?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  boxShadow?: string;
+  // Optional animation overrides
+  worryPhase?: number;
+  loopDeg?: number;
+  wavePhase?: number;
+  waveIntensity?: number;
+  clockSweepDeg?: number;
+  personASrc?: string; // Override main pose (for cycling day sequence in s08b)
+  personAPoses?: { src: string; atFrame: number }[];
+  personBPoses?: { src: string; atFrame: number }[];
+  personCPoses?: { src: string; atFrame: number }[];
+  compactMode?: boolean; // Narrower docked mode for A & B in s10 Move 3
+  calloutText?: string; // e.g., "Symptoms last over a month"
+  calloutOpacity?: number;
+}
+
+const ActionPanel: React.FC<ActionPanelProps> = ({
+  x,
+  y,
+  width,
+  height,
+  person,
+  opacity = 1,
+  borderColor = SLATE,
+  borderWidth = 2.5,
+  boxShadow = "0 10px 28px rgba(0,0,0,0.28)",
+  worryPhase = 0,
+  loopDeg = 0,
+  wavePhase = 0.35,
+  waveIntensity = 0.85,
+  clockSweepDeg = 395,
+  personAPoses,
+  personBPoses,
+  personCPoses,
+  compactMode = false,
+  calloutText,
+  calloutOpacity = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const accent = person === "A" ? TEAL : person === "B" ? SKY : VIOLET;
+  const label = `Person ${person}`;
+  const pad = compactMode ? 12 : 14;
+  const innerW = width - pad * 2;
+  const headerH = 44;
+  const footerH = calloutText ? 128 : 82;
+  const mediaH = Math.max(180, height - pad * 2 - headerH - footerH - 16);
+
+  const mainArtSize = compactMode
+    ? Math.min(innerW, mediaH)
+    : Math.min(mediaH, Math.round(innerW * 0.67));
+  const sideW = compactMode ? 0 : innerW - mainArtSize - 12;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: CARD_BG,
+        border: `${borderWidth}px solid ${borderColor}`,
+        borderRadius: 20,
+        boxShadow,
+        padding: pad,
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        overflow: "hidden",
+      }}
+    >
+      {/* Header row */}
+      <div
+        style={{
+          height: headerH,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "0 4px",
+          flexShrink: 0,
+        }}
+      >
+        <span
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.05,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {label}
+        </span>
+        <div
+          style={{
+            width: compactMode ? 28 : 48,
+            height: 10,
+            borderRadius: 5,
+            backgroundColor: accent,
+          }}
+        />
+      </div>
+
+      {/* Center illustrated action row */}
+      <div
+        style={{
+          height: mediaH,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: compactMode ? "center" : "space-between",
+          gap: 12,
+          flexShrink: 0,
+        }}
+      >
+        {person === "A" ? (
+          <>
+            {personAPoses ? (
+              <PoseBox
+                poses={personAPoses}
+                width={mainArtSize}
+                height={mainArtSize}
+                borderColor={`${TEAL}66`}
+                radius={14}
+              />
+            ) : (
+              <ArtBox
+                src="hs1_person_a_night.png"
+                width={mainArtSize}
+                height={mainArtSize}
+                borderColor={`${TEAL}66`}
+                radius={14}
+              />
+            )}
+            {!compactMode && sideW >= 100 ? (
+              <ArtBox
+                src="hs1_person_a_desk.png"
+                width={sideW}
+                height={mainArtSize}
+                borderColor="rgba(45, 212, 191, 0.35)"
+                radius={14}
+                objectPosition="52% 28%"
+              />
+            ) : null}
+          </>
+        ) : person === "B" ? (
+          <>
+            {personBPoses ? (
+              <PoseBox
+                poses={personBPoses}
+                width={mainArtSize}
+                height={mainArtSize}
+                borderColor={`${SKY}66`}
+                radius={14}
+              />
+            ) : (
+              <ArtBox
+                src="hs1_person_b_recheck.png"
+                width={mainArtSize}
+                height={mainArtSize}
+                borderColor={`${SKY}66`}
+                radius={14}
+              />
+            )}
+            {!compactMode && sideW >= 100 ? (
+              <div
+                style={{
+                  width: sideW,
+                  height: mainArtSize,
+                  borderRadius: 14,
+                  backgroundColor: "rgba(30, 36, 48, 0.72)",
+                  border: `2px solid rgba(56, 189, 248, 0.3)`,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 16,
+                  boxSizing: "border-box",
+                }}
+              >
+                <CheckingLoopSvg
+                  size={Math.min(sideW - 14, 134)}
+                  rotationDeg={loopDeg}
+                  strokeWidth={5.5}
+                />
+                <UnnumberedClockSvg
+                  size={Math.min(sideW - 32, 92)}
+                  sweepDeg={clockSweepDeg}
+                />
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <div style={{ position: "relative", width: mainArtSize, height: mainArtSize }}>
+              {personCPoses ? (
+                <PoseBox
+                  poses={personCPoses}
+                  width={mainArtSize}
+                  height={mainArtSize}
+                  borderColor={`${VIOLET}66`}
+                  radius={14}
+                />
+              ) : (
+                <ArtBox
+                  src="hs1_person_c_startle.png"
+                  width={mainArtSize}
+                  height={mainArtSize}
+                  borderColor={`${VIOLET}66`}
+                  radius={14}
+                />
+              )}
+              <AcousticWaveOverlay
+                width={mainArtSize}
+                height={mainArtSize}
+                phase={wavePhase}
+                intensity={waveIntensity}
+              />
+            </div>
+            {!compactMode && sideW >= 100 ? (
+              <div
+                style={{
+                  width: sideW,
+                  height: mainArtSize,
+                  borderRadius: 14,
+                  backgroundColor: "rgba(30, 36, 48, 0.72)",
+                  border: `2px solid rgba(167, 139, 250, 0.3)`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  boxSizing: "border-box",
+                }}
+              >
+                <AcousticWaveColumn
+                  width={sideW - 8}
+                  height={mainArtSize - 12}
+                  phase={wavePhase}
+                  intensity={waveIntensity}
+                />
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
+
+      {/* Bottom duration + signature trace strip */}
+      <div
+        style={{
+          height: footerH,
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          gap: 8,
+          flexShrink: 0,
+        }}
+      >
+        {calloutText && calloutOpacity > 0.01 ? (
+          <div
+            style={{
+              opacity: calloutOpacity,
+              backgroundColor: "rgba(245, 158, 11, 0.18)",
+              border: `2px solid ${AMBER}`,
+              borderRadius: 10,
+              padding: "4px 10px",
+              textAlign: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.08,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {calloutText}
+          </div>
+        ) : null}
+
+        {person === "A" ? (
+          <>
+            <WorryRibbonSvg
+              width={innerW}
+              height={26}
+              phase={worryPhase}
+              strokeWidth={4.5}
+            />
+            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              <span
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  lineHeight: 1.05,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+              >
+                7 months
+              </span>
+              <div
+                style={{
+                  flex: 1,
+                  height: 16,
+                  borderRadius: 8,
+                  backgroundColor: "rgba(100, 116, 139, 0.28)",
+                  border: `2px solid ${AMBER}`,
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    width: "84%",
+                    height: "100%",
+                    backgroundColor: AMBER,
+                  }}
+                />
+              </div>
+            </div>
+          </>
+        ) : person === "B" ? (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: "rgba(245, 158, 11, 0.14)",
+              border: `2px solid ${AMBER}`,
+              borderRadius: 12,
+              padding: "10px 14px",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                lineHeight: 1.05,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {compactMode ? "Over 1 hour" : "Over 1 hour / evening"}
+            </span>
+          </div>
+        ) : (
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                lineHeight: 1.05,
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+            >
+              2 months
+            </span>
+            <div
+              style={{
+                flex: 1,
+                height: 16,
+                borderRadius: 8,
+                backgroundColor: "rgba(100, 116, 139, 0.28)",
+                border: `2px solid ${AMBER}`,
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  width: "58%",
+                  height: "100%",
+                  backgroundColor: AMBER,
+                }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Manual Category Tab + Unobstructed Vertical Connector (s08b, s09, s10)
+// =============================================================================
+const TAB_Y = 796;
+const TAB_H = 166;
+
+const ManualChapterTab: React.FC<{
+  x: number;
+  width: number;
+  label: string;
+  accent: string;
+  revealed: number; // 0..1
+  active?: boolean;
+  connectorTopY: number;
+  connectorX?: number;
+  connectorProgress?: number; // 0..1
+  showSignsLabel?: number; // 0..1
+  signsPulse?: number; // 0..1
+}> = ({
+  x,
+  width,
+  label,
+  accent,
+  revealed,
+  active = false,
+  connectorTopY,
+  connectorX,
+  connectorProgress = 0,
+  showSignsLabel = 0,
+  signsPulse = 0,
+}) => {
+  const cx = connectorX ?? x + width / 2;
+  const connLen = Math.max(20, TAB_Y - connectorTopY - 12);
+  const drawLen = connLen * clamp01(connectorProgress);
+  const midY = connectorTopY + connLen * 0.5;
+
+  return (
+    <>
+      {/* Unobstructed vertical connector + "Signs to check" pill */}
+      {connectorProgress > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          fill="none"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={cx}
+            y1={connectorTopY + 4}
+            x2={cx}
+            y2={connectorTopY + 4 + drawLen}
+            stroke={accent}
+            strokeWidth={active ? 6 : 4.5}
+            strokeLinecap="round"
+            opacity={active ? 1 : 0.72}
+          />
+          {connectorProgress > 0.85 ? (
+            <polygon
+              points={`${cx},${TAB_Y - 4} ${cx - 12},${TAB_Y - 22} ${cx + 12},${TAB_Y - 22}`}
+              fill={accent}
+              opacity={active ? 1 : 0.72}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {showSignsLabel > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: Math.min(Math.max(FRAME.safeMarginX, cx - 150), FRAME.width - FRAME.safeMarginX - 300),
+            top: Math.round(midY - 30),
+            width: 300,
+            height: 60,
+            opacity: showSignsLabel * (active ? 1 : 0.72),
+            backgroundColor: BG,
+            border: `${signsPulse > 0.2 ? 3.5 : 2.5}px solid ${signsPulse > 0.2 ? WHITE : accent}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.05,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Signs to check
+          </span>
+        </div>
+      ) : null}
+
+      {/* Manual chapter tab (dashed placeholder when unrevealed, bold colored tab when revealed) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x,
+          top: TAB_Y,
+          width,
+          height: TAB_H,
+          borderRadius: 18,
+          backgroundColor:
+            revealed > 0.05
+              ? active
+                ? `${accent}24`
+                : CARD_BG
+              : "rgba(36, 44, 59, 0.35)",
+          border:
+            revealed > 0.05
+              ? `${active ? 3.5 : 2.5}px solid ${accent}`
+              : `2.5px dashed rgba(100, 116, 139, 0.45)`,
+          borderTop:
+            revealed > 0.05
+              ? `10px solid ${accent}`
+              : `2.5px dashed rgba(100, 116, 139, 0.45)`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "14px 20px",
+          boxSizing: "border-box",
+          textAlign: "center",
+          opacity: revealed > 0.05 ? (active ? 1 : 0.8) : 0.65,
+        }}
+      >
+        {revealed > 0.05 ? (
+          <span
+            style={{
+              fontSize: label.length > 26 ? 38 : 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              opacity: revealed,
+            }}
+          >
+            {label}
+          </span>
+        ) : null}
+      </div>
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (19.375s)
+// Live WARM AMBER Monday-to-Friday intensity curve + Monday->Friday crossfade
+// + Opening question + Clean #1E2430 Poster Title at 15.0s
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const knotF = at("knotted");
+  const sleepF = at("restless sleep");
+  const easeF = at("ease");
+  const fridayF = at("Friday");
+  const questionF = at("When fear");
+  const topicIntroF = at("This is about");
+  const titleF = at("psychological disorder categories");
+  const descF = at("lasting problems");
+
+  // Illustration crossfade: Monday (0..easeF) -> Friday (easeF..topicIntroF)
+  const monToFri = easeInOutCubic(span(frame, easeF, fridayF + 10));
+  const dimForQ = easeInOutCubic(span(frame, questionF, questionF + 18));
+  const clearForPoster = fadeOut(frame, topicIntroF, 14);
+  const storyOp = lerp(1, 0.14, dimForQ) * clearForPoster;
+
+  // Live WARM AMBER Monday-to-Friday curve progression
+  // Move 1 (0..easeF): builds high & tense at Monday with subtle tension ripple on knotted/sleep
+  // Move 2 (easeF..fridayF+14): glides smoothly downward to calm low Friday baseline
+  const curveDrawMon = easeOutCubic(span(frame, 4, Math.max(24, knotF + 18)));
+  const curveGlideFri = easeInOutCubic(span(frame, easeF, fridayF + 16));
+  const rippleAmp =
+    pulseWave(frame, knotF, 32) * 14 + pulseWave(frame, sleepF, 30) * 12;
+
+  // Build Monday->Friday curve SVG path (chart space: 760 x 430)
+  const chartW = 760;
+  const chartH = 430;
+  const padL = 56;
+  const padR = 56;
+  const axisY = 344;
+  const highY = 92;
+  const lowY = 302;
+  const spanW = chartW - padL - padR;
+
+  const curveEndT = lerp(0.24 * curveDrawMon, 1.0, curveGlideFri);
+  const curveSamples = 72;
+  const maxS = Math.max(2, Math.round(curveSamples * curveEndT));
+
+  const yAtWeekT = (t: number): number => {
+    // High tense plateau around Mon (0..0.24), then glides smoothly down to calm Friday (1.0)
+    if (t <= 0.22) {
+      const ripple = Math.sin(t * 28 + frame * 0.14) * (10 + rippleAmp * 0.5);
+      return highY + ripple;
+    }
+    const u = clamp01((t - 0.22) / 0.78);
+    const smoothDrop = easeInOutCubic(u);
+    const tailRipple = Math.sin(t * 22) * 8 * (1 - u);
+    return lerp(highY, lowY, smoothDrop) + tailRipple;
+  };
+
+  const curvePts: string[] = [];
+  for (let i = 0; i <= maxS; i++) {
+    const t = i / curveSamples;
+    const cx = padL + t * spanW;
+    const cy = yAtWeekT(t);
+    curvePts.push(`${i === 0 ? "M" : "L"}${cx.toFixed(1)} ${cy.toFixed(1)}`);
+  }
+  const curvePath = curvePts.join(" ");
+  const dotT = maxS / curveSamples;
+  const dotX = padL + dotT * spanW;
+  const dotY = yAtWeekT(dotT);
+
+  // Question + Title + Descriptor transitions
+  const qIn = fadeIn(frame, questionF, 14);
+  const titleIn = fadeIn(frame, titleF, 14);
+  const titleShift = easeInOutCubic(span(frame, titleF, titleF + 16));
+  const qTop = lerp(420, 524, titleShift);
+  const descIn = fadeIn(frame, descF, 12);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Move 1: Full-bleed hs1_student_monday.png (bottom-left dark slate clear for STEMhop mark) */}
+      {(1 - monToFri) * storyOp > 0.005 ? (
+        <Illustration
+          poses={[{ src: "hs1_student_monday.png", atFrame: 0 }]}
+          fullBleed
+          pushIn={0.02}
+          pushInOrigin="32% 48%"
+          opacity={(1 - monToFri) * storyOp}
+        />
+      ) : null}
+
+      {/* Move 2: Framed hs1_student_friday.png on the left */}
+      {monToFri * storyOp > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 158,
+            opacity: monToFri * storyOp,
+          }}
+        >
+          <ArtBox
+            src="hs1_student_friday.png"
+            width={748}
+            height={748}
+            borderColor="rgba(245, 158, 11, 0.42)"
+            radius={24}
+          />
+        </div>
+      ) : null}
+
+      {/* Right half: Live WARM AMBER Monday-to-Friday intensity curve (ZERO numerals, well clear of Hex) */}
+      {storyOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 964,
+            top: 268,
+            width: chartW,
+            height: chartH,
+            opacity: storyOp,
+            backgroundColor: "rgba(30, 36, 48, 0.72)",
+            border: `2px solid rgba(245, 158, 11, 0.35)`,
+            borderRadius: 22,
+            boxSizing: "border-box",
+          }}
+        >
+          <svg
+            width={chartW}
+            height={chartH}
+            viewBox={`0 0 ${chartW} ${chartH}`}
+            fill="none"
+            style={{ display: "block" }}
+          >
+            {/* Subtle horizontal reference lines (calm baseline vs elevated tension) */}
+            <line
+              x1={padL}
+              y1={highY}
+              x2={chartW - padR}
+              y2={highY}
+              stroke="rgba(245, 158, 11, 0.16)"
+              strokeWidth={2}
+              strokeDasharray="8 8"
+            />
+            <line
+              x1={padL}
+              y1={lowY}
+              x2={chartW - padR}
+              y2={lowY}
+              stroke="rgba(248, 250, 252, 0.16)"
+              strokeWidth={2}
+              strokeDasharray="8 8"
+            />
+
+            {/* WARM AMBER Monday-to-Friday time axis with 5 unnumbered day ticks */}
+            <line
+              x1={padL}
+              y1={axisY}
+              x2={chartW - padR}
+              y2={axisY}
+              stroke={AMBER}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            {[0, 0.25, 0.5, 0.75, 1].map((t, i) => {
+              const tx = padL + t * spanW;
+              return (
+                <line
+                  key={i}
+                  x1={tx}
+                  y1={axisY - 10}
+                  x2={tx}
+                  y2={axisY + 10}
+                  stroke={AMBER}
+                  strokeWidth={i === 0 || i === 4 ? 4 : 2.5}
+                  strokeLinecap="round"
+                />
+              );
+            })}
+
+            {/* Soft area fill under live curve */}
+            {curveEndT > 0.02 ? (
+              <path
+                d={`${curvePath} L ${dotX.toFixed(1)} ${axisY} L ${padL} ${axisY} Z`}
+                fill="rgba(245, 158, 11, 0.14)"
+              />
+            ) : null}
+
+            {/* Live WARM AMBER intensity curve */}
+            {curveEndT > 0.02 ? (
+              <path
+                d={curvePath}
+                stroke={AMBER}
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : null}
+
+            {/* Live tracking dot */}
+            {curveEndT > 0.02 ? (
+              <>
+                <circle
+                  cx={dotX}
+                  cy={dotY}
+                  r={22}
+                  fill="rgba(245, 158, 11, 0.26)"
+                />
+                <circle
+                  cx={dotX}
+                  cy={dotY}
+                  r={11}
+                  fill={AMBER}
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                />
+              </>
+            ) : null}
+          </svg>
+
+          {/* Monday & Friday labels cleanly under the axis */}
+          <div
+            style={{
+              position: "absolute",
+              left: padL - 10,
+              right: padR - 10,
+              top: axisY + 20,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: curveGlideFri < 0.4 ? AMBER : SLATE_TEXT,
+                lineHeight: 1.05,
+              }}
+            >
+              Monday
+            </span>
+            <span
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: curveGlideFri > 0.7 ? AMBER : SLATE_TEXT,
+                lineHeight: 1.05,
+              }}
+            >
+              Friday
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 4: Dedicated clean #1E2430 Title (poster frame at 15.0s) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 230 + lerp(16, 0, easeOutCubic(titleIn)),
+            opacity: titleIn,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 28,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 94,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -1.4,
+              lineHeight: 1.08,
+              maxWidth: 1560,
+            }}
+          >
+            Psychological Disorder Categories
+          </div>
+          <div
+            style={{
+              width: 240,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: SLATE_TEXT,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 3 & 4: Crisp WHITE opening question */}
+      {qIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 190,
+            width: 1540,
+            top: qTop,
+            opacity: qIn,
+            textAlign: "center",
+            fontSize: 50,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.32,
+          }}
+        >
+          When fear gets in the way of school or sleep, what clues help trained
+          professionals group it?
+        </div>
+      ) : null}
+
+      {/* Final phrase cue: "They group lasting problems with similar signs." (after 15.0s poster) */}
+      {descIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 450,
+            width: 1020,
+            top: 784,
+            opacity: descIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(descIn))}px)`,
+            backgroundColor: "rgba(248, 250, 252, 0.09)",
+            border: `2.5px solid ${SLATE_TEXT}`,
+            borderRadius: 999,
+            padding: "16px 36px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Lasting problems with similar signs
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_clinical_checks (19.025s)
+// Moving Clinical-Pattern Chart (NO static icon grid or text-box tiles!)
+// =============================================================================
+const s02_clinical_checks: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pressureF = at("Everyday pressure");
+  const sleepF = at("disturb sleep");
+  const profCheckF = at("Professionals check");
+  const fullPatternF = at("full pattern");
+  const howLongF = at("how long");
+  const distressF = at("distress");
+  const otherExpF = at("other explanations");
+
+  // Move 1 -> Move 2 expansion: Friday portrait fades cleanly as chart stretches full width
+  const stretchT = easeInOutCubic(span(frame, profCheckF, profCheckF + 26));
+  const studentOp = 1 - easeInOutCubic(span(frame, profCheckF, profCheckF + 18));
+
+  // Chart bounding box expands smoothly from right 2/3 -> full width
+  const chartX = lerp(664, 112, stretchT);
+  const chartY = lerp(190, 152, stretchT);
+  const chartW = lerp(1140, 1696, stretchT);
+  const chartH = lerp(680, 772, stretchT);
+
+  // Move 1: ordinary-pressure bump + brief quiet sleep-line dip before settling again
+  const bumpT = easeInOutCubic(span(frame, pressureF, sleepF + 16));
+  const ribbonDraw = easeOutCubic(span(frame, fullPatternF, howLongF + 12));
+  const howLongIn = fadeIn(frame, howLongF, 12);
+  const distressT = easeInOutCubic(span(frame, distressF, distressF + 26));
+  const gateT = easeInOutCubic(span(frame, otherExpF, otherExpF + 24));
+
+  // Internal SVG coordinate space (fixed 1600 x 720, scaled cleanly)
+  const svgW = 1600;
+  const svgH = 720;
+  const padL = 64;
+  const padR = 72;
+  const axisY = 470;
+
+  // Short Monday-Friday zone compresses from full chart width (in Move 1) -> left 22% (in Move 2)
+  const shortEndX = lerp(svgW - padR, padL + 290, stretchT);
+  const longStartX = shortEndX + 44;
+  const gateX = 1290;
+  const longEndX = svgW - padR;
+
+  // Build settling Monday-to-Friday curve + Move 1 ordinary-pressure bump
+  const shortPts: string[] = [];
+  const sleepLinePts: string[] = [];
+  const shortSteps = 60;
+  for (let i = 0; i <= shortSteps; i++) {
+    const u = i / shortSteps;
+    const px = lerp(padL, shortEndX, u);
+    // Settling curve from Mon high (180) down to Friday calm (380)
+    let py = lerp(180, 382, easeInOutCubic(clamp01(u / 0.52)));
+    // Brief ordinary-pressure bump in the second half (0.58..0.92), settles back down
+    const bumpEnv =
+      u > 0.56 && u < 0.94
+        ? Math.sin(((u - 0.56) / 0.38) * Math.PI) * bumpT
+        : 0;
+    py -= bumpEnv * 92;
+    shortPts.push(`${i === 0 ? "M" : "L"}${px.toFixed(1)} ${py.toFixed(1)}`);
+
+    // Quiet dotted sleep line dipping slightly under the bump, then returning to steady
+    const sy = 430 + bumpEnv * 44;
+    sleepLinePts.push(`${i === 0 ? "M" : "L"}${px.toFixed(1)} ${sy.toFixed(1)}`);
+  }
+
+  // Three woven symptom ribbons unfolding across the stretched multi-month span
+  const buildRibbon = (kind: "teal" | "sky" | "violet", drawP: number): string => {
+    const steps = 80;
+    const maxI = Math.max(2, Math.round(steps * clamp01(drawP)));
+    const pts: string[] = [];
+    const ph = frame * 0.06;
+    for (let i = 0; i <= maxI; i++) {
+      const u = i / steps;
+      const px = lerp(longStartX, longEndX - 30, u);
+      let py = 250;
+      if (kind === "teal") {
+        // Steady continuous rolling wave
+        py = 195 + Math.sin(u * Math.PI * 6 - ph) * 28;
+      } else if (kind === "sky") {
+        // Repeating rhythmic loop-crest wave
+        py = 278 + Math.sin(u * Math.PI * 10 - ph * 1.2) * 26;
+      } else {
+        // Trigger-spike wave
+        const spike =
+          Math.exp(-Math.pow((u - 0.24) * 18, 2)) * 82 +
+          Math.exp(-Math.pow((u - 0.58) * 18, 2)) * 88 +
+          Math.exp(-Math.pow((u - 0.84) * 18, 2)) * 74;
+        py = 362 - spike + Math.sin(u * Math.PI * 4 - ph) * 8;
+      }
+      pts.push(`${i === 0 ? "M" : "L"}${px.toFixed(1)} ${py.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  };
+
+  // Live CORAL RED daily-routine baseline dipping into shaded "Distress or disruption" band
+  const routinePts: string[] = [];
+  const rSteps = 72;
+  for (let i = 0; i <= rSteps; i++) {
+    const u = i / rSteps;
+    const px = lerp(longStartX, longEndX - 30, u);
+    const dipEnv = Math.sin(clamp01(u) * Math.PI);
+    const dip = dipEnv * 116 * distressT;
+    const py = 516 + dip + Math.sin(u * 16 - frame * 0.05) * 4 * distressT;
+    routinePts.push(`${i === 0 ? "M" : "L"}${px.toFixed(1)} ${py.toFixed(1)}`);
+  }
+
+  // Stray unrelated gray curve diverted cleanly away by the "Other explanations?" filter gate
+  const strayStartY = 290;
+  const strayPath = `M ${longStartX + 40} ${strayStartY} C ${gateX - 180} ${strayStartY - 30}, ${gateX - 60} ${strayStartY + 10}, ${gateX} ${strayStartY + 26} C ${gateX + 70} ${strayStartY + 110}, ${gateX + 120} ${strayStartY + 240}, ${longEndX - 10} ${strayStartY + 320}`;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Move 1: hs1_student_friday.png cleanly in left third */}
+      {studentOp > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 238,
+            opacity: studentOp,
+          }}
+        >
+          <ArtBox
+            src="hs1_student_friday.png"
+            width={520}
+            height={520}
+            borderColor="rgba(245, 158, 11, 0.42)"
+            radius={22}
+          />
+        </div>
+      ) : null}
+
+      {/* Moving Clinical-Pattern Chart container */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: chartX,
+          top: chartY,
+          width: chartW,
+          height: chartH,
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${SLATE}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+          overflow: "hidden",
+        }}
+      >
+        <svg
+          width="100%"
+          height="100%"
+          viewBox={`0 0 ${svgW} ${svgH}`}
+          fill="none"
+          style={{ display: "block" }}
+        >
+          {/* Shaded CORAL RED "Distress or disruption" band */}
+          {distressT > 0.01 ? (
+            <rect
+              x={longStartX}
+              y={558}
+              width={longEndX - longStartX - 24}
+              height={126}
+              rx={16}
+              fill="rgba(244, 63, 94, 0.16)"
+              stroke="rgba(244, 63, 94, 0.48)"
+              strokeWidth={2.5}
+              opacity={distressT}
+            />
+          ) : null}
+
+          {/* Stretched WARM AMBER horizontal time axis (unnumbered ticks) */}
+          <line
+            x1={padL}
+            y1={axisY}
+            x2={lerp(shortEndX, longEndX, stretchT)}
+            y2={axisY}
+            stroke={AMBER}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          {/* Short Monday-Friday ticks */}
+          {[0, 0.5, 1].map((t, i) => {
+            const tx = lerp(padL, shortEndX, t);
+            return (
+              <line
+                key={`s-${i}`}
+                x1={tx}
+                y1={axisY - 10}
+                x2={tx}
+                y2={axisY + 10}
+                stroke={AMBER}
+                strokeWidth={3.5}
+              />
+            );
+          })}
+          {/* Stretched multi-month unnumbered ticks */}
+          {stretchT > 0.15
+            ? [0, 0.2, 0.4, 0.6, 0.8, 1].map((t, i) => {
+                const tx = lerp(longStartX, longEndX - 30, t);
+                return (
+                  <line
+                    key={`m-${i}`}
+                    x1={tx}
+                    y1={axisY - 11}
+                    x2={tx}
+                    y2={axisY + 11}
+                    stroke={AMBER}
+                    strokeWidth={3.5}
+                    opacity={stretchT}
+                  />
+                );
+              })
+            : null}
+
+          {/* Short Monday-to-Friday curve + brief ordinary-pressure bump */}
+          <path
+            d={shortPts.join(" ")}
+            stroke={AMBER}
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={lerp(1, 0.55, stretchT)}
+          />
+          {/* Quiet dotted sleep line under short curve */}
+          {bumpT > 0.02 && stretchT < 0.85 ? (
+            <path
+              d={sleepLinePts.join(" ")}
+              stroke={SLATE_TEXT}
+              strokeWidth={4}
+              strokeDasharray="10 10"
+              strokeLinecap="round"
+              opacity={bumpT * (1 - stretchT)}
+            />
+          ) : null}
+
+          {/* Divider separating brief school week from stretched clinical multi-month span */}
+          {stretchT > 0.2 ? (
+            <line
+              x1={shortEndX + 22}
+              y1={96}
+              x2={shortEndX + 22}
+              y2={668}
+              stroke={SLATE}
+              strokeWidth={3}
+              strokeDasharray="10 10"
+              opacity={stretchT * 0.7}
+            />
+          ) : null}
+
+          {/* Three woven clinical symptom ribbons unfolding across multi-month span */}
+          {ribbonDraw > 0.01 ? (
+            <>
+              <path
+                d={buildRibbon("teal", ribbonDraw)}
+                stroke={TEAL}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+              <path
+                d={buildRibbon("sky", ribbonDraw)}
+                stroke={SKY}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+              <path
+                d={buildRibbon("violet", ribbonDraw)}
+                stroke={VIOLET}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+            </>
+          ) : null}
+
+          {/* Live CORAL RED daily-routine baseline dipping into disruption band */}
+          {distressT > 0.01 ? (
+            <>
+              <line
+                x1={longStartX}
+                y1={516}
+                x2={longEndX - 30}
+                y2={516}
+                stroke="rgba(244, 63, 94, 0.35)"
+                strokeWidth={2.5}
+                strokeDasharray="8 8"
+                opacity={distressT}
+              />
+              <path
+                d={routinePts.join(" ")}
+                stroke={CORAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+                opacity={distressT}
+              />
+            </>
+          ) : null}
+
+          {/* Sweeping CRISP WHITE / MUTED SLATE "Other explanations?" filter gate + diverted gray curve */}
+          {gateT > 0.01 ? (
+            <g opacity={gateT}>
+              {/* Unrelated stray gray curve diverted downward away */}
+              <path
+                d={strayPath}
+                stroke={SLATE}
+                strokeWidth={5.5}
+                strokeDasharray="12 10"
+                strokeLinecap="round"
+              />
+              <polygon
+                points={`${longEndX - 6},${strayStartY + 324} ${longEndX - 28},${strayStartY + 314} ${longEndX - 16},${strayStartY + 296}`}
+                fill={SLATE}
+              />
+              {/* Clean vertical filter gate */}
+              <rect
+                x={gateX - 10}
+                y={104}
+                width={20}
+                height={574}
+                rx={10}
+                fill="rgba(248, 250, 252, 0.14)"
+                stroke={WHITE}
+                strokeWidth={3.5}
+              />
+              {[195, 278, 362].map((gy, idx) => (
+                <circle
+                  key={idx}
+                  cx={gateX}
+                  cy={gy}
+                  r={8}
+                  fill={WHITE}
+                />
+              ))}
+            </g>
+          ) : null}
+        </svg>
+
+        {/* HTML Labels strictly >= 36px positioned cleanly with zero overlap */}
+        {/* Monday / Friday labels under short curve */}
+        {stretchT < 0.45 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 46,
+              right: 52,
+              top: Math.round(chartH * 0.72),
+              display: "flex",
+              justifyContent: "space-between",
+              opacity: 1 - stretchT / 0.45,
+            }}
+          >
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+              }}
+            >
+              Monday
+            </span>
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+              }}
+            >
+              Friday
+            </span>
+          </div>
+        ) : null}
+
+        {/* "Full pattern" pill cleanly above the three woven ribbons */}
+        {ribbonDraw > 0.05 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 440,
+              top: 32,
+              opacity: fadeIn(frame, fullPatternF, 12),
+              backgroundColor: "rgba(30, 36, 48, 0.92)",
+              border: `2.5px solid ${WHITE}`,
+              borderRadius: 14,
+              padding: "8px 22px",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            Full pattern
+          </div>
+        ) : null}
+
+        {/* "How long?" WARM AMBER label cleanly under stretched axis */}
+        {howLongIn > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 820,
+              top: 32,
+              opacity: howLongIn,
+              backgroundColor: "rgba(245, 158, 11, 0.16)",
+              border: `2.5px solid ${AMBER}`,
+              borderRadius: 14,
+              padding: "8px 22px",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.1,
+            }}
+          >
+            How long?
+          </div>
+        ) : null}
+
+        {/* "Distress or disruption" label cleanly inside/beside the shaded CORAL band */}
+        {distressT > 0.05 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 432,
+              top: 634,
+              opacity: distressT,
+              backgroundColor: "#2D1C26",
+              border: `2.5px solid ${CORAL}`,
+              borderRadius: 14,
+              padding: "8px 22px",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            Distress or disruption
+          </div>
+        ) : null}
+
+        {/* "Other explanations?" label cleanly above the right filter gate (well clear of Hex) */}
+        {gateT > 0.05 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 1180,
+              top: 32,
+              opacity: gateT,
+              backgroundColor: "rgba(30, 36, 48, 0.94)",
+              border: `2.5px solid ${SLATE_TEXT}`,
+              borderRadius: 14,
+              padding: "8px 20px",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Other explanations?
+          </div>
+        ) : null}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_shared_manual (17.35s)
+// Unfolding Open DSM-5-TR Reference Manual sorting mixed cause traces into
+// three aligned chapter shapes. Citation header: "American Psychiatric Association, 2022"
+// =============================================================================
+const s03_shared_manual: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const apaF = at("American Psychiatric Association");
+  const yearF = at("2022");
+  const dsmF = at("DSM");
+  const sharedF = at("Shared manuals");
+  const signsF = at("similar signs");
+  const causeF = at("not by one single cause");
+
+  const bookOpen = easeOutCubic(span(frame, 0, 24));
+  const apaIn = fadeIn(frame, apaF, 12);
+  const yearIn = fadeIn(frame, yearF, 10);
+  const dsmIn = fadeIn(frame, dsmF, 12);
+  const sortT = easeInOutCubic(span(frame, sharedF, signsF + 18));
+  const captionIn = fadeIn(frame, signsF, 12);
+  const causePulse = pulseWave(frame, causeF, 32);
+
+  const ph = frame * 0.07;
+
+  // Scattered neutral cause-dots on left margin feeding into mixed traces
+  const causeDots = [
+    { x: 96, y: 120 },
+    { x: 148, y: 204 },
+    { x: 84, y: 286 },
+    { x: 152, y: 368 },
+    { x: 98, y: 446 },
+    { x: 138, y: 516 },
+  ];
+
+  // Build moving waveforms inside the open book (SVG coordinate space 1480 x 610)
+  const buildRightLaneWave = (
+    lane: 0 | 1 | 2,
+    startX: number,
+    endX: number,
+    cy: number
+  ): string => {
+    const pts: string[] = [];
+    const steps = 54;
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const x = lerp(startX, endX, u);
+      let y = cy;
+      if (lane === 0) {
+        // Continuous steady rolling wave (TEAL)
+        y = cy + Math.sin(u * Math.PI * 5 - ph) * 22;
+      } else if (lane === 1) {
+        // Rhythmic repeating loop crests (SKY)
+        y = cy + Math.sin(u * Math.PI * 8 - ph * 1.2) * 22;
+      } else {
+        // Calm baseline with recurring trigger-spike waves (VIOLET)
+        const s1 = Math.exp(-Math.pow((u - 0.3) * 14, 2)) * 56;
+        const s2 = Math.exp(-Math.pow((u - 0.72) * 14, 2)) * 56;
+        y = cy + 20 - s1 - s2 + Math.sin(u * Math.PI * 3 - ph) * 5;
+      }
+      pts.push(`${i === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  };
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Citation header above open pages: exact single space after comma! */}
+      {apaIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            width: 1560,
+            top: 66,
+            opacity: apaIn,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE_TEXT,
+            lineHeight: 1.15,
+          }}
+        >
+          <span>American Psychiatric Association</span>
+          {yearIn > 0.005 ? (
+            <span style={{ opacity: yearIn, color: WHITE }}>, 2022</span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Bold CRISP WHITE manual title "DSM-5-TR" (film's ONLY edition name) */}
+      {dsmIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            width: 1400,
+            top: 122,
+            opacity: dsmIn,
+            textAlign: "center",
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: 1,
+            lineHeight: 1.08,
+          }}
+        >
+          DSM-5-TR
+        </div>
+      ) : null}
+
+      {/* Clean open reference manual (neutral CRISP WHITE / MUTED SLATE binding, never TEAL) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 220,
+          top: 214,
+          width: 1480,
+          height: 640,
+          opacity: bookOpen,
+          transform: `scaleX(${lerp(0.84, 1, bookOpen)})`,
+          backgroundColor: "#2C3547",
+          border: `3.5px solid ${SLATE_TEXT}`,
+          borderRadius: 24,
+          padding: 18,
+          boxSizing: "border-box",
+          boxShadow: "0 18px 44px rgba(0, 0, 0, 0.38)",
+        }}
+      >
+        <svg
+          width="100%"
+          height="100%"
+          viewBox="0 0 1444 604"
+          fill="none"
+          style={{ display: "block" }}
+        >
+          {/* Left & Right open pages */}
+          <rect
+            x={8}
+            y={8}
+            width={702}
+            height={588}
+            rx={14}
+            fill={PAGE_BG}
+            stroke={SLATE}
+            strokeWidth={2.5}
+          />
+          <rect
+            x={734}
+            y={8}
+            width={702}
+            height={588}
+            rx={14}
+            fill={PAGE_BG}
+            stroke={SLATE}
+            strokeWidth={2.5}
+          />
+          {/* Book center spine */}
+          <rect x={710} y={4} width={24} height={596} rx={8} fill="#1B222E" />
+          <line x1={722} y1={16} x2={722} y2={588} stroke={SLATE} strokeWidth={2} />
+
+          {/* Left page: scattered neutral cause-dots feeding into mixed overlapping traces */}
+          {causeDots.map((pt, idx) => {
+            const driftY = Math.sin(ph + idx * 1.3) * 6;
+            const targetY = 170 + (idx % 3) * 130;
+            return (
+              <g key={idx} opacity={lerp(0.45, 1, sortT)}>
+                <path
+                  d={`M ${pt.x} ${(pt.y + driftY).toFixed(1)} C 320 ${(pt.y + driftY).toFixed(1)}, 420 ${targetY}, 696 302`}
+                  stroke={causePulse > 0.2 ? WHITE : SLATE}
+                  strokeWidth={2.5 + causePulse * 1.5}
+                  strokeDasharray="7 7"
+                  opacity={0.75}
+                />
+                <circle
+                  cx={pt.x}
+                  cy={pt.y + driftY}
+                  r={10 + causePulse * 3}
+                  fill={causePulse > 0.2 ? WHITE : SLATE_TEXT}
+                  stroke={BG}
+                  strokeWidth={2}
+                />
+              </g>
+            );
+          })}
+
+          {/* Left page mixed overlapping live traces approaching spine */}
+          <path
+            d={buildRightLaneWave(0, 240, 696, 260)}
+            stroke={TEAL}
+            strokeWidth={4.5}
+            opacity={0.72}
+          />
+          <path
+            d={buildRightLaneWave(1, 240, 696, 310)}
+            stroke={SKY}
+            strokeWidth={4.5}
+            opacity={0.72}
+          />
+          <path
+            d={buildRightLaneWave(2, 240, 696, 360)}
+            stroke={VIOLET}
+            strokeWidth={4.5}
+            opacity={0.72}
+          />
+
+          {/* Right page: three aligned chapter divider lanes sorting the 3 moving trace shapes */}
+          {[
+            { lane: 0 as const, cy: 118, color: TEAL },
+            { lane: 1 as const, cy: 302, color: SKY },
+            { lane: 2 as const, cy: 486, color: VIOLET },
+          ].map(({ lane, cy, color }) => (
+            <g key={lane} opacity={lerp(0.22, 1, sortT)}>
+              {/* Aligned chapter divider lane box */}
+              <rect
+                x={764}
+                y={cy - 72}
+                width={618}
+                height={144}
+                rx={16}
+                fill="rgba(30, 36, 48, 0.58)"
+                stroke={color}
+                strokeWidth={3}
+              />
+              {/* Right-edge chapter divider tab */}
+              <rect
+                x={1382}
+                y={cy - 44}
+                width={40}
+                height={88}
+                rx={10}
+                fill={color}
+              />
+              {/* Sorted live trace shape */}
+              {lane === 1 ? (
+                <>
+                  <path
+                    d={buildRightLaneWave(1, 796, 1230, cy)}
+                    stroke={SKY}
+                    strokeWidth={5.5}
+                    strokeLinecap="round"
+                  />
+                  {/* Repeating loop glyph inside middle sorted lane */}
+                  <circle
+                    cx={1306}
+                    cy={cy}
+                    r={38}
+                    stroke={SKY}
+                    strokeWidth={5}
+                    strokeDasharray="164 38"
+                    transform={`rotate(${(frame * 3) % 360} 1306 ${cy})`}
+                  />
+                </>
+              ) : (
+                <path
+                  d={buildRightLaneWave(lane, 796, 1348, cy)}
+                  stroke={color}
+                  strokeWidth={5.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+            </g>
+          ))}
+        </svg>
+      </div>
+
+      {/* Clean neutral caption beneath book */}
+      {captionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            width: 1200,
+            top: 894,
+            opacity: captionIn,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${SLATE_TEXT}`,
+            borderRadius: 999,
+            padding: "14px 36px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Shared signs, not one cause
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_person_a (16.40s)
+// Full-stage 3-scene day sequence for Person A along a sun-to-moon arc
+// (desk -> dusk window -> night bed) + unbroken TEAL worry ribbon + 7 months bar
+// =============================================================================
+const s04_person_a: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const personAF = at("Person A");
+  const familyF = at("family safety");
+  const sevenMonthsStartF = at("For seven months");
+  const sevenNumF = at("seven months");
+  const sleepDisruptF = at("disrupted");
+
+  const disclaimerIn = fadeIn(frame, 0, 12);
+  const arcDraw = easeOutCubic(span(frame, 6, Math.max(30, personAF)));
+
+  const deskIn = fadeIn(frame, personAF, 12);
+  const windowIn = fadeIn(frame, familyF, 12);
+  const nightIn = fadeIn(frame, sevenMonthsStartF, 12);
+  const sleepPulse = pulseWave(frame, sleepDisruptF, 34);
+
+  // Sun-to-moon arc marker glides cleanly across day scenes
+  const sunToDusk = easeInOutCubic(span(frame, familyF, familyF + 22));
+  const duskToNight = easeInOutCubic(
+    span(frame, sevenMonthsStartF, sevenMonthsStartF + 22)
+  );
+  const dayMarkerT = 0.08 + sunToDusk * 0.42 + duskToNight * 0.44;
+
+  // Unbroken TEAL worry ribbon weaves continuously across revealed scenes
+  const ribbonP =
+    0.32 * easeOutCubic(span(frame, personAF, personAF + 24)) +
+    0.34 * easeOutCubic(span(frame, familyF, familyF + 24)) +
+    0.34 * easeOutCubic(span(frame, sevenMonthsStartF, sevenMonthsStartF + 24));
+
+  // WARM AMBER "7 months" duration bar extends smoothly right as "seven months" is spoken
+  const barIn = fadeIn(frame, sevenNumF, 10);
+  const barFill = easeOutCubic(span(frame, sevenNumF, sevenNumF + 32));
+
+  const frameW = 528;
+  const frameX = [114, 696, 1278] as const;
+  const frameY = 238;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* ONE quiet top-left disclaimer caption (film's single non-diagnostic line) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 58,
+          opacity: disclaimerIn,
+          backgroundColor: "rgba(36, 44, 59, 0.86)",
+          border: `2px solid ${SLATE}`,
+          borderRadius: 12,
+          padding: "8px 22px",
+          fontSize: 36,
+          fontWeight: FONT.weight.medium,
+          color: SLATE_TEXT,
+          lineHeight: 1.1,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Made-up sketches, not diagnoses
+      </div>
+
+      {/* Unnumbered sun-to-moon day arc across upper stage (starts right of "Person A", ZERO overlap) */}
+      <svg
+        width={1456}
+        height={102}
+        viewBox="0 0 1456 102"
+        fill="none"
+        style={{
+          position: "absolute",
+          left: 344,
+          top: 122,
+          opacity: arcDraw,
+        }}
+      >
+        {/* Subtle day arc path */}
+        <path
+          d="M 48 80 Q 728 4, 1408 80"
+          stroke={SLATE}
+          strokeWidth={3.5}
+          strokeDasharray="10 10"
+        />
+        {/* Morning sun (left, well clear of Person A) */}
+        <circle cx={48} cy={66} r={15} fill={AMBER} />
+        {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+          const a = (deg * Math.PI) / 180;
+          return (
+            <line
+              key={deg}
+              x1={48 + Math.cos(a) * 20}
+              y1={66 + Math.sin(a) * 20}
+              x2={48 + Math.cos(a) * 27}
+              y2={66 + Math.sin(a) * 27}
+              stroke={AMBER}
+              strokeWidth={3}
+              strokeLinecap="round"
+            />
+          );
+        })}
+        {/* Dusk dot (center) */}
+        <circle
+          cx={728}
+          cy={42}
+          r={11}
+          fill={windowIn > 0.2 ? AMBER : SLATE}
+          opacity={0.85}
+        />
+        {/* Night crescent moon (right) */}
+        <path
+          d="M 1414 48 A 18 18 0 1 0 1426 78 A 14 14 0 1 1 1414 48 Z"
+          fill={nightIn > 0.2 ? WHITE : SLATE_TEXT}
+        />
+        {/* Moving day marker dot along quadratic Bezier */}
+        {deskIn > 0.05 ? (() => {
+          const t = clamp01(dayMarkerT);
+          const mx = (1 - t) * (1 - t) * 48 + 2 * (1 - t) * t * 728 + t * t * 1408;
+          const my = (1 - t) * (1 - t) * 80 + 2 * (1 - t) * t * 4 + t * t * 80;
+          return (
+            <circle
+              cx={mx}
+              cy={my}
+              r={10}
+              fill={TEAL}
+              stroke={WHITE}
+              strokeWidth={3}
+            />
+          );
+        })() : null}
+      </svg>
+
+      {/* "Person A" label cleanly above Frame 1 (left of sun arc) */}
+      {deskIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: frameX[0],
+            top: 162,
+            opacity: deskIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.08,
+          }}
+        >
+          Person A
+        </div>
+      ) : null}
+
+      {/* Frame 1: Desk (grades) */}
+      {deskIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: frameX[0],
+            top: frameY,
+            opacity: deskIn,
+          }}
+        >
+          <ArtBox
+            src="hs1_person_a_desk.png"
+            width={frameW}
+            height={frameW}
+            borderColor={`${TEAL}88`}
+            borderWidth={3}
+            radius={20}
+          />
+        </div>
+      ) : null}
+
+      {/* Frame 2: Dusk window (family safety) */}
+      {windowIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: frameX[1],
+            top: frameY,
+            opacity: windowIn,
+          }}
+        >
+          <ArtBox
+            src="hs1_person_a_window.png"
+            width={frameW}
+            height={frameW}
+            borderColor={`${TEAL}88`}
+            borderWidth={3}
+            radius={20}
+          />
+        </div>
+      ) : null}
+
+      {/* Frame 3: Wide awake on bed at night (disrupted sleep) */}
+      {nightIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: frameX[2],
+            top: frameY,
+            opacity: nightIn,
+          }}
+        >
+          <ArtBox
+            src="hs1_person_a_night.png"
+            width={frameW}
+            height={frameW}
+            borderColor={sleepPulse > 0.2 ? CORAL : `${TEAL}99`}
+            borderWidth={sleepPulse > 0.2 ? 4 : 3}
+            radius={20}
+            boxShadow={
+              sleepPulse > 0.15
+                ? `0 0 ${Math.round(28 * sleepPulse)}px ${CORAL}66`
+                : undefined
+            }
+          />
+        </div>
+      ) : null}
+
+      {/* Continuous unbroken TEAL worry ribbon weaving underneath all three day scenes */}
+      {ribbonP > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: frameX[0],
+            top: 794,
+            width: 1692,
+            height: 66,
+          }}
+        >
+          <WorryRibbonSvg
+            width={1692}
+            height={66}
+            drawProgress={ribbonP}
+            phase={frame * 0.09}
+            strokeWidth={6}
+            glow={0.4 + sleepPulse * 0.6}
+          />
+        </div>
+      ) : null}
+
+      {/* Extending WARM AMBER "7 months" duration bar underneath all three scenes */}
+      {barIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: frameX[0],
+            top: 892,
+            width: 1692,
+            height: 76,
+            opacity: barIn,
+            display: "flex",
+            alignItems: "center",
+            gap: 24,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${AMBER}`,
+            borderRadius: 16,
+            padding: "0 26px",
+            boxSizing: "border-box",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              whiteSpace: "nowrap",
+              flexShrink: 0,
+            }}
+          >
+            7 months
+          </span>
+          <div
+            style={{
+              flex: 1,
+              height: 24,
+              borderRadius: 12,
+              backgroundColor: "rgba(100, 116, 139, 0.28)",
+              border: `2px solid ${AMBER}`,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width: `${Math.round(barFill * 100)}%`,
+                height: "100%",
+                backgroundColor: AMBER,
+                borderRadius: 10,
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_person_b (10.15s)
+// Full-stage animated repeating checking loop:
+// hs1_person_b -> hs1_person_b_walkaway -> hs1_person_b_recheck (and repeat)
+// + SKY BLUE circular loop arrow + unnumbered WARM AMBER clock (> 1 full rotation)
+// + compact tag "Over 1 hour / evening" (NEVER write obsessions/compulsions)
+// =============================================================================
+const s05_person_b: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const backF = at("keep coming back");
+  const eveningF = at("Every evening");
+  const hourF = at("over one hour");
+  const checkingF = at("checking");
+
+  // Second full checking cycle during "checking a toaster cord plug to ease distress"
+  const cycle2WalkF = Math.min(durationInFrames - 42, checkingF + 24);
+  const cycle2RecheckF = Math.min(durationInFrames - 20, checkingF + 48);
+
+  const poses = [
+    { src: "hs1_person_b.png", atFrame: 0 },
+    { src: "hs1_person_b_walkaway.png", atFrame: backF },
+    { src: "hs1_person_b_recheck.png", atFrame: eveningF },
+    { src: "hs1_person_b.png", atFrame: checkingF },
+    { src: "hs1_person_b_walkaway.png", atFrame: cycle2WalkF },
+    { src: "hs1_person_b_recheck.png", atFrame: cycle2RecheckF },
+  ];
+
+  // Active step index (0, 1, 2) for loop arrow node highlight
+  const activeStep =
+    frame < backF
+      ? 0
+      : frame < eveningF
+        ? 1
+        : frame < checkingF
+          ? 2
+          : frame < cycle2WalkF
+            ? 0
+            : frame < cycle2RecheckF
+              ? 1
+              : 2;
+
+  const loopIn = fadeIn(frame, backF, 12);
+  const loopRotation =
+    frame < backF
+      ? 0
+      : lerp(0, 440, easeInOutCubic(span(frame, backF, durationInFrames - 8)));
+
+  const clockIn = fadeIn(frame, eveningF, 12);
+  const clockSweep = lerp(
+    0,
+    420,
+    easeInOutCubic(span(frame, eveningF, durationInFrames - 8))
+  );
+  const tagIn = fadeIn(frame, hourF, 12);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Person B header cleanly above the hero illustration */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 140,
+          top: 94,
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.08,
+        }}
+      >
+        Person B
+      </div>
+
+      {/* Large full-stage kitchen checking-loop pose sequence */}
+      <div
+        style={{
+          position: "absolute",
+          left: 140,
+          top: 164,
+        }}
+      >
+        <PoseBox
+          poses={poses}
+          width={740}
+          height={740}
+          crossFadeFrames={8}
+          borderColor={`${SKY}88`}
+          borderWidth={3.5}
+          radius={24}
+          boxShadow="0 16px 40px rgba(0, 0, 0, 0.36)"
+        />
+      </div>
+
+      {/* Right side: SKY BLUE repeating circular loop arrow + unnumbered WARM AMBER clock */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 980,
+          top: 164,
+          width: 780,
+          height: 740,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "24px 28px",
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${SLATE}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Upper: SKY BLUE repeating checking-loop arrow */}
+        <div
+          style={{
+            opacity: loopIn,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            height: 320,
+          }}
+        >
+          <CheckingLoopSvg
+            size={300}
+            rotationDeg={loopRotation}
+            activeStep={activeStep}
+            strokeWidth={9}
+          />
+        </div>
+
+        {/* Subtle divider */}
+        <div
+          style={{
+            width: "84%",
+            height: 2,
+            backgroundColor: "rgba(100, 116, 139, 0.35)",
+            opacity: clockIn,
+          }}
+        />
+
+        {/* Lower: Unnumbered WARM AMBER analog clock face + "Over 1 hour / evening" tag */}
+        <div
+          style={{
+            opacity: clockIn,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 20,
+            height: 324,
+          }}
+        >
+          <UnnumberedClockSvg size={210} sweepDeg={clockSweep} />
+          <div
+            style={{
+              opacity: tagIn,
+              backgroundColor: "rgba(245, 158, 11, 0.16)",
+              border: `2.5px solid ${AMBER}`,
+              borderRadius: 14,
+              padding: "10px 28px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.08,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Over 1 hour / evening
+          </div>
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_person_c (8.60s)
+// Full-stage 3-beat trauma-reminder sequence:
+// hs1_person_c_camp_flood -> hs1_person_c_nightmare -> hs1_person_c_startle
+// + animated SOFT VIOLET acoustic waves off the rain window
+// + WARM AMBER "2 months" bar strictly underneath nightmare & startle scenes ONLY
+// =============================================================================
+const s06_person_c: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const twoMonthsF = at("two months");
+  const nightmaresF = at("nightmares");
+  const jumpedF = at("jumped");
+  const rushingF = at("rushing sounds");
+
+  const floodIn = fadeIn(frame, 0, 10);
+  const barIn = fadeIn(frame, twoMonthsF, 10);
+  const barFill = easeOutCubic(span(frame, twoMonthsF, twoMonthsF + 30));
+  const nightmareIn = fadeIn(frame, nightmaresF, 10);
+  const startleIn = fadeIn(frame, jumpedF, 10);
+  const waveIntensity = clamp01(
+    fadeIn(frame, jumpedF, 10) * (0.75 + pulseWave(frame, rushingF, 28) * 0.25)
+  );
+
+  const frameW = 528;
+  const frameX = [114, 696, 1278] as const;
+  const frameY = 204;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* "Person C" label cleanly above Frame 1 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: frameX[0],
+          top: 126,
+          opacity: floodIn,
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.08,
+        }}
+      >
+        Person C
+      </div>
+
+      {/* Beat 1 (Left): Atmospheric non-graphic camping flash flood */}
+      <div
+        style={{
+          position: "absolute",
+          left: frameX[0],
+          top: frameY,
+          opacity: floodIn,
+        }}
+      >
+        <ArtBox
+          src="hs1_person_c_camp_flood.png"
+          width={frameW}
+          height={frameW}
+          borderColor={SLATE}
+          borderWidth={3}
+          radius={20}
+        />
+      </div>
+
+      {/* Subtle directional arrow separating past event from ongoing reactions */}
+      {barIn > 0.01 ? (
+        <svg
+          width={54}
+          height={54}
+          viewBox="0 0 54 54"
+          fill="none"
+          style={{
+            position: "absolute",
+            left: frameX[0] + frameW,
+            top: frameY + frameW / 2 - 27,
+            opacity: barIn,
+          }}
+        >
+          <line
+            x1={8}
+            y1={27}
+            x2={36}
+            y2={27}
+            stroke={VIOLET}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <polygon points="48,27 32,16 32,38" fill={VIOLET} />
+        </svg>
+      ) : null}
+
+      {/* Beat 2 (Center): Waking abruptly upright from nightmare */}
+      {nightmareIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: frameX[1],
+            top: frameY,
+            opacity: nightmareIn,
+          }}
+        >
+          <ArtBox
+            src="hs1_person_c_nightmare.png"
+            width={frameW}
+            height={frameW}
+            borderColor={`${VIOLET}99`}
+            borderWidth={3}
+            radius={20}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 3 (Right): Startle flinch by rain-lashed window + pulsing SOFT VIOLET acoustic waves */}
+      {startleIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: frameX[2],
+            top: frameY,
+            width: frameW,
+            height: frameW,
+            opacity: startleIn,
+          }}
+        >
+          <ArtBox
+            src="hs1_person_c_startle.png"
+            width={frameW}
+            height={frameW}
+            borderColor={VIOLET}
+            borderWidth={3.5}
+            radius={20}
+          />
+          <AcousticWaveOverlay
+            width={frameW}
+            height={frameW}
+            phase={(frame * 0.032) % 1}
+            intensity={waveIntensity}
+            originXRatio={0.95}
+            originYRatio={0.44}
+          />
+        </div>
+      ) : null}
+
+      {/* WARM AMBER "2 months" bar strictly underneath Nightmare & Startle (NEVER under flood!) */}
+      {barIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: frameX[1],
+            top: 780,
+            width: frameW * 2 + 54,
+            height: 82,
+            opacity: barIn,
+            display: "flex",
+            alignItems: "center",
+            gap: 24,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${AMBER}`,
+            borderRadius: 16,
+            padding: "0 28px",
+            boxSizing: "border-box",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              whiteSpace: "nowrap",
+              flexShrink: 0,
+            }}
+          >
+            2 months
+          </span>
+          <div
+            style={{
+              flex: 1,
+              height: 24,
+              borderRadius: 12,
+              backgroundColor: "rgba(100, 116, 139, 0.28)",
+              border: `2px solid ${AMBER}`,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width: `${Math.round(barFill * 100)}%`,
+                height: "100%",
+                backgroundColor: AMBER,
+                borderRadius: 10,
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7a: s07a_hold_prompt (9.00s)
+// Three clean illustrated action panels + CORAL shared-fear frame glow +
+// Question + Equal-weight choice pills + Primed unnumbered countdown ring
+// =============================================================================
+const s07a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fearF = at("strong fear");
+  const questionF = at("Is feeling");
+  const pickF = at("Pick");
+
+  const fearGlow = pulseWave(frame, fearF, 48);
+  const qIn = fadeIn(frame, questionF, 12);
+  const pillsIn = fadeIn(frame, pickF, 12);
+
+  const panelY = 124;
+  const panelH = 524;
+
+  const panelBorder = fearGlow > 0.12 ? CORAL : SLATE;
+  const panelShadow =
+    fearGlow > 0.12
+      ? `0 0 ${Math.round(32 * fearGlow)}px ${CORAL}77`
+      : "0 10px 28px rgba(0,0,0,0.28)";
+
+  return (
+    <SceneFrame background={BG}>
+      <ActionPanel
+        x={PANEL_X[0]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="A"
+        borderColor={panelBorder}
+        borderWidth={fearGlow > 0.12 ? 4 : 2.5}
+        boxShadow={panelShadow}
+        worryPhase={0.4}
+      />
+      <ActionPanel
+        x={PANEL_X[1]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="B"
+        borderColor={panelBorder}
+        borderWidth={fearGlow > 0.12 ? 4 : 2.5}
+        boxShadow={panelShadow}
+        loopDeg={18}
+      />
+      <ActionPanel
+        x={PANEL_X[2]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="C"
+        borderColor={panelBorder}
+        borderWidth={fearGlow > 0.12 ? 4 : 2.5}
+        boxShadow={panelShadow}
+        wavePhase={0.35}
+        waveIntensity={0.9}
+      />
+
+      {/* Crisp WHITE question beneath the three panels */}
+      {qIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 140,
+            width: 1640,
+            top: 688,
+            opacity: qIn,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Is feeling afraid enough to put all three together?
+        </div>
+      ) : null}
+
+      {/* Two equal-weight CRISP WHITE choice pills + primed unnumbered countdown ring */}
+      {pillsIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 340,
+              top: 800,
+              width: 1000,
+              display: "flex",
+              gap: 64,
+              opacity: pillsIn,
+            }}
+          >
+            {["Same group", "Different groups"].map((txt) => (
+              <div
+                key={txt}
+                style={{
+                  flex: 1,
+                  height: 98,
+                  borderRadius: 999,
+                  backgroundColor: CARD_BG,
+                  border: `3.5px solid ${WHITE}`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  boxSizing: "border-box",
+                }}
+              >
+                {txt}
+              </div>
+            ))}
+          </div>
+
+          {/* Primed unnumbered countdown ring at 12 o'clock (sweeps in s07b) */}
+          <CountdownRing
+            durationSec={7.0}
+            startFrame={99999}
+            x={1450}
+            y={792}
+            size={114}
+            strokeWidth={10}
+            color={WHITE}
+            trackColor="rgba(248, 250, 252, 0.24)"
+            opacity={pillsIn}
+          />
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7b: s07b_hold_silent (7.00s silent)
+// 100% STILL panels, question, and equal-weight pills + smooth 7.0s ring sweep
+// =============================================================================
+const s07b_hold_silent: React.FC = () => {
+  const panelY = 124;
+  const panelH = 524;
+
+  return (
+    <SceneFrame background={BG}>
+      <ActionPanel
+        x={PANEL_X[0]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="A"
+        worryPhase={0.4}
+      />
+      <ActionPanel
+        x={PANEL_X[1]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="B"
+        loopDeg={18}
+      />
+      <ActionPanel
+        x={PANEL_X[2]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="C"
+        wavePhase={0.35}
+        waveIntensity={0.9}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 140,
+          width: 1640,
+          top: 688,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Is feeling afraid enough to put all three together?
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 340,
+          top: 800,
+          width: 1000,
+          display: "flex",
+          gap: 64,
+        }}
+      >
+        {["Same group", "Different groups"].map((txt) => (
+          <div
+            key={txt}
+            style={{
+              flex: 1,
+              height: 98,
+              borderRadius: 999,
+              backgroundColor: CARD_BG,
+              border: `3.5px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            {txt}
+          </div>
+        ))}
+      </div>
+
+      {/* Unnumbered CRISP WHITE 7.0s circular countdown sweep */}
+      <CountdownRing
+        durationSec={7.0}
+        startFrame={0}
+        x={1450}
+        y={792}
+        size={114}
+        strokeWidth={10}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8a: s08a_hold_payoff (9.075s)
+// Clear ring & question; Move 1: CORAL linking line across all 3 panels while
+// BOTH pills stay unhighlighted; Move 2: neutral CRISP WHITE highlight strictly
+// on "Different groups" + animate each panel's signature motion cue -> fade pills
+// =============================================================================
+const s08a_hold_payoff: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const shareF = at("fear all three share");
+  const diffF = at("different groups");
+  const patternDiffF = at("each pattern differs");
+
+  // Move 1: CORAL linking line across all 3 panels, fades out cleanly before Move 2
+  const coralLinkIn = fadeIn(frame, 4, 12);
+  const coralLinkOut = fadeOut(frame, diffF, 12);
+  const coralLinkOp = coralLinkIn * coralLinkOut;
+  const coralPulse = pulseWave(frame, shareF, 36);
+
+  // Move 2: Neutral CRISP WHITE highlight strictly on "Different groups" (never TEAL)
+  const diffHighlight = easeOutCubic(span(frame, diffF, diffF + 14));
+  const motionT = easeInOutCubic(
+    span(frame, patternDiffF, durationInFrames - 16)
+  );
+  const pillsOut = fadeOut(frame, durationInFrames - 18, 14);
+
+  const panelY = 124;
+  const panelH = 524;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Move 1: Soft CORAL RED linking line across all three panels showing shared fear */}
+      {coralLinkOp > 0.01 ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          fill="none"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={PANEL_X[0] + PANEL_W / 2}
+            y1={688}
+            x2={PANEL_X[2] + PANEL_W / 2}
+            y2={688}
+            stroke={CORAL}
+            strokeWidth={6 + coralPulse * 3}
+            strokeLinecap="round"
+            opacity={coralLinkOp * (0.78 + coralPulse * 0.22)}
+          />
+          {PANEL_X.map((px, i) => {
+            const cx = px + PANEL_W / 2;
+            return (
+              <g key={i} opacity={coralLinkOp}>
+                <line
+                  x1={cx}
+                  y1={panelY + panelH}
+                  x2={cx}
+                  y2={688}
+                  stroke={CORAL}
+                  strokeWidth={5}
+                />
+                <circle cx={cx} cy={688} r={10} fill={CORAL} />
+              </g>
+            );
+          })}
+        </svg>
+      ) : null}
+
+      {/* Three illustrated panels animating their distinct signature cues in Move 2 */}
+      <ActionPanel
+        x={PANEL_X[0]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="A"
+        borderColor={
+          coralLinkOp > 0.15
+            ? CORAL
+            : diffHighlight > 0.2
+              ? TEAL
+              : SLATE
+        }
+        borderWidth={coralLinkOp > 0.15 || diffHighlight > 0.2 ? 3.5 : 2.5}
+        worryPhase={0.4 + motionT * Math.PI * 5}
+      />
+      <ActionPanel
+        x={PANEL_X[1]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="B"
+        borderColor={
+          coralLinkOp > 0.15
+            ? CORAL
+            : diffHighlight > 0.2
+              ? SKY
+              : SLATE
+        }
+        borderWidth={coralLinkOp > 0.15 || diffHighlight > 0.2 ? 3.5 : 2.5}
+        loopDeg={18 + motionT * 360}
+      />
+      <ActionPanel
+        x={PANEL_X[2]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="C"
+        borderColor={
+          coralLinkOp > 0.15
+            ? CORAL
+            : diffHighlight > 0.2
+              ? VIOLET
+              : SLATE
+        }
+        borderWidth={coralLinkOp > 0.15 || diffHighlight > 0.2 ? 3.5 : 2.5}
+        wavePhase={(0.35 + motionT * 2.2) % 1}
+        waveIntensity={0.85 + motionT * 0.15}
+      />
+
+      {/* Choice pills: both unhighlighted in Move 1; neutral CRISP WHITE strictly on Different groups in Move 2 */}
+      {pillsOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 460,
+            top: 774,
+            width: 1000,
+            display: "flex",
+            gap: 64,
+            opacity: pillsOut,
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              height: 98,
+              borderRadius: 999,
+              backgroundColor: CARD_BG,
+              border: `3.5px solid ${WHITE}`,
+              opacity: lerp(1, 0.44, diffHighlight),
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Same group
+          </div>
+          <div
+            style={{
+              flex: 1,
+              height: 98,
+              borderRadius: 999,
+              backgroundColor:
+                diffHighlight > 0.2 ? "rgba(248, 250, 252, 0.18)" : CARD_BG,
+              border: `${diffHighlight > 0.2 ? 4.5 : 3.5}px solid ${WHITE}`,
+              boxShadow:
+                diffHighlight > 0.2
+                  ? `0 0 ${Math.round(28 * diffHighlight)}px rgba(248, 250, 252, 0.42)`
+                  : undefined,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Different groups
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8b: s08b_anxiety_disorder (26.075s)
+// Person A steps into focus, cycles desk -> window -> night with flowing TEAL
+// worry ribbon, flows down unobstructed connector ("Signs to check") to TEAL
+// "Anxiety disorder" manual tab. NO open-check dot footer.
+// =============================================================================
+const s08b_anxiety_disorder: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const personAF = at("Person A's");
+  const sleepF = at("disrupts her sleep");
+  const anxietyF = at("Anxiety disorders");
+  const distressF = at("significant distress");
+  const areasF = at("worry across several");
+  const signCheckF = at("one sign professionals check");
+
+  // Move 1: fade out CORAL border glow, dim B & C so A steps into focus
+  const coralOut = fadeOut(frame, 18, 26);
+  const dimBC = easeInOutCubic(span(frame, 12, Math.max(42, personAF - 10)));
+
+  // Move 2 + Move 3 second gentle pass: cycle Person A's drawn day sequence smoothly
+  // (desk -> window -> night on "Person A's constant, broad worry disrupts her sleep.",
+  //  and gentle replay desk -> window -> night on "worry across several areas")
+  const window1F = Math.round(lerp(personAF, sleepF, 0.45));
+  const night1F = sleepF;
+  const window2F = areasF + 26;
+  const night2F = areasF + 56;
+
+  const personAPoses = [
+    { src: "hs1_person_a_night.png", atFrame: 0 },
+    { src: "hs1_person_a_desk.png", atFrame: personAF },
+    { src: "hs1_person_a_window.png", atFrame: window1F },
+    { src: "hs1_person_a_night.png", atFrame: night1F },
+    { src: "hs1_person_a_desk.png", atFrame: areasF },
+    { src: "hs1_person_a_window.png", atFrame: window2F },
+    { src: "hs1_person_a_night.png", atFrame: night2F },
+  ];
+
+  // Move 3: TEAL connector & "Anxiety disorder" tab appear right on "Anxiety disorders"
+  const connP = easeOutCubic(span(frame, anxietyF, anxietyF + 24));
+  const tabRev = fadeIn(frame, anxietyF, 14);
+  const signsIn = fadeIn(frame, anxietyF + 10, 12);
+  const signsPulse = pulseWave(frame, signCheckF, 34);
+  const distressPulse = pulseWave(frame, distressF, 40);
+
+  const panelY = 112;
+  const panelH = 496;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Left: Person A in bright focus */}
+      <ActionPanel
+        x={PANEL_X[0]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="A"
+        borderColor={coralOut > 0.2 ? CORAL : distressPulse > 0.25 ? CORAL : TEAL}
+        borderWidth={3.5}
+        boxShadow={`0 0 24px ${TEAL}44`}
+        worryPhase={frame * 0.08}
+        personAPoses={personAPoses}
+      />
+
+      {/* Center & Right: Persons B & C calmly dimmed */}
+      <ActionPanel
+        x={PANEL_X[1]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="B"
+        opacity={lerp(1, 0.44, dimBC)}
+        borderColor={coralOut > 0.2 ? CORAL : SLATE}
+        loopDeg={18}
+      />
+      <ActionPanel
+        x={PANEL_X[2]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="C"
+        opacity={lerp(1, 0.44, dimBC)}
+        borderColor={coralOut > 0.2 ? CORAL : SLATE}
+        wavePhase={0.35}
+        waveIntensity={0.45}
+      />
+
+      {/* Lower open manual divider strip: Anxiety disorder revealed, B & C awaiting */}
+      <ManualChapterTab
+        x={PANEL_X[0]}
+        width={PANEL_W}
+        label="Anxiety disorder"
+        accent={TEAL}
+        revealed={tabRev}
+        active
+        connectorTopY={panelY + panelH}
+        connectorProgress={connP}
+        showSignsLabel={signsIn}
+        signsPulse={signsPulse}
+      />
+      <ManualChapterTab
+        x={PANEL_X[1]}
+        width={PANEL_W}
+        label=""
+        accent={SKY}
+        revealed={0}
+        connectorTopY={panelY + panelH}
+      />
+      <ManualChapterTab
+        x={PANEL_X[2]}
+        width={PANEL_W}
+        label=""
+        accent={VIOLET}
+        revealed={0}
+        connectorTopY={panelY + panelH}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_ocd (12.825s)
+// Person A settled above TEAL Anxiety tab; Person B in center focus plays one
+// crisp cycle (person_b -> walkaway -> recheck) with SKY loop & sweeping clock,
+// then extends cleanly downward ("Signs to check") to SKY OCD manual tab.
+// NEVER write 'obsessions' or 'compulsions'. NO open-check dot footer.
+// =============================================================================
+const s09_ocd: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const backF = at("keep coming back");
+  const checksF = at("repeated checks");
+  const signsF = at("signs professionals check");
+  const ocdF = at("Obsessive");
+
+  const personBPoses = [
+    { src: "hs1_person_b.png", atFrame: 0 },
+    { src: "hs1_person_b_walkaway.png", atFrame: backF },
+    { src: "hs1_person_b_recheck.png", atFrame: checksF },
+  ];
+
+  const loopDeg = lerp(
+    0,
+    400,
+    easeInOutCubic(span(frame, 0, Math.max(120, ocdF)))
+  );
+  const clockSweep = lerp(
+    30,
+    410,
+    easeInOutCubic(span(frame, 0, Math.max(120, ocdF)))
+  );
+
+  const connP = easeOutCubic(span(frame, signsF, signsF + 22));
+  const signsIn = fadeIn(frame, signsF, 12);
+  const ocdRev = fadeIn(frame, ocdF, 14);
+
+  const panelY = 112;
+  const panelH = 496;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Left: Person A settled calmly above TEAL tab */}
+      <ActionPanel
+        x={PANEL_X[0]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="A"
+        opacity={0.56}
+        borderColor={`${TEAL}88`}
+        worryPhase={0.8}
+      />
+
+      {/* Center: Person B in bright focus playing his drawn checking loop */}
+      <ActionPanel
+        x={PANEL_X[1]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="B"
+        borderColor={SKY}
+        borderWidth={3.5}
+        boxShadow={`0 0 26px ${SKY}48`}
+        loopDeg={loopDeg}
+        clockSweepDeg={clockSweep}
+        personBPoses={personBPoses}
+      />
+
+      {/* Right: Person C dimmed */}
+      <ActionPanel
+        x={PANEL_X[2]}
+        y={panelY}
+        width={PANEL_W}
+        height={panelH}
+        person="C"
+        opacity={0.44}
+        wavePhase={0.35}
+        waveIntensity={0.45}
+      />
+
+      {/* Lower manual tabs */}
+      <ManualChapterTab
+        x={PANEL_X[0]}
+        width={PANEL_W}
+        label="Anxiety disorder"
+        accent={TEAL}
+        revealed={1}
+        active={false}
+        connectorTopY={panelY + panelH}
+        connectorProgress={1}
+        showSignsLabel={1}
+      />
+      <ManualChapterTab
+        x={PANEL_X[1]}
+        width={PANEL_W}
+        label="Obsessive-compulsive disorder (OCD)"
+        accent={SKY}
+        revealed={ocdRev}
+        active
+        connectorTopY={panelY + panelH}
+        connectorProgress={connP}
+        showSignsLabel={signsIn}
+      />
+      <ManualChapterTab
+        x={PANEL_X[2]}
+        width={PANEL_W}
+        label=""
+        accent={VIOLET}
+        revealed={0}
+        connectorTopY={panelY + panelH}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_ptsd (28.975s)
+// Move 1: Person C in right focus (nightmare -> startle with pulsing SOFT VIOLET
+// rain-window waves), "Symptoms last over a month" above clearly visible "2 months" bar.
+// Move 2: Unobstructed vertical connector ("Signs to check") to SOFT VIOLET PTSD tab.
+// Move 3: Person C expands smoothly leftward while A & B stay settled on left,
+// revealing compact 4-group symptom display (4 open MUTED SLATE '?' slots, ZERO numerals,
+// 2 small SOFT VIOLET individual-observation markers inside 2 open slots so every
+// cluster stays open & unconfirmed) + visually separate open impact-check row below it
+// ("Distress or disruption?" with unassessed dashed baseline, NEVER a filled dip).
+// =============================================================================
+const s10_ptsd: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const overMonthF = at("over a month");
+  const signsF = at("signs professionals check");
+  const ptsdF = at("post-traumatic stress");
+  const nightmaresF = at("nightmares");
+  const startleF = at("startle");
+  const fourKindsF = at("four kinds of symptoms");
+  const distressF = at("significant distress");
+  const dailyLifeF = at("disrupts daily life");
+
+  // Move 1: nightmare -> startle crossfade + "Symptoms last over a month" above "2 months"
+  const startleCrossF = Math.max(36, Math.round(overMonthF * 0.55));
+  const calloutIn = fadeIn(frame, overMonthF, 12);
+
+  // Move 2: vertical connector ("Signs to check") -> PTSD tab
+  const connP = easeOutCubic(span(frame, signsF, signsF + 22));
+  const signsIn = fadeIn(frame, signsF, 12);
+  const ptsdRev = fadeIn(frame, ptsdF, 14);
+
+  // Move 3: smoothly expand Person C's panel leftward on "nightmares" while A & B dock neatly left
+  const expT = easeInOutCubic(span(frame, nightmaresF, nightmaresF + 24));
+
+  const panelY = 112;
+  const panelH = 496;
+
+  // Interpolated horizontal layout so ALL THREE stay visible and all 3 connectors hit their tabs cleanly
+  const aX = PANEL_X[0];
+  const aW = lerp(PANEL_W, 356, expT);
+  const bX = lerp(PANEL_X[1], 472, expT);
+  const bW = lerp(PANEL_W, 356, expT);
+  const cX = lerp(PANEL_X[2], 852, expT);
+  const cW = lerp(PANEL_W, 972, expT);
+
+  // Straight vertical connectors (each lands cleanly inside its own full-width manual tab!)
+  const connAX = aX + aW / 2; // 370 -> 274 (inside tab A [96..644])
+  const connBX = lerp(PANEL_X[1] + PANEL_W / 2, 742, expT); // 960 -> 742 (inside tab B [686..1234])
+  const connCX = PANEL_X[2] + PANEL_W / 2; // fixed 1550 (straight down center of tab C [1276..1824])
+
+  // Move 3 clinical details inside expanded left section of Person C's panel
+  const groupsBoxIn = fadeIn(frame, nightmaresF + 6, 14);
+  const obs1In = fadeIn(frame, nightmaresF + 8, 12);
+  const obs2In = fadeIn(frame, startleF, 12);
+  const fourPulse = pulseWave(frame, fourKindsF, 44);
+  const impactIn = fadeIn(frame, distressF, 14);
+  const impactPulse = pulseWave(frame, dailyLifeF, 36);
+
+  // Pose sequence for Person C (nightmare -> startle in Move 1; gentle reminder pulse in Move 3)
+  const personCPoses = [
+    { src: "hs1_person_c_nightmare.png", atFrame: 0 },
+    { src: "hs1_person_c_startle.png", atFrame: startleCrossF },
+    { src: "hs1_person_c_nightmare.png", atFrame: nightmaresF },
+    { src: "hs1_person_c_startle.png", atFrame: startleF },
+  ];
+
+  const compactAB = expT > 0.45;
+  const waveIntensity =
+    frame >= startleCrossF ? 0.92 : 0.35;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Left: Person A settled calmly above TEAL Anxiety tab */}
+      <ActionPanel
+        x={aX}
+        y={panelY}
+        width={aW}
+        height={panelH}
+        person="A"
+        opacity={0.56}
+        borderColor={`${TEAL}88`}
+        worryPhase={0.8}
+        compactMode={compactAB}
+      />
+
+      {/* Center-left: Person B settled calmly above SKY OCD tab */}
+      <ActionPanel
+        x={bX}
+        y={panelY}
+        width={bW}
+        height={panelH}
+        person="B"
+        opacity={0.56}
+        borderColor={`${SKY}88`}
+        loopDeg={18}
+        compactMode={compactAB}
+      />
+
+      {/* Right: Expanded Person C showcase panel */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: cX,
+          top: panelY,
+          width: cW,
+          height: panelH,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${VIOLET}`,
+          borderRadius: 20,
+          boxShadow: `0 0 28px ${VIOLET}44`,
+          padding: 16,
+          boxSizing: "border-box",
+          display: "flex",
+          gap: 18,
+          overflow: "hidden",
+        }}
+      >
+        {/* Left interior column (reveals during Move 3): 4 open '?' symptom groups + separate open impact row */}
+        {expT > 0.15 ? (
+          <div
+            style={{
+              width: Math.max(0, cW - 548 - 18),
+              height: "100%",
+              opacity: groupsBoxIn * clamp01((expT - 0.15) / 0.5),
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              flexShrink: 0,
+              overflow: "hidden",
+            }}
+          >
+            {/* Compact 4-group symptom display (ZERO numerals; 4 open MUTED SLATE '?' slots) */}
+            <div
+              style={{
+                backgroundColor: "rgba(30, 36, 48, 0.72)",
+                border: `2px solid ${fourPulse > 0.2 ? WHITE : SLATE}`,
+                borderRadius: 16,
+                padding: "12px 14px",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: SLATE_TEXT,
+                  lineHeight: 1.05,
+                  textAlign: "center",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Symptom groups
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 10,
+                }}
+              >
+                {[0, 1, 2, 3].map((slotIdx) => {
+                  const hasObs1 = slotIdx === 0 && obs1In > 0.05;
+                  const hasObs2 = slotIdx === 1 && obs2In > 0.05;
+                  return (
+                    <div
+                      key={slotIdx}
+                      style={{
+                        height: 92,
+                        borderRadius: 12,
+                        backgroundColor: "rgba(36, 44, 59, 0.78)",
+                        border: `2.5px dashed ${fourPulse > 0.2 ? WHITE : SLATE}`,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 14,
+                        padding: "0 10px",
+                        boxSizing: "border-box",
+                      }}
+                    >
+                      {/* Individual observation marker (small SOFT VIOLET dot + mini glyph) inside open slot */}
+                      {hasObs1 ? (
+                        <div
+                          style={{
+                            width: 30,
+                            height: 30,
+                            borderRadius: 15,
+                            backgroundColor: "rgba(167, 139, 250, 0.28)",
+                            border: `2.5px solid ${VIOLET}`,
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            opacity: obs1In,
+                            flexShrink: 0,
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: 12,
+                              height: 12,
+                              borderRadius: 6,
+                              backgroundColor: VIOLET,
+                            }}
+                          />
+                        </div>
+                      ) : null}
+                      {hasObs2 ? (
+                        <div
+                          style={{
+                            width: 30,
+                            height: 30,
+                            borderRadius: 15,
+                            backgroundColor: "rgba(167, 139, 250, 0.28)",
+                            border: `2.5px solid ${VIOLET}`,
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            opacity: obs2In,
+                            flexShrink: 0,
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: 12,
+                              height: 12,
+                              borderRadius: 6,
+                              backgroundColor: VIOLET,
+                            }}
+                          />
+                        </div>
+                      ) : null}
+                      {/* Open unconfirmed MUTED SLATE '?' remains in EVERY slot */}
+                      <span
+                        style={{
+                          fontSize: 40,
+                          fontWeight: FONT.weight.bold,
+                          color: fourPulse > 0.2 ? WHITE : SLATE_TEXT,
+                          lineHeight: 1,
+                        }}
+                      >
+                        ?
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Visually separate open impact-check row below it (unassessed dashed baseline, NEVER a filled dip!) */}
+            <div
+              style={{
+                opacity: impactIn,
+                backgroundColor: "rgba(30, 36, 48, 0.78)",
+                border: `2.5px dashed ${impactPulse > 0.2 ? WHITE : CORAL}`,
+                borderRadius: 16,
+                padding: "12px 14px 14px",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 12,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.05,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Distress or disruption?
+              </span>
+              {/* Unassessed flat dashed baseline (ZERO filled dip) */}
+              <svg width={340} height={24} viewBox="0 0 340 24" fill="none">
+                <line
+                  x1={10}
+                  y1={12}
+                  x2={330}
+                  y2={12}
+                  stroke={CORAL}
+                  strokeWidth={4}
+                  strokeDasharray="10 10"
+                  strokeLinecap="round"
+                />
+                <circle
+                  cx={170}
+                  cy={12}
+                  r={8}
+                  fill={CARD_BG}
+                  stroke={SLATE_TEXT}
+                  strokeWidth={3}
+                />
+              </svg>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Right interior column (always aligned cleanly above PTSD tab & connector at x=1550) */}
+        <div
+          style={{
+            flex: 1,
+            minWidth: 510,
+            height: "100%",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Header */}
+          <div
+            style={{
+              height: 42,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.05,
+              }}
+            >
+              Person C
+            </span>
+            <div
+              style={{
+                width: 48,
+                height: 10,
+                borderRadius: 5,
+                backgroundColor: VIOLET,
+              }}
+            />
+          </div>
+
+          {/* Nightmare -> Startle illustration with pulsing SOFT VIOLET acoustic waves */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+            }}
+          >
+            <div style={{ position: "relative", width: 274, height: 274 }}>
+              <PoseBox
+                poses={personCPoses}
+                width={274}
+                height={274}
+                crossFadeFrames={10}
+                borderColor={`${VIOLET}88`}
+                radius={14}
+              />
+              <AcousticWaveOverlay
+                width={274}
+                height={274}
+                phase={(frame * 0.035) % 1}
+                intensity={waveIntensity}
+              />
+            </div>
+            <div
+              style={{
+                flex: 1,
+                height: 274,
+                borderRadius: 14,
+                backgroundColor: "rgba(30, 36, 48, 0.72)",
+                border: `2px solid rgba(167, 139, 250, 0.35)`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <AcousticWaveColumn
+                width={196}
+                height={258}
+                phase={(frame * 0.035) % 1}
+                intensity={waveIntensity}
+              />
+            </div>
+          </div>
+
+          {/* Callout "Symptoms last over a month" with breathing room ABOVE clearly visible "2 months" bar */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <div
+              style={{
+                opacity: calloutIn,
+                backgroundColor: "rgba(245, 158, 11, 0.18)",
+                border: `2px solid ${AMBER}`,
+                borderRadius: 10,
+                padding: "5px 12px",
+                textAlign: "center",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                lineHeight: 1.08,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Symptoms last over a month
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              <span
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  lineHeight: 1.05,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+              >
+                2 months
+              </span>
+              <div
+                style={{
+                  flex: 1,
+                  height: 18,
+                  borderRadius: 9,
+                  backgroundColor: "rgba(100, 116, 139, 0.28)",
+                  border: `2px solid ${AMBER}`,
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    width: "58%",
+                    height: "100%",
+                    backgroundColor: AMBER,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Lower manual tabs (all full generous width, zero shrinking) */}
+      <ManualChapterTab
+        x={PANEL_X[0]}
+        width={PANEL_W}
+        label="Anxiety disorder"
+        accent={TEAL}
+        revealed={1}
+        active={false}
+        connectorTopY={panelY + panelH}
+        connectorX={connAX}
+        connectorProgress={1}
+        showSignsLabel={compactAB ? 0 : 1}
+      />
+      <ManualChapterTab
+        x={PANEL_X[1]}
+        width={PANEL_W}
+        label="Obsessive-compulsive disorder (OCD)"
+        accent={SKY}
+        revealed={1}
+        active={false}
+        connectorTopY={panelY + panelH}
+        connectorX={connBX}
+        connectorProgress={1}
+        showSignsLabel={compactAB ? 0 : 1}
+      />
+      <ManualChapterTab
+        x={PANEL_X[2]}
+        width={PANEL_W}
+        label="Post-traumatic stress disorder (PTSD)"
+        accent={VIOLET}
+        revealed={ptsdRev}
+        active
+        connectorTopY={panelY + panelH}
+        connectorX={connCX}
+        connectorProgress={connP}
+        showSignsLabel={signsIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_dsm5_revision (18.85s)
+// Living Open-Manual View: Three neighboring chapters inside DSM-5-TR
+// (Anxiety, OCD & related, Trauma-related) with crisp miniatures & live traces,
+// neutral "Distinct signs, close ties" arc, gentle page-turn ripple, and quietly
+// rising "Updates as research grows" curve (NO 2013 tag, NO 'DSM-5', ZERO years)
+// =============================================================================
+const s11_dsm5_revision: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const anxF = at("anxiety");
+  const ocdF = at("OCD");
+  const traumaF = at("trauma disorders");
+  const closeTiesF = at("close ties");
+  const distinctF = at("distinct core signs");
+  const guidesF = at("Diagnostic manuals");
+  const updateF = at("update as research grows");
+
+  const bookIn = easeOutCubic(span(frame, 0, 20));
+  const anxIn = fadeIn(frame, anxF, 12);
+  const ocdIn = fadeIn(frame, ocdF, 12);
+  const traumaIn = fadeIn(frame, traumaF, 12);
+
+  const arcDraw = easeOutCubic(span(frame, closeTiesF, closeTiesF + 26));
+  const arcLabelIn = fadeIn(frame, closeTiesF, 12);
+
+  // Distinct core signs sequential trace pulses
+  const pAnx = pulseWave(frame, distinctF, 28);
+  const pOcd = pulseWave(frame, distinctF + 14, 28);
+  const pTrauma = pulseWave(frame, distinctF + 28, 28);
+
+  // Move 3: Page-turn ripple + quietly rising research-growth curve
+  const researchIn = fadeIn(frame, guidesF, 14);
+  const curveDraw = easeOutCubic(span(frame, updateF, durationInFrames - 12));
+  const rippleT = span(frame, updateF, updateF + 38);
+
+  const ph = frame * 0.08;
+
+  // Build research-growth curve points (SVG 620 x 96, ZERO year numerals)
+  const rPts: string[] = [];
+  const rSteps = 44;
+  const rMax = Math.max(2, Math.round(rSteps * curveDraw));
+  for (let i = 0; i <= rMax; i++) {
+    const u = i / rSteps;
+    const rx = 20 + u * 580;
+    const ry = 76 - Math.pow(u, 1.35) * 58;
+    rPts.push(`${i === 0 ? "M" : "L"}${rx.toFixed(1)} ${ry.toFixed(1)}`);
+  }
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Neutral DSM-5-TR header cleanly centered (well clear of Hex) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 260,
+          width: 1400,
+          top: 54,
+          opacity: bookIn,
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: SLATE_TEXT,
+          letterSpacing: 1,
+          lineHeight: 1.05,
+        }}
+      >
+        DSM-5-TR
+      </div>
+
+      {/* Neutral CRISP WHITE / MUTED SLATE "Distinct signs, close ties" bridging arc */}
+      {arcDraw > 0.01 ? (
+        <svg
+          width={1680}
+          height={108}
+          viewBox="0 0 1680 108"
+          fill="none"
+          style={{
+            position: "absolute",
+            left: 120,
+            top: 108,
+            pointerEvents: "none",
+          }}
+        >
+          <path
+            d="M 284 100 Q 840 -10, 1396 100"
+            stroke={WHITE}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeDasharray={1160}
+            strokeDashoffset={1160 * (1 - arcDraw)}
+          />
+          <circle cx={284} cy={100} r={8} fill={TEAL} opacity={arcDraw} />
+          <circle cx={840} cy={45} r={8} fill={SKY} opacity={arcDraw} />
+          <circle cx={1396} cy={100} r={8} fill={VIOLET} opacity={arcDraw} />
+        </svg>
+      ) : null}
+
+      {arcLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 650,
+            width: 620,
+            top: 114,
+            opacity: arcLabelIn,
+            backgroundColor: BG,
+            border: `2.5px solid ${SLATE_TEXT}`,
+            borderRadius: 999,
+            padding: "8px 24px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+          }}
+        >
+          Distinct signs, close ties
+        </div>
+      ) : null}
+
+      {/* Open neutral DSM-5-TR manual displaying 3 neighboring colored chapter pages */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: 214,
+          width: 1696,
+          height: 606,
+          opacity: bookIn,
+          backgroundColor: "#2C3547",
+          border: `3.5px solid ${SLATE_TEXT}`,
+          borderRadius: 24,
+          padding: "22px 26px",
+          boxSizing: "border-box",
+          display: "flex",
+          gap: 28,
+          overflow: "hidden",
+          boxShadow: "0 18px 44px rgba(0,0,0,0.36)",
+        }}
+      >
+        {/* Chapter 1: TEAL Anxiety */}
+        <div
+          style={{
+            flex: 1,
+            opacity: anxIn,
+            backgroundColor: PAGE_BG,
+            border: `${pAnx > 0.2 ? 4 : 3}px solid ${TEAL}`,
+            borderTop: `12px solid ${TEAL}`,
+            borderRadius: 18,
+            padding: "18px 20px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            Anxiety
+          </div>
+          <ArtBox
+            src="hs1_person_a_night.png"
+            width={296}
+            height={296}
+            borderColor={`${TEAL}88`}
+            radius={16}
+          />
+          <WorryRibbonSvg
+            width={440}
+            height={88}
+            phase={ph}
+            strokeWidth={6}
+            glow={0.25 + pAnx * 0.75}
+          />
+        </div>
+
+        {/* Chapter 2: SKY BLUE OCD & related */}
+        <div
+          style={{
+            flex: 1,
+            opacity: ocdIn,
+            backgroundColor: PAGE_BG,
+            border: `${pOcd > 0.2 ? 4 : 3}px solid ${SKY}`,
+            borderTop: `12px solid ${SKY}`,
+            borderRadius: 18,
+            padding: "18px 20px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            OCD & related
+          </div>
+          <ArtBox
+            src="hs1_person_b_recheck.png"
+            width={296}
+            height={296}
+            borderColor={`${SKY}88`}
+            radius={16}
+          />
+          <div
+            style={{
+              height: 88,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <CheckingLoopSvg
+              size={88}
+              rotationDeg={(frame * 2.5) % 360}
+              strokeWidth={5.5}
+              highlight={pOcd}
+            />
+          </div>
+        </div>
+
+        {/* Chapter 3: SOFT VIOLET Trauma-related */}
+        <div
+          style={{
+            flex: 1,
+            opacity: traumaIn,
+            backgroundColor: PAGE_BG,
+            border: `${pTrauma > 0.2 ? 4 : 3}px solid ${VIOLET}`,
+            borderTop: `12px solid ${VIOLET}`,
+            borderRadius: 18,
+            padding: "18px 20px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            Trauma-related
+          </div>
+          <div style={{ position: "relative", width: 296, height: 296 }}>
+            <ArtBox
+              src="hs1_person_c_startle.png"
+              width={296}
+              height={296}
+              borderColor={`${VIOLET}88`}
+              radius={16}
+            />
+            <AcousticWaveOverlay
+              width={296}
+              height={296}
+              phase={(frame * 0.032) % 1}
+              intensity={0.75 + pTrauma * 0.25}
+            />
+          </div>
+          {/* Live trigger-spike trace */}
+          <svg width={440} height={88} viewBox="0 0 440 88" fill="none">
+            <path
+              d="M 10 64 L 116 64 L 142 16 L 166 74 L 190 54 L 284 64 L 310 14 L 334 74 L 358 56 L 430 64"
+              stroke={pTrauma > 0.2 ? WHITE : VIOLET}
+              strokeWidth={5.5 + pTrauma * 2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+
+        {/* Gentle page-turn ripple gliding cleanly across the open manual */}
+        {rippleT > 0.01 && rippleT < 0.99 ? (
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: `${Math.round(lerp(-12, 108, easeInOutCubic(rippleT)))}%`,
+              width: 180,
+              background:
+                "linear-gradient(90deg, rgba(248,250,252,0) 0%, rgba(248,250,252,0.16) 50%, rgba(248,250,252,0) 100%)",
+              transform: "skewX(-12deg)",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Lower margin: quietly rising CRISP WHITE / MUTED SLATE research-growth curve (ZERO years, never TEAL) */}
+      {researchIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 200,
+            top: 856,
+            width: 1520,
+            height: 124,
+            opacity: researchIn,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${SLATE}`,
+            borderRadius: 18,
+            padding: "12px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 28,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+              flexShrink: 0,
+            }}
+          >
+            Updates as research grows
+          </span>
+          <svg
+            width={620}
+            height={96}
+            viewBox="0 0 620 96"
+            fill="none"
+            style={{ flexShrink: 0 }}
+          >
+            <line
+              x1={20}
+              y1={82}
+              x2={600}
+              y2={82}
+              stroke={SLATE}
+              strokeWidth={3}
+              strokeLinecap="round"
+            />
+            {[0.25, 0.5, 0.75, 1].map((u, idx) => (
+              <line
+                key={idx}
+                x1={20 + u * 580}
+                y1={76}
+                x2={20 + u * 580}
+                y2={88}
+                stroke={SLATE}
+                strokeWidth={2.5}
+              />
+            ))}
+            {curveDraw > 0.02 ? (
+              <path
+                d={rPts.join(" ")}
+                stroke={WHITE}
+                strokeWidth={5.5}
+                strokeLinecap="round"
+              />
+            ) : null}
+            {curveDraw > 0.85 ? (
+              <polygon points="606,16 588,12 595,28" fill={WHITE} />
+            ) : null}
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_return_and_close (18.50s)
+// Left: hs1_student_friday.png over short WARM AMBER Monday-to-Friday curve
+// Center-right: hs1_person_a_night.png attached directly to her own live
+//   stretched multi-month chart (pulsing TEAL signs, unnumbered AMBER 'Months',
+//   dipped CORAL routine baseline, CRISP WHITE/SLATE 'Other explanations?' gate)
+// Far right: 3 neighboring manual chapter tabs as SEPARATE references (NEVER
+//   flowing Person A's chart or TEAL ribbon into all three tabs!)
+// Move 3: Crisp WHITE full-pattern bracket across Person A's chart indicating
+//   comparison against each condition's criteria. ZERO numerals, NO banner.
+// =============================================================================
+const s12_return_and_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fearF = at("When fear");
+  const signsF = at("signs");
+  const howLongF = at("how long");
+  const distressF = at("significant distress");
+  const otherF = at("other explanations");
+  const patternF = at("full pattern");
+  const criteriaF = at("criteria for each condition");
+
+  const leftIn = fadeIn(frame, 0, 12);
+  const rightIn = fadeIn(frame, fearF, 14);
+  const signsPulse = pulseWave(frame, signsF, 34);
+  const signsIn = fadeIn(frame, signsF, 12);
+  const monthsIn = fadeIn(frame, howLongF, 12);
+  const monthsPulse = pulseWave(frame, howLongF, 34);
+  const distressT = easeInOutCubic(span(frame, distressF, distressF + 26));
+  const gateT = easeInOutCubic(span(frame, otherF, otherF + 24));
+  const bracketDraw = easeOutCubic(span(frame, patternF, patternF + 22));
+  const criteriaPulse = pulseWave(frame, criteriaF, 40);
+
+  const ph = frame * 0.08;
+
+  // Left: short Monday-to-Friday settling curve (SVG 400 x 170)
+  const monFriPts: string[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const u = i / 40;
+    const x = 22 + u * 356;
+    const y = lerp(34, 124, easeInOutCubic(u));
+    monFriPts.push(`${i === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`);
+  }
+
+  // Center-right: Person A's own live stretched multi-month chart (SVG 758 x 360)
+  const tealPts: string[] = [];
+  const routinePts: string[] = [];
+  for (let i = 0; i <= 56; i++) {
+    const u = i / 56;
+    const x = 24 + u * 598;
+    const ty = 108 + Math.sin(u * Math.PI * 6 - ph) * 18;
+    tealPts.push(`${i === 0 ? "M" : "L"}${x.toFixed(1)} ${ty.toFixed(1)}`);
+
+    const dip = Math.sin(u * Math.PI) * 66 * distressT;
+    const ry = 238 + dip;
+    routinePts.push(`${i === 0 ? "M" : "L"}${x.toFixed(1)} ${ry.toFixed(1)}`);
+  }
+
+  const gateX = 636;
+  const strayPath = `M 80 144 C 360 132, 540 142, ${gateX} 152 C ${gateX + 40} 206, ${gateX + 60} 274, 728 332`;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* LEFT THIRD: Friday's relaxed student + short Monday-to-Friday settling curve */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 126,
+          width: 452,
+          height: 750,
+          opacity: leftIn,
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${SLATE}`,
+          borderRadius: 22,
+          padding: "22px 22px 24px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <ArtBox
+          src="hs1_student_friday.png"
+          width={396}
+          height={396}
+          borderColor="rgba(245, 158, 11, 0.45)"
+          radius={18}
+        />
+
+        <div style={{ width: 400 }}>
+          <svg width={400} height={156} viewBox="0 0 400 156" fill="none">
+            <line
+              x1={22}
+              y1={142}
+              x2={378}
+              y2={142}
+              stroke={AMBER}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <path
+              d={monFriPts.join(" ")}
+              stroke={AMBER}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <circle cx={378} cy={124} r={9} fill={AMBER} stroke={WHITE} strokeWidth={3} />
+          </svg>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              marginTop: 4,
+            }}
+          >
+            <span style={{ fontSize: 36, fontWeight: FONT.weight.bold, color: AMBER }}>
+              Monday
+            </span>
+            <span style={{ fontSize: 36, fontWeight: FONT.weight.bold, color: AMBER }}>
+              Friday
+            </span>
+          </div>
+        </div>
+
+        <span
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE_TEXT,
+            lineHeight: 1.1,
+          }}
+        >
+          Everyday jitters
+        </span>
+      </div>
+
+      {/* Subtle dashed divider between Everyday jitters (left) and Clinical checks (right) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 574,
+          top: 144,
+          height: 716,
+          borderLeft: `3px dashed ${SLATE}`,
+          opacity: rightIn * 0.6,
+        }}
+      />
+
+      {/* CENTER-RIGHT: Person A attached directly to her own live stretched multi-month chart */}
+      {rightIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 602,
+            top: 126,
+            width: 814,
+            height: 750,
+            opacity: rightIn,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 22,
+            padding: "20px 26px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Top row: Person A night portrait attached directly to her chart header */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 24,
+            }}
+          >
+            <ArtBox
+              src="hs1_person_a_night.png"
+              width={210}
+              height={210}
+              borderColor={`${TEAL}99`}
+              radius={16}
+            />
+            <div
+              style={{
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                gap: 14,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.05,
+                }}
+              >
+                Person A
+              </span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                {signsIn > 0.01 ? (
+                  <span
+                    style={{
+                      opacity: signsIn,
+                      backgroundColor: "rgba(45, 212, 191, 0.16)",
+                      border: `2px solid ${signsPulse > 0.2 ? WHITE : TEAL}`,
+                      borderRadius: 10,
+                      padding: "6px 16px",
+                      fontSize: 36,
+                      fontWeight: FONT.weight.bold,
+                      color: TEAL,
+                      lineHeight: 1.05,
+                    }}
+                  >
+                    Signs
+                  </span>
+                ) : null}
+                {monthsIn > 0.01 ? (
+                  <span
+                    style={{
+                      opacity: monthsIn,
+                      backgroundColor: "rgba(245, 158, 11, 0.16)",
+                      border: `2px solid ${monthsPulse > 0.2 ? WHITE : AMBER}`,
+                      borderRadius: 10,
+                      padding: "6px 16px",
+                      fontSize: 36,
+                      fontWeight: FONT.weight.bold,
+                      color: AMBER,
+                      lineHeight: 1.05,
+                    }}
+                  >
+                    Months
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          {/* Live stretched multi-month chart attached directly below Person A */}
+          <div
+            style={{
+              position: "relative",
+              width: 758,
+              height: 416,
+              backgroundColor: "rgba(30, 36, 48, 0.68)",
+              borderRadius: 16,
+              border: `2px solid rgba(100, 116, 139, 0.4)`,
+              boxSizing: "border-box",
+            }}
+          >
+            <svg width={758} height={360} viewBox="0 0 758 360" fill="none">
+              {/* Shaded CORAL disruption band */}
+              {distressT > 0.01 ? (
+                <rect
+                  x={24}
+                  y={254}
+                  width={612}
+                  height={88}
+                  rx={12}
+                  fill="rgba(244, 63, 94, 0.18)"
+                  stroke="rgba(244, 63, 94, 0.48)"
+                  strokeWidth={2}
+                  opacity={distressT}
+                />
+              ) : null}
+
+              {/* Unnumbered WARM AMBER multi-month time axis */}
+              <line
+                x1={24}
+                y1={174}
+                x2={644}
+                y2={174}
+                stroke={AMBER}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+              />
+              {[0, 0.25, 0.5, 0.75, 1].map((u, idx) => (
+                <line
+                  key={idx}
+                  x1={24 + u * 612}
+                  y1={164}
+                  x2={24 + u * 612}
+                  y2={184}
+                  stroke={AMBER}
+                  strokeWidth={3}
+                />
+              ))}
+
+              {/* Continuous TEAL worry ribbon */}
+              <path
+                d={tealPts.join(" ")}
+                stroke={signsPulse > 0.25 ? WHITE : TEAL}
+                strokeWidth={6 + signsPulse * 2}
+                strokeLinecap="round"
+              />
+
+              {/* Dipped CORAL RED daily-routine baseline */}
+              {distressT > 0.01 ? (
+                <path
+                  d={routinePts.join(" ")}
+                  stroke={CORAL}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                  opacity={distressT}
+                />
+              ) : null}
+
+              {/* Filter gate diverting unrelated stray curve */}
+              {gateT > 0.01 ? (
+                <g opacity={gateT}>
+                  <path
+                    d={strayPath}
+                    stroke={SLATE}
+                    strokeWidth={4.5}
+                    strokeDasharray="10 8"
+                    strokeLinecap="round"
+                  />
+                  <rect
+                    x={gateX - 8}
+                    y={64}
+                    width={16}
+                    height={278}
+                    rx={8}
+                    fill="rgba(248, 250, 252, 0.16)"
+                    stroke={WHITE}
+                    strokeWidth={3}
+                  />
+                </g>
+              ) : null}
+            </svg>
+
+            {/* Top-right inside chart: "Other explanations?" cleanly above the filter gate */}
+            {gateT > 0.01 ? (
+              <span
+                style={{
+                  position: "absolute",
+                  right: 18,
+                  top: 10,
+                  opacity: gateT,
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.05,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Other explanations?
+              </span>
+            ) : null}
+
+            {/* Bottom-left inside chart: "Distress or disruption" cleanly below CORAL band */}
+            {distressT > 0.01 ? (
+              <span
+                style={{
+                  position: "absolute",
+                  left: 24,
+                  bottom: 12,
+                  opacity: distressT,
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: CORAL,
+                  lineHeight: 1.05,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Distress or disruption
+              </span>
+            ) : null}
+          </div>
+
+          {/* Crisp bottom spacer */}
+          <div style={{ height: 4 }} />
+        </div>
+      ) : null}
+
+      {/* FAR RIGHT: Three separate manual reference chapters (NEVER connected to Person A's ribbon!) */}
+      {rightIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1468,
+            top: 148,
+            width: 356,
+            height: 706,
+            opacity: rightIn,
+            backgroundColor: "rgba(36, 44, 59, 0.65)",
+            border: `${criteriaPulse > 0.2 ? 3.5 : 2.5}px solid ${
+              criteriaPulse > 0.2 ? WHITE : SLATE
+            }`,
+            borderRadius: 22,
+            padding: "20px 20px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: SLATE_TEXT,
+              textAlign: "center",
+              lineHeight: 1.05,
+            }}
+          >
+            Manual
+          </div>
+          {[
+            { label: "Anxiety", color: TEAL },
+            { label: "OCD & related", color: SKY },
+            { label: "Trauma-related", color: VIOLET },
+          ].map((ch) => (
+            <div
+              key={ch.label}
+              style={{
+                height: 174,
+                borderRadius: 16,
+                backgroundColor: PAGE_BG,
+                border: `2.5px solid ${ch.color}`,
+                borderLeft: `12px solid ${ch.color}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "0 16px",
+                textAlign: "center",
+                boxSizing: "border-box",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                {ch.label}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {/* Move 3: Crisp CRISP WHITE full-pattern bracket strictly across Person A's chart */}
+      {bracketDraw > 0.01 ? (
+        <>
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            fill="none"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <path
+              d="M 606 888 V 914 H 1412 V 888"
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeDasharray={900}
+              strokeDashoffset={900 * (1 - bracketDraw)}
+            />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 602,
+              width: 814,
+              top: 932,
+              opacity: bracketDraw,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            Full pattern
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.00s silent) — UNCHANGED
+// Shared engine EndCard: 3.0s take-home alone -> 6.0s stacked 4-rung ladder
+// with "High school" ("this level") highlighted in TEAL + Hex + STEMhop footer.
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BG}>
+      <EndCard
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={48}
+        headlineMaxWidth={1680}
+        initialHeadlineY={436}
+        stripTop={174}
+        hereBadge
+        hereFontSize={38}
+        otherFontSize={36}
+        otherRowOpacity={0.82}
+        otherLabelMuted
+        rowPadding="16px 38px 16px 36px"
+        rowGap={14}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_clinical_checks,
+  s03_shared_manual,
+  s04_person_a,
+  s05_person_b,
+  s06_person_c,
+  s07a_hold_prompt,
+  s07b_hold_silent,
+  s08a_hold_payoff,
+  s08b_anxiety_disorder,
+  s09_ocd,
+  s10_ptsd,
+  s11_dsm5_revision,
+  s12_return_and_close,
+  s13_end_card,
+};

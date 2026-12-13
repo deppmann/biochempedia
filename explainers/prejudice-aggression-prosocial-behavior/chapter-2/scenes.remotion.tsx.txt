@@ -1,0 +1,1011 @@
+import React from "react";
+import {
+  CountdownRing,
+  EndCard,
+  Img,
+  SceneFrame,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import eastPoseA from "./assets/east_pose_a_rgba.png";
+import eastPoseB from "./assets/east_pose_b_rgba.png";
+import eastPoseCNoClip from "./assets/east_pose_c_noclip_rgba.png";
+import eastPoseD from "./assets/east_pose_d_rgba.png";
+import westPoseA from "./assets/west_pose_a_rgba.png";
+import westPoseB from "./assets/west_pose_b_rgba.png";
+import westPoseC from "./assets/west_pose_c_rgba.png";
+import westPoseD from "./assets/west_pose_d_rgba.png";
+import seasonTrophyImg from "./assets/season_trophy_rgba.png";
+import tornGloveImg from "./assets/torn_softball_glove_rgba.png";
+
+const slate = "#1E293B",
+  white = "#F8FAFC",
+  muted = "#94A3B8";
+const purple = "#A855F7",
+  coral = "#F43F5E",
+  teal = "#2EC4B6";
+const red = "#EF4444",
+  amber = "#F59E0B",
+  paper = "#FFF8E9";
+const pos = (left: number, top: number, width: number, height?: number): React.CSSProperties => ({
+  position: "absolute",
+  left,
+  top,
+  width,
+  height,
+  boxSizing: "border-box",
+});
+const move = (f: number, start: number, len = 14) => easeInOutCubic(progress(f, start, len));
+const pulse = (f: number, start: number, len = 30) => Math.sin(Math.PI * progress(f, start, len));
+
+type Layer = { children?: React.ReactNode; opacity?: number };
+const Stage = ({ children }: Layer) => <SceneFrame background={slate}>{children}</SceneFrame>;
+function Line({
+  children,
+  y,
+  x = 960,
+  w = 1640,
+  size = 56,
+  color = white,
+  weight = 700,
+  opacity = 1,
+  style,
+}: Layer & {
+  y: number;
+  x?: number;
+  w?: number;
+  size?: number;
+  color?: string;
+  weight?: number;
+  style?: React.CSSProperties;
+}) {
+  if (opacity < 0.001) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        ...pos(x - w / 2, y, w),
+        textAlign: "center",
+        fontWeight: weight,
+        fontSize: size,
+        color,
+        lineHeight: 1.14,
+        letterSpacing: size >= 76 ? -2 : -0.4,
+        opacity,
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+const Board = ({ children, opacity = 1 }: Layer) => (
+  <svg
+    width={1920}
+    height={1080}
+    style={{ ...pos(0, 0, 1920), opacity }}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    fill="none"
+  >
+    {children}
+  </svg>
+);
+
+// Pre-keyed transparent RGBA cutouts sit cleanly on #1E293B with zero background matte or seam.
+const PROP_IMAGES: Record<string, string> = {
+  season_trophy: seasonTrophyImg,
+  torn_softball_glove: tornGloveImg,
+};
+const EAST_POSES: Record<Pose, string> = {
+  a: eastPoseA,
+  b: eastPoseB,
+  c: eastPoseCNoClip,
+  d: eastPoseD,
+};
+const WEST_POSES: Record<Pose, string> = {
+  a: westPoseA,
+  b: westPoseB,
+  c: westPoseC,
+  d: westPoseD,
+};
+
+function Art({
+  file,
+  x,
+  base,
+  width,
+  opacity = 1,
+  rotate = 0,
+  shadow = false,
+}: {
+  file: string;
+  x: number;
+  base: number;
+  width: number;
+  opacity?: number;
+  rotate?: number;
+  shadow?: boolean;
+}) {
+  const cup = file === "season_trophy";
+  const source = PROP_IMAGES[file];
+  if (!source || opacity <= 0) return null;
+  const w = width * (cup ? 448 / 196 : 576 / 320);
+  const top = base - w * (cup ? 375 / 448 : 375 / 576);
+  return (
+    <>
+      {shadow && (
+        <Board opacity={opacity}>
+          <ellipse
+            cx={x - (rotate ? 10 : 0)}
+            cy={base + 4}
+            rx={width * 0.44}
+            ry={Math.max(10, width * 0.065)}
+            fill="#67411F"
+            opacity=".32"
+          />
+        </Board>
+      )}
+      <Img
+        src={source}
+        style={{
+          ...pos(x - w / 2, top + (rotate ? 6 : 0), w),
+          opacity,
+          transform: rotate ? `rotate(${rotate}deg)` : undefined,
+          transformOrigin: "50% 72%",
+        }}
+      />
+    </>
+  );
+}
+
+type Pose = "a" | "b" | "c" | "d";
+function Player({
+  east,
+  pose,
+  x,
+  base,
+  scale,
+  opacity = 1,
+}: {
+  east: boolean;
+  pose: Pose;
+  x: number;
+  base: number;
+  scale: number;
+  opacity?: number;
+}) {
+  const src = (east ? EAST_POSES : WEST_POSES)[pose];
+  if (!src || opacity <= 0) return null;
+  const cut = pose === "a" ? 520 : pose === "b" ? 277 : 270;
+  return (
+    <div
+      style={{
+        ...pos(x - 195 * scale, base - cut * scale, 390 * scale, cut * scale),
+        opacity,
+        overflow: "hidden",
+      }}
+    >
+      <Img src={src} style={{ width: "100%", display: "block" }} />
+    </div>
+  );
+}
+
+function Bench({ y, depth = 54, opacity = 1 }: { y: number; depth?: number; opacity?: number }) {
+  return (
+    <Board opacity={opacity}>
+      <g transform={`translate(0 ${y})`}>
+        <path d={`M120 0 H1800 L1860 ${depth} H60Z`} fill="#E0B784" />
+        <path d={`M60 ${depth}h1800v26q0 9-10 9H70q-10 0-10-9Z`} fill="#946243" />
+        <path d={`M60 ${depth}h1800`} stroke="#FFDBA2" strokeWidth={5} />
+        {[0.31, 0.65].map((t) => (
+          <path
+            key={t}
+            d={`M${120 - 60 * t} ${depth * t}H${1800 + 60 * t}`}
+            stroke="#AC774E"
+            strokeWidth={2}
+            opacity=".65"
+          />
+        ))}
+        {[100, 1820].map((x) => (
+          <circle key={x} cx={x} cy={depth + 18} r="6" fill="#5F402F" />
+        ))}
+      </g>
+    </Board>
+  );
+}
+function Rivals({
+  base,
+  scale,
+  cup = 1,
+  opacity = 1,
+}: {
+  base: number;
+  scale: number;
+  cup?: number;
+  opacity?: number;
+}) {
+  return (
+    <div style={{ opacity }}>
+      <Player east pose="a" x={412} base={base} scale={scale} />
+      <Player east={false} pose="a" x={1508} base={base} scale={scale} />
+      <Bench y={base} />
+      <Board opacity={cup}>
+        <ellipse cx={960} cy={base + 26} rx={114 * scale} ry="14" fill="#67411F" opacity=".28" />
+      </Board>
+      <Art file="season_trophy" x={960} base={base + 24} width={201 * scale} opacity={cup} />
+    </div>
+  );
+}
+
+const question = "Is sharing a room enough?";
+function s01_hook_topic() {
+  const { frame: f, at, timeline } = useScene();
+  const cup = fadeIn(f, at("trophy"), 12),
+    ask = at("Can rivals"),
+    title = at("intergroup contact");
+  const wide = move(f, ask, 20),
+    dim = fadeIn(f, title, 16);
+  return (
+    <Stage>
+      <Rivals base={851 + 87 * wide} scale={lerp(1.62, 1.29, wide)} cup={cup} opacity={1 - 0.14 * dim} />
+      <Line y={69} size={146} opacity={fadeIn(f, title + 12, 12)}>
+        {timeline.title}
+      </Line>
+      <Line
+        y={lerp(108, 242, move(f, title))}
+        size={lerp(83, 62, move(f, title))}
+        opacity={fadeIn(f, at("sharing a room"))}
+      >
+        {question}
+      </Line>
+    </Stage>
+  );
+}
+
+function Tension({ start, recoil, again }: { start: number; recoil: number; again: number }) {
+  const { frame: f } = useScene();
+  const reach = move(f, start, 32) - move(f, recoil, 9) + move(f, again, 20) - move(f, again + 22, 9);
+  return (
+    <Board opacity={fadeIn(f, start)}>
+      {[-1, 1].map((side) => (
+        <g
+          key={side}
+          transform={`translate(960 0) scale(${side} 1)`}
+          stroke={side < 0 ? purple : coral}
+          strokeWidth={15}
+        >
+          <path d={`M412 240 Q350 90 ${315 - 127 * reach} 199`} />
+          <path
+            transform={`translate(${315 - 127 * reach} 199) rotate(${-46 * reach})`}
+            d="M-6 -39 L0 0 L39 -8"
+          />
+        </g>
+      ))}
+      <g transform="translate(960 275)">
+        <path d="M-126 0 A126 126 0 0 1 -68 -106" stroke={muted} strokeWidth="28" />
+        <path d="M-49 -116 A126 126 0 0 1 54 -114" stroke={amber} strokeWidth="28" />
+        <path d="M72 -103 A126 126 0 0 1 126 0" stroke={red} strokeWidth="28" />
+        <path d="M-12 0 L0 -110 L12 0Z" fill={white} transform={`rotate(${62 + 6 * pulse(f, recoil)})`} />
+        <circle r="18" fill={white} />
+      </g>
+    </Board>
+  );
+}
+
+function s02_rivalry_prejudice() {
+  const { frame: f, at } = useScene();
+  const focus = pulse(f, at("Disliking"), 36) + pulse(f, at("other team"), 28);
+  const term = fadeIn(f, at("prejudice"));
+  const gloss = fadeIn(f, at("negative feelings"));
+  return (
+    <Stage>
+      <Rivals base={694} scale={1.28} />
+      {[at("East Ridge"), at("West Creek")].map((cue, i) => (
+        <Line
+          key={i}
+          x={i ? 1508 : 412}
+          y={804}
+          size={47}
+          w={343}
+          opacity={fadeIn(f, cue)}
+          style={{
+            border: "4px solid " + (i ? coral : purple),
+            borderRadius: 58,
+            padding: "10px 0",
+            backgroundColor: (i ? coral : purple) + (focus > 0.15 ? "66" : "24"),
+            transform: `scale(${1 + 0.08 * focus})`,
+          }}
+        >
+          {i ? "West Creek" : "East Ridge"}
+        </Line>
+      ))}
+      <Line y={929} size={53} opacity={term} style={{ transform: `translateY(${18 * (1 - term)}px)` }}>
+        Prejudice
+        {gloss > 0 && (
+          <span style={{ fontWeight: 500, opacity: gloss }}>
+            : negative feelings based on group membership
+          </span>
+        )}
+      </Line>
+      <Tension start={at("Competing")} recoil={at("keep rivalry")} again={at("alive")} />
+    </Stage>
+  );
+}
+
+function ClinicBanner({ opacity = 1, y = 74 }: { opacity?: number; y?: number }) {
+  return (
+    <Line
+      y={y}
+      w={1030}
+      size={83}
+      opacity={opacity}
+      style={{ borderBottom: "6px solid " + teal, paddingBottom: 14 }}
+    >
+      Saturday Gear Clinic
+    </Line>
+  );
+}
+function Orders({
+  base,
+  scale,
+  east = 1,
+  west = 1,
+  mark = 0,
+  glove = 1,
+  gloveWidth = 358,
+  seated = false,
+}: {
+  base: number;
+  scale: number;
+  east?: number;
+  west?: number;
+  mark?: number;
+  glove?: number;
+  gloveWidth?: number;
+  seated?: boolean;
+}) {
+  return (
+    <>
+      {seated && <Player east pose="a" x={412} base={base} scale={1.28} opacity={1 - east} />}
+      {seated && <Player east={false} pose="a" x={1508} base={base} scale={1.28} opacity={1 - west} />}
+      <Player east pose="b" x={393} base={base} scale={scale} opacity={east} />
+      <Player east={false} pose="b" x={1527} base={base} scale={scale} opacity={west} />
+      <Bench y={base} />
+      <Art
+        file="torn_softball_glove"
+        x={960}
+        width={gloveWidth}
+        base={base + 24}
+        opacity={glove}
+        rotate={-24}
+        shadow
+      />
+      <Board opacity={mark}>
+        <g
+          transform={`translate(${393 - 195 * scale} ${base - 277 * scale}) scale(${scale})`}
+          stroke={white}
+          strokeWidth={2}
+          strokeDasharray="640"
+          strokeDashoffset={640 * (1 - mark)}
+        >
+          <ellipse cx="250" cy="217" rx="48" ry="40" transform="rotate(-56 250 217)" />
+          <ellipse cx="274" cy="139" rx="34" ry="22" transform="rotate(-27 274 139)" />
+        </g>
+      </Board>
+    </>
+  );
+}
+
+function s03_clinic_unequal() {
+  const { frame: f, at } = useScene();
+  const stop = at("pause"),
+    change = move(f, stop, 26),
+    clinic = fadeIn(f, at("Saturday"), 16);
+  const goal = fadeIn(f, at("goal")),
+    glove = fadeIn(f, at("torn"), 15);
+  const shift = move(f, at("East Ridge"), 18);
+  return (
+    <Stage>
+      {change < 1 ? (
+        <Rivals base={694 + 118 * change} scale={1.28} cup={1 - change} />
+      ) : (
+        <Orders
+          seated
+          base={812}
+          scale={2.58}
+          glove={glove}
+          gloveWidth={lerp(272, 232, shift)}
+          east={shift}
+          west={fadeIn(f, at("West Creek"), 14)}
+        />
+      )}
+      <ClinicBanner y={74 - 18 * (1 - clinic)} opacity={clinic} />
+      <Line y={224} size={54} opacity={goal}>
+        One shared goal
+      </Line>
+    </Stage>
+  );
+}
+
+function Choice({
+  first = 1,
+  second = 1,
+  options = 1,
+}: {
+  first?: number;
+  second?: number;
+  options?: number;
+}) {
+  return (
+    <>
+      <Orders base={540} scale={2.14} gloveWidth={205} />
+      <Line y={642} size={47} opacity={first}>
+        Is one shared goal enough to lower prejudice,
+      </Line>
+      <Line y={699} size={47} opacity={second}>
+        or might giving both teams a say help?
+      </Line>
+      {["Shared goal is enough", "Giving both teams a say"].map((option, i) => (
+        <Line
+          key={option}
+          y={793}
+          x={i ? 1370 : 550}
+          w={764}
+          size={47}
+          opacity={options}
+          color={slate}
+          style={{ padding: "20px 0", backgroundColor: white, borderRadius: 60, border: "4px solid #CDD5DF" }}
+        >
+          {option}
+        </Line>
+      ))}
+    </>
+  );
+}
+function s04_hold_question() {
+  const { frame: f, at } = useScene();
+  return (
+    <Stage>
+      <Choice
+        first={fadeIn(f, at("Is one shared goal"))}
+        second={fadeIn(f, at("or might"))}
+        options={fadeIn(f, at("help"))}
+      />
+    </Stage>
+  );
+}
+function s05_hold_silent() {
+  return (
+    <Stage>
+      <Choice />
+      <CountdownRing x={910} y={918} size={100} strokeWidth={9} direction="drain" color={white} opacity={1} />
+    </Stage>
+  );
+}
+
+// A readable overhead detail of the two decisions. Each check is drawn only
+// once its player has named the part of the repair they will choose.
+function Plan({
+  x,
+  y,
+  patch,
+  lace,
+  opacity = 1,
+}: {
+  x: number;
+  y: number;
+  patch: number;
+  lace: number;
+  opacity?: number;
+}) {
+  if (opacity <= 0) return null;
+  return (
+    <div
+      style={{
+        ...pos(x - 290, y, 580, 218),
+        opacity,
+        background: "#A66F46",
+        borderRadius: 23,
+        border: "5px solid #6B462F",
+        padding: 14,
+        boxShadow: "0 8px 0 #0002",
+      }}
+    >
+      <div style={{ ...pos(15, 13, 540, 182), borderRadius: 10, background: paper }} />
+      <div
+        style={{
+          ...pos(202, -14, 166, 40),
+          borderRadius: 11,
+          background: "#9DACB9",
+          border: "5px solid #485B6C",
+        }}
+      />
+      <div style={{ ...pos(42, 108, 481, 3), background: "#D7D2C9" }} />
+      {[patch, lace].map((t, i) => (
+        <React.Fragment key={i}>
+          <div
+            style={{
+              ...pos(51, 59 + 79 * i, 455, 12),
+              borderRadius: 8,
+              background: "#DBD7CD",
+              opacity: 1 - Math.min(1, t * 4),
+            }}
+          />
+          <Line
+            x={330}
+            y={40 + 79 * i}
+            color={slate}
+            w={411}
+            size={46}
+            opacity={Math.min(1, t * 3)}
+            style={{ textAlign: "left" }}
+          >
+            {i ? "Lacing order" : "Webbing patch"}
+          </Line>
+          <svg style={pos(44, 35 + i * 80, 65, 62)} viewBox="0 0 65 62">
+            <path
+              d="M7 31L25 49 57 11"
+              stroke={i ? coral : purple}
+              strokeWidth={12}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+              pathLength="1"
+              strokeDasharray="1"
+              strokeDashoffset={1 - t}
+            />
+          </svg>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
+function Partners({
+  done = 0,
+  slide = 1,
+  patch = 1,
+  lace = 1,
+}: {
+  done?: number;
+  slide?: number;
+  patch?: number;
+  lace?: number;
+}) {
+  // Single repair-plan clipboard anchored dead center (x=960) across Pose C and Pose D
+  // once East Ridge slides it flat onto the workbench; no duplicate handheld clipboard
+  // and no empty-table giant-glove cutaway.
+  return (
+    <>
+      <Player east pose="c" x={590} base={717} scale={2.42} opacity={1 - done} />
+      <Player east={false} pose="c" x={1330} base={717} scale={2.42} opacity={1 - done} />
+      <Player east pose="d" x={670} base={717} scale={2.38} opacity={done} />
+      <Player east={false} pose="d" x={1238} base={717} scale={2.38} opacity={done} />
+      <Bench y={717} depth={96} />
+      <Art
+        file="torn_softball_glove"
+        x={265}
+        base={782}
+        width={185}
+        opacity={1 - done}
+        rotate={-24}
+        shadow
+      />
+      <Plan x={lerp(780, 960, slide)} y={739} patch={patch} lace={lace} opacity={slide} />
+    </>
+  );
+}
+
+const say = "Both teams get a say";
+function s06_payoff_repair() {
+  const { at, frame: f } = useScene();
+  const mark = fadeIn(f, at("look at"), 18) * fadeOut(f, at("giving both teams"));
+  const invite = at("slides"),
+    change = move(f, invite, 11);
+  const share = fadeIn(f, at("Both teams get"));
+  return (
+    <Stage>
+      {change < 1 && (
+        <div style={{ opacity: 1 - change }}>
+          <Orders base={790} scale={2.87} mark={mark} gloveWidth={245} />
+          <Line y={921} opacity={fadeIn(f, at("giving orders")) * fadeOut(f, at("giving both teams"))}>
+            Who is giving orders?
+          </Line>
+          <Line y={921} opacity={fadeIn(f, at("a say") + 10) * fadeOut(f, invite - 16)}>
+            Giving both teams a say
+          </Line>
+        </div>
+      )}
+      {change > 0 && (
+        <div style={{ opacity: change }}>
+          <Partners
+            slide={move(f, at("clipboard"), 26)}
+            patch={move(f, at("webbing patch"), 13)}
+            lace={move(f, at("lacing order"), 13)}
+          />
+          <Line y={71} size={80} color={teal} opacity={share}>
+            {say}
+          </Line>
+          <Line
+            y={71}
+            size={73}
+            opacity={fadeIn(f, at("choose a repair step")) * fadeOut(f, at("East Ridge picks"))}
+          >
+            Choose a repair step
+          </Line>
+        </div>
+      )}
+    </Stage>
+  );
+}
+
+function Conclusion({
+  equals,
+  goal,
+  result,
+  y,
+  size,
+}: {
+  equals: number;
+  goal: number;
+  result: number;
+  y: number;
+  size: number;
+}) {
+  return (
+    <Line y={y} size={size} w={1700} opacity={equals}>
+      Working as equals<span style={{ opacity: goal }}> on a shared goal</span>
+      <span style={{ opacity: result, color: teal }}> often helps lower prejudice.</span>
+    </Line>
+  );
+}
+function s07_equal_status() {
+  const { frame: f, at } = useScene();
+  const term = at("equal status"),
+    work = at("Working together");
+  const done = move(f, at("sharing the decisions"), 12);
+  const lift = move(f, work, 19);
+  return (
+    <Stage>
+      <div style={{ transform: `translateY(${-117 * lift}px)` }}>
+        <Partners done={done} />
+      </div>
+      <Line y={71} size={80} color={teal} opacity={fadeOut(f, term - 10)}>
+        {say}
+      </Line>
+      <Line y={71 - 10 * lift} size={85} color={teal} opacity={fadeIn(f, term) * fadeOut(f, work, 10)}>
+        Equal status
+      </Line>
+      <Conclusion
+        y={869}
+        size={53}
+        equals={fadeIn(f, at("as equals"))}
+        goal={fadeIn(f, at("a shared goal"))}
+        result={fadeIn(f, at("often helps"))}
+      />
+      <Line y={949} size={46} color="#BCC9D9" weight={500} opacity={fadeIn(f, at("even without"))}>
+        Contact can still help without every piece
+      </Line>
+    </Stage>
+  );
+}
+
+function s12_close() {
+  const { frame: f, at } = useScene();
+  const ask = at("Sharing a room"),
+    answer = at("Working together");
+  return (
+    <Stage>
+      <Partners done={1} />
+      <Line y={65} size={76} opacity={fadeIn(f, ask) * fadeOut(f, answer - 12)}>
+        {question}
+      </Line>
+      <Conclusion
+        y={70}
+        size={55}
+        equals={fadeIn(f, answer)}
+        goal={fadeIn(f, at("a shared goal"))}
+        result={fadeIn(f, at("often helps"))}
+      />
+    </Stage>
+  );
+}
+
+function s13_end_card() {
+  return (
+    <Stage>
+      <EndCard
+        enterAtFrame={-12}
+        liftBeforeReveal
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        initialHeadlineY={473}
+        headlineFontSize={52}
+        headlineMaxWidth={1490}
+        stripTop={279}
+        rowPadding="20px 28px 20px 32px"
+        rowGap={13}
+        hereBadge
+        hereBadgeSeparator=""
+        otherFontSize={37}
+        hereFontSize={38}
+        accentHex={teal}
+      />
+    </Stage>
+  );
+}
+
+// The studies share a set of stitched camp symbols in neutral non-team hues
+// (muted steel-blue and warm sand/stone) that never collide with East Ridge purple,
+// West Creek coral, or shared-goal teal. Only the starting sample has a count.
+const campBlue = "#7DA0C4",
+  campSand = "#D6C7B2",
+  gold = "#FFD184";
+function Foot({ children }: Layer) {
+  return (
+    <>
+      <Line x={766} w={1310} y={958} size={41} weight={500} color="#CBD5E1" style={{ textAlign: "left" }}>
+        {children}
+      </Line>
+      <Line x={1670} y={958} size={39} w={278} color={muted} weight={500} style={{ textAlign: "right" }}>
+        Schematic
+      </Line>
+    </>
+  );
+}
+function Pennant({
+  x,
+  y,
+  side,
+  scale = 1,
+}: {
+  x: number;
+  y: number;
+  side: number;
+  scale?: number;
+}) {
+  const color = side < 0 ? campBlue : campSand;
+  return (
+    <g transform={`translate(${x} ${y}) scale(${scale})`}>
+      <path d="M-119 -137H119V65L0 152 -119 65Z" fill={color} stroke={slate} strokeWidth="6" />
+      <path d="M-101 -117H101V55L0 129 -101 55Z" stroke={slate} strokeWidth="4" strokeDasharray="10 9" />
+      <path d="M-138 -143H138" stroke="#DCE6F1" strokeWidth="14" />
+      <g stroke={slate} strokeWidth="12">
+        <path d="M-73 -10L0 -71L73 -10 M-51 -23V49H51V-23 M-13 46V8H13V46" />
+        <path d="M-38 8H-31 M31 8H38" />
+      </g>
+    </g>
+  );
+}
+function Prize({ x, y, scale = 1 }: { x: number; y: number; scale?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${scale})`}>
+      <g stroke={gold} strokeWidth="17">
+        <path d="M-71 -89H-123Q-123 -8 -57 -6 M71 -89H123Q123 -8 57 -6" />
+        <path d="M0 20V85M-59 90H59" />
+      </g>
+      <path d="M-85 -111H85 Q82 23 0 39Q-82 23 -85 -111Z" fill={amber} />
+      <path d="M0 -111H-85Q-82 23 0 39Z" fill={gold} />
+      <path d="M-90 -111H90" stroke="#FFF1C3" strokeWidth="15" />
+      <path d="M-74 117H74" stroke={gold} strokeWidth="24" />
+    </g>
+  );
+}
+function ToolsIcon() {
+  return (
+    <g transform="translate(0 -4)">
+      <circle r="148" fill="#163F49" stroke={teal} strokeWidth="8" />
+      <g transform="rotate(43)">
+        <path d="M0 -44V102" stroke={teal} strokeWidth="33" />
+        <path d="M-24 -114V-66H24V-114A52 52 0 1 1 -24 -114" fill={teal} />
+        <circle cy="100" r="7" fill={slate} />
+      </g>
+      <g transform="rotate(-43)">
+        <path d="M0 -91V99" stroke="#163F49" strokeWidth="56" />
+        <path d="M0 -87V99" stroke={paper} strokeWidth="29" />
+        <path d="M-64 -90H22Q64 -90 74 -42Q42 -60 22 -53H-64Z" fill={paper} />
+      </g>
+    </g>
+  );
+}
+function StaffProps({ amount }: { amount: number }) {
+  return (
+    <g transform="translate(297 512) scale(.85)" opacity={amount}>
+      <g transform="translate(-68 0) rotate(-12)">
+        <path d="M-38 16L-12 92H24L6 16Z" fill={gold} />
+        <path d="M-64 -29H-11L66 -76V76L-11 29H-64Z" fill={amber} />
+        <path d="M60 -78V78" stroke="#FFE1AA" strokeWidth="16" />
+        <path d="M-53 -20V20" stroke={slate} strokeWidth="6" />
+      </g>
+      <g transform="translate(139 3) rotate(8)">
+        <rect x="-76" y="-101" width="152" height="202" rx="15" fill={amber} />
+        <rect x="-62" y="-85" width="124" height="169" rx="6" fill={paper} />
+        <rect x="-41" y="-115" width="82" height="43" rx="10" fill="#B56727" />
+        <path d="M-38 -39H37 M-38 -2H37 M-38 35H10" stroke={slate} strokeWidth="10" />
+      </g>
+    </g>
+  );
+}
+
+function CampComparison({
+  flags = 1,
+  contest = 1,
+  later = 1,
+  lower = 1,
+  shared = 1,
+  staff = 0,
+}: {
+  flags?: number;
+  contest?: number;
+  later?: number;
+  lower?: number;
+  shared?: number;
+  staff?: number;
+}) {
+  const trophyX = 960 - 435 * later + 187 * staff;
+  const groupX = 960 + 409 * later;
+  const distance = 510 - 222 * later;
+  // Route the left pennant over the cup as the two sides join forces.
+  const arc = Math.sin(Math.PI * later);
+  return (
+    <>
+      <Board>
+        <g opacity={contest}>
+          <g
+            transform={`translate(${trophyX} ${516 + 78 * arc}) scale(${0.86 - 0.17 * later - 0.22 * staff})`}
+          >
+            <g opacity={1 - later}>
+              <path d="M-389 0H389" stroke={gold} strokeWidth="18" />
+              <path
+                d="M-389 0H389"
+                stroke="#B98047"
+                strokeWidth="18"
+                strokeDasharray="3 17"
+                strokeLinecap="butt"
+              />
+              {[-1, 1].map((s) => (
+                <path
+                  key={s}
+                  d="M340 -36L388 0 340 36"
+                  transform={`scale(${s} 1)`}
+                  stroke={amber}
+                  strokeWidth="21"
+                />
+              ))}
+            </g>
+            <circle r="166" fill={slate} opacity={1 - later} />
+            <circle r="172" fill="#2A2622" stroke={amber} strokeWidth="11" opacity={later} />
+            <Prize x={0} y={0} />
+          </g>
+        </g>
+        <StaffProps amount={staff} />
+        <g opacity={flags}>
+          {[-1, 1].map((s) => (
+            <Pennant
+              key={s}
+              side={s}
+              x={groupX + s * distance}
+              y={516 - 106 * (1 - progress(contest, 0.25, 0.75)) - (s < 0 ? 221 * arc : 0)}
+              scale={1.08 - 0.36 * later - (s < 0 ? 0.3 * arc : 0)}
+            />
+          ))}
+        </g>
+        <g opacity={shared} transform={`translate(${groupX} 516)`}>
+          <ToolsIcon />
+        </g>
+      </Board>
+      <Line x={960 - 435 * later} y={736} w={800} size={61} color={amber} opacity={contest}>
+        Reported rivalry
+      </Line>
+      <Line x={1369} y={736} w={875} size={59} color={teal} opacity={lower}>
+        Reported lower friction
+      </Line>
+    </>
+  );
+}
+function s08_robbers_cave() {
+  const { frame: f, at } = useScene();
+  const title = fadeIn(f, at("Robbers Cave"), 10);
+  const cite = fadeIn(f, at("Cherif"), 8);
+  const countLabel = fadeIn(f, at("22"), 10);
+  const split = move(f, at("into two teams"), 29);
+  const rivalry = move(f, at("fierce rivalry"), 15),
+    later = move(f, at("Later"), 24);
+  const shared = fadeIn(f, at("shared goals"), 11);
+  const preRivalry = 1 - progress(rivalry, 0, 0.25);
+  return (
+    <Stage>
+      <Line y={76} size={86} x={586} w={950} style={{ textAlign: "left" }} opacity={title}>
+        Robbers Cave
+      </Line>
+      <Board opacity={preRivalry}>
+        {Array.from({ length: 22 }, (_, i) => {
+          const s = i < 11 ? -1 : 1,
+            j = i % 11;
+          const col = j < 6 ? j - 2.5 : j - 8;
+          const cx = 960 + lerp(330, 510, split) * s + col * 108;
+          const cy = lerp(426, 642, split) + (j < 6 ? 0 : 100);
+          const badgeIn = fadeIn(f, -5 + Math.floor(i * 1.4), 10);
+          return (
+            <g key={i} transform={`translate(${cx} ${cy})`} opacity={badgeIn}>
+              <path
+                d="M-37 -39H37V6Q36 31 0 44Q-36 31 -37 6Z"
+                fill={split > 0.2 ? (s < 0 ? campBlue : campSand) : white}
+              />
+              <path d="M-22 -24H22V4Q22 19 0 28Q-22 19 -22 4Z" stroke={slate} strokeWidth="5" />
+            </g>
+          );
+        })}
+      </Board>
+      <Line y={823} size={53} opacity={countLabel * preRivalry}>
+        22 boys at the start
+      </Line>
+      <CampComparison
+        flags={progress(split, 0.91, 0.09)}
+        contest={rivalry}
+        later={later}
+        lower={fadeIn(f, at("lower friction"))}
+        shared={shared}
+      />
+      <Foot>{cite > 0 && <span style={{ opacity: cite }}>Sherif et al. (1954)</span>}</Foot>
+    </Stage>
+  );
+}
+
+function s09_perry_contested() {
+  const { frame: f, at } = useScene();
+  const stamp = fadeIn(f, at("contested"), 9),
+    perryCite = fadeIn(f, at("Perry"), 8);
+  const staff = move(f, at("staff helped"), 13);
+  return (
+    <Stage>
+      <Line y={76} x={586} w={950} size={86} style={{ textAlign: "left" }}>
+        Robbers Cave
+      </Line>
+      <Line
+        x={1280}
+        y={98}
+        size={76}
+        w={515}
+        color={amber}
+        opacity={stamp}
+        style={{
+          border: "7px solid " + red,
+          borderRadius: 18,
+          padding: "10px 0",
+          transform: `rotate(-6deg) scale(${1.1 - 0.1 * stamp})`,
+        }}
+      >
+        Contested
+      </Line>
+      <CampComparison staff={staff} />
+      <Line x={525} y={831} w={841} size={47} color={gold} opacity={fadeIn(f, at("staff helped"), 8)}>
+        Staff helped set up conflict
+      </Line>
+      <Foot>
+        Sherif et al. (1954)
+        {perryCite > 0 && <span style={{ marginLeft: 68, opacity: perryCite }}>Perry (2018)</span>}
+      </Foot>
+    </Stage>
+  );
+}
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_rivalry_prejudice,
+  s03_clinic_unequal,
+  s04_hold_question,
+  s05_hold_silent,
+  s06_payoff_repair,
+  s07_equal_status,
+  s08_robbers_cave,
+  s09_perry_contested,
+  s12_close,
+  s13_end_card,
+};
