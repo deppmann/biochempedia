@@ -1,0 +1,2856 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Role color map (matches input/ap-hs2/script.json + #29303C illustration ground)
+// =============================================================================
+const STAGE_BG = "#29303C";
+const GOLD = "#F59E0B";
+const TEAL = "#2EC4B6";
+const CORAL = "#FB7185";
+const WHITE = "#F8FAFC";
+const MUTED = "#94A3B8";
+const MUTED_INK = "#CBD5E1";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Upper-left or subtle muted tag (>= 38px, within 5% safe margins). */
+const CornerTag: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y?: number;
+  color?: string;
+  opacity?: number;
+  pill?: boolean;
+}> = ({
+  text,
+  x,
+  right,
+  y = 58,
+  color = MUTED,
+  opacity = 1,
+  pill = true,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        opacity,
+        backgroundColor: pill ? "rgba(31, 37, 48, 0.88)" : undefined,
+        border: pill ? `2px solid rgba(148, 163, 184, 0.45)` : undefined,
+        borderRadius: pill ? 999 : undefined,
+        padding: pill ? "8px 24px" : undefined,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Clean top-left section header (>= 48px, crisp white or muted). */
+const SectionHeader: React.FC<{
+  text: string;
+  color?: string;
+  x?: number;
+  y?: number;
+  fontSize?: number;
+  opacity?: number;
+}> = ({
+  text,
+  color = WHITE,
+  x = FRAME.safeMarginX,
+  y = 60,
+  fontSize = 52,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Editorial speech / framing card on dark slate with crisp high-contrast border. */
+const SpeechCard: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  borderColor?: string;
+  textColor?: string;
+  fontSize?: number;
+  accentBarColor?: string;
+  italic?: boolean;
+  tailSide?: "left" | "bottom" | "none";
+  opacity?: number;
+  translateY?: number;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  height,
+  borderColor = WHITE,
+  textColor = WHITE,
+  fontSize = 44,
+  accentBarColor,
+  italic = false,
+  tailSide = "none",
+  opacity = 1,
+  translateY = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        minHeight: height,
+        opacity,
+        transform: translateY !== 0 ? `translateY(${translateY}px)` : undefined,
+        backgroundColor: COLORS.bgDeep,
+        border: `3px solid ${borderColor}`,
+        borderLeft: accentBarColor ? `10px solid ${accentBarColor}` : `3px solid ${borderColor}`,
+        borderRadius: 20,
+        padding: "24px 32px",
+        boxShadow: "0 14px 34px rgba(0, 0, 0, 0.34)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        textAlign: "center",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        fontStyle: italic ? "italic" : "normal",
+        color: textColor,
+        lineHeight: 1.24,
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+      {tailSide === "left" ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: -14,
+            top: "50%",
+            marginTop: -12,
+            width: 24,
+            height: 24,
+            backgroundColor: COLORS.bgDeep,
+            borderLeft: `3px solid ${borderColor}`,
+            borderBottom: `3px solid ${borderColor}`,
+            transform: "rotate(45deg)",
+          }}
+        />
+      ) : null}
+      {tailSide === "bottom" ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: "50%",
+            bottom: -14,
+            marginLeft: -12,
+            width: 24,
+            height: 24,
+            backgroundColor: COLORS.bgDeep,
+            borderRight: `3px solid ${borderColor}`,
+            borderBottom: `3px solid ${borderColor}`,
+            transform: "rotate(45deg)",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Reusable flat editorial schematic brain SVGs (zero graphic anatomy)
+// =============================================================================
+
+/**
+ * Clean flat side-view left-hemisphere brain diagram (viewBox 0 0 600 440).
+ * Frontal pole is on the left, rear temporal/occipital on the right.
+ */
+const SIDE_BRAIN_OUTLINE =
+  "M 118 278 " +
+  "C 74 268, 56 226, 62 178 " +
+  "C 68 112, 126 56, 224 42 " +
+  "C 332 28, 444 46, 504 102 " +
+  "C 554 148, 564 212, 536 266 " +
+  "C 514 308, 466 322, 412 318 " +
+  "C 374 342, 306 350, 242 332 " +
+  "C 194 318, 152 292, 118 278 Z";
+
+const SIDE_CEREBELLUM_OUTLINE =
+  "M 378 324 C 414 358, 476 364, 514 334 C 534 318, 534 294, 518 282";
+
+const SIDE_BRAINSTEM_OUTLINE =
+  "M 310 342 L 326 404 M 364 338 L 378 402";
+
+/** Deep inner cortical/subcortical boundary for Surface vs Deeper inside zones. */
+const SIDE_INNER_ZONE =
+  "M 164 252 " +
+  "C 138 232, 134 184, 154 146 " +
+  "C 182 96, 256 78, 344 82 " +
+  "C 424 86, 480 128, 486 190 " +
+  "C 490 236, 460 274, 404 282 " +
+  "C 340 292, 232 288, 164 252 Z";
+
+/** Deep white-matter connecting bundle curving from rear temporal to inferior frontal. */
+const SIDE_PATHWAY_MAIN =
+  "M 188 222 C 194 142, 294 114, 376 146 C 424 166, 440 210, 412 254";
+const SIDE_PATHWAY_UPPER =
+  "M 176 210 C 184 126, 298 96, 388 132 C 442 154, 456 206, 426 258";
+const SIDE_PATHWAY_LOWER =
+  "M 202 232 C 210 158, 292 132, 364 160 C 408 178, 422 214, 398 248";
+
+interface SideBrainProps {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  uid: string;
+  opacity?: number;
+  /** Neutral equal-weight surface vs deep zones (Scenes 4 & 5). */
+  showZones?: boolean;
+  surfaceTint?: string;
+  surfaceStroke?: string;
+  surfaceOpacity?: number;
+  deepTint?: string;
+  deepStroke?: string;
+  deepOpacity?: number;
+  /** Animated deep white-matter connecting bundle (0..1). */
+  pathwayProgress?: number;
+  pathwayColor?: string;
+  pathwayGlow?: number;
+  /** Lesion highlight mode. */
+  lesion?: "leborgne" | "lelong" | "frontal" | "temporal" | "none";
+  lesionOpacity?: number;
+  /** Connected speech model nodes (Scenes 9, 10, 12). */
+  rearTemporalOpacity?: number;
+  frontalAreaOpacity?: number;
+  neutralNodesOpacity?: number;
+  /** Curved simple connecting lines between rear temporal & frontal (no arrowheads). */
+  connectProgress?: number;
+  connectColor?: string;
+  /** Subtle white sound-wave arcs entering from right (Scene 9 beat 1). */
+  soundWavesOpacity?: number;
+}
+
+const SideBrainSvg: React.FC<SideBrainProps> = ({
+  x,
+  y,
+  width,
+  height,
+  uid,
+  opacity = 1,
+  showZones = false,
+  surfaceTint = "rgba(248, 250, 252, 0.14)",
+  surfaceStroke = WHITE,
+  surfaceOpacity = 1,
+  deepTint = "rgba(248, 250, 252, 0.14)",
+  deepStroke = WHITE,
+  deepOpacity = 1,
+  pathwayProgress = 0,
+  pathwayColor = TEAL,
+  pathwayGlow = 0,
+  lesion = "none",
+  lesionOpacity = 0,
+  rearTemporalOpacity = 0,
+  frontalAreaOpacity = 0,
+  neutralNodesOpacity = 0,
+  connectProgress = 0,
+  connectColor = TEAL,
+  soundWavesOpacity = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  return (
+    <svg
+      data-background="true"
+      viewBox="0 0 600 440"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+    >
+      <defs>
+        <filter id={`blur-${uid}`} x="-35%" y="-35%" width="170%" height="170%">
+          <feGaussianBlur stdDeviation="16" />
+        </filter>
+        <filter id={`softglow-${uid}`} x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation="7" result="b" />
+          <feMerge>
+            <feMergeNode in="b" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <clipPath id={`clip-${uid}`}>
+          <path d={SIDE_BRAIN_OUTLINE} />
+        </clipPath>
+        <mask id={`surface-mask-${uid}`}>
+          <path d={SIDE_BRAIN_OUTLINE} fill="#ffffff" />
+          <path d={SIDE_INNER_ZONE} fill="#000000" />
+        </mask>
+      </defs>
+
+      {/* Cerebellum & brainstem subtle context */}
+      <path
+        d={SIDE_CEREBELLUM_OUTLINE}
+        fill="rgba(31, 37, 48, 0.65)"
+        stroke={MUTED}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+        opacity={0.72}
+      />
+      <path
+        d={SIDE_BRAINSTEM_OUTLINE}
+        fill="none"
+        stroke={MUTED}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+        opacity={0.62}
+      />
+
+      {/* Main hemisphere fill */}
+      <path d={SIDE_BRAIN_OUTLINE} fill="#1E2531" />
+
+      {/* Neutral equal-weight surface ring + deep inner zone (Scenes 4-6) */}
+      {showZones ? (
+        <g clipPath={`url(#clip-${uid})`}>
+          <path
+            d={SIDE_BRAIN_OUTLINE}
+            fill={surfaceTint}
+            mask={`url(#surface-mask-${uid})`}
+            opacity={surfaceOpacity}
+          />
+          <path
+            d={SIDE_INNER_ZONE}
+            fill={deepTint}
+            stroke={deepStroke}
+            strokeWidth={3}
+            strokeDasharray="10 8"
+            opacity={deepOpacity}
+          />
+        </g>
+      ) : null}
+
+      {/* Minimal schematic sulci so silhouette reads instantly as brain diagram */}
+      <g
+        clipPath={`url(#clip-${uid})`}
+        fill="none"
+        stroke="rgba(248, 250, 252, 0.22)"
+        strokeWidth={3}
+        strokeLinecap="round"
+      >
+        {/* Sylvian fissure */}
+        <path d="M 186 246 C 244 236, 312 222, 378 210" />
+        {/* Subtle central & temporal guide lines */}
+        <path d="M 314 54 C 304 102, 290 152, 282 198" />
+        <path d="M 244 294 C 308 286, 368 274, 424 260" />
+      </g>
+
+      {/* Connected speech / language regions (Scenes 9, 10, 12) */}
+      <g clipPath={`url(#clip-${uid})`}>
+        {rearTemporalOpacity > 0.01 ? (
+          <g opacity={rearTemporalOpacity}>
+            <ellipse
+              cx={418}
+              cy={240}
+              rx={56}
+              ry={40}
+              fill="rgba(46, 196, 182, 0.28)"
+              stroke={TEAL}
+              strokeWidth={4}
+            />
+          </g>
+        ) : null}
+
+        {frontalAreaOpacity > 0.01 ? (
+          <g opacity={frontalAreaOpacity}>
+            <ellipse
+              cx={182}
+              cy={206}
+              rx={54}
+              ry={44}
+              fill="rgba(46, 196, 182, 0.28)"
+              stroke={TEAL}
+              strokeWidth={4}
+            />
+          </g>
+        ) : null}
+
+        {neutralNodesOpacity > 0.01 ? (
+          <g opacity={neutralNodesOpacity}>
+            <ellipse
+              cx={418}
+              cy={240}
+              rx={50}
+              ry={36}
+              fill="rgba(248, 250, 252, 0.16)"
+              stroke={WHITE}
+              strokeWidth={3.5}
+            />
+            <ellipse
+              cx={182}
+              cy={206}
+              rx={48}
+              ry={38}
+              fill="rgba(248, 250, 252, 0.16)"
+              stroke={WHITE}
+              strokeWidth={3.5}
+            />
+          </g>
+        ) : null}
+
+        {/* Deep white-matter connecting bundle (Scenes 6, 7, 8, 12) */}
+        {pathwayProgress > 0.01 ? (
+          <g
+            fill="none"
+            strokeLinecap="round"
+            filter={pathwayGlow > 0.1 ? `url(#softglow-${uid})` : undefined}
+          >
+            {pathwayGlow > 0.05 ? (
+              <path
+                d={SIDE_PATHWAY_MAIN}
+                stroke={pathwayColor}
+                strokeWidth={22}
+                opacity={0.28 * pathwayGlow}
+                pathLength={1}
+                strokeDasharray="1"
+                strokeDashoffset={1 - pathwayProgress}
+              />
+            ) : null}
+            <path
+              d={SIDE_PATHWAY_UPPER}
+              stroke={pathwayColor}
+              strokeWidth={5.5}
+              opacity={0.78}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - pathwayProgress}
+            />
+            <path
+              d={SIDE_PATHWAY_MAIN}
+              stroke={pathwayColor}
+              strokeWidth={9}
+              opacity={0.96}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - pathwayProgress}
+            />
+            <path
+              d={SIDE_PATHWAY_LOWER}
+              stroke={pathwayColor}
+              strokeWidth={5.5}
+              opacity={0.78}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - pathwayProgress}
+            />
+          </g>
+        ) : null}
+
+        {/* Simple curved connecting lines with NO arrowheads (Scenes 9 & 10) */}
+        {connectProgress > 0.01 ? (
+          <g fill="none" stroke={connectColor} strokeLinecap="round">
+            <path
+              d="M 218 182 C 272 124, 366 138, 404 202"
+              strokeWidth={7}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - connectProgress}
+            />
+            <path
+              d="M 226 200 C 276 154, 352 164, 386 218"
+              strokeWidth={5}
+              opacity={0.82}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - connectProgress}
+            />
+            <path
+              d="M 232 216 C 282 184, 338 192, 372 232"
+              strokeWidth={4}
+              opacity={0.62}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - connectProgress}
+            />
+          </g>
+        ) : null}
+
+        {/* Injury zones extending past outer surface into deep pathways */}
+        {lesion !== "none" && lesionOpacity > 0.01 ? (
+          <g opacity={lesionOpacity}>
+            {lesion === "leborgne" ? (
+              <>
+                {/* Larger Leborgne injury extending from left frontal surface deep across pathway */}
+                <path
+                  d="M 68 188 C 86 144, 152 118, 224 128 C 264 134, 278 176, 260 222 C 242 266, 184 282, 120 264 C 86 254, 60 222, 68 188 Z"
+                  fill="rgba(251, 113, 133, 0.34)"
+                  filter={`url(#blur-${uid})`}
+                />
+                <path
+                  d="M 76 192 C 94 150, 152 126, 218 136 C 254 142, 268 178, 250 220 C 232 258, 178 272, 122 256 C 90 246, 68 220, 76 192 Z"
+                  fill="rgba(251, 113, 133, 0.28)"
+                  stroke={CORAL}
+                  strokeWidth={4.5}
+                />
+              </>
+            ) : null}
+
+            {lesion === "lelong" ? (
+              <>
+                {/* Smaller Lelong injury beginning at the outer frontal surface and reaching inward across the deep bundle */}
+                <path
+                  d="M 62 186 C 78 156, 152 146, 214 158 C 238 164, 242 192, 224 214 C 204 236, 136 240, 82 226 C 62 220, 54 206, 62 186 Z"
+                  fill="rgba(251, 113, 133, 0.32)"
+                  filter={`url(#blur-${uid})`}
+                />
+                <path
+                  d="M 70 188 C 86 162, 152 154, 208 164 C 228 168, 232 192, 214 210 C 196 228, 136 232, 88 220 C 70 214, 62 202, 70 188 Z"
+                  fill="rgba(251, 113, 133, 0.28)"
+                  stroke={CORAL}
+                  strokeWidth={4.5}
+                />
+              </>
+            ) : null}
+
+            {lesion === "frontal" ? (
+              <>
+                {/* Soft feathered coral blur over Frontal: speech + adjacent connecting lines */}
+                <ellipse
+                  cx={198}
+                  cy={192}
+                  rx={92}
+                  ry={72}
+                  fill={CORAL}
+                  opacity={0.44}
+                  filter={`url(#blur-${uid})`}
+                />
+                <ellipse
+                  cx={188}
+                  cy={198}
+                  rx={64}
+                  ry={50}
+                  fill="rgba(251, 113, 133, 0.24)"
+                  stroke={CORAL}
+                  strokeWidth={3.5}
+                  strokeDasharray="10 8"
+                  opacity={0.85}
+                />
+              </>
+            ) : null}
+
+            {lesion === "temporal" ? (
+              <>
+                {/* Soft feathered coral blur over Rear temporal: meaning + adjacent connecting lines */}
+                <ellipse
+                  cx={404}
+                  cy={226}
+                  rx={92}
+                  ry={68}
+                  fill={CORAL}
+                  opacity={0.44}
+                  filter={`url(#blur-${uid})`}
+                />
+                <ellipse
+                  cx={412}
+                  cy={234}
+                  rx={64}
+                  ry={46}
+                  fill="rgba(251, 113, 133, 0.24)"
+                  stroke={CORAL}
+                  strokeWidth={3.5}
+                  strokeDasharray="10 8"
+                  opacity={0.85}
+                />
+              </>
+            ) : null}
+          </g>
+        ) : null}
+      </g>
+
+      {/* Main crisp white outline */}
+      <path
+        d={SIDE_BRAIN_OUTLINE}
+        fill="none"
+        stroke={showZones ? surfaceStroke : WHITE}
+        strokeWidth={5.5}
+        strokeLinejoin="round"
+      />
+
+      {/* Subtle white sound-wave arcs entering cleanly from lower-right toward rear temporal (clear of brain outline, cerebellum, leader & card) */}
+      {soundWavesOpacity > 0.01 ? (
+        <g
+          fill="none"
+          stroke={WHITE}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          opacity={soundWavesOpacity}
+        >
+          <path d="M 551 344 A 72 72 0 0 1 507 384" opacity={0.95} />
+          <path d="M 572 350 A 94 94 0 0 1 511 405" opacity={0.72} />
+          <path d="M 594 355 A 116 116 0 0 1 513 428" opacity={0.46} />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+/**
+ * Clean flat top-down (dorsal) brain diagram (viewBox 0 0 520 520).
+ * Supports whole-brain (both hemispheres), left-half-only (Lelong specimen with dashed midline),
+ * and lateralization routes (Scene 11: glowing PATHWAY TEAL left routes vs dimmer MUTED SLATE right routes).
+ */
+const LEFT_HEMI_TOPDOWN =
+  "M 254 52 " +
+  "C 178 52, 108 104, 84 196 " +
+  "C 62 280, 74 378, 128 434 " +
+  "C 164 470, 214 476, 254 466 Z";
+
+const RIGHT_HEMI_TOPDOWN =
+  "M 266 52 " +
+  "C 342 52, 412 104, 436 196 " +
+  "C 458 280, 446 378, 392 434 " +
+  "C 356 470, 306 476, 266 466 Z";
+
+interface TopDownBrainProps {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  uid: string;
+  mode: "whole" | "left-half";
+  drawProgress?: number;
+  opacity?: number;
+  highlightLeft?: number;
+  /** Scene 11 lateralization routes */
+  showRoutes?: boolean;
+  routesProgress?: number;
+  leftRouteColor?: string;
+  rightRouteColor?: string;
+  /** Scene 3 MRI scan sweep (0..1 local horizontal position, -1 = off) */
+  scanBeamX?: number;
+}
+
+const TopDownBrainSvg: React.FC<TopDownBrainProps> = ({
+  x,
+  y,
+  width,
+  height,
+  uid,
+  mode,
+  drawProgress = 1,
+  opacity = 1,
+  highlightLeft = 0,
+  showRoutes = false,
+  routesProgress = 0,
+  leftRouteColor = TEAL,
+  rightRouteColor = MUTED,
+  scanBeamX = -1,
+}) => {
+  if (opacity <= 0.005 || drawProgress <= 0.005) return null;
+
+  return (
+    <svg
+      data-background="true"
+      viewBox="0 0 520 520"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+    >
+      <defs>
+        <filter id={`td-glow-${uid}`} x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation="8" result="b" />
+          <feMerge>
+            <feMergeNode in="b" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <clipPath id={`td-clip-${uid}`}>
+          <path d={LEFT_HEMI_TOPDOWN} />
+          {mode === "whole" ? <path d={RIGHT_HEMI_TOPDOWN} /> : null}
+        </clipPath>
+        <linearGradient id={`scan-grad-${uid}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor={TEAL} stopOpacity="0" />
+          <stop offset="50%" stopColor={TEAL} stopOpacity="0.65" />
+          <stop offset="100%" stopColor={TEAL} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+
+      {/* Left hemisphere fill */}
+      <path
+        d={LEFT_HEMI_TOPDOWN}
+        fill={highlightLeft > 0.05 ? `rgba(248, 250, 252, ${0.06 + 0.1 * highlightLeft})` : "#1E2531"}
+        opacity={drawProgress}
+      />
+
+      {/* Right hemisphere fill (whole mode only) */}
+      {mode === "whole" ? (
+        <path d={RIGHT_HEMI_TOPDOWN} fill="#1E2531" opacity={drawProgress} />
+      ) : (
+        /* Subtle ghost outline of absent right side in Lelong specimen? No — keep it clearly absent with dashed midline edge! */
+        null
+      )}
+
+      {/* Subtle schematic cortical folds */}
+      <g
+        fill="none"
+        stroke="rgba(248, 250, 252, 0.20)"
+        strokeWidth={3}
+        strokeLinecap="round"
+        opacity={drawProgress}
+      >
+        <path d="M 118 182 C 154 176, 194 184, 232 174" />
+        <path d="M 96 276 C 142 268, 190 278, 234 268" />
+        <path d="M 122 368 C 162 362, 198 370, 234 360" />
+        {mode === "whole" ? (
+          <>
+            <path d="M 402 182 C 366 176, 326 184, 288 174" />
+            <path d="M 424 276 C 378 268, 330 278, 286 268" />
+            <path d="M 398 368 C 358 362, 322 370, 286 360" />
+          </>
+        ) : null}
+      </g>
+
+      {/* Scene 11 Lateralization routes: bright PATHWAY TEAL on left, dimmer MUTED SLATE on right (still present, not blank) */}
+      {showRoutes && routesProgress > 0.01 ? (
+        <g clipPath={`url(#td-clip-${uid})`}>
+          {/* Right hemisphere routes (dimmer, clearly present) */}
+          <g opacity={routesProgress * 0.62} fill="none" stroke={rightRouteColor} strokeLinecap="round">
+            <path d="M 340 148 C 382 204, 386 286, 344 358" strokeWidth={5.5} />
+            <path d="M 316 172 C 352 220, 354 282, 322 340" strokeWidth={4} />
+            <circle cx={340} cy={148} r={14} fill={rightRouteColor} opacity={0.5} />
+            <circle cx={344} cy={358} r={14} fill={rightRouteColor} opacity={0.5} />
+            <circle cx={366} cy={254} r={10} fill={rightRouteColor} opacity={0.45} />
+          </g>
+
+          {/* Left hemisphere routes (glowing bright PATHWAY TEAL) */}
+          <g
+            opacity={routesProgress}
+            filter={`url(#td-glow-${uid})`}
+            fill="none"
+            stroke={leftRouteColor}
+            strokeLinecap="round"
+          >
+            <path
+              d="M 180 148 C 138 204, 134 286, 176 358"
+              strokeWidth={9}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - routesProgress}
+            />
+            <path
+              d="M 204 172 C 168 220, 166 282, 198 340"
+              strokeWidth={6}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - routesProgress}
+            />
+            <path
+              d="M 180 148 C 194 218, 192 288, 176 358"
+              strokeWidth={4.5}
+              opacity={0.75}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - routesProgress}
+            />
+            <circle cx={180} cy={148} r={20} fill={leftRouteColor} />
+            <circle cx={176} cy={358} r={20} fill={leftRouteColor} />
+            <circle cx={150} cy={254} r={14} fill={leftRouteColor} />
+          </g>
+        </g>
+      ) : null}
+
+      {/* MRI interior scan sweep highlight (Scene 3) */}
+      {scanBeamX >= 0 && scanBeamX <= 1 ? (
+        <g clipPath={`url(#td-clip-${uid})`}>
+          {/* Faint internal pathway contour revealed briefly as beam passes */}
+          <path
+            d="M 176 150 C 142 212, 144 294, 178 360"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={7}
+            strokeLinecap="round"
+            opacity={Math.max(0, 1 - Math.abs(scanBeamX - 0.34) * 3.2) * 0.85}
+          />
+          {mode === "whole" ? (
+            <path
+              d="M 344 150 C 378 212, 376 294, 342 360"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={7}
+              strokeLinecap="round"
+              opacity={Math.max(0, 1 - Math.abs(scanBeamX - 0.66) * 3.2) * 0.6}
+            />
+          ) : null}
+          <rect
+            x={lerp(30, 440, scanBeamX) - 36}
+            y={30}
+            width={72}
+            height={460}
+            fill={`url(#scan-grad-${uid})`}
+          />
+          <line
+            x1={lerp(30, 440, scanBeamX)}
+            y1={36}
+            x2={lerp(30, 440, scanBeamX)}
+            y2={484}
+            stroke={TEAL}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+
+      {/* Left hemisphere crisp outline (outer curve solid, midline dashed when left-half only) */}
+      {mode === "whole" ? (
+        <>
+          <path
+            d={LEFT_HEMI_TOPDOWN}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={5.5}
+            strokeLinejoin="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - drawProgress}
+          />
+          <path
+            d={RIGHT_HEMI_TOPDOWN}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={5.5}
+            strokeLinejoin="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - drawProgress}
+          />
+        </>
+      ) : (
+        <>
+          {/* Outer curve of Lelong's preserved left half */}
+          <path
+            d="M 254 52 C 178 52, 108 104, 84 196 C 62 280, 74 378, 128 434 C 164 470, 214 476, 254 466"
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={highlightLeft > 0.1 ? 7 : 5.5}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - drawProgress}
+          />
+          {/* Faint dashed midline edge showing from the start that only the left half is preserved */}
+          <line
+            x1={254}
+            y1={52}
+            x2={254}
+            y2={466}
+            stroke={highlightLeft > 0.1 ? WHITE : MUTED}
+            strokeWidth={4}
+            strokeDasharray="12 10"
+            strokeLinecap="round"
+            opacity={drawProgress * (0.72 + 0.28 * highlightLeft)}
+          />
+        </>
+      )}
+    </svg>
+  );
+};
+
+/**
+ * Scene 8 Cohort Icon: overlapping flat brain silhouettes ("Many stroke survivors")
+ * with deep PATHWAY TEAL connections and INJURY CORAL damage that softens into
+ * overlapping feathered blurs spanning neighboring zones in Move 4.
+ */
+const CohortBrainsSvg: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity: number;
+  blurMix: number;
+}> = ({ x, y, width, height, opacity, blurMix }) => {
+  if (opacity <= 0.005) return null;
+
+  const layers = [
+    { dx: 0, dy: 0, alpha: 0.45, lesionCx: 210, lesionCy: 196, rx: 56, ry: 44 },
+    { dx: 36, dy: 24, alpha: 0.68, lesionCx: 246, lesionCy: 178, rx: 62, ry: 46 },
+    { dx: 72, dy: 48, alpha: 1.0, lesionCx: 204, lesionCy: 206, rx: 68, ry: 50 },
+  ];
+
+  return (
+    <svg
+      data-background="true"
+      viewBox="0 0 680 480"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+    >
+      <defs>
+        <filter id="cohort-blur" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="20" />
+        </filter>
+        <clipPath id="cohort-front-clip">
+          <path d={SIDE_BRAIN_OUTLINE} />
+        </clipPath>
+      </defs>
+
+      {layers.map((layer, idx) => (
+        <g
+          key={idx}
+          transform={`translate(${layer.dx} ${layer.dy})`}
+          opacity={layer.alpha}
+        >
+          <path
+            d={SIDE_BRAIN_OUTLINE}
+            fill="#1E2531"
+            stroke={idx === 2 ? WHITE : MUTED}
+            strokeWidth={idx === 2 ? 5.5 : 4}
+            strokeLinejoin="round"
+          />
+          {idx === 2 ? (
+            <g clipPath="url(#cohort-front-clip)">
+              {/* Deep PATHWAY TEAL connecting bundles */}
+              <path
+                d={SIDE_PATHWAY_UPPER}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={5.5}
+                strokeLinecap="round"
+                opacity={0.75}
+              />
+              <path
+                d={SIDE_PATHWAY_MAIN}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={9}
+                strokeLinecap="round"
+              />
+              <path
+                d={SIDE_PATHWAY_LOWER}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={5.5}
+                strokeLinecap="round"
+                opacity={0.75}
+              />
+
+              {/* Crisp coral lesion outlines (before Move 4) */}
+              {1 - blurMix > 0.02 ? (
+                <g opacity={1 - blurMix}>
+                  <ellipse
+                    cx={182}
+                    cy={200}
+                    rx={52}
+                    ry={42}
+                    fill="rgba(251, 113, 133, 0.28)"
+                    stroke={CORAL}
+                    strokeWidth={4}
+                  />
+                  <ellipse
+                    cx={264}
+                    cy={168}
+                    rx={46}
+                    ry={36}
+                    fill="rgba(251, 113, 133, 0.24)"
+                    stroke={CORAL}
+                    strokeWidth={4}
+                  />
+                </g>
+              ) : null}
+
+              {/* Overlapping feathered INJURY CORAL blurs spanning neighboring zones (Move 4) */}
+              {blurMix > 0.02 ? (
+                <g opacity={blurMix} filter="url(#cohort-blur)">
+                  <ellipse cx={182} cy={204} rx={78} ry={62} fill={CORAL} opacity={0.55} />
+                  <ellipse cx={268} cy={172} rx={80} ry={58} fill={CORAL} opacity={0.5} />
+                  <ellipse cx={332} cy={222} rx={72} ry={52} fill={CORAL} opacity={0.42} />
+                </g>
+              ) : null}
+            </g>
+          ) : null}
+        </g>
+      ))}
+    </svg>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_question (15.05s)
+// Pose 1 (clockmaker_workbench_working.png) calmly fits gears 0:00–7.3s;
+// matched blank-dial pointing-hand inset holds ~2.5s across "and follows requests,";
+// cross-fade cleanly to Pose 2 (clockmaker_workbench_speaking.png) on "yet struggles to speak."
+// =============================================================================
+const s01_hook_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fixesF = at("fixes clocks");
+  const strugglesF = at("yet struggles");
+  const questionF = at("Does language use");
+
+  // ~2.5–2.6s on screen (4.8s–7.35s) aligned across "and follows requests," through the pause before "yet struggles"
+  const insetIn = fadeIn(frame, fixesF, 8);
+  const insetOut = fadeOut(frame, strugglesF - 2, 6);
+  const insetAlpha = insetIn * insetOut;
+
+  const speechIn = fadeIn(frame, strugglesF + 4, 10);
+  const speechOut = fadeOut(frame, questionF - 8, 8);
+  const speechAlpha = speechIn * speechOut;
+
+  const questionIn = fadeIn(frame, questionF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose 1 (working calmly on gears) -> cross-fade to Pose 2 (straining to speak); shifted 42px down for clean top-left headroom */}
+      <div
+        data-background="true"
+        style={{ position: "absolute", inset: 0, transform: "translateY(42px)" }}
+      >
+        <Illustration
+          poses={[
+            { src: "clockmaker_workbench_working.png", atFrame: 0 },
+            { src: "clockmaker_workbench_speaking.png", atFrame: strugglesF },
+          ]}
+          crossFadeFrames={8}
+          fullBleed
+          pushIn={0.025}
+          pushInOrigin="34% 56%"
+        />
+      </div>
+
+      {/* Gently dim workbench on the opening screen question */}
+      {questionIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: `rgba(24, 31, 43, ${0.76 * questionIn})`,
+          }}
+        />
+      ) : null}
+
+      {/* Upper-left muted tag aligned cleanly to the safe margin */}
+      <CornerTag text="Illustrative example" x={FRAME.safeMarginX} y={54} pill={false} />
+
+      {/* Move 2: Off-frame request bubble + matched blank-dial close-up inset pointing to short hour hand */}
+      {insetAlpha > 0.005 ? (
+        <>
+          <SpeechCard
+            text="Point to the short hand."
+            x={1136}
+            y={152}
+            width={664}
+            fontSize={42}
+            tailSide="bottom"
+            opacity={insetAlpha}
+            translateY={lerp(-10, 0, insetIn)}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1136,
+              top: 294,
+              width: 664,
+              height: 432,
+              opacity: insetAlpha,
+              transform: `translateY(${lerp(12, 0, insetIn)}px)`,
+              borderRadius: 22,
+              border: `3.5px solid ${WHITE}`,
+              backgroundColor: STAGE_BG,
+              overflow: "hidden",
+              boxShadow: "0 18px 44px rgba(0, 0, 0, 0.44)",
+              boxSizing: "border-box",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "clock_face_pointing.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={657}
+              height={425}
+              fit="cover"
+              objectPosition="48% 50%"
+            />
+          </div>
+        </>
+      ) : null}
+
+      {/* Move 3: Halting speech card beside Pose 2 */}
+      <SpeechCard
+        text="Clock... hand... slow."
+        x={1146}
+        y={340}
+        width={648}
+        fontSize={48}
+        italic
+        tailSide="left"
+        opacity={speechAlpha}
+        translateY={lerp(10, 0, speechIn)}
+      />
+
+      {/* Move 4: Centered screen question (no "Aphasia" until Scene 2) */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 180,
+            top: 438,
+            width: 1560,
+            opacity: questionIn,
+            transform: `translateY(${lerp(14, 0, questionIn)}px)`,
+            textAlign: "center",
+            fontSize: 66,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          One spot, or several connected areas?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic_aphasia (16.525s) — poster_time.txt = 18.0s (local 2.95s)
+// =============================================================================
+const s02_topic_aphasia: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const aphasiaF = at("aphasia");
+  const strokeF = at("usually a stroke");
+  const speakingF = at("speaking alone");
+  const thinksF = at("how well someone thinks");
+  const otherSkillsF = at("affect other skills");
+
+  const titleIn = fadeIn(frame, aphasiaF, 12);
+  const titleShrinkT = easeInOutCubic(progress(frame, strokeF - 6, 16));
+  const titleOut = fadeOut(frame, speakingF - 6, 10);
+  const titleAlpha = titleIn * titleOut;
+
+  const questionShiftT = easeInOutCubic(progress(frame, aphasiaF, 14));
+  const questionOut = fadeOut(frame, strokeF - 6, 10);
+
+  const contrastIn = fadeIn(frame, strokeF, 12);
+  const backdropOut = fadeOut(frame, strokeF - 6, 12);
+  const contrastLiftT = easeInOutCubic(progress(frame, speakingF - 4, 16));
+  const contrastY = lerp(310, 168, contrastLiftT);
+  const contrastH = lerp(380, 344, contrastLiftT);
+
+  const card1In = fadeIn(frame, thinksF, 12);
+  const card2In = fadeIn(frame, otherSkillsF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Carried softly dimmed workbench world during poster; clears before contrast cards so no box covers the portrait */}
+      {backdropOut > 0.005 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: backdropOut }}>
+          <div
+            data-background="true"
+            style={{ position: "absolute", inset: 0, transform: "translateY(42px)" }}
+          >
+            <Illustration
+              poses={[{ src: "clockmaker_workbench_speaking.png", atFrame: 0 }]}
+              fullBleed
+            />
+          </div>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: "rgba(24, 31, 43, 0.84)",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Upper-left safe-margin tag fades out cleanly when leaving the workbench portrait */}
+      <CornerTag
+        text="Illustrative example"
+        x={FRAME.safeMarginX}
+        y={54}
+        pill={false}
+        opacity={backdropOut}
+      />
+
+      {/* Large bold CRISP WHITE topic title 'Aphasia' (NO gold underline; poster frame around local 2.95s) */}
+      {titleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: lerp(300, 96, titleShrinkT),
+            width: 1400,
+            opacity: titleAlpha,
+            transform: `translateY(${lerp(14, 0, titleIn)}px) scale(${lerp(1, 0.62, titleShrinkT)})`,
+            transformOrigin: "center top",
+            textAlign: "center",
+            fontSize: 146,
+            fontWeight: FONT.weight.bold,
+            letterSpacing: -2,
+            color: WHITE,
+            lineHeight: 1.06,
+          }}
+        >
+          Aphasia
+        </div>
+      ) : null}
+
+      {/* Screen question beneath 'Aphasia' (glides down from Scene 1, eases out at strokeF) */}
+      {questionOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 180,
+            top: lerp(438, 566, questionShiftT),
+            width: 1560,
+            opacity: questionOut,
+            textAlign: "center",
+            fontSize: lerp(66, 56, questionShiftT),
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.22,
+          }}
+        >
+          One spot, or several connected areas?
+        </div>
+      ) : null}
+
+      {/* Side-by-side visual contrast: assembled WARM GOLD brass gears vs halting speech card */}
+      {contrastIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 190,
+              top: contrastY,
+              width: 720,
+              height: contrastH,
+              opacity: contrastIn,
+              transform: `translateY(${lerp(16, 0, contrastIn)}px)`,
+              borderRadius: 22,
+              border: `3.5px solid ${GOLD}`,
+              backgroundColor: STAGE_BG,
+              overflow: "hidden",
+              boxShadow: "0 16px 40px rgba(0, 0, 0, 0.42)",
+              boxSizing: "border-box",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "clock_gears_assembled.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={713}
+              height={contrastH - 7}
+              fit="cover"
+              objectPosition="50% 48%"
+            />
+          </div>
+
+          <SpeechCard
+            text="Clock... hand... slow."
+            x={1010}
+            y={contrastY}
+            width={720}
+            height={contrastH}
+            fontSize={52}
+            italic
+            opacity={contrastIn}
+            translateY={lerp(16, 0, contrastIn)}
+          />
+        </>
+      ) : null}
+
+      {/* Move 2: Two calm, cleanly spaced cards beneath the contrast */}
+      <SpeechCard
+        text="Trouble speaking alone tells little about thinking"
+        x={220}
+        y={584}
+        width={1480}
+        borderColor={WHITE}
+        textColor={WHITE}
+        fontSize={46}
+        opacity={card1In}
+        translateY={lerp(14, 0, card1In)}
+      />
+
+      <SpeechCard
+        text="Injury can affect other skills"
+        x={220}
+        y={744}
+        width={1480}
+        borderColor={MUTED}
+        textColor={MUTED_INK}
+        fontSize={44}
+        opacity={card2In}
+        translateY={lerp(14, 0, card2In)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_broca_dronkers_mri (25.525s)
+// Numerals: ONLY '1861' (strictly at at("1861")) and '2007' (strictly at at("2007"))
+// =============================================================================
+const s03_broca_dronkers_mri: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const y1861F = at("1861");
+  const leborgneF = at("La Borne");
+  const lelongF = at("La Long");
+  const specimensF = at("specimens");
+  const onlyLeftF = at("Only");
+  const y2007F = at("2007");
+  const scanShowsF = at("a scan that shows inside");
+  const mriF = at("MRI");
+
+  const header1861Alpha = fadeIn(frame, y1861F, 8) * fadeOut(frame, y2007F - 4, 6);
+  const header2007Alpha = fadeIn(frame, y2007F, 8);
+
+  const drawLeftT = easeOutCubic(progress(frame, y1861F + 8, 28));
+  const drawRightT = easeOutCubic(progress(frame, y1861F + 20, 28));
+
+  const leborgneLabelIn = fadeIn(frame, leborgneF, 10);
+  const lelongLabelIn = fadeIn(frame, lelongF, 10);
+
+  const specTagAlpha = fadeIn(frame, specimensF, 10) * fadeOut(frame, scanShowsF - 6, 8);
+
+  const onlyLeftActive =
+    fadeIn(frame, onlyLeftF, 10) * fadeOut(frame, y2007F - 6, 10);
+  const leborgneOpacity = lerp(1, 0.45, onlyLeftActive);
+
+  // MRI scan sweep smoothly across both brains starting at scanShowsF
+  const scanT = progress(frame, scanShowsF, 72);
+  const beamLeft = scanT > 0 && scanT < 0.55 ? scanT / 0.55 : -1;
+  const beamRight = scanT > 0.42 && scanT < 1 ? (scanT - 0.42) / 0.58 : -1;
+
+  const scanSubAlpha = fadeIn(frame, scanShowsF, 10);
+  const mriStampAlpha = fadeIn(frame, mriF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top-left header: strictly 'Broca, 1861' -> 'Dronkers et al., 2007' */}
+      <SectionHeader text="Broca, 1861" opacity={header1861Alpha} />
+      <SectionHeader text="Dronkers et al., 2007" opacity={header2007Alpha} />
+
+      {/* Lower-right muted diagram tag (keeps top-right Hex clear) */}
+      <CornerTag
+        text="Brain diagram"
+        right={FRAME.safeMarginX}
+        y={964}
+        pill={false}
+      />
+
+      {/* Left: Leborgne (whole brain outline) */}
+      <TopDownBrainSvg
+        x={270}
+        y={166}
+        width={480}
+        height={480}
+        uid="s03-leb"
+        mode="whole"
+        drawProgress={drawLeftT}
+        opacity={leborgneOpacity}
+        scanBeamX={beamLeft}
+      />
+      {leborgneLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 240,
+            top: 668,
+            width: 540,
+            opacity: leborgneLabelIn * leborgneOpacity,
+            textAlign: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Leborgne
+        </div>
+      ) : null}
+
+      {/* Right: Lelong (left-half outline centered cleanly over its label, dashed midline from the start) */}
+      <TopDownBrainSvg
+        x={1272}
+        y={166}
+        width={480}
+        height={480}
+        uid="s03-lel"
+        mode="left-half"
+        drawProgress={drawRightT}
+        highlightLeft={onlyLeftActive}
+        scanBeamX={beamRight}
+      />
+      {lelongLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1100,
+            top: 668,
+            width: 620,
+            opacity: lelongLabelIn,
+            textAlign: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Lelong (left half)
+        </div>
+      ) : null}
+
+      {/* Move 2 tag: Preserved specimens */}
+      {specTagAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 640,
+            top: 806,
+            width: 640,
+            opacity: specTagAlpha,
+            textAlign: "center",
+            backgroundColor: COLORS.bgDeep,
+            border: `2.5px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "14px 32px",
+            fontSize: 42,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Preserved specimens
+        </div>
+      ) : null}
+
+      {/* Move 3: Plain sublabel FIRST ('Scan inside the brain'), then bold PATHWAY TEAL 'MRI' */}
+      {scanSubAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 520,
+            top: 786,
+            width: 880,
+            opacity: scanSubAlpha,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+          }}
+        >
+          Scan inside the brain
+        </div>
+      ) : null}
+
+      {mriStampAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 810,
+            top: 862,
+            width: 300,
+            opacity: mriStampAlpha,
+            transform: `scale(${lerp(0.92, 1, mriStampAlpha)})`,
+            textAlign: "center",
+            backgroundColor: "rgba(46, 196, 182, 0.18)",
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 16,
+            padding: "12px 28px",
+            fontSize: 58,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            boxSizing: "border-box",
+          }}
+        >
+          MRI
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Prediction Stage for Scenes 4, 5, and Scene 6 Move 1
+// =============================================================================
+const PredictionStage: React.FC<{
+  zonesAlpha: number;
+  pillsAlpha: number;
+  leftPulse?: number;
+  rightPulse?: number;
+  /** Scene 6 payoff states */
+  overturnLeft?: number;
+  confirmRight?: number;
+  ringMode: "none" | "ready" | "active";
+  ringDurationSec?: number;
+  stageOpacity?: number;
+  showCornerTag?: boolean;
+}> = ({
+  zonesAlpha,
+  pillsAlpha,
+  leftPulse = 0,
+  rightPulse = 0,
+  overturnLeft = 0,
+  confirmRight = 0,
+  ringMode,
+  ringDurationSec = 5,
+  stageOpacity = 1,
+  showCornerTag = true,
+}) => {
+  if (stageOpacity <= 0.005) return null;
+
+  const surfaceOp = lerp(1, 0.25, overturnLeft);
+  const deepStroke = confirmRight > 0.2 ? TEAL : WHITE;
+  const deepTint =
+    confirmRight > 0.2
+      ? `rgba(46, 196, 182, ${0.14 + 0.24 * confirmRight})`
+      : "rgba(248, 250, 252, 0.14)";
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: stageOpacity }}>
+      {showCornerTag ? (
+        <CornerTag text="Brain diagram" x={FRAME.safeMarginX} y={58} color={MUTED_INK} pill={false} />
+      ) : null}
+
+      {/* Centered side-view brain diagram */}
+      <SideBrainSvg
+        x={610}
+        y={104}
+        width={700}
+        height={512}
+        uid="pred-brain"
+        showZones={zonesAlpha > 0.02}
+        surfaceOpacity={zonesAlpha * surfaceOp}
+        deepOpacity={zonesAlpha}
+        deepStroke={deepStroke}
+        deepTint={deepTint}
+      />
+
+      {/* Zone callout leaders (neutral white, equal visual weight) */}
+      {zonesAlpha > 0.02 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: zonesAlpha }}
+          >
+            {/* Left leader -> thin outer cortical strip */}
+            <line
+              x1={556}
+              y1={244}
+              x2={704}
+              y2={244}
+              stroke={overturnLeft > 0.2 ? MUTED : WHITE}
+              strokeWidth={3.5}
+              opacity={surfaceOp}
+            />
+            <circle
+              cx={704}
+              cy={244}
+              r={7}
+              fill={overturnLeft > 0.2 ? MUTED : WHITE}
+              opacity={surfaceOp}
+            />
+            {/* Right leader -> inner deep zone */}
+            <line
+              x1={1084}
+              y1={364}
+              x2={1346}
+              y2={364}
+              stroke={confirmRight > 0.2 ? TEAL : WHITE}
+              strokeWidth={3.5}
+            />
+            <circle
+              cx={1084}
+              cy={364}
+              r={7}
+              fill={confirmRight > 0.2 ? TEAL : WHITE}
+            />
+          </svg>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 116,
+              top: 214,
+              width: 426,
+              textAlign: "right",
+              opacity: zonesAlpha * surfaceOp,
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: overturnLeft > 0.2 ? MUTED : WHITE,
+              lineHeight: 1.2,
+            }}
+          >
+            Only on the surface
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1362,
+              top: 334,
+              width: 380,
+              textAlign: "left",
+              opacity: zonesAlpha,
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: confirmRight > 0.2 ? TEAL : WHITE,
+              lineHeight: 1.2,
+            }}
+          >
+            Deeper inside
+          </div>
+        </>
+      ) : null}
+
+      {/* Two visually identical neutral choice pills */}
+      {pillsAlpha > 0.01 ? (
+        <>
+          {/* Left pill: Only on the surface */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 260,
+              top: 716,
+              width: 540,
+              height: 112,
+              opacity: pillsAlpha * lerp(1, 0.44, overturnLeft),
+              transform: `scale(${1 + 0.03 * leftPulse})`,
+              backgroundColor: COLORS.bgDeep,
+              border: `3.5px solid ${overturnLeft > 0.2 ? MUTED : WHITE}`,
+              borderRadius: 999,
+              boxShadow:
+                leftPulse > 0.05
+                  ? `0 0 ${Math.round(28 * leftPulse)}px rgba(248, 250, 252, 0.72)`
+                  : "0 8px 24px rgba(0, 0, 0, 0.28)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: overturnLeft > 0.2 ? MUTED : WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Only on the surface
+          </div>
+
+          {/* Right pill: Deeper inside */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 860,
+              top: 716,
+              width: 540,
+              height: 112,
+              opacity: pillsAlpha,
+              transform: `scale(${1 + 0.03 * rightPulse + 0.03 * confirmRight})`,
+              backgroundColor:
+                confirmRight > 0.1
+                  ? `rgba(46, 196, 182, ${0.22 * confirmRight})`
+                  : COLORS.bgDeep,
+              border: `3.5px solid ${confirmRight > 0.2 ? TEAL : WHITE}`,
+              borderRadius: 999,
+              boxShadow:
+                confirmRight > 0.1
+                  ? `0 0 ${Math.round(32 * confirmRight)}px rgba(46, 196, 182, 0.55)`
+                  : rightPulse > 0.05
+                  ? `0 0 ${Math.round(28 * rightPulse)}px rgba(248, 250, 252, 0.72)`
+                  : "0 8px 24px rgba(0, 0, 0, 0.28)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: confirmRight > 0.2 ? TEAL : WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Deeper inside
+          </div>
+        </>
+      ) : null}
+
+      {/* Unnumbered crisp white countdown ring (ready in Scene 4, sweeping in Scene 5, cleared in Scene 6) */}
+      {ringMode === "ready" && pillsAlpha > 0.01 ? (
+        <CountdownRing
+          durationSec={5}
+          startFrame={10000}
+          x={1500}
+          y={717}
+          size={110}
+          strokeWidth={7}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.34)"
+          opacity={pillsAlpha * 0.92}
+        />
+      ) : null}
+      {ringMode === "active" ? (
+        <CountdownRing
+          durationSec={ringDurationSec}
+          startFrame={0}
+          x={1500}
+          y={717}
+          size={110}
+          strokeWidth={7}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.26)"
+          opacity={0.96}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_hold_prompt (10.575s)
+// =============================================================================
+const s04_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const insideF = at("Inside");
+  const surfaceF = at("only on the surface");
+  const deeperF = at("deeper inside");
+
+  const zonesAlpha = fadeIn(frame, insideF, 14);
+  const pillsAlpha = fadeIn(frame, surfaceF - 6, 10);
+  const leftPulse = pulseWave(frame, surfaceF, 26);
+  const rightPulse = pulseWave(frame, deeperF, 26);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PredictionStage
+        zonesAlpha={zonesAlpha}
+        pillsAlpha={pillsAlpha}
+        leftPulse={leftPulse}
+        rightPulse={rightPulse}
+        ringMode="ready"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_hold_silent (5.0s silent — visible unnumbered countdown ring)
+// =============================================================================
+const s05_hold_silent: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  // Even, gentle synchronized pulse across both neutral choice pills (zero hint)
+  const evenPulse = 0.5 * (1 - Math.cos((frame / 45) * Math.PI * 2)) * 0.55;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PredictionStage
+        zonesAlpha={1}
+        pillsAlpha={1}
+        leftPulse={evenPulse}
+        rightPulse={evenPulse}
+        ringMode="active"
+        ringDurationSec={durationSec}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_hold_payoff_pathways (21.0s)
+// =============================================================================
+const s06_hold_payoff_pathways: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const overturnedF = at("overturned");
+  const deeperF = at("deeper inside");
+  const backedF = at("backed you up");
+  const neitherF = at("Neither injury");
+  const bundlesF = at("deep connecting bundles");
+  const wmPathwaysF = at("white-matter pathways");
+
+  const overturnLeft = fadeIn(frame, overturnedF, 12);
+  const leftOverturnPulse = pulseWave(frame, overturnedF, 20);
+  const confirmRight = fadeIn(frame, Math.min(backedF, deeperF + 12), 14);
+
+  const stage1Out = fadeOut(frame, neitherF - 6, 10);
+  const stage2In = fadeIn(frame, neitherF, 12);
+
+  // Fade in coral surface-to-deep damage zones immediately on "Neither injury stopped on the surface."
+  // before drawing the deep teal connecting bundles on "In both brains, damage reached deep connecting bundles underneath."
+  const lesionIn = fadeIn(frame, neitherF + 2, 14);
+  const pathwayDraw = easeInOutCubic(progress(frame, bundlesF - 4, 34));
+  const wmTermIn = fadeIn(frame, wmPathwaysF, 10);
+  const wmGlow = wmTermIn;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Persistent high-contrast top-left Brain diagram tag across Scene 6 */}
+      <CornerTag text="Brain diagram" x={FRAME.safeMarginX} y={58} color={MUTED_INK} pill={false} />
+
+      {/* Move 1: Clear countdown ring; dim 'Only on the surface', light 'Deeper inside' in TEAL */}
+      <PredictionStage
+        zonesAlpha={1}
+        pillsAlpha={1}
+        leftPulse={leftOverturnPulse}
+        overturnLeft={overturnLeft}
+        confirmRight={confirmRight}
+        ringMode="none"
+        stageOpacity={stage1Out}
+        showCornerTag={false}
+      />
+
+      {/* Moves 2–4: Side-by-side Leborgne & Lelong side-view brain diagrams */}
+      {stage2In > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: stage2In }}>
+          {/* Left: Leborgne (larger INJURY CORAL lesion crossing deep PATHWAY TEAL bundle) */}
+          <SideBrainSvg
+            x={160}
+            y={144}
+            width={720}
+            height={528}
+            uid="s06-leb"
+            pathwayProgress={pathwayDraw}
+            pathwayGlow={wmGlow}
+            lesion="leborgne"
+            lesionOpacity={lesionIn}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 160,
+              top: 688,
+              width: 720,
+              textAlign: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Leborgne
+          </div>
+
+          {/* Right: Lelong (smaller INJURY CORAL lesion also crossing deep PATHWAY TEAL bundle) */}
+          <SideBrainSvg
+            x={1040}
+            y={144}
+            width={720}
+            height={528}
+            uid="s06-lel"
+            pathwayProgress={pathwayDraw}
+            pathwayGlow={wmGlow}
+            lesion="lelong"
+            lesionOpacity={lesionIn}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1040,
+              top: 688,
+              width: 720,
+              textAlign: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Lelong (left half)
+          </div>
+
+          {/* Move 4: Stamp bold PATHWAY TEAL 'White-matter pathways' strictly on spoken cue */}
+          {wmTermIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 560,
+                top: 822,
+                width: 800,
+                opacity: wmTermIn,
+                transform: `translateY(${lerp(12, 0, wmTermIn)}px)`,
+                textAlign: "center",
+                backgroundColor: "rgba(46, 196, 182, 0.16)",
+                border: `3.5px solid ${TEAL}`,
+                borderRadius: 18,
+                padding: "18px 34px",
+                fontSize: 52,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                boxSizing: "border-box",
+              }}
+            >
+              White-matter pathways
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_two_case_limits (5.25s)
+// Zero numerals; both brain diagrams held at equal brightness with one clean summary bar.
+// =============================================================================
+const s07_two_case_limits: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cannotF = at("cannot show");
+  const summaryIn = fadeIn(frame, Math.max(4, cannotF - 8), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Brain diagram" x={FRAME.safeMarginX} y={58} color={MUTED_INK} pill={false} />
+
+      {/* Left: Leborgne (equal brightness, seamless layout carry from Scene 6) */}
+      <SideBrainSvg
+        x={160}
+        y={144}
+        width={720}
+        height={528}
+        uid="s07-leb"
+        pathwayProgress={1}
+        pathwayGlow={0.65}
+        lesion="leborgne"
+        lesionOpacity={1}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 160,
+          top: 688,
+          width: 720,
+          textAlign: "center",
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        Leborgne
+      </div>
+
+      {/* Right: Lelong (equal brightness, seamless layout carry from Scene 6) */}
+      <SideBrainSvg
+        x={1040}
+        y={144}
+        width={720}
+        height={528}
+        uid="s07-lel"
+        pathwayProgress={1}
+        pathwayGlow={0.65}
+        lesion="lelong"
+        lesionOpacity={1}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1040,
+          top: 688,
+          width: 720,
+          textAlign: "center",
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        Lelong (left half)
+      </div>
+
+      {/* Clean CRISP WHITE bottom summary bar (spelled-out 'Two', zero numerals) */}
+      <SpeechCard
+        text="Two cases cannot pinpoint one cause"
+        x={300}
+        y={822}
+        width={1320}
+        borderColor={WHITE}
+        textColor={WHITE}
+        fontSize={46}
+        opacity={summaryIn}
+        translateY={lerp(12, 0, summaryIn)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_stroke_studies_evidence (17.75s)
+// Zero numerals, zero source/methodology caption line, neutral pairing line (no arrowheads).
+// =============================================================================
+const s08_stroke_studies_evidence: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const manyF = at("many stroke survivors");
+  const scoresF = at("language test scores");
+  const neighborF = at("strokes often injure");
+
+  const slideT = easeInOutCubic(progress(frame, 0, 22));
+  const rightColIn = fadeIn(frame, Math.max(8, manyF - 10), 14);
+  const lineIn = fadeIn(frame, scoresF - 6, 12);
+  const scoresIn = fadeIn(frame, scoresF - 6, 12);
+  const blurMix = easeInOutCubic(progress(frame, neighborF - 4, 24));
+  const neighborTagIn = fadeIn(frame, neighborF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left column: Two early cases */}
+      <SectionHeader text="Two early cases" color={MUTED_INK} x={96} y={64} fontSize={46} />
+
+      <SideBrainSvg
+        x={lerp(180, 152, slideT)}
+        y={lerp(168, 160, slideT)}
+        width={420}
+        height={308}
+        uid="s08-leb"
+        pathwayProgress={1}
+        lesion="leborgne"
+        lesionOpacity={1}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: lerp(160, 132, slideT),
+          top: 468,
+          width: 460,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED_INK,
+        }}
+      >
+        Leborgne
+      </div>
+
+      <SideBrainSvg
+        x={lerp(180, 152, slideT)}
+        y={lerp(548, 536, slideT)}
+        width={420}
+        height={308}
+        uid="s08-lel"
+        pathwayProgress={1}
+        lesion="lelong"
+        lesionOpacity={1}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: lerp(160, 132, slideT),
+          top: 844,
+          width: 460,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED_INK,
+        }}
+      >
+        Lelong (left half)
+      </div>
+
+      {/* Subtle column divider */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 668,
+          top: 120,
+          width: 2,
+          height: 780,
+          backgroundColor: "rgba(148, 163, 184, 0.32)",
+          opacity: rightColIn,
+        }}
+      />
+
+      {/* Right column: Many stroke survivors */}
+      <SectionHeader
+        text="Many stroke survivors"
+        color={WHITE}
+        x={736}
+        y={64}
+        fontSize={48}
+        opacity={rightColIn}
+      />
+
+      {/* Cohort icon of overlapping flat brain silhouettes */}
+      <CohortBrainsSvg
+        x={748}
+        y={214}
+        width={530}
+        height={374}
+        opacity={rightColIn}
+        blurMix={blurMix}
+      />
+
+      {/* Simple neutral horizontal pairing line (NO arrowheads) + Language test scores card */}
+      {lineIn > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: lineIn }}
+        >
+          <line
+            x1={1294}
+            y1={416}
+            x2={lerp(1294, 1412, lineIn)}
+            y2={416}
+            stroke={WHITE}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <circle cx={1294} cy={416} r={7} fill={WHITE} />
+          {lineIn > 0.7 ? <circle cx={1412} cy={416} r={7} fill={WHITE} /> : null}
+        </svg>
+      ) : null}
+
+      {scoresIn > 0.005 ? (
+        <SpeechCard
+          text="Language test scores"
+          x={1426}
+          y={316}
+          width={394}
+          height={200}
+          borderColor={WHITE}
+          textColor={WHITE}
+          fontSize={44}
+          opacity={scoresIn}
+          translateY={lerp(10, 0, scoresIn)}
+        />
+      ) : null}
+
+      {/* Move 3: Overlapping-injury caveat tag */}
+      {neighborTagIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 744,
+            top: 726,
+            width: 1076,
+            opacity: neighborTagIn,
+            transform: `translateY(${lerp(10, 0, neighborTagIn)}px)`,
+            textAlign: "center",
+            backgroundColor: COLORS.bgDeep,
+            border: `2.5px solid ${MUTED}`,
+            borderRadius: 16,
+            padding: "18px 28px",
+            fontSize: 42,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED_INK,
+            boxSizing: "border-box",
+          }}
+        >
+          Strokes often injure neighboring areas
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_connected_speech_model (17.775s)
+// =============================================================================
+const s09_connected_speech_model: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const rearF = at("rear temporal area");
+  const soundsF = at("speech sounds");
+  const frontalF = at("frontal speech area");
+  const linkedF = at("linked and work together");
+  const signF = at("Sign languages");
+
+  // Clear speech-specific cues FIRST when transitioning to signed languages
+  const clearSpeech = fadeOut(frame, signF - 8, 8);
+  const signIn = fadeIn(frame, signF, 12);
+  const shiftLeftT = easeInOutCubic(progress(frame, signF - 4, 16));
+
+  const rearAlpha = fadeIn(frame, rearF, 10) * clearSpeech;
+  const soundsAlpha = fadeIn(frame, soundsF, 10) * clearSpeech;
+  const frontalAlpha = fadeIn(frame, frontalF, 10) * clearSpeech;
+  const connectT = easeInOutCubic(progress(frame, linkedF - 4, 24));
+
+  const brainX = lerp(520, 176, shiftLeftT);
+  const brainY = lerp(136, 180, shiftLeftT);
+  const brainW = lerp(880, 840, shiftLeftT);
+  const brainH = lerp(644, 614, shiftLeftT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SectionHeader text="Left hemisphere" />
+
+      <SideBrainSvg
+        x={brainX}
+        y={brainY}
+        width={brainW}
+        height={brainH}
+        uid="s09-brain"
+        rearTemporalOpacity={rearAlpha}
+        frontalAreaOpacity={frontalAlpha}
+        neutralNodesOpacity={signIn}
+        connectProgress={connectT}
+        connectColor={signIn > 0.35 ? WHITE : TEAL}
+        soundWavesOpacity={soundsAlpha}
+      />
+
+      {/* Speech-specific labels (cleared cleanly before Signed languages beat) */}
+      {frontalAlpha > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: frontalAlpha }}
+          >
+            <line x1={488} y1={438} x2={702} y2={438} stroke={TEAL} strokeWidth={4} />
+            <circle cx={702} cy={438} r={8} fill={TEAL} />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 100,
+              top: 392,
+              width: 376,
+              opacity: frontalAlpha,
+              backgroundColor: COLORS.bgDeep,
+              border: `3px solid ${TEAL}`,
+              borderRadius: 16,
+              padding: "16px 22px",
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Frontal: speech
+          </div>
+        </>
+      ) : null}
+
+      {rearAlpha > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: rearAlpha }}
+          >
+            <line x1={1216} y1={488} x2={1404} y2={488} stroke={TEAL} strokeWidth={4} />
+            <circle cx={1216} cy={488} r={8} fill={TEAL} />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1416,
+              top: 432,
+              width: 404,
+              opacity: rearAlpha,
+              backgroundColor: COLORS.bgDeep,
+              border: `3px solid ${TEAL}`,
+              borderRadius: 16,
+              padding: "16px 20px",
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+              boxSizing: "border-box",
+            }}
+          >
+            Rear temporal: meaning
+          </div>
+        </>
+      ) : null}
+
+      {/* Move 3: Minimal flat white signing-hands icon + 'Signed languages too' */}
+      {signIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1180,
+              top: 224,
+              width: 460,
+              height: 460,
+              opacity: signIn,
+              transform: `translateY(${lerp(12, 0, signIn)}px)`,
+              borderRadius: 24,
+              border: `3px solid rgba(248, 250, 252, 0.36)`,
+              backgroundColor: STAGE_BG,
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "signing_hands_icon.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={454}
+              height={454}
+              fit="contain"
+            />
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1130,
+              top: 722,
+              width: 560,
+              opacity: signIn,
+              textAlign: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Signed languages too
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_injury_shifts_symptoms (19.75s)
+// =============================================================================
+const s10_injury_shifts_symptoms: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const frontalDmgF = at("left frontal speech area");
+  const haltingF = at("halting speech");
+  const temporalDmgF = at("left rear temporal meaning area");
+  const smoothF = at("speech smooth");
+
+  const frontalBlurAlpha =
+    fadeIn(frame, frontalDmgF, 14) * fadeOut(frame, temporalDmgF - 6, 12);
+  const temporalBlurAlpha = fadeIn(frame, temporalDmgF, 14);
+
+  const card1Alpha =
+    fadeIn(frame, haltingF - 4, 12) * fadeOut(frame, temporalDmgF - 6, 10);
+  const card2Alpha = fadeIn(frame, smoothF - 8, 12);
+
+  const activeLesion =
+    temporalBlurAlpha > frontalBlurAlpha ? "temporal" : "frontal";
+  const activeLesionOpacity = Math.max(frontalBlurAlpha, temporalBlurAlpha);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SectionHeader text="Left hemisphere" />
+
+      {/* Exact same Left hemisphere diagram with both areas and connecting lines visible throughout */}
+      <SideBrainSvg
+        x={536}
+        y={104}
+        width={848}
+        height={620}
+        uid="s10-brain"
+        rearTemporalOpacity={1}
+        frontalAreaOpacity={1}
+        connectProgress={1}
+        lesion={activeLesionOpacity > 0.01 ? activeLesion : "none"}
+        lesionOpacity={activeLesionOpacity}
+      />
+
+      {/* Persistent labels for both areas */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={488}
+          y1={394}
+          x2={710}
+          y2={394}
+          stroke={frontalBlurAlpha > 0.2 ? CORAL : TEAL}
+          strokeWidth={4}
+        />
+        <circle cx={710} cy={394} r={8} fill={frontalBlurAlpha > 0.2 ? CORAL : TEAL} />
+
+        <line
+          x1={1208}
+          y1={442}
+          x2={1376}
+          y2={442}
+          stroke={temporalBlurAlpha > 0.2 ? CORAL : TEAL}
+          strokeWidth={4}
+        />
+        <circle cx={1208} cy={442} r={8} fill={temporalBlurAlpha > 0.2 ? CORAL : TEAL} />
+      </svg>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 100,
+          top: 348,
+          width: 376,
+          backgroundColor: COLORS.bgDeep,
+          border: `3px solid ${frontalBlurAlpha > 0.2 ? CORAL : TEAL}`,
+          borderRadius: 16,
+          padding: "16px 22px",
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        Frontal: speech
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1388,
+          top: 386,
+          width: 432,
+          backgroundColor: COLORS.bgDeep,
+          border: `3px solid ${temporalBlurAlpha > 0.2 ? CORAL : TEAL}`,
+          borderRadius: 16,
+          padding: "16px 22px",
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+          boxSizing: "border-box",
+        }}
+      >
+        Rear temporal: meaning
+      </div>
+
+      {/* Move 1 callout card */}
+      <SpeechCard
+        text="Often halting speech; understanding stronger than speaking"
+        x={200}
+        y={786}
+        width={1520}
+        borderColor={WHITE}
+        accentBarColor={CORAL}
+        textColor={WHITE}
+        fontSize={44}
+        opacity={card1Alpha}
+        translateY={lerp(12, 0, card1Alpha)}
+      />
+
+      {/* Move 2 callout card */}
+      <SpeechCard
+        text="Often smooth speech, weaker understanding"
+        x={280}
+        y={796}
+        width={1360}
+        borderColor={WHITE}
+        accentBarColor={CORAL}
+        textColor={WHITE}
+        fontSize={46}
+        opacity={card2Alpha}
+        translateY={lerp(12, 0, card2Alpha)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_lateralization (11.575s)
+// =============================================================================
+const s11_lateralization: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const genWordsF = at("generating words");
+  const leftSideF = at("left side of the brain");
+  const oneSideF = at("one side handles more");
+  const latF = at("lateralization");
+
+  const headerIn = fadeIn(frame, genWordsF, 10);
+  const routesT = easeInOutCubic(progress(frame, leftSideF - 4, 26));
+  const usuallyLeftIn = fadeIn(frame, leftSideF + 6, 12);
+  const balanceT = easeOutCubic(progress(frame, oneSideF, 22));
+  const termIn = fadeIn(frame, latF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SectionHeader text="Generating words" opacity={headerIn} />
+
+      <CornerTag
+        text="Brain diagram"
+        right={FRAME.safeMarginX}
+        y={964}
+        pill={false}
+      />
+
+      {/* Centered top-down brain outline with glowing PATHWAY TEAL left routes & dimmer MUTED right routes */}
+      <TopDownBrainSvg
+        x={680}
+        y={120}
+        width={560}
+        height={560}
+        uid="s11-td"
+        mode="whole"
+        showRoutes
+        routesProgress={routesT}
+        leftRouteColor={TEAL}
+        rightRouteColor={MUTED}
+      />
+
+      {/* Left-side crisp label: Usually left (PATHWAY TEAL) */}
+      {usuallyLeftIn > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: usuallyLeftIn }}
+          >
+            <line x1={538} y1={400} x2={758} y2={400} stroke={TEAL} strokeWidth={4.5} />
+            <circle cx={758} cy={400} r={8} fill={TEAL} />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 204,
+              top: 356,
+              width: 320,
+              opacity: usuallyLeftIn,
+              backgroundColor: "rgba(46, 196, 182, 0.14)",
+              border: `3px solid ${TEAL}`,
+              borderRadius: 16,
+              padding: "14px 24px",
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              boxSizing: "border-box",
+            }}
+          >
+            Usually left
+          </div>
+        </>
+      ) : null}
+
+      {/* Move 2: Clean horizontal balance cue beneath the two halves (PATHWAY TEAL left vs MUTED right) */}
+      {balanceT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: balanceT }}
+        >
+          {/* Baseline track */}
+          <line
+            x1={660}
+            y1={724}
+            x2={1260}
+            y2={724}
+            stroke={MUTED}
+            strokeWidth={6}
+            strokeLinecap="round"
+            opacity={0.45}
+          />
+          {/* Left-heavy PATHWAY TEAL workload bar */}
+          <line
+            x1={960}
+            y1={724}
+            x2={lerp(960, 680, balanceT)}
+            y2={724}
+            stroke={TEAL}
+            strokeWidth={14}
+            strokeLinecap="round"
+          />
+          {/* Smaller right MUTED SLATE workload bar */}
+          <line
+            x1={960}
+            y1={724}
+            x2={lerp(960, 1090, balanceT)}
+            y2={724}
+            stroke={MUTED}
+            strokeWidth={10}
+            strokeLinecap="round"
+          />
+          {/* Center midline tick */}
+          <line x1={960} y1={704} x2={960} y2={744} stroke={WHITE} strokeWidth={4} />
+          {/* Balance indicator triangle shifted left */}
+          <polygon points="820,746 804,772 836,772" fill={TEAL} />
+        </svg>
+      ) : null}
+
+      {/* Bold PATHWAY TEAL term 'Lateralization' stamped strictly on spoken cue */}
+      {termIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 580,
+            top: 816,
+            width: 760,
+            opacity: termIn,
+            transform: `scale(${lerp(0.94, 1, termIn)})`,
+            textAlign: "center",
+            backgroundColor: "rgba(46, 196, 182, 0.14)",
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 18,
+            padding: "18px 36px",
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            boxSizing: "border-box",
+          }}
+        >
+          Lateralization
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_close_clockmaker (17.55s)
+// Uses redrawn calm working Pose 1 (no separate gears inset); transitions smoothly
+// to the Brain diagram as "No single spot on the brain's surface handles language alone." begins.
+// =============================================================================
+const s12_close_clockmaker: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const noSpotF = at("No single spot");
+  const connectedF = at("connected areas and deep pathways");
+
+  const miniIn = fadeIn(frame, noSpotF, 16);
+  const areasIn = fadeIn(frame, noSpotF + 14, 18);
+  const pathT = easeInOutCubic(progress(frame, noSpotF + 18, 34));
+  const pathGlow = lerp(0.45, 0.9, fadeIn(frame, connectedF, 18));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Warm return to calm working Pose 1 at the workbench */}
+      <Illustration
+        poses={[{ src: "clockmaker_workbench_working.png", atFrame: 0 }]}
+        fullBleed
+        pushIn={0.025}
+        pushInOrigin="34% 56%"
+      />
+
+      <CornerTag text="Illustrative example" x={FRAME.safeMarginX} y={54} pill={false} />
+
+      {/* Clean 'Brain diagram' panel on the open right area (clear of person, workbench & Hex) */}
+      {miniIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1216,
+            top: 270,
+            width: 584,
+            height: 500,
+            opacity: miniIn,
+            transform: `translateY(${lerp(12, 0, miniIn)}px)`,
+            backgroundColor: "rgba(31, 37, 48, 0.90)",
+            border: `3px solid rgba(46, 196, 182, 0.62)`,
+            borderRadius: 24,
+            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.36)",
+            boxSizing: "border-box",
+          }}
+        >
+          <SideBrainSvg
+            x={32}
+            y={20}
+            width={520}
+            height={380}
+            uid="s12-mini"
+            rearTemporalOpacity={0.95 * areasIn}
+            frontalAreaOpacity={0.95 * areasIn}
+            pathwayProgress={pathT}
+            pathwayGlow={pathGlow}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: 24,
+              right: 24,
+              bottom: 24,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_INK,
+            }}
+          >
+            Brain diagram
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.0s silent — NO countdown ring)
+// Uses shared engine EndCard verbatim so Hex stands on High school ("this level")
+// and "STEMhop stemhop.com" sits cleanly in the bottom margin.
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  const { timeline } = useScene();
+  const updatedLadder = timeline.ladder
+    ? {
+        ...timeline.ladder,
+        levels: timeline.ladder.levels.map((lvl) =>
+          lvl.label.trim().toLowerCase() === "high school"
+            ? {
+                ...lvl,
+                line: "Connected pathways run language; injury often shifts patterns.",
+              }
+            : lvl
+        ),
+      }
+    : undefined;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        ladder={updatedLadder}
+        accentHex={GOLD}
+        dividerHex={TEAL}
+        hereBadge
+        otherLabelMuted
+        initialHeadlineY={400}
+        headlineFontSize={54}
+        headlineMaxWidth={1540}
+        hereFontSize={38}
+        otherFontSize={38}
+        rowPadding="18px 28px 18px 34px"
+        rowGap={16}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+        stripTop={244}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question,
+  s02_topic_aphasia,
+  s03_broca_dronkers_mri,
+  s04_hold_prompt,
+  s05_hold_silent,
+  s06_hold_payoff_pathways,
+  s07_two_case_limits,
+  s08_stroke_studies_evidence,
+  s09_connected_speech_model,
+  s10_injury_shifts_symptoms,
+  s11_lateralization,
+  s12_close_clockmaker,
+  s13_end_card,
+};

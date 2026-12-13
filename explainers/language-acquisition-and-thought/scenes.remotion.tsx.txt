@@ -1,0 +1,2801 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared role color map (exact film palette, matched to #29303C illustration field)
+// =============================================================================
+const STAGE_BG = "#29303C"; // Matches RGB(41,48,60) flat field of all 5 finished PNGs
+const CARD_BG = "#1E2430";
+const CARD_ELEVATED = "#242C3A";
+const AMBER = "#F59E0B";
+const TEAL = "#2DD4BF";
+const SKY = "#38BDF8";
+const VIOLET = "#A78BFA";
+const CORAL = "#F43F5E";
+const SLATE = "#64748B";
+const SLATE_INK = "#A8B5C8";
+const WHITE = "#F8FAFC";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/**
+ * Full-bleed living-room rug plate at exact 1.0 scale edge-to-edge (zero L-seam)
+ * with a calm push-in so caregiver sleeves stay flush on the right edge.
+ */
+const RugPlate: React.FC<{
+  poses: { src: string; atFrame?: number }[];
+  initialScale?: number;
+  pushIn?: number;
+  pushInOrigin?: string;
+  crossFadeFrames?: number;
+}> = ({
+  poses,
+  initialScale = 1.0,
+  pushIn = 0.015,
+  pushInOrigin = "100% 100%",
+  crossFadeFrames = 8,
+}) => {
+  return (
+    <Illustration
+      poses={poses}
+      fullBleed
+      crossFadeFrames={crossFadeFrames}
+      initialScale={initialScale}
+      pushIn={pushIn}
+      pushInOrigin={pushInOrigin}
+    />
+  );
+};
+
+/**
+ * Wooden beetle toy with soft elliptical edge feathering so its square raster
+ * border blends seamlessly into STAGE_BG without clipping the beetle or shadow.
+ */
+const BeetleToy: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+}> = ({ x, y, width = 440, height = 440, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const mask =
+    "radial-gradient(ellipse 49% 46% at 48% 50%, black 78%, transparent 99%)";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        WebkitMaskImage: mask,
+        maskImage: mask,
+        pointerEvents: "none",
+      }}
+    >
+      <Illustration
+        poses={[{ src: "plip_beetle_toy.png", atFrame: 0 }]}
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+      />
+    </div>
+  );
+};
+
+/** Subtle upper-left 'Illustration' tag (>= 38 px, within 5% safe margin, clean clearance above hair bun). */
+const IllustrationTag: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: 54,
+        opacity: opacity * 0.85,
+        fontSize: 38,
+        fontWeight: FONT.weight.semibold,
+        color: SLATE_INK,
+        lineHeight: 1.1,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      Illustration
+    </div>
+  );
+};
+
+/** Crisp rule-building tile (e.g. 'plip', '-s', 'build', '-ed'). */
+const RuleTile: React.FC<{
+  text: string;
+  accent?: string;
+  bg?: string;
+  textColor?: string;
+  opacity?: number;
+  scale?: number;
+  pulse?: number;
+  minWidth?: number;
+}> = ({
+  text,
+  accent = TEAL,
+  bg = "rgba(45, 212, 191, 0.16)",
+  textColor = WHITE,
+  opacity = 1,
+  scale = 1,
+  pulse = 0,
+  minWidth = 148,
+}) => {
+  if (opacity <= 0.005) return null;
+  const effScale = scale * (1 + 0.045 * pulse);
+  return (
+    <div
+      style={{
+        opacity,
+        transform: `scale(${effScale})`,
+        minWidth,
+        padding: "16px 32px",
+        borderRadius: 16,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bg}, ${bg})`,
+        border: `3.5px solid ${accent}`,
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(30 * pulse)}px ${accent}`
+            : "0 8px 24px rgba(0, 0, 0, 0.28)",
+        fontSize: 48,
+        fontWeight: FONT.weight.bold,
+        color: textColor,
+        textAlign: "center",
+        lineHeight: 1.12,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Pill badge (<= 5 words, always >= 38 px). */
+const BadgePill: React.FC<{
+  text: string;
+  color: string;
+  bgTint: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  fontSize?: number;
+  opacity?: number;
+  centered?: boolean;
+  pulse?: number;
+}> = ({
+  text,
+  color,
+  bgTint,
+  x,
+  y,
+  width,
+  fontSize = 38,
+  opacity = 1,
+  centered = false,
+  pulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        transform: centered ? "translateX(-50%)" : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "10px 28px",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(28 * pulse)}px ${color}`
+            : "0 8px 22px rgba(0, 0, 0, 0.28)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        textAlign: "center",
+        lineHeight: 1.18,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Key Graphic 4: Two-Group Arrival-Age Bar Comparison (s08, s09, s10)
+// Zero axis tick numerals, zero connecting curves/lines, zero scatter dots,
+// zero brackets. Bars are large (>50% frame height in full mode) and transition
+// smoothly into compact upper-half mode for s10.
+// =============================================================================
+interface ArrivalBarChartProps {
+  /** 0 = full-stage chart (s08, s09); 1 = compact upper-half chart (s10). */
+  compactT?: number;
+  /** Reveal progress (0..1) for left slot label '3-7'. */
+  label37T?: number;
+  /** Rise progress (0..1) for left 98% SKY bar and '98%' value label. */
+  bar98T?: number;
+  /** Reveal progress (0..1) for 'Matched native speakers' tag above 98% bar. */
+  matchedT?: number;
+  /** Reveal progress (0..1) for right slot label '17-39'. */
+  label1739T?: number;
+  /** Rise progress (0..1) for right 76% VIOLET bar and '76%' value label. */
+  bar76T?: number;
+  /** Reveal progress (0..1) for plain VIOLET text 'Scores varied widely'. */
+  variedT?: number;
+  /** Reveal progress (0..1) for SKY callout 'Younger group: higher average'. */
+  youngerCalloutT?: number;
+  /** Pulse intensity (0..1) on 3-7 bar and its callout. */
+  youngerPulse?: number;
+  /** Reveal progress (0..1) for VIOLET callout 'Older group: most right'. */
+  olderCalloutT?: number;
+  /** Pulse intensity (0..1) on 17-39 bar and its callout. */
+  olderPulse?: number;
+  /** Reveal progress (0..1) for bold SKY header 'Sensitive period' (s09). */
+  sensitiveHeaderT?: number;
+  /** Reveal progress (0..1) for center '?' + 'Exact age change: open' (s09). */
+  gapQuestionT?: number;
+}
+
+const ArrivalBarChart: React.FC<ArrivalBarChartProps> = ({
+  compactT = 0,
+  label37T = 1,
+  bar98T = 1,
+  matchedT = 1,
+  label1739T = 1,
+  bar76T = 1,
+  variedT = 1,
+  youngerCalloutT = 0,
+  youngerPulse = 0,
+  olderCalloutT = 0,
+  olderPulse = 0,
+  sensitiveHeaderT = 0,
+  gapQuestionT = 0,
+}) => {
+  // Smoothly interpolate geometry between full-stage (s08/s09) and compact upper-half (s10)
+  const axisX = lerp(184, 260, compactT);
+  const axisRight = lerp(1780, 1740, compactT);
+  const baselineY = lerp(854, 330, compactT);
+  const plotHeight = lerp(550, 208, compactT); // 550 px -> 98% bar = 539 px (~50% of 1080p!)
+  const axisTopY = baselineY - plotHeight - lerp(24, 14, compactT);
+
+  const barW = lerp(200, 180, compactT);
+  const bar1Cx = lerp(710, 620, compactT);
+  const bar2Cx = lerp(1300, 1210, compactT);
+
+  const h98 = Math.max(0, plotHeight * 0.98 * bar98T);
+  const h76 = Math.max(0, plotHeight * 0.76 * bar76T);
+  const top98 = baselineY - h98;
+  const top76 = baselineY - h76;
+
+  const fullOnlyAlpha = Math.max(0, 1 - compactT * 2.2);
+  const valFontSize = Math.round(lerp(52, 42, compactT));
+  const slotFontSize = Math.round(lerp(44, 40, compactT));
+
+  return (
+    <>
+      {/* Bold SKY header 'Sensitive period' (s09) */}
+      {sensitiveHeaderT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            top: 58,
+            width: 1200,
+            textAlign: "center",
+            opacity: sensitiveHeaderT * fullOnlyAlpha,
+            transform: `translateY(${lerp(-10, 0, sensitiveHeaderT)}px)`,
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: SKY,
+            lineHeight: 1.12,
+          }}
+        >
+          Sensitive period
+        </div>
+      ) : null}
+
+      {/* Clean SVG chart axes (ZERO tick numerals, ZERO connecting lines) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={axisX}
+          y1={axisTopY}
+          x2={axisX}
+          y2={baselineY}
+          stroke={SLATE_INK}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        <line
+          x1={axisX}
+          y1={baselineY}
+          x2={axisRight}
+          y2={baselineY}
+          stroke={SLATE_INK}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+      </svg>
+
+      {/* Vertical axis label: 'Average percent correct' */}
+      {fullOnlyAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: Math.round((axisTopY + baselineY) / 2) - 22,
+            width: 520,
+            textAlign: "center",
+            transform: "translateX(-238px) rotate(-90deg)",
+            transformOrigin: "center center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE_INK,
+            whiteSpace: "nowrap",
+            opacity: fullOnlyAlpha,
+          }}
+        >
+          Average percent correct
+        </div>
+      ) : (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 174,
+            width: 156,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE_INK,
+            lineHeight: 1.18,
+          }}
+        >
+          Avg. % correct
+        </div>
+      )}
+
+      {/* Left Bar: 3-7 (98%, SKY BLUE) */}
+      {h98 > 1 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: bar1Cx - barW / 2,
+            top: top98,
+            width: barW,
+            height: h98,
+            backgroundColor: SKY,
+            borderTopLeftRadius: 12,
+            borderTopRightRadius: 12,
+            boxShadow:
+              youngerPulse > 0.02
+                ? `0 0 ${Math.round(36 * youngerPulse)}px rgba(56, 189, 248, 0.85)`
+                : "0 10px 26px rgba(0, 0, 0, 0.25)",
+          }}
+        />
+      ) : null}
+
+      {/* '98%' value label above left bar */}
+      {bar98T > 0.08 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: bar1Cx - 110,
+            top: Math.max(58, top98 - valFontSize - 14),
+            width: 220,
+            textAlign: "center",
+            opacity: Math.min(1, bar98T * 1.4),
+            fontSize: valFontSize,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.05,
+          }}
+        >
+          98%
+        </div>
+      ) : null}
+
+      {/* 'Matched native speakers' tag cleanly above 98% bar (full mode) */}
+      {matchedT > 0.01 && fullOnlyAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: bar1Cx - 250,
+            top: Math.max(146, top98 - 134),
+            width: 500,
+            textAlign: "center",
+            opacity: matchedT * fullOnlyAlpha,
+            transform: `translateY(${lerp(-8, 0, matchedT)}px)`,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: SKY,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Matched native speakers
+        </div>
+      ) : null}
+
+      {/* Right Bar: 17-39 (76%, SOFT VIOLET) */}
+      {h76 > 1 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: bar2Cx - barW / 2,
+            top: top76,
+            width: barW,
+            height: h76,
+            backgroundColor: VIOLET,
+            borderTopLeftRadius: 12,
+            borderTopRightRadius: 12,
+            boxShadow:
+              olderPulse > 0.02
+                ? `0 0 ${Math.round(36 * olderPulse)}px rgba(167, 139, 250, 0.85)`
+                : "0 10px 26px rgba(0, 0, 0, 0.25)",
+          }}
+        />
+      ) : null}
+
+      {/* '76%' value label above right bar */}
+      {bar76T > 0.08 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: bar2Cx - 110,
+            top: Math.max(58, top76 - valFontSize - 14),
+            width: 220,
+            textAlign: "center",
+            opacity: Math.min(1, bar76T * 1.4),
+            fontSize: valFontSize,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.05,
+          }}
+        >
+          76%
+        </div>
+      ) : null}
+
+      {/* Horizontal slot label: '3–7' */}
+      {label37T > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: bar1Cx - 110,
+            top: baselineY + 18,
+            width: 220,
+            textAlign: "center",
+            opacity: label37T,
+            fontSize: slotFontSize,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          3–7
+        </div>
+      ) : null}
+
+      {/* Horizontal slot label: '17–39' */}
+      {label1739T > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: bar2Cx - 120,
+            top: baselineY + 18,
+            width: 240,
+            textAlign: "center",
+            opacity: label1739T,
+            fontSize: slotFontSize,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          17–39
+        </div>
+      ) : null}
+
+      {/* Plain VIOLET text 'Scores varied widely' beside '17–39' (NO bracket, NO dots) */}
+      {variedT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: bar2Cx + lerp(128, 128, compactT),
+            top: baselineY + lerp(22, 18, compactT),
+            opacity: variedT,
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: VIOLET,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Scores varied widely
+        </div>
+      ) : null}
+
+      {/* Horizontal axis title: 'Age at US arrival' (full mode) */}
+      {fullOnlyAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: axisX,
+            top: 954,
+            width: axisRight - axisX,
+            textAlign: "center",
+            opacity: fullOnlyAlpha,
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE_INK,
+            lineHeight: 1.15,
+          }}
+        >
+          Age at US arrival
+        </div>
+      ) : null}
+
+      {/* Left callout: 'Younger group: higher average' (even 54px breathing room from y-axis and 3-7 bar) */}
+      {youngerCalloutT > 0.01 && fullOnlyAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 240,
+            top: 416,
+            width: 316,
+            opacity: youngerCalloutT * fullOnlyAlpha,
+            transform: `translateY(${lerp(10, 0, youngerCalloutT)}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: "linear-gradient(0deg, rgba(56,189,248,0.14), rgba(56,189,248,0.14))",
+            border: `3px solid ${SKY}`,
+            borderRadius: 16,
+            padding: "16px 18px",
+            boxShadow:
+              youngerPulse > 0.02
+                ? `0 0 ${Math.round(24 * youngerPulse)}px ${SKY}`
+                : "0 8px 22px rgba(0, 0, 0, 0.28)",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: SKY,
+            textAlign: "center",
+            lineHeight: 1.22,
+            boxSizing: "border-box",
+          }}
+        >
+          Younger group:
+          <br />
+          higher average
+        </div>
+      ) : null}
+
+      {/* Right callout: 'Older group: most right' (even 54px breathing room from 17-39 bar) */}
+      {olderCalloutT > 0.01 && fullOnlyAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1454,
+            top: 468,
+            width: 340,
+            opacity: olderCalloutT * fullOnlyAlpha,
+            transform: `translateY(${lerp(10, 0, olderCalloutT)}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: "linear-gradient(0deg, rgba(167,139,250,0.14), rgba(167,139,250,0.14))",
+            border: `3px solid ${VIOLET}`,
+            borderRadius: 16,
+            padding: "16px 20px",
+            boxShadow:
+              olderPulse > 0.02
+                ? `0 0 ${Math.round(24 * olderPulse)}px ${VIOLET}`
+                : "0 8px 22px rgba(0, 0, 0, 0.28)",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: VIOLET,
+            textAlign: "center",
+            lineHeight: 1.22,
+            boxSizing: "border-box",
+          }}
+        >
+          Older group:
+          <br />
+          most right
+        </div>
+      ) : null}
+
+      {/* Open-gap '?' + 'Exact age change: open' (s09, zero connecting line/slope/wall) */}
+      {gapQuestionT > 0.01 && fullOnlyAlpha > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 837,
+            top: 470,
+            width: 336,
+            opacity: gapQuestionT * fullOnlyAlpha,
+            transform: `translateY(${lerp(12, 0, gapQuestionT)}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              width: 112,
+              height: 112,
+              borderRadius: 56,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${SLATE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 66,
+              fontWeight: FONT.weight.bold,
+              color: SLATE_INK,
+              lineHeight: 1,
+            }}
+          >
+            ?
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: SLATE_INK,
+              lineHeight: 1.22,
+            }}
+          >
+            Exact age change:
+            <br />
+            open
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (18.95s)
+// Four timed moves:
+// (1) 0.0-4.4s: Pose A stacking blocks beside Teddy + 'Illustration' tag
+// (2) 4.4-10.2s: Caregiver hands enter + AMBER speech card 'Teddy builded two tall towers.'
+//     with 'builded' softly highlighted in TEAL
+// (3) 10.2-15.3s: Short CRISP WHITE question 'Copied, or built by rules?'
+// (4) 15.3-18.95s: Large bold CRISP WHITE 'Language Acquisition' topic title
+//     prominently above the question (poster/thumbnail frame at 17.5s)
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const speechF = at("Teddy builded");
+  const buildedF = at("builded");
+  const neverF = at("never heard");
+  const questionF = at("How do children");
+  const topicF = at("language acquisition");
+
+  const speechIn = fadeIn(frame, Math.max(0, speechF - 4), 10);
+  const speechOut = fadeOut(frame, Math.max(0, questionF - 10), 10);
+  const speechAlpha = speechIn * speechOut;
+
+  const buildedHi = Math.max(
+    fadeIn(frame, buildedF, 10) * 0.75,
+    fadeIn(frame, neverF, 10)
+  );
+  const questionIn = fadeIn(frame, Math.max(0, questionF - 4), 12);
+  const topicIn = fadeIn(frame, Math.max(0, topicF - 4), 12);
+
+  // Match canvas fill seamlessly to active Pose A edge RGB (#29313C -> #2A323E)
+  const poseCrossT = easeInOutCubic(progress(frame, Math.max(1, speechF - 4), 10));
+  const bgR = Math.round(lerp(41, 42, poseCrossT));
+  const bgG = Math.round(lerp(49, 50, poseCrossT));
+  const bgB = Math.round(lerp(60, 62, poseCrossT));
+  const sceneBg = `rgb(${bgR}, ${bgG}, ${bgB})`;
+
+  // Calm push-in shifted up-right to clear bottom-left STEMhop, with soft left/bottom edge feathering
+  const pushT = easeInOutCubic(progress(frame, 0, Math.max(1, durationInFrames - 1)));
+  const plateScale = lerp(0.88, 0.896, pushT);
+  const edgeFeather =
+    "linear-gradient(to right, transparent 0px, black 10px), linear-gradient(to top, transparent 0px, black 10px)";
+
+  return (
+    <SceneFrame background={sceneBg}>
+      {/* Finished living-room rug illustrations: shifted up-right with matched bg + feathered left/bottom borders */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `scale(${plateScale})`,
+          transformOrigin: "100% 0%",
+          WebkitMaskImage: edgeFeather,
+          WebkitMaskComposite: "source-in",
+          maskImage: edgeFeather,
+          maskComposite: "intersect",
+        }}
+      >
+        <RugPlate
+          poses={[
+            { src: "toddler_pose_a_stacking.png", atFrame: 0 },
+            { src: "toddler_pose_a_caregiver_hands.png", atFrame: Math.max(1, speechF - 4) },
+          ]}
+          initialScale={1}
+          pushIn={0}
+          crossFadeFrames={10}
+        />
+      </div>
+
+      {/* Subtle upper-left 'Illustration' tag */}
+      <IllustrationTag />
+
+      {/* Move 2: WARM AMBER-bordered speech card with 'builded' highlighted in TEAL */}
+      {speechAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 690,
+            top: 168,
+            width: 1050,
+            opacity: speechAlpha,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(speechIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${AMBER}`,
+            borderRadius: 22,
+            padding: "28px 38px",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.28,
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          &ldquo;Teddy{" "}
+          <span
+            style={{
+              color: buildedHi > 0.2 ? TEAL : WHITE,
+              backgroundColor:
+                buildedHi > 0.2 ? `rgba(45, 212, 191, ${0.2 * buildedHi})` : "transparent",
+              borderBottom:
+                buildedHi > 0.2 ? `4px solid rgba(45, 212, 191, ${buildedHi})` : "none",
+              borderRadius: 8,
+              padding: buildedHi > 0.2 ? "2px 8px" : "0px",
+            }}
+          >
+            builded
+          </span>{" "}
+          two tall towers.&rdquo;
+        </div>
+      ) : null}
+
+      {/* Move 4: Large bold CRISP WHITE topic title 'Language Acquisition' (poster/thumbnail) */}
+      {topicIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 580,
+            top: 108,
+            width: 1180,
+            opacity: topicIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(topicIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 94,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.06,
+              letterSpacing: -1,
+              textAlign: "center",
+              textShadow: "0 8px 28px rgba(0, 0, 0, 0.42)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Language Acquisition
+          </div>
+          <div
+            style={{
+              width: Math.round(lerp(0, 420, easeOutCubic(topicIn))),
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: TEAL,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 3: Short CRISP WHITE screen question cleanly beneath the topic title */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 620,
+            top: 266,
+            width: 1100,
+            opacity: questionIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(questionIn))}px)`,
+            fontSize: 54,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+            textAlign: "center",
+            textShadow: "0 6px 20px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          Copied, or built by rules?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_plip_prompt (8.375s)
+// Key Graphic 2, part 1: Single-Prompt Rule Extension setup before Hold 1.
+// Zero numerals on screen. Seamless #29303C stage matching plip_beetle_toy.png.
+// =============================================================================
+const s02_plip_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const toyF = at("This small toy");
+  const twoF = at("What would you");
+
+  const toy1In = fadeIn(frame, 0, 12);
+  const labelPlipIn = fadeIn(frame, Math.max(0, toyF - 2), 10);
+  const labelPlipOut = fadeOut(frame, Math.max(0, twoF - 4), 8);
+  const labelPlipAlpha = labelPlipIn * labelPlipOut;
+
+  const twoT = easeOutCubic(progress(frame, Math.max(0, twoF - 4), 14));
+  const promptIn = fadeIn(frame, Math.max(0, twoF - 2), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <IllustrationTag />
+
+      {/* First wooden beetle toy (centered-left, holds exact coordinates into Hold 1 & Payoff) */}
+      <BeetleToy x={440} y={236} opacity={toy1In} />
+
+      {/* WARM AMBER label 'a plip' underneath first beetle toy */}
+      <BadgePill
+        text="a plip"
+        color={AMBER}
+        bgTint="rgba(245, 158, 11, 0.16)"
+        x={660}
+        y={704}
+        fontSize={44}
+        centered
+        opacity={labelPlipAlpha}
+      />
+
+      {/* Second identical wooden beetle toy slides in on the right */}
+      {twoT > 0.005 ? (
+        <BeetleToy x={Math.round(lerp(1160, 1040, twoT))} y={236} opacity={twoT} />
+      ) : null}
+
+      {/* CRISP WHITE prompt 'Two ___?' above the beetle pair */}
+      {promptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 96,
+            width: 800,
+            opacity: promptIn,
+            transform: `translateY(${lerp(-10, 0, promptIn)}px)`,
+            textAlign: "center",
+            fontSize: 68,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Two{" "}
+          <span
+            style={{
+              display: "inline-block",
+              width: 210,
+              borderBottom: `6px solid ${AMBER}`,
+              verticalAlign: "baseline",
+              marginBottom: -4,
+            }}
+          />
+          ?
+        </div>
+      ) : null}
+
+      {/* Idle unnumbered CRISP WHITE circular countdown ring primed at 12 o'clock */}
+      {promptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1694,
+            top: 892,
+            width: 104,
+            height: 104,
+            opacity: promptIn * 0.92,
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={104} height={104} viewBox="0 0 104 104">
+            <circle
+              cx={52}
+              cy={52}
+              r={44}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.24)"
+              strokeWidth={7}
+            />
+            <circle cx={52} cy={8} r={5.5} fill={WHITE} />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_hold1_plip (5.0s silent — WITH visible unnumbered CountdownRing)
+// Pixel-locked continuation of s02; no reveal or hint during the hold.
+// =============================================================================
+const s03_hold1_plip: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <IllustrationTag />
+
+      {/* Both beetle toys completely steady */}
+      <BeetleToy x={440} y={236} />
+      <BeetleToy x={1040} y={236} />
+
+      {/* Steady CRISP WHITE prompt 'Two ___?' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 560,
+          top: 96,
+          width: 800,
+          textAlign: "center",
+          fontSize: 68,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Two{" "}
+        <span
+          style={{
+            display: "inline-block",
+            width: 210,
+            borderBottom: `6px solid ${AMBER}`,
+            verticalAlign: "baseline",
+            marginBottom: -4,
+          }}
+        />
+        ?
+      </div>
+
+      {/* Smooth unnumbered CRISP WHITE 5.0-second countdown ring */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1694}
+        y={892}
+        size={104}
+        strokeWidth={7}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_plip_payoff (11.375s)
+// Key Graphic 2, part 2: conditional payoff for 'plips' and any other choice.
+// Zero numerals on screen.
+// =============================================================================
+const s04_plip_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const plipsF = at("plips");
+  const addedSF = at("added an S");
+  const usualF = at("usual plural ending");
+  const anotherF = at("chose another form");
+
+  const ringOut = fadeOut(frame, 0, 10);
+  const plipsIn = fadeIn(frame, Math.max(0, plipsF - 4), 10);
+  const tilesT = easeOutCubic(progress(frame, Math.max(0, addedSF - 4), 14));
+  const usualIn = fadeIn(frame, Math.max(0, usualF - 4), 10);
+
+  // Strictly sequential tag swap (zero ghosting / double text)
+  const usualTagAlpha = usualIn * fadeOut(frame, Math.max(0, anotherF - 12), 6);
+  const compareTagAlpha = fadeIn(frame, Math.max(0, anotherF - 4), 8);
+  const swapT = easeInOutCubic(progress(frame, Math.max(0, anotherF - 6), 10));
+
+  const sTileBorder = swapT > 0.5 ? SLATE_INK : TEAL;
+  const sTileBg =
+    swapT > 0.5 ? "rgba(148, 163, 184, 0.14)" : "rgba(45, 212, 191, 0.24)";
+  const sTileColor = swapT > 0.5 ? SLATE_INK : TEAL;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <IllustrationTag />
+
+      {/* Steady beetle pair */}
+      <BeetleToy x={440} y={236} />
+      <BeetleToy x={1040} y={236} />
+
+      {/* Outgoing countdown ring fades away smoothly */}
+      {ringOut > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1694,
+            top: 892,
+            width: 104,
+            height: 104,
+            opacity: ringOut * 0.9,
+          }}
+        >
+          <svg width={104} height={104} viewBox="0 0 104 104">
+            <circle cx={52} cy={52} r={44} fill="none" stroke={WHITE} strokeWidth={7} />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Prompt fills cleanly from 'Two ___?' -> 'Two plips' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 560,
+          top: 96,
+          width: 800,
+          textAlign: "center",
+          fontSize: 68,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Two{" "}
+        {plipsIn > 0.3 ? (
+          <span
+            style={{
+              opacity: plipsIn,
+              borderBottom: `6px solid ${TEAL}`,
+              paddingBottom: 2,
+            }}
+          >
+            plips
+          </span>
+        ) : (
+          <span
+            style={{
+              display: "inline-block",
+              width: 210,
+              borderBottom: `6px solid ${AMBER}`,
+              verticalAlign: "baseline",
+              marginBottom: -4,
+            }}
+          />
+        )}
+      </div>
+
+      {/* Two crisp TEAL rule tiles: 'plip' + '-s' snapping together */}
+      {tilesT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 722,
+            width: 800,
+            opacity: tilesT,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: Math.round(lerp(56, 22, tilesT)),
+          }}
+        >
+          <RuleTile text="plip" accent={TEAL} />
+          <div
+            style={{
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1,
+            }}
+          >
+            +
+          </div>
+          <RuleTile
+            text="-s"
+            accent={sTileBorder}
+            bg={sTileBg}
+            textColor={sTileColor}
+          />
+        </div>
+      ) : null}
+
+      {/* Concise TEAL tag 'Usual plural ending' -> swaps cleanly to MUTED SLATE 'Compare the endings' */}
+      <BadgePill
+        text="Usual plural ending"
+        color={TEAL}
+        bgTint="rgba(45, 212, 191, 0.16)"
+        x={960}
+        y={868}
+        fontSize={40}
+        centered
+        opacity={usualTagAlpha}
+      />
+      <BadgePill
+        text="Compare the endings"
+        color={SLATE_INK}
+        bgTint="rgba(100, 116, 139, 0.2)"
+        x={960}
+        y={868}
+        fontSize={40}
+        centered
+        opacity={compareTagAlpha}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_overgeneralization (15.825s)
+// Key Graphic 2: Return to 'builded' and Overgeneralization.
+// Example first, term second. Zero numerals on screen.
+// =============================================================================
+const s05_overgeneralization: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const addedF = at("added");
+  const edF = at("e .d.");
+  const builtF = at("saying built");
+  const overgenF = at("overgeneralization");
+  const ruleBuildF = at("rule building");
+
+  const baseTileIn = fadeIn(frame, Math.max(0, addedF - 4), 10);
+  const edSnapT = easeOutCubic(progress(frame, Math.max(0, edF - 4), 14));
+  const builtIn = fadeIn(frame, Math.max(0, builtF - 4), 10);
+  const termIn = fadeIn(frame, Math.max(0, overgenF - 4), 12);
+  const snapPulse = pulseWave(frame, ruleBuildF, 34);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* hs1_toddler Pose B smiling and pointing at the wooden block tower */}
+      <RugPlate
+        poses={[{ src: "toddler_pose_b_pointing.png", atFrame: 0 }]}
+        pushIn={0.015}
+      />
+
+      <IllustrationTag />
+
+      {/* Right open zone: 'build' + '-ed' -> 'builded' beside smaller MUTED SLATE 'built' */}
+      {baseTileIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 724,
+            top: 148,
+            width: 1054,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-start",
+            gap: 18,
+          }}
+        >
+          <RuleTile text="build" accent={TEAL} opacity={baseTileIn} pulse={snapPulse} />
+
+          {edSnapT > 0.01 ? (
+            <>
+              <div
+                style={{
+                  opacity: edSnapT,
+                  transform: `scale(${1 + 0.2 * snapPulse})`,
+                  fontSize: 52,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  textShadow:
+                    snapPulse > 0.02
+                      ? `0 0 ${Math.round(24 * snapPulse)}px ${TEAL}`
+                      : undefined,
+                }}
+              >
+                +
+              </div>
+              <div
+                style={{
+                  transform: `translateX(${lerp(28, 0, edSnapT)}px)`,
+                }}
+              >
+                <RuleTile
+                  text="-ed"
+                  accent={TEAL}
+                  bg="rgba(45, 212, 191, 0.24)"
+                  textColor={TEAL}
+                  opacity={edSnapT}
+                  pulse={snapPulse}
+                  minWidth={128}
+                />
+              </div>
+              <div
+                style={{
+                  opacity: edSnapT,
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: SLATE_INK,
+                  marginLeft: 4,
+                  marginRight: 4,
+                }}
+              >
+                →
+              </div>
+              <RuleTile
+                text="builded"
+                accent={TEAL}
+                bg="rgba(45, 212, 191, 0.2)"
+                opacity={edSnapT}
+                pulse={snapPulse}
+                minWidth={210}
+              />
+            </>
+          ) : null}
+
+          {builtIn > 0.005 ? (
+            <div
+              style={{
+                marginLeft: 18,
+                opacity: builtIn,
+                transform: `translateY(${lerp(8, 0, builtIn)}px)`,
+                padding: "14px 26px",
+                borderRadius: 14,
+                backgroundColor: CARD_BG,
+                border: `2.5px solid ${SLATE}`,
+                fontSize: 42,
+                fontWeight: FONT.weight.semibold,
+                color: SLATE_INK,
+                whiteSpace: "nowrap",
+              }}
+            >
+              built
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 2: Bold TEAL term card 'Overgeneralization' directly beneath (example first, term second) */}
+      {termIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 724,
+            top: 304,
+            width: 890,
+            opacity: termIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(termIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(45,212,191,0.12), rgba(45,212,191,0.12))",
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 20,
+            padding: "24px 36px",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+            }}
+          >
+            Overgeneralization
+          </div>
+          <div
+            style={{
+              marginTop: 10,
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: WHITE,
+              lineHeight: 1.25,
+            }}
+          >
+            Regular rule on an irregular word
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_readiness_and_talking (11.25s)
+// Key Graphic 2: Readiness Paired with People Talking.
+// Zero numerals on screen.
+// =============================================================================
+const s06_readiness_and_talking: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const brainF = at("brain ready");
+  const talkingF = at("people talking");
+
+  // Move 1: 'builded' beside CORAL crossed-out 'Copying alone' stamp
+  const stampIn = fadeIn(frame, 0, 8);
+  const stampOut = fadeOut(frame, Math.max(0, brainF - 14), 10);
+  const stampAlpha = stampIn * stampOut;
+
+  // Move 2: SKY BLUE card 'Ready to notice patterns'
+  const readyIn = fadeIn(frame, Math.max(0, brainF - 4), 10);
+
+  // Move 3: Caregiver hands enter + TEAL card 'People talking with the child' + arrows -> flexible tiles
+  const talkIn = fadeIn(frame, Math.max(0, talkingF - 6), 10);
+  const arrowT = easeOutCubic(progress(frame, Math.max(0, talkingF - 8), 12));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose B pointing -> Pose B with caregiver hands entering on 'people talking' */}
+      <RugPlate
+        poses={[
+          { src: "toddler_pose_b_pointing.png", atFrame: 0 },
+          { src: "toddler_pose_b_caregiver_hands.png", atFrame: Math.max(1, talkingF - 6) },
+        ]}
+        pushIn={0.014}
+        crossFadeFrames={8}
+      />
+
+      <IllustrationTag />
+
+      {/* Move 1: 'builded' beside CORAL crossed-out stamp 'Copying alone' */}
+      {stampAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 720,
+            top: 174,
+            width: 980,
+            opacity: stampAlpha,
+            display: "flex",
+            alignItems: "center",
+            gap: 38,
+          }}
+        >
+          <RuleTile
+            text="builded"
+            accent={AMBER}
+            bg="rgba(245, 158, 11, 0.16)"
+            minWidth={230}
+          />
+
+          <div
+            style={{
+              position: "relative",
+              padding: "20px 40px",
+              borderRadius: 16,
+              backgroundColor: CARD_BG,
+              backgroundImage:
+                "linear-gradient(0deg, rgba(244,63,94,0.16), rgba(244,63,94,0.16))",
+              border: `4px solid ${CORAL}`,
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+            }}
+          >
+            Copying alone
+            {/* Clean CORAL diagonal strike-through */}
+            <svg
+              width="100%"
+              height="100%"
+              viewBox="0 0 420 96"
+              preserveAspectRatio="none"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <line
+                x1={18}
+                y1={80}
+                x2={402}
+                y2={16}
+                stroke={CORAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 2: SKY BLUE card 'Ready to notice patterns' beside hs1_toddler */}
+      {readyIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 96,
+            width: 556,
+            opacity: readyIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(readyIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(56,189,248,0.16), rgba(56,189,248,0.16))",
+            border: `3.5px solid ${SKY}`,
+            borderRadius: 18,
+            padding: "20px 26px",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.3)",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: SKY,
+            textAlign: "center",
+            lineHeight: 1.2,
+            boxSizing: "border-box",
+          }}
+        >
+          Ready to notice patterns
+        </div>
+      ) : null}
+
+      {/* Move 3: TEAL card 'People talking with the child' */}
+      {talkIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1152,
+            top: 96,
+            width: 616,
+            opacity: talkIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(talkIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(45,212,191,0.16), rgba(45,212,191,0.16))",
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 18,
+            padding: "20px 26px",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.3)",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            textAlign: "center",
+            lineHeight: 1.2,
+            boxSizing: "border-box",
+          }}
+        >
+          People talking with the child
+        </div>
+      ) : null}
+
+      {/* Converging arrows meeting onto the '+' center of the grouped rule frame + small TEAL speech bubble */}
+      {arrowT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: arrowT }}
+        >
+          {/* SKY arrow from 'Ready to notice patterns' converging onto '+' center */}
+          <line
+            x1={838}
+            y1={194}
+            x2={lerp(838, 1110, arrowT)}
+            y2={lerp(194, 304, arrowT)}
+            stroke={SKY}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          {arrowT > 0.8 ? (
+            <polygon points="1122,309 1097,312 1106,291" fill={SKY} />
+          ) : null}
+
+          {/* TEAL arrow from 'People talking with the child' converging onto '+' center */}
+          <line
+            x1={1460}
+            y1={194}
+            x2={lerp(1460, 1164, arrowT)}
+            y2={lerp(194, 304, arrowT)}
+            stroke={TEAL}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          {arrowT > 0.8 ? (
+            <polygon points="1152,309 1168,291 1177,312" fill={TEAL} />
+          ) : null}
+
+          {/* Clean minimal TEAL speech-bubble icon in open slate above caregiver's hand */}
+          <g transform="translate(1556 368)">
+            <rect
+              x={0}
+              y={0}
+              width={86}
+              height={58}
+              rx={20}
+              fill={CARD_BG}
+              stroke={TEAL}
+              strokeWidth={4}
+            />
+            <polygon points="24,56 14,72 42,56" fill={TEAL} />
+            <circle cx={26} cy={29} r={5} fill={TEAL} />
+            <circle cx={43} cy={29} r={5} fill={TEAL} />
+            <circle cx={60} cy={29} r={5} fill={TEAL} />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Single grouped frame around flexible TEAL word-and-ending rule tiles cleanly underneath converging arrows */}
+      {arrowT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 882,
+            top: 320,
+            width: 536,
+            opacity: arrowT,
+            transform: `translateY(${lerp(10, 0, arrowT)}px)`,
+            backgroundColor: "rgba(30, 36, 48, 0.72)",
+            border: "2.5px solid rgba(45, 212, 191, 0.55)",
+            borderRadius: 22,
+            padding: "16px 26px",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.28)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 20,
+            boxSizing: "border-box",
+          }}
+        >
+          <RuleTile text="word" accent={TEAL} minWidth={172} />
+          <div style={{ fontSize: 50, fontWeight: FONT.weight.bold, color: TEAL }}>+</div>
+          <RuleTile
+            text="-ed / -s"
+            accent={TEAL}
+            bg="rgba(45, 212, 191, 0.24)"
+            textColor={TEAL}
+            minWidth={198}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_study_setup (44.825s)
+// Key Graphic 3: Johnson & Newport 1989 Second-Language Method Card.
+// Every numeral ('1989', '46', '3', '39', '276') revealed on its exact spoken cue.
+// NEVER print '23'.
+// =============================================================================
+const s07_study_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const laterF = at("learn languages later");
+  const yearF = at("1989");
+  const englishGrammarF = at("English grammar");
+  const count46F = at("46");
+  const movedF = at("moved");
+  const age3F = at("ages 3");
+  const age39F = at("39");
+  const nativeF = at("grew up speaking English");
+  const count276F = at("276");
+  const rightF = at("Some sentences were right");
+  const errorF = at("grammar error");
+  const groupedF = at("grouped the 46");
+  const avgPctF = at("average percent");
+
+  // Move 1: Early rule tiles -> Learning English later
+  const bridgeOut = fadeOut(frame, Math.max(0, yearF - 14), 10);
+  const laterArrowT = easeOutCubic(progress(frame, Math.max(0, laterF - 10), 12));
+
+  // Move 2: Evidence header
+  const headerIn = fadeIn(frame, Math.max(0, yearF - 4), 10);
+  const subtitleIn = fadeIn(frame, Math.max(0, englishGrammarF - 6), 10);
+
+  // Move 3 & 4: Speaker tags + arrival timeline (tags clear cleanly on Move 7)
+  const tag46In = fadeIn(frame, Math.max(0, count46F - 4), 10);
+  const nativeIn = fadeIn(frame, Math.max(0, nativeF - 4), 10);
+  const speakerTagsOut = fadeOut(frame, Math.max(0, groupedF - 10), 10);
+
+  const timelineIn = fadeIn(frame, Math.max(0, movedF - 6), 10);
+  const age3In = fadeIn(frame, Math.max(0, age3F - 2), 8);
+  const barSweepT = easeOutCubic(progress(frame, Math.max(0, age3F), Math.max(12, age39F - age3F + 10)));
+  const age39In = fadeIn(frame, Math.max(0, age39F - 2), 8);
+
+  // Move 5 & 6: AMBER listening card ('276 scored judgments' -> 'Right, or error?')
+  const listenIn = fadeIn(frame, Math.max(0, count276F - 4), 12);
+  const rightIn = fadeIn(frame, Math.max(0, rightF - 4), 10);
+  const errorIn = fadeIn(frame, Math.max(0, errorF - 4), 10);
+
+  // Move 7 & 8: Grouping card -> Average percent correct
+  const groupIn = fadeIn(frame, Math.max(0, groupedF - 4), 12);
+  const avgArrowT = easeOutCubic(progress(frame, Math.max(0, avgPctF - 6), 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Bridge from early rule-building to learning English later */}
+      {bridgeOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: bridgeOut }}>
+          {/* Compact left card: toddler's flexible rule tiles */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 140,
+              top: 376,
+              width: 640,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${TEAL}`,
+              borderRadius: 22,
+              padding: "32px 36px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 24,
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+              }}
+            >
+              Building rules early
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+              <RuleTile text="build" accent={TEAL} minWidth={160} />
+              <div style={{ fontSize: 46, fontWeight: FONT.weight.bold, color: TEAL }}>+</div>
+              <RuleTile
+                text="-ed"
+                accent={TEAL}
+                bg="rgba(45,212,191,0.24)"
+                textColor={TEAL}
+                minWidth={130}
+              />
+            </div>
+          </div>
+
+          {/* Crisp WHITE arrow pointing right (arrowhead attached smoothly to tip) */}
+          {laterArrowT > 0.01 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <line
+                x1={820}
+                y1={504}
+                x2={lerp(820, 1014, laterArrowT)}
+                y2={504}
+                stroke={WHITE}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+              {laterArrowT > 0.4 ? (
+                <polygon
+                  points={`${lerp(820, 1014, laterArrowT) + 22},504 ${lerp(820, 1014, laterArrowT) - 8},486 ${lerp(820, 1014, laterArrowT) - 8},522`}
+                  fill={WHITE}
+                />
+              ) : null}
+            </svg>
+          ) : null}
+
+          {/* Right card: 'Learning English later' */}
+          {laterArrowT > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1066,
+                top: 422,
+                width: 710,
+                opacity: laterArrowT,
+                transform: `translateX(${lerp(16, 0, laterArrowT)}px)`,
+                backgroundColor: CARD_BG,
+                border: `3.5px solid ${WHITE}`,
+                borderRadius: 22,
+                padding: "46px 40px",
+                textAlign: "center",
+                fontSize: 52,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              Learning English later
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 2: Clean CRISP WHITE evidence header (upper-left, well clear of top-right Hex) */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 66,
+            width: 1660,
+            opacity: headerIn,
+            borderBottom: `3px solid rgba(248, 250, 252, 0.22)`,
+            paddingBottom: 18,
+            display: "flex",
+            alignItems: "baseline",
+            flexWrap: "wrap",
+            gap: 16,
+            boxSizing: "border-box",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Johnson &amp; Newport, 1989
+          </span>
+          {subtitleIn > 0.01 ? (
+            <span
+              style={{
+                opacity: subtitleIn,
+                fontSize: 42,
+                fontWeight: FONT.weight.medium,
+                color: SLATE_INK,
+                lineHeight: 1.15,
+              }}
+            >
+              · Second-language English grammar
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 3 & 4: Neutral speaker tags (cleared cleanly when Move 7 grouping card arrives) */}
+      {tag46In * speakerTagsOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 196,
+            opacity: tag46In * speakerTagsOut,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "12px 32px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          46 Korean or Chinese speakers
+        </div>
+      ) : null}
+
+      {nativeIn * speakerTagsOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 980,
+            top: 196,
+            opacity: nativeIn * speakerTagsOut,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${SLATE}`,
+            borderRadius: 999,
+            padding: "12px 32px",
+            fontSize: 40,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE_INK,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Plus native English speakers
+        </div>
+      ) : null}
+
+      {/* Move 3: Neutral timeline container with SKY BLUE (3) -> SOFT VIOLET (39) bar */}
+      {timelineIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 300,
+            width: FRAME.safeWidth,
+            opacity: timelineIn,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${SLATE}`,
+            borderRadius: 20,
+            padding: "24px 40px 28px 40px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 18,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Age at US arrival
+              {age3In > 0.01 ? (
+                <span style={{ opacity: age3In }}>
+                  : <span style={{ color: SKY }}>3</span>
+                </span>
+              ) : null}
+              {age39In > 0.01 ? (
+                <span style={{ opacity: age39In }}>
+                  {" "}
+                  to <span style={{ color: VIOLET }}>39</span>
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Visual timeline bar sweeping from age 3 to age 39 */}
+          <div
+            style={{
+              position: "relative",
+              height: 26,
+              borderRadius: 13,
+              backgroundColor: "rgba(100, 116, 139, 0.28)",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width: `${Math.round(barSweepT * 100)}%`,
+                height: "100%",
+                borderRadius: 13,
+                background: `linear-gradient(90deg, ${SKY} 0%, ${VIOLET} 100%)`,
+              }}
+            />
+          </div>
+
+          {/* Endpoint age markers revealed strictly on their spoken cues */}
+          {age3In > 0.01 ? (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                marginTop: 10,
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                lineHeight: 1.1,
+              }}
+            >
+              <span style={{ opacity: age3In, color: SKY }}>3</span>
+              <span style={{ opacity: age39In, color: VIOLET }}>39</span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 5 & 6: WARM AMBER-accented listening card ('276 scored judgments' + 'Right, or error?') */}
+      {listenIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 530,
+            width: 816,
+            height: 360,
+            opacity: listenIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(listenIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${AMBER}`,
+            borderRadius: 22,
+            padding: "32px 38px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Schematic audio waveform bars illustrating spoken sentences */}
+          <div style={{ display: "flex", alignItems: "center", gap: 28 }}>
+            <svg width={108} height={64} viewBox="0 0 108 64" style={{ flexShrink: 0 }}>
+              {[22, 42, 60, 34, 54, 46, 26].map((h, i) => (
+                <rect
+                  key={i}
+                  x={i * 15}
+                  y={(64 - h) / 2}
+                  width={9}
+                  height={h}
+                  rx={4.5}
+                  fill={AMBER}
+                  opacity={0.92}
+                />
+              ))}
+            </svg>
+            <div
+              style={{
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              <span style={{ color: AMBER }}>276</span> scored judgments
+            </div>
+          </div>
+
+          {/* Subtag: neutral CRISP WHITE / MUTED SLATE 'Right, or error?' */}
+          <div
+            style={{
+              opacity: rightIn,
+              backgroundColor: CARD_ELEVATED,
+              border: `2.5px solid ${SLATE}`,
+              borderRadius: 16,
+              padding: "20px 30px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              <span style={{ color: WHITE }}>Right</span>
+              {errorIn > 0.01 ? (
+                <span style={{ opacity: errorIn, color: SLATE_INK }}>
+                  , or <span style={{ color: WHITE }}>error?</span>
+                </span>
+              ) : null}
+            </div>
+            <div style={{ display: "flex", gap: 18, alignItems: "center" }}>
+              <svg width={44} height={44} viewBox="0 0 44 44">
+                <circle cx={22} cy={22} r={19} fill="rgba(248,250,252,0.1)" stroke={WHITE} strokeWidth={3.5} />
+                <path d="M13 22 L19.5 28.5 L31 15.5" fill="none" stroke={WHITE} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              {errorIn > 0.01 ? (
+                <svg width={44} height={44} viewBox="0 0 44 44" style={{ opacity: errorIn }}>
+                  <circle cx={22} cy={22} r={19} fill="rgba(168,181,200,0.12)" stroke={SLATE_INK} strokeWidth={3.5} />
+                  <path d="M15 15 L29 29 M29 15 L15 29" fill="none" stroke={SLATE_INK} strokeWidth={4} strokeLinecap="round" />
+                </svg>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 7: CRISP WHITE grouping card 'Grouped by US arrival age' */}
+      {groupIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 960,
+            top: 530,
+            width: 864,
+            height: 140,
+            opacity: groupIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(groupIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "24px 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+          }}
+        >
+          Grouped by US arrival age
+        </div>
+      ) : null}
+
+      {/* Move 8: Downward arrow + 'Average percent correct' box */}
+      {avgArrowT > 0.01 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <line
+              x1={1392}
+              y1={676}
+              x2={1392}
+              y2={lerp(676, 738, avgArrowT)}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {avgArrowT > 0.78 ? (
+              <polygon points="1392,748 1376,724 1408,724" fill={WHITE} />
+            ) : null}
+          </svg>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 960,
+              top: 750,
+              width: 864,
+              height: 140,
+              opacity: avgArrowT,
+              transform: `translateY(${lerp(10, 0, avgArrowT)}px)`,
+              backgroundColor: CARD_ELEVATED,
+              border: `3.5px solid ${WHITE}`,
+              borderRadius: 20,
+              padding: "24px 36px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+            }}
+          >
+            Average percent correct
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_study_results (23.25s)
+// Key Graphic 4, part 1: Two-Group Arrival-Age Bar Comparison.
+// Unlabeled slots first; '3-7', '98%', '17-39', '76%' appear strictly on cue.
+// =============================================================================
+const s08_study_results: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const age37F = at("3 -7");
+  const pct98F = at("98");
+  const matchedF = at("matching");
+  const age1739F = at("17 -39");
+  const pct76F = at("76");
+  const variedF = at("varied widely");
+  const youngerF = at("younger arrival group");
+  const olderF = at("older group");
+
+  const label37T = fadeIn(frame, Math.max(0, age37F - 2), 8);
+  const bar98T = easeOutCubic(progress(frame, Math.max(0, pct98F - 4), 22));
+  const matchedT = fadeIn(frame, Math.max(0, matchedF - 4), 10);
+
+  const label1739T = fadeIn(frame, Math.max(0, age1739F - 2), 8);
+  const bar76T = easeOutCubic(progress(frame, Math.max(0, pct76F - 4), 22));
+  const variedT = fadeIn(frame, Math.max(0, variedF - 4), 10);
+
+  const youngerCalloutT = fadeIn(frame, Math.max(0, youngerF - 4), 10);
+  const youngerPulse = pulseWave(frame, youngerF, 34);
+
+  const olderCalloutT = fadeIn(frame, Math.max(0, olderF - 4), 10);
+  const olderPulse = pulseWave(frame, olderF, 34);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ArrivalBarChart
+        compactT={0}
+        label37T={label37T}
+        bar98T={bar98T}
+        matchedT={matchedT}
+        label1739T={label1739T}
+        bar76T={bar76T}
+        variedT={variedT}
+        youngerCalloutT={youngerCalloutT}
+        youngerPulse={youngerPulse}
+        olderCalloutT={olderCalloutT}
+        olderPulse={olderPulse}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_sensitive_period (20.925s)
+// Key Graphic 4, part 2: Sensitive Period Interpretation.
+// Zero new numerals. Holds bars steady, adds 'Sensitive period' header on cue,
+// pulses each group callout, then adds '?' + 'Exact age change: open' in the gap.
+// =============================================================================
+const s09_sensitive_period: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sensF = at("sensitive period");
+  const windowF = at("window of easier learning");
+  const laterF = at("later learning stays possible");
+  const cannotF = at("cannot tell");
+
+  const sensitiveHeaderT = fadeIn(frame, Math.max(0, sensF - 4), 12);
+  const youngerPulse = pulseWave(frame, windowF, 38);
+  const olderPulse = pulseWave(frame, laterF, 38);
+  const gapQuestionT = fadeIn(frame, Math.max(0, cannotF - 4), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ArrivalBarChart
+        compactT={0}
+        label37T={1}
+        bar98T={1}
+        matchedT={1}
+        label1739T={1}
+        bar76T={1}
+        variedT={1}
+        youngerCalloutT={1}
+        youngerPulse={youngerPulse}
+        olderCalloutT={1}
+        olderPulse={olderPulse}
+        sensitiveHeaderT={sensitiveHeaderT}
+        gapQuestionT={gapQuestionT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_what_remains_open (26.325s)
+// Key Graphic 4, part 3: Compact upper bars + side-by-side split underneath:
+// Left: 'Shows: group scores' (SKY) | Right: 'Leaves open: why scores differ' (VIOLET)
+// Zero new numerals and zero uncited follow-up sources.
+// =============================================================================
+const s10_what_remains_open: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const whyF = at("why the group");
+  const brainF = at("The brain");
+  const firstLangF = at("language people already spoke");
+  const englishF = at("English they heard");
+  const broaderF = at("broader drop");
+  const exactOpenF = at("exact pattern");
+
+  const compactT = easeInOutCubic(progress(frame, 0, 18));
+  const splitIn = fadeIn(frame, Math.max(8, whyF - 8), 12);
+  const b1In = fadeIn(frame, Math.max(0, brainF - 4), 10);
+  const b2In = fadeIn(frame, Math.max(0, firstLangF - 4), 10);
+  const b3In = fadeIn(frame, Math.max(0, englishF - 4), 10);
+  const broaderIn = fadeIn(frame, Math.max(0, broaderF - 4), 10);
+  const exactOpenIn = fadeIn(frame, Math.max(0, exactOpenF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper half: compact two separate bars ('3-7' at 98%, '17-39' at 76% + 'Scores varied widely') */}
+      <ArrivalBarChart
+        compactT={compactT}
+        label37T={1}
+        bar98T={1}
+        matchedT={0}
+        label1739T={1}
+        bar76T={1}
+        variedT={1}
+        youngerCalloutT={0}
+        olderCalloutT={0}
+        sensitiveHeaderT={0}
+        gapQuestionT={0}
+      />
+
+      {/* Lower half: Crisp side-by-side split with generous vertical clearance below compact chart labels */}
+      {splitIn > 0.005 ? (
+        <>
+          {/* Left SKY-bordered box: 'Shows: group scores' with top-aligned summary rows */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 462,
+              width: 520,
+              height: 520,
+              opacity: splitIn,
+              transform: `translateY(${lerp(14, 0, easeOutCubic(splitIn))}px)`,
+              backgroundColor: CARD_BG,
+              backgroundImage:
+                "linear-gradient(0deg, rgba(56,189,248,0.09), rgba(56,189,248,0.09))",
+              border: `3.5px solid ${SKY}`,
+              borderRadius: 22,
+              padding: "30px 32px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "flex-start",
+              gap: 34,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: SKY,
+                lineHeight: 1.2,
+              }}
+            >
+              Shows:
+              <br />
+              group scores
+            </div>
+
+            {/* Top-aligned compact summary rows matching right-panel rhythm */}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 24,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+                <div
+                  style={{
+                    width: 140,
+                    height: 22,
+                    borderRadius: 8,
+                    backgroundColor: SKY,
+                  }}
+                />
+                <div
+                  style={{
+                    fontSize: 38,
+                    fontWeight: FONT.weight.semibold,
+                    color: WHITE,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  3–7: 98%
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+                <div
+                  style={{
+                    width: 108,
+                    height: 22,
+                    borderRadius: 8,
+                    backgroundColor: VIOLET,
+                  }}
+                />
+                <div
+                  style={{
+                    fontSize: 38,
+                    fontWeight: FONT.weight.semibold,
+                    color: WHITE,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  17–39: 76%
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right VIOLET-bordered box: 'Leaves open: why scores differ' */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 648,
+              top: 462,
+              width: 1176,
+              height: 520,
+              opacity: splitIn,
+              transform: `translateY(${lerp(14, 0, easeOutCubic(splitIn))}px)`,
+              backgroundColor: CARD_BG,
+              backgroundImage:
+                "linear-gradient(0deg, rgba(167,139,250,0.09), rgba(167,139,250,0.09))",
+              border: `3.5px solid ${VIOLET}`,
+              borderRadius: 22,
+              padding: "30px 38px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}
+          >
+            <div>
+              <div
+                style={{
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: VIOLET,
+                  lineHeight: 1.18,
+                  marginBottom: 22,
+                }}
+              >
+                Leaves open: why scores differ
+              </div>
+
+              {/* Three plain bullets revealed on cue */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                <div
+                  style={{
+                    opacity: b1In,
+                    transform: `translateX(${lerp(10, 0, b1In)}px)`,
+                    fontSize: 38,
+                    fontWeight: FONT.weight.medium,
+                    color: WHITE,
+                    lineHeight: 1.24,
+                  }}
+                >
+                  • Brain changes with practice
+                </div>
+                <div
+                  style={{
+                    opacity: b2In,
+                    transform: `translateX(${lerp(10, 0, b2In)}px)`,
+                    fontSize: 38,
+                    fontWeight: FONT.weight.medium,
+                    color: WHITE,
+                    lineHeight: 1.24,
+                  }}
+                >
+                  • First language already spoken
+                </div>
+                <div
+                  style={{
+                    opacity: b3In,
+                    transform: `translateX(${lerp(10, 0, b3In)}px)`,
+                    fontSize: 38,
+                    fontWeight: FONT.weight.medium,
+                    color: WHITE,
+                    lineHeight: 1.24,
+                  }}
+                >
+                  • English heard each day
+                </div>
+              </div>
+            </div>
+
+            {/* Quiet footer below subtle divider — no uncited author names or numerals */}
+            <div
+              style={{
+                borderTop:
+                  broaderIn > 0.01 ? `2px solid rgba(148, 163, 184, 0.28)` : "2px solid transparent",
+                paddingTop: 20,
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+              }}
+            >
+              {broaderIn > 0.01 ? (
+                <div
+                  style={{
+                    opacity: broaderIn,
+                    fontSize: 36,
+                    fontWeight: FONT.weight.medium,
+                    color: SLATE_INK,
+                    lineHeight: 1.25,
+                  }}
+                >
+                  Larger samples: same broader drop
+                </div>
+              ) : null}
+              {exactOpenIn > 0.01 ? (
+                <div
+                  style={{
+                    opacity: exactOpenIn,
+                    fontSize: 36,
+                    fontWeight: FONT.weight.semibold,
+                    color: WHITE,
+                    lineHeight: 1.25,
+                  }}
+                >
+                  Exact pattern and causes: open
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close (20.75s)
+// Return to the living-room rug and close. Zero numerals on screen.
+// Directly answers the opening question visually with sound off.
+// =============================================================================
+const s11_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const addedF = at("added");
+  const edF = at("E .D.");
+  const patternsF = at("noticing patterns");
+  const talkF = at("people talk");
+  const listenF = at("listen for");
+
+  const baseIn = fadeIn(frame, Math.max(0, addedF - 4), 10);
+  const edSnapT = easeOutCubic(progress(frame, Math.max(0, edF - 4), 14));
+  const patternsIn = fadeIn(frame, Math.max(0, patternsF - 4), 10);
+  const talkIn = fadeIn(frame, Math.max(0, talkF - 4), 10);
+  const arrow1T = easeOutCubic(progress(frame, Math.max(0, patternsF), 14));
+  const arrow2T = easeOutCubic(progress(frame, Math.max(0, talkF), 14));
+  const listenIn = fadeIn(frame, Math.max(0, listenF - 4), 12);
+  const closePulse = pulseWave(frame, listenF, 36);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose B pointing + caregiver hands beside the towers */}
+      <RugPlate
+        poses={[{ src: "toddler_pose_b_caregiver_hands.png", atFrame: 0 }]}
+        pushIn={0.015}
+      />
+
+      <IllustrationTag />
+
+      {/* Move 3: Compact SKY BLUE and TEAL badges above rule tiles */}
+      {patternsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 84,
+            width: 556,
+            opacity: patternsIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(patternsIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(56,189,248,0.16), rgba(56,189,248,0.16))",
+            border: `3px solid ${SKY}`,
+            borderRadius: 16,
+            padding: "16px 22px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: SKY,
+            textAlign: "center",
+            lineHeight: 1.18,
+            boxSizing: "border-box",
+          }}
+        >
+          Ready to notice patterns
+        </div>
+      ) : null}
+
+      {talkIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1152,
+            top: 84,
+            width: 616,
+            opacity: talkIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(talkIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(45,212,191,0.16), rgba(45,212,191,0.16))",
+            border: `3px solid ${TEAL}`,
+            borderRadius: 16,
+            padding: "16px 22px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            textAlign: "center",
+            lineHeight: 1.18,
+            boxSizing: "border-box",
+          }}
+        >
+          People talking with the child
+        </div>
+      ) : null}
+
+      {/* Clean converging arrows meeting symmetrically on the '+' center of the grouped 'build + -ed' frame (matching s06) */}
+      {arrow1T > 0.01 || arrow2T > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {arrow1T > 0.01 ? (
+            <g opacity={arrow1T}>
+              <line
+                x1={838}
+                y1={168}
+                x2={lerp(838, 1120, arrow1T)}
+                y2={lerp(168, 245, arrow1T)}
+                stroke={SKY}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+              {arrow1T > 0.8 ? (
+                <polygon points="1134,249 1110,253 1115,234" fill={SKY} />
+              ) : null}
+            </g>
+          ) : null}
+          {arrow2T > 0.01 ? (
+            <g opacity={arrow2T}>
+              <line
+                x1={1460}
+                y1={168}
+                x2={lerp(1460, 1178, arrow2T)}
+                y2={lerp(168, 245, arrow2T)}
+                stroke={TEAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+              {arrow2T > 0.8 ? (
+                <polygon points="1164,249 1183,234 1188,253" fill={TEAL} />
+              ) : null}
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Move 2: TEAL rule tiles 'build' + '-ed' (grouped frame centered on '+' at x=1149) -> 'builded' */}
+      {baseIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 918,
+            top: 256,
+            width: 780,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-start",
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 16,
+              padding: "12px 20px",
+              borderRadius: 22,
+              backgroundColor:
+                edSnapT > 0.01
+                  ? `rgba(30, 36, 48, ${(0.72 * edSnapT).toFixed(3)})`
+                  : "transparent",
+              border:
+                edSnapT > 0.01
+                  ? `2.5px solid rgba(45, 212, 191, ${(0.55 * edSnapT).toFixed(3)})`
+                  : "2.5px solid transparent",
+              boxShadow:
+                edSnapT > 0.5 ? "0 10px 28px rgba(0, 0, 0, 0.28)" : "none",
+              boxSizing: "border-box",
+            }}
+          >
+            <RuleTile
+              text="build"
+              accent={TEAL}
+              opacity={baseIn}
+              pulse={closePulse}
+              minWidth={176}
+            />
+
+            {edSnapT > 0.01 ? (
+              <>
+                <div
+                  style={{
+                    width: 32,
+                    textAlign: "center",
+                    opacity: edSnapT,
+                    fontSize: 50,
+                    fontWeight: FONT.weight.bold,
+                    color: TEAL,
+                  }}
+                >
+                  +
+                </div>
+                <div style={{ transform: `translateX(${lerp(24, 0, edSnapT)}px)` }}>
+                  <RuleTile
+                    text="-ed"
+                    accent={TEAL}
+                    bg="rgba(45,212,191,0.24)"
+                    textColor={TEAL}
+                    opacity={edSnapT}
+                    pulse={closePulse}
+                    minWidth={176}
+                  />
+                </div>
+              </>
+            ) : null}
+          </div>
+
+          {edSnapT > 0.01 ? (
+            <>
+              <div
+                style={{
+                  opacity: edSnapT,
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: SLATE_INK,
+                }}
+              >
+                →
+              </div>
+              <RuleTile
+                text="builded"
+                accent={TEAL}
+                bg="rgba(45,212,191,0.2)"
+                opacity={edSnapT}
+                pulse={closePulse}
+                minWidth={210}
+              />
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 4: Crisp WHITE cue 'Listen for the rule they tried' cleanly in open slate above towers & hands */}
+      {listenIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 750,
+            top: 404,
+            width: 800,
+            opacity: listenIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(listenIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "18px 34px",
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.36)",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.18,
+            boxSizing: "border-box",
+          }}
+        >
+          Listen for the rule they tried
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0s silent — NO countdown ring)
+// Uses shared EndCard (engine renders Hex on 'High school' rung + STEMhop stemhop.com).
+// 0.0-3.0s: Take-home line alone centered.
+// 3.0-9.0s (6.0s): Take-home line glides up + 4-rung ladder strip with High school in TEAL.
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        hereBadge={true}
+        hereBadgeSeparator="—"
+        headlineFontSize={52}
+        headlineMaxWidth={1080}
+        hereFontSize={38}
+        otherFontSize={36}
+        otherRowOpacity={0.82}
+        otherLabelMuted={true}
+        rowPadding="26px 28px 26px 34px"
+        rowGap={16}
+        stripTop={252}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_plip_prompt,
+  s03_hold1_plip,
+  s04_plip_payoff,
+  s05_overgeneralization,
+  s06_readiness_and_talking,
+  s07_study_setup,
+  s08_study_results,
+  s09_sensitive_period,
+  s10_what_remains_open,
+  s11_close,
+  s12_end_card,
+};

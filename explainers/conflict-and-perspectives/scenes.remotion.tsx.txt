@@ -1,0 +1,3520 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map from input/al-g7c/script.json
+// =============================================================================
+const DEEP_SLATE = "#1E293B";
+const ROOM_SLATE = "#2B323E";
+const SURFACE = "#273449";
+const SURFACE_OVERLAY = "rgba(30, 41, 59, 0.92)";
+const BORDER = "rgba(248, 250, 252, 0.24)";
+const TEAL = "#2EC4B6";
+const YELLOW = "#FACC15";
+const DARK_GRAY = "#475569";
+const AMBER = "#F59E0B";
+const CORAL = "#EF4444";
+const WHITE = "#F8FAFC";
+const MUTED = "#CBD5E1";
+
+/** Subtle filter so box_carrier_pose_b matches Pose A's medium-brown skin warmth against bright interior doorways. */
+const BOX_CARRIER_B_FILTER = "brightness(0.92) saturate(1.06) contrast(1.04)";
+
+/** Safe media sprite helper (returns null if asset missing, satisfies strict TS string src). */
+const Sprite: React.FC<{
+  src: string;
+  style?: React.CSSProperties;
+}> = ({ src, style }) => {
+  const { mediaSrc } = useScene();
+  const resolved = mediaSrc(src);
+  if (!resolved) return null;
+  return <Img src={resolved} style={style} />;
+};
+
+/**
+ * Pixel-traced hairline polygons (normalized % of 1024x1536 sprite canvas) for inside_classmate poses.
+ * Outside the head silhouette the sprite alpha is 0, so outer hair spikes keep 100% original edges while
+ * the interior hairline follows forehead bangs, temple, ear, and nape to recolor blond hair to dark brown/black.
+ */
+const INSIDE_CLASSMATE_HAIR_CLIP_FRONT =
+  "polygon(34.2% 8.5%, 34.2% 0%, 63.5% 0%, 63.5% 15.4%, 53.1% 15.1%, 53.1% 13.3%, 54.9% 12.6%, 55.9% 11.5%, 55.7% 10.2%, 54.3% 9.5%, 52.7% 9.9%, 52.0% 10.8%, 51.2% 11.3%, 50.8% 10.5%, 50.6% 9.4%, 49.8% 8.6%, 49.0% 7.8%, 48.2% 7.0%, 48.4% 6.5%, 46.9% 6.5%, 44.9% 7.0%, 45.1% 6.4%, 43.8% 6.6%, 42.2% 7.4%, 42.6% 6.4%, 41.0% 6.8%, 39.8% 7.4%, 40.2% 6.5%, 39.1% 7.2%, 38.7% 8.1%, 37.9% 8.1%)";
+
+const INSIDE_CLASSMATE_HAIR_CLIP_BACK =
+  "polygon(34.2% 15.1%, 34.2% 0%, 63.5% 0%, 63.5% 7.9%, 58.2% 7.6%, 57.2% 7.4%, 56.8% 8.3%, 56.2% 9.2%, 55.1% 10.7%, 54.3% 10.0%, 53.7% 9.2%, 52.5% 9.5%, 51.6% 10.3%, 51.0% 11.3%, 50.2% 12.5%, 49.0% 13.4%, 47.3% 14.1%, 44.9% 14.6%, 43.4% 14.2%)";
+
+/** Dark brown/black natural hair recolor filter preserving original strand highlights, shadows, and paper texture. */
+const DARK_HAIR_FILTER = "contrast(1.15) saturate(0.52) brightness(0.25)";
+
+/**
+ * Inside classmate sprite wrapper: uses the exact existing media PNGs while recoloring only the hair
+ * region to natural short dark brown/black hair and giving him a subtly stockier silhouette distinct
+ * from the tall-and-lean box carrier.
+ */
+const InsideClassmateSprite: React.FC<{
+  pose: "a1" | "a2" | "b";
+  style?: React.CSSProperties;
+}> = ({ pose, style }) => {
+  const { mediaSrc } = useScene();
+  const src = `inside_classmate_pose_${pose}.png`;
+  const resolved = mediaSrc(src);
+  if (!resolved) return null;
+
+  const hairClip =
+    pose === "a2" ? INSIDE_CLASSMATE_HAIR_CLIP_BACK : INSIDE_CLASSMATE_HAIR_CLIP_FRONT;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        pointerEvents: "none",
+        ...style,
+      }}
+    >
+      <Img
+        src={resolved}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "fill",
+        }}
+      />
+      <Img
+        src={resolved}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "fill",
+          clipPath: hairClip,
+          filter: DARK_HAIR_FILTER,
+        }}
+      />
+    </div>
+  );
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+// =============================================================================
+// Shared UI primitives (all text >= 36 px, 5% safe margins, top-right Hex clear)
+// =============================================================================
+
+const Pill: React.FC<{
+  text: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  color?: string;
+  bg?: string;
+  borderColor?: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  glow?: number;
+  style?: React.CSSProperties;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  color = WHITE,
+  bg = SURFACE,
+  borderColor = WHITE,
+  fontSize = 38,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  glow = 0,
+  style,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 9) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: x !== undefined || y !== undefined ? "absolute" : "relative",
+        left: x,
+        top: y,
+        width,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)` : undefined,
+        backgroundColor: bg,
+        border: `3px solid ${borderColor}`,
+        borderRadius: 16,
+        padding: "14px 26px",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.2,
+        textAlign: "center",
+        boxSizing: "border-box",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(28 * glow)}px ${borderColor}`
+            : "0 8px 24px rgba(0, 0, 0, 0.28)",
+        ...style,
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =============================================================================
+// Graphic 1 helpers: Auditorium doors + composited students
+// =============================================================================
+
+/** Subtle curved head-shake motion arcs beside the inside classmate's head (no overlap). */
+const HeadShakeCue: React.FC<{
+  cx: number;
+  cy: number;
+  opacity: number;
+  pulse?: number;
+}> = ({ cx, cy, opacity, pulse = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const dx = 4 * pulse;
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      {/* Left curved shake arcs */}
+      <path
+        d={`M ${cx - 64 - dx} ${cy - 30} Q ${cx - 82 - dx} ${cy} ${cx - 64 - dx} ${cy + 30}`}
+        fill="none"
+        stroke={WHITE}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+        opacity={0.92}
+      />
+      <path
+        d={`M ${cx - 82 - dx} ${cy - 20} Q ${cx - 96 - dx} ${cy} ${cx - 82 - dx} ${cy + 20}`}
+        fill="none"
+        stroke={WHITE}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+        opacity={0.62}
+      />
+      {/* Right curved shake arcs */}
+      <path
+        d={`M ${cx + 64 + dx} ${cy - 30} Q ${cx + 82 + dx} ${cy} ${cx + 64 + dx} ${cy + 30}`}
+        fill="none"
+        stroke={WHITE}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+        opacity={0.92}
+      />
+      <path
+        d={`M ${cx + 82 + dx} ${cy - 20} Q ${cx + 96 + dx} ${cy} ${cx + 82 + dx} ${cy + 20}`}
+        fill="none"
+        stroke={WHITE}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+        opacity={0.62}
+      />
+    </svg>
+  );
+};
+
+/**
+ * Seamless full-bleed 16:9 hallway right-side extensions for the three auditorium PNGs,
+ * matching exact sampled wall, ceiling, baseboard, and floor/carpet colors & vanishing slopes
+ * so no vertical dark-slate seam appears anywhere in the doorway scenes.
+ */
+const ExteriorRightExtension: React.FC = () => (
+  <svg
+    data-background="true"
+    width={FRAME.width}
+    height={FRAME.height}
+    viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+    style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+  >
+    <defs>
+      <linearGradient id="extWallV" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#d1af8f" />
+        <stop offset="16%" stopColor="#dab99a" />
+        <stop offset="68%" stopColor="#dbb99b" />
+        <stop offset="100%" stopColor="#d4b393" />
+      </linearGradient>
+      <linearGradient id="extWallH" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="rgba(30, 22, 16, 0)" />
+        <stop offset="100%" stopColor="rgba(30, 22, 16, 0.11)" />
+      </linearGradient>
+      <linearGradient id="extFloorV" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#b5977e" />
+        <stop offset="100%" stopColor="#c5a488" />
+      </linearGradient>
+      <linearGradient id="extFeather" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#dab99a" stopOpacity={0} />
+        <stop offset="50%" stopColor="#dab99a" stopOpacity={0.55} />
+        <stop offset="100%" stopColor="#dab99a" stopOpacity={0} />
+      </linearGradient>
+      <linearGradient id="extFloorFeather" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#bc9e84" stopOpacity={0} />
+        <stop offset="50%" stopColor="#bc9e84" stopOpacity={0.6} />
+        <stop offset="100%" stopColor="#bc9e84" stopOpacity={0} />
+      </linearGradient>
+    </defs>
+    {/* Hallway wall */}
+    <rect x={1174} y={0} width={746} height={922} fill="url(#extWallV)" />
+    <rect x={1174} y={0} width={746} height={922} fill="url(#extWallH)" />
+    <rect x={1144} y={0} width={60} height={922} fill="url(#extFeather)" />
+    {/* Gray-taupe hallway baseboard */}
+    <rect x={1174} y={922} width={746} height={54} fill="#7d6450" />
+    <rect x={1174} y={922} width={746} height={4} fill="#8c725c" />
+    <rect x={1174} y={972} width={746} height={4} fill="#665140" />
+    <rect x={1174} y={922} width={746} height={54} fill="url(#extWallH)" />
+    {/* Corridor floor */}
+    <rect x={1174} y={976} width={746} height={104} fill="url(#extFloorV)" />
+    <rect x={1174} y={976} width={746} height={104} fill="url(#extWallH)" />
+    <rect x={1144} y={976} width={60} height={104} fill="url(#extFloorFeather)" />
+  </svg>
+);
+
+const SightlineRightExtension: React.FC = () => (
+  <svg
+    data-background="true"
+    width={FRAME.width}
+    height={FRAME.height}
+    viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+    style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+  >
+    <defs>
+      <linearGradient id="sightWallV" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#b99473" />
+        <stop offset="28%" stopColor="#d4ae8c" />
+        <stop offset="72%" stopColor="#ddb998" />
+        <stop offset="100%" stopColor="#dab896" />
+      </linearGradient>
+      <linearGradient id="sightShadeH" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="rgba(30, 22, 16, 0)" />
+        <stop offset="100%" stopColor="rgba(30, 22, 16, 0.12)" />
+      </linearGradient>
+      <linearGradient id="sightFloorV" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#b19277" />
+        <stop offset="45%" stopColor="#c3a083" />
+        <stop offset="100%" stopColor="#cca98d" />
+      </linearGradient>
+      <linearGradient id="sightWallFeather" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#d9b796" stopOpacity={0} />
+        <stop offset="50%" stopColor="#d9b796" stopOpacity={0.55} />
+        <stop offset="100%" stopColor="#d9b796" stopOpacity={0} />
+      </linearGradient>
+      <linearGradient id="sightFloorFeather" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#c4a285" stopOpacity={0} />
+        <stop offset="50%" stopColor="#c4a285" stopOpacity={0.6} />
+        <stop offset="100%" stopColor="#c4a285" stopOpacity={0} />
+      </linearGradient>
+    </defs>
+    {/* Angled hallway wall continuing exact vanishing slope */}
+    <polygon points="1112,0 1920,0 1920,606 1112,779" fill="url(#sightWallV)" />
+    <polygon points="1112,0 1920,0 1920,606 1112,779" fill="url(#sightShadeH)" />
+    <polygon points="1084,0 1146,0 1146,772 1084,785" fill="url(#sightWallFeather)" />
+    {/* Angled baseboard */}
+    <polygon points="1112,779 1920,606 1920,640 1112,813" fill="#79604b" />
+    <line x1={1112} y1={779} x2={1920} y2={606} stroke="#8c725c" strokeWidth={3} />
+    <line x1={1112} y1={813} x2={1920} y2={640} stroke="#5d4938" strokeWidth={3} />
+    {/* Corridor floor */}
+    <polygon points="1112,813 1920,640 1920,1080 1112,1080" fill="url(#sightFloorV)" />
+    <polygon points="1112,813 1920,640 1920,1080 1112,1080" fill="url(#sightShadeH)" />
+    <polygon points="1084,819 1146,806 1146,1080 1084,1080" fill="url(#sightFloorFeather)" />
+  </svg>
+);
+
+const InteriorRightExtension: React.FC = () => (
+  <svg
+    data-background="true"
+    width={FRAME.width}
+    height={FRAME.height}
+    viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+    style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+  >
+    <defs>
+      <linearGradient id="intCeilV" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#b0876c" />
+        <stop offset="100%" stopColor="#a77d61" />
+      </linearGradient>
+      <linearGradient id="intWallV" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#be8e68" />
+        <stop offset="18%" stopColor="#daaa7f" />
+        <stop offset="78%" stopColor="#d3a178" />
+        <stop offset="100%" stopColor="#cf9e74" />
+      </linearGradient>
+      <linearGradient id="intCarpetV" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#845042" />
+        <stop offset="28%" stopColor="#925949" />
+        <stop offset="68%" stopColor="#723f35" />
+        <stop offset="100%" stopColor="#63352c" />
+      </linearGradient>
+      <linearGradient id="intShadeH" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="rgba(26, 18, 14, 0)" />
+        <stop offset="100%" stopColor="rgba(26, 18, 14, 0.16)" />
+      </linearGradient>
+      <linearGradient id="intWallFeather" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#d6a47a" stopOpacity={0} />
+        <stop offset="50%" stopColor="#d6a47a" stopOpacity={0.5} />
+        <stop offset="100%" stopColor="#d6a47a" stopOpacity={0} />
+      </linearGradient>
+      <linearGradient id="intCarpetFeather" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#844e40" stopOpacity={0} />
+        <stop offset="50%" stopColor="#844e40" stopOpacity={0.55} />
+        <stop offset="100%" stopColor="#844e40" stopOpacity={0} />
+      </linearGradient>
+    </defs>
+    {/* Sloped auditorium ceiling continuing exact angle (1175,129) -> (1920,175) */}
+    <polygon points="1174,0 1920,0 1920,175 1174,129" fill="url(#intCeilV)" />
+    {/* Subtle matching recessed ceiling light */}
+    <ellipse cx={1460} cy={92} rx={26} ry={7} fill="#FFF5E1" opacity={0.85} />
+    {/* Warm auditorium wall */}
+    <polygon points="1174,129 1920,175 1920,664 1174,674" fill="url(#intWallV)" />
+    <rect x={1144} y={130} width={60} height={544} fill="url(#intWallFeather)" />
+    <line x1={1174} y1={129} x2={1920} y2={175} stroke="#9c7154" strokeWidth={2.5} opacity={0.65} />
+    {/* Auditorium baseboard */}
+    <polygon points="1174,674 1920,664 1920,688 1174,698" fill="#77533d" />
+    {/* Dusty-rose auditorium carpet */}
+    <polygon points="1174,698 1920,688 1920,1080 1174,1080" fill="url(#intCarpetV)" />
+    <rect x={1144} y={698} width={60} height={382} fill="url(#intCarpetFeather)" />
+    {/* Gentle right-side depth vignette so cards float cleanly without any vertical seam */}
+    <rect x={1174} y={0} width={746} height={1080} fill="url(#intShadeH)" />
+  </svg>
+);
+
+/**
+ * Freshly painted school stage banner overlay on a protective canvas drop cloth,
+ * with clear painted stage lettering, wet-paint gloss sheen, open paint cans,
+ * roller tray, and brush — matched to the warm semi-flat editorial floor perspective.
+ */
+const FreshPaintedBannerOverlay: React.FC = () => (
+  <svg
+    data-background="true"
+    width={FRAME.width}
+    height={FRAME.height}
+    viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+    style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+  >
+    <defs>
+      <linearGradient id="dropClothGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#ECE3D4" />
+        <stop offset="55%" stopColor="#DFD4C2" />
+        <stop offset="100%" stopColor="#CFC1AC" />
+      </linearGradient>
+      <linearGradient id="bannerCanvasGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#FAF5EA" />
+        <stop offset="100%" stopColor="#EFE5D2" />
+      </linearGradient>
+      <linearGradient id="wetSheen" x1="0" y1="0" x2="1" y2="0.4">
+        <stop offset="0%" stopColor="rgba(255,255,255,0)" />
+        <stop offset="35%" stopColor="rgba(255,255,255,0.48)" />
+        <stop offset="50%" stopColor="rgba(255,255,255,0.16)" />
+        <stop offset="72%" stopColor="rgba(255,255,255,0.42)" />
+        <stop offset="100%" stopColor="rgba(255,255,255,0)" />
+      </linearGradient>
+    </defs>
+
+    {/* Soft floor contact shadow under protective drop cloth (clear of side-door threshold & shoes) */}
+    <polygon
+      points="12,894 888,832 716,718 52,745"
+      fill="rgba(34, 18, 15, 0.28)"
+    />
+
+    {/* Protective folded canvas drop cloth extending past banner edges */}
+    <polygon
+      points="18,888 882,828 712,714 56,742"
+      fill="url(#dropClothGrad)"
+      stroke="#B9A994"
+      strokeWidth={2.5}
+      strokeLinejoin="round"
+    />
+    {/* Subtle cloth fold creases & paint splatters on drop cloth */}
+    <path d="M 48 848 L 320 828" stroke="#C7B9A5" strokeWidth={2} opacity={0.7} />
+    <path d="M 610 832 L 882 812" stroke="#C7B9A5" strokeWidth={2} opacity={0.7} />
+    <ellipse cx={792} cy={788} rx={11} ry={4.5} fill="#2EC4B6" opacity={0.75} />
+    <ellipse cx={824} cy={804} rx={7} ry={3} fill="#D97706" opacity={0.75} />
+
+    {/* Rectangular canvas stage banner laid flat across the closed double doors */}
+    <polygon
+      points="54,864 824,812 710,722 88,754"
+      fill="url(#bannerCanvasGrad)"
+      stroke="#A89882"
+      strokeWidth={2.5}
+      strokeLinejoin="round"
+    />
+    {/* Painted navy/teal stage-curtain top & bottom trim stripes on banner */}
+    <polygon points="88,754 710,722 722,732 84,766" fill="#234B6E" opacity={0.92} />
+    <polygon points="54,864 824,812 810,800 60,850" fill="#234B6E" opacity={0.92} />
+
+    {/* Freshly painted diagonal teal & gold stage swoosh behind lettering */}
+    <path
+      d="M 116 832 C 250 762, 460 766, 736 772"
+      fill="none"
+      stroke="#2EC4B6"
+      strokeWidth={22}
+      strokeLinecap="round"
+      opacity={0.85}
+    />
+    <path
+      d="M 152 842 C 330 808, 520 792, 764 788"
+      fill="none"
+      stroke="#EAB308"
+      strokeWidth={11}
+      strokeLinecap="round"
+      opacity={0.9}
+    />
+
+    {/* Corner grommets on stage banner */}
+    <circle cx={96} cy={760} r={4} fill="#8C7E6D" stroke="#F8FAFC" strokeWidth={1.2} />
+    <circle cx={700} cy={729} r={4} fill="#8C7E6D" stroke="#F8FAFC" strokeWidth={1.2} />
+    <circle cx={68} cy={856} r={4} fill="#8C7E6D" stroke="#F8FAFC" strokeWidth={1.2} />
+    <circle cx={806} cy={806} r={4} fill="#8C7E6D" stroke="#F8FAFC" strokeWidth={1.2} />
+
+    {/* Perspective-transformed freshly painted banner artwork: stars + bold "SCHOOL PLAY" lettering */}
+    <g transform="translate(154, 772) rotate(-3.9) skewX(30) scale(1, 0.58)">
+      {/* Stage star left */}
+      <polygon
+        points="22,6 28,24 47,24 32,35 37,53 22,42 7,53 12,35 -3,24 16,24"
+        fill="#D97706"
+        stroke="#92400E"
+        strokeWidth={2.5}
+      />
+      {/* Bold freshly painted banner lettering */}
+      <text
+        x={70}
+        y={52}
+        fontFamily="system-ui, -apple-system, sans-serif"
+        fontSize={66}
+        fontWeight={900}
+        letterSpacing="3"
+        fill="#1E3A5F"
+        stroke="#FAF5EA"
+        strokeWidth={2}
+      >
+        SCHOOL PLAY
+      </text>
+      {/* Stage star right */}
+      <polygon
+        points="586,6 592,24 611,24 596,35 601,53 586,42 571,53 576,35 561,24 580,24"
+        fill="#D97706"
+        stroke="#92400E"
+        strokeWidth={2.5}
+      />
+    </g>
+
+    {/* Glossy wet-paint specular sheen catching overhead lights */}
+    <polygon points="94,768 708,735 796,802 68,850" fill="url(#wetSheen)" />
+    <path d="M 196 802 C 258 784, 336 780, 412 781" fill="none" stroke="#FFFFFF" strokeWidth={3.5} strokeLinecap="round" opacity={0.62} />
+    <path d="M 484 786 C 556 782, 622 778, 696 774" fill="none" stroke="#FFFFFF" strokeWidth={3} strokeLinecap="round" opacity={0.55} />
+    <path d="M 272 828 C 350 818, 434 812, 512 806" fill="none" stroke="#FFFFFF" strokeWidth={2.5} strokeLinecap="round" opacity={0.48} />
+
+    {/* Paint supplies beside the right edge of the drop cloth (unmistakable wet paint!) */}
+    {/* Metal roller tray with teal paint pool & roller */}
+    <g transform="translate(766, 804)">
+      <polygon points="0,34 86,26 106,46 16,56" fill="#64748B" stroke="#334155" strokeWidth={2} />
+      <polygon points="10,36 78,30 92,42 22,50" fill="#2EC4B6" />
+      <path d="M 24 44 L 74 38" stroke="#CCFBF1" strokeWidth={2.5} opacity={0.7} />
+      {/* Paint roller handle & teal-soaked roller cylinder */}
+      <rect x={28} y={14} width={44} height={15} rx={7} transform="rotate(-8 50 22)" fill="#14B8A6" stroke="#0F766E" strokeWidth={2} />
+      <path d="M 72 20 L 86 18 L 106 34" fill="none" stroke="#CBD5E1" strokeWidth={3.5} strokeLinecap="round" />
+      <line x1={104} y1={32} x2={122} y2={44} stroke="#92400E" strokeWidth={7} strokeLinecap="round" />
+    </g>
+
+    {/* Open paint can 1 (Teal paint with wet drip) */}
+    <g transform="translate(838, 742)">
+      <ellipse cx={22} cy={46} rx={24} ry={8} fill="rgba(26,18,14,0.28)" />
+      <path d="M 2 10 L 2 42 C 2 48, 42 48, 42 42 L 42 10 Z" fill="#CBD5E1" stroke="#64748B" strokeWidth={2} />
+      <rect x={4} y={20} width={36} height={14} fill="#2EC4B6" opacity={0.85} />
+      <ellipse cx={22} cy={10} rx={20} ry={7} fill="#E2E8F0" stroke="#64748B" strokeWidth={2} />
+      <ellipse cx={22} cy={10} rx={15} ry={4.5} fill="#2EC4B6" />
+      {/* Wet paint drip down can side */}
+      <path d="M 12 15 C 12 24, 16 26, 16 16" fill="#2EC4B6" />
+      <circle cx={14} cy={27} r={2.4} fill="#2EC4B6" />
+    </g>
+
+    {/* Open paint can 2 (Gold/amber accent paint) + paintbrush */}
+    <g transform="translate(888, 760)">
+      <ellipse cx={18} cy={38} rx={20} ry={7} fill="rgba(26,18,14,0.26)" />
+      <path d="M 2 9 L 2 35 C 2 40, 34 40, 34 35 L 34 9 Z" fill="#CBD5E1" stroke="#64748B" strokeWidth={2} />
+      <rect x={4} y={17} width={28} height={11} fill="#EAB308" opacity={0.9} />
+      <ellipse cx={18} cy={9} rx={16} ry={6} fill="#E2E8F0" stroke="#64748B" strokeWidth={2} />
+      <ellipse cx={18} cy={9} rx={12} ry={3.8} fill="#EAB308" />
+    </g>
+
+    {/* Wooden bristle paintbrush resting near front-left edge of drop cloth */}
+    <g transform="translate(658, 842) rotate(-14)">
+      <path d="M 0 10 L 42 6 L 44 16 L 2 18 Z" fill="#B45309" stroke="#78350F" strokeWidth={1.8} />
+      <rect x={42} y={5} width={14} height={12} fill="#CBD5E1" stroke="#64748B" strokeWidth={1.5} />
+      <path d="M 56 4 L 76 2 L 78 19 L 56 17 Z" fill="#1E3A5F" stroke="#0F172A" strokeWidth={1.5} />
+      <path d="M 62 6 L 74 5" stroke="#93C5FD" strokeWidth={2} opacity={0.7} />
+    </g>
+  </svg>
+);
+
+/**
+ * Exterior auditorium door encounter (s01 & s13):
+ * - Full-bleed 16:9 auditorium_exterior.png + seamless ExteriorRightExtension (ZERO vertical seam)
+ * - Inside classmate clipped cleanly inside the right upper glass pane (x=662..1000, y=130..552)
+ *   with a subtle glass reflection overlay so he genuinely stands inside behind the glass.
+ * - Box carrier (Pose A) standing outside on the corridor floor facing right toward the glass,
+ *   planted clear of the bottom-left 0-3s STEMhop badge.
+ */
+const AuditoriumExteriorComposite: React.FC<{
+  insidePose: "a1" | "a2";
+  poseCrossFadeStart?: number;
+  showHeadShake?: boolean;
+  headShakeOpacity?: number;
+  headShakePulse?: number;
+  pushIn?: number;
+}> = ({
+  insidePose,
+  poseCrossFadeStart,
+  showHeadShake = true,
+  headShakeOpacity = 1,
+  headShakePulse = 0,
+  pushIn = 0.02,
+}) => {
+  const { frame, durationInFrames } = useScene();
+  const scale = 1 + pushIn * (frame / Math.max(1, durationInFrames - 1));
+
+  const a2T =
+    poseCrossFadeStart !== undefined
+      ? easeInOutCubic(progress(frame, poseCrossFadeStart, 7))
+      : insidePose === "a2"
+      ? 1
+      : 0;
+  const a1Alpha = 1 - a2T;
+  const a2Alpha = a2T;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        transform: `scale(${scale})`,
+        transformOrigin: "32% 52%",
+        overflow: "hidden",
+      }}
+    >
+      {/* Background: closed walnut double doors + seamless full-bleed hallway right extension */}
+      <Illustration poses={[{ src: "auditorium_exterior.png", atFrame: 0 }]} fullBleed />
+      <ExteriorRightExtension />
+
+      {/* Inside classmate clipped cleanly to right upper glass pane */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 662,
+          top: 130,
+          width: 338,
+          height: 422,
+          overflow: "hidden",
+        }}
+      >
+        {a1Alpha > 0.005 ? (
+          <InsideClassmateSprite
+            pose="a1"
+            style={{
+              left: -98,
+              top: 112,
+              width: 532,
+              height: 736,
+              opacity: a1Alpha * 0.94,
+              filter: "saturate(0.9) brightness(0.95)",
+            }}
+          />
+        ) : null}
+        {a2Alpha > 0.005 ? (
+          <InsideClassmateSprite
+            pose="a2"
+            style={{
+              left: -98,
+              top: 112,
+              width: 532,
+              height: 736,
+              opacity: a2Alpha * 0.94,
+              filter: "saturate(0.9) brightness(0.95)",
+            }}
+          />
+        ) : null}
+        {/* Subtle glass sheen so classmate sits authentically behind the pane */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(128deg, rgba(248, 250, 252, 0.14) 0%, rgba(248, 250, 252, 0.02) 44%, rgba(30, 41, 59, 0.08) 100%)",
+            pointerEvents: "none",
+          }}
+        />
+      </div>
+
+      {/* Simple curved head-shake motion cue lines beside inside classmate's head */}
+      {showHeadShake && a1Alpha * headShakeOpacity > 0.01 ? (
+        <HeadShakeCue
+          cx={826}
+          cy={294}
+          opacity={a1Alpha * headShakeOpacity}
+          pulse={headShakePulse}
+        />
+      ) : null}
+
+      {/* Box carrier standing outside on the corridor floor (clear of bottom-left STEMhop badge) */}
+      <Sprite
+        src="box_carrier_pose_a.png"
+        style={{
+          position: "absolute",
+          left: 196,
+          top: 230,
+          width: 530,
+          height: 795,
+          objectFit: "contain",
+        }}
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// Graphic 2 helpers: Clean 3x3 interactive shelf + 3 yellow mugs + 3D 180° turn
+// =============================================================================
+
+/** Clean custom SVG warm yellow mug in three unmistakable sizes (tiny, middle, large). */
+const YellowMug: React.FC<{
+  size: "tiny" | "middle" | "large";
+  cx: number;
+  bottomY: number;
+  ghost?: boolean;
+  highlightColor?: string;
+  opacity?: number;
+}> = ({ size, cx, bottomY, ghost = false, highlightColor, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const dims =
+    size === "tiny"
+      ? { w: 46, h: 48, handleR: 13, stroke: 5 }
+      : size === "middle"
+      ? { w: 78, h: 86, handleR: 20, stroke: 7 }
+      : { w: 112, h: 124, handleR: 26, stroke: 9 };
+
+  const x = cx - dims.w / 2;
+  const y = bottomY - dims.h;
+
+  return (
+    <g opacity={opacity}>
+      {highlightColor ? (
+        <rect
+          x={x - 16}
+          y={y - 16}
+          width={dims.w + dims.handleR + 28}
+          height={dims.h + 30}
+          rx={22}
+          fill={`${highlightColor}22`}
+          stroke={highlightColor}
+          strokeWidth={5}
+        />
+      ) : null}
+      {/* Mug handle */}
+      <path
+        d={`M ${x + dims.w - 2} ${y + dims.h * 0.24}
+            C ${x + dims.w + dims.handleR * 1.45} ${y + dims.h * 0.24},
+              ${x + dims.w + dims.handleR * 1.45} ${y + dims.h * 0.76},
+              ${x + dims.w - 2} ${y + dims.h * 0.76}`}
+        fill="none"
+        stroke={ghost ? AMBER : YELLOW}
+        strokeWidth={dims.stroke}
+        strokeLinecap="round"
+        strokeDasharray={ghost ? "7 6" : undefined}
+      />
+      {/* Mug body */}
+      <rect
+        x={x}
+        y={y}
+        width={dims.w}
+        height={dims.h}
+        rx={size === "tiny" ? 7 : 11}
+        fill={ghost ? "rgba(245, 158, 11, 0.22)" : YELLOW}
+        stroke={ghost ? AMBER : "#CA8A04"}
+        strokeWidth={ghost ? 4 : 3}
+        strokeDasharray={ghost ? "8 6" : undefined}
+      />
+      {/* Subtle rim highlight */}
+      {!ghost ? (
+        <rect
+          x={x + 6}
+          y={y + 6}
+          width={dims.w - 12}
+          height={Math.max(6, dims.h * 0.11)}
+          rx={4}
+          fill="#FEF08A"
+          opacity={0.75}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+/** Clean non-pictogram directional far-side gaze chevron (zero geometric person shapes). */
+const FarSideChevron: React.FC<{
+  cx: number;
+  topY: number;
+  color?: string;
+  opacity?: number;
+}> = ({ cx, topY, color = TEAL, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <path
+        d={`M ${cx - 22} ${topY} L ${cx} ${topY + 18} L ${cx + 22} ${topY}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+/**
+ * Interactive 3x3 shelf puzzle grid supporting smooth 180-degree horizontal rotation:
+ * - Front view (turnT = 0, viewer's side):
+ *   Col 0: (0,0) gray back + TINY mug; (1,0) gray back; (2,0) open + LARGE mug
+ *   Col 1: all open
+ *   Col 2: (0,2) open; (1,2) open + MIDDLE mug; (2,2) gray back
+ * - Back view (turnT = 1, partner's side, horizontally mirrored):
+ *   Col 0: (0,0) open; (1,0) open + MIDDLE mug; (2,0) SOLID GRAY BACK
+ *   Col 1: all open
+ *   Col 2: (0,2) SOLID GRAY BACK (tiny mug completely hidden behind it!); (1,2) SOLID GRAY BACK; (2,2) open + LARGE mug
+ */
+const ShelfGrid3x3: React.FC<{
+  x: number;
+  y: number;
+  size: number;
+  grayPanelT: number; // 0 = all open, 1 = 3 solid dark gray back panels slid in
+  turnT: number; // 0 = viewer's side, 1 = rotated 180° to partner's side
+  middleHighlightAlpha?: number;
+  middleCheckAlpha?: number;
+  largeOutlineAlpha?: number;
+  ghostTinyAlpha?: number;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  size,
+  grayPanelT,
+  turnT,
+  middleHighlightAlpha = 0,
+  middleCheckAlpha = 0,
+  largeOutlineAlpha = 0,
+  ghostTinyAlpha = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const angle = turnT * Math.PI;
+  const cosA = Math.cos(angle);
+  const scaleX = Math.max(0.04, Math.abs(cosA));
+  const isBackSide = turnT >= 0.5;
+  const cell = size / 3;
+  const cx = x + size / 2;
+  const cy = y + size / 2;
+
+  // Gray back slot positions in FRONT coordinates: (row, col)
+  const frontGraySlots: [number, number][] = [
+    [0, 0],
+    [1, 0],
+    [2, 2],
+  ];
+  const backGraySlots: [number, number][] = frontGraySlots.map(([r, c]) => [r, 2 - c]);
+  const activeGraySlots = isBackSide ? backGraySlots : frontGraySlots;
+
+  // Mug positions in FRONT vs BACK coordinates
+  const middleCol = isBackSide ? 0 : 2;
+  const largeCol = isBackSide ? 2 : 0;
+
+  // Slight edge-thickness effect near 90 degrees so the 3D turn reads physically
+  const edgeThickness = Math.sin(angle) * 24;
+
+  return (
+    <g opacity={opacity}>
+      {/* Shelf outer side thickness visible during rotation */}
+      {edgeThickness > 1 ? (
+        <rect
+          x={cx - (size * scaleX) / 2 - edgeThickness * 0.5}
+          y={y}
+          width={size * scaleX + edgeThickness}
+          height={size}
+          rx={10}
+          fill="#334155"
+          stroke={WHITE}
+          strokeWidth={3}
+          opacity={0.75}
+        />
+      ) : null}
+
+      <g transform={`translate(${cx}, ${cy}) scale(${scaleX}, 1) translate(${-cx}, ${-cy})`}>
+        {/* Subtle dark open-slot interior */}
+        <rect
+          x={x}
+          y={y}
+          width={size}
+          height={size}
+          rx={10}
+          fill="rgba(15, 23, 42, 0.45)"
+        />
+
+        {/* If FRONT view: gray backs sit BEHIND the mugs */}
+        {!isBackSide && grayPanelT > 0.01
+          ? activeGraySlots.map(([r, c]) => {
+              const sx = x + c * cell + 5;
+              const sy = y + r * cell + 5;
+              const sw = cell - 10;
+              const sh = (cell - 10) * easeOutCubic(grayPanelT);
+              return (
+                <g key={`front-gray-${r}-${c}`}>
+                  <rect
+                    x={sx}
+                    y={sy}
+                    width={sw}
+                    height={sh}
+                    rx={6}
+                    fill={DARK_GRAY}
+                    stroke="#64748B"
+                    strokeWidth={2}
+                  />
+                  {/* Subtle recessed panel bevel */}
+                  {sh > 30 ? (
+                    <rect
+                      x={sx + 10}
+                      y={sy + 10}
+                      width={sw - 20}
+                      height={sh - 20}
+                      rx={4}
+                      fill="none"
+                      stroke="rgba(15, 23, 42, 0.35)"
+                      strokeWidth={2}
+                    />
+                  ) : null}
+                </g>
+              );
+            })
+          : null}
+
+        {/* Mugs visible from current side */}
+        {/* Tiny mug ONLY visible from front side (hidden behind gray back on partner's side!) */}
+        {!isBackSide ? (
+          <YellowMug
+            size="tiny"
+            cx={x + 0.5 * cell - 6}
+            bottomY={y + 1 * cell - 20}
+          />
+        ) : null}
+
+        {/* Middle-sized yellow mug (open slot — visible from BOTH sides) */}
+        <YellowMug
+          size="middle"
+          cx={x + (middleCol + 0.5) * cell - 8}
+          bottomY={y + 2 * cell - 18}
+          highlightColor={middleHighlightAlpha > 0.05 ? TEAL : undefined}
+          opacity={1}
+        />
+
+        {/* Large yellow mug (open slot — visible from BOTH sides) */}
+        <YellowMug
+          size="large"
+          cx={x + (largeCol + 0.5) * cell - 10}
+          bottomY={y + 3 * cell - 16}
+          highlightColor={largeOutlineAlpha > 0.05 ? WHITE : undefined}
+          opacity={1}
+        />
+
+        {/* If BACK (partner's) view: solid gray back panels sit IN FRONT, completely hiding the tiny mug */}
+        {isBackSide && grayPanelT > 0.01
+          ? activeGraySlots.map(([r, c]) => {
+              const sx = x + c * cell + 5;
+              const sy = y + r * cell + 5;
+              const sw = cell - 10;
+              const sh = cell - 10;
+              return (
+                <g key={`back-gray-${r}-${c}`}>
+                  <rect
+                    x={sx}
+                    y={sy}
+                    width={sw}
+                    height={sh}
+                    rx={6}
+                    fill={DARK_GRAY}
+                    stroke="#94A3B8"
+                    strokeWidth={3}
+                  />
+                  {/* Diagonal subtle solid-back lines to read unmistakably as opaque panels */}
+                  <line
+                    x1={sx + 18}
+                    y1={sy + sh - 18}
+                    x2={sx + sw - 18}
+                    y2={sy + 18}
+                    stroke="rgba(15, 23, 42, 0.25)"
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                  />
+                </g>
+              );
+            })
+          : null}
+
+        {/* Optional teal checkmark badge on middle mug when confirmed */}
+        {isBackSide && middleCheckAlpha > 0.02 ? (
+          <g
+            transform={`translate(${x + 0.5 * cell + 68}, ${y + 1 * cell + 42})`}
+            opacity={middleCheckAlpha}
+          >
+            <circle cx={0} cy={0} r={24} fill={TEAL} />
+            <path
+              d="M -10 1 L -3 9 L 12 -8"
+              fill="none"
+              stroke={DEEP_SLATE}
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Crisp white 3x3 open shelf grid lines */}
+        <rect
+          x={x}
+          y={y}
+          width={size}
+          height={size}
+          rx={10}
+          fill="none"
+          stroke={WHITE}
+          strokeWidth={7}
+        />
+        {[1, 2].map((i) => (
+          <React.Fragment key={`grid-${i}`}>
+            <line
+              x1={x + i * cell}
+              y1={y}
+              x2={x + i * cell}
+              y2={y + size}
+              stroke={WHITE}
+              strokeWidth={6}
+            />
+            <line
+              x1={x}
+              y1={y + i * cell}
+              x2={x + size}
+              y2={y + i * cell}
+              stroke={WHITE}
+              strokeWidth={6}
+            />
+          </React.Fragment>
+        ))}
+
+        {/* Optional ghosted AMBER GOLD silhouette of hidden tiny mug beside/over upper-right gray back */}
+        {isBackSide && ghostTinyAlpha > 0.02 ? (
+          <g opacity={ghostTinyAlpha}>
+            <YellowMug
+              size="tiny"
+              cx={x + 2.5 * cell - 6}
+              bottomY={y + 1 * cell - 24}
+              ghost
+            />
+          </g>
+        ) : null}
+      </g>
+    </g>
+  );
+};
+
+// =============================================================================
+// Graphic 3 helpers: Legg et al. (2017) 4x4 solid-back task grid & mini icon
+// =============================================================================
+
+const Legg4x4Grid: React.FC<{
+  x: number;
+  y: number;
+  size: number;
+  showPanelsT: number; // 0..1
+  showCueMarksT: number; // 0..1
+  rowHighlightIdx?: number; // 0..3 when highlighting 4 rows
+  colHighlightIdx?: number; // 0..3 when highlighting 4 slots per row
+  pulseBlocked?: number;
+  compact?: boolean;
+}> = ({
+  x,
+  y,
+  size,
+  showPanelsT,
+  showCueMarksT,
+  rowHighlightIdx = -1,
+  colHighlightIdx = -1,
+  pulseBlocked = 0,
+  compact = false,
+}) => {
+  const cell = size / 4;
+  // 4 solid-backed slots in the 4x4 grid (matches Legg et al. structure cleanly)
+  const panelSlots: [number, number][] = [
+    [0, 0],
+    [1, 2],
+    [2, 1],
+    [3, 3],
+  ];
+  const itemR = compact ? cell * 0.24 : cell * 0.26;
+
+  return (
+    <g>
+      <rect
+        x={x}
+        y={y}
+        width={size}
+        height={size}
+        rx={compact ? 8 : 12}
+        fill="rgba(15, 23, 42, 0.45)"
+      />
+
+      {/* Optional row / column sweep highlight for "four-by-four shelf" */}
+      {rowHighlightIdx >= 0 && rowHighlightIdx < 4 ? (
+        <rect
+          x={x + 2}
+          y={y + rowHighlightIdx * cell + 2}
+          width={size - 4}
+          height={cell - 4}
+          fill="rgba(46, 196, 182, 0.20)"
+        />
+      ) : null}
+      {colHighlightIdx >= 0 && colHighlightIdx < 4 ? (
+        <rect
+          x={x + colHighlightIdx * cell + 2}
+          y={y + 2}
+          width={cell - 4}
+          height={size - 4}
+          fill="rgba(250, 204, 21, 0.20)"
+        />
+      ) : null}
+
+      {/* DARK GRAY solid back panels */}
+      {showPanelsT > 0.01
+        ? panelSlots.map(([r, c]) => {
+            const sx = x + c * cell + 3;
+            const sy = y + r * cell + 3;
+            const sw = cell - 6;
+            const sh = (cell - 6) * easeOutCubic(showPanelsT);
+            const isTargetHidden = r === 0 && c === 0;
+            return (
+              <rect
+                key={`p-solid-${r}-${c}`}
+                x={sx}
+                y={sy}
+                width={sw}
+                height={sh}
+                rx={4}
+                fill={DARK_GRAY}
+                stroke={isTargetHidden && pulseBlocked > 0.05 ? AMBER : "#64748B"}
+                strokeWidth={isTargetHidden && pulseBlocked > 0.05 ? 4 : compact ? 2 : 3}
+              />
+            );
+          })
+        : null}
+
+      {/* Simple geometric shelf objects (no numbers, clean yellow circles) */}
+      {/* Tricky item in slot (0,0) — hidden behind gray back from partner */}
+      <circle
+        cx={x + 0.5 * cell}
+        cy={y + 0.5 * cell}
+        r={itemR * 0.72}
+        fill={YELLOW}
+        opacity={showCueMarksT > 0.01 ? 0.95 : 0.85}
+      />
+      {/* Matching visible item in open slot (1,1) */}
+      <circle
+        cx={x + 1.5 * cell}
+        cy={y + 1.5 * cell}
+        r={itemR}
+        fill={YELLOW}
+      />
+      {/* Larger item in open slot (2,3) */}
+      <circle
+        cx={x + 3.5 * cell}
+        cy={y + 2.5 * cell}
+        r={itemR * 1.24}
+        fill={YELLOW}
+      />
+
+      {/* Cue marks: muted X on the hidden tricky choice (0,0) + TEAL check on visible choice (1,1) */}
+      {showCueMarksT > 0.01 ? (
+        <g opacity={showCueMarksT}>
+          <g
+            transform={`translate(${x + 0.5 * cell}, ${y + 0.5 * cell})`}
+            opacity={0.9 + 0.1 * pulseBlocked}
+          >
+            <line
+              x1={-itemR * 0.9}
+              y1={-itemR * 0.9}
+              x2={itemR * 0.9}
+              y2={itemR * 0.9}
+              stroke={pulseBlocked > 0.1 ? AMBER : "#CBD5E1"}
+              strokeWidth={compact ? 3.5 : 5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={itemR * 0.9}
+              y1={-itemR * 0.9}
+              x2={-itemR * 0.9}
+              y2={itemR * 0.9}
+              stroke={pulseBlocked > 0.1 ? AMBER : "#CBD5E1"}
+              strokeWidth={compact ? 3.5 : 5}
+              strokeLinecap="round"
+            />
+          </g>
+
+          {/* Perspective Teal check on the valid open-slot target (1,1) */}
+          <g transform={`translate(${x + 1.5 * cell + itemR * 0.9}, ${y + 1.5 * cell - itemR * 0.9})`}>
+            <circle cx={0} cy={0} r={compact ? 11 : 17} fill={TEAL} />
+            <path
+              d={compact ? "M -5 0 L -1 4 L 6 -4" : "M -7 1 L -2 6 L 8 -6"}
+              fill="none"
+              stroke={DEEP_SLATE}
+              strokeWidth={compact ? 3 : 4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        </g>
+      ) : null}
+
+      {/* Crisp white 4x4 grid lines */}
+      <rect
+        x={x}
+        y={y}
+        width={size}
+        height={size}
+        rx={compact ? 8 : 12}
+        fill="none"
+        stroke={WHITE}
+        strokeWidth={compact ? 3.5 : 5}
+      />
+      {[1, 2, 3].map((i) => (
+        <React.Fragment key={`g4-solid-${i}`}>
+          <line
+            x1={x + i * cell}
+            y1={y}
+            x2={x + i * cell}
+            y2={y + size}
+            stroke={WHITE}
+            strokeWidth={compact ? 2.5 : 3.5}
+          />
+          <line
+            x1={x}
+            y1={y + i * cell}
+            x2={x + size}
+            y2={y + i * cell}
+            stroke={WHITE}
+            strokeWidth={compact ? 2.5 : 3.5}
+          />
+        </React.Fragment>
+      ))}
+    </g>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (10.75 s)
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const shakeF = at("shake their head");
+  const walkF = at("walk away");
+  const topicF = at("perspective taking");
+
+  const shakePulse = pulseWave(frame, shakeF, 24);
+  const questionIn = fadeIn(frame, walkF, 9);
+  const titleIn = fadeIn(frame, topicF, 12);
+
+  // Question starts cleanly in open right slate during Move 2, then smoothly joins centered poster title in Move 3
+  const rightQuestionAlpha = questionIn * (1 - titleIn);
+
+  return (
+    <SceneFrame background={ROOM_SLATE}>
+      <AuditoriumExteriorComposite
+        insidePose="a1"
+        poseCrossFadeStart={walkF}
+        showHeadShake
+        headShakeOpacity={1 - titleIn * 0.7}
+        headShakePulse={shakePulse}
+        pushIn={0.025}
+      />
+
+      {/* Move 2: High-contrast dark-slate question card floating cleanly over full-bleed hallway wall */}
+      {rightQuestionAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1188,
+            top: 320,
+            width: 620,
+            opacity: rightQuestionAlpha,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(questionIn))}px)`,
+            backgroundColor: SURFACE_OVERLAY,
+            border: `3px solid rgba(248, 250, 252, 0.35)`,
+            borderRadius: 22,
+            padding: "28px 34px",
+            boxSizing: "border-box",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Why walk away at the door?
+        </div>
+      ) : null}
+
+      {/* Move 3 (Poster / Thumbnail frame): Softly dim the doors behind large centered title + question */}
+      {titleIn > 0.005 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "radial-gradient(ellipse 84% 72% at 50% 50%, rgba(15, 23, 42, 0.84) 0%, rgba(30, 41, 59, 0.68) 100%)",
+              opacity: titleIn,
+              pointerEvents: "none",
+            }}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 140,
+              top: 320,
+              width: 1640,
+              opacity: titleIn,
+              transform: `translateY(${lerp(18, 0, easeOutCubic(titleIn))}px)`,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              textAlign: "center",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 108,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                letterSpacing: "-0.02em",
+                lineHeight: 1.08,
+                textShadow: "0 8px 32px rgba(0, 0, 0, 0.45)",
+              }}
+            >
+              Perspective-Taking
+            </div>
+            <div
+              style={{
+                marginTop: 26,
+                width: 180,
+                height: 7,
+                borderRadius: 4,
+                backgroundColor: TEAL,
+                transform: `scaleX(${easeOutCubic(titleIn)})`,
+              }}
+            />
+            <div
+              style={{
+                marginTop: 32,
+                fontSize: 50,
+                fontWeight: FONT.weight.semibold,
+                color: MUTED,
+                lineHeight: 1.24,
+              }}
+            >
+              Why walk away at the door?
+            </div>
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_sightline_clues (9.725 s)
+// =============================================================================
+const s02_sightline_clues: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const headF = at("see the head");
+  const lowerF = at("lower doorway");
+  const spotsF = at("Standing in different spots");
+
+  const beamT = easeOutCubic(progress(frame, Math.max(0, headF - 6), 18));
+  const maskT = easeOutCubic(progress(frame, lowerF, 14));
+  const spotsT = easeOutCubic(progress(frame, spotsF, 14));
+  // Bring in 'Different spots / Different clues' right as "Standing in different spots" begins (~4.1s dwell!)
+  const cluesT = fadeIn(frame, spotsF, 10);
+
+  return (
+    <SceneFrame background={ROOM_SLATE}>
+      {/* Full-bleed oblique 3/4 view of the exact same closed walnut double doors + seamless hallway extension */}
+      <Illustration poses={[{ src: "auditorium_sightline.png", atFrame: 0 }]} fullBleed />
+      <SightlineRightExtension />
+
+      {/* Inside classmate clipped precisely to the oblique right upper glass trapezoid */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          clipPath: "polygon(646px 212px, 868px 254px, 868px 552px, 646px 568px)",
+          overflow: "hidden",
+        }}
+      >
+        <InsideClassmateSprite
+          pose="a1"
+          style={{
+            left: 542,
+            top: 270,
+            width: 416,
+            height: 574,
+            opacity: 0.94,
+            filter: "saturate(0.9) brightness(0.96)",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(128deg, rgba(248, 250, 252, 0.14) 0%, rgba(248, 250, 252, 0.02) 45%, rgba(30, 41, 59, 0.08) 100%)",
+          }}
+        />
+      </div>
+
+      {/* Subtle curved head-shake cue lines inside the oblique upper glass */}
+      <HeadShakeCue
+        cx={746}
+        cy={358}
+        opacity={0.95}
+        pulse={pulseWave(frame, headF, 24)}
+      />
+
+      {/* Layer 1 (STRICTLY BEHIND outside box-carrier): DARK GRAY lower doorway blind-spot mask confined to kickplate */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Solid lower doorway blind-spot mask strictly confined to closed kickplate behind box-carrier */}
+        {maskT > 0.01 ? (
+          <g opacity={maskT}>
+            <polygon
+              points="214,614 888,566 888,860 214,1004"
+              fill={DARK_GRAY}
+              fillOpacity={0.86}
+              stroke="#94A3B8"
+              strokeWidth={4}
+            />
+            {/* Clean diagonal hatching inside masked blind spot */}
+            <line x1={380} y1={942} x2={560} y2={614} stroke="rgba(15,23,42,0.28)" strokeWidth={6} />
+            <line x1={520} y1={912} x2={700} y2={600} stroke="rgba(15,23,42,0.28)" strokeWidth={6} />
+            <line x1={660} y1={882} x2={835} y2={590} stroke="rgba(15,23,42,0.28)" strokeWidth={6} />
+            {/* Leader line from masked lower door into floating label card */}
+            <line
+              x1={888}
+              y1={720}
+              x2={lerp(888, 1172, maskT)}
+              y2={720}
+              stroke={DEEP_SLATE}
+              strokeWidth={8}
+              strokeDasharray="10 8"
+              opacity={0.45}
+            />
+            <line
+              x1={888}
+              y1={720}
+              x2={lerp(888, 1172, maskT)}
+              y2={720}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeDasharray="10 8"
+            />
+            <circle cx={888} cy={720} r={8} fill={WHITE} stroke={DEEP_SLATE} strokeWidth={2.5} />
+          </g>
+        ) : null}
+
+        {/* Move 2: Inside classmate's downward sightline toward hidden lower zone — strictly PERSPECTIVE TEAL (#2EC4B6) */}
+        {spotsT > 0.01 ? (
+          <g opacity={spotsT}>
+            <polygon
+              points="750,374 686,554 832,546"
+              fill={TEAL}
+              fillOpacity={0.28}
+            />
+            <line
+              x1={750}
+              y1={374}
+              x2={758}
+              y2={536}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeDasharray="10 7"
+            />
+            <polygon points="759,550 746,526 770,525" fill={TEAL} />
+          </g>
+        ) : null}
+
+        {/* Grounded corridor floor contact shadow strictly beneath outside box-carrier's sneakers (below door sill) */}
+        <ellipse cx={194} cy={1032} rx={96} ry={14} fill="rgba(26, 20, 16, 0.28)" />
+      </svg>
+
+      {/* Layer 2 (FOREGROUND): Box carrier cleanly in front of doorway & grounded on corridor floor below the gray mask */}
+      <Sprite
+        src="box_carrier_pose_a.png"
+        style={{
+          position: "absolute",
+          left: -20,
+          top: 300,
+          width: 492,
+          height: 738,
+          objectFit: "contain",
+        }}
+      />
+
+      {/* Layer 3 (in front of box-carrier's eyes): PERSPECTIVE TEAL sightline cone through upper glass */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {beamT > 0.01 ? (
+          <g opacity={0.88 + 0.12 * spotsT}>
+            <polygon
+              points={`236,364 ${lerp(236, 742, beamT)},${lerp(364, 294, beamT)} ${lerp(236, 742, beamT)},${lerp(364, 418, beamT)}`}
+              fill={TEAL}
+              fillOpacity={0.24 + 0.12 * spotsT}
+            />
+            <line
+              x1={236}
+              y1={364}
+              x2={lerp(236, 728, beamT)}
+              y2={lerp(364, 354, beamT)}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeDasharray="12 8"
+              strokeLinecap="round"
+            />
+            {beamT > 0.75 ? (
+              <polygon points="738,354 712,342 713,367" fill={TEAL} />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Floating high-contrast dark-slate label cards over the full-bleed right hallway wall */}
+      <Pill
+        text="Upper glass: head-shake"
+        x={1172}
+        y={246}
+        width={628}
+        color={TEAL}
+        bg={SURFACE_OVERLAY}
+        borderColor={TEAL}
+        fontSize={40}
+        enterAtFrame={headF}
+      />
+
+      <Pill
+        text="Hidden from outside"
+        x={1172}
+        y={678}
+        width={628}
+        color={WHITE}
+        bg={DARK_GRAY}
+        borderColor="#CBD5E1"
+        fontSize={40}
+        enterAtFrame={lowerF}
+      />
+
+      {/* Move 2 summary card entering on "Standing in different spots" for ~4s dwell */}
+      {cluesT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1172,
+            top: 438,
+            width: 628,
+            opacity: cluesT,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(cluesT))}px)`,
+            backgroundColor: SURFACE_OVERLAY,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "22px 28px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.2 }}>
+            Different spots
+          </div>
+          <div style={{ marginTop: 8, fontSize: 38, fontWeight: FONT.weight.semibold, color: TEAL, lineHeight: 1.2 }}>
+            Different clues
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_shelf_setup (12.65 s)
+// =============================================================================
+const s03_shelf_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const partnerF = at("a partner stands");
+  const grayF = at("The gray back");
+  const hidesF = at("hides this tiny mug");
+  const askF = at("They ask for");
+  const whichF = at("Which one");
+
+  const partnerT = fadeIn(frame, partnerF, 10);
+  const grayT = progress(frame, grayF, 16);
+  const sightDashIn = fadeIn(frame, hidesF, 10);
+  const sightDashOut = fadeOut(frame, askF, 8);
+  const sightDashAlpha = sightDashIn * sightDashOut;
+  const askT = fadeIn(frame, askF, 10);
+  const ringT = fadeIn(frame, whichF, 10);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Shared clean 2D 3x3 shelf geometry (no stray corner ticks, no geometric pictogram person) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Clean directional far-side gaze chevron fading in simultaneously with 'Partner (far side)' pill */}
+        <FarSideChevron cx={600} topY={194} color={TEAL} opacity={partnerT} />
+
+        {/* Speech-bubble tail linking "Smallest mug?" directly to "Partner (far side)" */}
+        {askT > 0.01 ? (
+          <polygon
+            points="824,132 794,144 824,158"
+            fill={WHITE}
+            opacity={askT}
+          />
+        ) : null}
+
+        {/* 3x3 open shelf grid (centered-left: x=390..1050, y=246..906, 660x660px) */}
+        <ShelfGrid3x3
+          x={390}
+          y={246}
+          size={660}
+          grayPanelT={grayT}
+          turnT={0}
+        />
+
+        {/* Move 2: Blocked-sightline dash in PERSPECTIVE TEAL stopping at gray panel behind tiny mug */}
+        {sightDashAlpha > 0.01 ? (
+          <g opacity={sightDashAlpha}>
+            <line
+              x1={600}
+              y1={194}
+              x2={504}
+              y2={252}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            {/* Crisp stop bar on the gray panel top edge */}
+            <line
+              x1={470}
+              y1={252}
+              x2={538}
+              y2={252}
+              stroke={CORAL}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Far-side partner label centered cleanly above the top edge of the shelf */}
+      <Pill
+        text="Partner (far side)"
+        x={390}
+        y={104}
+        width={400}
+        color={TEAL}
+        bg={SURFACE}
+        borderColor={TEAL}
+        fontSize={38}
+        enterAtFrame={partnerF}
+      />
+
+      {/* Move 3: Crisp white speech bubble 'Smallest mug?' beside far-side partner label */}
+      {askT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 822,
+            top: 98,
+            width: 390,
+            opacity: askT,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(askT))}px)`,
+            backgroundColor: WHITE,
+            color: DEEP_SLATE,
+            borderRadius: 18,
+            padding: "16px 26px",
+            boxSizing: "border-box",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            textAlign: "center",
+            lineHeight: 1.18,
+            boxShadow: "0 10px 26px rgba(0, 0, 0, 0.30)",
+          }}
+        >
+          Smallest mug?
+        </div>
+      ) : null}
+
+      {/* Unstarted, unnumbered crisp white circular countdown ring neatly beside shelf */}
+      {ringT > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1290,
+            top: 470,
+            width: 180,
+            height: 180,
+            opacity: ringT,
+          }}
+        >
+          <svg width={180} height={180} viewBox="0 0 180 180">
+            <circle
+              cx={90}
+              cy={90}
+              r={78}
+              fill="rgba(30, 41, 59, 0.72)"
+              stroke="rgba(248, 250, 252, 0.35)"
+              strokeWidth={10}
+            />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_shelf_hold (6.0 s silent — WITH unnumbered circular countdown ring)
+// =============================================================================
+const s04_shelf_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <FarSideChevron cx={600} topY={194} color={TEAL} />
+        <polygon points="824,132 794,144 824,158" fill={WHITE} />
+        <ShelfGrid3x3 x={390} y={246} size={660} grayPanelT={1} turnT={0} />
+      </svg>
+
+      <Pill
+        text="Partner (far side)"
+        x={390}
+        y={104}
+        width={400}
+        color={TEAL}
+        bg={SURFACE}
+        borderColor={TEAL}
+        fontSize={38}
+        animateEnter={false}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 822,
+          top: 98,
+          width: 390,
+          backgroundColor: WHITE,
+          color: DEEP_SLATE,
+          borderRadius: 18,
+          padding: "16px 26px",
+          boxSizing: "border-box",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          textAlign: "center",
+          lineHeight: 1.18,
+          boxShadow: "0 10px 26px rgba(0, 0, 0, 0.30)",
+        }}
+      >
+        Smallest mug?
+      </div>
+
+      {/* Smooth 6.0-second unnumbered circular countdown sweep (exact match to s03 slot) */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1290}
+        y={470}
+        size={180}
+        strokeWidth={10}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.28)"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_shelf_turn (2.525 s)
+// =============================================================================
+const s05_shelf_turn: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const turnStartF = at("Turn the shelf");
+  const partnerSideF = at("partner's side");
+
+  // Complete full 180-degree rotation smoothly in 48 frames (1.6 s), holding settled view afterward
+  const turnT = easeInOutCubic(progress(frame, turnStartF, 48));
+  const farCueFade = 1 - easeOutCubic(progress(frame, turnStartF, 20));
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <FarSideChevron cx={600} topY={194} color={TEAL} opacity={farCueFade} />
+
+        {/* Smooth 180-degree turn (no numerals printed!) */}
+        <ShelfGrid3x3 x={390} y={246} size={660} grayPanelT={1} turnT={turnT} />
+      </svg>
+
+      {farCueFade > 0.01 ? (
+        <Pill
+          text="Partner (far side)"
+          x={390}
+          y={104}
+          width={400}
+          color={TEAL}
+          bg={SURFACE}
+          borderColor={TEAL}
+          fontSize={38}
+          animateEnter={false}
+          opacity={farCueFade}
+        />
+      ) : null}
+
+      {/* Clean label confirming partner's perspective once turned */}
+      <Pill
+        text="Partner's side"
+        x={560}
+        y={104}
+        width={320}
+        color={TEAL}
+        bg={SURFACE}
+        borderColor={TEAL}
+        fontSize={40}
+        enterAtFrame={partnerSideF}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_partner_view (4.675 s)
+// =============================================================================
+const s06_partner_view: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const middleF = at("the middle mug");
+  const smallestF = at("smallest your partner");
+
+  const ringT = fadeIn(frame, middleF, 10);
+  const labelT = fadeIn(frame, smallestF, 10);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <ShelfGrid3x3
+          x={390}
+          y={246}
+          size={660}
+          grayPanelT={1}
+          turnT={1}
+          middleHighlightAlpha={ringT}
+        />
+
+        {/* Clean teal leader from middle mug (left-center slot) to right-side label? No, left-side label! */}
+        {labelT > 0.01 ? (
+          <g opacity={labelT}>
+            <line
+              x1={420}
+              y1={576}
+              x2={336}
+              y2={576}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <circle cx={420} cy={576} r={8} fill={TEAL} />
+          </g>
+        ) : null}
+      </svg>
+
+      <Pill
+        text="Partner's side"
+        x={560}
+        y={104}
+        width={320}
+        color={TEAL}
+        bg={SURFACE}
+        borderColor={TEAL}
+        fontSize={40}
+        animateEnter={false}
+      />
+
+      {/* Label 'Partner's smallest' right next to middle mug on the clear right/left — let's check space!
+          Left margin is 96..340 (width 244 — too narrow for "Partner's smallest"!).
+          Put 'Partner's smallest' cleanly in the spacious right area OR shift shelf slightly?
+          WAIT: Look at right space x=1120..1824 (width 704px!). Putting a crisp clean label on the right or below!
+          Actually, putting the shelf at x=460..1120 leaves 364px on left and 704px on right.
+          Let's keep x=390..1050 (consistent with s03-s05) and put 'Partner's smallest' at x=1130, y=520 with a crisp teal curved arrow pointing from the label cleanly around/across OR directly on the left at x=96 with a 2-line pill width 260px!
+          2-line pill at x=96, y=516, width=254: "Partner's" / "smallest" at 38px fits super cleanly right next to the middle mug at (row 1, col 0) with ZERO crossing of the shelf! */}
+      <Pill
+        text="Partner's smallest"
+        x={96}
+        y={512}
+        width={256}
+        color={WHITE}
+        bg={SURFACE}
+        borderColor={TEAL}
+        fontSize={38}
+        enterAtFrame={smallestF}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_payoff_tiny_bias (8.975 s)
+// =============================================================================
+const s07_payoff_tiny_bias: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tinyF = at("the tiny mug");
+  const egoF = at("egocentric bias");
+
+  const ghostT = fadeIn(frame, tinyF, 12);
+  const egoT = fadeIn(frame, egoF, 12);
+  const arrowT = easeOutCubic(progress(frame, egoF, 16));
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <ShelfGrid3x3
+          x={390}
+          y={246}
+          size={660}
+          grayPanelT={1}
+          turnT={1}
+          middleHighlightAlpha={0.32}
+          ghostTinyAlpha={ghostT}
+        />
+
+        {/* Leader from hidden upper-right gray panel (tiny mug) to 'Only you saw it' */}
+        {ghostT > 0.01 ? (
+          <g opacity={ghostT}>
+            <line
+              x1={1054}
+              y1={356}
+              x2={lerp(1054, 1170, ghostT)}
+              y2={356}
+              stroke={AMBER}
+              strokeWidth={4.5}
+              strokeDasharray="10 7"
+            />
+            <circle cx={1054} cy={356} r={8} fill={AMBER} />
+          </g>
+        ) : null}
+
+        {/* Move 2: Crisp curved AMBER GOLD pull-arrow sweeping toward the ghosted tiny mug */}
+        {arrowT > 0.01 ? (
+          <g opacity={arrowT}>
+            <path
+              d="M 1220 578 Q 1126 514 1038 418"
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeDasharray={320}
+              strokeDashoffset={lerp(320, 0, arrowT)}
+            />
+            {arrowT > 0.8 ? (
+              <polygon points="1030,408 1038,434 1058,417" fill={AMBER} />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Gently dimmed 'Partner's smallest' carried from s06 */}
+      <Pill
+        text="Partner's smallest"
+        x={96}
+        y={512}
+        width={256}
+        color={WHITE}
+        bg={SURFACE}
+        borderColor={TEAL}
+        fontSize={38}
+        animateEnter={false}
+        opacity={0.38}
+      />
+
+      <Pill
+        text="Partner's side"
+        x={560}
+        y={104}
+        width={320}
+        color={TEAL}
+        bg={SURFACE}
+        borderColor={TEAL}
+        fontSize={40}
+        animateEnter={false}
+        opacity={0.7}
+      />
+
+      {/* Move 1: Plain short label 'Only you saw it' */}
+      <Pill
+        text="Only you saw it"
+        x={1178}
+        y={316}
+        width={560}
+        color={AMBER}
+        bg={SURFACE}
+        borderColor={AMBER}
+        fontSize={42}
+        enterAtFrame={tinyF}
+      />
+
+      {/* Move 2: Bold AMBER GOLD-accented white term label 'egocentric bias' */}
+      {egoT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1178,
+            top: 520,
+            width: 610,
+            opacity: egoT,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(egoT))}px)`,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${AMBER}`,
+            borderLeft: `12px solid ${AMBER}`,
+            borderRadius: 18,
+            padding: "24px 30px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 52, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.15 }}>
+            egocentric bias
+          </div>
+          <div style={{ marginTop: 12, fontSize: 38, fontWeight: FONT.weight.medium, color: MUTED, lineHeight: 1.25 }}>
+            Starting from your own view
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_payoff_other_picks (14.225 s)
+// =============================================================================
+const s08_payoff_other_picks: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const middleF = at("picked the middle mug");
+  const matchesF = at("matches what");
+  const largeF = at("picked the large mug");
+  const smallerF = at("middle mug is smaller");
+  const practiceF = at("That was one practice round");
+  const researchersF = at("what researchers found");
+
+  const clearShelfAlpha = fadeOut(frame, practiceF + 24, 16);
+  const middleCheckT = fadeIn(frame, middleF, 10);
+  const matchCardT = fadeIn(frame, matchesF, 10) * fadeOut(frame, largeF - 4, 8);
+  const largeOutlineT = fadeIn(frame, largeF, 10);
+  const sizeArrowT = easeOutCubic(progress(frame, smallerF, 14));
+  const sizeCardT = fadeIn(frame, smallerF, 10);
+  const transitionT = fadeIn(frame, researchersF, 12);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {clearShelfAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: clearShelfAlpha }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            <ShelfGrid3x3
+              x={390}
+              y={246}
+              size={660}
+              grayPanelT={1}
+              turnT={1}
+              middleHighlightAlpha={middleCheckT}
+              middleCheckAlpha={middleCheckT}
+              largeOutlineAlpha={largeOutlineT}
+            />
+
+            {/* Move 2: Clean crisp white size-comparison arrow from large mug (2,2) to smaller middle mug (1,0) */}
+            {sizeArrowT > 0.01 ? (
+              <g opacity={sizeArrowT}>
+                <path
+                  d="M 852 782 Q 690 770 572 642"
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                  strokeDasharray={380}
+                  strokeDashoffset={lerp(380, 0, sizeArrowT)}
+                />
+                {sizeArrowT > 0.8 ? (
+                  <polygon points="562,630 568,658 589,642" fill={WHITE} />
+                ) : null}
+              </g>
+            ) : null}
+          </svg>
+
+          <Pill
+            text="Partner's side"
+            x={560}
+            y={104}
+            width={320}
+            color={TEAL}
+            bg={SURFACE}
+            borderColor={TEAL}
+            fontSize={40}
+            animateEnter={false}
+          />
+
+          <Pill
+            text="Partner's smallest"
+            x={96}
+            y={512}
+            width={256}
+            color={WHITE}
+            bg={SURFACE}
+            borderColor={TEAL}
+            fontSize={38}
+            animateEnter={false}
+            opacity={0.45 + 0.55 * middleCheckT}
+          />
+
+          {/* Move 1 confirmation pill */}
+          <Pill
+            text="Matches partner's view"
+            x={1156}
+            y={460}
+            width={620}
+            color={TEAL}
+            bg={SURFACE}
+            borderColor={TEAL}
+            fontSize={42}
+            enterAtFrame={matchesF}
+            opacity={matchCardT}
+          />
+
+          {/* Move 2 size comparison pill */}
+          <Pill
+            text="Middle mug is smaller"
+            x={1156}
+            y={560}
+            width={620}
+            color={WHITE}
+            bg={SURFACE}
+            borderColor={WHITE}
+            fontSize={42}
+            enterAtFrame={smallerF}
+            opacity={sizeCardT}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 3: Clean transition heading once shelf clears */}
+      {transitionT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 460,
+            width: 1400,
+            textAlign: "center",
+            opacity: transitionT,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(transitionT))}px)`,
+            fontSize: 64,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          What researchers found
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_legg_setup (14.925 s)
+// Single centered Legg et al. (2017) solid-back 4x4 task (NO red-panel rule, NO pictogram person)
+// =============================================================================
+const s09_legg_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("2017");
+  const adultsF = at("79");
+  const shelfF = at("online");
+  const gridF = at("4x4");
+  const partnerF = at("partner");
+  const backsF = at("solid backs");
+
+  const headerT = fadeIn(frame, yearF, 10);
+  const adultsT = fadeIn(frame, adultsF, 10);
+  const gridT = fadeIn(frame, shelfF, 12);
+
+  // Brief row sweep then column sweep strictly on "four-by-four shelf" (no '4x4' numeral printed)
+  const rowHighlightIdx =
+    frame >= gridF && frame < gridF + 16 ? Math.min(3, Math.floor((frame - gridF) / 4)) : -1;
+  const colHighlightIdx =
+    frame >= gridF + 16 && frame < gridF + 32
+      ? Math.min(3, Math.floor((frame - (gridF + 16)) / 4))
+      : -1;
+
+  const partnerT = fadeIn(frame, partnerF, 10);
+  const backsT = progress(frame, backsF, 16);
+  const backsMarksT = fadeIn(frame, backsF + 12, 10);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Move 1: Upper-left header strictly synced to "2017" and neutral badge strictly to "79" */}
+      {headerT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 62,
+            opacity: headerT,
+            display: "flex",
+            alignItems: "center",
+            gap: 28,
+          }}
+        >
+          <div style={{ fontSize: 52, fontWeight: FONT.weight.bold, color: WHITE }}>
+            Legg et al. (2017)
+          </div>
+          {adultsT > 0.005 ? (
+            <div
+              style={{
+                opacity: adultsT,
+                backgroundColor: SURFACE,
+                border: `3px solid ${WHITE}`,
+                borderRadius: 999,
+                padding: "8px 26px",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              79 adults
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 2-3: Single centered 4x4 solid-back shelf grid (NO red-panel grid, NO pictogram person) */}
+      {gridT > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, opacity: gridT }}
+        >
+          {/* Centered 4x4 grid: x=710..1210, y=426..926 (500x500) */}
+          <Legg4x4Grid
+            x={710}
+            y={426}
+            size={500}
+            showPanelsT={backsT}
+            showCueMarksT={backsMarksT}
+            rowHighlightIdx={rowHighlightIdx}
+            colHighlightIdx={colHighlightIdx}
+          />
+
+          {/* Directional far-side gaze chevron & bubble tail (NO geometric person pictogram) */}
+          {partnerT > 0.01 ? (
+            <g opacity={partnerT}>
+              <FarSideChevron cx={772} topY={386} color={TEAL} />
+              <polygon points="944,322 912,334 944,346" fill={WHITE} />
+            </g>
+          ) : null}
+
+          {/* Blocked sightline dash in PERSPECTIVE TEAL (#2EC4B6) stopping at hidden slot (0,0) */}
+          {backsMarksT > 0.01 ? (
+            <g opacity={backsMarksT}>
+              <line
+                x1={772}
+                y1={398}
+                x2={772}
+                y2={426}
+                stroke={TEAL}
+                strokeWidth={5.5}
+                strokeDasharray="8 6"
+              />
+              <line
+                x1={744}
+                y1={426}
+                x2={800}
+                y2={426}
+                stroke={CORAL}
+                strokeWidth={6.5}
+                strokeLinecap="round"
+              />
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Centered grid title: 'Solid-back task' in neutral CRISP WHITE / PERSPECTIVE TEAL (NEVER amber) */}
+      <Pill
+        text="Solid-back task"
+        x={710}
+        y={172}
+        width={500}
+        color={WHITE}
+        bg={SURFACE}
+        borderColor={TEAL}
+        fontSize={44}
+        enterAtFrame={partnerF}
+      />
+
+      {/* Far-side on-screen partner tag (TEAL) */}
+      <Pill
+        text="On-screen partner"
+        x={494}
+        y={294}
+        width={418}
+        color={TEAL}
+        bg={SURFACE}
+        borderColor={TEAL}
+        fontSize={38}
+        enterAtFrame={partnerF}
+      />
+
+      {/* Crisp white speech bubble beside on-screen partner tag */}
+      {partnerT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 942,
+            top: 290,
+            width: 472,
+            opacity: partnerT,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(partnerT))}px)`,
+            backgroundColor: WHITE,
+            color: DEEP_SLATE,
+            borderRadius: 18,
+            padding: "16px 26px",
+            boxSizing: "border-box",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            textAlign: "center",
+            lineHeight: 1.2,
+            boxShadow: "0 10px 26px rgba(0, 0, 0, 0.30)",
+          }}
+        >
+          &ldquo;Move the small one&rdquo;
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_legg_results (18.375 s)
+// Centered single solid-back 16.7% AMBER bar + lower-right source line (NO 3.9% bar, NO pictogram)
+// =============================================================================
+const s10_legg_results: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const n16F = at("16 of");
+  const n96F = at("96");
+  const wrongLookedF = at("wrong item looked right");
+  const solidTaskF = at("In the solid back task");
+  const p167F = at("16.7%");
+  const mostWrongF = at("Most wrong picks");
+
+  const n16T = fadeIn(frame, n16F, 9);
+  const n96T = fadeIn(frame, n96F, 9);
+  const pulseBlocked = pulseWave(frame, wrongLookedF, 34);
+  const chartTitleT = fadeIn(frame, solidTaskF, 10);
+
+  // Proportional zero-baseline bar height (maxScale = 20%, plotHeight = 360px -> 16.7% = 301px)
+  const plotMaxH = 360;
+  const maxPct = 20;
+  const bar1Grow = easeOutCubic(progress(frame, p167F, 22));
+  const bar1H = (16.7 / maxPct) * plotMaxH * bar1Grow;
+
+  const mostNoteT = fadeIn(frame, mostWrongF, 10);
+  const baselineY = 824;
+  const barW = 264;
+  const barX = 960 - barW / 2;
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Persistent Legg et al. (2017) header + round-base subtitle strictly synced to '16' then '96' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 56,
+          display: "flex",
+          alignItems: "center",
+          gap: 32,
+        }}
+      >
+        <div style={{ fontSize: 48, fontWeight: FONT.weight.bold, color: WHITE }}>
+          Legg et al. (2017)
+        </div>
+        {n16T > 0.005 ? (
+          <div
+            style={{
+              opacity: n16T,
+              backgroundColor: SURFACE,
+              border: `2.5px solid ${BORDER}`,
+              borderRadius: 12,
+              padding: "8px 24px",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED,
+            }}
+          >
+            {n96T > 0.05 ? "16 tricky rounds out of 96" : "16 tricky rounds"}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Move 2: Plain chart title BEFORE the bar rises */}
+      {chartTitleT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            top: 150,
+            width: 1600,
+            textAlign: "center",
+            opacity: chartTitleT,
+            fontSize: 50,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          How often players chose wrong
+        </div>
+      ) : null}
+
+      {/* Centered compact solid-back reference icon + zero-baseline single AMBER GOLD bar */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Subtle TEAL dashed sightline arrow from 'Partner' tag into shrunk 4x4 solid-back grid */}
+        <line
+          x1={834}
+          y1={318}
+          x2={876}
+          y2={318}
+          stroke={TEAL}
+          strokeWidth={4.5}
+          strokeDasharray="8 6"
+          strokeLinecap="round"
+        />
+        <polygon points="884,318 866,308 866,328" fill={TEAL} />
+
+        {/* Centered shrunk solid-back 4x4 reference icon directly above the single bar */}
+        <Legg4x4Grid
+          x={960 - 76}
+          y={254}
+          size={152}
+          showPanelsT={1}
+          showCueMarksT={1}
+          pulseBlocked={pulseBlocked}
+          compact
+        />
+
+        {/* Zero baseline */}
+        {chartTitleT > 0.01 ? (
+          <line
+            x1={420}
+            y1={baselineY}
+            x2={1500}
+            y2={baselineY}
+            stroke="rgba(248, 250, 252, 0.45)"
+            strokeWidth={4}
+            opacity={chartTitleT}
+          />
+        ) : null}
+
+        {/* Centered AMBER GOLD bar: 16.7% */}
+        {bar1Grow > 0.005 ? (
+          <rect
+            x={barX}
+            y={baselineY - bar1H}
+            width={barW}
+            height={bar1H}
+            rx={12}
+            fill={AMBER}
+          />
+        ) : null}
+      </svg>
+
+      {/* Clean non-pictogram TEAL 'Partner' tag beside shrunk solid-back reference icon */}
+      <Pill
+        text="Partner"
+        x={644}
+        y={282}
+        width={186}
+        color={TEAL}
+        bg={SURFACE}
+        borderColor={TEAL}
+        fontSize={36}
+        animateEnter={false}
+        style={{ padding: "10px 18px" }}
+      />
+
+      {/* Move 3: Exact label 'Solid-back task: 16.7%' strictly on "16.7%" */}
+      {bar1Grow > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 960 - 300,
+            top: baselineY + 24,
+            width: 600,
+            textAlign: "center",
+            opacity: fadeIn(frame, p167F, 8),
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+          }}
+        >
+          Solid-back task: 16.7%
+        </div>
+      ) : null}
+
+      {/* Move 4: Plain note 'mostly items only the player saw' neatly beside the 16.7% bar */}
+      {mostNoteT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: barX + barW + 44,
+            top: 596,
+            width: 520,
+            opacity: mostNoteT,
+            transform: `translateX(${lerp(-10, 0, easeOutCubic(mostNoteT))}px)`,
+            backgroundColor: SURFACE,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 16,
+            padding: "20px 26px",
+            boxSizing: "border-box",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.25,
+          }}
+        >
+          mostly items only the player saw
+        </div>
+      ) : null}
+
+      {/* Small MUTED source line (label size, lower right — matches shipped g7-copycat style) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.safeMarginX,
+          top: 970,
+          fontSize: FONT.size.label,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          opacity: 0.78,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Legg et al. (2017)
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared single-study Legg et al. (2017) summary panel used in s11 (soft) and s12 (dimmed top)
+// =============================================================================
+const LeggSingleResultPanel: React.FC<{
+  compact?: boolean;
+  opacity?: number;
+  left?: number;
+  top?: number;
+}> = ({ compact = false, opacity = 1, left = 160, top = 166 }) => {
+  const scaleFactor = compact ? 0.62 : 1;
+  const panelW = 700;
+  const panelH = 660;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: compact ? 960 - (panelW * scaleFactor) / 2 : left,
+        top: compact ? 74 : top,
+        width: panelW,
+        height: panelH,
+        opacity,
+        transform: `scale(${scaleFactor})`,
+        transformOrigin: "0% 0%",
+        backgroundColor: SURFACE,
+        border: `3px solid ${BORDER}`,
+        borderRadius: 22,
+        padding: "30px 38px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+      }}
+    >
+      <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE, alignSelf: "flex-start" }}>
+        Solid-back shelf task
+      </div>
+      <div style={{ marginTop: 6, fontSize: 36, fontWeight: FONT.weight.medium, color: MUTED, alignSelf: "flex-start" }}>
+        Legg et al. (2017)
+      </div>
+
+      {/* Single centered AMBER GOLD 16.7% bar */}
+      <div
+        style={{
+          marginTop: 28,
+          width: "100%",
+          height: 290,
+          display: "flex",
+          alignItems: "flex-end",
+          justifyContent: "center",
+          borderBottom: `3px solid rgba(248, 250, 252, 0.35)`,
+        }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+          <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: AMBER, marginBottom: 10 }}>
+            16.7%
+          </div>
+          <div
+            style={{
+              width: 176,
+              height: 214,
+              backgroundColor: AMBER,
+              borderTopLeftRadius: 12,
+              borderTopRightRadius: 12,
+            }}
+          />
+        </div>
+      </div>
+
+      <div
+        style={{
+          marginTop: 24,
+          fontSize: 36,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          textAlign: "center",
+          lineHeight: 1.25,
+        }}
+      >
+        mostly items only the player saw
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_color_test_caveat (4.925 s)
+// Focused single-study Legg et al. (2017) takeaway (NO Apperly 2010, NO Samuel 2020)
+// =============================================================================
+const s11_color_test_caveat: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const adultsF = at("Even adults");
+  const slippedF = at("slipped");
+
+  const bannerT = fadeIn(frame, adultsF, 12);
+  const slipGlow = pulseWave(frame, slippedF, 30);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Softly held single Legg et al. (2017) 16.7% result panel on the left */}
+      <LeggSingleResultPanel opacity={0.76} left={124} top={186} />
+
+      {/* Crisp CRISP WHITE takeaway banner with subtle AMBER GOLD accent on the right */}
+      {bannerT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 904,
+            top: 350,
+            width: 896,
+            opacity: bannerT,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(bannerT))}px)`,
+            backgroundColor: SURFACE,
+            border: `4px solid ${WHITE}`,
+            borderLeft: `16px solid ${AMBER}`,
+            borderRadius: 22,
+            padding: "42px 46px",
+            boxSizing: "border-box",
+            boxShadow:
+              slipGlow > 0.05
+                ? `0 0 ${Math.round(32 * slipGlow)}px rgba(245, 158, 11, 0.55)`
+                : "0 16px 40px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 58,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.22,
+            }}
+          >
+            Even adults slip into their own view
+          </div>
+        </div>
+      ) : null}
+
+      {/* Small MUTED lower-right source line (only the source cited in lesson.mdx) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.safeMarginX,
+          top: 970,
+          fontSize: FONT.size.label,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          opacity: 0.78,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Legg et al. (2017)
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_study_limit (9.225 s)
+// =============================================================================
+const s12_study_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const limitF = at("One limit");
+  const n79F = at("79");
+  const gridF = at("computer grid");
+  const notF = at("They were not");
+
+  const leftT = fadeIn(frame, limitF, 10);
+  const n79T = fadeIn(frame, n79F, 8);
+  const gridT = fadeIn(frame, gridF, 10);
+  const rightT = fadeIn(frame, notF, 12);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Softly dimmed single Legg et al. (2017) panel at top (NO Apperly or Samuel panels) */}
+      <LeggSingleResultPanel compact opacity={0.30} />
+
+      {/* Crisp white-bordered bottom limit strip */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 586,
+          width: FRAME.safeWidth,
+          height: 374,
+          opacity: leftT,
+          backgroundColor: SURFACE,
+          border: `4px solid ${WHITE}`,
+          borderRadius: 24,
+          display: "flex",
+          alignItems: "center",
+          boxSizing: "border-box",
+          overflow: "hidden",
+          boxShadow: "0 16px 44px rgba(0, 0, 0, 0.4)",
+        }}
+      >
+        {/* Left half: Computer grid icon + 'One limit: 79 adults' + neutral WHITE/slate 'Computer grid' tag */}
+        <div
+          style={{
+            flex: 1,
+            height: "100%",
+            padding: "36px 44px",
+            display: "flex",
+            alignItems: "center",
+            gap: 36,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Simple crisp unnumbered computer-grid icon */}
+          <svg width={144} height={144} viewBox="0 0 144 144" style={{ flexShrink: 0 }}>
+            <rect x={12} y={14} width={120} height={88} rx={10} fill={DEEP_SLATE} stroke={WHITE} strokeWidth={5} />
+            {[1, 2, 3].map((i) => (
+              <React.Fragment key={`cg-${i}`}>
+                <line x1={12 + i * 30} y1={14} x2={12 + i * 30} y2={102} stroke="rgba(248,250,252,0.55)" strokeWidth={2.5} />
+                <line x1={12} y1={14 + i * 22} x2={132} y2={14 + i * 22} stroke="rgba(248,250,252,0.55)" strokeWidth={2.5} />
+              </React.Fragment>
+            ))}
+            <rect x={54} y={102} width={36} height={18} fill={WHITE} />
+            <rect x={34} y={120} width={76} height={8} rx={4} fill={WHITE} />
+          </svg>
+
+          <div>
+            <div style={{ fontSize: 48, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.18 }}>
+              {n79T > 0.05 ? "One limit: 79 adults" : "One limit"}
+            </div>
+            {gridT > 0.005 ? (
+              <div
+                style={{
+                  marginTop: 18,
+                  opacity: gridT,
+                  display: "inline-block",
+                  backgroundColor: DEEP_SLATE,
+                  border: `3px solid rgba(248, 250, 252, 0.55)`,
+                  borderRadius: 12,
+                  padding: "8px 22px",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                }}
+              >
+                Computer grid
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Vertical contrasting divider */}
+        <div
+          style={{
+            width: 4,
+            height: "72%",
+            backgroundColor: "rgba(248, 250, 252, 0.35)",
+            opacity: rightT,
+            borderRadius: 2,
+          }}
+        />
+
+        {/* Right half: Simple school-doorway icon + 'Not classmates in a clash' */}
+        <div
+          style={{
+            flex: 1,
+            height: "100%",
+            padding: "36px 44px",
+            display: "flex",
+            alignItems: "center",
+            gap: 36,
+            opacity: rightT,
+            transform: `translateX(${lerp(20, 0, easeOutCubic(rightT))}px)`,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Simple school double-doorway icon */}
+          <svg width={144} height={144} viewBox="0 0 144 144" style={{ flexShrink: 0 }}>
+            <rect x={16} y={12} width={112} height={120} rx={8} fill={DEEP_SLATE} stroke={TEAL} strokeWidth={5} />
+            <line x1={72} y1={12} x2={72} y2={132} stroke={TEAL} strokeWidth={4} />
+            <rect x={28} y={26} width={34} height={44} rx={4} fill="rgba(46, 196, 182, 0.25)" stroke={WHITE} strokeWidth={3} />
+            <rect x={82} y={26} width={34} height={44} rx={4} fill="rgba(46, 196, 182, 0.25)" stroke={WHITE} strokeWidth={3} />
+            <circle cx={62} cy={86} r={4} fill={WHITE} />
+            <circle cx={82} cy={86} r={4} fill={WHITE} />
+          </svg>
+
+          <div style={{ fontSize: 46, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.2 }}>
+            Not classmates in a clash
+          </div>
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_door_attribution (15.125 s)
+// =============================================================================
+const s13_door_attribution: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const weakF = at("weak clues");
+  const guessF = at("Your guess");
+  const attrF = at("attribution");
+  const blameF = at("blame the person");
+  const checkF = at("checking the situation");
+
+  const weakT = fadeIn(frame, weakF, 10);
+  const guessT = fadeIn(frame, guessF, 10);
+  const blameT = fadeIn(frame, blameF, 10);
+  const checkT = fadeIn(frame, checkF, 10);
+
+  return (
+    <SceneFrame background={ROOM_SLATE}>
+      <AuditoriumExteriorComposite
+        insidePose="a1"
+        showHeadShake
+        headShakeOpacity={1}
+        headShakePulse={pulseWave(frame, weakF, 24)}
+        pushIn={0.015}
+      />
+
+      {/* SVG leaders & branching attribution arrows floating cleanly over full-bleed hallway wall */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Leader from inside classmate's head-shake cue to 'Weak clue about intent' */}
+        {weakT > 0.01 ? (
+          <g opacity={weakT}>
+            <line
+              x1={920}
+              y1={270}
+              x2={lerp(920, 1212, weakT)}
+              y2={lerp(270, 210, weakT)}
+              stroke={DEEP_SLATE}
+              strokeWidth={8}
+              strokeDasharray="10 8"
+              opacity={0.42}
+            />
+            <line
+              x1={920}
+              y1={270}
+              x2={lerp(920, 1212, weakT)}
+              y2={lerp(270, 210, weakT)}
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeDasharray="10 8"
+            />
+            <circle cx={920} cy={270} r={7} fill={WHITE} stroke={DEEP_SLATE} strokeWidth={2} />
+          </g>
+        ) : null}
+
+        {/* Clean non-overlapping branch spine from 'attribution' to CORAL & TEAL pills */}
+        {blameT > 0.01 ? (
+          <g opacity={blameT}>
+            <path
+              d="M 1236 566 L 1236 734 L 1270 734"
+              fill="none"
+              stroke={DEEP_SLATE}
+              strokeWidth={9}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={0.45}
+            />
+            <path
+              d="M 1236 566 L 1236 734 L 1270 734"
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <polygon points="1284,734 1264,722 1264,746" fill={CORAL} />
+          </g>
+        ) : null}
+        {checkT > 0.01 ? (
+          <g opacity={checkT}>
+            <path
+              d="M 1236 734 L 1236 882 L 1270 882"
+              fill="none"
+              stroke={DEEP_SLATE}
+              strokeWidth={9}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={0.45}
+            />
+            <path
+              d="M 1236 734 L 1236 882 L 1270 882"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <polygon points="1284,882 1264,870 1264,894" fill={TEAL} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Move 1: Small muted neutral tag 'Weak clue about intent' (clear of top-right Hex!) */}
+      <Pill
+        text="Weak clue about intent"
+        x={1216}
+        y={166}
+        width={584}
+        color={MUTED}
+        bg={SURFACE_OVERLAY}
+        borderColor="rgba(203, 213, 225, 0.55)"
+        fontSize={38}
+        enterAtFrame={weakF}
+      />
+
+      {/* Move 2: Plain description card BEFORE bold term 'attribution' */}
+      {guessT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1216,
+            top: 306,
+            width: 584,
+            opacity: guessT,
+            backgroundColor: SURFACE_OVERLAY,
+            border: `2.5px solid rgba(248, 250, 252, 0.35)`,
+            borderRadius: 16,
+            padding: "16px 28px",
+            boxSizing: "border-box",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.24,
+            textAlign: "center",
+            boxShadow: "0 10px 26px rgba(0, 0, 0, 0.30)",
+          }}
+        >
+          Your guess about
+          <br />
+          why they did it
+        </div>
+      ) : null}
+
+      <Pill
+        text="attribution"
+        x={1236}
+        y={476}
+        width={564}
+        color={WHITE}
+        bg={SURFACE_OVERLAY}
+        borderColor={WHITE}
+        fontSize={52}
+        enterAtFrame={attrF}
+      />
+
+      {/* Move 3: CORAL 'Blame the person' & PERSPECTIVE TEAL 'Check the situation' (high contrast over wall) */}
+      <Pill
+        text="Blame the person"
+        x={1288}
+        y={694}
+        width={512}
+        color={WHITE}
+        bg="rgba(68, 26, 36, 0.94)"
+        borderColor={CORAL}
+        fontSize={42}
+        enterAtFrame={blameF}
+      />
+
+      <Pill
+        text="Check the situation"
+        x={1288}
+        y={842}
+        width={512}
+        color={WHITE}
+        bg="rgba(20, 56, 62, 0.94)"
+        borderColor={TEAL}
+        fontSize={42}
+        enterAtFrame={checkF}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s14_doorway_reveal (16.55 s)
+// Full-bleed interior + unmistakable freshly painted school stage banner + clean framing cut + real speech bubbles with tails
+// =============================================================================
+const s14_doorway_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const askMoveF = at("outside student asks");
+  const qF = at("What happened");
+  const ansF = at("Wet paint");
+
+  // Move 1 (0..askMoveF): Visual-first smooth camera glide inside revealing the freshly painted stage banner
+  const glideT = easeInOutCubic(progress(frame, 0, 56));
+  const isTwoShot = frame >= askMoveF;
+
+  // Clean framing cut at askMoveF into a tighter two-shot on the open side doorway + banner
+  // (NEVER ghost-fade box-carrier over an unchanged locked frame!)
+  const camScale = isTwoShot ? 1.12 : lerp(1.06, 1.0, glideT);
+  const camDx = isTwoShot ? -76 : lerp(20, 0, glideT);
+  const camDy = isTwoShot ? -18 : 0;
+
+  const qBubbleT = fadeIn(frame, qF, 10);
+  const aBubbleT = fadeIn(frame, ansF, 10);
+
+  // On classmate's answer: CORAL 'Blame the person' fades out, TEAL 'Check the situation' brightens prominently
+  const shiftToSituation = easeOutCubic(progress(frame, ansF, 14));
+  const blameAlpha = lerp(0.92, 0, shiftToSituation);
+
+  return (
+    <SceneFrame background={ROOM_SLATE}>
+      {/* Full-bleed interior auditorium + unmistakable freshly painted stage banner + open side door */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `translate(${camDx}px, ${camDy}px) scale(${camScale})`,
+          transformOrigin: isTwoShot ? "48% 56%" : "30% 62%",
+          overflow: "hidden",
+        }}
+      >
+        <Illustration poses={[{ src: "auditorium_interior_banner.png", atFrame: 0 }]} fullBleed />
+        <InteriorRightExtension />
+
+        {/* Unmistakable freshly painted school stage banner on drop cloth with paint cans, roller & wet sheen */}
+        <FreshPaintedBannerOverlay />
+
+        {/* Box carrier (Pose B) framed immediately at full opacity on the clean two-shot cut (zero ghost fade) */}
+        {isTwoShot ? (
+          <Sprite
+            src="box_carrier_pose_b.png"
+            style={{
+              position: "absolute",
+              left: 688,
+              top: 294,
+              width: 300,
+              height: 450,
+              objectFit: "contain",
+              filter: BOX_CARRIER_B_FILTER,
+            }}
+          />
+        ) : null}
+
+        {/* Inside classmate (Pose B) with dark brown/black hair & distinct build, gripping open side-door handle & gesturing toward banner */}
+        <InsideClassmateSprite
+          pose="b"
+          style={{
+            left: 868,
+            top: 360,
+            width: 306,
+            height: 429,
+          }}
+        />
+      </div>
+
+      {/* Real SVG speech-bubble tails pointing directly to each speaker */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Tail from left bubble ("What happened at the door?") pointing right-down to box_carrier */}
+        {qBubbleT > 0.01 ? (
+          <polygon
+            points="622,250 718,298 646,292"
+            fill={WHITE}
+            opacity={qBubbleT}
+          />
+        ) : null}
+
+        {/* Tail from right bubble ("Wet paint across the doorway...") pointing left to inside_classmate */}
+        {aBubbleT > 0.01 ? (
+          <g opacity={aBubbleT}>
+            <polygon
+              points="1236,416 1094,392 1236,464"
+              fill={TEAL}
+            />
+            <polygon
+              points="1240,422 1108,396 1240,458"
+              fill={WHITE}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Attribution badges cleanly anchored in upper right over full-bleed wall (clear of top-right Hex!) */}
+      {blameAlpha > 0.01 ? (
+        <Pill
+          text="Blame the person"
+          x={1224}
+          y={136}
+          width={584}
+          color={WHITE}
+          bg="rgba(68, 26, 36, 0.94)"
+          borderColor={CORAL}
+          fontSize={38}
+          animateEnter={false}
+          opacity={blameAlpha}
+        />
+      ) : null}
+
+      <Pill
+        text="Check the situation"
+        x={1224}
+        y={lerp(236, 162, shiftToSituation)}
+        width={584}
+        color={WHITE}
+        bg={shiftToSituation > 0.5 ? "rgba(18, 66, 70, 0.96)" : "rgba(22, 50, 58, 0.90)"}
+        borderColor={TEAL}
+        fontSize={shiftToSituation > 0.5 ? 42 : 38}
+        animateEnter={false}
+        opacity={0.78 + 0.22 * shiftToSituation}
+        glow={shiftToSituation}
+      />
+
+      {/* Move 2: Real speech bubble positioned left/beside box_carrier with tail pointing directly to him */}
+      {qBubbleT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 162,
+            width: 544,
+            opacity: qBubbleT,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(qBubbleT))}px)`,
+            backgroundColor: WHITE,
+            color: DEEP_SLATE,
+            borderRadius: 24,
+            padding: "22px 28px",
+            boxSizing: "border-box",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            lineHeight: 1.24,
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          &ldquo;What happened at the door?&rdquo;
+        </div>
+      ) : null}
+
+      {/* Move 3: Real TEAL-bordered speech bubble positioned right/beside inside_classmate with tail pointing directly to him */}
+      {aBubbleT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1224,
+            top: 368,
+            width: 584,
+            opacity: aBubbleT,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(aBubbleT))}px)`,
+            backgroundColor: WHITE,
+            color: DEEP_SLATE,
+            border: `4px solid ${TEAL}`,
+            borderRadius: 24,
+            padding: "22px 28px",
+            boxSizing: "border-box",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            lineHeight: 1.26,
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          &ldquo;Wet paint across the doorway. The side door is open.&rdquo;
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 15: s15_close_perspective (15.325 s)
+// Full-bleed interior + freshly painted banner + settled follow-up pose (Pose A1) + ~3.1s closing prompt dwell
+// =============================================================================
+const s15_close_perspective: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const hiddenClueF = at("hidden clue");
+  const ptF = at("Perspective taking");
+  const clashesF = at("everyday clashes");
+
+  const cluePulse = pulseWave(frame, hiddenClueF, 34);
+  const ptResolveT = easeOutCubic(progress(frame, ptF, 14));
+  // Bring in BOTH 'Everyday clashes' AND 'Ask: "What did you see?"' right when "In everyday clashes" starts (~3.1s dwell!)
+  const clashesT = fadeIn(frame, clashesF, 10);
+
+  return (
+    <SceneFrame background={ROOM_SLATE}>
+      {/* Calm full-bleed fixed-pose composition at open side entrance with freshly painted banner visible */}
+      <Illustration poses={[{ src: "auditorium_interior_banner.png", atFrame: 0 }]} fullBleed />
+      <InteriorRightExtension />
+      <FreshPaintedBannerOverlay />
+
+      {/* Subtle teal highlight outline around the freshly painted banner when "hidden clue" is spoken */}
+      {cluePulse > 0.02 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: cluePulse }}
+        >
+          <polygon
+            points="54,740 742,706 916,826 16,890"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={6}
+            strokeDasharray="14 10"
+          />
+        </svg>
+      ) : null}
+
+      {/* Box carrier (Pose B) & Inside classmate anchored at the exact same foot position as s14 (zero sideways jump) */}
+      <Sprite
+        src="box_carrier_pose_b.png"
+        style={{
+          position: "absolute",
+          left: 688,
+          top: 294,
+          width: 300,
+          height: 450,
+          objectFit: "contain",
+          filter: BOX_CARRIER_B_FILTER,
+        }}
+      />
+      <InsideClassmateSprite
+        pose="a1"
+        style={{
+          left: 868,
+          top: 360,
+          width: 306,
+          height: 429,
+        }}
+      />
+
+      {/* Move 1 -> Move 2: 'Check the situation' resolves smoothly into 'perspective-taking' */}
+      {1 - ptResolveT > 0.01 ? (
+        <Pill
+          text="Check the situation"
+          x={1216}
+          y={200}
+          width={584}
+          color={WHITE}
+          bg="rgba(18, 66, 70, 0.95)"
+          borderColor={TEAL}
+          fontSize={42}
+          animateEnter={false}
+          opacity={1 - ptResolveT}
+        />
+      ) : null}
+
+      {ptResolveT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1208,
+            top: 236,
+            width: 604,
+            opacity: ptResolveT,
+            transform: `translateY(${lerp(-16, 0, ptResolveT)}px)`,
+            backgroundColor: SURFACE_OVERLAY,
+            border: `4px solid ${TEAL}`,
+            borderLeft: `14px solid ${TEAL}`,
+            borderRadius: 20,
+            padding: "26px 32px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          <div style={{ fontSize: 54, fontWeight: FONT.weight.bold, color: WHITE, lineHeight: 1.15 }}>
+            perspective-taking
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 3: Scope tag 'Everyday clashes' paired immediately with 'Ask: "What did you see?"' (~3.1s dwell!) */}
+      {clashesT > 0.005 ? (
+        <>
+          <Pill
+            text="Everyday clashes"
+            x={1308}
+            y={442}
+            width={404}
+            color={TEAL}
+            bg={SURFACE_OVERLAY}
+            borderColor={TEAL}
+            fontSize={38}
+            animateEnter={false}
+            opacity={clashesT}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1208,
+              top: 566,
+              width: 604,
+              opacity: clashesT,
+              transform: `translateY(${lerp(14, 0, easeOutCubic(clashesT))}px)`,
+              backgroundColor: SURFACE_OVERLAY,
+              border: `3.5px solid ${WHITE}`,
+              borderRadius: 20,
+              padding: "26px 30px",
+              boxSizing: "border-box",
+              textAlign: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.24,
+              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+            }}
+          >
+            Ask: &ldquo;What did you see?&rdquo;
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 16: s16_end_card (9.0 s silent — Standard STEMhop EndCard with Hex)
+// =============================================================================
+const s16_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={52}
+        headlineMaxWidth={1540}
+        initialHeadlineY={420}
+        stripTop={230}
+        hereFontSize={38}
+        otherFontSize={36}
+        rowPadding="18px 28px 18px 34px"
+        rowGap={14}
+        hereBadge
+        liftBeforeReveal
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_sightline_clues,
+  s03_shelf_setup,
+  s04_shelf_hold,
+  s05_shelf_turn,
+  s06_partner_view,
+  s07_payoff_tiny_bias,
+  s08_payoff_other_picks,
+  s09_legg_setup,
+  s10_legg_results,
+  s11_color_test_caveat,
+  s12_study_limit,
+  s13_door_attribution,
+  s14_doorway_reveal,
+  s15_close_perspective,
+  s16_end_card,
+};

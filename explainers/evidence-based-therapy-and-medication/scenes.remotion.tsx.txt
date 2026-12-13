@@ -1,0 +1,3673 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared palette & helpers (exact role color map from input/bt-hs1/script.json)
+// =============================================================================
+const BG = "#111827";
+const SURFACE = "#1E293B";
+const SURFACE_DEEP = "#0F172A";
+const BORDER_SUBTLE = "#334155";
+const AMBER = "#F59E0B";
+const TEAL = "#2DD4BF";
+const BLUE = "#60A5FA";
+const VIOLET = "#A78BFA";
+const SLATE = "#94A3B8";
+const SILVER = "#E2E8F0";
+const CORAL = "#FB7185";
+const WHITE = "#F8FAFC";
+
+function move(frame: number, startFrame: number, dur = 16): number {
+  return easeInOutCubic(progress(frame, startFrame, dur));
+}
+
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+// =============================================================================
+// Reusable schematic icons (pure diagrams — NEVER people from shapes)
+// =============================================================================
+
+/** Clean schematic conversation-and-practice icon for Cognitive behavioral therapy. */
+const TherapyIcon: React.FC<{ size?: number; color?: string }> = ({
+  size = 56,
+  color = TEAL,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" style={{ flexShrink: 0 }}>
+    <rect
+      x="6"
+      y="10"
+      width="36"
+      height="26"
+      rx="8"
+      fill={`${color}22`}
+      stroke={color}
+      strokeWidth="3.2"
+    />
+    <path
+      d="M16 36 L12 45 L24 36"
+      fill={SURFACE}
+      stroke={color}
+      strokeWidth="3.2"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M16 23 L22 28 L33 17"
+      stroke={color}
+      strokeWidth="3.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <rect
+      x="28"
+      y="28"
+      width="30"
+      height="22"
+      rx="7"
+      fill={SURFACE_DEEP}
+      stroke={color}
+      strokeWidth="3"
+    />
+    <path
+      d="M48 50 L54 57 L43 50"
+      fill={SURFACE_DEEP}
+      stroke={color}
+      strokeWidth="3"
+      strokeLinejoin="round"
+    />
+    <line x1="36" y1="36" x2="50" y2="36" stroke={color} strokeWidth="2.8" strokeLinecap="round" />
+    <line x1="36" y1="43" x2="46" y2="43" stroke={color} strokeWidth="2.8" strokeLinecap="round" />
+  </svg>
+);
+
+/** Clean schematic capsule icon — intentionally identical in shape/size/color for Sertraline & Look-alike pill. */
+const CapsuleIcon: React.FC<{
+  size?: number;
+  color?: string;
+  pulse?: number;
+}> = ({ size = 56, color = BLUE, pulse = 0 }) => {
+  const s = 1 + 0.08 * pulse;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      style={{
+        flexShrink: 0,
+        transform: pulse > 0.01 ? `scale(${s})` : undefined,
+        filter: pulse > 0.02 ? `drop-shadow(0 0 ${Math.round(14 * pulse)}px ${color})` : undefined,
+      }}
+    >
+      <g transform="rotate(-32 32 32)">
+        <rect
+          x="10"
+          y="20"
+          width="44"
+          height="24"
+          rx="12"
+          fill={WHITE}
+          stroke={WHITE}
+          strokeWidth="2.5"
+        />
+        <path
+          d="M22 20 H32 V44 H22 A12 12 0 0 1 22 20 Z"
+          fill={color}
+        />
+        <line x1="32" y1="20" x2="32" y2="44" stroke={SURFACE_DEEP} strokeWidth="2.4" />
+        <path
+          d="M18 26 H27"
+          stroke="rgba(255,255,255,0.6)"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+      </g>
+    </svg>
+  );
+};
+
+/** Clean schematic turning-calendar icon with ZERO numerals. */
+const CalendarIcon: React.FC<{ size?: number; color?: string }> = ({
+  size = 56,
+  color = WHITE,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" style={{ flexShrink: 0 }}>
+    <rect
+      x="8"
+      y="14"
+      width="48"
+      height="42"
+      rx="8"
+      fill={SURFACE_DEEP}
+      stroke={color}
+      strokeWidth="3.2"
+    />
+    <path d="M8 26 H56" stroke={color} strokeWidth="3.2" />
+    <line x1="20" y1="8" x2="20" y2="20" stroke={color} strokeWidth="3.6" strokeLinecap="round" />
+    <line x1="44" y1="8" x2="44" y2="20" stroke={color} strokeWidth="3.6" strokeLinecap="round" />
+    {/* Schematic grid dots (zero numerals) */}
+    <circle cx="20" cy="36" r="3.2" fill={SLATE} />
+    <circle cx="32" cy="36" r="3.2" fill={SLATE} />
+    <circle cx="44" cy="36" r="3.2" fill={SLATE} />
+    <circle cx="20" cy="47" r="3.2" fill={SLATE} />
+    <circle cx="32" cy="47" r="3.2" fill={color} />
+    {/* Turning corner fold */}
+    <path d="M44 56 L56 44 L44 44 Z" fill={color} opacity="0.85" />
+  </svg>
+);
+
+/** Clean schematic warm-halo icon for "Expecting help". */
+const ExpectationHaloIcon: React.FC<{ size?: number; color?: string }> = ({
+  size = 56,
+  color = AMBER,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" style={{ flexShrink: 0 }}>
+    <circle cx="32" cy="32" r="24" stroke={color} strokeWidth="2.4" strokeDasharray="6 6" opacity="0.7" />
+    <circle cx="32" cy="32" r="16" fill={`${color}26`} stroke={color} strokeWidth="3.2" />
+    <circle cx="32" cy="32" r="7" fill={color} />
+    <line x1="32" y1="4" x2="32" y2="11" stroke={color} strokeWidth="3" strokeLinecap="round" />
+    <line x1="32" y1="53" x2="32" y2="60" stroke={color} strokeWidth="3" strokeLinecap="round" />
+    <line x1="4" y1="32" x2="11" y2="32" stroke={color} strokeWidth="3" strokeLinecap="round" />
+    <line x1="53" y1="32" x2="60" y2="32" stroke={color} strokeWidth="3" strokeLinecap="round" />
+  </svg>
+);
+
+/** Clean masked-eye or open-eye icon for blinding diagrams. */
+const EyeIcon: React.FC<{
+  masked: boolean;
+  size?: number;
+  color?: string;
+}> = ({ masked, size = 48, color }) => {
+  const c = color ?? (masked ? SILVER : CORAL);
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" style={{ flexShrink: 0 }}>
+      <path
+        d="M6 32 C14 18 23 14 32 14 C41 14 50 18 58 32 C50 46 41 50 32 50 C23 50 14 46 6 32 Z"
+        fill={`${c}18`}
+        stroke={c}
+        strokeWidth="3.5"
+        strokeLinejoin="round"
+      />
+      <circle cx="32" cy="32" r="9" fill={masked ? "none" : c} stroke={c} strokeWidth="3.2" />
+      {masked ? (
+        <line
+          x1="12"
+          y1="52"
+          x2="52"
+          y2="12"
+          stroke={c}
+          strokeWidth="4.4"
+          strokeLinecap="round"
+        />
+      ) : (
+        <circle cx="32" cy="32" r="3.5" fill={SURFACE_DEEP} />
+      )}
+    </svg>
+  );
+};
+
+/** Clean opaque CRISP WHITE coded envelope concealing a pill. */
+const CodedEnvelope: React.FC<{
+  width?: number;
+  height?: number;
+  showCodedTag?: boolean;
+  borderColor?: string;
+}> = ({ width = 188, height = 112, showCodedTag = true, borderColor = WHITE }) => (
+  <div
+    style={{
+      position: "relative",
+      width,
+      height,
+      borderRadius: 14,
+      backgroundColor: WHITE,
+      border: `3px solid ${borderColor}`,
+      boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
+      overflow: "hidden",
+      boxSizing: "border-box",
+    }}
+  >
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ position: "absolute", inset: 0 }}
+    >
+      <path
+        d={`M0 0 L${width / 2} ${Math.round(height * 0.42)} L${width} 0`}
+        fill="none"
+        stroke="#CBD5E1"
+        strokeWidth="3"
+      />
+      {!showCodedTag ? (
+        <rect
+          x={Math.round(width * 0.14)}
+          y={Math.round(height * 0.56)}
+          width={Math.round(width * 0.72)}
+          height={Math.round(height * 0.28)}
+          rx="6"
+          fill="#1E293B"
+        />
+      ) : null}
+    </svg>
+    {showCodedTag ? (
+      <div
+        style={{
+          position: "absolute",
+          left: Math.round(width * 0.1),
+          right: Math.round(width * 0.1),
+          bottom: Math.round(height * 0.08),
+          height: Math.round(height * 0.44),
+          borderRadius: 8,
+          backgroundColor: "#1E293B",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          letterSpacing: 0.4,
+          lineHeight: 1,
+        }}
+      >
+        Coded
+      </div>
+    ) : null}
+  </div>
+);
+
+/** Clean padlock icon for locked matching therapy/visits. */
+const LockIcon: React.FC<{ size?: number; color?: string }> = ({
+  size = 38,
+  color = SILVER,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 48 48" fill="none" style={{ flexShrink: 0 }}>
+    <path
+      d="M15 22 V16 A9 9 0 0 1 33 16 V22"
+      stroke={color}
+      strokeWidth="3.8"
+      strokeLinecap="round"
+    />
+    <rect
+      x="10"
+      y="22"
+      width="28"
+      height="20"
+      rx="5"
+      fill={`${color}26`}
+      stroke={color}
+      strokeWidth="3.4"
+    />
+    <circle cx="24" cy="32" r="3.2" fill={color} />
+  </svg>
+);
+
+/** Clean pill badge (high contrast, always >= 38px). */
+const BadgePill: React.FC<{
+  text: string;
+  color: string;
+  textColor?: string;
+  bg?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  centered?: boolean;
+  opacity?: number;
+  fontSize?: number;
+  padding?: string;
+}> = ({
+  text,
+  color,
+  textColor,
+  bg,
+  x,
+  y,
+  width,
+  centered = false,
+  opacity = 1,
+  fontSize = 38,
+  padding = "12px 28px",
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: x !== undefined && y !== undefined ? "absolute" : "relative",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        transform: centered ? "translateX(-50%)" : undefined,
+        backgroundColor: SURFACE_DEEP,
+        backgroundImage: `linear-gradient(0deg, ${bg ?? `${color}22`}, ${bg ?? `${color}22`})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding,
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: textColor ?? color,
+        lineHeight: 1.15,
+        textAlign: "center",
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Framed independent-rater illustration with:
+ * - Subtle dark rounded portrait container + soft bottom shading so the waist crop
+ *   never floats abruptly in empty dark space.
+ * - Perspective-matched coded/masked group tag graphic overlaid onto the clipboard face
+ *   in Pose A (pure SVG, zero numerals, zero sub-34px text).
+ */
+const IndependentRaterFigure: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  reviewPoseAtFrame?: number;
+  crossFadeFrames?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  reviewPoseAtFrame,
+  crossFadeFrames = 10,
+}) => {
+  const { frame } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const poses =
+    reviewPoseAtFrame !== undefined
+      ? [
+          { src: "independent_rater_clipboard.png", atFrame: 0 },
+          { src: "independent_rater_reviewing.png", atFrame: reviewPoseAtFrame },
+        ]
+      : [{ src: "independent_rater_clipboard.png", atFrame: 0 }];
+
+  // Exact mapping from 1199x1312 PNG coordinates to container coordinates (fit="contain", bottom-aligned)
+  const imgAspect = 1199 / 1312;
+  const renderW = width / height > imgAspect ? height * imgAspect : width;
+  const renderH = width / height > imgAspect ? height : width / imgAspect;
+  const imgLeft = (width - renderW) / 2;
+  const imgTop = height - renderH;
+  const scale = renderW / 1199;
+
+  // Clipboard graphic centered at PNG (506, 830), tilted +11.8 deg clockwise to match clipboard perspective
+  const clipCx = imgLeft + 506 * scale;
+  const clipCy = imgTop + 830 * scale;
+  const clipW = 196 * scale;
+  const clipH = 224 * scale;
+
+  const clipboardOverlayAlpha =
+    reviewPoseAtFrame !== undefined
+      ? fadeOut(frame, reviewPoseAtFrame, Math.max(4, Math.round(crossFadeFrames * 0.6)))
+      : 1;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        borderRadius: 24,
+        backgroundColor: "rgba(30, 41, 59, 0.56)",
+        border: `2.5px solid ${BORDER_SUBTLE}`,
+        boxShadow: "0 14px 36px rgba(0,0,0,0.36)",
+        overflow: "hidden",
+        boxSizing: "border-box",
+      }}
+    >
+      <Illustration
+        poses={poses}
+        fullBleed
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        crossFadeFrames={crossFadeFrames}
+        fit="contain"
+        objectPosition="center bottom"
+      />
+
+      {/* Perspective-aligned coded/masked group tag graphic on the Pose A clipboard face */}
+      {clipboardOverlayAlpha > 0.01 ? (
+        <svg
+          data-background="true"
+          width={clipW}
+          height={clipH}
+          viewBox="0 0 196 224"
+          fill="none"
+          style={{
+            position: "absolute",
+            left: clipCx - clipW / 2,
+            top: clipCy - clipH / 2,
+            transform: "rotate(11.8deg)",
+            transformOrigin: "center center",
+            opacity: clipboardOverlayAlpha,
+            pointerEvents: "none",
+          }}
+        >
+          {/* Masked/coded group tag badge */}
+          <rect
+            x="10"
+            y="8"
+            width="176"
+            height="86"
+            rx="14"
+            fill="#1E293B"
+            stroke="#475569"
+            strokeWidth="4"
+          />
+          {/* Crisp masked-eye symbol on left of tag */}
+          <g transform="translate(24, 24)">
+            <path
+              d="M4 26 C12 13 21 9 30 9 C39 9 48 13 56 26 C48 39 39 43 30 43 C21 43 12 39 4 26 Z"
+              fill="rgba(226, 232, 240, 0.16)"
+              stroke={SILVER}
+              strokeWidth="4"
+              strokeLinejoin="round"
+            />
+            <circle cx="30" cy="26" r="8.5" stroke={SILVER} strokeWidth="3.8" />
+            <line
+              x1="10"
+              y1="44"
+              x2="50"
+              y2="8"
+              stroke={WHITE}
+              strokeWidth="5"
+              strokeLinecap="round"
+            />
+          </g>
+          {/* Coded/redacted tag bars (zero numerals) */}
+          <rect x="94" y="28" width="76" height="14" rx="5" fill={SILVER} />
+          <rect x="94" y="52" width="52" height="10" rx="5" fill={SLATE} />
+          <line
+            x1="94"
+            y1="74"
+            x2="164"
+            y2="74"
+            stroke={SLATE}
+            strokeWidth="4"
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+          />
+
+          {/* Subtle rating checklist rows below the masked group tag */}
+          {[116, 150, 184].map((ry, idx) => (
+            <g key={`row-${idx}`}>
+              <rect
+                x="14"
+                y={ry}
+                width="22"
+                height="22"
+                rx="5"
+                fill="none"
+                stroke="#64748B"
+                strokeWidth="3.5"
+              />
+              {idx < 2 ? (
+                <path
+                  d={`M19 ${ry + 11} L24 ${ry + 16} L32 ${ry + 6}`}
+                  stroke="#334155"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+              <line
+                x1="48"
+                y1={ry + 11}
+                x2={idx === 1 ? 154 : 176}
+                y2={ry + 11}
+                stroke="#94A3B8"
+                strokeWidth="5"
+                strokeLinecap="round"
+                opacity="0.72"
+              />
+            </g>
+          ))}
+        </svg>
+      ) : null}
+
+      {/* Soft bottom anchor shading so lower hip edge blends cleanly into the card base */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 68,
+          background:
+            "linear-gradient(to bottom, rgba(15, 23, 42, 0) 0%, rgba(15, 23, 42, 0.72) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Walkup Study Header (keeps top-right 110x110 completely clear)
+// =============================================================================
+const WalkupHeader: React.FC<{
+  showName?: number;
+  showYear?: number;
+  showYouths?: number;
+  showWeeks?: number;
+  highlight12?: number;
+}> = ({
+  showName = 1,
+  showYear = 1,
+  showYouths = 1,
+  showWeeks = 1,
+  highlight12 = 0,
+}) => (
+  <div
+    data-safe-check="true"
+    style={{
+      position: "absolute",
+      left: FRAME.safeMarginX,
+      top: 58,
+      maxWidth: 1620,
+      fontSize: 42,
+      fontWeight: FONT.weight.bold,
+      color: WHITE,
+      lineHeight: 1.2,
+      display: "flex",
+      alignItems: "center",
+      flexWrap: "nowrap",
+      whiteSpace: "pre",
+    }}
+  >
+    <span style={{ opacity: showName }}>Walkup et al.</span>
+    {showYear > 0.01 ? (
+      <span style={{ opacity: showYear }}> (2008)</span>
+    ) : null}
+    {showYouths > 0.01 ? (
+      <span style={{ opacity: showYouths, color: SLATE }}> · 488 youths</span>
+    ) : null}
+    {showWeeks > 0.01 ? (
+      <span style={{ opacity: showWeeks, color: SLATE }}>
+        {" · "}
+        <span
+          style={{
+            color: highlight12 > 0.1 ? WHITE : SLATE,
+            backgroundColor:
+              highlight12 > 0.1
+                ? `rgba(248, 250, 252, ${0.18 * highlight12})`
+                : "transparent",
+            padding: highlight12 > 0.1 ? "2px 10px" : undefined,
+            borderRadius: 8,
+          }}
+        >
+          12 weeks
+        </span>
+      </span>
+    ) : null}
+  </div>
+);
+
+// =============================================================================
+// Shared Walkup Bar Chart (used in s06_walkup_results, s07_addon_limit, s12_close)
+// =============================================================================
+interface WalkupBarChartProps {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Growth progress 0..1 per bar [placebo, sertraline, therapy, combined] */
+  barGrow: [number, number, number, number];
+  /** Value label opacity 0..1 per bar (strictly 0 when numerals hidden!) */
+  valueAlpha: [number, number, number, number];
+  /** Per-bar opacity multiplier for dimming/spotlighting */
+  barOpacity?: [number, number, number, number];
+  /** Benchmark dashed line progress 0..1 extending rightward from 24% placebo top */
+  benchmarkT?: number;
+  /** Spotlight border on combined bar 0..1 */
+  spotlightCombined?: number;
+  /** Compact mode for s12_close (left two-thirds) */
+  compact?: boolean;
+  /** Optional caption beneath placebo bar ("Time, expectations, study visits?") */
+  placeboNoteAlpha?: number;
+}
+
+const WALKUP_BARS = [
+  { label: "Pill placebo", pct: 24, color: SLATE },
+  { label: "Sertraline", pct: 55, color: BLUE },
+  { label: "Cognitive behavioral therapy", pct: 60, color: TEAL },
+  { label: "Both combined", pct: 81, color: VIOLET },
+] as const;
+
+const WalkupBarChart: React.FC<WalkupBarChartProps> = ({
+  x,
+  y,
+  width,
+  height,
+  barGrow,
+  valueAlpha,
+  barOpacity = [1, 1, 1, 1],
+  benchmarkT = 0,
+  spotlightCombined = 0,
+  compact = false,
+  placeboNoteAlpha = 0,
+}) => {
+  const maxPct = 95;
+  const topPad = compact ? 24 : 74;
+  const labelBandH = compact ? 140 : 148;
+  const plotH = Math.max(180, height - topPad - labelBandH);
+  const colW = width / 4;
+  const barW = compact ? Math.min(180, colW * 0.62) : Math.min(240, colW * 0.58);
+  const placeboY = topPad + plotH - (24 / maxPct) * plotH;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Horizontal baseline + optional 24% dashed benchmark line */}
+      <svg
+        data-background="true"
+        width={width}
+        height={topPad + plotH + 6}
+        style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={16}
+          y1={topPad + plotH}
+          x2={width - 16}
+          y2={topPad + plotH}
+          stroke={BORDER_SUBTLE}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        {benchmarkT > 0.01 ? (
+          <line
+            x1={colW * 0.5 + barW / 2 + 8}
+            y1={placeboY}
+            x2={lerp(colW * 0.5 + barW / 2 + 8, width - 24, benchmarkT)}
+            y2={placeboY}
+            stroke={SLATE}
+            strokeWidth={3.5}
+            strokeDasharray="12 10"
+            opacity={0.85 * Math.max(barOpacity[0], 0.45)}
+          />
+        ) : null}
+      </svg>
+
+      {/* Four columns */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width,
+          height: topPad + plotH,
+          display: "flex",
+          alignItems: "flex-end",
+        }}
+      >
+        {WALKUP_BARS.map((b, idx) => {
+          const g = barGrow[idx];
+          const valA = valueAlpha[idx];
+          const op = barOpacity[idx];
+          const barPx = g > 0.005 ? Math.max(8, (b.pct / maxPct) * plotH * g) : 0;
+          const isSpot = idx === 3 && spotlightCombined > 0.05;
+
+          return (
+            <div
+              key={b.label}
+              style={{
+                width: colW,
+                height: "100%",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "flex-end",
+                opacity: op,
+                boxSizing: "border-box",
+              }}
+            >
+              {valA > 0.01 ? (
+                <div
+                  style={{
+                    marginBottom: 12,
+                    opacity: valA,
+                    fontSize: compact ? 40 : 48,
+                    fontWeight: FONT.weight.bold,
+                    color: idx === 0 ? SLATE : b.color,
+                    lineHeight: 1.05,
+                  }}
+                >
+                  {b.pct}%
+                </div>
+              ) : null}
+
+              <div
+                style={{
+                  width: barW,
+                  height: barPx,
+                  backgroundColor: b.color,
+                  borderTopLeftRadius: 14,
+                  borderTopRightRadius: 14,
+                  boxShadow: isSpot
+                    ? `0 0 0 4px ${WHITE}, 0 0 32px rgba(167, 139, 250, ${0.45 * spotlightCombined})`
+                    : undefined,
+                  boxSizing: "border-box",
+                }}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Group labels under baseline */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: topPad + plotH + 16,
+          width,
+          height: labelBandH - 16,
+          display: "flex",
+          alignItems: "flex-start",
+        }}
+      >
+        {WALKUP_BARS.map((b, idx) => (
+          <div
+            key={`lbl-${b.label}`}
+            style={{
+              width: colW,
+              padding: "0 10px",
+              textAlign: "center",
+              fontSize: compact ? 36 : 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.18,
+              opacity: barOpacity[idx],
+              boxSizing: "border-box",
+            }}
+          >
+            {b.label}
+          </div>
+        ))}
+      </div>
+
+      {/* Optional compact caption beneath Pill placebo in s06 */}
+      {placeboNoteAlpha > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: -20,
+            top: topPad + plotH + 74,
+            width: colW + 40,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: SLATE,
+            lineHeight: 1.18,
+            opacity: placeboNoteAlpha * barOpacity[0],
+          }}
+        >
+          Time, expectations,
+          <br />
+          study visits?
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Matched Comparison Cards (used across s08, s09, s10 for pixel-locked cuts)
+// =============================================================================
+interface MatchedCardsProps {
+  leftTherapyAlpha?: number;
+  leftVisitsAlpha?: number;
+  leftSertralineAlpha?: number;
+  rightSlotAlpha?: number;
+  rightMode: "question" | "empty_unmasked" | "real_pill" | "lookalike" | "coded";
+  leftCoded?: boolean;
+  lockAlpha?: number;
+  cardTop?: number;
+}
+
+const MatchedCards: React.FC<MatchedCardsProps> = ({
+  leftTherapyAlpha = 1,
+  leftVisitsAlpha = 1,
+  leftSertralineAlpha = 1,
+  rightSlotAlpha = 1,
+  rightMode,
+  leftCoded = false,
+  lockAlpha = 0,
+  cardTop = 216,
+}) => {
+  const cards = [
+    { side: "left", x: 164 },
+    { side: "right", x: 1016 },
+  ] as const;
+
+  return (
+    <>
+      {cards.map(({ side, x }) => {
+        const isLeft = side === "left";
+        return (
+          <div
+            key={side}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: x,
+              top: cardTop,
+              width: 740,
+              height: 448,
+              borderRadius: 24,
+              backgroundColor: SURFACE,
+              border: `3px solid ${lockAlpha > 0.2 ? SILVER : BORDER_SUBTLE}`,
+              boxShadow:
+                lockAlpha > 0.2
+                  ? `0 0 ${Math.round(22 * lockAlpha)}px rgba(226, 232, 240, 0.26)`
+                  : "0 14px 36px rgba(0,0,0,0.34)",
+              padding: "24px 30px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}
+          >
+            {/* Matched header block (Same therapy + Same visits) */}
+            <div
+              style={{
+                borderRadius: 16,
+                border:
+                  lockAlpha > 0.05
+                    ? `3px solid rgba(226, 232, 240, ${lockAlpha})`
+                    : "3px solid transparent",
+                backgroundColor:
+                  lockAlpha > 0.05
+                    ? `rgba(226, 232, 240, ${0.1 * lockAlpha})`
+                    : SURFACE_DEEP,
+                padding: "16px 22px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 14,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  opacity: leftTherapyAlpha,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+                  <TherapyIcon size={50} color={TEAL} />
+                  <span
+                    style={{
+                      fontSize: 40,
+                      fontWeight: FONT.weight.bold,
+                      color: WHITE,
+                    }}
+                  >
+                    Same therapy
+                  </span>
+                </div>
+                {lockAlpha > 0.1 ? (
+                  <div style={{ opacity: lockAlpha }}>
+                    <LockIcon size={38} color={SILVER} />
+                  </div>
+                ) : null}
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  opacity: leftVisitsAlpha,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+                  <CalendarIcon size={50} color={WHITE} />
+                  <span
+                    style={{
+                      fontSize: 40,
+                      fontWeight: FONT.weight.semibold,
+                      color: WHITE,
+                    }}
+                  >
+                    Same visits
+                  </span>
+                </div>
+                {lockAlpha > 0.1 ? (
+                  <div style={{ opacity: lockAlpha }}>
+                    <LockIcon size={38} color={SILVER} />
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            {/* Pill slot */}
+            <div
+              style={{
+                height: 176,
+                borderRadius: 18,
+                backgroundColor: SURFACE_DEEP,
+                border:
+                  !isLeft && rightMode === "question"
+                    ? `3.5px dashed ${WHITE}`
+                    : !isLeft && rightMode === "empty_unmasked"
+                    ? `3.5px dashed ${CORAL}`
+                    : isLeft && leftSertralineAlpha > 0.1
+                    ? `3px solid ${leftCoded ? WHITE : BLUE}`
+                    : !isLeft && rightMode === "real_pill"
+                    ? `3px solid ${BLUE}`
+                    : !isLeft && (rightMode === "lookalike" || rightMode === "coded")
+                    ? `3px solid ${rightMode === "coded" ? WHITE : SLATE}`
+                    : `3px solid ${BORDER_SUBTLE}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 22,
+                padding: "0 26px",
+                boxSizing: "border-box",
+                opacity: isLeft ? Math.max(0.25, leftSertralineAlpha) : rightSlotAlpha,
+              }}
+            >
+              {isLeft ? (
+                leftCoded ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
+                    <CodedEnvelope width={174} height={100} />
+                    <span style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: BLUE }}>
+                      Sertraline
+                    </span>
+                  </div>
+                ) : leftSertralineAlpha > 0.05 ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 20,
+                      opacity: leftSertralineAlpha,
+                    }}
+                  >
+                    <CapsuleIcon size={64} color={BLUE} />
+                    <span style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE }}>
+                      Sertraline
+                    </span>
+                  </div>
+                ) : null
+              ) : rightMode === "question" ? (
+                <span style={{ fontSize: 72, fontWeight: FONT.weight.bold, color: WHITE }}>
+                  ?
+                </span>
+              ) : rightMode === "empty_unmasked" ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+                  <EyeIcon masked={false} size={56} color={CORAL} />
+                  <span style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: CORAL }}>
+                    No pill
+                  </span>
+                </div>
+              ) : rightMode === "real_pill" ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+                  <CapsuleIcon size={64} color={BLUE} />
+                  <span style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE }}>
+                    Sertraline
+                  </span>
+                </div>
+              ) : rightMode === "lookalike" ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+                  <CapsuleIcon size={64} color={BLUE} />
+                  <span style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: WHITE }}>
+                    Look-alike pill
+                  </span>
+                </div>
+              ) : (
+                <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
+                  <CodedEnvelope width={174} height={100} />
+                  <span style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: SLATE }}>
+                    Look-alike pill
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+// =============================================================================
+// Shared Choice Pills Row (used identically across s08, s09, s10)
+// =============================================================================
+const ChoicePillsRow: React.FC<{
+  opacities?: [number, number, number];
+  activeIndex?: number | null;
+  activeColor?: string;
+  dimmedAll?: number;
+  y?: number;
+}> = ({
+  opacities = [1, 1, 1],
+  activeIndex = null,
+  activeColor = CORAL,
+  dimmedAll = 1,
+  y = 708,
+}) => {
+  const labels = ["No pill", "Look-alike pill", "Real pill"] as const;
+  const xs = [232, 745, 1258];
+  const pillW = 430;
+
+  return (
+    <>
+      {labels.map((lbl, idx) => {
+        const isActive = activeIndex === idx;
+        const baseOp = opacities[idx];
+        const dimFactor =
+          activeIndex === null ? dimmedAll : isActive ? dimmedAll : 0.32 * dimmedAll;
+        const eff = baseOp * dimFactor;
+        if (eff <= 0.005) return null;
+
+        return (
+          <div
+            key={lbl}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: xs[idx],
+              top: y,
+              width: pillW,
+              height: 96,
+              opacity: eff,
+              borderRadius: 999,
+              backgroundColor: isActive
+                ? activeColor === SILVER
+                  ? "rgba(226, 232, 240, 0.18)"
+                  : `${activeColor}24`
+                : SURFACE_DEEP,
+              border: `3.5px solid ${isActive ? activeColor : WHITE}`,
+              boxShadow: isActive
+                ? activeColor === SILVER
+                  ? "0 0 26px rgba(226, 232, 240, 0.45)"
+                  : `0 0 24px ${activeColor}44`
+                : "0 8px 22px rgba(0,0,0,0.3)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: isActive ? (activeColor === SILVER ? WHITE : activeColor) : WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            {lbl}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (21.9s)
+// Dedicated poster frame around 16.0s: ONLY huge CRISP WHITE title
+// "Randomized Controlled Trials" + short screen question "Did the treatment cause it?"
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const madeUpF = at("made-up");
+  const tenWeekF = at("10-week");
+  const mostTeensF = at("most teens");
+  const feltCalmerF = at("felt calmer");
+  const whenPeopleF = at("When people");
+  const causedF = at("caused the change");
+  const thisIsAboutF = at("This is about");
+  const rctTitleF = at("randomized controlled trials");
+  const fairTestsF = at("fair tests");
+
+  // Card settles low during Move 2 ("When people..."), fades cleanly away BEFORE Move 4 title/question shift,
+  // and stays completely hidden until both "Randomized Controlled Trials" and "Did the treatment cause it?"
+  // (including its underline) have finished lifting well clear of cardTop=300!
+  const lowerT = move(frame, whenPeopleF, 18);
+  const posterHide = fadeOut(frame, thisIsAboutF - 6, 8);
+  const questionDropT = move(frame, thisIsAboutF + 2, 14);
+  const frameUpT = move(frame, fairTestsF, 18);
+  const cardReturnStart = fairTestsF + 20;
+  const cardReturn = fadeIn(frame, cardReturnStart, 14);
+  const cardAlpha = frame < cardReturnStart ? posterHide : cardReturn;
+
+  // Question appears on Move 2, stays centered for Move 4 poster frame, glides up in Move 5
+  const questionIn = fadeIn(frame, whenPeopleF + 12, 12);
+  const underlineDraw = move(frame, causedF - 4, 20);
+  const titleIn = fadeIn(frame, rctTitleF, 12);
+
+  // Move 4 poster layout -> Move 5 framed-above-card layout (underline bottom settles at y=245, cardTop=300)
+  const titleY = lerp(330, 74, frameUpT);
+  const titleSize = lerp(92, 66, frameUpT);
+  const questionY =
+    frame < thisIsAboutF + 2
+      ? 112
+      : frame < fairTestsF
+      ? lerp(112, 526, questionDropT)
+      : lerp(526, 178, frameUpT);
+  const questionSize =
+    frame < thisIsAboutF + 2
+      ? 56
+      : frame < fairTestsF
+      ? lerp(56, 52, questionDropT)
+      : lerp(52, 44, frameUpT);
+
+  // Card vertical position: open high & spacious (clear of bottom-left STEMhop 0-3s!),
+  // then lower gently for question & Move 5
+  const cardTop = frame < cardReturnStart ? lerp(118, 286, lowerT) : 300;
+  const cardHeight = frame < cardReturnStart ? lerp(780, 624, lowerT) : 624;
+
+  const madeUpAlpha = fadeIn(frame, madeUpF, 8);
+  const tenAlpha = fadeIn(frame, tenWeekF, 6);
+  const claimAlpha = fadeIn(frame, mostTeensF, 10);
+
+  // Teen pose shift from tense -> calm strictly as "felt calmer" arrives
+  const calmPoseAt = Math.max(1, feltCalmerF - 4);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* BrightPath clinic card (kept above y=924 so bottom-left STEMhop mark is 100% clear 0-3s) */}
+      {cardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 164,
+            top: cardTop,
+            width: 1592,
+            height: cardHeight,
+            opacity: cardAlpha,
+            borderRadius: 28,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${AMBER}`,
+            boxShadow: "0 18px 48px rgba(0,0,0,0.42)",
+            overflow: "hidden",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Warm amber top accent bar */}
+          <div
+            style={{
+              height: 84,
+              backgroundColor: "rgba(245, 158, 11, 0.14)",
+              borderBottom: `2px solid rgba(245, 158, 11, 0.45)`,
+              padding: "0 40px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                whiteSpace: "pre",
+              }}
+            >
+              <span>BrightPath</span>
+              {tenAlpha > 0.01 ? (
+                <span style={{ opacity: tenAlpha, color: WHITE }}> · 10 weeks</span>
+              ) : null}
+            </div>
+            {madeUpAlpha > 0.01 ? (
+              <div
+                style={{
+                  opacity: madeUpAlpha,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: SLATE,
+                }}
+              >
+                (Made-up example)
+              </div>
+            ) : null}
+          </div>
+
+          {/* Left side: finished teen illustration (Pose A -> Pose B on cue, never overlapping text) */}
+          <Illustration
+            poses={[
+              { src: "teen_participant_tense.png", atFrame: 0 },
+              { src: "teen_participant_calm.png", atFrame: calmPoseAt },
+            ]}
+            fullBleed
+            x={42}
+            y={96}
+            width={Math.round((cardHeight - 108) * 0.914)}
+            height={cardHeight - 108}
+            crossFadeFrames={4}
+            fit="contain"
+            objectPosition="center bottom"
+          />
+
+          {/* Right side: CRISP WHITE claim */}
+          {claimAlpha > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 720,
+                right: 60,
+                top: Math.round((cardHeight + 84) / 2 - 64),
+                opacity: claimAlpha,
+                fontSize: 58,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.2,
+              }}
+            >
+              Most teens felt calmer
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Large CRISP WHITE Title (reveals strictly on "randomized controlled trials") */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: titleY,
+            opacity: titleIn,
+            textAlign: "center",
+            fontSize: titleSize,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -0.5,
+            lineHeight: 1.12,
+          }}
+        >
+          Randomized Controlled Trials
+        </div>
+      ) : null}
+
+      {/* Clean short screen question + subtle CRISP WHITE underline pulse */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: questionY,
+            opacity: questionIn,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: questionSize,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+              textAlign: "center",
+            }}
+          >
+            Did the treatment cause it?
+          </div>
+          {underlineDraw > 0.01 ? (
+            <div
+              style={{
+                marginTop: 12,
+                width: Math.round(620 * underlineDraw),
+                height: 5,
+                borderRadius: 3,
+                backgroundColor: WHITE,
+                opacity: frame < thisIsAboutF ? 0.92 : lerp(0.92, 0.45, frameUpT),
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_rival_causes (9.1s) — ZERO numerals
+// =============================================================================
+const s02_rival_causes: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const noOtherF = at("no other group");
+  const worryF = at("Worry can ease");
+  const expectingF = at("Expecting help");
+
+  const slotIn = fadeIn(frame, Math.max(0, noOtherF - 6), 12);
+  const timeIn = fadeIn(frame, worryF, 12);
+  const expectIn = fadeIn(frame, expectingF, 12);
+
+  const arrow1T = move(frame, worryF + 6, 18);
+  const arrow2T = move(frame, expectingF + 6, 18);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Left half: BrightPath card with calm teen Pose B (zero numerals) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 118,
+          width: 820,
+          height: 844,
+          borderRadius: 28,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${AMBER}`,
+          boxShadow: "0 16px 42px rgba(0,0,0,0.4)",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            height: 82,
+            backgroundColor: "rgba(245, 158, 11, 0.14)",
+            borderBottom: "2px solid rgba(245, 158, 11, 0.45)",
+            padding: "0 32px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <span style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: AMBER }}>
+            BrightPath
+          </span>
+          <span style={{ fontSize: 36, fontWeight: FONT.weight.medium, color: SLATE }}>
+            Made-up example
+          </span>
+        </div>
+
+        <Illustration
+          poses={[{ src: "teen_participant_calm.png", atFrame: 0 }]}
+          fullBleed
+          x={136}
+          y={104}
+          width={548}
+          height={600}
+          fit="contain"
+          objectPosition="center bottom"
+        />
+
+        <div
+          style={{
+            position: "absolute",
+            left: 32,
+            right: 32,
+            bottom: 34,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Most teens felt calmer
+        </div>
+      </div>
+
+      {/* Right half: empty dashed SOFT CORAL comparison-group slot */}
+      {slotIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1004,
+            top: 118,
+            width: 820,
+            height: 844,
+            opacity: slotIn,
+            transform: `translateY(${lerp(18, 0, slotIn)}px)`,
+            borderRadius: 28,
+            backgroundColor: "rgba(251, 113, 133, 0.06)",
+            border: `4px dashed ${CORAL}`,
+            padding: "36px 40px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "flex-start",
+            gap: 44,
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: "rgba(251, 113, 133, 0.16)",
+              border: `2.5px solid ${CORAL}`,
+              borderRadius: 999,
+              padding: "14px 34px",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              textAlign: "center",
+            }}
+          >
+            No other group to compare
+          </div>
+
+          {/* Rival cause 1: Time passing */}
+          {timeIn > 0.005 ? (
+            <div
+              style={{
+                width: "100%",
+                marginTop: 28,
+                opacity: timeIn,
+                transform: `translateY(${lerp(18, 0, timeIn)}px)`,
+                backgroundColor: SURFACE,
+                border: `3px solid ${WHITE}`,
+                borderRadius: 22,
+                padding: "30px 36px",
+                display: "flex",
+                alignItems: "center",
+                gap: 28,
+                boxSizing: "border-box",
+              }}
+            >
+              <CalendarIcon size={72} color={WHITE} />
+              <div style={{ fontSize: 46, fontWeight: FONT.weight.bold, color: WHITE }}>
+                Time passing
+              </div>
+            </div>
+          ) : null}
+
+          {/* Rival cause 2: Expecting help */}
+          {expectIn > 0.005 ? (
+            <div
+              style={{
+                width: "100%",
+                opacity: expectIn,
+                transform: `translateY(${lerp(18, 0, expectIn)}px)`,
+                backgroundColor: SURFACE,
+                border: `3px solid ${AMBER}`,
+                borderRadius: 22,
+                padding: "30px 36px",
+                display: "flex",
+                alignItems: "center",
+                gap: 28,
+                boxSizing: "border-box",
+              }}
+            >
+              <ExpectationHaloIcon size={72} color={AMBER} />
+              <div style={{ fontSize: 46, fontWeight: FONT.weight.bold, color: AMBER }}>
+                Expecting help
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Curved arrows connecting Time passing & Expecting help directly toward the calm teen */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {arrow1T > 0.01 ? (
+          <g opacity={Math.min(1, arrow1T * 4)}>
+            <path
+              d="M 1042 392 C 974 388 926 404 878 432"
+              stroke={WHITE}
+              strokeWidth={6}
+              strokeLinecap="round"
+              fill="none"
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - arrow1T}
+            />
+            {arrow1T > 0.8 ? (
+              <polygon points="858,444 886,414 893,442" fill={WHITE} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {arrow2T > 0.01 ? (
+          <g opacity={Math.min(1, arrow2T * 4)}>
+            <path
+              d="M 1042 586 C 974 586 926 566 878 532"
+              stroke={AMBER}
+              strokeWidth={6}
+              strokeLinecap="round"
+              fill="none"
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - arrow2T}
+            />
+            {arrow2T > 0.8 ? (
+              <polygon points="858,518 893,522 883,549" fill={AMBER} />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared 4-lane layout constants (exact continuity between s03 and s04)
+// =============================================================================
+const LANE_X = 524;
+const LANE_W = 1300;
+const LANE_H = 148;
+const LANE_GAP = 24;
+const LANE_Y0 = 264;
+const LANE_YS = [0, 1, 2, 3].map((i) => LANE_Y0 + i * (LANE_H + LANE_GAP));
+
+// =============================================================================
+// Scene 3: s03_walkup_setup (11.2s)
+// Key Graphic 2: Walkup chance-sorting diagram
+// =============================================================================
+const s03_walkup_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const walkF = at("Walk");
+  const yearF = at("2008");
+  const youthsF = at("488");
+  const weeksF = at("12 weeks");
+  const splitF = at("split them", { offsetSec: -0.1 });
+  const similarF = at("starting similar");
+
+  const stackIn = fadeIn(frame, Math.max(0, youthsF - 6), 14);
+  const timelineDraw = move(frame, weeksF, 18);
+  const dealT = move(frame, splitF, 26);
+  const lanesIn = fadeIn(frame, splitF + 4, 14);
+  const baselineIn = fadeIn(frame, similarF, 12);
+
+  // 16 schematic participant cards dealing from left stack into 4 horizontal lanes
+  const cards = Array.from({ length: 16 }, (_, idx) => {
+    const laneIdx = idx % 4;
+    const slotInLane = Math.floor(idx / 4);
+    const startX = 216 + (idx % 4) * 20;
+    const startY = 472 + Math.floor(idx / 4) * 20;
+    const targetX = LANE_X + 26 + slotInLane * 42;
+    const targetY = LANE_YS[laneIdx] + 44;
+    const stagger = (idx * 0.035);
+    const localT = easeInOutCubic(progress(dealT, stagger, 0.55));
+    return {
+      x: lerp(startX, targetX, localT),
+      y: lerp(startY, targetY, localT),
+      rot: lerp(-8 + (idx % 5) * 4, 0, localT),
+    };
+  });
+
+  // Dedicated "Starting anxiety" column placed cleanly at the START (left) of the lanes,
+  // separated horizontally from the "12 weeks" timeline span so baseline markers never read as week ~8.
+  const baseColX = 736;
+  const baseColW = 304;
+  const refX = baseColX + baseColW / 2; // 888
+  const laneOffsets = [-22, 18, -14, 19];
+  const timelineShiftT = move(frame, similarF, 14);
+  const timelineX = lerp(LANE_X, 1076, timelineShiftT);
+  const timelineW = LANE_X + LANE_W - timelineX;
+
+  return (
+    <SceneFrame background={BG}>
+      <WalkupHeader
+        showName={fadeIn(frame, walkF, 6)}
+        showYear={fadeIn(frame, yearF, 6)}
+        showYouths={fadeIn(frame, youthsF, 6)}
+        showWeeks={fadeIn(frame, weeksF, 6)}
+      />
+
+      {/* Dedicated "Starting anxiety" column header (cleanly left of "12 weeks") */}
+      {baselineIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: baseColX - 10,
+            top: 158,
+            width: baseColW + 20,
+            opacity: baselineIn,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Starting anxiety
+        </div>
+      ) : null}
+
+      {/* Shared 12-week schematic timeline span across upper band (cleanly separated right of Starting anxiety) */}
+      {timelineDraw > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: timelineX,
+            top: 158,
+            width: timelineW,
+            height: 76,
+            opacity: fadeIn(frame, weeksF, 10),
+          }}
+        >
+          <svg width={timelineW} height={76}>
+            <line
+              x1={16}
+              y1={48}
+              x2={lerp(16, timelineW - 16, timelineDraw)}
+              y2={48}
+              stroke={SLATE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <line x1={16} y1={34} x2={16} y2={62} stroke={WHITE} strokeWidth={4} strokeLinecap="round" />
+            {timelineDraw > 0.9 ? (
+              <line
+                x1={timelineW - 16}
+                y1={34}
+                x2={timelineW - 16}
+                y2={62}
+                stroke={WHITE}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+            ) : null}
+          </svg>
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 0,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+            }}
+          >
+            12 weeks
+          </div>
+        </div>
+      ) : null}
+
+      {/* Left schematic participant stack */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 340,
+          width: 340,
+          height: 440,
+          borderRadius: 24,
+          backgroundColor: SURFACE,
+          border: `3px solid ${BORDER_SUBTLE}`,
+          opacity: Math.max(0.35, stackIn),
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "28px 20px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE, textAlign: "center" }}>
+          {frame >= youthsF ? "488 youths" : "Youths"}
+        </div>
+        <div style={{ fontSize: 36, fontWeight: FONT.weight.medium, color: SLATE, textAlign: "center" }}>
+          {frame >= splitF ? "Chance sorting" : "With anxiety"}
+        </div>
+      </div>
+
+      {/* Four unnumbered horizontal parallel lanes */}
+      {LANE_YS.map((ly, i) => (
+        <div
+          key={`lane-${i}`}
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: LANE_X,
+            top: ly,
+            width: LANE_W,
+            height: LANE_H,
+            opacity: lanesIn,
+            borderRadius: 20,
+            backgroundColor: SURFACE,
+            border: `2.5px solid ${BORDER_SUBTLE}`,
+            boxSizing: "border-box",
+          }}
+        />
+      ))}
+
+      {/* Animated chance-dealt schematic participant cards */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Fan lines from stack to 4 lanes during deal */}
+        {dealT > 0.05 ? (
+          <g opacity={0.55 * dealT}>
+            {LANE_YS.map((ly, i) => (
+              <path
+                key={`fan-${i}`}
+                d={`M 436 560 C 476 560 476 ${ly + LANE_H / 2} ${LANE_X - 8} ${ly + LANE_H / 2}`}
+                stroke={SLATE}
+                strokeWidth={3.5}
+                strokeDasharray="8 8"
+                fill="none"
+              />
+            ))}
+          </g>
+        ) : null}
+
+        {cards.map((c, idx) => (
+          <g
+            key={`card-${idx}`}
+            transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`}
+            opacity={Math.max(0.4, stackIn)}
+          >
+            <rect
+              x={0}
+              y={0}
+              width={34}
+              height={52}
+              rx={7}
+              fill={WHITE}
+              fillOpacity={0.92}
+              stroke={BG}
+              strokeWidth={2}
+            />
+            <line x1={8} y1={18} x2={26} y2={18} stroke={SURFACE} strokeWidth={3} strokeLinecap="round" />
+            <line x1={8} y1={30} x2={22} y2={30} stroke={SLATE} strokeWidth={3} strokeLinecap="round" />
+          </g>
+        ))}
+
+        {/* Move 3: Dedicated "Starting anxiety" baseline column + neutral CRISP WHITE / MUTED SLATE markers */}
+        {baselineIn > 0.01 ? (
+          <g opacity={baselineIn}>
+            <rect
+              x={baseColX}
+              y={LANE_YS[0] - 12}
+              width={baseColW}
+              height={LANE_YS[3] + LANE_H - LANE_YS[0] + 24}
+              rx={18}
+              fill="rgba(248, 250, 252, 0.04)"
+              stroke="rgba(148, 163, 184, 0.36)"
+              strokeWidth={2.5}
+            />
+            <line
+              x1={refX}
+              y1={LANE_YS[0] + 14}
+              x2={refX}
+              y2={LANE_YS[3] + LANE_H - 14}
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeDasharray="10 10"
+            />
+            {LANE_YS.map((ly, i) => {
+              const cx = refX + laneOffsets[i];
+              const cy = ly + LANE_H / 2;
+              return (
+                <g key={`base-${i}`}>
+                  <line
+                    x1={refX - 96}
+                    y1={cy}
+                    x2={refX + 96}
+                    y2={cy}
+                    stroke={BORDER_SUBTLE}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                  />
+                  <circle cx={cx} cy={cy} r={16} fill={WHITE} stroke={SLATE} strokeWidth={4} />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Crisp label "Similar on average" centered cleanly beneath the Starting anxiety column */}
+      {baselineIn > 0.01 ? (
+        <BadgePill
+          text="Similar on average"
+          color={WHITE}
+          bg="rgba(248, 250, 252, 0.1)"
+          x={refX}
+          y={944}
+          centered
+          opacity={baselineIn}
+          padding="10px 26px"
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_four_groups (23.9s)
+// Continues on the exact four parallel lanes from s03; zero new numerals; never "CBT"/"CAMS"
+// =============================================================================
+const s04_four_groups: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const talkF = at("talk therapy");
+  const cbtLabelF = at("cognitive behavioral therapy");
+  const secondF = at("second group");
+  const sertLabelF = at("sertraline");
+  const thirdF = at("third group");
+  const bothLabelF = at("both together");
+  const fourthF = at("fourth group");
+  const lookalikeF = at("look-alike pill");
+  const chanceF = at("Sorting by chance");
+  const compF = at("comparison group");
+  const rctF = at("randomized controlled trial");
+
+  const chancePulse = pulseWave(frame, chanceF, 34);
+  const compIn = fadeIn(frame, compF, 10);
+  const rctIn = fadeIn(frame, rctF, 10);
+
+  const laneSpecs = [
+    {
+      accent: TEAL,
+      iconIn: fadeIn(frame, Math.max(0, talkF - 6), 10),
+      labelIn: fadeIn(frame, cbtLabelF, 10),
+      label: "Cognitive behavioral therapy",
+      icon: <TherapyIcon size={64} color={TEAL} />,
+    },
+    {
+      accent: BLUE,
+      iconIn: fadeIn(frame, secondF, 10),
+      labelIn: fadeIn(frame, sertLabelF, 10),
+      label: "Sertraline",
+      icon: <CapsuleIcon size={64} color={BLUE} />,
+    },
+    {
+      accent: VIOLET,
+      iconIn: fadeIn(frame, thirdF, 10),
+      labelIn: fadeIn(frame, bothLabelF, 10),
+      label: "Both combined",
+      icon: (
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <TherapyIcon size={58} color={TEAL} />
+          <CapsuleIcon size={58} color={BLUE} />
+        </div>
+      ),
+    },
+    {
+      accent: SLATE,
+      iconIn: fadeIn(frame, fourthF, 10),
+      labelIn: fadeIn(frame, lookalikeF, 10),
+      label: "Look-alike pill",
+      // Visually identical capsule to Sertraline!
+      icon: <CapsuleIcon size={64} color={BLUE} />,
+    },
+  ];
+
+  return (
+    <SceneFrame background={BG}>
+      <WalkupHeader />
+
+      {/* Header tie-in pill on "randomized controlled trial" (kept well left of top-right Hex!) */}
+      {rctIn > 0.005 ? (
+        <BadgePill
+          text="Randomized controlled trial"
+          color={WHITE}
+          bg="rgba(248, 250, 252, 0.14)"
+          x={LANE_X}
+          y={152}
+          opacity={rctIn}
+          fontSize={42}
+        />
+      ) : null}
+
+      {/* Left chance-sorted card deck box (pulses on "Sorting by chance") */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 340,
+          width: 340,
+          height: 440,
+          borderRadius: 24,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${chancePulse > 0.05 ? WHITE : BORDER_SUBTLE}`,
+          boxShadow:
+            chancePulse > 0.05
+              ? `0 0 ${Math.round(32 * chancePulse)}px rgba(248, 250, 252, 0.5)`
+              : undefined,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 28,
+          padding: "28px 20px",
+          boxSizing: "border-box",
+        }}
+      >
+        <svg width={120} height={110} viewBox="0 0 120 110">
+          {[0, 1, 2, 3].map((k) => (
+            <rect
+              key={k}
+              x={18 + k * 16}
+              y={14 + (k % 2) * 14}
+              width={40}
+              height={60}
+              rx={8}
+              fill={WHITE}
+              fillOpacity={0.92}
+              stroke={BG}
+              strokeWidth={2.5}
+              transform={`rotate(${-10 + k * 7} ${38 + k * 16} ${44 + (k % 2) * 14})`}
+            />
+          ))}
+        </svg>
+        <div
+          style={{
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.2,
+          }}
+        >
+          Chance sorting
+        </div>
+      </div>
+
+      {/* Fan lines connecting chance sorting box to all four lanes */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {LANE_YS.map((ly, i) => (
+          <path
+            key={`fan4-${i}`}
+            d={`M 436 560 C 476 560 476 ${ly + LANE_H / 2} ${LANE_X - 8} ${ly + LANE_H / 2}`}
+            stroke={chancePulse > 0.05 ? WHITE : SLATE}
+            strokeWidth={chancePulse > 0.05 ? 4.5 : 3}
+            strokeDasharray="8 8"
+            opacity={0.55 + 0.45 * chancePulse}
+            fill="none"
+          />
+        ))}
+      </svg>
+
+      {/* Four populated parallel lanes */}
+      {laneSpecs.map((spec, i) => {
+        const active = spec.iconIn > 0.05;
+        return (
+          <div
+            key={`lane4-${i}`}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: LANE_X,
+              top: LANE_YS[i],
+              width: LANE_W,
+              height: LANE_H,
+              borderRadius: 20,
+              backgroundColor: active ? `${spec.accent}16` : SURFACE,
+              border: `3px solid ${active ? spec.accent : BORDER_SUBTLE}`,
+              padding: "0 36px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              boxSizing: "border-box",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 32 }}>
+              {/* Dealt cards strip carried from s03 */}
+              <div style={{ display: "flex", gap: 8 }}>
+                {[0, 1, 2, 3].map((k) => (
+                  <div
+                    key={k}
+                    style={{
+                      width: 24,
+                      height: 38,
+                      borderRadius: 5,
+                      backgroundColor: active ? spec.accent : WHITE,
+                      opacity: active ? 0.85 : 0.45,
+                    }}
+                  />
+                ))}
+              </div>
+
+              {/* Treatment icon */}
+              <div style={{ opacity: spec.iconIn, display: "flex", alignItems: "center" }}>
+                {spec.icon}
+              </div>
+
+              {/* Lane label strictly on spoken cue */}
+              {spec.labelIn > 0.005 ? (
+                <div
+                  style={{
+                    opacity: spec.labelIn,
+                    fontSize: 44,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    lineHeight: 1.15,
+                  }}
+                >
+                  {spec.label}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Comparison group tag on Lane 4 strictly on "comparison group" */}
+            {i === 3 && compIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: compIn,
+                  border: `2.5px solid ${SLATE}`,
+                  backgroundColor: "rgba(148, 163, 184, 0.16)",
+                  borderRadius: 999,
+                  padding: "10px 24px",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Comparison group
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_placebo_and_blinding (24.8s)
+// Three-role masking matrix (Families, Clinicians, Independent raters)
+// Keeps Independent Raters & hs1_independent_rater HIDDEN until Move 5!
+// =============================================================================
+const s05_placebo_and_blinding: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lookalikeF = at("look-alike pill");
+  const expectF = at("expectations similar");
+  const placeboF = at("placebo");
+  const pillOnlyF = at("pill-only groups");
+  const famClinF = at("families nor clinicians");
+  const doubleBlindF = at("double-blind");
+  const famTherF = at("Families and therapists");
+  const indRatersF = at("independent raters");
+  const withoutKnowF = at("without knowing");
+
+  const capPulse = Math.max(
+    pulseWave(frame, lookalikeF, 34),
+    pulseWave(frame, expectF, 34)
+  );
+  const isPlacebo = frame >= placeboF;
+  const envelopesIn = fadeIn(frame, pillOnlyF, 12);
+  const pillRowsIn = fadeIn(frame, famClinF, 12);
+  const doubleBlindIn = fadeIn(frame, doubleBlindF, 10);
+  const therapyUnmaskIn = fadeIn(frame, famTherF, 12);
+  const raterRowIn = fadeIn(frame, indRatersF, 12);
+  const sweepT = move(frame, indRatersF, Math.max(18, withoutKnowF - indRatersF));
+
+  // Matrix layout: left role column + 4 group columns (x=96..1312), leaving x=1328..1824 clean for rater
+  const roleW = 248;
+  const colW = 232;
+  const colGap = 12;
+  const colsStartX = FRAME.safeMarginX + roleW + 14; // 358
+  const colX = (i: number) => colsStartX + i * (colW + colGap); // 358, 602, 846, 1090 -> right edge 1322!
+
+  const groups = [
+    {
+      title: "Cognitive\nbehavioral\ntherapy",
+      color: TEAL,
+      isPillOnly: false,
+      icon: <TherapyIcon size={44} color={TEAL} />,
+    },
+    {
+      title: "Both\ncombined",
+      color: VIOLET,
+      isPillOnly: false,
+      icon: (
+        <div style={{ display: "flex", gap: 6 }}>
+          <TherapyIcon size={40} color={TEAL} />
+          <CapsuleIcon size={40} color={BLUE} />
+        </div>
+      ),
+    },
+    {
+      title: "Sertraline",
+      color: BLUE,
+      isPillOnly: true,
+      icon: <CapsuleIcon size={46} color={BLUE} pulse={capPulse} />,
+    },
+    {
+      title: isPlacebo ? "Pill\nplacebo" : "Look-alike\npill",
+      color: SLATE,
+      isPillOnly: true,
+      icon: <CapsuleIcon size={46} color={BLUE} pulse={capPulse} />,
+    },
+  ];
+
+  const row1Y = 386; // Families
+  const row2Y = 508; // Clinicians
+  const row3Y = 796; // Independent raters (Move 5 ONLY)
+  const rowH = 108;
+
+  return (
+    <SceneFrame background={BG}>
+      <WalkupHeader />
+
+      {/* Four compact group column headers */}
+      {groups.map((g, i) => (
+        <div
+          key={`hdr-${i}`}
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: colX(i),
+            top: 146,
+            width: colW,
+            height: 224,
+            borderRadius: 18,
+            backgroundColor: `${g.color}16`,
+            border: `3px solid ${g.color}`,
+            padding: "14px 10px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.12,
+              whiteSpace: "pre-line",
+            }}
+          >
+            {g.title}
+          </div>
+
+          {/* Capsule icon or opaque coded envelope in pill-only columns */}
+          <div
+            style={{
+              height: 70,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {g.isPillOnly && envelopesIn > 0.45 ? (
+              <div style={{ opacity: envelopesIn }}>
+                <CodedEnvelope width={138} height={64} showCodedTag={false} />
+              </div>
+            ) : (
+              g.icon
+            )}
+          </div>
+        </div>
+      ))}
+
+      {/* Role Row 1: Families (reveals on Move 2) */}
+      {pillRowsIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: row1Y,
+              width: roleW,
+              height: rowH,
+              opacity: pillRowsIn,
+              borderRadius: 16,
+              backgroundColor: SURFACE,
+              border: `2px solid ${BORDER_SUBTLE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Families
+          </div>
+
+          {/* Role Row 2: Clinicians (reveals on Move 2) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: row2Y,
+              width: roleW,
+              height: rowH,
+              opacity: pillRowsIn,
+              borderRadius: 16,
+              backgroundColor: SURFACE,
+              border: `2px solid ${BORDER_SUBTLE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Clinicians
+          </div>
+
+          {/* Masked-eye cells under Sertraline (col 2) & Pill placebo (col 3) — dedicated ICE WHITE / SILVER safeguard color */}
+          {[2, 3].map((ci) => (
+            <React.Fragment key={`masked-${ci}`}>
+              {[row1Y, row2Y].map((ry, ri) => (
+                <div
+                  key={`mc-${ci}-${ri}`}
+                  style={{
+                    position: "absolute",
+                    left: colX(ci),
+                    top: ry,
+                    width: colW,
+                    height: rowH,
+                    opacity: pillRowsIn,
+                    borderRadius: 16,
+                    backgroundColor: "rgba(226, 232, 240, 0.1)",
+                    border: `2.5px solid ${SILVER}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <EyeIcon masked size={56} color={SILVER} />
+                </div>
+              ))}
+            </React.Fragment>
+          ))}
+        </>
+      ) : null}
+
+      {/* Move 3: "Identical pills · Double-blind" badge beneath Sertraline & Pill placebo */}
+      {doubleBlindIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: colX(2),
+            top: 634,
+            width: colW * 2 + colGap,
+            opacity: doubleBlindIn,
+            borderRadius: 24,
+            backgroundColor: "rgba(226, 232, 240, 0.14)",
+            border: `3px solid ${SILVER}`,
+            padding: "12px 14px",
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Identical pills
+          <br />
+          Double-blind
+        </div>
+      ) : null}
+
+      {/* Move 4: Unmask BOTH Families & Clinicians under Therapy & Both combined */}
+      {therapyUnmaskIn > 0.005 ? (
+        <>
+          {[0, 1].map((ci) => (
+            <React.Fragment key={`open-${ci}`}>
+              {[row1Y, row2Y].map((ry, ri) => (
+                <div
+                  key={`oc-${ci}-${ri}`}
+                  style={{
+                    position: "absolute",
+                    left: colX(ci),
+                    top: ry,
+                    width: colW,
+                    height: rowH,
+                    opacity: therapyUnmaskIn,
+                    borderRadius: 16,
+                    backgroundColor: "rgba(251, 113, 133, 0.12)",
+                    border: `2.5px solid ${CORAL}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <EyeIcon masked={false} size={56} color={CORAL} />
+                </div>
+              ))}
+            </React.Fragment>
+          ))}
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: colX(0),
+              top: 634,
+              width: colW * 2 + colGap,
+              opacity: therapyUnmaskIn,
+              borderRadius: 24,
+              backgroundColor: "rgba(251, 113, 133, 0.14)",
+              border: `3px solid ${CORAL}`,
+              padding: "12px 14px",
+              textAlign: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1.15,
+              boxSizing: "border-box",
+            }}
+          >
+            Knew therapy
+            <br />
+            happened
+          </div>
+        </>
+      ) : null}
+
+      {/* Move 5 ONLY: Independent Raters row sweeping across ALL FOUR lanes + framed illustration with coded clipboard tag */}
+      {raterRowIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: row3Y,
+              width: roleW,
+              height: 132,
+              opacity: raterRowIn,
+              borderRadius: 16,
+              backgroundColor: "rgba(226, 232, 240, 0.12)",
+              border: `3px solid ${SILVER}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              textAlign: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              padding: "0 10px",
+              boxSizing: "border-box",
+            }}
+          >
+            Independent
+            <br />
+            raters
+          </div>
+
+          {/* Sweeping masked bar across all four columns */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: colsStartX,
+              top: row3Y,
+              width: Math.max(240, Math.round((colW * 4 + colGap * 3) * Math.max(0.25, sweepT))),
+              height: 132,
+              opacity: raterRowIn,
+              borderRadius: 18,
+              backgroundColor: "rgba(226, 232, 240, 0.14)",
+              border: `3.5px solid ${SILVER}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 24,
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <EyeIcon masked size={56} color={SILVER} />
+            <span
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Unaware of group
+            </span>
+          </div>
+
+          {/* Framed illustration: hs1_independent_rater Pose A with coded clipboard tag + anchored base */}
+          <IndependentRaterFigure
+            x={1344}
+            y={330}
+            width={480}
+            height={598}
+            opacity={raterRowIn}
+          />
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_walkup_results (25.25s)
+// Key Graphic 3: Walkup week-12 comparison bar chart
+// Every percentage reveals STRICTLY on its spoken cue!
+// =============================================================================
+const s06_walkup_results: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const week12F = at("Week 12");
+  const ratedMuchF = at("rated much");
+  const pct24F = at("24");
+  const timeF = at("time");
+  const beatPlaceboF = at("All three active");
+  const sertStartF = at("Sertraline reached");
+  const pct55F = at("55");
+  const therStartF = at("Therapy reached");
+  const pct60F = at("60");
+  const bothStartF = at("Both combined");
+  const pct81F = at("81");
+
+  const highlight12 = pulseWave(frame, week12F, 48);
+  const subtitleIn = fadeIn(frame, ratedMuchF, 12);
+
+  const grow0 = easeOutCubic(progress(frame, pct24F, 18));
+  const val0 = fadeIn(frame, pct24F, 6);
+  const placeboNoteIn = fadeIn(frame, timeF, 12);
+
+  const benchT = move(frame, beatPlaceboF, 24);
+
+  const grow1 = easeOutCubic(progress(frame, sertStartF, 20));
+  const val1 = fadeIn(frame, pct55F, 6);
+
+  const grow2 = easeOutCubic(progress(frame, therStartF, 20));
+  const val2 = fadeIn(frame, pct60F, 6);
+
+  const grow3 = easeOutCubic(progress(frame, bothStartF, 24));
+  const val3 = fadeIn(frame, pct81F, 6);
+
+  return (
+    <SceneFrame background={BG}>
+      <WalkupHeader highlight12={highlight12} />
+
+      {/* Common CRISP WHITE chart subtitle */}
+      {subtitleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 136,
+            width: 1620,
+            opacity: subtitleIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Rated much or very much improved at week 12 (rounded)
+        </div>
+      ) : null}
+
+      <WalkupBarChart
+        x={120}
+        y={214}
+        width={1680}
+        height={720}
+        barGrow={[grow0, grow1, grow2, grow3]}
+        valueAlpha={[val0, val1, val2, val3]}
+        benchmarkT={benchT}
+        placeboNoteAlpha={placeboNoteIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_addon_limit (11.25s)
+// Stays continuously on the Walkup bar chart; zero new numerals
+// =============================================================================
+const s07_addon_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const moreContactF = at("more contact");
+  const knewSertF = at("knew it got");
+  const extraF = at("Extra contact");
+
+  const dimEarly = move(frame, 0, 14);
+  const dimTherapy = move(frame, extraF, 14);
+
+  const tag1In = fadeIn(frame, moreContactF, 10);
+  const tag2In = fadeIn(frame, knewSertF, 10);
+  const noteIn = fadeIn(frame, extraF, 12);
+
+  // Smoothly shift/narrow the bar chart slightly left at scene start to open a clean callout column
+  // directly beside the spotlighted "Both combined" (81%) bar so NO callout sits over Sertraline or Pill placebo.
+  const chartX = Math.round(lerp(120, FRAME.safeMarginX, dimEarly));
+  const chartW = Math.round(lerp(1680, 1220, dimEarly));
+  const calloutX = 1356;
+  const calloutW = 468; // right edge = 1824 (exact 5% safe margin)
+
+  // Solid bracket & pointer geometry linking callout stack strictly to "Both combined" (right edge x ~ 1252)
+  const bracketTop = 432;
+  const bracketBottom =
+    noteIn > 0.05 ? 666 : tag2In > 0.05 ? 528 : 432;
+  const arrowY = Math.round((bracketTop + bracketBottom) / 2);
+
+  return (
+    <SceneFrame background={BG}>
+      <WalkupHeader />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 136,
+          width: 1620,
+          fontSize: 42,
+          fontWeight: FONT.weight.semibold,
+          color: SLATE,
+          lineHeight: 1.2,
+        }}
+      >
+        Rated much or very much improved at week 12 (rounded)
+      </div>
+
+      <WalkupBarChart
+        x={chartX}
+        y={214}
+        width={chartW}
+        height={720}
+        barGrow={[1, 1, 1, 1]}
+        valueAlpha={[1, 1, 1, 1]}
+        barOpacity={[
+          lerp(1, 0.22, dimEarly),
+          lerp(1, 0.22, dimEarly),
+          lerp(1, 0.24, dimTherapy),
+          1,
+        ]}
+        benchmarkT={1}
+        spotlightCombined={dimEarly}
+      />
+
+      {/* Solid SOFT CORAL bracket + bold arrowhead pointing strictly to "Both combined" (81%) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {tag1In > 0.05 ? (
+          <g opacity={tag1In}>
+            {/* Bracket spine & ticks to each visible callout */}
+            <line
+              x1={1326}
+              y1={bracketTop}
+              x2={1326}
+              y2={bracketBottom}
+              stroke={CORAL}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={1326}
+              y1={432}
+              x2={calloutX - 6}
+              y2={432}
+              stroke={CORAL}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            {tag2In > 0.05 ? (
+              <line
+                x1={1326}
+                y1={528}
+                x2={calloutX - 6}
+                y2={528}
+                stroke={CORAL}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+                opacity={tag2In}
+              />
+            ) : null}
+            {noteIn > 0.05 ? (
+              <line
+                x1={1326}
+                y1={666}
+                x2={calloutX - 6}
+                y2={666}
+                stroke={CORAL}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+                opacity={noteIn}
+              />
+            ) : null}
+            {/* Solid horizontal pointer + arrowhead directly into Both combined (81%) bar */}
+            <line
+              x1={1326}
+              y1={arrowY}
+              x2={1276}
+              y2={arrowY}
+              stroke={CORAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polygon
+              points={`1258,${arrowY} 1284,${arrowY - 12} 1284,${arrowY + 12}`}
+              fill={CORAL}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* All three SOFT CORAL callouts stacked cleanly beside the spotlighted Both combined (81%) bar */}
+      <BadgePill
+        text="More contact"
+        color={CORAL}
+        x={calloutX}
+        y={396}
+        width={calloutW}
+        opacity={tag1In}
+        fontSize={40}
+        padding="12px 20px"
+      />
+
+      <BadgePill
+        text="Sertraline known"
+        color={CORAL}
+        x={calloutX}
+        y={492}
+        width={calloutW}
+        opacity={tag2In}
+        fontSize={40}
+        padding="12px 20px"
+      />
+
+      {/* Move 2: Bold SOFT CORAL note "Contact or expectations?" stacked in the Both combined callout column */}
+      {noteIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: calloutX,
+            top: 602,
+            width: calloutW,
+            opacity: noteIn,
+            transform: `translateY(${lerp(10, 0, noteIn)}px)`,
+            borderRadius: 18,
+            backgroundColor: SURFACE_DEEP,
+            backgroundImage: "linear-gradient(0deg, rgba(251, 113, 133, 0.18), rgba(251, 113, 133, 0.18))",
+            border: `3.5px solid ${CORAL}`,
+            padding: "16px 22px",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            textAlign: "center",
+            lineHeight: 1.18,
+            boxSizing: "border-box",
+          }}
+        >
+          Contact or
+          <br />
+          expectations?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_hold_prompt (13.95s) — ZERO numerals
+// =============================================================================
+const s08_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const therapyF = at("same therapy");
+  const visitsF = at("visits");
+  const sertF = at("One gets sertraline");
+  const whatPillF = at("what pill");
+  const noPillF = at("no pill");
+  const lookalikeF = at("lookalike pill");
+  const realPillF = at("real pill");
+
+  const questionIn = fadeIn(frame, whatPillF, 10);
+  const ringPrimeIn = fadeIn(frame, realPillF + 6, 12);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Upper-center CRISP WHITE question */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 84,
+            width: FRAME.safeWidth,
+            opacity: questionIn,
+            textAlign: "center",
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          What pill should the other group get?
+        </div>
+      ) : null}
+
+      {/* Two side-by-side proposed comparison cards */}
+      <MatchedCards
+        leftTherapyAlpha={Math.max(0.35, fadeIn(frame, Math.max(0, therapyF - 12), 12))}
+        leftVisitsAlpha={fadeIn(frame, Math.max(0, visitsF - 8), 10)}
+        leftSertralineAlpha={fadeIn(frame, sertF, 10)}
+        rightSlotAlpha={Math.max(0.25, fadeIn(frame, whatPillF, 10))}
+        rightMode="question"
+        cardTop={216}
+      />
+
+      {/* Three equal-sized, equal-weight choice pills in spoken order */}
+      <ChoicePillsRow
+        opacities={[
+          fadeIn(frame, noPillF, 8),
+          fadeIn(frame, lookalikeF, 8),
+          fadeIn(frame, realPillF, 8),
+        ]}
+        y={708}
+      />
+
+      {/* Primed unnumbered circular countdown track ready to sweep in s09 */}
+      {ringPrimeIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 900,
+            top: 852,
+            width: 120,
+            height: 120,
+            opacity: ringPrimeIn * 0.55,
+          }}
+        >
+          <svg width={120} height={120} viewBox="0 0 120 120">
+            <circle
+              cx={60}
+              cy={60}
+              r={51}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.3)"
+              strokeWidth={9}
+            />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_hold_silent (6.0s silent — WITH plain unnumbered CountdownRing)
+// 100% STILL and identical in brightness across all three choice pills
+// =============================================================================
+const s09_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 84,
+          width: FRAME.safeWidth,
+          textAlign: "center",
+          fontSize: 54,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+        }}
+      >
+        What pill should the other group get?
+      </div>
+
+      <MatchedCards rightMode="question" cardTop={216} />
+
+      <ChoicePillsRow y={708} />
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={900}
+        y={852}
+        size={120}
+        strokeWidth={9}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_hold_payoff (27.825s) — ZERO numerals anywhere on screen
+// Seven crisp individually timed moves testing all three choices
+// =============================================================================
+const s10_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const noPillF = at("no pill");
+  const expectDifferF = at("expectations can differ");
+  const walkupTrialF = at("walk-ups trial");
+  const tookNoPillF = at("took no pill");
+  const realPillF = at("picked a real pill");
+  const noDiffF = at("no difference to test");
+  const lookalikeF = at("look-alike pill");
+  const keepSameF = at("keep therapy");
+  const codePillsF = at("Code the pills");
+  const famRatersF = at("families and raters");
+  const designTestsF = at("That design");
+
+  // Active choice phase
+  const phase: 1 | 2 | 3 =
+    frame >= lookalikeF ? 3 : frame >= realPillF ? 2 : 1;
+
+  const activeIndex: number | null =
+    phase === 1
+      ? frame >= Math.max(0, noPillF - 12)
+        ? 0
+        : null
+      : phase === 2
+      ? 2
+      : 1;
+
+  const activeColor = phase === 3 ? SILVER : CORAL;
+
+  const rightMode: MatchedCardsProps["rightMode"] =
+    phase === 1
+      ? "empty_unmasked"
+      : phase === 2
+      ? "real_pill"
+      : frame >= codePillsF
+      ? "coded"
+      : "lookalike";
+
+  const leftCoded = phase === 3 && frame >= codePillsF;
+  const lockAlpha = phase === 3 ? fadeIn(frame, keepSameF, 12) : 0;
+
+  // Move 1 & 2 badges (strictly cleared before Move 3!)
+  const badge1Alpha =
+    fadeIn(frame, expectDifferF, 10) * fadeOut(frame, realPillF - 10, 8);
+  const walkupPart1 =
+    fadeIn(frame, walkupTrialF, 8) * fadeOut(frame, realPillF - 10, 8);
+  const walkupPart2 =
+    fadeIn(frame, tookNoPillF, 8) * fadeOut(frame, realPillF - 10, 8);
+
+  // Move 3 badge (strictly cleared before Move 4!)
+  const badge2Alpha =
+    fadeIn(frame, noDiffF, 10) * fadeOut(frame, lookalikeF - 10, 8);
+
+  // Move 6 badge
+  const badge3Alpha = fadeIn(frame, famRatersF, 10);
+
+  // Move 7: cleanly dim the three choice pills on "That design tests what the pill adds."
+  const endDimT = fadeIn(frame, designTestsF, 12);
+  const pillsDim = lerp(1, 0.25, endDimT);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Move 1 & 2: Expectations can differ + Walkup trial note */}
+      {badge1Alpha > 0.005 ? (
+        <BadgePill
+          text="Expectations can differ"
+          color={CORAL}
+          x={960}
+          y={60}
+          centered
+          opacity={badge1Alpha}
+          fontSize={44}
+        />
+      ) : null}
+
+      {walkupPart1 > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 148,
+            width: FRAME.safeWidth,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE,
+            lineHeight: 1.2,
+          }}
+        >
+          <span style={{ opacity: walkupPart1, color: WHITE }}>Walkup trial</span>
+          {walkupPart2 > 0.01 ? (
+            <span style={{ opacity: walkupPart2 }}>: therapy-only took no pill</span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 3: No difference to test */}
+      {badge2Alpha > 0.005 ? (
+        <BadgePill
+          text="No difference to test"
+          color={CORAL}
+          x={960}
+          y={84}
+          centered
+          opacity={badge2Alpha}
+          fontSize={46}
+        />
+      ) : null}
+
+      {/* Move 6: Families & raters unaware · Double-blind (ICE WHITE / SILVER safeguard color) */}
+      {badge3Alpha > 0.005 ? (
+        <BadgePill
+          text="Families & raters unaware · Double-blind"
+          color={SILVER}
+          textColor={WHITE}
+          bg="rgba(226, 232, 240, 0.14)"
+          x={960}
+          y={84}
+          centered
+          opacity={badge3Alpha}
+          fontSize={44}
+        />
+      ) : null}
+
+      <MatchedCards
+        rightMode={rightMode}
+        leftCoded={leftCoded}
+        lockAlpha={lockAlpha}
+        cardTop={216}
+      />
+
+      <ChoicePillsRow
+        activeIndex={activeIndex}
+        activeColor={activeColor}
+        dimmedAll={pillsDim}
+        y={708}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_later_trial (14.2s) — ZERO numerals anywhere on screen
+// =============================================================================
+const s11_later_trial: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const laterF = at("later double-blind trial");
+  const cbtF = at("cognitive behavioral therapy");
+  const sertF = at("sertraline");
+  const placeboF = at("placebo pill");
+  const noEdgeF = at("no clear edge");
+  const contestedF = at("so what it adds", { offsetSec: -0.2 });
+
+  const tagIn = fadeIn(frame, Math.max(0, laterF - 6), 10);
+  const cbtIn = fadeIn(frame, cbtF, 10);
+  const sertIn = fadeIn(frame, sertF, 10);
+  const placeboIn = fadeIn(frame, placeboF, 10);
+  const bannerIn = fadeIn(frame, noEdgeF, 10);
+  const footerIn = fadeIn(frame, contestedF, 10);
+
+  const cards = [
+    {
+      side: "left",
+      x: 164,
+      pillLabel: "Sertraline",
+      pillColor: BLUE,
+      pillAlpha: sertIn,
+    },
+    {
+      side: "right",
+      x: 1016,
+      pillLabel: "Placebo pill",
+      pillColor: SLATE,
+      pillAlpha: placeboIn,
+    },
+  ];
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Top ICE WHITE / SILVER tag (NOT cool teal) */}
+      <BadgePill
+        text="Later double-blind trial"
+        color={SILVER}
+        textColor={WHITE}
+        bg="rgba(226, 232, 240, 0.14)"
+        x={960}
+        y={64}
+        centered
+        opacity={tagIn}
+        fontSize={42}
+      />
+
+      {/* Move 2: Neutral CRISP WHITE / MUTED SLATE result banner (NOT warm amber) */}
+      {bannerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 162,
+            width: 800,
+            opacity: bannerIn,
+            transform: `translateY(${lerp(-10, 0, bannerIn)}px)`,
+            borderRadius: 18,
+            backgroundColor: "rgba(148, 163, 184, 0.14)",
+            border: `3.5px solid ${SLATE}`,
+            padding: "16px 32px",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          No clear added edge
+        </div>
+      ) : null}
+
+      {/* Two matched therapy cards (neutral outer border; COOL TEAL strictly on inner Cognitive behavioral therapy headers) */}
+      {cards.map((c) => (
+        <div
+          key={c.side}
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: c.x,
+            top: 288,
+            width: 740,
+            height: 492,
+            borderRadius: 24,
+            backgroundColor: SURFACE,
+            border: `3px solid ${BORDER_SUBTLE}`,
+            boxShadow: "0 16px 40px rgba(0,0,0,0.36)",
+            padding: "32px 34px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Matched Cognitive behavioral therapy header */}
+          <div
+            style={{
+              borderRadius: 18,
+              backgroundColor: "rgba(45, 212, 191, 0.12)",
+              border: `2.5px solid ${TEAL}`,
+              padding: "24px 26px",
+              display: "flex",
+              alignItems: "center",
+              gap: 22,
+            }}
+          >
+            <TherapyIcon size={62} color={TEAL} />
+            <div
+              style={{
+                opacity: Math.max(0.2, cbtIn),
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.18,
+              }}
+            >
+              Cognitive behavioral therapy
+            </div>
+          </div>
+
+          {/* Coded envelope pill slot */}
+          <div
+            style={{
+              height: 220,
+              borderRadius: 18,
+              backgroundColor: SURFACE_DEEP,
+              border: `3px solid ${c.pillAlpha > 0.1 ? WHITE : BORDER_SUBTLE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 28,
+              opacity: Math.max(0.25, c.pillAlpha),
+            }}
+          >
+            {c.pillAlpha > 0.05 ? (
+              <>
+                <CodedEnvelope width={186} height={106} />
+                <span
+                  style={{
+                    fontSize: 44,
+                    fontWeight: FONT.weight.bold,
+                    color: c.pillColor,
+                  }}
+                >
+                  {c.pillLabel}
+                </span>
+              </>
+            ) : null}
+          </div>
+        </div>
+      ))}
+
+      {/* Move 3: Compact MUTED SLATE bottom line (zero numerals, NO uncited author/journal credit; holds >= 2.9s) */}
+      {footerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 866,
+            width: FRAME.safeWidth,
+            opacity: footerIn,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: SLATE,
+            lineHeight: 1.25,
+          }}
+        >
+          Added pill benefit stays contested
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_close (24.2s)
+// Omit study year, sample size, and all four percentages; never "CBT";
+// Keep "12" HIDDEN until Move 4 ("Week 12")!
+// =============================================================================
+const s12_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const chanceF = at("chance sorting");
+  const lookalikeF = at("look-alike pills");
+  const ratersF = at("keep raters unaware");
+  const chartF = at("this chart");
+  const week12F = at("Week 12");
+  const averagesF = at("Group averages");
+  const everyPersonF = at("every person");
+  const askWhatF = at("ask what");
+
+  // Phase A (recap motifs) clears cleanly as Phase B (bar chart + reviewing rater) enters
+  const phaseAOut = fadeOut(frame, chartF - 10, 10);
+  const phaseBIn = fadeIn(frame, chartF - 2, 12);
+
+  const chanceLabelIn = fadeIn(frame, chanceF, 10);
+  const pillsMotifIn = fadeIn(frame, lookalikeF, 10);
+  const raterIn = fadeIn(frame, ratersF, 10);
+
+  const week12BoxIn = fadeIn(frame, week12F, 10);
+  const averagesIn = fadeIn(frame, averagesF, 12);
+  const notOnePickIn = fadeIn(frame, everyPersonF, 10);
+  const askBannerIn = fadeIn(frame, askWhatF, 10);
+
+  const barsDim = lerp(1, 0.3, averagesIn);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Phase A: Two left safeguard motifs (Chance sorting + Look-alike pills) */}
+      {phaseAOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: phaseAOut }}>
+          {/* Move 1: Compact chance-dealt cards motif from s03 */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 230,
+              width: 510,
+              height: 540,
+              borderRadius: 24,
+              backgroundColor: SURFACE,
+              border: `3px solid ${BORDER_SUBTLE}`,
+              padding: "36px 28px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <svg width={360} height={300} viewBox="0 0 360 300">
+              {/* Mini stack on left */}
+              {[0, 1, 2].map((k) => (
+                <rect
+                  key={`ms-${k}`}
+                  x={22 + k * 8}
+                  y={104 + k * 8}
+                  width={48}
+                  height={72}
+                  rx={8}
+                  fill={WHITE}
+                  stroke={BG}
+                  strokeWidth={2.5}
+                />
+              ))}
+              {/* Fan into 4 mini lanes */}
+              {[42, 114, 186, 258].map((ly, i) => (
+                <g key={`ml-${i}`}>
+                  <path
+                    d={`M 92 148 C 136 148 136 ${ly} 184 ${ly}`}
+                    stroke={SLATE}
+                    strokeWidth={3.5}
+                    strokeDasharray="7 7"
+                    fill="none"
+                  />
+                  <rect
+                    x={194}
+                    y={ly - 22}
+                    width={142}
+                    height={44}
+                    rx={10}
+                    fill={SURFACE_DEEP}
+                    stroke={[TEAL, BLUE, VIOLET, SLATE][i]}
+                    strokeWidth={3}
+                  />
+                </g>
+              ))}
+            </svg>
+            <div
+              style={{
+                opacity: Math.max(0.25, chanceLabelIn),
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+              }}
+            >
+              Chance sorting
+            </div>
+          </div>
+
+          {/* Move 2: Compact matching sealed pill envelopes motif from s05 */}
+          {pillsMotifIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 668,
+                top: 230,
+                width: 510,
+                height: 540,
+                opacity: pillsMotifIn,
+                borderRadius: 24,
+                backgroundColor: SURFACE,
+                border: `3px solid ${BORDER_SUBTLE}`,
+                padding: "36px 28px",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 28,
+                  marginTop: 22,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 36 }}>
+                  <CapsuleIcon size={68} color={BLUE} />
+                  <CapsuleIcon size={68} color={BLUE} />
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 22 }}>
+                  <CodedEnvelope width={186} height={106} />
+                  <CodedEnvelope width={186} height={106} />
+                </div>
+              </div>
+              <div
+                style={{
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  textAlign: "center",
+                }}
+              >
+                Look-alike pills
+              </div>
+            </div>
+          ) : null}
+
+          {/* Move 3 label beneath rater (ICE WHITE / SILVER safeguard color; clears with Phase A) */}
+          {raterIn > 0.005 ? (
+            <BadgePill
+              text="Hidden group tag"
+              color={SILVER}
+              textColor={WHITE}
+              bg="rgba(226, 232, 240, 0.14)"
+              x={1574}
+              y={836}
+              centered
+              opacity={raterIn}
+              fontSize={40}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Phase B: Walkup non-numeric bar chart on left two-thirds + scope box + group averages */}
+      {phaseBIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: phaseBIn }}>
+          {/* Isolated neutral CRISP WHITE / MUTED SLATE outline box carrying "12" strictly on "Week 12" */}
+          {week12BoxIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: FRAME.safeMarginX,
+                top: 76,
+                width: 1180,
+                opacity: week12BoxIn,
+                borderRadius: 18,
+                backgroundColor: "rgba(148, 163, 184, 0.12)",
+                border: `3.5px solid ${SLATE}`,
+                padding: "16px 28px",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+                boxSizing: "border-box",
+              }}
+            >
+              Rated much or very much improved at{" "}
+              <span
+                style={{
+                  color: WHITE,
+                  backgroundColor: "rgba(248, 250, 252, 0.16)",
+                  padding: "2px 12px",
+                  borderRadius: 8,
+                }}
+              >
+                week 12
+              </span>
+            </div>
+          ) : null}
+
+          {/* Non-numeric Walkup comparison bars (ZERO percentages, ZERO year, ZERO N) */}
+          <WalkupBarChart
+            x={FRAME.safeMarginX}
+            y={200}
+            width={Math.round(lerp(1180, 900, averagesIn))}
+            height={610}
+            barGrow={[1, 1, 1, 1]}
+            valueAlpha={[0, 0, 0, 0]}
+            barOpacity={[barsDim, barsDim, barsDim, barsDim]}
+            compact
+          />
+
+          {/* Move 5: "Group averages" bracket over dimmed bars */}
+          {averagesIn > 0.005 ? (
+            <>
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: averagesIn }}
+              >
+                <path
+                  d="M 116 250 V 226 H 976 V 250"
+                  stroke={WHITE}
+                  strokeWidth={4}
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <BadgePill
+                text="Group averages"
+                color={WHITE}
+                bg="rgba(248, 250, 252, 0.12)"
+                x={546}
+                y={188}
+                centered
+                opacity={averagesIn}
+                fontSize={38}
+                padding="8px 26px"
+              />
+            </>
+          ) : null}
+
+          {/* Move 5: Non-person schematic choice card with CRISP WHITE "?" labeled "Not one person's pick" */}
+          {notOnePickIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1018,
+                top: 290,
+                width: 280,
+                height: 360,
+                opacity: notOnePickIn,
+                borderRadius: 22,
+                backgroundColor: SURFACE,
+                border: `3px solid ${SLATE}`,
+                padding: "26px 18px",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "space-between",
+                textAlign: "center",
+              }}
+            >
+              <div
+                style={{
+                  width: 128,
+                  height: 150,
+                  borderRadius: 18,
+                  backgroundColor: SURFACE_DEEP,
+                  border: `3.5px dashed ${WHITE}`,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 12,
+                  boxSizing: "border-box",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 68,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    lineHeight: 1,
+                  }}
+                >
+                  ?
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <div
+                    style={{
+                      width: 28,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: SLATE,
+                    }}
+                  />
+                  <div
+                    style={{
+                      width: 28,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: SLATE,
+                    }}
+                  />
+                </div>
+              </div>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.18,
+                }}
+              >
+                Not one
+                <br />
+                person&apos;s pick
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Framed illustration: hs1_independent_rater Pose A (Move 3, coded clipboard tag) -> Pose B reviewing chart (Move 4+) */}
+      {raterIn > 0.005 ? (
+        <IndependentRaterFigure
+          x={1324}
+          y={230}
+          width={500}
+          height={580}
+          opacity={raterIn}
+          reviewPoseAtFrame={Math.max(1, chartF - 2)}
+          crossFadeFrames={10}
+        />
+      ) : null}
+
+      {/* Move 6: Crisp CRISP WHITE transfer-question banner cleanly across lower band */}
+      {askBannerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 896,
+            width: 1400,
+            opacity: askBannerIn,
+            transform: `translateY(${lerp(12, 0, askBannerIn)}px)`,
+            borderRadius: 20,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${WHITE}`,
+            boxShadow: "0 14px 36px rgba(0,0,0,0.42)",
+            padding: "20px 36px",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Ask: what did the other group get?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.0s silent — shared engine EndCard, NO countdown ring)
+// Phase 1 (0.0-3.0s): take-home sentence alone
+// Phase 2 (3.0-9.0s): 4-rung ladder strip highlighted in COOL TEAL (#2DD4BF) + engine Hex
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BG}>
+      <EndCard
+        accentHex={TEAL}
+        dividerHex={SLATE}
+        hereSuffix=" - this level"
+        otherLabelMuted
+        otherRowOpacity={0.82}
+        enterAtFrame={-12}
+        initialHeadlineY={420}
+        headlineFontSize={54}
+        headlineMaxWidth={1280}
+        hereFontSize={38}
+        otherFontSize={36}
+        rowPadding="18px 28px 18px 34px"
+        rowGap={14}
+        stripTop={238}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_rival_causes,
+  s03_walkup_setup,
+  s04_four_groups,
+  s05_placebo_and_blinding,
+  s06_walkup_results,
+  s07_addon_limit,
+  s08_hold_prompt,
+  s09_hold_silent,
+  s10_hold_payoff,
+  s11_later_trial,
+  s12_close,
+  s13_end_card,
+};
