@@ -1,0 +1,730 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, FONT, FRAME, Illustration, SceneFrame, easeInOutCubic,
+  fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const ink = COLORS.ink;
+const muted = COLORS.inkMuted;
+const teal = "#39D2C2";
+const lavender = "#C1AAFF";
+const gold = "#F6C859";
+const navy = "#1F2734";
+const edge = "#566378";
+const pos = (left: number, top: number, width: number, height: number): React.CSSProperties =>
+  ({ position: "absolute", left, top, width, height, boxSizing: "border-box" });
+const move = (f: number, at: number, d = 16) => easeInOutCubic(progress(f, at, d));
+const pulse = (f: number, at: number, d = 36) => Math.sin(Math.PI * progress(f, at, d));
+const panel: React.CSSProperties = {background: navy, borderRadius: 28, boxShadow: 'inset 0 0 0 3px ' + edge};
+
+type LabelProps = { children?: React.ReactNode;
+  x: number; y: number; w: number; h: number; size?: number; color?: string;
+  alpha?: number; style?: React.CSSProperties;
+};
+const Label: React.FC<LabelProps> = ({x,y,w,h,size=48,color=ink,alpha=1,style,children}) =>
+  alpha <= 0 ? null : <div data-safe-check="true" style={{
+    ...pos(x,y,w,h), display:"flex", alignItems:"center", justifyContent:"center", textAlign:"center",
+    lineHeight:1.15, fontSize:size, fontWeight:700, color, opacity:alpha, ...style
+  }}>{children}</div>;
+
+const Mark: React.FC<{other?:boolean; size:number; color:string}> = ({other,size,color}) =>
+  <svg width={size} height={size} viewBox="0 0 64 64">
+    {other ? <path d="M32 5 L61 56 H3 Z" stroke={color} strokeLinejoin="round" strokeWidth="6" fill="none"/>
+      : <circle cx="32" cy="32" r="26" stroke={color} strokeWidth="6" fill="none"/>}
+  </svg>;
+
+const Badge: React.FC<{cx:number; cy:number; w:number; other?:boolean; alpha?:number; lock?:number}> =
+  ({cx,cy,w,other=false,alpha=1,lock=0}) => {
+    const h = w * .315;
+    return <Label x={cx-w/2} y={cy-h/2} w={w} h={h} size={w*.145} alpha={alpha} color={navy}
+      style={{background:other?lavender:teal,borderRadius:other?22:h/2,gap:w*.045,
+        boxShadow: lock ? `0 0 0 7px ${navy}, 0 0 0 11px rgba(57,210,194,${lock}), 0 0 42px rgba(57,210,194,${lock*.32})` : undefined}}>
+      <Mark size={w*.16} color={navy} other={other}/>{other?"Triangle":"Circle"}
+    </Label>;
+  };
+
+const Desk: React.FC<{closing?:boolean}> = ({closing}) =>
+  <div style={{...pos(117,0,1920,1080),WebkitMaskImage:"linear-gradient(90deg,transparent,black 6%,black 66%,transparent 86%)"}}>
+    <Illustration fullBleed poses={[{src:closing?"student_desk_thoughtful.png":"student_desk_draw.png"}]}
+      initialScale={1.107} pushInOrigin="left bottom"/>
+  </div>;
+
+const s01_question: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const draw = at("circle slip");
+  const enter = fadeIn(f,draw,8);
+  const triangle = fadeIn(f,at("triangle"),9);
+  const question = at("Can a random");
+  const ask = fadeIn(f,question+6,12);
+  const title = fadeIn(f,at("in-group bias"),10);
+  return <SceneFrame>
+    <Desk/>
+    <Badge cx={1560} cy={lerp(685,766,enter)} w={366} alpha={enter} lock={enter}/>
+    <Badge cx={1560} cy={lerp(454,505,triangle)} w={366} other alpha={triangle*fadeOut(f,question,6)}/>
+    <Label x={963} y={483} w={841} h={156} size={58} alpha={ask}
+      style={{fontWeight:600}}>Can a random label<br/>tilt fairness?</Label>
+    <Label x={940} y={290} w={866} h={155} size={124} alpha={title}
+      style={{letterSpacing:-4,whiteSpace:"nowrap"}}>In-Group Bias</Label>
+  </SceneFrame>;
+};
+
+const Groups: React.FC<{travel?:number; lock?:number; own?:number; line?:number; other?:number;
+  dim?:number; outside?:number; lift?:number}> =
+  ({travel=1,lock=1,own=1,line=1,other=1,dim=0,outside=0,lift=0}) => {
+    const y = lerp(448,213,lift);
+    return <>
+      <Badge cx={lerp(1560,540,travel)} cy={lerp(766,y,travel)} w={lerp(366,550,travel)} lock={lock}/>
+      <Label x={190} y={y+124} w={700} h={88} size={70} alpha={own}>in-group</Label>
+      <div style={{...pos(958,lerp(177,104,lift),4,line*lerp(709,315,lift)),background:ink}}/>
+      <Badge other cx={1380+140*(1-other)} cy={y} w={550} alpha={other*(1-dim*.26)}/>
+      <Label x={1030} y={y+124} w={700} h={88} size={70} alpha={outside}>out-group</Label>
+    </>;
+  };
+
+const s02_ingroup: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const lock = at("locks in");
+  return <SceneFrame><Groups travel={move(f,0,24)} lock={.35+.65*fadeIn(f,lock)}
+    own={fadeIn(f,at("in-group"))} line={move(f,at("Across a dividing"),24)}
+    other={fadeIn(f,at("triangle"),15)}
+    /></SceneFrame>;
+};
+
+// The pans stay horizontal as the beam turns about its fixed central pin.
+const Balance: React.FC<{tilt:number; alpha:number; scale?:number; offsetY?:number}> =
+  ({tilt,alpha,scale=1,offsetY=0}) => {
+    const dy = tilt*79;
+    const dx = Math.sqrt(420**2-dy**2);
+    const xf = scale !== 1 || offsetY !== 0
+      ? `translate(960 ${533+offsetY}) scale(${scale}) translate(-960 -533)`
+      : undefined;
+    return <svg width="1920" height="1080" style={{...pos(0,0,1920,1080),opacity:alpha}}>
+      <g transform={xf} stroke={ink} strokeWidth="14" strokeLinecap="round" fill="none">
+        <path d="M960 510 V845 M857 850 H1063"/>
+        <path d={`M${960-dx} ${533+dy} L${960+dx} ${533-dy}`}/>
+        <circle cx="960" cy="533" r="22" fill={navy}/>
+        {[-1,1].map(side=><g key={side} transform={`translate(${960+side*dx} ${533-side*dy})`}>
+          <path d="M-166 196 L0 0 L166 196" strokeWidth="6"/>
+          <path d="M-176 196 Q-153 257 0 257 Q153 257 176 196Z" fill={ink} strokeWidth="5"/>
+          {side<0 ? <circle cy="140" r="49" fill={teal} stroke="none"/>
+            : <path d="M-57 186 L0 86 L57 186 Z" stroke={lavender} strokeWidth="6" strokeLinejoin="round" fill={lavender}/>}
+        </g>)}
+      </g>
+    </svg>;
+  };
+
+const s03_outgroup_bias: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const favor = at("Favoring");
+  const bias = at("in-group bias");
+  return <SceneFrame>
+    <Groups dim={fadeIn(f,at("does not belong"),24)} outside={fadeIn(f,at("outgroup"))}
+      lift={move(f,favor,17)}/>
+    <Balance alpha={fadeIn(f,favor+15,14)} tilt={move(f,bias,22)}/>
+    <Label x={440} y={904} w={1040} h={100} size={76} alpha={fadeIn(f,bias)}>in-group bias</Label>
+  </SceneFrame>;
+};
+
+// The same physical point scale, rows and baseline persist through the hold.
+const baseline = 778;
+const unit = 21;
+const Bar: React.FC<{x:number; points:number; growth:number; color:string; trace:number}> =
+  ({x,points,growth,color,trace}) => {
+    if (!growth) return null;
+    const height = points*unit*growth;
+    return <>
+      <div style={{...pos(x,baseline-height,154,height),background:color,borderRadius:"12px 12px 0 0",
+        boxShadow: trace ? `0 0 0 6px rgba(255,255,255,${trace})` : undefined}}/>
+      <Label x={x} y={baseline-height-71} w={154} h={65} size={57} alpha={Math.min(1,growth*4)}>{points}</Label>
+    </>;
+  };
+
+type ChoiceProps = {
+  b?:boolean; show:number; own:number; other:number; gap:number;
+  highlight?:number; trace?:number; emphasize?:number;
+};
+const Choice: React.FC<ChoiceProps> = ({b,show,own,other,gap,highlight=0,trace=0,emphasize=0}) => {
+  if (!show) return null;
+  const x = b ? 982 : 100;
+  const first = b ? 15 : 9;
+  const second = b ? 19 : 3;
+  const high = baseline - unit*Math.max(first,second);
+  const low = baseline - unit*Math.min(first,second);
+  const color = b ? lavender : teal;
+  return <div style={{opacity:show}}>
+    <div style={{...pos(x,228,838,584),...panel}}/>
+    <div style={{...pos(x,228,838,584),borderRadius:28,border:"6px solid "+gold,opacity:highlight}}/>
+    <Label x={x} y={239} w={838} h={70} size={50}>Choice {b?"B":"A"}</Label>
+    <div style={{...pos(x+34,baseline,770,4),background:muted,borderRadius:4}}/>
+    <Bar x={x+80} growth={own} color={teal} points={first} trace={trace}/>
+    <Bar x={x+310} growth={other} color={lavender} points={second} trace={0}/>
+    <svg width="838" height="584" style={{...pos(x,228,838,584),opacity:gap}}>
+      <g transform="translate(0 -228)" stroke={color} fill="none">
+        <path d={`M${b?478:248} ${high} H516 M478 ${low} H516`}
+          strokeWidth="3" strokeDasharray="9 9"/>
+        <path d={`M502 ${high} H532 V${low} H502`} strokeWidth="6"/>
+      </g>
+    </svg>
+    <Label x={x+548} y={(high+low)/2-43} w={271} h={86} size={41} color={color} alpha={gap}
+      style={{borderRadius:16,background:`rgba(255,255,255,${.13*emphasize})`,boxShadow:`inset 0 0 0 4px rgba(255,255,255,${emphasize})`}}>
+      {b?"Behind by 4":"Ahead by 6"}
+    </Label>
+  </div>;
+};
+
+const Guide: React.FC<{draw:number; opacity:number}> = ({draw,opacity}) =>
+  <svg style={{...pos(0,0,1920,1080),opacity}} width="1920" height="1080">
+    <defs>
+      <mask id="compareMask">
+        <path d="M257 508 V358 Q257 344 271 344 H1125 Q1139 344 1139 358 V388"
+          fill="none" stroke="#fff" strokeWidth="18" pathLength="1000"
+          strokeDasharray="1000" strokeDashoffset={1000*(1-draw)}/>
+      </mask>
+    </defs>
+    <path d="M257 508 V358 Q257 344 271 344 H1125 Q1139 344 1139 358 V386"
+      fill="none" stroke={ink} strokeWidth="5" strokeDasharray="13 9" mask="url(#compareMask)"/>
+    <path d="M1125 369 L1139 388 L1153 369" fill="none" stroke={ink} strokeWidth="6"
+      strokeLinecap="round" strokeLinejoin="round" opacity={progress(draw,.92,.08)}/>
+  </svg>;
+
+const full = {show:1,own:1,other:1,gap:1};
+const Board: React.FC<{a?:ChoiceProps; b?:ChoiceProps; compact?:number; circle?:number;
+  zero?:number; legend?:number; guide?:number; trace?:number; ask?:number; hold?:boolean}> =
+  ({a=full,b=full,compact=1,circle=1,zero=1,legend=1,guide=0,trace=0,ask=0,hold=false}) =>
+  <>
+    <div style={{...pos(100,lerp(228,60,compact),1720,lerp(612,85,compact)),...panel,opacity:1-compact}}/>
+    <Label x={400} y={lerp(272,56,compact)} w={1120} h={lerp(122,84,compact)} size={lerp(86,58,compact)}>Made-up example</Label>
+    <Badge cx={lerp(541,259,compact)} cy={lerp(486,101,compact)} w={lerp(400,270,compact)} alpha={circle} lock={circle*.72}/>
+    <Label x={lerp(1148,1274,compact)} y={lerp(449,65,compact)} w={456} h={74} size={43}
+      alpha={zero} style={{background:ink,borderRadius:38,color:navy}}>You keep 0 points</Label>
+    {[false,true].map(other=><Label key={String(other)} x={lerp(other?1061:179,other?912:352,compact)} y={lerp(629,145,compact)} w={560} h={67} size={44}
+      color={other?lavender:teal} alpha={legend} style={{gap:18}}>
+      <Mark size={45} other={other} color={other?lavender:teal}/>{other?"Other group (Triangle)":"Your group (Circle)"}
+    </Label>)}
+    <Label x={lerp(840,1610,compact)} y={lerp(734,158,compact)} w={lerp(240,210,compact)} h={lerp(67,56,compact)} size={38} color={muted} alpha={legend}
+      style={{fontWeight:500,justifyContent:compact>0.5?"flex-end":"center",opacity:legend*Math.max(0,1-12*compact,12*compact-11)}}>Schematic</Label>
+    <Choice {...a} trace={trace}/>
+    <Choice {...b} b trace={trace}/>
+    {trace>0 && <Guide draw={guide} opacity={trace}/>}
+    {ask>0 && <>
+      <Label x={236} y={825} w={1448} h={83} size={56} alpha={ask}>Which split would you pick?</Label>
+      {["Choice A: ahead by 6","Choice B: more points"].map((t,i)=>
+        <Label key={t} x={159+i*883} y={925} w={719} h={93} size={45} alpha={ask}
+          style={{...panel,borderRadius:60,boxShadow:"inset 0 0 0 3px "+muted}}>{t}</Label>)}
+    </>}
+    {hold && <CountdownRing x={909} y={920} size={102} strokeWidth={8} direction="drain" color="#fff"/>}
+  </>;
+
+const s04_example: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const compare = at("more points");
+  const both = at("both groups");
+  const trace = fadeIn(f,compare)*fadeOut(f,both,8);
+  return <SceneFrame>
+    <Board compact={move(f,at("this choice"),21)} circle={fadeIn(f,at("circle badge"))}
+      legend={fadeIn(f,at("split points"))} zero={fadeIn(f,at("You keep zero points"))}
+      a={{show:fadeIn(f,at("Choice A")),own:fadeIn(f,at("9"),16),other:fadeIn(f,at("3"),15),
+        gap:fadeIn(f,at("6"))}}
+      b={{show:fadeIn(f,at("Choice B")),own:fadeIn(f,at("15"),18),other:fadeIn(f,at("19"),18),
+        gap:fadeIn(f,at("4"),7),highlight:fadeIn(f,both)*fadeOut(f,at("total"),18)}}
+      trace={trace} guide={move(f,compare,23)}/>
+  </SceneFrame>;
+};
+
+const s05_prompt: React.FC = () => {
+  const {at,frame} = useScene();
+  return <SceneFrame><Board ask={fadeIn(frame,at("Which split"))}/></SceneFrame>;
+};
+const s06_hold: React.FC = () => <SceneFrame><Board ask={1} hold/></SceneFrame>;
+
+// This nameless pair is all that carries over from the hypothetical example.
+const Split: React.FC<{y:number; tilt?:number; alpha?:number; badges?:number;
+  leftTag?:string; rightTag?:string; tagAlpha?:number; focus?:number; favorGlow?:number}> =
+  ({y,tilt=0,alpha=1,badges=0,leftTag,rightTag,tagAlpha=0,focus=0,favorGlow=0}) =>
+  <div style={{...pos(230,y-92,1460,184),opacity:alpha,transform:`rotate(${-4*tilt}deg)`,...panel,
+    boxShadow:`inset 0 0 0 3px ${edge}, 0 0 0 4px rgba(245,247,250,${focus}), 0 0 36px rgba(57,210,194,${favorGlow*.28})`}}>
+    {favorGlow > 0 && (
+      <div style={{...pos(3,3,725,178),borderRadius:"25px 0 0 25px",
+        background:`rgba(57,210,194,${0.10*favorGlow})`}}/>
+    )}
+    <div style={{...pos(728,26,4,132),background:edge}}/>
+    {[teal,lavender].map((c,i)=>{
+      const tag = i ? rightTag : leftTag;
+      return <React.Fragment key={c}>
+        <Label x={i*730+25} y={49-30*tagAlpha} w={680} h={86} size={lerp(59,52,tagAlpha)} color={c}
+          style={{gap:badges>0?18:0}}>
+          {badges > 0 && <span style={{display:"inline-flex",opacity:badges}}>
+            <Mark size={44} other={i===1} color={c}/>
+          </span>}
+          {i?"Other group":"Your group"}
+        </Label>
+        {tag && tagAlpha > 0 && (
+          <Label x={i*730+220} y={108} w={290} h={56} size={38} alpha={tagAlpha}
+            color={navy} style={{background:c,borderRadius:12}}>{tag}</Label>
+        )}
+      </React.Fragment>;
+    })}
+  </div>;
+
+const s07_payoff: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const compare = at("15");
+  const both = at("Both groups");
+  const trace = fadeIn(f,compare)*fadeOut(f,both);
+  const clear = at("One pick");
+  return <SceneFrame>
+    <div style={{opacity:fadeOut(f,clear,15)}}>
+      <Board a={{...full,gap:1,highlight:pulse(f,at("choice A"),86),emphasize:pulse(f,at("ahead"),49)}}
+        b={{...full,highlight:Math.max(pulse(f,at("choice B"),48),pulse(f,both,86)),emphasize:pulse(f,at("behind"),51)}}
+        trace={trace} guide={move(f,compare,27)}/>
+    </div>
+    <Split y={lerp(919,540,move(f,clear+15,21))} alpha={fadeIn(f,clear,12)} focus={pulse(f,at("in private"),30)}/>
+  </SceneFrame>;
+};
+
+const SourceLine: React.FC<{text:string; alpha?:number; schematic?:number}> =
+  ({text,alpha=1,schematic=0}) => <>
+    {alpha > 0 && (
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.safeMarginX,
+          top: 970,
+          fontSize: FONT.size.label,
+          fontWeight: FONT.weight.medium,
+          color: muted,
+          opacity: 0.78 * alpha,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {text}
+      </div>
+    )}
+    {schematic > 0 && (
+      <Label x={1504} y={58} w={260} h={52} size={38} color={muted} alpha={schematic}
+        style={{fontWeight:500}}>Schematic</Label>
+    )}
+  </>;
+
+const PaintingSlides: React.FC<{x:number; y:number; w:number; h:number; alpha?:number;
+  pickLeft?:number; radius?:number}> = ({x,y,w,h,alpha=1,pickLeft=0,radius=22}) => {
+  if (alpha <= 0) return null;
+  // Tightly crop the empty matte of the 1200x900 painting-slides illustration.
+  const imgW = w * 1.24;
+  const imgH = imgW * 0.75;
+  return <div style={{...pos(x,y,w,h),overflow:"hidden",borderRadius:radius,opacity:alpha}}>
+    <Illustration fullBleed x={w/2-imgW/2} y={h/2-imgH/2} width={imgW} height={imgH}
+      poses={[{src:"tajfel_painting_slides.png"}]}/>
+    {pickLeft > 0 && (
+      <div style={{...pos(w*0.08,h*0.04,w*0.41,h*0.92),borderRadius:18,
+        border:`5px solid ${gold}`,boxShadow:`0 0 24px rgba(246,200,89,${0.35*pickLeft})`,
+        opacity:pickLeft}}/>
+    )}
+  </div>;
+};
+
+const SelfArrowIcon: React.FC = () =>
+  <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+    <circle cx="24" cy="31" r="7.5" stroke={ink} strokeWidth="4"/>
+    <path d="M11 19 C11 8 37 8 37 19 C37 24 34 27 30 28" stroke={ink} strokeWidth="4" strokeLinecap="round"/>
+    <path d="M33 23 L29 28 L35 31" stroke={ink} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
+    <path d="M7 41 L41 7" stroke="#F06464" strokeWidth="5" strokeLinecap="round"/>
+  </svg>;
+
+const CoinIcon: React.FC = () =>
+  <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+    <circle cx="24" cy="24" r="19" fill="rgba(246,200,89,0.16)" stroke={gold} strokeWidth="3.5"/>
+    <circle cx="24" cy="24" r="13" stroke={gold} strokeWidth="2.2" strokeDasharray="4 3"/>
+    <path d="M24 15 V33 M19 21 H29 M19 27 H29" stroke={gold} strokeWidth="3" strokeLinecap="round"/>
+  </svg>;
+
+const TAJFEL_SOURCE = "Tajfel et al. (1971), European Journal of Social Psychology";
+const MULLEN_SOURCE = "Mullen, Brown & Smith (1992), European Journal of Social Psychology";
+
+const s08_tajfel_setup: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const year = at("1971");
+  const boys = at("48 boys");
+  const bristol = at("near Bristol");
+  const pairs = at("pairs of");
+  const noSig = at("no signatures");
+  const picked = at("picked the one");
+  const kleeCue = at("clay or");
+  const kandCue = at("or Kandinsky");
+  const assigned = at("assigned the labels");
+  const randomCue = at("at random");
+  const alone = at("Alone");
+  const splitCue = at("split points");
+  const noBoy = at("No boy");
+  const money = at("pay real money");
+  const newGroups = at("groups were new");
+  const tilt = move(f,at("tended to"),22);
+
+  const slidesIn = fadeIn(f,pairs,14);
+  const pickGlow = fadeIn(f,picked,10) * fadeOut(f,kleeCue-8,10);
+
+  // Neutral artist tags shuffled cleanly in a separate strip below the slides.
+  const tagsVisible = fadeIn(f,kleeCue,10) * fadeOut(f,alone-6,10);
+  const swap1 = move(f,assigned,18);       // Klee -> right, Kandinsky -> left (Perspective 1)
+  const swap2 = move(f,randomCue+12,18);   // Klee -> left,  Kandinsky -> right (Perspective 2)
+  const kleeX = swap2 > 0 ? lerp(1240, 680, swap2) : lerp(680, 1240, swap1);
+  const kandX = swap2 > 0 ? lerp(680, 1240, swap2) : lerp(1240, 680, swap1);
+  const arc1 = Math.sin(Math.PI * swap1) * 10;
+  const arc2 = Math.sin(Math.PI * swap2) * 10;
+  const kleeY = 532 - arc1 + arc2;
+  const kandY = 532 + arc1 - arc2;
+
+  const assignedOnCard = fadeIn(f,alone-8,12);
+  const clearPayouts = fadeOut(f,newGroups,10);
+
+  return <SceneFrame>
+    <SourceLine text={TAJFEL_SOURCE} alpha={fadeIn(f,year)}/>
+    <Label x={210} y={180} w={1500} h={92} size={76} alpha={fadeIn(f,boys)*fadeOut(f,pairs-10,10)}>
+      48 boys
+    </Label>
+    <Label x={210} y={276} w={1500} h={72} size={52} color={muted} alpha={fadeIn(f,bristol)*fadeOut(f,pairs-10,10)}>
+      One school near Bristol
+    </Label>
+
+    <PaintingSlides x={580} y={58} w={760} h={390} alpha={slidesIn} pickLeft={pickGlow}/>
+    <Label x={520} y={454} w={880} h={56} size={46} alpha={slidesIn}>
+      Painting task: 48 boys
+    </Label>
+
+    <Label x={730} y={528} w={460} h={62} size={38} color={muted}
+      alpha={fadeIn(f,noSig)*fadeOut(f,picked-6,8)}
+      style={{...panel,borderRadius:31}}>No signatures</Label>
+
+    {tagsVisible > 0 && <>
+      <Label x={kleeX-145} y={kleeY} w={290} h={64} size={40} alpha={tagsVisible}
+        style={{...panel,borderRadius:16,boxShadow:"inset 0 0 0 3px "+muted}}>Klee</Label>
+      <Label x={kandX-145} y={kandY} w={290} h={64} size={40}
+        alpha={fadeIn(f,kandCue,10)*fadeOut(f,alone-6,10)}
+        style={{...panel,borderRadius:16,boxShadow:"inset 0 0 0 3px "+muted}}>Kandinsky</Label>
+      <Label x={850} y={534} w={220} h={52} size={38} color={gold}
+        alpha={fadeIn(f,randomCue,8)*fadeOut(f,alone-6,10)}>Random</Label>
+    </>}
+
+    <Label x={740} y={530} w={440} h={60} size={38} color={ink}
+      alpha={fadeIn(f,alone,10)*fadeOut(f,noBoy-6,8)}
+      style={{...panel,borderRadius:30}}>Private split</Label>
+
+    <Split
+      y={lerp(540,714,move(f,boys,24))+14*tilt}
+      badges={fadeIn(f,pairs,14)}
+      leftTag="Klee"
+      rightTag="Kandinsky"
+      tagAlpha={assignedOnCard}
+      focus={pulse(f,splitCue,58)}
+      tilt={tilt}
+      favorGlow={tilt}
+    />
+
+    <Label x={110} y={838} w={640} h={86} size={38} alpha={clearPayouts*fadeIn(f,noBoy,10)}
+      style={{...panel,borderRadius:18,gap:16,padding:"0 24px"}}>
+      <SelfArrowIcon/>Points to others only
+    </Label>
+    <Label x={782} y={838} w={1028} h={86} size={38} alpha={clearPayouts*fadeIn(f,money,10)}
+      style={{...panel,borderRadius:18,gap:16,padding:"0 24px"}}>
+      <CoinIcon/>Real money from classmates’ choices
+    </Label>
+  </SceneFrame>;
+};
+
+const s09_painting_result: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const leave = fadeOut(f,0,12);
+  const enter = fadeIn(f,6,14);
+  const giveUp = at("giving up points");
+  const overall = at("points overall");
+  const leftOutline = fadeIn(f,giveUp,10) * fadeOut(f,overall+16,12);
+  const tend = move(f,at("tended toward"),18);
+
+  const base = 816;
+  const barW = 154;
+  // Shared vertical baseline; strictly unnumbered proportional bars echoing Choice B (left) & Choice A (right).
+  const leftTealH = 300;
+  const leftLavH = 385;
+  const rightTealH = 195;
+  const rightLavH = 68;
+  const gapTop = base - rightTealH;
+  const gapBot = base - rightLavH;
+
+  return <SceneFrame>
+    <SourceLine text={TAJFEL_SOURCE} schematic={enter}/>
+    {leave > 0 && <>
+      <PaintingSlides x={lerp(104,580,leave)} y={58} w={lerp(204,760,leave)} h={lerp(106,390,leave)} alpha={leave}/>
+      <Split y={728} badges={1} leftTag="Klee" rightTag="Kandinsky" tagAlpha={1} tilt={1} favorGlow={1} alpha={leave}/>
+    </>}
+
+    <PaintingSlides x={104} y={58} w={204} h={106} alpha={enter} radius={14}/>
+    <Label x={328} y={56} w={420} h={58} size={50} alpha={enter}
+      style={{justifyContent:"flex-start",textAlign:"left"}}>Painting task</Label>
+    <Label x={328} y={116} w={640} h={48} size={38} color={muted} alpha={enter}
+      style={{justifyContent:"flex-start",textAlign:"left",fontWeight:600}}>Illustration of the tradeoff</Label>
+
+    <Label x={1030} y={116} w={340} h={50} size={38} color={teal} alpha={enter} style={{gap:14}}>
+      <Mark size={36} color={teal}/>Your group
+    </Label>
+    <Label x={1380} y={116} w={390} h={50} size={38} color={lavender} alpha={enter} style={{gap:14}}>
+      <Mark size={36} other color={lavender}/>Other group
+    </Label>
+
+    {/* Left panel: More points for your group and in total (echoes Choice B) */}
+    <div style={{opacity:enter*lerp(1,0.44,tend)}}>
+      <div style={{...pos(100,196,838,660),...panel}}/>
+      <Label x={120} y={214} w={798} h={106} size={44}>
+        More points for your group<br/>and in total
+      </Label>
+      <div style={{...pos(134,base,770,4),background:muted,borderRadius:4}}/>
+      {leftOutline > 0 && (
+        <div style={{...pos(244,base-leftLavH-74,486,leftLavH+80),borderRadius:20,
+          border:`4px solid ${ink}`,boxShadow:`0 0 24px rgba(245,247,250,${0.22*leftOutline})`,
+          opacity:leftOutline}}/>
+      )}
+      <div style={{...pos(280,base-leftTealH,barW,leftTealH),background:teal,borderRadius:"12px 12px 0 0"}}/>
+      <div style={{...pos(280+barW/2-22,base-leftTealH-58,44,44),display:"flex",alignItems:"center",justifyContent:"center"}}>
+        <Mark size={40} color={teal}/>
+      </div>
+      <div style={{...pos(540,base-leftLavH,barW,leftLavH),background:lavender,borderRadius:"12px 12px 0 0"}}/>
+      <div style={{...pos(540+barW/2-22,base-leftLavH-58,44,44),display:"flex",alignItems:"center",justifyContent:"center"}}>
+        <Mark size={40} other color={lavender}/>
+      </div>
+    </div>
+
+    {/* Right panel: Bigger lead (echoes Choice A) */}
+    <div style={{opacity:enter}}>
+      <div style={{...pos(982,196,838,660),...panel,
+        boxShadow:tend>0?`inset 0 0 0 3px ${edge}, 0 0 42px rgba(246,200,89,${0.24*tend})`:panel.boxShadow}}/>
+      {tend > 0 && (
+        <div style={{...pos(982,196,838,660),borderRadius:28,
+          background:`rgba(246,200,89,${0.07*tend})`,
+          border:`6px solid ${gold}`,opacity:tend}}/>
+      )}
+      <Label x={1002} y={214} w={798} h={72} size={50}>Bigger lead</Label>
+      <Label x={1142} y={322} w={518} h={72} size={44} color={gold} alpha={tend}
+        style={{background:"rgba(246,200,89,0.14)",border:`3px solid ${gold}`,borderRadius:36}}>
+        Overall tendency
+      </Label>
+      <div style={{...pos(1016,base,770,4),background:muted,borderRadius:4}}/>
+      <div style={{...pos(1167,base-rightTealH,barW,rightTealH),background:teal,borderRadius:"12px 12px 0 0",
+        boxShadow:tend>0?`0 0 26px rgba(57,210,194,${0.32*tend})`:undefined}}/>
+      <div style={{...pos(1167+barW/2-22,base-rightTealH-58,44,44),display:"flex",alignItems:"center",justifyContent:"center"}}>
+        <Mark size={40} color={teal}/>
+      </div>
+      <div style={{...pos(1397,base-rightLavH,barW,rightLavH),background:lavender,borderRadius:"12px 12px 0 0"}}/>
+      <div style={{...pos(1397+barW/2-22,base-rightLavH-58,44,44),display:"flex",alignItems:"center",justifyContent:"center"}}>
+        <Mark size={40} other color={lavender}/>
+      </div>
+      <svg width="838" height="660" style={{...pos(982,196,838,660)}}>
+        <g transform="translate(0 -196)" stroke={teal} fill="none">
+          <path d={`M351 ${gapTop} H625 M581 ${gapBot} H625`}
+            strokeWidth={lerp(3,4,tend)} strokeDasharray="9 9"/>
+          <path d={`M609 ${gapTop} H643 V${gapBot} H609`} strokeWidth={lerp(6,8,tend)}/>
+        </g>
+      </svg>
+    </div>
+  </SceneFrame>;
+};
+
+// 137 single-color neutral schematic dots that stream toward the balance scale
+// and pack into one compact centered horizontal bar above the pivot.
+const dotNeutral = "#CBD6E6";
+const mullenDots = Array.from({length:137},(_,i)=>{
+  const rank = (i * 53) % 137;
+  const cols = 46;
+  const row = Math.floor(rank / cols);
+  const col = rank % cols;
+  const rowCount = row < 2 ? cols : 137 - 2 * cols;
+  const startX = 960 - ((rowCount - 1) * 18.5) / 2;
+  return {
+    sx: 270 + (i % 23) * 62 + 16 * Math.sin(i * 4.3),
+    sy: 138 + Math.floor(i / 23) * 28 + 8 * Math.cos(i * 3.1),
+    mx: 540 + (i % 23) * 38 + 10 * Math.sin(i * 4.3),
+    my: 184 + Math.floor(i / 23) * 19 + 5 * Math.cos(i * 3.1),
+    tx: startX + col * 18.5,
+    ty: 230 + row * 19,
+  };
+});
+
+const s10_mullen: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const year = at("1992");
+  const pooled = at("pooled");
+  const count = at("137");
+  const across = at("Across real");
+  const mod = at("moderate");
+  const varying = at("varying");
+
+  const scaleIn = fadeIn(f,0,14);
+  const dotsIn = fadeIn(f,pooled,12);
+  const drift = move(f,across,36);
+  const gather = move(f,mod,26);
+  const tilt = move(f,mod,28) * 0.64;
+
+  return <SceneFrame>
+    <SourceLine text={MULLEN_SOURCE} alpha={fadeIn(f,year)} schematic={dotsIn}/>
+    <Label x={490} y={58} w={940} h={64} size={50} alpha={fadeIn(f,count,10)*lerp(1,0.72,gather)}>
+      137 tests
+    </Label>
+    <Label x={340} y={134} w={1240} h={64} size={54} alpha={fadeIn(f,mod,12)}>
+      Moderate overall favoritism
+    </Label>
+
+    {/* Compact horizontal bar container framing the gathered 137 neutral dots */}
+    <div style={{...pos(510,214,900,70),borderRadius:16,
+      background:`rgba(203,214,230,${0.12*gather})`,
+      border:`3px solid rgba(203,214,230,${0.65*gather})`,opacity:gather}}/>
+
+    <svg style={pos(0,0,1920,1080)} width="1920" height="1080">
+      {mullenDots.map((d,i)=>{
+        const show = fadeIn(f,pooled + (i * 13) % 28, 12);
+        const cxMid = lerp(d.sx, d.mx, drift);
+        const cyMid = lerp(d.sy, d.my, drift);
+        const cx = lerp(cxMid, d.tx, gather);
+        const cy = lerp(cyMid, d.ty, gather);
+        return <circle key={i} cx={cx} cy={cy} r={show * lerp(6.8, 6.2, gather)}
+          fill={dotNeutral} opacity={0.92}/>;
+      })}
+    </svg>
+
+    <Balance alpha={scaleIn} tilt={tilt} scale={0.86} offsetY={-68}/>
+
+    <Label x={160} y={824} w={1600} h={74} size={46} color={ink} alpha={fadeIn(f,varying,12)}
+      style={{fontWeight:600}}>
+      Varied across real and artificial group settings
+    </Label>
+  </SceneFrame>;
+};
+
+const MeasureIcon: React.FC<{feeling?:boolean}> = ({feeling}) =>
+  <svg width="88" height="82" viewBox="0 0 260 240"
+    fill="none" stroke={ink} strokeWidth="13" strokeLinecap="round" strokeLinejoin="round">
+    {feeling ? <>
+      <path d="M22 178 A108 108 0 0 1 238 178 M130 70 V92 M54 102 l15 15 M206 102 l-15 15 M130 178 l38 -64"/>
+      <circle cx="130" cy="178" r="13" fill={ink}/>
+    </> : <>
+      <path d="M72 160 C14 160 4 96 40 76 C35 38 79 14 113 36 C143 4 202 30 200 60 C256 75 244 152 198 155 Q176 184 134 164 Q103 184 72 160Z"/>
+      <circle cx="65" cy="194" r="12"/><circle cx="37" cy="220" r="6"/>
+    </>}
+  </svg>;
+
+const ScopeSidebar: React.FC<{
+  headingAlpha:number; beliefAlpha:number; feelingAlpha:number;
+  slotAlpha:number; cardAlpha:number; cardSlide?:number; actionLabelAlpha:number;
+  slotPulse?:number; fadeAll?:number;
+}> = ({headingAlpha,beliefAlpha,feelingAlpha,slotAlpha,cardAlpha,cardSlide=1,actionLabelAlpha,slotPulse=0,fadeAll=1}) => {
+  if (fadeAll <= 0) return null;
+  const colX = 1324;
+  const colW = 490;
+  return <div style={{opacity:fadeAll}}>
+    <Label x={colX} y={120} w={colW} h={96} size={42} alpha={headingAlpha}>
+      What the point<br/>splits measured
+    </Label>
+
+    {/* Dimmed upper cues grouped under heading: Belief (head height) and Feeling (chest height) */}
+    {beliefAlpha > 0 && (
+      <div style={{...pos(colX,236,colW,142),...panel,opacity:0.42*beliefAlpha,
+        boxShadow:`inset 0 0 0 2.5px ${muted}`}}>
+        <div style={{...pos(22,30,88,82),display:"flex",alignItems:"center",justifyContent:"center"}}>
+          <MeasureIcon/>
+        </div>
+        <Label x={122} y={16} w={352} h={110} size={38} color={ink}
+          style={{justifyContent:"flex-start",textAlign:"left",fontWeight:600}}>
+          Belief:<br/>not measured
+        </Label>
+      </div>
+    )}
+
+    {feelingAlpha > 0 && (
+      <div style={{...pos(colX,398,colW,142),...panel,opacity:0.42*feelingAlpha,
+        boxShadow:`inset 0 0 0 2.5px ${muted}`}}>
+        <div style={{...pos(22,30,88,82),display:"flex",alignItems:"center",justifyContent:"center"}}>
+          <MeasureIcon feeling/>
+        </div>
+        <Label x={122} y={16} w={352} h={110} size={38} color={ink}
+          style={{justifyContent:"flex-start",textAlign:"left",fontWeight:600}}>
+          Feeling:<br/>not measured
+        </Label>
+      </div>
+    )}
+
+    {/* Highlighted gold Action slot (never teal) at desk level */}
+    <div style={{...pos(colX,576,colW,348),borderRadius:28,
+      background:`rgba(246,200,89,${(0.10 + 0.06*slotPulse)*slotAlpha})`,
+      boxShadow:slotAlpha>0?`inset 0 0 0 5px rgba(246,200,89,${slotAlpha}), 0 0 ${28+16*slotPulse}px rgba(246,200,89,${(0.22+0.18*slotPulse)*slotAlpha})`:undefined}}>
+      <Label x={16} y={18} w={colW-32} h={96} size={38} color={gold} alpha={actionLabelAlpha}>
+        Action:<br/>point split measured
+      </Label>
+      <div style={{...pos(lerp(-80,26,cardSlide),lerp(156,134,cardSlide),colW-52,186),...panel,opacity:cardAlpha}}>
+        <Label x={0} y={4} w={colW-52} h={88} size={40} color={teal} style={{gap:14}}>
+          <Mark size={34} color={teal}/>Your group
+        </Label>
+        <div style={{...pos(26,92,colW-104,3),background:edge}}/>
+        <Label x={0} y={96} w={colW-52} h={88} size={40} color={lavender} style={{gap:14}}>
+          <Mark size={34} other color={lavender}/>Other group
+        </Label>
+      </div>
+    </div>
+  </div>;
+};
+
+const s11_limit: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const study = at("painting study");
+  const measured = at("measured only");
+  const action = at("private action");
+  const choices = at("Those choices");
+  const beliefs = at("beliefs");
+  const feelings = at("feelings");
+  const splits = at("those splits");
+
+  return <SceneFrame>
+    <div style={{opacity:fadeIn(f,choices,18)}}>
+      <Desk closing/>
+    </div>
+    <ScopeSidebar
+      headingAlpha={fadeIn(f,study,14)}
+      cardAlpha={fadeIn(f,study,14)}
+      cardSlide={move(f,measured,20)}
+      slotAlpha={fadeIn(f,measured,14)}
+      actionLabelAlpha={fadeIn(f,action,12)}
+      beliefAlpha={fadeIn(f,beliefs,12)}
+      feelingAlpha={fadeIn(f,feelings,12)}
+      slotPulse={pulse(f,splits,48)}
+    />
+  </SceneFrame>;
+};
+
+const s12_close: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const clearSidebar = fadeOut(f,0,18);
+  const badgeIn = fadeIn(f,at("random"),12);
+  return <SceneFrame>
+    <Desk closing/>
+    <ScopeSidebar
+      headingAlpha={1} cardAlpha={1} slotAlpha={1} actionLabelAlpha={1}
+      beliefAlpha={1} feelingAlpha={1} fadeAll={clearSidebar}
+    />
+    <Badge cx={1566} cy={334} w={435} alpha={badgeIn} lock={badgeIn}/>
+    <Label x={1326} y={450} w={480} h={89} size={59} alpha={fadeIn(f,at("group label"))}>Random label</Label>
+    <Label x={1336} y={612} w={460} h={174} size={47} alpha={fadeIn(f,at("your own side"))}
+      style={{...panel}}>A split can favor<br/>your own group.</Label>
+    <Label x={1336} y={811} w={460} h={146} size={44} color={muted} alpha={fadeIn(f,at("varies"))}>
+      Favoritism varies<br/>by setting.
+    </Label>
+  </SceneFrame>;
+};
+
+const s13_end: React.FC = () => <SceneFrame>
+  <EndCard enterAtFrame={-12} revealStripAtFrame={90} stripFadeFrames={0} liftBeforeReveal
+    headlineMaxWidth={1030} headlineFontSize={68} initialHeadlineY={454} stripTop={266}
+    dividerAccent="gold" hereBadge hereBadgeSeparator="" hereFontSize={39} otherFontSize={36}
+    rowPadding="24px 28px 24px 36px" rowGap={18}/>
+</SceneFrame>;
+
+export const scenes: SceneMap = {
+  s01_question, s02_ingroup, s03_outgroup_bias, s04_example, s05_prompt, s06_hold,
+  s07_payoff, s08_tajfel_setup, s09_painting_result, s10_mullen, s11_limit, s12_close, s13_end,
+};

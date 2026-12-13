@@ -1,0 +1,517 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic, fadeIn,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#1E293B", white = "#F8FAFC", muted = "#64748B";
+const purple = "#A78BFA", amber = "#F59E0B", teal = "#2EC4B6", coral = "#F87171";
+const ink = "#101B2C", soft = "#CBD5E1";
+const left = 514, right = 1406;
+const move = (f: number, cue: number, length = 14) => easeInOutCubic(progress(f, cue, length));
+const wave = (f: number, cue: number, length = 30) => Math.sin(Math.PI * progress(f, cue, length)) ** 2;
+const pos = (x: number, y: number, width: number, height: number): React.CSSProperties =>
+  ({position:"absolute", left:x, top:y, width, height, boxSizing:"border-box"});
+
+// Build an exact 256-entry sRGB channel LUT that maps each illustration's flat
+// slate background directly onto #1E293B (30, 41, 59) while leaving midtones
+// and highlights (>= 115) untouched.
+const matchTable = (src: number, dst: number): string => {
+  const knee = 115;
+  const vals: string[] = [];
+  for (let v = 0; v < 256; v++) {
+    let out: number;
+    if (src === dst || v >= knee) {
+      out = v;
+    } else if (v < src - 2) {
+      out = (v / (src - 2)) * (dst - 0.5);
+    } else if (v <= src + 2) {
+      out = dst + (v - src) * 0.25;
+    } else {
+      out = (dst + 0.5) + ((v - (src + 2)) / (knee - (src + 2))) * (knee - (dst + 0.5));
+    }
+    vals.push((Math.max(0, Math.min(255, out)) / 255).toFixed(4));
+  }
+  return vals.join(" ");
+};
+const SLATE_FILTERS: {id: string; r: string; g: string; b: string}[] = [
+  {id: "match-a-a", r: matchTable(41, 30), g: matchTable(47, 41), b: matchTable(59, 59)},
+  {id: "match-a-b", r: matchTable(42, 30), g: matchTable(48, 41), b: matchTable(64, 59)},
+  {id: "match-b-a", r: matchTable(41, 30), g: matchTable(46, 41), b: matchTable(59, 59)},
+  {id: "match-b-b", r: matchTable(38, 30), g: matchTable(44, 41), b: matchTable(60, 59)},
+  {id: "match-lap", r: matchTable(41, 30), g: matchTable(47, 41), b: matchTable(60, 59)},
+];
+
+const Stage: React.FC<React.PropsWithChildren> = ({children}) =>
+  <SceneFrame background={bg}>
+    {/* Match each illustration's slate background exactly to #1E293B, leaving midtones and highlights intact. */}
+    <svg width={0} height={0} style={{position:"absolute"}}>
+      <defs>
+        {SLATE_FILTERS.map(({id, r, g, b}) => (
+          <filter key={id} id={id} colorInterpolationFilters="sRGB">
+            <feComponentTransfer>
+              <feFuncR type="table" tableValues={r}/>
+              <feFuncG type="table" tableValues={g}/>
+              <feFuncB type="table" tableValues={b}/>
+            </feComponentTransfer>
+          </filter>
+        ))}
+      </defs>
+    </svg>
+    {children}
+  </SceneFrame>;
+
+type LabelProps = React.PropsWithChildren<{
+  x: number; y: number; size?: number; color?: string; opacity?: number;
+  style?: React.CSSProperties;
+}>;
+const Label: React.FC<LabelProps> = ({x,y,size=44,color=white,opacity=1,style,children}) =>
+  opacity < .002 ? null : <div style={{
+    position:"absolute",left:x,top:y,transform:"translate(-50%, -50%)",
+    color,opacity,fontSize:size,lineHeight:1.12,fontWeight:700,whiteSpace:"nowrap",
+    textAlign:"center",...style,
+  }}>{children}</div>;
+
+const Badge: React.FC<LabelProps & {fill?:string; border?:string; width?:number}> =
+  ({fill=bg,border=muted,width,style,...props}) =>
+  <Label {...props} style={{background:fill,border:"3px solid "+border,borderRadius:60,
+    padding:"12px 24px",boxSizing:"border-box",width,...style}}/>;
+
+const Thought: React.FC<LabelProps> = props => <>
+  <Badge size={40} border={purple} fill="#372F54" {...props}/>
+  <div style={{...pos(props.x-7,props.y+43,14,14),borderRadius:10,background:purple,opacity:props.opacity}}/>
+</>;
+
+// The masks softly feather the outer slate margins (and lower desk edge when floating).
+// Artwork and the angled display share the same 800 by 450 coordinate system.
+// Pose changes use a clean cut so differently positioned arms/heads/laptops never ghost.
+type DeskProps = {who:"a"|"b"; x:number; bottom:number; h:number; poses?:number[];
+  working?:boolean; error?:number; fixed?:number; opacity?:number};
+const Desk: React.FC<DeskProps> = ({who,x,bottom,h,poses=[],working=false,error=0,fixed=0,opacity=1}) => {
+  const {frame:f} = useScene();
+  const a = who==="a";
+  const k = h/450;
+  const step = poses.filter(c => f >= c).length;
+  const pose = ((step % 2 === 0) === working) ? "b" : "a";
+  const src = "hs2_coder_" + who + "_pose_" + pose + ".png";
+  const anchored = bottom >= 1075;
+  const vMask = anchored
+    ? "linear-gradient(transparent, black 6%, black 100%)"
+    : "linear-gradient(transparent, black 6%, black 90%, transparent)";
+  const hMask = a
+    ? "linear-gradient(90deg, transparent, black 4%, black 70%, transparent 77%)"
+    : "linear-gradient(90deg, transparent 12%, black 19%, black 96%, transparent)";
+  return <div style={{...pos(x-(a?295:470)*k,bottom-h,800*k,h),opacity,
+    maskImage: vMask + ", " + hMask,
+    maskComposite:"intersect"}}>
+    <div style={{position:"absolute",inset:0,filter:`url(#match-${who}-${pose})`}}>
+      <Illustration fullBleed poses={[{src}]} crossFadeFrames={0} width={800*k} height={h}/>
+    </div>
+    {a && <svg viewBox="0 0 800 450" style={{...pos(0,0,800*k,h)}}>
+      <g opacity={error}>
+        <path fill={coral} d="M406 264L522 263L493 380L378 368Z"/>
+        <path d="M435 300l30 35m7-35-43 35" stroke={ink} strokeWidth={10} strokeLinecap="round"/>
+      </g>
+      <g opacity={fixed}>
+        <path fill={teal} d="M406 264L522 263L493 380L390 369L385 357Z"/>
+        <path d="M423 318l15 16 42-40" stroke={ink} strokeWidth={10} fill="none" strokeLinecap="round"/>
+      </g>
+    </svg>}
+  </div>;
+};
+
+const Laptop: React.FC<{x:number;y:number;w:number;error:number;checks?:number;focus?:number}> =
+  ({x,y,w,error,checks=3,focus=0}) => {
+  const k=w/456;
+  return <div style={{...pos(x-286*k,y-225*k,800*k,450*k),
+    maskImage:"linear-gradient(transparent 4%, black 14%, black 86%, transparent 96%), linear-gradient(90deg,transparent, black 7%, black 65%, transparent 72%)",
+    maskComposite:"intersect"}}>
+    <div style={{position:"absolute",inset:0,filter:"url(#match-lap)"}}><Illustration fullBleed poses={[{src:"workshop_laptop.png"}]} width={800*k} height={450*k}/></div>
+    <svg viewBox="0 0 800 450" style={pos(0,0,800*k,450*k)}>
+      <rect x={101} y={87} width={370} height={223} fill={ink}/>
+      {[0,1,2].map(i=><g key={i} transform={"translate(160,"+(131+i*65)+")"}>
+        <rect width={36} height={36} y={-17} rx={8} fill="none" stroke={muted} strokeWidth={4}/>
+        <path d="M64 1h183" stroke={soft} strokeLinecap="round" strokeWidth={10}/>
+        <path d="M7 0l10 11 26-31" stroke={white} fill="none" strokeWidth={7} strokeLinecap="round"
+          pathLength={1} strokeDasharray={1} strokeDashoffset={1-progress(checks,i,1)}/>
+      </g>)}
+      <g opacity={error}>
+        <rect x={101} y={87} width={370} height={223} fill={coral}/>
+        <rect x={101} y={87} width={370} height={223} fill={white} opacity={.26*focus}/>
+        <g stroke={ink} strokeLinecap="round" strokeWidth={12} fill="none">
+          <path d="M213 159l-43 39 43 39M359 159l43 39-43 39"/>
+          <circle cx={286} cy={198} r={53}/>
+          <path d="M269 181l34 34m0-34-34 34"/>
+        </g>
+      </g>
+    </svg>
+  </div>;
+};
+
+const s01_hook_topic: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const plans=at("follow through"), trait=at("trait"), question=at("why"), respond=at("respond");
+  const err=at("coding error"), errEnd=at("coding error", {end: true}), title=at("reciprocal");
+  // Show the red coding-error screen right on "coding error", then clear schematic laptops
+  // completely BEFORE revealing the brief hook preview of the two seated students.
+  const laptopsOut = 1 - move(f, errEnd + 6, 8);
+  const peopleIn = move(f, errEnd + 15, 9);
+  const thinking = fadeIn(f, respond) * laptopsOut;
+  const header = 1 - move(f, title - 10, 10);
+  return <Stage>
+    {[left,right].map((x,i)=><React.Fragment key={x}>
+      {laptopsOut > 0 && <div style={{opacity:laptopsOut, transform:`scale(${lerp(0.92, 1, laptopsOut)})`, transformOrigin:`${x}px 562px`}}>
+        <Laptop x={x} y={562} w={790} checks={3*progress(f,plans,48)} error={move(f,err,6)}/>
+      </div>}
+      {peopleIn > 0 && <Desk who={i?"b":"a"} x={x} bottom={866} h={618} error={1} opacity={peopleIn}/>}
+      <Thought x={x} y={214} size={50} opacity={thinking}>?</Thought>
+    </React.Fragment>)}
+    <Badge x={960} y={lerp(140,108,move(f,question))} size={60} color={ink} fill={white} border={white}
+      opacity={fadeIn(f,plans)*header}>Similar follow-through</Badge>
+    <Label x={960} y={930} size={58} color={white} opacity={fadeIn(f,trait)*(1-move(f,question))}>Trait</Label>
+    <Label x={960} y={952} size={51} opacity={fadeIn(f,errEnd + 15)}>Similar follow-through. Same coding error. Why different paths?</Label>
+    <Label x={960} y={138} size={133} opacity={fadeIn(f,title)} style={{letterSpacing:-3}}>Reciprocal Determinism</Label>
+    <div style={{...pos(420,232,1080*move(f,title,19),5),background:teal}}/>
+  </Stage>;
+};
+
+// A stroke travels in either direction on a standing double arrow. The
+// moving point shows the source and the destination even without color.
+type Point = [number,number];
+const Arrow: React.FC<{from:Point;to:Point;color?:string;amount?:number;bright?:number;dash?:boolean}> =
+  ({from,to,color=white,amount=0,bright=0,dash=false}) => {
+  const dx=to[0]-from[0],dy=to[1]-from[1],len=Math.hypot(dx,dy);
+  const d=amount*len;
+  const head=(x:number,dir:number,c:string)=>
+    <path d="M-21 -13L0 0L-21 13" transform={"translate("+x+" 0) scale("+dir+" 1)"}
+      stroke={c} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" fill="none"/>;
+  return <g transform={"translate("+from.join(" ")+") rotate("+Math.atan2(dy,dx)*180/Math.PI+")"}>
+    {!dash && <g opacity={.53+bright*.47}>
+      <path d={"M0 0H"+len} stroke={soft} strokeWidth={6}/>
+      {head(0,-1,white)}{head(len,1,white)}
+    </g>}
+    {amount>0 && <g>
+      <path d={"M0 0H"+d} stroke={color} strokeDasharray={dash?"15 14":undefined} strokeWidth={9}/>
+      {amount<1 ? <circle cx={d} cy={0} r={12} fill={color}/> : head(len,1,color)}
+    </g>}
+  </g>;
+};
+
+type LoopProps = {
+  x:number; y:number; wide?:boolean; span?:number; depth?:number; bright?:number;
+  edges?:number[]; light?:number[]; accent?:string; edgeColors?:string[]; meter?:number;
+  thought?:string; action?:string; setting?:string; missed?:boolean;
+};
+const Loop: React.FC<LoopProps> = ({x,y,wide=false,span=wide?320:239,depth=wide?375:220,
+  bright=0,edges=[],light=[],accent=white,edgeColors,meter,thought,action,setting,missed}) => {
+  const w=wide?382:322, h=wide?100:82;
+  const paths:[Point,Point][]=[
+    [[x-112,y+32],[x-span,y+depth-h/2-19]],
+    [[x-span+128,y+depth],[x+span-w/2-17,y+depth]],
+    [[x+span,y+depth-h/2-19],[x+112,y+32]],
+  ];
+  return <>
+    <svg style={pos(0,0,1920,1080)}>
+      {paths.map(([a,b],i)=>{
+        const t=edges[i]??0;
+        const c=edgeColors?.[i] ?? accent;
+        return <Arrow key={i} from={t<0?b:a} to={t<0?a:b} color={c} amount={Math.abs(t)} bright={bright}/>;
+      })}
+    </svg>
+    {["Belief","Action","Surroundings"].map((label,i)=>{
+      const color=[purple,amber,teal][i],amount=light[i]??0;
+      return <Label key={label} x={x+[0,-span,span][i]} y={y+(i?depth:0)}
+        color={amount>.5?ink:color} size={wide?50:42}
+        style={{width:i===2?w:i===1?218:206,height:h,lineHeight:(h-8)+"px",borderRadius:24,
+          border:"4px solid "+color,background:amount>.5?color:bg,
+          boxShadow:"0 0 0 "+(9*amount)+"px "+color+"36"}}>{label}</Label>;
+    })}
+    {meter!==undefined && <div style={{...pos(x+170,y-57,46,124),borderRadius:12,border:"3px solid "+purple,padding:4,
+      display:"flex",alignItems:"flex-end"}}>
+      <div style={{height:(100*meter)+"%",width:"100%",borderRadius:6,background:purple}}/>
+    </div>}
+    {thought && <Thought x={x} y={y-(wide?149:106)} size={wide?45:40}>{thought}</Thought>}
+    {action && <Label x={x-span} y={y+depth+(wide?117:88)} color={amber} size={wide?46:38}
+      style={action==="One small test"?{borderLeft:"7px solid "+amber,padding:"12px 18px",background:ink,fontFamily:"Menlo",fontSize:40}:undefined}>{action}</Label>}
+    {setting && <Label x={x+span-(x===right?26:0)} y={y+depth+(wide?117:88)} color={missed?white:ink} size={wide?46:38}
+      style={{padding:"6px 11px",borderRadius:7,background:missed?"#394354":teal,
+        border:"3px solid "+(missed?coral:teal)}}>{setting}</Label>}
+  </>;
+};
+
+const tip="A quick hint could work", failure="Coding errors mean failure";
+const pairY=678;
+const s02_bandura_beliefs: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const author=at("Albert"), loop=at("two-way"), varies=at("varies"), made=at("made-up"),
+    error=at("coding error"), hint=at("quick hint"), fail=at("coding errors mean");
+  const laptopsOut = 1 - move(f, error + 22, 8);
+  const peopleIn = move(f, error + 31, 9);
+  const pulse=wave(f,error,30);
+  return <Stage>
+    {[left,right].map((x,i)=><React.Fragment key={x}>
+      {laptopsOut > 0 && <div style={{opacity:laptopsOut}}><Laptop x={x} y={343} w={542} error={1} focus={pulse}/></div>}
+      {peopleIn > 0 && <Desk who={i?"b":"a"} x={x} h={374} bottom={519} working={Boolean(i)} opacity={peopleIn} error={1}/>}
+      <div style={{opacity:fadeIn(f,loop)}}>
+        <Loop x={x} y={pairY} bright={wave(f,loop)} light={[wave(f,i?fail:hint)+wave(f,varies+i*12)]}
+          thought={f>=(i?fail:hint)?(i?failure:tip):undefined}/>
+      </div>
+    </React.Fragment>)}
+    <Label x={313} y={92} size={40} opacity={fadeIn(f,author)}>Albert Bandura</Label>
+    <Badge x={960} y={95} color={ink} fill={white} border={white} size={46+4*pulse}>Similar follow-through</Badge>
+    <Badge x={1560} y={95} size={38} color={soft} opacity={fadeIn(f,made)}>Made-up example</Badge>
+  </Stage>;
+};
+
+const Up: React.FC<{ask:number;card:number;fix:number;back:number;lift:number}> = ({ask,card,fix,back,lift}) => {
+  const {frame:f}=useScene();
+  const isFixed = f >= fix;
+  return <>
+    <Desk who="a" x={left} bottom={519} h={500} poses={[fix]} error={isFixed ? 0 : 1} fixed={isFixed ? 1 : 0}/>
+    <Label x={left+183} y={212} color={teal} opacity={fadeIn(f,fix,8)} size={43}>Bug fixed</Label>
+    <Loop x={left} y={pairY} edgeColors={[amber,teal,purple]}
+      edges={[move(f,ask,18),move(f,card,18),move(f,back,21)]}
+      light={[wave(f,8,43)+wave(f,lift,36),wave(f,ask,30),wave(f,card,39)]}
+      action={f>=ask?"Ask for tip":undefined} setting={f>=card?"Tip card":undefined}
+      thought={f<lift?tip:undefined} meter={isFixed?.36+.59*move(f,lift,28):undefined}/>
+  </>;
+};
+const s03_upward_loop: React.FC = () => {
+  const {at}=useScene();
+  return <Stage>
+    <Up ask={at("asks")} card={at("tip card")} fix={at("fixes")} back={at("returns")} lift={at("stronger")}/>
+    <div style={{opacity:.42}}>
+      <Desk who="b" x={right} bottom={519} h={374} working/>
+      <Loop x={right} y={pairY} thought={failure}/>
+    </div>
+  </Stage>;
+};
+
+const s04_downward_loop: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const walk=at("walkthrough"), expects=at("expects"), shut=at("shuts"), miss=at("Missing"),
+    harder=at("harder"), feels=at("feels"), drop=at("less confident");
+  return <Stage>
+    <div style={{opacity:.46}}>
+      <Desk who="a" x={left} bottom={519} h={500} working fixed={1}/>
+      <Loop x={left} y={pairY} edgeColors={[amber,teal,purple]} edges={[1,1,1]} meter={.95} action="Ask for tip" setting="Tip card"/>
+    </div>
+    {/* Continues seamlessly with her laptop open until she closes it for the first time in the workshop on 'shuts'. */}
+    <Desk who="b" x={right} bottom={519} h={465} working poses={[shut]}/>
+    <Loop x={right} y={pairY} accent={coral}
+      edges={[move(f,shut,20),move(f,miss,20),move(f,feels,20)]}
+      light={[wave(f,expects,37)+wave(f,drop,36),wave(f,shut,35),wave(f,walk,34)+wave(f,miss,30)]}
+      thought={f<drop?failure:undefined} action={f>=shut?"Close laptop":undefined}
+      setting={f>=miss?"Miss walkthrough":f>=walk?"Walkthrough starts":undefined}
+      missed={f>=miss} meter={f>=harder?.62-.47*move(f,drop,28):undefined}/>
+    <Label x={1742} y={760} size={36} color={coral} opacity={fadeIn(f,harder)}
+      style={{whiteSpace:"pre-line",lineHeight:1.1}}>{"Harder\nnext step"}</Label>
+  </Stage>;
+};
+
+// Identical geometry through the prompt, silent hold and answer.
+const solo = {x:561,y:288,wide:true,span:268,depth:370};
+const Choices: React.FC<{one?:number;any?:number;answer?:boolean}> = ({one=1,any=1,answer=false}) => <>
+  <Badge x={640} y={922} width={518} size={52} border={white} opacity={one}>Just one</Badge>
+  <Badge x={1250} y={922} width={518} size={52} border={answer?teal:white}
+    color={answer?ink:white} fill={answer?teal:bg} opacity={any}>Any of the three</Badge>
+</>;
+const Student: React.FC<{poses?:number[]}> = ({poses}) =>
+  <Desk who="b" x={1480} bottom={793} h={614} poses={poses}/>;
+
+const s05_hold_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const t=move(f,0,24);
+  return <Stage>
+    <Desk who="b" x={lerp(right,1480,t)} bottom={lerp(519,793,t)} h={lerp(465,614,t)}/>
+    <Loop {...solo} bright={.6} y={lerp(326,solo.y,t)}/>
+    <Label x={574} y={132} size={63} opacity={fadeIn(f,at("Can change"))}>Where can change start?</Label>
+    <Choices one={fadeIn(f,at("just one"))} any={fadeIn(f,at("any of these"))}/>
+  </Stage>;
+};
+const s06_hold_silent: React.FC = () => <Stage>
+  <Student/><Loop {...solo} bright={.6}/>
+  <Label x={574} y={132} size={63}>Where can change start?</Label>
+  <Choices/>
+  <CountdownRing x={1610} y={858} size={128} strokeWidth={11} color={white} opacity={1}/>
+</Stage>;
+
+const s07_hold_payoff: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const any=at("any of the three"), arrows=at("arrows"), each=at("Each corner"),
+    one=at("just one"), clear=at("only start"), hint=at("classmate's hint"), surroundings=at("surroundings"),
+    help=at("helping her reopen"), reopen=at("reopen"), test=at("One small test"), act=at("shift action"),
+    lift=at("lifting"), fresh=at("fresh thought"), idea=at("shift belief"),
+    trying=at("helping her keep"), keep=at("keep trying");
+  const resetA=test-20, resetB=fresh-20;
+  const h=f>=hint && f<resetA, t=f>=test && f<resetB, b=f>=fresh;
+  const trace=(i:number)=>wave(f,each+23*i,34);
+  const edges=[0,1,2].map(i=>move(f,each+23*i,19)*(1-move(f,each+70,10)));
+  const state:LoopProps = {...solo,bright:.6+.4*move(f,arrows)*(1-move(f,clear))};
+  if(f<hint) Object.assign(state,{edges,accent:white,light:[trace(0)+trace(3),trace(1),trace(2)]});
+  if(h) Object.assign(state,{light:[0,move(f,reopen),.7+.3*wave(f,surroundings,35)],edges:[0,-move(f,help,20)],accent:teal,
+    action:f>=reopen?"Reopen laptop":undefined,setting:"Classmate’s hint"});
+  if(t) Object.assign(state,{light:[move(f,lift),1],edges:[-move(f,lift,18)],accent:purple,
+    action:"One small test",meter:.2+.73*move(f,lift+6,25)});
+  if(b) Object.assign(state,{light:[1,move(f,keep)],edges:[move(f,trying,20)],accent:amber,
+    thought:"New thought about errors",action:f>=keep?"Keep trying":undefined});
+  return <Stage>
+    <Student poses={[reopen,resetA,act,resetB,keep]}/>
+    <Loop {...state}/>
+    <Label x={574} y={132} size={63} opacity={1-move(f,clear)}>Where can change start?</Label>
+    <Choices one={(1-.68*move(f,one))*(1-move(f,clear))} any={1-move(f,clear)} answer={f>=any}/>
+    {t && <Label x={561} y={135} color={purple} size={55} opacity={fadeIn(f,lift+11)}>Belief lifts</Label>}
+    {b && <div style={{...pos(474,350,174*move(f,idea),6),background:purple}}/>}
+  </Stage>;
+};
+
+const s08_self_efficacy: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const expand=move(f,at("inside"),39), code=at("debugging code"), french=at("speaking French"),
+    specific=at("specific task"), term=at("self-efficacy"), high=at("high"), low=at("low");
+  const width=lerp(245,876,expand),height=lerp(108,842,expand);
+  return <Stage>
+    <Desk who="a" x={466} h={665} bottom={884} working/>
+    <div style={{...pos(1372-width/2,534-height/2,width,height),borderRadius:36,
+      border:"4px solid "+purple,background:"#292D4B"}}/>
+    <Label x={1372} y={534-313*expand} size={70} color={purple}>
+      {f>=term?"Self-efficacy":"Belief"}
+    </Label>
+    <Label x={1372} y={310} opacity={fadeIn(f,specific)} size={44}>Specific tasks</Label>
+    <div style={{...pos(984,790,776,5),background:soft,opacity:fadeIn(f,code)}}/>
+    {["Debugging code","Speaking French"].map((label,i)=>{
+      const x=i?1569:1170, arrive=i?french:code;
+      const pulse=wave(f,i?low:high,38), h=move(f,arrive,29)*(i?121:383);
+      return <React.Fragment key={label}>
+        <div style={{...pos(x-96,790-h,192,h),borderRadius:"19px 19px 0 0",background:purple,
+          boxShadow:"0 0 0 "+pulse*9+"px #C4B5FD77"}}/>
+        <Label x={x} y={860} opacity={fadeIn(f,arrive)} size={41}>{label}</Label>
+        <Label x={x} y={744-h} color={white} size={43} opacity={fadeIn(f,i?low:high)}>{i?"Low":"High"}</Label>
+      </React.Fragment>;
+    })}
+  </Stage>;
+};
+
+const studyPages: {dx: number; dy: number; rot: number; startX: number; startY: number}[] = [
+  {dx: -124, dy: -8, rot: -5, startX: -195, startY: 22},
+  {dx: -62, dy: 8, rot: -2, startX: -95, startY: 52},
+  {dx: 0, dy: -10, rot: 0, startX: 0, startY: 30},
+  {dx: 62, dy: 8, rot: 2, startX: 95, startY: 52},
+  {dx: 124, dy: -8, rot: 5, startX: 195, startY: 22},
+];
+
+const s10_judge_bono:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const conf=at("confidence"), range=at("range of challenges"),
+    year=at("2001"), authors=at("Judge"), pooled=at("pooled"),
+    broad=at("broad confidence"), modest=at("modestly"),
+    job=at("job performance"), caused=at("what caused");
+  // Cleanly fade out student A and BOTH task-specific bars completely before bringing in Broad confidence.
+  const prevOut = 1 - move(f, 0, 24);
+  const leftX = 415, rightX = 1505, rowY = 460;
+  const broadIn = move(f, conf, 16);
+  const broadPulse = wave(f, broad, 34);
+  const jobIn = move(f, job, 12);
+  const lineDraw = move(f, modest + 10, 24);
+  const sourceColor = "#94A3B8";
+  return <Stage>
+    {prevOut > 0 && <div style={{...pos(0,0,1920,1080), opacity: prevOut}}>
+      <Desk who="a" x={466} h={665} bottom={884} working/>
+      <div style={{...pos(1372-438,534-421,876,842),borderRadius:36,border:"4px solid "+purple,background:"#292D4B"}}/>
+      <Label x={1372} y={221} size={70} color={purple}>Self-efficacy</Label>
+      <Label x={1372} y={310} size={44}>Specific tasks</Label>
+      <div style={{...pos(984,790,776,5),background:soft}}/>
+      <div style={{...pos(1170-96,790-383,192,383),borderRadius:"19px 19px 0 0",background:purple}}/>
+      <Label x={1170} y={860} size={41}>Debugging code</Label>
+      <Label x={1170} y={744-383} color={white} size={43}>High</Label>
+      <div style={{...pos(1569-96,790-121,192,121),borderRadius:"19px 19px 0 0",background:purple}}/>
+      <Label x={1569} y={860} size={41}>Speaking French</Label>
+      <Label x={1569} y={744-121} color={white} size={43}>Low</Label>
+    </div>}
+
+    {/* Plain CRISP WHITE connecting line (no arrowheads, no bar animation) */}
+    <svg style={pos(0,0,1920,1080)}>
+      {lineDraw > 0 && <g>
+        <line x1={676} y1={rowY} x2={lerp(676, 1244, lineDraw)} y2={rowY}
+          stroke={white} strokeWidth={7} strokeLinecap="round"/>
+        <circle cx={676} cy={rowY} r={7} fill={white}/>
+        {lineDraw >= 0.98 && <circle cx={1244} cy={rowY} r={7} fill={white}/>}
+      </g>}
+
+      {/* Neat cluster of small neutral study-page icons gathering softly underneath Job performance */}
+      {studyPages.map((pg, i) => {
+        const g = move(f, pooled + i * 4, 24);
+        if (g <= 0.002) return null;
+        const cx = rightX + lerp(pg.startX, pg.dx, g);
+        const cy = 678 + lerp(pg.startY, pg.dy, g);
+        return <g key={i} opacity={g * 0.92} transform={`translate(${cx} ${cy}) rotate(${pg.rot})`}>
+          <rect x={-38} y={-50} width={76} height={100} rx={10} fill="#283548" stroke="#94A3B8" strokeWidth={3}/>
+          <path d="M-21 -22h42M-21 -4h34M-21 14h40M-21 32h24" stroke={soft} strokeWidth={5} strokeLinecap="round"/>
+        </g>;
+      })}
+    </svg>
+
+    {/* Left static PURPLE label: Broad confidence + CRISP WHITE subtitle */}
+    <Label x={leftX} y={rowY} size={48} color={purple} opacity={broadIn}
+      style={{width:472,height:126,lineHeight:"118px",borderRadius:24,
+        border:"4px solid "+purple,background:"#292D4B",
+        boxShadow:"0 0 0 "+(10*broadPulse)+"px "+purple+"44"}}>
+      Broad confidence
+    </Label>
+    <Label x={leftX} y={576} size={38} color={white} opacity={fadeIn(f, range, 12)}
+      style={{fontWeight:600}}>Range of challenges</Label>
+
+    {/* Right static WARM AMBER label: Job performance */}
+    <Label x={rightX} y={rowY} size={48} color={amber} opacity={jobIn}
+      style={{width:472,height:126,lineHeight:"118px",borderRadius:24,
+        border:"4px solid "+amber,background:"#2B2A2C"}}>
+      Job performance
+    </Label>
+
+    {/* Plain CRISP WHITE link label and Cause unclear note */}
+    <Label x={960} y={404} size={44} color={white} opacity={fadeIn(f, modest + 12, 12)}>Modest link</Label>
+    <Label x={960} y={554} size={42} color={white} opacity={fadeIn(f, caused, 12)}
+      style={{padding:"14px 30px",borderRadius:18,border:"3px solid "+soft,background:"#243044"}}>
+      Cause unclear
+    </Label>
+
+    {/* Lower-left MUTED SLATE source line */}
+    <Label x={305} y={962} size={38} color={sourceColor} opacity={fadeIn(f, year, 10)}
+      style={{fontWeight:600}}>
+      {f >= authors ? "Judge & Bono, 2001" : "2001"}
+    </Label>
+  </Stage>;
+};
+
+const s12_close:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const traits=at("Similar traits"), workshop=at("made-up"), belief=at("starting beliefs"),
+    outside=at("outside"), opposite=at("opposite"), trace=at("Beliefs actions"), change=at("small change");
+  return <Stage>
+    <Desk who="a" x={481} bottom={1080} h={683} working/>
+    <Desk who="b" x={1444} bottom={1080} h={638} working/>
+    <Label x={960} y={104} size={60} opacity={fadeIn(f,traits)*(1-move(f,workshop))}>Similar traits</Label>
+    <Label x={960} y={104} size={54} opacity={fadeIn(f,workshop+12)*(1-move(f,opposite))}>Made-up workshop</Label>
+    <Label x={960} y={104} size={60} opacity={fadeIn(f,opposite+12)*(1-move(f,trace))}>Opposite loops</Label>
+    <Label x={960} y={104} size={56} opacity={fadeIn(f,change)}>One small change</Label>
+    <div style={{opacity:1-.15*move(f,trace+105)}}>
+      <Loop x={960} y={245} span={280} depth={224} bright={.6} accent={white}
+        edges={[0,1,2].map(i=>move(f,trace+34*i,32)*(1-move(f,trace+108,28)))}
+        light={[wave(f,belief,39),0,wave(f,outside,49)].map((n,i)=>n+wave(f,change+24*i,33))}/>
+    </div>
+  </Stage>;
+};
+
+const s13_end:React.FC=()=> <Stage>
+  <EndCard accent="teal" dividerAccent="teal" hereBadge hereBadgeSeparator=""
+    enterAtFrame={-12} revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+    initialHeadlineY={462} headlineFontSize={61} headlineMaxWidth={1110}
+    hereFontSize={38} otherFontSize={36} otherLabelMuted otherRowOpacity={.85}
+    stripTop={252} rowPadding="26px 26px 26px 34px" rowGap={16}/>
+</Stage>;
+
+export const scenes:SceneMap={
+  s01_hook_topic,s02_bandura_beliefs,s03_upward_loop,s04_downward_loop,
+  s05_hold_prompt,s06_hold_silent,s07_hold_payoff,s08_self_efficacy,
+  s10_judge_bono,s12_close,s13_end,
+};

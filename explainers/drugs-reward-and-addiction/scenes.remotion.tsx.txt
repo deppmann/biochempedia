@@ -1,0 +1,3217 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map from input/dt-col1/script.json
+// =============================================================================
+const STAGE_BG = "#29303C";
+const SURFACE_DARK = "#1F2530";
+const SURFACE_CARD = "#2E3645";
+const WHITE = "#F8FAFC";
+const GREY = "#94A3B8";
+const GREY_LIGHT = "#CBD5E1";
+const BLUE = "#60A5FA"; // Electrical firing pulses along axons ONLY
+const CORAL = "#F87171"; // Inhibitory brake cells & restraint signals ONLY
+const GOLD = "#F59E0B"; // Chemical dopamine packets, target release, probe readouts ONLY
+
+// =============================================================================
+// Shared utility helpers & clean editorial UI atoms
+// =============================================================================
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Point on a cubic Bezier curve for t in [0, 1]. */
+function cubicPt(
+  p0: [number, number],
+  p1: [number, number],
+  p2: [number, number],
+  p3: [number, number],
+  t: number
+): [number, number] {
+  const u = 1 - t;
+  const x =
+    u * u * u * p0[0] +
+    3 * u * u * t * p1[0] +
+    3 * u * t * t * p2[0] +
+    t * t * t * p3[0];
+  const y =
+    u * u * u * p0[1] +
+    3 * u * u * t * p1[1] +
+    3 * u * t * t * p2[1] +
+    t * t * t * p3[1];
+  return [x, y];
+}
+
+/** Tangent angle (degrees) on a cubic Bezier curve for t in [0, 1]. */
+function cubicAngleDeg(
+  p0: [number, number],
+  p1: [number, number],
+  p2: [number, number],
+  p3: [number, number],
+  t: number
+): number {
+  const u = 1 - t;
+  const dx =
+    3 * u * u * (p1[0] - p0[0]) +
+    6 * u * t * (p2[0] - p1[0]) +
+    3 * t * t * (p3[0] - p2[0]);
+  const dy =
+    3 * u * u * (p1[1] - p0[1]) +
+    6 * u * t * (p2[1] - p1[1]) +
+    3 * t * t * (p3[1] - p2[1]);
+  return (Math.atan2(dy, dx) * 180) / Math.PI;
+}
+
+/** Soft radial/edge feather mask so full-canvas PNGs dissolve cleanly onto #29303C with zero box seam. */
+const BRAIN_FEATHER_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "radial-gradient(ellipse 84% 82% at 50% 50%, #000 66%, transparent 96%)",
+  maskImage:
+    "radial-gradient(ellipse 84% 82% at 50% 50%, #000 66%, transparent 96%)",
+};
+
+/** Muted lower-left (or lower-right when art fills lower-left) schematic / illustrative tag (strictly >= 36 px, safe margin). */
+const ModeTag: React.FC<{
+  text?: string;
+  opacity?: number;
+  align?: "left" | "right";
+}> = ({ text = "Schematic", opacity = 1, align = "left" }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        ...(align === "left"
+          ? { left: FRAME.safeMarginX }
+          : { right: FRAME.safeMarginX }),
+        top: 974,
+        opacity: opacity * 0.8,
+        fontSize: 36,
+        fontWeight: FONT.weight.medium,
+        color: GREY,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Crisp WHITE drug tile used consistently across scenes (zero needles, zero consumption art). */
+const DrugTile: React.FC<{
+  label: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  fontSize?: number;
+  opacity?: number;
+  scale?: number;
+  glow?: boolean;
+}> = ({
+  label,
+  x,
+  y,
+  width = 270,
+  height = 76,
+  fontSize = 40,
+  opacity = 1,
+  scale = 1,
+  glow = false,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: scale !== 1 ? `scale(${scale})` : undefined,
+        transformOrigin: "center center",
+        backgroundColor: WHITE,
+        border: `3px solid ${WHITE}`,
+        borderRadius: 16,
+        boxShadow: glow
+          ? "0 0 28px rgba(248, 250, 252, 0.45), 0 10px 24px rgba(0, 0, 0, 0.35)"
+          : "0 10px 26px rgba(0, 0, 0, 0.36)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: SURFACE_DARK,
+        lineHeight: 1.1,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {label}
+    </div>
+  );
+};
+
+/** Reusable schematic semicircular gauge (strictly zero numerals; neutral WHITE/SLATE arc + needle). */
+const SchematicGaugeCard: React.FC<{
+  drugLabel: string;
+  gaugeLabel: string;
+  /** Needle value in [0, 1]: 0 = low/left, 1 = high/right */
+  level: number;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+  pulse?: number;
+}> = ({
+  drugLabel,
+  gaugeLabel,
+  level,
+  x,
+  y,
+  width = 650,
+  height = 400,
+  opacity = 1,
+  pulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const cx = width / 2;
+  const cy = 270;
+  const r = 132;
+  const startAngle = Math.PI; // left (180 deg)
+  const endAngle = 0; // right (0 deg)
+  const needleAngle = lerp(startAngle, endAngle, Math.max(0.06, Math.min(0.94, level)));
+
+  // Semi-circle path from left to right
+  const x0 = cx - r;
+  const y0 = cy;
+  const x1 = cx + r;
+  const y1 = cy;
+  const arcLen = Math.PI * r;
+  const activeLen = arcLen * Math.max(0.06, Math.min(0.94, level));
+
+  const nx = cx + Math.cos(needleAngle) * (r - 22);
+  const ny = cy - Math.sin(needleAngle) * (r - 22);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: SURFACE_CARD,
+        border: `2px solid rgba(203, 213, 225, ${0.26 + pulse * 0.25})`,
+        borderRadius: 24,
+        boxShadow: "0 16px 38px rgba(0, 0, 0, 0.32)",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Top crisp WHITE drug tile */}
+      <div
+        style={{
+          position: "absolute",
+          left: "50%",
+          top: 26,
+          transform: "translateX(-50%)",
+          backgroundColor: WHITE,
+          borderRadius: 14,
+          padding: "10px 30px",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: SURFACE_DARK,
+          lineHeight: 1.1,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {drugLabel}
+      </div>
+
+      {/* Neutral WHITE/SLATE semicircular dial (zero numerals; BLUE reserved strictly for axonal firing pulses) */}
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+      >
+        {/* Background track */}
+        <path
+          d={`M ${x0} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y1}`}
+          fill="none"
+          stroke="rgba(148, 163, 184, 0.22)"
+          strokeWidth={22}
+          strokeLinecap="round"
+        />
+        {/* Active neutral SLATE/WHITE level arc */}
+        <path
+          d={`M ${x0} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y1}`}
+          fill="none"
+          stroke={GREY_LIGHT}
+          strokeWidth={22 + pulse * 4}
+          strokeLinecap="round"
+          strokeDasharray={`${activeLen} ${arcLen}`}
+        />
+        {/* Unnumbered tick marks */}
+        {[0.15, 0.5, 0.85].map((t, i) => {
+          const a = lerp(Math.PI, 0, t);
+          const ix = cx + Math.cos(a) * (r - 24);
+          const iy = cy - Math.sin(a) * (r - 24);
+          const ox = cx + Math.cos(a) * (r - 12);
+          const oy = cy - Math.sin(a) * (r - 12);
+          return (
+            <line
+              key={i}
+              x1={ix}
+              y1={iy}
+              x2={ox}
+              y2={oy}
+              stroke={GREY_LIGHT}
+              strokeWidth={3}
+              strokeLinecap="round"
+              opacity={0.55}
+            />
+          );
+        })}
+        {/* Needle */}
+        <line
+          x1={cx}
+          y1={cy}
+          x2={nx}
+          y2={ny}
+          stroke={WHITE}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        <circle cx={cx} cy={cy} r={14} fill={GREY} stroke={WHITE} strokeWidth={4} />
+      </svg>
+
+      {/* Gauge label beneath dial */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 30,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        {gaugeLabel}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (19.15s)
+// Beat 1a: Cocaine (Alertness gauge up) & Opioid (morphine) (Breathing gauge down)
+// Beat 1b: Converging arrows -> Question banner
+// Beat 1c: Large bold WHITE title 'Mesolimbic Dopamine Pathway' rises at top
+//          (also serves as clean poster/thumbnail frame at ~18.2s)
+// Bottom-left kept clear during 0.0-3.0s for engine's STEMhop mark.
+// Top-right 110x110 kept clear for Hex.
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const rampF = at("ramps alertness up");
+  const opioidF = at("opioid");
+  const slowF = at("slow breathing");
+  const questionF = at("How can two different drugs");
+  const topicF = at("mesolimbic dopamine pathway");
+  const convergeF = at("converge");
+
+  // Transition into Beat 1c (Title + Poster layout)
+  const titleT = easeInOutCubic(progress(frame, topicF - 6, 20));
+  const gaugesOut = 1 - easeOutCubic(progress(frame, topicF - 8, 16));
+  const compactIn = fadeIn(frame, topicF + 4, 14);
+  const convergeT = easeOutCubic(progress(frame, convergeF - 8, 12));
+
+  // Beat 1a gauge animations
+  const cocaineEnter = fadeIn(frame, 0, 10);
+  const rampT = easeOutCubic(progress(frame, rampF, 26));
+  const cocaineJitter =
+    frame >= rampF ? Math.sin((frame - rampF) * 0.42) * 0.045 * rampT : 0;
+  const cocaineLevel = lerp(0.42, 0.88, rampT) + cocaineJitter;
+  const cocainePulse =
+    frame >= rampF ? (Math.sin((frame - rampF) * 0.42) * 0.5 + 0.5) * rampT : 0;
+
+  const opioidEnter = fadeIn(frame, opioidF - 4, 12);
+  const slowT = easeInOutCubic(progress(frame, slowF - 12, 34));
+  const opioidSway =
+    frame >= opioidF ? Math.sin((frame - opioidF) * 0.1) * 0.025 : 0;
+  const opioidLevel = lerp(0.56, 0.19, slowT) + opioidSway;
+
+  // Beat 1b arrows & question banner
+  const arrowDraw = easeOutCubic(progress(frame, questionF - 4, 20));
+  const questionIn = fadeIn(frame, questionF, 12);
+
+  // Schematic tag appears cleanly at lower-left AFTER engine's 3s STEMhop mark clears (frame 96)
+  const tagOpacity = fadeIn(frame, 106, 12);
+
+  // Question banner glides smoothly down slightly in Beat 1c to frame the poster nicely
+  const questionY = lerp(675, 738, titleT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 1a/1b: Large side-by-side schematic gauges (fade smoothly into compact convergence in Beat 1c) */}
+      {gaugesOut > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: gaugesOut,
+            transform: `translateY(${lerp(0, 60, 1 - gaugesOut)}px)`,
+          }}
+        >
+          <SchematicGaugeCard
+            drugLabel="Cocaine"
+            gaugeLabel="Alertness"
+            level={cocaineLevel}
+            x={210}
+            y={128}
+            width={670}
+            height={406}
+            opacity={cocaineEnter}
+            pulse={cocainePulse}
+          />
+          <SchematicGaugeCard
+            drugLabel="Opioid (morphine)"
+            gaugeLabel="Breathing"
+            level={opioidLevel}
+            x={1040}
+            y={128}
+            width={670}
+            height={406}
+            opacity={opioidEnter}
+            pulse={0}
+          />
+
+          {/* Beat 1b converging curved arrows from each gauge to question banner */}
+          {arrowDraw > 0.01 ? (
+            <svg
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+            >
+              <defs>
+                <marker
+                  id="s01-arrow"
+                  markerWidth="14"
+                  markerHeight="14"
+                  refX="10"
+                  refY="7"
+                  orient="auto"
+                >
+                  <path d="M 1 2 L 11 7 L 1 12 Z" fill={WHITE} />
+                </marker>
+              </defs>
+              <path
+                d="M 545 538 C 545 612, 760 606, 912 664"
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={6}
+                strokeLinecap="round"
+                strokeDasharray={460}
+                strokeDashoffset={460 * (1 - arrowDraw)}
+                markerEnd={arrowDraw > 0.85 ? "url(#s01-arrow)" : undefined}
+              />
+              <path
+                d="M 1375 538 C 1375 612, 1160 606, 1008 664"
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={6}
+                strokeLinecap="round"
+                strokeDasharray={460}
+                strokeDashoffset={460 * (1 - arrowDraw)}
+                markerEnd={arrowDraw > 0.85 ? "url(#s01-arrow)" : undefined}
+              />
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Beat 1c: Large bold WHITE title 'Mesolimbic Dopamine Pathway' + clean convergence visual (Poster Frame) */}
+      {titleT > 0.01 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 140,
+              width: 1640,
+              top: lerp(158, 108, titleT),
+              opacity: titleT,
+              textAlign: "center",
+              fontSize: 84,
+              fontWeight: FONT.weight.bold,
+              letterSpacing: -0.6,
+              color: WHITE,
+              lineHeight: 1.12,
+            }}
+          >
+            Mesolimbic Dopamine Pathway
+          </div>
+
+          {/* Gold accent rule under title */}
+          <div
+            style={{
+              position: "absolute",
+              left: 960 - lerp(40, 290, titleT),
+              top: 222,
+              width: lerp(80, 580, titleT),
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: GOLD,
+              opacity: titleT,
+            }}
+          />
+
+          {/* Compact convergence graphic: Cocaine + Opioid (morphine) -> shared GOLD dopamine convergence node */}
+          {compactIn > 0.01 ? (
+            <>
+              <DrugTile
+                label="Cocaine"
+                x={270}
+                y={330}
+                width={320}
+                height={86}
+                fontSize={42}
+                opacity={compactIn}
+              />
+              <DrugTile
+                label="Opioid (morphine)"
+                x={1240}
+                y={330}
+                width={410}
+                height={86}
+                fontSize={42}
+                opacity={compactIn}
+              />
+
+              <svg
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox="0 0 1920 1080"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  opacity: compactIn,
+                  pointerEvents: "none",
+                }}
+              >
+                <defs>
+                  <marker
+                    id="s01c-arrow"
+                    markerWidth="14"
+                    markerHeight="14"
+                    refX="10"
+                    refY="7"
+                    orient="auto"
+                  >
+                    <path d="M 1 2 L 11 7 L 1 12 Z" fill={GOLD} />
+                  </marker>
+                </defs>
+                {/* Left converging curve */}
+                <path
+                  d="M 430 422 C 430 545, 730 570, 892 570"
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 430 422 C 430 545, 730 570, 892 570"
+                  fill="none"
+                  stroke={GOLD}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                  strokeDasharray={620}
+                  strokeDashoffset={620 * (1 - convergeT)}
+                  markerEnd={convergeT > 0.8 ? "url(#s01c-arrow)" : undefined}
+                />
+                {/* Right converging curve */}
+                <path
+                  d="M 1445 422 C 1445 545, 1190 570, 1028 570"
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 1445 422 C 1445 545, 1190 570, 1028 570"
+                  fill="none"
+                  stroke={GOLD}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                  strokeDasharray={620}
+                  strokeDashoffset={620 * (1 - convergeT)}
+                  markerEnd={convergeT > 0.8 ? "url(#s01c-arrow)" : undefined}
+                />
+                {/* Shared convergence hub in GOLD */}
+                <circle
+                  cx={960}
+                  cy={570}
+                  r={44 + convergeT * 8}
+                  fill="rgba(245, 158, 11, 0.2)"
+                  stroke={GOLD}
+                  strokeWidth={5}
+                />
+                <circle cx={944} cy={562} r={10} fill={GOLD} />
+                <circle cx={974} cy={556} r={9} fill={GOLD} />
+                <circle cx={962} cy={584} r={11} fill={GOLD} />
+              </svg>
+            </>
+          ) : null}
+        </>
+      ) : null}
+
+      {/* Beat 1b & 1c: Verbatim question banner */}
+      {questionIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 250,
+            top: questionY,
+            width: 1420,
+            opacity: questionIn,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "24px 36px",
+            boxShadow: "0 14px 34px rgba(0, 0, 0, 0.36)",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.24,
+            boxSizing: "border-box",
+          }}
+        >
+          How can two different drugs raise the same brain messenger?
+        </div>
+      ) : null}
+
+      <ModeTag text="Schematic" opacity={tagOpacity} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_shared_pathway (19.675s)
+// Beat 2a: Close-up of two GREY brain cells separated by a tiny gap; GOLD
+//          messenger packets cross the gap BEFORE revealing 'Dopamine' label.
+// Beat 2b: Pull back to human_brain_profile.png; draw single GREY-and-WHITE
+//          route from deep node forward to target; animate BLUE electrical
+//          pulses along axon -> local GOLD dopamine packets release at target.
+// Beat 2c: Settle 'Mesolimbic dopamine pathway' label right as spoken.
+// =============================================================================
+const s02_shared_pathway: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const gapsF = at("tiny gaps");
+  const dopamineF = at("Dopamine");
+  const sharedF = at("One shared");
+  const deepF = at("deep in the brain");
+  const forwardF = at("target farther forward");
+  const releaseF = at("release dopamine");
+  const pathwayNameF = at("mesolimbic dopamine pathway");
+
+  // Beat 2a -> Beat 2b cross-fade
+  const synapseOp = 1 - easeInOutCubic(progress(frame, sharedF - 6, 16));
+  const brainOp = easeInOutCubic(progress(frame, sharedF - 4, 18));
+
+  // Beat 2a: packets crossing gap
+  const dopaLabelIn = fadeIn(frame, dopamineF - 2, 10);
+
+  // Beat 2b: pathway route inside human_brain_profile.png (anterior = right)
+  // Deep central midbrain node -> forward ventral striatum target
+  const p0: [number, number] = [892, 604];
+  const p1: [number, number] = [940, 500];
+  const p2: [number, number] = [1052, 468];
+  const p3: [number, number] = [1148, 492];
+  const routeDraw = easeInOutCubic(progress(frame, deepF - 4, Math.max(18, forwardF - deepF + 14)));
+  const targetGlow = easeOutCubic(progress(frame, forwardF - 2, 16));
+  const releaseT = easeOutCubic(progress(frame, releaseF - 4, 18));
+  const fullRouteGlow = easeOutCubic(progress(frame, pathwayNameF - 6, 16));
+  const pathwayLabelIn = fadeIn(frame, pathwayNameF - 6, 8);
+
+  // 7 staggered GOLD dopamine packets crossing synaptic gap in Beat 2a
+  const gapPackets = [
+    { yBase: 365, phase: 0.0, speed: 0.017 },
+    { yBase: 435, phase: 0.22, speed: 0.015 },
+    { yBase: 510, phase: 0.45, speed: 0.018 },
+    { yBase: 580, phase: 0.68, speed: 0.016 },
+    { yBase: 645, phase: 0.12, speed: 0.015 },
+    { yBase: 472, phase: 0.82, speed: 0.017 },
+    { yBase: 548, phase: 0.34, speed: 0.016 },
+  ];
+
+  // Local GOLD packets releasing at forward target in Beat 2b
+  const localGoldOffsets: [number, number, number][] = [
+    [22, -26, 0.0],
+    [34, -4, 0.18],
+    [26, 22, 0.36],
+    [4, 34, 0.54],
+    [-18, 24, 0.72],
+    [42, -16, 0.45],
+    [16, -34, 0.85],
+    [36, 14, 0.26],
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 2a: Synaptic close-up */}
+      {synapseOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: synapseOp }}>
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", left: 0, top: 0 }}
+          >
+            {/* Subtle gap highlight column */}
+            <rect
+              x={848}
+              y={260}
+              width={224}
+              height={520}
+              rx={20}
+              fill="rgba(248, 250, 252, 0.04)"
+            />
+
+            {/* Left GREY sending cell terminal */}
+            <path
+              d="M 180 435 L 535 435 C 620 435, 675 300, 770 300 C 824 300, 848 355, 848 520 C 848 685, 824 740, 770 740 C 675 740, 620 605, 535 605 L 180 605 Z"
+              fill="rgba(148, 163, 184, 0.28)"
+              stroke={GREY_LIGHT}
+              strokeWidth={6}
+              strokeLinejoin="round"
+            />
+            {/* Vesicle circles inside sending terminal */}
+            <circle cx={725} cy={440} r={26} fill="rgba(245, 158, 11, 0.14)" stroke={GREY} strokeWidth={3} />
+            <circle cx={730} cy={530} r={26} fill="rgba(245, 158, 11, 0.14)" stroke={GREY} strokeWidth={3} />
+            <circle cx={718} cy={615} r={26} fill="rgba(245, 158, 11, 0.14)" stroke={GREY} strokeWidth={3} />
+
+            {/* Right GREY receiving cell membrane with gentle receptor pockets */}
+            <path
+              d="M 1740 315 L 1168 315 C 1105 315, 1072 360, 1072 410 C 1094 422, 1094 452, 1072 464 L 1072 496 C 1094 508, 1094 538, 1072 550 L 1072 582 C 1094 594, 1094 624, 1072 636 C 1072 686, 1105 730, 1168 730 L 1740 730 Z"
+              fill="rgba(148, 163, 184, 0.28)"
+              stroke={GREY_LIGHT}
+              strokeWidth={6}
+              strokeLinejoin="round"
+            />
+
+            {/* Animated GOLD dopamine packets crossing the gap BEFORE label arrives */}
+            {gapPackets.map((pk, idx) => {
+              const startF = Math.max(0, gapsF - 24);
+              const tRaw = (Math.max(0, frame - startF) * pk.speed + pk.phase) % 1;
+              const px = lerp(832, 1074, easeInOutCubic(tRaw));
+              const py = pk.yBase + Math.sin(tRaw * Math.PI * 2 + idx) * 14;
+              const a =
+                fadeIn(frame, startF, 12) *
+                Math.min(1, tRaw * 5) *
+                Math.min(1, (1 - tRaw) * 5 + 0.2);
+              return (
+                <g key={idx} opacity={a}>
+                  <circle cx={px} cy={py} r={19} fill="rgba(245, 158, 11, 0.25)" />
+                  <circle cx={px} cy={py} r={11} fill={GOLD} stroke="#FEF3C7" strokeWidth={2} />
+                </g>
+              );
+            })}
+
+            {/* Subtle leader from GOLD 'Dopamine' label to gap */}
+            {dopaLabelIn > 0.01 ? (
+              <line
+                x1={960}
+                y1={236}
+                x2={960}
+                y2={336}
+                stroke={GOLD}
+                strokeWidth={4}
+                strokeDasharray="8 6"
+                opacity={dopaLabelIn * 0.85}
+              />
+            ) : null}
+          </svg>
+
+          {/* Crisp GOLD 'Dopamine' label — enters strictly when spoken */}
+          {dopaLabelIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 785,
+                top: 152,
+                width: 350,
+                opacity: dopaLabelIn,
+                transform: `translateY(${lerp(-10, 0, dopaLabelIn)}px)`,
+                textAlign: "center",
+                backgroundColor: SURFACE_DARK,
+                border: `3px solid ${GOLD}`,
+                borderRadius: 16,
+                padding: "12px 28px",
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: GOLD,
+                lineHeight: 1.15,
+                boxSizing: "border-box",
+              }}
+            >
+              Dopamine
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Beat 2b & 2c: Human brain profile + shared mesolimbic route */}
+      {brainOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: brainOp }}>
+          {/* Finished unlabeled human brain profile shifted gently down slightly so top label has clean room */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 26,
+              width: FRAME.width,
+              height: FRAME.height,
+              mixBlendMode: "lighten",
+              ...BRAIN_FEATHER_MASK,
+            }}
+          >
+            <Illustration poses={[{ src: "human_brain_profile.png", atFrame: 0 }]} fullBleed />
+          </div>
+
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+          >
+            {/* Soft route illumination glow on Beat 2c */}
+            {fullRouteGlow > 0.01 ? (
+              <path
+                d={`M ${p0[0]} ${p0[1] + 26} C ${p1[0]} ${p1[1] + 26}, ${p2[0]} ${p2[1] + 26}, ${p3[0]} ${p3[1] + 26}`}
+                fill="none"
+                stroke={GOLD}
+                strokeWidth={24}
+                strokeLinecap="round"
+                opacity={fullRouteGlow * 0.25}
+              />
+            ) : null}
+
+            {/* Single crisp GREY-and-WHITE axon route */}
+            {routeDraw > 0.01 ? (
+              <>
+                <path
+                  d={`M ${p0[0]} ${p0[1] + 26} C ${p1[0]} ${p1[1] + 26}, ${p2[0]} ${p2[1] + 26}, ${p3[0]} ${p3[1] + 26}`}
+                  fill="none"
+                  stroke={GREY_LIGHT}
+                  strokeWidth={12}
+                  strokeLinecap="round"
+                  strokeDasharray={340}
+                  strokeDashoffset={340 * (1 - routeDraw)}
+                />
+                <path
+                  d={`M ${p0[0]} ${p0[1] + 26} C ${p1[0]} ${p1[1] + 26}, ${p2[0]} ${p2[1] + 26}, ${p3[0]} ${p3[1] + 26}`}
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeDasharray={340}
+                  strokeDashoffset={340 * (1 - routeDraw)}
+                />
+              </>
+            ) : null}
+
+            {/* Deep central origin node */}
+            {routeDraw > 0.02 ? (
+              <circle
+                cx={p0[0]}
+                cy={p0[1] + 26}
+                r={18}
+                fill={SURFACE_DARK}
+                stroke={WHITE}
+                strokeWidth={5}
+                opacity={Math.min(1, routeDraw * 3)}
+              />
+            ) : null}
+
+            {/* Highlighted forward target zone */}
+            {targetGlow > 0.01 ? (
+              <g opacity={targetGlow}>
+                <circle
+                  cx={p3[0]}
+                  cy={p3[1] + 26}
+                  r={46}
+                  fill="rgba(245, 158, 11, 0.16)"
+                  stroke={GOLD}
+                  strokeWidth={4}
+                />
+                <circle cx={p3[0]} cy={p3[1] + 26} r={16} fill="rgba(245, 158, 11, 0.4)" />
+              </g>
+            ) : null}
+
+            {/* BLUE electrical pulses traveling forward along the axon */}
+            {routeDraw > 0.65
+              ? [0, 0.33, 0.66].map((offset, idx) => {
+                  const t = ((frame - deepF) * 0.018 + offset) % 1;
+                  if (t < 0 || t > routeDraw) return null;
+                  const [bx, by] = cubicPt(
+                    [p0[0], p0[1] + 26],
+                    [p1[0], p1[1] + 26],
+                    [p2[0], p2[1] + 26],
+                    [p3[0], p3[1] + 26],
+                    t
+                  );
+                  const ang = cubicAngleDeg(
+                    [p0[0], p0[1] + 26],
+                    [p1[0], p1[1] + 26],
+                    [p2[0], p2[1] + 26],
+                    [p3[0], p3[1] + 26],
+                    t
+                  );
+                  return (
+                    <g
+                      key={idx}
+                      transform={`translate(${bx}, ${by}) rotate(${ang})`}
+                      opacity={Math.min(1, t * 6) * Math.min(1, (1 - t) * 5)}
+                    >
+                      <ellipse cx={0} cy={0} rx={16} ry={8} fill="rgba(96, 165, 250, 0.36)" />
+                      <ellipse cx={0} cy={0} rx={10} ry={4.5} fill={BLUE} />
+                    </g>
+                  );
+                })
+              : null}
+
+            {/* Local GOLD dopamine packets releasing at forward target */}
+            {releaseT > 0.01
+              ? localGoldOffsets.map(([ox, oy, ph], idx) => {
+                  const cyc = ((frame - releaseF) * 0.025 + ph) % 1;
+                  const dist = easeOutCubic(cyc);
+                  const gx = p3[0] + ox * dist;
+                  const gy = p3[1] + 26 + oy * dist;
+                  const a = releaseT * Math.sin(cyc * Math.PI);
+                  return (
+                    <circle
+                      key={idx}
+                      cx={gx}
+                      cy={gy}
+                      r={7.5}
+                      fill={GOLD}
+                      opacity={Math.max(0, a)}
+                    />
+                  );
+                })
+              : null}
+
+            {/* Clean subtle leader from top route label down to route midpoint */}
+            {pathwayLabelIn > 0.01 ? (
+              <line
+                x1={1015}
+                y1={154}
+                x2={1015}
+                y2={492}
+                stroke={GOLD}
+                strokeWidth={3.5}
+                strokeDasharray="8 6"
+                opacity={pathwayLabelIn * 0.72}
+              />
+            ) : null}
+          </svg>
+
+          {/* Beat 2c: Route label centered cleanly above brain (top-right Hex clear) */}
+          {pathwayLabelIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 520,
+                top: 66,
+                width: 880,
+                opacity: pathwayLabelIn,
+                transform: `translateY(${lerp(-10, 0, pathwayLabelIn)}px)`,
+                textAlign: "center",
+                backgroundColor: SURFACE_DARK,
+                border: `3px solid ${GOLD}`,
+                borderRadius: 18,
+                padding: "14px 32px",
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+                boxSizing: "border-box",
+              }}
+            >
+              Mesolimbic <span style={{ color: GOLD }}>dopamine</span> pathway
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <ModeTag text="Schematic" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_rat_probes (26.075s)
+// Beat 3a: Morph human brain -> rat_brain_profile.png with same route; slide ONE
+//          GREY sampling probe into forward target + GOLD particles entering tip.
+// Beat 3b: Label 'Nucleus accumbens' (GOLD); show SECOND separate rat brain
+//          beside it with ONE probe in adjacent dorsal area ('Nearby movement area').
+// Beat 3c: Bring in ONLY WHITE 'Cocaine' tile + shared baseline + two qualitative
+//          unnumbered GOLD bars rising from baseline (NAc > Nearby movement area).
+// Beat 3d: Swap 'Cocaine' -> 'Morphine', reset bars to baseline, rise again
+//          showing the same pattern (both above baseline, NAc clearly higher).
+// =============================================================================
+const RatBrainWithProbe: React.FC<{
+  /** Center X, Y in 1920x1080 stage */
+  cx: number;
+  cy: number;
+  /** Scale of the 1920x1080 rat_brain_profile.png */
+  scale: number;
+  /** Target site inside the rat brain: "nac" (ventral-anterior) or "dorsal" (adjacent dorsal movement area) */
+  site: "nac" | "dorsal";
+  probeSlide: number; // 0..1
+  goldIntensity: number; // 0..1
+  opacity?: number;
+  frame: number;
+  ratBrainSrc: string | null;
+}> = ({ cx, cy, scale, site, probeSlide, goldIntensity, opacity = 1, frame, ratBrainSrc }) => {
+  if (opacity <= 0.005) return null;
+
+  // Inside native 1920x1080 rat_brain_profile.png:
+  // brain spans x=[428..1488], y=[332..744], center=(958, 538)
+  const nativeW = 1920;
+  const nativeH = 1080;
+  const imgLeft = cx - 958 * scale;
+  const imgTop = cy - 538 * scale;
+
+  // Convert native rat-brain coordinates to stage coordinates
+  const toStage = (nx: number, ny: number): [number, number] => [
+    imgLeft + nx * scale,
+    imgTop + ny * scale,
+  ];
+
+  // Pathway route inside rat brain (deep ventral midbrain -> ventral-anterior NAc)
+  const r0 = toStage(760, 622);
+  const r1 = toStage(885, 578);
+  const r2 = toStage(1025, 574);
+  const r3 = toStage(1152, 588);
+
+  // Probe target in native coordinates
+  const targetNative: [number, number] = site === "nac" ? [1152, 588] : [1072, 446];
+  const [tx, ty] = toStage(targetNative[0], targetNative[1]);
+  const probeLen = (site === "nac" ? 255 : 168) * scale;
+  const probeYEnd = lerp(ty - 180 * scale, ty, easeOutCubic(probeSlide));
+  const probeYStart = probeYEnd - probeLen;
+
+  const targetRadius = (site === "nac" ? 36 : 34) * scale;
+
+  return (
+    <>
+      {/* Scaled rat brain image composited directly onto #29303C via lighten (no parent opacity wrapper!) so zero box/seam appears at any opacity */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: cx - 600 * scale,
+          top: cy - 270 * scale,
+          width: 1200 * scale,
+          height: 540 * scale,
+          opacity,
+          overflow: "hidden",
+          pointerEvents: "none",
+          mixBlendMode: "lighten",
+          WebkitMaskImage:
+            "radial-gradient(ellipse 88% 84% at 50% 50%, #000 72%, transparent 98%)",
+          maskImage:
+            "radial-gradient(ellipse 88% 84% at 50% 50%, #000 72%, transparent 98%)",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: -(958 - 600) * scale,
+            top: -(538 - 270) * scale,
+            width: nativeW * scale,
+            height: nativeH * scale,
+          }}
+        >
+          {ratBrainSrc ? (
+            <Img
+              src={ratBrainSrc}
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+                filter: "brightness(0.95) contrast(1.03)",
+              }}
+            />
+          ) : null}
+        </div>
+      </div>
+
+      {/* Route + target + single sampling probe + extracellular GOLD particles */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", left: 0, top: 0, opacity, pointerEvents: "none" }}
+      >
+        {/* Carried mesolimbic route */}
+        <path
+          d={`M ${r0[0]} ${r0[1]} C ${r1[0]} ${r1[1]}, ${r2[0]} ${r2[1]}, ${r3[0]} ${r3[1]}`}
+          fill="none"
+          stroke={GREY_LIGHT}
+          strokeWidth={Math.max(4, 9 * scale)}
+          strokeLinecap="round"
+          opacity={site === "nac" ? 0.92 : 0.42}
+        />
+        <circle
+          cx={r0[0]}
+          cy={r0[1]}
+          r={Math.max(6, 12 * scale)}
+          fill={SURFACE_DARK}
+          stroke={WHITE}
+          strokeWidth={3}
+          opacity={site === "nac" ? 0.92 : 0.42}
+        />
+
+        {/* Highlighted sampling target zone */}
+        <circle
+          cx={tx}
+          cy={ty}
+          r={targetRadius}
+          fill={site === "nac" ? "rgba(245, 158, 11, 0.2)" : "rgba(248, 250, 252, 0.14)"}
+          stroke={site === "nac" ? GOLD : WHITE}
+          strokeWidth={Math.max(2.5, 3.5 * scale)}
+        />
+
+        {/* Subtle GOLD dopamine particles drifting into the probe tip */}
+        {goldIntensity > 0.01 && probeSlide > 0.7
+          ? [0, 1, 2, 3, 4, 5].map((k) => {
+              const ang = (k / 6) * Math.PI * 2 + 0.3;
+              const cyc = (frame * 0.032 + k * 0.17) % 1;
+              const dist = lerp(targetRadius * 1.15, 4, easeInOutCubic(cyc));
+              const gx = tx + Math.cos(ang) * dist;
+              const gy = ty + Math.sin(ang) * dist;
+              const a = goldIntensity * Math.sin(cyc * Math.PI);
+              return (
+                <circle
+                  key={k}
+                  cx={gx}
+                  cy={gy}
+                  r={Math.max(4, 6.5 * scale)}
+                  fill={GOLD}
+                  opacity={Math.max(0, a)}
+                />
+              );
+            })
+          : null}
+
+        {/* Sleek GREY microdialysis sampling probe (strictly ONE probe per rat) */}
+        {probeSlide > 0.01 ? (
+          <g>
+            {/* Probe top cap */}
+            <rect
+              x={tx - 11 * scale}
+              y={probeYStart - 16 * scale}
+              width={22 * scale}
+              height={22 * scale}
+              rx={5 * scale}
+              fill={GREY_LIGHT}
+              stroke={SURFACE_DARK}
+              strokeWidth={2}
+            />
+            {/* Probe shaft */}
+            <rect
+              x={tx - 5.5 * scale}
+              y={probeYStart}
+              width={11 * scale}
+              height={probeLen - 22 * scale}
+              rx={4 * scale}
+              fill={GREY}
+              stroke={GREY_LIGHT}
+              strokeWidth={2}
+            />
+            {/* Semi-permeable sampling tip */}
+            <rect
+              x={tx - 4.5 * scale}
+              y={probeYEnd - 26 * scale}
+              width={9 * scale}
+              height={26 * scale}
+              rx={4 * scale}
+              fill={goldIntensity > 0.1 ? GOLD : WHITE}
+              opacity={0.92}
+            />
+          </g>
+        ) : null}
+      </svg>
+    </>
+  );
+};
+
+const s03_rat_probes: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const ratBrainSrc = mediaSrc("rat_brain_profile.png");
+
+  const probesF = at("tiny probes");
+  const collectF = at("collect released dopamine");
+  const nacF = at("nucleus accumbens");
+  const movementF = at("nearby movement area");
+  const cocaineF = at("cocaine");
+  const raisedMoreF = at("raised dopamine more");
+  const morphineF = at("Morphine");
+  const bothDrugsF = at("Both drugs raised dopamine");
+
+  // Beat 3a: Human -> Rat brain morph at start (frames 0..20)
+  const humanFade = 1 - easeOutCubic(progress(frame, 0, 18));
+  const rat1In = easeOutCubic(progress(frame, 4, 18));
+  const probe1Slide = progress(frame, probesF - 4, 24);
+  const gold1 = easeOutCubic(progress(frame, collectF - 4, 18));
+
+  // Beat 3b: Glide Rat 1 cleanly to left FIRST, then fade in separate Rat 2 (zero overlap during transition!)
+  const splitT = easeInOutCubic(progress(frame, movementF - 20, 14));
+  const rat2In = easeOutCubic(progress(frame, movementF - 4, 14));
+  const probe2Slide = progress(frame, movementF + 2, 20);
+
+  // Beat 3c: Lift the two rats upward to make generous room for the qualitative bar chart below
+  const chartT = easeInOutCubic(progress(frame, cocaineF - 10, 20));
+
+  // Rat 1 geometry morphs smoothly across 3a -> 3b -> 3c
+  const rat1Cx = lerp(960, 665, splitT);
+  const rat1Cy = lerp(540, lerp(510, 340, chartT), splitT);
+  const rat1Scale = lerp(0.92, lerp(0.62, 0.56, chartT), splitT);
+
+  // Rat 2 geometry (always separate animal on the right, clear of top-right Hex)
+  const rat2Cx = 1365;
+  const rat2Cy = lerp(510, 340, chartT);
+  const rat2Scale = lerp(0.62, 0.56, chartT);
+
+  // Labels above each rat
+  const nacLabelIn = fadeIn(frame, nacF - 2, 10);
+  const moveLabelIn = fadeIn(frame, movementF + 4, 12);
+
+  // Beat 3c & 3d: Qualitative GOLD readout bars from shared baseline (zero numerals!)
+  const chartIn = fadeIn(frame, cocaineF - 4, 12);
+  const swapToMorphine = easeInOutCubic(progress(frame, morphineF - 4, 14));
+
+  // Bar heights (fraction of maxBarHeight = 290 px)
+  // Cocaine rise: starts at cocaineF / raisedMoreF
+  const cocNac = easeOutCubic(progress(frame, raisedMoreF - 2, 34)) * 0.86;
+  const cocMove = easeOutCubic(progress(frame, raisedMoreF + 14, 34)) * 0.42;
+
+  // Morphine reset -> rise: reset down right at morphineF, then rise cleanly once more
+  const morphReset = progress(frame, morphineF - 4, 14); // 0 -> 1 drops bars to baseline
+  const morphRiseNac = easeOutCubic(progress(frame, morphineF + 16, 36)) * 0.82;
+  const morphRiseMove = easeOutCubic(progress(frame, morphineF + 24, 36)) * 0.4;
+
+  const nacBarFrac =
+    frame < morphineF - 4
+      ? cocNac
+      : frame < morphineF + 14
+      ? lerp(cocNac, 0, easeInOutCubic(morphReset))
+      : morphRiseNac;
+  const moveBarFrac =
+    frame < morphineF - 4
+      ? cocMove
+      : frame < morphineF + 14
+      ? lerp(cocMove, 0, easeInOutCubic(morphReset))
+      : morphRiseMove;
+
+  const bothHighlight = pulseWave(frame, bothDrugsF, 48);
+
+  const baselineY = 838;
+  const maxBarH = 295;
+  const nacBarH = Math.max(6, Math.round(nacBarFrac * maxBarH));
+  const moveBarH = Math.max(6, Math.round(moveBarFrac * maxBarH));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Brief human brain morph-out at opening of Beat 3a */}
+      {humanFade > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 26,
+            width: FRAME.width,
+            height: FRAME.height,
+            opacity: humanFade,
+            transform: `scale(${lerp(0.88, 1, humanFade)})`,
+            mixBlendMode: "lighten",
+            ...BRAIN_FEATHER_MASK,
+          }}
+        >
+          <Illustration poses={[{ src: "human_brain_profile.png", atFrame: 0 }]} fullBleed />
+        </div>
+      ) : null}
+
+      {/* Rat 1 (Nucleus accumbens probe) */}
+      <RatBrainWithProbe
+        cx={rat1Cx}
+        cy={rat1Cy}
+        scale={rat1Scale}
+        site="nac"
+        probeSlide={probe1Slide}
+        goldIntensity={Math.max(gold1, nacBarFrac)}
+        opacity={rat1In}
+        frame={frame}
+        ratBrainSrc={ratBrainSrc}
+      />
+
+      {/* Rat 2 (Separate animal — Nearby movement area probe) */}
+      {rat2In > 0.01 ? (
+        <RatBrainWithProbe
+          cx={rat2Cx}
+          cy={rat2Cy}
+          scale={rat2Scale}
+          site="dorsal"
+          probeSlide={probe2Slide}
+          goldIntensity={Math.max(0.35 * rat2In, moveBarFrac)}
+          opacity={rat2In}
+          frame={frame}
+          ratBrainSrc={ratBrainSrc}
+        />
+      ) : null}
+
+      {/* Rat 1 Label: 'Nucleus accumbens' in GOLD (sits cleanly above Rat 1, never overlapping probe or brain) */}
+      {nacLabelIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: lerp(720, 415, splitT),
+            top: lerp(128, lerp(164, 72, chartT), splitT),
+            width: 500,
+            opacity: nacLabelIn,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Nucleus accumbens
+        </div>
+      ) : null}
+
+      {/* Rat 2 Label: 'Nearby movement area' in crisp WHITE (cleanly clear of top-right Hex) */}
+      {moveLabelIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1095,
+            top: lerp(164, 72, chartT),
+            width: 540,
+            opacity: moveLabelIn,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Nearby movement area
+        </div>
+      ) : null}
+
+      {/* Beat 3c & 3d: Drug tile on left + qualitative unnumbered GOLD bar chart below the two rats */}
+      {chartIn > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: chartIn }}>
+          {/* Drug tile: ONLY Cocaine in Beat 3c, then swapped cleanly to Morphine in Beat 3d */}
+          {swapToMorphine < 0.99 ? (
+            <DrugTile
+              label="Cocaine"
+              x={116}
+              y={652}
+              width={260}
+              height={88}
+              fontSize={42}
+              opacity={1 - swapToMorphine}
+            />
+          ) : null}
+          {swapToMorphine > 0.01 ? (
+            <DrugTile
+              label="Morphine"
+              x={116}
+              y={652}
+              width={260}
+              height={88}
+              fontSize={42}
+              opacity={swapToMorphine}
+            />
+          ) : null}
+
+          {/* Qualitative GOLD readout bars rising from shared baseline (ZERO numbers!) */}
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+          >
+            {/* Shared horizontal baseline */}
+            <line
+              x1={440}
+              y1={baselineY}
+              x2={1760}
+              y2={baselineY}
+              stroke={GREY_LIGHT}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            {/* Qualitative upward axis arrow on left (zero numbers) */}
+            <line
+              x1={440}
+              y1={baselineY}
+              x2={440}
+              y2={530}
+              stroke={GREY}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+            <path d="M 430 544 L 440 524 L 450 544" fill="none" stroke={GREY} strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" />
+
+            {/* Bar 1: Nucleus accumbens (aligned directly under Rat 1) */}
+            <rect
+              x={555}
+              y={baselineY - nacBarH}
+              width={220}
+              height={nacBarH}
+              rx={12}
+              fill={GOLD}
+              stroke={bothHighlight > 0.05 ? WHITE : "#FDE68A"}
+              strokeWidth={bothHighlight > 0.05 ? 4 : 2}
+            />
+
+            {/* Bar 2: Nearby movement area (aligned directly under Rat 2) */}
+            <rect
+              x={1255}
+              y={baselineY - moveBarH}
+              width={220}
+              height={moveBarH}
+              rx={12}
+              fill={GOLD}
+              fillOpacity={0.78}
+              stroke={bothHighlight > 0.05 ? WHITE : "#FDE68A"}
+              strokeWidth={bothHighlight > 0.05 ? 4 : 2}
+            />
+          </svg>
+
+          {/* Y-axis qualitative word label (no numbers) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 116,
+              top: 520,
+              width: 280,
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: GOLD,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Dopamine level
+          </div>
+
+          {/* Baseline tag (no numbers) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 256,
+              top: 816,
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: GREY,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Baseline
+          </div>
+
+          {/* Bar x-labels cleanly below baseline */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 440,
+              top: 858,
+              width: 450,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Nucleus accumbens
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1115,
+              top: 858,
+              width: 500,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Nearby movement area
+          </div>
+        </div>
+      ) : null}
+
+      <ModeTag text="Schematic" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_cocaine_cleanup (13.45s)
+// Zoomed into receiving-end junction inside 'Nucleus accumbens'.
+// Beat 4a: Open GREY 'Cleanup gate' on sending membrane sweeps GOLD dopamine
+//          packets back out of the gap so the gap stays lightly populated.
+// Beat 4b: WHITE 'Cocaine' tile slides directly into the 'Cleanup gate' slot,
+//          plugging it shut so released GOLD dopamine lingers and builds up!
+// =============================================================================
+const s04_cocaine_cleanup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const gateF = at("cleanup gates");
+  const plugsF = at("Cocaine plugs");
+  const lingersF = at("lingers longer");
+
+  const gateLabelIn = fadeIn(frame, gateF - 4, 10);
+  const gateHighlight = pulseWave(frame, gateF, 36);
+
+  // Cocaine plug routes cleanly from beside/below in the gap into the enlarged Cleanup gate opening
+  // (stays >130 px below the Cleanup gate label and clear of its dashed leader line on every frame!)
+  const plugT = easeInOutCubic(progress(frame, plugsF - 4, 22));
+  const cocaineOp = fadeIn(frame, plugsF - 8, 10);
+  const isPlugged = plugT > 0.72;
+
+  // Compact Cocaine plug (186x66) docks inside the 216x126 Cleanup gate outer frame (x=602..818, y=296..422)
+  const cocaineX = lerp(965, 636, plugT);
+  const cocaineY = lerp(452, 326, plugT);
+
+  // Accumulation progress after gate plugs shut
+  const buildupT = easeOutCubic(progress(frame, plugsF + 12, Math.max(30, lingersF - plugsF + 40)));
+
+  // Normal steady packets (always circulating across the gap, and swept back when gate is OPEN)
+  const normalPackets = [
+    { y0: 495, y1: 455, ph: 0.0, speed: 0.015 },
+    { y0: 560, y1: 540, ph: 0.28, speed: 0.014 },
+    { y0: 625, y1: 635, ph: 0.56, speed: 0.016 },
+    { y0: 695, y1: 715, ph: 0.82, speed: 0.014 },
+    { y0: 525, y1: 590, ph: 0.42, speed: 0.015 },
+  ];
+
+  // Swept-back packets (active ONLY while cleanup gate is open; blocked/bounced once plugged!)
+  const reuptakePackets = [
+    { ph: 0.0, yStart: 470 },
+    { ph: 0.34, yStart: 540 },
+    { ph: 0.68, yStart: 430 },
+  ];
+
+  // Extra lingering & accumulating GOLD packets that fill the gap once Cocaine plugs the gate!
+  const lingeringPackets: { x: number; y: number; delay: number; driftPh: number }[] = [
+    { x: 865, y: 390, delay: 0.02, driftPh: 0.4 },
+    { x: 940, y: 425, delay: 0.08, driftPh: 1.2 },
+    { x: 1030, y: 410, delay: 0.14, driftPh: 2.1 },
+    { x: 1110, y: 445, delay: 0.18, driftPh: 0.9 },
+    { x: 890, y: 485, delay: 0.24, driftPh: 3.0 },
+    { x: 995, y: 495, delay: 0.3, driftPh: 1.7 },
+    { x: 1095, y: 525, delay: 0.35, driftPh: 2.5 },
+    { x: 855, y: 565, delay: 0.4, driftPh: 0.3 },
+    { x: 955, y: 575, delay: 0.46, driftPh: 2.8 },
+    { x: 1055, y: 600, delay: 0.52, driftPh: 1.1 },
+    { x: 1125, y: 615, delay: 0.58, driftPh: 3.4 },
+    { x: 895, y: 650, delay: 0.64, driftPh: 0.7 },
+    { x: 990, y: 670, delay: 0.7, driftPh: 2.0 },
+    { x: 1090, y: 695, delay: 0.76, driftPh: 1.5 },
+    { x: 930, y: 740, delay: 0.82, driftPh: 2.9 },
+    { x: 1040, y: 745, delay: 0.88, driftPh: 0.5 },
+    { x: 855, y: 450, delay: 0.5, driftPh: 1.9 },
+    { x: 1020, y: 545, delay: 0.6, driftPh: 3.2 },
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top-left context header: Nucleus accumbens */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 66,
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Nucleus accumbens
+      </div>
+
+      {/* Main synaptic junction + open/plugged Cleanup gate */}
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", left: 0, top: 0 }}
+      >
+        <defs>
+          {/* Soft radial GOLD glow against bare #29303C dark-slate canvas (never a hard-edged muddy rectangle) */}
+          <radialGradient id="s04-gold-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={GOLD} stopOpacity="0.32" />
+            <stop offset="52%" stopColor={GOLD} stopOpacity="0.12" />
+            <stop offset="100%" stopColor={GOLD} stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* Soft radial GOLD glow behind accumulating dopamine packets */}
+        {isPlugged && buildupT > 0.01 ? (
+          <ellipse
+            cx={995}
+            cy={560}
+            rx={215}
+            ry={285}
+            fill="url(#s04-gold-glow)"
+            opacity={buildupT}
+          />
+        ) : null}
+
+        {/* Left GREY sending terminal with a distinct recessed CLEANUP GATE channel on its upper front face */}
+        <path
+          d="M 160 445 L 470 445 C 535 445, 588 265, 706 265 C 765 265, 800 282, 800 302 L 610 302 C 594 302, 594 416, 610 416 L 800 416 L 800 735 C 800 795, 765 825, 702 825 C 595 825, 535 660, 470 660 L 160 660 Z"
+          fill="rgba(148, 163, 184, 0.26)"
+          stroke={GREY_LIGHT}
+          strokeWidth={6}
+          strokeLinejoin="round"
+        />
+
+        {/* Cleanup gate outer housing frame — stays clearly visible around the docked Cocaine plug */}
+        <g>
+          {/* Outer sturdy gate walls (top, back/left, bottom) leaving an open mouth on the right */}
+          <rect
+            x={598}
+            y={296}
+            width={220}
+            height={126}
+            rx={18}
+            fill={isPlugged ? "rgba(248, 250, 252, 0.08)" : "rgba(31, 37, 48, 0.92)"}
+            stroke={gateHighlight > 0.05 ? WHITE : GREY_LIGHT}
+            strokeWidth={7 + gateHighlight * 3}
+          />
+          {/* Inner recessed channel track */}
+          <rect
+            x={624}
+            y={316}
+            width={194}
+            height={86}
+            rx={12}
+            fill={STAGE_BG}
+            stroke="rgba(203, 213, 225, 0.42)"
+            strokeWidth={2.5}
+          />
+          {/* Subtle collar flanges framing the top and bottom walls of the gate */}
+          <rect
+            x={608}
+            y={289}
+            width={198}
+            height={14}
+            rx={6}
+            fill={gateHighlight > 0.05 ? WHITE : GREY_LIGHT}
+          />
+          <rect
+            x={608}
+            y={415}
+            width={198}
+            height={14}
+            rx={6}
+            fill={gateHighlight > 0.05 ? WHITE : GREY_LIGHT}
+          />
+        </g>
+
+        {/* Inward sweep chevrons inside open Cleanup gate (disappear once Cocaine plugs it!) */}
+        {!isPlugged ? (
+          <g opacity={0.78 * (1 - plugT)}>
+            {[0, 1, 2].map((idx) => {
+              const shift = (frame * 1.4 + idx * 36) % 108;
+              const cx = 796 - shift;
+              return (
+                <path
+                  key={idx}
+                  d={`M ${cx + 10} 345 L ${cx} 359 L ${cx + 10} 373`}
+                  fill="none"
+                  stroke={GOLD}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Right GREY receiving cell membrane with receptor pockets */}
+        <path
+          d="M 1760 285 L 1265 285 C 1205 285, 1175 330, 1175 390 C 1202 404, 1202 438, 1175 452 L 1175 495 C 1202 509, 1202 543, 1175 557 L 1175 600 C 1202 614, 1202 648, 1175 662 L 1175 705 C 1202 719, 1202 753, 1175 767 C 1175 805, 1210 825, 1265 825 L 1760 825 Z"
+          fill="rgba(148, 163, 184, 0.26)"
+          stroke={GREY_LIGHT}
+          strokeWidth={6}
+          strokeLinejoin="round"
+        />
+
+        {/* Steady released GOLD dopamine packets crossing gap */}
+        {normalPackets.map((pk, idx) => {
+          const cyc = (frame * pk.speed + pk.ph) % 1;
+          const px = lerp(792, 1168, easeInOutCubic(cyc));
+          const py = lerp(pk.y0, pk.y1, cyc) + Math.sin(cyc * Math.PI * 2 + idx) * 14;
+          const a = Math.min(1, cyc * 6) * (isPlugged ? 1 : Math.min(1, (1 - cyc) * 4 + 0.25));
+          return (
+            <g key={`n-${idx}`} opacity={a}>
+              <circle cx={px} cy={py} r={18} fill="rgba(245, 158, 11, 0.24)" />
+              <circle cx={px} cy={py} r={10.5} fill={GOLD} stroke="#FEF3C7" strokeWidth={2} />
+            </g>
+          );
+        })}
+
+        {/* Reuptake GOLD packets being swept BACK through open Cleanup gate (stop once plugged!) */}
+        {reuptakePackets.map((rp, idx) => {
+          const cyc = (frame * 0.018 + rp.ph) % 1;
+          if (!isPlugged) {
+            // Smooth curve from mid-gap back leftward through gate (x=820 -> 630)
+            const [rx, ry] = cubicPt(
+              [968, rp.yStart],
+              [892, rp.yStart - 36],
+              [838, 359],
+              [632, 359],
+              easeInOutCubic(cyc)
+            );
+            const a = Math.sin(cyc * Math.PI) * (1 - plugT * 0.8);
+            return (
+              <circle
+                key={`r-${idx}`}
+                cx={rx}
+                cy={ry}
+                r={10}
+                fill={GOLD}
+                opacity={Math.max(0, a)}
+              />
+            );
+          } else {
+            // Once plugged, packets trying to reach the gate deflect cleanly back into the gap!
+            const bounceX = 862 + Math.sin(frame * 0.08 + idx * 2) * 28;
+            const bounceY = 362 + Math.cos(frame * 0.07 + idx * 2) * 24;
+            return (
+              <g key={`b-${idx}`} opacity={0.95}>
+                <circle cx={bounceX} cy={bounceY} r={17} fill="rgba(245, 158, 11, 0.22)" />
+                <circle cx={bounceX} cy={bounceY} r={10} fill={GOLD} stroke="#FEF3C7" strokeWidth={2} />
+              </g>
+            );
+          }
+        })}
+
+        {/* Thickly accumulating GOLD dopamine packets lingering inside the gap after Cocaine plugs the gate */}
+        {isPlugged
+          ? lingeringPackets.map((lp, idx) => {
+              const pIn = easeOutCubic(
+                Math.max(0, Math.min(1, (buildupT - lp.delay * 0.65) / 0.35))
+              );
+              if (pIn <= 0.01) return null;
+              const dx = Math.sin(frame * 0.055 + lp.driftPh) * 10;
+              const dy = Math.cos(frame * 0.048 + lp.driftPh * 1.3) * 10;
+              const px = lerp(792, lp.x, pIn) + dx;
+              const py = lerp(550, lp.y, pIn) + dy;
+              return (
+                <g key={`l-${idx}`} opacity={pIn}>
+                  <circle cx={px} cy={py} r={19} fill="rgba(245, 158, 11, 0.26)" />
+                  <circle cx={px} cy={py} r={11} fill={GOLD} stroke="#FEF3C7" strokeWidth={2} />
+                </g>
+              );
+            })
+          : null}
+
+        {/* Leader from 'Cleanup gate' label down to the unobstructed top outer wall of the gate housing */}
+        {gateLabelIn > 0.01 ? (
+          <g opacity={gateLabelIn * 0.9}>
+            <line
+              x1={632}
+              y1={194}
+              x2={632}
+              y2={287}
+              stroke={GREY_LIGHT}
+              strokeWidth={3.5}
+              strokeDasharray="7 5"
+            />
+            <circle cx={632} cy={292} r={5.5} fill={GREY_LIGHT} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* 'Cleanup gate' label positioned cleanly higher/left, well clear of the entering Cocaine plug */}
+      {gateLabelIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 472,
+            top: 124,
+            width: 320,
+            opacity: gateLabelIn,
+            textAlign: "center",
+            backgroundColor: SURFACE_DARK,
+            border: `2px solid ${GREY_LIGHT}`,
+            borderRadius: 14,
+            padding: "8px 20px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Cleanup gate
+        </div>
+      ) : null}
+
+      {/* Compact WHITE 'Cocaine' plug sliding cleanly into the Cleanup gate opening inside its outer frame */}
+      {cocaineOp > 0.01 ? (
+        <DrugTile
+          label="Cocaine"
+          x={cocaineX}
+          y={cocaineY}
+          width={186}
+          height={66}
+          fontSize={36}
+          opacity={cocaineOp}
+          glow={isPlugged}
+        />
+      ) : null}
+
+      <ModeTag text="Schematic" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Deep-Circuit Component for s05_opioid_setup, s06_hold_silent, s07_disinhibition_payoff
+// Ensures 100% continuity across setup -> 5s silent hold -> payoff!
+// Physics guarantee: BLUE electrical pulses ALWAYS travel at the EXACT SAME
+// constant conduction velocity (280 px/s); disinhibition increases FIRING
+// FREQUENCY (closer spacing), NEVER conduction speed!
+// =============================================================================
+const PULSE_SPEED_PX_PER_FRAME = 280 / 30; // exact 280 px/s at 30 fps
+const SLOW_SPACING_PX = 380; // widely spaced while brake is active
+const FAST_SPACING_PX = 148; // denser pulses when brake lifts (same speed!)
+
+interface DisinhibitionCircuitProps {
+  /** Frame counter driving animation; freeze by passing a constant frame! */
+  animFrame: number;
+  /** Optional frame at which firing switches from slow to fast (only in s07 Beat 7c+) */
+  fastStartAnimFrame?: number;
+  /** 0 = brake fully active; 1 = brake dimmed & restraint retracted */
+  brakeQuieted?: number;
+  /** 0..1 morphine tile slide-in onto CORAL brake cell */
+  morphineSlide?: number;
+  /** Pan rightward in Beat 7d (0 = normal deep circuit, 1 = panned to Nucleus accumbens receiving end) */
+  panRightT?: number;
+  /** 0..1 GOLD dopamine release burst at receiving end in Beat 7d */
+  nacReleaseT?: number;
+  /** Show 'Brake cell' and 'Dopamine cell' labels */
+  brakeLabelOpacity?: number;
+  dopaLabelOpacity?: number;
+}
+
+const DisinhibitionCircuit: React.FC<DisinhibitionCircuitProps> = ({
+  animFrame,
+  fastStartAnimFrame,
+  brakeQuieted = 0,
+  morphineSlide = 0,
+  panRightT = 0,
+  nacReleaseT = 0,
+  brakeLabelOpacity = 1,
+  dopaLabelOpacity = 1,
+}) => {
+  // Smooth leftward stage translation when panning rightward to follow pulses into Nucleus accumbens
+  const panShiftX = lerp(0, -470, panRightT);
+
+  const brakeCx = 365;
+  const brakeCy = 412;
+  const dopaCx = 785;
+  const dopaCy = 412;
+  const axonStartX = dopaCx + 94; // 879
+  const axonEndX = 1695 + 310; // extends smoothly into the right-hand NAc terminal revealed during panRightT
+
+  // Compute BLUE electrical pulse X positions using exact constant velocity:
+  // Every pulse emitted at time t_emit sits at x = axonStartX + (animFrame - t_emit) * PULSE_SPEED_PX_PER_FRAME.
+  const slowPeriodF = SLOW_SPACING_PX / PULSE_SPEED_PX_PER_FRAME;
+  const fastPeriodF = FAST_SPACING_PX / PULSE_SPEED_PX_PER_FRAME;
+  const pulseXs: number[] = [];
+
+  const switchF = fastStartAnimFrame ?? Infinity;
+  // Pre-switch slow pulses (emitted on slowPeriodF grid up to switchF)
+  const maxSlowEmit = Math.min(animFrame, switchF);
+  const firstSlowIdx = Math.floor((maxSlowEmit - 260) / slowPeriodF);
+  const lastSlowIdx = Math.floor(maxSlowEmit / slowPeriodF);
+  for (let k = firstSlowIdx; k <= lastSlowIdx; k++) {
+    const emitF = k * slowPeriodF;
+    if (emitF > maxSlowEmit) continue;
+    const x = axonStartX + (animFrame - emitF) * PULSE_SPEED_PX_PER_FRAME;
+    if (x >= axonStartX - 10 && x <= axonEndX + 20) {
+      pulseXs.push(x);
+    }
+  }
+  // Post-switch frequent pulses (emitted on fastPeriodF grid starting right at switchF, SAME constant speed!)
+  if (animFrame >= switchF) {
+    const numFast = Math.floor((animFrame - switchF) / fastPeriodF);
+    for (let k = 0; k <= numFast; k++) {
+      const emitF = switchF + k * fastPeriodF + 6;
+      if (emitF > animFrame) continue;
+      const x = axonStartX + (animFrame - emitF) * PULSE_SPEED_PX_PER_FRAME;
+      if (x >= axonStartX - 10 && x <= axonEndX + 20) {
+        pulseXs.push(x);
+      }
+    }
+  }
+
+  // Brake cell restraint retraction & dimming
+  const brakeActive = 1 - brakeQuieted;
+  const tBarX = lerp(676, 565, brakeQuieted);
+
+  // Morphine tile resting cleanly on top-left of CORAL brake cell
+  const morphOp = Math.min(1, morphineSlide * 2.2);
+  const morphX = lerp(170, 240, easeOutCubic(morphineSlide)) + panShiftX;
+  const morphY = lerp(104, 290, easeOutCubic(morphineSlide));
+
+  // Receiving junction in Nucleus accumbens (visible as Beat 7d pans rightward)
+  const nacTerminalX = 1860; // after panShiftX (-470) lands at stage x=1390!
+  const nacReceiveX = 2065; // lands at stage x=1595!
+
+  // Smoothly clear the dimmed CORAL Brake cell & T-bar as the camera pans rightward (zero severed stub left!)
+  const brakePanFade = Math.max(0, 1 - panRightT * 2.5);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", left: 0, top: 0 }}
+      >
+        <defs>
+          <radialGradient id="s07-nac-gold-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={GOLD} stopOpacity="0.34" />
+            <stop offset="55%" stopColor={GOLD} stopOpacity="0.13" />
+            <stop offset="100%" stopColor={GOLD} stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <g transform={`translate(${panShiftX}, 0)`}>
+          {/* CORAL inhibitory Brake cell (fades completely out during Beat 7d pan so zero T-bar stub remains!) */}
+          {brakePanFade > 0.01 ? (
+            <g opacity={lerp(1, 0.34, brakeQuieted) * brakePanFade}>
+            {/* Inhibitory axon + flat T-bar restraint terminal */}
+            <line
+              x1={brakeCx + 86}
+              y1={brakeCy}
+              x2={tBarX}
+              y2={brakeCy}
+              stroke={CORAL}
+              strokeWidth={9}
+              strokeLinecap="round"
+            />
+            <line
+              x1={tBarX}
+              y1={brakeCy - 30}
+              x2={tBarX}
+              y2={brakeCy + 30}
+              stroke={CORAL}
+              strokeWidth={9}
+              strokeLinecap="round"
+            />
+
+            {/* Animated CORAL restraint pulses traveling from Brake cell onto Dopamine cell */}
+            {brakeActive > 0.08
+              ? [0, 0.5].map((ph, idx) => {
+                  const cyc = (animFrame * 0.025 + ph) % 1;
+                  const rx = lerp(brakeCx + 96, tBarX - 12, cyc);
+                  return (
+                    <rect
+                      key={idx}
+                      x={rx - 12}
+                      y={brakeCy - 14}
+                      width={24}
+                      height={28}
+                      rx={6}
+                      fill={CORAL}
+                      opacity={brakeActive * Math.sin(cyc * Math.PI)}
+                    />
+                  );
+                })
+              : null}
+
+            {/* Brake cell soma */}
+            <circle
+              cx={brakeCx}
+              cy={brakeCy}
+              r={88}
+              fill="rgba(248, 113, 113, 0.2)"
+              stroke={CORAL}
+              strokeWidth={7}
+            />
+            <circle cx={brakeCx} cy={brakeCy} r={34} fill="rgba(248, 113, 113, 0.38)" />
+            </g>
+          ) : null}
+
+          {/* GOLD-accented Dopamine cell + long horizontal axon */}
+          {/* Axon shaft (stops cleanly at terminal bulb neck so it never pokes inside the terminal!) */}
+          <line
+            x1={axonStartX}
+            y1={dopaCy}
+            x2={nacTerminalX - 54}
+            y2={dopaCy}
+            stroke={GREY_LIGHT}
+            strokeWidth={16}
+            strokeLinecap="round"
+          />
+          <line
+            x1={axonStartX}
+            y1={dopaCy}
+            x2={nacTerminalX - 54}
+            y2={dopaCy}
+            stroke={SURFACE_DARK}
+            strokeWidth={8}
+            strokeLinecap="round"
+          />
+
+          {/* BLUE electrical firing pulses moving rightward along the axon (constant speed!) */}
+          {pulseXs.map((px, idx) => {
+            if (px > nacTerminalX - 56) return null;
+            return (
+              <g key={idx}>
+                <ellipse
+                  cx={px}
+                  cy={dopaCy}
+                  rx={26}
+                  ry={16}
+                  fill="rgba(96, 165, 250, 0.32)"
+                />
+                <rect
+                  x={px - 17}
+                  y={dopaCy - 9}
+                  width={34}
+                  height={18}
+                  rx={9}
+                  fill={BLUE}
+                  stroke="#DBEAFE"
+                  strokeWidth={2}
+                />
+              </g>
+            );
+          })}
+
+          {/* Dopamine cell soma */}
+          <circle
+            cx={dopaCx}
+            cy={dopaCy}
+            r={94}
+            fill="rgba(148, 163, 184, 0.25)"
+            stroke={GOLD}
+            strokeWidth={7}
+          />
+          <circle cx={dopaCx} cy={dopaCy} r={38} fill="rgba(245, 158, 11, 0.32)" stroke={GOLD} strokeWidth={3} />
+
+          {/* Rightward axon arrowhead when NOT yet panned */}
+          {panRightT < 0.75 ? (
+            <path
+              d={`M 1646 ${dopaCy - 22} L 1686 ${dopaCy} L 1646 ${dopaCy + 22}`}
+              fill="none"
+              stroke={GREY_LIGHT}
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={1 - panRightT}
+            />
+          ) : null}
+
+          {/* Expanded Nucleus accumbens receiving junction revealed on right during Beat 7d pan */}
+          {panRightT > 0.05 ? (
+            <g opacity={easeOutCubic(panRightT)}>
+              {/* Axon terminal bulb */}
+              <path
+                d={`M ${nacTerminalX - 55} ${dopaCy - 42} C ${nacTerminalX - 10} ${dopaCy - 125}, ${nacTerminalX + 40} ${dopaCy - 135}, ${nacTerminalX + 40} ${dopaCy} C ${nacTerminalX + 40} ${dopaCy + 135}, ${nacTerminalX - 10} ${dopaCy + 125}, ${nacTerminalX - 55} ${dopaCy + 42} Z`}
+                fill="rgba(148, 163, 184, 0.28)"
+                stroke={GREY_LIGHT}
+                strokeWidth={6}
+              />
+              {/* Soft radial GOLD glow in open synaptic gap against bare #29303C canvas (no muddy rectangular slab) */}
+              {nacReleaseT > 0.01 ? (
+                <ellipse
+                  cx={nacTerminalX + 112}
+                  cy={dopaCy}
+                  rx={108}
+                  ry={175}
+                  fill="url(#s07-nac-gold-glow)"
+                  opacity={nacReleaseT}
+                />
+              ) : null}
+              {/* Receiving surface */}
+              <path
+                d={`M ${nacReceiveX + 165} ${dopaCy - 165} L ${nacReceiveX + 20} ${dopaCy - 165} C ${nacReceiveX - 12} ${dopaCy - 165}, ${nacReceiveX - 12} ${dopaCy - 115}, ${nacReceiveX - 12} ${dopaCy} C ${nacReceiveX - 12} ${dopaCy + 115}, ${nacReceiveX - 12} ${dopaCy + 165}, ${nacReceiveX + 20} ${dopaCy + 165} L ${nacReceiveX + 165} ${dopaCy + 165} Z`}
+                fill="rgba(148, 163, 184, 0.28)"
+                stroke={GREY_LIGHT}
+                strokeWidth={6}
+              />
+
+              {/* Abundant GOLD dopamine packets releasing locally across the gap */}
+              {nacReleaseT > 0.01
+                ? Array.from({ length: 14 }).map((_, k) => {
+                    const cyc = (animFrame * 0.024 + k * 0.075) % 1;
+                    const gx = lerp(nacTerminalX + 46, nacReceiveX - 18, easeOutCubic(cyc));
+                    const gy = dopaCy - 125 + ((k * 37) % 250) + Math.sin(cyc * Math.PI * 2 + k) * 10;
+                    const a = nacReleaseT * Math.min(1, cyc * 5) * Math.min(1, (1 - cyc) * 4 + 0.3);
+                    return (
+                      <g key={k} opacity={a}>
+                        <circle cx={gx} cy={gy} r={16} fill="rgba(245, 158, 11, 0.28)" />
+                        <circle cx={gx} cy={gy} r={9.5} fill={GOLD} stroke="#FEF3C7" strokeWidth={2} />
+                      </g>
+                    );
+                  })
+                : null}
+            </g>
+          ) : null}
+        </g>
+      </svg>
+
+      {/* Cell labels (move cleanly with panShiftX and fade out smoothly before exiting safe left edge) */}
+      {brakeLabelOpacity > 0.01 && panShiftX > -120 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: brakeCx - 140 + panShiftX,
+            top: 522,
+            width: 280,
+            opacity: brakeLabelOpacity * lerp(1, 0.5, brakeQuieted) * (1 - panRightT * 3),
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Brake cell
+        </div>
+      ) : null}
+
+      {dopaLabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: dopaCx - 165 + panShiftX,
+            top: 528,
+            width: 330,
+            opacity: dopaLabelOpacity,
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Dopamine cell
+        </div>
+      ) : null}
+
+      {/* Forward target label 'Nucleus accumbens' on right (well below top-right Hex zone!) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: lerp(1370, 1290, panRightT),
+          top: lerp(286, 174, panRightT),
+          width: 440,
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Nucleus accumbens
+      </div>
+
+      {/* WHITE 'Morphine' tile resting cleanly on CORAL Brake cell */}
+      {morphOp > 0.01 && panShiftX > -120 ? (
+        <DrugTile
+          label="Morphine"
+          x={morphX}
+          y={morphY}
+          width={244}
+          height={76}
+          fontSize={38}
+          opacity={morphOp * Math.max(0, 1 - panRightT * 3)}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Neutral WHITE choice pills used identically across s05, s06, and s07. */
+const ChoicePills: React.FC<{
+  opacity?: number;
+  fewerPulse?: number;
+  moreHighlight?: number;
+  fewerDim?: number;
+}> = ({ opacity = 1, fewerPulse = 0, moreHighlight = 0, fewerDim = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const pillStyle = (
+    x: number,
+    isHighlighted: boolean,
+    pulseAmt: number,
+    dimAmt: number
+  ): React.CSSProperties => ({
+    position: "absolute",
+    left: x,
+    top: 668,
+    width: 430,
+    height: 98,
+    opacity: opacity * lerp(1, 0.34, dimAmt),
+    backgroundColor: isHighlighted ? "rgba(248, 250, 252, 0.16)" : SURFACE_DARK,
+    border: `${isHighlighted ? 5 : 3 + pulseAmt * 3}px solid ${WHITE}`,
+    borderRadius: 999,
+    boxShadow: isHighlighted
+      ? "0 0 32px rgba(248, 250, 252, 0.42), 0 10px 26px rgba(0,0,0,0.35)"
+      : pulseAmt > 0.05
+      ? `0 0 ${Math.round(24 * pulseAmt)}px rgba(248, 250, 252, ${0.42 * pulseAmt})`
+      : "0 10px 24px rgba(0, 0, 0, 0.3)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: 44,
+    fontWeight: FONT.weight.bold,
+    color: WHITE,
+    lineHeight: 1.1,
+    whiteSpace: "nowrap",
+    boxSizing: "border-box",
+  });
+
+  return (
+    <>
+      <div
+        data-safe-check="true"
+        style={pillStyle(460, moreHighlight > 0.25, 0, 0)}
+      >
+        More pulses
+      </div>
+      <div
+        data-safe-check="true"
+        style={pillStyle(1030, false, fewerPulse, fewerDim)}
+      >
+        Fewer pulses
+      </div>
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_opioid_setup (14.25s)
+// Beat 5a: CORAL 'Brake cell' steadily restrains GOLD-accented 'Dopamine cell'
+//          -> slow, widely spaced BLUE pulses traveling rightward.
+// Beat 5b: WHITE 'Morphine' tile slides onto CORAL 'Brake cell'.
+// Beat 5c: Immediately FREEZE outgoing BLUE pulses, display two identical neutral
+//          WHITE choice pills ('More pulses' | 'Fewer pulses') + poised countdown ring.
+// =============================================================================
+const s05_opioid_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const brakeF = at("brake cell");
+  const dopaF = at("dopamine cell");
+  const morphineF = at("morphine");
+  const questionF = at("Will the dopamine cell");
+
+  const brakeLabelIn = fadeIn(frame, Math.max(0, brakeF - 6), 10);
+  const dopaLabelIn = fadeIn(frame, dopaF - 4, 10);
+  const morphineSlide = progress(frame, morphineF - 2, 26);
+
+  // Immediately freeze outgoing pulses on "Will the dopamine cell..." (zero change in spacing!)
+  const frozenAnimFrame = Math.min(frame, questionF);
+  const pillsIn = fadeIn(frame, questionF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <DisinhibitionCircuit
+        animFrame={frozenAnimFrame}
+        brakeQuieted={0}
+        morphineSlide={morphineSlide}
+        brakeLabelOpacity={brakeLabelIn}
+        dopaLabelOpacity={dopaLabelIn}
+      />
+
+      <ChoicePills opacity={pillsIn} />
+
+      {/* Clean unnumbered WHITE countdown ring poised full at bottom center */}
+      {pillsIn > 0.01 ? (
+        <CountdownRing
+          durationSec={5.0}
+          startFrame={9999} // poised completely full until s06 begins
+          direction="drain"
+          x={916}
+          y={848}
+          size={88}
+          strokeWidth={6}
+          color={WHITE}
+          opacity={pillsIn * 0.94}
+        />
+      ) : null}
+
+      <ModeTag text="Schematic" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_hold_silent (5.0s silent)
+// Viewer commitment hold: exact steady frozen state from end of s05, both
+// neutral WHITE choice pills equal brightness/weight, zero hint of outcome,
+// unnumbered WHITE countdown ring drains smoothly from full to empty over 5.0 s.
+// =============================================================================
+const s06_hold_silent: React.FC = () => {
+  // Match exact frozen frame from s05 (questionF ≈ 10.96s * 30 = 329)
+  const FROZEN_S05_FRAME = 329;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <DisinhibitionCircuit
+        animFrame={FROZEN_S05_FRAME}
+        brakeQuieted={0}
+        morphineSlide={1}
+        brakeLabelOpacity={1}
+        dopaLabelOpacity={1}
+      />
+
+      <ChoicePills opacity={1} />
+
+      <CountdownRing
+        durationSec={5.0}
+        startFrame={0}
+        direction="drain"
+        x={916}
+        y={848}
+        size={88}
+        strokeWidth={6}
+        color={WHITE}
+        opacity={0.95}
+      />
+
+      <ModeTag text="Schematic" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_disinhibition_payoff (27.1s)
+// Clear countdown ring immediately.
+// Beat 7a: Pulse neutral border of 'Fewer pulses' (both unweighted).
+// Beat 7b: Highlight 'More pulses' in bright WHITE, softly dim 'Fewer pulses'.
+// Beat 7c: Dim CORAL 'Brake cell' & retract restraint -> Dopamine cell fires
+//          MORE FREQUENT BLUE pulses at SAME constant travel speed -> reveal
+//          'Disinhibition' above the released junction as spoken.
+// Beat 7d: Pan rightward following denser BLUE pulses into 'Nucleus accumbens'
+//          where more GOLD dopamine packets release locally.
+// =============================================================================
+const s07_disinhibition_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fewerF = at("fewer pulses");
+  const moreF = at("If you picked more pulses");
+  const quietBrakeF = at("Quieting the brake");
+  const disinhibF = at("disinhibition");
+  const travelF = at("More pulses travel forward");
+  const raiseDopaF = at("raising dopamine");
+
+  const FROZEN_S05_FRAME = 329;
+
+  // Beat 7a: brief neutral border pulse on 'Fewer pulses'
+  const fewerPulse = pulseWave(frame, fewerF, 42);
+
+  // Beat 7b: highlight 'More pulses', dim 'Fewer pulses'
+  const moreHighlight = easeOutCubic(progress(frame, moreF - 2, 14));
+  const fewerDim = easeOutCubic(progress(frame, moreF - 2, 14));
+
+  // Beat 7c: quiet brake cell & retract restraint -> unfreeze & switch to dense pulses (same constant speed!)
+  const brakeQuieted = easeInOutCubic(progress(frame, quietBrakeF - 2, 24));
+  const animFrame =
+    frame < quietBrakeF ? FROZEN_S05_FRAME : FROZEN_S05_FRAME + (frame - quietBrakeF);
+
+  // Term label 'Disinhibition' right as spoken
+  const disinhibIn = fadeIn(frame, disinhibF - 4, 12);
+
+  // Beat 7d: smooth rightward pan following pulses into Nucleus accumbens; pills fade cleanly away
+  const panRightT = easeInOutCubic(progress(frame, travelF - 8, 54));
+  const pillsFadeOut = 1 - easeOutCubic(progress(frame, travelF - 6, 16));
+  const nacReleaseT = easeOutCubic(progress(frame, raiseDopaF - 6, 22));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <DisinhibitionCircuit
+        animFrame={animFrame}
+        fastStartAnimFrame={FROZEN_S05_FRAME}
+        brakeQuieted={brakeQuieted}
+        morphineSlide={1}
+        panRightT={panRightT}
+        nacReleaseT={nacReleaseT}
+        brakeLabelOpacity={1}
+        dopaLabelOpacity={1}
+      />
+
+      {/* Beat 7c: 'Disinhibition' term badge above the released brake-dopamine junction */}
+      {disinhibIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: lerp(340, 140, panRightT),
+            top: 72,
+            width: 480,
+            opacity: disinhibIn,
+            transform: `translateY(${lerp(-10, 0, disinhibIn)}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "14px 32px",
+            textAlign: "center",
+            fontSize: 50,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Disinhibition
+        </div>
+      ) : null}
+
+      <ChoicePills
+        opacity={pillsFadeOut}
+        fewerPulse={fewerPulse}
+        moreHighlight={moreHighlight}
+        fewerDim={fewerDim}
+      />
+
+      <ModeTag text="Schematic" />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_human_limit_close (33.55s)
+// Pull back smoothly from s07's nucleus accumbens receiving-end gap onto the
+// #29303C dark-slate canvas (muted bottom-left tag 'Schematic'; top-right
+// 110x110 clear for Hex; zero numbers; zero baseline or traces on human side).
+// Beat 10a (0..13.0s): Left: rat_silhouette.png above a clean horizontal
+//          baseline with one crisp GOLD curve rising from baseline, labeled
+//          'Rat: short-term rises'. Right (on second sentence): vertical divider
+//          + human_brain_profile.png (no baseline, no traces), labeled
+//          'Human brain scans', sub-label 'Findings vary by drug class', and
+//          muted bottom-right tag 'Human brain-scan reviews' on the human side.
+// Beat 10b (13.0..21.5s): Lift rat-vs-human boundary smoothly into a soft top
+//          band; draw clean GREY-and-WHITE 'Mesolimbic dopamine pathway' route
+//          beneath ending in a glowing GOLD target.
+// Beat 10c (21.5..26.7s): Reveal WHITE 'Cocaine' tile + arrow at target cleanup
+//          site FIRST, then WHITE 'Morphine' tile + arrow at deep brake site SECOND.
+// Beat 10d (26.7..33.55s): Trace clean highlight pulses from each drug's
+//          starting site downstream along its arrow until both meet at the
+//          shared GOLD dopamine signal at the target.
+// =============================================================================
+const s10_human_limit_close: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const ratSrc = mediaSrc("rat_silhouette.png");
+  const humanBrainSrc = mediaSrc("human_brain_profile.png");
+
+  // Beat 10a cues
+  const probesF = at("probes");
+  const risesF = at("rises");
+  const peopleF = at("people");
+  const scansF = at("brain scans");
+  const patternsF = at("different dopamine patterns");
+
+  // Beats 10b-10d cues
+  const animalStudiesF = at("animal studies");
+  const pathwayNameF = at("mesolimbic dopamine pathway");
+  const cocaineCleanupF = at("Cocaine slows");
+  const morphineQuietsF = at("morphine quiets");
+  const twoDrugsF = at("two drugs");
+  const startActsF = at("start where each acts");
+  const downstreamF = at("downstream");
+
+  // Phase A (Beat 10a) -> Phase B (Beats 10b-10d) smooth transition
+  const toPhaseB = easeInOutCubic(progress(frame, animalStudiesF - 8, 20));
+  const phaseAOut = 1 - toPhaseB;
+  const phaseBIn = easeOutCubic(progress(frame, animalStudiesF - 2, 18));
+
+  // Beat 10a animations (nothing appears before it is spoken)
+  const ratIn = fadeIn(frame, 0, 12);
+  const baselineIn = easeOutCubic(progress(frame, probesF - 2, 16));
+  const curveDraw = easeOutCubic(progress(frame, risesF - 2, 34));
+  const ratLabelIn = fadeIn(frame, risesF - 2, 12);
+
+  const dividerDraw = easeOutCubic(progress(frame, peopleF - 2, 16));
+  const humanBrainIn = fadeIn(frame, peopleF, 14);
+  const humanLabelIn = fadeIn(frame, scansF - 2, 12);
+  const humanTagIn = fadeIn(frame, scansF, 12);
+  const varySubIn = fadeIn(frame, patternsF - 2, 12);
+
+  // Smooth rise curve path on the rat side (above baseline y=636, x=190..790)
+  // Starts flat on baseline, rises cleanly to a single crisp GOLD peak, then eases down
+  const riseCurveD =
+    "M 210 636 C 310 636, 360 632, 420 582 C 470 538, 500 492, 548 492 C 598 492, 646 566, 756 616";
+  const riseFillD = `${riseCurveD} L 756 636 Z`;
+
+  // Beats 10b-10d: Soft top rat-vs-human boundary band + clean dual-entry convergence circuit
+  const routeDraw = easeOutCubic(progress(frame, animalStudiesF + 12, 34));
+  const routeLabelIn = fadeIn(frame, pathwayNameF - 4, 12);
+
+  // Beat 10c: Cocaine FIRST (target cleanup site), Morphine SECOND (deep brake site)
+  const cocTileIn = fadeIn(frame, cocaineCleanupF - 4, 12);
+  const cocArrowDraw = easeOutCubic(progress(frame, cocaineCleanupF, 18));
+  const morTileIn = fadeIn(frame, morphineQuietsF - 4, 12);
+  const morArrowDraw = easeOutCubic(progress(frame, morphineQuietsF, 18));
+
+  // Beat 10d: Gentle cue pulse on 'two drugs', then synchronized downstream trace pulses
+  const drugsPulse = pulseWave(frame, twoDrugsF, 34);
+  const traceT = easeInOutCubic(
+    progress(frame, startActsF - 2, Math.max(28, downstreamF - startActsF + 16))
+  );
+  const finalGlow = easeOutCubic(progress(frame, downstreamF - 6, 22));
+
+  // Entry-arrow pulse progress (first third of traceT) before pulses sweep into target
+  const entryPulseT = Math.max(0, Math.min(1, traceT / 0.34));
+  const cocTargetTraceT = Math.max(0, Math.min(1, (traceT - 0.24) / 0.76));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* ================================================================= */}
+      {/* Beat 10a: Clean side-by-side Rat rise vs Human brain scans        */}
+      {/* ================================================================= */}
+      {phaseAOut > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: phaseAOut,
+            transform: `translateY(${lerp(0, -36, toPhaseB)}px)`,
+          }}
+        >
+          {/* Left: Existing GRAY rat silhouette (transparent RGBA) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 160,
+              top: 148,
+              width: 660,
+              height: 310,
+              opacity: ratIn,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {ratSrc ? (
+              <Img
+                src={ratSrc}
+                style={{ width: "100%", height: "100%", objectFit: "contain" }}
+              />
+            ) : null}
+          </div>
+
+          {/* Left: Single horizontal baseline + one crisp GOLD curve rising from baseline; center vertical divider */}
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <linearGradient id="s10a-gold-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor={GOLD} stopOpacity="0.34" />
+                <stop offset="100%" stopColor={GOLD} stopOpacity="0.02" />
+              </linearGradient>
+              <clipPath id="s10a-curve-clip">
+                <rect
+                  x={190}
+                  y={460}
+                  width={lerp(0, 600, curveDraw)}
+                  height={190}
+                />
+              </clipPath>
+            </defs>
+
+            {/* Clean horizontal baseline under rat (zero numbers) */}
+            {baselineIn > 0.01 ? (
+              <line
+                x1={190}
+                y1={636}
+                x2={lerp(190, 790, baselineIn)}
+                y2={636}
+                stroke={GREY_LIGHT}
+                strokeWidth={4}
+                strokeLinecap="round"
+                opacity={0.85}
+              />
+            ) : null}
+
+            {/* Single crisp GOLD curve rising from baseline */}
+            {curveDraw > 0.01 ? (
+              <g clipPath="url(#s10a-curve-clip)">
+                <path d={riseFillD} fill="url(#s10a-gold-fill)" />
+                <path
+                  d={riseCurveD}
+                  fill="none"
+                  stroke={GOLD}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {/* Crisp leading dot at the rise peak as curve finishes */}
+                {curveDraw > 0.65 ? (
+                  <circle
+                    cx={548}
+                    cy={492}
+                    r={9}
+                    fill={GOLD}
+                    stroke="#FEF3C7"
+                    strokeWidth={2.5}
+                    opacity={Math.min(1, (curveDraw - 0.65) / 0.25)}
+                  />
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* Clean vertical divider between rat side and human side */}
+            {dividerDraw > 0.01 ? (
+              <line
+                x1={960}
+                y1={146}
+                x2={960}
+                y2={lerp(146, 856, dividerDraw)}
+                stroke={GREY}
+                strokeWidth={3}
+                strokeLinecap="round"
+                opacity={0.48}
+              />
+            ) : null}
+          </svg>
+
+          {/* Left label: 'Rat: short-term rises' */}
+          {ratLabelIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 110,
+                top: 682,
+                width: 760,
+                opacity: ratLabelIn,
+                textAlign: "center",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.2,
+              }}
+            >
+              Rat: <span style={{ color: GOLD }}>short-term rises</span>
+            </div>
+          ) : null}
+
+          {/* Right: Existing GRAY lateral human brain outline (ZERO baseline, ZERO traces, clear of top-right Hex!) */}
+          {humanBrainIn > 0.01 ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: 1050,
+                top: 146,
+                width: 720,
+                height: 468,
+                opacity: humanBrainIn,
+                overflow: "hidden",
+                mixBlendMode: "lighten",
+                ...BRAIN_FEATHER_MASK,
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  left: -120,
+                  top: -40,
+                  width: 960,
+                  height: 540,
+                }}
+              >
+                {humanBrainSrc ? (
+                  <Img
+                    src={humanBrainSrc}
+                    style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                  />
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {/* Right label: 'Human brain scans' */}
+          {humanLabelIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1030,
+                top: 682,
+                width: 760,
+                opacity: humanLabelIn,
+                textAlign: "center",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.2,
+              }}
+            >
+              Human brain scans
+            </div>
+          ) : null}
+
+          {/* Right sub-label: 'Findings vary by drug class' */}
+          {varySubIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1030,
+                top: 754,
+                width: 760,
+                opacity: varySubIn,
+                textAlign: "center",
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: GREY_LIGHT,
+                lineHeight: 1.2,
+              }}
+            >
+              Findings vary by drug class
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ================================================================= */}
+      {/* Beats 10b, 10c, 10d: Soft rat-vs-human boundary band top          */}
+      {/* + clean dual-entry convergence route beneath                      */}
+      {/* ================================================================= */}
+      {toPhaseB > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: phaseBIn }}>
+          {/* Soft top boundary band keeping rat-vs-human limit visible above (left of top-right Hex!) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 64,
+              width: 1620,
+              height: 82,
+              backgroundColor: "rgba(31, 37, 48, 0.72)",
+              border: "2px solid rgba(148, 163, 184, 0.32)",
+              borderRadius: 16,
+              padding: "0 30px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              boxSizing: "border-box",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.semibold,
+                color: GREY_LIGHT,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Human brain scans: findings vary by drug class
+            </span>
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.medium,
+                color: GREY,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Animal studies below
+            </span>
+          </div>
+
+          {/* Route title 'Mesolimbic dopamine pathway' */}
+          {routeLabelIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 520,
+                top: 196,
+                width: 880,
+                opacity: routeLabelIn,
+                textAlign: "center",
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Mesolimbic <span style={{ color: GOLD }}>dopamine</span> pathway
+            </div>
+          ) : null}
+
+          {/* Clean schematic dual-entry convergence circuit */}
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <marker
+                id="s10-white-arr"
+                markerWidth="14"
+                markerHeight="14"
+                refX="10"
+                refY="7"
+                orient="auto"
+              >
+                <path d="M 1 2 L 11 7 L 1 12 Z" fill={WHITE} />
+              </marker>
+            </defs>
+
+            {/* Shared GREY-and-WHITE axon route from Dopamine cell (600, 625) to Target (1490, 625) */}
+            {routeDraw > 0.01 ? (
+              <>
+                <line
+                  x1={666}
+                  y1={625}
+                  x2={lerp(666, 1390, routeDraw)}
+                  y2={625}
+                  stroke={GREY_LIGHT}
+                  strokeWidth={16}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={666}
+                  y1={625}
+                  x2={lerp(666, 1390, routeDraw)}
+                  y2={625}
+                  stroke={WHITE}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+              </>
+            ) : null}
+
+            {/* Deep starting end: CORAL Brake cell -> GOLD-accented Dopamine cell */}
+            <g opacity={lerp(1, 0.38, traceT)}>
+              <circle
+                cx={310}
+                cy={625}
+                r={70}
+                fill="rgba(248, 113, 113, 0.2)"
+                stroke={CORAL}
+                strokeWidth={6}
+              />
+              <line
+                x1={380}
+                y1={625}
+                x2={lerp(516, 446, traceT)}
+                y2={625}
+                stroke={CORAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+              <line
+                x1={lerp(516, 446, traceT)}
+                y1={600}
+                x2={lerp(516, 446, traceT)}
+                y2={650}
+                stroke={CORAL}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+            </g>
+
+            {/* Dopamine cell */}
+            <circle
+              cx={600}
+              cy={625}
+              r={72}
+              fill="rgba(148, 163, 184, 0.25)"
+              stroke={GOLD}
+              strokeWidth={6}
+            />
+            <circle cx={600} cy={625} r={28} fill="rgba(245, 158, 11, 0.34)" />
+
+            {/* Target receiving zone + Cleanup gate on right */}
+            <g opacity={Math.min(1, routeDraw * 1.4)}>
+              {/* Glowing GOLD target zone (swells as both downstream traces converge!) */}
+              <circle
+                cx={1495}
+                cy={625}
+                r={104 + finalGlow * 14 + drugsPulse * 5}
+                fill={`rgba(245, 158, 11, ${0.14 + finalGlow * 0.22 + drugsPulse * 0.06})`}
+                stroke={GOLD}
+                strokeWidth={5 + finalGlow * 3}
+              />
+              {/* Cleanup gate slot on top-left rim of target */}
+              <rect
+                x={1376}
+                y={538}
+                width={64}
+                height={36}
+                rx={8}
+                fill={cocArrowDraw > 0.7 ? WHITE : SURFACE_DARK}
+                stroke={GREY_LIGHT}
+                strokeWidth={4}
+              />
+              {/* GOLD dopamine packets inside target */}
+              {[
+                [-24, -26],
+                [26, -24],
+                [-34, 18],
+                [18, 28],
+                [46, 2],
+                [-4, -4],
+                [4, 44],
+                [-14, -48],
+              ].map(([ox, oy], idx) => (
+                <circle
+                  key={idx}
+                  cx={1495 + ox * (0.8 + finalGlow * 0.35)}
+                  cy={625 + oy * (0.8 + finalGlow * 0.35)}
+                  r={8.5 + finalGlow * 2.5}
+                  fill={GOLD}
+                  opacity={0.7 + finalGlow * 0.3}
+                />
+              ))}
+            </g>
+
+            {/* Beat 10c FIRST: Cocaine entry arrow straight into target cleanup site */}
+            {cocArrowDraw > 0.01 ? (
+              <line
+                x1={1408}
+                y1={426}
+                x2={1408}
+                y2={lerp(426, 526, cocArrowDraw)}
+                stroke={WHITE}
+                strokeWidth={6 + drugsPulse * 2}
+                strokeLinecap="round"
+                markerEnd={cocArrowDraw > 0.8 ? "url(#s10-white-arr)" : undefined}
+              />
+            ) : null}
+
+            {/* Beat 10c SECOND: Morphine entry arrow straight onto deep CORAL brake cell */}
+            {morArrowDraw > 0.01 ? (
+              <line
+                x1={310}
+                y1={426}
+                x2={310}
+                y2={lerp(426, 540, morArrowDraw)}
+                stroke={WHITE}
+                strokeWidth={6 + drugsPulse * 2}
+                strokeLinecap="round"
+                markerEnd={morArrowDraw > 0.8 ? "url(#s10-white-arr)" : undefined}
+              />
+            ) : null}
+
+            {/* Beat 10d: Synchronized downstream highlight pulses from BOTH starting sites */}
+            {traceT > 0.01 ? (
+              <>
+                {/* 0. Entry-arrow pulses starting cleanly at Cocaine & Morphine */}
+                {entryPulseT > 0.02 && entryPulseT < 0.99 ? (
+                  <>
+                    <circle
+                      cx={1408}
+                      cy={lerp(426, 536, entryPulseT)}
+                      r={13}
+                      fill={WHITE}
+                      opacity={Math.sin(entryPulseT * Math.PI)}
+                    />
+                    <circle
+                      cx={310}
+                      cy={lerp(426, 550, entryPulseT)}
+                      r={13}
+                      fill={WHITE}
+                      opacity={Math.sin(entryPulseT * Math.PI)}
+                    />
+                  </>
+                ) : null}
+
+                {/* 1. Morphine downstream trace: dense BLUE electrical pulses sweeping rightward along axon */}
+                {[0, 0.22, 0.44, 0.66].map((offset, idx) => {
+                  const p = Math.max(0, Math.min(1, traceT * 1.25 - offset * 0.55));
+                  if (p <= 0.02 || p >= 0.99) return null;
+                  const bx = lerp(672, 1388, p);
+                  return (
+                    <g key={idx}>
+                      <ellipse cx={bx} cy={625} rx={26} ry={15} fill="rgba(96, 165, 250, 0.36)" />
+                      <rect
+                        x={bx - 16}
+                        y={617}
+                        width={32}
+                        height={16}
+                        rx={8}
+                        fill={BLUE}
+                        stroke="#DBEAFE"
+                        strokeWidth={2}
+                      />
+                    </g>
+                  );
+                })}
+                {/* 2. Cocaine downstream trace: bright pulse from cleanup gate into GOLD target */}
+                {cocTargetTraceT > 0.01 && cocTargetTraceT < 0.99 ? (
+                  <circle
+                    cx={lerp(1408, 1495, cocTargetTraceT)}
+                    cy={lerp(556, 625, cocTargetTraceT)}
+                    r={14}
+                    fill={GOLD}
+                    stroke={WHITE}
+                    strokeWidth={3}
+                    opacity={Math.sin(cocTargetTraceT * Math.PI)}
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </svg>
+
+          {/* Beat 10c FIRST: WHITE 'Cocaine' tile above right target cleanup site */}
+          {cocTileIn > 0.01 ? (
+            <>
+              <DrugTile
+                label="Cocaine"
+                x={1282}
+                y={336}
+                width={252}
+                height={80}
+                fontSize={40}
+                opacity={cocTileIn}
+                glow={traceT > 0.05 || drugsPulse > 0.15}
+              />
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 1554,
+                  top: 356,
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: GREY_LIGHT,
+                  opacity: cocTileIn,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Slows cleanup
+              </div>
+            </>
+          ) : null}
+
+          {/* Beat 10c SECOND: WHITE 'Morphine' tile above left deep brake site */}
+          {morTileIn > 0.01 ? (
+            <>
+              <DrugTile
+                label="Morphine"
+                x={182}
+                y={336}
+                width={256}
+                height={80}
+                fontSize={40}
+                opacity={morTileIn}
+                glow={traceT > 0.05 || drugsPulse > 0.15}
+              />
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 458,
+                  top: 356,
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: GREY_LIGHT,
+                  opacity: morTileIn,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Quiets brake
+              </div>
+            </>
+          ) : null}
+
+          {/* Bottom labels for key circuit sites */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 185,
+              top: 726,
+              width: 250,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              opacity: lerp(1, 0.55, traceT),
+              whiteSpace: "nowrap",
+            }}
+          >
+            Brake cell
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 445,
+              top: 726,
+              width: 310,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Dopamine cell
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1275,
+              top: 760,
+              width: 440,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Nucleus accumbens
+          </div>
+        </div>
+      ) : null}
+
+      <ModeTag text="Schematic" align="left" />
+      {phaseAOut > 0.01 && humanTagIn > 0.01 ? (
+        <ModeTag
+          text="Human brain-scan reviews"
+          align="right"
+          opacity={phaseAOut * humanTagIn}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_end_card (9.0s silent — NO countdown ring)
+// Uses shared engine EndCard (Hex on College rung + STEMhop stemhop.com below).
+// Seconds 0.0..3.0: centered crisp WHITE take-home line alone.
+// Seconds 3.0..9.0 (6.0s): lift headline smoothly + four-level drug-tolerance strip.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="gold"
+        accentHex={GOLD}
+        dividerHex={GOLD}
+        hereBadge={true}
+        headlineFontSize={48}
+        headlineMaxWidth={1640}
+        initialHeadlineY={410}
+        stripTop={212}
+        hereFontSize={36}
+        otherFontSize={36}
+        rowPadding="14px 26px 14px 32px"
+        rowGap={12}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+        stripFadeFrames={8}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_shared_pathway,
+  s03_rat_probes,
+  s04_cocaine_cleanup,
+  s05_opioid_setup,
+  s06_hold_silent,
+  s07_disinhibition_payoff,
+  s10_human_limit_close,
+  s11_end_card,
+};
