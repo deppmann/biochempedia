@@ -32,6 +32,8 @@ export interface CourseHex {
 /* One Hex per course (2026-11-14), so a student can tell the courses apart by their Hex. Keyed by
    course slug; `mcat` and `methods` are the MCAT practice hub and the methods library. Order is the
    order of the character sheet on /hex/. */
+const PSYCH_HEX: CourseHex = { pose: 'lookup', prop: 'lightbulb', label: 'Hex holding up a glowing lightbulb' };
+
 export const COURSE_HEX: Record<string, CourseHex> = {
   'biology-together': { pose: 'wave', prop: 'magnifier', label: 'Hex waving, holding a big magnifying glass' },
   'life-science': { pose: 'carry', prop: 'seedling', label: 'Hex carrying a potted seedling on its head' },
@@ -48,6 +50,10 @@ export const COURSE_HEX: Record<string, CourseHex> = {
   'sensory-systems': { pose: 'point', prop: 'eye-chart', label: 'Hex pointing at an eye chart' },
   mcat: { pose: 'stand', prop: 'pencil-stopwatch', label: 'Hex with a pencil and a stopwatch' },
   methods: { pose: 'hold', prop: 'pipette', label: 'Hex holding a pipette' },
+  'minds-together': PSYCH_HEX,
+  'brain-and-behavior': PSYCH_HEX,
+  psychology: PSYCH_HEX,
+  'introductory-psychology': PSYCH_HEX,
 };
 
 /** A course's own Hex; a course without one yet holds its subject's prop. */

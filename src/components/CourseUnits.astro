@@ -11,6 +11,9 @@ import { unitsFor, type Course } from '../data/courses';
 import { wholeMinutes, minutesLabel } from '../lib/reading-time';
 import { unitReviewByUnit, unitReviewHref } from '../data/lesson-games';
 import { sideHopsFor } from '../lib/side-hops';
+import { listenLengthFor } from '../lib/listen-length';
+import { filmKey } from '../lib/film-catalog';
+import listenManifest from '../data/listen-manifest.json';
 
 interface Props {
   course: Course;
@@ -20,6 +23,19 @@ const { course, lessons } = Astro.props;
 const units = unitsFor(course, lessons);
 /* Lessons with Side Hops (cards beside the text) get a small tag on their card. */
 const hasHops = new Set(lessons.filter((l) => (sideHopsFor(l.data.slug)?.hops.length ?? 0) > 0).map((l) => l.data.slug));
+
+/* The lesson playlist (2026-12-12, src/components/CoursePlaylist.astro): each card's number circle is also a
+   tick button, shown only with JavaScript. It carries what the tray needs: the "Play the lesson" length
+   (src/lib/listen-length.ts, the figure the lesson page prints; the card's own minutes as a fallback) and
+   the lesson's films as "key~seconds" for Films only. */
+const clipsOf = (slug: string) => ((listenManifest as Record<string, string[]>)[slug] ?? []).length;
+const tickData = new Map(await Promise.all(lessons.map(async (l: any) => {
+  const len = await listenLengthFor(l.data.slug, clipsOf(l.data.slug));
+  const films = [...(l.data.explainer ? [l.data.explainer] : []), ...l.data.films]
+    .filter((f: any) => f?.src)
+    .map((f: any) => `${filmKey(f.src)}~${Math.round(f.durationSec || 0)}`);
+  return [l.data.slug, { sec: Math.round(len?.totalSec || (wholeMinutes(l) ?? 0) * 60), films: films.join(' ') }] as const;
+})));
 
 /* An authored hook is printed whole. Only the fallback (the summary's first
    sentence) is clamped to two lines by CSS. */
@@ -62,7 +78,10 @@ const metaFor = (l: any) => {
     <CourseReuse slugs={u.reuseSlugs} />
     <ul class="lesson-list">
       {u.entries.map(({ l, n }) => (
-        <li>
+        <li class="lc-li">
+          <button type="button" class="lc-tick" data-tick={l.data.slug} data-tick-n={n} data-tick-sec={tickData.get(l.data.slug)?.sec} data-tick-films={tickData.get(l.data.slug)?.films} aria-pressed="false" aria-label={`Add lesson ${n} to playlist`} title="Add to playlist" hidden>
+            <span class="lc-tick-c" aria-hidden="true"><span class="lc-tick-n">{n}</span><span class="lc-tick-y">✓</span></span>
+          </button>
           <a href={`/lessons/${l.data.slug}/`} class="lesson-card" data-lesson-card={l.data.slug}>
             <span class="lc-order" aria-hidden="true">{n}</span>
             <span class="lc-ico"><LessonIcon slug={l.data.slug} /></span>
@@ -283,6 +302,34 @@ const metaFor = (l: any) => {
       border-color: color-mix(in srgb, var(--ddp-color-ink) 32%, transparent);
     }
   }
+  /* The tick button (the lesson playlist): sits over the number circle, a 44 px target, shown only with
+     JavaScript (src/components/CoursePlaylist.astro unhides it). The card's own circle then hides under it. */
+  .lc-li { position: relative; }
+  .lc-tick {
+    position: absolute; z-index: 2; top: 2px; right: 2px; width: 44px; height: 44px; padding: 0;
+    display: grid; place-items: center; background: transparent; border: 0; border-radius: 999px; cursor: pointer;
+    transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .lc-tick[hidden] { display: none; }
+  .lc-tick:not([hidden]) + .lesson-card .lc-order { visibility: hidden; }
+  .lc-tick:not([hidden]) + .lesson-card .lc-body { padding-right: 2rem; }
+  .lc-tick-c {
+    display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 0.35rem; box-sizing: border-box;
+    font: 700 var(--ddp-text-xs)/1 var(--ddp-font-mono); border-radius: 999px;
+    color: var(--ddp-color-primary); background: var(--ddp-color-surface);
+    border: 2px solid color-mix(in srgb, var(--ddp-color-primary) 55%, transparent);
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+  .lc-tick-y { display: none; }
+  .lc-tick:hover .lc-tick-c { border-color: var(--ddp-color-accent); }
+  .lc-tick:focus-visible { outline: none; }
+  .lc-tick:focus-visible .lc-tick-c { outline: 3px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .lc-tick[aria-pressed='true'] .lc-tick-c { background: var(--ddp-color-accent); border-color: var(--ddp-color-accent); color: var(--ddp-color-surface); }
+  .lc-tick[aria-pressed='true'] .lc-tick-n { display: none; }
+  .lc-tick[aria-pressed='true'] .lc-tick-y { display: inline; }
+  .lc-tick[aria-pressed='true'] + .lesson-card { border-color: var(--ddp-color-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ddp-color-accent) 25%, transparent); }
+  /* The card lifts on hover; the tick lifts with it. */
+  .lc-li:hover .lc-tick:not([hidden]), .lc-li:has(.lesson-card:focus-visible) .lc-tick { transform: translateY(-4px); }
   .lc-ico { flex: none; line-height: 0; margin-top: 2px; }
   .lc-body {
     min-width: 0;
@@ -348,7 +395,8 @@ const metaFor = (l: any) => {
     background: color-mix(in srgb, var(--ddp-color-secondary) 12%, var(--ddp-color-surface));
   }
   @media (prefers-reduced-motion: reduce) {
-    .lesson-card, .lesson-card::before, .lc-order { transition: none; }
+    .lesson-card, .lesson-card::before, .lc-order, .lc-tick, .lc-tick-c { transition: none; }
+    .lc-li:hover .lc-tick:not([hidden]) { transform: none; }
     .lesson-card:hover, .lesson-card:focus-visible, .lesson-card:hover .lc-order { transform: none !important; }
     .lesson-card .lc-ico :global(svg), .lc-done { animation: none !important; }
   }

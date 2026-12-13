@@ -17,7 +17,7 @@ export type HexCoursePose = 'peer' | 'kneel' | 'lookup' | 'reach' | 'point' | 'c
 export type HexCourseProp =
   | 'magnifier' | 'seedling' | 'crab' | 'snail' | 'microscope' | 'helix' | 'binoculars'
   | 'bubbling-flask' | 'neuron-kite' | 'stethoscope' | 'antenna' | 'growth-cone' | 'eye-chart'
-  | 'pencil-stopwatch' | 'pipette';
+  | 'pencil-stopwatch' | 'pipette' | 'lightbulb';
 
 interface PropArt {
   /** Right edge of the drawing (the plain body is 64 wide). */
@@ -147,6 +147,16 @@ export const PROP_ART: Record<HexCourseProp, PropArt> = {
       <path ${INK} d="M66.6 26.6 V31 Q66.6 39 73 39.6 Q77.6 40 77.6 44.4" />
       <circle ${FILLED} cx="77.6" cy="48.4" r="4.2" />
       <circle ${GOLD} cx="77.6" cy="48.4" r="2.2" />`,
+  },
+  /* The four psychology courses: Hex holds a lightbulb up, an idea with its gold rays. */
+  lightbulb: {
+    w: 70, top: 8,
+    armR: 'M49.3 29 L57.2 21',
+    world: `<circle ${FILLED} cx="58" cy="9" r="6.4" />
+      <path ${INK} d="M55.2 15 H60.8 V18 H55.2 Z" />
+      <path ${INK} d="M56 20.4 H60" />
+      <path ${GLINE} d="M55.4 10 L57 6.6 L59 10 L60.6 6.6" />
+      <g class="hex-pulse"><path ${GLINE} d="M58 -3 V-0.2 M48.8 0 L50.8 2.2 M67.2 0 L65.2 2.2 M45.6 8.6 H48.4 M67.6 8.6 H70.4" /></g>`,
   },
   /* Cell Signaling: a receptor on Hex's head, a gold signal docking in it, waves arriving. */
   antenna: {
