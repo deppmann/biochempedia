@@ -1,0 +1,3246 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared Palette & Visual Tokens (matching input/ag-col2/script.json)
+// =============================================================================
+const BG = "#111827";
+const LAUNDROMAT_BG = "#252B37";
+const SURFACE = "#1E293B";
+const BORDER = "#334155";
+const CORAL = "#FB7185";
+const CORAL_SOFT = "rgba(251, 113, 133, 0.16)";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const TEAL = "#2DD4BF";
+const TEAL_SOFT = "rgba(45, 212, 191, 0.16)";
+const WHITE = "#F8FAFC";
+const MUTED = "#94A3B8";
+
+const QUESTION = "Does venting cool anger down?";
+const HOLD_QUESTION = "Which group chose the strongest noise blasts on average?";
+
+function pulseWave(frame: number, startFrame: number, dur = 30): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Shared full-stage SVG layer (coordinates 0..1920 x 0..1080). */
+const StageSvg: React.FC<{ opacity?: number; children?: React.ReactNode }> = ({
+  children,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <svg
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {children}
+    </svg>
+  );
+};
+
+// =============================================================================
+// Reusable Schematic Apparatus Icons (zero drawn people, crisp documentary lines)
+// =============================================================================
+
+/** Schematic hanging punching bag icon centered at (cx, cy). */
+const PunchingBagIcon: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  color: string;
+  swayDeg?: number;
+}> = ({ cx, cy, scale = 1, color, swayDeg = 0 }) => (
+  <g transform={`translate(${cx}, ${cy}) scale(${scale})`}>
+    {/* Ceiling hook & chains */}
+    <line x1={-22} y1={-46} x2={22} y2={-46} stroke={color} strokeWidth={4} />
+    <g transform={`rotate(${swayDeg} 0 -46)`}>
+      <line x1={0} y1={-46} x2={-11} y2={-24} stroke={color} strokeWidth={3.2} />
+      <line x1={0} y1={-46} x2={11} y2={-24} stroke={color} strokeWidth={3.2} />
+      {/* Bag cylinder */}
+      <rect
+        x={-18}
+        y={-24}
+        width={36}
+        height={68}
+        rx={14}
+        fill={SURFACE}
+        stroke={color}
+        strokeWidth={4}
+      />
+      <line x1={-17} y1={-8} x2={17} y2={-8} stroke={color} strokeWidth={2.5} opacity={0.7} />
+      <line x1={-17} y1={28} x2={17} y2={28} stroke={color} strokeWidth={2.5} opacity={0.7} />
+    </g>
+  </g>
+);
+
+/** Schematic angry thought-bubble icon (cloud + jagged bolt inside) centered at (cx, cy). */
+const AngryThoughtIcon: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  color: string;
+  loopProgress?: number;
+  loopPhase?: number;
+}> = ({ cx, cy, scale = 1, color, loopProgress = 0, loopPhase = 0 }) => (
+  <g transform={`translate(${cx}, ${cy}) scale(${scale})`}>
+    {/* Thought cloud */}
+    <path
+      d="M -28 14 C -40 14 -44 -2 -33 -10 C -34 -26 -16 -34 -3 -26 C 6 -36 28 -32 30 -14 C 44 -10 44 12 28 14 Z"
+      fill={SURFACE}
+      stroke={color}
+      strokeWidth={3.8}
+    />
+    {/* Thought tail dots */}
+    <circle cx={-24} cy={27} r={5} fill={SURFACE} stroke={color} strokeWidth={3} />
+    <circle cx={-34} cy={38} r={3.5} fill={SURFACE} stroke={color} strokeWidth={2.5} />
+    {/* Jagged lightning / frustration mark inside cloud */}
+    <polyline
+      points="4,-19 -7,-3 5,-3 -6,11"
+      fill="none"
+      stroke={color}
+      strokeWidth={3.6}
+    />
+    {/* Optional repeating rumination loop wrapping specifically around the thought bubble */}
+    {loopProgress > 0.01 ? (
+      <g opacity={loopProgress} transform={`rotate(${loopPhase * 360} 0 -6)`}>
+        <path
+          d="M 0 -54 A 48 48 0 1 1 -36 -38"
+          fill="none"
+          stroke={color}
+          strokeWidth={4}
+          strokeDasharray="10 7"
+        />
+        <polygon points="-32,-47 -44,-33 -25,-32" fill={color} />
+      </g>
+    ) : null}
+  </g>
+);
+
+/** Schematic running / fitness shoe icon centered at (cx, cy). */
+const FitnessShoeIcon: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  color: string;
+}> = ({ cx, cy, scale = 1, color }) => (
+  <g transform={`translate(${cx}, ${cy}) scale(${scale})`}>
+    {/* Shoe body */}
+    <path
+      d="M -38 22 L -38 -8 L -18 -20 L -4 -4 C 6 -4 14 2 24 6 C 36 8 42 14 42 22 Z"
+      fill={SURFACE}
+      stroke={color}
+      strokeWidth={3.8}
+    />
+    {/* Sole line */}
+    <line x1={-39} y1={14} x2={41} y2={14} stroke={color} strokeWidth={3} />
+    {/* Laces */}
+    <line x1={-12} y1={-10} x2={-4} y2={-16} stroke={color} strokeWidth={3} />
+    <line x1={-4} y1={-4} x2={4} y2={-10} stroke={color} strokeWidth={3} />
+    {/* Forward pace lines */}
+    <line x1={-52} y1={2} x2={-43} y2={2} stroke={color} strokeWidth={3} opacity={0.75} />
+    <line x1={-50} y1={12} x2={-43} y2={12} stroke={color} strokeWidth={3} opacity={0.55} />
+  </g>
+);
+
+/** Schematic chair icon centered at (cx, cy). */
+const ChairIcon: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  color: string;
+}> = ({ cx, cy, scale = 1, color }) => (
+  <g transform={`translate(${cx}, ${cy}) scale(${scale})`}>
+    {/* Backrest */}
+    <line x1={-20} y1={-36} x2={-20} y2={8} stroke={color} strokeWidth={4.5} />
+    <line x1={-20} y1={-28} x2={-10} y2={-28} stroke={color} strokeWidth={3.5} />
+    {/* Seat */}
+    <line x1={-20} y1={8} x2={24} y2={8} stroke={color} strokeWidth={4.5} />
+    {/* Legs */}
+    <line x1={-18} y1={8} x2={-22} y2={40} stroke={color} strokeWidth={4} />
+    <line x1={20} y1={8} x2={24} y2={40} stroke={color} strokeWidth={4} />
+    {/* Crossbar */}
+    <line x1={-19} y1={26} x2={21} y2={26} stroke={color} strokeWidth={3} opacity={0.75} />
+  </g>
+);
+
+/** Schematic volume & duration dial icon centered at (cx, cy). */
+const NoiseDialIcon: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  color: string;
+  needleNorm?: number; // 0..1 along arc
+  durationNorm?: number; // 0..1 along bar
+}> = ({ cx, cy, scale = 1, color, needleNorm = 0.55, durationNorm = 0.55 }) => {
+  const angleDeg = lerp(-130, 50, needleNorm);
+  const rad = (angleDeg * Math.PI) / 180;
+  const nx = Math.cos(rad) * 42;
+  const ny = Math.sin(rad) * 42;
+  return (
+    <g transform={`translate(${cx}, ${cy}) scale(${scale})`}>
+      {/* Dial circle */}
+      <circle cx={0} cy={-16} r={54} fill={SURFACE} stroke={color} strokeWidth={4} />
+      {/* Unnumbered tick marks around top arc */}
+      {[-130, -94, -58, -22, 14, 50].map((deg) => {
+        const r = (deg * Math.PI) / 180;
+        return (
+          <line
+            key={deg}
+            x1={Math.cos(r) * 38}
+            y1={-16 + Math.sin(r) * 38}
+            x2={Math.cos(r) * 48}
+            y2={-16 + Math.sin(r) * 48}
+            stroke={color}
+            strokeWidth={3}
+            opacity={0.75}
+          />
+        );
+      })}
+      {/* Sweeping needle (CRISP WHITE so it stays neutral across all three groups) */}
+      <line x1={0} y1={-16} x2={nx} y2={-16 + ny} stroke={WHITE} strokeWidth={5} />
+      <circle cx={0} cy={-16} r={7} fill={WHITE} />
+      {/* Duration slider track below dial */}
+      <rect
+        x={-58}
+        y={54}
+        width={116}
+        height={14}
+        rx={7}
+        fill={SURFACE}
+        stroke={color}
+        strokeWidth={2.5}
+      />
+      <rect
+        x={-56}
+        y={56}
+        width={Math.max(12, 112 * durationNorm)}
+        height={10}
+        rx={5}
+        fill={color}
+        opacity={0.85}
+      />
+    </g>
+  );
+};
+
+/** Schematic essay sheet with red critique marks centered at (cx, cy). */
+const EssayCritiqueIcon: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  markT?: number;
+}> = ({ cx, cy, scale = 1, markT = 1 }) => (
+  <g transform={`translate(${cx}, ${cy}) scale(${scale})`}>
+    <rect
+      x={-52}
+      y={-68}
+      width={104}
+      height={136}
+      rx={12}
+      fill={SURFACE}
+      stroke={WHITE}
+      strokeWidth={3.5}
+    />
+    {/* Neutral essay lines */}
+    {[-40, -18, 4, 26, 46].map((ly, i) => (
+      <line
+        key={ly}
+        x1={-34}
+        y1={ly}
+        x2={i === 4 ? 12 : 34}
+        y2={ly}
+        stroke={MUTED}
+        strokeWidth={4}
+        opacity={0.75}
+      />
+    ))}
+    {/* Harsh red critique slashes */}
+    {markT > 0.01 ? (
+      <g opacity={markT}>
+        <line x1={-38} y1={-46} x2={38} y2={-12} stroke={CORAL} strokeWidth={5.5} />
+        <line x1={-34} y1={2} x2={36} y2={28} stroke={CORAL} strokeWidth={5.5} />
+        <line x1={16} y1={-48} x2={38} y2={-26} stroke={CORAL} strokeWidth={5.5} />
+        <line x1={38} y1={-48} x2={16} y2={-26} stroke={CORAL} strokeWidth={5.5} />
+      </g>
+    ) : null}
+  </g>
+);
+
+/** Crisp horizontal arrow from (x1, y1) to (x2, y2) drawn by progress t (0..1). */
+const DrawnArrow: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  t?: number;
+  strokeWidth?: number;
+}> = ({ x1, y1, x2, y2, color, t = 1, strokeWidth = 4.5 }) => {
+  if (t <= 0.01) return null;
+  const ex = lerp(x1, x2, t);
+  const ey = lerp(y1, y2, t);
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  const head = 14;
+  return (
+    <g opacity={Math.min(1, t * 3)}>
+      <line x1={x1} y1={y1} x2={ex} y2={ey} stroke={color} strokeWidth={strokeWidth} />
+      {t > 0.7 ? (
+        <path
+          d={`M ${ex - head * Math.cos(angle - 0.55)} ${ey - head * Math.sin(angle - 0.55)} L ${ex} ${ey} L ${ex - head * Math.cos(angle + 0.55)} ${ey - head * Math.sin(angle + 0.55)}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (16.90s)
+// Laundromat dispute -> tense student + subtle alert cue -> question ->
+// clean #111827 title & poster frame ("Aggression and Catharsis" + question).
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const heartF = at("Your heart");
+  const alertF = at("Your body");
+  const askF = at("Does blowing");
+  const aboutF = at("This is about");
+  const titleF = at("aggression and");
+
+  // Fade laundromat out smoothly onto clean #111827 for the dedicated title/poster card
+  const artOpacity = fadeOut(frame, aboutF, 14);
+  const darkSlateIn = fadeIn(frame, aboutF, 14);
+  const askIn = fadeIn(frame, askF, 10);
+  const titleMove = easeInOutCubic(progress(frame, aboutF, 18));
+  const titleIn = fadeIn(frame, titleF, 12);
+
+  // Subtle racing-heart pulse cue in the open slate LEFT of col2_student (never covering him)
+  const heartCueIn = fadeIn(frame, heartF, 8) * fadeOut(frame, askF, 10);
+  const beat1 = pulseWave(frame, heartF + 4, 22);
+  const beat2 = pulseWave(frame, heartF + 28, 22);
+  const beat3 = pulseWave(frame, alertF + 2, 22);
+  const beat4 = pulseWave(frame, alertF + 26, 22);
+  const pulseAmp = Math.max(beat1, beat2, beat3, beat4);
+
+  // Question starts cleanly in upper-center empty slate above the student, then glides
+  // smoothly beneath the large title on the dedicated #111827 title/poster frame.
+  const qY = lerp(128, 608, titleMove);
+  const qSize = lerp(54, 56, titleMove);
+
+  return (
+    <SceneFrame background={LAUNDROMAT_BG}>
+      {/* Laundromat scene: Pose A dryer user -> Pose A tense student */}
+      {artOpacity > 0.005 ? (
+        <Illustration
+          poses={[
+            { src: "laundromat_dryer_dispute.png", atFrame: 0 },
+            { src: "laundromat_student_tense.png", atFrame: heartF },
+          ]}
+          fullBleed
+          crossFadeFrames={8}
+          initialScale={1.18}
+          pushIn={0.03}
+          pushInOrigin="76% 86%"
+          opacity={artOpacity}
+        />
+      ) : null}
+
+      {/* Clean #111827 backdrop fading in for the dedicated title & poster frame */}
+      {darkSlateIn > 0.004 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: BG,
+            opacity: darkSlateIn,
+          }}
+        />
+      ) : null}
+
+      {/* Small, subtle SOFT CORAL racing-heart pulse cue directly over col2_student's chest inside the room */}
+      {heartCueIn > 0.005 ? (
+        <StageSvg opacity={heartCueIn}>
+          {/* Outer gentle pulse ring */}
+          <circle
+            cx={768}
+            cy={416}
+            r={26 + pulseAmp * 12}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={2.5}
+            opacity={0.22 + pulseAmp * 0.48}
+          />
+          <circle
+            cx={768}
+            cy={416}
+            r={20}
+            fill="rgba(251, 113, 133, 0.22)"
+            stroke={CORAL}
+            strokeWidth={2.8}
+          />
+          {/* Crisp schematic heart-pulse waveform inside circle */}
+          <polyline
+            points="753,417 761,417 765,406 770,427 774,413 778,417 783,417"
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={3}
+          />
+        </StageSvg>
+      ) : null}
+
+      {/* Large CRISP WHITE topic title (dedicated thumbnail / poster frame) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 404 + lerp(16, 0, easeOutCubic(titleIn)),
+            opacity: titleIn,
+            textAlign: "center",
+            fontSize: 112,
+            fontWeight: FONT.weight.bold,
+            letterSpacing: -1.5,
+            lineHeight: 1.1,
+            color: WHITE,
+          }}
+        >
+          Aggression and Catharsis
+        </div>
+      ) : null}
+
+      {/* Short screen question: upper band over open slate, then centered cleanly under title */}
+      {askIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: qY,
+            opacity: askIn,
+            textAlign: "center",
+            fontSize: qSize,
+            fontWeight: titleMove > 0.5 ? FONT.weight.medium : FONT.weight.bold,
+            lineHeight: 1.2,
+            color: titleMove > 0.5 ? "#CBD5E1" : WHITE,
+          }}
+        >
+          {QUESTION}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_aggression_defined (12.475s)
+// Two-icon split: Intended harm (slamming door, CORAL) vs Accident (bumped basket,
+// MUTED SLATE crossed out) -> bold "Aggression" above Intended harm on cue.
+// =============================================================================
+const s02_aggression_defined: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const intentF = at("intent to harm");
+  const bumpF = at("Bumping");
+  const accidentF = at("accident");
+  const doesNotF = at("does not");
+  const meantF = at("meant to harm");
+  const aggF = at("aggression");
+
+  const doorSlamT = easeOutCubic(progress(frame, 8, 28));
+  const intentIn = fadeIn(frame, intentF, 10);
+  const basketIn = fadeIn(frame, bumpF, 10);
+  const basketTilt = easeOutCubic(progress(frame, bumpF + 4, 18));
+  const accidentIn = fadeIn(frame, accidentF, 10);
+  const crossT = easeOutCubic(progress(frame, doesNotF, 14));
+  const focusT = easeInOutCubic(progress(frame, meantF, 14));
+  const aggIn = fadeIn(frame, aggF, 10);
+
+  const rightOpacity = basketIn * lerp(1, 0.45, focusT);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Bold SOFT CORAL "Aggression" directly above left Intended harm panel strictly on cue */}
+      {aggIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 136,
+            width: 760,
+            top: 112 + lerp(12, 0, easeOutCubic(aggIn)),
+            opacity: aggIn,
+            textAlign: "center",
+            fontSize: 74,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.1,
+          }}
+        >
+          Aggression
+        </div>
+      ) : null}
+
+      <StageSvg>
+        {/* LEFT PANEL: Intended harm (door slamming shut toward impact mark) */}
+        <rect
+          x={136}
+          y={236}
+          width={760}
+          height={640}
+          rx={28}
+          fill={CORAL}
+          fillOpacity={lerp(0.06, 0.14, focusT)}
+          stroke={CORAL}
+          strokeWidth={lerp(3.5, 5.5, focusT)}
+        />
+
+        {/* Schematic slamming door graphic centered in left panel */}
+        <g transform="translate(516, 488)">
+          {/* Doorframe jamb */}
+          <line x1={-120} y1={-150} x2={-120} y2={150} stroke={WHITE} strokeWidth={6} />
+          <line x1={-120} y1={-150} x2={92} y2={-150} stroke={WHITE} strokeWidth={6} />
+          <line x1={92} y1={-150} x2={92} y2={150} stroke={WHITE} strokeWidth={6} opacity={0.45} />
+          {/* Door floor arc */}
+          <path
+            d="M -116 146 A 208 208 0 0 0 88 86"
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={3.5}
+            strokeDasharray="10 10"
+            opacity={0.75}
+          />
+          {/* Door leaf swinging forcefully shut from open angle to near-closed */}
+          <g transform={`translate(-120, 0)`}>
+            {(() => {
+              const doorW = lerp(136, 204, doorSlamT);
+              const skewY = lerp(34, 4, doorSlamT);
+              return (
+                <polygon
+                  points={`0,-144 ${doorW},${-144 + skewY} ${doorW},${144 - skewY} 0,144`}
+                  fill={SURFACE}
+                  stroke={CORAL}
+                  strokeWidth={5}
+                />
+              );
+            })()}
+            {/* Door handle */}
+            <circle
+              cx={lerp(110, 174, doorSlamT)}
+              cy={8}
+              r={8}
+              fill={CORAL}
+            />
+          </g>
+          {/* Motion-force sweep arcs behind swinging door */}
+          <path
+            d="M 118 -72 Q 148 -20 124 44"
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={4.5}
+            opacity={0.85}
+          />
+          <path
+            d="M 148 -52 Q 174 -8 152 38"
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={3.5}
+            opacity={0.55}
+          />
+          {/* Impact burst mark at jamb */}
+          {doorSlamT > 0.65 ? (
+            <g opacity={(doorSlamT - 0.65) / 0.35} transform="translate(92, -6)">
+              <line x1={-26} y1={-36} x2={-6} y2={-12} stroke={CORAL} strokeWidth={5.5} />
+              <line x1={-36} y1={0} x2={-10} y2={0} stroke={CORAL} strokeWidth={5.5} />
+              <line x1={-26} y1={36} x2={-6} y2={12} stroke={CORAL} strokeWidth={5.5} />
+              <circle cx={0} cy={0} r={10} fill={CORAL} />
+            </g>
+          ) : null}
+        </g>
+
+        {/* RIGHT PANEL: Accident (laundry basket bumped sideways + diagonal cross-out) */}
+        {rightOpacity > 0.005 ? (
+          <g opacity={rightOpacity}>
+            <rect
+              x={1024}
+              y={236}
+              width={760}
+              height={640}
+              rx={28}
+              fill={MUTED}
+              fillOpacity={0.05}
+              stroke={MUTED}
+              strokeWidth={3.5}
+            />
+            {/* Floor line */}
+            <line x1={1160} y1={630} x2={1648} y2={630} stroke={BORDER} strokeWidth={4} />
+            {/* Bumped laundry basket tilting sideways */}
+            <g
+              transform={`translate(1404, 540) rotate(${lerp(0, 18, basketTilt)})`}
+            >
+              {/* Basket trapezoid */}
+              <polygon
+                points="-112,-68 112,-68 86,80 -86,80"
+                fill={SURFACE}
+                stroke={MUTED}
+                strokeWidth={5}
+              />
+              {/* Basket rim */}
+              <rect
+                x={-122}
+                y={-82}
+                width={244}
+                height={18}
+                rx={9}
+                fill={SURFACE}
+                stroke={MUTED}
+                strokeWidth={4.5}
+              />
+              {/* Basket slats */}
+              <line x1={-56} y1={-40} x2={-44} y2={52} stroke={MUTED} strokeWidth={3.5} opacity={0.7} />
+              <line x1={0} y1={-40} x2={0} y2={52} stroke={MUTED} strokeWidth={3.5} opacity={0.7} />
+              <line x1={56} y1={-40} x2={44} y2={52} stroke={MUTED} strokeWidth={3.5} opacity={0.7} />
+              {/* Small bump wobble arcs */}
+              {basketTilt > 0.3 ? (
+                <g opacity={basketTilt}>
+                  <path d="M -146 -32 Q -162 -10 -144 14" fill="none" stroke={MUTED} strokeWidth={3.5} />
+                  <path d="M 142 -42 Q 160 -20 144 4" fill="none" stroke={MUTED} strokeWidth={3.5} />
+                </g>
+              ) : null}
+            </g>
+
+            {/* Clean diagonal MUTED SLATE cross-out line across the Accident icon */}
+            {crossT > 0.01 ? (
+              <line
+                x1={1208}
+                y1={364}
+                x2={lerp(1208, 1600, crossT)}
+                y2={lerp(364, 668, crossT)}
+                stroke={MUTED}
+                strokeWidth={11}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </StageSvg>
+
+      {/* Left panel caption: Intended harm */}
+      {intentIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 136,
+            width: 760,
+            top: 760,
+            opacity: intentIn,
+            textAlign: "center",
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Intended harm
+        </div>
+      ) : null}
+
+      {/* Right panel caption: Accident */}
+      {accidentIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1024,
+            width: 760,
+            top: 760,
+            opacity: accidentIn * lerp(1, 0.55, focusT),
+            textAlign: "center",
+            fontSize: 52,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+          }}
+        >
+          Accident
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_catharsis_claim (10.75s)
+// Schematic SOFT CORAL pressure tank venting steam + "?" & "Venting drains anger?"
+// -> bold "Catharsis" beneath tank -> crisp white test-frame border on cue.
+// =============================================================================
+const s03_catharsis_claim: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const ventF = at("venting");
+  const steamF = at("steam");
+  const catharsisF = at("catharsis");
+  const testedF = at("Controlled studies");
+
+  const steamT = easeOutCubic(progress(frame, steamF - 6, 48));
+  const askIn = fadeIn(frame, ventF, 10);
+  const catharsisIn = fadeIn(frame, catharsisF, 10);
+  const frameT = easeInOutCubic(progress(frame, testedF, 22));
+
+  // Internal coral fill drops slightly as steam vents out (visually depicts the claim!)
+  const fillLevel = lerp(0.82, 0.42, steamT);
+  const tankTop = 385;
+  const tankH = 290;
+  const fillH = Math.round(tankH * fillLevel);
+  const fillY = tankTop + (tankH - fillH);
+
+  // Continuous gentle rising drift on steam puffs once active
+  const puffDrift = progress(frame, steamF - 6, 180) * 32;
+
+  return (
+    <SceneFrame background={BG}>
+      <StageSvg>
+        {/* Clean CRISP WHITE test-frame border outlining the tank & "?" on "Controlled studies" */}
+        {frameT > 0.01 ? (
+          <rect
+            x={216}
+            y={82}
+            width={1488}
+            height={680}
+            rx={30}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4.5}
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - frameT}
+            opacity={0.92}
+          />
+        ) : null}
+
+        {/* Stylized SOFT CORAL pressure tank centered-left (cx = 640; matches venting in s10-s11) */}
+        <g>
+          {/* Clip for liquid/pressure fill inside tank */}
+          <defs>
+            <clipPath id="catharsis-tank-clip">
+              <rect x={510} y={365} width={260} height={320} rx={64} />
+            </clipPath>
+          </defs>
+          {/* Tank body background */}
+          <rect
+            x={510}
+            y={365}
+            width={260}
+            height={320}
+            rx={64}
+            fill={SURFACE}
+            stroke={CORAL}
+            strokeWidth={6}
+          />
+          {/* Dropping coral pressure fill inside */}
+          <rect
+            x={510}
+            y={fillY}
+            width={260}
+            height={fillH + 40}
+            fill={CORAL}
+            fillOpacity={0.28}
+            clipPath="url(#catharsis-tank-clip)"
+          />
+          <line
+            x1={520}
+            y1={fillY}
+            x2={760}
+            y2={fillY}
+            stroke={CORAL}
+            strokeWidth={4}
+            clipPath="url(#catharsis-tank-clip)"
+          />
+          {/* Tank feet */}
+          <line x1={566} y1={685} x2={554} y2={716} stroke={CORAL} strokeWidth={7} />
+          <line x1={714} y1={685} x2={726} y2={716} stroke={CORAL} strokeWidth={7} />
+          {/* Top neck & valve */}
+          <rect x={614} y={325} width={52} height={42} rx={8} fill={SURFACE} stroke={CORAL} strokeWidth={5} />
+          <line x1={594} y1={325} x2={686} y2={325} stroke={CORAL} strokeWidth={7} />
+          <line x1={640} y1={305} x2={640} y2={325} stroke={CORAL} strokeWidth={6} />
+          <line x1={608} y1={305} x2={672} y2={305} stroke={CORAL} strokeWidth={7} />
+
+          {/* Stylized rising steam plumes + fluffy steam puffs (no lollipop stems) */}
+          {steamT > 0.01 ? (
+            <g opacity={Math.min(1, steamT * 1.6)}>
+              {/* Three wavy steam plumes rising cleanly from valve */}
+              <path
+                d={`M 622 ${292 - puffDrift * 0.35} C 604 ${262 - puffDrift * 0.45} 636 ${236 - puffDrift * 0.55} 618 ${204 - puffDrift * 0.65}`}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={5.5}
+                opacity={0.9}
+              />
+              <path
+                d={`M 642 ${288 - puffDrift * 0.45} C 660 ${256 - puffDrift * 0.55} 628 ${224 - puffDrift * 0.65} 648 ${190 - puffDrift * 0.75}`}
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={5.5}
+                opacity={0.85}
+              />
+              <path
+                d={`M 662 ${294 - puffDrift * 0.3} C 682 ${266 - puffDrift * 0.4} 658 ${238 - puffDrift * 0.5} 676 ${208 - puffDrift * 0.6}`}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={5}
+                opacity={0.75}
+              />
+              {/* Soft floating steam cloud cluster drifting above plumes */}
+              <path
+                d={`M 594 ${174 - puffDrift * 0.5} C 580 ${174 - puffDrift * 0.5} 578 ${152 - puffDrift * 0.5} 594 ${148 - puffDrift * 0.5} C 600 ${132 - puffDrift * 0.5} 626 ${130 - puffDrift * 0.5} 636 ${142 - puffDrift * 0.5} C 650 ${128 - puffDrift * 0.5} 680 ${134 - puffDrift * 0.5} 682 ${150 - puffDrift * 0.5} C 698 ${152 - puffDrift * 0.5} 696 ${174 - puffDrift * 0.5} 680 ${174 - puffDrift * 0.5} Z`}
+                fill={CORAL_SOFT}
+                stroke={CORAL}
+                strokeWidth={3}
+                opacity={0.85}
+              />
+            </g>
+          ) : null}
+        </g>
+      </StageSvg>
+
+      {/* Bold CRISP WHITE "?" and short label "Venting drains anger?" beside the valve */}
+      {askIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 880,
+            top: 320,
+            width: 740,
+            opacity: askIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(askIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "flex-start",
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 120,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 0.95,
+            }}
+          >
+            ?
+          </div>
+          <div
+            style={{
+              fontSize: 56,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Venting drains anger?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Bold SOFT CORAL title "Catharsis" beneath the tank strictly on cue */}
+      {catharsisIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 822 + lerp(12, 0, easeOutCubic(catharsisIn)),
+            opacity: catharsisIn,
+            textAlign: "center",
+            fontSize: 88,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.1,
+          }}
+        >
+          Catharsis
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_bushman_setup (27.825s)
+// Key Graphic 2: Bushman (2002) schematic three-lane diagram (apparatus icons ONLY,
+// zero drawn people, every numeral 2002 / 600 / 2 strictly gated on its spoken cue).
+// =============================================================================
+const s04_bushman_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("2002");
+  const bushmanF = at("Bushman");
+  const countF = at("600");
+  const essayF = at("harsh essay");
+  const groupsF = at("three groups");
+  const oneHitF = at("One hit");
+  const insultF = at("thinking about the insult");
+  const loopF = at("over and over");
+  const ruminationF = at("rumination");
+  const twoHitF = at("Another hit");
+  const fitnessF = at("fitness");
+  const thirdF = at("A third");
+  const twoMinF = at("two minutes");
+
+  const essayIn = fadeIn(frame, essayF, 12);
+  const arrowT = easeOutCubic(progress(frame, groupsF, 22));
+  const lane1In = fadeIn(frame, oneHitF, 10);
+  const insultIn = fadeIn(frame, insultF, 10);
+  const loopIn = fadeIn(frame, loopF, 10);
+  const loopPhase = progress(frame, loopF, 95);
+  const rumIn = fadeIn(frame, ruminationF, 10);
+  const lane2In = fadeIn(frame, twoHitF, 10);
+  const fitIn = fadeIn(frame, fitnessF, 10);
+  const lane3In = fadeIn(frame, thirdF, 10);
+  const twoMinIn = fadeIn(frame, twoMinF, 8);
+
+  // Active lane spotlighting: highlight current lane while keeping previous lanes clear & legible
+  const lane1Op = lane1In * (frame >= twoHitF ? 0.78 : 1);
+  const lane2Op = lane2In * (frame >= thirdF ? 0.78 : 1);
+  const lane3Op = lane3In;
+
+  // Gentle sway on punching bags when introduced
+  const bag1Sway = Math.sin(progress(frame, oneHitF, 55) * Math.PI * 3) * 9 * (1 - progress(frame, oneHitF, 55));
+  const bag2Sway = Math.sin(progress(frame, twoHitF, 55) * Math.PI * 3) * 9 * (1 - progress(frame, twoHitF, 55));
+
+  // Header builds strictly on spoken cues so zero numerals appear early
+  const headerText =
+    frame >= countF
+      ? "Bushman (2002): 600 students"
+      : frame >= bushmanF
+      ? "Bushman (2002)"
+      : frame >= yearF
+      ? "2002"
+      : "";
+
+  const lanesY = [208, 466, 724];
+  const laneH = 204;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Upper-left header (top-right 110x110 completely clear) */}
+      {headerText ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 66,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {headerText}
+        </div>
+      ) : null}
+
+      <StageSvg>
+        {/* Left schematic essay critique icon */}
+        {essayIn > 0.005 ? (
+          <g opacity={essayIn}>
+            <rect
+              x={108}
+              y={386}
+              width={316}
+              height={328}
+              rx={22}
+              fill={SURFACE}
+              stroke={BORDER}
+              strokeWidth={3}
+            />
+            <EssayCritiqueIcon cx={266} cy={504} scale={1.15} markT={essayIn} />
+          </g>
+        ) : null}
+
+        {/* Three clean branching horizontal arrows into three unnumbered parallel lanes */}
+        {arrowT > 0.01 ? (
+          <g>
+            {/* Trunk out of essay box */}
+            <line
+              x1={424}
+              y1={550}
+              x2={lerp(424, 512, Math.min(1, arrowT * 2))}
+              y2={550}
+              stroke={MUTED}
+              strokeWidth={4.5}
+            />
+            {/* Vertical spine */}
+            {arrowT > 0.35 ? (
+              <line
+                x1={512}
+                y1={lerp(550, 310, (arrowT - 0.35) / 0.65)}
+                x2={512}
+                y2={lerp(550, 826, (arrowT - 0.35) / 0.65)}
+                stroke={MUTED}
+                strokeWidth={4.5}
+              />
+            ) : null}
+            {/* Three rightward branches */}
+            {arrowT > 0.55 ? (
+              <>
+                <DrawnArrow
+                  x1={512}
+                  y1={310}
+                  x2={620}
+                  y2={310}
+                  color={frame >= oneHitF ? CORAL : MUTED}
+                  t={(arrowT - 0.55) / 0.45}
+                />
+                <DrawnArrow
+                  x1={512}
+                  y1={568}
+                  x2={620}
+                  y2={568}
+                  color={frame >= twoHitF ? AMBER : MUTED}
+                  t={(arrowT - 0.55) / 0.45}
+                />
+                <DrawnArrow
+                  x1={512}
+                  y1={826}
+                  x2={620}
+                  y2={826}
+                  color={frame >= thirdF ? TEAL : MUTED}
+                  t={(arrowT - 0.55) / 0.45}
+                />
+              </>
+            ) : null}
+
+            {/* Faint unnumbered lane outlines before each group is populated */}
+            {lanesY.map((ly, idx) => (
+              <rect
+                key={ly}
+                x={632}
+                y={ly}
+                width={1188}
+                height={laneH}
+                rx={22}
+                fill={SURFACE}
+                fillOpacity={0.35}
+                stroke={BORDER}
+                strokeWidth={2.5}
+                strokeDasharray="10 10"
+                opacity={
+                  (idx === 0 && lane1In > 0.5) ||
+                  (idx === 1 && lane2In > 0.5) ||
+                  (idx === 2 && lane3In > 0.5)
+                    ? 0
+                    : arrowT * 0.85
+                }
+              />
+            ))}
+          </g>
+        ) : null}
+
+        {/* TOP LANE (CORAL): Punching bag + angry thought bubble + rumination loop */}
+        {lane1Op > 0.005 ? (
+          <g opacity={lane1Op}>
+            <rect
+              x={632}
+              y={lanesY[0]}
+              width={1188}
+              height={laneH}
+              rx={22}
+              fill={CORAL}
+              fillOpacity={frame >= twoHitF ? 0.08 : 0.14}
+              stroke={CORAL}
+              strokeWidth={frame >= twoHitF ? 3.5 : 5}
+            />
+            <PunchingBagIcon cx={720} cy={312} scale={1.1} color={CORAL} swayDeg={bag1Sway} />
+            {insultIn > 0.005 ? (
+              <g opacity={insultIn}>
+                <AngryThoughtIcon
+                  cx={862}
+                  cy={312}
+                  scale={1.08}
+                  color={CORAL}
+                  loopProgress={loopIn}
+                  loopPhase={loopPhase}
+                />
+              </g>
+            ) : null}
+            {/* Short connector line attaching Rumination tag directly to the thought bubble */}
+            {rumIn > 0.005 ? (
+              <line
+                x1={922}
+                y1={352}
+                x2={988}
+                y2={352}
+                stroke={CORAL}
+                strokeWidth={3.5}
+                opacity={rumIn}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* MIDDLE LANE (AMBER): Punching bag + fitness shoe */}
+        {lane2Op > 0.005 ? (
+          <g opacity={lane2Op}>
+            <rect
+              x={632}
+              y={lanesY[1]}
+              width={1188}
+              height={laneH}
+              rx={22}
+              fill={AMBER}
+              fillOpacity={frame >= thirdF ? 0.08 : 0.14}
+              stroke={AMBER}
+              strokeWidth={frame >= thirdF ? 3.5 : 5}
+            />
+            <PunchingBagIcon cx={720} cy={570} scale={1.1} color={AMBER} swayDeg={bag2Sway} />
+            {fitIn > 0.005 ? (
+              <g opacity={fitIn}>
+                <FitnessShoeIcon cx={866} cy={574} scale={1.18} color={AMBER} />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* BOTTOM LANE (TEAL): Chair + "2 min" strictly on cue */}
+        {lane3Op > 0.005 ? (
+          <g opacity={lane3Op}>
+            <rect
+              x={632}
+              y={lanesY[2]}
+              width={1188}
+              height={laneH}
+              rx={22}
+              fill={TEAL}
+              fillOpacity={0.14}
+              stroke={TEAL}
+              strokeWidth={5}
+            />
+            <ChairIcon cx={724} cy={826} scale={1.25} color={TEAL} />
+          </g>
+        ) : null}
+      </StageSvg>
+
+      {/* Left essay caption */}
+      {essayIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            width: 308,
+            top: 604,
+            opacity: essayIn,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Supposed peer feedback
+        </div>
+      ) : null}
+
+      {/* Top lane label + Rumination tag attached to the thought bubble */}
+      {insultIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 990,
+            top: rumIn > 0.01 ? 242 : 284,
+            opacity: lane1Op * insultIn,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Think about the insult
+        </div>
+      ) : null}
+
+      {rumIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 990,
+            top: 320,
+            opacity: lane1Op * rumIn,
+            backgroundColor: CORAL_SOFT,
+            border: `2.5px solid ${CORAL}`,
+            borderRadius: 999,
+            padding: "6px 26px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Rumination
+        </div>
+      ) : null}
+
+      {/* Middle lane label */}
+      {fitIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 990,
+            top: 540,
+            opacity: lane2Op * fitIn,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Think about fitness
+        </div>
+      ) : null}
+
+      {/* Bottom lane label + "2 min" pill strictly on "two minutes" */}
+      {lane3Op > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 990,
+            top: 798,
+            opacity: lane3Op,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Sit quietly
+        </div>
+      ) : null}
+
+      {twoMinIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 806,
+            top: 794,
+            opacity: lane3Op * twoMinIn,
+            backgroundColor: TEAL_SOFT,
+            border: `2.5px solid ${TEAL}`,
+            borderRadius: 999,
+            padding: "6px 22px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          2 min
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Choice Screen Layout (used identically by s05 phase 2 & s06_hold_silent)
+// =============================================================================
+const ChoiceHoldLayout: React.FC<{
+  questionOpacity: number;
+  pillOpacities: [number, number, number];
+  ringOpacity: number;
+  ringActive: boolean;
+  ringDurationSec?: number;
+}> = ({
+  questionOpacity,
+  pillOpacities,
+  ringOpacity,
+  ringActive,
+  ringDurationSec = 6.0,
+}) => {
+  const pillW = 544;
+  const pillGap = 48;
+  const startX = (FRAME.width - (pillW * 3 + pillGap * 2)) / 2; // 96
+  const pillY = 428;
+  const pillH = 310;
+
+  const pills: Array<{
+    label: string;
+    op: number;
+    renderIcons: (cx: number, cy: number) => React.ReactNode;
+  }> = [
+    {
+      label: "Think about the insult",
+      op: pillOpacities[0],
+      renderIcons: (cx, cy) => (
+        <>
+          <PunchingBagIcon cx={cx - 64} cy={cy} scale={1.05} color={WHITE} />
+          <AngryThoughtIcon cx={cx + 64} cy={cy} scale={1.0} color={WHITE} />
+        </>
+      ),
+    },
+    {
+      label: "Think about fitness",
+      op: pillOpacities[1],
+      renderIcons: (cx, cy) => (
+        <>
+          <PunchingBagIcon cx={cx - 64} cy={cy} scale={1.05} color={WHITE} />
+          <FitnessShoeIcon cx={cx + 64} cy={cy + 6} scale={1.12} color={WHITE} />
+        </>
+      ),
+    },
+    {
+      label: "Sit quietly",
+      op: pillOpacities[2],
+      renderIcons: (cx, cy) => (
+        <ChairIcon cx={cx - 56} cy={cy} scale={1.15} color={WHITE} />
+      ),
+    },
+  ];
+
+  return (
+    <>
+      {/* Upper-left compact study reminder (identical across s05 & s06) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 64,
+          fontSize: 40,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Bushman (2002): 600 students
+      </div>
+
+      {/* Hold question centered cleanly above pills */}
+      {questionOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            width: 1600,
+            top: 204,
+            opacity: questionOpacity,
+            textAlign: "center",
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          {HOLD_QUESTION}
+        </div>
+      ) : null}
+
+      {/* Three equal-sized, equal-weight CRISP WHITE-bordered dark choice pills */}
+      <StageSvg>
+        {pills.map((pill, idx) => {
+          if (pill.op <= 0.005) return null;
+          const px = startX + idx * (pillW + pillGap);
+          return (
+            <g key={pill.label} opacity={pill.op}>
+              <rect
+                x={px}
+                y={pillY}
+                width={pillW}
+                height={pillH}
+                rx={24}
+                fill={SURFACE}
+                stroke={WHITE}
+                strokeWidth={3.5}
+              />
+              {pill.renderIcons(px + pillW / 2, pillY + 108)}
+            </g>
+          );
+        })}
+      </StageSvg>
+
+      {/* Equal-weight labels inside each pill */}
+      {pills.map((pill, idx) => {
+        if (pill.op <= 0.005) return null;
+        const px = startX + idx * (pillW + pillGap);
+        return (
+          <React.Fragment key={pill.label}>
+            {idx === 2 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: px + pillW / 2 + 12,
+                  top: pillY + 82,
+                  opacity: pill.op,
+                  border: `2.5px solid ${WHITE}`,
+                  borderRadius: 999,
+                  padding: "4px 20px",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                2 min
+              </div>
+            ) : null}
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: px + 24,
+                width: pillW - 48,
+                top: pillY + 210,
+                opacity: pill.op,
+                textAlign: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.18,
+              }}
+            >
+              {pill.label}
+            </div>
+          </React.Fragment>
+        );
+      })}
+
+      {/* Unnumbered CRISP WHITE circular countdown ring centered cleanly below pills */}
+      {ringOpacity > 0.005 ? (
+        ringActive ? (
+          <CountdownRing
+            durationSec={ringDurationSec}
+            startFrame={0}
+            x={892}
+            y={822}
+            size={136}
+            strokeWidth={11}
+            color={WHITE}
+            trackColor="rgba(248, 250, 252, 0.22)"
+            direction="fill"
+            opacity={ringOpacity}
+          />
+        ) : (
+          /* Primed unnumbered circular track ready to sweep in s06 */
+          <StageSvg opacity={ringOpacity}>
+            <circle
+              cx={960}
+              cy={890}
+              r={58}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.28)"
+              strokeWidth={11}
+            />
+          </StageSvg>
+        )
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_noise_and_prompt (16.375s)
+// Three lanes converge to reaction-time noise-blast dial beside dashed "Supposed critic"
+// -> transitions smoothly to hold question + 3 equal-weight choice pills + primed ring.
+// =============================================================================
+const s05_noise_and_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const taskF = at("reaction time");
+  const loudF = at("loud and long");
+  const criticF = at("supposed critic");
+  const whichF = at("Which group");
+  const p1F = at("think about the insult");
+  const p2F = at("think about fitness");
+  const p3F = at("sit quietly");
+
+  const diagramOut = fadeOut(frame, whichF, 14);
+  const taskIn = fadeIn(frame, taskF, 12);
+  const criticIn = fadeIn(frame, criticF, 10);
+  const questionIn = fadeIn(frame, whichF + 6, 12);
+  const p1In = fadeIn(frame, p1F, 8);
+  const p2In = fadeIn(frame, p2F, 8);
+  const p3In = fadeIn(frame, p3F, 8);
+  const ringPrimeIn = fadeIn(frame, p3F + 14, 10);
+
+  // Smooth gentle dial needle & duration bar sweep (does not favor any lane)
+  const sweepPhase = progress(frame, loudF, 110);
+  const needleNorm = 0.25 + 0.55 * (0.5 - 0.5 * Math.cos(sweepPhase * Math.PI * 2));
+  const durationNorm = 0.25 + 0.55 * (0.5 - 0.5 * Math.cos((sweepPhase + 0.2) * Math.PI * 2));
+
+  const miniY = [226, 456, 686];
+  const miniH = 176;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Phase 1: Three completed lanes converging into the reaction-time noise-blast choice box */}
+      {diagramOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: diagramOut }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 64,
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Bushman (2002): 600 students
+          </div>
+
+          <StageSvg>
+            {/* Left half: three balanced apparatus lanes */}
+            <rect x={96} y={miniY[0]} width={744} height={miniH} rx={20} fill={CORAL_SOFT} stroke={CORAL} strokeWidth={3.5} />
+            <PunchingBagIcon cx={164} cy={miniY[0] + 88} scale={0.95} color={CORAL} />
+            <AngryThoughtIcon cx={268} cy={miniY[0] + 88} scale={0.9} color={CORAL} />
+
+            <rect x={96} y={miniY[1]} width={744} height={miniH} rx={20} fill={AMBER_SOFT} stroke={AMBER} strokeWidth={3.5} />
+            <PunchingBagIcon cx={164} cy={miniY[1] + 88} scale={0.95} color={AMBER} />
+            <FitnessShoeIcon cx={270} cy={miniY[1] + 92} scale={1.0} color={AMBER} />
+
+            <rect x={96} y={miniY[2]} width={744} height={miniH} rx={20} fill={TEAL_SOFT} stroke={TEAL} strokeWidth={3.5} />
+            <ChairIcon cx={174} cy={miniY[2] + 88} scale={1.05} color={TEAL} />
+
+            {/* Converging lines from all three lanes into the reaction-time box */}
+            {taskIn > 0.01 ? (
+              <g opacity={taskIn}>
+                <line x1={840} y1={314} x2={934} y2={314} stroke={CORAL} strokeWidth={4} />
+                <line x1={840} y1={544} x2={934} y2={544} stroke={AMBER} strokeWidth={4} />
+                <line x1={840} y1={774} x2={934} y2={774} stroke={TEAL} strokeWidth={4} />
+                <line x1={934} y1={314} x2={934} y2={774} stroke={MUTED} strokeWidth={4} />
+                <DrawnArrow x1={934} y1={544} x2={1024} y2={544} color={WHITE} t={taskIn} />
+
+                {/* Reaction-time task box */}
+                <rect
+                  x={1036}
+                  y={254}
+                  width={784}
+                  height={580}
+                  rx={28}
+                  fill={SURFACE}
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                />
+
+                {/* Volume-and-duration dial */}
+                <NoiseDialIcon
+                  cx={1268}
+                  cy={512}
+                  scale={1.45}
+                  color={WHITE}
+                  needleNorm={needleNorm}
+                  durationNorm={durationNorm}
+                />
+
+                {/* Faint dashed outline labeled "Supposed critic" (NO speaker firing at an essay!) */}
+                {criticIn > 0.01 ? (
+                  <g opacity={criticIn}>
+                    <rect
+                      x={1492}
+                      y={402}
+                      width={276}
+                      height={224}
+                      rx={22}
+                      fill="none"
+                      stroke={MUTED}
+                      strokeWidth={3.5}
+                      strokeDasharray="12 10"
+                    />
+                    <text
+                      x={1630}
+                      y={518}
+                      textAnchor="middle"
+                      fontSize={64}
+                      fontWeight={700}
+                      fill={MUTED}
+                      opacity={0.7}
+                    >
+                      ?
+                    </text>
+                  </g>
+                ) : null}
+              </g>
+            ) : null}
+          </StageSvg>
+
+          {/* Left lane labels */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 344,
+              top: miniY[0] + 62,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Think about the insult
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 344,
+              top: miniY[1] + 62,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Think about fitness
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 344,
+              top: miniY[2] + 62,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Sit quietly (2 min)
+          </div>
+
+          {/* Right box labels */}
+          {taskIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1068,
+                width: 400,
+                top: 668,
+                opacity: taskIn,
+                textAlign: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.18,
+              }}
+            >
+              Noise-blast choice
+            </div>
+          ) : null}
+
+          {criticIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1482,
+                width: 296,
+                top: 668,
+                opacity: criticIn,
+                textAlign: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                lineHeight: 1.18,
+              }}
+            >
+              Supposed critic
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Phase 2: Hold question + 3 equal-weight choice pills + primed ring */}
+      {questionIn > 0.005 ? (
+        <ChoiceHoldLayout
+          questionOpacity={questionIn}
+          pillOpacities={[p1In, p2In, p3In]}
+          ringOpacity={ringPrimeIn}
+          ringActive={false}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_hold_silent (6.00s silent)
+// 100% STILL question & identical-brightness pills + smooth 6.0s CRISP WHITE ring.
+// =============================================================================
+const s06_hold_silent: React.FC = () => {
+  return (
+    <SceneFrame background={BG}>
+      <ChoiceHoldLayout
+        questionOpacity={1}
+        pillOpacities={[1, 1, 1]}
+        ringOpacity={1}
+        ringActive={true}
+        ringDurationSec={6.0}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_bushman_results (23.375s)
+// Key Graphic 3: Bushman (2002) "Group averages" dual-panel unnumbered dot-scale chart
+// (Anger left, Noise-blast score right centered on midline; ZERO mean numerals;
+// relative dot positions verified against Bushman 2002 Table 1).
+// =============================================================================
+const s07_bushman_results: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const quietF = at("Sit Quietly");
+  const fitnessF = at("Think About Fitness");
+  const unclearF = at("no clear difference");
+  const insultF = at("Think About The Insult");
+  const angrierF = at("angrier than both");
+  const strongerF = at("clearly stronger blasts");
+
+  const unclearIn = fadeIn(frame, unclearF, 12);
+  const angrierIn = fadeIn(frame, angrierF, 12);
+  const strongerIn = fadeIn(frame, strongerF, 12);
+
+  // Active highlight stage: 0 = quiet, 1 = fitness (noise panel focus), 2 = insult, 3 = comparison
+  const stage: 0 | 1 | 2 | 3 =
+    frame >= angrierF ? 3 : frame >= insultF ? 2 : frame >= fitnessF ? 1 : 0;
+
+  // Dot opacities per panel so narration drives focus unmistakably
+  const angerDotOp = {
+    insult: stage === 0 ? 0.36 : stage === 1 ? 0.45 : 1,
+    fitness: stage === 0 ? 0.36 : stage === 1 ? 0.65 : stage === 2 ? 0.45 : 0.85,
+    quiet: stage === 0 ? 1 : stage === 1 ? 0.45 : stage === 2 ? 0.45 : 0.85,
+  };
+  const noiseDotOp = {
+    insult: stage === 0 ? 0.36 : stage === 1 ? (frame >= unclearF ? 0.78 : 0.42) : 1,
+    fitness: stage === 0 ? 0.36 : stage === 1 ? 1 : stage === 2 ? 0.48 : 0.78,
+    quiet: stage === 0 ? 1 : stage === 1 ? (frame >= unclearF ? 0.78 : 0.42) : stage === 2 ? 0.45 : 0.95,
+  };
+
+  // Legend item brightness synced to current beat
+  const legendOp = {
+    insult: stage >= 2 ? 1 : 0.55,
+    fitness: stage === 1 ? 1 : stage === 3 ? 0.8 : 0.55,
+    quiet: stage === 0 || stage === 3 ? 1 : 0.55,
+  };
+
+  // Unnumbered vertical scale geometry inside each panel (yTop = 360, yBot = 860, range = 500)
+  // Relative positions faithfully matched to Bushman (2002) Table 1:
+  // Anger: insult highest (~2.71), fitness middle (~2.12), quiet lowest (~1.71)
+  // Noise-blast standardized composite (centered on midline y=610):
+  //   insult above midline (+0.18 -> y=444), fitness near midline (-0.01 -> y=614), quiet below midline (-0.17 -> y=774)
+  const angerY = { insult: 420, fitness: 626, quiet: 794 };
+  const noiseY = { insult: 444, fitness: 614, quiet: 774 };
+  const noiseMidY = 610;
+
+  const leftDotX = 436;
+  const rightDotX = 1368;
+
+  // Ring pulses on each reveal cue
+  const quietPulse = pulseWave(frame, quietF, 28);
+  const fitPulse = pulseWave(frame, fitnessF, 28);
+  const insultPulse = pulseWave(frame, insultF, 28);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Compact upper-left citation */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 66,
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Bushman (2002)
+      </div>
+
+      {/* Centered header: Group averages */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 460,
+          width: 1000,
+          top: 58,
+          textAlign: "center",
+          fontSize: 54,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Group averages
+      </div>
+
+      {/* Color-coded legend row using exact verbatim group labels */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 142,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: 56,
+        }}
+      >
+        {[
+          { label: "Think about the insult", color: CORAL, op: legendOp.insult },
+          { label: "Think about fitness", color: AMBER, op: legendOp.fitness },
+          { label: "Sit quietly", color: TEAL, op: legendOp.quiet },
+        ].map((item) => (
+          <div
+            key={item.label}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+              opacity: item.op,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: item.color,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span
+              style={{
+                width: 24,
+                height: 24,
+                borderRadius: 999,
+                backgroundColor: item.color,
+                display: "inline-block",
+              }}
+            />
+            {item.label}
+          </div>
+        ))}
+      </div>
+
+      <StageSvg>
+        {/* LEFT PANEL: Anger */}
+        <rect
+          x={96}
+          y={222}
+          width={836}
+          height={768}
+          rx={24}
+          fill={SURFACE}
+          fillOpacity={0.55}
+          stroke={BORDER}
+          strokeWidth={3}
+        />
+        {/* Vertical axis */}
+        <line x1={276} y1={356} x2={276} y2={882} stroke={MUTED} strokeWidth={3.5} />
+        <polygon points="276,342 266,362 286,362" fill={MUTED} />
+        {/* Guide rail for dots */}
+        <line x1={leftDotX} y1={368} x2={leftDotX} y2={876} stroke={BORDER} strokeWidth={3} strokeDasharray="8 8" />
+
+        {/* Horizontal dashed projections from dots to axis */}
+        <line x1={276} y1={angerY.insult} x2={leftDotX} y2={angerY.insult} stroke={CORAL} strokeWidth={2.5} strokeDasharray="6 6" opacity={angerDotOp.insult * 0.6} />
+        <line x1={276} y1={angerY.fitness} x2={leftDotX} y2={angerY.fitness} stroke={AMBER} strokeWidth={2.5} strokeDasharray="6 6" opacity={angerDotOp.fitness * 0.6} />
+        <line x1={276} y1={angerY.quiet} x2={leftDotX} y2={angerY.quiet} stroke={TEAL} strokeWidth={2.5} strokeDasharray="6 6" opacity={angerDotOp.quiet * 0.6} />
+
+        {/* Anger dots */}
+        {quietPulse > 0.02 ? (
+          <circle cx={leftDotX} cy={angerY.quiet} r={24 + quietPulse * 18} fill="none" stroke={TEAL} strokeWidth={4} opacity={quietPulse} />
+        ) : null}
+        {insultPulse > 0.02 ? (
+          <circle cx={leftDotX} cy={angerY.insult} r={24 + insultPulse * 18} fill="none" stroke={CORAL} strokeWidth={4} opacity={insultPulse} />
+        ) : null}
+        <circle cx={leftDotX} cy={angerY.quiet} r={22} fill={TEAL} opacity={angerDotOp.quiet} />
+        <circle cx={leftDotX} cy={angerY.fitness} r={22} fill={AMBER} opacity={angerDotOp.fitness} />
+        <circle cx={leftDotX} cy={angerY.insult} r={22} fill={CORAL} opacity={angerDotOp.insult} />
+
+        {/* Crisp CRISP WHITE comparison bracket on Anger: insult clearly above BOTH others */}
+        {angrierIn > 0.005 ? (
+          <g opacity={angrierIn}>
+            <path
+              d={`M ${leftDotX + 46} ${angerY.insult} H ${leftDotX + 90} V ${angerY.quiet} H ${leftDotX + 46}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4.5}
+            />
+            <line
+              x1={leftDotX + 46}
+              y1={angerY.fitness}
+              x2={leftDotX + 90}
+              y2={angerY.fitness}
+              stroke={WHITE}
+              strokeWidth={4}
+            />
+          </g>
+        ) : null}
+
+        {/* RIGHT PANEL: Noise-blast score (centered on muted midline, NO false-zero bars) */}
+        <rect
+          x={988}
+          y={222}
+          width={836}
+          height={768}
+          rx={24}
+          fill={SURFACE}
+          fillOpacity={0.55}
+          stroke={BORDER}
+          strokeWidth={3}
+        />
+        {/* Vertical axis */}
+        <line x1={1168} y1={356} x2={1168} y2={882} stroke={MUTED} strokeWidth={3.5} />
+        <polygon points="1168,342 1158,362 1178,362" fill={MUTED} />
+        {/* Muted horizontal midline terminating cleanly BEFORE the right white comparison bracket */}
+        <line
+          x1={1168}
+          y1={noiseMidY}
+          x2={rightDotX + 34}
+          y2={noiseMidY}
+          stroke={MUTED}
+          strokeWidth={3}
+          strokeDasharray="10 10"
+          opacity={0.7}
+        />
+        {/* Guide rail for dots */}
+        <line x1={rightDotX} y1={368} x2={rightDotX} y2={876} stroke={BORDER} strokeWidth={3} strokeDasharray="8 8" />
+
+        {/* Two visibly separate dotted MUTED SLATE "Unclear difference" sub-brackets ONLY on Noise-blast score (LEFT of dot track, clean gap at middle amber dot, no tail below teal dot) */}
+        {unclearIn > 0.005 ? (
+          <g opacity={unclearIn}>
+            {/* Sub-bracket 1: Insult to Fitness */}
+            <path
+              d={`M ${rightDotX - 38} ${noiseY.insult} H ${rightDotX - 78} V ${noiseY.fitness - 26} H ${rightDotX - 38}`}
+              fill="none"
+              stroke={MUTED}
+              strokeWidth={3.5}
+              strokeDasharray="7 7"
+            />
+            {/* Sub-bracket 2: Fitness to Quiet */}
+            <path
+              d={`M ${rightDotX - 38} ${noiseY.fitness + 26} H ${rightDotX - 78} V ${noiseY.quiet} H ${rightDotX - 38}`}
+              fill="none"
+              stroke={MUTED}
+              strokeWidth={3.5}
+              strokeDasharray="7 7"
+            />
+          </g>
+        ) : null}
+
+        {/* Noise-blast score dots */}
+        {quietPulse > 0.02 ? (
+          <circle cx={rightDotX} cy={noiseY.quiet} r={24 + quietPulse * 18} fill="none" stroke={TEAL} strokeWidth={4} opacity={quietPulse} />
+        ) : null}
+        {fitPulse > 0.02 ? (
+          <circle cx={rightDotX} cy={noiseY.fitness} r={24 + fitPulse * 18} fill="none" stroke={AMBER} strokeWidth={4} opacity={fitPulse} />
+        ) : null}
+        {insultPulse > 0.02 ? (
+          <circle cx={rightDotX} cy={noiseY.insult} r={24 + insultPulse * 18} fill="none" stroke={CORAL} strokeWidth={4} opacity={insultPulse} />
+        ) : null}
+        <circle cx={rightDotX} cy={noiseY.quiet} r={22} fill={TEAL} opacity={noiseDotOp.quiet} />
+        <circle cx={rightDotX} cy={noiseY.fitness} r={22} fill={AMBER} opacity={noiseDotOp.fitness} />
+        <circle cx={rightDotX} cy={noiseY.insult} r={22} fill={CORAL} opacity={noiseDotOp.insult} />
+
+        {/* Crisp CRISP WHITE comparison bracket on Noise-blast score: Insult clearly above Sit quietly (RIGHT of dot track) */}
+        {strongerIn > 0.005 ? (
+          <path
+            d={`M ${rightDotX + 46} ${noiseY.insult} H ${rightDotX + 90} V ${noiseY.quiet} H ${rightDotX + 46}`}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={4.5}
+            opacity={strongerIn}
+          />
+        ) : null}
+      </StageSvg>
+
+      {/* Panel Titles */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          width: 836,
+          top: 248,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        Anger
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 988,
+          width: 836,
+          top: 248,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        Noise-blast score
+      </div>
+
+      {/* Unnumbered vertical scale direction labels (left panel) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 118,
+          top: 350,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+        }}
+      >
+        Higher
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 118,
+          top: 842,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+        }}
+      >
+        Lower
+      </div>
+
+      {/* Unnumbered vertical scale direction labels (right panel) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1010,
+          top: 350,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+        }}
+      >
+        Higher
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1010,
+          top: 842,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+        }}
+      >
+        Lower
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1004,
+          top: 584,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          opacity: 0.85,
+        }}
+      >
+        Midline
+      </div>
+
+      {/* Anger comparison label */}
+      {angrierIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 552,
+            width: 344,
+            top: 552,
+            opacity: angrierIn,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Angrier than both
+        </div>
+      ) : null}
+
+      {/* Noise-blast Unclear difference label (bottom-left of right panel, clear of midline & dots) */}
+      {unclearIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1176,
+            width: 390,
+            top: 904,
+            opacity: unclearIn,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Unclear difference
+        </div>
+      ) : null}
+
+      {/* Noise-blast Clearly stronger label (right of white bracket, cleanly clear of midline) */}
+      {strongerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1484,
+            width: 316,
+            top: 562,
+            opacity: strongerIn,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Clearly stronger
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_bushman_limits (9.30s)
+// Brief, punchy side-by-side limit contrast on #111827 (ZERO numerals, top-right
+// 110x110 clear, at most 4 foreground elements, no abstract caveat card stack):
+// (1) Left miniature schematic noise dial with CRISP WHITE needle ("Lab noise dial")
+//     + compact understated MUTED SLATE sub-label ("No direct repeat of this study identified")
+// (2) Center bold SOFT CORAL "≠" + right rounded-frame inset of laundromat_student_tense.png
+//     labeled "Everyday conflict" directly below.
+// =============================================================================
+const s08_bushman_limits: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const repeatF = at("no direct repeat");
+  const labF = at("lab noise");
+  const cannotF = at("cannot capture");
+  const realF = at("every real");
+  const conflictF = at("real conflict");
+
+  const repeatIn = fadeIn(frame, repeatF, 10);
+  const neqIn = fadeIn(frame, cannotF, 10);
+  const insetIn = fadeIn(frame, realF, 12);
+  const conflictIn = fadeIn(frame, conflictF, 10);
+
+  // Calm continuous dial needle motion so the opening beat stays alive, with a gentle
+  // accent sweep on "lab noise"
+  const idlePhase = progress(frame, 0, 279);
+  const labPulse = pulseWave(frame, labF, 28);
+  const needleNorm = 0.56 + 0.12 * Math.sin(idlePhase * Math.PI * 2) + labPulse * 0.1;
+  const durationNorm = 0.54 + 0.1 * Math.cos(idlePhase * Math.PI * 2) + labPulse * 0.08;
+
+  return (
+    <SceneFrame background={BG}>
+      <StageSvg>
+        {/* Subtle highlight ring pulsing on the noise dial when "lab noise" is spoken */}
+        {labPulse > 0.02 ? (
+          <circle
+            cx={468}
+            cy={424}
+            r={122 + labPulse * 14}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={3}
+            opacity={labPulse * 0.45}
+          />
+        ) : null}
+
+        {/* Left: miniature schematic noise dial with CRISP WHITE needle */}
+        <NoiseDialIcon
+          cx={468}
+          cy={456}
+          scale={2.05}
+          color={WHITE}
+          needleNorm={needleNorm}
+          durationNorm={durationNorm}
+        />
+
+        {/* Center: bold SOFT CORAL "≠" strictly on "cannot capture" */}
+        {neqIn > 0.005 ? (
+          <text
+            x={960}
+            y={484}
+            textAnchor="middle"
+            fontSize={138}
+            fontWeight={700}
+            fill={CORAL}
+            opacity={neqIn}
+          >
+            ≠
+          </text>
+        ) : null}
+      </StageSvg>
+
+      {/* Left primary label: Lab noise dial */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 136,
+          width: 664,
+          top: 688,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Lab noise dial
+      </div>
+
+      {/* Left understated MUTED SLATE sub-label strictly on "no direct repeat" (no box/card) */}
+      {repeatIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 116,
+            width: 704,
+            top: 760,
+            opacity: repeatIn,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(repeatIn))}px)`,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            lineHeight: 1.25,
+          }}
+        >
+          No direct repeat of this study identified
+        </div>
+      ) : null}
+
+      {/* Right: clean rounded-frame inset of campus laundromat illustration (col2_student tense) */}
+      {insetIn > 0.005 ? (
+        <Illustration
+          poses={[{ src: "laundromat_student_tense.png", atFrame: 0 }]}
+          x={1104}
+          y={216}
+          width={680}
+          height={440}
+          fit="cover"
+          objectPosition="78% 72%"
+          initialScale={1.48}
+          pushIn={0.02}
+          pushInOrigin="78% 72%"
+          opacity={insetIn}
+          borderRadius={26}
+          border={`3px solid ${BORDER}`}
+        />
+      ) : null}
+
+      {/* Right label: Everyday conflict directly below the inset */}
+      {conflictIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1104,
+            width: 680,
+            top: 688,
+            opacity: conflictIn,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(conflictIn))}px)`,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Everyday conflict
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Geometry for Key Graphic 4 (s09_combined_studies_setup -> s10_combined_studies_results)
+// Axis placed cleanly at x=468 so "Standardized effect size" sits cleanly above
+// zero on the left and the downward arrow + "Lower scores on the measures studied"
+// sit completely clear below zero to the left of the axis (zero overlap).
+// =============================================================================
+const POOLED_ZERO_Y = 496;
+const POOLED_AXIS_X = 468;
+const POOLED_PX_PER_UNIT = 440; // -0.02 => 9px sliver, -0.63 => 277px deep teal bar
+const POOLED_LEFT_CX = 824;
+const POOLED_RIGHT_CX = 1476;
+
+// =============================================================================
+// Scene 9: s09_combined_studies_setup (33.975s)
+// Kjærvik & Bushman (2024): Pooled review (154 research reports, 10,189 people) ->
+// vertical common-scale axis labeled "Standardized effect size" + schematic
+// group-comparison and before/after cues -> "0 = No average difference" baseline ->
+// downward "Lower scores on the measures studied" arrow.
+// Every numeral (2024, 154, 10,189, 0) strictly gated on its spoken cue!
+// =============================================================================
+const s09_combined_studies_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("2024");
+  const reviewF = at("pooled review");
+  const authorsF = at("Shervik");
+  const studiesF = at("154");
+  const peopleF = at("10,189");
+  const resultsF = at("It put results");
+  const stdScaleF = at("standardized scale");
+  const groupsF = at("compared groups");
+  const beforeAfterF = at("before and after");
+  const zeroF = at("Zero");
+  const negF = at("Negative");
+
+  const headerText =
+    frame >= authorsF
+      ? "Kjærvik & Bushman (2024): Pooled review"
+      : frame >= reviewF
+      ? "2024: Pooled review"
+      : frame >= yearF
+      ? "2024"
+      : "";
+
+  const subText =
+    frame >= peopleF
+      ? "154 research reports, 10,189 people"
+      : frame >= studiesF
+      ? "154 research reports"
+      : "";
+
+  // Opening neutral activity silhouette preview ("across many kinds of activities")
+  // dissolves cleanly into the 154-report neutral dot grid on "154"
+  const introIconsOp = fadeIn(frame, 0, 12) * fadeOut(frame, studiesF, 14);
+  const dotsIn = fadeIn(frame, studiesF, 18) * fadeOut(frame, resultsF, 14);
+  const peopleRipple = progress(frame, peopleF, 42);
+
+  const scaleT = easeOutCubic(progress(frame, resultsF, 24));
+  const stdLabelIn = fadeIn(frame, stdScaleF, 12);
+
+  // Brief schematic study-design cues in Move 2, clearing cleanly on "Zero"
+  const groupsOp = fadeIn(frame, groupsF, 12) * fadeOut(frame, zeroF, 10);
+  const beforeAfterOp = fadeIn(frame, beforeAfterF, 12) * fadeOut(frame, zeroF, 10);
+
+  const zeroIn = fadeIn(frame, zeroF, 12);
+  const negT = easeOutCubic(progress(frame, negF, 24));
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Upper-left header (top-right 110x110 completely clear) */}
+      {headerText ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 58,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {headerText}
+        </div>
+      ) : null}
+
+      {/* Subtitle strictly on 154 & 10,189 cues */}
+      {subText ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 114,
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {subText}
+        </div>
+      ) : null}
+
+      <StageSvg>
+        {/* Opening neutral preview of varied activities (zero color bias, zero numerals) */}
+        {introIconsOp > 0.005 ? (
+          <g opacity={introIconsOp * 0.85}>
+            <PunchingBagIcon cx={540} cy={530} scale={1.35} color={MUTED} />
+            <FitnessShoeIcon cx={820} cy={536} scale={1.45} color={MUTED} />
+            <ChairIcon cx={1100} cy={530} scale={1.45} color={MUTED} />
+            <g transform="translate(1380, 530)">
+              <path d="M -56 -24 Q -24 -46 0 -24 T 56 -24" fill="none" stroke={MUTED} strokeWidth={5.5} />
+              <path d="M -64 4 Q -28 -18 0 4 T 64 4" fill="none" stroke={MUTED} strokeWidth={5.5} opacity={0.85} />
+              <path d="M -48 32 Q -20 12 0 32 T 48 32" fill="none" stroke={MUTED} strokeWidth={5.5} opacity={0.7} />
+            </g>
+          </g>
+        ) : null}
+
+        {/* 14 x 11 = 154 neutral WHITE/MUTED/SLATE report dots (zero COOL TEAL dots) */}
+        {dotsIn > 0.005 ? (
+          <g opacity={dotsIn}>
+            {Array.from({ length: 154 }).map((_, i) => {
+              const col = i % 14;
+              const row = Math.floor(i / 14);
+              const cx = 540 + col * 64;
+              const cy = 280 + row * 50;
+              const waveDist = Math.abs(col / 13 - peopleRipple);
+              const boost =
+                frame >= peopleF && peopleRipple < 1 && waveDist < 0.22
+                  ? (1 - waveDist / 0.22) * 3.2
+                  : 0;
+              return (
+                <circle
+                  key={i}
+                  cx={cx}
+                  cy={cy}
+                  r={10 + boost}
+                  fill={i % 3 === 0 ? WHITE : i % 3 === 1 ? MUTED : "#64748B"}
+                  opacity={Math.min(1, 0.72 + boost * 0.08)}
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Shared common-scale axis and horizontal baseline */}
+        {scaleT > 0.01 ? (
+          <g>
+            {/* Vertical common-scale axis */}
+            <line
+              x1={POOLED_AXIS_X}
+              y1={lerp(POOLED_ZERO_Y, 324, scaleT)}
+              x2={POOLED_AXIS_X}
+              y2={lerp(POOLED_ZERO_Y, 872, scaleT)}
+              stroke={MUTED}
+              strokeWidth={4}
+            />
+            {/* Horizontal center baseline */}
+            <line
+              x1={POOLED_AXIS_X}
+              y1={POOLED_ZERO_Y}
+              x2={lerp(POOLED_AXIS_X, 1804, scaleT)}
+              y2={POOLED_ZERO_Y}
+              stroke={frame >= zeroF ? WHITE : MUTED}
+              strokeWidth={frame >= zeroF ? 5 : 3.5}
+            />
+            {/* Crisp zero tick on axis when Zero is spoken */}
+            {zeroIn > 0.01 ? (
+              <line
+                x1={POOLED_AXIS_X - 12}
+                y1={POOLED_ZERO_Y}
+                x2={POOLED_AXIS_X}
+                y2={POOLED_ZERO_Y}
+                stroke={WHITE}
+                strokeWidth={5}
+                opacity={zeroIn}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Schematic Move 2 visual cues: compared groups (left) & before/after (right), clearing on Zero */}
+        {groupsOp > 0.005 ? (
+          <g opacity={groupsOp} transform={`translate(${POOLED_LEFT_CX}, 346)`}>
+            {/* Group A cluster */}
+            <circle cx={-104} cy={0} r={54} fill={SURFACE} stroke={MUTED} strokeWidth={3} strokeDasharray="8 6" />
+            <circle cx={-118} cy={-12} r={8} fill={MUTED} />
+            <circle cx={-90} cy={-8} r={8} fill={MUTED} />
+            <circle cx={-104} cy={16} r={8} fill={MUTED} />
+            {/* Comparison double arrow */}
+            <line x1={-32} y1={0} x2={32} y2={0} stroke={WHITE} strokeWidth={4} />
+            <polyline points="-20,-10 -34,0 -20,10" fill="none" stroke={WHITE} strokeWidth={4} />
+            <polyline points="20,-10 34,0 20,10" fill="none" stroke={WHITE} strokeWidth={4} />
+            {/* Group B cluster */}
+            <circle cx={104} cy={0} r={54} fill={SURFACE} stroke={WHITE} strokeWidth={3} />
+            <circle cx={90} cy={-12} r={8} fill={WHITE} />
+            <circle cx={118} cy={-8} r={8} fill={WHITE} />
+            <circle cx={104} cy={16} r={8} fill={WHITE} />
+          </g>
+        ) : null}
+
+        {beforeAfterOp > 0.005 ? (
+          <g opacity={beforeAfterOp} transform={`translate(${POOLED_RIGHT_CX}, 346)`}>
+            {/* Same people before */}
+            <circle cx={-104} cy={0} r={54} fill={SURFACE} stroke={WHITE} strokeWidth={3} opacity={0.65} />
+            <circle cx={-118} cy={-12} r={8} fill={WHITE} opacity={0.65} />
+            <circle cx={-90} cy={-8} r={8} fill={WHITE} opacity={0.65} />
+            <circle cx={-104} cy={16} r={8} fill={WHITE} opacity={0.65} />
+            {/* Before -> After arrow */}
+            <line x1={-32} y1={0} x2={32} y2={0} stroke={WHITE} strokeWidth={4} />
+            <polyline points="20,-10 34,0 20,10" fill="none" stroke={WHITE} strokeWidth={4} />
+            {/* Same people after */}
+            <circle cx={104} cy={0} r={54} fill={SURFACE} stroke={WHITE} strokeWidth={3.5} />
+            <circle cx={90} cy={-12} r={8} fill={WHITE} />
+            <circle cx={118} cy={-8} r={8} fill={WHITE} />
+            <circle cx={104} cy={16} r={8} fill={WHITE} />
+          </g>
+        ) : null}
+
+        {/* Downward negative-direction arrow on left below zero (clear of axis) */}
+        {negT > 0.01 ? (
+          <g opacity={Math.min(1, negT * 2)}>
+            <line
+              x1={122}
+              y1={POOLED_ZERO_Y + 28}
+              x2={122}
+              y2={lerp(POOLED_ZERO_Y + 28, 848, negT)}
+              stroke={TEAL}
+              strokeWidth={6}
+            />
+            {negT > 0.7 ? (
+              <polygon points="122,870 106,840 138,840" fill={TEAL} />
+            ) : null}
+          </g>
+        ) : null}
+      </StageSvg>
+
+      {/* Vertical common-scale axis label "Standardized effect size" strictly on "standardized scale" */}
+      {stdLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            width: 348,
+            top: 344,
+            opacity: stdLabelIn,
+            textAlign: "right",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Standardized
+          <br />
+          effect size
+        </div>
+      ) : null}
+
+      {/* Short Move 2 schematic labels (clear cleanly on Zero) */}
+      {groupsOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: POOLED_LEFT_CX - 220,
+            width: 440,
+            top: 416,
+            opacity: groupsOp,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+          }}
+        >
+          Compared groups
+        </div>
+      ) : null}
+
+      {beforeAfterOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: POOLED_RIGHT_CX - 220,
+            width: 440,
+            top: 416,
+            opacity: beforeAfterOp,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+          }}
+        >
+          Before and after
+        </div>
+      ) : null}
+
+      {/* "0 = No average difference" strictly on "Zero" */}
+      {zeroIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: POOLED_AXIS_X + 24,
+            top: 434,
+            opacity: zeroIn,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          0 = No average difference
+        </div>
+      ) : null}
+
+      {/* Downward arrow label "Lower scores on the measures studied" strictly on "Negative" */}
+      {negT > 0.15 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 152,
+            width: 292,
+            top: 564,
+            opacity: Math.min(1, (negT - 0.15) * 2),
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.24,
+          }}
+        >
+          Lower scores on the measures studied
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_combined_studies_results (28.725s)
+// Seamless continuation of Key Graphic 4 (pixel-locked to s09; zero "2002",
+// no lab callout box, no bottom-band caveat tags, no jogging label):
+// (1) Concrete examples FIRST ("Venting, punching bag" | "Slow breathing, relaxation")
+// (2) Category headers ("Arousal-raising" | "Calming activities") on "Arousal"
+// (3) Left -0.02 sliver strictly on "minus 0 .02" + "No clear average benefit"
+// (4) Right -0.63 deep TEAL bar strictly on "minus 0 .63" + "Substantially lower scores"
+// =============================================================================
+const s10_combined_studies_results: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const ventF = at("Venting");
+  const calmExF = at("Slow breathing");
+  const arousalF = at("Arousal");
+  const neg02F = at("minus 0 .02");
+  const nearZeroF = at("near zero");
+  const noBenefitF = at("no clear overall");
+  const neg63F = at("minus 0 .63");
+  const substLowerF = at("substantially lower");
+
+  const ventIn = fadeIn(frame, ventF, 10);
+  const calmExIn = fadeIn(frame, calmExF, 10);
+  const headersIn = fadeIn(frame, arousalF, 10);
+
+  const bar02T = easeOutCubic(progress(frame, neg02F, 18));
+  const nearZeroPulse = pulseWave(frame, nearZeroF, 30);
+  const noBenefitIn = fadeIn(frame, noBenefitF, 10);
+
+  const bar63T = easeOutCubic(progress(frame, neg63F, 28));
+  const substLowerIn = fadeIn(frame, substLowerF, 10);
+
+  const barW = 240;
+  const bar02H = Math.max(9, Math.round(0.02 * POOLED_PX_PER_UNIT)); // 9px sliver (exact linear scale)
+  const bar63H = Math.round(0.63 * POOLED_PX_PER_UNIT); // 277px deep downward bar
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Pixel-locked upper-left header & subtitle from s09 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 58,
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Kjærvik &amp; Bushman (2024): Pooled review
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 114,
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        154 research reports, 10,189 people
+      </div>
+
+      {/* Pixel-locked vertical axis label from s09 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          width: 348,
+          top: 344,
+          textAlign: "right",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Standardized
+        <br />
+        effect size
+      </div>
+
+      {/* Zero baseline label (pixel-locked to s09) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: POOLED_AXIS_X + 24,
+          top: 434,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        0 = No average difference
+      </div>
+
+      {/* Downward arrow label (pixel-locked to s09) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 152,
+          width: 292,
+          top: 564,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: TEAL,
+          lineHeight: 1.24,
+        }}
+      >
+        Lower scores on the measures studied
+      </div>
+
+      <StageSvg>
+        {/* Pixel-locked axis, zero tick, zero baseline, and downward TEAL arrow */}
+        <line x1={POOLED_AXIS_X} y1={324} x2={POOLED_AXIS_X} y2={872} stroke={MUTED} strokeWidth={4} />
+        <line x1={POOLED_AXIS_X - 12} y1={POOLED_ZERO_Y} x2={POOLED_AXIS_X} y2={POOLED_ZERO_Y} stroke={WHITE} strokeWidth={5} />
+        <line x1={POOLED_AXIS_X} y1={POOLED_ZERO_Y} x2={1804} y2={POOLED_ZERO_Y} stroke={WHITE} strokeWidth={5} />
+        <line x1={122} y1={POOLED_ZERO_Y + 28} x2={122} y2={848} stroke={TEAL} strokeWidth={6} />
+        <polygon points="122,870 106,840 138,840" fill={TEAL} />
+
+        {/* Left concrete activity icons above left bar slot (punching bag + tense alert lines) */}
+        {ventIn > 0.005 ? (
+          <g opacity={ventIn}>
+            <PunchingBagIcon cx={POOLED_LEFT_CX - 16} cy={290} scale={0.95} color={CORAL} />
+            {/* Tense alert spark lines beside bag */}
+            <line x1={POOLED_LEFT_CX + 30} y1={262} x2={POOLED_LEFT_CX + 56} y2={250} stroke={CORAL} strokeWidth={4.5} />
+            <line x1={POOLED_LEFT_CX + 34} y1={286} x2={POOLED_LEFT_CX + 62} y2={286} stroke={CORAL} strokeWidth={4.5} />
+            <line x1={POOLED_LEFT_CX + 30} y1={310} x2={POOLED_LEFT_CX + 56} y2={322} stroke={CORAL} strokeWidth={4.5} />
+          </g>
+        ) : null}
+
+        {/* Right concrete activity icons above right bar slot (slow breath waves) */}
+        {calmExIn > 0.005 ? (
+          <g opacity={calmExIn} transform={`translate(${POOLED_RIGHT_CX}, 290)`}>
+            <path d="M -56 -22 Q -24 -42 0 -22 T 56 -22" fill="none" stroke={TEAL} strokeWidth={5} />
+            <path d="M -64 4 Q -28 -16 0 4 T 64 4" fill="none" stroke={TEAL} strokeWidth={5} opacity={0.85} />
+            <path d="M -48 30 Q -20 12 0 30 T 48 30" fill="none" stroke={TEAL} strokeWidth={5} opacity={0.7} />
+          </g>
+        ) : null}
+
+        {/* LEFT BAR: Arousal-raising (-0.02 sliver downward from zero) */}
+        {bar02T > 0.01 ? (
+          <g>
+            {nearZeroPulse > 0.02 ? (
+              <rect
+                x={POOLED_LEFT_CX - barW / 2 - 12}
+                y={POOLED_ZERO_Y - 6}
+                width={barW + 24}
+                height={bar02H + 18}
+                rx={10}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={4}
+                opacity={nearZeroPulse}
+              />
+            ) : null}
+            <rect
+              x={POOLED_LEFT_CX - barW / 2}
+              y={POOLED_ZERO_Y}
+              width={barW}
+              height={bar02H * bar02T}
+              rx={4}
+              fill={CORAL}
+            />
+          </g>
+        ) : null}
+
+        {/* RIGHT BAR: Calming activities (-0.63 deep downward COOL TEAL bar) */}
+        {bar63T > 0.01 ? (
+          <rect
+            x={POOLED_RIGHT_CX - barW / 2}
+            y={POOLED_ZERO_Y}
+            width={barW}
+            height={bar63H * bar63T}
+            rx={10}
+            fill={TEAL}
+          />
+        ) : null}
+      </StageSvg>
+
+      {/* Contrasting CRISP WHITE category headers revealed STRICTLY on "Arousal" */}
+      {headersIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: POOLED_LEFT_CX - 270,
+              width: 540,
+              top: 170,
+              opacity: headersIn,
+              textAlign: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.12,
+            }}
+          >
+            Arousal-raising
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: POOLED_RIGHT_CX - 270,
+              width: 540,
+              top: 170,
+              opacity: headersIn,
+              textAlign: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.12,
+            }}
+          >
+            Calming activities
+          </div>
+        </>
+      ) : null}
+
+      {/* Concrete activity labels shown BEFORE category headers */}
+      {ventIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: POOLED_LEFT_CX - 270,
+            width: 540,
+            top: 348,
+            opacity: ventIn,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Venting, punching bag
+        </div>
+      ) : null}
+
+      {calmExIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: POOLED_RIGHT_CX - 280,
+            width: 560,
+            top: 348,
+            opacity: calmExIn,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: TEAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Slow breathing, relaxation
+        </div>
+      ) : null}
+
+      {/* Left bar value strictly on "minus 0 .02" */}
+      {bar02T > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: POOLED_LEFT_CX - 270,
+            width: 540,
+            top: 528,
+            opacity: Math.min(1, bar02T * 2),
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Arousal-raising: -0.02
+        </div>
+      ) : null}
+
+      {/* Left badge: No clear average benefit */}
+      {noBenefitIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: POOLED_LEFT_CX - 280,
+            width: 560,
+            top: 598,
+            opacity: noBenefitIn,
+            boxSizing: "border-box",
+            textAlign: "center",
+            backgroundColor: CORAL_SOFT,
+            border: `2.5px solid ${CORAL}`,
+            borderRadius: 999,
+            padding: "10px 24px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          No clear average benefit
+        </div>
+      ) : null}
+
+      {/* Right bar value strictly on "minus 0 .63" */}
+      {bar63T > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: POOLED_RIGHT_CX - 290,
+            width: 580,
+            top: 796,
+            opacity: Math.min(1, bar63T * 2),
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Calming activities: -0.63
+        </div>
+      ) : null}
+
+      {/* Right badge: Substantially lower scores */}
+      {substLowerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: POOLED_RIGHT_CX - 300,
+            width: 600,
+            top: 864,
+            opacity: substLowerIn,
+            boxSizing: "border-box",
+            textAlign: "center",
+            backgroundColor: TEAL_SOFT,
+            border: `2.5px solid ${TEAL}`,
+            borderRadius: 999,
+            padding: "10px 24px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Substantially lower scores
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_return_and_close (18.25s)
+// Return to campus laundromat: open ALREADY in Pose B (calm, single basket on
+// table, consistent clothes pile) with gentle push-in and soft horizontal COOL TEAL
+// breath-flow waves in front of his face/chest on the right side (zero overlap,
+// zero numerals, no pulse gauge).
+// =============================================================================
+const s11_return_and_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const ventF = at("Venting showed");
+  const calmF = at("Calming activities");
+  const spikesF = at("When anger spikes");
+  const breathF = at("slow breath");
+
+  const ventIn = fadeIn(frame, ventF, 10);
+  const calmIn = fadeIn(frame, calmF, 10);
+  const breathIn = fadeIn(frame, spikesF, 12);
+  const breathWavesIn = fadeIn(frame, breathF - 12, 12);
+  const breathSweep = easeInOutCubic(progress(frame, breathF - 10, 56));
+
+  return (
+    <SceneFrame background={LAUNDROMAT_BG}>
+      {/* Open directly in Pose B (calm, basket on table) with gentle slow push-in (no pose swap / ghosting) */}
+      <Illustration
+        poses={[
+          { src: "laundromat_student_calm.png", atFrame: 0 },
+        ]}
+        fullBleed
+        initialScale={1.20}
+        pushIn={0.05}
+        pushInOrigin="62% 72%"
+      />
+
+      {/* Soft horizontal COOL TEAL breath-flow waves in front of his face/chest on the right side where he faces */}
+      {breathWavesIn > 0.005 ? (
+        <StageSvg opacity={breathWavesIn * 0.92}>
+          <path
+            d={`M ${874 + breathSweep * 18} 342 Q ${906 + breathSweep * 20} 326 ${936 + breathSweep * 22} 342 T ${998 + breathSweep * 24} 342`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={4.5}
+          />
+          <path
+            d={`M ${882 + breathSweep * 22} 370 Q ${916 + breathSweep * 24} 354 ${948 + breathSweep * 26} 370 T ${1014 + breathSweep * 28} 370`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={4.5}
+            opacity={0.85}
+          />
+          <path
+            d={`M ${870 + breathSweep * 14} 398 Q ${900 + breathSweep * 16} 384 ${928 + breathSweep * 18} 398 T ${986 + breathSweep * 20} 398`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={4}
+            opacity={0.72}
+          />
+        </StageSvg>
+      ) : null}
+
+      {/* Clean left-band takeaway cards strictly in empty left third (x=96..548, generous gap before breath arcs & student) */}
+      {ventIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 236,
+            width: 452,
+            opacity: ventIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(ventIn))}px)`,
+            backgroundColor: "rgba(17, 24, 39, 0.88)",
+            border: `3px solid ${CORAL}`,
+            borderRadius: 20,
+            padding: "20px 26px",
+            boxSizing: "border-box",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.22,
+          }}
+        >
+          <span style={{ color: CORAL }}>Venting:</span> no clear benefit
+        </div>
+      ) : null}
+
+      {calmIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 416,
+            width: 452,
+            opacity: calmIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(calmIn))}px)`,
+            backgroundColor: "rgba(17, 24, 39, 0.88)",
+            border: `3px solid ${TEAL}`,
+            borderRadius: 20,
+            padding: "20px 26px",
+            boxSizing: "border-box",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.22,
+          }}
+        >
+          <span style={{ color: TEAL }}>Calming:</span> lower anger on average
+        </div>
+      ) : null}
+
+      {breathIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 636,
+            width: 452,
+            opacity: breathIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(breathIn))}px)`,
+            backgroundColor: TEAL_SOFT,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 999,
+            padding: "16px 28px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+          }}
+        >
+          Try a slow breath
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.00s silent)
+// Shared engine EndCard: 3.0s take-home sentence alone -> 6.0s stacked 4-rung
+// ladder with "College - this level" highlighted in COOL TEAL + Hex + STEMhop mark.
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  const { timeline } = useScene();
+  const fixedLadder = timeline.ladder
+    ? {
+        ...timeline.ladder,
+        levels: timeline.ladder.levels.map((lvl) =>
+          lvl.label.trim().toLowerCase() === "college"
+            ? {
+                ...lvl,
+                line: "Venting showed no clear anger benefit; calming activities lowered anger on average.",
+              }
+            : lvl
+        ),
+      }
+    : undefined;
+
+  return (
+    <SceneFrame background={BG}>
+      <EndCard
+        ladder={fixedLadder}
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={48}
+        headlineMaxWidth={1380}
+        initialHeadlineY={420}
+        stripTop={220}
+        hereSuffix=" - this level"
+        hereFontSize={38}
+        otherFontSize={36}
+        otherRowOpacity={0.78}
+        otherLabelMuted={true}
+        rowPadding="16px 36px 16px 36px"
+        rowGap={14}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_aggression_defined,
+  s03_catharsis_claim,
+  s04_bushman_setup,
+  s05_noise_and_prompt,
+  s06_hold_silent,
+  s07_bushman_results,
+  s08_bushman_limits,
+  s09_combined_studies_setup,
+  s10_combined_studies_results,
+  s11_return_and_close,
+  s12_end_card,
+};

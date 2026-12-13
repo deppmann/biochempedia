@@ -1,0 +1,1822 @@
+import React from "react";
+import {
+  CountdownRing,
+  EndCard,
+  Illustration,
+  SceneFrame,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+const slate = "#1E293B",
+  ink = "#F8FAFC",
+  muted = "#94A3B8";
+const coral = "#EF4444",
+  teal = "#2EC4B6",
+  blue = "#38BDF8",
+  amber = "#F59E0B";
+const pale = "#C8D4E3";
+type CSS = React.CSSProperties;
+type Children = { children?: React.ReactNode };
+const pos = (left: number, top: number, width: number, height: number): CSS => ({
+  position: "absolute",
+  left,
+  top,
+  width,
+  height,
+  boxSizing: "border-box",
+});
+const panel = (color: string, radius = 26, tint = "12"): CSS => ({
+  background: color + tint,
+  border: "3px solid " + color,
+  borderRadius: radius,
+});
+const smooth = (f: number, start: number, span = 18) => easeInOutCubic(progress(f, start, span));
+const pulse = (f: number, start: number, span = 36) => Math.sin(Math.PI * progress(f, start, span));
+const Stage = ({ children }: Children) => <SceneFrame background={slate}>{children}</SceneFrame>;
+const Graphic = ({ children, opacity = 1 }: Children & { opacity?: number }) => (
+  <svg
+    width="1920"
+    height="1080"
+    style={{ position: "absolute", inset: 0, opacity }}
+    fill="none"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    {children}
+  </svg>
+);
+
+type TextProps = Children & {
+  x: number;
+  y: number;
+  w: number;
+  h?: number;
+  size?: number;
+  color?: string;
+  alpha?: number;
+  left?: boolean;
+  weight?: number;
+  style?: CSS;
+};
+function Text({
+  x,
+  y,
+  w,
+  h = 72,
+  size = 48,
+  alpha = 1,
+  color = ink,
+  weight = 700,
+  left,
+  style,
+  children,
+}: TextProps) {
+  if (alpha <= 0.001 || !children) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        ...pos(x, y, w, h),
+        fontSize: size,
+        fontWeight: weight,
+        lineHeight: 1.13,
+        color,
+        opacity: alpha,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: left ? "flex-start" : "center",
+        textAlign: left ? "left" : "center",
+        whiteSpace: "pre",
+        letterSpacing: size >= 60 ? "-0.025em" : "-0.012em",
+        fontVariantNumeric: "tabular-nums",
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+// Work in the original 1920 x 1080 plate's coordinates so that the door
+// light remains inside the opening when the dome is reframed for the title.
+function Dome({ x, y, scale, light = 0 }: { x: number; y: number; scale: number; light?: number }) {
+  return (
+    <div style={{ ...pos(x, y, 1920, 1080), transformOrigin: "0 0", transform: "scale(" + scale + ")" }}>
+      <div
+        style={{
+          ...pos(0, 0, 1920, 1080),
+          maskImage: "radial-gradient(ellipse 750px 460px at 594px 566px, black 76%, transparent 100%)",
+        }}
+      >
+        <Illustration fullBleed poses={[{ src: "planetarium_dusk.png" }]} />
+      </div>
+      <Graphic opacity={light}>
+        <defs>
+          <filter id="doorBlurSoft" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="14" />
+          </filter>
+          <filter id="doorBlurWide" x="-60%" y="-60%" width="220%" height="220%">
+            <feGaussianBlur stdDeviation="28" />
+          </filter>
+          <linearGradient id="doorOpeningGrad" x1="1015" y1="670" x2="936" y2="670" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#77F5E3" stopOpacity="0.44" />
+            <stop offset="55%" stopColor="#2EC4B6" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#2EC4B6" stopOpacity="0.06" />
+          </linearGradient>
+          <linearGradient id="doorFloorSpill" x1="990" y1="764" x2="880" y2="830" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#5EEAD4" stopOpacity="0.46" />
+            <stop offset="48%" stopColor="#2EC4B6" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#2EC4B6" stopOpacity="0" />
+          </linearGradient>
+          <radialGradient id="doorAuraGrad" cx="984" cy="686" r="145" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#77F5E3" stopOpacity="0.34" />
+            <stop offset="55%" stopColor="#2EC4B6" stopOpacity="0.14" />
+            <stop offset="100%" stopColor="#2EC4B6" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <ellipse cx="984" cy="686" rx="145" ry="155" fill="url(#doorAuraGrad)" filter="url(#doorBlurWide)" />
+        <path
+          d="M938 584 L1016 577 L1016 776 L938 765 Z"
+          fill="url(#doorOpeningGrad)"
+          filter="url(#doorBlurSoft)"
+        />
+        <path
+          d="M936 763 L1017 773 L1072 824 L828 815 Z"
+          fill="url(#doorFloorSpill)"
+          filter="url(#doorBlurSoft)"
+        />
+      </Graphic>
+    </div>
+  );
+}
+function Student({
+  x,
+  y,
+  h,
+  pose = "b",
+  alpha = 1,
+}: {
+  x: number;
+  y: number;
+  h: number;
+  pose?: string;
+  alpha?: number;
+}) {
+  return (
+    <div style={{ ...pos(x - h / 3, y, (2 * h) / 3, h), opacity: alpha }}>
+      <Illustration
+        fullBleed
+        width={(2 * h) / 3}
+        height={h}
+        poses={[{ src: "col2_student_pose_" + pose + ".png" }]}
+      />
+    </div>
+  );
+}
+const question = "Did feeling torn change her mind?";
+const s01_hook_question: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const unsure = fadeIn(f, at("unsure")),
+    free = fadeIn(f, at("freely"), 24);
+  const flip = at("liking"),
+    turn = smooth(f, flip - 10, 20),
+    like = f >= flip;
+  const change = pulse(f, at("view changed"));
+  return (
+    <Stage>
+      <Dome x={36} y={-48} scale={1.035} light={free} />
+      <Graphic>
+        <defs>
+          <filter id="shadowBlur" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="10" />
+          </filter>
+          <radialGradient id="fgGroundGrad" cx="0.5" cy="0.5" r="0.5" gradientUnits="objectBoundingBox">
+            <stop offset="0%" stopColor="#2B3A50" stopOpacity="0.82" />
+            <stop offset="55%" stopColor="#233145" stopOpacity="0.46" />
+            <stop offset="100%" stopColor="#1E293B" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="studentShadow" cx="0.5" cy="0.5" r="0.5" gradientUnits="objectBoundingBox">
+            <stop offset="0%" stopColor="#090F1B" stopOpacity="0.58" />
+            <stop offset="55%" stopColor="#0D1524" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#0F172A" stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id="groundEdgeGrad" x1="250" y1="875" x2="1280" y2="875" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#64748B" stopOpacity="0" />
+            <stop offset="35%" stopColor="#64748B" stopOpacity="0.22" />
+            <stop offset="65%" stopColor="#64748B" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#64748B" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <ellipse cx="760" cy="968" rx="680" ry="132" fill="url(#fgGroundGrad)" />
+        <path d="M290 886 Q750 852 1240 886" stroke="url(#groundEdgeGrad)" strokeWidth="2.5" />
+        <ellipse cx="715" cy="966" rx="130" ry="22" fill="url(#studentShadow)" filter="url(#shadowBlur)" />
+      </Graphic>
+      <Student x={712} y={358} h={616} pose="a" />
+      <Text x={106} y={60} w={380} size={39} color={muted} left alpha={fadeOut(f, at("view changed"), 20)}>
+        Hypothetical
+      </Text>
+      <div
+        style={{
+          ...pos(1295, 445, 506, 165),
+          ...panel(like ? teal : amber, 30, "16"),
+          opacity: unsure,
+          transform:
+            "perspective(1100px) rotateX(" +
+            (like ? turn - 1 : turn) * 180 +
+            "deg) scale(" +
+            (1 + 0.045 * change) +
+            ")",
+        }}
+      />
+      <Text
+        x={1295}
+        y={445}
+        w={506}
+        h={165}
+        size={like ? 53 : 68}
+        alpha={unsure * Math.max(0, 1 - Math.min(1, 3 * Math.min(turn, 1 - turn)))}
+        color={like ? teal : amber}
+        style={{ transform: "scale(" + (1 + 0.045 * change) + ")", border: "none" }}
+      >
+        {like ? "Likes these shows" : "Unsure"}
+      </Text>
+      <Text x={110} y={90} w={1700} h={100} size={78} alpha={fadeIn(f, at("How can you tell"), 14)}>
+        {question}
+      </Text>
+    </Stage>
+  );
+};
+
+function Board({ alpha = 1 }: { alpha?: number }) {
+  return (
+    <div style={{ opacity: alpha }}>
+      {[100, 980].map((x) => (
+        <div
+          key={x}
+          style={{
+            ...pos(x, 85, 840, 910),
+            borderRadius: 36,
+            background: "#243247",
+            border: "2px solid #394960",
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+const s02_topic: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const study = smooth(f, at("A study"), 12),
+    lift = smooth(f, at("A study") + 11, 21);
+  const board = smooth(f, at("dissonance theory"), 39);
+  return (
+    <Stage>
+      <Board alpha={board} />
+      <div style={{ opacity: 1 - study }}>
+        <Dome x={435} y={228} scale={0.885} />
+        <Text x={110} y={384} w={1700} h={86} size={62} color={pale}>
+          {question}
+        </Text>
+      </div>
+      <div style={{ opacity: 1 - 0.57 * board, transform: "translateY(" + lift * 172 + "px)" }}>
+        <Text x={120} y={61} w={1680} h={147} size={143} alpha={fadeIn(f, at("cognitive"), 14)}>
+          Dissonance
+        </Text>
+        <Text x={120} y={201} w={1680} h={158} size={143} alpha={fadeIn(f, at("and self-perception"), 14)}>
+          and Self-Perception
+        </Text>
+      </div>
+      <Text
+        x={126}
+        y={612}
+        w={1668}
+        h={108}
+        size={62}
+        alpha={fadeIn(f, at("prediction")) * (1 - 0.72 * board)}
+        color={pale}
+      >
+        A study tests a prediction
+      </Text>
+    </Stage>
+  );
+};
+
+function Door({
+  x,
+  y,
+  size,
+  light = 0,
+  color,
+}: {
+  x: number;
+  y: number;
+  size: number;
+  light?: number;
+  color?: string;
+}) {
+  const strokeColor = color ?? (light > 0 ? teal : pale);
+  return (
+    <svg
+      style={{
+        ...pos(x, y, size, size),
+        color: strokeColor,
+        filter:
+          light > 0
+            ? "drop-shadow(0 0 " + 9 * light + "px rgba(46,196,182," + light * 0.7 + "))"
+            : undefined,
+      }}
+      viewBox="0 0 100 100"
+      stroke="currentColor"
+      strokeWidth="5"
+      fill="none"
+      strokeLinejoin="round"
+    >
+      <path d="M14 84 V14 H66 V84 Z" fill={strokeColor} fillOpacity={light > 0 ? light * 0.16 : 0.08} />
+      <path d="M66 14 L89 5 V94 L66 84 Z" fill={slate} />
+      <path d="M4 84 H66 M24 49 H51 M39 37 L51 49 L39 61" />
+    </svg>
+  );
+}
+function Clash({ x, y, alpha, scale = 1 }: { x: number; y: number; alpha: number; scale?: number }) {
+  return (
+    <Graphic opacity={alpha}>
+      <g transform={`translate(${x} ${y}) scale(${scale})`} stroke={coral} strokeWidth={10}>
+        <path d="M-125 -25 L-77 0 L-122 24 M125 -25 L77 0 L122 24" />
+        <path d="M12 -44 L-24 5 H8 L-10 44 L33 -10 H0 Z" fill={coral} strokeWidth="4" />
+        <path d="M-66 -32 l-17 -22 M66 -32 l17 -22 M-66 32 l-17 22 M66 32 l17 22" strokeWidth="7" />
+      </g>
+    </Graphic>
+  );
+}
+function Conflict({
+  belief = 1,
+  choice = 1,
+  hit = 1,
+  ease = 0,
+  header = 1,
+  stress = 1,
+  alpha = 1,
+  impact = 0,
+}) {
+  const distance = 95 * hit - 43 * ease + 57 * impact;
+  const tilt = "rotate(" + -4 * (1 - ease) + "deg)";
+  const harshAlpha = belief * Math.max(0, 1 - ease * 1.8);
+  const softAlpha = belief * Math.max(0, Math.min(1, (ease - 0.35) / 0.65));
+  return (
+    <div style={{ opacity: alpha }}>
+      <Text x={116} y={131} w={808} h={91} size={66} alpha={header} color={coral}>
+        Cognitive dissonance
+      </Text>
+      <Text x={270} y={229} w={370} size={53} color={pale}>
+        What if…
+      </Text>
+      <Door x={610} y={220} size={80} light={0} />
+      <div
+        style={{
+          ...pos(198, 337 + distance, 644, 140),
+          background: "rgba(239,68,68," + lerp(0.15, 0.05, ease) + ")",
+          border: "3px solid rgba(239,68,68," + lerp(1, 0.38, ease) + ")",
+          borderRadius: 24,
+          opacity: belief,
+          transform: tilt,
+        }}
+      />
+      <Text
+        x={198}
+        y={337 + distance}
+        w={644}
+        h={140}
+        size={50}
+        alpha={harshAlpha}
+        color={ink}
+        style={{ transform: tilt }}
+      >
+        Thinks shows waste time
+      </Text>
+      <Text
+        x={198}
+        y={337 + distance}
+        w={644}
+        h={140}
+        size={50}
+        alpha={softAlpha}
+        color={pale}
+        style={{ transform: tilt }}
+      >
+        Shows might be okay
+      </Text>
+      <Text x={198} y={805 - distance} w={644} h={140} size={50} alpha={choice} style={panel(ink, 24, "0C")}>
+        Freely chooses to stay
+      </Text>
+      <Clash x={520} y={641} alpha={stress} scale={1 - 0.55 * impact} />
+    </div>
+  );
+}
+const s03_cognitive_dissonance: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const collide = at("clashes"),
+    soften = smooth(f, at("Softening"), 34);
+  const impact = pulse(f, collide - 5, 11);
+  return (
+    <Stage>
+      <Board />
+      <Conflict
+        belief={fadeIn(f, at("thought"), 14)}
+        choice={fadeIn(f, at("freely chose"))}
+        hit={smooth(f, at("free choice"), collide - at("free choice"))}
+        impact={impact}
+        stress={fadeIn(f, collide + 3, 6) * (1 - fadeIn(f, at("ease"), 18))}
+        ease={soften}
+        header={fadeIn(f, at("cognitive dissonance"), 10)}
+      />
+    </Stage>
+  );
+};
+
+const s04_self_perception: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const enter = fadeIn(f, 0, 18),
+    free = fadeIn(f, at("free choice"), 16);
+  const reason = smooth(f, at("reasons")),
+    infer = pulse(f, at("inferring"), 52);
+  const calm = pulse(f, at("view forms"), 60);
+  const contrast = fadeIn(f, at("without discomfort"), 12);
+  return (
+    <Stage>
+      <Board />
+      <Conflict alpha={1 - enter * 0.29} ease={1 - contrast} stress={contrast} />
+      <Student x={1637} y={247} h={701} alpha={enter} />
+      <Text x={995} y={131} w={810} h={91} size={68} color={teal} alpha={fadeIn(f, at("self-perception"))}>
+        Self-perception
+      </Text>
+      <Text
+        x={1055}
+        y={306}
+        w={381}
+        h={105}
+        size={57}
+        color={amber}
+        alpha={fadeIn(f, at("unsure"))}
+        style={{ ...panel(amber), transform: "scale(" + (1 + 0.04 * pulse(f, at("unclear"))) + ")" }}
+      >
+        Unsure
+      </Text>
+      <Door x={1025} y={487} size={102} light={free} />
+      <Text x={1132} y={463} w={340} h={76} size={42} alpha={free}>
+        Chose to stay
+      </Text>
+      <Text x={1132} y={534} w={340} h={69} size={40} color={pale} alpha={fadeIn(f, at("leaving was easy"))}>
+        with no pressure
+      </Text>
+      <Graphic opacity={reason}>
+        <path
+          d={`M1246 621 v${100 * reason} m-25 -25 l25 25 l25 -25`}
+          stroke={teal}
+          strokeWidth={8 + 4 * infer}
+        />
+      </Graphic>
+      <Text
+        x={1027}
+        y={753}
+        w={437}
+        h={165}
+        size={51}
+        color={teal}
+        alpha={fadeIn(f, at("must like"))}
+        style={{
+          ...panel(teal),
+          boxShadow: "0 0 " + 32 * calm + "px rgba(46,196,182," + 0.5 * calm + ")",
+          transform: "scale(" + (1 + 0.035 * infer) + ")",
+        }}
+      >
+        {"Must like\nthese shows"}
+      </Text>
+    </Stage>
+  );
+};
+
+// The same essay glyph, row order and source stay in place from assignment
+// to prediction. Only the instructions differ between the two policy rows.
+function Source({ year = 1, name = 1, settle = 1 }) {
+  const size = lerp(110, 46, settle);
+  const width = lerp(1240, 443, settle);
+  return (
+    <div
+      style={{
+        ...pos(lerp(340, 96, settle), lerp(455, 58, settle), width, lerp(170, 68, settle)),
+        display: "flex",
+        justifyContent: "center",
+        alignItems: "center",
+        opacity: year,
+        letterSpacing: "-0.015em",
+        fontSize: size,
+        fontWeight: 700,
+        color: blue,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span style={{ opacity: progress(name, 0.96, 0.04), width: name * size * 5.65 }}>Vaidis et al.,</span>
+      <span>2024</span>
+    </div>
+  );
+}
+const StudyFrame = ({ bottom = 997, top = 163 }) => (
+  <div
+    style={{
+      ...pos(98, top, 1724, bottom - top),
+      border: "3px solid #38BDF881",
+      borderRadius: 32,
+      background: "#1B273A",
+    }}
+  />
+);
+function Paper({
+  x,
+  y,
+  color,
+  alpha,
+  tuition = 0,
+  neutral = false,
+  scale = 1,
+}: {
+  x: number;
+  y: number;
+  color: string;
+  alpha: number;
+  tuition?: number;
+  neutral?: boolean;
+  scale?: number;
+}) {
+  return (
+    <svg
+      style={{ ...pos(x, y, 86 * scale, 103 * scale), opacity: alpha }}
+      viewBox="0 0 86 103"
+      fill="none"
+      stroke={color}
+      strokeWidth={5}
+      strokeLinejoin="round"
+      strokeLinecap="round"
+    >
+      <path d="M8 5 H54 L78 29 V98 H8 Z M54 5 V29 H78" fill={color} fillOpacity={0.07} />
+      {neutral ? (
+        <>
+          <path d="M23 47 H63 M23 64 H63 M23 81 H63" strokeOpacity={0.85} />
+          <circle cx="43" cy="24" r="4.5" fill={color} stroke="none" />
+        </>
+      ) : (
+        <>
+          <path d="M23 45 H54 M23 62 H47 M23 79 H44" />
+          <g opacity={tuition}>
+            <circle cx="62" cy="74" r="16" fill="#1B273A" stroke={color} strokeWidth={4} />
+            <path d="M62 82 V65 M55 72 L62 65 L69 72" strokeWidth={4.2} />
+          </g>
+        </>
+      )}
+    </svg>
+  );
+}
+function RandomSplitIcon({ x, y, size, alpha }: { x: number; y: number; size: number; alpha: number }) {
+  return (
+    <svg
+      style={{ ...pos(x, y, size, size), opacity: alpha }}
+      viewBox="0 0 84 84"
+      fill="none"
+      stroke={blue}
+      strokeWidth={4.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="17" cy="42" r="8" fill={blue} fillOpacity={0.22} />
+      <path d="M25 42 H41" />
+      <path d="M41 42 C51 42 52 18 67 18" />
+      <path d="M41 42 H67" />
+      <path d="M41 42 C51 42 52 66 67 66" />
+      <path d="M61 12 L69 18 L61 24 M61 36 L69 42 L61 48 M61 60 L69 66 L61 72" />
+    </svg>
+  );
+}
+function StartArrowIcon({ x, y, size, color, alpha }: { x: number; y: number; size: number; color: string; alpha: number }) {
+  return (
+    <svg
+      style={{ ...pos(x, y, size, size), opacity: alpha }}
+      viewBox="0 0 64 64"
+      fill="none"
+      stroke={color}
+      strokeWidth={4.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="8" y="10" width="48" height="44" rx="11" fill={color} fillOpacity={0.09} />
+      <path d="M20 32 H44 M35 22 L45 32 L35 42" />
+    </svg>
+  );
+}
+function ShieldIcon({
+  x,
+  y,
+  size,
+  color,
+  crossed = false,
+  alpha,
+}: {
+  x: number;
+  y: number;
+  size: number;
+  color: string;
+  crossed?: boolean;
+  alpha: number;
+}) {
+  return (
+    <svg
+      style={{ ...pos(x, y, size, size), opacity: alpha }}
+      viewBox="0 0 64 64"
+      fill="none"
+      stroke={color}
+      strokeWidth={4.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path
+        d="M32 8 L51 15 V31 C51 44 42 52 32 56 C22 52 13 44 13 31 V15 Z"
+        fill={color}
+        fillOpacity={crossed ? 0.06 : 0.14}
+        strokeOpacity={crossed ? 0.5 : 1}
+      />
+      {crossed ? (
+        <path d="M14 50 L50 14" stroke={color} strokeWidth={5} />
+      ) : (
+        <path d="M23 32 L30 39 L42 25" strokeWidth={4.2} />
+      )}
+    </svg>
+  );
+}
+
+// Compact horizontal 3-way branching diagram carried from s05 -> s06,
+// then gliding cleanly into the 3 left-margin chart rows at the start of s07.
+const branchY = [325, 560, 795];
+type BranchDiagramProps = {
+  node?: number;
+  tree?: number;
+  policyPaper?: number;
+  brace?: number;
+  tuition?: number;
+  induced?: number;
+  bracePulse?: number;
+  neutralPaper?: number;
+  neutralLabel?: number;
+  branchRoles?: number;
+  highTop?: number;
+  lowMid?: number;
+  highBot?: number;
+  lowFocus?: number;
+  highFocus?: number;
+  told?: number;
+  excuse?: number;
+  mayTop?: number;
+  mayBot?: number;
+  dimNeutral?: number;
+  hard?: number;
+  arrow?: number;
+  predict?: number;
+  predictPulse?: number;
+};
+function BranchDiagram({
+  node = 1,
+  tree = 1,
+  policyPaper = 1,
+  brace = 0,
+  tuition = 1,
+  induced = 0,
+  bracePulse = 0,
+  neutralPaper = 1,
+  neutralLabel = 1,
+  branchRoles = 0,
+  highTop = 0,
+  lowMid = 0,
+  highBot = 0,
+  lowFocus = 0,
+  highFocus = 0,
+  told = 0,
+  excuse = 0,
+  mayTop = 0,
+  mayBot = 0,
+  dimNeutral = 0,
+  hard = 0,
+  arrow = 0,
+  predict = 0,
+  predictPulse = 0,
+}: BranchDiagramProps) {
+  const neutralOpacity = 1 - dimNeutral * 0.62;
+  const topFocusColor = highFocus > 0.2 ? coral : blue;
+  const midFocusColor = lowFocus > 0.2 ? pale : blue;
+  return (
+    <>
+      {/* Left random-assignment node */}
+      <div
+        style={{
+          ...pos(112, 462, 196, 196),
+          ...panel(blue, 24, "12"),
+          opacity: node,
+        }}
+      />
+      <RandomSplitIcon x={174} y={474} size={72} alpha={node} />
+      <Text x={112} y={550} w={196} h={96} size={36} alpha={node}>
+        {"Assigned\nby chance"}
+      </Text>
+
+      {/* 3-way horizontal branching curves & station stems */}
+      <Graphic opacity={tree}>
+        {/* Short shared trunk from node to split junction */}
+        <path
+          d="M308 560 H326"
+          stroke={blue}
+          strokeWidth={5}
+          pathLength={1}
+          strokeDasharray="1"
+          strokeDashoffset={1 - tree}
+        />
+        {/* Top branch curve */}
+        <path
+          d={`M326 560 C344 560 338 ${branchY[0]} 366 ${branchY[0]}`}
+          stroke={topFocusColor}
+          strokeWidth={5}
+          pathLength={1}
+          strokeDasharray="1"
+          strokeDashoffset={1 - tree}
+        />
+        {/* Middle branch line */}
+        <path
+          d={`M326 560 H366`}
+          stroke={midFocusColor}
+          strokeWidth={5}
+          pathLength={1}
+          strokeDasharray="1"
+          strokeDashoffset={1 - tree}
+        />
+        {/* Bottom branch curve */}
+        <path
+          d={`M326 560 C344 560 338 ${branchY[2]} 366 ${branchY[2]}`}
+          stroke={amber}
+          strokeWidth={5}
+          opacity={neutralOpacity}
+          pathLength={1}
+          strokeDasharray="1"
+          strokeDashoffset={1 - tree}
+        />
+        <circle cx={326} cy={560} r={5} fill={blue} opacity={progress(tree, 0.25, 0.25)} />
+        {branchY.map((cy, i) => (
+          <circle
+            key={cy}
+            cx={366}
+            cy={cy}
+            r={6}
+            fill={i === 2 ? amber : blue}
+            opacity={(i === 2 ? neutralOpacity : 1) * progress(tree, 0.7, 0.3)}
+          />
+        ))}
+
+        {/* s05 Policy brace grouping top two branches */}
+        {brace > 0.001 && (
+          <g opacity={brace}>
+            <path
+              d="M466 286 H490 Q502 286 502 298 V428 Q502 442 516 442 Q502 442 502 456 V586 Q502 598 490 598 H466"
+              stroke={blue}
+              strokeWidth={5 + 2.5 * bracePulse}
+            />
+          </g>
+        )}
+
+        {/* s06 Horizontal branch stems connecting station -> instruction -> shield */}
+        {told > 0.001 && (
+          <path d={`M676 ${branchY[1]} h${28 * told}`} stroke={pale} strokeWidth={4} opacity={told} />
+        )}
+        {excuse > 0.001 && (
+          <path d={`M1012 ${branchY[1]} h${28 * excuse}`} stroke={pale} strokeWidth={4} opacity={excuse} />
+        )}
+        {mayTop > 0.001 && (
+          <path d={`M676 ${branchY[0]} h${28 * mayTop}`} stroke={topFocusColor} strokeWidth={4} opacity={mayTop} />
+        )}
+        {mayBot > 0.001 && (
+          <path
+            d={`M676 ${branchY[2]} h${28 * mayBot}`}
+            stroke={amber}
+            strokeWidth={4}
+            opacity={mayBot * neutralOpacity}
+          />
+        )}
+        {hard > 0.001 && (
+          <path d={`M1012 ${branchY[0]} h${28 * hard}`} stroke={coral} strokeWidth={4} opacity={hard} />
+        )}
+
+        {/* s06 Qualitative prediction arrow */}
+        {arrow > 0.001 && (
+          <g opacity={arrow} stroke={coral} strokeWidth={5.5}>
+            <path d={`M1392 ${branchY[0]} h${64 * arrow}`} strokeDasharray="10 10" />
+            <path d={`M${1376 + 64 * arrow} ${branchY[0] - 16} l17 16 l-17 16`} />
+          </g>
+        )}
+      </Graphic>
+
+      {/* Subtle active branch halos in s06 (cleanly right of node dot) */}
+      {lowFocus > 0.02 && (
+        <>
+          <div
+            style={{
+              ...pos(374, branchY[1] - 64, 1016, 128),
+              background: pale + "0F",
+              borderRadius: 18,
+              opacity: lowFocus,
+            }}
+          />
+          <div
+            style={{
+              ...pos(374, branchY[1] - 50, 5, 100),
+              background: pale,
+              borderRadius: 3,
+              opacity: lowFocus,
+            }}
+          />
+        </>
+      )}
+      {highFocus > 0.02 && (
+        <>
+          <div
+            style={{
+              ...pos(374, branchY[0] - 64, 1016, 128),
+              background: coral + "12",
+              borderRadius: 18,
+              opacity: highFocus,
+            }}
+          />
+          <div
+            style={{
+              ...pos(374, branchY[0] - 50, 5, 100),
+              background: coral,
+              borderRadius: 3,
+              opacity: highFocus,
+            }}
+          />
+        </>
+      )}
+
+      {/* Three compact paper icon stations */}
+      <Paper
+        x={380}
+        y={branchY[0] - 41}
+        scale={0.8}
+        color={blue}
+        alpha={policyPaper}
+        tuition={tuition}
+      />
+      <Paper
+        x={380}
+        y={branchY[1] - 41}
+        scale={0.8}
+        color={blue}
+        alpha={policyPaper}
+        tuition={tuition}
+      />
+      <Paper
+        x={380}
+        y={branchY[2] - 41}
+        scale={0.8}
+        color={amber}
+        alpha={neutralPaper * neutralOpacity}
+        neutral
+      />
+
+      {/* s05 Brace labels + Induced compliance tag */}
+      <Text x={534} y={208} w={420} h={58} size={38} left color={muted} alpha={induced * brace}>
+        Induced compliance
+      </Text>
+      <Text
+        x={534}
+        y={392}
+        w={520}
+        h={56}
+        size={46}
+        left
+        color={ink}
+        alpha={brace}
+        style={{ transform: "scale(" + (1 + 0.025 * bracePulse) + ")", transformOrigin: "0 50%" }}
+      >
+        Policy essay
+      </Text>
+      <Text x={534} y={448} w={520} h={52} size={38} left color={blue} alpha={brace * tuition}>
+        (usually tuition)
+      </Text>
+
+      {/* Bottom branch Neutral topic label in s05 */}
+      <Text
+        x={534}
+        y={branchY[2] - 28}
+        w={420}
+        h={56}
+        size={44}
+        left
+        color={amber}
+        alpha={neutralLabel * (1 - branchRoles)}
+      >
+        Neutral topic
+      </Text>
+
+      {/* s06 Per-branch compact role labels beside paper icons */}
+      <div style={{ opacity: branchRoles }}>
+        <Text x={456} y={branchY[0] - 48} w={224} h={52} size={39} left color={highFocus > 0.2 ? ink : ink} alpha={highTop}>
+          High choice
+        </Text>
+        <Text x={456} y={branchY[0] + 4} w={224} h={46} size={36} weight={500} left color={blue}>
+          Policy essay
+        </Text>
+
+        <Text x={456} y={branchY[1] - 48} w={224} h={52} size={39} left color={ink} alpha={lowMid}>
+          Low choice
+        </Text>
+        <Text x={456} y={branchY[1] + 4} w={224} h={46} size={36} weight={500} left color={blue}>
+          Policy essay
+        </Text>
+
+        <div style={{ opacity: neutralOpacity }}>
+          <Text x={456} y={branchY[2] - 48} w={224} h={52} size={39} left color={ink} alpha={highBot}>
+            High choice
+          </Text>
+          <Text x={456} y={branchY[2] + 4} w={224} h={46} size={36} weight={500} left color={amber}>
+            Neutral topic
+          </Text>
+        </div>
+      </div>
+
+      {/* s06 Middle branch: Told to begin + Could blame instructions */}
+      {told > 0.001 && <StartArrowIcon x={712} y={branchY[1] - 26} size={52} color={pale} alpha={told} />}
+      <Text x={774} y={branchY[1] - 34} w={236} h={68} size={37} left color={pale} alpha={told}>
+        Told to begin
+      </Text>
+      {excuse > 0.001 && <ShieldIcon x={1048} y={branchY[1] - 26} size={52} color={pale} alpha={excuse} />}
+      <Text x={1108} y={branchY[1] - 46} w={278} h={92} size={36} left color={ink} alpha={excuse}>
+        {"Could blame\ninstructions"}
+      </Text>
+
+      {/* s06 Top & Bottom branches: May decline open-door opt-out */}
+      {mayTop > 0.001 && (
+        <div style={{ opacity: mayTop }}>
+          <Door x={710} y={branchY[0] - 28} size={56} color={topFocusColor} />
+        </div>
+      )}
+      <Text x={774} y={branchY[0] - 34} w={236} h={68} size={37} left color={highFocus > 0.2 ? ink : pale} alpha={mayTop}>
+        May decline
+      </Text>
+      {mayBot > 0.001 && (
+        <div style={{ opacity: mayBot * neutralOpacity }}>
+          <Door x={710} y={branchY[2] - 28} size={56} color={amber} />
+        </div>
+      )}
+      <Text x={774} y={branchY[2] - 34} w={236} h={68} size={37} left color={pale} alpha={mayBot * neutralOpacity}>
+        May decline
+      </Text>
+
+      {/* s06 Top branch: Crossed coral shield */}
+      {hard > 0.001 && <ShieldIcon x={1048} y={branchY[0] - 26} size={52} color={coral} crossed alpha={hard} />}
+      <Text x={1108} y={branchY[0] - 46} w={284} h={92} size={36} left color={ink} alpha={hard}>
+        {"Harder to blame\ninstructions"}
+      </Text>
+
+      {/* s06 Non-numeric qualitative prediction badge */}
+      <Text
+        x={1466}
+        y={branchY[0] - 68}
+        w={332}
+        h={136}
+        size={38}
+        alpha={predict}
+        style={{
+          ...panel(coral, 20, "20"),
+          transform: "scale(" + (1 + 0.035 * predictPulse) + ")",
+        }}
+      >
+        {"Theory predicts:\nhigher support"}
+      </Text>
+    </>
+  );
+}
+
+const s05_study_setup: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const settle = smooth(f, at("adapted"), 24);
+  const frameAlpha = fadeIn(f, at("adapted"), 20);
+  const node = fadeIn(f, at("randomly"), 16);
+  const tree = smooth(f, at("three groups"), 24);
+  const policyPaper = fadeIn(f, at("essays"), 14);
+  const brace = fadeIn(f, at("unpopular policy"), 16);
+  const tuition = fadeIn(f, at("higher tuition"), 14);
+  const induced = fadeIn(f, at("induced compliance"), 14);
+  const bracePulse = pulse(f, at("oppose"), 44);
+  const neutralPaper = fadeIn(f, at("third group"), 14);
+  const neutralLabel = fadeIn(f, at("neutral topic"), 14);
+  return (
+    <Stage>
+      <div style={{ opacity: frameAlpha }}>
+        <StudyFrame top={155} bottom={940} />
+      </div>
+      <Source settle={settle} year={fadeIn(f, at("2024"), 6)} name={smooth(f, at("David"), 15)} />
+      <BranchDiagram
+        node={node}
+        tree={tree}
+        policyPaper={policyPaper}
+        brace={brace}
+        tuition={tuition}
+        induced={induced}
+        bracePulse={bracePulse}
+        neutralPaper={neutralPaper}
+        neutralLabel={neutralLabel}
+      />
+    </Stage>
+  );
+};
+
+const s06_dissonance_prediction: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const unfold = smooth(f, 0, 18);
+  const lowFocus = fadeIn(f, at("low-choice"), 14) * (1 - fadeIn(f, at("freer"), 16));
+  const highFocus = fadeIn(f, at("freer"), 16);
+  const dimNeutral = fadeIn(f, at("decline", { end: true }), 18);
+  return (
+    <Stage>
+      <StudyFrame top={155} bottom={940} />
+      <Source />
+      <BranchDiagram
+        brace={1 - unfold}
+        induced={1 - unfold}
+        branchRoles={unfold}
+        lowMid={fadeIn(f, at("low-choice"), 12)}
+        told={fadeIn(f, at("told to begin"), 14)}
+        excuse={fadeIn(f, at("following instructions"), 14)}
+        highTop={fadeIn(f, at("high-choice"), 12)}
+        highBot={fadeIn(f, at("neutral"), 12)}
+        mayTop={fadeIn(f, at("reminded"), 14)}
+        mayBot={fadeIn(f, at("reminded"), 14)}
+        dimNeutral={dimNeutral}
+        lowFocus={lowFocus}
+        highFocus={highFocus}
+        hard={fadeIn(f, at("harder to use"), 14)}
+        arrow={smooth(f, at("Dissonance theory"), 34)}
+        predict={fadeIn(f, at("higher policy support"), 14)}
+        predictPulse={pulse(f, at("than low-choice"), 40)}
+      />
+    </Stage>
+  );
+};
+
+// All projections and brackets use exactly the same linear transform as
+// the data. The policy dots are just 8.22 pixels apart horizontally.
+const scores = [2.6, 2.66, 2.14],
+  axisY = 622,
+  rowY = [258, 396, 534];
+const sx = (v: number) => 540 + (v - 1) * 137;
+const mid = sx(5);
+type ChartProps = Children & {
+  labs?: number;
+  students?: number;
+  axis?: number;
+  one?: number;
+  disagree?: number;
+  nine?: number;
+  agree?: number;
+  middle?: number;
+  lean?: number;
+  shade?: number;
+  dots?: number[];
+  dotDim?: number[];
+  focus?: number[];
+  rowAlpha?: number[];
+  glide?: number;
+  glow?: number;
+  beat?: number;
+  grouped?: number;
+  after?: number;
+  fading?: number;
+};
+function Chart({
+  children,
+  labs = 1,
+  students = 1,
+  axis = 1,
+  one = 1,
+  disagree = 1,
+  nine = 1,
+  agree = 1,
+  middle = 1,
+  lean = 0,
+  shade = 0,
+  dots = [1, 1, 1],
+  dotDim = [0, 0, 0],
+  focus = [0, 0, 0],
+  rowAlpha = [1, 1, 1],
+  glide = 1,
+  glow = 0,
+  beat = 0,
+  grouped = 0,
+  after = 0,
+  fading = 1,
+}: ChartProps) {
+  const frameTop = lerp(155, 143, glide);
+  const frameBottom = lerp(940, 812, glide);
+  return (
+    <Stage>
+      <Source />
+      {(labs > 0.001 || students > 0.001) && (
+        <div
+          data-safe-check="true"
+          style={{
+            ...pos(555, 58, 1040, 68),
+            fontSize: 40,
+            fontWeight: 700,
+            lineHeight: 1.13,
+            color: ink,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-start",
+            whiteSpace: "pre",
+            letterSpacing: "-0.012em",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          <span style={{ opacity: labs }}>Ratings shown: 38 labs</span>
+          <span style={{ opacity: students }}>, 3,822 students</span>
+        </div>
+      )}
+      <StudyFrame top={frameTop} bottom={frameBottom} />
+      <Graphic>
+        <rect
+          x={sx(1)}
+          y={158}
+          width={(mid - sx(1) - 5) * shade}
+          height={axisY - 158}
+          fill={blue}
+          opacity={0.14 * fading}
+        />
+        {rowY.map((y, i) => (
+          <g key={i} opacity={rowAlpha[i]}>
+            <rect
+              x={126}
+              y={y - 58}
+              width={375}
+              height={116}
+              rx={18}
+              fill={i === 2 ? amber : blue}
+              opacity={focus[i] * 0.16}
+            />
+            <path d={`M540 ${y} H1636`} stroke="#415169" strokeWidth={2} opacity={axis * (1 - dots[i])} />
+          </g>
+        ))}
+        <path d={`M540 ${axisY} h${1096 * axis}`} stroke={blue} strokeWidth={6} opacity={axis} />
+        {[one, nine].map((opacity, i) => (
+          <path
+            key={i}
+            d={`M${sx(i ? 9 : 1)} ${axisY - 16} v32`}
+            stroke={blue}
+            strokeWidth={6}
+            opacity={opacity}
+          />
+        ))}
+        <path
+          d={`M${mid} ${axisY + 10} V${axisY + 10 - 470 * middle}`}
+          stroke={amber}
+          strokeWidth={5 + 4 * glow}
+          opacity={middle * (0.8 + 0.2 * glow)}
+          strokeDasharray="14 14"
+        />
+      </Graphic>
+      <Text x={330} y={634} w={420} h={52} size={48} alpha={one}>
+        1
+      </Text>
+      <Text x={335} y={686} w={410} h={44} size={37} color={pale} alpha={disagree}>
+        strongly disagree
+      </Text>
+      <Text x={1536} y={634} w={200} h={52} size={48} alpha={nine}>
+        9
+      </Text>
+      <Text x={1467} y={686} w={338} h={44} size={37} color={pale} alpha={agree}>
+        strongly agree
+      </Text>
+      <Text x={mid - 190} y={638} w={380} h={62} size={48} alpha={middle} color={amber}>
+        5 · middle
+      </Text>
+      <Text x={mid - 300} y={740} w={600} h={58} size={44} color={blue} alpha={axis}>
+        Average policy support
+      </Text>
+      <Text x={556} y={152} w={503} h={58} size={43} color={glow ? ink : pale} alpha={lean}>
+        ← lean against
+      </Text>
+      {after > 0 && (
+        <Text x={394} y={152} w={740} h={56} size={42} color={blue} alpha={after}>
+          Ratings after task
+        </Text>
+      )}
+      <Graphic opacity={grouped}>
+        <path d="M544 226 V214 H986 V226 M544 568 V582 H986 V568" stroke={blue} strokeWidth={5} />
+      </Graphic>
+      {rowY.map((y, i) => {
+        const color = i === 2 ? amber : blue;
+        const x = sx(scores[i]);
+        const dotAlpha = dots[i] * (1 - 0.56 * dotDim[i]);
+        const lx = lerp(456, 149, glide);
+        const ly = lerp(branchY[i], y, glide);
+        const headSize = lerp(39, 48, glide);
+        const subSize = lerp(36, 40, glide);
+        return (
+          <div key={i} style={{ opacity: rowAlpha[i] }}>
+            <Text x={lx} y={ly - 54} w={364} h={62} size={headSize} left color={focus[i] > 0.35 ? color : ink}>
+              {i === 1 ? "Low choice" : "High choice"}
+            </Text>
+            <Text x={lx} y={ly + 6} w={364} h={52} size={subSize} weight={500} left color={i === 2 ? amber : pale}>
+              {i === 2 ? "Neutral topic" : "Policy essay"}
+            </Text>
+            <div style={{ opacity: dotAlpha }}>
+              <div
+                style={{
+                  ...pos(x - 18, y - 18, 36, 36),
+                  borderRadius: "50%",
+                  background: color,
+                  transform: "scale(" + (1 + beat * 0.26) + ")",
+                  boxShadow: "0 0 0 " + (6 + beat * 12) + "px " + color + "30",
+                }}
+              />
+              <Text
+                x={i === 2 ? 536 : x + 36}
+                y={y - 40}
+                w={135}
+                h={80}
+                color={color}
+                size={52}
+                style={{ textShadow: "0 0 5px #1B273A" }}
+              >
+                {scores[i].toFixed(2)}
+              </Text>
+            </div>
+          </div>
+        );
+      })}
+      {children}
+    </Stage>
+  );
+}
+
+const s07_scale_midpoint: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const clear = fadeOut(f, 0, 14);
+  const glide = smooth(f, 4, 26);
+  return (
+    <Chart
+      glide={glide}
+      rowAlpha={[1, 1, lerp(0.38, 1, glide)]}
+      labs={fadeIn(f, at("38 labs"), 6)}
+      students={fadeIn(f, at("3,822"), 6)}
+      axis={smooth(f, at("rated policy support"), 35)}
+      one={fadeIn(f, at("one"), 6)}
+      disagree={fadeIn(f, at("strongly disagree"))}
+      nine={fadeIn(f, at("nine"), 6)}
+      agree={fadeIn(f, at("strongly agree"))}
+      middle={fadeIn(f, at("Five"), 18)}
+      lean={fadeIn(f, at("left lean against"))}
+      dots={[0, 0, 0]}
+    >
+      {clear > 0.001 && (
+        <div style={{ opacity: clear }}>
+          <BranchDiagram
+            branchRoles={0}
+            neutralLabel={0}
+            dimNeutral={1}
+            highFocus={1}
+            told={1}
+            excuse={1}
+            mayTop={1}
+            mayBot={1}
+            hard={1}
+            arrow={1}
+            predict={1}
+          />
+        </div>
+      )}
+    </Chart>
+  );
+};
+
+// Temporary row-label bracket used ONLY in s09_hold_prompt on the empty chart
+// (zero dots, zero drop-lines). For essay topics, arms leave Row 1 & Row 3
+// cleanly around Row 2 so Row 2 remains visually detached.
+function RowBracket({
+  rows,
+  label,
+  amount,
+  alpha = 1,
+}: {
+  rows: [number, number];
+  label: string;
+  amount: number;
+  alpha?: number;
+}) {
+  if (amount <= 0.001 || alpha <= 0.001) return null;
+  const y1 = rowY[rows[0]];
+  const y2 = rowY[rows[1]];
+  const midY = (y1 + y2) / 2;
+  const topJoin = midY - 22;
+  const botJoin = midY + 22;
+  const boxW = rows[1] === 1 ? 404 : 336;
+  return (
+    <div style={{ opacity: alpha }}>
+      <Graphic>
+        <path
+          d={`M524 ${y1} H588 L636 ${topJoin}`}
+          stroke={ink}
+          strokeWidth={5}
+          pathLength={1}
+          strokeDasharray="1"
+          strokeDashoffset={1 - amount}
+        />
+        <path
+          d={`M524 ${y2} H588 L636 ${botJoin}`}
+          stroke={ink}
+          strokeWidth={5}
+          pathLength={1}
+          strokeDasharray="1"
+          strokeDashoffset={1 - amount}
+        />
+        <circle cx={524} cy={y1} r={6} fill={ink} opacity={amount} />
+        <circle cx={524} cy={y2} r={6} fill={ink} opacity={amount} />
+      </Graphic>
+      <Text
+        x={644}
+        y={midY - 40}
+        w={boxW}
+        h={80}
+        size={42}
+        alpha={progress(amount, 0.35, 0.65)}
+        color={ink}
+        style={{ ...panel(ink, 22, "10"), background: slate }}
+      >
+        {label}
+      </Text>
+    </div>
+  );
+}
+
+// Draw the verticals behind the dot boundaries, stopping cleanly clear of
+// the second policy dot (with generous gap) so 2.66 stays visually detached.
+function Gap({
+  topic = false,
+  amount,
+  color,
+  alpha = 1,
+  label,
+  show = 0,
+  leader = 0,
+}: {
+  topic?: boolean;
+  amount: number;
+  color: string;
+  alpha?: number;
+  label?: string;
+  show?: number;
+  leader?: number;
+}) {
+  if (amount <= 0) return null;
+  const other = topic ? 2 : 1;
+  const a = sx(scores[0]),
+    b = sx(scores[other]);
+  const start = (a + b) / 2;
+  const vertical = Math.min(1, amount * 1.35);
+  const cap = progress(amount, 0.74, 0.26);
+  const foot = lerp(a, b, cap);
+  const gapTop = rowY[1] - 36;
+  const gapBot = rowY[1] + 36;
+  return (
+    <div style={{ opacity: alpha }}>
+      <Graphic>
+        {[0, other].map((i) => (
+          <circle
+            key={i}
+            cx={sx(scores[i])}
+            cy={rowY[i]}
+            r={30}
+            stroke={color}
+            strokeWidth={4}
+            opacity={vertical}
+          />
+        ))}
+        {[0, other].map((i) => {
+          const x = sx(scores[i]),
+            y = rowY[i] + 30,
+            bottom = lerp(y, axisY, vertical);
+          return (
+            <g key={i} stroke={color} strokeWidth={topic ? 4 : 3.5}>
+              <path d={`M${x} ${y} V${i === 0 ? Math.min(gapTop, bottom) : bottom}`} />
+              {i === 0 && bottom > gapBot && <path d={`M${x} ${gapBot} V${bottom}`} />}
+            </g>
+          );
+        })}
+        <g opacity={cap} stroke={color}>
+          <path d={`M${a} ${axisY - 16} v30 M${foot} ${axisY - 16} v30`} strokeWidth={topic ? 6 : 3.5} />
+          <path d={`M${a} ${axisY} H${foot}`} strokeWidth={topic ? 10 : 4} />
+        </g>
+        <path
+          d={`M${start} ${axisY - 6} L994 478 H1070 M1106 478 H1206`}
+          strokeWidth={4}
+          stroke={color}
+          pathLength={1}
+          strokeDasharray="1"
+          strokeDashoffset={1 - leader}
+          opacity={leader}
+        />
+      </Graphic>
+      <Text
+        x={1207}
+        y={392}
+        w={541}
+        h={172}
+        alpha={show}
+        size={47}
+        color={color}
+        style={{ ...panel(color, 24, "10"), background: slate }}
+      >
+        {label}
+      </Text>
+    </div>
+  );
+}
+function Options({
+  prompt = 0,
+  choice = 1,
+  topics = 1,
+  answer = 0,
+  instructions = 0,
+  ring = false,
+  ringStatic = false,
+  ringOpacity = 1,
+}: {
+  prompt?: number;
+  choice?: number;
+  topics?: number;
+  answer?: number;
+  instructions?: number;
+  ring?: boolean;
+  ringStatic?: boolean;
+  ringOpacity?: number;
+}) {
+  return (
+    <>
+      <Text x={120} y={824} w={1680} h={80} size={60} alpha={prompt}>
+        Which gap will be larger?
+      </Text>
+      {["choice instructions", "essay topics"].map((option, i) => {
+        const active = i === 0 ? instructions : answer;
+        const color = active > 0 ? (i === 0 ? blue : ink) : ink;
+        return (
+          <Text
+            key={option}
+            x={i === 0 ? 308 : 984}
+            y={921}
+            w={628}
+            h={99}
+            size={47}
+            alpha={(i === 0 ? choice : topics) * (1 - 0.58 * (i === 0 ? answer : instructions))}
+            color={active > 0 ? slate : ink}
+            style={{ ...panel(color, 60, "05"), background: active > 0 ? color : "#253349" }}
+          >
+            {option}
+          </Text>
+        );
+      })}
+      {(ring || ringStatic) && ringOpacity > 0.001 && (
+        <CountdownRing
+          x={1663}
+          y={917}
+          size={108}
+          color={ink}
+          strokeWidth={9}
+          direction="drain"
+          startFrame={ringStatic ? 99999 : 0}
+          opacity={ringOpacity * 0.92}
+        />
+      )}
+    </>
+  );
+}
+
+const s09_hold_prompt: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const ask = fadeIn(f, at("predict"), 12);
+  const first = at("choice instructions");
+  const clearFirst = fadeOut(f, at("or between"), 8);
+  const second = at("essay topics");
+  const firstBracket = smooth(f, first, 12);
+  const secondBracket = smooth(f, second, 12);
+  const firstActive = fadeIn(f, first, 10) * clearFirst;
+  const secondActive = fadeIn(f, second, 10);
+  return (
+    <Chart
+      lean={fadeOut(f, 0, 14)}
+      dots={[0, 0, 0]}
+      focus={[Math.max(firstActive, secondActive), firstActive, secondActive]}
+      rowAlpha={[1, 1 - 0.56 * secondActive, 1 - 0.56 * firstActive]}
+    >
+      <Options
+        prompt={ask}
+        choice={fadeIn(f, first, 12)}
+        topics={fadeIn(f, second, 12)}
+        ringStatic
+        ringOpacity={ask}
+      />
+      <RowBracket rows={[0, 1]} label="choice instructions" amount={firstBracket} alpha={clearFirst} />
+      <RowBracket rows={[0, 2]} label="essay topics" amount={secondBracket} />
+    </Chart>
+  );
+};
+
+const s10_hold_silent: React.FC = () => {
+  return (
+    <Chart dots={[0, 0, 0]}>
+      <Options prompt={1} ring />
+    </Chart>
+  );
+};
+
+const s08_three_averages: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const clearHold = fadeOut(f, 0, 12);
+  const starts = [at("high choice policy"), at("low choice policy"), at("high choice neutral")];
+  const values = [at("2.60"), at("2.66"), at("2.14")];
+  return (
+    <Chart
+      dots={values.map((t) => fadeIn(f, t, 6))}
+      focus={starts.map((t, i) => fadeIn(f, t, 14) * fadeOut(f, values[i] + 23, 18))}
+    >
+      <Options prompt={clearHold} choice={0.82} topics={0.82} ringStatic={clearHold > 0.01} ringOpacity={clearHold} />
+    </Chart>
+  );
+};
+
+const s11_payoff_topics: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const topicReveal = smooth(f, at("policy group"), 44);
+  const lightPill = fadeIn(f, at("essay topics"), 12);
+  return (
+    <Chart
+      focus={[pulse(f, at("High Choice"), 59), 0, pulse(f, at("neutral group"), 47)]}
+      dotDim={[0, smooth(f, at("policy group"), 28), 0]}
+    >
+      <Options choice={lerp(0.82, 1, lightPill)} topics={lerp(0.82, 1, lightPill)} answer={lightPill} />
+      <Gap
+        topic
+        amount={topicReveal}
+        color={ink}
+        leader={fadeIn(f, at("modest"), 16)}
+        show={fadeIn(f, at("0.46"), 6)}
+        label={"0.46 higher\nthan neutral"}
+      />
+    </Chart>
+  );
+};
+const s12_payoff_choice: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const choose = fadeIn(f, at("choice instructions"), 12);
+  const compare = pulse(f, at("almost together"), 48);
+  return (
+    <Chart focus={[compare, compare, 0]}>
+      <Options answer={choose === 0 ? 1 : 0} instructions={choose} />
+      <Gap
+        topic
+        amount={1}
+        color={ink}
+        alpha={1 - 0.68 * choose}
+        leader={1 - choose}
+        show={1 - choose}
+        label={"0.46 higher\nthan neutral"}
+      />
+      <Gap
+        amount={smooth(f, at("look again"), 47)}
+        color={blue}
+        leader={smooth(f, at("study found"), 26)}
+        show={fadeIn(f, at("no reliable evidence"), 14)}
+        label={"Study: no reliable\nchoice gap"}
+      />
+    </Chart>
+  );
+};
+const s13_midpoint_check: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const light = fadeIn(f, at("five"), 17);
+  return (
+    <Chart
+      glow={light}
+      beat={pulse(f, at("Each group"), 61)}
+      shade={smooth(f, at("On average"), 53)}
+      lean={fadeIn(f, at("still leaned"))}
+    />
+  );
+};
+const s14_study_limit: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const mark = fadeIn(f, at("ratings after"), 14);
+  const discomfort = fadeIn(f, at("discomfort"), 14);
+  const caption = fadeIn(f, at("drove"), 14);
+  const span046 = fadeIn(f, at("0.46"), 10);
+  const writing = fadeIn(f, at("Writing arguments"), 14);
+  const nudge = pulse(f, at("nudged"), 36);
+  const xLow = sx(scores[2]); // 2.14
+  const xHigh = sx(scores[0]); // 2.60
+  const xSpanMid = (xLow + xHigh) / 2;
+  return (
+    <Chart lean={fadeOut(f, 0, 18)} shade={1} fading={fadeOut(f, 0, 22)} grouped={mark} after={mark}>
+      {/* Thin CRISP WHITE 0.46 echo span strictly on "0.46" */}
+      <Graphic opacity={span046}>
+        <path
+          d={`M${xLow} ${axisY - 14} v28 M${xHigh} ${axisY - 14} v28 M${xLow} ${axisY} H${xHigh}`}
+          stroke={ink}
+          strokeWidth={5}
+        />
+        <path d={`M${xSpanMid} ${axisY + 12} V662 H772`} stroke={ink} strokeWidth={3.5} opacity={0.85} />
+      </Graphic>
+      <Text x={778} y={638} w={118} h={48} size={38} left color={ink} alpha={span046}>
+        0.46
+      </Text>
+
+      {/* Stacked unfilled dashed markers on the right (strictly coral + white; zero teal) */}
+      <Text
+        x={1204}
+        y={224}
+        w={532}
+        h={142}
+        size={48}
+        alpha={discomfort}
+        style={{
+          border: "4.5px dashed " + coral,
+          borderRadius: 30,
+        }}
+      >
+        Discomfort?
+      </Text>
+      <Text
+        x={1204}
+        y={398}
+        w={532}
+        h={142}
+        size={48}
+        alpha={writing}
+        style={{
+          border: "4.5px dashed " + ink,
+          borderRadius: 30,
+          transform: "scale(" + (1 + 0.035 * nudge) + ")",
+        }}
+      >
+        Writing arguments?
+      </Text>
+      <Text
+        x={108}
+        y={844}
+        w={1704}
+        h={162}
+        size={52}
+        alpha={caption}
+        style={{ background: "#29384D", borderRadius: 22 }}
+      >
+        {"Post-task averages alone cannot tell whether\ndiscomfort drove the result."}
+      </Text>
+    </Chart>
+  );
+};
+
+const s15_close_answer: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const enter = fadeIn(f, 0, 18);
+  const openPulse = pulse(f, at("explanation open"), 36);
+  const prior = fadeIn(f, at("believed beforehand"), 14);
+  const felt = fadeIn(f, at("how they felt"), 14);
+  const cluesPulse = pulse(f, at("clues"), 34);
+  const dissFocus = fadeIn(f, at("free choice"), 16) * (1 - fadeIn(f, at("planetarium student"), 18));
+  const clash = fadeIn(f, at("clashes"), 12);
+  const dissFelt = fadeIn(f, at("felt discomfort"), 12);
+  const dissLabel = fadeIn(f, at("cognitive dissonance"), 14);
+  const back = fadeIn(f, at("planetarium student"), 18);
+  const unsure = fadeIn(f, at("started unsure"), 14);
+  const stay = fadeIn(f, at("freely chose"), 14);
+  const likes = pulse(f, at("liked the shows"), 48);
+  const result = fadeIn(f, at("self-perception"), 14);
+  const inferred = fadeIn(f, at("self-perception") + 8, 14);
+  const calmGlow = pulse(f, at("no discomfort"), 44);
+
+  const leftOpacity = enter * (1 - 0.34 * back);
+  const rightOpacity = enter * (1 - 0.34 * dissFocus);
+
+  return (
+    <Stage>
+      <Student x={1630} y={76} h={932} alpha={enter * (0.72 + 0.28 * back)} />
+      <Text x={107} y={102} w={1284} h={126} size={73} alpha={enter}>
+        {question}
+      </Text>
+
+      {/* Left CONFLICT CORAL clue tile */}
+      <div style={{ opacity: leftOpacity }}>
+        <div
+          style={{
+            ...pos(104, 290, 621, 642),
+            ...panel(coral, 32, dissFocus > 0.2 ? "16" : "0E"),
+            transform: "scale(" + (1 + 0.018 * Math.max(openPulse, cluesPulse)) + ")",
+          }}
+        />
+        <Text x={121} y={326} w={588} h={146} size={52} alpha={prior}>
+          {"Choice clashes\nwith belief?"}
+        </Text>
+        <Clash x={414} y={536} scale={0.82} alpha={clash} />
+        <Text x={126} y={596} w={577} h={92} size={50} color={dissFelt > 0.2 ? coral : ink} alpha={felt}>
+          Discomfort?
+        </Text>
+        <Text
+          x={117}
+          y={728}
+          w={595}
+          h={152}
+          size={52}
+          color={coral}
+          alpha={dissLabel}
+        >
+          {"Cognitive\ndissonance"}
+        </Text>
+      </div>
+
+      {/* Right CALM TEAL clue tile */}
+      <div style={{ opacity: rightOpacity }}>
+        <div
+          style={{
+            ...pos(765, 290, 621, 642),
+            ...panel(teal, 32, back > 0.2 ? "16" : "0E"),
+            boxShadow: "0 0 " + 28 * calmGlow + "px rgba(46,196,182," + 0.35 * calmGlow + ")",
+            transform: "scale(" + (1 + 0.018 * Math.max(openPulse, cluesPulse)) + ")",
+          }}
+        />
+        <Text x={777} y={334} w={597} h={96} size={52} alpha={prior} color={unsure > 0.2 ? amber : ink}>
+          Started unsure
+        </Text>
+        <div style={{ opacity: felt }}>
+          <Door x={1021} y={450} size={108} light={stay + likes * 0.45} color={stay > 0.1 ? teal : pale} />
+        </div>
+        <Text x={778} y={576} w={595} h={86} size={49} alpha={felt} color={likes > 0.1 ? teal : ink}>
+          + freely stayed?
+        </Text>
+        <Text x={766} y={696} w={619} h={86} size={56} color={teal} alpha={result}>
+          Self-perception
+        </Text>
+        <Text x={766} y={796} w={619} h={74} size={40} color={pale} alpha={inferred}>
+          Inferred from her choice
+        </Text>
+      </div>
+    </Stage>
+  );
+};
+
+const s16_end_card: React.FC = () => {
+  return (
+    <Stage>
+      <EndCard
+        enterAtFrame={-12}
+        headlineFontSize={64}
+        headlineMaxWidth={1510}
+        initialHeadlineY={450}
+        liftBeforeReveal
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        stripTop={262}
+        hereBadge
+        accentHex={teal}
+        rowGap={16}
+        rowPadding="23px 26px 23px 32px"
+        hereFontSize={39}
+        otherFontSize={38}
+      />
+    </Stage>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question,
+  s02_topic,
+  s03_cognitive_dissonance,
+  s04_self_perception,
+  s05_study_setup,
+  s06_dissonance_prediction,
+  s07_scale_midpoint,
+  s09_hold_prompt,
+  s10_hold_silent,
+  s08_three_averages,
+  s11_payoff_topics,
+  s12_payoff_choice,
+  s13_midpoint_check,
+  s14_study_limit,
+  s15_close_answer,
+  s16_end_card,
+};
