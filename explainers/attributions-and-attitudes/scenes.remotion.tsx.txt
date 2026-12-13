@@ -1,0 +1,492 @@
+import React from "react";
+import {
+  SceneFrame, EndCard, CountdownRing, Img, useScene,
+  easeInOutCubic, fadeIn, progress, lerp, type SceneMap,
+} from "../../engine/src";
+
+const sky = "#38BDF8", violet = "#A78BFA", amber = "#F59E0B";
+const white = "#F8FAFC", slate = "#64748B", deep = "#1F2530";
+type Style = React.CSSProperties;
+const box = (left: number, top: number, width: number, height: number): Style =>
+  ({position: "absolute", left, top, width, height, boxSizing: "border-box"});
+const type = (fontSize: number, color = white, fontWeight = 700): Style => ({
+  fontSize, fontWeight, color, lineHeight: 1.12, letterSpacing: "-0.018em",
+  textAlign: "center", whiteSpace: "nowrap",
+});
+const center: Style = {display: "flex", alignItems: "center", justifyContent: "center"};
+const move = (frame: number, start: number, duration = 18) =>
+  easeInOutCubic(progress(frame, start, duration));
+const pulse = (frame: number, start: number, duration = 38) =>
+  Math.sin(Math.PI * progress(frame, start, duration)) ** 2;
+const edge = (color: string, width: number) => "inset 0 0 0 " + width + "px " + color;
+
+const Picture: React.FC<{file: string; style: Style}> = ({file, style}) => {
+  const {mediaSrc} = useScene();
+  return <Img src={mediaSrc(file + ".png")!} style={{objectFit:"contain", ...style}}/>;
+};
+
+// Artwork for the three pieces of evidence. Each mark turns into a check only
+// when the shopper actually reads that item.
+const EvidenceIcon: React.FC<{index: number; checked: number; size: number}> = ({index, checked, size}) =>
+  <svg width={size} height={size} viewBox="0 0 100 100" fill="none" stroke={sky}
+    strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" style={{flexShrink:0}}>
+    <g opacity={1-checked}>
+      {index === 0 ? <>
+        <path d="M50 8 Q27 36 32 46 A19 19 0 0 0 68 46 Q73 36 50 8Z" fill={sky+"30"}/>
+        <path d="M8 72H92M8 88H92" /><path d="M12 80H88" strokeDasharray="6 12" strokeWidth="4"/>
+      </> : index === 1 ? <>
+        <path d="M8 32H64C88 32 88 6 67 10Q60 11 58 18M16 50H84M8 68H56C78 68 78 94 56 90Q50 89 48 82"/>
+      </> : <>
+        <path d="M50 7Q66 18 87 20V43Q87 76 50 94Q13 76 13 43V20Q34 18 50 7Z"/>
+        <path d="M33 48L45 60L67 36"/>
+      </>}
+    </g>
+    {checked>0 && <>
+      <circle cx="50" cy="50" r="44" fill={sky} opacity={checked}/>
+      <path d="M24 51L43 70L77 32" pathLength="1" strokeDasharray="1" strokeDashoffset={1-checked}
+        stroke={deep} strokeWidth="10"/>
+    </>}
+  </svg>;
+
+const AdTag: React.FC<{style?: Style}> = ({style}) =>
+  <div style={{...type(36,white,600), display:"inline-block", background:"#465568",
+    padding:"6px 18px", borderRadius:12, ...style}}>Fictional ad</div>;
+
+type DetailsProps = {
+  w: number; h: number; focus?: number; test?: number; checks?: number[]; skip?: number;
+};
+const Details: React.FC<DetailsProps> = ({w,h,focus=0,test=0,checks=[],skip=0}) => {
+  const pad = Math.round(w*.047);
+  const icon = w*.125;
+  const label = Math.max(36, w*.076);
+  const rowHeight = h*.215;
+  return <div style={{...box(0,0,w,h),borderRadius:"30px 0 0 30px",background:"#1D3446",
+    boxShadow:edge(sky,3+7*focus),overflow:"hidden"}}>
+    <AdTag style={{position:"absolute",left:pad,top:h*.043}}/>
+    <div style={{...box(pad,h*.144,w-2*pad,h*.145),...center,justifyContent:"flex-start",
+      ...type(w*.118,white,800),letterSpacing:"-0.05em"}}>StormShield</div>
+    <div style={{...box(0,h*.31,w,h*.67),transform:"translateY("+(-skip*h*.055)+"px)",
+      opacity:1-.64*skip,filter:"grayscale("+skip+")"}}>
+      {["Seam test:", "Breathable fabric", "Warranty"].map((text,i)=>{
+        const checked = checks[i] ?? 0;
+        const accent = Math.max(checked,i===0 ? test : 0);
+        return <div key={text} style={{...box(pad*.6,i*rowHeight,w-1.2*pad,rowHeight-6),
+          ...center,justifyContent:"flex-start",gap:w*.031,paddingLeft:pad*.6,
+          borderRadius:18,background:"rgba(56,189,248,"+(.14*accent)+")",
+          boxShadow:edge(sky,accent*(i===0 ? 5:3))}}>
+          <EvidenceIcon index={i} checked={checked} size={icon}/>
+          <div style={{...type(label,sky),textAlign:"left",letterSpacing:"-0.036em"}}>
+            {text}
+            {i===0 && <div style={{...type(Math.max(36,label*.98),white,600),
+              textAlign:"left",letterSpacing:"-0.036em",marginTop:4}}>Seams stayed dry</div>}
+          </div>
+        </div>;
+      })}
+    </div>
+  </div>;
+};
+
+const Note: React.FC<{x:number; y:number; size:number; paired?:boolean; tilt:number}> =
+  ({x,y,size,paired,tilt}) => <svg style={{...box(x,y,size,size),transform:"rotate("+tilt+"deg)"}}
+    viewBox="0 0 100 100" fill={violet}>
+    {paired ? <path d="M27 24L88 9V66C88 86 50 92 50 73Q50 57 77 57V33L38 43V78C38 98 1 102 1 84Q1 69 27 68Z"/>
+      : <path d="M43 5H55C57 21 94 23 82 57Q75 40 55 39V76C55 99 10 103 10 82Q10 64 43 64Z"/>}
+  </svg>;
+
+const Singer: React.FC<{w:number;h:number;focus?:number;beat?:number;badge?:boolean;tag?:number}> =
+  ({w,h,focus=0,beat=0,badge=false,tag=0}) => {
+    const height = badge ? h*2 : Math.min(h*lerp(.975,.855,tag),w*1.51);
+    const size = badge ? 64 : Math.min(w*.166,h*.22);
+    const bob = Math.sin(beat)*h*.027;
+    return <div style={{...box(0,0,w,h),overflow:"hidden",background:"#393452",
+      borderRadius:badge ? 24:"0 30px 30px 0"}}>
+      <Picture file="singer_rain_splash" style={{...box(tag*12,badge ? 6:h-height,w,height)}}/>
+      <Note x={w*.074} y={h*lerp(.18,.235,tag)+bob} size={size} tilt={-14+6*Math.sin(beat)} paired/>
+      <Note x={w*.79} y={h*(badge ? .32 : .095)-bob} size={size*.92} tilt={14-7*Math.sin(beat)}/>
+      {!badge && <Note x={w*.814} y={h*.34+bob} size={size*.76} tilt={5} paired/>}
+      {tag>0 && <AdTag style={{position:"absolute",left:Math.round(w*.047),top:h*.043,opacity:tag}}/>}
+      <div style={{...box(0,0,w,h),borderRadius:"inherit",boxShadow:edge(violet,3+7*focus)}}/>
+    </div>;
+  };
+
+const Ad: React.FC<DetailsProps & {x:number;y:number;right?:number}> =
+  ({x,y,w,h,right,...rest}) => <div style={{...box(x,y,w,h),borderRadius:30,
+    boxShadow:"0 18px 44px #12192355"}}>
+    <Details w={w/2} h={h} {...rest}/>
+    <div style={box(w/2,0,w/2,h)}><Singer w={w/2} h={h} focus={right}/></div>
+  </div>;
+const opening = {x:242, y:96, w:1436, h:874};
+
+const s01_ad_reveal: React.FC = () => {
+  return <SceneFrame><Ad {...opening}/></SceneFrame>;
+};
+const s02_hook_question: React.FC = () => {
+  const {at,frame} = useScene();
+  return <SceneFrame><Ad {...opening} test={pulse(frame,at("test results"),48)}
+    right={pulse(frame,at("famous singer"),36)}/></SceneFrame>;
+};
+const s03_topic_persuasion: React.FC = () => {
+  const {at,frame} = useScene();
+  const title = fadeIn(frame,at("persuasion"),10);
+  const opinion = at("changes your view");
+  const lift = move(frame,opinion,16);
+  const pointer = move(frame,at("your view"),54);
+  return <SceneFrame>
+    <div style={{...box(180,54,1560,161),...type(150),letterSpacing:"-.05em",opacity:title}}>Persuasion</div>
+    <Ad x={370} y={236} w={1180} h={746-154*lift}
+      focus={pulse(frame,at("careful reasons"))} right={pulse(frame,at("quick surface cues"))}/>
+    <div style={{...box(370,858,1180,144),...center,opacity:move(frame,opinion+13,10),gap:38,
+      background:deep,borderRadius:24,boxShadow:edge(amber,4)}}>
+      <div style={type(55,amber)}>Opinion of this coat</div>
+      <div style={{width:338,height:10,position:"relative",background:slate,borderRadius:8}}>
+        <div style={{...box(0,0,lerp(90,314,pointer),10),background:amber,borderRadius:8}}/>
+        <div style={{...box(lerp(90,314,pointer)-20,-15,40,40),borderRadius:40,
+          background:amber,border:"5px solid "+white}}/>
+      </div>
+      <div style={type(47)}>Like it</div>
+    </div>
+  </SceneFrame>;
+};
+
+const Rain: React.FC<{size:number}> = ({size}) =>
+  <svg width={size} height={size} viewBox="0 0 160 145" fill="none" strokeWidth={9}
+    strokeLinecap="round">
+    <path d="M40 86C-1 85 4 29 44 34C58-6 119 5 119 39C158 34 163 86 125 86Z"
+      stroke={white} fill={slate}/>
+    <path d="M47 106L35 133M86 106L74 133M125 106L113 133" stroke={sky}/>
+  </svg>;
+
+const s04_attitude: React.FC = () => {
+  const {frame,at} = useScene();
+  const feelings = at("feel glad"), beliefs = at("believe"), forecast = at("rain is forecast");
+  const reach = at("reach for it"), attitude = at("attitude");
+  const assemble = move(frame,feelings,18);
+  const lock = move(frame,attitude,26);
+  const cards = [
+    {label:"Feelings", cue:feelings, repeat:at("feelings")},
+    {label:"Beliefs", cue:beliefs, repeat:at("beliefs")},
+    {label:"What you tend to do", cue:forecast, repeat:at("what you tend to do")},
+  ];
+  return <SceneFrame>
+    <div style={{...box(150,60,1620,110),...type(100,amber),opacity:fadeIn(frame,attitude)}}>Attitude</div>
+    <div style={{...box(133,lerp(104,199,assemble),1654,lerp(860,790,assemble)),
+      background:deep,borderRadius:36,boxShadow:edge(slate,3*(1-lock))}}>
+      <div style={{...box(0,lerp(68,44,assemble),1654,134),...type(lerp(90,68,assemble),amber)}}>Opinion of this coat</div>
+      {/* The original coat settles into the middle tile as the opinion unfolds. */}
+      <Picture file="raincoat" style={box(lerp(480,695,assemble),lerp(208,288,assemble),
+        lerp(694,264,assemble),lerp(609,302,assemble))}/>
+      {cards.map(({label,cue,repeat},i)=>{
+        const reveal = move(frame,cue,13);
+        const lit = pulse(frame,repeat,22);
+        return <div key={label} style={{...box(45+i*530,174+(i===1?0:30)*(1-reveal),504,562),
+          background:"#323B4A",borderRadius:24,opacity:reveal,
+          boxShadow:edge(amber,2+lit*7),overflow:"hidden"}}>
+          <div style={{...box(0,34,504,64),...type(i===2 ? 46:56,amber),
+            opacity:i===2 ? fadeIn(frame,reach):1}}>{label}</div>
+          {i===0 ? <>
+            <svg style={box(133,144,238,238)} viewBox="0 0 200 200" fill={deep}>
+              <circle cx="100" cy="100" r="96" fill={amber}/>
+              <circle cx="65" cy="80" r="10"/><circle cx="135" cy="80" r="10"/>
+              <path d="M50 116C70 166 130 166 150 116" stroke={deep} fill="none" strokeWidth={11} strokeLinecap="round"/>
+            </svg>
+            <div style={{...box(0,437,504,64),...type(48),opacity:fadeIn(frame,at("stay dry"))}}>Glad to stay dry</div>
+          </> : i===1 ? <>
+            <Picture file="raincoat" style={box(120,114,264,302)}/>
+            <div style={{...box(0,437,504,64),...type(48),opacity:fadeIn(frame,at("keeps rain out"))}}>Keeps rain out</div>
+          </> : <>
+            <div style={box(22,126,112,112)}><Rain size={108}/></div>
+            <div style={{...box(0,0,504,562),opacity:fadeIn(frame,reach)}}>
+              <svg style={box(0,0,504,562)} viewBox="0 0 504 562">
+                <rect x="154" y="211" width="314" height="28" rx="8" fill="#1F2530" opacity="0.45"/>
+                <rect x="154" y="207" width="314" height="28" rx="8" fill="#64748B" stroke="#94A3B8" strokeWidth="2"/>
+                <line x1="162" y1="210" x2="460" y2="210" stroke="#CBD5E1" strokeWidth="2" strokeLinecap="round" opacity="0.55"/>
+                {[196, 310, 424].map(px => <g key={px}>
+                  <circle cx={px} cy="221" r="15" fill="#475569" stroke="#94A3B8" strokeWidth="1.5"/>
+                  <circle cx={px} cy="224" r="11" fill="#1F2530" opacity="0.4"/>
+                  <circle cx={px} cy="221" r="11" fill="#CBD5E1" stroke="#64748B" strokeWidth="1.5"/>
+                  <circle cx={px - 2.5} cy="218.5" r="3.5" fill="#F8FAFC" opacity="0.85"/>
+                </g>)}
+              </svg>
+              <Picture file="reaching_for_raincoat" style={box(180,202,324,360)}/>
+              <svg style={box(0,0,504,562)} viewBox="0 0 504 562">
+                <circle cx="310" cy="224" r="11.5" fill="#1F2530" opacity="0.35"/>
+                <circle cx="310" cy="221" r="11.5" fill="#CBD5E1" stroke="#64748B" strokeWidth="1.5"/>
+                <circle cx="307.5" cy="218.5" r="3.8" fill="#F8FAFC" opacity="0.9"/>
+              </svg>
+            </div>
+          </>}
+        </div>;
+      })}
+      <svg style={box(0,0,1654,790)}>
+        <rect x="4" y="4" width="1646" height="782" rx="32" fill="none" stroke={amber}
+          strokeWidth="7" pathLength="1" strokeDasharray="1" strokeDashoffset={1-lock}/>
+      </svg>
+    </div>
+  </SceneFrame>;
+};
+
+// One bar scale for the two routes and the subsequent comparison.
+const high = 472, low = 186;
+const LikingBar: React.FC<{cx:number; base:number; height:number; color:string; lit?:number}> =
+  ({cx,base,height,color,lit=0}) =>
+    <div style={{...box(cx-91,base-height,182,height),background:color,
+      borderRadius:"16px 16px 0 0",overflow:"hidden"}}>
+      <div style={{...box(0,0,182,12),background:white,opacity:lit}}/>
+    </div>;
+const barHeading = "Coat liking in this example";
+
+const Route: React.FC<{
+  trip?: number; show: number; select: number; checks?: number[];
+  skip?: number; music?: number; like: number; link: number; name: number;
+}> = ({trip,show,select,checks,skip,music,like,link,name}) => {
+  const {frame} = useScene();
+  const shopper = trip !== undefined;
+  const color = shopper ? sky : violet;
+  const showAd = fadeIn(frame,show,14);
+  const selected = move(frame,select+8,17);
+  const withdraw = move(frame,select,8);
+  const raise = move(frame,like,35);
+  const connect = move(frame,link,40);
+  const w = lerp(440,564,selected);
+  const h = lerp(658,674,selected);
+  const y = lerp(209,202,selected);
+  const x = shopper ? 912 : lerp(1352,912,selected);
+  const push = shopper ? 1 : 1+move(frame,0,show)*.05;
+  return <SceneFrame>
+    <div style={{...box(0,0,908,1080),overflow:"hidden",
+      maskImage:"linear-gradient(to right,black 93%, transparent)"}}>
+      <Picture file={shopper ? "shopper_desk":"scroller_hallway"}
+        style={{...box(shopper ? -209:-60,0,1920,1080),transform:"scale("+push+")",
+          transformOrigin:"33% 10%"}}/>
+    </div>
+    {shopper && <div style={{...box(1060,258,608,540),opacity:fadeIn(frame,trip,12)*(1-move(frame,show-9,9))}}>
+      <div style={{...box(100,16,408,346),borderRadius:32,background:deep,
+        ...center,boxShadow:edge(slate,7),paddingTop:54}}>
+        <div style={{...box(0,0,408,72),borderRadius:"32px 32px 0 0",background:sky}}/>
+        {[74,306].map(v=><div key={v} style={{...box(v,-29,28,76),background:white,borderRadius:14}}/>)}
+        <Rain size={205}/>
+      </div>
+      <div style={{...box(0,415,608,86),...type(70)}}>Rainy field trip</div>
+    </div>}
+    <div style={{opacity:showAd}}>
+      <div style={{...box(912,y,w,h),opacity:shopper?1:1-withdraw}}>
+        <Details w={w} h={h} focus={shopper ? selected*.5:0}
+          checks={checks} skip={skip===undefined?0:move(frame,skip,22)}/>
+      </div>
+      <div style={{...box(x+(shopper?440:0),y,w,h),opacity:shopper ? 1-withdraw:1}}>
+        <Singer w={w} h={h} focus={shopper?0:selected*.5}
+          beat={music===undefined?0:Math.max(0,frame-music)*.15} tag={shopper?0:selected}/>
+      </div>
+    </div>
+    <div style={{opacity:fadeIn(frame,like)}}>
+      <div style={{...box(1504,220,316,130),...type(44),whiteSpace:"normal",lineHeight:1.15}}>
+        Coat liking<br/>in this example
+      </div>
+      <LikingBar cx={1663} base={848} height={high*raise} color={color}/>
+      <div style={{...box(1542,848,242,6),background:slate,borderRadius:6}}/>
+    </div>
+    <svg style={box(1486,558,80,80)} fill="none" stroke={color} strokeWidth="9"
+      strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8 40H68" pathLength="1" strokeDasharray="1" strokeDashoffset={1-connect}/>
+      <path d="M45 16L69 40L45 64" opacity={progress(connect,.72,.28)}/>
+    </svg>
+    <div style={{...box(900,907,900,108),...type(86,color),opacity:fadeIn(frame,name,8)}}>
+      {shopper?"Central route":"Peripheral route"}
+    </div>
+  </SceneFrame>;
+};
+
+const s05_central_route: React.FC = () => {
+  const {at,frame} = useScene();
+  return <Route trip={at("rainy field trip")} show={at("At a quiet desk")} select={at("The shopper checks")}
+    checks={[at("seam test"),at("breathable fabric"),at("warranty")].map(t=>fadeIn(frame,t,14))}
+    like={at("starts to like")} link={at("Weighing facts")} name={at("central route")}/>;
+};
+const s06_peripheral_route: React.FC = () => {
+  const {at} = useScene();
+  return <Route show={at("Because interest")} skip={at("skims past")} select={at("mainly catches")}
+    music={at("upbeat music")} like={at("likes the coat")} link={at("quick surface cues")}
+    name={at("is the")}/>;
+};
+
+// Only the crop changes between the story and the comparison. Mirroring
+// the hallway portrait makes both students look in toward the chart.
+const Student: React.FC<{shopper:boolean; outline:number}> = ({shopper,outline}) => {
+  const cx = shopper ? 330 : 1590;
+  const color = shopper ? sky : violet;
+  return <>
+    <div style={{...box(cx-202,98,404,404),overflow:"hidden",borderRadius:"50%"}}>
+      <Picture file={shopper?"shopper_desk":"scroller_hallway"}
+        style={shopper ? box(-212,0,1786,1005):
+          {...box(-645,0,2496,1404),transform:"scaleX(-1)",transformOrigin:"847px 50%"}}/>
+      <div style={{...box(0,0,404,404),borderRadius:"inherit",boxShadow:edge(color,5)}}/>
+    </div>
+    <div style={{...box(cx-218,522,436,68),...type(55)}}>{shopper?"the shopper":"the scroller"}</div>
+    <div style={{...box(cx-209,611,418,163),borderRadius:24,background:"#1D3446",...center}}>
+      {shopper ? <div style={{...type(43,sky),lineHeight:1.35}}>Seams stayed dry<br/>Warranty</div> :
+        <Singer w={418} h={163} badge/>}
+      <div style={{...box(0,0,418,163),borderRadius:24,boxShadow:edge(color,3+outline*6),
+        outline:outline ? "4px solid rgba(248,250,252,"+outline+")":undefined,outlineOffset:6}}/>
+    </div>
+  </>;
+};
+
+type ComparisonProps = {
+  calendar?: number; review?: number; equal?: number; evidence?: number; cue?: number;
+  drop?: number; links?: number; hold?: number; children?:React.ReactNode;
+};
+const Comparison: React.FC<ComparisonProps> = ({
+  calendar=0,review=1,equal=0,evidence=0,cue=0,drop=0,links=0,hold=0,children,
+}) => {
+  const base = 768;
+  const right = lerp(high,low,drop);
+  return <SceneFrame>
+    <Student shopper outline={evidence}/>
+    <Student shopper={false} outline={cue}/>
+    <div style={{...box(519,56,882,74),...type(60)}}>{barHeading}</div>
+    {calendar>0 && <div style={{...box(680,155,560,105),...center,background:amber,...type(54,deep),
+      borderRadius:18,opacity:calendar,transform:"perspective(600px) rotateX("+((1-calendar)*82)+"deg)"}}>
+      {[60,476].map(x=><div key={x} style={{...box(x,-16,24,33),borderRadius:12,background:white}}/>)}
+      One week later
+    </div>}
+    <div style={{...box(585,149,750,112),...type(48,amber),...center,background:deep,
+      borderRadius:24,boxShadow:edge(amber,4),opacity:review}}>Better review for another coat</div>
+    <svg width="1920" height="1080" style={box(0,0,1920,1080)}>
+      <path d="M580 770H1340" stroke={slate} strokeWidth="6" strokeLinecap="round"/>
+      <path d="M582 296H1338" stroke={white} strokeWidth={4+3*equal} strokeDasharray="14 12"
+        opacity={.53+.47*equal}/>
+      <path d={`M750 262V284 M1170 262V${base-right-12}`} fill="none" stroke={amber}
+        strokeWidth={5} strokeLinecap="round" opacity={links*.85}/>
+      {[750,1170].map((x,i)=><circle key={x} cx={x} cy={base-(i?right:high)-12}
+        r={7} fill={amber} opacity={links}/>)}
+    </svg>
+    <LikingBar color={sky} cx={750} base={base} height={high} lit={Math.max(equal,hold)}/>
+    <LikingBar color={violet} cx={1170} base={base} height={right} lit={equal}/>
+    {children}
+  </SceneFrame>;
+};
+const s07_hold_setup: React.FC = () => {
+  const {frame,at} = useScene();
+  const review = at("better review");
+  return <Comparison equal={pulse(frame,at("equally"),40)}
+    calendar={move(frame,at("A week later"),14)*(1-move(frame,review-9,9))}
+    review={fadeIn(frame,review,13)}/>;
+};
+const Prompt: React.FC<{question:number; choices:number[]; sweep?:boolean}> =
+  ({question,choices,sweep=false}) => {
+    const {durationInFrames} = useScene();
+    return <>
+      <div style={{...box(270,808,1380,83),...type(62),opacity:question}}>Whose opinion is more likely to stick?</div>
+      <CountdownRing x={1540} y={800} size={86} strokeWidth={8} startFrame={sweep ? 0:durationInFrames}
+        opacity={choices[0]} color={white} trackColor="#64748B"/>
+      {["the shopper","the scroller","both equally"].map((name,i)=>
+        <div key={name} style={{...box(301+i*448,918,422,94),...center,...type(46),
+          borderRadius:55,boxShadow:edge(slate,4),background:deep,opacity:choices[i]}}>{name}</div>)}
+    </>;
+  };
+const s08_hold_prompt: React.FC = () => {
+  const {frame,at} = useScene();
+  return <Comparison><Prompt question={fadeIn(frame,at("Whose opinion"),12)}
+    choices={[at("the shopper"),at("the scroller"),at("both equally")].map(t=>fadeIn(frame,t,7))}/>
+  </Comparison>;
+};
+const s09_viewer_hold: React.FC = () => {
+  return <Comparison><Prompt question={1} choices={[1,1,1]} sweep/></Comparison>;
+};
+
+const s10_payoff_durability: React.FC = () => {
+  const {frame,at} = useScene();
+  const reasons = at("had reasons");
+  const start = at("right after the ad");
+  const different = at("differently");
+  const weighs = at("weighing reasons");
+  const last = at("last longer");
+  const challenge = at("when challenged");
+  const quick = at("quick surface cues");
+  const fade = at("Shifts built");
+  return <Comparison
+    evidence={Math.max(pulse(frame,at("picked the shopper"),58),pulse(frame,reasons,74),pulse(frame,weighs,67))}
+    cue={Math.max(pulse(frame,at("picked the scroller"),48),pulse(frame,quick,52))}
+    equal={Math.max(pulse(frame,at("both equally"),36),pulse(frame,at("like the coat equally"),82),
+      pulse(frame,at("equal start"),46))}
+    hold={pulse(frame,at("hold up better"),74)}
+    drop={move(frame,different,challenge-different+20)}
+    links={move(frame,at("Shifts built"),34)}>
+    <div style={{...box(360,865,1200,82),...type(60),opacity:fadeIn(frame,start)*(1-move(frame,different,14))}}>
+      Equal right after the ad
+    </div>
+    <div style={{...box(550,860,400,78),...type(45,sky),opacity:fadeIn(frame,last)}}>More likely to last</div>
+    <div style={{...box(970,860,400,78),...type(45,violet),opacity:fadeIn(frame,fade)}}>More likely to fade</div>
+  </Comparison>;
+};
+const s11_average_limit: React.FC = () => {
+  const {frame,at} = useScene();
+  return <Comparison drop={1} links={1}>
+    <div style={{...box(140,820,1640,94),...type(70),opacity:fadeIn(frame,at("That pattern"))}}>
+      Reasons usually hold up better
+    </div>
+    <div style={{...box(140,928,1640,78),...type(56,amber),opacity:fadeIn(frame,at("not for every"))}}>
+      People can react differently
+    </div>
+  </Comparison>;
+};
+
+const s12_close: React.FC = () => {
+  const {frame,at} = useScene();
+  const meet = at("How much you care");
+  const spread = move(frame,meet,23);
+  const reasons = at("careful reasons"), cue = at("quick surface cue");
+  const w = lerp(opening.w,924,spread);
+  return <SceneFrame>
+    <Ad x={960-w/2} y={lerp(opening.y,162,spread)} w={w} h={lerp(opening.h,686,spread)}
+      focus={pulse(frame,reasons,50)} right={pulse(frame,cue,42)}/>
+    <Picture file="shopper_detail_card" style={{...box(-66,111,645,969),opacity:fadeIn(frame,meet+20,18)}}/>
+    <Picture file="scroller_thoughtful" style={{...box(1364,111,645,969),transform:"scaleX(-1)",
+      opacity:fadeIn(frame,at("how well you can focus"),18)}}/>
+    <div style={{...box(476,893,494,90),...type(51,sky),opacity:fadeIn(frame,reasons)}}>Careful reasons</div>
+    <div style={{...box(967,893,494,90),...type(51,violet),opacity:fadeIn(frame,cue)}}>Quick surface cue</div>
+  </SceneFrame>;
+};
+
+// The supplied silent WAVs give the takeaway its own scene and each rung
+// a reading interval. Keep the engine's footer and Hex intact throughout.
+const s13_takehome_card: React.FC = () => {
+  const {timeline} = useScene();
+  return <SceneFrame>
+    <EndCard ladder={{levels:[],here:"",take:timeline.endLine}} initialHeadlineY={404}
+      enterAtFrame={-20} headlineFontSize={82} headlineMaxWidth={1520}/>
+  </SceneFrame>;
+};
+const Ladder: React.FC<{row:number}> = ({row}) => {
+  return <SceneFrame>
+    <div className="persuasion-ladder">
+      <style>{`
+        .persuasion-ladder > div[data-safe-check]:nth-of-type(2) > div:nth-child(${row}) {
+          box-shadow: 0 0 0 3px ${row===2 ? sky : "#F8FAFCAA"};
+        }
+      `}</style>
+      <EndCard endLine="" accentHex={sky} hereBadge hereFontSize={41} otherFontSize={40}
+        rowGap={20} rowPadding="29px 32px 29px 38px" stripTop={128}
+        enterAtFrame={-30} revealStripAtFrame={-10} stripFadeFrames={0}/>
+    </div>
+  </SceneFrame>;
+};
+const s14_end_card_hs: React.FC = () => {
+  return <Ladder row={2}/>;
+};
+const s15_end_card_ms: React.FC = () => {
+  return <Ladder row={1}/>;
+};
+const s16_end_card_college: React.FC = () => {
+  return <Ladder row={3}/>;
+};
+const s17_end_card: React.FC = () => {
+  const {frame,fps} = useScene();
+  return <Ladder row={frame<0.75*fps ? 4:2}/>;
+};
+export const scenes: SceneMap = {
+  s01_ad_reveal, s02_hook_question, s03_topic_persuasion, s04_attitude,
+  s05_central_route, s06_peripheral_route, s07_hold_setup, s08_hold_prompt,
+  s09_viewer_hold, s10_payoff_durability, s11_average_limit, s12_close,
+  s13_takehome_card, s14_end_card_hs, s15_end_card_ms, s16_end_card_college, s17_end_card,
+};

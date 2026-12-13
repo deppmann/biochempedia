@@ -1,0 +1,496 @@
+import React, {type CSSProperties, type ReactNode} from "react";
+import {
+  SceneFrame, EndCard, CountdownRing, Img, useScene, progress, easeInOutCubic,
+  fadeIn, fadeOut, lerp, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#1E293B", white = "#F8FAFC", teal = "#2EC4B6", slate = "#94A3B8";
+const amber = "#F59E0B", coral = "#EF4444", green = "#22C55E", ink = "#101C2C";
+const box = (left: number, top: number, width: number, height: number): CSSProperties =>
+  ({position: "absolute", left, top, width, height, boxSizing: "border-box"});
+const layer = box(0, 0, 1920, 1080);
+const move = (f: number, start: number, length = 12) => easeInOutCubic(progress(f, start, length));
+const Stage = ({children}: {children: ReactNode}) => <SceneFrame background={bg}>{children}</SceneFrame>;
+
+function Type({x,y,w,h,size,children,alpha=1,color=white,style}: {
+  x:number; y:number; w:number; h:number; size:number; children:ReactNode;
+  alpha?:number; color?:string; style?:CSSProperties;
+}) {
+  if (alpha <= 0) return null;
+  return <div data-safe-check="true" style={{...box(x,y,w,h),display:"flex",alignItems:"center",
+    justifyContent:"center",fontWeight:700,fontSize:size,lineHeight:1.09,letterSpacing:"-0.018em",
+    textAlign:"center",color,opacity:alpha,...style}}>{children}</div>;
+}
+const rim = (color:string, radius = 22, fill=ink): CSSProperties =>
+  ({border:"4px solid "+color,background:fill,borderRadius:radius});
+
+// The artwork is opaque. These crop paths follow the supplied portraits in a
+// 500-wide reference space, so the actual lockers show between the figures.
+const skateHead = "M198 163 L201 156 Q183 159 181 144 Q179 123 202 113 L187 116 Q187 109 204 108 Q202 92 216 77 Q229 57 252 56 Q285 56 296 82 L300 108 L294 105 Q296 114 290 128 L293 136 L288 140 Q284 166 265 162 L266 170 ";
+const mathHead = "M235 181 L236 164 Q213 161 207 146 Q195 142 199 133 Q190 124 198 117 Q193 104 202 100 Q195 87 209 83 Q208 72 220 71 Q225 53 243 59 Q252 49 263 57 Q277 48 285 61 Q299 57 298 73 Q312 77 306 87 Q315 103 303 105 L299 121 Q306 136 293 138 Q289 170 273 169 L273 178 ";
+const editorHead = "M233 169 L220 168 L216 153 L208 158 L210 132 L204 137 L207 98 Q210 66 242 60 Q279 55 296 82 Q308 107 308 133 L302 130 L307 155 L296 151 L296 163 L283 159 L283 168 ";
+const upper = {
+  skate: skateHead+"Q288 153 290 177 Q312 191 316 226 L324 255 L340 254 L345 262 L332 287 Q344 291 330 311 L320 312 L315 326 L308 327 L312 342 L308 359 L311 415 H190 L193 347 L187 337 L191 311 Q153 306 160 278 L174 233 Q180 183 190 177 Z",
+  pass: skateHead+"Q287 153 290 177 Q307 186 316 232 L324 251 Q345 258 347 269 L377 296 L418 313 L354 344 L308 316 L310 358 L311 411 H190 L193 352 L187 335 L191 304 Q170 301 173 265 L175 221 Q178 183 191 176 Z",
+  seat: "M195 161 Q181 158 178 142 L188 121 L174 125 L179 112 L199 112 Q200 76 233 60 Q277 48 296 86 L300 108 L294 105 L292 127 L295 134 L289 137 Q285 164 267 164 L268 170 Q287 157 293 188 Q315 197 322 270 L335 330 L331 347 Q407 380 381 461 L124 461 L134 319 L130 258 Q131 245 168 245 Q169 197 184 187 Z",
+  math: mathHead+"Q303 187 312 222 L320 249 L313 253 L318 280 Q327 311 312 325 L307 342 L303 352 L309 405 H193 L203 348 L198 345 L204 310 Q168 301 171 284 L181 249 L172 246 L193 199 Q201 185 228 177 Z",
+  open: mathHead+"Q298 183 313 230 L344 225 L349 231 L361 308 L350 311 Q350 322 321 321 L306 324 L309 347 L305 352 L310 408 H193 L203 352 L198 349 L204 307 Q161 297 172 274 L180 249 L172 246 L192 200 Q201 184 228 177 Z",
+  neutral: editorHead+"Q320 187 324 225 Q339 298 310 326 L314 360 L309 362 L312 414 H192 L195 360 L191 356 L195 334 Q167 296 175 263 L188 204 Q193 178 233 169 Z",
+  neutralBody: "M233 169 Q258 172 283 168 Q320 187 324 225 Q339 298 310 326 L314 360 L309 362 L312 414 H192 L195 360 L191 356 L195 334 Q167 296 175 263 L188 204 Q193 178 233 169 Z",
+  board: editorHead+"Q320 187 326 229 Q338 296 311 330 L315 358 L310 361 L312 409 H192 L195 359 L191 355 L193 333 L147 343 L69 266 L71 260 L94 253 L98 242 L109 245 L113 250 L133 245 L143 252 L173 252 Q181 229 192 197 Q199 179 233 169 Z M166 282 L194 297 L195 308 Z",
+  read: "M230 170 L216 164 L210 143 L204 144 Q195 87 227 67 Q275 46 298 99 Q307 132 303 155 L292 157 L284 168 Q258 184 230 170 Z",
+  welcome: editorHead+"Q323 185 328 223 L341 283 L325 389 L285 408 L193 406 L194 357 L190 355 L193 295 Q161 297 112 258 Q82 259 60 229 L65 222 L99 226 Q89 208 101 212 L121 240 L137 244 L171 255 L190 205 Q200 176 233 169 Z",
+};
+const files = {
+  skate:"skate_student_standing",pass:"skate_student_handing_page",seat:"skate_student_seated",
+  math:"math_student_standing",open:"math_student_open_notebook",neutral:"editor_neutral",
+  board:"editor_clipboard",read:"editor_reading",welcome:"editor_welcoming"
+};
+type Pose = keyof typeof files;
+function Art({name,style}: {name:string;style:CSSProperties}) {
+  const {mediaSrc} = useScene();
+  return <Img data-background="true" style={style} src={mediaSrc(name+".png")!}/>;
+}
+function GarmentEmblem({pose}: {pose:Pose}) {
+  if (pose==="skate" || pose==="pass" || pose==="seat") {
+    const cy = pose==="seat" ? 261 : 256;
+    const cx = pose==="seat" ? 248 : 244;
+    return <g transform={`translate(${cx} ${cy}) skewY(3)`} opacity={0.86}>
+      <path d="M-19 -11 Q0 -15 19 -11 Q22 -9 19 -7 Q0 -10 -19 -7 Q-22 -9 -19 -11 Z" fill="#0D383B"/>
+      <circle cx="-11" cy="-5.2" r="2.2" fill="#0D383B"/>
+      <circle cx="11" cy="-5.2" r="2.2" fill="#0D383B"/>
+      <text data-background="true" x="0" y="7" textAnchor="middle" fill="#0D383B"
+        fontSize="10" fontWeight="800" letterSpacing="0.7" fontFamily="system-ui, -apple-system, sans-serif">SKATE</text>
+      <text data-background="true" x="0" y="17.5" textAnchor="middle" fill="#0D383B"
+        fontSize="10" fontWeight="800" letterSpacing="1.2" fontFamily="system-ui, -apple-system, sans-serif">CLUB</text>
+    </g>;
+  }
+  if (pose==="math" || pose==="open") {
+    return <g transform="translate(256 216) skewY(2)" opacity={0.9}>
+      <path d="M-7 -4 L0 -14 L7 -4 Z" fill="none" stroke="#F8FAFC" strokeWidth="1.8" strokeLinejoin="round"/>
+      <path d="M-16 -9 h6 M-13 -12 v6 M11 -11.5 l4.5 4.5 M15.5 -11.5 l-4.5 4.5" stroke="#F8FAFC" strokeWidth="1.6" strokeLinecap="round"/>
+      <text data-background="true" x="0" y="8" textAnchor="middle" fill="#F8FAFC"
+        fontSize="10.2" fontWeight="800" letterSpacing="0.8" fontFamily="system-ui, -apple-system, sans-serif">MATH CLUB</text>
+    </g>;
+  }
+  return null;
+}
+function Actor({pose,x,y,k,alpha=1,smile=0,children}: {
+  pose:Pose; x:number;y:number;k:number;alpha?:number;smile?:number;children?:ReactNode;
+}) {
+  if (alpha<=0) return null;
+  const hasEmblem = pose==="skate" || pose==="pass" || pose==="seat" || pose==="math" || pose==="open";
+  return <div style={{...box(x-250*k,y-58*k,500,667),transformOrigin:"0 0",transform:"scale("+k+")",opacity:alpha}}>
+    {pose==="read" ? <>
+      <Art name={files.neutral} style={{...box(0,0,500,667),clipPath:'path(evenodd, "'+upper.neutralBody+'")'}}/>
+      <Art name={files.read} style={{...box(0,0,500,667),clipPath:'path(evenodd, "'+upper.read+'")'}}/>
+    </> : <Art name={files[pose]} style={{...box(0,0,500,667),clipPath:'path(evenodd, "'+upper[pose]+'")'}}/>}
+    {smile>0 && <Art name={files.board} style={{...box(0,0,500,667),opacity:smile,clipPath:"ellipse(32px 23px at 246px 138px)"}}/>}
+    {(hasEmblem || children) && <svg style={box(0,0,500,667)} viewBox="0 0 500 667">
+      <GarmentEmblem pose={pose}/>
+      {children}
+    </svg>}
+  </div>;
+}
+
+// Separate the desk from the hallway so a physical sheet can be withdrawn,
+// then replace it with the actual student's work in the replay.
+function Hall({width=1920,desk=900}: {width?:number;desk?:number}) {
+  return <div style={{...box(0,0,width,desk+130),overflow:"hidden"}}>
+    <Art name="hallway_table" style={{...box(width/2-1252,desk-1006,2880,1620),opacity:.83,
+      maskImage:"linear-gradient(transparent 13%,black 37%)"}}/>
+  </div>;
+}
+function Desk({y=900,w=1920,shift=0,blank=false,highlight=0,readLines=0,readTrace=0,small=false,taskSlide=0,paperSlide=taskSlide}: {
+  y?:number;w?:number;shift?:number;blank?:boolean;highlight?:number;readLines?:number;readTrace?:number;small?:boolean;taskSlide?:number;paperSlide?:number;
+}) {
+  const k=small?1.46:2.26;
+  const art=box(w/2-960*k,-673*k,1920*k,1080*k);
+  const effectiveShift=shift+430*taskSlide;
+  const taskShow=paperSlide>0?progress(paperSlide,0,0.06):0;
+  const lines = [
+    {x:116,y:34,len:124},
+    {x:108,y:53,len:128},
+    {x:100,y:72,len:122},
+    {x:92,y:91,len:92},
+  ];
+  return <div style={{...box(0,y,w,Math.round(77*k)),overflow:"hidden",clipPath:small||w<1500?undefined:"polygon(0 55%,9.4% 0,90.6% 0,100% 55%,100% 100%,0 100%)"}}>
+    <Art name="hallway_table" style={art}/>
+    {(blank || effectiveShift!==0) && <Art name="hallway_table" style={{...art,left:taskSlide>0?w/2-725*k:w/2-756*k,
+      clipPath:taskSlide>0?"inset(62.3% 54.4% 32.0% 32.0%)":"inset(62.7% 53% 32.1% 33.8%)",
+      maskImage:taskSlide>0
+        ?"linear-gradient(to right,transparent 32.0%,black 33.6%,black 44.2%,transparent 45.6%)"
+        :"linear-gradient(to right,transparent 33.8%,black 34.4%,black 46.4%,transparent 47%)"}}/>}
+    {!blank && effectiveShift!==0 && <Art name="hallway_table" style={{...art,left:Number(art.left)+effectiveShift,
+      clipPath:taskSlide>0
+        ?"polygon(47.4% 62.8%, 52.5% 62.8%, 52.9% 64.5%, 55.8% 63.3%, 56.0% 64.7%, 53.4% 66.4%, 53.7% 67.6%, 46.1% 67.6%)"
+        :"inset(62.8% 44% 32.13% 46%)"}}/>}
+    {(highlight>0 || readLines>0 || paperSlide>0) && <svg style={{...box(w/2-200,0,400,152),overflow:"visible"}}>
+      <g transform={paperSlide>0?`translate(${lerp(-240,0,paperSlide)} ${lerp(-14,0,paperSlide)})`:undefined}
+        opacity={paperSlide>0?taskShow:1}>
+        {paperSlide>0 && <>
+          <path d="M90 17 H307 L359 128 H39 Z" fill="rgba(16,28,44,0.22)"/>
+          <path d="M92 14 H304 L354 122 H42 Z" fill="#F6F2E9" stroke="#232B36" strokeWidth={3.2} strokeLinejoin="round"/>
+        </>}
+        {highlight>0 && <path d="M92 14 H304 L354 122 H42 Z" fill="none" stroke={green} strokeWidth={9} strokeLinejoin="round" opacity={highlight}/>}
+        {(readLines>0 || paperSlide>0) && lines.map((ln,i)=><g key={i} opacity={paperSlide>0?1:readLines}>
+          <path d={`M${ln.x} ${ln.y} h${ln.len}`} stroke={ink} strokeWidth={4.5} strokeLinecap="round" opacity={.52}/>
+          {readTrace>0 && <path d={`M${ln.x} ${ln.y} h${ln.len}`} stroke={green} strokeWidth={11} strokeLinecap="round"
+            pathLength={1} strokeDasharray={1} strokeDashoffset={1-progress(readTrace,i/4,.24)} opacity={.62}/>}
+        </g>)}
+        {readLines<=0 && paperSlide<=0 && highlight>0 && [0,1,2].map(i=><path key={i} d={'M118 '+(45+i*19)+' h'+(i===2?68:106)} stroke={ink} strokeWidth={5} opacity={.6*highlight}/>)}
+      </g>
+    </svg>}
+  </div>;
+}
+function Sign({alpha=1,x=716,y=389}: {alpha?:number;x?:number;y?:number}) {
+  return <Type x={x} y={y} w={488} h={148} size={48} alpha={alpha} style={{...rim("#CAD3DE",10,white),
+    color:ink,boxShadow:"inset 0 0 0 6px white, inset 0 0 0 9px #29384D"}}>
+    <div><div style={{fontFamily:"Georgia, serif",fontSize:45,letterSpacing:"-.04em"}}>School Newspaper</div>
+    <div style={{borderTop:"3px solid #26374C",marginTop:5,paddingTop:5}}>Sign-Up</div></div>
+  </Type>;
+}
+function Hoodie({x,y,size}: {x:number;y:number;size:number}) {
+  return <svg viewBox="0 0 150 150" style={box(x,y,size,size)} fill={teal} stroke={ink} strokeWidth="4" strokeLinejoin="round">
+    <path d="M48 42 Q43 8 75 8 Q107 8 102 42 L123 54 L144 116 L124 125 L108 91 L108 140 H42 V91 L26 125 L6 116 L27 54 Z"/>
+    <path fill="#127B78" d="M48 42 Q74 28 102 42 L75 60Z"/>
+    <path d="M68 56 L67 80 M82 56 L84 75 M51 121 L60 99 H90 L99 121Z M42 131 H108" fill="none"/>
+  </svg>;
+}
+const notebook = "M271 281 L285 253 L341 252 L347 261 L335 286 M320 314 L314 327 L260 330 L254 318";
+
+const s01_hook_topic: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const title=at("stereotypes");
+  return <Stage>
+    <Hall/><Sign alpha={fadeIn(f,at("school newspaper"))}/>
+    <Actor pose="skate" x={500} y={283} k={2.15}/>
+    <Actor pose="neutral" x={1420} y={283} k={2.15}/>
+    <Desk/>
+    <div style={{...box(0,900,430,180),background:"radial-gradient(ellipse 86% 100% at 12% 100%,#1E293B 56%,transparent 96%)",opacity:fadeOut(f,96,18)}}/>
+    <Type x={135} y={82} w={1650} h={155} size={102} alpha={fadeOut(f,at("This is about"),10)}>
+      Can a hoodie cost a spot?
+    </Type>
+    <Type x={134} y={66} w={1652} h={198} size={98} alpha={fadeIn(f,title)} style={{lineHeight:1,letterSpacing:"-.035em"}}>
+      <div>Stereotypes,<span style={{opacity:fadeIn(f,at("prejudice"))}}> Prejudice,</span>
+      <div style={{opacity:fadeIn(f,at("and discrimination"))}}>and Discrimination</div></div>
+    </Type>
+  </Stage>;
+};
+
+const s02_hoodie_assumption: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const note=fadeIn(f,at("notebook"))*fadeOut(f,at("assumes"));
+  const thought=fadeIn(f,at("assumes"));
+  return <Stage>
+    <Hall/><Sign/>
+    <Actor pose="skate" x={500} y={283} k={2.15}>
+      <path d={notebook} stroke={teal} strokeWidth={4} fill="none" strokeLinecap="round" opacity={note}/>
+    </Actor>
+    <Actor pose="neutral" x={1420} y={283} k={2.15}/>
+    <Desk/>
+    <Type x={299} y={118} w={402} h={93} size={53} color={teal} style={rim(teal,50)}
+      alpha={fadeIn(f,at("skate club"))}>Skate Club</Type>
+    <div style={{opacity:thought}}>
+      <Type x={793} y={61} w={927} h={151} size={62} color={ink} style={{...rim(amber,90,amber),paddingLeft:122}}>
+        <Hoodie x={30} y={10} size={120}/><span style={{opacity:fadeIn(f,at("cannot sit still"))}}>Cannot sit still to edit</span>
+      </Type>
+      <svg style={layer} fill={amber}><circle cx="1364" cy="235" r="16"/><circle cx="1397" cy="260" r="9"/></svg>
+    </div>
+  </Stage>;
+};
+
+const s03_stereotype: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const sort=move(f,at("sort"),33), fast=move(f,at("quick shortcut"),21);
+  const point=fadeIn(f,at("student's notebook"))*fadeOut(f,at("a broad belief"));
+  const drop=move(f,at("guesses"),12), guess=move(f,at("guesses")+11,13);
+  const stamp=fadeIn(f,at("is called"),6);
+  return <Stage>
+    <div style={{...box(0,0,966,1080),overflow:"hidden",maskImage:"linear-gradient(to right,black 92%,transparent)"}}>
+      <Hall width={968}/><Actor pose="skate" x={229} y={294} k={2.19}>
+        <path d={notebook} stroke={teal} strokeWidth={4} fill="none" opacity={point}/>
+      </Actor>
+      <Actor pose="neutral" x={706} y={294} k={2.19}/><Desk w={968}/>
+      <Type x={140} y={113} w={666} h={91} size={49} style={rim(white,14,white)} color={ink}>School Newspaper Sign-Up</Type>
+      <svg style={layer} opacity={point}><path d="M427 465 V678 M399 650 L427 680 L455 650" stroke={teal} strokeWidth="14" fill="none" strokeLinecap="round"/></svg>
+    </div>
+    <Type x={1020} y={65} w={740} h={79} size={62} color={amber} alpha={fadeIn(f,at("quick shortcut"))}>Quick shortcut</Type>
+    <svg style={layer} fill="none" strokeLinejoin="round">
+      <path opacity={fadeIn(f,at("brain"))} d="M1199 508 V453 Q1125 410 1125 319 A144 144 0 0 1 1413 319 L1451 391 H1413 L1405 453 Q1404 464 1388 464 H1340 V508 Z"
+        stroke={slate} strokeWidth={7} fill="#283951"/>
+      <g opacity={1-drop}>
+        <path d="M1353 331 H1521" pathLength="1" strokeDasharray="1" strokeDashoffset={1-sort} stroke={amber} strokeWidth={13} strokeLinecap="round"/>
+        <path d="M1494 304 L1522 331 L1494 358" opacity={sort} stroke={amber} strokeWidth={13}/>
+      </g>
+      <g opacity={guess} stroke={amber} strokeWidth={13} strokeLinecap="round">
+        <path d="M1353 331 H1590 Q1634 331 1634 375 V526 M1606 497 L1634 526 L1662 497"/>
+      </g>
+      <g transform={`translate(${1540-510*guess} ${268+302*drop}) scale(${1+guess*1.9} ${1+guess*.75})`} opacity={sort}>
+        <path d="M7 16 Q7 3 20 3 H90 L116 28 H246 Q259 28 259 44 V172 H7 Z" fill={amber}/>
+        <rect x="4" y="45" width="258" height="137" rx="10" fill="#382F29" stroke={amber} strokeWidth={4}/>
+      </g>
+    </svg>
+    <div style={{opacity:fadeIn(f,at("brain"))}}><Hoodie x={1183} y={246} size={155}/></div>
+    <div style={{opacity:Math.sin(fast*Math.PI)}}><Hoodie x={1320+209*fast} y={283} size={87}/></div>
+    <Type x={1540-180*guess} y={335+302*drop} w={266} h={95} size={46} alpha={fadeIn(f,at("groups"))*(1-guess)}>Skate Club</Type>
+    <Type x={1051} y={579} w={258} h={70} size={44} color={ink} alpha={fadeIn(f,at("every skate kid"),8)}>Skate Club</Type>
+    <Type x={1050} y={666} w={722} h={94} size={59} alpha={fadeIn(f,at("every skate kid"))}>Cannot sit still to edit</Type>
+    <Type x={1156} y={774} w={504} h={92} size={66} alpha={stamp} color={ink} style={rim(amber,18,amber)}>stereotype</Type>
+    <Type x={1450} y={950} w={338} h={62} size={38} color="#CBD5E1">Schematic</Type>
+  </Stage>;
+};
+
+// One locked composition from the editor's quote through the silent choice.
+// The question and both buttons keep exactly the same positions into feedback.
+function Quote({alpha,always=0,group=0,tag=0}: {alpha:number;always?:number;group?:number;tag?:number}) {
+  return <>
+    <Type x={142} y={60} w={1280} h={125} size={63} alpha={alpha} color={ink} style={rim(white,24,white)}>
+      <div>“<span style={{backgroundImage:"linear-gradient("+amber+","+amber+")",backgroundRepeat:"no-repeat",
+        backgroundPosition:"left bottom",backgroundSize:group*100+"% 7px",paddingBottom:5}}>
+        Math Club kids <span style={{backgroundColor:"rgba(245,158,11,"+always+")",borderRadius:8}}>always</span></span> love numbers.”</div>
+    </Type>
+    <Type x={1444} y={78} w={343} h={89} size={51} color={ink} alpha={tag} style={rim(amber,19,amber)}>stereotype</Type>
+  </>;
+}
+function Poll({prompt=1,choices=1,ring=false,yes=0,no=0}: {
+  prompt?:number;choices?:number;ring?:boolean;yes?:number;no?:number;
+}) {
+  return <>
+    <Type x={500} y={196} w={920} h={81} size={60} alpha={prompt}>Is that still a stereotype?</Type>
+    {[yes,no].map((active,i)=><Type key={i} x={694+i*199} y={332} w={175} h={100} size={55}
+      alpha={choices} style={rim(white,60,active>.5?white:ink)} color={active>.5?ink:white}>{i?"No":"Yes"}</Type>)}
+    {ring && <CountdownRing x={1118} y={329} size={106} strokeWidth={10} trackColor="#52657D" color={white} opacity={1}/>}
+  </>;
+}
+function MathTable({entered=1,smile=1,board=1,opened=0,sign=0,budget=1,focus=0,footer=0}: {
+  entered?:number;smile?:number;board?:number;opened?:number;sign?:number;budget?:number;focus?:number;footer?:number;
+}) {
+  return <>
+    <div style={{...layer,overflow:"hidden"}}>
+      <Hall/><Sign alpha={sign} y={355}/>
+      <Actor pose="math" x={500} y={272} k={2.15} alpha={entered*(1-opened)}/>
+      <Actor pose="open" x={500} y={272} k={2.15} alpha={opened}>
+        <path d="M229 242 L237 233 Q271 231 288 235 L342 223 L350 229 L363 308 L352 312 M321 319 L297 325 L270 321 M246 301 L229 242"
+          fill="none" stroke={teal} strokeWidth={4} strokeLinecap="round" opacity={focus}/>
+      </Actor>
+      <Actor pose="neutral" x={1420} y={283} k={2.15} alpha={1-board} smile={smile}/>
+      <Actor pose="board" x={1420} y={283} k={2.15} alpha={board}/>
+      <Desk/>
+    </div>
+    {budget>0 && <div style={{opacity:budget}}>
+      <Type alpha={1-focus} x={789} y={552} w={344} h={83} size={47} style={rim(slate,15)}>Budget Chart</Type>
+      <svg style={layer} opacity={board}><path d="M975 637 L975 681 L1048 707" stroke={white} strokeWidth="5" fill="none"/></svg>
+    </div>}
+    <Type x={258} y={928} w={1404} h={86} size={56} color={white} alpha={footer}
+      style={{...rim(white,20,"rgba(16,28,44,0.93)")}}>Flattering labels still miss the person</Type>
+  </>;
+}
+const s04_math_club_twist:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const smile=move(f,at("friendly")), board=f>=at("hands")?1:0;
+  const quote=fadeIn(f,at("Math Club kids"),8);
+  return <Stage>
+    <MathTable entered={fadeIn(f,at("second student"))} smile={smile} board={board} sign={1-quote}
+      budget={fadeIn(f,at("budget chart"))}/>
+    <Type x={303} y={99} w={394} h={98} size={55} style={rim(white,55)}
+      alpha={fadeIn(f,at("Math Club shirt"))*fadeOut(f,at("hands"))}>Math Club</Type>
+    <Quote alpha={quote}/>
+  </Stage>;
+};
+const s05_hold_prompt:React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Stage><MathTable/><Quote alpha={1}/>
+    <Poll prompt={fadeIn(f,at("Is that"))} choices={fadeIn(f,at("Pick yes"))}/>
+  </Stage>;
+};
+const s06_hold_silent:React.FC = () => {
+  return <Stage><MathTable/><Quote alpha={1}/><Poll ring/></Stage>;
+};
+const s07_hold_payoff:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const every=move(f,at("every"),24), clear=fadeOut(f,at("That guess"));
+  const banner=move(f,at("sound nice"),14), movies=move(f,at("review movies"),15);
+  return <Stage>
+    <MathTable board={0} opened={1} focus={movies} budget={0} footer={banner}/>
+    <Quote alpha={1} always={fadeIn(f,at("always"))} group={every} tag={fadeIn(f,at("stereotype"))}/>
+    <Poll prompt={clear} choices={clear} yes={fadeIn(f,at("yes"))*fadeOut(f,at("picked no"))} no={fadeIn(f,at("no"))*fadeOut(f,at("He said"))}/>
+    <Type x={760} y={363} w={405} h={96} size={50} alpha={movies} color={teal} style={rim(teal,16)}>Movie reviews</Type>
+    <svg style={layer} opacity={movies}><path d="M829 463 L770 609 L722 622" stroke={teal} strokeWidth="7" strokeLinecap="round" fill="none"/></svg>
+  </Stage>;
+};
+
+// Each arrow has its own origin on the belief panel. No connection between
+// the feeling and the action, even while the story rewinds.
+function Branch({lower=false,t}: {lower?:boolean;t:number}) {
+  return <g transform={lower?"translate(0 1080) scale(1 -1)":undefined} fill="none"
+    stroke={coral} strokeWidth="13" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M683 475 H712 C794 475 725 298 819 298 H857" pathLength={1} strokeDasharray={1} strokeDashoffset={1-t}/>
+    <path d="M828 269 L858 298 L828 327" opacity={Math.max(0,t*6-5)}/>
+  </g>;
+}
+function Consequence({kind,plain,term,bottom=false}: {kind:string;plain:number;term:number;bottom?:boolean}) {
+  return <>
+    <Type x={15} y={10} w={492} h={79} size={bottom?59:63} color={coral} alpha={term}>{kind}</Type>
+    <Type x={511} y={20} w={381} h={64} size={45} alpha={plain} style={rim(coral,38)}>
+      {bottom?"unfair action":"unfair feeling"}
+    </Type>
+  </>;
+}
+type MapState = {
+  rootX?:number; upperPath?:number; editor?:number; feeling?:number; feelingLabel?:number; prejudice?:number;
+  lowerPath?:number; event?:number; slide?:number; denied?:number; actionLabel?:number; discrimination?:number;
+  pause?:number;
+};
+function MapView({rootX=104,upperPath=1,editor=1,feeling=1,feelingLabel=1,prejudice=1,lowerPath=0,
+  event=0,slide=0,denied=0,actionLabel=0,discrimination=0,pause=0}: MapState) {
+  return <>
+    <svg style={layer}><Branch t={upperPath}/><Branch lower t={lowerPath}/></svg>
+    <div style={{...box(rootX,205,583,670),...rim(amber,35)}}>
+      <Type x={17} y={29} w={541} h={93} size={80} color={amber}>stereotype</Type>
+      <Type x={161} y={141} w={253} h={73} size={50} style={rim(amber,60)}>belief</Type>
+      <Hoodie x={167} y={242} size={234}/>
+      <Type x={34} y={485} w={508} h={146} size={56} style={rim(amber,69,amber)} color={ink}>
+        Cannot sit still<br/>to edit
+      </Type>
+    </div>
+    <div style={{...box(881,91,921,421),...rim(coral,32),overflow:"hidden",opacity:upperPath}}>
+      <Consequence kind="prejudice" plain={feelingLabel} term={prejudice}/>
+      <Actor pose="neutral" x={183} y={106} k={1.89} alpha={editor}/>
+      <div style={{opacity:feeling}}>
+        <Hoodie x={297} y={186} size={166}/>
+        <svg style={box(0,0,913,413)} fill={coral}>
+          <circle cx="300" cy="173" r="8"/><circle cx="333" cy="153" r="13"/>
+          <circle cx="377" cy="144" r="19"/><circle cx="430" cy="150" r="24"/>
+        </svg>
+        <Type x={462} y={122} w={417} h={232} size={55} style={rim(coral,72,"#361D2A")}>
+          Skate Club<br/>kids annoy me.
+        </Type>
+      </div>
+    </div>
+    {lowerPath>0 && <div style={{...box(881,568,921,443),...rim(coral,32),overflow:"hidden",opacity:lowerPath}}>
+      <Consequence kind="discrimination" plain={actionLabel} term={discrimination} bottom/>
+      <div style={{opacity:event}}>
+        <Actor pose="skate" x={147} y={99} k={.99}/>
+        <Actor pose="neutral" x={770} y={99} k={.99}/>
+        <Desk y={354} w={913} small shift={-199+398*slide}/>
+        <svg style={box(0,0,913,434)} opacity={slide}>
+          <path d="M281 315 H614 L585 288 M614 315 L585 342" stroke={coral} strokeLinecap="round" strokeLinejoin="round" fill="none" strokeWidth={12}/>
+        </svg>
+        <Type x={265} y={154} w={383} h={96} size={56} style={rim(coral,18,"#361D2A")} alpha={denied}>Cannot join</Type>
+      </div>
+    </div>}
+    <div style={{opacity:pause}}>
+      <svg style={layer} stroke={green} strokeWidth={12} fill="none">
+        <circle cx="685" cy="540" r="52" fill={ink}/>
+        <path d="M672 513 V567 M698 513 V567"/>
+        <path d="M685 598 V901 Q685 953 633 953 H480" pathLength="1" strokeDasharray="1" strokeDashoffset={1-pause}/>
+      </svg>
+      <Type x={212} y={907} w={275} h={91} size={58} color={ink} style={rim(green,50,green)}>Pause</Type>
+    </div>
+  </>;
+}
+const s08_prejudice:React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Stage><MapView rootX={lerp(668,104,move(f,at("separate problems"),32))} upperPath={move(f,at("First"),24)} editor={fadeIn(f,at("editor"))}
+    feeling={fadeIn(f,at("annoyed"),13)} feelingLabel={fadeIn(f,at("unfair attitude"))}
+    prejudice={fadeIn(f,at("prejudice"),8)}/></Stage>;
+};
+const s09_discrimination:React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Stage><MapView lowerPath={move(f,at("also"),27)} event={fadeIn(f,at("treat her"))}
+    slide={move(f,at("slides"),47)} denied={fadeIn(f,at("cannot join"))}
+    actionLabel={fadeIn(f,at("Unfair action"))} discrimination={fadeIn(f,at("discrimination"),8)}/></Stage>;
+};
+
+function PauseMap({dim,alpha=1}: {dim:number;alpha?:number}) {
+  const route="rgb("+lerp(239,125,dim)+","+lerp(68,143,dim)+","+lerp(68,165,dim)+")";
+  return <div style={{opacity:alpha}}>
+    <svg style={layer} stroke={route} fill="none" strokeWidth={8} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M365 132 H430 Q449 132 463 114 L477 96 H550 M528 79 L550 96 L528 113"/>
+      <path d="M365 192 H430 Q449 192 463 210 L477 228 H550 M528 211 L550 228 L528 245"/>
+      <path d="M414 167 V275 Q414 302 443 302 H946 L922 283 M946 302 L922 321" stroke={green}/>
+      <circle cx={414} cy={162} r={38} fill={ink} stroke={green}/>
+      <path d="M405 146 V178 M423 146 V178" stroke={green}/>
+    </svg>
+    <Type x={100} y={112} w={271} h={99} size={44} color={amber} style={rim(amber,18)}>stereotype</Type>
+    {["prejudice","discrimination"].map((word,i)=><Type key={word} x={565} y={57+i*132} w={345} h={78} size={43}
+      color={dim>.8?slate:white} style={rim(route,18)}>{word}</Type>)}
+    <Type x={574} y={267} w={190} h={70} size={45} color={ink} style={rim(green,36,green)}>Pause</Type>
+  </div>;
+}
+// Isolate the empty school chair from the wide shot, mirrored and leveled
+// so it anchors cleanly on the left side of the table where the student sits.
+function Chair({alpha=1}: {alpha?:number}) {
+  return <div style={{...box(408,743,364,340),overflow:"visible",opacity:alpha,
+    transformOrigin:"0 0",transform:"translate(192px, 0px) scale(-0.60, 0.88) rotate(-5deg)"}}>
+    <div style={{...box(0,0,364,340),overflow:"hidden"}}>
+      <Art name="hallway_table" style={{...box(-2993,-1228,3840,2160),
+        clipPath:'path("M2995 1592 L3021 1383 Q3000 1381 3008 1340 L3016 1271 Q3020 1233 3056 1238 L3274 1255 Q3317 1256 3303 1327 L3294 1401 Q3292 1426 3275 1429 L3254 1600 L3237 1600 L3258 1429 L3038 1391 L3014 1600 Z")'}}/>
+    </div>
+  </div>;
+}
+const s10_replay_same_standard:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const pause=move(f,at("pause"),22), hall=move(f,at("problems"),21);
+  const give=f>=at("writing task")?1:0, read=f>=at("opens")?1:0, offer=f>=at("offer")?1:0;
+  const taskSlide=move(f,at("He opens"),11), paperSlide=move(f,at("He opens")+1,11);
+  const offerMove=move(f,at("offer"),34);
+  const trace=progress(f,at("reads"),at("can do",{end:true})-at("reads"));
+  const dim=move(f,at("can do",{end:true}),18);
+  const pageLabel=fadeIn(f,at("writing task",{offsetSec:-0.15}),8)*fadeOut(f,at("her work"),10);
+  const samePill=fadeIn(f,at("for everyone"),10)*fadeOut(f,at("offer"),16);
+  const signX=lerp(1105,716,offerMove), signY=lerp(91,157,offerMove);
+  return <Stage>
+    {hall<1 && <div style={{...layer,clipPath:"inset(0 0 0 "+hall*100+"%)"}}><MapView lowerPath={1} event={1}
+      slide={1-move(f,at("rewind"),26)} denied={1-move(f,at("rewind"))} actionLabel={1} discrimination={1} pause={pause}/></div>}
+    {hall>0 && <div style={{...layer,clipPath:"inset(0 "+(100-hall*100)+"% 0 0)"}}>
+      <Hall/>
+      <PauseMap dim={dim} alpha={fadeOut(f,at("offer"),20)}/>
+      <Sign x={signX} y={signY}/>
+      <div style={{...box(0,0,1920,960),overflow:"hidden"}}>
+        <Chair alpha={1}/>
+        <Actor pose="skate" x={315} y={349} k={1.91} alpha={1-give+read}/>
+        <Actor pose="pass" x={315} y={349} k={1.91} alpha={give-read}/>
+        <Actor pose="neutral" x={1420} y={313} k={2.04} alpha={1-read}/>
+        <Actor pose="read" x={1420} y={313} k={2.04} alpha={read-offer}/>
+        <Actor pose="welcome" x={1420} y={313} k={2.04} alpha={offer}/>
+      </div>
+      <Desk highlight={read?(offer?1:0.35*progress(paperSlide,0.55,0.45)):0} readLines={read} readTrace={trace} taskSlide={taskSlide} paperSlide={paperSlide}/>
+      <Type x={675} y={409} w={560} h={99} size={46} color={ink} alpha={samePill}
+        style={rim(green,50,green)}>Same task for everyone</Type>
+      <Type x={read?808:735} y={read?680:562} w={305} h={75} size={42} alpha={pageLabel}
+        style={rim(green,16)}>Writing Task</Type>
+      <svg style={layer} opacity={pageLabel} stroke={green} strokeWidth={6} fill="none">
+        {read
+          ? <path d={`M960 759 L${960+lerp(-240,0,paperSlide)} 904`}/>
+          : <path d="M859 641 L585 805"/>}
+      </svg>
+    </div>}
+  </Stage>;
+};
+const s11_close_answer:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const paper=move(f,at("Checking"),22), tag=fadeIn(f,at("same task",{offsetSec:-0.25}),10);
+  return <Stage>
+    <Hall/>
+    <Sign x={716} y={157} alpha={1}/>
+    <div style={{...box(0,0,1920,960),overflow:"hidden"}}>
+      <Actor pose="seat" x={635} y={375} k={1.98}/>
+      <Actor pose="neutral" x={1420} y={313} k={2.04} smile={1}/>
+    </div>
+    <Desk highlight={.35+.65*paper} readLines={1} taskSlide={1}/>
+    <Type x={740} y={480} w={520} h={92} size={43} color={ink} style={rim(green,50,green)} alpha={tag}>Same task for everyone</Type>
+  </Stage>;
+};
+const s12_end_card:React.FC = () => {
+  return <Stage><EndCard enterAtFrame={-12} revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+    headlineFontSize={65} initialHeadlineY={459} headlineMaxWidth={1390} stripTop={265}
+    hereFontSize={40} otherFontSize={38} hereBadge hereBadgeSeparator="" accentHex={teal}
+    rowGap={12} rowPadding="17px 30px 17px 36px"/></Stage>;
+};
+export const scenes:SceneMap = {
+  s01_hook_topic,s02_hoodie_assumption,s03_stereotype,s04_math_club_twist,
+  s05_hold_prompt,s06_hold_silent,s07_hold_payoff,s08_prejudice,s09_discrimination,
+  s10_replay_same_standard,s11_close_answer,s12_end_card,
+};

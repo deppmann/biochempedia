@@ -1,0 +1,568 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Illustration, SceneFrame, clamp,
+  fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#1F2633", gap = "#121722", white = "#FAFCFF";
+const gold = "#F4C430", teal = "#2EC4B6", go = "#4ADE80", stop = "#F87171";
+const tissue = "#41526A", muted = COLORS.inkMuted;
+const smooth = (t: number) => t*t*(3-2*t);
+const move = (f: number, start: number, frames: number) => smooth(progress(f, start, frames));
+const bump = (f: number, start: number, frames: number) => Math.sin(Math.PI*progress(f,start,frames));
+const catchPose = "catcher_catches_lemon.png";
+
+const Plate: React.FC<React.PropsWithChildren<{opacity?:number}>> = ({children, opacity=1}) =>
+  opacity > 0 ? <svg width={1920} height={1080} style={{position:"absolute",inset:0,opacity}}
+    strokeLinecap="round" strokeLinejoin="round" fill="none">{children}</svg> : null;
+
+const Label: React.FC<React.PropsWithChildren<{
+  x:number; y:number; size?:number; color?:string; weight?:number; opacity?:number;
+}>> = ({x,y,size=54,color=white,weight=700,opacity=1,children}) =>
+  opacity > .001 ? <div style={{position:"absolute",left:x,top:y,transform:"translate(-50%, -50%)",
+    whiteSpace:"nowrap",fontSize:size,color,fontWeight:weight,lineHeight:1.12,opacity,
+    letterSpacing:size>90 ? -3 : -.7}}>{children}</div> : null;
+
+const Tag = ({opacity=1, long=false}) => <Label x={long?1546:1710} y={993} size={38}
+  weight={500} color={muted} opacity={opacity}>{long?"schematic: one simplified cell":"schematic"}</Label>;
+
+// A single continuous membrane. Paint the branch exteriors together before filling
+// them, so no interior seams cut a dendrite off from the body at any magnification.
+const limbs = [
+  [34,"M-60 -54 C-160 -96 -156 -157 -239 -170 M-77 53 C-139 79 -156 158 -234 164"],
+  [23,"M-10 -78 C-29 -163 22 -173 4 -238 M-28 81 C6 158 -65 182 -44 240"],
+  [17,"M-173 -134 Q-197 -175 -184 -218 M-232 -170 Q-279 -166 -305 -206 M-216 -168 Q-268 -150 -302 -117 M-166 127 Q-198 180 -173 221 M-231 164 Q-276 156 -319 198 M-239 164 Q-273 146 -304 120"],
+  [12,"M-188 -190 L-226 -225 M5 -209 Q48 -224 67 -252 M-2 -173 Q-51 -190 -72 -220 M-45 210 L-98 241 M-34 162 Q12 186 46 227 M-285 173 L-310 164 M-273 -179 L-275 -212"],
+] as const;
+
+function Cell({x,y,scale=1,end=450,light=0,core=1}:{
+  x:number;y:number;scale?:number;end?:number;light?:number;core?:number;
+}) {
+  const body = `M-135 -31 C-123 -104 -72 -136 0 -136
+    C139 -136 93 -20 246 -20 L${end-120} -20
+    C${end-61} -20 ${end-68} -74 ${end-30} -74
+    C${end+9} -74 ${end+11} 74 ${end-30} 74
+    C${end-68} 74 ${end-61} 20 ${end-120} 20 L246 20
+    C95 20 134 137 0 137 C-65 137 -126 96 -135 31
+    Q-152 0 -135 -31 Z`;
+  return <g transform={`translate(${x} ${y}) scale(${scale})`}>
+    {[true,false].map(outer=>{
+      const ink = outer ? white : tissue;
+      const edge = outer ? 11+light*5 : 0;
+      return <g key={String(outer)} stroke={ink} opacity={outer ? .87+light*.13 : 1}>
+        {limbs.map(([w,d])=><path key={w} d={d} strokeWidth={w+edge}/>)}
+        <path d="M-80 0 Q-195 -9 -248 0" strokeWidth={33+edge}/>
+        <path d="M-219 0 C-276 0 -265 -47 -332 -47 M-219 0 C-276 0 -265 56 -332 56" strokeWidth={16+edge}/>
+        <path d={body} fill={ink} strokeWidth={edge}/>
+      </g>;
+    })}
+    <circle r={72} fill="#293649" stroke="#71849C" strokeWidth={3} opacity={core}/>
+    <circle r={41} fill="#36465D" opacity={core}/>
+    <path d={body} fill={gold} opacity={light*.24}/>
+  </g>;
+}
+
+// The peak and undershoot keep the same dimensions on every trial and in flight.
+function Pulse({x,y,opacity=1,scale=1}:{x:number;y:number;opacity?:number;scale?:number}) {
+  if(opacity<=0) return null;
+  const d="M-152 0 H-111 C-42 0 -42 -8 -28 -97 Q-17 -187 -10 -190 C10 -190 6 38 55 38 C86 38 87 0 126 0 H152";
+  return <g transform={`translate(${x} ${y}) scale(${scale})`} opacity={opacity}>
+    <path d={d} stroke={gap} strokeWidth={25}/>
+    <path d={d} stroke={gold} strokeWidth={14}/>
+  </g>;
+}
+
+function Pair({zoom=1,lit=0,signal=0}:{zoom?:number;lit?:number;signal?:number}) {
+  const glow=Math.sin(Math.PI*clamp(signal));
+  const specs=[[-46,0],[-23,.06],[0,.02],[24,.08],[47,.04]] as const;
+  return <g transform={`translate(960 536) scale(${zoom}) translate(-960 -536)`}>
+    <rect x={852} y={376} width={232} height={320} rx={116} fill={gap}/>
+    {signal>0 && <g>
+      <ellipse cx={968} cy={536} rx={58} ry={84} fill={teal} opacity={glow*.14}/>
+      {specs.map(([dy,stagger],j)=>{
+        const dt=smooth(clamp(signal*1.25-stagger));
+        const op=clamp(dt*3.5)*clamp((1-signal)*4);
+        return <circle key={j} cx={lerp(916,1022,dt)} cy={536+dy+Math.sin(dt*Math.PI*2+j)*6}
+          r={8.5} fill={teal} stroke={gap} strokeWidth={2} opacity={op}/>;
+      })}
+    </g>}
+    <Cell x={452} y={536} end={450} light={lit}/>
+    <Cell x={1360} y={536} end={418}/>
+  </g>;
+}
+const Question = ({opacity=1}) => <Label x={960} y={895} size={61} weight={600} opacity={opacity}>
+  How does a message cross the gap?
+</Label>;
+
+function Kitchen({change,opacity=1}:{change?:number;opacity?:number}) {
+  return <div style={{position:"absolute",inset:0,opacity}}>
+    <Illustration fullBleed crossFadeFrames={9} poses={change===undefined ? [{src:catchPose}] :
+      [{src:"catcher_spots_lemon.png"},{src:catchPose,atFrame:change}]}/>
+  </div>;
+}
+function RollingLemon({catchFrame,opacity=1}:{catchFrame:number;opacity?:number}) {
+  const {frame:f,mediaSrc}=useScene();
+  const poseA=fadeOut(f,catchFrame,9);
+  if(poseA<=.001 || opacity<=.001) return null;
+  const spotsSrc=mediaSrc("catcher_spots_lemon.png");
+  const tRoll=smooth(progress(f,4,34));
+  const tTip=progress(f,34,Math.max(18,catchFrame-34));
+  const dx=lerp(-116,10,tRoll)+68*tTip;
+  const dy=lerp(-5,-1,tRoll)+22*tTip*tTip;
+  const rot=lerp(-155,-18,tRoll)+34*tTip;
+  const shadowOp=1-smooth(clamp(tTip*2.2));
+  const lemonPath="M974 706 C980 687 1004 666 1037 665 C1069 665 1091 686 1102 710 C1106 719 1098 737 1084 746 C1068 758 1044 761 1020 756 C996 751 981 731 974 714 Z";
+  return <Plate opacity={opacity*poseA}>
+    <defs>
+      <clipPath id="lemon-wall-patch"><rect x={968} y={658} width={144} height={112}/></clipPath>
+      <clipPath id="lemon-counter-patch"><polygon points="965,734 1054,734 1033,768 965,768"/></clipPath>
+      <clipPath id="lemon-cutout"><path d={lemonPath}/></clipPath>
+    </defs>
+    <image href={spotsSrc} x={-180} y={0} width={1920} height={1080} clipPath="url(#lemon-wall-patch)"/>
+    <image href={spotsSrc} x={140} y={0} width={1920} height={1080} clipPath="url(#lemon-counter-patch)"/>
+    <polygon points="1053,735 1053,767 1033,767" fill="#735947"/>
+    {shadowOp>.01 && <ellipse cx={1038+dx} cy={754} rx={42} ry={8} fill="#6E5442" opacity={.45*shadowOp}/>}
+    <g transform={`translate(${1041+dx} ${712+dy}) rotate(${rot}) translate(-1041 -712)`}>
+      <image href={spotsSrc} x={0} y={0} width={1920} height={1080} clipPath="url(#lemon-cutout)"/>
+    </g>
+  </Plate>;
+}
+const s01_hook: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const catchAt=at("and a hand");
+  const eyes=at("Eyes"), brain=at("brain"), arm=at("sends a command"), hand=at("hand muscles");
+  const ask=at("How does"), focus=at("get from"), close=move(f,focus,39);
+  const route=(d:string,t:number)=><g strokeDasharray="1" strokeDashoffset={1-t}>
+    <path d={d} pathLength="1" strokeWidth={19} stroke={gap}/>
+    <path d={d} pathLength="1" strokeWidth={10} stroke={gold}/>
+  </g>;
+  return <SceneFrame background={slate}>
+    <Kitchen change={catchAt} opacity={1-close}/>
+    <RollingLemon catchFrame={catchAt} opacity={1-close}/>
+    <Plate opacity={1-close}>
+      {f>=eyes && route("M633 214 Q608 136 533 122",move(f,eyes,brain-eyes))}
+      {f>=arm && route("M533 122 C446 255 529 326 602 400 S735 564 795 609 Q865 676 1036 711",move(f,arm,hand-arm+12))}
+      {[[633,214,eyes],[533,122,brain],[1036,711,hand+8]].map(([x,y,c])=>
+        <circle key={x} cx={x} cy={y} r={15} fill={gold} stroke={gap} strokeWidth={6} opacity={fadeIn(f,c)}/>)}
+      <g opacity={fadeIn(f,ask,12)} transform="translate(855 652) rotate(23)">
+        <circle r={79} fill={gap} stroke={gold} strokeWidth={5}/>
+        <Cell x={-12} y={0} scale={.16} end={428} light={1}/>
+      </g>
+    </Plate>
+    <div style={{opacity:fadeOut(f,ask,10)}}>
+      <Label x={1490} y={198} size={62} opacity={fadeIn(f,eyes)}>eyes</Label>
+      <Label x={1490} y={264} size={52} color={gold} opacity={fadeIn(f,brain)}>↓</Label>
+      <Label x={1490} y={330} size={62} opacity={fadeIn(f,brain)}>brain</Label>
+      <Label x={1490} y={396} size={52} color={gold} opacity={fadeIn(f,arm)}>↓</Label>
+      <Label x={1490} y={462} size={62} opacity={fadeIn(f,hand)}>hand muscles</Label>
+    </div>
+    <Plate opacity={close}>
+      <g transform={`translate(${-105*(1-close)} ${116*(1-close)})`}><Pair zoom={.22+.78*close}/></g>
+    </Plate>
+    <Question opacity={fadeIn(f,at("nerve cell")+9,10)}/>
+    <Tag opacity={fadeIn(f,eyes)}/>
+  </SceneFrame>;
+};
+
+const s02_topic: React.FC = () => {
+  const {frame:f,at,durationInFrames:n}=useScene();
+  const out=fadeOut(f,n-12,11);
+  return <SceneFrame background={slate}>
+    <Plate><Pair lit={bump(f,at("fire"),49)} signal={progress(f,at("pass"),58)}/></Plate>
+    <Label x={960} y={152} size={138} opacity={out}>Neurons and Synapses</Label>
+    <Question opacity={out}/><Tag/>
+  </SceneFrame>;
+};
+
+// The white frame is reused in both the sender and receiver. Only one combined
+// level is shown. Red marks take away from the same level that green marks raise.
+function Meter({x,y,h=266,level,color=go}:{x:number;y:number;h?:number;level:number;color?:string}) {
+  const fill=clamp(level)*(h-24);
+  return <g transform={`translate(${x} ${y-h/2})`}>
+    <rect x={-48} width={96} height={h} rx={22} stroke={white} strokeWidth={6} fill={gap}/>
+    {fill>0 && <rect x={-36} y={h-12-fill} width={72} height={fill} rx={Math.min(10,fill/2)} fill={color}/>}
+  </g>;
+}
+type Input=[frame:number,change:number];
+function Inputs({events,base=.16,name=1,meter=1,positive=1,negative=1,line=0,term=0,labels=1}:{
+  events:Input[];base?:number;name?:number;meter?:number;positive?:number;negative?:number;line?:number;term?:number;labels?:number;
+}) {
+  const {frame:f}=useScene();
+  const level=events.reduce((v,[t,d])=>v+d*move(f,t+11,17),base);
+  return <>
+    <Plate>
+      <rect x={1430} y={304} width={209} height={472} rx={100} fill={gap}/>
+      <Cell x={850} y={540} scale={1.47} end={438} core={1-meter}/>
+      <path d="M1930 315 Q1808 369 1767 448 C1731 508 1573 446 1573 540 C1573 634 1731 572 1767 632 Q1808 711 1930 765"
+        fill={tissue} stroke={white} strokeWidth={8}/>
+      <g opacity={meter}><Meter x={850} y={540} level={level} color={muted}/></g>
+      {events.map(([t,d])=>{
+        const p=move(f,t,19), good=d>0;
+        if(f<t || f>=t+26) return null;
+        return <g key={t} opacity={fadeIn(f,t,4)*fadeOut(f,t+16,10)}
+          transform={`translate(${lerp(159,438,p)} ${good?450+21*p:641-21*p})`}>
+          <circle r={34} fill={good?go:stop} stroke={slate} strokeWidth={5}/>
+          <path d={good?"M-15 0H15 M0 -15V15":"M-15 0H15"} stroke={gap} strokeWidth={8}/>
+        </g>;
+      })}
+      <path d="M756 492H1026L1118 400H1132" stroke={white} strokeWidth={6} strokeDasharray="15 16" opacity={line}/>
+    </Plate>
+    <Label x={1110} y={268} size={61} opacity={name*labels}>neuron</Label>
+    <Label x={185} y={365} size={58} color={go} opacity={positive*labels}>go</Label>
+    <Label x={185} y={716} size={58} color={stop} opacity={negative*labels}>stop</Label>
+    <Label x={1270} y={400} size={49} opacity={term*labels}>threshold</Label>
+  </>;
+}
+
+const s03_inputs: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const up=at("Go signals"), down=at("stop signals"), total=at("adds");
+  return <SceneFrame background={slate}>
+    <Inputs name={fadeIn(f,at("is a neuron"))} meter={move(f,up,10)}
+      positive={fadeIn(f,up)} negative={fadeIn(f,down)}
+      events={[[up,.17],[up+20,.18],[up+40,.13],[down,-.22],[down+17,.08],[down+34,-.19],
+        [total-9,.16],[total+10,-.11],[total+30,.14],[total+49,-.14],[total+66,.09]]}/>
+    <Tag/>
+  </SceneFrame>;
+};
+
+// Each trial has its own fiber. Both baselines, bar scales and peak guides are
+// translations of the same geometry. Output slots stay empty until the reveal.
+function Trials({a=1,b=1,options=1,boxes=1,answer=0,peaks=0,guides=0,attention=0,labels=1}:{
+  a?:number;b?:number;options?:number;boxes?:number;answer?:number;peaks?:number;guides?:number;attention?:number;labels?:number;
+}) {
+  return <>
+    <Plate>
+      {[0,1].map(i=>{
+        const h=i?260*b:130*a;
+        return <g key={i} transform={`translate(0 ${398+i*343})`}>
+          <rect x={139} y={-282} width={1642} height={321} rx={35} fill="#293443" stroke="#455369" strokeWidth={3}/>
+          <path d="M478 0H792" stroke={muted} strokeWidth={5}/>
+          {h>0 && <rect x={558} y={-h} width={154} height={h} rx={Math.min(10,h/2)} fill={go}/>}
+          {i===1 && <rect x={550} y={-268} width={170} height={276} rx={18} stroke={go} strokeWidth={6} opacity={attention}/>}
+          <path d="M438 -111H824" stroke={white} strokeWidth={5} strokeDasharray="16 14"/>
+          <g opacity={boxes}>
+            <path d="M894 -80 Q951 -46 1036 -52 H1651 Q1715 -52 1715 -32 Q1715 -12 1651 -12 H1036 Q951 -18 894 16 Q927 -32 894 -80Z"
+              stroke={white} strokeWidth={5} fill={tissue}/>
+            <rect x={1072} y={-259} width={537} height={285} rx={22} stroke={muted} strokeWidth={4} strokeDasharray="15 14"/>
+            <path d="M1107 -222H1574" opacity={guides} strokeWidth={4} stroke={white}/>
+            <Pulse x={1350} y={-32} opacity={peaks}/>
+          </g>
+        </g>;
+      })}
+    </Plate>
+    <Label x={635} y={79} size={45} opacity={labels}>push in</Label>
+    <Label x={1340} y={79} size={45} opacity={boxes*labels}>pulse out</Label>
+    {[287,630].map(y=><Label key={y} x={302} y={y} size={43} opacity={labels}>threshold</Label>)}
+    {["Taller pulse","Same height"].map((text,i)=>{
+      const selected=i===1 && answer>0;
+      const bg=selected
+        ? `rgb(${Math.round(lerp(51,250,answer))},${Math.round(lerp(64,252,answer))},${Math.round(lerp(83,255,answer))})`
+        : "#334053";
+      return <div key={text} data-safe-check="true" style={{position:"absolute",left:376+565*i,top:846,width:510,height:118,
+        display:"grid",placeItems:"center",fontSize:53,fontWeight:700,boxSizing:"border-box",
+        opacity:options*(i===0 ? 1-.3*answer : 1),background:bg,
+        color:selected && answer>.48 ? gap : white,borderRadius:62,
+        border:`${selected?5:4}px solid ${selected?white:muted}`}}>
+        {text}
+      </div>;})}
+  </>;
+}
+const s04_threshold_setup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const cross=at("crosses a tipping point"), compare=at("Compare"), split=move(f,compare,17);
+  return <SceneFrame background={slate}>
+    {split<1 && <div style={{opacity:1-split}}>
+      <Inputs base={.45} labels={fadeOut(f,compare-6,6)} events={[[cross,.16],[cross+15,.24]]}
+        line={fadeIn(f,cross)} term={fadeIn(f,at("called threshold"))}/>
+    </div>}
+    {split>0 && <div style={{opacity:split}}>
+      <Trials a={move(f,at("One barely"),35)} b={move(f,at("the other"),39)}
+        attention={bump(f,at("stronger push"),56)}
+        labels={fadeIn(f,compare+17)} boxes={fadeIn(f,compare+7)} options={fadeIn(f,at("same height"))}/>
+    </div>}
+    <Tag/>
+  </SceneFrame>;
+};
+const s05_hold: React.FC = () => <SceneFrame background={slate}>
+  <Trials/><CountdownRing size={116} x={1540} y={847} strokeWidth={9} direction="drain" color={white}/><Tag/>
+</SceneFrame>;
+
+function Sender({x,opacity=1}:{x?:number;opacity?:number}) {
+  return <Plate opacity={opacity}>
+    <Cell x={560} y={558} scale={1.29} end={942}/>
+    {x!==undefined && <Pulse x={x} y={558}/>}
+  </Plate>;
+}
+const s06_action_potential: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const switchOn=at("light switch"), crossing=at("Crossing threshold");
+  const single=move(f,crossing+10,16), remove=fadeOut(f,crossing,10);
+  const travel=progress(f,at("It travels"),90);
+  return <SceneFrame background={slate}>
+    {single<1 && <div style={{opacity:1-single}}>
+      <Trials labels={remove} options={remove} peaks={fadeIn(f,at("look at both peaks"),10)} answer={move(f,at("that matches"),9)}
+        guides={fadeIn(f,switchOn)*fadeOut(f,at("dimmer")+24)}/>
+    </div>}
+    <Sender x={965+527*travel} opacity={single}/>
+    <Label x={1146} y={246} size={63} color={gold}
+      opacity={fadeIn(f,at("action potential"))*fadeOut(f,at("down the sending"),13)}>action potential</Label>
+    <Tag/>
+  </SceneFrame>;
+};
+
+// A close-up uses fixed membrane coordinates throughout release, binding and
+// clearing. The three curved pockets are cut into the receiving membrane.
+const seats=[330,540,750];
+const dock=(y:number)=>`M1210 ${y-44} C1209 ${y-27} 1247 ${y-33} 1247 ${y} S1209 ${y+27} 1210 ${y+44}`;
+const tip="M-500 483 H91 C302 483 247 212 472 212 Q659 212 659 540 Q659 868 472 868 C247 868 302 597 91 597 H-500";
+const receiving="M3400 185 H1330 Q1210 185 1210 286 "+seats.map(y=>dock(y).slice(1)).map(d=>"L"+d).join(" ")+" V794 Q1210 895 1330 895 H3400";
+function Junction({children,zoom=1,shift=0,glow=0,response=white,active=0,docks=1}:React.PropsWithChildren<{
+  zoom?:number;shift?:number;glow?:number;response?:string;active?:number|[number,number,number];docks?:number;
+}>) {
+  return <g transform={`translate(${960-shift} 540) scale(${zoom}) translate(-960 -540)`}>
+    <rect x={410} y={180} width={1150} height={720} rx={240} fill={gap}/>
+    <path d={tip} fill={tissue} stroke={white} strokeWidth={9}/>
+    <path d={tip} stroke={gold} strokeWidth={14} opacity={glow}/>
+    <path d={receiving} fill={tissue} stroke={white} strokeWidth={9}/>
+    {seats.map((y,idx)=>{
+      const a=Array.isArray(active) ? active[idx] : active;
+      return <g key={y} opacity={docks}>
+        <path d={dock(y)} stroke={response} strokeWidth={38} opacity={a*.27}/>
+        <path d={dock(y)} stroke={a>.04?response:white} strokeWidth={13}/>
+      </g>;
+    })}
+    {children}
+  </g>;
+}
+
+// Dots leave the curved terminal on its surface normal, drift across the
+// cleft, then either nest in a matching pocket or remain in the open space.
+function floatingDot(clock:number,i:number,d:number) {
+  return [16*Math.sin(clock*2.3+i*2),21*Math.sin(clock*2+i)+28*Math.sin(Math.PI*d+i*2)];
+}
+const particles=[
+  [330,623,790,1100],[540,659,831,1135],[750,623,758,1094],
+  [441,650,738,896],[646,650,840,1032],[788,599,705,861],
+];
+function Messengers({release,drift,bind,clear=0,clock=0,highlight=0,subset="all"}:{
+  release:number;drift:number;bind:number;clear?:number;clock?:number;highlight?:number;
+  subset?:"all"|"first"|"second";
+}) {
+  return <>{particles.map(([y,start,near,far],i)=>{
+    if(subset==="first" && i%2===1 || subset==="second" && i%2===0) return null;
+    const docked=i<3;
+    const r=smooth(clamp(release*1.3-.055*i)), d=smooth(clamp(drift*1.14-.028*i));
+    const b=docked?smooth(clamp(bind*1.24-.11*i)):0;
+    const c=smooth(clamp(clear*1.25-.045*i));
+    const float=r*(1-b);
+    const [dx,dy]=floatingDot(clock,i,d);
+    const px=lerp(lerp(lerp(start-27,near,r),far,d),1219,b)+
+      dx*float-c*(docked?127:66);
+    const py=y+float*dy+c*(i%2?78:-78);
+    return <g key={i} opacity={clamp(r*4)*(1-c)}>
+      {docked && <circle cx={px} cy={py} r={34+highlight*9} stroke={teal} strokeWidth={6} opacity={highlight}/>}
+      <circle cx={px} cy={py} r={23} fill={teal} stroke={gap} strokeWidth={3}/>
+    </g>;
+  })}</>;
+}
+const s07_synapse_handoff: React.FC = () => {
+  const {frame:f,at,sec}=useScene();
+  const halt=at("stops"), trigger=at("triggers"), release=at("release");
+  const cross=at("drift"), bind=at("attach");
+  const [dx,dy]=floatingDot(sec,5,0);
+  const wave=progress(f,0,halt);
+  const zoom=.76+.24*move(f,halt,48);
+  return <SceneFrame background={slate}>
+    <Plate>
+      <Junction zoom={zoom}
+        glow={.75*bump(f,halt,35)+bump(f,trigger,66)}>
+        <Pulse x={lerp(-100,659-168/zoom,wave)} y={540} scale={1/zoom} opacity={fadeOut(f,release,19)}/>
+        <Messengers release={progress(f,release,39)} drift={progress(f,cross,68)}
+          bind={progress(f,bind,39)} clock={sec} highlight={.88*bump(f,at("matching docks"),52)}/>
+      </Junction>
+      <g opacity={fadeIn(f,at("synapse"))}>
+        <path d="M666 201V180H1194V201" stroke={muted} strokeWidth={5}/>
+      </g>
+      <path d={`M836 897L${731+dx} ${811+dy}`} stroke={teal} strokeWidth={5}
+        opacity={fadeIn(f,at("neurotransmitters"))*fadeOut(f,cross,8)}/>
+    </Plate>
+    <Label x={930} y={111} size={66} opacity={fadeIn(f,at("synapse"))}>synapse</Label>
+    <Label x={904} y={955} size={56} color={teal}
+      opacity={fadeIn(f,at("neurotransmitters"))*fadeOut(f,cross,8)}>neurotransmitter</Label>
+    <Tag/>
+  </SceneFrame>;
+};
+
+const s08_go_stop_effect: React.FC = () => {
+  const {frame:f,at,sec}=useScene();
+  const push=at("push"), others=at("Others"), replay=progress(f,others,26);
+  const rise=move(f,push,43), reset=move(f,others-14,13), dip=move(f,others+21,30);
+  const green=bump(f,push,49), coral=bump(f,others+16,42);
+  return <SceneFrame background={slate}>
+    <Plate>
+      <Junction shift={140*move(f,0,44)} response={coral>0?stop:go} active={green+coral}>
+        {f<others && <Messengers release={1} drift={1} bind={1} clock={24.025+sec}
+          highlight={bump(f,0,78)} clear={reset}/>}
+        {f>=others && <Messengers release={clamp(replay*3)} drift={clamp(replay*1.8-.42)}
+          bind={clamp(replay*3-2)} clock={sec}/>}
+        <g opacity={fadeIn(f,at("inputs"),22)}>
+          <Meter x={1615} y={540} h={470} level={.44+.44*rise*(1-reset)-.32*dip}
+            color={dip>0?stop:rise>0 && !reset?go:muted}/>
+        </g>
+      </Junction>
+    </Plate>
+    <Label x={1475} y={111} color={go} size={65} opacity={fadeIn(f,push)*fadeOut(f,others-13)}>go</Label>
+    <Label x={1475} y={111} color={stop} size={65} opacity={fadeIn(f,others+17)}>stop</Label>
+    <Tag/>
+  </SceneFrame>;
+};
+
+// Each release drives BOTH the instantaneous level and the trace beside it.
+// Without clearance two inputs sum. With clearance the level returns to the
+// baseline in between, leaving a visible separation even after the pulses pass.
+type Arrival={start:number; travel:number; release:number; riseAt:number; riseDur:number; fade:number; decay:number};
+const levelAt=(f:number,a:Arrival)=>move(f,a.start+a.travel+a.release*a.riseAt,a.riseDur)*(1-move(f,a.fade,a.decay));
+
+function RecordTrace({samples,f,start,length,amplitude}:{
+  samples:Arrival[];f:number;start:number;length:number;amplitude:number;
+}) {
+  const value=(frame:number)=>samples.reduce((sum,a)=>sum+levelAt(frame,a)*amplitude,0);
+  const x=1282, w=485, floor=745;
+  const points=Array.from({length:Math.min(length,Math.max(0,f-start))+1},(_,i)=>
+    `${x+w*i/length},${floor-value(i+start)*410}`);
+  return <g>
+    <Meter x={1166} y={540} h={434} level={value(f)} color={go}/>
+    <path d={`M${x} 335 V745 H${x+w}`} stroke={muted} strokeWidth={5}/>
+    <polyline points={points.join(" ")} stroke={go} strokeWidth={12}/>
+    <circle cx={x+w*clamp((f-start)/length)} cy={floor-value(f)*410} r={11} fill={go}/>
+  </g>;
+}
+const cleanReplay=(start0:number):Arrival[]=>[0,48].map(offset=>({
+  start:start0+offset,travel:14,release:17,riseAt:.92,riseDur:7,fade:start0+offset+37,decay:10,
+}));
+const s09_clearing: React.FC = () => {
+  const {frame:f,at,sec,durationInFrames:n}=useScene();
+  const first=at("first message"), second=at("a second signal");
+  const empty=at("As messengers clear"), thisInput=at("this input"), soNext=at("so the next");
+  const cleanStart=Math.min(soNext-25,thisInput+17);
+  const linger:Arrival[]=[
+    {start:first,travel:24,release:34,riseAt:.94,riseDur:12,fade:empty+4,decay:24},
+    {start:second,travel:22,release:30,riseAt:.94,riseDur:12,fade:empty+4,decay:24},
+  ];
+  const distinct=cleanReplay(cleanStart);
+  const clean=f>=cleanStart, samples=clean?distinct:linger;
+  const dockActive:[number,number,number]=clean
+    ? (() => { const v=samples.reduce((s,a)=>s+.85*levelAt(f,a),0); return [v,v,v]; })()
+    : [levelAt(f,linger[0])*.85, levelAt(f,linger[1])*.85, levelAt(f,linger[0])*.85];
+  const tipGlow=samples.reduce((v,a)=>v+.65*bump(f,a.start+a.travel-3,14),0);
+  return <SceneFrame background={slate}>
+    <Plate>
+      <Junction shift={215} glow={tipGlow} active={dockActive} response={go}>
+        {samples.map((a,i)=>{
+          const arrive=a.start+a.travel, r=progress(f,arrive,a.release);
+          return <g key={i}>
+            {f>=a.start && <Pulse x={lerp(185,490,progress(f,a.start,a.travel))} y={540}
+              opacity={fadeOut(f,arrive+(clean?4:7),clean?8:11)}/>}
+            <Messengers release={clamp(r*3)} drift={clamp(1.8*r-.4)} bind={clamp(3*r-2)}
+              clear={progress(f,clean?a.fade:empty,clean?a.decay:24)} clock={sec}
+              subset={clean?"all":i===0?"first":"second"}/>
+          </g>;
+        })}
+      </Junction>
+      <g opacity={clean?1:fadeOut(f,cleanStart-8,8)}>
+        <RecordTrace samples={samples} f={f} start={clean?cleanStart:first}
+          length={clean?n-cleanStart:cleanStart-first} amplitude={.44}/>
+      </g>
+    </Plate>
+    <Label x={715} y={112} size={58} opacity={fadeIn(f,at("linger"))*fadeOut(f,empty,10)}>lingering</Label>
+    <Label x={715} y={112} size={58} color={white} opacity={fadeIn(f,empty+8,10)}>cleared</Label>
+    <Label x={1450} y={112} size={54} opacity={fadeIn(f,0,10)}>input</Label>
+    <Tag/>
+  </SceneFrame>;
+};
+
+// In the wide shot, the network follows the same coordinates as the opening
+// route. The camera moves the illustration and the overlay as a single unit.
+const centers=[[530,132],[505,376],[745,588],[1032,696]];
+function Network({appear,fire,arrive,send,push,hold,clear}:{
+  appear:number;fire:number;arrive:number;send:number;push:number;hold:number;clear:number;
+}) {
+  const {frame:f}=useScene();
+  return <g>
+    {centers.slice(0,3).map(([x,y],i)=>{
+      const [u,v]=centers[i+1];
+      const length=Math.hypot(v-y,u-x), end=length-102;
+      const angle=Math.atan2(v-y,u-x)*180/Math.PI;
+      const t=progress(f,fire+i*48,49), repeat=progress(f,arrive,36);
+      const transfer=progress(f,send+18*i,39);
+      return <g key={x} opacity={fadeIn(f,appear+10*i,16)}
+        transform={`translate(${x} ${y}) rotate(${angle})`}>
+        <path d={`M0 0 H${length}`} stroke={gap} strokeWidth={34}/>
+        <path d={`M0 0 H${end} M${end+52} 0 H${length}`} stroke={white} strokeWidth={19}/>
+        <path d={`M0 0 H${end} M${end+52} 0 H${length}`} stroke={tissue} strokeWidth={11}/>
+        <rect x={end-15} y={-32} width={75} height={64} rx={22} fill={gap}/>
+        <path d={`M${end-30} -7 C${end} -7 ${end-8} -31 ${end+5} -27 V27 C${end-8} 31 ${end} 7 ${end-30} 7`}
+          fill={tissue} stroke={white} strokeWidth={4}/>
+        <path d={`M${end+48} -24 Q${end+60} 0 ${end+48} 24`} stroke={white} strokeWidth={8}/>
+        <Pulse x={lerp(47,end-23,t)} y={0} scale={.24} opacity={fadeIn(f,fire+i*48,6)*fadeOut(f,fire+i*48+49,10)}/>
+        <Pulse x={lerp(47,end-23,repeat)} y={0} scale={.24} opacity={fadeIn(f,arrive,6)*fadeOut(f,send,12)}/>
+        {[-15,0,15].map((dy,j)=><circle key={j} cx={end+12+31*smooth(clamp(transfer*1.36-j*.18))}
+          cy={dy} r={6.5} fill={teal} opacity={fadeIn(f,send+i*18+j*4,6)*fadeOut(f,clear+j*4,14)}/>)}
+      </g>;
+    })}
+    {centers.map(([x,y],i)=>{
+      const color=i===2?stop:go;
+      const response=i===0?0:bump(f,i===2?hold:push,65);
+      return <g key={x} opacity={fadeIn(f,appear+9*i,14)} transform={`translate(${x} ${y}) rotate(${[102,68,32,16][i]})`}>
+        <path d="M0 0 Q-43 -20 -43 -57 M-37 -39 L-66 -46 M6 0 Q-34 21 -38 57 M-31 36 L-59 45 M10 0 Q36 -16 39 -49"
+          stroke={gap} strokeWidth={13}/>
+        <path d="M0 0 Q-43 -20 -43 -57 M-37 -39 L-66 -46 M6 0 Q-34 21 -38 57 M-31 36 L-59 45 M10 0 Q36 -16 39 -49"
+          stroke={white} strokeWidth={6}/>
+        <circle r={35} fill={tissue} stroke={white} strokeWidth={5}/>
+        <circle r={17} fill={gap}/>
+        <circle r={32} fill={color} opacity={response}/>
+        <circle r={35+15*response} stroke={color} strokeWidth={10} opacity={response*.52}/>
+      </g>;
+    })}
+  </g>;
+}
+
+const s10_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const pull=move(f,20,32), many=at("many nerve cells"), widen=move(f,at("while a real catch"),55);
+  const clear=at("clear out"), back=move(f,at("Leftover messengers"),110);
+  const zoom=lerp(1.26,1,back), traceOut=fadeOut(f,18,12);
+  return <SceneFrame background={slate}>
+    {pull<1 && <Plate opacity={1-pull}>
+      <Junction shift={215-622*pull} zoom={1-.76*pull}/>
+      <g opacity={traceOut}>
+        <RecordTrace samples={cleanReplay(0)} f={100} start={0} length={100} amplitude={.44}/>
+      </g>
+    </Plate>}
+    <Label x={715} y={112} size={58} color={white} opacity={traceOut}>cleared</Label>
+    <Label x={1450} y={112} size={54} opacity={traceOut}>input</Label>
+    <Sender opacity={pull*(1-widen)}/>
+    {widen>0 && <div style={{position:"absolute",inset:0,transformOrigin:"360px 80px",transform:`scale(${zoom})`}}>
+      <Kitchen opacity={widen*(.4+.6*back)}/>
+      <Plate opacity={1-.62*back}>
+        <Network appear={many} fire={at("fires")} arrive={at("arriving pulse")} send={at("release")}
+          push={at("push")} hold={at("hold back")} clear={clear}/>
+      </Plate>
+    </div>}
+    <Tag long opacity={fadeIn(f,at("one simplified cell"))*fadeOut(f,at("while a real catch"),8)}/>
+    <Tag opacity={fadeIn(f,many+10)}/>
+  </SceneFrame>;
+};
+
+const s11_end_card: React.FC = () => <SceneFrame background={slate}>
+  <EndCard enterAtFrame={-12} liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}
+    initialHeadlineY={474} headlineFontSize={56} headlineMaxWidth={1700}
+    stripTop={267} hereFontSize={41} otherFontSize={40} rowGap={16} rowPadding="19px 30px 19px 36px"
+    accent="teal" secondaryAccent="gold" dividerAccent="gold" hereBadge colonBeforeBadge/>
+</SceneFrame>;
+
+export const scenes: SceneMap = {
+  s01_hook, s02_topic, s03_inputs, s04_threshold_setup, s05_hold,
+  s06_action_potential, s07_synapse_handoff, s08_go_stop_effect, s09_clearing, s10_close, s11_end_card,
+};

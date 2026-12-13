@@ -1,0 +1,665 @@
+import React from "react";
+import {
+  EndCard, Illustration, SceneFrame, clamp, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const night = "#111827", white = "#F8FAFC", cyan = "#2DD4BF";
+const amber = "#F59E0B", coral = "#FB7185", violet = "#A78BFA", voltageGold = "#FDE047";
+const slate = "#64748B", rule = "#39465B", paper = "#182234";
+const range = (n: number) => Array.from({length:n}, (_,i) => i);
+function move(f:number, start:number, length=12) {
+  const t = progress(f,start,length);
+  return t*t*(3-2*t);
+}
+const pulse = (f:number, start:number, length=28) =>
+  Math.sin(Math.PI * progress(f,start,length));
+function mixColor(a:string, b:string, t:number) {
+  const k = clamp(t);
+  const n = (s:string, i:number) => parseInt(s.slice(i, i + 2), 16);
+  const c = (i:number) => Math.round(lerp(n(a, i), n(b, i), k));
+  return `rgb(${c(1)},${c(3)},${c(5)})`;
+}
+
+const Stage: React.FC<{children:React.ReactNode}> = ({children}) =>
+  <SceneFrame background={night}>{children}</SceneFrame>;
+
+const Layer: React.FC<{children:React.ReactNode; opacity?:number}> = ({children,opacity=1}) =>
+  opacity > 0 ? <svg width="1920" height="1080" style={{position:"absolute",inset:0,opacity}}>
+    {children}
+  </svg> : null;
+
+type TypeProps = {x:number;y:number;children:React.ReactNode;size?:number;color?:string;
+  opacity?:number;weight?:number;align?:"start"|"end"|"middle"};
+function Label({x,y,children,size=44,color=white,opacity=1,align="middle",weight=600}:TypeProps) {
+  return opacity > 0 ? <text x={x} y={y+size*.34} textAnchor={align}
+    fill={color} opacity={opacity} fontWeight={weight} fontSize={size}>{children}</text> : null;
+}
+function Pill({x,y,w,children,size=42,color=white,strokeColor,fillColor,fillOpacity=.075,opacity=1}:
+  TypeProps & {w:number;strokeColor?:string;fillColor?:string;fillOpacity?:number}) {
+  const h=size+36;
+  return <g opacity={opacity}>
+    <rect x={x-w/2} y={y-h/2} width={w} height={h} rx={h/2} stroke={strokeColor??color}
+      strokeWidth={3} fill={fillColor??color} fillOpacity={fillOpacity}/>
+    <Label x={x} y={y} size={size} color={color} weight={700}>{children}</Label>
+  </g>;
+}
+
+function Trace({d,t=1,color=white,width=9}:{d:string;t?:number;color?:string;width?:number}) {
+  return t>0 ? <path d={d} pathLength={1} fill="none" stroke={color} strokeWidth={width}
+    strokeLinejoin="round" strokeLinecap="round" strokeDasharray={t<1 ? t+" 1":undefined}/> : null;
+}
+
+// Artwork coordinates are measured on 700-wide proofs of the finished 16:9 plates.
+type PlateProps = {name:string;left:number;top:number;scale:number;opacity?:number;mask?:string;filter?:string};
+function Plate({name,left,top,scale,opacity=1,mask,filter}:PlateProps) {
+  if(opacity<=0) return null;
+  return <div style={{position:"absolute",left,top,width:700*scale,height:393.75*scale,
+    opacity,maskImage:mask,WebkitMaskImage:mask,filter}}>
+    <Illustration fullBleed width={700*scale} height={393.75*scale} poses={[{src:name+".png"}]}/>
+  </div>;
+}
+
+function Light({x,y,level=1,r=17}:{x:number;y:number;level?:number;r?:number}) {
+  return <g opacity={level}>
+    {[2.6,1.95,1.45,1].map((k,i)=><circle key={k} cx={x} cy={y} r={r*k}
+      fill={cyan} fillOpacity={[.055,.09,.18,1][i]}/>)}
+  </g>;
+}
+
+const answers = ["Yes","No","Yes"];
+const s01_hook_and_topic:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const flashes=[15,66,117];
+  const see= pulse(f,at("sees two"),36), miss=pulse(f,at("misses one"),38);
+  const ask=at("Why"), topic=at("absolute threshold");
+  const question=move(f,ask,13), title=move(f,at("This is about"),21);
+  const scale=2.93-.5*title, left=590-scale*247, top=554+90*title-212*scale;
+  const flash=flashes.reduce((v,t)=>v+pulse(f,t,12),0);
+  return <Stage>
+    <Plate name="booth_observer_watching" scale={scale} left={left} top={top}
+      mask="linear-gradient(90deg, transparent, black 12% 57%, transparent 70%)"/>
+    <Layer>
+      <Light x={left+302.5*scale} y={top+122.5*scale} level={flash} r={13}/>
+      <Pill x={321} y={110} w={418} size={41} opacity={1-move(f,ask-10,9)}>Illustrative trials</Pill>
+      <g transform={`translate(1440 ${546+100*title})`}>
+        <Label x={0} y={-315} opacity={question}>Illustrative trials</Label>
+        <rect x={-288} y={-260} width={576} height={520} rx={38} fill={paper} stroke={rule} strokeWidth={3}/>
+        {answers.map((answer,i)=>{
+          const y=(i-1)*166, hit=i!==1, emphasize=hit?see:miss;
+          return <g key={i}>
+            {i>0 && <path d={`M-235 ${y-83}h470`} stroke={rule} strokeWidth={3}/>}
+            <rect x={-263} y={y-72} width={526} height={144} rx={22}
+              stroke={hit?white:slate} strokeWidth={4} strokeOpacity={emphasize}
+              fill={white} fillOpacity={emphasize*.065}/>
+            <Light x={-140} y={y} level={move(f,flashes[i],6)} r={18}/>
+            <Label x={56} y={y} size={80+9*emphasize} color={hit?white:slate}
+              opacity={move(f,flashes[i]+12,10)}>{answer}</Label>
+          </g>;
+        })}
+      </g>
+    </Layer>
+    <Layer>
+      <Label x={960} y={122} size={104} weight={700}
+        opacity={move(f,topic,12)}>Absolute Threshold</Label>
+      <Label x={960} y={106+128*title} size={56}
+        opacity={question} weight={500}>Why did the same dim flash get two different answers?</Label>
+    </Layer>
+  </Stage>;
+};
+
+const s01b_transduction:React.FC = () => {
+  const {at,frame:f}=useScene();
+  const light=at("light"), voltage=at("voltage"), signal=at("electrical signal");
+  const plate={left:0,top:-44,scale:1920/700};
+  const edge=move(f,light,12)*29+move(f,at("changes"),54)*78;
+  const bodyReveal=clamp((edge-48)/42);
+  return <Stage>
+    <Plate name="receptor_cell_resting" {...plate}/>
+    <Plate name="receptor_cell_transducing" {...plate}
+      mask={`linear-gradient(90deg, black ${edge-7}%, transparent ${edge}%)`}/>
+    <div style={{position:"absolute",inset:0,opacity:bodyReveal,
+      maskImage:`linear-gradient(90deg, black ${edge-7}%, transparent ${edge}%)`,
+      WebkitMaskImage:`linear-gradient(90deg, black ${edge-7}%, transparent ${edge}%)`}}>
+      <Plate name="receptor_cell_transducing" {...plate}
+        filter="hue-rotate(19deg) brightness(1.18) saturate(1.25)"
+        mask="radial-gradient(ellipse 21% 6.4% at 69.5% 47%, black 55%, transparent 100%)"/>
+    </div>
+    <Layer>
+      <Label x={275} y={313} size={54} color={cyan} opacity={move(f,light)}>Dim light</Label>
+      <Label x={1350} y={313} size={54} color={voltageGold} opacity={move(f,voltage)*(1-move(f,signal,6))}>
+        Voltage change
+      </Label>
+      <Label x={1350} y={313} size={54} color={voltageGold} opacity={move(f,signal+6)}>Electrical signal</Label>
+      <Label x={960} y={784} weight={700} size={100} opacity={move(f,at("transduction"),9)}>
+        Transduction
+      </Label>
+    </Layer>
+  </Stage>;
+};
+
+// Every chart uses the same units. A fitted sigmoid is normalized at the two
+// ends of the brightness range. Its half-height is solved on the actual fit.
+type Plot = {x:number;y:number;w:number;h:number};
+const A:Plot={x:262,y:312,w:635,h:540};
+const B:Plot={...A,x:1160};
+const full:Plot={x:324,y:242,w:1350,h:565};
+const model:Plot={x:273,y:258,w:619,h:540};
+const closing:Plot={x:1180,y:238,w:598,h:540};
+function morph(a:Plot,b:Plot,t:number):Plot {
+  return {x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t),w:lerp(a.w,b.w,t),h:lerp(a.h,b.h,t)};
+}
+const X=(p:Plot,u:number)=>p.x+u*p.w;
+const Y=(p:Plot,v:number)=>p.y+(1-v)*p.h;
+const steps=[.08,.29,.5,.71,.92];
+function fit(bias=0) {
+  const mid=.5-.127*bias, width=.105+.011*Math.abs(bias);
+  const raw=(u:number)=>1/(1+Math.exp((mid-u)/width));
+  const lo=raw(0), hi=raw(1), half=(lo+hi)/2;
+  const rate=(u:number)=>(raw(u)-lo)/(hi-lo);
+  const crossing=mid+width*Math.log(half/(1-half));
+  return {rate,crossing};
+}
+function curve(p:Plot,bias=0) {
+  const {rate}=fit(bias);
+  return range(121).map(i=>(i?"L":"M")+X(p,i/120).toFixed(2)+" "+Y(p,rate(i/120)).toFixed(2)).join("");
+}
+function Header() {
+  return <>
+    <Label x={110} y={92} size={58} align="start" weight={700}>Results across many trials</Label>
+    <Pill x={1026} y={92} w={270} size={38}>Illustrative</Pill>
+  </>;
+}
+
+type AxisProps={p:Plot;horizontal?:number;vertical?:number;zero?:number;hundred?:number;
+  never?:number;always?:number;compact?:number;brightnessY?:number;hot?:number};
+function Axes({p,horizontal=1,vertical=1,zero=1,hundred=1,never=1,always=1,
+  compact=0,brightnessY=977,hot=0}:AxisProps) {
+  const x=p.x, y=Y(p,0), mid=Y(p,.5), end=X(p,1);
+  const side=Math.max(123,x-169);
+  return <>
+    <path d={`M${x} ${p.y-6} V${y} H${end+4}`} stroke={white} opacity={.78} fill="none" strokeWidth={4}/>
+    <path d={`M${x-11} ${p.y} h22 M${x-11} ${y} h22`} stroke={white} strokeWidth={4}/>
+    <Label x={X(p,.5)} y={brightnessY} opacity={horizontal} size={44}>Flash brightness</Label>
+    <g transform={`rotate(-90 ${side} ${mid})`}>
+      <Label x={side} y={mid} size={42} opacity={vertical}>Percent seen</Label>
+    </g>
+    <g opacity={1-clamp(compact*2)}>
+      <Label x={x-22} y={y+47} size={40} align="start" opacity={zero}>0%</Label>
+      <Label x={x+51} y={y+47} size={38} align="start" weight={500} opacity={never}>(never seen)</Label>
+      <Label x={x-22} y={p.y-46} size={40} align="start" opacity={hundred}>100%</Label>
+      <Label x={x+96} y={p.y-46} size={38} align="start" weight={500} opacity={always}>(seen every time)</Label>
+    </g>
+    <g opacity={clamp(compact*2-1)}>
+      <Label x={x-20} y={p.y} size={38} align="end" opacity={hundred}>100%</Label>
+      <Label x={x-20} y={y} size={38} align="end" opacity={zero}>0%</Label>
+    </g>
+    {hot>0 && <circle cx={x} cy={p.y} r={13*hot} fill={white}/>}
+  </>;
+}
+
+const s02_axes_and_setup:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const atFlash=at("flash"), random=at("random order"), shuffle=move(f,random,39);
+  const strip=1-move(f,at("trial"),16);
+  const across=at("Across"), up=at("Up the side"), zero=at("0"), hundred=at("100");
+  const right=move(f,across,77), rise=move(f,at("to 100"),34);
+  const axisProps={horizontal:move(f,across),vertical:move(f,at("percent seen")),
+    zero:move(f,zero,6),never:move(f,at("never seen")),hundred:move(f,hundred,6),
+    always:move(f,at("seen every time")),hot:pulse(f,hundred,52)};
+  return <Stage><Layer>
+    <Header/>
+    <g opacity={strip}>
+      <path d="M210 554H1710" stroke={rule} strokeWidth={5}/>
+      {steps.map((_,i)=>{
+        const target=[2,4,0,3,1][i];
+        const x=lerp(i,target,shuffle)*320+320;
+        const y=554+Math.sin(Math.PI*shuffle)*[148,-162,-90,92,205][i];
+        return <g key={i}>
+          <circle cx={x} cy={y} r={108} stroke={rule} strokeWidth={4} fill={night}/>
+          <Light x={x} y={y} level={(.17+i*.207)*move(f,atFlash+i*7,10)} r={39}/>
+        </g>;
+      })}
+    </g>
+    <g opacity={move(f,at("trial")+6,15)}>
+      {[A,B].map(p=>{
+        const x=X(p,right),y=Y(p,rise);
+        return <g key={p.x}>
+          <Axes p={p} {...axisProps}/>
+          <g opacity={move(f,across,6)*(1-move(f,up,6))}>
+            <path d={`M${x-18} ${Y(p,0)-22}l32 22 -32 22Z`} fill={white}/>
+            <Light x={x} y={Y(p,0)-75} level={.14+.86*right}/>
+          </g>
+          <g opacity={move(f,up,8)*(1-move(f,hundred+30,12))}>
+            <path d={`M${p.x-21} ${y+15}l21 -33 21 33Z`} fill={white}/>
+          </g>
+        </g>;
+      })}
+    </g>
+  </Layer></Stage>;
+};
+
+function Choices({jump=1,rise=1,tagA=1,tagB=1,answer=0,expand=0,draw=0,
+  children}:{jump?:number;rise?:number;tagA?:number;tagB?:number;answer?:number;
+    expand?:number;draw?:number;children?:React.ReactNode}) {
+  const p=morph(B,full,expand), leftOpacity=1-clamp(expand*5);
+  const mix=(c:number,d:number)=>Math.round(lerp(c,d,answer));
+  const dim=`rgb(${mix(248,100)},${mix(250,116)},${mix(252,139)})`;
+  const bright=`rgb(${mix(248,245)},${mix(250,158)},${mix(252,11)})`;
+  return <>
+    <Header/>
+    <g opacity={leftOpacity}>
+      <Axes p={A}/>
+      <Pill x={X(A,.5)} y={185} w={558} color={dim} opacity={tagA}>Graph A: sudden jump</Pill>
+      <Trace t={jump} d={`M${A.x} ${Y(A,0)} H${X(A,.5)} V${A.y} H${X(A,1)}`} color={dim} width={11}/>
+    </g>
+    <Axes p={p}/>
+    <Pill x={X(B,.5)} y={185} w={558} color={bright} opacity={tagB*leftOpacity}>Graph B: gradual rise</Pill>
+    <g opacity={(1-.86*expand)*(1-draw)}>
+      <Trace d={curve(p)} t={rise} color={bright} width={11}/>
+    </g>
+    {children}
+  </>;
+}
+
+const s03a_hold_prompt:React.FC = () => {
+  const {at,frame:f}=useScene();
+  return <Stage><Layer>
+    <Choices jump={move(f,at("sudden jump"),39)} rise={move(f,at("gradual rise"),51)}
+      tagA={move(f,at("graph A"))} tagB={move(f,at("graph B"))}/>
+  </Layer></Stage>;
+};
+const s03b_hold_silent:React.FC = () => {
+  const {p}=useScene();
+  return <Stage><Layer>
+    <Choices/>
+    <circle cx={960} cy={966} r={48} stroke={rule} strokeWidth={9} fill="none"/>
+    <circle cx={960} cy={966} r={48} stroke={white} strokeWidth={9} fill="none"
+      transform="rotate(-90 960 966)" pathLength={1} strokeDasharray={`${1-p} 1`}/>
+  </Layer></Stage>;
+};
+
+// The records, sample proportions and moving comparison use one set of trials.
+const base=[0,1,4,7,8], ready=[0,3,6,8,8], cautious=[0,0,2,5,8];
+const trials=8;
+function Dot({x,y,r=14,color=amber}:{x:number;y:number;r?:number;color?:string}) {
+  return <g>
+    <circle cx={x} cy={y} r={r*1.9} fill={color} fillOpacity={.14}/>
+    <circle cx={x} cy={y} r={r} fill={color} stroke={night} strokeWidth={3}/>
+  </g>;
+}
+function Points({p,counts=base,color=amber}:{p:Plot;counts?:number[];color?:string}) {
+  return <>{steps.map((u,i)=><Dot key={u} x={X(p,u)} y={Y(p,counts[i]/trials)} color={color}/>)}</>;
+}
+
+const s04_payoff_and_tallies:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const focus=move(f,at("matched"),16), expand=move(f,at("natural guess"),55);
+  const build=at("repeated trials"), collect=at("forms a dot"), draw=move(f,at("fit"),63);
+  return <Stage><Layer>
+    <Choices answer={focus} expand={expand} draw={draw}>
+      <Trace d={curve(full)} t={draw} color={amber} width={11}/>
+      {steps.map((u,i)=>{
+        const x=X(full,u), y=Y(full,base[i]/trials), fold=move(f,collect+i*7,25);
+        return <g key={u}>
+          {range(trials).map(j=>{
+            const yes=j<base[i], y0=Y(full,(j+.5)/trials);
+            return <g key={j} opacity={move(f,build+i*8+j*3,8)}>
+              <rect x={x-47} y={y0-29} width={94} height={58}
+                fill={night} opacity={1-clamp(4*fold)}/>
+              <Label x={x} y={y0} size={43} weight={700} color={yes?white:slate}
+                opacity={1-clamp(4*fold)}>{yes?"Yes":"No"}</Label>
+              {fold>.25 && fold<1 && <circle cx={x} cy={lerp(y0,y,fold)} r={9}
+                fill={yes?white:slate} opacity={Math.sin(Math.PI*(fold-.25)/.75)}/>}
+            </g>;
+          })}
+          <g opacity={clamp((fold-.62)*3)}><Dot x={x} y={y}/></g>
+        </g>;
+      })}
+    </Choices>
+  </Layer></Stage>;
+};
+
+type GuideProps = {p:Plot;bias?:number;across?:number;down?:number;number?:number;
+  name?:number;nameY?:number;whole?:boolean;emphasis?:number};
+function Guide({p,bias=0,across=1,down=1,number=1,name=1,nameY=896,whole=false,emphasis=0}:GuideProps) {
+  const x=X(p,fit(bias).crossing), y=Y(p,.5), bottom=Y(p,0);
+  return <>
+    <Label x={p.x-20} y={y} size={44+6*emphasis} align="end" weight={700}
+      color={amber} opacity={number}>50%</Label>
+    {across>0 && <path d={`M${p.x} ${y}H${lerp(p.x,whole?X(p,1):x,across)}`}
+      stroke={amber} strokeWidth={5} strokeDasharray="16 13" fill="none"/>}
+    {down>0 && <path d={`M${x} ${y}V${lerp(y,bottom,down)}`} stroke={amber} strokeWidth={5}
+      strokeDasharray="16 13" fill="none"/>}
+    {across>=.99 && <Dot x={x} y={y} r={16+4*emphasis}/>}
+    {down>.96 && <Dot x={x} y={bottom} r={15+5*emphasis}/>}
+    <Label x={x} y={nameY} size={49} color={amber} weight={700} opacity={name}>Absolute threshold</Label>
+  </>;
+}
+
+const s05_define_threshold:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const show=move(f,at("50"),7), across=move(f,at("trace"),37), down=move(f,at("drop"),27);
+  const emphasis=pulse(f,at("brightness"),40)+pulse(f,at("50 of trials"),40);
+  return <Stage><Layer>
+    <Header/><Axes p={full}/>
+    <Trace d={curve(full)} color={amber} width={11}/><Points p={full}/>
+    <Guide p={full} across={across} down={down} number={show} emphasis={emphasis}
+      name={move(f,at("absolute threshold"),10)}/>
+  </Layer></Stage>;
+};
+
+const s06_neural_noise:React.FC = () => {
+  const {at,frame:f}=useScene();
+  const slide=move(f,0,34), p=morph(full,model,slide);
+  const wave=at("background activity"), bars=at("flashes riding"), high=at("Higher activity"),
+    low=at("lower activity"), yes=at("yes"), no=at("no");
+  const panel=move(f,at("identical flashes"),30);
+  const positions=[1110,1378,1646], peaks=[558,578,792];
+  const path="M1000 682 C1040 682 1040 558 1110 558 S1184 735 1244 735 S1310 578 1378 578 S1450 672 1512 672 S1580 792 1646 792 S1724 606 1780 606";
+  return <Stage><Layer>
+    <Header/><Axes p={p} compact={slide}/>
+    <Trace d={curve(p)} color={amber} width={11}/>
+    <Points p={p}/><Guide p={p}/>
+    <g opacity={panel}>
+      <rect x={951} y={172} width={864} height={803} rx={32} stroke={rule} strokeWidth={3} fill={paper}/>
+      <Label x={1000} y={224} size={46} align="start">Illustrative model</Label>
+      <path d="M990 468H1780" stroke={white} strokeOpacity={.35+.4*move(f,at("line"),12)}
+        strokeWidth={4} strokeDasharray="15 12"/>
+      <Trace d={path} color={coral} width={9} t={progress(f,wave,102)}/>
+      {positions.map((x,i)=>{
+        // All three bars have the same extent. Only their starting activity varies.
+        const fall=move(f,i===2?low:high+14*i,37);
+        const y=lerp(518,peaks[i],fall), hit=i<2;
+        const result=move(f,hit?yes:no,9);
+        return <g key={x} opacity={move(f,bars+i*12,16)}>
+          <rect x={x-22} y={y-178} width={44} height={178} rx={12}
+            fill={cyan} fillOpacity={.55+.45*fall}/>
+          <Label x={x} y={y-220} opacity={result} size={53} weight={700}
+            color={hit?white:slate}>{hit?"Yes":"No"}</Label>
+        </g>;
+      })}
+      <Label x={1383} y={906} size={61} color={coral} weight={700}
+        opacity={move(f,at("neural noise"))}>Neural noise</Label>
+    </g>
+  </Layer></Stage>;
+};
+
+const comparison:Plot={x:282,y:166,w:1480,h:540};
+function WillingPlot({hint,up,down,light,level,reveal,records}:{hint:string;up:number;down:number;
+    light:number;level:number;reveal:number;records:number}) {
+  const p=comparison;
+  const bias=up-2*down;
+  const counts=base.map((v,i)=>lerp(lerp(v,ready[i],up),cautious[i],down));
+  const tone=mixColor(amber,violet,clamp(up*4));
+  return <>
+    <Pill x={960} y={96} w={690} color={violet} opacity={reveal} size={45}>{hint}</Pill>
+    <Axes p={p} compact={1} brightnessY={986}/>
+    <g opacity={.78*up}><Trace d={curve(p)} width={8} color={slate}/></g>
+    <Trace d={curve(p,bias)} width={11} color={tone}/>
+    <Points p={p} counts={counts} color={tone}/>
+    <Guide p={p} bias={bias} whole name={0}/>
+    <g opacity={light}>
+      <circle cx={X(p,fit(bias).crossing)} cy={Y(p,0)-62} r={18} fill={night}/>
+      <Light x={X(p,fit(bias).crossing)} y={Y(p,0)-62} level={level} r={13}/>
+    </g>
+    {steps.map((u,i)=>{
+      const x=X(p,u);
+      return <g key={u} opacity={move(records,35+i*7,15)}>
+        <rect x={x-141} y={816} width={282} height={110} rx={18} fill={paper} stroke={rule} strokeWidth={2}/>
+        {range(trials).map(j=>{
+          const share=clamp(counts[i]-j), hit=share>=.5;
+          return <Label key={j} x={x+69*((j%4)-1.5)} y={848+Math.floor(j/4)*46}
+            size={37} weight={700} color={hit?white:slate} opacity={.4+.6*Math.abs(2*share-1)}>
+            {hit?"Yes":"No"}
+          </Label>;
+        })}
+      </g>;
+    })}
+
+  </>;
+}
+const s07_willingness_shift:React.FC = () => {
+  const {at,frame:f}=useScene();
+  const more=at("more readily"), less=at("Holding back");
+  const up=move(f,at("more yes"),63), down=move(f,at("fewer yes"),74);
+  const dim=move(f,at("dimmer"),15), bright=move(f,at("brighter"),15);
+  const hint=f<more?"Willingness to say yes":f<less?"More willing to say yes":"Less willing to say yes";
+  return <Stage><Layer>
+    <WillingPlot hint={hint} up={up} down={down} records={f} reveal={move(f,0,14)}
+      light={dim*(1-move(f,less,10))+bright} level={.38+.62*bright}/>
+  </Layer></Stage>;
+};
+
+const tissueMask="linear-gradient(to right, transparent, black 3% 66%, transparent 74%)";
+function Mosaic({left,top,scale,sparse=1,absorbed=1,opacity=1}:Omit<PlateProps,"name">&
+  {sparse?:number;absorbed?:number}) {
+  const position={left,top,scale,mask:tissueMask};
+  return <div style={{position:"absolute",inset:0,opacity}}>
+    {sparse<1 && <Plate {...position} name="rod_mosaic_resting"/>}
+    {absorbed<1 && <Plate {...position} name="rod_mosaic_sparse" opacity={sparse}/>}
+    <Plate {...position} name="rod_mosaic_absorbed" opacity={absorbed}/>
+    {absorbed>0 && <Plate left={left} top={top} scale={scale} name="rod_mosaic_absorbed"
+      opacity={absorbed} filter="hue-rotate(19deg) brightness(1.24) saturate(1.18)"
+      mask="radial-gradient(ellipse 2.2% 7.2% at 52.9% 64.1%, black 55%, transparent 100%)"/>}
+  </div>;
+}
+
+const hechtBench:Plot={x:460,y:245,w:1000,h:580};
+function crossingAt(v:number) {
+  const raw=(u:number)=>1/(1+Math.exp((.5-u)/.105));
+  const lo=raw(0), hi=raw(1);
+  const yRaw=lo+v*(hi-lo);
+  return .5+.105*Math.log(yRaw/(1-yRaw));
+}
+
+const s08_hecht_study:React.FC = () => {
+  const {at,frame:f}=useScene();
+  const year=at("1942"), measured=at("measured"), level=at("60"), not50=at("not 50");
+  const observers=at("Seven"), adapt=at("adjusted"), brief=at("Brief"), beam=at("flashes landed");
+  const zoom=move(f,at("Light sensitive"),31), patch=move(f,at("cells"),19);
+  const rods=at("rods help"), photons=at("photons"), estimate=at("estimated"), limit=at("5");
+  const scatter=move(f,at("absorbed"),42), population=at("500"), respond=at("respond");
+  const closeup=move(f,at("sparse spread"),59);
+  const showEye=move(f,adapt,38)*(1-move(f,at("cells"),16));
+  const eyeScale=2.44+1.03*zoom;
+  const eye={left:1418-540*eyeScale-292*zoom,top:425-126*eyeScale+99*zoom,scale:eyeScale};
+  const angle=move(f,observers+6,85)*286;
+  const dark=move(f,observers,42)*(1-move(f,adapt,18));
+  const fadeClock=move(f,observers,10)*(1-move(f,brief,10));
+  const count=move(f,observers,7)*(1-move(f,at("Light sensitive"),10));
+  const showLimit=move(f,estimate,10);
+  const focus=move(f,at("one rod"),22);
+  // Lead-in Beat 1 (dim pinhole cue) and Beat 2 (schematic 50% -> 60% S-curve)
+  const pinholeIn=move(f,year,14)*(1-move(f,measured-4,12));
+  const pinholePulse=.26+.58*(.5+.5*Math.sin((f-year)*.095));
+  const benchIn=move(f,measured,16)*(1-move(f,observers-10,12));
+  const step60=move(f,level,18);
+  const show50=move(f,not50,10);
+  const benchV=lerp(.5,.6,step60);
+  const benchX=X(hechtBench,crossingAt(benchV)), benchY=Y(hechtBench,benchV);
+  const y50=Y(hechtBench,.5), y60=Y(hechtBench,.6), benchBottom=Y(hechtBench,0);
+  return <Stage>
+    {f<year && <Layer>
+      <WillingPlot hint="Less willing to say yes" up={1} down={1} records={500}
+        light={1} level={1} reveal={1}/>
+    </Layer>}
+    <Layer><rect width={1920} height={1080} opacity={dark*.57} fill="black"/></Layer>
+    {showEye>0 && <div style={{position:"absolute",inset:0,opacity:showEye,
+      maskImage:"linear-gradient(transparent 14%, black 19% 96%, transparent)"}}>
+      <Plate name="eye_cross_section_dark" {...eye}/>
+      <Plate name="eye_cross_section_flash" {...eye}
+        mask={`linear-gradient(90deg,black ${move(f,beam,45)*90-7}%,transparent ${move(f,beam,45)*90}%)`}/>
+      <Layer>
+        <path d={`M${eye.left+240*eyeScale} ${eye.top+201*eyeScale}h${322*eyeScale}`}
+          stroke={white} strokeOpacity={.45*move(f,brief,16)} strokeWidth={3} strokeDasharray="14 12"/>
+        <circle cx={1418-292*zoom} cy={425+99*zoom} r={48+zoom*58} stroke={cyan} strokeWidth={4}
+          fill="none" opacity={move(f,at("off to one side"),19)}/>
+      </Layer>
+    </div>}
+    {patch>0 && <Mosaic left={58-37*closeup} top={110-47*closeup} scale={2.53+.14*closeup}
+      opacity={patch} sparse={scatter} absorbed={move(f,respond,22)}/>}
+    <Layer>
+      {pinholeIn>0 && <g opacity={pinholeIn}>
+        <circle cx={960} cy={565} r={148} fill={paper} fillOpacity={.32} stroke={rule} strokeWidth={3}/>
+        <circle cx={960} cy={565} r={76} fill="none" stroke={rule} strokeOpacity={.6} strokeWidth={2}/>
+        <Light x={960} y={565} level={pinholePulse} r={34}/>
+      </g>}
+      {benchIn>0 && <g opacity={benchIn}>
+        <Axes p={hechtBench} compact={1} zero={0} hundred={0} brightnessY={905}/>
+        <Trace d={curve(hechtBench)} color={amber} width={11}/>
+        <path d={`M${hechtBench.x} ${y50}H${X(hechtBench,1)}`} stroke={slate}
+          strokeOpacity={.7} strokeWidth={4} strokeDasharray="14 12" fill="none"/>
+        <Label x={hechtBench.x-22} y={y50} size={38} align="end" weight={600}
+          color={slate} opacity={show50}>50%</Label>
+        <g opacity={step60}>
+          <path d={`M${hechtBench.x} ${benchY}H${X(hechtBench,1)}`} stroke={white}
+            strokeWidth={5} strokeDasharray="16 13" fill="none"/>
+          <path d={`M${benchX} ${benchY}V${benchBottom}`} stroke={white}
+            strokeWidth={5} strokeDasharray="16 13" fill="none"/>
+          <Dot x={benchX} y={benchY} r={15} color={white}/>
+          <Dot x={benchX} y={benchBottom} r={14} color={white}/>
+          <Label x={hechtBench.x-22} y={y60} size={42} align="end" weight={700}
+            color={white}>60%</Label>
+        </g>
+      </g>}
+      {/* Keep the struck cell at full brightness as the surrounding rods recede. */}
+      {focus>0 && <g opacity={focus}>
+        <defs>
+          <radialGradient id="rod-focus" gradientUnits="userSpaceOnUse" cx={1006} cy={630}
+            r={200} gradientTransform="translate(1006 630) scale(.34 1.22) translate(-1006 -630)">
+            <stop offset=".72" stopColor={night} stopOpacity={0}/>
+            <stop offset="1" stopColor={night} stopOpacity={.5}/>
+          </radialGradient>
+        </defs>
+        <rect width={1260} y={185} height={825} fill="url(#rod-focus)"/>
+      </g>}
+      <Label x={110} y={104} align="start" size={56}
+        opacity={move(f,year,14)} weight={700}>
+        Hecht, Shlaer &amp; Pirenne (1942)
+      </Label>
+      <Pill x={1420} y={104} w={707} size={50} color={white} strokeColor={slate}
+        fillColor="#1E293B" fillOpacity={.92} opacity={move(f,level,10)}>
+        Seen on 60% of trials
+      </Pill>
+      <Label x={409} y={384} size={65} opacity={count} weight={700}>7 observers</Label>
+      <g opacity={fadeClock} transform="translate(409 634)">
+        <circle r={128} fill="none" stroke={white} strokeWidth={7}/>
+        <circle r={11} fill={white}/>
+        <path d="M0 0V-98" stroke={white} strokeWidth={9} strokeLinecap="round"
+          transform={`rotate(${angle})`}/>
+      </g>
+      <Label x={1518} y={394} size={66} weight={700}
+        opacity={move(f,rods,10)*(1-move(f,population-5,5))}>Rods</Label>
+      <Label x={1518} y={394} size={61} weight={700} opacity={move(f,population,7)}>
+        About 500 rods
+      </Label>
+      <Label x={1518} y={626} size={67} color={cyan}
+        opacity={move(f,photons,10)*(1-move(f,estimate-9,9))}>Photons</Label>
+      <Label x={1518} y={566} size={46} opacity={showLimit}>Estimated upper limit</Label>
+      <Label x={1518} y={654} size={63} weight={700} color={cyan} opacity={move(f,limit,6)}>
+        {f<at("14")?"5":"5 to 14 photons"}
+      </Label>
+    </Layer>
+  </Stage>;
+};
+
+const s09_limits:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const shrink=move(f,0,38), follow=move(f,at("supported"),22);
+  const enter=move(f,at("Still"),26), test=at("test conditions"), noise=at("background activity");
+  const willing=at("willingness"), decision=move(f,willing,12);
+  const bias=-.48*move(f,test,34)+.4*pulse(f,noise,72)+1.16*move(f,willing,22)-1.42*move(f,willing+23,28);
+  const p:Plot={x:1040,y:198,w:720,h:540};
+  const wave=range(130).map(i=>(i?"L":"M")+(1170+3.5*i)+" "+
+    (904+16*Math.sin(i*.195-f*.12)+6*Math.sin(i*.34))).join("");
+  const curveTone=mixColor(amber,violet,decision);
+  return <Stage>
+    <Mosaic left={lerp(21,83,shrink)} top={lerp(63,195,shrink)} scale={lerp(2.67,1.57,shrink)}/>
+    <Layer>
+      <Label x={110} y={lerp(104,173,shrink)} size={lerp(56,42,shrink)} align="start">
+        Hecht, Shlaer &amp; Pirenne (1942)
+      </Label>
+      <g opacity={follow}>
+        <rect x={102} y={771} width={724} height={190} rx={26} fill={paper} stroke="#475569" strokeWidth={3}/>
+        <Label x={464} y={832} size={46} color={white}>Later human tests support</Label>
+        <Label x={464} y={895} size={47} color={white}>
+          few-photon sensitivity.
+        </Label>
+      </g>
+      <g opacity={enter}>
+        <Axes p={p} compact={1} zero={0} hundred={0} brightnessY={808}/>
+        <Trace d={curve(p,bias)} width={11} color={curveTone}/>
+        <Guide p={p} bias={bias} name={0} number={0} whole/>
+        <g opacity={move(f,test,10)*(1-move(f,willing-8,8))}>
+          <Light x={1130} y={110} level={.28+.6*pulse(f,test,39)} r={21}/>
+          <Label x={1410} y={110} size={52}>Test conditions</Label>
+        </g>
+        <g opacity={move(f,noise,10)}>
+          <Trace d={wave} color={coral} width={6}/>
+          <Label x={1396} y={976} color={coral} size={42}>Neural noise</Label>
+        </g>
+        <Pill x={1396} y={110} color={violet} w={640} size={46} opacity={decision}>Willingness to say yes</Pill>
+      </g>
+    </Layer>
+  </Stage>;
+};
+
+const s10_return_and_close:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const noise=at("fluctuating noise"), mixed=at("mixed answers"), draw=at("Detection");
+  const start=at("Willingness"), half=at("50"), rise=move(f,start,36), fall=move(f,start+37,46);
+  const bias=.58*rise-1.16*fall+.58*move(f,half+6,32);
+  const wTint=move(f,start,12)*(1-move(f,half+6,16));
+  const curveColor=wTint<.5?mixColor(amber,white,wTint*2):mixColor(white,violet,(wTint-.5)*2);
+  return <Stage>
+    <Plate name="booth_observer_logging" left={-101} top={-28} scale={2.36}
+      mask="linear-gradient(90deg, transparent, black 13% 57%, transparent 64%)"/>
+    <Layer>
+      <Pill x={485} y={86} w={457} size={44}>Illustrative trials</Pill>
+      <g>
+        <Trace d="M109 910 C160 910 174 885 238 885 S400 935 511 935 S708 885 795 885 S875 910 909 910"
+          color={coral} width={6} t={move(f,noise,38)}/>
+        <Label x={509} y={982} size={40} weight={700} color={coral}
+          opacity={move(f,noise+14,12)}>Neural noise</Label>
+        {answers.map((answer,i)=><g key={i}>
+          <Light x={172+i*290} y={824} r={14}/>
+          <Label x={271+i*290} y={824} color={i===1?slate:white}
+            size={54} weight={700} opacity={move(f,mixed+i*8,10)}>{answer}</Label>
+        </g>)}
+      </g>
+      <g opacity={move(f,mixed+20,27)}>
+        <Axes p={closing} compact={1}/>
+        <Trace d={curve(closing,bias)} color={curveColor} width={10} t={move(f,draw,51)}/>
+        <Guide p={closing} bias={bias} nameY={877} across={move(f,draw+47,17)}
+          down={move(f,draw+64,19)} name={move(f,draw+83,12)}
+          number={move(f,half,6)} emphasis={pulse(f,half,37)}/>
+        <Label x={1480} y={108} size={48} color={violet} opacity={move(f,start)}>Willingness to say yes</Label>
+      </g>
+    </Layer>
+  </Stage>;
+};
+
+const s11_end_card:React.FC = () => {
+  return <Stage>
+    <EndCard showLines={false} accentHex={cyan} hereFontSize={54} otherFontSize={44}
+      otherLabelMuted headlineFontSize={63} headlineMaxWidth={1500} initialHeadlineY={456}
+      enterAtFrame={-12} revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+      stripTop={296} rowPadding="35px 40px 35px 46px" rowGap={21}/>
+  </Stage>;
+};
+
+export const scenes:SceneMap = {
+  s01_hook_and_topic,
+  s01b_transduction,
+  s02_axes_and_setup,
+  s03a_hold_prompt,
+  s03b_hold_silent,
+  s04_payoff_and_tallies,
+  s05_define_threshold,
+  s06_neural_noise,
+  s07_willingness_shift,
+  s08_hecht_study,
+  s09_limits,
+  s10_return_and_close,
+  s11_end_card,
+};
