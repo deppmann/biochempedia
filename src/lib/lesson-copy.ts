@@ -57,7 +57,7 @@ export function linesFor(t: LessonTime, o: { figures: number; laterLooks?: boole
       ? `The hands-on part, done with a child: about ${mins(t.period)}${o.laterLooks ? ', then a few quick looks later' : ''}.`
       : `The whole lesson: about ${mins(t.period)}, the length of a class.`;
   } else {
-    const bits = [`${mins(t.readMin)} of reading`, n ? `${t.filmMin} of film` : '', t.storyCount ? `${t.storyMin} of stories` : ''].filter(Boolean);
+    const bits = [`${mins(t.readMin)} of reading`, n ? `${t.filmMin} of film` : '', t.storyCount ? `${t.storyMin} of Side Hops` : ''].filter(Boolean);
     lesson = `The whole ${t.noun}: about ${list(bits)}`;
     if (t.sittings > 1) {
       const stopsN = t.sittings - 1;
@@ -72,7 +72,7 @@ export function endingsFor(t: LessonTime): Record<'skim' | 'stories' | 'films', 
   const n = t.filmCount;
   return {
     skim: 'That is the skim: you have the shape of it.',
-    stories: 'Those are the stories. The idea under them is the one the lesson builds.',
+    stories: 'Those are the Side Hops. The idea under them is the one the lesson builds.',
     films: t.guide ? 'That is the film. The rest of the activity is the fun part.' : `That is ${theFilms(n)}: the lesson in pictures.`,
   };
 }
@@ -82,10 +82,10 @@ export const SAID = {
   legend: 'How long have you got?',
   carry: 'The next lesson will open this way too.',
   // Not every lesson has stories or a film, so the promise names the lessons it is true of.
-  carryStories: 'Lessons with stories will open this way too.',
+  carryStories: 'Lessons with Side Hops will open this way too.',
   carryFilms: 'Lessons with films will open this way too.',
   remembered: 'Opened at the length you last chose.',
-  noStories: 'No stories on this lesson yet, so this is the skim.',
+  noStories: 'No Side Hops on this lesson yet, so this is the skim.',
   noFilm: 'No film on this lesson, so this is the skim.',
   deepLink: 'That link goes to a place in the text, so the whole lesson is open.',
   inClass: 'You are in a class on this device, so the whole lesson is open.',
