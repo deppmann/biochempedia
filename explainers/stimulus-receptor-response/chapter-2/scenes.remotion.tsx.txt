@@ -1,0 +1,535 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn, lerp, progress,
+  useScene, type SceneMap,
+} from "../../engine/src";
+
+const BG = "#1E293B", INK = "#F8FAFC", SLATE = "#94A3B8", PANEL = "#293448";
+const GOLD = "#F59E0B", TEAL = "#2EC4B6", CORAL = "#EF4444", VIOLET = "#8B5CF6";
+const A = "student_one_pad_tap", B = "student_four_pads_pause";
+const boardA = "board_one_pad_shielded", boardB = "board_four_pads_open";
+const eye = "eye_sensors", brain = "brain_schematic", hand = "hand_finger_tap";
+const source = "Deary, Liewald & Nissan, 2011";
+const box = (left:number, top:number, width:number, height:number):React.CSSProperties =>
+  ({position:"absolute", left, top, width, height, boxSizing:"border-box"});
+const ease = (f:number, t:number, d=10) => easeInOutCubic(progress(f,t,d));
+const pulse = (f:number,t:number,d=24) => Math.sin(Math.PI*progress(f,t,d));
+const stage = box(0,0,1920,1080);
+
+const Text:React.FC<React.PropsWithChildren<{
+  x:number; y:number; w:number; size?:number; color?:string; alpha?:number;
+  weight?:number; align?:"left"|"center"|"right";
+}>> = ({x,y,w,size=46,color=INK,alpha=1,weight=650,align="center",children}) =>
+  alpha > 0.001 ? <div data-safe-check="true" style={{
+    ...box(x,y,w,0),height:"auto",fontSize:size,fontWeight:weight,whiteSpace:"pre-line",
+    color,opacity:alpha,lineHeight:1.14,textAlign:align,letterSpacing:size>=70 ? "-0.028em" : "-0.01em",
+    zIndex:2,
+  }}>{children}</div> : null;
+
+const Art:React.FC<{name:string; style:React.CSSProperties}> = ({name,style}) => {
+  const {mediaSrc}=useScene();
+  return <Img src={mediaSrc(name+".png")!} style={style}/>;
+};
+
+// The supplied icons have dark square mattes. Keep the eye and nerve stem intact
+// and frame the cropped sleeve inside a circle.
+const Icon:React.FC<{name:string; x:number; y:number; size:number; alpha?:number; style?:React.CSSProperties}> =
+({name,x,y,size,alpha=1,style}) => alpha>0.001 ? <Art name={name} style={{
+  ...box(x-size/2,y-size/2,size,size),opacity:alpha,
+  ...(name===hand ? {borderRadius:"50%"} :
+    {WebkitMaskImage:name===boardA || name===boardB
+      ? "radial-gradient(ellipse 51% 34%,black 80%,transparent 100%)"
+      : "radial-gradient(circle,black 55%,transparent 70%)"}), ...style,
+}}/> : null;
+
+// Coordinates in the original 800 by 450 composition, shared across both crops.
+const Board:React.FC<{x:number;y:number;size:number;four?:boolean;light?:number;on?:number;alpha?:number}> =
+({x,y,size,four=false,light=0,on=1,alpha=1}) => {
+  const name=four?boardB:boardA;
+  // Restrict the flash to the pad itself, keeping the board and matte steady.
+  const clipPath=four?"polygon(47% 51%,56% 45%,68% 48%,61% 56%,48% 54%)":
+    "polygon(15% 44%,24% 38%,37% 41%,36% 44%,32% 46%,30% 50%,15% 48%)";
+  return <div style={{...stage,opacity:alpha}}>
+    <Icon name={name} x={x} y={y} size={size}/>
+    {(on<1 || light>0.001) && <Icon name={name} x={x} y={y} size={size}
+      style={{clipPath,filter:"saturate("+on+") brightness("+(.47+.53*on+.55*light)+")"}}/>}
+  </div>;
+};
+const PadLight:React.FC<{four:boolean; flash:number; focus:number}> = ({four,flash,focus}) =>
+  <svg viewBox="0 0 800 450" style={{...box(0,0,800,450),pointerEvents:"none"}}>
+    <path d={four ? "M502 372 L531 357 L566 362 L537 383 Z" : "M383 353 L411 338 L452 343 L423 360 Z"}
+      fill="#fff4aa" opacity={flash*.85}/>
+    <path d={four ? "M366 355 Q365 350 411 328 L640 366 Q651 368 646 377 L606 405 Z" :
+      "M377 351 L408 333 Q413 331 454 339 Q464 341 456 348 L426 367 Q423 368 378 360 Z"}
+      stroke={four?CORAL:TEAL} strokeWidth={3.4} strokeLinejoin="round" fill="none" opacity={focus}/>
+  </svg>;
+
+const Pair:React.FC<{left?:number; right?:number; dim?:number; flashL?:number; flashR?:number}> =
+({left=0,right=0,dim=1,flashL=0,flashR=0}) => <>
+  {[false,true].map(four=>{
+    const focus=four?right:left;
+    return <div key={String(four)} style={{...box(four?982:98,248,840,770),
+      overflow:"hidden",borderRadius:32,opacity:four?1:dim}}>
+      <div style={{...box(-528,-36,800,450),transform:"scale(1.8)",transformOrigin:"0 0"}}>
+        <Art name={four?B:A} style={box(0,0,800,450)}/>
+        <PadLight four={four} flash={four?flashR:flashL} focus={focus}/>
+      </div>
+      <div style={{position:"absolute",inset:0,borderRadius:32,
+        border:"3px solid #526075",boxShadow:"inset 0 0 0 "+(focus*9)+"px "+(four?CORAL:TEAL)}}/>
+    </div>;
+  })}
+</>;
+
+const s01_hook_topic:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const tap=at("taps"), lift=at("With all",{offsetSec:-0.42}), four=at("all four");
+  const compare=at("When you have"), question=at("why does"), title=at("reaction time");
+  const signal=at("signal"), move=at("start of a move"), choice=at("choices");
+  const open=ease(f,lift,10), contact=ease(f,tap,4)*(1-ease(f,lift-6,6));
+  const split=Number(f>=compare), light=pulse(f,9,16), second=pulse(f,four,22);
+  return <SceneFrame background={BG}>
+    {split<1 && <div style={{...stage,opacity:1-split}}>
+      {/* Use the hovering pose underneath the matching shield and the lit pad.
+          Only the shield moves. The hand changes by a dissolve into the tap. */}
+      <div style={{...box(0,0,800,450),transformOrigin:"top left",transform:"scale(2.4)"}}>
+        <Art name={B} style={box(0,0,800,450)}/>
+        {open<1 && <>
+          <Art name={A} style={{...box(0,-32*open,800,450),opacity:1-open,
+            clipPath:"polygon(435px 353px,475px 336px,636px 359px,641px 380px,608px 399px,435px 373px)"}}/>
+          <Art name={boardA} style={{...box(320,188,367,367),opacity:ease(f,9,4)*(1-open),
+            clipPath:"polygon(61px 166px,91px 147px,134px 154px,114px 174px,99px 179px,61px 171px)"}}/>
+          <Art name={A} style={{...box(0,0,800,450),opacity:contact}}/>
+        </>}
+        <PadLight four={open===1} flash={light+second} focus={open===1?fadeIn(f,four,8)*.85:pulse(f,tap,19)}/>
+      </div>
+      <svg viewBox="0 0 1920 1080" style={{...stage,pointerEvents:"none"}}>
+        <g opacity={fadeIn(f,at("one"))*(1-open)}>
+          <path d="M510 518 L835 788" stroke={TEAL} strokeWidth={7} strokeLinecap="round" fill="none"/>
+          <path d="M812 786 L838 790 L832 764" stroke={TEAL} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" fill="none"/>
+        </g>
+        <g opacity={fadeIn(f,four)}>
+          <path d="M510 518 L835 788" stroke={CORAL} strokeWidth={7} strokeLinecap="round" fill="none"/>
+          <path d="M812 786 L838 790 L832 764" stroke={CORAL} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" fill="none"/>
+        </g>
+      </svg>
+      <Text x={110} y={392} w={620} size={84} alpha={fadeIn(f,at("one"))*(1-open)}>One pad</Text>
+      <Text x={110} y={392} w={620} size={84} alpha={fadeIn(f,four)}>Four pads</Text>
+    </div>}
+    {split>0 && <div style={{...stage,opacity:split}}>
+      <Pair left={pulse(f,signal,35)} right={pulse(f,choice,44)}
+        flashL={pulse(f,signal,15)} flashR={pulse(f,choice,17)}/>
+      <Text x={108} y={101} w={1704} size={90} alpha={fadeIn(f,question)*(1-ease(f,title-9,9))}>
+        Why do choices slow you down?
+      </Text>
+      <Text x={144} y={55} w={1632} size={148} weight={750} alpha={fadeIn(f,title,8)}>Reaction Time</Text>
+      <div style={{...box(98,248,840,770),borderRadius:32,border:"7px solid "+TEAL,opacity:pulse(f,move,20)}}/>
+    </div>}
+  </SceneFrame>;
+};
+
+const Arrow:React.FC<{x:number; end:number; y:number; color?:string; amount?:number; dot?:number; thick?:number}> =
+({x,end,y,color=TEAL,amount=1,dot=-1,thick=8}) => {
+  const w=(end-x)*amount;
+  if(w<8)return null;
+  return <svg style={{...box(x,y-24,w,48),overflow:"visible",zIndex:1}}>
+    <path d={'M0 24 H'+(w-4)+' m-15 -14 l15 14 -15 14'} stroke={color} strokeWidth={thick} strokeLinecap="round" strokeLinejoin="round" fill="none"/>
+    {dot>=0 && dot<1 && <circle cx={(end-x)*dot} cy={24} r={13} stroke={color} strokeWidth={5} fill={INK}/>}
+  </svg>;
+};
+
+const Bracket:React.FC<{x:number; end:number; y:number; color:string; above?:boolean; alpha?:number; thickness?:number}> =
+({x,end,y,color,above=false,alpha=1,thickness=6}) =>
+  <svg style={{...box(x,y,end-x,32),overflow:"visible",opacity:alpha}}>
+    <path d={above?'M0 28 V4 H'+(end-x)+' V28':'M0 4 V28 H'+(end-x)+' V4'}
+      fill="none" stroke={color} strokeWidth={thickness} strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>;
+
+const s02_reaction_time_ms:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const flash=at("lights up"), see=at("light sensors"), detect=at("detect"), msg=at("start a message");
+  const path=at("Paths"), nerves=at("nerves"), receive=at("brain"), send=at("sends"), finger=at("move your finger");
+  const replay=at("Each step"), time=at("Reaction time"), signal=at("signal"), move=at("start of a move");
+  const ms=at("milliseconds"), thousand=at("One thousand"), equal=at("equal"), second=at("one second");
+  const keyboard=at("Keyboard"), running=at("keep running"), press=at("keypress"), done=at("registers");
+  const shrink=ease(f,see,20), spread=ease(f,path,20), lift=ease(f,time,22);
+  const y=lerp(510,274,lift), startX=lerp(960,lerp(555,258,spread),shrink);
+  const eyeX=lerp(1240,645,spread), eyeSize=lerp(780,415,spread);
+  const blink=pulse(f,flash,24)+pulse(f,replay,16)+pulse(f,signal,15);
+  const reach=progress(f,path+14,receive-path-14), out=progress(f,send,finger-send);
+  const timeline=ease(f,signal,move-signal+7), extra=ease(f,running,done-running);
+  const pressed=ease(f,done,5);
+  return <SceneFrame background={BG}>
+    <Board x={startX} y={y} size={lerp(1540,lerp(940,440,spread),shrink)}
+      on={ease(f,flash,4)} light={blink}/>
+    <Icon name={eye} x={eyeX} y={y} size={eyeSize} alpha={ease(f,see+14,7)}
+      style={{filter:"brightness("+(1+.20*(pulse(f,detect)+pulse(f,replay+12,16)))+")"}}/>
+    <Arrow x={startX+lerp(363,168,spread)} end={eyeX-eyeSize*.30} y={y}
+      color={GOLD} amount={ease(f,see+17,15)} dot={progress(f,detect,17)}/>
+    {f>=msg && <div style={{...box(eyeX+eyeSize*.37-14,y+eyeSize*.12-14,28,28),
+      borderRadius:20,background:INK,border:"6px solid "+TEAL,opacity:fadeIn(f,msg)*(1-reach)}}/>}
+    <Arrow x={eyeX+eyeSize*.38} end={1048} y={y+50} amount={reach} dot={f<replay?reach:progress(f,replay+20,12)}/>
+    <Icon name={brain} x={1215} y={y} size={425} alpha={fadeIn(f,receive,8)}
+      style={{filter:"brightness("+(1+.3*pulse(f,replay+28,18))+")"}}/>
+    <Text x={805} y={y-24} w={240} color={TEAL} size={44} alpha={fadeIn(f,Math.max(path+18,nerves))}>nerves</Text>
+    <Arrow x={1368} end={1492} y={y+18} amount={out} dot={f<replay?out:progress(f,replay+36,14)}/>
+    <Icon name={hand} x={1662} y={y-25+25*ease(f,finger,13)+pressed*10} size={305} alpha={fadeIn(f,finger,7)}
+      style={{filter:"brightness("+(1+.28*pulse(f,replay+46,14))+")"}}/>
+    {f>=time && <div style={{...stage,opacity:progress(lift,.83,.17)}}>
+      <Text x={126} y={480} w={1010} size={64} color={TEAL}>Reaction time</Text>
+      <Text x={100} y={672} w={358} alpha={fadeIn(f,signal)}>Signal arrives</Text>
+      <Text x={775} y={672} w={510} alpha={fadeIn(f,move)}>Finger starts moving</Text>
+      {timeline>0 && <Bracket x={279} end={279+751*timeline} y={582} color={TEAL} above/>}
+      <div style={{...box(272,624,14+751*timeline,14),background:TEAL,borderRadius:12,opacity:fadeIn(f,signal)}}/>
+      {[279,1030,1660].map((x,i)=><div key={x} style={{...box(x-15,616,30,30),borderRadius:30,
+        background:INK,opacity:fadeIn(f,[signal,move,done][i])}}/>)}
+      <Text x={112} y={956} w={310} align="left" color={SLATE} size={38}>Schematic</Text>
+      <div style={{...box(1280,488,523,227),borderRadius:25,background:PANEL,
+        border:"3px solid "+SLATE,opacity:fadeIn(f,ms)*(1-ease(f,keyboard,14))}}>
+        <Text x={10} y={38} w={495} size={47}>milliseconds (ms)</Text>
+        <Text x={12} y={121} w={493} size={47} color={TEAL} alpha={fadeIn(f,thousand,5)}>
+          1,000 ms{f>=equal?" =":""}{f>=second?" 1 second":""}
+        </Text>
+      </div>
+      {extra>0 && <>
+        <div style={{...box(1045,626,615*extra,10),background:SLATE}}/>
+        <Bracket x={279} end={1030+630*extra} y={775} color={SLATE}/>
+        <Text x={450} w={1040} y={836} size={55} alpha={fadeIn(f,running)}>Whole wait to the press</Text>
+        <Text x={1440} y={672} w={380} size={43} alpha={fadeIn(f,done)}>Press registers</Text>
+        <KeyCap x={1600} y={488} w={120} h={76} down={pressed} alpha={fadeIn(f,press)} color={SLATE}/>
+      </>}
+    </div>}
+  </SceneFrame>;
+};
+
+type Shape = "circle"|"diamond";
+const ShapeMark:React.FC<{shape:Shape; x:number; y:number; size:number}> = ({shape,x,y,size}) => {
+  const circle=shape==="circle", d=circle?size:size*.83;
+  return <div style={{...box(x-d/2,y-d/2,d,d),borderRadius:circle?"50%":"5%",
+    transform:circle?undefined:"rotate(45deg)",background:GOLD}}/>;
+};
+
+const Rule:React.FC<{choice:boolean; alpha?:number; y?:number; left?:number; right?:number}> =
+({choice,alpha=1,y=100,left=1,right=1}) =>
+  <div style={{...box(232,y,1456,158),background:PANEL,borderRadius:25,opacity:alpha,overflow:"hidden"}}>
+    <div style={{...box(0,0,16,158),background:choice?CORAL:TEAL}}/>
+    {choice ? <>
+      <Text x={22} y={42} w={690} size={62} alpha={left}>Circle → tap left</Text>
+      <div style={{...box(727,30,3,98),background:SLATE,opacity:right*.48}}/>
+      <Text x={734} y={42} w={720} size={62} alpha={right}>Diamond → tap right</Text>
+    </> : <Text x={20} y={33} w={1416} size={76}>Any shape → tap</Text>}
+  </div>;
+
+const Round:React.FC<{intro?:string;choice?:boolean; silent?:boolean; shape?:Shape; rule?:number; left?:number; right?:number; ready?:number}> =
+({intro,choice=false,silent=false,shape,rule=1,left,right,ready=1}) => {
+  const {durationInFrames}=useScene();
+  return <SceneFrame background={BG}>
+    {intro?<Text x={238} y={134} w={1444} size={74}>{intro}</Text>:
+      <Rule choice={choice} alpha={rule} left={left} right={right}/>}
+    <div style={{...box(232,300,1456,675),border:"4px solid "+SLATE,borderRadius:34}}/>
+    {shape && <>
+      <ShapeMark x={960} y={638} size={424} shape={shape}/>
+      {!silent && <div style={{...stage,transform:shape==="circle"?"scaleX(-1)":undefined}}>
+        <Arrow x={1280} end={1520} y={638} color={INK} thick={15}/>
+        <div style={{...box(1550,559,15,158),background:INK,borderRadius:10}}/>
+      </div>}
+    </>}
+    <CountdownRing x={1720} y={889} size={92} strokeWidth={8} startFrame={silent?0:durationInFrames}
+      color={INK} trackColor="#f8fafc55" opacity={ready}/>
+  </SceneFrame>;
+};
+const s03_try_round1_prompt:React.FC = () => {
+  const {frame,at}=useScene();
+  const tap=at("tap your desk"), any=at("any shape");
+  return <Round intro={frame<tap?"Try two quick rounds":frame<any?"Tap your desk":undefined}
+    ready={fadeIn(frame,any)}/>;
+};
+const s04_try_round1_silent:React.FC = () => {
+  const {sec:t}=useScene();
+  return <Round silent shape={t>=.7 && t<1.6?"circle":t>=2.2 && t<3.1?"diamond":undefined}/>;
+};
+const s05_try_round2_prompt:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const left=at("Tap left"), circle=at("circle"), right=at("tap right"),
+    diamond=at("diamond"), clear=at("Watch");
+  return <Round choice intro={f<left?"Now add a choice":undefined} left={1} right={fadeIn(f,right)}
+    shape={f>=circle && f<right?"circle":f>=diamond && f<clear?"diamond":undefined}
+    ready={fadeIn(f,clear)}/>;
+};
+const s06_try_round2_silent:React.FC = () => {
+  const {sec:t}=useScene();
+  return <Round choice silent shape={t>=.6 && t<1.5?"diamond":(t>=2 && t<2.9)||(t>=3.4 && t<4.3)?"circle":undefined}/>;
+};
+
+// The front edge disappears as the key descends. No other key moves.
+const KeyCap:React.FC<{x:number;y:number;w:number;h:number;down:number;color:string;alpha?:number}> =
+({x,y,w,h,down,color,alpha=1}) => {
+  const depth=Math.round(h*.23);
+  return <div style={{...box(x,y+depth*down,w,h),opacity:alpha,borderRadius:w*.14,
+    boxShadow:"0 "+(depth*(1-down))+"px 0 #64748b",
+    background:down>.55?color:"#d1d9e5",border:"3px solid #f8fafcc9"}}/>;
+};
+
+const TaskKeys:React.FC<{
+  cx:number; y:number; w:number; four:boolean; flash:number; press:number; keyAlpha?:number;
+  outline?:number; focus?:number; ready?:boolean; selected?:boolean;
+}> = ({cx,y,w,four,flash,press,keyAlpha=1,outline=0,focus=0,ready=false,selected=false}) => {
+  const color=four?CORAL:TEAL, n=four?4:1, gap=w*.18, total=w*n+gap*(n-1);
+  return <>
+    <div style={{...box(cx-total/2-16,y+w*1.2-13,total+32,w*.94+26),borderRadius:19,
+      border:"4px solid "+INK,opacity:outline}}/>
+    {Array.from({length:n},(_,i)=>{
+      const hit=i===(four?2:0), x=cx-total/2+i*(w+gap);
+      return <React.Fragment key={i}>
+        <div style={{...box(x,y,w,w),borderRadius:w*.13,background:"#111c30",
+          border:"4px solid "+(focus>.15?color:SLATE)}}>
+          {hit && <svg viewBox="0 0 100 100" style={{width:"100%",height:"100%",opacity:flash}}>
+            <path d="M22 22 L78 78 M78 22 L22 78" stroke={GOLD} strokeWidth={14} strokeLinecap="round"/>
+          </svg>}
+        </div>
+        <KeyCap x={x} y={y+w*1.2} w={w} h={w*.74} down={hit?press:0} color={color} alpha={keyAlpha}/>
+        {hit && (ready||selected) && <div style={{...box(x-5,y+w*1.2-5,w+10,w*1.04),
+          border:"4px solid "+color,borderRadius:w*.17}}/>}
+      </React.Fragment>;
+    })}
+  </>;
+};
+
+type StudyRow = {name:number; show:number; flash:number; keys:number; press:number; bar:number; value:number; emphasis:number};
+const complete:StudyRow = {name:1,show:1,flash:1,keys:1,press:1,bar:1,value:1,emphasis:0};
+
+// One shared scale for both layouts. The bracket endpoints are the measured
+// ends of the two bars, even while the rows move closer together.
+const Comparison:React.FC<{
+  demo?:number; paired?:number; compact?:number; topRow?:StudyRow; bottomRow?:StudyRow; axis?:number; gap?:number;
+  gapPulse?:number; keyboard?:number; all?:number; heading?:number; citation?:number;
+}> = ({demo=0,paired=1,compact:c=1,topRow=complete,bottomRow=complete,axis=1,gap=1,
+  gapPulse=0,keyboard=0,all=0,heading=1,citation=1}) => {
+  const origin=lerp(689,576,c), unit=(1768-origin)/475;
+  const rowY=[lerp(335,198,c),lerp(728,488,c)];
+  const shortEnd=origin+274*unit;
+  return <>
+    <Text x={107} y={lerp(69,57,c)} w={c===0?1706:850} align={c===0?"center":"left"}
+      alpha={heading} size={lerp(78,57,c)}>Time until keypress</Text>
+    <Text x={c===0?112:953} y={c===0?938:70} w={c===0?900:802} align={c===0?"left":"right"}
+      color="#bac7d9" alpha={citation} size={40} weight={500}>{source}</Text>
+    <div style={{...box(origin-4,rowY[0]-65,8,(rowY[1]-rowY[0]+lerp(254,191,c))*axis),
+      borderRadius:6,background:SLATE}}/>
+    {[topRow,bottomRow].map(({name,show,flash,keys,press,bar,value,emphasis},i)=>{
+      const four=i===1, color=four?CORAL:TEAL, y=rowY[i], h=lerp(134,88,c);
+      const width=(four?475:274)*unit*bar, key=lerp(lerp(114,88,c),four?149:lerp(287,149,paired),demo);
+      const keyCenter=lerp(y+h/2,four?753:lerp(560,360,paired),demo);
+      const taskX=lerp(lerp(378,328,c),960,demo);
+      return <div key={i} style={{...stage,opacity:show}}>
+        <TaskKeys cx={taskX} y={keyCenter-key*1.07} w={key} four={four}
+          flash={flash} press={press} keyAlpha={keys} outline={keyboard} focus={emphasis}/>
+        {demo>0 && <>
+          <Text x={110} y={keyCenter-30} w={455} size={62} alpha={progress(demo,.94,.06)*name}>
+            {four?"Four boxes":"One box"}
+          </Text>
+          <Text x={1350} y={keyCenter-30} w={460} size={59} alpha={progress(demo,.94,.06)*press}>
+            {four?"Matching key":"Ready key"}
+          </Text>
+        </>}
+        <Text x={origin+12} y={y-lerp(89,67,c)} w={1100} align="left" size={lerp(56,48,c)} alpha={value}>
+          {four?"Four boxes":"One box"} · About {four?"475":"274"} ms
+        </Text>
+        <div style={{...box(origin,y,width,h),background:color,borderRadius:"0 16px 16px 0",
+          filter:"brightness("+(1+.28*emphasis)+")",
+          outline:all>0?"5px solid rgba(248,250,252,"+all+")":undefined,outlineOffset:5}}/>
+      </div>;
+    })}
+    {gap>0 && <>
+      <Bracket x={shortEnd} end={1768} y={lerp(511,313,c)} color={CORAL} thickness={7+gapPulse*5} alpha={gap}/>
+      <Text x={shortEnd-30} y={lerp(561,359,c)} w={1828-shortEnd} size={lerp(49,42,c)+gapPulse*3} alpha={gap}>
+        about 200 ms
+      </Text>
+    </>}
+  </>;
+};
+
+const s07_deary_study:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const choose=at("paused"), both=at("both rounds"), year=at("2011"), timed=at("timed"), key=at("keyboards");
+  const single=at("one task"), x=at("X flashed"), onePress=at("pressed one");
+  const other=at("the other"), otherX=at("X flashed in one of"), fourPress=at("pressed the");
+  const fourBoxes=at("four boxes"), average=at("combined"), first=at("one-box average"), a=at("274");
+  const second=at("four-box average"), b=at("475"), diff=at("200"), longer=at("longer bar");
+  const row=(show:number,flash:number,press:number,start:number,value:number):StudyRow=>({
+    name:fadeIn(f,show===single?flash:fourBoxes,6),show:fadeIn(f,show), flash:fadeIn(f,flash,3), keys:fadeIn(f,press-11,8), press:ease(f,press,6),
+    bar:ease(f,start,value-start+15), value:fadeIn(f,value,5), emphasis:pulse(f,start,65)+pulse(f,longer+(show===single?0:16),26),
+  });
+  const intro=Number(f<year), header=ease(f,Math.max(key,single-8),13);
+  return <SceneFrame background={BG}>
+    {intro>0 && <div style={{...stage,opacity:intro}}>
+      <Rule choice y={495} alpha={1-.55*ease(f,both)}/>
+      <Rule choice={false} y={262} alpha={fadeIn(f,both)}/>
+      <Text x={120} y={757} w={1680} size={70} alpha={fadeIn(f,choose)*(1-ease(f,both))}>Paused?</Text>
+      <Text x={120} y={757} w={1680} size={70} alpha={fadeIn(f,at("felt fast"))}>Both felt fast?</Text>
+    </div>}
+    {f>=year && <>
+      <Icon name={hand} x={960} y={556} size={640} alpha={1-header}/>
+      <Text x={105} y={74} w={1710} size={78} alpha={fadeIn(f,timed)}>Time until keypress</Text>
+      <Comparison compact={0} demo={1-ease(f,average,31)} paired={ease(f,other-18,18)} heading={0} citation={fadeIn(f,year,6)}
+        topRow={row(single,x,onePress,first,a)} bottomRow={row(other,otherX,fourPress,second,b)}
+        axis={ease(f,average+31,38)} gap={fadeIn(f,diff,8)} gapPulse={pulse(f,diff,34)}/>
+    </>}
+  </SceneFrame>;
+};
+
+const Option:React.FC<{right?:boolean; alpha?:number; focus?:number; reveal?:number}> =
+({right=false,alpha=1,focus=0,reveal=0}) => <div style={{
+  ...box(right?982:106,693,832,156),borderRadius:78,opacity:alpha,background:reveal>.05?"#522029":PANEL,
+  border:(4+3*focus)+"px solid "+(reveal>.05?CORAL:focus>.15?INK:SLATE),display:"flex",
+  alignItems:"center",justifyContent:"center",fontSize:49,fontWeight:650,letterSpacing:"-0.02em",
+  color:INK,filter:"brightness("+(1+.28*focus)+")",
+}}>{right?"Brain had to choose a key":"Nerve message traveled slower"}</div>;
+
+const s08_commit_prompt:React.FC = () => {
+  const {frame:f,at,durationInFrames}=useScene();
+  const key=at("a key"), why=at("What helps"), gap=at("longer"), nerve=at("nerve message"), brainAt=at("brain"), pick=at("Pick one");
+  return <SceneFrame background={BG}>
+    <Comparison keyboard={pulse(f,key,47)} gapPulse={pulse(f,gap,58)}/>
+    <Text x={155} w={1610} y={729} size={69} alpha={fadeIn(f,why)*(1-ease(f,nerve-12,10))}>
+      Why the longer wait?
+    </Text>
+    <Option alpha={fadeIn(f,nerve)} focus={pulse(f,nerve,57)}/>
+    <Option right alpha={fadeIn(f,brainAt)} focus={pulse(f,brainAt,57)}/>
+    <CountdownRing x={899} y={887} size={122} strokeWidth={9} startFrame={durationInFrames} opacity={fadeIn(f,pick)}/>
+  </SceneFrame>;
+};
+const s09_commit_silent:React.FC = () => {
+  return <SceneFrame background={BG}>
+    <Comparison/><Option/><Option right/>
+    <CountdownRing x={899} y={887} size={122} strokeWidth={9}/>
+  </SceneFrame>;
+};
+
+type Steps = {row:number; keys:number; flash:number; spot:number; match:number; tell:number; press:number};
+const finished:Steps = {row:-300,keys:-280,flash:-250,spot:-220,match:-190,tell:-160,press:-130};
+
+const StepBlock:React.FC<{x:number; y:number; w:number; text:string; color:string; appear:number}> =
+({x,y,w,text,color,appear}) => appear>.001 ? <div style={{
+  ...box(x,y,w,122),background:BG,border:"5px solid "+color,borderRadius:22,opacity:appear,
+  fontSize:37,lineHeight:1.02,letterSpacing:"-0.02em",textAlign:"center",color:INK,fontWeight:650,
+  display:"flex",alignItems:"center",justifyContent:"center",whiteSpace:"pre-line",
+}}>{text}</div> : null;
+
+// Horizontal positions denote stages, never durations. Only the two identification
+// and selection slots are inside the violet brain. Both exits stay aligned.
+const Track:React.FC<{
+  four?:boolean; times:Steps; compact?:number;
+}> = ({four=false,times,compact=0}) => {
+  const {frame:f}=useScene();
+  const {row,keys,flash,spot,match,tell,press}=times;
+  if(f<row)return null;
+  const y=four?lerp(822,522,compact):lerp(333,211,compact);
+  const c=four?CORAL:TEAL, size=lerp(72,64,compact), keyX=276;
+  const after=fadeIn(f,flash,4), picked=fadeIn(f,match,7), pressed=ease(f,press,7);
+  const squeeze=lerp(1,.78,compact), h=342*squeeze;
+  const entering=fadeIn(f,four?keys+7:row,13), sense=progress(f,flash,spot-flash);
+  const command=progress(f,tell,press-tell);
+  const top=y-h/2;
+  return <div style={{...stage,opacity:four?fadeIn(f,row,6):1}}>
+    <Text x={100} y={top+3} w={366} color={four?"#ff817b":TEAL} size={lerp(53,43,compact)}>{four?"Four boxes":"One box"}</Text>
+    <TaskKeys cx={keyX} y={y-size*1.03} w={size} four={four} flash={after}
+      keyAlpha={fadeIn(f,keys)} press={pressed} ready={!four && f>=keys+5} selected={four && picked>.6}/>
+    <Text x={99} y={y+size*1.1+10} w={368} size={37} alpha={fadeIn(f,keys)}>
+      {four?(picked>.6?"Matching key":"Key not picked"):"Key already picked"}
+    </Text>
+    <div style={{...stage,opacity:entering}}>
+      <Icon name={eye} x={540} y={y-20} size={220} style={{filter:"brightness("+(1+.32*pulse(f,flash,18))+")"}}/>
+      <Arrow x={623} end={764} y={y+9} dot={sense} color={sense>0?TEAL:SLATE}/>
+      <Text x={620} y={y-65} w={153} size={38} color={TEAL}>nerves</Text>
+      <div style={{...box(781,top,565,h),borderRadius:40,border:"5px solid "+VIOLET,background:"#2d2951"}}/>
+      <Icon name={brain} x={1064} y={top+lerp(80,60,compact)} size={lerp(206,151,compact)} style={{WebkitMaskImage:"radial-gradient(ellipse 39% 35%,black 85%,transparent 100%)"}}/>
+      <StepBlock x={801} y={y-12} w={205} text={four?"Spot which\nbox":"Spot X"} color={c} appear={fadeIn(f,spot,7)}/>
+      {four ? <>
+        <Arrow x={1016} end={1063} y={y+49} color={CORAL} amount={picked} thick={6}/>
+        <StepBlock x={1074} y={y-12} w={252} text={"Pick matching\nkey"} color={CORAL} appear={picked}/>
+      </> : <Arrow x={1040} end={1312} y={y+49} amount={ease(f,spot+6,tell-spot-6)}/>}
+      <Arrow x={1358} end={1581} y={y+49} amount={ease(f,tell,10)} dot={command}/>
+      <Text x={1352} y={y-66} w={235} color={TEAL} size={40} alpha={fadeIn(f,tell,6)}>Signal{"\n"}finger</Text>
+      <Icon name={hand} x={1700} y={y-46+pressed*12} size={lerp(224,183,compact)}
+        alpha={.48+.52*pressed}/>
+      <Text x={1585} y={y+lerp(86,68,compact)} w={233} size={38}
+        color={INK} alpha={fadeIn(f,press,7)}>Finger presses</Text>
+    </div>
+  </div>;
+};
+
+const s10_brain_steps:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const answer=at("brain"), extra=at("extra choice"), fair=at("slower nerves");
+  const whole=at("whole"), alone=at("one step alone"), first=at("With one box");
+  const selected=fadeIn(f,answer), transition=Number(f>=first);
+  const one:Steps={row:first,keys:at("one ready"),flash:at("When your brain"),
+    spot:at("spots"),match:-500,tell:at("tells your finger"),press:at("press With")};
+  const four:Steps={row:at("With four"),keys:at("four keys"),flash:at("Your brain must"),
+    spot:at("spot which"),match:at("pick the matching"),tell:at("Then it tells"),press:at("Then it tells your finger to press",{end:true,offsetSec:-0.32})};
+  return <SceneFrame background={BG}>
+    {transition<1 && <div style={{...stage,opacity:1-transition}}>
+      <Comparison all={pulse(f,whole,63)+.7*pulse(f,alone,43)} gapPulse={pulse(f,extra,30)}/>
+      <Option alpha={1-.56*selected+.28*pulse(f,fair,49)} focus={pulse(f,fair,45)}/>
+      <Option right reveal={selected} focus={pulse(f,answer,40)}/>
+    </div>}
+    <div style={{...stage,transform:"translateY("+(193*(1-ease(f,four.row-19,19)))+"px)"}}>
+      <Track times={one}/>
+    </div>
+    <Track four times={four}/>
+    <Text x={99} y={62} w={370} size={38} align="left" color={SLATE} alpha={transition}>Schematic</Text>
+  </SceneFrame>;
+};
+
+const s11_limits_replication:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const year=at("2011"), adults=at("150"), keyboards=at("on keyboards");
+  const other=at("Other studies"), choice=at("choosing");
+  const move=ease(f,0,17);
+  return <SceneFrame background={BG}>
+    <div style={{...stage,opacity:1}}>
+      <Track times={finished} compact={move*.82}/>
+      <Track times={finished} four compact={move*.82}/>
+    </div>
+    <Text x={100} y={62} w={370} size={38} align="left" color={SLATE} alpha={1-ease(f,0,7)}>Schematic</Text>
+    <div style={{...box(104,786,1712,3),background:SLATE,opacity:ease(f,13,7)*.6}}/>
+    <Text x={108} y={828} w={808} align="left" size={43} alpha={fadeIn(f,year)}>{source}</Text>
+    <Text x={108} y={894} w={808} align="left" color="#cbd5e1" size={43} alpha={fadeIn(f,adults,6)}>150 adults{f>=keyboards?", keyboards":""}</Text>
+    <Text x={896} y={836} w={920} size={46} color={INK} alpha={fadeIn(f,other)}>
+      Other studies also found{f>=choice?"\nchoice slowdowns":""}
+    </Text>
+  </SceneFrame>;
+};
+
+const s12_close_answer:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const pick=at("Picking which"), slow=at("take longer"), steps=at("adds steps"), spot=at("spot"), match=at("pick the matching");
+  const emphasis=ease(f,pick,19), pillAlpha=fadeIn(f,spot,7);
+  return <SceneFrame background={BG}>
+    <Pair dim={1-.53*emphasis} left={pulse(f,at("board game"),30)} right={.88*emphasis}
+      flashR={pulse(f,slow)+pulse(f,spot,19)}/>
+    <Text x={110} y={99} w={1700} size={80} alpha={1-ease(f,steps,10)}>Why do choices slow you down?</Text>
+    {pillAlpha>.001 && <div style={{
+      ...box(982,108,840,120),borderRadius:26,background:PANEL,
+      border:"4px solid "+CORAL,opacity:pillAlpha,
+    }}>
+      <Text x={24} y={11} w={310} size={40} alpha={pillAlpha}>{"Spot the\nlit pad"}</Text>
+      <Arrow x={346} end={412} y={56} color={CORAL} amount={ease(f,spot+8,17)} thick={9}/>
+      <Text x={424} y={11} w={392} size={40} alpha={fadeIn(f,match,7)}>{"Pick the\nmatching move"}</Text>
+    </div>}
+  </SceneFrame>;
+};
+
+const s13_end_card:React.FC = () => {
+  return <SceneFrame background={BG}>
+    <EndCard enterAtFrame={-14} initialHeadlineY={450} headlineMaxWidth={1210} headlineFontSize={76}
+      liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0} accentHex={TEAL}
+      stripTop={310} rowGap={17} rowPadding="23px 30px 23px 39px"
+      hereBadge hereBadgeSeparator="" hereFontSize={40} otherFontSize={38}/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap = {
+  s01_hook_topic, s02_reaction_time_ms, s03_try_round1_prompt, s04_try_round1_silent,
+  s05_try_round2_prompt, s06_try_round2_silent, s07_deary_study, s08_commit_prompt,
+  s09_commit_silent, s10_brain_steps, s11_limits_replication, s12_close_answer, s13_end_card,
+};

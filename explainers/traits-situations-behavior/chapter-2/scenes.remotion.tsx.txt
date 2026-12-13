@@ -1,0 +1,444 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, useScene, type SceneMap,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress,
+} from "../../engine/src";
+
+const navy = "#1E293B", white = "#F8FAFC", slate = "#94A3B8";
+const coral = "#F87171", purple = "#A78BFA", teal = "#2DD4BF", sky = "#38BDF8", gold = "#FACC15";
+const ice = "#E2E8F0", orange = "#FB923C", emerald = "#4ADE80";
+const inks = [coral, purple, teal, sky];
+const names = ["A", "B", "C", "D"];
+const move = (f: number, start: number, duration: number) => easeInOutCubic(progress(f, start, duration));
+const pulse = (f: number, start: number, duration = 36) => Math.sin(Math.PI * progress(f, start, duration));
+const Stage: React.FC<React.PropsWithChildren> = ({children}) => <SceneFrame background={navy}>{children}</SceneFrame>;
+
+// Coordinates refer to the center of the type, including multi-line keys.
+const Text: React.FC<React.PropsWithChildren<{
+  x?: number; y: number; size?: number; color?: string; alpha?: number;
+  weight?: number; style?: React.CSSProperties;
+}>> = ({x=960, y, size=46, color=white, alpha=1, weight=700, style, children}) =>
+  alpha > 0.001 ? <div data-safe-check="true" style={{
+    position:"absolute", left:x, top:y, transform:"translate(-50%,-50%)", color,
+    fontSize:size, fontWeight:weight, opacity:alpha, textAlign:"center", lineHeight:1.12,
+    whiteSpace:"pre", fontVariantNumeric:"tabular-nums", ...style,
+  }}>{children}</div> : null;
+
+const Diagram: React.FC<React.PropsWithChildren> = ({children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0}} fill="none"
+    strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+
+const Portrait: React.FC<{
+  i: number; x: number; y: number; size: number; round?: number; turn?: number; alpha?: number;
+}> = ({i,x,y,size,round=0,turn,alpha=1}) => {
+  const file = "hs4_grad_" + names[i].toLowerCase();
+  const adult = {src:file+"_38.png",atFrame:turn};
+  return <Illustration x={x-size/2} y={y-size/2} width={size} height={size}
+    poses={turn === undefined ? [adult] : [{src:file+"_18.png"},adult]} crossFadeFrames={17}
+    opacity={alpha} borderRadius={lerp(28,size/2,round)}
+    border={Math.max(4,Math.round(size/87))+"px solid "+inks[i]} />;
+};
+
+const Title: React.FC<{alpha: number}> = ({alpha}) =>
+  <Text y={148} size={148} alpha={alpha} style={{letterSpacing:-4}}>Stability and Change</Text>;
+
+const s01_hook: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const grad = at("graduation"), flip = grad + 6;
+  const turn = move(f,flip,26);
+  const spreadAlpha = fadeOut(f,flip+14,12);
+  const leafAlpha = Math.sin(Math.PI*turn)*0.92;
+  const ask = at("does personality"), title = at("stability and change");
+  const lift = move(f,at("Once people reach adulthood"),40);
+  const poster = move(f,at("This is about"),21);
+  const size = lerp(700,682,poster), y = lerp(554,638,poster);
+  return <Stage>
+    {/* Hold the Graduation yearbook spread through "graduation", then turn the
+        right leaf cleanly across the spine into the 20-Year Reunion frame. */}
+    <div style={{position:"absolute",left:154,top:178,width:1612,height:750,
+      opacity:spreadAlpha,perspective:2200}}>
+      {[0,1].map(i=><div key={i} style={{
+        position:"absolute",left:i===0?0:806,width:806,height:750,
+        borderRadius:i===0?"26px 7px 7px 26px":"7px 26px 26px 7px",
+        background:i===0?"linear-gradient(90deg,#e4e4dc 92%,#a3a6a8)":"linear-gradient(90deg,#a3a6a8,#e4e4dc 8%)",
+        boxShadow:"0 6px 0 #9fa6ad,0 13px 0 #546275",
+      }}/>)}
+    </div>
+    {[0,1].map(i=><Portrait key={i} i={i} x={960+(2*i-1)*lerp(401,375,poster)}
+      y={y} size={size} turn={flip+5}/>)}
+    {leafAlpha > 0.005 && <div style={{position:"absolute",left:154,top:178,width:1612,height:750,
+      perspective:2200,pointerEvents:"none"}}>
+      <div style={{
+        position:"absolute",left:806,width:806,height:750,
+        borderRadius:"7px 26px 26px 7px",
+        background:"linear-gradient(90deg,#b8bcc0 0%,#ecebe3 12%,#dcdbd2 92%,#aeb4bc 100%)",
+        boxShadow:"-12px 10px 28px rgba(15,23,42,0.45)",
+        opacity:leafAlpha,
+        transformOrigin:"left center",
+        transform:"rotateY("+(-180*turn)+"deg)",
+      }}/>
+    </div>}
+    <Text y={108} size={74} alpha={fadeOut(f,flip+2,8)}>Graduation</Text>
+    <Text y={108} size={74} alpha={fadeIn(f,flip+11,9)*(1-lift)}>20-Year Reunion</Text>
+    <Text y={113} size={84} alpha={fadeIn(f,ask,12)*(1-poster)}>Does personality freeze in adulthood?</Text>
+    <Title alpha={fadeIn(f,title,13)}/>
+  </Stage>;
+};
+
+const initial = [2,4,6,8], higher = [4,6,8,10], swapped = [8,4,6,2];
+const left = 580, right = 1180, axis = 178;
+const level = (score: number) => 846-(score-1)*67;
+const all = [1,1,1,1], none = [0,0,0,0];
+
+const Tag: React.FC<{children:string;alpha?:number}> = ({children,alpha}) =>
+  <Text x={276} y={92} color="#CBD5E1" size={38} alpha={alpha} weight={600}
+    style={{border:"2.5px solid #94A3B8",backgroundColor:"rgba(51,65,85,0.72)",
+      padding:"9px 22px",borderRadius:16,zIndex:5}}>{children}</Text>;
+
+const Average: React.FC<{x:number; value:number; alpha:number; emphasis:number}> =
+({x,value,alpha,emphasis}) => <Text x={x} y={level(value)} size={41} color={gold} alpha={alpha}
+  style={{width:234,padding:"4px 0",borderRadius:12,border:"3px solid "+gold,
+    backgroundColor:"rgba(250,204,21,"+(0.08+emphasis*0.22)+")"}}>
+  Average {value}
+</Text>;
+
+const Key: React.FC<{mean?:boolean; alpha:number; emphasis:number}> = ({mean,alpha,emphasis}) => {
+  const x=1638, y=mean?663:309;
+  return <div style={{opacity:alpha}}>
+    <Diagram>
+      {(mean?[gold]:inks).map((ink,i)=><line key={ink} stroke={ink}
+        x1={x-54} x2={x+54} y1={y-73-i*12} y2={y-94-i*12} strokeWidth={(mean?10:6)+emphasis*3}/>)}
+    </Diagram>
+    <Text x={x} y={y} size={51+emphasis*2} color={mean?gold:white}>
+      {mean?"Mean-level\nchange":"Rank-order\nconsistency"}
+    </Text>
+  </div>;
+};
+
+// Keep all four identities, both ages and the mean on one linear scale.
+// Values sit outside the spans so even the crossing example is unobstructed.
+type ChartProps = {
+  shift?:number; tag?:number; scale?:number; low?:number; high?:number; heading?:number;
+  age?:number; ageLater?:number; base?:number[]; later?:number[]; values?:number[];
+  bracket?:number; firstMean?:number; lastMean?:number; meanLine?:number; lines?:number[];
+  focus?:number[]; rank?:number; mean?:number; linePulse?:number; meanPulse?:number;
+  trace?:number;
+};
+const Scores: React.FC<ChartProps> = ({
+  shift=150,tag=1,scale=1,low=1,high=1,heading=1,age=1,ageLater=1,base=all,later=all,
+  values=higher,bracket=0,firstMean=1,lastMean=0,meanLine=0,lines=none,focus=none,
+  rank=0,mean=0,linePulse=0,meanPulse=0,trace=0,
+}) => {
+  const endMean = values.reduce((a,b)=>a+b,0)/4;
+  return <>
+    <Tag alpha={tag}>Made-up scores</Tag>
+    <Text y={91} size={64} alpha={heading}>Calmness</Text>
+    <div style={{position:"absolute",left:shift,top:0}}>
+      <Diagram>
+        <g opacity={scale} stroke={white} strokeWidth={5}>
+          <path d={`M${axis} ${level(1)} V${level(1)-scale*(level(1)-level(10))}`}/>
+          {Array.from({length:10},(_,i)=>i+1).map(v=><line key={v} x1={axis-10} x2={axis+10}
+            y1={level(v)} y2={level(v)} opacity={scale*9>=v-1?1:0}/>)}
+        </g>
+        {[left,right].map((x,i)=><line key={i} x1={x} x2={x} y1={level(10)} y2={level(1)}
+          stroke={slate} strokeWidth={3} opacity={0.36*(i?ageLater:age*base[1])}/>)}
+        <path d={`M653 ${level(8)} h26 V${level(2)} h-26`} stroke={white} strokeWidth={6}
+          pathLength={1} strokeDasharray="1" strokeDashoffset={1-bracket} opacity={bracket}/>
+        {inks.map((color,i)=>{
+          const y1=level(initial[i]), y2=level(values[i]);
+          const d=`M${left} ${y1} L${right} ${y2}`;
+          return <g key={color}>
+            {lines[i]>0 && <path d={d} pathLength={1} strokeDasharray="1" strokeDashoffset={1-lines[i]}
+              stroke={color} strokeWidth={10+linePulse*6} />}
+            {trace>0 && trace<1 && <path d={d} pathLength={1} stroke={white} strokeWidth={5}
+              strokeDasharray=".18 1.2" strokeDashoffset={0.18-trace*1.2}/>}
+            {[left,right].map((x,j)=><circle key={j} cx={x} cy={j?y2:y1}
+              r={18+(j?0:focus[i]*9)+linePulse*4} fill={color} stroke={navy}
+              strokeWidth={4} opacity={j?later[i]:base[i]}/>)}
+          </g>;
+        })}
+        <path d={`M${left-15} ${level(5)} H${left+15}`} opacity={firstMean} stroke={gold} strokeWidth={12}/>
+        {meanLine>0 && <path d={`M${left} ${level(5)} L${right} ${level(endMean)}`} stroke={gold}
+          strokeWidth={13+meanPulse*7} pathLength={1} strokeDasharray="1" strokeDashoffset={1-meanLine}/>}
+        <path d={`M${right-19} ${level(endMean)} h38`} opacity={lastMean} stroke={gold} strokeWidth={12}/>
+      </Diagram>
+      <Text x={127} y={level(1)} size={40} alpha={low}>1</Text>
+      <Text x={127} y={level(10)} size={40} alpha={high}>10</Text>
+      <Text x={left} y={153} size={46} alpha={age}>Age 18</Text>
+      <Text x={right} y={153} size={46} alpha={ageLater}>Age 38</Text>
+      {inks.map((color,i)=><React.Fragment key={color}>
+        {i<2 && <Portrait i={i} x={263} y={level(initial[i])} round={1} size={92} alpha={base[i]}/>}
+        <Text x={471} y={level(initial[i])} size={52+focus[i]*5} alpha={base[i]} color={color}>
+          {names[i]+": "+initial[i]}
+        </Text>
+        <Text x={right+107} y={level(values[i])} size={52} alpha={later[i]} color={color}>
+          {names[i]+": "+values[i]}
+        </Text>
+      </React.Fragment>)}
+      <Text x={865} y={level(5)} alpha={bracket} size={52}>Peer order</Text>
+      <Average x={435-8*(1-firstMean)} value={5} alpha={firstMean} emphasis={meanPulse}/>
+      <Average x={right+153} value={endMean} alpha={lastMean} emphasis={meanPulse}/>
+    </div>
+    {rank>0 && <Key alpha={rank} emphasis={linePulse}/>}
+    {mean>0 && <Key mean alpha={mean} emphasis={meanPulse}/>}
+  </>;
+};
+
+const s02_baseline: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const intro = move(f,at("trait"),38), scores = at("Made-up scores");
+  const roster = move(f,scores,37), four=at("four classmates"), age=at("18");
+  const entries=[at("2"),at("4"),at("6"),at("8")];
+  const settle=move(f,age,22);
+  const definition=fadeOut(f,scores,10);
+  return <Stage>
+    <Title alpha={fadeOut(f,0,10)}/>
+    <Text y={120} alpha={fadeIn(f,at("trait"),10)*definition} size={94}>Trait</Text>
+    <Text y={240} alpha={fadeIn(f,at("usual tendency"))*definition} size={60}>A usual tendency</Text>
+    <Text y={312} alpha={fadeIn(f,at("across many moments"))*definition} size={56} weight={500}>across many moments</Text>
+    <Scores shift={360} tag={fadeIn(f,scores)} scale={move(f,scores+18,18)}
+      low={fadeIn(f,at("1"),6)} high={fadeIn(f,at("10"),6)} heading={fadeIn(f,at("calm"))}
+      age={fadeIn(f,age,7)} ageLater={0} base={entries.map(t=>fadeIn(f,t,7))} later={none}
+      bracket={move(f,at("peer order"),14)} firstMean={fadeIn(f,at("5"),9)}/>
+    {[0,1].map(i=>{
+      const center=960+(2*i-1)*lerp(375,328,intro);
+      const size=lerp(lerp(682,483,intro),244,roster);
+      const x=lerp(center,755+278*i,roster);
+      const y=lerp(lerp(638,644,intro),519,roster);
+      const join=move(f,entries[i]-9,14);
+      return <React.Fragment key={i}>
+        <Portrait i={i} x={lerp(x,623,join)} y={lerp(y,level(initial[i]),join)}
+          size={lerp(size,92,join)} round={intro} alpha={fadeOut(f,entries[i],6)}/>
+        <Text x={x} y={y+size/2+58} size={64} color={inks[i]} alpha={fadeIn(f,at("usual tendency")+2,10)*(1-settle)}>{names[i]}</Text>
+      </React.Fragment>;
+    })}
+    {[2,3].map(i=><Text key={i} x={755+278*i} y={519} size={95} color={inks[i]}
+      alpha={fadeIn(f,four,12)*fadeOut(f,entries[i]-8,8)}
+      style={{border:"5px solid "+inks[i],borderRadius:"50%",width:234,lineHeight:"234px",
+        background:inks[i]+"10"}}>{names[i]}</Text>)}
+  </Stage>;
+};
+
+const Choices: React.FC<{visible?:number[];correct?:number;focus?:number[]}> =
+({visible=all,correct=0,focus=none}) => <>
+  {["Same order only","Higher scores only","Both"].map((label,i)=>
+    <Text key={label} x={406+554*i} y={957} size={46} alpha={visible[i]}
+      color={i===2 && correct>0.5?navy:white}
+      style={{width:510,padding:"19px 0",borderRadius:60,border:"4px solid "+white,
+        backgroundColor:"rgba(248,250,252,"+(i===2?correct:focus[i]*0.24)+")",
+        transform:`translate(-50%,-50%) scale(${1+focus[i]*0.045})`}}>{label}</Text>)}
+</>;
+
+const s03_reunion_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const entries=[at("4 and b"),at("6 c"),at("8 and d"),at("10")];
+  const from=[at("2 to 4"),at("4 to 6"),at("6 to 8"),at("8 to 10")];
+  const q1=at("Did anyone"),q2=at("Did the scores"),pick=at("Pick one");
+  return <Stage>
+    <Scores shift={lerp(360,150,move(f,0,23))} ageLater={fadeIn(f,at("38"))}
+      bracket={fadeOut(f,0,9)} later={entries.map(t=>fadeIn(f,t,7))}
+      focus={from.map(t=>pulse(f,t,28))}/>
+    <Text y={950} size={60} alpha={fadeIn(f,q1)*fadeOut(f,q2-10,10)}>Did anyone change places?</Text>
+    <Text y={950} size={60} alpha={fadeIn(f,q2)*fadeOut(f,pick,9)}>Did the scores rise overall?</Text>
+    <Choices visible={[at("same order"),at("higher scores"),at("both")].map(t=>fadeIn(f,t,9))}/>
+  </Stage>;
+};
+
+const s04_hold: React.FC = () => <Stage>
+  <Scores/><Choices/>
+  <CountdownRing direction="drain" x={1710} y={150} size={106} strokeWidth={9} color={white}/>
+</Stage>;
+
+const s05_payoff: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const connect=at("Everyone kept"), order=at("rank order consistency"), mean=at("mean level change");
+  const higherOnly=at("higher scores only"),sameOnly=at("same order only");
+  const linePulse=Math.max(pulse(f,at("Keeping that peer order"),51),pulse(f,order),pulse(f,at("Every score rose"),55),
+    pulse(f,sameOnly,74),pulse(f,at("no lines crossed"),54),pulse(f,at("Stability"),34));
+  const meanPulse=Math.max(pulse(f,at("rises or falls"),54),pulse(f,mean),pulse(f,at("average climbed"),40),
+    pulse(f,higherOnly,62),pulse(f,at("change sound"),43));
+  const reveal=at("7");
+  return <Stage>
+    <Scores shift={lerp(150,0,move(f,connect,44))} rank={fadeIn(f,order,12)} mean={fadeIn(f,mean,12)}
+      lines={inks.map((_,i)=>move(f,connect+4*i,44))} linePulse={linePulse} meanPulse={meanPulse}
+      meanLine={move(f,at("lifting the average"),reveal-at("lifting the average"))}
+      lastMean={fadeIn(f,reveal,8)} trace={progress(f,at("yet no lines crossed"),51)}/>
+    <Choices visible={all.map(()=>fadeOut(f,at("yet they track"),11))}
+      correct={move(f,at("both you"),10)}
+      focus={[pulse(f,sameOnly,54),pulse(f,higherOnly,54),pulse(f,at("caught both"),38)]}/>
+  </Stage>;
+};
+
+const s06_swap: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const clear=fadeOut(f,0,15);
+  const start=[at("A rises"),at("B stays"),at("C stays"),at("D drops")];
+  const end=[at("8"),at("4"),at("6"),at("2")];
+  const mean=at("group average"), final=at("5");
+  const clearing=clear>0;
+  return <Stage>
+    <Scores tag={1}
+      shift={clearing ? 0 : lerp(0,150,move(f,15,28))}
+      values={clearing ? higher : swapped}
+      rank={clearing ? clear : 0}
+      mean={clearing ? clear : 0}
+      lines={clearing ? all.map(()=>clear) : start.map((t,i)=>move(f,t,end[i]-t))}
+      later={clearing ? all.map(()=>clear) : end.map(t=>fadeIn(f,t,6))}
+      meanLine={clearing ? clear : move(f,mean,final-mean)}
+      lastMean={clearing ? clear : fadeIn(f,final,7)}
+      linePulse={clearing ? 0 : pulse(f,at("peer order scrambled"),44)}
+      meanPulse={clearing ? 0 : pulse(f,at("steady average"),38)}
+      trace={clearing ? 0 : progress(f,at("people stood still"),43)}/>
+  </Stage>;
+};
+
+// Both evidence panels use unnumbered vertical scales. The age labels and
+// study counts enter independently from the axes and the qualitative paths.
+const Study: React.FC<{
+  mean?:boolean; axes?:number; source?:number; title:number; count:number;
+  ordinate:number; early:number; middle:number; late:number; headerY?:number;
+}> = ({mean,axes=1,source=1,title,count,ordinate,early,middle,late,headerY=98}) => <>
+  <Tag alpha={axes}>Schematic</Tag>
+  <Text y={headerY} size={70} alpha={title}>{mean?"Mean-level change":"Rank-order consistency"}</Text>
+  <Text y={headerY+94} size={44} alpha={count}
+    style={{backgroundColor:"#344258",borderRadius:40,padding:"10px 30px"}}>
+    {mean?"276 studies":"189 studies"}
+  </Text>
+  <Diagram>
+    <g stroke={white} strokeWidth={5} opacity={axes}>
+      <path d="M264 795 V258 l-12 20 M264 258 l12 20 M264 795 H1760 l-20 -12 M1760 795 l-20 12"
+        pathLength={1} strokeDasharray="1" strokeDashoffset={1-axes}/>
+      {[445,1005,1565].map((x,i)=><path key={x} d={`M${x} 795 v15`} opacity={[early,middle,late][i]}/>)}
+    </g>
+  </Diagram>
+  <Text x={154} y={526} size={43} alpha={ordinate}
+    style={{transform:"translate(-50%,-50%) rotate(-90deg)"}}>
+    {mean?"Estimated group average":"Steadier peer order"}
+  </Text>
+  <Text x={445} y={848} size={42} alpha={early}>{mean?"Young adulthood":"Childhood"}</Text>
+  <Text x={1005} y={848} size={42} alpha={middle}>{mean?"About age 50":"About age 25"}</Text>
+  <Text x={1565} y={848} size={42} alpha={late}>{mean?"Later adulthood":"Adulthood"}</Text>
+  <Text x={1005} y={931} size={46} alpha={axes}>Age</Text>
+  <Text x={1600} y={982} size={39} alpha={source} weight={500}>
+    Bleidorn et al., 2022
+  </Text>
+</>;
+
+const s07_evidence_rank: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const year=at("2022"),author=at("Blydorn"),title=at("rank order consistency");
+  const start=at("children grew"),adult=at("25"),limit=at("perfect link");
+  const rise=progress(f,start,at("steadier")-start+22);
+  const flat=move(f,at("further gains"),adult-at("further gains")+30);
+  const intro=fadeOut(f,start-14,14);
+  return <Stage>
+    <Study axes={move(f,year,36)} source={fadeIn(f,at("combined"),12)}
+      title={fadeIn(f,title)} count={fadeIn(f,at("189"))}
+      ordinate={fadeIn(f,title)} early={fadeIn(f,start)} middle={fadeIn(f,adult)} late={fadeIn(f,adult+9)}/>
+    <Text y={515} size={88} alpha={fadeOut(f,year,0)}>What happens in real life?</Text>
+    <Text x={1005} y={535} size={92} alpha={fadeIn(f,year,0)*fadeOut(f,at("combined"),12)}>
+      {f<author?"2022":"Bleidorn et al., 2022"}
+    </Text>
+    <Text x={1005} y={466} size={60} alpha={fadeIn(f,at("earlier reviews"))*intro}>Earlier reviews</Text>
+    <Text x={1005} y={566} size={60} alpha={fadeIn(f,at("newer long-term"))*intro}>Newer long-term studies</Text>
+    <Text x={1005} y={680} size={48} weight={500} alpha={fadeIn(f,at("following"))*intro}>Following the same people</Text>
+    <Diagram>
+      {[46,27].map((width,i)=><g key={width} stroke={ice} strokeWidth={width} opacity={i?0.88:0.20}>
+        {rise>0 && <path d="M445 711 C612 643 788 451 1005 451" pathLength={1}
+          strokeDasharray="1" strokeDashoffset={1-rise}/>}
+        {flat>0 && <path d={`M1005 451 H${1005+flat*560}`}/>}
+      </g>)}
+      <path d={`M265 320 H${265+move(f,limit,40)*1450}`} stroke={slate} strokeWidth={5}
+        strokeDasharray="18 16" opacity={fadeIn(f,limit)}/>
+    </Diagram>
+    <Text x={1320} y={383} size={39} color={slate} alpha={fadeIn(f,at("further gains"),16)}>
+      Little evidence of further rise
+    </Text>
+    <Text x={431} y={269} color={slate} size={42} alpha={fadeIn(f,limit)}>Perfect link</Text>
+  </Stage>;
+};
+
+const s08_evidence_mean: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const pooled=at("276"), org=at("organization"), calm=at("calmness"), adult=at("adulthood");
+  const rise=progress(f,org,at("50")-org+18);
+  const span=progress(f,calm,at("life")-calm+22);
+  return <Stage>
+    <Study mean headerY={lerp(431,98,move(f,at("kept shifting"),45))}
+      title={fadeIn(f,at("mean-level change"))} count={fadeIn(f,pooled,0)}
+      ordinate={fadeIn(f,at("Group averages"))} early={fadeIn(f,adult)} middle={fadeIn(f,at("50"))}
+      late={fadeIn(f,adult+9)}/>
+    <Text x={1005} y={525} size={69} alpha={fadeOut(f,pooled,0)}>Bleidorn and colleagues</Text>
+    <Diagram>
+      <defs>
+        <linearGradient id="orgFade" gradientUnits="userSpaceOnUse" x1="445" y1="0" x2="1145" y2="0">
+          <stop offset="0%" stopColor={orange} stopOpacity={1}/>
+          <stop offset="80%" stopColor={orange} stopOpacity={1}/>
+          <stop offset="100%" stopColor={orange} stopOpacity={0}/>
+        </linearGradient>
+      </defs>
+      {rise>0 && <path d="M445 695 C610 585 805 355 1005 355 L1145 355" stroke="url(#orgFade)" strokeWidth={17}
+        pathLength={1} strokeDasharray="1" strokeDashoffset={1-rise}/>}
+      {span>0 && <path d="M445 695 C780 655 1170 570 1565 470" stroke={emerald} strokeWidth={17}
+        pathLength={1} strokeDasharray="1" strokeDashoffset={1-span}/>}
+    </Diagram>
+    <Text x={600} y={375} size={49} color={orange} alpha={fadeIn(f,org)}>Organization</Text>
+    <Text x={1435} y={605} size={49} color={emerald} alpha={fadeIn(f,calm)}>Calmness</Text>
+    <Text x={395} y={927} size={40} color={slate} alpha={fadeIn(f,at("Western"))}
+      style={{textAlign:"left",width:580}}>Mostly Western studies</Text>
+    <Text x={395} y={985} size={40} color={slate} alpha={fadeIn(f,at("Individual paths"))}
+      style={{textAlign:"left",width:580}}>Individual paths can differ</Text>
+  </Stage>;
+};
+
+const s09_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const peers=at("People can stay"), avg=at("average goes");
+  const check=pulse(f,at("check who"),36), changed=pulse(f,at("group's average"),40);
+  const lines=move(f,peers,47), bar=move(f,avg,36);
+  const endMean=1040+bar*535, yMean=615-150*bar;
+  return <Stage>
+    <Text x={529} y={175} size={68} alpha={fadeIn(f,at("reunion"))}>Reunion</Text>
+    {[0,1].map(i=><Illustration key={i} poses={[{src:"hs4_grad_"+names[i].toLowerCase()+"_38.png"}]}
+      x={102+i*442} y={262} width={410} height={627} fit="cover" borderRadius={25}
+      border={"7px solid "+inks[i]}/>)}
+    <div style={{opacity:fadeOut(f,peers-11,11)}}>
+      <Text x={1396} y={481} size={78} alpha={fadeIn(f,at("personality"))}>Personality</Text>
+      <Text x={1396} y={577} size={75} alpha={fadeIn(f,at("not freeze"))}>doesn’t freeze</Text>
+      <Text x={1396} y={670} size={69} alpha={fadeIn(f,at("adulthood"))}>in adulthood.</Text>
+    </div>
+    <Diagram>
+      {inks.map((color,i)=>{
+        const y=840-i*150, end=1040+lines*535;
+        return <g key={color} opacity={Math.min(1,lines*6)}>
+          <path d={`M1040 ${y} L${end} ${y-150*lines}`} stroke={color} strokeWidth={12+8*check}/>
+          <circle cx={1040} cy={y} r={18+check*5} fill={color}/>
+          <circle cx={end} cy={y-150*lines} r={18+check*5} fill={color}/>
+        </g>;
+      })}
+      {bar>0 && <g opacity={Math.min(1,bar*6)}>
+        <path d={`M1040 615 L${endMean} ${yMean}`} stroke={gold} strokeWidth={15+7*changed}
+          strokeDasharray="24 18"/>
+        <path d="M1020 615 H1060" stroke={gold} strokeWidth={12+4*changed}/>
+        <path d={`M${endMean-20} ${yMean} H${endMean+20}`} stroke={gold} strokeWidth={12+4*changed}/>
+      </g>}
+    </Diagram>
+    <Text x={1708} y={465} size={38} color={gold} alpha={fadeIn(f,avg+24,10)}
+      style={{width:186,padding:"6px 0",borderRadius:12,border:"3px solid "+gold,
+        backgroundColor:"rgba(250,204,21,"+(0.08+changed*0.22)+")"}}>Average</Text>
+    <Text x={1390} y={155} size={64+check*5} alpha={fadeIn(f,at("same spot"))}>Same order</Text>
+    <Text x={1390} y={949} size={64+changed*5} color={gold} alpha={fadeIn(f,at("up or down"))}>Average rose</Text>
+  </Stage>;
+};
+
+const s10_end_card: React.FC = () => <Stage>
+  <EndCard accentHex={teal} hereBadge hereBadgeSeparator="" liftBeforeReveal
+    enterAtFrame={-12} revealStripAtFrame={90} stripFadeFrames={0}
+    initialHeadlineY={461} headlineFontSize={65} headlineMaxWidth={1100}
+    stripTop={258} rowGap={15} rowPadding="27px 28px 27px 36px" hereFontSize={40} otherFontSize={37}/>
+</Stage>;
+
+export const scenes: SceneMap = {
+  s01_hook, s02_baseline, s03_reunion_prompt, s04_hold, s05_payoff,
+  s06_swap, s07_evidence_rank, s08_evidence_mean, s09_close, s10_end_card,
+};

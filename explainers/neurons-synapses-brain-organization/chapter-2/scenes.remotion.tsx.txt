@@ -1,0 +1,539 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, useScene, type SceneMap,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress,
+} from "../../engine/src";
+
+const paper = "#F8FAFC", teal = "#2DD4BF", amber = "#F59E0B", blue = "#60A5FA";
+const cut = "#F87171", slate = "#94A3B8", bg = "#29303C";
+const stage: React.CSSProperties = { position: "absolute", inset: 0 };
+const move = (f: number, a: number, n: number) => easeInOutCubic(progress(f, a, n));
+const beat = (f: number, a: number, n = 28) => Math.sin(Math.PI * progress(f, a, n));
+type Children = { children?: React.ReactNode };
+
+const Label = ({ x, y, size = 46, color = paper, o = 1, children, weight = 650 }: Children & {
+  x: number; y: number; size?: number; color?: string; o?: number; weight?: number;
+}) => o > .001 ? <div style={{
+  position: "absolute", left: x, top: y, transform: "translate(-50%, -50%)",
+  whiteSpace: "nowrap", textAlign: "center", lineHeight: 1.12, color,
+  fontSize: size, letterSpacing: size >= 78 ? "-.036em" : "-.012em", fontWeight: weight, opacity: o,
+}}>{children}</div> : null;
+
+const Art = ({ children, x = 0, y = 0, s = 1, o = 1 }: Children & {
+  x?: number; y?: number; s?: number; o?: number;
+}) => o > .001 ? <svg width="1920" height="1080" style={{ ...stage, opacity: o }}>
+  <g transform={`translate(${x} ${y}) scale(${s})`} strokeLinecap="round" strokeLinejoin="round" fill="none">{children}</g>
+</svg> : null;
+
+// Normalize distances along the actual curve, so the bright packet follows the
+// same bends as the persistent trail. A replay brightens only the active route.
+type Point = [number, number];
+const Flow = ({ d, t, color, end, angle, pulse = 0, o = 1, width = 13 }: {
+  d: string; t: number; color: string; end?: Point; angle?: number;
+  pulse?: number; o?: number; width?: number;
+}) => {
+  if (t <= 0 || o <= 0) return null;
+  const head = pulse > 0 && pulse < 1 ? pulse : t;
+  const w = width + 4 * Math.sin(head * Math.PI);
+  return <g opacity={o}>
+    <path d={d} pathLength={1} stroke="#1C2634" strokeWidth={w+9} strokeDasharray={`${t} 2`} />
+    <path d={d} pathLength={1} stroke={color} strokeWidth={w} strokeDasharray={`${t} 2`} />
+    {head < 1 && <path d={d} pathLength={1} stroke={paper} strokeWidth={w-2}
+      strokeDasharray={`0 ${Math.max(0, head-.035)} .035 2`} />}
+    {end && <g transform={`translate(${end.join(" ")}) rotate(${angle || 0}) scale(${progress(t,.94,.06)})`}>
+      <path fill={color} stroke="#1C2634" strokeWidth={4} d="M-19 -23 L19 0 L-19 23 L-13 0Z" />
+    </g>}
+  </g>;
+};
+
+const Mark = ({ x, y, r = 20, kind = 0, color = paper }: {
+  x: number; y: number; r?: number; kind?: number; color?: string;
+}) => <g transform={`translate(${x} ${y}) scale(${r/20})`} fill={color}>
+  {[
+    <path d="M0 -22 L23 17 H-23Z"/>, <circle r={19}/>, <rect x={-17} y={-17} width={34} height={34} rx={2}/>,
+    <path d="M0 -23 L21 0 L0 23 L-21 0Z"/>, <path d="M-7 -20 H7 V-7 H20 V7 H7 V20 H-7 V7 H-20 V-7 H-7Z"/>,
+  ][kind]}
+</g>;
+
+const Spot = ({ x, y, color, p }: { x: number; y: number; color: string; p: number }) =>
+  <g opacity={Math.min(1,p*4)}>
+    <circle cx={x} cy={y} r={14+16*p} stroke={color} strokeWidth={5} opacity={.62}/>
+    <circle cx={x} cy={y} r={8+7*p} fill={color}/>
+  </g>;
+
+// One superior view throughout. The bridge has its own lane at y=0.
+// The crossing for vision is anterior to the eyes, far above that lane.
+const contour = `M32 -186 C32 -240 75 -276 133 -257
+ C178 -265 224 -236 238 -206 C288 -197 318 -157 314 -118
+ C351 -94 362 -45 347 -13 C373 26 366 75 336 102
+ C341 149 305 187 274 191 C255 237 212 254 173 246
+ C132 277 66 264 44 224 Q24 191 31 138 Q41 81 32 29
+ Q24 -24 32 -79 Q39 -130 32 -186Z`;
+const folds = [
+  "M133 -257 Q163 -233 150 -199 C139 -168 96 -184 85 -155 Q71 -129 100 -109",
+  "M238 -206 C199 -209 177 -166 199 -143 Q218 -123 245 -140",
+  "M314 -118 C280 -124 260 -104 256 -74 C250 -37 206 -47 191 -77 Q168 -118 133 -101",
+  "M32 -79 Q54 -52 95 -65 T153 -53",
+  "M347 -13 C322 -39 286 -27 278 3 C265 44 217 27 213 63 Q209 90 232 102",
+  "M336 102 Q325 77 292 86 C264 94 269 129 243 142 Q222 154 201 142",
+  "M274 191 Q244 172 211 189 Q177 202 173 246",
+  "M44 224 C82 211 107 198 93 163 C82 133 107 108 137 116 C177 125 168 160 152 169",
+  "M35 95 Q66 110 84 78 T147 64",
+  "M285 86 Q309 74 301 48", "M199 -143 Q183 -129 158 -137",
+];
+const Half = ({ side, light = 0, warm = 0 }: { side: number; light?: number; warm?: number }) =>
+  <g transform={`scale(${side} 1)`}>
+    <path d={contour} fill="#424F64" stroke={paper} strokeWidth={7}/>
+    <path d={contour} fill={paper} opacity={light*.24}/>
+    <path d={contour} fill="#FFD291" opacity={warm*.18}/>
+    {folds.map((d,i) => <path key={i} d={d} stroke="#C6D4E4" opacity={.58} strokeWidth={6}/>)}
+    <g transform="translate(86 -309)">
+      <path d="M-46 0 Q-3 -50 46 0 Q-3 51 -46 0Z" fill={paper}/>
+      <circle r={19} fill={bg}/><circle cx={-2} cy={-7} r={5} fill={paper}/>
+    </g>
+  </g>;
+
+const Speech = ({ active, outline }: { active: number; outline: number }) =>
+  <g transform="translate(-193 0)" opacity={Math.max(outline,active)}>
+    <path d="M-72 -20 Q-56 -75 1 -65 Q54 -70 73 -13 Q84 27 40 55 Q-4 80 -52 46 Q-80 30 -72 -20Z"
+      fill="#273345" stroke={active ? blue : slate} strokeWidth={6}/>
+    <g opacity={active}>
+      <path d="M-45 -13 L-12 -37 L37 -14 L22 31 L-29 25Z M-12 -37 L22 31 M-29 25 L37 -14" stroke={blue} strokeWidth={7}/>
+      {[[0,0],[-45,-13],[-12,-37],[37,-14],[22,31],[-29,25]].map(([x,y],i) =>
+        <circle key={i} cx={x} cy={y} r={10} fill={i ? blue : paper}/>)}
+    </g>
+  </g>;
+
+type BrainProps = Children & {
+  x?: number; y?: number; s?: number; o?: number; left?: number; right?: number;
+  warm?: number; sever?: number; links?: number; bridge?: number; speech?: number;
+  outline?: number; stop?: number; repeat?: number; cross?: number; crossOpacity?: number;
+};
+const Brain = ({ x = 960, y = 500, s = 1, o = 1, left, right, warm, sever = 0, links = 0,
+  bridge = 0, speech = 0, outline = 0, stop = 0, repeat = 0, cross = 0, crossOpacity=1, children }: BrainProps) =>
+  <Art x={x} y={y} s={s} o={o}>
+    <Half side={-1} light={left} warm={warm}/><Half side={1} light={right} warm={warm}/>
+    <rect x={-157} y={-28} width={314} height={56} rx={28} fill="#516477" stroke={bg} strokeWidth={6}/>
+    <rect x={-157} y={-28} width={314} height={56} rx={28} fill={teal} opacity={(1-sever)*(.56+.44*bridge)}/>
+    <g opacity={sever}>
+      <rect x={-21} y={-35} width={42} height={70} fill={bg}/>
+      <path stroke={cut} strokeDasharray="14 15" strokeWidth={9+bridge*5} d="M0 -65 V65"/>
+      <path d="M-11 -94 l22 -16 M-11 110 l22 -16" stroke={cut} strokeWidth={9} opacity={links}/>
+    </g>
+    <Speech active={speech} outline={outline}/>
+    <Flow d="M190 0 H-123" t={cross} o={crossOpacity} end={[-123,0]} angle={180} color={teal}/>
+    <Flow d="M175 0 H28" t={stop} color={cut} pulse={repeat} width={16}/>
+    <path d="M26 -24 V24" stroke={cut} strokeWidth={11+6*bridge} opacity={progress(stop,.9,.1)}/>
+    {children}
+  </Art>;
+
+const Vision = ({ side, t, pulse, o = 1 }: { side: -1|1; t: number; pulse?: number; o?: number }) =>
+  <g transform={`scale(${-side} 1)`}>
+    <Flow d="M-300 -414 C-156 -414 -120 -465 0 -410 S192 -357 192 -187 V-112"
+      t={t} color={side < 0 ? teal : blue} end={[192,-112]} angle={90} pulse={pulse} o={o}/>
+  </g>;
+
+const Hemispheres = ({ y, l = 1, r = 1 }: { y: number; l?: number; r?: number }) => <>
+  <Label x={319} y={y} o={l} size={48}>left hemisphere</Label>
+  <Label x={1601} y={y} o={r} size={48}>right hemisphere</Label>
+</>;
+
+const Said = ({ x,y,children,o = 1,size = 64 }: Children & { x:number; y:number; o?:number; size?:number }) =>
+  <Label x={x} y={y} size={size} o={o} color={bg} weight={750}>
+    <div style={{ padding: "12px 36px 16px", background: paper, borderRadius: "36px 36px 36px 5px" }}>{children}</div>
+  </Label>;
+
+const Student = ({ change, dx, o = 1 }: {change?: number; dx: number; o?: number}) =>
+  <div style={{ ...stage, left:dx, width:1920, opacity:o, maskImage:"linear-gradient(90deg,transparent,black 20%,black 53%,transparent 66%)" }}>
+    <Illustration fullBleed crossFadeFrames={6} poses={change === undefined ?
+      [{src:"hs2_student_pose_b.png"}] :
+      [{src:"hs2_student_pose_a.png"},{src:"hs2_student_pose_b.png",atFrame:change}]}/>
+  </div>;
+
+const s01_hook_question_topic = () => {
+  const { frame:f, at } = useScene();
+  const name = at("names"), map = at("bridge between"), question = at("cut");
+  const ask = at("match a shape"), shape = at("shape sent"), title = at("lateralization");
+  const divide = at("divide"), share = at("sharing signals");
+  const intro = move(f,map,16), topic = move(f,title,17), pulse = beat(f,shape,48);
+  return <SceneFrame>
+    <Student change={name} dx={92} o={1-intro}/>
+    <Said x={1340} y={280} size={83} o={fadeIn(f,name+3)*fadeOut(f,map,6)}>comb</Said>
+    <Brain y={lerp(580,671,topic)} s={lerp(1.24,1.11,topic)} o={intro}
+      left={beat(f,divide)} right={beat(f,divide+21)} bridge={beat(f,share,58)}>
+      <Spot x={190} y={-100} color={paper} p={pulse}/>
+      <Flow d="M166 0 H-152" color={teal} t={progress(f,share,41)} o={fadeOut(f,share+41,18)} end={[-152,0]} angle={180}/>
+    </Brain>
+    <Label x={960} y={lerp(107,245,topic)} o={fadeIn(f,question)} size={61}>What happens if that bridge is cut?</Label>
+    <Label x={960} y={973} size={48} o={fadeIn(f,ask)*fadeOut(f,title,6)}>Name it or match it?</Label>
+    <Label x={960} y={132} o={fadeIn(f,title+15,10)} size={136} weight={800}>Lateralization</Label>
+  </SceneFrame>;
+};
+
+const Hand = ({ o, label=1 }: {o:number;label?:number}) => o > 0 ? <>
+  <div style={{ position:"absolute", top:650, left:119, width:372, height:276, overflow:"hidden", opacity:o,
+    maskImage:"radial-gradient(ellipse 54% 52%,black 77%,transparent)" }}>
+    <Illustration x={-720} y={-575} fullBleed poses={[{src:"tote_and_wooden_comb.png"}]}/>
+  </div>
+  <Label x={305} y={953} o={o*label} size={49}>left hand</Label>
+</> : null;
+
+const HandRoutes = ({touch, guide, o=1, words=1}: {touch:number; guide:number; o?:number; words?:number}) => <>
+  <Art o={o}>
+    <Flow d="M491 786 H993 Q1128 786 1128 651 V532" t={touch} color={teal} end={[1128,532]} angle={-90}/>
+    <Flow d="M1211 532 V782 Q1211 911 1082 911 H503" t={guide} color={amber} end={[503,911]} angle={180}/>
+  </Art>
+  <Label x={744} y={842} o={o*words*progress(touch,0,.18)} color={teal}>touch</Label>
+  <Label x={808} y={968} o={o*words*progress(guide,0,.3)} color={amber}>guides left hand</Label>
+</>;
+
+const s02_crossed_hands = () => {
+  const {frame:f,at} = useScene();
+  const zoom = move(f,6,36), left = at("left hemisphere"), right = at("right hemisphere");
+  const touch = at("Touch"), comb = at("comb"), hand = at("left hand"), travel = at("goes mainly");
+  const arrive = at("right hemisphere her"), source = at("Her right hemisphere"), guide = at("guides");
+  return <SceneFrame>
+    <Label x={960} y={132} o={fadeOut(f,0,10)} size={136} weight={800}>Lateralization</Label>
+    <Label x={960} y={245} o={fadeOut(f,0,10)} size={61}>What happens if that bridge is cut?</Label>
+    <Brain y={lerp(671,448,zoom)} s={lerp(1.11,1.15,zoom)} left={beat(f,left,37)}
+      right={beat(f,right,40)+beat(f,arrive)+beat(f,source,50)}/>
+    <Hemispheres y={390} l={fadeIn(f,left)} r={fadeIn(f,right)}/>
+    <Hand o={fadeIn(f,comb)} label={fadeIn(f,hand)}/>
+    <Label x={744} y={842} color={teal} o={fadeIn(f,touch)}>touch</Label>
+    <HandRoutes touch={progress(f,travel,arrive-travel+8)} guide={progress(f,guide,31)} words={0}/>
+    <Label x={808} y={968} color={amber} o={fadeIn(f,guide)}>guides left hand</Label>
+    <Art><Spot x={484} y={785} color={teal} p={beat(f,hand,24)}/></Art>
+  </SceneFrame>;
+};
+
+const Fields = ({ dot, left, right, a, b, o = 1 }: {
+  dot:number; left:number; right:number; a:number; b:number; o?:number;
+}) => <>
+  <Art x={960} y={623} s={1.05} o={o}>
+    <g opacity={dot}>
+      <path d="M-80 -339 L0 -456 L80 -339" stroke={slate} strokeWidth={4} strokeDasharray="6 11"/>
+      <circle cy={-456} r={14} fill={paper}/>
+    </g>
+    <g opacity={left}><Mark x={-342} y={-414} r={24}/></g>
+    <g opacity={right}><Mark x={342} y={-414} r={24} kind={2}/></g>
+    <Vision side={-1} t={a}/><Vision side={1} t={b}/>
+  </Art>
+  <Label x={960} y={86} o={dot*o}>center dot</Label>
+  <Label x={387} y={185} o={left*o}>left of the dot</Label>
+  <Label x={1533} y={185} o={right*o}>right of the dot</Label>
+</>;
+
+const s03_crossed_vision = () => {
+  const {frame:f,at} = useScene();
+  const soft = fadeOut(f,0,22), zoom = move(f,at("crosses"),48);
+  const dot = at("center dot"), l = at("left of"), a = at("goes to your right");
+  const r = at("right of"), b = at("goes to your left");
+  return <SceneFrame>
+    <Hand o={soft}/>
+    <Brain y={lerp(448,623,zoom)} s={lerp(1.15,1.05,zoom)} left={beat(f,b+21,33)} right={beat(f,a+25,33)}/>
+    <HandRoutes touch={1} guide={1} o={soft}/>
+    <Hemispheres y={lerp(390,603,zoom)}/>
+    <Fields dot={fadeIn(f,dot)} left={fadeIn(f,l)} right={fadeIn(f,r)} a={progress(f,a,32)} b={progress(f,b,30)}/>
+  </SceneFrame>;
+};
+
+const BridgeCaption = ({x,y,o,broken=false,size=44}: {x:number;y:number;o:number;broken?:boolean;size?:number}) =>
+  <Label x={x} y={y} o={o} color={broken?cut:teal} size={size}>{broken?"cut bridge":"corpus callosum"}</Label>;
+
+const s04_corpus_callosum = () => {
+  const {frame:f,at} = useScene();
+  const zoom = move(f,4,36), net = at("networks"), speech = at("speech"), thick = at("thick");
+  const word = at("corpus"), share = at("shares"), touch = at("Touch"), bridge = at("that bridge");
+  const arrive = at("to speech"), say = at("says comb");
+  return <SceneFrame>
+    <Hand o={fadeIn(f,touch)}/>
+    <Brain y={lerp(623,421,zoom)} s={lerp(1.05,1.06,zoom)} speech={fadeIn(f,net)}
+      left={beat(f,net,33)+beat(f,arrive,36)} right={beat(f,bridge-8)}
+      bridge={fadeIn(f,thick)} cross={progress(f,bridge,arrive-bridge+10)}>
+      <g opacity={fadeIn(f,word)}>
+        <path d="M0 36V273" stroke={teal} strokeWidth={4}/><circle cy={36} r={6} fill={teal}/>
+      </g>
+      <Flow d="M-105 0 H147" t={progress(f,share,40)} color={teal} end={[147,0]} o={fadeOut(f,share+42,14)}/>
+      <Flow d="M142 0 H-121" t={progress(f,share+55,34)} color={teal} end={[-121,0]} angle={180} o={fadeOut(f,share+90,10)}/>
+      <path d="M-385 0 H-276" stroke={blue} strokeWidth={4} opacity={fadeIn(f,speech)}/>
+    </Brain>
+    <Fields dot={1} left={1} right={1} a={1} b={1} o={fadeOut(f,0,12)}/>
+    <Hemispheres y={lerp(603,258,zoom)}/>
+    <Label x={312} y={421} size={43} o={fadeIn(f,speech)} color={blue}>speech (most people)</Label>
+    <BridgeCaption x={940} y={753} o={fadeIn(f,word)}/>
+    <Art><Flow d="M494 824 Q523 861 620 861 H1060 Q1172 861 1172 740 V467"
+      t={progress(f,touch,bridge-touch)} end={[1172,467]} angle={-90} color={teal}/></Art>
+    <Said x={310} y={559} o={fadeIn(f,say,7)}>comb</Said>
+  </SceneFrame>;
+};
+
+// Coordinates on the source illustration, in a half-resolution viewBox. The
+// front card ends just short of the extended fingertip in the second pose.
+const cards = [[36,326,43,30],[91,310,36,19],[133,311,36,20],[175,313,36,22],[217,315,36,24]];
+type DeskProps = {
+  o?:number; deal?:number; pointAt?:number; resetAt?:number; picked?:number; flash?:number;
+  side?:-1|1; gaze?:number; emphasize?:number;
+};
+const Desk = ({o=1,deal=1,pointAt,resetAt,picked=0,flash=0,side=-1,gaze=0,emphasize=0}:DeskProps) => {
+  if(o<=0) return null;
+  const a = "hs2_wj_pose_a.png", b = "hs2_wj_pose_b.png";
+  return <div style={{position:"absolute",left:0,top:27,width:1920,height:1080,transform:"scale(.79)",transformOrigin:"0 0",opacity:o,
+    maskImage:"linear-gradient(180deg,transparent,black 10%,black 73%,transparent 92%),linear-gradient(90deg,black 61%,transparent 67%)",
+    maskComposite:"intersect"}}>
+    <Illustration fullBleed poses={resetAt!==undefined ? [{src:b},{src:a,atFrame:resetAt}] :
+      pointAt!==undefined ? [{src:a},{src:b,atFrame:pointAt}] : [{src:a}]} crossFadeFrames={7}/>
+    <svg style={stage} width={1920} height={1080} viewBox="0 0 960 540">
+      <circle cx={159.5} cy={168.5} r={3.7+gaze*3} fill={paper}/>
+      <g opacity={flash}><Mark x={159.5+side*52} y={168.5} r={16}/></g>
+      {cards.map(([x,y,w,h],i) => {
+        const match = i===0 ? picked : 0;
+        return <g key={i} transform={`translate(${x} ${y}) skewX(-11) rotate(-2)`} opacity={progress(deal,.14*i,.44)}>
+          <rect x={-w/2} y={-h/2+2.5} width={w} height={h} fill="#48301d" rx={2}/>
+          <rect x={-w/2} y={-h/2} width={w} height={h} fill={paper} stroke="#cab897" rx={2}/>
+          {match>0 && <rect x={-w/2} y={-h/2} width={w} height={h} rx={2} fill={amber}
+            stroke={amber} strokeWidth={4+emphasize*3} opacity={match}/>}
+          <g transform="scale(1.24 1)"><Mark x={0} y={0} r={h*.37} kind={i} color={bg}/></g>
+        </g>;
+      })}
+    </svg>
+  </div>;
+};
+
+const Study = ({ o=1 }: { o?:number }) =>
+  <Label x={488} y={83} size={44} o={o}>Gazzaniga, Bogen &amp; Sperry, 1962</Label>;
+
+// W.J.'s map and response area stay registered across setup, prompt, silent
+// hold, feedback and the opposite-field trial. No response line on the hold.
+type TrialProps = {
+  side?:-1|1; mark?:number; incoming?:number; incomingReplay?:number; speech?:number;
+  outline?:number; block?:number; again?:number; hand?:number; guide?:number;
+  guideReplay?:number; named?:number; flashCut?:number; direct?:number; o?:number;
+};
+const Trial = ({ side=-1,mark=0,incoming=0,incomingReplay=0,speech=0,outline=0,block=0,
+  again=0,hand=0,guide=0,guideReplay=0,named=0,flashCut=0,direct=0,o=1 }:TrialProps) =>
+  <div style={{...stage, opacity:o}}>
+    <Brain x={1385} y={444} s={.8} sever={1} links={1} speech={speech} outline={outline} stop={block}
+      repeat={again} bridge={flashCut} right={Math.sin(incomingReplay*Math.PI)}>
+      <path d="M0 130V258" stroke={cut} strokeWidth={4}/>
+      <g opacity={mark}>
+        <circle cy={-456} r={12} fill={paper}/>
+        <Mark x={side*340} y={-414} r={20}/>
+      </g>
+      <Vision side={side} t={incoming} pulse={incomingReplay}/>
+      <Flow d="M-192 -94 V-52" width={11} t={direct} color={blue}/>
+      <g opacity={outline}>
+        <path d="M-389 0H-283" stroke={speech?blue:slate} strokeWidth={4}/>
+        <path d="M-500 -52 H-422 Q-399 -52 -399 -30 V22 Q-399 43 -423 43 H-476 L-509 66 V42 Q-531 40 -531 19 V-29 Q-531 -52 -500 -52Z"
+          fill={bg} stroke={speech?blue:slate} strokeWidth={6}/>
+        <path d="M-495 -13 V6 M-475 -29 V22 M-455 -18 V11 M-435 -9 V3" stroke={blue} strokeWidth={8} opacity={speech}/>
+      </g>
+    </Brain>
+    <Label x={side<0?1098:1672} y={172} size={39} o={mark}>{side<0?"left":"right"} of the dot</Label>
+    <Label x={1016} y={535} size={39} color={speech?blue:"#CAD4E2"} o={outline}>speech</Label>
+    <Label x={1147} y={686} size={39}>left</Label>
+    <Label x={1635} y={686} size={39}>right</Label>
+    <BridgeCaption x={1385} y={686} size={40} o={1} broken/>
+    <Art>
+      <Flow d="M1539 394 V691 Q1539 752 1478 752 H1210" t={guide} pulse={guideReplay}
+        end={[1210,752]} angle={180} color={amber} width={12}/>
+    </Art>
+    <Label x={1082} y={752} size={40} color={guide ? amber:slate} o={hand}>left hand</Label>
+    <Said x={1076} y={840} size={72} o={named}>triangle</Said>
+  </div>;
+
+const Choices = ({ prompt=1, options=1, pulse=0, result=0, correct=0, retry=0, neither=0, o=1 }:{
+  prompt?:number; options?:number; pulse?:number; result?:number; correct?:number; retry?:number; neither?:number; o?:number;
+}) => <>
+  <Label x={960} y={860} size={56} o={prompt*o}>What could he do?</Label>
+  {["Say it and match it","Match with left hand only","Neither"].map((txt,i) => {
+    const active = i===1 && result>0;
+    const focus = [retry,correct,neither][i];
+    return <div key={txt} data-safe-check="true" style={{
+      position:"absolute", left:104+i*532, width:510, top:923, height:93, boxSizing:"border-box",
+      borderRadius:60, display:"grid",placeItems:"center", fontSize:38, fontWeight:650,
+      letterSpacing:"-.02em", color:active ? bg:paper,
+      opacity:o*options*(i===1 ? 1 : 1-result*.55+focus*.5),
+      border:`${3+4*pulse+3*focus}px solid ${active?amber:paper}`,
+      background:active ? amber : `rgba(248,250,252,${.035+.12*pulse})`,
+    }}>{txt}</div>;
+  })}
+</>;
+
+const s05_wj_setup_surgery = () => {
+  const {frame:f,at} = useScene();
+  const cite = at("In 1962");
+  const patient = at("patient"), slice = at("cut"), links = at("two other links"), watch = at("stared");
+  const dot = at("center dot"), deal = at("five"), hand = at("left hand");
+  const sever = move(f,slice,14), shift = move(f,0,41), clear = fadeOut(f,0,9), settle = move(f,watch+6,12);
+  return <SceneFrame>
+    <Hand o={clear}/>
+    <Said x={310} y={559} o={clear}>comb</Said>
+    <Desk o={settle} gaze={beat(f,dot,29)} deal={progress(f,deal,27)}/>
+    <Study o={fadeIn(f,cite,10)}/>
+    <Label x={478} y={442} size={93} o={fadeIn(f,patient)*fadeOut(f,watch,6)}>Patient W.J.</Label>
+    <Label x={478} y={565} size={52} color={slate} o={fadeIn(f,at("severe seizures"),8)*fadeOut(f,watch,6)}>severe seizures</Label>
+    <Brain x={lerp(960,1385,shift)} y={lerp(421,444,shift)} s={lerp(1.06,.8,shift)}
+      sever={sever} links={fadeIn(f,links,9)} speech={1-shift} bridge={1-sever+beat(f,links)}>
+      <path d="M0 130V258" stroke={sever>.5?cut:teal} strokeWidth={4} opacity={shift}/>
+    </Brain>
+    <BridgeCaption x={1385} y={686} o={progress(shift,.88,.12)*fadeOut(f,slice,6)} size={40}/>
+    <BridgeCaption x={1385} y={686} o={progress(sever,.55,.45)} size={40} broken/>
+    <Label x={1147} y={686} o={sever} size={39}>left</Label>
+    <Label x={1635} y={686} o={sever} size={39}>right</Label>
+    <Label x={268} y={858} size={47} o={fadeIn(f,hand)}>left hand</Label>
+  </SceneFrame>;
+};
+
+const s06_hold_prompt = () => {
+  const {frame:f,at} = useScene();
+  const flash = at("left of the dot"), focus = at("eyes"), signal = at("That signal"), arrives = at("right hemisphere");
+  const hand = at("guides"), speech = at("Speech"), question = at("What could"), options = at("Could he say"), pick = at("Pick one");
+  return <SceneFrame>
+    <Desk flash={f>=flash && f<flash+15 ? 1:0} gaze={beat(f,focus,28)}/>
+    <Study/>
+    <Label x={268} y={858} size={47} o={fadeOut(f,0,11)}>left hand</Label>
+    <Trial mark={fadeIn(f,flash+5)} incoming={progress(f,signal,arrives-signal+11)}
+      hand={fadeIn(f,hand)} outline={fadeIn(f,speech)} flashCut={beat(f,at("the cut"))}/>
+    <Choices prompt={fadeIn(f,question)} options={fadeIn(f,options,9)} pulse={beat(f,pick,26)}/>
+  </SceneFrame>;
+};
+
+const s07_hold_silent = () => {
+  return <SceneFrame>
+    <Desk/><Study/>
+    <Trial mark={1} incoming={1} hand={1} outline={1}/>
+    <Choices/>
+    <CountdownRing direction="drain" color={paper} x={1711} y={918} size={104} strokeWidth={9}/>
+  </SceneFrame>;
+};
+
+const s08_reveal_left_flash = () => {
+  const {frame:f,at} = useScene();
+  const answer = at("match with"), trace = at("the cut cleanly"), blocked = at("could not");
+  const repeated = at("Across repeated"), hand = at("his left hand picked"), picked = at("picked the matching");
+  const retry = at("say it"), again = at("blocked"), neither = at("neither");
+  const receive = at("right hemisphere"), guide = at("guided");
+  return <SceneFrame>
+    <Desk pointAt={picked} picked={fadeIn(f,picked+5,9)} emphasize={beat(f,guide)}/>
+    <Study/>
+    <Trial mark={1} incoming={1} hand={1} outline={1} block={progress(f,blocked,26)}
+      again={progress(f,again,30)} flashCut={beat(f,trace)+beat(f,blocked+16)+beat(f,again+21)}
+      guide={progress(f,hand,42)} incomingReplay={progress(f,receive,51)} guideReplay={progress(f,guide,25)}/>
+    <Choices result={move(f,answer,10)} correct={beat(f,answer,31)} retry={beat(f,retry,42)}
+      neither={beat(f,neither,34)} prompt={fadeOut(f,blocked,9)}/>
+    <Label x={1292} y={861} size={49} o={fadeIn(f,at("name the shape"))}>Could not name it</Label>
+    <Label x={425} y={762} size={45} color={amber} o={fadeIn(f,repeated)}>
+      Across trials<span style={{opacity:fadeIn(f,at("random guessing"))}}> · above guessing</span>
+    </Label>
+  </SceneFrame>;
+};
+
+const s09_right_flash_contrast = () => {
+  const {frame:f,at} = useScene();
+  const change = at("switch"), flash = at("right of"), cross = at("that signal");
+  const speech = at("reached speech"), name = at("named");
+  return <SceneFrame>
+    <Desk resetAt={0} side={1} flash={f>=flash && f<flash+15?1:0} gaze={beat(f,change)}/>
+    <Study/>
+    <Trial side={1} mark={fadeIn(f,flash+5)} incoming={progress(f,cross,at("left hemisphere")-cross+7)}
+      outline={1} direct={progress(f,speech,9)} speech={fadeIn(f,speech+5,11)} named={fadeIn(f,name)}/>
+  </SceneFrame>;
+};
+
+const s10_evidence_scope = () => {
+  const {frame:f,at} = useScene();
+  const later = at("Later studies"), shapes = at("items"), sides = at("opposite"), other = at("Other responses");
+  const vary = at("vary"), wj = at("WJ's"), scope = at("one patient"), people = at("People");
+  const intact = at("intact"), respond = at("respond"), scientists = at("Scientists"), split = at("cutting"), debate = at("debate");
+  const clear = fadeOut(f,other,13), pan = move(f,other,45), compare = fadeIn(f,shapes);
+  const back = move(f,intact-10,10) * fadeOut(f,scientists,14);
+  return <SceneFrame>
+    <Label x={324} y={158} size={48} o={fadeIn(f,later)*clear}>Later studies</Label>
+    <Brain x={lerp(960,555,pan)} y={lerp(580,549,pan)} s={1.06} o={1-.41*pan+.3*back}
+      sever={1-back} links={1-back} bridge={beat(f,sides,51)+back+beat(f,split+12,32)}>
+      <g opacity={compare*clear}>
+        <circle cy={-456} r={13} fill={paper}/>
+        <Mark x={-344} y={-414} r={24}/><Mark x={344} y={-414} r={24} kind={2}/>
+        <Vision side={-1} t={progress(f,shapes+3,29)}/><Vision side={1} t={progress(f,shapes+10,29)}/>
+      </g>
+      <path d="M0 130V263" stroke={cut} strokeWidth={4} opacity={clear}/>
+      <Flow d="M144 0 H-144" t={progress(f,intact+17,36)} color={teal} end={[-144,0]} angle={180} o={back}/>
+    </Brain>
+    <BridgeCaption x={960} y={888} size={40} o={clear} broken/>
+    <Label x={960} y={971} size={56} o={fadeIn(f,sides)*clear}>Comparing opposite sides was harder</Label>
+    <Label x={1389} y={501} size={56} o={fadeIn(f,vary+18)*fadeOut(f,wj,8)}>Responses vary<br/><span style={{opacity:fadeIn(f,at("task"))}}>by patient and task</span></Label>
+    <Label x={1389} y={389} size={68} o={fadeIn(f,wj+9)*fadeOut(f,people,10)}>W.J.’s test</Label>
+    <Label x={1389} y={498} size={55} o={fadeIn(f,scope)*fadeOut(f,people,10)}>One patient <span style={{opacity:fadeIn(f,at("after surgery"))}}>after surgery</span></Label>
+    <Label x={1389} y={442} size={64} o={fadeIn(f,intact,10)*fadeOut(f,scientists,10)}>Intact bridge</Label>
+    <Label x={1389} y={548} size={53} color={teal} o={fadeIn(f,respond,10)*fadeOut(f,scientists,10)}>Responses may differ</Label>
+    <Label x={1389} y={448} size={52} color={slate} o={fadeIn(f,scientists+8,10)}>One patient after surgery</Label>
+    <Label x={1389} y={556} size={56} o={fadeIn(f,debate,8)}>Awareness still debated</Label>
+  </SceneFrame>;
+};
+
+const s11_close_answer = () => {
+  const {frame:f,at} = useScene();
+  const stop = at("blocks"), route = at("sharing signals"), wj = at("patient"), hand = at("his left hand");
+  const match = at("matched"), shape = at("left side"), name = at("not name");
+  const change = at("An intact"), touch = at("touch"), comb = at("comb"), speech = at("speech");
+  const lead = at("One half"), both = at("both share"), check = at("To tell"), land = at("signal lands"), need = at("needs");
+  const restore = move(f,change+7,16), title = move(f,lead,20), end = move(f,check,42);
+  const full = fadeOut(f,lead,17), guided = progress(f,hand,34);
+  const centre = lerp(1356,960,end);
+  return <SceneFrame>
+    {f>=change && !restore && <Brain x={1385} y={444} s={.8} sever={1} links={1}/>}
+    {restore<1 && <>
+      <Desk pointAt={match} picked={fadeIn(f,match+4)} o={fadeIn(f,wj+6)*fadeOut(f,change,7)}/>
+      <Label x={476} y={451} size={69} o={fadeIn(f,0)*fadeOut(f,wj,6)}>Cut bridge</Label>
+      <Label x={476} y={557} size={52} o={fadeIn(f,stop+5)*fadeOut(f,wj,6)} color={cut}>Main route blocked</Label>
+      <Label x={432} y={83} size={48} o={fadeIn(f,wj)*fadeOut(f,change,6)}>Patient W.J.</Label>
+      <Trial block={progress(f,stop,27)} again={progress(f,route,26)} outline={1} hand={fadeIn(f,hand)}
+        flashCut={beat(f,stop+19)+beat(f,route+17)+beat(f,name)} guide={guided}
+        mark={fadeIn(f,shape)} incoming={progress(f,shape,24)} o={fadeOut(f,change,7)}/>
+      <Label x={492} y={887} color={amber} size={54} o={fadeIn(f,match)*fadeOut(f,change,6)}>Matched with left hand</Label>
+      <Label x={1385} y={887} size={54} o={fadeIn(f,name)*fadeOut(f,change,6)}>Could not name it</Label>
+    </>}
+    {restore>0 && <>
+      <Student dx={-248} o={fadeIn(f,change+7,13)*fadeOut(f,check,13)}/>
+      <Brain x={lerp(1385,centre,restore)} y={lerp(444,544,restore)+end*48} s={lerp(.8,1.02,restore)+end*.12}
+        sever={1-restore} links={1-restore} bridge={.68+.32*beat(f,need,33)}
+        left={beat(f,speech,33)+beat(f,both,46)} right={beat(f,comb)+beat(f,both,46)}
+        speech={fadeIn(f,speech)*full} cross={progress(f,comb,speech-comb+5)} crossOpacity={full} warm={title}>
+        <path d="M0 34V276" stroke={teal} strokeWidth={4} opacity={full}/>
+        <Flow d="M-150 0H150" t={progress(f,both,37)} color={teal} end={[150,0]} o={fadeOut(f,both+43,11)}/>
+        <Spot x={-188} y={0} p={beat(f,land,36)} color={paper}/>
+        <Spot x={188} y={0} p={beat(f,land+8,36)} color={paper}/>
+        <Flow d="M150 0H-150" t={progress(f,need,28)} color={teal} end={[-150,0]} angle={180}/>
+      </Brain>
+      <BridgeCaption x={1344} y={872} o={progress(restore,.85,.15)*full}/>
+      <Art o={full}>
+        <Flow d="M639 301 Q819 301 819 469 V842 Q819 965 942 965 H1440
+          Q1552 965 1552 855 V589" t={progress(f,touch,comb-touch)} color={teal} end={[1552,589]} angle={-90}/>
+      </Art>
+      <Said x={906} y={191} size={58} o={fadeIn(f,speech,6)*fadeOut(f,lead,8)}>comb</Said>
+      <Label x={centre} y={128} o={fadeIn(f,lead+9,12)} size={110} weight={800}>Lateralization</Label>
+      <Label x={558} y={965} size={50} o={fadeIn(f,at("where"))}>Where does it land?</Label>
+      <Label x={1372} y={965} size={50} o={fadeIn(f,need)}>Does it need the bridge?</Label>
+    </>}
+  </SceneFrame>;
+};
+
+const s12_end_card = () => {
+  const {fps} = useScene();
+  return <SceneFrame>
+    <style>{".ladder div { text-wrap: balance }"}</style>
+    <div className="ladder">
+    <EndCard enterAtFrame={-12} revealStripAtFrame={3*fps} liftBeforeReveal stripFadeFrames={0}
+      initialHeadlineY={450} headlineFontSize={66} headlineMaxWidth={1240}
+      stripTop={274} rowGap={14} rowPadding="22px 86px 22px 40px"
+      hereBadge hereBadgeSeparator="" hereFontSize={41} otherFontSize={40}
+      accentHex={paper} dividerHex={teal}/>
+    </div>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question_topic, s02_crossed_hands, s03_crossed_vision, s04_corpus_callosum,
+  s05_wj_setup_surgery, s06_hold_prompt, s07_hold_silent, s08_reveal_left_flash,
+  s09_right_flash_contrast, s10_evidence_scope, s11_close_answer, s12_end_card,
+};
