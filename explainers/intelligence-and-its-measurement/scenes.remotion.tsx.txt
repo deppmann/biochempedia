@@ -1,0 +1,3783 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed Role Color Map from input/im-col1/script.json
+// =============================================================================
+const STAGE_BG = "#1E2430";
+const SURFACE_CARD = "#262E3E";
+const SURFACE_INNER = "#1F2634";
+const BORDER_SUBTLE = "#3B465B";
+
+const GOLD = "#F59E0B"; // observed scores (112, 107), score slips, score dots, retest pin
+const TEAL = "#2DD4BF"; // peer dots & scale, Reliability meter (0.96), highlighted Two pill, College row
+const PURPLE = "#A855F7"; // measurement error (SEM = 3, Score-error model, -6/+6, confidence bands)
+const CORAL = "#F43F5E"; // dashed vertical Cutoff: 110, gap cues (2, 3), validity "?"
+const SKY = "#38BDF8"; // test booklets, Group repeat scores, SEM calculation lines, validity check card
+const WHITE = "#F8FAFC"; // primary typography, title, equal pills, countdown ring, take-home line
+const MUTED_BORDER = "#64748B"; // MUTED SLATE borders & dimmed states
+const MUTED_TEXT = "#94A3B8"; // high-contrast slate for legible secondary tags on #1E2430
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Crisp pill tag (>= 38px, safe-margin audited). */
+const TagPill: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y: number;
+  color?: string;
+  borderColor?: string;
+  bgColor?: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  centered?: boolean;
+  bold?: boolean;
+}> = ({
+  text,
+  x,
+  right,
+  y,
+  color = MUTED_TEXT,
+  borderColor = MUTED_BORDER,
+  bgColor = "rgba(30, 36, 48, 0.90)",
+  fontSize = 38,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  centered = false,
+  bold = false,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        opacity: eff,
+        transform: centered
+          ? `translate(-50%, ${animateEnter ? lerp(-8, 0, easeOutCubic(t)) : 0}px)`
+          : animateEnter
+          ? `translateY(${lerp(-8, 0, easeOutCubic(t))}px)`
+          : undefined,
+        backgroundColor: bgColor,
+        border: `2.5px solid ${borderColor}`,
+        borderRadius: 999,
+        padding: "8px 24px",
+        fontSize,
+        fontWeight: bold ? FONT.weight.bold : FONT.weight.semibold,
+        color,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Number-Line Geometry for s06, s07, s08, s09 (zero layout jump)
+// Maps score range [98, 122] -> x in [220, 1700] (61.6667 px per score point)
+// Cutoff 110 = exact center x=960
+// =============================================================================
+const NL_MIN_SCORE = 98;
+const NL_MAX_SCORE = 122;
+const NL_LEFT = 220;
+const NL_RIGHT = 1700;
+const NL_AXIS_Y = 688;
+const NL_TRACK_A_Y = 342;
+const NL_TRACK_B_Y = 548;
+
+function scoreToX(score: number): number {
+  return lerp(NL_LEFT, NL_RIGHT, (score - NL_MIN_SCORE) / (NL_MAX_SCORE - NL_MIN_SCORE));
+}
+
+const X_101 = scoreToX(101); // 405
+const X_106 = scoreToX(106); // 713.3
+const X_107 = scoreToX(107); // 775
+const X_110 = scoreToX(110); // 960
+const X_112 = scoreToX(112); // 1083.3
+const X_113 = scoreToX(113); // 1145
+const X_118 = scoreToX(118); // 1453.3
+
+/** Shared three equal-weight choice pills (Zero, One, Two) used across s06-s09. */
+const ChoicePillsRow: React.FC<{
+  zeroEnter?: number;
+  oneEnter?: number;
+  twoEnter?: number;
+  animateEnter?: boolean;
+  highlightTwo?: boolean;
+  dimZeroOne?: boolean;
+  spotlightZeroOne?: number;
+  pulseTwo?: number;
+  opacity?: number;
+}> = ({
+  zeroEnter = 0,
+  oneEnter = 0,
+  twoEnter = 0,
+  animateEnter = false,
+  highlightTwo = false,
+  dimZeroOne = false,
+  spotlightZeroOne = 0,
+  pulseTwo = 0,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const items: {
+    label: string;
+    x: number;
+    enter: number;
+    isTwo: boolean;
+  }[] = [
+    { label: "Zero", x: 460, enter: zeroEnter, isTwo: false },
+    { label: "One", x: 740, enter: oneEnter, isTwo: false },
+    { label: "Two", x: 1020, enter: twoEnter, isTwo: true },
+  ];
+
+  return (
+    <>
+      {items.map((item) => {
+        const t = animateEnter ? fadeIn(frame, item.enter, 8) : 1;
+        const eff = t * opacity;
+        if (eff <= 0.005) return null;
+
+        let borderColor: string = WHITE;
+        let bgColor = SURFACE_CARD;
+        let textColor: string = WHITE;
+        let pillOpacity = eff;
+        let shadow = "0 6px 20px rgba(0, 0, 0, 0.25)";
+
+        if (item.isTwo && highlightTwo) {
+          borderColor = TEAL;
+          bgColor = "rgba(45, 212, 191, 0.22)";
+          textColor = TEAL;
+          if (pulseTwo > 0.02) {
+            shadow = `0 0 ${Math.round(30 * pulseTwo)}px rgba(45, 212, 191, 0.85)`;
+          }
+        } else if (!item.isTwo && dimZeroOne) {
+          borderColor = spotlightZeroOne > 0.05 ? WHITE : MUTED_BORDER;
+          bgColor =
+            spotlightZeroOne > 0.05
+              ? `rgba(248, 250, 252, ${0.1 * spotlightZeroOne})`
+              : "rgba(38, 46, 62, 0.55)";
+          textColor = spotlightZeroOne > 0.05 ? WHITE : MUTED_TEXT;
+          pillOpacity = eff * lerp(0.55, 0.96, spotlightZeroOne);
+        }
+
+        return (
+          <div
+            key={item.label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: item.x,
+              top: 866,
+              width: 224,
+              height: 84,
+              opacity: pillOpacity,
+              transform: animateEnter
+                ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)`
+                : item.isTwo && pulseTwo > 0.02
+                ? `scale(${1 + 0.04 * pulseTwo})`
+                : undefined,
+              backgroundColor: bgColor,
+              border: `3.5px solid ${borderColor}`,
+              borderRadius: 999,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: textColor,
+              boxShadow: shadow,
+              boxSizing: "border-box",
+            }}
+          >
+            {item.label}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (19.775s)
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const madeUpF = at("made");
+  const cutoffF = at("110");
+  const scoreAF = at("112");
+  const scoreBF = at("107");
+  const questionF = at("Does either score");
+  const titleF = at("standard error of measurement");
+  const underlineF = at("typical amount of error");
+
+  const cutoffT = easeOutCubic(progress(frame, cutoffF, 12));
+  const slipAT = easeOutCubic(progress(frame, scoreAF, 10));
+  const slipBT = easeOutCubic(progress(frame, scoreBF, 10));
+  const questionIn = fadeIn(frame, questionF, 10) * fadeOut(frame, titleF - 6, 8);
+  const titleIn = fadeIn(frame, titleF, 12);
+  const underlineT = easeOutCubic(progress(frame, underlineF, 14));
+
+  // Gentle pulse on dashed Cutoff: 110 during the opening question
+  const cutoffPulse =
+    pulseWave(frame, questionF + 6, 36) + 0.7 * pulseWave(frame, questionF + 48, 36);
+
+  // Keep top-left Made-up scores tag steady once revealed (clear above the window frame)
+  const madeUpTagOpacity = fadeIn(frame, madeUpF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Full-bleed field-station lobby with subtle calm push-in */}
+      <Illustration
+        poses={[{ src: "field_station_lobby.png", atFrame: 0 }]}
+        fullBleed
+        pushIn={0.02}
+        pushInOrigin="50% 62%"
+      />
+
+      {/* Subtle dark top scrim so white display title & question stay ultra high contrast */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: 300,
+          background:
+            "linear-gradient(180deg, rgba(22, 27, 37, 0.80) 0%, rgba(22, 27, 37, 0.45) 68%, rgba(22, 27, 37, 0) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Applicant B (left, Pose 1: clipboard, mirrored to face center) — matches 107 < 110 < 112 */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 204,
+          top: 382,
+          width: 465,
+          height: 698,
+          transform: "scaleX(-1)",
+          pointerEvents: "none",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "col1_applicant_b_clipboard.png", atFrame: 0 }]}
+          fullBleed
+          x={0}
+          y={0}
+          width={465}
+          height={698}
+        />
+      </div>
+
+      {/* Applicant A (right, Pose 1: clipboard, mirrored to face center) — matches 107 < 110 < 112 */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1251,
+          top: 382,
+          width: 465,
+          height: 698,
+          transform: "scaleX(-1)",
+          pointerEvents: "none",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "col1_applicant_a_clipboard.png", atFrame: 0 }]}
+          fullBleed
+          x={0}
+          y={0}
+          width={465}
+          height={698}
+        />
+      </div>
+
+      {/* Crisp MUTED SLATE tag 'Made-up scores' anchored cleanly in upper-left above window lintel */}
+      <TagPill
+        text="Made-up scores"
+        x={FRAME.safeMarginX}
+        y={56}
+        color={MUTED_TEXT}
+        borderColor={MUTED_BORDER}
+        animateEnter={false}
+        opacity={madeUpTagOpacity}
+      />
+
+      {/* Move 1: Vertical dashed CORAL RED Cutoff: 110 line down center strictly on "110" */}
+      {cutoffT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {cutoffPulse > 0.02 ? (
+            <line
+              x1={960}
+              y1={368}
+              x2={960}
+              y2={1000}
+              stroke={CORAL}
+              strokeWidth={18}
+              strokeOpacity={0.22 * Math.min(1, cutoffPulse)}
+              strokeLinecap="round"
+            />
+          ) : null}
+          <line
+            x1={960}
+            y1={368}
+            x2={960}
+            y2={lerp(368, 1000, cutoffT)}
+            stroke={CORAL}
+            strokeWidth={6 + 2 * Math.min(1, cutoffPulse)}
+            strokeDasharray="18 14"
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* Cutoff: 110 badge seated cleanly at the top of the dashed center line */}
+      {cutoffT > 0.01 ? (
+        <TagPill
+          text="Cutoff: 110"
+          x={960}
+          y={292}
+          centered
+          color={WHITE}
+          borderColor={CORAL}
+          bgColor="rgba(244, 63, 94, 0.24)"
+          fontSize={42}
+          bold
+          animateEnter={false}
+          opacity={cutoffT}
+        />
+      ) : null}
+
+      {/* Move 2: WARM GOLD score slip 'Applicant B: 107' on LEFT beside Applicant B strictly on "107" */}
+      {slipBT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 676,
+            top: 500,
+            width: 256,
+            opacity: slipBT,
+            transform: `translateY(${lerp(14, 0, slipBT)}px)`,
+            backgroundColor: "rgba(30, 36, 48, 0.94)",
+            border: `3.5px solid ${GOLD}`,
+            borderRadius: 18,
+            padding: "16px 18px",
+            boxShadow: "0 12px 28px rgba(0, 0, 0, 0.40)",
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Applicant B
+          </div>
+          <div
+            style={{
+              marginTop: 6,
+              fontSize: 56,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              lineHeight: 1.05,
+            }}
+          >
+            107
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 2: WARM GOLD score slip 'Applicant A: 112' on RIGHT beside Applicant A strictly on "112" */}
+      {slipAT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 988,
+            top: 500,
+            width: 256,
+            opacity: slipAT,
+            transform: `translateY(${lerp(14, 0, slipAT)}px)`,
+            backgroundColor: "rgba(30, 36, 48, 0.94)",
+            border: `3.5px solid ${GOLD}`,
+            borderRadius: 18,
+            padding: "16px 18px",
+            boxShadow: "0 12px 28px rgba(0, 0, 0, 0.40)",
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Applicant A
+          </div>
+          <div
+            style={{
+              marginTop: 6,
+              fontSize: 56,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              lineHeight: 1.05,
+            }}
+          >
+            112
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 4: Large bold CRISP WHITE display title 'Standard Error of Measurement' + PURPLE underline */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            width: 1400,
+            top: 142,
+            opacity: titleIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(titleIn))}px)`,
+            textAlign: "center",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 70,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.08,
+              letterSpacing: -0.5,
+              textShadow: "0 4px 20px rgba(0, 0, 0, 0.55)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Standard Error of Measurement
+          </div>
+          <div
+            style={{
+              marginTop: 12,
+              height: 7,
+              width: Math.round(620 * underlineT),
+              borderRadius: 4,
+              backgroundColor: PURPLE,
+              opacity: underlineT > 0.01 ? 0.96 : 0,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 3: Opening question clear of window frame, Made-up scores tag, and top-right Hex; fades out on title entry */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 472,
+            width: 1296,
+            top: 156,
+            opacity: questionIn,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+            textShadow: "0 3px 16px rgba(0, 0, 0, 0.5)",
+          }}
+        >
+          Does either score stand clearly on one side of the line?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Deterministic Peer Dot Swarm for s02_peer_scale (64 dots centered on x=960)
+// =============================================================================
+interface PeerDot {
+  dx: number; // offset from 960 in px (1 SD = 240 px)
+  row: number; // stacked height row above axis
+}
+
+const PEER_COLUMNS: { offsetSd: number; count: number }[] = [
+  { offsetSd: -2.4, count: 1 },
+  { offsetSd: -2.1, count: 1 },
+  { offsetSd: -1.8, count: 2 },
+  { offsetSd: -1.5, count: 3 },
+  { offsetSd: -1.2, count: 4 },
+  { offsetSd: -0.9, count: 5 },
+  { offsetSd: -0.6, count: 7 },
+  { offsetSd: -0.3, count: 8 },
+  { offsetSd: 0.0, count: 9 },
+  { offsetSd: 0.3, count: 8 },
+  { offsetSd: 0.6, count: 7 },
+  { offsetSd: 0.9, count: 5 },
+  { offsetSd: 1.2, count: 4 },
+  { offsetSd: 1.5, count: 3 },
+  { offsetSd: 1.8, count: 2 },
+  { offsetSd: 2.1, count: 1 },
+  { offsetSd: 2.4, count: 1 },
+];
+
+const PEER_SD_PX = 250; // 1 SD = 250 px on the peer scale
+const PEER_DOTS: PeerDot[] = PEER_COLUMNS.flatMap((col) =>
+  Array.from({ length: col.count }, (_, r) => ({
+    dx: Math.round(col.offsetSd * PEER_SD_PX),
+    row: r,
+  }))
+);
+
+// =============================================================================
+// Scene 2: s02_peer_scale (13.85s)
+// Key Graphic 1, part 1: Peer Scale & Standard Deviation (NO 85 or 115!)
+// =============================================================================
+const s02_peer_scale: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const peersF = at("same");
+  const avg100F = at("100");
+  const fifteenF = at("15");
+  const spreadF = at("spread");
+  const oneSdF = at("one");
+
+  const axisT = easeOutCubic(progress(frame, 4, 24));
+  const titleIn = fadeIn(frame, Math.max(0, peersF - 4), 10);
+  const avgT = easeOutCubic(progress(frame, avg100F, 12));
+  const bracketT = easeInOutCubic(progress(frame, fifteenF, Math.max(18, spreadF - fifteenF)));
+  const sdLabelT = fadeIn(frame, oneSdF, 10);
+
+  const axisY = 700;
+  const centerX = 960;
+  const rightSdX = centerX + PEER_SD_PX; // 1210
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper-left muted tags: Made-up test + Schematic */}
+      <TagPill text="Made-up test" x={FRAME.safeMarginX} y={62} />
+      <TagPill text="Schematic" x={392} y={62} />
+
+      {/* Centered section title */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            width: 1400,
+            top: 138,
+            opacity: titleIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(titleIn))}px)`,
+            textAlign: "center",
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+          }}
+        >
+          Same-age peers
+        </div>
+      ) : null}
+
+      {/* Large TEAL horizontal peer scale + symmetric dot cloud + 1 SD bracket */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle 1 SD shaded band behind the peer dot cloud */}
+        {bracketT > 0.01 ? (
+          <rect
+            x={centerX}
+            y={320}
+            width={PEER_SD_PX * bracketT}
+            height={axisY - 320}
+            fill={TEAL}
+            fillOpacity={0.12}
+            rx={6}
+          />
+        ) : null}
+
+        {/* Horizontal TEAL axis drawing smoothly outward from center */}
+        <line
+          x1={lerp(centerX, 220, axisT)}
+          y1={axisY}
+          x2={lerp(centerX, 1700, axisT)}
+          y2={axisY}
+          stroke={TEAL}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+
+        {/* Symmetric horizontal scatter of TEAL peer dots (densest near 100) */}
+        {PEER_DOTS.map((d, i) => {
+          const distFrac = Math.abs(d.dx) / (2.5 * PEER_SD_PX);
+          const dotStart = Math.max(0, peersF - 10) + Math.round(distFrac * 18 + d.row * 2);
+          const dt = easeOutCubic(progress(frame, dotStart, 10));
+          if (dt <= 0.01) return null;
+
+          const cx = centerX + d.dx;
+          const cy = axisY - 34 - d.row * 34;
+          const inSdBand = bracketT > 0.5 && d.dx >= 0 && d.dx <= PEER_SD_PX * bracketT;
+          return (
+            <circle
+              key={i}
+              cx={cx}
+              cy={cy}
+              r={11 * dt}
+              fill={TEAL}
+              fillOpacity={inSdBand ? 0.98 : 0.76}
+            />
+          );
+        })}
+
+        {/* Center vertical tick for Average: 100 strictly on "100" */}
+        {avgT > 0.01 ? (
+          <>
+            <line
+              x1={centerX}
+              y1={lerp(axisY, 314, avgT)}
+              x2={centerX}
+              y2={axisY + 24 * avgT}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeDasharray="10 10"
+              strokeLinecap="round"
+            />
+            <line
+              x1={centerX}
+              y1={axisY - 18}
+              x2={centerX}
+              y2={axisY + 24}
+              stroke={TEAL}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+          </>
+        ) : null}
+
+        {/* 1 SD spread bracket spanning outward from center 100 tick */}
+        {bracketT > 0.01 ? (
+          <>
+            {/* Right dashed guide down to axis (NO numeral at this tick!) */}
+            <line
+              x1={centerX + PEER_SD_PX * bracketT}
+              y1={320}
+              x2={centerX + PEER_SD_PX * bracketT}
+              y2={axisY + 14}
+              stroke={TEAL}
+              strokeWidth={4}
+              strokeDasharray="8 8"
+              strokeOpacity={0.85}
+            />
+            {/* Top bold TEAL bracket bar with end caps */}
+            <line
+              x1={centerX}
+              y1={320}
+              x2={centerX + PEER_SD_PX * bracketT}
+              y2={320}
+              stroke={TEAL}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <line
+              x1={centerX}
+              y1={304}
+              x2={centerX}
+              y2={336}
+              stroke={TEAL}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <line
+              x1={centerX + PEER_SD_PX * bracketT}
+              y1={304}
+              x2={centerX + PEER_SD_PX * bracketT}
+              y2={336}
+              stroke={TEAL}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+          </>
+        ) : null}
+      </svg>
+
+      {/* Strictly on "100": crisp Average: 100 badge below center tick */}
+      {avgT > 0.01 ? (
+        <TagPill
+          text="Average: 100"
+          x={centerX}
+          y={748}
+          centered
+          color={WHITE}
+          borderColor={TEAL}
+          bgColor="rgba(45, 212, 191, 0.18)"
+          fontSize={46}
+          bold
+          animateEnter={false}
+          opacity={avgT}
+        />
+      ) : null}
+
+      {/* Strictly on "15" -> "15 points"; on "one" -> "1 SD = 15 points" */}
+      {bracketT > 0.05 ? (
+        <TagPill
+          text={sdLabelT > 0.05 ? "1 SD = 15 points" : "15 points"}
+          x={(centerX + rightSdX) / 2}
+          y={226}
+          centered
+          color={TEAL}
+          borderColor={TEAL}
+          bgColor="rgba(45, 212, 191, 0.16)"
+          fontSize={42}
+          bold
+          animateEnter={false}
+          opacity={easeOutCubic(progress(frame, fifteenF, 8))}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_retest_and_reliability (24.225s)
+// Key Graphic 1, part 2: Retest Wobble + Group Repeat Scores + Reliability Meter
+// =============================================================================
+const REPEAT_PAIRS: { t1: number; t2: number; row: number }[] = [
+  { t1: 0.18, t2: 0.21, row: 0 },
+  { t1: 0.31, t2: 0.28, row: 1 },
+  { t1: 0.44, t2: 0.47, row: 2 },
+  { t1: 0.56, t2: 0.54, row: 3 },
+  { t1: 0.67, t2: 0.70, row: 4 },
+  { t1: 0.79, t2: 0.76, row: 5 },
+  { t1: 0.88, t2: 0.90, row: 6 },
+];
+
+const s03_retest_and_reliability: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const retakesF = at("retakes");
+  const weekF = at("week later");
+  const sleepF = at("Poor sleep");
+  const noiseF = at("noisy room");
+  const nudgeF = at("nudge");
+  const acrossF = at("Across");
+  const repeatF = at("repeat scores");
+  const reliabilityF = at("reliability");
+  const zeroF = at("zero");
+  const oneF = at("one for no random");
+  const madeUpF = at("made");
+  const r96F = at("0 96");
+
+  // Compact top reference strip slides smoothly up from s02 position at start
+  const topStripSlide = easeOutCubic(progress(frame, 0, 16));
+  const topStripY = lerp(110, 56, topStripSlide);
+
+  // Move 1: Booklets + pin track on left
+  const retestIn = easeOutCubic(progress(frame, retakesF, 12));
+  const weekIn = fadeIn(frame, weekF, 8);
+
+  // Move 2: Poor sleep + Noisy room icons and pin wobble, clearing cleanly on "Across"
+  const iconsClear = fadeOut(frame, acrossF - 4, 10);
+  const sleepIn = fadeIn(frame, sleepF, 8) * iconsClear;
+  const noiseIn = fadeIn(frame, noiseF, 8) * iconsClear;
+
+  // Smooth wobble of WARM GOLD score pin on "nudge that score"
+  const wobbleWindow =
+    easeOutCubic(progress(frame, nudgeF, 8)) * fadeOut(frame, acrossF - 4, 12);
+  const pinOffset =
+    wobbleWindow > 0.005
+      ? Math.sin(((frame - nudgeF) / 14) * Math.PI) * 66 * wobbleWindow
+      : 0;
+
+  // Move 3: Group repeat scores paired dots + horizontal TEAL Reliability meter on right
+  const groupIn = easeOutCubic(progress(frame, acrossF, 12));
+  const dotsPairT = easeOutCubic(progress(frame, repeatF, 18));
+  const meterIn = easeOutCubic(progress(frame, reliabilityF, 12));
+  const zeroIn = fadeIn(frame, zeroF, 8);
+  const oneIn = fadeIn(frame, oneF, 8);
+
+  // Move 4: Sweep pointer to 0.96 strictly on "0 .96"
+  const madeUpIn = fadeIn(frame, madeUpF, 8);
+  const sweepT = easeInOutCubic(progress(frame, r96F, 20));
+  const pointerFrac = lerp(0.08, 0.96, sweepT);
+  const meterTrackX1 = 1018;
+  const meterTrackX2 = 1756;
+  const meterTrackY = 786;
+  const pointerX = lerp(meterTrackX1, meterTrackX2, pointerFrac);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Compact top reference strip retaining Same-age peers / Average: 100 / 1 SD = 15 points */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: topStripY,
+          width: 1680,
+          height: 82,
+          backgroundColor: SURFACE_CARD,
+          border: `2.5px solid rgba(45, 212, 191, 0.45)`,
+          borderRadius: 16,
+          padding: "0 32px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: TEAL }}>
+          Same-age peers
+        </div>
+        <div style={{ fontSize: 38, fontWeight: FONT.weight.semibold, color: WHITE }}>
+          Average: 100
+        </div>
+        <div style={{ fontSize: 38, fontWeight: FONT.weight.semibold, color: TEAL }}>
+          1 SD = 15 points
+        </div>
+      </div>
+
+      {/* LEFT SIDE: First test + Matched retest booklets & WARM GOLD score pin track */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 176,
+          width: 800,
+          height: 790,
+          backgroundColor: SURFACE_CARD,
+          border: `2.5px solid ${BORDER_SUBTLE}`,
+          borderRadius: 22,
+          boxSizing: "border-box",
+        }}
+      >
+        {/* SVG Test Booklets + Pin Track */}
+        <svg
+          width={800}
+          height={790}
+          viewBox="0 0 800 790"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Left Booklet: First test */}
+          <g transform="translate(88, 44)">
+            <rect
+              x={0}
+              y={0}
+              width={216}
+              height={252}
+              rx={16}
+              fill={SURFACE_INNER}
+              stroke={SKY}
+              strokeWidth={4}
+            />
+            <rect x={0} y={0} width={28} height={252} rx={8} fill={SKY} fillOpacity={0.28} />
+            <line x1={52} y1={58} x2={182} y2={58} stroke={SKY} strokeWidth={6} strokeLinecap="round" />
+            <line x1={52} y1={98} x2={166} y2={98} stroke={SKY} strokeWidth={4} strokeOpacity={0.65} strokeLinecap="round" />
+            <line x1={52} y1={132} x2={176} y2={132} stroke={SKY} strokeWidth={4} strokeOpacity={0.65} strokeLinecap="round" />
+            <line x1={52} y1={166} x2={148} y2={166} stroke={SKY} strokeWidth={4} strokeOpacity={0.65} strokeLinecap="round" />
+            <line x1={52} y1={200} x2={168} y2={200} stroke={SKY} strokeWidth={4} strokeOpacity={0.65} strokeLinecap="round" />
+          </g>
+
+          {/* Connecting arrow between booklets */}
+          {retestIn > 0.05 ? (
+            <g opacity={retestIn}>
+              <line
+                x1={334}
+                y1={170}
+                x2={lerp(334, 456, retestIn)}
+                y2={170}
+                stroke={SKY}
+                strokeWidth={5}
+                strokeDasharray="10 8"
+                strokeLinecap="round"
+              />
+              {retestIn > 0.75 ? (
+                <polygon points="472,170 448,156 448,184" fill={SKY} />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Right Booklet: Matched retest */}
+          {retestIn > 0.01 ? (
+            <g transform={`translate(496, 44)`} opacity={retestIn}>
+              <rect
+                x={0}
+                y={0}
+                width={216}
+                height={252}
+                rx={16}
+                fill={SURFACE_INNER}
+                stroke={SKY}
+                strokeWidth={4}
+              />
+              <rect x={0} y={0} width={28} height={252} rx={8} fill={SKY} fillOpacity={0.28} />
+              <line x1={52} y1={58} x2={182} y2={58} stroke={SKY} strokeWidth={6} strokeLinecap="round" />
+              <line x1={52} y1={98} x2={166} y2={98} stroke={SKY} strokeWidth={4} strokeOpacity={0.65} strokeLinecap="round" />
+              <line x1={52} y1={132} x2={176} y2={132} stroke={SKY} strokeWidth={4} strokeOpacity={0.65} strokeLinecap="round" />
+              <line x1={52} y1={166} x2={148} y2={166} stroke={SKY} strokeWidth={4} strokeOpacity={0.65} strokeLinecap="round" />
+              <line x1={52} y1={200} x2={168} y2={200} stroke={SKY} strokeWidth={4} strokeOpacity={0.65} strokeLinecap="round" />
+            </g>
+          ) : null}
+
+          {/* Schematic horizontal score track + WARM GOLD score pin */}
+          <line
+            x1={110}
+            y1={514}
+            x2={690}
+            y2={514}
+            stroke={MUTED_BORDER}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+          {[-180, -90, 0, 90, 180].map((off) => (
+            <line
+              key={off}
+              x1={400 + off}
+              y1={502}
+              x2={400 + off}
+              y2={526}
+              stroke={MUTED_BORDER}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          ))}
+
+          {/* Faint wobble trail when nudging */}
+          {wobbleWindow > 0.05 ? (
+            <line
+              x1={400 - 66 * wobbleWindow}
+              y1={514}
+              x2={400 + 66 * wobbleWindow}
+              y2={514}
+              stroke={GOLD}
+              strokeWidth={12}
+              strokeOpacity={0.28}
+              strokeLinecap="round"
+            />
+          ) : null}
+
+          {/* WARM GOLD Score Pin */}
+          <g transform={`translate(${400 + pinOffset}, 514)`}>
+            <line x1={0} y1={-44} x2={0} y2={0} stroke={GOLD} strokeWidth={6} strokeLinecap="round" />
+            <circle cx={0} cy={-48} r={20} fill={GOLD} stroke={WHITE} strokeWidth={3.5} />
+            <circle cx={0} cy={0} r={8} fill={GOLD} />
+          </g>
+        </svg>
+
+        {/* Booklet labels */}
+        <div
+          style={{
+            position: "absolute",
+            left: 56,
+            top: 312,
+            width: 280,
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          First test
+        </div>
+
+        {retestIn > 0.05 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 432,
+              top: 312,
+              width: 344,
+              opacity: retestIn,
+              textAlign: "center",
+            }}
+          >
+            <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: SKY }}>
+              Matched retest
+            </div>
+            {weekIn > 0.01 ? (
+              <div
+                style={{
+                  marginTop: 4,
+                  opacity: weekIn,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED_TEXT,
+                }}
+              >
+                (a week later)
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Brief wobble factor pills: Poor sleep + Noisy room styled in PURPLE measurement-error role color (cleared on "Across") */}
+        {sleepIn > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 54,
+              top: 590,
+              opacity: sleepIn,
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+              backgroundColor: SURFACE_INNER,
+              border: `2.5px solid ${PURPLE}`,
+              borderRadius: 16,
+              padding: "12px 22px",
+            }}
+          >
+            <svg width={36} height={36} viewBox="0 0 36 36">
+              <path
+                d="M25 22.5A11 11 0 0 1 13.5 11a11 11 0 0 1 1.6-5.7A12 12 0 1 0 30.7 20.9 11 11 0 0 1 25 22.5Z"
+                fill={PURPLE}
+              />
+            </svg>
+            <span style={{ fontSize: 38, fontWeight: FONT.weight.semibold, color: WHITE }}>
+              Poor sleep
+            </span>
+          </div>
+        ) : null}
+
+        {noiseIn > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 416,
+              top: 590,
+              opacity: noiseIn,
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+              backgroundColor: SURFACE_INNER,
+              border: `2.5px solid ${PURPLE}`,
+              borderRadius: 16,
+              padding: "12px 22px",
+            }}
+          >
+            <svg width={38} height={36} viewBox="0 0 38 36">
+              <polygon points="4,13 12,13 20,6 20,30 12,23 4,23" fill={PURPLE} />
+              <path d="M25 12 Q30 18 25 24" fill="none" stroke={PURPLE} strokeWidth={3.5} strokeLinecap="round" />
+              <path d="M30 8 Q37 18 30 28" fill="none" stroke={PURPLE} strokeWidth={3.5} strokeLinecap="round" />
+            </svg>
+            <span style={{ fontSize: 38, fontWeight: FONT.weight.semibold, color: WHITE }}>
+              Noisy room
+            </span>
+          </div>
+        ) : null}
+
+        {/* Schematic footer tag inside left panel */}
+        <div
+          style={{
+            position: "absolute",
+            left: 32,
+            bottom: 24,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED_TEXT,
+          }}
+        >
+          Schematic
+        </div>
+      </div>
+
+      {/* RIGHT UPPER: Group repeat scores paired SKY BLUE dots */}
+      {groupIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 936,
+            top: 176,
+            width: 888,
+            height: 368,
+            opacity: groupIn,
+            transform: `translateY(${lerp(12, 0, groupIn)}px)`,
+            backgroundColor: SURFACE_CARD,
+            border: `2.5px solid ${SKY}`,
+            borderRadius: 22,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: SKY }}>
+              Group repeat scores
+            </div>
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: MUTED_TEXT }}>
+              Schematic
+            </div>
+          </div>
+
+          <svg
+            width={824}
+            height={254}
+            viewBox="0 0 824 254"
+            style={{ marginTop: 12, display: "block" }}
+          >
+            <line
+              x1={28}
+              y1={236}
+              x2={796}
+              y2={236}
+              stroke={BORDER_SUBTLE}
+              strokeWidth={3}
+            />
+            {REPEAT_PAIRS.map((pair, idx) => {
+              const pairStart = repeatF + idx * 3;
+              const pt = easeOutCubic(progress(frame, pairStart, 10));
+              // Arrange upward from bottom-left (lowest scores) to top-right (highest scores)
+              const y = 212 - idx * 31;
+              const x1 = lerp(56, 768, pair.t1);
+              const x2 = lerp(56, 768, pair.t2);
+              return (
+                <g key={idx}>
+                  <line
+                    x1={28}
+                    y1={y}
+                    x2={796}
+                    y2={y}
+                    stroke={MUTED_BORDER}
+                    strokeWidth={2}
+                    strokeOpacity={0.65}
+                  />
+                  {/* Test 1 dot (filled sky blue) */}
+                  <circle cx={x1} cy={y} r={9} fill={SKY} fillOpacity={0.95} />
+                  {/* Paired Retest dot + tight connecting bar (sky-blue shades only, zero teal) */}
+                  {pt > 0.02 && dotsPairT > 0.01 ? (
+                    <>
+                      <line
+                        x1={x1}
+                        y1={y}
+                        x2={lerp(x1, x2, pt)}
+                        y2={y}
+                        stroke={SKY}
+                        strokeWidth={4}
+                        strokeLinecap="round"
+                      />
+                      <circle
+                        cx={lerp(x1, x2, pt)}
+                        cy={y}
+                        r={8.5}
+                        fill="#BAE6FD"
+                        stroke={SKY}
+                        strokeWidth={2.5}
+                      />
+                    </>
+                  ) : null}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Connector arrow linking Group repeat scores -> Reliability meter */}
+      {meterIn > 0.05 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: meterIn }}
+        >
+          <line
+            x1={1380}
+            y1={546}
+            x2={1380}
+            y2={582}
+            stroke={TEAL}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <polygon points="1380,594 1368,574 1392,574" fill={TEAL} />
+        </svg>
+      ) : null}
+
+      {/* RIGHT LOWER: Horizontal TEAL Reliability Meter (0 to 1, locks at 0.96) */}
+      {meterIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 936,
+            top: 598,
+            width: 888,
+            height: 368,
+            opacity: meterIn,
+            transform: `translateY(${lerp(12, 0, meterIn)}px)`,
+            backgroundColor: SURFACE_CARD,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 22,
+            padding: "24px 34px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ fontSize: 46, fontWeight: FONT.weight.bold, color: TEAL }}>
+              Reliability
+            </div>
+            {madeUpIn > 0.01 ? (
+              <div
+                style={{
+                  opacity: madeUpIn,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED_TEXT,
+                }}
+              >
+                Made-up test
+              </div>
+            ) : null}
+          </div>
+
+          {/* Endpoint labels (revealed strictly on "zero" and "one") */}
+          <div
+            style={{
+              position: "absolute",
+              left: 34,
+              right: 34,
+              top: 266,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+            }}
+          >
+            <div
+              style={{
+                opacity: zeroIn,
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: WHITE,
+                lineHeight: 1.2,
+              }}
+            >
+              0 = pure noise
+            </div>
+            <div
+              style={{
+                opacity: oneIn,
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: WHITE,
+                textAlign: "right",
+                lineHeight: 1.2,
+              }}
+            >
+              1 = no random error
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Meter bar & sweeping pointer (drawn in stage coordinates over the Reliability card) */}
+      {meterIn > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: meterIn }}
+        >
+          {/* Base track */}
+          <rect
+            x={meterTrackX1}
+            y={meterTrackY - 12}
+            width={meterTrackX2 - meterTrackX1}
+            height={24}
+            rx={12}
+            fill={SURFACE_INNER}
+            stroke={BORDER_SUBTLE}
+            strokeWidth={2}
+          />
+          {/* Endpoint ticks */}
+          <line
+            x1={meterTrackX1}
+            y1={meterTrackY - 22}
+            x2={meterTrackX1}
+            y2={meterTrackY + 26}
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeOpacity={zeroIn}
+          />
+          <line
+            x1={meterTrackX2}
+            y1={meterTrackY - 22}
+            x2={meterTrackX2}
+            y2={meterTrackY + 26}
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeOpacity={oneIn}
+          />
+
+          {/* Sweeping TEAL fill + pointer strictly on "0 .96" */}
+          {sweepT > 0.01 ? (
+            <>
+              <rect
+                x={meterTrackX1}
+                y={meterTrackY - 12}
+                width={Math.max(18, pointerX - meterTrackX1)}
+                height={24}
+                rx={12}
+                fill={TEAL}
+              />
+              <circle
+                cx={pointerX}
+                cy={meterTrackY}
+                r={18}
+                fill={TEAL}
+                stroke={WHITE}
+                strokeWidth={4}
+              />
+            </>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Bold TEAL readout '0.96' strictly on "0 .96" */}
+      {sweepT > 0.15 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1624,
+            top: 682,
+            opacity: fadeIn(frame, r96F + 4, 8),
+            backgroundColor: "rgba(45, 212, 191, 0.22)",
+            border: `3px solid ${TEAL}`,
+            borderRadius: 14,
+            padding: "4px 20px",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          0.96
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_sem_derivation (26.75s)
+// Key Graphic 2, part 1: Step-by-Step SEM Calculation Card
+// =============================================================================
+const s04_sem_derivation: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const semF = at("SEM");
+  const sdF = at("standard deviation");
+  const sqrtFormulaF = at("square root");
+  const oneMinusRelF = at("1 minus reliability");
+
+  const line2LeftF = at("1 minus 0 96");
+  const line2RightF = at("0 04");
+  const errorShareF = at("the share of variation");
+
+  const line3LeftF = at("square root of 0 04");
+  const line3RightF = at("is 0 20", { offsetSec: 0.5 });
+
+  const line4LeftF = at("times 0 20", { offsetSec: -0.45 });
+  const line4RightF = at("3 points");
+
+  const semIn = fadeIn(frame, semF, 8);
+  const sdIn = fadeIn(frame, sdF, 8);
+  const sqrtIn = fadeIn(frame, sqrtFormulaF, 8);
+  const relIn = fadeIn(frame, oneMinusRelF, 8);
+
+  const l2LeftIn = fadeIn(frame, line2LeftF, 8);
+  const l2RightIn = fadeIn(frame, line2RightF, 8);
+  const shareIn = fadeIn(frame, errorShareF, 10);
+
+  const l3LeftIn = fadeIn(frame, line3LeftF, 8);
+  const l3RightIn = fadeIn(frame, line3RightF, 8);
+
+  const l4LeftIn = fadeIn(frame, line4LeftF, 8);
+  const l4RightIn = fadeIn(frame, line4RightF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Compact muted reference pills at top left (uniform spacing, clear of top-right Hex) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 62,
+          display: "flex",
+          alignItems: "center",
+          gap: 18,
+        }}
+      >
+        {["SD = 15", "Reliability = 0.96", "Made-up test"].map((txt) => (
+          <div
+            key={txt}
+            style={{
+              backgroundColor: "rgba(30, 36, 48, 0.90)",
+              border: `2.5px solid ${MUTED_BORDER}`,
+              borderRadius: 999,
+              padding: "8px 24px",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_TEXT,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+              boxSizing: "border-box",
+            }}
+          >
+            {txt}
+          </div>
+        ))}
+      </div>
+
+      {/* Clean centered calculation panel */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 140,
+          top: 174,
+          width: 1640,
+          height: 820,
+          backgroundColor: SURFACE_CARD,
+          border: `3px solid ${SKY}`,
+          borderRadius: 26,
+          padding: "46px 64px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        {/* Row 1: Formula in SKY BLUE + compact PURPLE subtitle pill */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingBottom: 30,
+            borderBottom: `2px solid ${BORDER_SUBTLE}`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: SKY,
+              lineHeight: 1.2,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span style={{ opacity: semIn }}>SEM</span>
+            <span style={{ opacity: sdIn }}> = SD</span>
+            <span style={{ opacity: sqrtIn }}> × √(</span>
+            <span style={{ opacity: relIn }}>1 − reliability)</span>
+          </div>
+
+          <div
+            style={{
+              opacity: fadeIn(frame, 0, 10),
+              backgroundColor: "rgba(168, 85, 247, 0.18)",
+              border: `2.5px solid ${PURPLE}`,
+              borderRadius: 999,
+              padding: "10px 26px",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: PURPLE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Typical error in points
+          </div>
+        </div>
+
+        {/* Row 2: 1 - 0.96 = 0.04 + side note */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            minHeight: 112,
+            padding: "14px 28px",
+            borderRadius: 18,
+            backgroundColor: l2LeftIn > 0.01 ? SURFACE_INNER : "transparent",
+            border:
+              l2LeftIn > 0.01
+                ? `2px solid rgba(56, 189, 248, 0.35)`
+                : "2px solid transparent",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span style={{ opacity: l2LeftIn }}>1 − 0.96</span>
+            <span style={{ opacity: l2RightIn, color: SKY }}> = 0.04</span>
+          </div>
+
+          <div
+            style={{
+              opacity: shareIn,
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_TEXT,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Error share in this model
+          </div>
+        </div>
+
+        {/* Row 3: Dedicated solo visual beat for square root: √0.04 = 0.20 */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            minHeight: 112,
+            padding: "14px 28px",
+            borderRadius: 18,
+            backgroundColor: l3LeftIn > 0.01 ? "rgba(248, 250, 252, 0.07)" : "transparent",
+            border:
+              l3LeftIn > 0.01
+                ? `2.5px solid rgba(248, 250, 252, 0.45)`
+                : "2.5px solid transparent",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 56,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span style={{ opacity: l3LeftIn }}>√0.04</span>
+            <span style={{ opacity: l3RightIn }}> = 0.20</span>
+          </div>
+        </div>
+
+        {/* Row 4: 15 × 0.20 = 3 points + bold PURPLE badge 'SEM = 3 points' */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            minHeight: 120,
+            padding: "14px 28px",
+            borderRadius: 18,
+            backgroundColor: l4RightIn > 0.01 ? "rgba(168, 85, 247, 0.16)" : l4LeftIn > 0.01 ? SURFACE_INNER : "transparent",
+            border:
+              l4RightIn > 0.01
+                ? `3px solid ${PURPLE}`
+                : l4LeftIn > 0.01
+                ? `2px solid ${BORDER_SUBTLE}`
+                : "3px solid transparent",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 56,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span style={{ opacity: l4LeftIn }}>15 × 0.20</span>
+            <span style={{ opacity: l4RightIn, color: PURPLE }}> = 3 points</span>
+          </div>
+
+          <div
+            style={{
+              opacity: l4RightIn,
+              transform: `scale(${lerp(0.92, 1, easeOutCubic(l4RightIn))})`,
+              backgroundColor: PURPLE,
+              borderRadius: 999,
+              padding: "12px 34px",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            SEM = 3 points
+          </div>
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Helper: Smooth Gaussian bell SVG path centered at cx, baseline yBase
+// =============================================================================
+function buildBellPath(
+  cx: number,
+  yBase: number,
+  peakHeight: number,
+  sigmaPx: number,
+  halfSpanPx: number
+): string {
+  const steps = 80;
+  const pts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const x = cx - halfSpanPx + (i / steps) * (halfSpanPx * 2);
+    const z = (x - cx) / sigmaPx;
+    const y = yBase - peakHeight * Math.exp(-0.5 * z * z);
+    pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+function buildBellSegmentFillPath(
+  cx: number,
+  yBase: number,
+  peakHeight: number,
+  sigmaPx: number,
+  xStart: number,
+  xEnd: number
+): string {
+  const steps = 60;
+  const pts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const x = xStart + (i / steps) * (xEnd - xStart);
+    const z = (x - cx) / sigmaPx;
+    const y = yBase - peakHeight * Math.exp(-0.5 * z * z);
+    pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`);
+  }
+  return `${pts.join(" ")} L ${xEnd.toFixed(1)} ${yBase.toFixed(1)} L ${xStart.toFixed(1)} ${yBase.toFixed(1)} Z`;
+}
+
+const BELL_CX = 960;
+const BELL_Y_BASE = 416;
+const BELL_PEAK_H = 196;
+const BELL_SIGMA_PX = 130;
+const BELL_CURVE_PATH = buildBellPath(BELL_CX, BELL_Y_BASE, BELL_PEAK_H, BELL_SIGMA_PX, 430);
+const BELL_FILL_PATH = `${BELL_CURVE_PATH} L ${BELL_CX + 430} ${BELL_Y_BASE} L ${BELL_CX - 430} ${BELL_Y_BASE} Z`;
+const BELL_2SEM_FILL_PATH = buildBellSegmentFillPath(
+  BELL_CX,
+  BELL_Y_BASE,
+  BELL_PEAK_H,
+  BELL_SIGMA_PX,
+  BELL_CX - 2 * BELL_SIGMA_PX,
+  BELL_CX + 2 * BELL_SIGMA_PX
+);
+const BELL_2SEM_EDGE_Y = Number((BELL_Y_BASE - BELL_PEAK_H * Math.exp(-2)).toFixed(1));
+
+// =============================================================================
+// Scene 5: s05_confidence_band (24.525s)
+// Key Graphic 2, part 2: Error Assumptions & Approximate 95% Confidence Band
+// =============================================================================
+const s05_confidence_band: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bellF = at("bell");
+  const zeroF = at("0");
+  const spread3F = at("3 point spread");
+  const near110F = at("110");
+  const shade95F = at("95 of errors");
+  const twoSemF = at("two standard errors");
+  const eq2F = at("2 times");
+  const eq3F = at("3 equals");
+  const eq6F = at("6 points");
+  const extendF = at("Extending 6 points");
+  const eachWayF = at("each way");
+  const band95F = at("95 confidence");
+
+  const bellT = easeOutCubic(progress(frame, bellF, 16));
+  const zeroT = fadeIn(frame, zeroF, 8);
+  const spreadT = easeOutCubic(progress(frame, spread3F, 12));
+  const near110T = fadeIn(frame, near110F, 8);
+  const shade95T = easeOutCubic(progress(frame, shade95F, 14));
+  const twoSemT = easeOutCubic(progress(frame, twoSemF, 14));
+
+  const eq2In = fadeIn(frame, eq2F, 6);
+  const eq3In = fadeIn(frame, eq3F, 6);
+  const eq6In = fadeIn(frame, eq6F, 8);
+
+  const dotIn = easeOutCubic(progress(frame, extendF, 10));
+  const arrowsT = easeInOutCubic(progress(frame, extendF + 6, Math.max(16, eachWayF - extendF + 8)));
+  const bandLabelIn = fadeIn(frame, band95F, 10);
+
+  const axisY = 824;
+  const cx = BELL_CX;
+  const halfBandPx = 280; // -6 to +6 visual span
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Anchored bold PURPLE badge 'SEM = 3 points' at upper left */}
+      <TagPill
+        text="SEM = 3 points"
+        x={FRAME.safeMarginX}
+        y={62}
+        color={WHITE}
+        borderColor={PURPLE}
+        bgColor={PURPLE}
+        fontSize={40}
+        bold
+        animateEnter={false}
+      />
+      <TagPill text="Schematic" x={456} y={62} animateEnter={false} />
+
+      {/* Score-error model label */}
+      {bellT > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 530,
+            top: 146,
+            opacity: bellT,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: PURPLE,
+          }}
+        >
+          Score-error model
+        </div>
+      ) : null}
+
+      {/* Symmetric PURPLE bell curve + one-sided 1-SEM bracket + ±2 SEM shaded region + lower ±6 band */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Bell curve baseline + base fill + central ±2 SEM highlight + stroke */}
+        {bellT > 0.01 ? (
+          <g opacity={bellT}>
+            <path d={BELL_FILL_PATH} fill={PURPLE} fillOpacity={0.14} />
+            {shade95T > 0.01 ? (
+              <>
+                <path d={BELL_2SEM_FILL_PATH} fill={PURPLE} fillOpacity={0.32 * shade95T} />
+                <line
+                  x1={cx - 2 * BELL_SIGMA_PX}
+                  y1={BELL_2SEM_EDGE_Y}
+                  x2={cx - 2 * BELL_SIGMA_PX}
+                  y2={BELL_Y_BASE}
+                  stroke={PURPLE}
+                  strokeWidth={3.5}
+                  strokeDasharray="6 5"
+                  strokeOpacity={0.9 * shade95T}
+                />
+                <line
+                  x1={cx + 2 * BELL_SIGMA_PX}
+                  y1={BELL_2SEM_EDGE_Y}
+                  x2={cx + 2 * BELL_SIGMA_PX}
+                  y2={BELL_Y_BASE}
+                  stroke={PURPLE}
+                  strokeWidth={3.5}
+                  strokeDasharray="6 5"
+                  strokeOpacity={0.9 * shade95T}
+                />
+              </>
+            ) : null}
+            <path
+              d={BELL_CURVE_PATH}
+              fill="none"
+              stroke={PURPLE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <line
+              x1={490}
+              y1={BELL_Y_BASE}
+              x2={1430}
+              y2={BELL_Y_BASE}
+              stroke={BORDER_SUBTLE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Center tick labeled '0' strictly on "centered at 0" */}
+        {zeroT > 0.01 ? (
+          <line
+            x1={cx}
+            y1={BELL_Y_BASE - BELL_PEAK_H}
+            x2={cx}
+            y2={BELL_Y_BASE + 12}
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeDasharray="10 8"
+            strokeOpacity={zeroT}
+          />
+        ) : null}
+
+        {/* One-sided +1 SEM spread bracket from 0 to +1 SEM with crisp endcaps (matches Scene 2's 1 SD bracket) */}
+        {spreadT > 0.01 ? (
+          <g opacity={spreadT}>
+            <line
+              x1={cx + BELL_SIGMA_PX * spreadT}
+              y1={324}
+              x2={cx + BELL_SIGMA_PX * spreadT}
+              y2={BELL_Y_BASE}
+              stroke={PURPLE}
+              strokeWidth={3.5}
+              strokeDasharray="6 6"
+              strokeOpacity={0.75}
+            />
+            <line
+              x1={cx}
+              y1={324}
+              x2={cx + BELL_SIGMA_PX * spreadT}
+              y2={324}
+              stroke={PURPLE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cx}
+              y1={310}
+              x2={cx}
+              y2={338}
+              stroke={PURPLE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cx + BELL_SIGMA_PX * spreadT}
+              y1={310}
+              x2={cx + BELL_SIGMA_PX * spreadT}
+              y2={338}
+              stroke={PURPLE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Symmetric ±2 SEM span bracket below baseline on "two standard errors" */}
+        {twoSemT > 0.01 ? (
+          <g opacity={twoSemT}>
+            <line
+              x1={cx - 2 * BELL_SIGMA_PX * twoSemT}
+              y1={BELL_Y_BASE + 8}
+              x2={cx - 2 * BELL_SIGMA_PX * twoSemT}
+              y2={510}
+              stroke={PURPLE}
+              strokeWidth={3}
+              strokeDasharray="6 6"
+              strokeOpacity={0.65}
+            />
+            <line
+              x1={cx + 2 * BELL_SIGMA_PX * twoSemT}
+              y1={BELL_Y_BASE + 8}
+              x2={cx + 2 * BELL_SIGMA_PX * twoSemT}
+              y2={510}
+              stroke={PURPLE}
+              strokeWidth={3}
+              strokeDasharray="6 6"
+              strokeOpacity={0.65}
+            />
+            <line
+              x1={cx - 2 * BELL_SIGMA_PX * twoSemT}
+              y1={510}
+              x2={cx + 2 * BELL_SIGMA_PX * twoSemT}
+              y2={510}
+              stroke={PURPLE}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cx - 2 * BELL_SIGMA_PX * twoSemT}
+              y1={496}
+              x2={cx - 2 * BELL_SIGMA_PX * twoSemT}
+              y2={524}
+              stroke={PURPLE}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cx + 2 * BELL_SIGMA_PX * twoSemT}
+              y1={496}
+              x2={cx + 2 * BELL_SIGMA_PX * twoSemT}
+              y2={524}
+              stroke={PURPLE}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Move 4: Score dot on horizontal axis + extending -6 / +6 arrows + PURPLE interval bar */}
+        {dotIn > 0.01 ? (
+          <g opacity={dotIn}>
+            <line
+              x1={420}
+              y1={axisY}
+              x2={1500}
+              y2={axisY}
+              stroke={BORDER_SUBTLE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            {/* Expanding PURPLE confidence interval bar */}
+            {arrowsT > 0.01 ? (
+              <rect
+                x={cx - halfBandPx * arrowsT}
+                y={axisY - 24}
+                width={halfBandPx * 2 * arrowsT}
+                height={48}
+                rx={24}
+                fill={PURPLE}
+                fillOpacity={0.34}
+                stroke={PURPLE}
+                strokeWidth={4}
+              />
+            ) : null}
+
+            {/* Left (-6) and Right (+6) arrows cleanly above the interval bar */}
+            {arrowsT > 0.05 ? (
+              <>
+                <line
+                  x1={cx - 16}
+                  y1={axisY - 58}
+                  x2={cx - halfBandPx * arrowsT}
+                  y2={axisY - 58}
+                  stroke={PURPLE}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points={`${cx - halfBandPx * arrowsT - 8},${axisY - 58} ${cx - halfBandPx * arrowsT + 14},${axisY - 70} ${cx - halfBandPx * arrowsT + 14},${axisY - 46}`}
+                  fill={PURPLE}
+                />
+                <line
+                  x1={cx + 16}
+                  y1={axisY - 58}
+                  x2={cx + halfBandPx * arrowsT}
+                  y2={axisY - 58}
+                  stroke={PURPLE}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points={`${cx + halfBandPx * arrowsT + 8},${axisY - 58} ${cx + halfBandPx * arrowsT - 14},${axisY - 70} ${cx + halfBandPx * arrowsT - 14},${axisY - 46}`}
+                  fill={PURPLE}
+                />
+              </>
+            ) : null}
+
+            {/* Center WARM GOLD score dot */}
+            <circle
+              cx={cx}
+              cy={axisY}
+              r={18 * dotIn}
+              fill={GOLD}
+              stroke={WHITE}
+              strokeWidth={3.5}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Center '0' label under bell curve */}
+      {zeroT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cx - 30,
+            width: 60,
+            top: 424,
+            opacity: zeroT,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          0
+        </div>
+      ) : null}
+
+      {/* Spread tag right of curve: '3-point spread' -> '3-point spread near 110' on "110" */}
+      {spreadT > 0.05 ? (
+        <TagPill
+          text={near110T > 0.05 ? "3-point spread near 110" : "3-point spread"}
+          x={1138}
+          y={218}
+          color={WHITE}
+          borderColor={PURPLE}
+          bgColor="rgba(168, 85, 247, 0.18)"
+          fontSize={38}
+          bold
+          animateEnter={false}
+          opacity={spreadT}
+        />
+      ) : null}
+
+      {/* Move 2: Symmetric ±2 SEM pill strictly on "two standard errors" */}
+      {twoSemT > 0.05 ? (
+        <TagPill
+          text="~95% (±2 SEM)"
+          x={cx}
+          y={480}
+          centered
+          color={WHITE}
+          borderColor={PURPLE}
+          bgColor="rgba(30, 36, 48, 0.96)"
+          fontSize={38}
+          bold
+          animateEnter={false}
+          opacity={twoSemT}
+        />
+      ) : null}
+
+      {/* Move 3: Standalone CRISP WHITE equation '2 × 3 = 6 points' */}
+      {eq2In > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            width: 800,
+            top: 566,
+            textAlign: "center",
+            backgroundColor: SURFACE_CARD,
+            border: `2.5px solid ${BORDER_SUBTLE}`,
+            borderRadius: 18,
+            padding: "14px 32px",
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          <span style={{ opacity: eq2In }}>2 × </span>
+          <span style={{ opacity: eq3In }}>3</span>
+          <span style={{ opacity: eq6In, color: PURPLE }}> = 6 points</span>
+        </div>
+      ) : null}
+
+      {/* -6 and +6 arrow labels */}
+      {arrowsT > 0.3 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: cx - halfBandPx * 0.5 - 50,
+              width: 100,
+              top: axisY - 122,
+              opacity: arrowsT,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: PURPLE,
+            }}
+          >
+            −6
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: cx + halfBandPx * 0.5 - 50,
+              width: 100,
+              top: axisY - 122,
+              opacity: arrowsT,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: PURPLE,
+            }}
+          >
+            +6
+          </div>
+        </>
+      ) : null}
+
+      {/* Strictly on "95": bold PURPLE interval bar label */}
+      {bandLabelIn > 0.01 ? (
+        <TagPill
+          text="±6 points (~95% confidence band)"
+          x={cx}
+          y={892}
+          centered
+          color={WHITE}
+          borderColor={PURPLE}
+          bgColor="rgba(168, 85, 247, 0.24)"
+          fontSize={44}
+          bold
+          animateEnter={false}
+          opacity={bandLabelIn}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_hold_setup_and_prompt (18.05s)
+// Key Graphic 3, part 1: Number-Line Setup Completed BEFORE Hold Prompt
+// =============================================================================
+const s06_hold_setup_and_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const scoreAF = at("112");
+  const scoreBF = at("107");
+  const cutoffF = at("110");
+  const band6F = at("six points");
+  const promptF = at("How many ranges");
+  const zeroF = at("Zero");
+  const oneF = at("one");
+  const twoF = at("two");
+  const pickF = at("Pick one");
+
+  const axisT = easeOutCubic(progress(frame, 0, 18));
+  const dotAT = easeOutCubic(progress(frame, scoreAF, 10));
+  const dotBT = easeOutCubic(progress(frame, scoreBF, 10));
+  const cutoffT = easeOutCubic(progress(frame, cutoffF, 12));
+  const band6T = fadeIn(frame, band6F, 10);
+  const promptT = fadeIn(frame, promptF, 10);
+  const ringPrimeT = fadeIn(frame, pickF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper-left tags */}
+      <TagPill text="Made-up scores" x={FRAME.safeMarginX} y={62} />
+      {band6T > 0.01 ? (
+        <TagPill
+          text="Band: ±6"
+          x={432}
+          y={62}
+          color={WHITE}
+          borderColor={PURPLE}
+          bgColor="rgba(168, 85, 247, 0.24)"
+          fontSize={40}
+          bold
+          animateEnter={false}
+          opacity={band6T}
+        />
+      ) : null}
+
+      {/* Horizontal CRISP WHITE number line + vertical dashed CORAL RED Cutoff: 110 + bare WARM GOLD dots */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle track guide lines */}
+        <line
+          x1={NL_LEFT}
+          y1={NL_TRACK_A_Y}
+          x2={lerp(NL_LEFT, NL_RIGHT, axisT)}
+          y2={NL_TRACK_A_Y}
+          stroke={BORDER_SUBTLE}
+          strokeWidth={2.5}
+          strokeOpacity={0.5}
+        />
+        <line
+          x1={NL_LEFT}
+          y1={NL_TRACK_B_Y}
+          x2={lerp(NL_LEFT, NL_RIGHT, axisT)}
+          y2={NL_TRACK_B_Y}
+          stroke={BORDER_SUBTLE}
+          strokeWidth={2.5}
+          strokeOpacity={0.5}
+        />
+
+        {/* Main CRISP WHITE horizontal number line */}
+        <line
+          x1={NL_LEFT}
+          y1={NL_AXIS_Y}
+          x2={lerp(NL_LEFT, NL_RIGHT, axisT)}
+          y2={NL_AXIS_Y}
+          stroke={WHITE}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+
+        {/* Unnumbered crisp 1-point tick marks (NO unauthorized numerals) */}
+        {Array.from({ length: NL_MAX_SCORE - NL_MIN_SCORE + 1 }, (_, i) => {
+          const score = NL_MIN_SCORE + i;
+          const x = scoreToX(score);
+          if (x > lerp(NL_LEFT, NL_RIGHT, axisT)) return null;
+          const isCutoff = score === 110;
+          return (
+            <line
+              key={score}
+              x1={x}
+              y1={NL_AXIS_Y - (isCutoff ? 14 : 9)}
+              x2={x}
+              y2={NL_AXIS_Y + (isCutoff ? 14 : 9)}
+              stroke={isCutoff && cutoffT > 0.1 ? CORAL : WHITE}
+              strokeWidth={isCutoff ? 4 : 2.5}
+              strokeOpacity={isCutoff ? 0.95 : 0.45}
+            />
+          );
+        })}
+
+        {/* Vertical dashed CORAL RED Cutoff: 110 straight through both tracks */}
+        {cutoffT > 0.01 ? (
+          <line
+            x1={X_110}
+            y1={232}
+            x2={X_110}
+            y2={lerp(232, NL_AXIS_Y + 14, cutoffT)}
+            stroke={CORAL}
+            strokeWidth={6}
+            strokeDasharray="16 12"
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* Bare WARM GOLD dot Applicant A: 112 (band completely folded inside dot) */}
+        {dotAT > 0.01 ? (
+          <circle
+            cx={X_112}
+            cy={NL_TRACK_A_Y}
+            r={18 * dotAT}
+            fill={GOLD}
+            stroke={WHITE}
+            strokeWidth={4}
+          />
+        ) : null}
+
+        {/* Bare WARM GOLD dot Applicant B: 107 (band completely folded inside dot) */}
+        {dotBT > 0.01 ? (
+          <circle
+            cx={X_107}
+            cy={NL_TRACK_B_Y}
+            r={18 * dotBT}
+            fill={GOLD}
+            stroke={WHITE}
+            strokeWidth={4}
+          />
+        ) : null}
+      </svg>
+
+      {/* Cutoff: 110 badge above dashed line */}
+      {cutoffT > 0.01 ? (
+        <TagPill
+          text="Cutoff: 110"
+          x={X_110}
+          y={156}
+          centered
+          color={WHITE}
+          borderColor={CORAL}
+          bgColor="rgba(244, 63, 94, 0.24)"
+          fontSize={42}
+          bold
+          animateEnter={false}
+          opacity={cutoffT}
+        />
+      ) : null}
+
+      {/* Applicant A: 112 label cleanly above upper dot, right of dashed 110 line */}
+      {dotAT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: X_112 - 48,
+            top: NL_TRACK_A_Y - 82,
+            opacity: dotAT,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Applicant A: 112
+        </div>
+      ) : null}
+
+      {/* Applicant B: 107 label cleanly above lower dot, left of dashed 110 line */}
+      {dotBT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: X_107 - 246,
+            top: NL_TRACK_B_Y - 82,
+            opacity: dotBT,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Applicant B: 107
+        </div>
+      ) : null}
+
+      {/* Move 3: Mute-ready prompt bar + 3 equal pills + primed digit-free countdown ring */}
+      {promptT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            width: 1400,
+            top: 760,
+            opacity: promptT,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          How many ranges reach 110?
+        </div>
+      ) : null}
+
+      <ChoicePillsRow
+        zeroEnter={zeroF}
+        oneEnter={oneF}
+        twoEnter={twoF}
+        animateEnter
+      />
+
+      {/* Primed plain, digit-free CRISP WHITE circular countdown ring at 12 o'clock (un-swept) */}
+      {ringPrimeT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1324,
+            top: 858,
+            width: 100,
+            height: 100,
+            opacity: ringPrimeT,
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={100} height={100} viewBox="0 0 100 100">
+            <circle
+              cx={50}
+              cy={50}
+              r={42}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.25)"
+              strokeWidth={7}
+            />
+            <circle cx={50} cy={8} r={5.5} fill={WHITE} />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_hold_silent (10.0s silent — WITH visible digit-free countdown ring)
+// =============================================================================
+const s07_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TagPill text="Made-up scores" x={FRAME.safeMarginX} y={62} animateEnter={false} />
+      <TagPill
+        text="Band: ±6"
+        x={432}
+        y={62}
+        color={WHITE}
+        borderColor={PURPLE}
+        bgColor="rgba(168, 85, 247, 0.24)"
+        fontSize={40}
+        bold
+        animateEnter={false}
+      />
+
+      {/* 100% STILL number line, Cutoff: 110, bare WARM GOLD dots (bands completely folded) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={NL_LEFT}
+          y1={NL_TRACK_A_Y}
+          x2={NL_RIGHT}
+          y2={NL_TRACK_A_Y}
+          stroke={BORDER_SUBTLE}
+          strokeWidth={2.5}
+          strokeOpacity={0.5}
+        />
+        <line
+          x1={NL_LEFT}
+          y1={NL_TRACK_B_Y}
+          x2={NL_RIGHT}
+          y2={NL_TRACK_B_Y}
+          stroke={BORDER_SUBTLE}
+          strokeWidth={2.5}
+          strokeOpacity={0.5}
+        />
+        <line
+          x1={NL_LEFT}
+          y1={NL_AXIS_Y}
+          x2={NL_RIGHT}
+          y2={NL_AXIS_Y}
+          stroke={WHITE}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        {Array.from({ length: NL_MAX_SCORE - NL_MIN_SCORE + 1 }, (_, i) => {
+          const score = NL_MIN_SCORE + i;
+          const x = scoreToX(score);
+          const isCutoff = score === 110;
+          return (
+            <line
+              key={score}
+              x1={x}
+              y1={NL_AXIS_Y - (isCutoff ? 14 : 9)}
+              x2={x}
+              y2={NL_AXIS_Y + (isCutoff ? 14 : 9)}
+              stroke={isCutoff ? CORAL : WHITE}
+              strokeWidth={isCutoff ? 4 : 2.5}
+              strokeOpacity={isCutoff ? 0.95 : 0.45}
+            />
+          );
+        })}
+        <line
+          x1={X_110}
+          y1={232}
+          x2={X_110}
+          y2={NL_AXIS_Y + 14}
+          stroke={CORAL}
+          strokeWidth={6}
+          strokeDasharray="16 12"
+          strokeLinecap="round"
+        />
+        <circle cx={X_112} cy={NL_TRACK_A_Y} r={18} fill={GOLD} stroke={WHITE} strokeWidth={4} />
+        <circle cx={X_107} cy={NL_TRACK_B_Y} r={18} fill={GOLD} stroke={WHITE} strokeWidth={4} />
+      </svg>
+
+      <TagPill
+        text="Cutoff: 110"
+        x={X_110}
+        y={156}
+        centered
+        color={WHITE}
+        borderColor={CORAL}
+        bgColor="rgba(244, 63, 94, 0.24)"
+        fontSize={42}
+        bold
+        animateEnter={false}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: X_112 - 48,
+          top: NL_TRACK_A_Y - 82,
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Applicant A: 112
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: X_107 - 246,
+          top: NL_TRACK_B_Y - 82,
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Applicant B: 107
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 260,
+          width: 1400,
+          top: 760,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        How many ranges reach 110?
+      </div>
+
+      <ChoicePillsRow />
+
+      {/* Smooth 10.0s digit-free CRISP WHITE circular countdown ring */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1324}
+        y={858}
+        size={100}
+        strokeWidth={7}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.25)"
+        opacity={0.98}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_sequential_reveal (15.55s)
+// Key Graphic 3, part 2: Sequential Band Reveals First, Then Answer Highlight
+// =============================================================================
+const s08_sequential_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const runsAF = at("runs from");
+  const end106F = at("106");
+  const end118F = at("118");
+  const crossAF = at("crossing 110");
+
+  const bandBF = at("Applicant B's band", { end: true });
+  const end101F = at("101");
+  const end113F = at("113");
+  const crossBF = at("crossing the cutoff");
+
+  const answerTwoF = at("The answer is", { end: true });
+
+  // Unfold Applicant A band smoothly from 112 to [106, 118]
+  const bandALeftT = easeOutCubic(progress(frame, runsAF, Math.max(12, end106F - runsAF + 4)));
+  const bandARightT = easeOutCubic(progress(frame, end106F, Math.max(12, end118F - end106F + 4)));
+  const ax1 = lerp(X_112, X_106, bandALeftT);
+  const ax2 = lerp(X_112, X_118, bandARightT);
+  const crossAPulse = pulseWave(frame, crossAF, 30);
+
+  // Unfold Applicant B band smoothly from 107 to [101, 113] (completely separate lower track)
+  const bandBLeftT = easeOutCubic(progress(frame, bandBF, Math.max(12, end101F - bandBF + 4)));
+  const bandBRightT = easeOutCubic(progress(frame, end101F, Math.max(12, end113F - end101F + 4)));
+  const bx1 = lerp(X_107, X_101, bandBLeftT);
+  const bx2 = lerp(X_107, X_113, bandBRightT);
+  const crossBPulse = pulseWave(frame, crossBF, 30);
+
+  const label106In = fadeIn(frame, end106F, 8);
+  const label118In = fadeIn(frame, end118F, 8);
+  const label101In = fadeIn(frame, end101F, 8);
+  const label113In = fadeIn(frame, end113F, 8);
+
+  const answerRevealed = frame >= answerTwoF;
+  const twoPulse = pulseWave(frame, answerTwoF, 24);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TagPill text="Made-up scores" x={FRAME.safeMarginX} y={62} animateEnter={false} />
+      <TagPill
+        text="Band: ±6"
+        x={432}
+        y={62}
+        color={WHITE}
+        borderColor={PURPLE}
+        bgColor="rgba(168, 85, 247, 0.24)"
+        fontSize={40}
+        bold
+        animateEnter={false}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line x1={NL_LEFT} y1={NL_TRACK_A_Y} x2={NL_RIGHT} y2={NL_TRACK_A_Y} stroke={BORDER_SUBTLE} strokeWidth={2.5} strokeOpacity={0.5} />
+        <line x1={NL_LEFT} y1={NL_TRACK_B_Y} x2={NL_RIGHT} y2={NL_TRACK_B_Y} stroke={BORDER_SUBTLE} strokeWidth={2.5} strokeOpacity={0.5} />
+        <line x1={NL_LEFT} y1={NL_AXIS_Y} x2={NL_RIGHT} y2={NL_AXIS_Y} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+
+        {Array.from({ length: NL_MAX_SCORE - NL_MIN_SCORE + 1 }, (_, i) => {
+          const score = NL_MIN_SCORE + i;
+          const x = scoreToX(score);
+          const isCutoff = score === 110;
+          return (
+            <line
+              key={score}
+              x1={x}
+              y1={NL_AXIS_Y - (isCutoff ? 14 : 9)}
+              x2={x}
+              y2={NL_AXIS_Y + (isCutoff ? 14 : 9)}
+              stroke={isCutoff ? CORAL : WHITE}
+              strokeWidth={isCutoff ? 4 : 2.5}
+              strokeOpacity={isCutoff ? 0.95 : 0.45}
+            />
+          );
+        })}
+
+        {/* Applicant A unfolded PURPLE confidence band (strictly upper track) */}
+        {bandALeftT > 0.01 ? (
+          <g>
+            <rect
+              x={ax1}
+              y={NL_TRACK_A_Y - 22}
+              width={Math.max(4, ax2 - ax1)}
+              height={44}
+              rx={22}
+              fill={PURPLE}
+              fillOpacity={0.34}
+              stroke={PURPLE}
+              strokeWidth={4}
+            />
+            <line x1={ax1} y1={NL_TRACK_A_Y - 28} x2={ax1} y2={NL_TRACK_A_Y + 28} stroke={PURPLE} strokeWidth={5} strokeLinecap="round" />
+            {bandARightT > 0.05 ? (
+              <line x1={ax2} y1={NL_TRACK_A_Y - 28} x2={ax2} y2={NL_TRACK_A_Y + 28} stroke={PURPLE} strokeWidth={5} strokeLinecap="round" />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Applicant B unfolded PURPLE confidence band (strictly separate lower track) */}
+        {bandBLeftT > 0.01 ? (
+          <g>
+            <rect
+              x={bx1}
+              y={NL_TRACK_B_Y - 22}
+              width={Math.max(4, bx2 - bx1)}
+              height={44}
+              rx={22}
+              fill={PURPLE}
+              fillOpacity={0.34}
+              stroke={PURPLE}
+              strokeWidth={4}
+            />
+            <line x1={bx1} y1={NL_TRACK_B_Y - 28} x2={bx1} y2={NL_TRACK_B_Y + 28} stroke={PURPLE} strokeWidth={5} strokeLinecap="round" />
+            {bandBRightT > 0.05 ? (
+              <line x1={bx2} y1={NL_TRACK_B_Y - 28} x2={bx2} y2={NL_TRACK_B_Y + 28} stroke={PURPLE} strokeWidth={5} strokeLinecap="round" />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Vertical dashed CORAL RED Cutoff: 110 on top of bands so crossing is unmistakably clear */}
+        <line
+          x1={X_110}
+          y1={232}
+          x2={X_110}
+          y2={NL_AXIS_Y + 14}
+          stroke={CORAL}
+          strokeWidth={6}
+          strokeDasharray="16 12"
+          strokeLinecap="round"
+        />
+
+        {/* Subtle crossing markers on "crossing 110" and "crossing the cutoff" */}
+        {frame >= crossAF ? (
+          <circle
+            cx={X_110}
+            cy={NL_TRACK_A_Y}
+            r={12 + 8 * crossAPulse}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={4}
+            strokeOpacity={0.9}
+          />
+        ) : null}
+        {frame >= crossBF ? (
+          <circle
+            cx={X_110}
+            cy={NL_TRACK_B_Y}
+            r={12 + 8 * crossBPulse}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={4}
+            strokeOpacity={0.9}
+          />
+        ) : null}
+
+        {/* Observed WARM GOLD dots on top of bars */}
+        <circle cx={X_112} cy={NL_TRACK_A_Y} r={18} fill={GOLD} stroke={WHITE} strokeWidth={4} />
+        <circle cx={X_107} cy={NL_TRACK_B_Y} r={18} fill={GOLD} stroke={WHITE} strokeWidth={4} />
+      </svg>
+
+      <TagPill
+        text="Cutoff: 110"
+        x={X_110}
+        y={156}
+        centered
+        color={WHITE}
+        borderColor={CORAL}
+        bgColor="rgba(244, 63, 94, 0.24)"
+        fontSize={42}
+        bold
+        animateEnter={false}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: X_112 - 48,
+          top: NL_TRACK_A_Y - 82,
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Applicant A: 112
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: X_107 - 246,
+          top: NL_TRACK_B_Y - 82,
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Applicant B: 107
+      </div>
+
+      {/* Endpoint numerals strictly on their spoken cues */}
+      {label106In > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: X_106 - 52,
+            width: 104,
+            top: NL_TRACK_A_Y + 34,
+            opacity: label106In,
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          106
+        </div>
+      ) : null}
+      {label118In > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: X_118 - 52,
+            width: 104,
+            top: NL_TRACK_A_Y + 34,
+            opacity: label118In,
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          118
+        </div>
+      ) : null}
+      {label101In > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: X_101 - 52,
+            width: 104,
+            top: NL_TRACK_B_Y + 34,
+            opacity: label101In,
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          101
+        </div>
+      ) : null}
+      {label113In > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: X_113 - 52,
+            width: 104,
+            top: NL_TRACK_B_Y + 34,
+            opacity: label113In,
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          113
+        </div>
+      ) : null}
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 260,
+          width: 1400,
+          top: 760,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        How many ranges reach 110?
+      </div>
+
+      {/* ONLY AFTER both bands cross 110, highlight 'Two' in TEAL and dim Zero & One */}
+      <ChoicePillsRow
+        highlightTwo={answerRevealed}
+        dimZeroOne={answerRevealed}
+        pulseTwo={twoPulse}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_feedback_and_cutoff_scope (24.925s)
+// Key Graphic 3, part 3: Choice-Specific Feedback & Cutoff Scope Boundary
+// (NO endpoint numerals 106, 118, 101, 113; NO A-vs-B comparison or overlap shading)
+// =============================================================================
+const s09_feedback_and_cutoff_scope: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const zeroOneF = at("0 or 1");
+  const gap2F = at("2 points above");
+  const gap3F = at("3 below");
+  const picked2F = at("If you picked 2");
+  const clearPillsF = at("Checking each score");
+  const rigidCutoffF = at("rigid cutoff");
+  const scopeF = at("Comparing applicants directly");
+
+  const spotlightZeroOne = pulseWave(frame, zeroOneF, 48);
+  const pulseTwo = pulseWave(frame, picked2F, 34);
+  const pillsFade = fadeOut(frame, clearPillsF, 12);
+
+  const gap2T = easeOutCubic(progress(frame, gap2F, 12)) * pillsFade;
+  const gap3T = easeOutCubic(progress(frame, gap3F, 12)) * pillsFade;
+
+  const rigidPulse =
+    pulseWave(frame, rigidCutoffF, 42) + 0.65 * pulseWave(frame, rigidCutoffF + 48, 42);
+  const scopeT = easeOutCubic(progress(frame, scopeF, 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TagPill text="Made-up scores" x={FRAME.safeMarginX} y={62} animateEnter={false} />
+      <TagPill
+        text="Band: ±6"
+        x={432}
+        y={62}
+        color={WHITE}
+        borderColor={PURPLE}
+        bgColor="rgba(168, 85, 247, 0.24)"
+        fontSize={40}
+        bold
+        animateEnter={false}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line x1={NL_LEFT} y1={NL_TRACK_A_Y} x2={NL_RIGHT} y2={NL_TRACK_A_Y} stroke={BORDER_SUBTLE} strokeWidth={2.5} strokeOpacity={0.5} />
+        <line x1={NL_LEFT} y1={NL_TRACK_B_Y} x2={NL_RIGHT} y2={NL_TRACK_B_Y} stroke={BORDER_SUBTLE} strokeWidth={2.5} strokeOpacity={0.5} />
+        <line x1={NL_LEFT} y1={NL_AXIS_Y} x2={NL_RIGHT} y2={NL_AXIS_Y} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+
+        {Array.from({ length: NL_MAX_SCORE - NL_MIN_SCORE + 1 }, (_, i) => {
+          const score = NL_MIN_SCORE + i;
+          const x = scoreToX(score);
+          const isCutoff = score === 110;
+          return (
+            <line
+              key={score}
+              x1={x}
+              y1={NL_AXIS_Y - (isCutoff ? 14 : 9)}
+              x2={x}
+              y2={NL_AXIS_Y + (isCutoff ? 14 : 9)}
+              stroke={isCutoff ? CORAL : WHITE}
+              strokeWidth={isCutoff ? 4 : 2.5}
+              strokeOpacity={isCutoff ? 0.95 : 0.45}
+            />
+          );
+        })}
+
+        {/* Both unfolded PURPLE bands steady on their two separate tracks (NO endpoints) */}
+        <rect
+          x={X_106}
+          y={NL_TRACK_A_Y - 22}
+          width={X_118 - X_106}
+          height={44}
+          rx={22}
+          fill={PURPLE}
+          fillOpacity={0.34}
+          stroke={PURPLE}
+          strokeWidth={4}
+        />
+        <rect
+          x={X_101}
+          y={NL_TRACK_B_Y - 22}
+          width={X_113 - X_101}
+          height={44}
+          rx={22}
+          fill={PURPLE}
+          fillOpacity={0.34}
+          stroke={PURPLE}
+          strokeWidth={4}
+        />
+
+        {/* Subtle horizontal divider separating upper track vs lower track on Move 4 */}
+        {scopeT > 0.01 ? (
+          <line
+            x1={lerp(960, NL_LEFT, scopeT)}
+            y1={446}
+            x2={lerp(960, NL_RIGHT, scopeT)}
+            y2={446}
+            stroke={MUTED_BORDER}
+            strokeWidth={3}
+            strokeDasharray="12 10"
+            strokeOpacity={0.75 * scopeT}
+          />
+        ) : null}
+
+        {/* Gentle pulse halo on dashed CORAL RED Cutoff: 110 during Move 3 */}
+        {rigidPulse > 0.02 ? (
+          <line
+            x1={X_110}
+            y1={232}
+            x2={X_110}
+            y2={NL_AXIS_Y + 14}
+            stroke={CORAL}
+            strokeWidth={18}
+            strokeOpacity={0.22 * Math.min(1, rigidPulse)}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* Vertical dashed CORAL RED Cutoff: 110 */}
+        <line
+          x1={X_110}
+          y1={232}
+          x2={X_110}
+          y2={NL_AXIS_Y + 14}
+          stroke={CORAL}
+          strokeWidth={6 + 2 * Math.min(1, rigidPulse)}
+          strokeDasharray="16 12"
+          strokeLinecap="round"
+        />
+
+        {/* Crossing intersection highlights during Move 3 */}
+        {rigidPulse > 0.02 ? (
+          <>
+            <circle cx={X_110} cy={NL_TRACK_A_Y} r={14 + 7 * Math.min(1, rigidPulse)} fill="none" stroke={CORAL} strokeWidth={4.5} />
+            <circle cx={X_110} cy={NL_TRACK_B_Y} r={14 + 7 * Math.min(1, rigidPulse)} fill="none" stroke={CORAL} strokeWidth={4.5} />
+          </>
+        ) : null}
+
+        {/* Move 1: CORAL RED distance bracket '2' between 110 and 112 */}
+        {gap2T > 0.01 ? (
+          <g opacity={gap2T}>
+            <line x1={X_110} y1={NL_TRACK_A_Y + 34} x2={X_110} y2={NL_TRACK_A_Y + 50} stroke={CORAL} strokeWidth={5} strokeLinecap="round" />
+            <line x1={X_112} y1={NL_TRACK_A_Y + 34} x2={X_112} y2={NL_TRACK_A_Y + 50} stroke={CORAL} strokeWidth={5} strokeLinecap="round" />
+            <line x1={X_110} y1={NL_TRACK_A_Y + 50} x2={X_112} y2={NL_TRACK_A_Y + 50} stroke={CORAL} strokeWidth={5} strokeLinecap="round" />
+          </g>
+        ) : null}
+
+        {/* Move 1: CORAL RED distance bracket '3' between 107 and 110 */}
+        {gap3T > 0.01 ? (
+          <g opacity={gap3T}>
+            <line x1={X_107} y1={NL_TRACK_B_Y + 34} x2={X_107} y2={NL_TRACK_B_Y + 50} stroke={CORAL} strokeWidth={5} strokeLinecap="round" />
+            <line x1={X_110} y1={NL_TRACK_B_Y + 34} x2={X_110} y2={NL_TRACK_B_Y + 50} stroke={CORAL} strokeWidth={5} strokeLinecap="round" />
+            <line x1={X_107} y1={NL_TRACK_B_Y + 50} x2={X_110} y2={NL_TRACK_B_Y + 50} stroke={CORAL} strokeWidth={5} strokeLinecap="round" />
+          </g>
+        ) : null}
+
+        {/* WARM GOLD observed score dots */}
+        <circle cx={X_112} cy={NL_TRACK_A_Y} r={18} fill={GOLD} stroke={WHITE} strokeWidth={4} />
+        <circle cx={X_107} cy={NL_TRACK_B_Y} r={18} fill={GOLD} stroke={WHITE} strokeWidth={4} />
+      </svg>
+
+      <TagPill
+        text="Cutoff: 110"
+        x={X_110}
+        y={156}
+        centered
+        color={WHITE}
+        borderColor={CORAL}
+        bgColor="rgba(244, 63, 94, 0.24)"
+        fontSize={42}
+        bold
+        animateEnter={false}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: X_112 - 48,
+          top: NL_TRACK_A_Y - 82,
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Applicant A: 112
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: X_107 - 246,
+          top: NL_TRACK_B_Y - 82,
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Applicant B: 107
+      </div>
+
+      {/* CORAL RED gap numerals '2' and '3' */}
+      {gap2T > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: (X_110 + X_112) / 2 - 40,
+            width: 80,
+            top: NL_TRACK_A_Y + 54,
+            opacity: gap2T,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+          }}
+        >
+          2
+        </div>
+      ) : null}
+      {gap3T > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: (X_107 + X_110) / 2 - 40,
+            width: 80,
+            top: NL_TRACK_B_Y + 54,
+            opacity: gap3T,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+          }}
+        >
+          3
+        </div>
+      ) : null}
+
+      {/* Prompt & Choice pills (cleared cleanly on "Checking each score") */}
+      {pillsFade > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            width: 1400,
+            top: 760,
+            opacity: pillsFade,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          How many ranges reach 110?
+        </div>
+      ) : null}
+
+      <ChoicePillsRow
+        highlightTwo
+        dimZeroOne
+        spotlightZeroOne={spotlightZeroOne}
+        pulseTwo={pulseTwo}
+        opacity={pillsFade}
+      />
+
+      {/* Move 4: Compact MUTED SLATE footer note clarifying single-score cutoff scope */}
+      {scopeT > 0.01 ? (
+        <TagPill
+          text="Each band checks one score vs. 110"
+          x={960}
+          y={808}
+          centered
+          color={MUTED_TEXT}
+          borderColor={MUTED_BORDER}
+          bgColor={SURFACE_CARD}
+          fontSize={42}
+          animateEnter={false}
+          opacity={scopeT}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_validity (28.025s)
+// Key Graphic 4: Specific-Use Validity Check Card
+// =============================================================================
+const s10_validity: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const band6F = at("six points");
+  const neverProvesF = at("never proves");
+  const reasoningF = at("reasoning score");
+  const fieldworkF = at("wildlife survey fieldwork");
+  const validityF = at("Validity");
+  const standardsF = at("2014");
+  const frameworkF = at("That framework");
+  const notProofF = at("rather than proving");
+
+  const cardIn = easeOutCubic(progress(frame, 0, 14));
+  const badge6In = fadeIn(frame, band6F, 8);
+  const qMarkIn = easeOutCubic(progress(frame, neverProvesF, 10));
+  const reasoningPulse = pulseWave(frame, reasoningF, 26);
+  const fieldworkPulse = pulseWave(frame, fieldworkF, 26);
+  const titleIn = fadeIn(frame, validityF, 12);
+  const sourceIn = fadeIn(frame, standardsF, 10);
+  const scopeIn = fadeIn(frame, frameworkF, 12);
+  const scopePulse = pulseWave(frame, notProofF, 30);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 3: Crisp MUTED SLATE source tag strictly on "2014" */}
+      <TagPill
+        text="2014 Testing Standards"
+        x={FRAME.safeMarginX}
+        y={64}
+        color={MUTED_TEXT}
+        borderColor={MUTED_BORDER}
+        animateEnter={false}
+        opacity={sourceIn}
+      />
+
+      {/* Centered SKY BLUE-bordered validity check card */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 140,
+          top: 180,
+          width: 1640,
+          height: 780,
+          opacity: cardIn,
+          transform: `translateY(${lerp(12, 0, cardIn)}px)`,
+          backgroundColor: SURFACE_CARD,
+          border: `3.5px solid ${SKY}`,
+          borderRadius: 28,
+          boxShadow: "0 18px 46px rgba(0, 0, 0, 0.35)",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Move 2: Bold CRISP WHITE card title strictly on "Validity" */}
+        {titleIn > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 56,
+              right: 56,
+              top: 44,
+              opacity: titleIn,
+              textAlign: "center",
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+              paddingBottom: 28,
+              borderBottom: `2px solid ${BORDER_SUBTLE}`,
+            }}
+          >
+            Validity: evidence for this specific use
+          </div>
+        ) : null}
+
+        {/* Compact PURPLE '±6' badge strictly on "six points" */}
+        {badge6In > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 88,
+              top: 236,
+              opacity: badge6In,
+              backgroundColor: "rgba(168, 85, 247, 0.24)",
+              border: `3px solid ${PURPLE}`,
+              borderRadius: 999,
+              padding: "8px 28px",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: PURPLE,
+            }}
+          >
+            ±6
+          </div>
+        ) : null}
+
+        {/* Left box: 'Reasoning score' (fades in on scene entry before "never proves", pulses on "reasoning score") */}
+        <div
+          style={{
+            position: "absolute",
+            left: 88,
+            top: 326,
+            width: 468,
+            height: 196,
+            backgroundColor: SURFACE_INNER,
+            border: `${reasoningPulse > 0.05 ? 4.5 : 3.5}px solid ${reasoningPulse > 0.05 ? WHITE : SKY}`,
+            boxShadow:
+              reasoningPulse > 0.05
+                ? `0 0 ${Math.round(24 * reasoningPulse)}px rgba(56, 189, 248, 0.55)`
+                : undefined,
+            borderRadius: 22,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            padding: "20px 28px",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+            boxSizing: "border-box",
+          }}
+        >
+          Reasoning score
+        </div>
+
+        {/* Right box: 'Wildlife-survey fieldwork' (fades in on scene entry before "never proves", pulses on "wildlife-survey fieldwork") */}
+        <div
+          style={{
+            position: "absolute",
+            right: 88,
+            top: 326,
+            width: 468,
+            height: 196,
+            backgroundColor: SURFACE_INNER,
+            border: `${fieldworkPulse > 0.05 ? 4.5 : 3.5}px solid ${fieldworkPulse > 0.05 ? WHITE : SKY}`,
+            boxShadow:
+              fieldworkPulse > 0.05
+                ? `0 0 ${Math.round(24 * fieldworkPulse)}px rgba(56, 189, 248, 0.55)`
+                : undefined,
+            borderRadius: 22,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            padding: "20px 28px",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+            boxSizing: "border-box",
+          }}
+        >
+          Wildlife-survey fieldwork
+        </div>
+
+        {/* Intact center dashed arrow on scene entry + prominent CORAL RED '?' interrupting it strictly on "never proves" */}
+        <svg
+          width={1640}
+          height={780}
+          viewBox="0 0 1640 780"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <g>
+            <line
+              x1={586}
+              y1={424}
+              x2={1044}
+              y2={424}
+              stroke={SKY}
+              strokeWidth={7}
+              strokeDasharray="14 10"
+              strokeLinecap="round"
+            />
+            <polygon points="1068,424 1036,406 1036,442" fill={SKY} />
+          </g>
+
+          {qMarkIn > 0.02 ? (
+            <g opacity={qMarkIn}>
+              {/* Clean card-colored backing circle so '?' visibly interrupts the already-drawn dashed arrow */}
+              <circle
+                cx={820}
+                cy={424}
+                r={72 * lerp(0.85, 1, qMarkIn)}
+                fill={SURFACE_CARD}
+              />
+              <circle
+                cx={820}
+                cy={424}
+                r={62 * lerp(0.85, 1, qMarkIn)}
+                fill="rgba(244, 63, 94, 0.22)"
+                stroke={CORAL}
+                strokeWidth={6}
+              />
+            </g>
+          ) : null}
+        </svg>
+
+        {/* Bold CORAL RED '?' centered inside the medallion */}
+        {qMarkIn > 0.02 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 758,
+              top: 362,
+              width: 124,
+              height: 124,
+              opacity: qMarkIn,
+              transform: `scale(${lerp(0.82, 1, qMarkIn)})`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 76,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1,
+            }}
+          >
+            ?
+          </div>
+        ) : null}
+
+        {/* Move 4: Compact MUTED SLATE scope line along the bottom of the card */}
+        {scopeIn > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 88,
+              right: 88,
+              bottom: 52,
+              opacity: scopeIn,
+              backgroundColor: SURFACE_INNER,
+              border: `2.5px solid ${scopePulse > 0.05 ? SKY : MUTED_BORDER}`,
+              borderRadius: 16,
+              padding: "18px 32px",
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_TEXT,
+              lineHeight: 1.2,
+              boxSizing: "border-box",
+            }}
+          >
+            Framework for needed evidence, not proof
+          </div>
+        ) : null}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close (12.125s)
+// Return to carrying applicants (Pose 2: reviewing notebooks) framing the
+// straddling PURPLE confidence bands (NO endpoint numerals 106/118/101/113!)
+// =============================================================================
+const CLOSE_NL_LEFT = 576;
+const CLOSE_NL_RIGHT = 1344; // width = 768px -> 32px per score point
+const CLOSE_AXIS_Y = 720;
+const CLOSE_TRACK_A_Y = 390;
+const CLOSE_TRACK_B_Y = 582;
+
+function closeScoreToX(score: number): number {
+  return lerp(CLOSE_NL_LEFT, CLOSE_NL_RIGHT, (score - 98) / 24);
+}
+
+const CX_101 = closeScoreToX(101); // 672
+const CX_106 = closeScoreToX(106); // 832
+const CX_107 = closeScoreToX(107); // 864
+const CX_110 = closeScoreToX(110); // 960
+const CX_112 = closeScoreToX(112); // 1024
+const CX_113 = closeScoreToX(113); // 1056
+const CX_118 = closeScoreToX(118); // 1216
+
+const s11_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bandsF = at("both confidence bands");
+  const cutoffF = at("110");
+  const neitherF = at("Neither score alone");
+  const aboveBelowF = at("above or below");
+
+  const enterT = easeOutCubic(progress(frame, 0, 12));
+  const bandUnfoldT = easeInOutCubic(progress(frame, Math.max(0, bandsF - 6), 18));
+  const cutoffPulse = pulseWave(frame, cutoffF, 28);
+  const crossHighlight =
+    easeOutCubic(progress(frame, neitherF, 14)) *
+    (0.75 + 0.25 * pulseWave(frame, aboveBelowF, 36));
+
+  const ax1 = lerp(CX_112, CX_106, bandUnfoldT);
+  const ax2 = lerp(CX_112, CX_118, bandUnfoldT);
+  const bx1 = lerp(CX_107, CX_101, bandUnfoldT);
+  const bx2 = lerp(CX_107, CX_113, bandUnfoldT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Applicant B (Pose 2: reviewing notebook neutrally, mirrored to face center) anchored on LEFT beside Applicant B: 107 */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 52,
+          top: 360,
+          width: 480,
+          height: 720,
+          opacity: enterT,
+          transform: "scaleX(-1)",
+          pointerEvents: "none",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "col1_applicant_b_notebook.png", atFrame: 0 }]}
+          fullBleed
+          x={0}
+          y={0}
+          width={480}
+          height={720}
+        />
+      </div>
+
+      {/* Applicant A (Pose 2: reviewing notebook neutrally, mirrored to face center) anchored on RIGHT beside Applicant A: 112 */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1388,
+          top: 360,
+          width: 480,
+          height: 720,
+          opacity: enterT,
+          transform: "scaleX(-1)",
+          pointerEvents: "none",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "col1_applicant_a_notebook.png", atFrame: 0 }]}
+          fullBleed
+          x={0}
+          y={0}
+          width={480}
+          height={720}
+        />
+      </div>
+
+      {/* Center number line cleanly framed between the two applicants (x=576..1344) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: enterT }}
+      >
+        {/* Track lines */}
+        <line x1={CLOSE_NL_LEFT} y1={CLOSE_TRACK_A_Y} x2={CLOSE_NL_RIGHT} y2={CLOSE_TRACK_A_Y} stroke={BORDER_SUBTLE} strokeWidth={2.5} strokeOpacity={0.55} />
+        <line x1={CLOSE_NL_LEFT} y1={CLOSE_TRACK_B_Y} x2={CLOSE_NL_RIGHT} y2={CLOSE_TRACK_B_Y} stroke={BORDER_SUBTLE} strokeWidth={2.5} strokeOpacity={0.55} />
+
+        {/* Main CRISP WHITE horizontal axis */}
+        <line x1={CLOSE_NL_LEFT} y1={CLOSE_AXIS_Y} x2={CLOSE_NL_RIGHT} y2={CLOSE_AXIS_Y} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+
+        {Array.from({ length: 25 }, (_, i) => {
+          const score = 98 + i;
+          const x = closeScoreToX(score);
+          const isCutoff = score === 110;
+          return (
+            <line
+              key={score}
+              x1={x}
+              y1={CLOSE_AXIS_Y - (isCutoff ? 14 : 8)}
+              x2={x}
+              y2={CLOSE_AXIS_Y + (isCutoff ? 14 : 8)}
+              stroke={isCutoff ? CORAL : WHITE}
+              strokeWidth={isCutoff ? 4 : 2.5}
+              strokeOpacity={isCutoff ? 0.95 : 0.45}
+            />
+          );
+        })}
+
+        {/* Both unfolded PURPLE confidence bands crossing 110 (ZERO endpoint numerals) */}
+        {bandUnfoldT > 0.01 ? (
+          <>
+            <rect
+              x={ax1}
+              y={CLOSE_TRACK_A_Y - 22}
+              width={Math.max(4, ax2 - ax1)}
+              height={44}
+              rx={22}
+              fill={PURPLE}
+              fillOpacity={0.36}
+              stroke={PURPLE}
+              strokeWidth={4}
+            />
+            <rect
+              x={bx1}
+              y={CLOSE_TRACK_B_Y - 22}
+              width={Math.max(4, bx2 - bx1)}
+              height={44}
+              rx={22}
+              fill={PURPLE}
+              fillOpacity={0.36}
+              stroke={PURPLE}
+              strokeWidth={4}
+            />
+          </>
+        ) : null}
+
+        {/* Soft highlight glow along cutoff crossings during Move 2 */}
+        {cutoffPulse > 0.02 || crossHighlight > 0.02 ? (
+          <line
+            x1={CX_110}
+            y1={246}
+            x2={CX_110}
+            y2={CLOSE_AXIS_Y + 14}
+            stroke={CORAL}
+            strokeWidth={16}
+            strokeOpacity={0.2 * Math.max(cutoffPulse, crossHighlight)}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* Vertical dashed CORAL RED Cutoff: 110 */}
+        <line
+          x1={CX_110}
+          y1={246}
+          x2={CX_110}
+          y2={CLOSE_AXIS_Y + 14}
+          stroke={CORAL}
+          strokeWidth={6}
+          strokeDasharray="16 12"
+          strokeLinecap="round"
+        />
+
+        {/* Soft intersection rings highlighting where both PURPLE bands cross 110 */}
+        {crossHighlight > 0.02 ? (
+          <>
+            <circle
+              cx={CX_110}
+              cy={CLOSE_TRACK_A_Y}
+              r={18}
+              fill="rgba(244, 63, 94, 0.22)"
+              stroke={CORAL}
+              strokeWidth={4.5}
+              opacity={crossHighlight}
+            />
+            <circle
+              cx={CX_110}
+              cy={CLOSE_TRACK_B_Y}
+              r={18}
+              fill="rgba(244, 63, 94, 0.22)"
+              stroke={CORAL}
+              strokeWidth={4.5}
+              opacity={crossHighlight}
+            />
+          </>
+        ) : null}
+
+        {/* Observed WARM GOLD dots */}
+        <circle cx={CX_112} cy={CLOSE_TRACK_A_Y} r={16} fill={GOLD} stroke={WHITE} strokeWidth={3.5} />
+        <circle cx={CX_107} cy={CLOSE_TRACK_B_Y} r={16} fill={GOLD} stroke={WHITE} strokeWidth={3.5} />
+      </svg>
+
+      {/* Cutoff: 110 pill centered above the dashed line */}
+      <TagPill
+        text="Cutoff: 110"
+        x={CX_110}
+        y={166}
+        centered
+        color={WHITE}
+        borderColor={CORAL}
+        bgColor="rgba(244, 63, 94, 0.24)"
+        fontSize={42}
+        bold
+        animateEnter={false}
+        opacity={enterT}
+      />
+
+      {/* Clean applicant labels above their respective tracks (clear of both portraits) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CX_112 - 24,
+          top: CLOSE_TRACK_A_Y - 78,
+          opacity: enterT,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Applicant A: 112
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CX_107 - 270,
+          top: CLOSE_TRACK_B_Y - 78,
+          opacity: enterT,
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Applicant B: 107
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0s silent — shared engine EndCard)
+// Take-home line alone 3.0 s (frames 0..89), then 4-rung level strip 6.0 s
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        initialHeadlineY={420}
+        headlineFontSize={52}
+        headlineMaxWidth={1180}
+        stripTop={228}
+        hereFontSize={38}
+        otherFontSize={36}
+        otherLabelMuted
+        otherRowOpacity={0.78}
+        rowPadding="14px 28px 14px 32px"
+        rowGap={14}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+        layout="stacked"
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_peer_scale,
+  s03_retest_and_reliability,
+  s04_sem_derivation,
+  s05_confidence_band,
+  s06_hold_setup_and_prompt,
+  s07_hold_silent,
+  s08_sequential_reveal,
+  s09_feedback_and_cutoff_scope,
+  s10_validity,
+  s11_close,
+  s12_end_card,
+};

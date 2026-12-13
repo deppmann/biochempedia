@@ -1,0 +1,3361 @@
+import React from "react";
+import {
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Role color map (fixed across entire film; house slate matched to PNGs)
+// =============================================================================
+const STAGE_BG = "#29303B"; // Seamless match with researcher PNGs (#282F3A/#29303B) and house #29303C
+const SURFACE = "#1E2430"; // Deep slate editorial chart & card canvas
+const SURFACE_DEEP = "#151A24"; // Recessed plotting / token well
+const BORDER = "#3B475C";
+
+const SILVER = "#E2E8F0"; // Initial unsplit Norwegian overall trend & Flynn-effect highlight (s01-s02)
+const LAVENDER = "#A78BFA"; // Group A (110) in made-up town (s03-s05)
+const LAVENDER_SOFT = "rgba(167, 139, 250, 0.16)";
+const AMBER = "#F59E0B"; // Group B (95) in made-up town (s03-s05)
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const SKY = "#38BDF8"; // Real Norwegian dashed Across families (firstborns) curve (s06-s08)
+const SKY_SOFT = "rgba(56, 189, 248, 0.16)";
+const TEAL = "#2DD4BF"; // Solid Within families (brothers) curve, Same parents card, No payoff, EndCard
+const TEAL_SOFT = "rgba(45, 212, 191, 0.16)";
+const CORAL = "#F43F5E"; // Dropped 5 points callout & Mix of families alone strike-through
+const CORAL_SOFT = "rgba(244, 63, 94, 0.18)";
+const WHITE = "#F8FAFC"; // Primary typography, title, question, axes, averages, pills, countdown ring
+const MUTED = "#94A3B8"; // Readable muted slate for tags, source/scope lines, secondary copy
+const DIM_SLATE = "#64748B"; // Dimmed borders and dimmed Yes pill
+
+/** Soft right/bottom feather so researcher PNGs blend seamlessly into STAGE_BG with zero seam. */
+const RESEARCHER_FEATHER: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to right, #000 0%, #000 47%, transparent 56%)",
+  maskImage:
+    "linear-gradient(to right, #000 0%, #000 47%, transparent 56%)",
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Subtle ledger grid lines for full-stage chart / diagram scenes. */
+const LedgerBackdrop: React.FC<{ opacity?: number }> = ({ opacity = 0.45 }) => (
+  <svg
+    data-background="true"
+    width={FRAME.width}
+    height={FRAME.height}
+    viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+    style={{
+      position: "absolute",
+      inset: 0,
+      opacity,
+      pointerEvents: "none",
+    }}
+  >
+    <defs>
+      <pattern
+        id="im-col2-ledger"
+        width="64"
+        height="64"
+        patternUnits="userSpaceOnUse"
+      >
+        <path
+          d="M 64 0 L 0 0 0 64"
+          fill="none"
+          stroke="rgba(248, 250, 252, 0.045)"
+          strokeWidth="1"
+        />
+      </pattern>
+    </defs>
+    <rect width={FRAME.width} height={FRAME.height} fill="url(#im-col2-ledger)" />
+  </svg>
+);
+
+/**
+ * Places col2_researcher cleanly on the left side of the 16:9 frame:
+ * Rendered bbox: x in [97, 758], y in [276, 909]
+ * - Leaves y in [54, 260] completely clear across top for titles, questions, source/scope tags
+ * - Leaves x in [796, 1824] completely clear on right for Norwegian charts
+ * - Leaves bottom-left (y >= 960) completely clear for engine-added STEMhop opening mark
+ */
+const ResearcherArt: React.FC<{
+  poses: { src: string; atFrame?: number }[];
+  pushIn?: number;
+  crossFadeFrames?: number;
+}> = ({ poses, pushIn = 0.02, crossFadeFrames = 10 }) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: FRAME.width,
+      height: FRAME.height,
+      overflow: "hidden",
+      pointerEvents: "none",
+    }}
+  >
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        transform: "translate(-30px, 132px) scale(0.86)",
+        transformOrigin: "0 0",
+        ...RESEARCHER_FEATHER,
+      }}
+    >
+      <Illustration
+        poses={poses}
+        fullBleed
+        crossFadeFrames={crossFadeFrames}
+        pushIn={pushIn}
+        pushInOrigin="24% 52%"
+      />
+    </div>
+  </div>
+);
+
+/** Subtle upper-left "Made-up scores" tag (>= 38px). */
+const MadeUpTag: React.FC<{ x?: number; y?: number; opacity?: number }> = ({
+  x = FRAME.safeMarginX,
+  y = 56,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity: opacity * 0.92,
+        fontSize: 38,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Made-up scores
+    </div>
+  );
+};
+
+// =============================================================================
+// Key Graphic 1: Norwegian Birth-Year Single-Curve Chart (s01 & s02)
+// Proportional x positions: 1962 -> 0.0, 1975 -> 13/29 (0.448), 1991 -> 1.0
+// =============================================================================
+const X_1975_FRAC = 13 / 29;
+
+const SingleTrendChart: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  riseProgress: number; // 0..1 (1962 -> 1975)
+  fallProgress: number; // 0..1 (1975 -> 1991)
+  show1962?: number; // 0..1 opacity
+  show1975?: number; // 0..1 opacity
+  show1991?: number; // 0..1 opacity
+  spotlightFall?: number; // 0..1 spotlight on 1975->1991 drop (s01 Move 2)
+  spotlightRise?: number; // 0..1 spotlight on 1962->1975 Flynn rise (s02 Move 3)
+  showFlynnLabel?: number; // 0..1 opacity for "Flynn effect" (s02 Move 4)
+  large?: boolean;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  riseProgress,
+  fallProgress,
+  show1962 = 0,
+  show1975 = 0,
+  show1991 = 0,
+  spotlightFall = 0,
+  spotlightRise = 0,
+  showFlynnLabel = 0,
+  large = false,
+}) => {
+  const padL = large ? 104 : 76;
+  const padR = large ? 86 : 64;
+  const padT = large ? 108 : 96;
+  const padB = large ? 148 : 132;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+
+  const x0 = padL;
+  const xPeak = padL + plotW * X_1975_FRAC;
+  const xEnd = padL + plotW;
+  const yAxisBottom = padT + plotH;
+
+  // Curve anchor points (schematic overall rise to 1975, general fall after)
+  const yStart = padT + plotH * 0.74;
+  const yPeak = padT + plotH * 0.18;
+  const yEnd = padT + plotH * 0.66;
+
+  // Smooth quadratic paths split cleanly at the 1975 peak
+  const riseCtrlX = lerp(x0, xPeak, 0.52);
+  const riseCtrlY = lerp(yStart, yPeak, 0.42);
+  const fallCtrlX = lerp(xPeak, xEnd, 0.48);
+  const fallCtrlY = lerp(yPeak, yEnd, 0.56);
+
+  const risePath = `M ${x0.toFixed(1)} ${yStart.toFixed(1)} Q ${riseCtrlX.toFixed(
+    1
+  )} ${riseCtrlY.toFixed(1)} ${xPeak.toFixed(1)} ${yPeak.toFixed(1)}`;
+  const fallPath = `M ${xPeak.toFixed(1)} ${yPeak.toFixed(1)} Q ${fallCtrlX.toFixed(
+    1
+  )} ${fallCtrlY.toFixed(1)} ${xEnd.toFixed(1)} ${yEnd.toFixed(1)}`;
+  const riseAreaPath = `${risePath} L ${xPeak.toFixed(1)} ${yAxisBottom.toFixed(
+    1
+  )} L ${x0.toFixed(1)} ${yAxisBottom.toFixed(1)} Z`;
+
+  const riseOp = spotlightFall > 0.05 ? lerp(1, 0.48, spotlightFall) : 1;
+  const fallOp = spotlightRise > 0.05 ? lerp(1, 0.36, spotlightRise) : 1;
+
+  const tickFont = large ? 42 : 38;
+  const axisFont = large ? 40 : 38;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        backgroundColor: SURFACE,
+        border: `2.5px solid ${BORDER}`,
+        borderRadius: 22,
+        boxShadow: "0 18px 44px rgba(0, 0, 0, 0.32)",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Top-left axis hint & top-right schematic tag */}
+      <div
+        style={{
+          position: "absolute",
+          left: padL,
+          top: 26,
+          fontSize: 36,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Average score
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          right: 36,
+          top: 26,
+          fontSize: 36,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Schematic overall trend
+      </div>
+
+      {/* SVG plotting canvas */}
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <linearGradient id="rise-glow-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={SILVER} stopOpacity="0.26" />
+            <stop offset="100%" stopColor={SILVER} stopOpacity="0.02" />
+          </linearGradient>
+          <linearGradient id="fall-spot-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={SILVER} stopOpacity="0.20" />
+            <stop offset="100%" stopColor={SILVER} stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+
+        {/* Recessed plot interior */}
+        <rect
+          x={x0}
+          y={padT}
+          width={plotW}
+          height={plotH}
+          rx={10}
+          fill={SURFACE_DEEP}
+        />
+
+        {/* Subtle horizontal ledger grid lines */}
+        {[0.25, 0.5, 0.75].map((frac) => {
+          const gy = padT + plotH * frac;
+          return (
+            <line
+              key={frac}
+              x1={x0}
+              y1={gy}
+              x2={xEnd}
+              y2={gy}
+              stroke="rgba(248, 250, 252, 0.07)"
+              strokeWidth={1.5}
+              strokeDasharray="8 8"
+            />
+          );
+        })}
+
+        {/* Spotlight band on post-1975 decline (s01 Move 2) */}
+        {spotlightFall > 0.01 ? (
+          <rect
+            x={xPeak}
+            y={padT}
+            width={xEnd - xPeak}
+            height={plotH}
+            fill="url(#fall-spot-fill)"
+            opacity={spotlightFall}
+          />
+        ) : null}
+
+        {/* Spotlight shaded area under 1962-1975 rise (s02 Move 3) */}
+        {spotlightRise > 0.01 ? (
+          <path
+            d={riseAreaPath}
+            fill="url(#rise-glow-fill)"
+            opacity={spotlightRise}
+          />
+        ) : null}
+
+        {/* Softer muted-slate axes so the bright SOFT SILVER curve stands out cleanly */}
+        <line
+          x1={x0}
+          y1={padT}
+          x2={x0}
+          y2={yAxisBottom}
+          stroke="rgba(148, 163, 184, 0.72)"
+          strokeWidth={3}
+          strokeLinecap="round"
+        />
+        <line
+          x1={x0}
+          y1={yAxisBottom}
+          x2={xEnd}
+          y2={yAxisBottom}
+          stroke="rgba(148, 163, 184, 0.78)"
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+
+        {/* Vertical dashed peak guide at 1975 */}
+        {show1975 > 0.01 ? (
+          <g opacity={show1975}>
+            <line
+              x1={xPeak}
+              y1={yPeak + 12}
+              x2={xPeak}
+              y2={yAxisBottom + 10}
+              stroke="rgba(248, 250, 252, 0.42)"
+              strokeWidth={2.5}
+              strokeDasharray="8 7"
+            />
+          </g>
+        ) : null}
+
+        {/* Endpoint tick marks */}
+        {show1962 > 0.01 ? (
+          <line
+            x1={x0}
+            y1={yAxisBottom}
+            x2={x0}
+            y2={yAxisBottom + 12}
+            stroke={WHITE}
+            strokeWidth={3}
+            opacity={show1962}
+          />
+        ) : null}
+        {show1991 > 0.01 ? (
+          <line
+            x1={xEnd}
+            y1={yAxisBottom}
+            x2={xEnd}
+            y2={yAxisBottom + 12}
+            stroke={WHITE}
+            strokeWidth={3}
+            opacity={show1991}
+          />
+        ) : null}
+
+        {/* Rising segment (1962 -> 1975) */}
+        {riseProgress > 0.01 ? (
+          <g opacity={riseOp}>
+            {spotlightRise > 0.05 ? (
+              <path
+                d={risePath}
+                fill="none"
+                stroke={SILVER}
+                strokeWidth={large ? 22 : 18}
+                strokeLinecap="round"
+                opacity={0.28 * spotlightRise}
+              />
+            ) : null}
+            <path
+              d={risePath}
+              fill="none"
+              stroke={SILVER}
+              strokeWidth={large ? 9 : 8}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray="100"
+              strokeDashoffset={(1 - clamp(riseProgress)) * 100}
+            />
+          </g>
+        ) : null}
+
+        {/* Falling segment (1975 -> 1991) */}
+        {fallProgress > 0.01 ? (
+          <g opacity={fallOp}>
+            {spotlightFall > 0.05 ? (
+              <path
+                d={fallPath}
+                fill="none"
+                stroke={SILVER}
+                strokeWidth={20}
+                strokeLinecap="round"
+                opacity={0.26 * spotlightFall}
+              />
+            ) : null}
+            <path
+              d={fallPath}
+              fill="none"
+              stroke={SILVER}
+              strokeWidth={large ? 9 : 8}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray="100"
+              strokeDashoffset={(1 - clamp(fallProgress)) * 100}
+            />
+          </g>
+        ) : null}
+
+        {/* Peak dot at 1975 */}
+        {show1975 > 0.01 ? (
+          <g opacity={show1975}>
+            <circle
+              cx={xPeak}
+              cy={yPeak}
+              r={large ? 18 : 16}
+              fill="rgba(226, 232, 240, 0.22)"
+            />
+            <circle
+              cx={xPeak}
+              cy={yPeak}
+              r={large ? 11 : 10}
+              fill={SILVER}
+              stroke={SURFACE_DEEP}
+              strokeWidth={3}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* X-axis tick labels (ONLY revealed when spoken!) */}
+      {show1962 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: x0 - 48,
+            top: yAxisBottom + 16,
+            width: 112,
+            textAlign: "left",
+            opacity: show1962,
+            fontSize: tickFont,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          1962
+        </div>
+      ) : null}
+
+      {show1975 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: xPeak - 62,
+            top: yAxisBottom + 16,
+            width: 124,
+            textAlign: "center",
+            opacity: show1975,
+            fontSize: tickFont,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          1975
+        </div>
+      ) : null}
+
+      {show1991 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: xEnd - 104,
+            top: yAxisBottom + 16,
+            width: 120,
+            textAlign: "right",
+            opacity: show1991,
+            fontSize: tickFont,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          1991
+        </div>
+      ) : null}
+
+      {/* X-axis title */}
+      <div
+        style={{
+          position: "absolute",
+          left: x0,
+          width: plotW,
+          bottom: 22,
+          textAlign: "center",
+          fontSize: axisFont,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          lineHeight: 1.1,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Birth year
+      </div>
+
+      {/* Bold CRISP WHITE "Flynn effect" label directly beside rising segment (s02 Move 4) */}
+      {showFlynnLabel > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: x0 + 44,
+            top: padT + plotH * 0.16,
+            opacity: showFlynnLabel,
+            transform: `translateY(${lerp(10, 0, showFlynnLabel)}px)`,
+            backgroundColor: "rgba(21, 26, 36, 0.94)",
+            border: `3px solid ${SILVER}`,
+            borderRadius: 16,
+            padding: "14px 28px",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.36)",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Flynn effect
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Key Graphic 2: Made-Up Town Illusion Diagram (reused in s03, s04a, s04b, s05)
+// Clean UNNUMBERED geometric tokens (LAVENDER rounded squares = Group A, AMBER circles = Group B)
+// =============================================================================
+const UnnumberedToken: React.FC<{
+  variant: "A" | "B";
+  size: number;
+  appear: number; // 0..1
+}> = ({ variant, size, appear }) => {
+  if (appear <= 0.01) return null;
+  const color = variant === "A" ? LAVENDER : AMBER;
+  const inner = variant === "A" ? "#DDD6FE" : "#FDE68A";
+  const isCircle = variant === "B";
+
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        borderRadius: isCircle ? "50%" : 16,
+        backgroundColor: color,
+        border: `3.5px solid ${inner}`,
+        boxShadow: `0 6px 18px ${
+          variant === "A"
+            ? "rgba(167, 139, 250, 0.34)"
+            : "rgba(245, 158, 11, 0.34)"
+        }`,
+        opacity: clamp(appear),
+        transform: `translateY(${lerp(-22, 0, easeOutCubic(clamp(appear)))}px) scale(${lerp(
+          0.75,
+          1,
+          easeOutCubic(clamp(appear))
+        )})`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        boxSizing: "border-box",
+        flexShrink: 0,
+      }}
+    >
+      {/* Subtle geometric inner emblem (ZERO numerals) */}
+      <div
+        style={{
+          width: Math.round(size * 0.34),
+          height: Math.round(size * 0.34),
+          borderRadius: isCircle ? "50%" : 5,
+          backgroundColor: "rgba(15, 23, 42, 0.34)",
+        }}
+      />
+    </div>
+  );
+};
+
+interface MadeUpTownProps {
+  mode: "full" | "left";
+  /** Optional 0..1 smooth morph factor (0 = full s03 layout, 1 = compact left s04a-s05 layout). */
+  compactT?: number;
+  x: number;
+  y: number;
+  width: number;
+  rowAOpacity?: number;
+  show110?: number;
+  rowBOpacity?: number;
+  show95?: number;
+  showBorn1975?: number;
+  col1975TokensA?: [number, number];
+  col1975TokenB?: number;
+  showAvg105?: number;
+  showBorn1985?: number;
+  col1985TokenA?: number;
+  col1985TokensB?: [number, number];
+  showAvg100?: number;
+  showDrop5?: number;
+  flatArrowsT?: number;
+  mixOutlineT?: number;
+  highlightRowA?: number; // 0..1 spotlight on Group A row (s05 Move 4)
+  boardOpacity?: number;
+}
+
+const MadeUpTownBoard: React.FC<MadeUpTownProps> = ({
+  mode,
+  compactT,
+  x,
+  y,
+  width,
+  rowAOpacity = 1,
+  show110 = 1,
+  rowBOpacity = 1,
+  show95 = 1,
+  showBorn1975 = 1,
+  col1975TokensA = [1, 1],
+  col1975TokenB = 1,
+  showAvg105 = 1,
+  showBorn1985 = 1,
+  col1985TokenA = 1,
+  col1985TokensB = [1, 1],
+  showAvg100 = 1,
+  showDrop5 = 1,
+  flatArrowsT = 1,
+  mixOutlineT = 0,
+  highlightRowA = 0,
+  boardOpacity = 1,
+}) => {
+  const c = clamp(compactT !== undefined ? compactT : mode === "left" ? 1 : 0);
+  const pad = lerp(26, 20, c);
+  const colGap = lerp(36, 18, c);
+  const innerW = width - pad * 2;
+  const colW = (innerW - colGap) / 2;
+  const tokenSize = lerp(76, 62, c);
+  const rowH = lerp(256, 216, c);
+  const headerH = lerp(56, 54, c);
+  const tokenCenterY = lerp(168, 144, c);
+  const tokenGap = lerp(28, 20, c);
+
+  const leftColLeft = pad;
+  const rightColLeft = pad + colW + colGap;
+
+  const rowATop = pad + headerH + 14;
+  const rowBTop = rowATop + rowH + lerp(20, 18, c);
+  const footerTop = rowBTop + rowH + lerp(22, 20, c);
+  const totalH = footerTop + lerp(108, 154, c);
+
+  const fullHeaderOp = clamp(1 - c / 0.45);
+  const leftHeaderOp = clamp((c - 0.45) / 0.55);
+
+  const rowADim = highlightRowA > 0.05 ? 1 : 1;
+  const rowBDim = highlightRowA > 0.05 ? lerp(1, 0.48, highlightRowA) : 1;
+
+  // Smooth footer geometry so "Dropped 5 points" glides cleanly underneath "Town average: 100" during morph
+  const avg100W = lerp(434, colW, c);
+  const avg100Left = rightColLeft + lerp(18, 0, c);
+  const dropW = 328;
+  const dropOffsetX = Math.min(lerp(472, (colW - dropW) / 2, c), Math.max(0, colW - dropW));
+  const dropLeft = rightColLeft + dropOffsetX;
+  const dropTop = lerp(footerTop + 2, footerTop + 76, easeInOutCubic(c));
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height: totalH,
+        opacity: boardOpacity,
+        backgroundColor: SURFACE,
+        border: `2.5px solid ${BORDER}`,
+        borderRadius: 22,
+        boxShadow: "0 16px 40px rgba(0, 0, 0, 0.30)",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Column headers: Born 1975 | Born 1985 */}
+      {showBorn1975 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: leftColLeft,
+            top: pad,
+            width: colW,
+            height: headerH,
+            opacity: showBorn1975,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: SURFACE_DEEP,
+            border: `2px solid rgba(248, 250, 252, 0.28)`,
+            borderRadius: 14,
+            fontSize: lerp(42, 38, c),
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Born 1975
+        </div>
+      ) : null}
+
+      {showBorn1985 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: rightColLeft,
+            top: pad,
+            width: colW,
+            height: headerH,
+            opacity: showBorn1985,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: SURFACE_DEEP,
+            border: `2px solid rgba(248, 250, 252, 0.28)`,
+            borderRadius: 14,
+            fontSize: lerp(42, 38, c),
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Born 1985
+        </div>
+      ) : null}
+
+      {/* Top Row: Family Group A (SOFT LAVENDER, 110) */}
+      {rowAOpacity > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: pad,
+            top: rowATop,
+            width: innerW,
+            height: rowH,
+            opacity: rowAOpacity * rowADim,
+            backgroundColor:
+              highlightRowA > 0.05
+                ? LAVENDER_SOFT
+                : "rgba(167, 139, 250, 0.07)",
+            border: `${highlightRowA > 0.05 ? 4 : 2.5}px solid ${
+              highlightRowA > 0.05 ? LAVENDER : "rgba(167, 139, 250, 0.55)"
+            }`,
+            boxShadow:
+              highlightRowA > 0.05
+                ? `0 0 ${Math.round(30 * highlightRowA)}px rgba(167, 139, 250, 0.45)`
+                : "none",
+            borderRadius: 18,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Row A header bar (full s03 mode) */}
+          {fullHeaderOp > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 22,
+                right: 22,
+                top: 14,
+                opacity: fullHeaderOp,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 16,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: LAVENDER,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {show110 > 0.05 ? "Group A average: 110" : "Group A"}
+              </div>
+
+              {flatArrowsT > 0.05 ? (
+                <div
+                  style={{
+                    opacity: flatArrowsT,
+                    backgroundColor: "rgba(21, 26, 36, 0.9)",
+                    border: `2.5px solid ${LAVENDER}`,
+                    borderRadius: 999,
+                    padding: "4px 20px",
+                    fontSize: 36,
+                    fontWeight: FONT.weight.bold,
+                    color: LAVENDER,
+                    lineHeight: 1.1,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Group A average stays flat
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Row A header bar (compact left s04a-s05 mode) */}
+          {leftHeaderOp > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 22,
+                right: 22,
+                top: 14,
+                opacity: leftHeaderOp,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 16,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: LAVENDER,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Group A average stays flat
+              </div>
+              <div
+                style={{
+                  backgroundColor: "rgba(21, 26, 36, 0.9)",
+                  border: `2.5px solid ${LAVENDER}`,
+                  borderRadius: 12,
+                  padding: "4px 18px",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: LAVENDER,
+                  lineHeight: 1.1,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                110
+              </div>
+            </div>
+          ) : null}
+
+          {/* Clean solid horizontal SOFT LAVENDER flat rail running behind tokens */}
+          {flatArrowsT > 0.01 ? (
+            <svg
+              width={innerW}
+              height={rowH}
+              viewBox={`0 0 ${innerW} ${rowH}`}
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                opacity: flatArrowsT,
+              }}
+            >
+              {(() => {
+                const ay = tokenCenterY;
+                const xStart = 30;
+                const xFinal = innerW - 36;
+                const xCurr = lerp(xStart, xFinal, easeOutCubic(clamp(flatArrowsT)));
+                return (
+                  <g>
+                    <circle
+                      cx={xStart}
+                      cy={ay}
+                      r={5}
+                      fill={LAVENDER}
+                      opacity={highlightRowA > 0.05 ? 0.92 : 0.55}
+                    />
+                    <line
+                      x1={xStart}
+                      y1={ay}
+                      x2={xCurr}
+                      y2={ay}
+                      stroke={LAVENDER}
+                      strokeWidth={highlightRowA > 0.05 ? 6 : 3.5}
+                      strokeLinecap="round"
+                      opacity={highlightRowA > 0.05 ? 0.92 : 0.48}
+                    />
+                    {flatArrowsT > 0.78 ? (
+                      <polygon
+                        points={`${xFinal + 10},${ay} ${xFinal - 10},${ay - 9} ${
+                          xFinal - 10
+                        },${ay + 9}`}
+                        fill={LAVENDER}
+                        opacity={highlightRowA > 0.05 ? 1 : 0.78}
+                      />
+                    ) : null}
+                  </g>
+                );
+              })()}
+            </svg>
+          ) : null}
+
+          {/* Row A tokens: Left cell (2 LAVENDER) & Right cell (1 LAVENDER) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: tokenCenterY - tokenSize / 2 - 10,
+              width: colW,
+              height: tokenSize + 20,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: tokenGap,
+            }}
+          >
+            <UnnumberedToken variant="A" size={tokenSize} appear={col1975TokensA[0]} />
+            <UnnumberedToken variant="A" size={tokenSize} appear={col1975TokensA[1]} />
+          </div>
+
+          <div
+            style={{
+              position: "absolute",
+              left: colW + colGap,
+              top: tokenCenterY - tokenSize / 2 - 10,
+              width: colW,
+              height: tokenSize + 20,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: tokenGap,
+            }}
+          >
+            <UnnumberedToken variant="A" size={tokenSize} appear={col1985TokenA} />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Bottom Row: Family Group B (WARM AMBER, 95) */}
+      {rowBOpacity > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: pad,
+            top: rowBTop,
+            width: innerW,
+            height: rowH,
+            opacity: rowBOpacity * rowBDim,
+            backgroundColor: "rgba(245, 158, 11, 0.07)",
+            border: `2.5px solid rgba(245, 158, 11, 0.55)`,
+            borderRadius: 18,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Row B header bar (full s03 mode) */}
+          {fullHeaderOp > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 22,
+                right: 22,
+                top: 14,
+                opacity: fullHeaderOp,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 16,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {show95 > 0.05 ? "Group B average: 95" : "Group B"}
+              </div>
+
+              {flatArrowsT > 0.05 ? (
+                <div
+                  style={{
+                    opacity: flatArrowsT,
+                    backgroundColor: "rgba(21, 26, 36, 0.9)",
+                    border: `2.5px solid ${AMBER}`,
+                    borderRadius: 999,
+                    padding: "4px 20px",
+                    fontSize: 36,
+                    fontWeight: FONT.weight.bold,
+                    color: AMBER,
+                    lineHeight: 1.1,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Group B average stays flat
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Row B header bar (compact left s04a-s05 mode) */}
+          {leftHeaderOp > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 22,
+                right: 22,
+                top: 14,
+                opacity: leftHeaderOp,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 16,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Group B average stays flat
+              </div>
+              <div
+                style={{
+                  backgroundColor: "rgba(21, 26, 36, 0.9)",
+                  border: `2.5px solid ${AMBER}`,
+                  borderRadius: 12,
+                  padding: "4px 18px",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  lineHeight: 1.1,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                95
+              </div>
+            </div>
+          ) : null}
+
+          {/* Clean solid horizontal WARM AMBER flat rail running behind tokens */}
+          {flatArrowsT > 0.01 ? (
+            <svg
+              width={innerW}
+              height={rowH}
+              viewBox={`0 0 ${innerW} ${rowH}`}
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                opacity: flatArrowsT,
+              }}
+            >
+              {(() => {
+                const ay = tokenCenterY;
+                const xStart = 30;
+                const xFinal = innerW - 36;
+                const xCurr = lerp(xStart, xFinal, easeOutCubic(clamp(flatArrowsT)));
+                return (
+                  <g>
+                    <circle cx={xStart} cy={ay} r={5} fill={AMBER} opacity={0.55} />
+                    <line
+                      x1={xStart}
+                      y1={ay}
+                      x2={xCurr}
+                      y2={ay}
+                      stroke={AMBER}
+                      strokeWidth={3.5}
+                      strokeLinecap="round"
+                      opacity={0.48}
+                    />
+                    {flatArrowsT > 0.78 ? (
+                      <polygon
+                        points={`${xFinal + 10},${ay} ${xFinal - 10},${ay - 9} ${
+                          xFinal - 10
+                        },${ay + 9}`}
+                        fill={AMBER}
+                        opacity={0.78}
+                      />
+                    ) : null}
+                  </g>
+                );
+              })()}
+            </svg>
+          ) : null}
+
+          {/* Row B tokens: Left cell (1 AMBER) & Right cell (2 AMBER) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: tokenCenterY - tokenSize / 2 - 10,
+              width: colW,
+              height: tokenSize + 20,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: tokenGap,
+            }}
+          >
+            <UnnumberedToken variant="B" size={tokenSize} appear={col1975TokenB} />
+          </div>
+
+          <div
+            style={{
+              position: "absolute",
+              left: colW + colGap,
+              top: tokenCenterY - tokenSize / 2 - 10,
+              width: colW,
+              height: tokenSize + 20,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: tokenGap,
+            }}
+          >
+            <UnnumberedToken variant="B" size={tokenSize} appear={col1985TokensB[0]} />
+            <UnnumberedToken variant="B" size={tokenSize} appear={col1985TokensB[1]} />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Soft dashed mix-shift outlines framing the four unnumbered token clusters with generous clearance */}
+      {mixOutlineT > 0.01 ? (
+        <svg
+          width={width}
+          height={totalH}
+          viewBox={`0 0 ${width} ${totalH}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: mixOutlineT,
+          }}
+        >
+          {(() => {
+            const boxW = lerp(256, 196, c);
+            const boxH = lerp(104, 88, c);
+            const leftCenterX = leftColLeft + colW / 2;
+            const rightCenterX = rightColLeft + colW / 2;
+            const rowACenterY = rowATop + tokenCenterY;
+            const rowBCenterY = rowBTop + tokenCenterY;
+            const rects = [
+              { cx: leftCenterX, cy: rowACenterY, color: LAVENDER },
+              { cx: rightCenterX, cy: rowACenterY, color: LAVENDER },
+              { cx: leftCenterX, cy: rowBCenterY, color: AMBER },
+              { cx: rightCenterX, cy: rowBCenterY, color: AMBER },
+            ];
+            return rects.map((r, idx) => (
+              <rect
+                key={idx}
+                x={r.cx - boxW / 2}
+                y={r.cy - boxH / 2}
+                width={boxW}
+                height={boxH}
+                rx={18}
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={3.5}
+                strokeDasharray="10 8"
+                opacity={0.84}
+              />
+            ));
+          })()}
+        </svg>
+      ) : null}
+
+      {/* Center subtle column dividers (strictly inside token zones, never crossing row headers) */}
+      {showBorn1985 > 0.01 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: pad + colW + colGap / 2 - 1,
+              top: rowATop + lerp(80, 72, c),
+              width: 2,
+              height: rowH - lerp(96, 84, c),
+              backgroundColor: "rgba(248, 250, 252, 0.14)",
+              opacity: showBorn1985,
+            }}
+          />
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: pad + colW + colGap / 2 - 1,
+              top: rowBTop + lerp(80, 72, c),
+              width: 2,
+              height: rowH - lerp(96, 84, c),
+              backgroundColor: "rgba(248, 250, 252, 0.14)",
+              opacity: showBorn1985,
+            }}
+          />
+        </>
+      ) : null}
+
+      {/* Column footers: Town average: 105 | Town average: 100 + Dropped 5 points */}
+      {showAvg105 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: leftColLeft,
+            top: footerTop,
+            width: colW,
+            opacity: showAvg105,
+            backgroundColor: SURFACE_DEEP,
+            border: `2.5px solid rgba(248, 250, 252, 0.55)`,
+            borderRadius: 14,
+            padding: `${Math.round(lerp(16, 14, c))}px ${Math.round(lerp(22, 16, c))}px`,
+            textAlign: "center",
+            fontSize: lerp(42, 36, c),
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Town average: 105
+        </div>
+      ) : null}
+
+      {showAvg100 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: avg100Left,
+            top: footerTop,
+            width: avg100W,
+            opacity: showAvg100,
+            backgroundColor: SURFACE_DEEP,
+            border: `2.5px solid rgba(248, 250, 252, 0.55)`,
+            borderRadius: 14,
+            padding: `${Math.round(lerp(16, 14, c))}px ${Math.round(lerp(20, 16, c))}px`,
+            textAlign: "center",
+            fontSize: lerp(42, 36, c),
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Town average: 100
+        </div>
+      ) : null}
+
+      {showAvg100 > 0.01 && showDrop5 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: dropLeft,
+            top: dropTop,
+            width: dropW,
+            opacity: showDrop5,
+            transform: `scale(${lerp(0.9, 1, clamp(showDrop5))})`,
+            backgroundColor: CORAL_SOFT,
+            border: `3px solid ${CORAL}`,
+            borderRadius: 14,
+            padding: `${Math.round(lerp(13, 10, c))}px ${Math.round(lerp(18, 16, c))}px`,
+            textAlign: "center",
+            fontSize: lerp(38, 36, c),
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Dropped 5 points
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Key Graphic 2, Right Side: Separate "Same parents" Brother Folder Card
+// Reused identically across s04a, s04b, s05 (ZERO numerals, ZERO date labels)
+// =============================================================================
+const BrotherFolderCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  enterT?: number; // 0..1 slide in
+  youngerDropT?: number; // 0..1 downward arrow + lower younger brother
+  spotlight?: number; // 0..1 TEAL glow (s05)
+  fixedLabelT?: number; // 0..1 "Same parents -> family held fixed" (s05 Move 2)
+  cardOpacity?: number; // optional dimming when focusing left town board (s05 Move 4)
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  enterT = 1,
+  youngerDropT = 1,
+  spotlight = 0,
+  fixedLabelT = 0,
+  cardOpacity = 1,
+}) => {
+  if (enterT <= 0.005) return null;
+  const tabH = 58;
+  const bodyTop = tabH - 4;
+  const bodyH = height - bodyTop;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: enterT * cardOpacity,
+        transform: `translateX(${lerp(42, 0, easeOutCubic(clamp(enterT)))}px)`,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Folder tab at upper-left: "Same parents" */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          height: tabH,
+          padding: "0 30px",
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${TEAL}`,
+          borderBottom: "none",
+          borderTopLeftRadius: 18,
+          borderTopRightRadius: 18,
+          display: "flex",
+          alignItems: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: TEAL,
+          whiteSpace: "nowrap",
+          boxSizing: "border-box",
+          zIndex: 2,
+        }}
+      >
+        Same parents
+      </div>
+
+      {/* Main TEAL-bordered folder body */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: bodyTop,
+          width,
+          height: bodyH,
+          backgroundColor: SURFACE,
+          border: `${spotlight > 0.05 ? 4.5 : 3.5}px solid ${TEAL}`,
+          borderRadius: "0 20px 20px 20px",
+          boxShadow:
+            spotlight > 0.05
+              ? `0 0 ${Math.round(34 * spotlight)}px rgba(45, 212, 191, 0.42)`
+              : "0 16px 38px rgba(0, 0, 0, 0.32)",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Optional Move 2 payoff banner inside top of card */}
+        {fixedLabelT > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 24,
+              right: 24,
+              top: 20,
+              opacity: fixedLabelT,
+              transform: `translateY(${lerp(-8, 0, clamp(fixedLabelT))}px)`,
+              backgroundColor: TEAL_SOFT,
+              border: `2.5px solid ${TEAL}`,
+              borderRadius: 14,
+              padding: "10px 18px",
+              textAlign: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Same parents → family held fixed
+          </div>
+        ) : null}
+
+        {/* Two clean unnumbered geometric brother tokens + plain downward arrow */}
+        <svg
+          width={width}
+          height={bodyH}
+          viewBox={`0 0 ${width} ${bodyH}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Plain downward arrow from Older brother (higher) to Younger brother (lower) */}
+          {youngerDropT > 0.05 ? (
+            <g opacity={clamp(youngerDropT)}>
+              {(() => {
+                const ax1 = 290;
+                const ay1 = 148;
+                const ax2 = lerp(ax1, 456, easeOutCubic(clamp(youngerDropT)));
+                const ay2 = lerp(ay1, 254, easeOutCubic(clamp(youngerDropT)));
+                return (
+                  <>
+                    <line
+                      x1={ax1}
+                      y1={ay1}
+                      x2={ax2}
+                      y2={ay2}
+                      stroke={TEAL}
+                      strokeWidth={6}
+                      strokeLinecap="round"
+                    />
+                    {youngerDropT > 0.8 ? (
+                      <polygon
+                        points="468,262 442,260 456,238"
+                        fill={TEAL}
+                      />
+                    ) : null}
+                  </>
+                );
+              })()}
+            </g>
+          ) : null}
+        </svg>
+
+        {/* Older brother (positioned higher) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 34,
+            top: 102,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+            width: 248,
+          }}
+        >
+          <div
+            style={{
+              width: 78,
+              height: 78,
+              borderRadius: 20,
+              backgroundColor: TEAL_SOFT,
+              border: `4px solid ${TEAL}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 7,
+                backgroundColor: TEAL,
+              }}
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Older brother
+          </div>
+        </div>
+
+        {/* Younger brother (positioned lower, with clean bottom margin) */}
+        <div
+          style={{
+            position: "absolute",
+            right: 26,
+            top: 212,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+            width: 286,
+            opacity: clamp(youngerDropT),
+            transform: `translateY(${lerp(-24, 0, easeOutCubic(clamp(youngerDropT)))}px)`,
+          }}
+        >
+          <div
+            style={{
+              width: 78,
+              height: 78,
+              borderRadius: 20,
+              backgroundColor: TEAL_SOFT,
+              border: `4px solid ${TEAL}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 7,
+                backgroundColor: TEAL,
+              }}
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Younger brother
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Key Graphic 3: Real Norwegian Paired-Trends Chart (reused in s06, s07, s08)
+// =============================================================================
+interface NorwayTwoTrendsProps {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  placeholderGuidesT?: number; // s06 Move 3
+  acrossStubT?: number; // s06 Move 4
+  withinStubT?: number; // s06 Move 5
+  show1962?: number; // s07 Move 1
+  show1975?: number; // s07 Move 1
+  show1991?: number; // s07 Move 2
+  riseT?: number; // s07 Move 1 (0..1: 1962 -> 1975 both curves)
+  frameDeclineSpanT?: number; // s07 Move 2
+  acrossDeclineT?: number; // s07 Move 3 (0..1: 1975 -> 1991 dashed SKY)
+  showRateAcross?: number; // s07 Move 3 ("Estimated: -3.4 points per decade")
+  withinDeclineT?: number; // s07 Move 4 (0..1: 1975 -> 1991 solid TEAL)
+  showRateWithin?: number; // s07 Move 4 ("Estimated: -3.3 points per decade")
+  declineSweepT?: number; // s07 Move 5 gentle highlight sweep along both curves
+  highlightWithin?: number; // s08 Move 5 spotlight solid TEAL within-family curve
+}
+
+const NorwayTwoTrendsChart: React.FC<NorwayTwoTrendsProps> = ({
+  x,
+  y,
+  width,
+  height,
+  placeholderGuidesT = 0,
+  acrossStubT = 0,
+  withinStubT = 0,
+  show1962 = 0,
+  show1975 = 0,
+  show1991 = 0,
+  riseT = 0,
+  frameDeclineSpanT = 0,
+  acrossDeclineT = 0,
+  showRateAcross = 0,
+  withinDeclineT = 0,
+  showRateWithin = 0,
+  declineSweepT = 0,
+  highlightWithin = 0,
+}) => {
+  const padL = 44;
+  const padR = 32;
+  const padT = 178;
+  const padB = 114;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+
+  const x0 = padL;
+  const xPeak = padL + plotW * X_1975_FRAC;
+  const xEnd = padL + plotW;
+  const yAxisBottom = padT + plotH;
+
+  // Closely parallel curves positioned cleanly between top-right (-3.4) and bottom-span (-3.3)
+  // rate callouts so neither box crosses the 1975 vertical dashed guide or overlaps curves.
+  const yStartAcross = padT + plotH * 0.68;
+  const yPeakAcross = padT + plotH * 0.25;
+  const yEndAcross = padT + plotH * 0.65;
+
+  const yStartWithin = padT + plotH * 0.75;
+  const yPeakWithin = padT + plotH * 0.32;
+  const yEndWithin = padT + plotH * 0.71; // -3.3 vs -3.4: almost identical parallel drop!
+
+  // Short stubs at left edge (first 16% of rising span) for s06
+  const stubFrac = 0.16;
+  const xStub = lerp(x0, xPeak, stubFrac);
+  const yStubAcross = lerp(yStartAcross, yPeakAcross, stubFrac);
+  const yStubWithin = lerp(yStartWithin, yPeakWithin, stubFrac);
+
+  const riseAcrossPath = `M ${x0.toFixed(1)} ${yStartAcross.toFixed(
+    1
+  )} L ${xPeak.toFixed(1)} ${yPeakAcross.toFixed(1)}`;
+  const riseWithinPath = `M ${x0.toFixed(1)} ${yStartWithin.toFixed(
+    1
+  )} L ${xPeak.toFixed(1)} ${yPeakWithin.toFixed(1)}`;
+
+  const fallAcrossPath = `M ${xPeak.toFixed(1)} ${yPeakAcross.toFixed(
+    1
+  )} L ${xEnd.toFixed(1)} ${yEndAcross.toFixed(1)}`;
+  const fallWithinPath = `M ${xPeak.toFixed(1)} ${yPeakWithin.toFixed(
+    1
+  )} L ${xEnd.toFixed(1)} ${yEndWithin.toFixed(1)}`;
+
+  const acrossOp = highlightWithin > 0.05 ? lerp(1, 0.45, highlightWithin) : 1;
+
+  // Compute active rise fraction (combines s06 stub + s07 full rise smoothly)
+  const acrossRiseLen = Math.max(acrossStubT * stubFrac, riseT);
+  const withinRiseLen = Math.max(withinStubT * stubFrac, riseT);
+
+  // Leader anchor points along declining segments (aligned with compact 2-line rate callouts inside 1975-1991)
+  const leaderAcrossX = lerp(xPeak, xEnd, 0.64);
+  const leaderAcrossY = lerp(yPeakAcross, yEndAcross, 0.64);
+  const leaderWithinX = lerp(xPeak, xEnd, 0.38);
+  const leaderWithinY = lerp(yPeakWithin, yEndWithin, 0.38);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        backgroundColor: SURFACE,
+        border: `2.5px solid ${BORDER}`,
+        borderRadius: 22,
+        boxShadow: "0 16px 40px rgba(0, 0, 0, 0.30)",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Top header inside chart */}
+      <div
+        style={{
+          position: "absolute",
+          left: padL,
+          top: 18,
+          fontSize: 36,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          lineHeight: 1.1,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Average score
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          right: 32,
+          top: 18,
+          fontSize: 36,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          lineHeight: 1.1,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Schematic overall trends
+      </div>
+
+      {/* SVG plotting canvas */}
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <rect
+          x={x0}
+          y={padT}
+          width={plotW}
+          height={plotH}
+          rx={10}
+          fill={SURFACE_DEEP}
+        />
+
+        {/* Subtle horizontal grid lines */}
+        {[0.25, 0.5, 0.75].map((f) => (
+          <line
+            key={f}
+            x1={x0}
+            y1={padT + plotH * f}
+            x2={xEnd}
+            y2={padT + plotH * f}
+            stroke="rgba(248, 250, 252, 0.065)"
+            strokeWidth={1.5}
+            strokeDasharray="8 8"
+          />
+        ))}
+
+        {/* s06 Move 3: two subtle placeholder track guides */}
+        {placeholderGuidesT > 0.01 && riseT < 0.99 ? (
+          <g opacity={placeholderGuidesT * (1 - riseT * 0.7)}>
+            <line
+              x1={x0 + 18}
+              y1={padT + plotH * 0.42}
+              x2={xEnd - 18}
+              y2={padT + plotH * 0.42}
+              stroke="rgba(56, 189, 248, 0.24)"
+              strokeWidth={2.5}
+              strokeDasharray="10 12"
+            />
+            <line
+              x1={x0 + 18}
+              y1={padT + plotH * 0.62}
+              x2={xEnd - 18}
+              y2={padT + plotH * 0.62}
+              stroke="rgba(45, 212, 191, 0.24)"
+              strokeWidth={2.5}
+            />
+          </g>
+        ) : null}
+
+        {/* s07 Move 2: subtle 1975-to-1991 span highlight */}
+        {frameDeclineSpanT > 0.01 ? (
+          <rect
+            x={xPeak}
+            y={padT}
+            width={xEnd - xPeak}
+            height={plotH}
+            fill="rgba(45, 212, 191, 0.07)"
+            opacity={frameDeclineSpanT}
+          />
+        ) : null}
+
+        {/* Softer muted-slate axes so the bright SOFT SILVER curve stands out cleanly */}
+        <line
+          x1={x0}
+          y1={padT}
+          x2={x0}
+          y2={yAxisBottom}
+          stroke="rgba(148, 163, 184, 0.72)"
+          strokeWidth={3}
+          strokeLinecap="round"
+        />
+        <line
+          x1={x0}
+          y1={yAxisBottom}
+          x2={xEnd}
+          y2={yAxisBottom}
+          stroke="rgba(148, 163, 184, 0.78)"
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+
+        {/* Peak dashed guide at 1975 */}
+        {show1975 > 0.01 ? (
+          <line
+            x1={xPeak}
+            y1={yPeakAcross}
+            x2={xPeak}
+            y2={yAxisBottom + 10}
+            stroke="rgba(248, 250, 252, 0.36)"
+            strokeWidth={2}
+            strokeDasharray="7 7"
+            opacity={show1975}
+          />
+        ) : null}
+
+        {/* X-axis tick marks */}
+        {show1962 > 0.01 ? (
+          <line
+            x1={x0}
+            y1={yAxisBottom}
+            x2={x0}
+            y2={yAxisBottom + 10}
+            stroke={WHITE}
+            strokeWidth={3}
+            opacity={show1962}
+          />
+        ) : null}
+        {show1991 > 0.01 ? (
+          <line
+            x1={xEnd}
+            y1={yAxisBottom}
+            x2={xEnd}
+            y2={yAxisBottom + 10}
+            stroke={WHITE}
+            strokeWidth={3}
+            opacity={show1991}
+          />
+        ) : null}
+
+        {/* Crisp short connector ticks tying rate labels to their declining lines */}
+        {showRateAcross > 0.05 ? (
+          <g opacity={showRateAcross * acrossOp}>
+            <line
+              x1={leaderAcrossX}
+              y1={padT + 98}
+              x2={leaderAcrossX}
+              y2={leaderAcrossY - 8}
+              stroke={SKY}
+              strokeWidth={2.5}
+              strokeDasharray="5 5"
+            />
+            <circle cx={leaderAcrossX} cy={leaderAcrossY} r={5} fill={SKY} />
+          </g>
+        ) : null}
+        {showRateWithin > 0.05 ? (
+          <g opacity={showRateWithin}>
+            <line
+              x1={leaderWithinX}
+              y1={yAxisBottom - 102}
+              x2={leaderWithinX}
+              y2={leaderWithinY + 8}
+              stroke={TEAL}
+              strokeWidth={2.5}
+            />
+            <circle cx={leaderWithinX} cy={leaderWithinY} r={5} fill={TEAL} />
+          </g>
+        ) : null}
+
+        {/* Dashed SKY BLUE curve: Across families (firstborns) */}
+        {acrossRiseLen > 0.005 ? (
+          <g opacity={acrossOp}>
+            <line
+              x1={x0}
+              y1={yStartAcross}
+              x2={lerp(x0, xPeak, clamp(acrossRiseLen))}
+              y2={lerp(yStartAcross, yPeakAcross, clamp(acrossRiseLen))}
+              stroke={SKY}
+              strokeWidth={7}
+              strokeDasharray="16 10"
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {acrossDeclineT > 0.005 ? (
+          <g opacity={acrossOp}>
+            {declineSweepT > 0.02 ? (
+              <path
+                d={fallAcrossPath}
+                fill="none"
+                stroke={SKY}
+                strokeWidth={18}
+                strokeLinecap="round"
+                opacity={0.28 * declineSweepT}
+              />
+            ) : null}
+            <line
+              x1={xPeak}
+              y1={yPeakAcross}
+              x2={lerp(xPeak, xEnd, clamp(acrossDeclineT))}
+              y2={lerp(yPeakAcross, yEndAcross, clamp(acrossDeclineT))}
+              stroke={SKY}
+              strokeWidth={7}
+              strokeDasharray="16 10"
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Solid TEAL curve: Within families (brothers) */}
+        {withinRiseLen > 0.005 ? (
+          <g>
+            {highlightWithin > 0.05 ? (
+              <path
+                d={riseWithinPath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={20}
+                strokeLinecap="round"
+                opacity={0.28 * highlightWithin}
+              />
+            ) : null}
+            <line
+              x1={x0}
+              y1={yStartWithin}
+              x2={lerp(x0, xPeak, clamp(withinRiseLen))}
+              y2={lerp(yStartWithin, yPeakWithin, clamp(withinRiseLen))}
+              stroke={TEAL}
+              strokeWidth={highlightWithin > 0.05 ? 9 : 7.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {withinDeclineT > 0.005 ? (
+          <g>
+            {declineSweepT > 0.02 || highlightWithin > 0.05 ? (
+              <path
+                d={fallWithinPath}
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={20}
+                strokeLinecap="round"
+                opacity={0.32 * Math.max(declineSweepT, highlightWithin)}
+              />
+            ) : null}
+            <line
+              x1={xPeak}
+              y1={yPeakWithin}
+              x2={lerp(xPeak, xEnd, clamp(withinDeclineT))}
+              y2={lerp(yPeakWithin, yEndWithin, clamp(withinDeclineT))}
+              stroke={TEAL}
+              strokeWidth={highlightWithin > 0.05 ? 9 : 7.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Subtle dot at stub tip in s06 before rise starts */}
+        {acrossStubT > 0.5 && riseT < 0.05 ? (
+          <circle cx={xStub} cy={yStubAcross} r={7} fill={SKY} opacity={acrossStubT} />
+        ) : null}
+        {withinStubT > 0.5 && riseT < 0.05 ? (
+          <circle cx={xStub} cy={yStubWithin} r={7} fill={TEAL} opacity={withinStubT} />
+        ) : null}
+
+        {/* Peak dots when rise finishes */}
+        {riseT > 0.92 ? (
+          <>
+            <circle cx={xPeak} cy={yPeakAcross} r={7} fill={SKY} opacity={acrossOp} />
+            <circle cx={xPeak} cy={yPeakWithin} r={7} fill={TEAL} />
+          </>
+        ) : null}
+      </svg>
+
+      {/* Dedicated 2-row Legend Band ABOVE the plot area (zero overlap with curves or rates!) */}
+      {acrossStubT > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: x0,
+            top: 66,
+            opacity: acrossStubT * acrossOp,
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            backgroundColor: "rgba(21, 26, 36, 0.88)",
+            border: `2px solid rgba(56, 189, 248, 0.55)`,
+            borderRadius: 12,
+            padding: "5px 16px",
+          }}
+        >
+          <svg width={40} height={8} viewBox="0 0 40 8" style={{ flexShrink: 0 }}>
+            <line
+              x1={0}
+              y1={4}
+              x2={40}
+              y2={4}
+              stroke={SKY}
+              strokeWidth={6}
+              strokeDasharray="11 7"
+            />
+          </svg>
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: SKY,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Across families (firstborns)
+          </div>
+        </div>
+      ) : null}
+
+      {withinStubT > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: x0,
+            top: 124,
+            opacity: withinStubT,
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            backgroundColor: "rgba(21, 26, 36, 0.88)",
+            border: `${highlightWithin > 0.05 ? 3 : 2}px solid ${
+              highlightWithin > 0.05 ? TEAL : "rgba(45, 212, 191, 0.55)"
+            }`,
+            boxShadow:
+              highlightWithin > 0.05
+                ? `0 0 ${Math.round(22 * highlightWithin)}px rgba(45, 212, 191, 0.45)`
+                : "none",
+            borderRadius: 12,
+            padding: "5px 16px",
+          }}
+        >
+          <svg width={40} height={8} viewBox="0 0 40 8" style={{ flexShrink: 0 }}>
+            <line x1={0} y1={4} x2={40} y2={4} stroke={TEAL} strokeWidth={6} />
+          </svg>
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Within families (brothers)
+          </div>
+        </div>
+      ) : null}
+
+      {/* Signed estimated rates cleanly INSIDE the 1975-1991 span (never crossing 1975 vertical guide!) */}
+      {showRateAcross > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            right: padR + 12,
+            top: padT + 8,
+            opacity: showRateAcross * acrossOp,
+            transform: `translateY(${lerp(-8, 0, clamp(showRateAcross))}px)`,
+            backgroundColor: "rgba(21, 26, 36, 0.96)",
+            border: `2.5px solid ${SKY}`,
+            borderRadius: 12,
+            padding: "6px 16px",
+            textAlign: "center",
+            fontSize: 35,
+            fontWeight: FONT.weight.bold,
+            color: SKY,
+            lineHeight: 1.08,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <div>Estimated: -3.4</div>
+          <div>points per decade</div>
+        </div>
+      ) : null}
+
+      {showRateWithin > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: Math.round(xPeak) + 22,
+            top: yAxisBottom - 102,
+            opacity: showRateWithin,
+            transform: `translateY(${lerp(8, 0, clamp(showRateWithin))}px)`,
+            backgroundColor: "rgba(21, 26, 36, 0.96)",
+            border: `${highlightWithin > 0.05 ? 3.5 : 2.5}px solid ${TEAL}`,
+            boxShadow:
+              highlightWithin > 0.05
+                ? `0 0 ${Math.round(24 * highlightWithin)}px rgba(45, 212, 191, 0.45)`
+                : "none",
+            borderRadius: 12,
+            padding: "6px 16px",
+            textAlign: "center",
+            fontSize: 35,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.08,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <div>Estimated: -3.3</div>
+          <div>points per decade</div>
+        </div>
+      ) : null}
+
+      {/* X-axis year ticks (ONLY shown when spoken in s07 -> carried in s08) */}
+      {show1962 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: x0,
+            top: yAxisBottom + 10,
+            opacity: show1962,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          1962
+        </div>
+      ) : null}
+
+      {show1975 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: xPeak - 56,
+            top: yAxisBottom + 10,
+            width: 112,
+            textAlign: "center",
+            opacity: show1975,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          1975
+        </div>
+      ) : null}
+
+      {show1991 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: xEnd - 100,
+            top: yAxisBottom + 10,
+            width: 100,
+            textAlign: "right",
+            opacity: show1991,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          1991
+        </div>
+      ) : null}
+
+      {/* X-axis label */}
+      <div
+        style={{
+          position: "absolute",
+          left: x0,
+          width: plotW,
+          bottom: 10,
+          textAlign: "center",
+          fontSize: 36,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          lineHeight: 1.1,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Birth year
+      </div>
+    </div>
+  );
+};
+
+/** Verbatim 20-word bounded answer banner (s07 Move 5 & s08). */
+const VerbatimAnswerBanner: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  enterT?: number;
+  glow?: number;
+}> = ({ x, y, width, enterT = 1, glow = 0 }) => {
+  if (enterT <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity: enterT,
+        transform: `translateY(${lerp(16, 0, easeOutCubic(clamp(enterT)))}px)`,
+        backgroundColor: SURFACE,
+        border: `${glow > 0.05 ? 3.5 : 2.5}px solid ${
+          glow > 0.05 ? TEAL : "rgba(45, 212, 191, 0.65)"
+        }`,
+        borderLeft: `10px solid ${TEAL}`,
+        borderRadius: 18,
+        padding: "16px 26px",
+        boxShadow:
+          glow > 0.05
+            ? `0 0 ${Math.round(30 * glow)}px rgba(45, 212, 191, 0.38)`
+            : "0 12px 30px rgba(0, 0, 0, 0.32)",
+        fontSize: 36,
+        fontWeight: FONT.weight.semibold,
+        color: WHITE,
+        lineHeight: 1.24,
+        boxSizing: "border-box",
+      }}
+    >
+      In Norway, similar declines across and within families make a changing
+      family mix unlikely to explain most of the drop.
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (19.500 s)
+// Key Graphic 1, part 1 + Opening Question + Display Title (Poster at 17.5 s)
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const roseF = at("average scores rose");
+  const y1975F = at("1975");
+  const fellF = at("then generally fell");
+  const questionF = at("Did the mix of families");
+  const titleF = at("within -family comparison");
+
+  // Rise from "average scores rose" (2.38s) to peak at "1975" (4.50s..5.50s)
+  const riseT = easeOutCubic(
+    progress(frame, Math.max(0, roseF - 4), Math.max(24, y1975F - roseF + 14))
+  );
+  // Reveal 1975 strictly on "1975"
+  const show1975 = fadeIn(frame, y1975F, 8);
+  // Fall strictly on "then generally fell"
+  const fallT = easeInOutCubic(progress(frame, fellF, 32));
+
+  // Move 2: spotlight downward segment & show exact opening question
+  const questionIn = fadeIn(frame, questionF, 10);
+  const spotlightFall =
+    easeInOutCubic(progress(frame, questionF, 14)) *
+    (1 - easeInOutCubic(progress(frame, titleF, 14)) * 0.45);
+
+  // Move 3: land large bold display title "Within-Family Comparison"
+  const titleIn = fadeIn(frame, titleF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose 1: seated researcher opening archive ledger at left (clear of bottom-left STEMhop mark) */}
+      <ResearcherArt poses={[{ src: "researcher_pose1_desk.png", atFrame: 0 }]} pushIn={0.02} />
+
+      {/* Move 3: Large bold CRISP WHITE display title (top-right 110x110 stays 100% clear) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 56,
+            width: 1620,
+            opacity: titleIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(titleIn))}px)`,
+            fontSize: 74,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.08,
+            letterSpacing: -0.5,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Within-Family Comparison
+        </div>
+      ) : null}
+
+      {/* Move 2: Exact CRISP WHITE opening question across upper center-left (clear of head & Hex) */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 158,
+            width: 1660,
+            opacity: questionIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(questionIn))}px)`,
+            fontSize: 40,
+            fontWeight: titleIn > 0.5 ? FONT.weight.semibold : FONT.weight.bold,
+            color: titleIn > 0.5 ? "#E2E8F0" : WHITE,
+            lineHeight: 1.2,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Did the mix of families change, or did scores fall within the same families?
+        </div>
+      ) : null}
+
+      {/* Move 1: Clean Norwegian birth-year schematic chart at right */}
+      <SingleTrendChart
+        x={816}
+        y={278}
+        width={1008}
+        height={640}
+        riseProgress={riseT}
+        fallProgress={fallT}
+        show1975={show1975}
+        spotlightFall={spotlightFall}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_flynn_effect (17.650 s)
+// Key Graphic 1, part 2: Birth-Year Span, Similar Testing Age, and Flynn Effect
+// =============================================================================
+const s02_flynn_effect: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const y1962F = at("1962");
+  const y1991F = at("1991");
+  const ageF = at("Most took the test");
+  const riseStartF = at("Across much");
+  const laterGenF = at("later generations");
+  const riseCalledF = at("a rise called");
+
+  const show1962 = fadeIn(frame, y1962F, 8);
+  const show1991 = fadeIn(frame, y1991F, 8);
+  const showAgeNote = fadeIn(frame, ageF, 10);
+
+  // Move 3: crisp upward glow along 1962-1975 rising segment
+  const spotlightRise = clamp(
+    easeInOutCubic(progress(frame, riseStartF, 18)) * 0.6 +
+      easeInOutCubic(progress(frame, laterGenF, 16)) * 0.4
+  );
+  // Move 4: reveal "Flynn effect" right as "a rise called" begins (~2.25s readable dwell, example still first)
+  const showFlynn = fadeIn(frame, riseCalledF, 6);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <LedgerBackdrop opacity={0.5} />
+
+      {/* Center-stage Norwegian birth-year chart (clear of top-right 110x110 Hex corner) */}
+      <SingleTrendChart
+        x={180}
+        y={104}
+        width={1560}
+        height={780}
+        riseProgress={1}
+        fallProgress={1}
+        show1962={show1962}
+        show1975={1}
+        show1991={show1991}
+        spotlightRise={spotlightRise}
+        showFlynnLabel={showFlynn}
+        large
+      />
+
+      {/* Move 2: compact MUTED SLATE note directly beneath x-axis */}
+      {showAgeNote > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 180,
+            top: 916,
+            width: 1560,
+            textAlign: "center",
+            opacity: showAgeNote,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(showAgeNote))}px)`,
+            fontSize: 40,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            lineHeight: 1.2,
+          }}
+        >
+          Most tested at similar ages
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_made_up_town (42.400 s)
+// Key Graphic 2, part 1: Made-Up Town Illusion (complete BOTH columns & flat rows)
+// =============================================================================
+const s03_made_up_town: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const headerF = at("two groups of test takers");
+  const groupAF = at("family group A");
+  const n110F = at("110");
+  const groupBF = at("group B");
+  const n95F = at("95");
+  const y1975F = at("1975");
+  const twoAF = at("two test takers");
+  const oneBF = at("one from group B");
+  const n105F = at("105");
+  const y1985F = at("1985");
+  const oneAF = at("one comes from group A");
+  const twoBF = at("two from group B");
+  const n100F = at("100");
+  const drop5F = at("five");
+  const keptFlatF = at("kept their own averages");
+  const changedMixF = at("What changed");
+
+  const headerIn = fadeIn(frame, Math.max(0, headerF - 10), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <LedgerBackdrop opacity={0.5} />
+
+      <MadeUpTag x={FRAME.safeMarginX} y={56} />
+
+      {/* CRISP WHITE header (NEVER writes "10 years") */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 108,
+            width: 1640,
+            opacity: headerIn,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(headerIn))}px)`,
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Two groups of test takers born ten years apart
+        </div>
+      ) : null}
+
+      <MadeUpTownBoard
+        mode="full"
+        x={FRAME.safeMarginX}
+        y={174}
+        width={FRAME.safeWidth}
+        rowAOpacity={fadeIn(frame, groupAF, 10)}
+        show110={fadeIn(frame, n110F, 6)}
+        rowBOpacity={fadeIn(frame, groupBF, 10)}
+        show95={fadeIn(frame, n95F, 6)}
+        showBorn1975={fadeIn(frame, y1975F, 8)}
+        col1975TokensA={[
+          fadeIn(frame, twoAF, 10),
+          fadeIn(frame, twoAF + 10, 10),
+        ]}
+        col1975TokenB={fadeIn(frame, oneBF, 10)}
+        showAvg105={fadeIn(frame, n105F, 8)}
+        showBorn1985={fadeIn(frame, y1985F, 8)}
+        col1985TokenA={fadeIn(frame, oneAF, 10)}
+        col1985TokensB={[
+          fadeIn(frame, twoBF, 10),
+          fadeIn(frame, twoBF + 10, 10),
+        ]}
+        showAvg100={fadeIn(frame, n100F, 8)}
+        showDrop5={fadeIn(frame, drop5F, 8)}
+        flatArrowsT={progress(frame, keptFlatF, 18)}
+        mixOutlineT={fadeIn(frame, changedMixF, 14)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Right-Side Choice Area Geometry (s04a, s04b, s05)
+// =============================================================================
+const CHOICE_X = 1076;
+const CHOICE_W = 748;
+const BROTHER_Y = 140;
+const BROTHER_H = 434;
+const CAPTION_Y = 604;
+const PILLS_Y = 748;
+const PILL_W = 248;
+const PILL_H = 108;
+const PILL_GAP = 26;
+const RING_X = CHOICE_X + PILL_W * 2 + PILL_GAP + 46;
+const RING_Y = PILLS_Y - 2;
+const RING_SIZE = 112;
+
+// =============================================================================
+// Scene 4a: s04a_hold_prompt (13.175 s)
+// Key Graphic 2, part 2: Brother Setup Finished BEFORE Yes/No Prompt
+// =============================================================================
+const s04a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lowerF = at("score lower");
+  const promptF = at("Could a changing mix");
+  const byItselfF = at("by itself");
+  const pickF = at("Pick yes or no");
+
+  // Smooth ~0.5 s morph of completed s03 town diagram into left-half anchor (0.00-0.53 s)
+  const morphT = easeInOutCubic(progress(frame, 0, 16));
+  const headerOut = fadeOut(frame, 0, 9);
+  const mixFadeOut = fadeOut(frame, 0, 8);
+
+  // Move 1: Brother card slides in right as the town board settles on left (finishes well before Move 2 at 6.94 s)
+  const cardEnterT = progress(frame, 16, 16);
+  const youngerDropT = progress(frame, lowerF, 18);
+
+  // Move 2: Caption + equal Yes/No pills + primed digit-free countdown ring
+  const captionIn = fadeIn(frame, promptF, 10);
+  const pillsIn = fadeIn(frame, Math.min(byItselfF, pickF - 14), 10);
+  const pickPulse = pulseWave(frame, pickF, 22);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <LedgerBackdrop opacity={0.48} />
+      <MadeUpTag x={FRAME.safeMarginX} y={56} />
+
+      {/* Cleanly fade out s03 top header during the 0.5 s morph */}
+      {headerOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 108,
+            width: 1640,
+            opacity: headerOut,
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Two groups of test takers born ten years apart
+        </div>
+      ) : null}
+
+      {/* Completed Made-Up Town smoothly scaling/repositioning from s03 full width into left half */}
+      <MadeUpTownBoard
+        mode="left"
+        compactT={morphT}
+        x={FRAME.safeMarginX}
+        y={lerp(174, 122, morphT)}
+        width={lerp(FRAME.safeWidth, 940, morphT)}
+        mixOutlineT={mixFadeOut}
+      />
+
+      {/* Move 1: Separate TEAL-bordered "Same parents" brother folder card */}
+      <BrotherFolderCard
+        x={CHOICE_X}
+        y={BROTHER_Y}
+        width={CHOICE_W}
+        height={BROTHER_H}
+        enterT={cardEnterT}
+        youngerDropT={youngerDropT}
+      />
+
+      {/* Move 2: Mute-ready CRISP WHITE question caption */}
+      {captionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: CHOICE_X,
+            top: CAPTION_Y,
+            width: CHOICE_W,
+            opacity: captionIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(captionIn))}px)`,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.24,
+          }}
+        >
+          Could changing family mix alone explain a drop between brothers?
+        </div>
+      ) : null}
+
+      {/* Two equal-weight CRISP WHITE choice pills (neither favored) */}
+      {pillsIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: CHOICE_X,
+              top: PILLS_Y,
+              width: PILL_W,
+              height: PILL_H,
+              opacity: pillsIn,
+              backgroundColor:
+                pickPulse > 0.05 ? "rgba(248, 250, 252, 0.12)" : SURFACE,
+              border: `3.5px solid ${WHITE}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Yes
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: CHOICE_X + PILL_W + PILL_GAP,
+              top: PILLS_Y,
+              width: PILL_W,
+              height: PILL_H,
+              opacity: pillsIn,
+              backgroundColor:
+                pickPulse > 0.05 ? "rgba(248, 250, 252, 0.12)" : SURFACE,
+              border: `3.5px solid ${WHITE}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            No
+          </div>
+
+          {/* Primed plain digit-free CRISP WHITE circular ring at 12 o'clock */}
+          <svg
+            width={RING_SIZE}
+            height={RING_SIZE}
+            viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+            style={{
+              position: "absolute",
+              left: RING_X,
+              top: RING_Y,
+              opacity: pillsIn * 0.9,
+              pointerEvents: "none",
+            }}
+          >
+            <circle
+              cx={RING_SIZE / 2}
+              cy={RING_SIZE / 2}
+              r={RING_SIZE / 2 - 8}
+              fill="rgba(21, 26, 36, 0.72)"
+              stroke="rgba(248, 250, 252, 0.25)"
+              strokeWidth={8}
+            />
+            <circle
+              cx={RING_SIZE / 2}
+              cy={8}
+              r={5}
+              fill={WHITE}
+            />
+          </svg>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4b: s04b_hold_silent (7.000 s SILENT — WITH digit-free countdown ring)
+// Everything 100% STILL with ZERO visual hints; only plain white ring sweeps.
+// =============================================================================
+const s04b_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <LedgerBackdrop opacity={0.48} />
+      <MadeUpTag x={FRAME.safeMarginX} y={56} />
+
+      <MadeUpTownBoard
+        mode="left"
+        x={FRAME.safeMarginX}
+        y={122}
+        width={940}
+      />
+
+      <BrotherFolderCard
+        x={CHOICE_X}
+        y={BROTHER_Y}
+        width={CHOICE_W}
+        height={BROTHER_H}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CHOICE_X,
+          top: CAPTION_Y,
+          width: CHOICE_W,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.24,
+        }}
+      >
+        Could changing family mix alone explain a drop between brothers?
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CHOICE_X,
+          top: PILLS_Y,
+          width: PILL_W,
+          height: PILL_H,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 18,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        Yes
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CHOICE_X + PILL_W + PILL_GAP,
+          top: PILLS_Y,
+          width: PILL_W,
+          height: PILL_H,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 18,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        No
+      </div>
+
+      {/* Smooth 7.0 s plain CRISP WHITE circular countdown ring (ZERO digits) */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={RING_X}
+        y={RING_Y}
+        size={RING_SIZE}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.25)"
+        direction="fill"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_hold_payoff (23.750 s)
+// Key Graphic 2, part 3: Brother Card First Payoff and Same-Parent Control Logic
+// =============================================================================
+const s05_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pickedYesF = at("picked yes");
+  const holdsFixedF = at("holds that family fixed");
+  const pickNoF = at("If you pick no");
+  const mixMovedF = at("The mix of families");
+  const groupAFlatF = at("Group A stayed flat");
+  const cannotChangeF = at("cannot change");
+  const cannotItselfF = at("cannot by itself");
+
+  // Move 1: Dim Yes pill, spotlight brother card FIRST
+  const yesDimT = easeOutCubic(progress(frame, Math.max(0, pickedYesF - 8), 14));
+  // Move 2: Add "Same parents -> family held fixed"
+  const fixedLabelT = fadeIn(frame, holdsFixedF, 10);
+  // Move 3: Highlight No pill in TEAL, then clear pills & caption cleanly before Move 4
+  const noHighlightT = easeOutCubic(progress(frame, pickNoF, 12));
+  const choiceClearOp = fadeOut(frame, Math.max(0, mixMovedF - 14), 12);
+
+  // Move 4: Illuminate flat SKY BLUE Group A row on left board
+  const rowASpot =
+    easeInOutCubic(progress(frame, mixMovedF, 16)) *
+      0.55 +
+    easeInOutCubic(progress(frame, groupAFlatF, 14)) * 0.45;
+  const rowASpotFinal =
+    rowASpot * (1 - easeInOutCubic(progress(frame, cannotChangeF, 14)));
+
+  // Spotlight on brother card: strong in Moves 1-3, softer in Move 4, back to full in Move 5
+  const brotherSpot =
+    1 -
+    easeInOutCubic(progress(frame, mixMovedF, 14)) * 0.72 +
+    easeInOutCubic(progress(frame, cannotChangeF, 14)) * 0.72;
+
+  // Town board opacity: slightly recessed while focusing on brothers, full in Move 4
+  const townOp = lerp(0.76, 1, rowASpotFinal);
+
+  // Move 5: Muted tag "Mix of families alone" + CORAL RED diagonal strike-through
+  const mixTagIn = fadeIn(frame, cannotChangeF, 10);
+  const strikeT = easeOutCubic(progress(frame, cannotItselfF, 16));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <LedgerBackdrop opacity={0.48} />
+      <MadeUpTag x={FRAME.safeMarginX} y={56} />
+
+      <MadeUpTownBoard
+        mode="left"
+        x={FRAME.safeMarginX}
+        y={122}
+        width={940}
+        highlightRowA={rowASpotFinal}
+        boardOpacity={townOp}
+      />
+
+      {/* Brother card spotlighted FIRST, gently dimmed during Move 4 so Group A pops */}
+      <BrotherFolderCard
+        x={CHOICE_X}
+        y={BROTHER_Y}
+        width={CHOICE_W}
+        height={BROTHER_H}
+        spotlight={brotherSpot}
+        fixedLabelT={fixedLabelT}
+        cardOpacity={lerp(1, 0.72, rowASpotFinal)}
+      />
+
+      {/* Moves 1-3: Question caption + dimmed Yes + TEAL No (cleared cleanly before Move 4) */}
+      {choiceClearOp > 0.005 ? (
+        <div style={{ opacity: choiceClearOp }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: CHOICE_X,
+              top: CAPTION_Y,
+              width: CHOICE_W,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.24,
+            }}
+          >
+            Could changing family mix alone explain a drop between brothers?
+          </div>
+
+          {/* Dimmed Yes pill */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: CHOICE_X,
+              top: PILLS_Y,
+              width: PILL_W,
+              height: PILL_H,
+              opacity: lerp(1, 0.42, yesDimT),
+              backgroundColor: SURFACE,
+              border: `3px solid ${yesDimT > 0.3 ? DIM_SLATE : WHITE}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: yesDimT > 0.3 ? DIM_SLATE : WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Yes
+          </div>
+
+          {/* No pill -> highlighted crisply in TEAL on Move 3 */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: CHOICE_X + PILL_W + PILL_GAP,
+              top: PILLS_Y,
+              width: PILL_W,
+              height: PILL_H,
+              backgroundColor: noHighlightT > 0.1 ? TEAL_SOFT : SURFACE,
+              border: `${noHighlightT > 0.1 ? 4.5 : 3.5}px solid ${
+                noHighlightT > 0.1 ? TEAL : WHITE
+              }`,
+              boxShadow:
+                noHighlightT > 0.1
+                  ? `0 0 ${Math.round(28 * noHighlightT)}px rgba(45, 212, 191, 0.48)`
+                  : "none",
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: noHighlightT > 0.1 ? TEAL : WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            No
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 5: Muted "Mix of families alone" tag with crisp CORAL RED diagonal strike-through */}
+      {mixTagIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: CHOICE_X + 64,
+            top: 660,
+            width: 620,
+            height: 120,
+            opacity: mixTagIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(mixTagIn))}px)`,
+            backgroundColor: SURFACE,
+            border: `3px solid ${strikeT > 0.2 ? CORAL : DIM_SLATE}`,
+            borderRadius: 18,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: MUTED,
+            boxSizing: "border-box",
+          }}
+        >
+          Mix of families alone
+          {strikeT > 0.01 ? (
+            <svg
+              width={620}
+              height={120}
+              viewBox="0 0 620 120"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <line
+                x1={38}
+                y1={96}
+                x2={lerp(38, 582, strikeT)}
+                y2={lerp(96, 24, strikeT)}
+                stroke={CORAL}
+                strokeWidth={9}
+                strokeLinecap="round"
+              />
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_norway_archive_and_trends (27.375 s)
+// Key Graphic 3, part 1: Real Norwegian Study Archive & Sequential Curve Stubs
+// =============================================================================
+const s06_norway_archive_and_trends: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const y2018F = at("2018");
+  const over736F = at("over 736");
+  const twoTrendsF = at("compared two trends");
+  const firstbornsF = at("One tracked");
+  const brothersF = at("The other compared");
+
+  const sourcePart1 = fadeIn(frame, y2018F, 8);
+  const sourcePart2 = fadeIn(frame, over736F, 10);
+  const guidesT = fadeIn(frame, twoTrendsF, 14);
+  const acrossStubT = easeOutCubic(progress(frame, firstbornsF, 18));
+  const withinStubT = easeOutCubic(progress(frame, brothersF, 18));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pose 2: seated researcher gesturing calmly toward chart */}
+      <ResearcherArt
+        poses={[{ src: "researcher_pose2_gesturing.png", atFrame: 0 }]}
+        pushIn={0.02}
+      />
+
+      {/* Upper-left source tag (revealed strictly on 2018 and >736,000 cues; clears top-right Hex) */}
+      {sourcePart1 > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 56,
+            width: 1650,
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span style={{ opacity: sourcePart1, color: "#CBD5E1" }}>
+            Bratsberg &amp; Rogeberg, 2018
+          </span>
+          {sourcePart2 > 0.005 ? (
+            <span style={{ opacity: sourcePart2 }}>
+              ; &gt;736,000 Norwegian men with usable scores
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Real Norwegian study chart frame (identical geometry across s06-s08; x-axis year numerals hidden until s07) */}
+      <NorwayTwoTrendsChart
+        x={796}
+        y={228}
+        width={1028}
+        height={634}
+        placeholderGuidesT={guidesT}
+        acrossStubT={acrossStubT}
+        withinStubT={withinStubT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_norway_findings (34.825 s)
+// Key Graphic 3, part 2: Qualitative Rise, Separately Traced Declines & Verbatim Answer
+// =============================================================================
+const s07_norway_findings: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const y1962F = at("1962");
+  const y1975F = at("1975");
+  const roseTogetherF = at("both trends rose");
+  const nextSpanF = at("Next come men");
+  const y1991F = at("1991");
+  const acrossF = at("Across families");
+  const rateAcrossF = at("firstborn trend was minus", { end: true, offsetSec: -0.38 });
+  const withinF = at("Within families");
+  const rateWithinF = at("brother trend was minus", { end: true, offsetSec: -0.4 });
+  const answerF = at("Norway", { offsetSec: -0.25 });
+  const sweepF = at("changing family mix");
+
+  const show1962 = fadeIn(frame, y1962F, 8);
+  const show1975 = fadeIn(frame, y1975F, 8);
+  const riseT = easeInOutCubic(
+    progress(frame, y1975F, Math.max(48, roseTogetherF - y1975F + 42))
+  );
+
+  const frameDeclineT = fadeIn(frame, nextSpanF, 14);
+  const show1991 = fadeIn(frame, y1991F, 8);
+
+  const acrossDeclineT = easeInOutCubic(
+    progress(frame, acrossF, Math.max(36, rateAcrossF - acrossF + 14))
+  );
+  const showRateAcross = fadeIn(frame, rateAcrossF, 8);
+
+  const withinDeclineT = easeInOutCubic(
+    progress(frame, withinF, Math.max(36, rateWithinF - withinF + 14))
+  );
+  const showRateWithin = fadeIn(frame, rateWithinF, 8);
+
+  const answerIn = fadeIn(frame, answerF, 12);
+  const declineSweep = pulseWave(frame, sweepF, 44);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ResearcherArt
+        poses={[{ src: "researcher_pose2_gesturing.png", atFrame: 0 }]}
+        pushIn={0.015}
+      />
+
+      {/* Carried source tag from s06 (identical position across s06-s08) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 56,
+          width: 1650,
+          fontSize: 36,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        <span style={{ color: "#CBD5E1" }}>Bratsberg &amp; Rogeberg, 2018</span>
+        <span>; &gt;736,000 Norwegian men with usable scores</span>
+      </div>
+
+      <NorwayTwoTrendsChart
+        x={796}
+        y={228}
+        width={1028}
+        height={634}
+        acrossStubT={1}
+        withinStubT={1}
+        show1962={show1962}
+        show1975={show1975}
+        show1991={show1991}
+        riseT={riseT}
+        frameDeclineSpanT={frameDeclineT}
+        acrossDeclineT={acrossDeclineT}
+        showRateAcross={showRateAcross}
+        withinDeclineT={withinDeclineT}
+        showRateWithin={showRateWithin}
+        declineSweepT={declineSweep}
+      />
+
+      {/* Move 5: Verbatim 20-word bounded answer banner directly beneath chart */}
+      <VerbatimAnswerBanner
+        x={796}
+        y={882}
+        width={1028}
+        enterT={answerIn}
+        glow={declineSweep * 0.6}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_study_limits (26.850 s)
+// Key Graphic 3, part 3: Lesson-Backed Study Limits & Transferable Within-Family Check
+// =============================================================================
+const s08_study_limits: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const limit1F = at("Norwegian men only");
+  const limit2F = at("do not identify");
+  const limit3F = at("An earlier study");
+  const limit4F = at("need confirmation");
+  const closeCheckF = at("When a group average falls");
+
+  const l1 = fadeIn(frame, limit1F, 8);
+  const l2 = fadeIn(frame, limit2F, 8);
+  const l3 = fadeIn(frame, limit3F, 8);
+  const l4 = fadeIn(frame, limit4F, 8);
+  const closeSpot = easeInOutCubic(progress(frame, closeCheckF, 18));
+
+  // Subtle arrival brightness highlight settling gently back to MUTED so each spoken caveat registers cleanly
+  const l1Fresh = frame >= limit1F && frame < limit2F;
+  const l2Fresh = frame >= limit2F && frame < limit3F;
+  const l3Fresh = frame >= limit3F && frame < limit4F;
+  const l4Fresh = frame >= limit4F && frame < closeCheckF;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Smooth transition from Pose 2 to Pose 3 (closing the ledger folder) */}
+      <ResearcherArt
+        poses={[
+          { src: "researcher_pose2_gesturing.png", atFrame: 0 },
+          { src: "researcher_pose3_closing.png", atFrame: 4 },
+        ]}
+        crossFadeFrames={10}
+        pushIn={0.015}
+      />
+
+      {/* Carried source tag (identical position across s06-s08) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 56,
+          width: 1650,
+          fontSize: 36,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        <span style={{ color: "#CBD5E1" }}>Bratsberg &amp; Rogeberg, 2018</span>
+        <span>; &gt;736,000 Norwegian men with usable scores</span>
+      </div>
+
+      {/* Step-by-step MUTED SLATE study limits on two explicit balanced lines (>= 40 px clear of chart card) */}
+      {l1 > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 102,
+            width: FRAME.safeWidth,
+            fontSize: 35,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            lineHeight: 1.18,
+          }}
+        >
+          <div style={{ whiteSpace: "nowrap" }}>
+            <span style={{ opacity: l1, color: l1Fresh ? "#CBD5E1" : MUTED }}>
+              Norwegian men only
+            </span>
+            {l2 > 0.005 ? (
+              <span style={{ opacity: l2, color: l2Fresh ? "#CBD5E1" : MUTED }}>
+                {" "}
+                &middot; Specific environmental cause open
+              </span>
+            ) : null}
+          </div>
+          {l3 > 0.005 ? (
+            <div style={{ whiteSpace: "nowrap", marginTop: 4 }}>
+              <span style={{ opacity: l3, color: l3Fresh ? "#CBD5E1" : MUTED }}>
+                Earlier overlapping study echoed pattern
+              </span>
+              {l4 > 0.005 ? (
+                <span style={{ opacity: l4, color: l4Fresh ? "#CBD5E1" : MUTED }}>
+                  {" "}
+                  &middot; Adjusted trends need independent confirmation
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Completed paired Norwegian curves (identical geometry across s06-s08; solid TEAL illuminates on close) */}
+      <NorwayTwoTrendsChart
+        x={796}
+        y={228}
+        width={1028}
+        height={634}
+        acrossStubT={1}
+        withinStubT={1}
+        show1962={1}
+        show1975={1}
+        show1991={1}
+        riseT={1}
+        frameDeclineSpanT={1}
+        acrossDeclineT={1}
+        showRateAcross={1}
+        withinDeclineT={1}
+        showRateWithin={1}
+        highlightWithin={closeSpot}
+      />
+
+      {/* Verbatim 20-word bounded answer banner (TEAL border illuminates on final sentence) */}
+      <VerbatimAnswerBanner
+        x={796}
+        y={882}
+        width={1028}
+        enterT={1}
+        glow={closeSpot}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_end_card (9.000 s SILENT)
+// Shared STEMhop EndCard: 3.0 s take-home line alone, then 6.0 s 4-rung strip
+// with 'College (this level)' highlighted in TEAL + engine-added Hex mascot.
+// =============================================================================
+const s09_end_card: React.FC = () => {
+  const { timeline } = useScene();
+  const trimmedLadder = timeline.ladder
+    ? {
+        ...timeline.ladder,
+        levels: timeline.ladder.levels.map((lvl) =>
+          lvl.label === "College"
+            ? {
+                ...lvl,
+                line: "Within-family comparisons test whether a changing mix of families explains a shift in average scores.",
+              }
+            : lvl
+        ),
+      }
+    : undefined;
+
+  return (
+    <SceneFrame background={SURFACE}>
+      <EndCard
+        ladder={trimmedLadder}
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={46}
+        headlineMaxWidth={1420}
+        initialHeadlineY={412}
+        stripTop={206}
+        hereBadge={false}
+        hereFontSize={36}
+        otherFontSize={36}
+        otherRowOpacity={0.82}
+        otherLabelMuted={true}
+        rowPadding="13px 32px 13px 32px"
+        rowGap={12}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_flynn_effect,
+  s03_made_up_town,
+  s04a_hold_prompt,
+  s04b_hold_silent,
+  s05_hold_payoff,
+  s06_norway_archive_and_trends,
+  s07_norway_findings,
+  s08_study_limits,
+  s09_end_card,
+};

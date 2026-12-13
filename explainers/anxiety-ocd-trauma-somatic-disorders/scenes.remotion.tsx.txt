@@ -1,0 +1,2747 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared Palette & Visual Tokens (matched seamlessly to media/#29303C & script)
+// =============================================================================
+const STAGE_BG = "#29303C"; // exact match to finished media PNG matte & house look
+const DEEP_SLATE = "#1E2430"; // cards, scrims, and clean poster backdrop
+const SURFACE = "#232A38";
+const BORDER = "#475569";
+const WHITE = "#F8FAFC";
+const CORAL = "#F43F5E";
+const CORAL_SOFT = "rgba(244, 63, 94, 0.16)";
+const TEAL = "#2DD4BF";
+const TEAL_SOFT = "rgba(45, 212, 191, 0.16)";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const SLATE = "#64748B";
+const SLATE_TEXT = "#B8C4D4"; // high-contrast muted slate on dark slate
+
+// Locked hallway geometry for s01..s05 so scenes cut with zero jump
+// Raw hallway art inside 1920x1080 PNGs spans x:148..1772, y:264..812.
+// With scale=1.06 around (960, 540) and dy=-22:
+//   hallway top ≈ 225, bottom ≈ 806; elevator center x ≈ 655; stairwell center x ≈ 1373
+const HALLWAY_SCALE = 1.06;
+const HALLWAY_DY = -22;
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 32): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Gentle continuous sine breath (0..1) after startFrame. */
+function gentleBreath(frame: number, startFrame: number, periodFrames = 54): number {
+  if (frame < startFrame) return 0;
+  return 0.5 - 0.5 * Math.cos(((frame - startFrame) / periodFrames) * Math.PI * 2);
+}
+
+// =============================================================================
+// Shared Reusable Visual Helpers
+// =============================================================================
+
+/** Clean top-left context pill ('Illustration', 'Illustration · Today', 'Tomorrow'). */
+const ContextTag: React.FC<{
+  text: string;
+  color: string;
+  bgTint: string;
+  borderColor?: string;
+  opacity?: number;
+}> = ({ text, color, bgTint, borderColor, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: 64,
+        opacity,
+        backgroundColor: DEEP_SLATE,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `2.5px solid ${borderColor ?? color}`,
+        borderRadius: 999,
+        padding: "10px 28px",
+        fontSize: 38,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Clean architectural 'Stairs' marker seated cleanly above the glass stairwell frame. */
+const StairsSign: React.FC<{ opacity?: number; highlight?: number }> = ({
+  opacity = 1,
+  highlight = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 1272,
+        top: 140,
+        width: 204,
+        opacity,
+        backgroundColor: DEEP_SLATE,
+        border: `3px solid ${highlight > 0.1 ? WHITE : BORDER}`,
+        borderRadius: 12,
+        padding: "8px 20px",
+        fontSize: 38,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        textAlign: "center",
+        lineHeight: 1.15,
+        boxShadow:
+          highlight > 0.1
+            ? `0 0 ${Math.round(22 * highlight)}px rgba(248, 250, 252, 0.35)`
+            : "0 6px 18px rgba(0, 0, 0, 0.28)",
+        boxSizing: "border-box",
+      }}
+    >
+      Stairs
+    </div>
+  );
+};
+
+/** Consistent hallway stage wrapper (pixel-locked across s01..s05). */
+const HallwayStage: React.FC<{
+  poses: { src: string; atFrame?: number }[];
+  scale?: number;
+  pushIn?: number;
+  crossFadeFrames?: number;
+}> = ({ poses, scale = HALLWAY_SCALE, pushIn = 0, crossFadeFrames = 8 }) => {
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: HALLWAY_DY,
+        width: FRAME.width,
+        height: FRAME.height,
+      }}
+    >
+      <Illustration
+        poses={poses}
+        fullBleed
+        initialScale={scale}
+        pushIn={pushIn}
+        pushInOrigin="50% 50%"
+        crossFadeFrames={crossFadeFrames}
+      />
+    </div>
+  );
+};
+
+/** Equal-weight neutral choice pill for the Today/Tomorrow prompt and silent hold. */
+const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  opacity?: number;
+  translateY?: number;
+}> = ({ text, x, y, width, opacity = 1, translateY = 0 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        transform: translateY !== 0 ? `translateY(${translateY}px)` : undefined,
+        backgroundColor: DEEP_SLATE,
+        border: `3.5px solid ${WHITE}`,
+        borderRadius: 999,
+        padding: "18px 28px",
+        fontSize: 40,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxShadow: "0 10px 26px rgba(0, 0, 0, 0.30)",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Crisp SVG closed or unlocked padlock icon (for 'Safe ride' card). */
+const PadlockIcon: React.FC<{
+  unlocked?: boolean;
+  openProgress?: number;
+  color?: string;
+  size?: number;
+}> = ({ unlocked = false, openProgress, color = SLATE_TEXT, size = 56 }) => {
+  const t = easeOutCubic(openProgress ?? (unlocked ? 1 : 0));
+  const bodyY = lerp(29, 31, t);
+  const leftY = lerp(20, 14, t);
+  const ctrlY = lerp(12, 4, t);
+  const rightArchY = lerp(20, 12, t);
+  const rightEndY = lerp(30, 12, t);
+  const keyholeOffsetY = lerp(0, 2, t);
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      style={{ display: "block", flexShrink: 0 }}
+    >
+      {/* Shackle */}
+      <path
+        d={`M20 ${(bodyY + 1).toFixed(1)} V${leftY.toFixed(1)} C20 ${ctrlY.toFixed(1)} 44 ${ctrlY.toFixed(1)} 44 ${rightArchY.toFixed(1)} V${rightEndY.toFixed(1)}`}
+        stroke={color}
+        strokeWidth={5}
+        strokeLinecap="round"
+      />
+      {/* Body */}
+      <rect
+        x={13}
+        y={bodyY}
+        width={38}
+        height={27}
+        rx={6}
+        fill="rgba(30, 36, 48, 0.85)"
+        stroke={color}
+        strokeWidth={4.5}
+      />
+      {/* Keyhole */}
+      <circle cx={32} cy={41 + keyholeOffsetY} r={3.5} fill={color} />
+      <line
+        x1={32}
+        y1={44 + keyholeOffsetY}
+        x2={32}
+        y2={49 + keyholeOffsetY}
+        stroke={color}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+};
+
+/**
+ * Unscaled association card (no bar lengths, no measured scale).
+ * Used identically across s07, s08, and s12.
+ */
+const AssociationCard: React.FC<{
+  caption: string;
+  accentColor: string;
+  bgTint: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  translateY?: number;
+  glow?: number;
+  fontSize?: number;
+}> = ({
+  caption,
+  accentColor,
+  bgTint,
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  translateY = 0,
+  glow = 0,
+  fontSize = 42,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: translateY !== 0 ? `translateY(${translateY}px)` : undefined,
+        backgroundColor: DEEP_SLATE,
+        backgroundImage: `linear-gradient(180deg, ${bgTint} 0%, rgba(30, 36, 48, 0.02) 100%)`,
+        border: `3.5px solid ${accentColor}`,
+        borderRadius: 20,
+        overflow: "hidden",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(34 * glow)}px ${accentColor}80, 0 12px 30px rgba(0,0,0,0.34)`
+            : "0 12px 30px rgba(0, 0, 0, 0.34)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "24px 28px",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Solid top accent bar (identical width/thickness across both cards: no bar lengths!) */}
+      <div
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 10,
+          backgroundColor: accentColor,
+        }}
+      />
+      <div
+        style={{
+          fontSize,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          textAlign: "center",
+          lineHeight: 1.24,
+          maxWidth: width > 460 ? 390 : undefined,
+        }}
+      >
+        {caption}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Reusable Closed Negative-Reinforcement Loop diagram.
+ * Nodes: 'Doors open' -> 'Alarm rises' -> 'Take stairs' -> 'Quick relief'
+ * with BOLD CORAL RED return arrow pointing straight from 'Quick relief' -> 'Take stairs'.
+ */
+const NegativeReinforcementLoop: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  nodesProgress: number; // 0..1 reveals all 4 nodes & forward arrows
+  returnArrowProgress: number; // 0..1 draws bold return arrow Quick relief -> Take stairs
+  returnPulse?: number; // 0..1 pulse glow on return arrow & Take stairs
+  dotPhase?: number; // 0..1 continuous travelling dot along return loop
+  opacity?: number;
+  scale?: number;
+  compact?: boolean;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  nodesProgress,
+  returnArrowProgress,
+  returnPulse = 0,
+  dotPhase = -1,
+  opacity = 1,
+  scale = 1,
+  compact = false,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const nodeW = compact ? 250 : 292;
+  const nodeH = compact ? 74 : 84;
+  const fontSize = compact ? 36 : 40;
+
+  // Node centers in local coordinates (0..width, 0..height)
+  const cx = width / 2;
+  const topY = nodeH / 2 + 12;
+  const botY = height - nodeH / 2 - 12;
+  const midY = height / 2;
+  const leftX = nodeW / 2 + 6;
+  const rightX = width - nodeW / 2 - 6;
+
+  const n1T = easeOutCubic(Math.min(1, nodesProgress * 2.2));
+  const n2T = easeOutCubic(Math.max(0, Math.min(1, (nodesProgress - 0.14) * 2.2)));
+  const n3T = easeOutCubic(Math.max(0, Math.min(1, (nodesProgress - 0.28) * 2.2)));
+  const n4T = easeOutCubic(Math.max(0, Math.min(1, (nodesProgress - 0.42) * 2.2)));
+
+  // Curved path definitions between node centers (trimmed outside boxes)
+  const p12 = `M ${cx + nodeW * 0.42} ${topY + nodeH * 0.28} Q ${rightX - 10} ${topY + 34} ${rightX} ${midY - nodeH / 2 - 14}`;
+  const p23 = `M ${rightX} ${midY + nodeH / 2 + 14} Q ${rightX - 10} ${botY - 34} ${cx + nodeW * 0.44} ${botY - nodeH * 0.26}`;
+  const p34 = `M ${cx - nodeW * 0.44} ${botY - nodeH * 0.18} Q ${leftX - 8} ${botY - 12} ${leftX} ${midY + nodeH / 2 + 14}`;
+  // Subtle dashed continuation Quick relief -> Doors open (next encounter)
+  const p41 = `M ${leftX} ${midY - nodeH / 2 - 14} Q ${leftX + 10} ${topY + 34} ${cx - nodeW * 0.42} ${topY + nodeH * 0.28}`;
+  // BOLD CORAL RED return arrow straight from Quick relief -> Take stairs (inner chord curve)
+  const pReturn = `M ${leftX + nodeW * 0.34} ${midY + nodeH * 0.36} Q ${cx - 56} ${midY + 84} ${cx - nodeW * 0.34} ${botY - nodeH * 0.42}`;
+
+  // Parametric point on quadratic Bezier pReturn for travelling pulse dot
+  const rP0 = { x: leftX + nodeW * 0.34, y: midY + nodeH * 0.36 };
+  const rP1 = { x: cx - 56, y: midY + 84 };
+  const rP2 = { x: cx - nodeW * 0.34, y: botY - nodeH * 0.42 };
+  const dotT = dotPhase >= 0 ? dotPhase % 1 : -1;
+  const dotX =
+    dotT >= 0
+      ? (1 - dotT) * (1 - dotT) * rP0.x + 2 * (1 - dotT) * dotT * rP1.x + dotT * dotT * rP2.x
+      : 0;
+  const dotY =
+    dotT >= 0
+      ? (1 - dotT) * (1 - dotT) * rP0.y + 2 * (1 - dotT) * dotT * rP1.y + dotT * dotT * rP2.y
+      : 0;
+
+  const renderNode = (
+    label: string,
+    ncx: number,
+    ncy: number,
+    borderCol: string,
+    bgTint: string,
+    alpha: number,
+    glowAmt = 0
+  ) => {
+    if (alpha <= 0.01) return null;
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: ncx - nodeW / 2,
+          top: ncy - nodeH / 2,
+          width: nodeW,
+          height: nodeH,
+          opacity: alpha,
+          backgroundColor: DEEP_SLATE,
+          backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+          border: `3.5px solid ${borderCol}`,
+          borderRadius: 16,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          textAlign: "center",
+          lineHeight: 1.1,
+          whiteSpace: "nowrap",
+          boxShadow:
+            glowAmt > 0.02
+              ? `0 0 ${Math.round(30 * glowAmt)}px ${borderCol}`
+              : "0 8px 22px rgba(0, 0, 0, 0.32)",
+          boxSizing: "border-box",
+        }}
+      >
+        {label}
+      </div>
+    );
+  };
+
+  const markerId = compact ? "nr-arrow-compact" : "nr-arrow-main";
+  const markerBoldId = compact ? "nr-arrow-bold-compact" : "nr-arrow-bold-main";
+  const markerSubtleId = compact ? "nr-arrow-subtle-compact" : "nr-arrow-subtle-main";
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: scale !== 1 ? `scale(${scale})` : undefined,
+        transformOrigin: "center center",
+      }}
+    >
+      <svg
+        data-background="true"
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        <defs>
+          <marker
+            id={markerId}
+            markerUnits="userSpaceOnUse"
+            markerWidth="20"
+            markerHeight="18"
+            refX="16"
+            refY="9"
+            orient="auto"
+          >
+            <path d="M 1 2 L 18 9 L 1 16 z" fill={CORAL} />
+          </marker>
+          <marker
+            id={markerBoldId}
+            markerUnits="userSpaceOnUse"
+            markerWidth="26"
+            markerHeight="22"
+            refX="20"
+            refY="11"
+            orient="auto"
+          >
+            <path d="M 1 2 L 23 11 L 1 20 z" fill={CORAL} />
+          </marker>
+          <marker
+            id={markerSubtleId}
+            markerUnits="userSpaceOnUse"
+            markerWidth="18"
+            markerHeight="16"
+            refX="14"
+            refY="8"
+            orient="auto"
+          >
+            <path d="M 1 2 L 16 8 L 1 14 z" fill="rgba(244, 63, 94, 0.56)" />
+          </marker>
+        </defs>
+
+        {/* Doors open -> Alarm rises */}
+        {n2T > 0.05 ? (
+          <path
+            d={p12}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            opacity={n2T * 0.9}
+            markerEnd={`url(#${markerId})`}
+          />
+        ) : null}
+
+        {/* Alarm rises -> Take stairs */}
+        {n3T > 0.05 ? (
+          <path
+            d={p23}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            opacity={n3T * 0.9}
+            markerEnd={`url(#${markerId})`}
+          />
+        ) : null}
+
+        {/* Take stairs -> Quick relief */}
+        {n4T > 0.05 ? (
+          <path
+            d={p34}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            opacity={n4T * 0.9}
+            markerEnd={`url(#${markerId})`}
+          />
+        ) : null}
+
+        {/* Subtle dashed next-day return Quick relief -> Doors open */}
+        {n4T > 0.35 ? (
+          <path
+            d={p41}
+            fill="none"
+            stroke="rgba(244, 63, 94, 0.50)"
+            strokeWidth={3.5}
+            strokeDasharray="10 10"
+            strokeLinecap="round"
+            opacity={n4T}
+            markerEnd={`url(#${markerSubtleId})`}
+          />
+        ) : null}
+
+        {/* BOLD CORAL RED return arrow: Quick relief -> Take stairs */}
+        {returnArrowProgress > 0.02 ? (
+          <>
+            {returnPulse > 0.02 ? (
+              <path
+                d={pReturn}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={18 + returnPulse * 8}
+                strokeLinecap="round"
+                opacity={0.26 * returnPulse * returnArrowProgress}
+              />
+            ) : null}
+            <path
+              d={pReturn}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={7.5 + returnPulse * 2.5}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray={100}
+              strokeDashoffset={lerp(100, 0, easeOutCubic(returnArrowProgress))}
+              markerEnd={returnArrowProgress > 0.72 ? `url(#${markerBoldId})` : undefined}
+            />
+            {dotT >= 0 && returnArrowProgress > 0.9 ? (
+              <circle cx={dotX} cy={dotY} r={8.5} fill={WHITE} stroke={CORAL} strokeWidth={4} />
+            ) : null}
+          </>
+        ) : null}
+      </svg>
+
+      {renderNode("Doors open", cx, topY, WHITE, "rgba(248, 250, 252, 0.08)", n1T)}
+      {renderNode("Alarm rises", rightX, midY, CORAL, CORAL_SOFT, n2T)}
+      {renderNode(
+        "Take stairs",
+        cx,
+        botY,
+        CORAL,
+        "rgba(244, 63, 94, 0.22)",
+        n3T,
+        returnPulse
+      )}
+      {renderNode("Quick relief", leftX, midY, CORAL, CORAL_SOFT, n4T)}
+    </div>
+  );
+};
+
+/** Unnumbered WARM AMBER calendar marker that receives a TEAL checkmark on safe ride completion. */
+const SafeRideCalendarMarker: React.FC<{
+  checkedProgress: number; // 0..1
+  opacity?: number;
+}> = ({ checkedProgress, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const done = checkedProgress > 0.05;
+  return (
+    <div
+      style={{
+        width: 82,
+        height: 82,
+        opacity,
+        borderRadius: 14,
+        backgroundColor: DEEP_SLATE,
+        border: `3px solid ${done ? TEAL : AMBER}`,
+        overflow: "hidden",
+        display: "flex",
+        flexDirection: "column",
+        boxSizing: "border-box",
+        boxShadow: done
+          ? `0 0 ${Math.round(18 * checkedProgress)}px rgba(45, 212, 191, 0.35)`
+          : "0 6px 16px rgba(0, 0, 0, 0.28)",
+      }}
+    >
+      {/* Top calendar header bar (zero digits!) */}
+      <div
+        style={{
+          height: 22,
+          backgroundColor: AMBER,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          padding: "0 14px",
+        }}
+      >
+        <div style={{ width: 6, height: 10, borderRadius: 3, backgroundColor: DEEP_SLATE }} />
+        <div style={{ width: 6, height: 10, borderRadius: 3, backgroundColor: DEEP_SLATE }} />
+      </div>
+      {/* Center body: empty unnumbered day -> smooth TEAL safe-ride checkmark */}
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {done ? (
+          <svg width={40} height={40} viewBox="0 0 40 40" fill="none">
+            <path
+              d="M9 21 L17 29 L32 12"
+              stroke={TEAL}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pathLength={100}
+              strokeDasharray={100}
+              strokeDashoffset={lerp(100, 0, easeOutCubic(checkedProgress))}
+            />
+          </svg>
+        ) : (
+          <div
+            style={{
+              width: 14,
+              height: 14,
+              borderRadius: 7,
+              backgroundColor: "rgba(245, 158, 11, 0.35)",
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Shared Foa et al. (2005) four equal-sized group cards row + result caption.
+ * Used identically across s09, s10, and s11 so transitions are rock-solid.
+ */
+const FoaTrialBlock: React.FC<{
+  topY: number;
+  cardHeight: number;
+  headingOpacity?: number;
+  studyParts: { year: number; adults: number; groups: number };
+  slotsOpacity: number;
+  slotsEmphasis?: number;
+  cardFillAlphas: [number, number, number, number];
+  highlightCard1: number;
+  highlightCard3: number;
+  resultAlpha: number;
+  resultGlow?: number;
+  dimOpacity?: number;
+  headingFontSize?: number;
+}> = ({
+  topY,
+  cardHeight,
+  headingOpacity = 1,
+  studyParts,
+  slotsOpacity,
+  slotsEmphasis = 1,
+  cardFillAlphas,
+  highlightCard1,
+  highlightCard3,
+  resultAlpha,
+  resultGlow = 0,
+  dimOpacity = 1,
+  headingFontSize = 56,
+}) => {
+  const cards = [
+    "Exposure & ritual prevention",
+    "OCD medication (clomipramine)",
+    "Both combined",
+    "Inactive pill",
+  ];
+
+  const studyY = topY + headingFontSize + 20;
+  const rowY = studyY + 62;
+  const resultY = rowY + cardHeight + 24;
+  const slotBorderAlpha = lerp(0.42, 1, slotsEmphasis);
+  const slotBgAlpha = lerp(0.55, 1, slotsEmphasis);
+  const adultsShiftT = easeInOutCubic(studyParts.adults);
+  const groupsShiftT = easeInOutCubic(studyParts.groups);
+  // Smoothly re-center the subtitle as each segment appends (measured segment half-widths: 155px and 115.5px)
+  const studyShiftX = (1 - adultsShiftT) * 155 + (1 - groupsShiftT) * 115.5;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: dimOpacity }}>
+      {/* Bold TEAL heading: Exposure and ritual prevention (optically centered; >400px clear of Hex) */}
+      {headingOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: topY,
+            width: FRAME.safeWidth,
+            opacity: headingOpacity,
+            fontSize: headingFontSize,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            textAlign: "center",
+            lineHeight: 1.12,
+          }}
+        >
+          Exposure and ritual prevention
+        </div>
+      ) : null}
+
+      {/* Study tag: Foa et al. (2005) · Adults with OCD · Four groups (smoothly re-centered as each segment appends) */}
+      {studyParts.year > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: studyY,
+            width: FRAME.safeWidth,
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE_TEXT,
+            textAlign: "center",
+            lineHeight: 1.2,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span
+            style={{
+              display: "inline-block",
+              transform:
+                studyShiftX > 0.05 ? `translateX(${studyShiftX.toFixed(1)}px)` : undefined,
+            }}
+          >
+            <span style={{ opacity: studyParts.year, color: WHITE }}>
+              Foa et al. (2005)
+            </span>
+            <span style={{ opacity: studyParts.adults }}> · Adults with OCD</span>
+            <span style={{ opacity: studyParts.groups }}> · Four groups</span>
+          </span>
+        </div>
+      ) : null}
+
+      {/* Four IDENTICAL EQUAL-SIZED rectangular group cards (ZERO bar heights) */}
+      {slotsOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: rowY,
+            width: FRAME.safeWidth,
+            height: cardHeight,
+            opacity: slotsOpacity,
+            display: "flex",
+            gap: 24,
+            boxSizing: "border-box",
+          }}
+        >
+          {cards.map((label, idx) => {
+            const hl = idx === 0 ? highlightCard1 : idx === 2 ? highlightCard3 : 0;
+            const textAlpha = cardFillAlphas[idx];
+            return (
+              <div
+                key={label}
+                style={{
+                  flex: 1,
+                  height: cardHeight,
+                  backgroundColor:
+                    hl > 0.05
+                      ? `rgba(45, 212, 191, ${(0.14 * hl).toFixed(3)})`
+                      : `rgba(30, 36, 48, ${slotBgAlpha.toFixed(3)})`,
+                  border: `${hl > 0.05 ? 4 : 3}px solid ${
+                    hl > 0.05
+                      ? TEAL
+                      : `rgba(100, 116, 139, ${slotBorderAlpha.toFixed(3)})`
+                  }`,
+                  borderRadius: 18,
+                  padding: "18px 22px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  textAlign: "center",
+                  boxShadow:
+                    hl > 0.05
+                      ? `0 0 ${Math.round(24 * hl)}px rgba(45, 212, 191, 0.30)`
+                      : `0 8px 20px rgba(0, 0, 0, ${(0.14 + 0.12 * slotsEmphasis).toFixed(3)})`,
+                  boxSizing: "border-box",
+                }}
+              >
+                {textAlpha > 0.005 ? (
+                  <div
+                    style={{
+                      opacity: textAlpha,
+                      fontSize: cardHeight >= 230 ? 40 : 36,
+                      fontWeight: FONT.weight.bold,
+                      color: hl > 0.05 ? WHITE : idx === 3 ? SLATE_TEXT : WHITE,
+                      lineHeight: 1.22,
+                    }}
+                  >
+                    {label}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Qualitative result caption directly beneath the row */}
+      {resultAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: resultY,
+            width: FRAME.safeWidth,
+            opacity: resultAlpha,
+            backgroundColor: DEEP_SLATE,
+            backgroundImage: `linear-gradient(0deg, rgba(45, 212, 191, ${(0.12 + 0.14 * resultGlow).toFixed(3)}), rgba(45, 212, 191, ${(0.12 + 0.14 * resultGlow).toFixed(3)}))`,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 14,
+            padding: "14px 28px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.2,
+            boxShadow:
+              resultGlow > 0.02
+                ? `0 0 ${Math.round(28 * resultGlow)}px rgba(45, 212, 191, 0.45)`
+                : "none",
+            boxSizing: "border-box",
+          }}
+        >
+          Reduced OCD symptoms more than the inactive pill
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (18.425 s)
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pastF = at("After a past"); // 3.44s
+  const surgeF = at("panic surge"); // 4.56s
+  const turnsF = at("a student turns"); // 6.10s
+  const reliefF = at("relief today"); // 9.94s
+  const whyF = at("Why might"); // 12.00s
+  const topicF = at("This is about"); // 15.54s
+  const avoidF = at("avoidance"); // 16.24s
+
+  const illuTagAlpha = fadeIn(frame, pastF, 10) * fadeOut(frame, whyF, 10);
+  const stairsAlpha = fadeIn(frame, 18, 12) * fadeOut(frame, whyF, 10);
+
+  // Coral doorway tension pulse: single calm swell on "panic surge", then drops smoothly downward and fades out cleanly on "relief today"
+  const surgeIn = fadeIn(frame, surgeF, 10);
+  const surgeSwell = pulseWave(frame, surgeF, 34);
+  const reliefDropT = easeInOutCubic(progress(frame, reliefF - 6, 26));
+  const doorwayPulseAlpha = surgeIn * (1 - reliefDropT);
+  const doorwayDropY = lerp(0, 34, reliefDropT);
+
+  // Dimming scrim -> clean #1E2430 poster backdrop on "This is about avoidance..."
+  const dim1 = easeOutCubic(progress(frame, whyF - 4, 14));
+  const dim2 = easeOutCubic(progress(frame, topicF - 2, 14));
+  const scrimAlpha = dim1 * 0.82 + dim2 * 0.18; // reaches 1.0 clean #1E2430 for poster!
+
+  const questionIn = fadeIn(frame, whyF, 12);
+  const titleIn = fadeIn(frame, Math.max(topicF, avoidF - 14), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Rock-steady campus hallway (zero breathing zoom): empty -> Pose A tense -> Pose B turning toward stairs */}
+      <HallwayStage
+        poses={[
+          { src: "hallway_empty.png", atFrame: 0 },
+          { src: "hallway_student_tense.png", atFrame: pastF },
+          { src: "hallway_student_turning.png", atFrame: turnsF },
+        ]}
+        scale={HALLWAY_SCALE}
+        pushIn={0}
+        crossFadeFrames={8}
+      />
+
+      {/* Marked stairwell sign cleanly above glass stairwell */}
+      <StairsSign opacity={stairsAlpha} />
+
+      {/* Subtle MUTED SLATE top-left 'Illustration' tag (enters after 3.0s) */}
+      <ContextTag
+        text="Illustration"
+        color={SLATE_TEXT}
+        bgTint="rgba(100, 116, 139, 0.16)"
+        borderColor={SLATE}
+        opacity={illuTagAlpha}
+      />
+
+      {/* Gentle CORAL RED tension pulse framing open elevator doorway; drops smoothly downward & fades out on "relief today" */}
+      {doorwayPulseAlpha > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <g transform={`translate(0, ${doorwayDropY.toFixed(1)})`}>
+            <rect
+              x={462}
+              y={376}
+              width={388}
+              height={382}
+              rx={14}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={6.5}
+              opacity={doorwayPulseAlpha * (0.72 + 0.24 * surgeSwell)}
+            />
+            <rect
+              x={448}
+              y={362}
+              width={416}
+              height={410}
+              rx={20}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={3}
+              opacity={doorwayPulseAlpha * (0.3 + 0.28 * surgeSwell)}
+            />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Clean #1E2430 scrim dimming hallway for opening question & poster title frame */}
+      {scrimAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: DEEP_SLATE,
+            opacity: scrimAlpha,
+          }}
+        />
+      ) : null}
+
+      {/* Large CRISP WHITE title 'Avoidance and Fear Extinction' (poster frame) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 344,
+            width: FRAME.safeWidth,
+            opacity: titleIn,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(titleIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 28,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 88,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.12,
+              letterSpacing: -0.8,
+            }}
+          >
+            Avoidance and Fear Extinction
+          </div>
+          <div
+            style={{
+              width: 240,
+              height: 6,
+              borderRadius: 3,
+              background: `linear-gradient(90deg, ${CORAL} 0%, ${TEAL} 100%)`,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Crisp CRISP WHITE short question: 'Why take the stairs again tomorrow?' */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: lerp(460, 540, easeInOutCubic(titleIn)),
+            width: FRAME.safeWidth,
+            opacity: questionIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(questionIn))}px)`,
+            fontSize: titleIn > 0.5 ? 50 : 58,
+            fontWeight: FONT.weight.semibold,
+            color: titleIn > 0.5 ? SLATE_TEXT : WHITE,
+            textAlign: "center",
+            lineHeight: 1.24,
+          }}
+        >
+          Why take the stairs again tomorrow?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_family_bridge (17.85 s)
+// Rock-steady hallway (zero breathing zoom) + quiet 'Four disorder families'
+// row of four unnumbered word-only chips in Move 1 -> calm doorway alarm ring in Move 2.
+// =============================================================================
+const s02_family_bridge: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fourFamF = at("four relevant families"); // 3.18s
+  const anxietyF = at("anxiety"); // 5.94s
+  const ocdF = at("obsessive"); // 6.34s
+  const traumaF = at("trauma"); // 7.94s
+  const somaticF = at("somatic"); // 8.88s
+  const eachDiagF = at("Each diagnosis"); // 11.66s
+  const yetF = at("yet"); // 14.48s
+  const loopsF = at("similar learning loops"); // 14.72s
+
+  // Move 1: Calm subtle hallway lighting dim/settle while chips appear, restoring smoothly at "Each diagnosis"
+  const hallwayDim =
+    easeInOutCubic(progress(frame, 18, 36)) *
+    (1 - easeInOutCubic(progress(frame, eachDiagF, 18)));
+
+  // Move 1: Quiet MUTED SLATE label + four unnumbered word-only chips synced to narration; clear cleanly on "Each diagnosis"
+  const chipsOut = fadeOut(frame, eachDiagF - 2, 12);
+  const labelAlpha = fadeIn(frame, fourFamF, 12) * chipsOut;
+  const chipAlphas = [
+    fadeIn(frame, Math.max(fourFamF + 16, anxietyF - 12), 10) * chipsOut,
+    fadeIn(frame, ocdF, 10) * chipsOut,
+    fadeIn(frame, traumaF, 10) * chipsOut,
+    fadeIn(frame, somaticF, 10) * chipsOut,
+  ];
+  const familyChips = [
+    "Anxiety",
+    "Obsessive-compulsive",
+    "Trauma-related",
+    "Somatic symptom",
+  ];
+
+  // Move 2: Softly trace calm CORAL RED alarm-pulse ring around open elevator doorway on "yet similar learning loops..."
+  const ringTraceT = easeInOutCubic(progress(frame, yetF, 34));
+  const loopsGlow = fadeIn(frame, loopsF + 8, 18);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Rock-steady hallway panel matching s01 & s03..s05 exactly (zero camera zoom) */}
+      <HallwayStage
+        poses={[{ src: "hallway_student_tense.png", atFrame: 0 }]}
+        scale={HALLWAY_SCALE}
+        pushIn={0}
+      />
+
+      {/* Calm subtle hallway dim/settle during Move 1 (restores smoothly to full brightness at ~11.66s) */}
+      {hallwayDim > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 218,
+            width: FRAME.width,
+            height: 594,
+            backgroundColor: DEEP_SLATE,
+            opacity: hallwayDim * 0.24,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      <StairsSign opacity={1} />
+
+      <ContextTag
+        text="Illustration"
+        color={SLATE_TEXT}
+        bgTint="rgba(100, 116, 139, 0.16)"
+        borderColor={SLATE}
+      />
+
+      {/* Move 1: Quiet MUTED SLATE label + four unnumbered word-only family chips cleanly below hallway */}
+      {labelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 826,
+            width: FRAME.safeWidth,
+            opacity: labelAlpha * 0.88,
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE_TEXT,
+            textAlign: "center",
+            lineHeight: 1.15,
+          }}
+        >
+          Four disorder families
+        </div>
+      ) : null}
+
+      {chipAlphas[0] > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 886,
+            width: FRAME.safeWidth,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            gap: 24,
+            boxSizing: "border-box",
+          }}
+        >
+          {familyChips.map((chip, idx) => {
+            const alpha = chipAlphas[idx];
+            return (
+              <div
+                key={chip}
+                style={{
+                  opacity: alpha,
+                  transform: `translateY(${lerp(10, 0, easeOutCubic(alpha)).toFixed(1)}px)`,
+                  backgroundColor: DEEP_SLATE,
+                  backgroundImage:
+                    "linear-gradient(0deg, rgba(100, 116, 139, 0.14), rgba(100, 116, 139, 0.14))",
+                  border: `2.5px solid ${SLATE}`,
+                  borderRadius: 999,
+                  padding: "12px 26px",
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: SLATE_TEXT,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                  boxSizing: "border-box",
+                }}
+              >
+                {chip}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Move 2: Calm CORAL RED alarm-pulse ring traced softly around open elevator doorway */}
+      {ringTraceT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <rect
+            x={462}
+            y={376}
+            width={388}
+            height={382}
+            rx={14}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={6}
+            pathLength={100}
+            strokeDasharray={100}
+            strokeDashoffset={lerp(100, 0, ringTraceT)}
+            opacity={0.76 + 0.18 * loopsGlow}
+          />
+          {loopsGlow > 0.02 ? (
+            <rect
+              x={448}
+              y={362}
+              width={416}
+              height={410}
+              rx={20}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={3}
+              opacity={loopsGlow * 0.42}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_today_tomorrow_prompt (17.675 s)
+// Pixel-locked hallway stage carried directly into s04_hold_silent!
+// =============================================================================
+const s03_today_tomorrow_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const takingF = at("taking the stairs"); // 1.88s
+  const quickReliefF = at("quick relief"); // 3.84s
+  const tomorrowF = at("Tomorrow"); // 5.90s
+  const elevatorF = at("working elevator"); // 7.64s
+  const afterReliefF = at("After that relief"); // 10.46s
+
+  // Move 1: doorway alarm ring drops smoothly downward as student turns toward Stairs
+  const ringDropT = easeInOutCubic(progress(frame, takingF, 26));
+  const ringAlpha = fadeOut(frame, tomorrowF - 6, 8);
+
+  const quickReliefAlpha =
+    fadeIn(frame, quickReliefF - 4, 8) * fadeOut(frame, tomorrowF - 4, 8);
+
+  // Move 2: equal-weight neutral choice pills slide in cleanly BEFORE spoken question begins
+  const pillsT = easeOutCubic(progress(frame, elevatorF, 16));
+  const primeRingAlpha = fadeIn(frame, afterReliefF, 12);
+
+  const isTomorrow = frame >= tomorrowF;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Pixel-locked hallway stage: Pose A -> Pose B (Today) -> Pose A (Tomorrow) */}
+      <HallwayStage
+        poses={[
+          { src: "hallway_student_tense.png", atFrame: 0 },
+          { src: "hallway_student_turning.png", atFrame: takingF },
+          { src: "hallway_student_tense.png", atFrame: tomorrowF },
+        ]}
+        scale={HALLWAY_SCALE}
+        crossFadeFrames={7}
+      />
+
+      <StairsSign opacity={1} />
+
+      {/* WARM AMBER top-left tag: 'Illustration · Today' -> 'Tomorrow' */}
+      <ContextTag
+        text={isTomorrow ? "Tomorrow" : "Illustration · Today"}
+        color={AMBER}
+        bgTint={AMBER_SOFT}
+      />
+
+      {/* Move 1: CORAL RED doorway alarm ring easing smoothly downward into Quick relief */}
+      {ringAlpha > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: ringAlpha }}
+        >
+          <rect
+            x={462}
+            y={376}
+            width={388}
+            height={382}
+            rx={14}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={6}
+            opacity={lerp(0.85, 0.2, ringDropT)}
+          />
+          {ringDropT > 0.1 ? (
+            <g opacity={ringDropT}>
+              <line
+                x1={656}
+                y1={834}
+                x2={656}
+                y2={lerp(834, 922, ringDropT)}
+                stroke={CORAL}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+              {ringDropT > 0.7 ? (
+                <polygon points="656,942 643,918 669,918" fill={CORAL} />
+              ) : null}
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Crisp CORAL RED 'Quick relief' pill beside the easing drop (below hallway, zero overlap) */}
+      {quickReliefAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 720,
+            top: 866,
+            opacity: quickReliefAlpha,
+            backgroundColor: DEEP_SLATE,
+            backgroundImage: `linear-gradient(0deg, ${CORAL_SOFT}, ${CORAL_SOFT})`,
+            border: `3px solid ${CORAL}`,
+            borderRadius: 999,
+            padding: "12px 32px",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Quick relief
+        </div>
+      ) : null}
+
+      {/* Move 2 & 3: Two IDENTICAL-WEIGHT neutrally styled CRISP WHITE choice pills beneath the fork */}
+      <ChoicePill
+        text="Ride the elevator"
+        x={448}
+        y={868}
+        width={436}
+        opacity={pillsT}
+        translateY={lerp(20, 0, pillsT)}
+      />
+      <ChoicePill
+        text="Take the stairs"
+        x={1148}
+        y={868}
+        width={436}
+        opacity={pillsT}
+        translateY={lerp(20, 0, pillsT)}
+      />
+
+      {/* Primed unnumbered CRISP WHITE circular ring track at 12 o'clock (sweeps ONLY in s04) */}
+      {primeRingAlpha > 0.005 ? (
+        <svg
+          data-safe-check="true"
+          width={106}
+          height={106}
+          viewBox="0 0 106 106"
+          style={{
+            position: "absolute",
+            left: 1682,
+            top: 856,
+            opacity: primeRingAlpha * 0.9,
+          }}
+        >
+          <circle
+            cx={53}
+            cy={53}
+            r={45}
+            fill="none"
+            stroke="rgba(248, 250, 252, 0.24)"
+            strokeWidth={8}
+          />
+          {/* Small crisp 12 o'clock ready tick */}
+          <circle cx={53} cy={8} r={4.5} fill={WHITE} />
+        </svg>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_hold_silent (7.0 s silent)
+// 100% STILL fork + equal choice pills + smooth unnumbered 7.0s countdown ring.
+// =============================================================================
+const s04_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <HallwayStage
+        poses={[{ src: "hallway_student_tense.png", atFrame: 0 }]}
+        scale={HALLWAY_SCALE}
+      />
+
+      <StairsSign opacity={1} />
+
+      <ContextTag text="Tomorrow" color={AMBER} bgTint={AMBER_SOFT} />
+
+      <ChoicePill text="Ride the elevator" x={448} y={868} width={436} />
+      <ChoicePill text="Take the stairs" x={1148} y={868} width={436} />
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={1682}
+        y={856}
+        size={106}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_hold_payoff (17.025 s)
+// =============================================================================
+const s05_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const settleFearF = at("settle the fear"); // 4.16s
+  const pickedStairsF = at("If you picked Take"); // 6.20s
+  const onePickF = at("One pick proves"); // 10.86s
+  const tomorrowF = at("Tomorrow"); // 14.24s
+  const turnsF = at("turns toward"); // 14.88s
+
+  // Move 1: white outline on working elevator doorway + fading coral echo
+  const elevOutlineAlpha = fadeIn(frame, 4, 10) * fadeOut(frame, pickedStairsF - 4, 10);
+  const coralEchoAlpha = fadeIn(frame, 14, 10) * fadeOut(frame, settleFearF, 20);
+
+  // Move 2: release elevator outline, softly illuminate stairwell side + muted slate note
+  const stairsGlowAlpha = fadeIn(frame, pickedStairsF, 10) * fadeOut(frame, tomorrowF - 4, 10);
+  const onePickAlpha = fadeIn(frame, onePickF, 10) * fadeOut(frame, tomorrowF - 8, 8);
+
+  // Move 3: Pose B turning toward Stairs + curved CORAL RED relief arrow sweeping into 'Take the stairs'
+  const sweepT = easeOutCubic(progress(frame, tomorrowF, 26));
+  const sweepAlpha = fadeIn(frame, tomorrowF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <HallwayStage
+        poses={[
+          { src: "hallway_student_tense.png", atFrame: 0 },
+          { src: "hallway_student_turning.png", atFrame: Math.max(tomorrowF, turnsF - 10) },
+        ]}
+        scale={HALLWAY_SCALE}
+        crossFadeFrames={7}
+      />
+
+      <StairsSign opacity={1} highlight={stairsGlowAlpha} />
+
+      <ContextTag text="Tomorrow" color={AMBER} bgTint={AMBER_SOFT} />
+
+      {/* Move 1 & 2 doorway/stairwell highlights (zero overlap with student) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Move 1: Soft CRISP WHITE outline on open working elevator doorway */}
+        {elevOutlineAlpha > 0.01 ? (
+          <rect
+            x={462}
+            y={376}
+            width={388}
+            height={382}
+            rx={14}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={5.5}
+            opacity={elevOutlineAlpha * 0.92}
+          />
+        ) : null}
+
+        {/* Subtle faded CORAL RED echo near elevator doorway */}
+        {coralEchoAlpha > 0.01 ? (
+          <rect
+            x={448}
+            y={362}
+            width={416}
+            height={410}
+            rx={20}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={4}
+            strokeDasharray="12 10"
+            opacity={coralEchoAlpha * 0.55}
+          />
+        ) : null}
+
+        {/* Move 2: Softly illuminate stairwell frame */}
+        {stairsGlowAlpha > 0.01 ? (
+          <rect
+            x={1132}
+            y={308}
+            width={478}
+            height={452}
+            rx={14}
+            fill="rgba(248, 250, 252, 0.06)"
+            stroke={WHITE}
+            strokeWidth={5}
+            opacity={stairsGlowAlpha * 0.85}
+          />
+        ) : null}
+
+        {/* Move 3: Curved CORAL RED relief arrow sweeping from 'Quick relief' -> 'Take the stairs' */}
+        {sweepAlpha > 0.01 ? (
+          <g opacity={sweepAlpha}>
+            <defs>
+              <marker
+                id="s05-coral-arrow"
+                markerUnits="userSpaceOnUse"
+                markerWidth="24"
+                markerHeight="20"
+                refX="18"
+                refY="10"
+                orient="auto"
+              >
+                <path d="M 1 2 L 21 10 L 1 18 z" fill={CORAL} />
+              </marker>
+            </defs>
+            <path
+              d="M 862 910 Q 1005 852 1132 904"
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={7}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray={100}
+              strokeDashoffset={lerp(100, 0, sweepT)}
+              markerEnd={sweepT > 0.72 ? "url(#s05-coral-arrow)" : undefined}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Move 2: Brief MUTED SLATE note cleanly below hallway */}
+      {onePickAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 882,
+            width: FRAME.safeWidth,
+            opacity: onePickAlpha,
+            fontSize: 40,
+            fontWeight: FONT.weight.medium,
+            color: SLATE_TEXT,
+            textAlign: "center",
+          }}
+        >
+          One pick proves nothing alone
+        </div>
+      ) : null}
+
+      {/* Move 3: 'Quick relief' -> 'Take the stairs' pills in lower slate band */}
+      {sweepAlpha > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 528,
+              top: 868,
+              width: 318,
+              opacity: sweepAlpha,
+              backgroundColor: DEEP_SLATE,
+              backgroundImage: `linear-gradient(0deg, ${CORAL_SOFT}, ${CORAL_SOFT})`,
+              border: `3.5px solid ${CORAL}`,
+              borderRadius: 999,
+              padding: "14px 26px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              textAlign: "center",
+              boxSizing: "border-box",
+            }}
+          >
+            Quick relief
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1152,
+              top: 868,
+              width: 382,
+              opacity: sweepAlpha,
+              backgroundColor: DEEP_SLATE,
+              backgroundImage: `linear-gradient(0deg, ${CORAL_SOFT}, ${CORAL_SOFT})`,
+              border: `3.5px solid ${CORAL}`,
+              borderRadius: 999,
+              padding: "14px 26px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              boxSizing: "border-box",
+            }}
+          >
+            Take the stairs
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_negative_reinforcement (18.7 s)
+// Key Graphic 2: Closed circular CORAL RED loop + disconnected locked 'Safe ride' card.
+// =============================================================================
+const s06_negative_reinforcement: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const moreLikelyF = at("more likely"); // 3.12s
+  const whenActionF = at("When an action"); // 5.76s
+  const negReinfF = at("negative reinforcement"); // 9.82s
+  const walkingF = at("Walking away"); // 12.50s
+  const safeRideF = at("safe ride"); // 14.18s
+  const missesF = at("misses a chance"); // 16.22s
+
+  const nodesP = progress(frame, 0, 56);
+  const returnP = progress(frame, moreLikelyF, 26);
+  const pulse1 = pulseWave(frame, moreLikelyF + 14, 34);
+  const pulse2 = pulseWave(frame, whenActionF + 10, 40);
+  const pulse3 = pulseWave(frame, negReinfF, 38);
+  const returnPulse = Math.max(pulse1, pulse2, pulse3);
+
+  // Continuous calm travelling pulse along Quick relief -> Take stairs after return arrow draws
+  const dotPhase = frame >= moreLikelyF + 26 ? ((frame - (moreLikelyF + 26)) / 66) % 1 : -1;
+
+  const headingAlpha = fadeIn(frame, negReinfF, 12);
+  const lockedCardAlpha = fadeIn(frame, Math.min(walkingF + 24, safeRideF - 8), 14);
+  const subCaptionAlpha = fadeIn(frame, missesF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Strictly on 'negative reinforcement': reveal bold heading above the closed loop */}
+      {headingAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 78,
+            width: 1020,
+            opacity: headingAlpha,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(headingAlpha))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 14,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 58,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.12,
+            }}
+          >
+            Negative reinforcement
+          </div>
+          <div
+            style={{
+              width: 180,
+              height: 5,
+              borderRadius: 3,
+              backgroundColor: CORAL,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Left-center large closed circular CORAL RED loop */}
+      <NegativeReinforcementLoop
+        x={108}
+        y={214}
+        width={996}
+        height={720}
+        nodesProgress={nodesP}
+        returnArrowProgress={returnP}
+        returnPulse={returnPulse}
+        dotPhase={dotPhase}
+      />
+
+      {/* Subtle dashed disconnect divider between loop and untouched Safe ride card */}
+      {lockedCardAlpha > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: lockedCardAlpha * 0.55 }}
+        >
+          <line
+            x1={1172}
+            y1={280}
+            x2={1172}
+            y2={860}
+            stroke={SLATE}
+            strokeWidth={3}
+            strokeDasharray="12 12"
+          />
+        </svg>
+      ) : null}
+
+      {/* Right: Dimmed MUTED SLATE locked 'Safe ride' card sitting outside the loop */}
+      {lockedCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1236,
+            top: 348,
+            width: 588,
+            height: 410,
+            opacity: lockedCardAlpha * 0.88,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(lockedCardAlpha))}px)`,
+            backgroundColor: DEEP_SLATE,
+            border: `3.5px dashed ${SLATE}`,
+            borderRadius: 24,
+            padding: "40px 36px",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 24,
+            boxSizing: "border-box",
+          }}
+        >
+          <PadlockIcon unlocked={false} color={SLATE_TEXT} size={68} />
+          <div
+            style={{
+              fontSize: 50,
+              fontWeight: FONT.weight.bold,
+              color: SLATE_TEXT,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Safe ride
+          </div>
+          <div
+            style={{
+              opacity: subCaptionAlpha,
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: "#94A3B8",
+              textAlign: "center",
+              lineHeight: 1.28,
+            }}
+          >
+            Missed chance to learn safety
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_fear_extinction (15.75 s)
+// Key Graphic 3, part 1: Safe cabin rides (Pose C) + 3 unnumbered amber calendar
+// markers + moderate coral fear ring + two intact unscaled association cards.
+// =============================================================================
+const s07_fear_extinction: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const staysF = at("stays inside"); // 2.10s
+  const repeatedF = at("repeated safe rides"); // 4.46s
+  const stillFeelsF = at("He still feels"); // 7.02s
+  const nothingHarmfulF = at("nothing harmful"); // 8.72s
+  const stayingF = at("Staying without"); // 11.36s
+  const addsNewF = at("adds new safety"); // 12.26s
+  const fearExtF = at("fear extinction"); // 14.24s
+
+  // Move 1: brief shrink/fade of old loop + unlock -> left-half working elevator cabin
+  const oldLoopOut = fadeOut(frame, 10, 34);
+  const oldLoopScale = lerp(0.86, 0.56, easeInOutCubic(progress(frame, 0, 44)));
+  const unlockIn = fadeIn(frame, 4, 10) * fadeOut(frame, staysF - 6, 16);
+  const padlockOpen = progress(frame, 4, 12);
+
+  const cabinIn = fadeIn(frame, Math.max(18, staysF - 18), 18);
+
+  // Three unnumbered WARM AMBER calendar markers appear across "repeated safe rides"
+  const cal1In = fadeIn(frame, repeatedF - 8, 10);
+  const cal2In = fadeIn(frame, repeatedF + 2, 10);
+  const cal3In = fadeIn(frame, repeatedF + 12, 10);
+
+  // Move 2: Moderate CORAL RED fear pulse ring around Pose C + 3 TEAL safe-ride checkmarks
+  const fearRingIn = fadeIn(frame, stillFeelsF, 12);
+  const fearBreath = gentleBreath(frame, stillFeelsF, 42);
+
+  const chk1 = progress(frame, nothingHarmfulF, 14);
+  const chk2 = progress(frame, nothingHarmfulF + 18, 14);
+  const chk3 = progress(frame, nothingHarmfulF + 36, 14);
+
+  // Move 3: Two intact unscaled association cards on right half + 'Fear extinction' heading
+  const coralCardIn = fadeIn(frame, stayingF, 12);
+  const tealCardIn = fadeIn(frame, addsNewF, 12);
+  const headingIn = fadeIn(frame, fearExtF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Brief transition-out of CORAL loop on the left */}
+      {oldLoopOut > 0.01 ? (
+        <NegativeReinforcementLoop
+          x={60}
+          y={200}
+          width={860}
+          height={640}
+          nodesProgress={1}
+          returnArrowProgress={1}
+          opacity={oldLoopOut * 0.72}
+          scale={oldLoopScale}
+          compact
+        />
+      ) : null}
+
+      {/* Brief unlocking 'Safe ride' card transition */}
+      {unlockIn > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1120,
+            top: 348,
+            width: 540,
+            height: 360,
+            opacity: unlockIn,
+            backgroundColor: DEEP_SLATE,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 24,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 20,
+          }}
+        >
+          <PadlockIcon unlocked openProgress={padlockOpen} color={TEAL} size={72} />
+          <div style={{ fontSize: 48, fontWeight: FONT.weight.bold, color: TEAL }}>
+            Safe ride
+          </div>
+        </div>
+      ) : null}
+
+      {/* Left-half working elevator cabin with col1_student (Pose C), cropped cleanly with zero right/bottom seam */}
+      {cabinIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 54,
+            width: 740,
+            height: 790,
+            opacity: cabinIn,
+            overflow: "hidden",
+            WebkitMaskImage:
+              "linear-gradient(to right, transparent 0%, #000 5%, #000 94%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 4%, #000 95%, transparent 100%)",
+            WebkitMaskComposite: "source-in",
+            maskImage:
+              "linear-gradient(to right, transparent 0%, #000 5%, #000 94%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 4%, #000 95%, transparent 100%)",
+            maskComposite: "intersect",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: -138,
+              top: -70,
+              width: FRAME.width,
+              height: FRAME.height,
+              transform: "scale(0.88)",
+              transformOrigin: "0 0",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "elevator_cabin_ride.png", atFrame: 0 }]}
+              fullBleed
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 2: Soft, compact CORAL RED chest-level tension glow & pulse centered on col1_student's torso (clear of handrails, floor, and door frames) */}
+      {fearRingIn > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: fearRingIn }}
+        >
+          <defs>
+            <radialGradient id="s07-chest-tension-glow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={CORAL} stopOpacity={0.46 + 0.14 * fearBreath} />
+              <stop offset="52%" stopColor={CORAL} stopOpacity={0.18 + 0.08 * fearBreath} />
+              <stop offset="100%" stopColor={CORAL} stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <circle cx={476} cy={460} r={88 + fearBreath * 10} fill="url(#s07-chest-tension-glow)" />
+          <circle
+            cx={476}
+            cy={460}
+            r={34 + fearBreath * 10}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={3.5}
+            opacity={0.62 - 0.16 * fearBreath}
+          />
+          <circle
+            cx={476}
+            cy={460}
+            r={52 + fearBreath * 14}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={2.5}
+            opacity={0.34 - 0.12 * fearBreath}
+          />
+        </svg>
+      ) : null}
+
+      {/* Three small unnumbered WARM AMBER calendar markers cleanly beneath the cabin */}
+      {cal1In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 256,
+            top: 868,
+            width: 432,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <SafeRideCalendarMarker checkedProgress={chk1} opacity={cal1In} />
+          <SafeRideCalendarMarker checkedProgress={chk2} opacity={cal2In} />
+          <SafeRideCalendarMarker checkedProgress={chk3} opacity={cal3In} />
+        </div>
+      ) : null}
+
+      {/* Move 3: Crisp TEAL heading 'Fear extinction' above the pair (strictly as spoken) */}
+      {headingIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 916,
+            top: 190,
+            width: 908,
+            opacity: headingIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(headingIn))}px)`,
+            fontSize: 60,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            textAlign: "center",
+            lineHeight: 1.15,
+          }}
+        >
+          Fear extinction
+        </div>
+      ) : null}
+
+      {/* Two side-by-side intact UNSCALED association cards on right half (no bar lengths!) */}
+      <AssociationCard
+        caption="Still remembers the fear"
+        accentColor={CORAL}
+        bgTint={CORAL_SOFT}
+        x={916}
+        y={346}
+        width={436}
+        height={320}
+        opacity={coralCardIn}
+        translateY={lerp(14, 0, easeOutCubic(coralCardIn))}
+      />
+      <AssociationCard
+        caption="Also remembers safe rides"
+        accentColor={TEAL}
+        bgTint={TEAL_SOFT}
+        x={1388}
+        y={346}
+        width={436}
+        height={320}
+        opacity={tealCardIn}
+        translateY={lerp(14, 0, easeOutCubic(tealCardIn))}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_competing_learning (16.15 s)
+// Key Graphic 3, part 2: Elevator-door cue on left linked by twin lines to BOTH
+// intact unscaled association cards on right. ZERO numerals, NO clinician banner.
+// =============================================================================
+const s08_competing_learning: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const besideF = at("beside the old"); // 2.56s
+  const oldFearRemainsF = at("Because the old fear"); // 6.42s
+  const canReturnF = at("fear can still return"); // 8.44s
+  const clinicalCareF = at("In clinical care"); // 10.96s
+
+  const twinLineT = easeOutCubic(progress(frame, 8, 28));
+  const coralPulse = Math.max(
+    pulseWave(frame, besideF, 28),
+    pulseWave(frame, canReturnF, 42)
+  );
+  const subCaptionIn = fadeIn(frame, oldFearRemainsF, 12);
+
+  // Move 3: gentle calm TEAL glow along the safe-rides card (zero new text banners)
+  const clinicalGlow =
+    fadeIn(frame, clinicalCareF, 18) * (0.65 + 0.35 * gentleBreath(frame, clinicalCareF, 56));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* TEAL heading 'Fear extinction' cleanly centered above the competing pair */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 668,
+          top: 90,
+          width: 1120,
+          fontSize: 60,
+          fontWeight: FONT.weight.bold,
+          color: TEAL,
+          textAlign: "center",
+          lineHeight: 1.12,
+        }}
+      >
+        Fear extinction
+      </div>
+
+      {/* Left anchor: familiar open elevator-door cue framed cleanly inside an intentional subtle rounded card (zero matte seam) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: 368,
+          width: 396,
+          height: 376,
+          backgroundColor: DEEP_SLATE,
+          border: `3px solid ${SLATE}`,
+          borderRadius: 20,
+          overflow: "hidden",
+          boxShadow: "0 12px 30px rgba(0, 0, 0, 0.34)",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: -46,
+            top: -54,
+            width: 488,
+            height: 488,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "elevator_doors_cue.png", atFrame: 0 }]}
+            fullBleed
+            x={0}
+            y={0}
+            width={488}
+            height={488}
+          />
+        </div>
+      </div>
+
+      {/* Twin clean connecting lines from elevator-door cue to BOTH intact association cards */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <marker
+            id="s08-coral-tip"
+            markerUnits="userSpaceOnUse"
+            markerWidth="22"
+            markerHeight="18"
+            refX="17"
+            refY="9"
+            orient="auto"
+          >
+            <path d="M 1 2 L 19 9 L 1 16 z" fill={CORAL} />
+          </marker>
+          <marker
+            id="s08-teal-tip"
+            markerUnits="userSpaceOnUse"
+            markerWidth="22"
+            markerHeight="18"
+            refX="17"
+            refY="9"
+            orient="auto"
+          >
+            <path d="M 1 2 L 19 9 L 1 16 z" fill={TEAL} />
+          </marker>
+        </defs>
+
+        {/* Branch 1 (CORAL): Cue -> 'Still remembers the fear' */}
+        <path
+          d="M 526 488 C 618 336, 816 306, 944 390"
+          fill="none"
+          stroke={CORAL}
+          strokeWidth={5.5 + coralPulse * 2}
+          strokeLinecap="round"
+          pathLength={100}
+          strokeDasharray={100}
+          strokeDashoffset={lerp(100, 0, twinLineT)}
+          markerEnd={twinLineT > 0.78 ? "url(#s08-coral-tip)" : undefined}
+        />
+
+        {/* Branch 2 (TEAL): Cue -> 'Also remembers safe rides' */}
+        <path
+          d="M 526 472 C 652 224, 1418 224, 1528 390"
+          fill="none"
+          stroke={TEAL}
+          strokeWidth={5.5 + clinicalGlow * 2}
+          strokeLinecap="round"
+          pathLength={100}
+          strokeDasharray={100}
+          strokeDashoffset={lerp(100, 0, twinLineT)}
+          markerEnd={twinLineT > 0.78 ? "url(#s08-teal-tip)" : undefined}
+        />
+
+        {/* Crisp white fork anchor dot beside elevator cue card */}
+        <circle cx={526} cy={480} r={7.5} fill={WHITE} opacity={twinLineT} />
+      </svg>
+
+      {/* Intact CORAL RED association card beside intact TEAL association card (unscaled) */}
+      <AssociationCard
+        caption="Still remembers the fear"
+        accentColor={CORAL}
+        bgTint={CORAL_SOFT}
+        x={682}
+        y={404}
+        width={524}
+        height={304}
+        glow={coralPulse}
+        fontSize={44}
+      />
+      <AssociationCard
+        caption="Also remembers safe rides"
+        accentColor={TEAL}
+        bgTint={TEAL_SOFT}
+        x={1264}
+        y={404}
+        width={524}
+        height={304}
+        glow={clinicalGlow}
+        fontSize={44}
+      />
+
+      {/* Move 2: Concise CRISP WHITE sub-caption directly beneath the pair */}
+      {subCaptionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 682,
+            top: 768,
+            width: 1106,
+            opacity: subCaptionIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(subCaptionIn))}px)`,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.25,
+          }}
+        >
+          Competes, does not erase · fear can return
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_foa_trial (38.25 s)
+// Key Graphic 4, part 1: Four equal-sized group cards, ZERO bar heights,
+// ONLY numeral '2005' strictly as spoken!
+// =============================================================================
+const s09_foa_trial: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const triggersF = at("safe triggers"); // 0.68s
+  const ritualsF = at("without doing rituals"); // 1.38s
+  const erpTermF = at("exposure and ritual prevention"); // 3.44s
+  const year2005F = at("2005"); // 6.98s
+  const adultsF = at("adults with"); // 11.16s
+  const assignedF = at("assigned by chance"); // 17.32s
+  const fourGroupsF = at("four groups"); // 18.48s
+  const card1F = at("this therapy"); // 21.22s
+  const card2F = at("OCD medication"); // 22.54s
+  const card3F = at("both combined"); // 24.98s
+  const card4F = at("active pill"); // 26.72s ("in an active pill" in aligner)
+  const aloneF = at("alone"); // 31.94s
+  const withClomF = at("with chlamypromine"); // 33.18s
+  const reducedF = at("reduced OCD symptoms"); // 34.00s
+
+  // Pre-term plain-gloss cards (0..6.8s) so opening has immediate visual anchor before term lands
+  const glossOut = fadeOut(frame, year2005F - 8, 10);
+  const gloss1In = fadeIn(frame, Math.max(0, triggersF - 8), 10) * glossOut;
+  const gloss2In = fadeIn(frame, ritualsF, 10) * glossOut;
+
+  const headingIn = fadeIn(frame, erpTermF, 12);
+  const yearIn = fadeIn(frame, year2005F, 10);
+  const adultsIn = fadeIn(frame, adultsF, 10);
+  const groupsIn = fadeIn(frame, fourGroupsF, 10);
+  // Immediately fade in the four quiet placeholder frames as soon as the intro pills clear (~6.98s) so canvas never sits blank
+  const slotsIn = fadeIn(frame, year2005F + 4, 14);
+  // Brighten the four outlines cleanly when "assigned by chance to four groups" is spoken (~17.32s)
+  const slotsEmphasis = easeOutCubic(progress(frame, assignedF, 18));
+
+  const c1In = fadeIn(frame, card1F, 10);
+  const c2In = fadeIn(frame, card2F, 10);
+  const c3In = fadeIn(frame, card3F, 10);
+  const c4In = fadeIn(frame, card4F, 10);
+
+  const hl1 = fadeIn(frame, aloneF - 14, 12);
+  const hl3 = fadeIn(frame, withClomF, 12);
+  const resultIn = fadeIn(frame, reducedF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1 pre-term plain gloss ('Safe triggers' + 'No rituals') before study builds */}
+      {glossOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            top: 420,
+            width: 1200,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            gap: 44,
+          }}
+        >
+          <div
+            style={{
+              opacity: gloss1In,
+              backgroundColor: DEEP_SLATE,
+              border: `3.5px solid ${TEAL}`,
+              borderRadius: 18,
+              padding: "28px 48px",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Face safe triggers
+          </div>
+          <div
+            style={{
+              opacity: gloss2In,
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+            }}
+          >
+            +
+          </div>
+          <div
+            style={{
+              opacity: gloss2In,
+              backgroundColor: DEEP_SLATE,
+              border: `3.5px solid ${TEAL}`,
+              borderRadius: 18,
+              padding: "28px 48px",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            No rituals
+          </div>
+        </div>
+      ) : null}
+
+      {/* Main Foa et al. (2005) four equal-sized cards block */}
+      <FoaTrialBlock
+        topY={90}
+        cardHeight={280}
+        headingOpacity={headingIn}
+        studyParts={{ year: yearIn, adults: adultsIn, groups: groupsIn }}
+        slotsOpacity={slotsIn}
+        slotsEmphasis={slotsEmphasis}
+        cardFillAlphas={[c1In, c2In, c3In, c4In]}
+        highlightCard1={hl1}
+        highlightCard3={hl3}
+        resultAlpha={resultIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_related_trials (7.625 s)
+// Key Graphic 4, part 2: Shift Foa cards slightly upward + clean neutral MUTED SLATE /
+// soft TEAL-bordered summary strip below. ZERO new numerals, NO source line.
+// =============================================================================
+const s10_related_trials: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const randomizedF = at("randomized clinical trials"); // 0.64s
+  const erpF = at("exposure and ritual prevention"); // 2.92s
+  const reducesF = at("reduces OCD symptoms"); // 4.66s
+
+  // Smooth upward shift of Foa block at scene start matching s11 geometry exactly
+  const shiftT = easeInOutCubic(progress(frame, 0, 18));
+  const topY = lerp(90, 56, shiftT);
+  const cardH = lerp(280, 200, shiftT);
+  const headingSize = lerp(56, 48, shiftT);
+
+  const stripIn = fadeIn(frame, Math.max(8, randomizedF - 6), 14);
+  const bodyIn = fadeIn(frame, erpF - 6, 12);
+  const reducesGlow = pulseWave(frame, reducesF, 36);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <FoaTrialBlock
+        topY={topY}
+        cardHeight={cardH}
+        headingFontSize={headingSize}
+        studyParts={{ year: 1, adults: 1, groups: 1 }}
+        slotsOpacity={1}
+        cardFillAlphas={[1, 1, 1, 1]}
+        highlightCard1={1}
+        highlightCard3={1}
+        resultAlpha={1}
+      />
+
+      {/* Neutral MUTED SLATE / soft TEAL-bordered randomized-trials summary strip (NO Warm Amber, NO source line) */}
+      {stripIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 526,
+            width: FRAME.safeWidth,
+            opacity: stripIn,
+            transform: `translateY(${lerp(18, 0, easeOutCubic(stripIn)).toFixed(1)}px)`,
+            backgroundColor: DEEP_SLATE,
+            backgroundImage: `linear-gradient(90deg, rgba(45, 212, 191, ${(0.10 + 0.08 * reducesGlow).toFixed(3)}) 0%, rgba(100, 116, 139, 0.08) 100%)`,
+            border: `3px solid rgba(45, 212, 191, 0.58)`,
+            borderLeft: `10px solid ${TEAL}`,
+            borderRadius: 18,
+            padding: "28px 36px",
+            boxShadow:
+              reducesGlow > 0.02
+                ? `0 0 ${Math.round(24 * reducesGlow)}px rgba(45, 212, 191, 0.28)`
+                : "0 10px 26px rgba(0, 0, 0, 0.26)",
+            fontSize: 40,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.32,
+            boxSizing: "border-box",
+          }}
+        >
+          <span style={{ color: TEAL, fontWeight: FONT.weight.bold }}>
+            Randomized clinical trials:
+          </span>{" "}
+          <span style={{ opacity: bodyIn }}>
+            exposure and ritual prevention reduces OCD symptoms
+          </span>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_trial_limit (13.325 s)
+// Key Graphic 4, part 3: Gentle emphasis in existing soft-TEAL/MUTED-SLATE palette
+// (zero color-switching flash) -> calm MUTED SLATE / CRISP WHITE limit band below.
+// =============================================================================
+const s11_trial_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const improvementF = at("symptom improvement"); // 2.18s
+  const stillF = at("Still"); // 6.44s
+
+  // Move 1: gentle emphasis on qualitative result & summary strip without changing border colors
+  const anchorGlow = pulseWave(frame, improvementF - 12, 72);
+
+  // Move 2: softly dim trials above so the lower limit band commands focus
+  const dimT = easeInOutCubic(progress(frame, stillF, 18));
+  const upperOpacity = lerp(1, 0.42, dimT);
+  const limitIn = fadeIn(frame, stillF + 4, 14);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper trials block + summary strip (exact continuity from s10) */}
+      <FoaTrialBlock
+        topY={56}
+        cardHeight={200}
+        headingFontSize={48}
+        studyParts={{ year: 1, adults: 1, groups: 1 }}
+        slotsOpacity={1}
+        cardFillAlphas={[1, 1, 1, 1]}
+        highlightCard1={1}
+        highlightCard3={1}
+        resultAlpha={1}
+        resultGlow={anchorGlow}
+        dimOpacity={upperOpacity}
+      />
+
+      {/* Randomized-trials summary strip carried from s10 (stable soft TEAL / MUTED SLATE styling, zero flash) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 526,
+          width: FRAME.safeWidth,
+          opacity: upperOpacity,
+          backgroundColor: DEEP_SLATE,
+          backgroundImage: `linear-gradient(90deg, rgba(45, 212, 191, ${(0.10 + 0.12 * anchorGlow).toFixed(3)}) 0%, rgba(100, 116, 139, 0.08) 100%)`,
+          border: `3px solid rgba(45, 212, 191, ${(0.58 + 0.30 * anchorGlow).toFixed(3)})`,
+          borderLeft: `10px solid ${TEAL}`,
+          borderRadius: 18,
+          padding: "28px 36px",
+          boxShadow:
+            anchorGlow > 0.03
+              ? `0 0 ${Math.round(28 * anchorGlow)}px rgba(45, 212, 191, 0.34)`
+              : "0 10px 26px rgba(0, 0, 0, 0.26)",
+          fontSize: 40,
+          fontWeight: FONT.weight.semibold,
+          color: WHITE,
+          lineHeight: 1.32,
+          boxSizing: "border-box",
+        }}
+      >
+        <span style={{ color: TEAL, fontWeight: FONT.weight.bold }}>
+          Randomized clinical trials:
+        </span>{" "}
+        exposure and ritual prevention reduces OCD symptoms
+      </div>
+
+      {/* Move 2: Calm MUTED SLATE / CRISP WHITE limit band across lower third (NOT Warm Amber) */}
+      {limitIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 726,
+            width: FRAME.safeWidth,
+            opacity: limitIn,
+            transform: `translateY(${lerp(18, 0, easeOutCubic(limitIn)).toFixed(1)}px)`,
+            backgroundColor: DEEP_SLATE,
+            backgroundImage:
+              "linear-gradient(90deg, rgba(100, 116, 139, 0.24) 0%, rgba(100, 116, 139, 0.10) 100%)",
+            border: `3.5px solid ${SLATE}`,
+            borderLeft: `12px solid ${SLATE_TEXT}`,
+            borderRadius: 20,
+            padding: "30px 150px",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.38)",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.32,
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          <span style={{ color: SLATE_TEXT }}>Limit:</span> trials show symptom improvement, yet
+          leave open how the treatment works
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_close (15.05 s)
+// Key Graphic 5: Crisp 50/50 split closing frame.
+// Left: Closed CORAL avoidance loop + locked 'Safe ride' card.
+// Right: Pose C inside working elevator + BOTH intact unscaled association cards.
+// =============================================================================
+const s12_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const takeAgainF = at("take them again"); // 3.80s
+  const leavingF = at("Leaving keeps"); // 6.20s
+  const stayingF = at("Staying through"); // 9.88s
+  const newSafetyF = at("new safety learning"); // 12.28s
+
+  const loopIn = fadeIn(frame, 0, 12);
+  const returnP = progress(frame, 10, 26);
+  const returnPulse = pulseWave(frame, takeAgainF, 36);
+  const dotPhase = frame >= 36 ? ((frame - 36) / 62) % 1 : -1;
+
+  // Move 2: spotlight locked 'Safe ride' card below left loop
+  const lockedIn = fadeIn(frame, leavingF, 12);
+  const lockedSpot = pulseWave(frame, leavingF + 6, 48);
+
+  // Move 3: illuminate right half (cabin Pose C + both intact unscaled association cards)
+  const rightIn = fadeIn(frame, stayingF, 14);
+  const tealCardIn = fadeIn(frame, newSafetyF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Thin MUTED SLATE vertical 50/50 divider */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 72,
+          width: 2,
+          height: 936,
+          backgroundColor: SLATE,
+          opacity: 0.65,
+        }}
+      />
+
+      {/* LEFT HALF — Move 1: Closed CORAL RED avoidance loop ('Quick relief' -> 'Take stairs') */}
+      <NegativeReinforcementLoop
+        x={96}
+        y={86}
+        width={816}
+        height={588}
+        nodesProgress={loopIn}
+        returnArrowProgress={returnP}
+        returnPulse={returnPulse}
+        dotPhase={dotPhase}
+        opacity={loopIn}
+        compact
+      />
+
+      {/* LEFT HALF — Move 2: Dimmed locked MUTED SLATE 'Safe ride' card outside loop */}
+      {lockedIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 116,
+            top: 726,
+            width: 776,
+            height: 244,
+            opacity: lockedIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(lockedIn))}px)`,
+            backgroundColor: DEEP_SLATE,
+            border: `3.5px dashed ${lockedSpot > 0.1 ? WHITE : SLATE}`,
+            borderRadius: 20,
+            padding: "24px 32px",
+            display: "flex",
+            alignItems: "center",
+            gap: 28,
+            boxShadow:
+              lockedSpot > 0.1
+                ? `0 0 ${Math.round(24 * lockedSpot)}px rgba(248, 250, 252, 0.25)`
+                : "none",
+            boxSizing: "border-box",
+          }}
+        >
+          <PadlockIcon unlocked={false} color={SLATE_TEXT} size={62} />
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: SLATE_TEXT,
+                lineHeight: 1.15,
+              }}
+            >
+              Safe ride
+            </div>
+            <div
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.medium,
+                color: "#94A3B8",
+                lineHeight: 1.22,
+              }}
+            >
+              Missed chance to learn safety
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* RIGHT HALF — Move 3: Working elevator cabin with col1_student (Pose C), clear of top-right Hex */}
+      {rightIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1152,
+            top: 90,
+            width: 472,
+            height: 528,
+            opacity: rightIn,
+            overflow: "hidden",
+            borderRadius: 18,
+          }}
+        >
+          {/* Crop exact cabin region [x:220..940, y:116..956] from 1920x1080 PNG cleanly */}
+          <div
+            style={{
+              position: "absolute",
+              left: -134,
+              top: -68,
+              width: FRAME.width,
+              height: FRAME.height,
+              transform: "scale(0.625)",
+              transformOrigin: "0 0",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "elevator_cabin_ride.png", atFrame: 0 }]}
+              fullBleed
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* RIGHT HALF — Both intact unscaled plain-caption cards (no bar lengths!) */}
+      <AssociationCard
+        caption="Still remembers the fear"
+        accentColor={CORAL}
+        bgTint={CORAL_SOFT}
+        x={1000}
+        y={672}
+        width={396}
+        height={298}
+        opacity={rightIn}
+        translateY={lerp(12, 0, easeOutCubic(rightIn))}
+        fontSize={38}
+      />
+      <AssociationCard
+        caption="Also remembers safe rides"
+        accentColor={TEAL}
+        bgTint={TEAL_SOFT}
+        x={1428}
+        y={672}
+        width={396}
+        height={298}
+        opacity={tealCardIn}
+        translateY={lerp(12, 0, easeOutCubic(tealCardIn))}
+        fontSize={38}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.0 s silent)
+// Shared engine EndCard: 3.0s take-home line alone -> 6.0s 4-rung Epidemiology
+// ladder with 'College' ('this level') highlighted in TEAL + Hex + STEMhop mark.
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={44}
+        headlineMaxWidth={1680}
+        initialHeadlineY={424}
+        stripTop={226}
+        hereBadge={true}
+        hereFontSize={36}
+        otherFontSize={36}
+        otherRowOpacity={0.76}
+        otherLabelMuted={true}
+        rowPadding="16px 28px 16px 34px"
+        rowGap={14}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_family_bridge,
+  s03_today_tomorrow_prompt,
+  s04_hold_silent,
+  s05_hold_payoff,
+  s06_negative_reinforcement,
+  s07_fear_extinction,
+  s08_competing_learning,
+  s09_foa_trial,
+  s10_related_trials,
+  s11_trial_limit,
+  s12_close,
+  s13_end_card,
+};
