@@ -1,0 +1,445 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, findPhraseTiming, easeInOutCubic, fadeIn, fadeOut,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#111827", white = "#F8FAFC", muted = "#94A3B8";
+const gold = "#F59E0B", teal = "#2DD4BF", blue = "#60A5FA", coral = "#FB7185";
+const move = (f: number, start: number, frames: number) => easeInOutCubic(progress(f, start, frames));
+const layer: React.CSSProperties = {position: "absolute", left: 0, top: 0};
+const Ink = ({children}: {children: React.ReactNode}) =>
+  <svg style={layer} width={1920} height={1080}>{children}</svg>;
+
+function label(x: number, y: number, words: string, size: number, color = white,
+               opacity = 1, weight = 700, align: "start" | "middle" | "end" = "middle") {
+  return opacity > 0 && <text x={x} y={y} fontSize={size} fill={color} opacity={opacity}
+    fontWeight={weight} textAnchor={align}>{words}</text>;
+}
+function stroke(d: string, color: string, width: number, opacity = 1) {
+  return <path d={d} stroke={color} strokeWidth={width} opacity={opacity} fill="none"
+    strokeLinecap="round" strokeLinejoin="round"/>;
+}
+function tag(x = 1690, y = 990, alpha = 1) {
+  return label(x, y, "Schematic", 37, muted, alpha, 500);
+}
+
+type ArtProps = {file: string; x: number; y: number; w: number; h: number; opacity?: number; mask?: string};
+function Art({file,x,y,w,h,opacity=1,mask}: ArtProps) {
+  const {mediaSrc} = useScene();
+  if (opacity <= 0) return null;
+  return <Img src={mediaSrc(file + ".png")!} style={{position:"absolute", left:x, top:y,
+    width:w, height:h, opacity, WebkitMaskImage:mask}}/>;
+}
+
+// Both poses have the same canvas and table registration. The right half is transparent.
+function Person({left,top,h,better=1}: {left:number;top:number;h:number;better?:number}) {
+  const pos = {x:left - h*.068,y:top,w:h*1672/941,h};
+  return <>
+    <Art file="person_starting_ssri" {...pos} opacity={1-better}/>
+    <Art file="person_weeks_better" {...pos} opacity={better}/>
+  </>;
+}
+function Pill({x,y,w,opacity=1}: {x:number;y:number;w:number;opacity?:number}) {
+  return <Art file="gold_pill_cutout" x={x-w/2} y={y-w*.342} w={w} h={w*2/3} opacity={opacity}/>;
+}
+
+// The illustration, rails and trajectories share a 1600 × 800 coordinate system.
+// Keep the release clock independent of uptake. Integrate the slower return rate
+// so that a dot already in a channel cannot jump backwards when the tab arrives.
+const slots = [[835,376], [844,465], [838,554]];
+type GapProps = {
+  x:number; y:number; w:number; clock:number; release?:number; open?:number; uptake?:number;
+  tab?:number; slowing?:number; accumulated?:number; highlight?:number;
+};
+function Gap({x,y,w,clock,release=1,open=0,uptake=1,tab=0,slowing=0,accumulated=0,highlight=0}: GapProps) {
+  const scale = w/1600;
+  const returning = clock - .82 * (slowing < 36 ? slowing*slowing/72 : slowing-18);
+  return <>
+    <div style={{position:"absolute",left:x,top:y,width:w,height:w/2,
+      WebkitMaskImage:"linear-gradient(to right, transparent, black 10%, black 90%, transparent)"}}>
+      <Art file="brain_cell_gap" x={0} y={0} w={w} h={w/2}
+        mask="linear-gradient(to bottom, black 85%, transparent 100%)"/>
+    </div>
+    <Ink>
+      <g transform={`translate(${x} ${y}) scale(${scale})`}>
+        {slots.map(([sx,sy],i)=><g key={i} opacity={open}>
+          <rect x={sx-37} y={sy-16} width={57} height={32} rx={4} fill={slate}/>
+          {[-1,1].map(sign=><g key={sign}>
+            {stroke(`M${sx-37} ${sy+sign*19} h57`,white,8+highlight*5)}
+            {stroke(`M${sx-37-55*(1-tab)} ${sy+sign*19} h57`,teal,9,tab)}
+          </g>)}
+          {stroke(`M${sx-2} ${sy-7} l-10 7 10 7`,muted,3)}
+          {[0,.5].map(phase=>{
+            const p=(returning/58+i*.31+phase)%1;
+            return <circle key={phase} cx={sx+83-163*p} cy={sy} r={11.5} fill={gold}
+              opacity={uptake*Math.min(1,p*9,(1-p)*7)}/>;
+          })}
+        </g>)}
+        {[271,319,420,510,602,650].map((cy,i)=>{
+          const age=clock-i*8;
+          if(age<0) return null;
+          const p=(age/(61+i%3*7))%1;
+          const edge=[789,820,844,842,820,788][i];
+          return <circle key={cy} cx={lerp(edge-19, i===0||i===5?994:954,p)}
+            cy={cy+7*Math.sin(p*Math.PI*2+i)} r={12.5} fill={gold}
+            opacity={release*Math.min(1,p*7,(1-p)*8)}/>;
+        })}
+        {[282,312,345,387,411,441,476,503,536,567,600,636].map((cy,i)=>
+          <circle key={cy} cx={896+27*Math.cos(clock*.026+i*2.7)}
+            cy={cy+10*Math.sin(clock*.031+i*1.35)} r={11.5} fill={gold}
+            opacity={progress(accumulated,(i*7%12)/17,.34)}/>)}
+        {tab>0 && <g opacity={tab} transform={`translate(${(tab-1)*105} 0)`}>
+          {stroke("M545 162 V209 L757 355 V570",teal,5)}
+          {slots.map(([sx,sy])=><g key={sy}>{stroke(`M757 ${sy-19} H${sx-42}`,teal,5)}</g>)}
+        </g>}
+      </g>
+      {label(x+(545-(1-tab)*105)*scale,y+134*scale,"SSRI",Math.max(42,54*scale),teal,tab)}
+    </Ink>
+  </>;
+}
+
+function Choices({x,y,active,opacity=1}: {x:number;y:number;active?:"Yes"|"No";opacity?:number}) {
+  return <g opacity={opacity}>
+    {(["Yes","No"] as const).map((word,i)=>{
+      const cx=x+(i?102:-102), selected=word===active, color=active&&!selected?muted:white;
+      return <g key={word}>
+        <rect x={cx-88} y={y-51} width={176} height={102} rx={51}
+          fill={selected?white:"none"} stroke={color} strokeWidth={4}/>
+        {label(cx,y+18,word,53,selected?slate:color)}
+      </g>;
+    })}
+  </g>;
+}
+const question = (a=1,b=1,c=1) => <>
+  {label(1390,197,"Does feeling better prove",62,white,a)}
+  {label(1390,276,"a shortage of serotonin",62,white,b)}
+  {label(1390,355,"caused the depression?",62,white,c)}
+</>;
+function Prediction({shift=1,better=1,pill=1,lines,options=1}: {
+  shift?:number;better?:number;pill?:number;lines?:[number,number,number];options?:number;
+}) {
+  return <>
+    <Person left={lerp(265,102,shift)} top={80} h={913} better={better}/>
+    <Pill x={975} y={689} w={310} opacity={pill}/>
+    <Ink>{question(...(lines??[1,1,1] as const))}
+      <Choices x={1390} y={713} opacity={options}/>
+    </Ink>
+  </>;
+}
+
+const s01_hook_and_topic: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const drug=at("antidepressant"), ssri=at("SSRI"), cells=at("brain cells");
+  const chemical=at("chemical"), name=at("serotonin"), weeks=at("Weeks later");
+  const better=at("feels better"), ask=at("Does that"), prove=at("prove");
+  const shortage=at("serotonin caused"), cause=at("caused"), pick=at("or no",{end:true});
+  const focus=fadeIn(f,ssri)*fadeOut(f,cells-30,21);
+  const shift=move(f,ask,28);
+  return <SceneFrame background={slate}>
+    <Prediction shift={shift} better={move(f,weeks+10,better-weeks+5)}
+      pill={fadeIn(f,ask+28,15)} lines={[fadeIn(f,prove),fadeIn(f,shortage),fadeIn(f,cause)]}
+      options={fadeIn(f,pick,8)}/>
+    <Ink>
+      <ellipse cx={518} cy={518} rx={31+9*focus} ry={20+8*focus} fill="none"
+        stroke={gold} strokeWidth={5} opacity={focus}/>
+      {label(1400,461,"Antidepressant",82,white,fadeIn(f,drug)*fadeOut(f,cells-10))}
+      {label(1400,577,"SSRI",80,teal,focus)}
+    </Ink>
+    <div style={{...layer,opacity:fadeIn(f,cells)*fadeOut(f,weeks,10)}}>
+      <Gap x={1080} y={276} w={766} clock={f-chemical}/>
+      <Ink>
+        {label(1477,788,"Serotonin",58,gold,fadeIn(f,name))}
+        {tag(1650,945)}
+      </Ink>
+    </div>
+    <Ink>{label(1420,523,"Weeks later",72,white,fadeIn(f,weeks+10)*fadeOut(f,ask))}</Ink>
+  </SceneFrame>;
+};
+
+const s01b_hold_silent: React.FC = () => (
+  <SceneFrame background={slate}>
+    <Prediction/>
+    <CountdownRing x={1120} y={443} size={540} strokeWidth={8} color={white} opacity={1}/>
+  </SceneFrame>
+);
+
+// The new recording first says the title just after the prediction hold.
+const s02_serotonin_gap: React.FC = () => {
+  const {frame:f,at,timeline}=useScene();
+  const title=at("how antidepressants"), cells=at("brain cells"), send=at("send");
+  const name=at("serotonin"), slotsAt=at("Return slots"), back=at("take some back");
+  const zoom=move(f,cells,at("tiny gap",{end:true})-cells);
+  const open=fadeIn(f,slotsAt,18);
+  return <SceneFrame background={slate}>
+    {f < cells ? <Ink>
+      {label(960,492,timeline.title,119,white,fadeIn(f,title,14))}
+      {label(960,lerp(587,629,move(f,title,14)),"Does relief prove what caused depression?",65,white,1,500)}
+    </Ink> : <>
+      <Gap x={lerp(350,32,zoom)} y={lerp(212,95,zoom)} w={lerp(1120,1760,zoom)}
+        clock={f-send} release={fadeIn(f,send,14)} open={open} uptake={fadeIn(f,back,10)}/>
+      <Ink>{gapLabels(fadeIn(f,name),open)}</Ink>
+    </>}
+  </SceneFrame>;
+};
+
+function gapLabels(name:number,channels:number,tab=0) {
+  return <>
+    {label(1015,187,"Serotonin",56,gold,name)}
+    {stroke("M1015 221 V322",gold,4,name)}
+    {label(398,861,"Return slots",56,white,channels)}
+    {stroke(`M548 804 L${lerp(707,936,tab)} ${lerp(721,763,tab)} L${lerp(896,936,tab)} ${lerp(706,731,tab)}`,white,4,channels)}
+    {tag()}
+  </>;
+}
+// Measure across the scene cuts using the same cumulative frame rounding as the engine.
+function useReleaseClock() {
+  const {timeline,globalFrame}=useScene();
+  const gap=timeline.scenes.find(s=>s.id==="s02_serotonin_gap")!;
+  return globalFrame-gap.startFrame-Math.round(findPhraseTiming(gap.words,"send")!.startSec*timeline.fps);
+}
+
+const s03_ssris_slower_clearing: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const clock=useReleaseClock();
+  // The aligner split the acronym across "SSR," and "I".
+  const drug=at("this medicine"), slow=at("slows"), linger=at("slow down"), longer=at("longer");
+  return <SceneFrame background={slate}>
+    <Gap x={32} y={95} w={1760} clock={clock} open={1}
+      highlight={Math.sin(Math.PI*progress(f,0,drug+5))}
+      tab={move(f,drug,26)} slowing={Math.max(0,f-slow)} accumulated={progress(f,linger,longer-linger+12)}/>
+    <Ink>{gapLabels(1,1,move(f,0,drug))}</Ink>
+  </SceneFrame>;
+};
+
+function crescent(x:number,y:number,r:number,color:string,opacity:number) {
+  return <g opacity={opacity} transform={`translate(${x} ${y}) scale(${r/30})`}>
+    <path d="M-6 -30 A30 30 0 1 0 30 7 A27 27 0 0 1 -6 -30" fill={color}/>
+  </g>;
+}
+function Sky({p}: {p:number}) {
+  const cycle = p*2.5 + p*p*4;
+  return <>
+    {stroke("M1110 272 Q1410 114 1710 272",blue,4,.45)}
+    {stroke("M1110 272 Q1410 114 1710 272",gold,4,.5+.45*Math.sin(cycle*Math.PI*2))}
+    {[0,1].map(i=>{
+      const t=(cycle+i*.5)%1, x=1110+600*t, y=272-316*t*(1-t);
+      const visibility=Math.sin(t*Math.PI);
+      return <g key={i}>
+        {i===1 ? crescent(x,y,32,blue,visibility) :
+          <g opacity={visibility}>
+            <circle cx={x} cy={y} r={24} fill={gold}/>
+            {Array.from({length:8},(_,k)=><g key={k} transform={`rotate(${k*45} ${x} ${y})`}>
+              {stroke(`M${x} ${y-35} v-8`,gold,5)}
+            </g>)}
+          </g>}
+      </g>;
+    })}
+  </>;
+}
+const s04_weeks_for_relief: React.FC = () => {
+  const {frame:f,globalFrame,at,timeline,scene}=useScene();
+  const slower=at("slower"), relief=at("fuller"), weeks=at("weeks");
+  const change=at("may"), end=at("better",{end:true});
+  const shift=move(f,0,relief-4), pass=progress(f,relief,end-relief);
+  const clock=useReleaseClock();
+  const previous=timeline.scenes[scene.index-1];
+  const slowAt=previous.startFrame+Math.round(findPhraseTiming(previous.words,"slows")!.startSec*timeline.fps);
+  return <SceneFrame background={slate}>
+    <Gap x={lerp(32,-112,shift)} y={lerp(95,238,shift)} w={lerp(1760,1110,shift)}
+      clock={clock} open={1} tab={1} slowing={globalFrame-slowAt} accumulated={1}/>
+    <Ink>
+      <g opacity={fadeOut(f,0,12)}>{gapLabels(1,1,1)}</g>
+      {label(466,132,"Slower clearing",61,teal,fadeIn(f,slower))}
+      {tag(241,976,shift)}
+    </Ink>
+    <div style={{...layer,opacity:fadeIn(f,relief-22,21)}}>
+      <div style={{...layer,opacity:fadeOut(f,change,3)+move(f,change+3,3)}}>
+        <Person left={1144} top={304} h={593} better={f>=change+3?1:0}/>
+      </div>
+      <Ink>
+        <g opacity={fadeIn(f,relief,16)}>
+          <g transform="translate(0 20)"><Sky p={pass}/></g>
+          {stroke("M1090 923 H1730","#445369",9)}
+          {stroke(`M1090 923 h${640*pass}`,gold,10)}
+          <circle cx={1090+640*pass} cy={923} r={15} fill={gold}/>
+          {label(1090,993,"Start",42,white,1,600)}
+          {label(1730,993,"Weeks",42,white,fadeIn(f,weeks),600)}
+        </g>
+        {label(1370,122,"Fuller relief usually takes weeks",44,gold,fadeIn(f,weeks,13))}
+      </Ink>
+    </div>
+  </SceneFrame>;
+};
+
+function InactivePill({x,y,alpha}: {x:number;y:number;alpha:number}) {
+  return <g transform={`translate(${x} ${y}) rotate(-40)`} opacity={alpha}>
+    <rect x={-103} y={-42} width={206} height={84} rx={42} fill="#687992"/>
+    <path d="M0 -42 H61 A42 42 0 0 1 61 42 H0 Z" fill={muted}/>
+    {stroke("M-73 -23 H63","#C9D3E1",12,.7)}
+  </g>;
+}
+
+const s06_2018_premise: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const ask=at("help"), year=at("2018"), short=at("short trials"), adults=at("adults");
+  const count=at("21"), beat=at("beat");
+  const inactive=at("inactive"), average=at("on average"), benefit=at("average benefit");
+  const moderate=at("moderate");
+  const place=move(f,year,count-year), compare=move(f,inactive,average-inactive+10);
+  const reference=fadeIn(f,inactive,10), amount=move(f,benefit,moderate-benefit);
+  const pillX=lerp(960,1160,place);
+  return <SceneFrame background={slate}>
+    <Pill x={pillX} y={lerp(452,359,place)} w={lerp(805,413,place)+32*Math.sin(Math.PI*progress(f,beat,average-beat))}/>
+    <Ink>
+      {label(960,768,"Do antidepressants help?",76,white,fadeIn(f,ask)*fadeOut(f,year))}
+      {label(161,168,"2018 review",68,white,fadeIn(f,year),700,"start")}
+      {label(589,166,"· short trials",53,muted,fadeIn(f,short),500,"start")}
+      {label(900,166,"· adult major depression",53,muted,fadeIn(f,adults),500,"start")}
+      {stroke(`M173 639 H${173+1574*move(f,short,count-short)}`,"#455269",7,fadeIn(f,short))}
+      <g opacity={reference}>
+        <path d="M760 467 V487 M760 593 V714" stroke={muted} strokeWidth={5} strokeDasharray="12 12"/>
+        {label(598,377,"Inactive look-alike pill",46,muted,1,600,"end")}
+        <InactivePill x={760} y={359} alpha={1}/>
+      </g>
+      {label(1307,377,"21 antidepressants",48,gold,fadeIn(f,count),700,"start")}
+      {compare>0 && <g opacity={fadeIn(f,inactive)}>
+        {stroke(`M769 639 H${769+355*compare}`,gold,15+amount*8)}
+        <path d={`M${767+355*compare} 610 l40 29 -40 29 Z`} fill={gold}/>
+      </g>}
+      {label(1055,557,"More relief on average",48,white,fadeIn(f,average))}
+      {label(960,834,"Average benefit: small to moderate",61,white,fadeIn(f,benefit))}
+      {label(960,955,"Schematic · pooled average",38,muted,fadeIn(f,average),500)}
+    </Ink>
+  </SceneFrame>;
+};
+
+const s09_hold_payoff: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const yes=at("yes"), proof=at("proof"), no=at("no you separated"), separate=at("from cause");
+  const ankle=at("Picture"), ice=at("Ice eases"), shortage=at("no ice shortage");
+  const lesson=at("Relief is not");
+  const review=at("A debated"), year=at("2022",{end:true}), result=at("found no consistent support");
+  const finding=fadeIn(f,Math.max(year,result),15);
+  return <SceneFrame background={slate}>
+    {f<ankle+7 && <div style={{...layer,opacity:fadeOut(f,ankle-7,14)}}>
+      <Person left={102} top={80} h={913}/>
+      <Ink>
+        <g opacity={fadeOut(f,ankle-10,10)}>
+        {question()}
+        <Choices x={1390} y={541} active={f>=no?"No":f>=yes?"Yes":undefined}/>
+        {label(1390,756,"Treated relief as proof",57,white,fadeIn(f,proof)*fadeOut(f,no-10,10))}
+        {label(1390,756,"Separated relief from cause",56,white,fadeIn(f,separate))}
+        </g>
+      </Ink>
+    </div>}
+    {f>=ankle && f<review+11 && <div style={{...layer,opacity:fadeIn(f,ankle)*fadeOut(f,review,10)}}>
+      <Art file="ankle_ice_pack" x={311} y={-4} w={1194} h={796}
+        mask="linear-gradient(to bottom,transparent,black 15%,black 96%, transparent)"/>
+      <Ink>
+        <g opacity={fadeOut(f,review-10,10)}>
+        {tag()}
+        {label(1535,340,"Ice eases pain",57,blue,fadeIn(f,ice))}
+        {label(466,243,"No ice shortage",53,white,fadeIn(f,shortage))}
+        {label(466,316,"twisted the ankle",53,white,fadeIn(f,shortage))}
+        {label(960,888,"Relief is not proof of cause",80,coral,fadeIn(f,lesson))}
+        </g>
+      </Ink>
+    </div>}
+    {f>=review && <div style={{...layer,opacity:fadeIn(f,review,17)}}>
+      <Gap x={51} y={-59} w={1674} clock={f-review+67}/>
+      <Ink>
+        {tag(285,142)}
+        {label(960,867,"No consistent support that low serotonin causes depression",54,white,finding)}
+        {label(960,957,"Moncrieff et al., 2022 · methods debated",43,muted,finding,500)}
+      </Ink>
+    </div>}
+  </SceneFrame>;
+};
+
+function Consultation({opacity=1}: {opacity?:number}) {
+  return <Art file="person_with_clinician" x={66} y={73} w={1510} h={850} opacity={opacity}/>;
+}
+
+const s10_tradeoffs_and_clinician: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const effects=at("side effects"), stomach=at("stomach"), tired=at("fatigue"), sleep=at("trouble sleeping");
+  const work=at("Work with"), clinician=at("clinician"), treatment=at("depression treatment");
+  const wave=progress(f,tired,46);
+  return <SceneFrame background={slate}>
+    {f<work+5 && <div style={{...layer,opacity:fadeOut(f,work-4,9)}}>
+      <Pill x={356} y={518} w={452}/>
+      <Art file="ssri_tradeoffs_silhouette" x={523} y={148} w={691.5} h={922}
+        mask="linear-gradient(to bottom,black 80%,transparent 97%)"/>
+      <Ink>
+        {label(960,138,"Possible SSRI side effects",72,coral,fadeIn(f,effects))}
+        <g opacity={fadeIn(f,stomach)}>
+          <g transform={`translate(865 776) rotate(${(f-stomach)*2.3})`}>
+            {stroke("M0 0 C-15 -12 -35 10 -18 29 C12 60 66 20 47 -26 C26 -78 -55 -77 -74 -11",coral,13)}
+          </g>
+          {label(1196,794,"Stomach upset",56,white,1,700,"start")}
+        </g>
+        <g opacity={fadeIn(f,tired)}>
+          {[0,1].map(k=><g key={k} transform={`translate(0 ${wave*73+25*k})`}>
+            {stroke("M686 537 Q743 515 806 543 T1038 537",coral,14,(.94-.38*wave)*(1-k*.45))}
+          </g>)}
+          {label(1196,585,"Fatigue",56,white,1,700,"start")}
+        </g>
+        <g opacity={fadeIn(f,sleep)}>
+          {crescent(1075,331,53+6*Math.sin((f-sleep)*.092),coral,1)}
+          {label(1196,350,"Trouble sleeping",56,white,1,700,"start")}
+        </g>
+      </Ink>
+    </div>}
+    <Consultation opacity={fadeIn(f,work,10)}/>
+    <Ink>
+      {label(1483,466,"Work with a clinician",60,white,fadeIn(f,clinician))}
+      {label(1483,553,"on depression treatment",55,white,fadeIn(f,treatment),500)}
+    </Ink>
+  </SceneFrame>;
+};
+
+const s12_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const pill=at("antidepressant"), alone=at("relief alone");
+  return <SceneFrame background={slate}>
+    <Consultation opacity={fadeOut(f,0,3)}/>
+    <div style={{...layer,opacity:move(f,3,3)}}>
+      <Person left={112} top={73} h={926}/>
+    </div>
+    <Pill x={1362} y={248} w={335} opacity={fadeIn(f,pill,17)*fadeOut(f,alone,30)}/>
+    <Ink>
+      {label(1362,458,"Antidepressants",74,white,fadeIn(f,pill))}
+      {label(1362,543,"can ease symptoms",74,white,fadeIn(f,pill))}
+      {label(1362,723,"Relief alone cannot show",64,coral,fadeIn(f,alone))}
+      {label(1362,804,"what caused depression",64,coral,fadeIn(f,alone))}
+    </Ink>
+  </SceneFrame>;
+};
+
+const s13_end_card: React.FC = () => {
+  const {frame,timeline}=useScene();
+  const lift=move(frame,74,14);
+  return <SceneFrame background={slate}>
+    <EndCard endLine={timeline.endLine} accent="teal" accentHex={teal} dividerHex={teal}
+      enterAtFrame={-12} initialHeadlineY={462} headlineFontSize={lerp(61,52,lift)}
+      headlineMaxWidth={lerp(1671,1425,lift)} stripTop={251}
+      hereSuffix={` - ${timeline.ladder?.here_tag}`} hereFontSize={39}
+      otherFontSize={36} otherRowOpacity={.91} otherLabelMuted
+      rowPadding="28px 28px 28px 34px" rowGap={16}
+      revealStripAtFrame={90} stripFadeFrames={15} liftBeforeReveal/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s01b_hold_silent,
+  s02_serotonin_gap,
+  s03_ssris_slower_clearing,
+  s04_weeks_for_relief,
+  s06_2018_premise,
+  s09_hold_payoff,
+  s10_tradeoffs_and_clinician,
+  s12_close,
+  s13_end_card,
+};

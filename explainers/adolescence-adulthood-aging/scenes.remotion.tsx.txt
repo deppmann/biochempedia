@@ -1,0 +1,370 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn,
+  fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const white = COLORS.ink, grey = COLORS.inkMuted, slate = COLORS.bg;
+const gold = "#F4C95D", teal = "#48D7C7", rule = "#586578";
+const smooth = (f:number, start:number, length=14) => easeInOutCubic(progress(f,start,length));
+const pulse = (f:number,start:number,len=38) => Math.sin(Math.PI * progress(f,start,len));
+const Layer: React.FC<{children:React.ReactNode}> = ({children}) =>
+  <svg style={{position:"absolute",left:0,top:0,width:1920,height:1080}} viewBox="0 0 1920 1080">{children}</svg>;
+
+const Text: React.FC<{
+  x:number; y:number; size?:number; color?:string; weight?:number;
+  align?:"start"|"middle"|"end"; opacity?:number; children:React.ReactNode;
+}> = ({x,y,size=42,color=white,align="middle",weight=600,opacity=1,children}) =>
+  <text x={x} y={y} fill={color} fontSize={size} fontWeight={weight} textAnchor={align} opacity={opacity}>{children}</text>;
+
+const Stroke: React.FC<{d:string; color?:string; width?:number; dashed?:boolean; opacity?:number}> =
+  ({d,color=grey,width=5,dashed=false,opacity=1}) =>
+    <path d={d} stroke={color} strokeWidth={width} strokeDasharray={dashed?"26 22":undefined}
+      strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={opacity}/>;
+
+// Visible alpha bounds, measured in source pixels. Anchor to the tires,
+// independent of the different transparent borders around each pose.
+const bounds = {
+  rider_12: [1199,1312,581,1244,1205], rider_19: [1199,1312,594,1296,1291],
+  rider_25: [1199,1312,591,1299,1295], teen_ready: [1096,1200,546,1188,1180],
+  teen_pause: [1096,1200,542,1185,1180], teen_walk: [1096,1200,547,1193,1186],
+};
+type Pose = keyof typeof bounds;
+type Rider = {pose:Pose; opacity:number};
+// Fade through the plate on separate frames so two silhouettes never overlap.
+const poseFade=(amount:number)=>Math.max(0,2*amount-1);
+const Trail: React.FC<{
+  riders:Rider[]; panelX?:number; ramp?:number; path?:number; dim?:number;
+}> = ({riders,panelX,ramp=0,path=0,dim=0}) => {
+  const {mediaSrc}=useScene();
+  const small=panelX!==undefined, scale=small ? .46 : .934;
+  const w=1920*scale, h=1080*scale;
+  const art=(file:string,x:number,y:number,width:number,height:number,opacity=1)=>
+    <Img src={mediaSrc(file+".png")!} style={{position:"absolute",left:x*scale,top:y*scale,
+      width:width*scale,height:height*scale,opacity}}/>;
+  const track=(d:string,color:string,alpha:number,dashed=false)=>
+    <g opacity={alpha}>
+      <Stroke d={d} color="#49321E" width={small?32:22} opacity={.68} dashed={dashed}/>
+      <Stroke d={d} color={color} width={small?20:13} dashed={dashed}/>
+    </g>;
+  return <div style={{position:"absolute",left:panelX??0,top:0,width:small?604:1920,height:1080,
+    overflow:"hidden"}}>
+    <div style={{position:"absolute",left:small?-600*scale:960-w/2,top:small?393:38,width:w,height:h}}>
+      {art("trail_setting",0,0,1920,1080)}
+      <svg viewBox="0 0 1920 1080" style={{position:"absolute",left:0,top:0,width:w,height:h}}>
+        {track("M1210 735 C1435 713 1565 626 1665 493 L1788 486",gold,ramp)}
+        {track("M640 872 C911 929 1119 930 1375 874 S1650 821 1842 800",teal,path,true)}
+      </svg>
+      {riders.map(({pose,opacity})=>{
+        if(!small) opacity=poseFade(opacity);
+        if(!opacity) return null;
+        const walk=pose==="teen_walk", cx=small?1010:walk?1110:926;
+        const floor=walk?930:790;
+        const [width,full,center,bottom,visible]=bounds[pose];
+        // The full-width drawings share a wheelbase when normalized to 1200 px.
+        const k=small?(pose==="rider_12"?672:840)/visible:634/full;
+        const height=visible*k;
+        return <div key={pose} style={{position:"absolute",left:0,top:0,width:w,height:h,opacity,
+          transform:walk?"rotate(-5deg)":undefined,transformOrigin:`${cx*scale}px ${floor*scale}px`}}>
+          <svg viewBox="0 0 1920 1080" style={{position:"absolute",left:0,top:0,width:w,height:h}}>
+            <ellipse cx={cx} cy={floor-4} rx={height*.438} ry={16} fill="#603714" opacity={.32}/>
+          </svg>
+          {art("hs3_"+pose,cx-(small?center:width/2)*k,floor-bottom*k,width*k,full*k)}
+        </div>;
+      })}
+    </div>
+    {dim>0&&<div style={{position:"absolute",top:0,left:0,width:1920,height:1080,background:slate,opacity:.26*dim}}/>}
+  </div>;
+};
+const Example:React.FC<{opacity?:number}>=({opacity=1})=>
+  <Text x={112} y={103} align="start" size={38} weight={500} color={grey} opacity={opacity}>Made-up example</Text>;
+
+const Trait:React.FC<{self?:boolean;opacity:number}>=({self=false,opacity})=>{
+  const color=self?teal:gold;
+  return <g opacity={opacity}>
+    <Text x={1440} y={225} color={color} weight={700} size={66}>{self?"Self-regulation":"Sensation seeking"}</Text>
+    <Stroke d="M1210 258 H1670" width={8} color={color} dashed={self}/>
+    <Text x={1440} y={329} weight={500} size={50}>{self?"Stopping to think":"Look for thrills"}</Text>
+  </g>;
+};
+
+const s01_hook_and_topic: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const example=fadeIn(f,at("made-up")), ages=[at("12"),at("19"),at("25")];
+  const pull=at("pull"), help=at("help"), wide=at("The tendency");
+  if(f<wide){
+    const ramp=smooth(f,pull)*fadeOut(f,help), path=smooth(f,help);
+    return <SceneFrame>
+      {([12,19,25] as const).map((age,i)=>
+        <Trail key={age} panelX={26+i*632} ramp={ramp} path={path}
+          riders={[{pose:`rider_${age}`,opacity:fadeIn(f,ages[i],8)}]}/>)}
+      <Layer>
+        <Example opacity={example}/>
+        {[12,19,25].map((age,i)=>
+          <Text key={age} x={328+632*i} y={277} size={65} weight={700} opacity={fadeIn(f,ages[i],6)}>About {age}</Text>)}
+      </Layer>
+    </SceneFrame>;
+  }
+  const stop=at("Stopping"), pause=smooth(f,stop,3), title=at("This is about"), dim=smooth(f,title,20);
+  const seek=at("sensation seeking"), plan=at("self-regulation");
+  const heading=fadeIn(f,at("sensation seeking and"));
+  return <SceneFrame>
+    <Trail riders={[{pose:"teen_ready",opacity:1-pause},{pose:"teen_pause",opacity:pause}]}
+      ramp={smooth(f,at("look for thrills"))*(1-pause)} path={pause*(1-dim)} dim={dim}/>
+    <Layer>
+      <Example opacity={1-dim}/>
+      <Trait opacity={fadeIn(f,seek)*fadeOut(f,stop,7)}/>
+      <Trait self opacity={fadeIn(f,plan)*(1-dim)}/>
+      <g opacity={heading}>
+        <Text x={497} y={142} size={86} weight={700}>Sensation Seeking</Text>
+        <Text x={483} y={214} size={53} color={gold}>Look for thrills</Text>
+        <Text x={985} y={142} size={68}>and</Text>
+        <Text x={1418} y={142} size={74} weight={700}>Self-Regulation</Text>
+        <Text x={1418} y={214} size={53} color={teal}>Stopping to think</Text>
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+// The study setup, prediction and answer share one age scale and baseline.
+const left=236, right=1756, base=780, top=240, mid=(left+right)/2;
+const xAt=(age:number)=>left+(age-10)*(right-left)/20;
+// Keep the study participant's sleeve blue, distinct from the rider's orange.
+// Trace the cuff on the original 1774 × 887 plate, leaving skin and wood unchanged.
+const cuff=[[1388,737],[1392,726],[1398,716],[1408,704],[1420,692],[1431,685],
+  [1444,679],[1458,675],[1474,673],[1487,678],[1501,689],[1525,711],[1547,718],
+  [1562,724],[1576,732],[1591,745],[1605,760],[1626,780],[1650,873],[1430,876],
+  [1420,822],[1418,800],[1409,784],[1390,762],[1386,751]];
+const cuffMask="polygon("+cuff.map(([x,y])=>`${x/17.74}% ${y/8.87}%`).join(",")+")";
+const Table:React.FC<{task?:number;survey?:number;opacity?:number}>=({task=0,survey=0,opacity=1})=>{
+  const {mediaSrc}=useScene();
+  return <div style={{position:"absolute",left:264,top:82,width:1392,height:696,opacity}}>
+    <Img src={mediaSrc("hs3_study_tasks.png")!} style={{position:"absolute",left:0,top:0,width:1392,height:696}}/>
+    <Img src={mediaSrc("hs3_study_tasks.png")!} style={{position:"absolute",left:0,top:0,width:1392,height:696,
+      clipPath:cuffMask,filter:"hue-rotate(205deg) saturate(0.75)"}}/>
+    <svg viewBox="0 0 800 400" style={{position:"absolute",left:0,top:0,width:1392,height:696}}>
+      {["M142 54 L374 54 L370 200 L149 200 Z","M427 54 L658 54 L650 200 L432 200 Z"].map((d,i)=>
+        <path key={i} d={d} fill={white} fillOpacity={.14} stroke={white} strokeWidth={6}
+          strokeLinejoin="round" opacity={i?survey:task}/>)}
+    </svg>
+  </div>;
+};
+
+const StudyAxis:React.FC<{
+  year?:number;countries?:number;axis?:number;age?:number;ten?:number;thirty?:number;
+  dots?:number;sweep?:number;once?:number;group?:number;
+}>=({year=1,countries=1,axis=1,age=1,ten=1,thirty=1,dots=1,sweep=2,once=1,group=1})=>
+  <>
+    <Text x={113} y={98} size={39} color={grey} weight={500} align="start" opacity={year}>
+      Steinberg et al. (2018)<tspan opacity={countries}> · 11 countries</tspan>
+    </Text>
+    <Stroke d={`M${left} ${base} H${lerp(left,right,axis)}`} color={white} width={4} opacity={Math.min(1,axis*4)}/>
+    {Array.from({length:21},(_,i)=>{
+      const t=progress(23*dots,i,2), emph=Math.max(0,1-Math.abs(sweep*20-i)/2.2);
+      return <g key={i} opacity={t}>
+        <circle cx={xAt(i+10)} cy={base} r={28} fill={white} opacity={.17*emph}/>
+        <circle cx={xAt(i+10)} cy={base} r={t*(12+6*emph)} stroke={slate} strokeWidth={3} fill={white}/>
+      </g>;
+    })}
+    <Text x={left} y={843} size={46} opacity={ten}>10</Text>
+    <Text x={right} y={843} size={46} opacity={thirty}>30</Text>
+    <Text x={mid} y={843} size={43} opacity={age}>Age in years</Text>
+    <Text x={822} y={904} size={40} align="end" weight={500} color={grey} opacity={once}>Tested once</Text>
+    <Text x={836} y={904} size={40} align="start" weight={500} color={grey} opacity={group}>· Each age is a different group</Text>
+  </>;
+
+const s04_steinberg_setup:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const task=at("tasks"), survey=at("surveys"), axis=at("completed"), ten=at("10"), thirty=at("30");
+  const dots=at("Each person"), once=at("once"), groups=at("different group"), people=at("group of people",{end:true});
+  return <SceneFrame>
+    <Table task={fadeIn(f,task,5)*fadeOut(f,survey,8)} survey={fadeIn(f,survey,6)*fadeOut(f,at("thousands"),12)}/>
+    <Layer>
+      <StudyAxis year={fadeIn(f,at("2018"))} countries={fadeIn(f,at("11"))}
+        axis={smooth(f,axis,thirty-axis)} age={fadeIn(f,at("aged"))}
+        ten={fadeIn(f,ten,5)} thirty={fadeIn(f,thirty,5)} dots={progress(f,dots,once-dots)}
+        sweep={1.2*progress(f,once,people-once)} once={fadeIn(f,once)} group={fadeIn(f,groups)}/>
+    </Layer>
+  </SceneFrame>;
+};
+
+const Grid:React.FC<{grid?:number;arrow?:number;solid?:number;seek?:number;dash?:number;plan?:number}>=
+  ({grid=1,arrow=1,solid=1,seek=1,dash=1,plan=1})=>
+  <>
+    <g opacity={grid}>
+      {[1,2,3,4].map(i=><Stroke key={i} d={`M${left} ${base-135*i} h${(right-left)*grid}`} color={rule} width={2}/>)}
+      {[14,18,22,26,30].map(n=><Stroke key={n} d={`M${xAt(n)} ${base} v${-540*grid}`} color={rule} width={2}/>)}
+    </g>
+    <g opacity={arrow}>
+      <Stroke d={`M${left} ${base} v${-526*arrow} m-15 22 l15 -22 15 22`} color={white}/>
+      <g transform="rotate(-90 160 510)"><Text x={160} y={510} size={43}>Higher scores</Text></g>
+    </g>
+    <StudyAxis/>
+    <Stroke d={`M117 146 h${solid*123}`} color={gold} width={11} opacity={solid}/>
+    <Text x={273} y={160} color={gold} align="start" opacity={seek}>Sensation seeking</Text>
+    <Stroke d={`M117 201 h${dash*123}`} color={teal} width={11} dashed opacity={dash}/>
+    <Text x={273} y={215} color={teal} align="start" opacity={plan}>Self-regulation</Text>
+  </>;
+
+const Prompt:React.FC<{opacity?:number}>=({opacity=1})=>
+  <Text x={1730} y={155} size={59} align="end" opacity={opacity}>Which comes first?</Text>;
+
+const Choices:React.FC<{a?:number;b?:number;focusA?:number;focusB?:number;answer?:boolean}>=
+  ({a=1,b=1,focusA=0,focusB=0,answer=false})=>
+  <>{["Thrill-seeking at its highest point","Self-regulation leveling off"].map((label,i)=>{
+    const focus=i?focusB:focusA, win=answer&&!i, x=108+870*i;
+    return <g key={label} opacity={i?b:a}>
+      <rect x={x} y={938} width={834} height={82} rx={41} stroke={win?gold:white}
+        strokeWidth={win?6:3+3*focus} strokeOpacity={win?1:.69+.31*focus}
+        fill={win?gold:white} fillOpacity={win ? .13 : .035+.07*focus}/>
+      <Text x={x+417} y={993} size={42} color={win?gold:white}>{label}</Text>
+    </g>;
+  })}</>;
+
+const s05_hold_prompt:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const a=at("thrill seeking"), b=at("self-regulation leveling");
+  return <SceneFrame>
+    <Table opacity={fadeOut(f,0,14)}/>
+    <Layer>
+      <Grid grid={smooth(f,at("blank"),29)} arrow={smooth(f,0,41)}
+        solid={smooth(f,at("gold"),29)} seek={fadeIn(f,at("sensation seeking"))}
+        dash={smooth(f,at("teal"),29)} plan={fadeIn(f,at("self-regulation"))}/>
+      <Prompt opacity={fadeIn(f,at("Which comes first"))}/>
+      <Choices a={fadeIn(f,a)} b={fadeIn(f,b)} focusA={pulse(f,a,46)} focusB={pulse(f,b,48)}/>
+    </Layer>
+  </SceneFrame>;
+};
+
+const s06_hold_pause:React.FC=()=>(
+  <SceneFrame>
+    <Layer><Grid/><Prompt/><Choices/></Layer>
+    <CountdownRing x={mid-92} y={(top+base)/2-92} size={184} strokeWidth={13} direction="drain" color={white} opacity={1}/>
+  </SceneFrame>
+);
+
+
+// Draw a partial path in age coordinates, keeping the dashes fixed to age 10.
+// The vertical positions show relative patterns, not a numerical score scale.
+const peakX=xAt(19), flatX=xAt(23), endX=xAt(26);
+const seekY=(age:number)=>age<=19?362+260*((19-age)/9)**2:362+233*((age-19)/11)**1.65;
+const planY=(age:number)=>397+309*(Math.max(0,23-age)/13)**1.6;
+const Curve:React.FC<{age:number;self?:boolean}>=({age,self=false})=>{
+  if(age<=10) return null;
+  const y=self?planY:seekY, color=self?teal:gold;
+  const segments=Math.ceil((age-10)*12);
+  const d=Array.from({length:segments+1},(_,i)=>{
+    const u=Math.min(age,10+i/12);
+    return `${i?"L":"M"}${xAt(u).toFixed(2)} ${y(u).toFixed(2)}`;
+  }).join(" ");
+  return <>
+    <Stroke d={d} color={color} width={12} dashed={self}/>
+    {age<30&&<circle cx={xAt(age)} cy={y(age)} r={11} fill={color}/>}
+  </>;
+};
+
+const Results:React.FC<{
+  heading?:number;seek?:number;plan?:number;peak?:number;flat?:number;range?:number;
+  band?:number;years?:number;contrast?:number;
+}>=({heading=1,seek=30,plan=30,peak=1,flat=1,range=1,band=1,years=1,contrast=1})=>
+  <>
+    <Grid/>
+    <Text x={1730} y={100} size={47} align="end" opacity={heading}>Simplified combined results</Text>
+    {/* Interrupt the grid behind the two annotations. */}
+    <rect x={peakX-163} y={264} width={326} height={68} fill={slate} opacity={peak}/>
+    <rect x={1118} y={264} width={599} height={68} fill={slate} opacity={flat}/>
+    <g opacity={contrast}>
+      <g opacity={band}>
+        <rect x={peakX} y={top} width={(flatX-peakX)*band} height={base-top-16} fill={white} fillOpacity={.13}/>
+        <Stroke d={`M${peakX} 244 v-16 h${(flatX-peakX)*band} v16`} color={white} width={4}/>
+        <Text x={(peakX+flatX)/2} y={197} size={44} opacity={years}>Several years</Text>
+      </g>
+      <Curve age={seek}/>
+      <Curve age={plan} self/>
+      <g opacity={peak}>
+        <circle cx={peakX} cy={seekY(19)} r={17} fill={gold} stroke={slate} strokeWidth={5}/>
+        <Text x={peakX} y={314} color={gold} size={46} weight={700}>About age 19</Text>
+      </g>
+      <g opacity={flat}>
+        <Stroke d={`M${flatX} 367 v-21 h${(endX-flatX)*range} v${21*range}`} color={teal} width={6}/>
+        <Text x={1416} y={308} size={42} color={teal}>
+          Levels off around ages 23–26
+        </Text>
+      </g>
+    </g>
+  </>;
+
+const s07_curve_reveal:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const first=at("thrill-seeking first"), other=at("picked self-regulation"), clear=fadeOut(f,at("went the other way"),16);
+  const label=at("combined results"), estimated=at("estimated scores");
+  const peak=at("19"), down=at("lower"), older=at("older ages",{end:true});
+  const plan=at("Average self-regulation"), start=at("23"), end=at("26"), gap=at("gap");
+  const seekAge=f<peak?lerp(10,19,progress(f,first,peak-first)):lerp(19,30,smooth(f,down,older-down+17));
+  const planAge=f<start?lerp(10,23,progress(f,plan,start-plan)):f<end?
+    lerp(23,26,progress(f,start,end-start)):lerp(26,30,progress(f,end,gap-end-13));
+  return <SceneFrame><Layer>
+    <Results heading={fadeIn(f,label)*(.72+.28*smooth(f,estimated,29))}
+      seek={seekAge} peak={fadeIn(f,peak,6)} plan={planAge}
+      flat={fadeIn(f,start,6)} range={progress(f,start,end-start)} band={smooth(f,gap,18)}
+      years={fadeIn(f,at("several years"))}/>
+    <Prompt opacity={fadeOut(f,first,7)}/>
+    <Choices answer={f>=first} a={clear} b={clear*(1-.7*smooth(f,other,16))}/>
+  </Layer></SceneFrame>;
+};
+
+const s08_scope_and_variation:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const vary=at("varied"), limit=at("These averages"), trail=at("In this made-up");
+  const pause=smooth(f,at("can still"),3), tag=fadeIn(f,at("stop and think"),7);
+  if(f>=limit) return <SceneFrame>
+    <div style={{opacity:fadeIn(f,limit,7)}}>
+      <Trail riders={[{pose:"rider_19",opacity:1-pause},{pose:"teen_pause",opacity:pause}]} path={pause}/>
+      <Layer>
+        <Example opacity={fadeIn(f,trail,7)}/>
+        <g opacity={fadeOut(f,trail,6)}>
+          <Text x={1490} y={185} size={48}>These averages alone</Text>
+          <Text x={1490} y={248} size={48}>can’t tell you what</Text>
+          <Text x={1490} y={311} size={48}>any one person will choose.</Text>
+        </g>
+        <g opacity={tag}>
+          <Text x={1430} y={240} size={53} color={teal}>Can still stop and think</Text>
+          <Stroke d="M1175 277 H1685" color={teal} dashed width={8}/>
+        </g>
+      </Layer>
+    </div>
+  </SceneFrame>;
+  return <SceneFrame><Layer>
+    <g opacity={fadeOut(f,limit-6,6)}>
+      <Results contrast={1-.56*smooth(f,vary,18)}/>
+      <Text x={mid} y={1000} color={grey} size={48} opacity={fadeIn(f,vary)}>Pattern varied across places</Text>
+    </g>
+  </Layer></SceneFrame>;
+};
+
+const s09_close:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const ready=smooth(f,0,3), pause=smooth(f,at("pause before"),3), walk=smooth(f,at("so you can"),3);
+  const ramp=fadeIn(f,at("ramp"),15)*(1-pause);
+  return <SceneFrame>
+    <Trail riders={[{pose:"teen_ready",opacity:ready-pause},{pose:"teen_pause",opacity:1-ready+pause-walk},
+      {pose:"teen_walk",opacity:walk}]} ramp={ramp} path={pause*(1-.4*walk)}/>
+    <Layer>
+      <Example/>
+      <Text x={960} y={1007} size={60} weight={700} color={teal} opacity={fadeIn(f,at("plan a pause"))}>Plan a pause</Text>
+    </Layer>
+  </SceneFrame>;
+};
+
+const s10_end_card:React.FC=()=>(
+  <SceneFrame>
+    <EndCard accent="teal" dividerAccent="gold" revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+      enterAtFrame={-12} initialHeadlineY={466} headlineFontSize={57} headlineMaxWidth={1300} stripTop={264}
+      hereFontSize={39} otherFontSize={37} rowGap={14} rowPadding="19px 26px 19px 34px"/>
+  </SceneFrame>
+);
+
+export const scenes:SceneMap={
+  s01_hook_and_topic, s04_steinberg_setup, s05_hold_prompt, s06_hold_pause,
+  s07_curve_reveal, s08_scope_and_variation, s09_close, s10_end_card,
+};

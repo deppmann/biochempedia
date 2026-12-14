@@ -1,0 +1,494 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic,
+  fadeIn, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#111827", white = "#F8FAFC", muted = "#64748B", secondary = "#AEBED2";
+const teal = "#2DD4BF", amber = "#F59E0B", blue = "#38BDF8", coral = "#FB7185";
+const move = (f: number, start: number, span = 18) => easeInOutCubic(progress(f, start, span));
+const pulse = (f: number, start: number, span = 34) =>
+  f<=start || f>=start+span ? 0 : Math.sin(Math.PI * progress(f, start, span));
+type Content = { children?: React.ReactNode };
+const Stage = ({children}: Content) => <SceneFrame background={bg}>{children}</SceneFrame>;
+const Drawing = ({children, opacity = 1}: Content & {opacity?: number}) => (
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0, opacity}}
+    fill="none" strokeLinejoin="round" strokeLinecap="round">{children}</svg>
+);
+type LabelProps = Content & {
+  x?: number; y: number; size?: number; color?: string; opacity?: number;
+  align?: "start" | "middle" | "end"; weight?: number;
+};
+const Label = ({x=960, y, size=48, color=white, opacity=1, align="middle", weight=650, children}: LabelProps) =>
+  opacity > 0 ? <text x={x} y={y + size * .34} textAnchor={align} fontSize={size}
+    fontWeight={weight} fill={color} opacity={opacity}>{children}</text> : null;
+const Tag = ({x=1780,y=86}:{x?:number;y?:number}) =>
+  <Label x={x} y={y} align="end" size={38} weight={500} color={secondary}>schematic</Label>;
+
+// The card's print is part of its face, inside the two thumb positions.
+const Reader = ({pose, zoom=1, opacity=1}:{
+  pose:"up"|"down"|"rest";zoom?:number;opacity?:number;
+}) => opacity <= 0 ? null : (
+  <div style={{position:"absolute", width:1920, height:1080, opacity, transformOrigin:"right 44%",
+    transform:`scale(${zoom})`, maskImage:"linear-gradient(to right, transparent 5%, black 29%), linear-gradient(to bottom, transparent 0%, black 4%)",
+    maskComposite:"intersect"}}>
+    <Illustration fullBleed fit="cover" poses={[{src:pose==="rest" ? "col2_reader_at_rest.png" : `col2_reader_desk_card_${pose}.png`}]}/>
+    {pose==="up" && <Drawing>
+      <g transform="translate(1258 722) rotate(1.3)">
+        <Label x={0} y={-38} size={42} weight={500} color={bg}>Quiz Result:</Label>
+        <Label x={0} y={28} size={48} weight={700} color={bg}>Right-Brained</Label>
+      </g>
+    </Drawing>}
+  </div>
+);
+
+// All views share the same superior outline, with a fixed central fissure.
+// Diagram coordinates are relative to the center, approximately 480 by 560.
+const contour = `M 9 -217 C 9 -264 50 -287 89 -266
+  Q 151 -264 171 -208 Q 210 -189 209 -143
+  Q 242 -111 231 -67 Q 254 -17 235 22
+  Q 251 71 224 108 Q 230 163 188 191
+  Q 173 243 125 248 C 82 288 13 269 10 217
+  Q 5 160 11 103 Q 5 39 10 -18 Q 5 -65 11 -112 Z`;
+const folds = `M89 -266 Q120 -234 89 -205 Q60 -179 76 -149
+ M171 -208 Q137 -218 130 -177 T93 -122
+ M209 -143 Q173 -157 158 -120 Q139 -86 107 -89
+ M231 -67 Q203 -101 174 -67 Q151 -36 125 -41 T76 -20
+ M235 22 Q218 -2 194 0 Q157 4 167 35
+ M224 108 Q197 73 163 85 Q123 102 101 66 Q86 34 55 56
+ M188 191 Q194 160 166 141 T123 155 Q107 179 78 164
+ M125 248 Q143 220 113 208 Q89 199 70 222
+ M11 103 Q51 91 56 134 M10 -18 Q39 -36 39 -78 Q36 -106 62 -110
+ M9 -217 Q26 -193 47 -196 M167 35 Q141 50 123 29`;
+const Brain = ({x=960,y=570,h=740, children, quiet=false, dashed=false}:Content & {
+  x?:number;y?:number;h?:number;quiet?:boolean;dashed?:boolean;
+}) => <g transform={`translate(${x} ${y}) scale(${h/560})`}>
+  {[-1,1].map(side=><g key={side} transform={`scale(${side} 1)`}>
+    <path d={contour} fill={dashed ? "none" : "#1D2A40"} stroke={white}
+      strokeWidth={Math.max(3.8, 1800/h)} strokeDasharray={dashed ? "14 12" : undefined}
+      opacity={dashed ? 0.58 : 1}/>
+    <path d={folds} stroke="#748AA9" strokeWidth={Math.max(3.4, 1040/h)}
+      strokeDasharray={dashed ? "10 10" : undefined}
+      opacity={dashed ? 0.22 : (quiet ? .24 : .47)}/>
+  </g>)}
+  {children}
+</g>;
+
+type Point = [number,number];
+const Dot = ({p:[x,y], color, r=15, glow=0, hollow=false}:{
+  p:Point;color:string;r?:number;glow?:number;hollow?:boolean;
+}) => <g>
+  {glow>0 && <circle cx={x} cy={y} r={r*(1.55+.56*glow)} fill={color} opacity={.08+.17*glow}/>}
+  <circle cx={x} cy={y} r={r} fill={hollow?bg:color} stroke={hollow?color:bg} strokeWidth={hollow?r*.37:r*.18}/>
+</g>;
+const Edge = ({a,b,color,t=1,width=10}:{a:Point;b:Point;color:string;t?:number;width?:number}) =>
+  <line x1={a[0]} y1={a[1]} x2={lerp(a[0],b[0],t)} y2={lerp(a[1],b[1],t)}
+    stroke={color} opacity={Math.min(t*5,1)} strokeWidth={width}/>;
+
+const fields: Array<[number,number,string]> = [
+  [-134,-47,teal],[119,74,amber],[-84,151,teal],[101,-143,blue],
+];
+const Local = ({index,t=1,ring=0,beat=0}:{
+  index:number;t?:number;ring?:number;beat?:number;
+}) => {
+  const [x,y,color]=fields[index];
+  const pts:Point[]=[[-39,12],[-7,-38],[42,-5],[9,35]];
+  return <g opacity={t} transform={`translate(${x} ${y}) rotate(${index*65}) scale(${.84+t*.16})`}>
+    <circle r={58+beat*6} fill={color} opacity={.12+beat*.11}/>
+    <g>
+      <path d="M-39 12 L-7 -38 L42 -5 L9 35 Z M-7 -38 L9 35" stroke={color} strokeWidth={6} opacity={.8}/>
+      {pts.map((p,i)=><Dot key={i} p={p} color={color} r={12} glow={beat}/>)}
+    </g>
+    <circle r={72} strokeDasharray="8 8" stroke={color} strokeWidth={3.5} opacity={ring}/>
+  </g>
+};
+
+const s01_hook_and_topic: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const change=move(f,at("If one"),18), title=at("functional connectivity");
+  const settle=move(f,at("This is about"),18);
+  const signals=fadeIn(f,at("brain signals"),12);
+  const sync=pulse(f,at("signals"),22)+pulse(f,at("together"),23);
+  return <Stage>
+    <Reader pose="up" zoom={1.13} opacity={1-change}/>
+    <Drawing>
+      <g opacity={change}>
+        <Tag y={966}/>
+        <Brain y={lerp(594,680,settle)} h={lerp(783,632,settle)}>
+          <g opacity={(1-.65*settle)*(1-move(f,at("brain signals")-6,6))}>
+            {fields.map(([x,y],i)=><Dot key={i} p={[x,y]} color={x<0?teal:amber}
+              glow={.18+.55*pulse(f,at("dominated")+i*8,48)}/>)}
+          </g>
+          <g opacity={signals}>
+            <Dot p={[95,-142]} r={21} color={amber} glow={sync}/>
+            <Dot p={[155,103]} r={21} color={amber} glow={sync} hollow/>
+          </g>
+        </Brain>
+      </g>
+      <Label y={118} size={70} weight={500}
+        opacity={fadeIn(f,at("what would"))}>What would brain scans show?</Label>
+      <Label y={255} size={110} weight={700}
+        opacity={fadeIn(f,title)}>Functional Connectivity</Label>
+    </Drawing>
+  </Stage>;
+};
+
+const OneLink = ({side,spots,edge,beat}:{side:number;spots:number;edge:number;beat:number}) => {
+  const color=side>0?amber:teal;
+  const a:Point=[side*95,-142], b:Point=[side*155,103];
+  return <g opacity={spots}>
+    <Edge a={a} b={b} t={edge} width={side>0 ? 13+beat*6:5} color={side>0?amber:"#528E91"}/>
+    <Dot p={a} r={21} color={color} glow={beat}/><Dot p={b} r={20} color={color} glow={beat} hollow/>
+  </g>;
+};
+
+// One solid and one open marker identify the same two spots in the trace plot.
+// A common time cursor makes agreement, and the offset peaks, visible.
+const Signals = ({x, width, draw, cursor, left=false, beat=0}:{
+  x:number;width:number;draw:number;cursor:number;left?:boolean;beat?:number;
+}) => {
+  const position=(u:number,i:number)=>{
+    const a=u*Math.PI*4.2;
+    const phase=left && i ? a*1.24+1.45 : a+.06*i;
+    return 357+i*222 - 65*(Math.sin(phase)+.21*Math.sin(phase*2.1+.6+i*.52)+.10*Math.cos(phase*3));
+  };
+  const c=Math.min(draw,cursor);
+  return <g opacity={Math.min(draw*8,1)}>
+    <line x1={x+c*width} x2={x+c*width} y1={253} y2={683} stroke={white} strokeWidth={3} opacity={.42}/>
+    {[0,1].map(i=>{
+      const color=left?(i===0?teal:"#90A4B8"):amber;
+      const path=Array.from({length:Math.floor(150*draw)+1},(_,j)=>`${j?"L":"M"}${x+width*j/150} ${position(j/150,i)}`).join(" ");
+      return <g key={i}>
+        <line x1={x} x2={x+width} y1={357+i*222} y2={357+i*222} stroke={muted} strokeWidth={2} opacity={.52}/>
+        <path d={path}  strokeWidth={8+beat*3} stroke={color}/>
+        <Dot p={[x+c*width,position(c,i)]} r={14} color={color} hollow={i===1} glow={beat}/>
+      </g>;
+    })}
+  </g>
+};
+
+// All tracks use the same unnumbered, symmetric left-to-right scale.
+const Track = ({x,y,width,value,color,reveal=1,focus=0,unknown=0,ghost=0,ghostOpacity=0}:{
+  x:number;y:number;width:number;value:number;color:string;reveal?:number;
+  focus?:number;unknown?:number;ghost?:number;ghostOpacity?:number;
+}) => {
+  const r=width>400?27:19;
+  const knob=x+width*(value-3)/4;
+  return <g opacity={reveal}>
+    <path d={`M${x-width*reveal/2} ${y} h${width*reveal}`} stroke="#7789A1" strokeWidth={9}/>
+    <path d={`M${x} ${y-14} v28`} stroke={secondary} strokeWidth={5}/>
+    <path d={`M${x} ${y} H${knob}`} stroke={color} strokeWidth={10}/>
+    {ghost>0 && <circle cx={ghost} opacity={ghostOpacity} cy={y} r={24} stroke={secondary} strokeWidth={5}/>}
+    <circle cx={knob} cy={y} r={r+10} fill={color} opacity={.22*focus}/>
+    <circle cx={knob} cy={y} r={r+10*unknown+focus*3} fill={color} stroke={bg} strokeWidth={4}/>
+    <circle cx={knob} cy={y} r={23} fill="#12618A" opacity={unknown}/>
+    <Label x={knob} y={y} size={36} opacity={unknown}>?</Label>
+  </g>;
+};
+
+const s03_within_one_person: React.FC = () => {
+  const {frame:f,at,durationInFrames}=useScene();
+  const keep=1-move(f,durationInFrames-9,8);
+  const lift=move(f,0,28), start=at("slow changes"), together=at("together");
+  const mirrorAt=at("mirror"), compare=move(f,at("compare"),32);
+  const match=at("match");
+  const rise=at("rise and fall");
+  const draw=progress(f,start,rise-start);
+  const mirror=fadeIn(f,mirrorAt), other=progress(f,mirrorAt,at("Here")-mirrorAt);
+  const beat=pulse(f,rise,41)+pulse(f,at("stronger"),47)
+    +pulse(f,at("right side"),37)+pulse(f,match,40);
+  // Highlight the same instants on both traces, including the offset left peaks.
+  const sweep=f<mirrorAt ? draw-move(f,rise,mirrorAt-rise)
+    : other-.94*move(f,at("Here"),94);
+  const bar=fadeIn(f,at("Here"),15);
+  return <Stage><Drawing>
+    <Brain h={lerp(632,710,lift)} y={lerp(680,465,lift)}>
+      <OneLink side={1} spots={1} edge={move(f,at("stronger"),24)} beat={beat}/>
+      <OneLink side={-1} spots={mirror*keep} edge={mirror} beat={0}/>
+    </Brain>
+    <g opacity={keep}>
+    <Label x={114} align="start" y={90} size={38} weight={500} color={secondary}>schematic · one imagined scan</Label>
+    <Label x={1560} y={182} size={50} opacity={fadeIn(f,at("blood oxygen"))*(1-move(f,together,9))}>blood oxygen</Label>
+    <Label x={1560} y={182} color={amber} size={52} opacity={fadeIn(f,together+9)}>signals in sync</Label>
+    <Signals x={1318} width={470} draw={draw} cursor={sweep} beat={beat}/>
+    <Label x={357} y={182} color={teal} size={52} opacity={fadeIn(f,at("left"))}>left mirror</Label>
+    <Signals x={130} width={470} draw={other} cursor={sweep} left/>
+    <g opacity={compare}>
+      <path d="M844 243 Q960 61 1076 243" stroke={white} strokeWidth={5}
+        pathLength={1} strokeDasharray="1" strokeDashoffset={1-compare}/>
+      <path d="M838 219 L844 243 L868 237 M1052 237 L1076 243 L1082 219" stroke={white} strokeWidth={5} opacity={mirror}/>
+    </g>
+    <g opacity={bar}>
+      <Track x={960} y={900} width={820} color={amber} value={3+1.52*move(f,match,27)} reveal={bar}/>
+      <Label x={492} align="end" y={900}>Left</Label>
+      <Label x={1428} align="start" y={900}>Right</Label>
+      <Label x={1272} y={986} size={50} color={amber} opacity={fadeIn(f,match+19,8)}>leans right</Label>
+    </g>
+    </g>
+  </Drawing></Stage>;
+};
+
+const upper=[5,3,1,4,2];
+const predicted=[4.4,2.6,1.5,3.7,2.1];
+const mixed=[1,4,2,5,3];
+const aligned=[4.7,3.35,1.35,4.35,1.65];
+const centers=[222,590,960,1330,1698];
+
+// Keep the endpoints large as the same brain docks above the portraits.
+// The shared example has its own geometry and is introduced with a cut.
+const Pair = ({dock=1,split=1,ring=0,shared=false,mirror=0}:{
+  dock?:number;split?:number;ring?:number;shared?:boolean;mirror?:number;
+}) => {
+  const a:Point=[91,-161], b:Point=shared?[174,0]:[175,-53];
+  const c:Point=shared?b:[74,43], d:Point=[144,158];
+  const size=lerp(710,244,dock);
+  const r=lerp(18,27,dock);
+  return <>
+    <Brain x={lerp(960,222,dock)} y={lerp(465,153,dock)} h={size} quiet>
+      {split<1 && <OneLink side={1} spots={1-split} edge={1} beat={0}/>}
+      <g opacity={split}>
+        <Edge a={a} b={b} color={amber} width={r*.68}/>
+        <Edge a={c} b={d} color={blue} width={r*.68}/>
+        <g opacity={mirror} transform="scale(-1 1)">
+          <Edge a={a} b={b} color={teal} width={10}/>
+          <Edge a={c} b={d} color={teal} width={10}/>
+          {[a,b,c,d].map((p,i)=><Dot key={i} p={p} color={teal} r={r*.76}/>)}
+        </g>
+        {[a,b,c,d].map((p,i)=>shared && (i===1 || i===2) ? null :
+          <g key={i}>
+            <Dot p={p} color={i<2?amber:blue} r={r}/>
+            <circle cx={p[0]} cy={p[1]} r={r+12+6*ring} stroke={white} strokeWidth={6} opacity={ring}/>
+          </g>)}
+        {shared && <Dot p={b} color={coral} r={34} glow={1}/>}
+      </g>
+    </Brain>
+    <Label x={366} y={86} size={36} weight={500} align="start" color={secondary} opacity={progress(dock,.985,.015)}>schematic</Label>
+    {shared && <>
+      <path d="M325 153 H365 L388 178" stroke={coral} strokeWidth={3}/>
+      <Label x={405} y={188} size={40} color={white} align="start">shared spot</Label>
+    </>}
+  </>;
+};
+
+type ComparisonProps=Content & {
+  credit?:number; people?:number; tracks?:number; first?:number; second?:number; values?:number[];
+  unknown?:number; ghost?:number; focusA?:number; focusB?:number;
+  ring?:number; mirror?:number; shared?:boolean; dock?:number; split?:number;
+};
+const Comparison=({credit=1,people=1,tracks=1,first=1,second=1,values=predicted,unknown=0,
+  ghost=0,focusA=0,focusB=0,ring=0,mirror=0,shared=false,dock=1,split=1,children}:ComparisonProps) =>
+  <>
+    {people>0 && <div style={{position:"absolute",width:1920,height:1080,opacity:people,
+      maskImage:"linear-gradient(transparent 17%, black 27%, black 54%, transparent 63%)"}}>
+      <Illustration fullBleed fit="cover" poses={[{src:"col2_people_row.png"}]}/>
+    </div>}
+    <Drawing>
+      <Pair {...{dock,split,ring,mirror,shared}}/>
+      {tracks>0 && centers.map((x,i)=><g key={x}>
+        <Track x={x} y={633} width={246} value={lerp(3,upper[i],first)} color={amber}
+          reveal={tracks} focus={focusA}/>
+        <Track x={x} y={712} width={246} value={lerp(3,values[i],second)} color={blue}
+          reveal={tracks} focus={focusB} unknown={unknown}
+          ghost={x+(predicted[i]-3)*246/4} ghostOpacity={ghost}/>
+        <Label x={x-123} y={775} size={36} align="start" weight={500} color={secondary} opacity={tracks}>Left</Label>
+        <Label x={x+123} y={775} size={36} align="end" weight={500} color={secondary} opacity={tracks}>Right</Label>
+      </g>)}
+      <Label x={1812} y={996} size={36} color={secondary} align="end" weight={500} opacity={tracks*credit}>
+        {shared?"illustration · shared spot":"illustration"}
+      </Label>
+      {children}
+    </Drawing>
+  </>;
+
+const s05_across_people:React.FC = () => {
+  const {frame:f,at,durationInFrames}=useScene();
+  const pick=at("two separate"), person=at("person");
+  const first=at("first connection"), second=at("lean farther right on the second");
+  const mirror=pulse(f,at("left-side mirror"),54);
+  const dockAt=at("endpoint",{end:true});
+  return <Stage>
+    <Comparison dock={move(f,dockAt,person-dockAt)} split={move(f,pick,24)}
+      ring={pulse(f,at("share no endpoint"),45)} mirror={mirror}
+      people={fadeIn(f,person,18)} tracks={move(f,person+3,20)}
+      first={move(f,first,57)} second={move(f,second,55)}
+      focusA={pulse(f,at("Each compares"),39)+pulse(f,first,56)}
+      focusB={pulse(f,at("connections with"),38)+pulse(f,second,53)}>
+      <Label x={1050} y={167} size={64} opacity={fadeIn(f,at("whole side dominated"))*(1-move(f,durationInFrames-13,12))}>
+        whole-side idea
+      </Label>
+    </Comparison>
+  </Stage>;
+};
+
+const Choices=({reveal=1,answer=0,ghost=0}:{reveal?:number;answer?:number;ghost?:number}) =>
+  <g opacity={reveal}>
+    {["Common","Rare"].map((word,i)=>{
+      const x=i?1200:720;
+      return <g key={word} opacity={i?1:1-.59*answer+.56*ghost}>
+        <rect x={x-158} y={924} width={316} height={94} rx={47} stroke={white} strokeWidth={4} fill={bg}/>
+        {i===1 && <rect x={x-158} y={924} width={316} height={94} rx={47} fill={white} opacity={answer}/>}
+        <Label x={x} y={971} size={50} color={i && answer>.5?bg:white}>{word}</Label>
+      </g>;
+    })}
+  </g>;
+
+const Question=({reset=1,unknown=1,question=1,choices=1,ring=0,prime=1,hold=false}:{
+  reset?:number;unknown?:number;question?:number;choices?:number;ring?:number;prime?:number;hold?:boolean;
+}) => <Stage>
+  <Comparison second={1-reset} unknown={unknown} ring={ring}>
+    <Label y={857} size={54} opacity={question}>Both leaning right together?</Label>
+    <Choices reveal={choices}/>
+    {!hold && <circle cx={960} cy={971} r={37} stroke={white} strokeWidth={7} opacity={prime}/>}
+  </Comparison>
+  {hold && <CountdownRing x={916} y={927} size={88} strokeWidth={7} color={white} opacity={1} direction="drain"/>}
+</Stage>;
+
+const s06_hold_prompt:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const reset=at("tested");
+  return <Question reset={move(f,reset,19)} unknown={fadeIn(f,reset+16)}
+    ring={pulse(f,at("large scan study"),58)}
+    question={fadeIn(f,at("together"),9)}
+    choices={fadeIn(f,at("rare"),8)} prime={fadeIn(f,at("Pick one"))}/>;
+};
+const s07_hold_silent:React.FC = () => <Question hold/>;
+
+const Study=({x=623,y=127,opacity=1,bold=false}:{x?:number;y?:number;opacity?:number;bold?:boolean}) =>
+  <Label x={x} y={y} align="start" size={38} weight={500} opacity={opacity}>
+    Nielsen et al., 2013 · <tspan stroke={bold?white:"none"} strokeWidth={1}>resting scans</tspan> · 1,011 people · ages 7 to 29
+  </Label>;
+
+const Result=({pairs=1,spot=1}:{pairs?:number;spot?:number}) => <>
+  <Label y={872} size={49} weight={500} opacity={pairs}>Same-side pairs that passed</Label>
+  <Label y={948} size={54} opacity={spot}>Nearly always shared a spot</Label>
+</>;
+
+const s08_conditional_payoff:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const answer=at("rare"), common=at("common");
+  const ghost=fadeIn(f,common,12)*(1-move(f,at("whole side idea")+30,21));
+  const separate=at("no shared spot"), little=at("little agreement");
+  const next=at("same-side pairs"), sharedAt=at("pass");
+  const shared=f>=sharedAt;
+  const focus=pulse(f,at("leaning right together"),43)+pulse(f,at("These sliders"),48);
+  return <Stage>
+    <Comparison second={move(f,answer,43)} values={shared?aligned:mixed}
+      shared={shared} credit={shared?1:1-move(f,sharedAt-7,7)} ghost={ghost*.78} unknown={1-move(f,answer,9)}
+      ring={pulse(f,at("right-side pairs"),40)+pulse(f,separate,48)}
+      focusA={focus} focusB={focus+pulse(f,little,35)}>
+      <Choices answer={move(f,answer,9)} ghost={ghost} reveal={1-move(f,at("In 2013"),11)}/>
+      <Study opacity={fadeIn(f,at("In 2013"))}/>
+      <g opacity={1-move(f,next,8)}>
+        <Label y={878} size={56} opacity={fadeIn(f,separate)*(1-move(f,at("These sliders"),12))}>
+          No shared spot
+        </Label>
+        <Label y={955} size={46} weight={500} opacity={fadeIn(f,at("passed"))*(1-move(f,at("These sliders"),12))}>
+          Few passed
+        </Label>
+        <Label y={893} size={59} opacity={fadeIn(f,little)}>Little agreement</Label>
+      </g>
+      <Result pairs={fadeIn(f,sharedAt,7)} spot={fadeIn(f,at("nearly always"),6)}/>
+    </Comparison>
+  </Stage>;
+};
+
+const s09_networks_and_limit:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const speech=at("spoken language"), attention=at("attention networks");
+  const ring=at("particular networks"), caveat=at("These were"), shift=move(f,caveat,26);
+  const rest=at("resting scans"), repeat=at("still awaits"), copy=move(f,repeat,25);
+  const labels=1-move(f,caveat,10), center=move(f,38,38);
+  return <Stage>
+    <Reader pose="rest" opacity={move(f,rest,23)*(1-move(f,repeat,15))}/>
+    <Drawing>
+      <g opacity={move(f,25,12)}>
+        <Label opacity={progress(center,.7,.3)} x={124} y={96+105*shift}
+          size={36} align="start" color={secondary} weight={500}>schematic</Label>
+        <Brain x={lerp(222,960,center)-444*shift} y={lerp(153,490,center)+101*shift} h={lerp(244,806,center)-166*shift}>
+          <Local index={0} t={move(f,speech,20)*labels} beat={pulse(f,at("left"),39)}
+            ring={move(f,ring,24)}/>
+          <Local index={1} t={move(f,attention,20)*labels} beat={pulse(f,at("right"),37)}
+            ring={move(f,ring+5,24)}/>
+        </Brain>
+      </g>
+      <g opacity={labels}>
+        <g opacity={fadeIn(f,speech)}>
+          <path d="M544 422 H675" stroke={teal} strokeWidth={5}/>
+          <Label x={510} y={390} align="end" size={48} color={teal}>spoken language</Label>
+          <Label x={510} y={454} align="end" size={45} weight={500} opacity={fadeIn(f,at("most adults"))}>most adults</Label>
+        </g>
+        <g opacity={fadeIn(f,attention)}>
+          <path d="M1228 597 H1364" stroke={amber} strokeWidth={5}/>
+          <Label x={1398} y={568} align="start" size={47} color={amber}>some attention</Label>
+          <Label x={1398} y={628} align="start" size={50} color={amber}>networks</Label>
+        </g>
+        <Label y={972} size={58} opacity={fadeIn(f,ring)}>particular networks</Label>
+      </g>
+      <g opacity={move(f,rest,17)}>
+        <Study x={115} y={98} bold={f>=rest && f<at("Nielsen's")}/>
+      </g>
+      <g opacity={copy}>
+        <Brain x={lerp(1510,1380,copy)} y={591} h={640} quiet dashed/>
+        <circle cx={lerp(1510,1380,copy)} cy={591} r={93} fill={bg}/>
+        <Label x={lerp(1510,1380,copy)} y={591} size={132}>?</Label>
+        <Label x={1380} y={978} size={52} opacity={fadeIn(f,at("direct replication"))}>direct replication?</Label>
+      </g>
+    </Drawing>
+    {f<38 && <div style={{position:"absolute",inset:0,opacity:1-move(f,25,12)}}>
+      <Comparison shared values={aligned}>
+        <Study/>
+        <Result/>
+      </Comparison>
+    </div>}
+  </Stage>;
+};
+
+const s11_callback_close:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const both=at("Both sides"), networks=at("specialized networks"), together=at("working together");
+  return <ClosingView zoom={lerp(1,1.035,move(f,at("resting scans"),both-at("resting scans")))}
+    reveal={move(f,both,19)} label={fadeIn(f,networks)} carry={f-at("carry")} arcs={f-together+24}/>;
+};
+
+const ClosingView=({zoom=1.035,reveal=1,label=1,carry=100,arcs=100}={}) => {
+  return <Stage>
+    <Reader pose="down" zoom={zoom}/>
+    <Drawing opacity={reveal}>
+      <Tag x={334} y={100}/>
+      <Brain x={424} y={489} h={638}>
+        {["M-134 -47 Q-36 -187 101 -143","M-84 151 Q-12 47 119 74"].map((d,i)=>{
+          const t=move(arcs,i*3,16);
+          return <path key={d} d={d} stroke={white} strokeWidth={7} opacity={Math.min(1,t*3)}
+            pathLength={1} strokeDasharray="1" strokeDashoffset={1-t}/>;
+        })}
+        {fields.map((_,i)=><Local key={i} index={i} t={move(carry,i*7,22)}
+          beat={pulse(arcs,24+4*i,27)}/>)}
+      </Brain>
+      <Label x={424} y={888} size={54} opacity={label}>specialized networks</Label>
+    </Drawing>
+  </Stage>;
+};
+
+const s12_end_card:React.FC = () => {
+  const {frame}=useScene();
+  if(frame<30) return <ClosingView/>;
+  return <Stage>
+    <EndCard accentHex={teal} showLines hereBadge otherLabelMuted
+      hereFontSize={40} otherFontSize={38} otherRowOpacity={.86}
+      headlineFontSize={62} headlineMaxWidth={1540} initialHeadlineY={458}
+      rowPadding="20px 36px" rowGap={18} stripTop={282}
+      enterAtFrame={-12} revealStripAtFrame={90} stripFadeFrames={0} liftBeforeReveal/>
+  </Stage>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s03_within_one_person,
+  s05_across_people,
+  s06_hold_prompt,
+  s07_hold_silent,
+  s08_conditional_payoff,
+  s09_networks_and_limit,
+  s11_callback_close,
+  s12_end_card,
+};
