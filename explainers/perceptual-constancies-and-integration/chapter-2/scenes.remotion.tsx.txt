@@ -1,0 +1,323 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, useScene, easeInOutCubic,
+  fadeIn, fadeOut, lerp, progress, type SceneMap,
+} from "../../engine/src";
+
+const paper = "#F8FAFC", navy = "#1B2A4A", steel = "#475569";
+const amber = "#D97706", teal = "#0F766E", gray = "#64748B";
+const move = (f:number, start:number, duration:number) => easeInOutCubic(progress(f,start,duration));
+const pulse = (f:number, start:number, duration:number) => Math.sin(Math.PI * progress(f,start,duration)) ** 2;
+const box = (left:number, top:number, width:number, height?:number):React.CSSProperties =>
+  ({position:"absolute", left, top, width, height});
+const shadow = "0 14px 32px rgba(27,42,74,.10)";
+const frameFile = (n:number) => `mcgurk_frames/f${String(n).padStart(3,"0")}.jpg`;
+
+function line(content:React.ReactNode, x:number, y:number, size:number, color=navy,
+              opacity=1, weight=700, align:"center"|"left"|"right"="center") {
+  if (opacity <= 0) return null;
+  const offset = align==="center" ? "-50%" : align==="right" ? "-100%" : "0";
+  return <div style={{position:"absolute", left:x, top:y, transform:`translate(${offset},-50%)`,
+    fontSize:size, fontWeight:weight, lineHeight:1.18, whiteSpace:"nowrap", color, opacity}}>{content}</div>;
+}
+
+// A single, tapered oscillation trace. Zero amplitude gives exactly the same
+// horizontal baseline in the cover, listening scene and question transition.
+function wave(x:number, y:number, width:number, amplitude:number, phase=0, stroke=10) {
+  const points = Array.from({length:241}, (_,i) => {
+    const u = (i-120)/120;
+    const envelope = Math.exp(-5.4*u*u) * (1-u*u);
+    const v = .74*Math.sin(29*u-phase) + .26*Math.sin(44*u-1.4*phase);
+    return `${i*width/240},${amplitude*(1-envelope*v)}`;
+  });
+  return <svg style={{...box(x-width/2,y-amplitude,width,2*amplitude+1),overflow:"visible"}}>
+    <polyline points={points.join(" ")} fill="none" stroke={steel} strokeWidth={stroke}
+      strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>;
+}
+
+// RMS of the supplied mono WAV in 1/30 s windows. Keep the six real attacks,
+// differences in level, and the longer silence before the last pair.
+const bursts = [
+  [37,1606,2822,5798,3829,2875,2721,2401,1916,1658,1561,1457,668,40],
+  [66,1550,1655,6054,3992,2908,2743,2406,1989,1678,1555,1533,804,55],
+  [94,522,1639,5280,4646,3256,2762,2546,2202,1785,1606,1506,1279,191],
+  [126,1650,3791,5520,3558,2862,2624,2400,1822,1644,1503,1499,328],
+  [195,1647,3719,5476,3663,2844,2680,2323,1927,1649,1493,1493,424],
+  [220,199,1688,4976,4807,3366,2797,2604,2261,1733,1680,1502,1330,218],
+];
+function soundLevel(frame:number) {
+  for (const [first,...samples] of bursts) {
+    const i = frame-first;
+    if (i>=0 && i<=samples.length) {
+      return Math.sqrt((.75*(samples[i]??0)+.25*(samples[i-1]??0))/6054);
+    }
+  }
+  return 0;
+}
+
+const panelWidth = 1568, panelTop = 62;
+const Speaker:React.FC<{n:number; border?:number; cover?:number; trace?:number; shrink?:number}> =
+({n,border=1,cover=0,trace=0,shrink=0}) => {
+  const {mediaSrc} = useScene();
+  const w = lerp(panelWidth,1120,shrink), h = w*9/16;
+  return <>
+    <div style={{...box(960-w/2,panelTop,w,h),background:navy,
+      boxShadow:`0 0 0 4px rgba(27,42,74,${border}), ${shadow}`}}>
+      {cover<1 && <Img src={mediaSrc(frameFile(n))!} style={box(0,0,w,h)}/>}
+      {cover>0 && <div style={{...box(0,0,w*cover,h),background:navy}}/>}
+      {trace>0 && <div style={{opacity:trace}}>{wave(w/2,h/2,1130,0,0,15)}</div>}
+    </div>
+    {line("AI-generated video",960+panelWidth/2,994,38,gray,
+      fadeOut(cover,.27,.45)*fadeOut(shrink,0,.35),500,"right")}
+  </>;
+};
+
+const s01_watch_prompt:React.FC = () => {
+  const {frame,at} = useScene();
+  return <SceneFrame background={paper}>
+    <Speaker n={1} border={move(frame,at("Watch"),at("mouth",{end:true}))}/>
+  </SceneFrame>;
+};
+
+function LockedDemo() {
+  const {frame,fps} = useScene();
+  // Multiply before dividing so an exact 24 fps boundary cannot round down.
+  const n = Math.min(194,Math.floor(frame*24/fps)+1);
+  return <SceneFrame background={paper}><Speaker n={n}/></SceneFrame>;
+}
+const s02_demo_watch = LockedDemo;
+const s09_demo_again = LockedDemo;
+
+const s03_listen_prompt:React.FC = () => {
+  const {frame:f,at} = useScene();
+  const start = at("syllable"), stop = at("Here");
+  return <SceneFrame background={paper}>
+    <Speaker n={194} cover={move(f,start,stop-start)} trace={move(f,stop-13,18)}/>
+  </SceneFrame>;
+};
+
+function soundPanel(x:number,top:number,w:number,level:number,phase:number) {
+  const h = w*9/16, k=w/panelWidth;
+  return <div style={{...box(x-w/2,top,w,h),background:navy,
+    boxShadow:`0 0 0 4px ${navy}, ${shadow}`}}>
+    {wave(w/2,h/2,1130*k,251*k*level,phase,15*k)}
+  </div>;
+}
+const s04_demo_listen:React.FC = () => {
+  const {frame} = useScene();
+  return <SceneFrame background={paper}>
+    {soundPanel(960,panelTop,panelWidth,soundLevel(frame),frame*.49)}
+  </SceneFrame>;
+};
+
+const Question:React.FC<{fold:number; words:number[]; both:number}> = ({fold,words,both}) => {
+  const {mediaSrc} = useScene();
+  const w=608, y=302;
+  return <>
+    {soundPanel(lerp(960,1320,fold),lerp(panelTop,y,fold),lerp(panelWidth,w,fold),fold*.85,0)}
+    <div style={{opacity:both}}>
+      <Img src={mediaSrc(frameFile(1))!} style={{...box(600-w/2,y,w,w*9/16),
+        boxShadow:`0 0 0 4px ${navy}, ${shadow}`,filter:"saturate(.8)"}}/>
+      {line("Watching",600,721,52,steel)}
+      {line("Face hidden",1320,721,52,steel)}
+    </div>
+    {line(["Did you hear ","the same ","syllable ","both times?"].map((text,i)=>
+      <span key={text} style={{opacity:words[i]}}>{text}</span>),960,177,73)}
+  </>;
+};
+
+const s05_ask_change:React.FC = () => {
+  const {frame:f,at} = useScene();
+  const times=[at("hear"),at("same"),at("syllable"),at("times")];
+  return <SceneFrame background={paper}>
+    <Question fold={move(f,0,20)} words={times.map(t=>fadeIn(f,t,7))} both={fadeIn(f,times[0],12)}/>
+  </SceneFrame>;
+};
+const s05b_pause:React.FC = () => {
+  return <SceneFrame background={paper}>
+    <Question fold={1} words={[1,1,1,1]} both={1}/>
+    <CountdownRing direction="drain" size={142} x={889} y={824} strokeWidth={12}
+      color={navy} trackColor="#D9E1EA" opacity={1}/>
+  </SceneFrame>;
+};
+
+// Keep labels outside both images. All stills retain the original 16:9 framing.
+const Mouth:React.FC<{open:boolean; x:number; y:number; width:number; opacity?:number; emphasis?:number}> =
+({open,x,y,width,opacity=1,emphasis=0}) => {
+  const {mediaSrc} = useScene();
+  return <Img src={mediaSrc(open?"ga_open.png":"lips_closed.png")!}
+    style={{...box(x-width/2,y,width,width*9/16),opacity,
+      boxShadow:`0 0 0 ${6*emphasis}px ${open?amber:steel}, ${shadow}`}}/>;
+};
+
+function arrow(d:string, amount:number, color:string, x:number, y:number) {
+  if (amount<=0) return null;
+  return <svg style={box(0,0,1920,1080)} fill="none" stroke={color}
+    strokeWidth={10} strokeLinecap="round" strokeLinejoin="round">
+    <path d={d} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-amount}/>
+    <path d={`M${x-28} ${y-23} l28 23 -28 23`} opacity={progress(amount,.92,.08)}/>
+  </svg>;
+}
+
+const s06_payoff:React.FC = () => {
+  const {frame:f,at} = useScene();
+  const sound = at("ba"), lips = at("Her lips"), ga = at("ga"), da = at("da");
+  const watch = at("While watching"), hear = at("you might");
+  const recording = at("recording and"), onLips = at("lips If");
+  const again = at("ba both times that"), normal = at("normal");
+  const definition = at("lip movements"), title = at("McGurk effect");
+  const names = at("McGurk and");
+  const first = move(f,lips,17), lift = move(f,definition,42);
+  const x = lerp(960,560,first);
+  const emphasis = pulse(f,recording,31)+pulse(f,again,39);
+  const soundY = lerp(473,788,first)+63*lift;
+  const openY = 96+174*lift, mouthWidth = 816-144*lift;
+  const mid = 483+140*lift;
+  const focus = pulse(f,onLips,33)+pulse(f,definition,38);
+  const reveal = fadeIn(f,da,10);
+  // During the definition, follow both paths again, then hold the result
+  // while the title and source occupy the space above the diagram.
+  const retrace = pulse(f,definition,52);
+  const top = move(f,watch,da-watch), bottom = move(f,hear,da-hear);
+  const upper = `M${x+mouthWidth/2+46} ${openY+mouthWidth*9/32}
+    C1130 ${openY+mouthWidth*9/32} 1085 ${mid-34} 1250 ${mid-34}`;
+  const lower = `M974 ${soundY} C1135 ${soundY} 1085 ${mid+34} 1250 ${mid+34}`;
+  return <SceneFrame background={paper}>
+    {wave(x,soundY,lerp(1200,720,first)*(1+.07*emphasis),
+      (108-34*first+20*emphasis)*(0.12+.88*fadeIn(f,0,29)),f*.078,12)}
+    {line("Sound: ba",x,soundY+184-33*first-21*lift,66+5*emphasis,steel,fadeIn(f,sound,9))}
+    <Mouth open x={560} y={openY} width={mouthWidth} opacity={fadeIn(f,lips+10,11)} emphasis={focus}/>
+    {line("Lips: ga",560,openY+mouthWidth*9/16+63,66,amber,fadeIn(f,ga,9))}
+    {arrow(upper,top,amber,1250,mid-34)}
+    {arrow(lower,bottom,steel,1250,mid+34)}
+    {retrace>0 && <div style={{opacity:retrace}}>
+      {arrow(upper,move(f,definition,37),teal,1250,mid-34)}
+      {arrow(lower,move(f,definition,37),teal,1250,mid+34)}
+    </div>}
+    {line("da",1485,mid-13,230+12*pulse(f,da,19),teal,reveal)}
+    {line("in neither",1485,mid+152,52,gray,fadeIn(f,recording,9)*fadeOut(f,again,10),500)}
+    {line("or ba",1485,mid+155,66,steel,fadeIn(f,normal,12),500)}
+    {line("The McGurk Effect",960,126,120,navy,fadeIn(f,title,12))}
+    {line("McGurk & MacDonald, 1976 (Nature)",960,215,42,gray,fadeIn(f,names,14),500)}
+  </SceneFrame>;
+};
+
+function joinInputs(amount:number) {
+  return <svg style={box(0,0,1920,1080)} fill="none" stroke={teal}
+    strokeWidth={9} strokeLinecap="round">
+    {[-1,1].map(side=><path key={side} transform={`translate(960 0) scale(${side} 1)`}
+      d="M440 672 C440 781 0 706 0 815" pathLength={1} strokeDasharray="1 1"
+      strokeDashoffset={1-amount}/>)}
+  </svg>;
+}
+const s07_why_lips:React.FC = () => {
+  const {frame:f,at} = useScene();
+  const close = at("close"), ga = at("gah"), apart = at("apart");
+  const combine = at("combine"), sound = at("bah sound"), mouth = at("gah mouth");
+  const result = at("dah"), blend = at("blend");
+  const pair = move(f,at("To make"),13), swap = move(f,combine,15);
+  const left = lerp(960,520,pair), width = lerp(1104,816,pair);
+  const top = lerp(145,214,pair)-130*swap;
+  const caption = top+width*9/16+64;
+  const trace = fadeIn(f,sound,11);
+  return <SceneFrame background={paper}>
+    <Mouth open={false} x={left} y={top} width={width} opacity={1-swap} emphasis={pulse(f,close,34)}/>
+    {line("ba: lips close",left,caption,57,steel,fadeIn(f,close,10)*(1-swap))}
+    <div style={{opacity:trace}}>
+      {wave(520,313,720,120,f*.084,12)}
+      {line("Sound: ba",520,607,57,steel)}
+    </div>
+    <Mouth open x={1400} y={214-49*swap} width={lerp(816,672,swap)}
+      opacity={fadeIn(f,ga+2,14)} emphasis={pulse(f,apart,28)+pulse(f,mouth,32)}/>
+    {line("ga in the clip",1400,607+130*(1-swap),57,amber,fadeIn(f,ga+2,12))}
+    {joinInputs(move(f,mouth,result-mouth))}
+    {line("da",960,885,112+6*pulse(f,blend,18),teal,fadeIn(f,result,8))}
+    {line("Sight + sound can blend into a different syllable",960,986,50,teal,fadeIn(f,result,11))}
+  </SceneFrame>;
+};
+
+// The ochre cardigan and the speaker's mustard sweater read as the same
+// color. Tint just the knit panels blue at composition time, keeping the
+// original shading, skin, shirt and the other four listeners intact.
+const Listeners:React.FC<{zoom?:number; opacity?:number}> = ({zoom=1,opacity=1}) => {
+  const {mediaSrc} = useScene();
+  const src=mediaSrc("listeners_group.png")!;
+  const cardigan = "M1107 953 C1074 805 1117 792 1207 731 Q1242 762 1276 806 Q1342 900 1343 953 Z "+
+    "M1316 742 Q1384 780 1406 805 Q1437 845 1458 954 H1382 Q1381 862 1316 742 Z";
+  return <div style={{...box(0,-65,1920,1080),opacity,transformOrigin:"960px 952px",
+    transform:`scale(${zoom})`}}>
+    <Img src={src} style={box(0,0,1920,1080)}/>
+    <Img src={src} style={{...box(0,0,1920,1080),clipPath:`path('${cardigan}')`,
+      filter:"hue-rotate(181deg) saturate(.73)"}}/>
+  </div>;
+};
+
+function bubble(x:number, text:string, color:string, t:number) {
+  if (t<=0) return null;
+  return <div style={{...box(x-211,220+18*(1-t),422,98),opacity:t,background:color,borderRadius:49}}>
+    <svg style={box(175,95,72,27)}><path fill={color} d="M0 0 H66 Q48 15 20 26 L26 0Z"/></svg>
+    {line(text,211,48,49,paper)}
+  </div>;
+}
+const s08_varies:React.FC = () => {
+  const {frame:f,at,durationInFrames} = useScene();
+  const year = at("2015"), videos = at("12");
+  const speak = at("People said"), some = at("Some people");
+  const few = at("never"), more = at("always");
+  const perVideo = at("video");
+  const examples = fadeIn(f,some,11)*fadeOut(f,perVideo,15);
+  return <SceneFrame background={paper}>
+    <Listeners zoom={lerp(.94,1,move(f,speak,76))} opacity={.35+.65*fadeIn(f,0,18)}/>
+    <div style={{opacity:fadeOut(f,durationInFrames-13,12)}}>
+    {line("Basu Mallick et al., 2015 (Psychon. Bull. Rev.)",128,86,42,gray,fadeIn(f,year,13),500,"left")}
+    {line("12 videos · 165 adults",128,159,65,navy,fadeIn(f,videos,13),700,"left")}
+    <div style={{opacity:examples}}>
+      {line("Example responses",960,268,39,gray,1,500)}
+      {bubble(500,"fewer blends",steel,fadeIn(f,few,11))}
+      {bubble(1420,"more blends",teal,fadeIn(f,more,11))}
+    </div>
+    {line(<>Blend reports per video: <span style={{color:teal}}>17%</span> to <span style={{color:teal}}>58%</span></>,
+      960,965,60,navy,fadeIn(f,perVideo,12))}
+    </div>
+  </SceneFrame>;
+};
+const s09_replay_prompt:React.FC = () => {
+  const {frame:f,at} = useScene();
+  const start = at("you know");
+  const reveal = move(f,start+6,14);
+  return <SceneFrame background={paper}>
+    {reveal<1 && <Listeners opacity={fadeOut(f,start,11)}/>}
+    <div style={{opacity:reveal}}><Speaker n={1} border={fadeIn(f,at("Watch"),18)}/></div>
+  </SceneFrame>;
+};
+
+const s10_close:React.FC = () => {
+  const {frame:f,at} = useScene();
+  const shrink = move(f,0,24);
+  const tokens = [at("see"),at("change"),at("sound"),at("hear")];
+  return <SceneFrame background={paper}>
+    <Speaker n={194} shrink={shrink}/>
+    <div style={{opacity:fadeIn(f,at("speech"),13)}}>
+      {wave(960,791,1000,78,f*.108,9)}
+    </div>
+    {line(["What you see ","can change ","the speech sound ","you hear."].map((part,i)=>
+      <span key={part} style={{opacity:fadeIn(f,tokens[i],7)}}>{part}</span>),960,952,66)}
+  </SceneFrame>;
+};
+
+const s13_end_card:React.FC = () => {
+  return <SceneFrame background={navy}>
+    <EndCard enterAtFrame={-12} revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+      headlineFontSize={54} initialHeadlineY={467} headlineMaxWidth={1660}
+      dividerAccent="teal" stripTop={277} hereBadge hereBadgeSeparator=""
+      hereFontSize={42} otherFontSize={40} otherLabelMuted otherRowOpacity={.93}
+      rowGap={22} rowPadding="31px 30px 31px 36px"/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap = {
+  s01_watch_prompt, s02_demo_watch, s03_listen_prompt, s04_demo_listen,
+  s05_ask_change, s05b_pause, s06_payoff, s07_why_lips, s08_varies,
+  s09_replay_prompt, s09_demo_again, s10_close, s13_end_card,
+};
