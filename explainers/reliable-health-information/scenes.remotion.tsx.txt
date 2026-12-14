@@ -1,0 +1,428 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const ink = "#202C39", muted = "#58636D", white = COLORS.ink;
+const paper = "#FFF7E7", amber = "#FFCA60", coral = "#FF8B7D";
+const teal = "#53D4C3", mint = "#AAE6B8", well = "#273441";
+const hospital = "Riverview Children’s Hospital";
+const questions = ["Who runs it?", "Who pays?", "What evidence?", "When reviewed or updated?"];
+const rows = [0, 1, 2, 3];
+const move = (f: number, start: number, frames = 16) => easeInOutCubic(progress(f, start, frames));
+const pulse = (f: number, start: number, frames: number) => Math.sin(Math.PI * progress(f, start, frames)) ** 2;
+const tr = (x: number, y: number) => `translate(${x} ${y})`;
+
+const Art: React.FC<{children: React.ReactNode}> = ({children}) => (
+  <svg width={1920} height={1080} style={{position: "absolute", inset: 0}}
+    fontFamily="Helvetica Neue, Arial, sans-serif" strokeLinejoin="round" strokeLinecap="round">
+    <defs>
+      <linearGradient id="page" x2="0" y2="1">
+        <stop stopColor="#FFFBF1"/><stop offset="1" stopColor="#F2E6D1"/>
+      </linearGradient>
+      <linearGradient id="flap" x2="0" y2="1">
+        <stop stopColor="#E0CDB0"/><stop offset=".14" stopColor="#F3E7D1"/>
+        <stop offset=".82" stopColor="#FFFCF4"/><stop offset="1" stopColor="#FFF7E7"/>
+      </linearGradient>
+    </defs>
+    {children}
+  </svg>
+);
+function label(s: string, x: number, y: number, size = 44, fill: string = ink, weight = 700) {
+  return <text x={x} y={y} dy=".34em" fill={fill} fontSize={size} fontWeight={weight}
+    textAnchor="middle">{s}</text>;
+}
+function rect(x: number, y: number, w: number, h: number, fill: string, r = 12) {
+  return <rect x={x} y={y} width={w} height={h} fill={fill} rx={r}/>;
+}
+function heart(x: number, y: number, scale: number, fill: string, outline = "none") {
+  return <path transform={`${tr(x,y)} scale(${scale})`} fill={fill} stroke={outline} strokeWidth={6}
+    d="M0 40C-13 27 -48 6 -48 -17C-48 -44 -17 -52 0 -30C18 -52 48 -44 48 -17C48 6 13 27 0 40Z"/>;
+}
+
+function Bench({pose = "phone"}: {pose?: string}) {
+  const {mediaSrc} = useScene();
+  return <Img src={mediaSrc(`g71_student_${pose}.png`)!} style={{
+    position: "absolute", left: -150, top: 26, width: 1728, height: 972,
+    maskImage: "linear-gradient(transparent, black 10%, black 96%, transparent), linear-gradient(90deg, black 57%, transparent 70%)",
+    maskComposite: "intersect",
+  }}/>;
+}
+
+// Both covers use the very same paper stock, dog-ear and printed bike illustration.
+function sheet(w: number, h: number, tag = 1) {
+  const outline = `M14 0H${w-60}L${w} 60V${h-14}q0 14 -14 14H14Q0 ${h} 0 ${h-14}V14Q0 0 14 0Z`;
+  return <>
+    <path d={outline} transform="translate(0 11)" fill="#141E2B" opacity=".55"/>
+    <path d={outline} transform="translate(0 5)" fill="#B3A48E"/>
+    <path d={outline} fill="url(#page)"/>
+    <path transform={tr(w-60,0)} d="M0 0L60 60H12Q0 60 0 48Z" fill="#D6C5A7"/>
+    <g opacity={tag}>{label("Made up", 110, 43, 36, muted, 500)}</g>
+  </>;
+}
+function bikePrint(water: number, bike: number) {
+  return <g transform="translate(233 165)" stroke={ink} strokeWidth={6}>
+    <g opacity={water}>
+      <path d="M-155 63H155" stroke="#A2A49C" strokeWidth={4}/>
+      <g transform={tr(105*bike,0)}>
+        <path fill="#7C92A6" d="M-14 -49V-66H14V-49Z"/>
+        <path fill="#FAFAF1" d="M-21 -48H21V-31Q34 -18 34 -6V51Q34 63 22 63H-22Q-34 63 -34 51V-6Q-34 -18 -21 -31Z"/>
+        <path d="M-28 25Q-15 19 0 25T28 25V50Q28 57 20 57H-20Q-28 57 -28 50Z" fill="#AEC1CF" stroke="none"/>
+        <path d="M0 -17Q-26 12 0 15Q26 12 0 -17" fill="#5C748B" stroke="none"/>
+        <path d="M-24 -45H24" strokeWidth={12}/>
+      </g>
+    </g>
+    <g transform="translate(-52 0)" opacity={bike} fill="none">
+      {[-61,61].map(x => <g key={x} transform={tr(x,20)}>
+        <circle r={42} fill="#FFF9ED"/>
+        <circle r={33} stroke="#AFBFC6" strokeWidth={3}/>
+      </g>)}
+      <path d="M-61 20L-28 -36L-6 20H-61M-6 20L39 -36H-28M61 20L32 -54H55" stroke="#59778D" strokeWidth={8}/>
+      <path d="M-28 -36L-34 -51M-49 -51H-21M33 -54H53Q67 -54 60 -40"/>
+      <circle cx={-6} cy={20} r={10} fill={paper}/><path d="M-6 20L4 35H15" strokeWidth={4}/>
+    </g>
+  </g>;
+}
+
+// The corner rolls up first. The free edge then follows the fingertip to the
+// hinge, leaving a narrow turned-back lip above the exposed opening.
+function flap(w: number, h: number, lift: number) {
+  const edge = h - (h+9)*lift;
+  const curl = Math.min(1, (1-lift)*3);
+  const corner = 32*curl;
+  const d = `M0 0H${w}V${edge}Q${w*.54} ${edge+Math.sin(lift*Math.PI)*24} ${corner} ${edge}L0 ${edge-corner}Z`;
+  return <>
+    <path d={d} transform={tr(0, 5+5*Math.sin(Math.PI*lift))} fill="#47321F" opacity=".22"/>
+    <path d={d} fill="url(#flap)" stroke="#BBA98E" strokeWidth={2}/>
+    <path d={`M0 ${edge-corner}h${corner}v${corner}Z`} fill="#CCB794"/>
+    <path d={`M0 0H${w}`} stroke="#B6A488" strokeWidth={3} strokeDasharray="9 9"/>
+  </>;
+}
+
+type Cover = {
+  rise?: number; water?: number; bike?: number; source?: number; guide?: number;
+  likes?: number; few?: number; org?: number; title?: number; question?: number;
+  settle?: number; fall?: number; peel?: number; turn?: number; folds?: number[];
+};
+function Pair({rise=1,water=1,bike=1,source=1,guide=1,likes=1,few=1,org=1,title=1,question=1,
+  settle=0,fall=0,peel=0,turn=0,folds=[]}: Cover) {
+  return <>
+    <Bench/>
+    <Art>
+      <g opacity={title}>{label("Checking Health Sources", 1310, 110, 80, white)}</g>
+      <g opacity={question}>{label("Which post would you trust?", 1338, 211, 55, white, 500)}</g>
+      {[false,true].map((right,i) => {
+        const drop = right ? Math.min(1,fall*1.1) : fall;
+        const sticker = right ? few : likes;
+        const w = right ? 284 : 404;
+        const x = 856 + 502*i;
+        return <g key={i} opacity={rise} transform={tr(x,284+75*(1-rise)-62*settle-56*turn)}>
+          {sheet(466,594+142*turn)}
+          <g opacity={1-Math.min(1,turn*10)}>
+            {bikePrint(water,bike)}
+            <g opacity={bike}>
+              {label(right ? "Bike Ride" : "Water Tips for",233,295,47)}
+              {label(right ? "Water Guide" : "a Bike Ride",233,348,47)}
+              <path d="M42 397H424" stroke="#CEBFA8" strokeWidth={3}/>
+            </g>
+          </g>
+          <g transform={tr(0,-332*move(turn,.1,.9))} opacity={right ? guide : source}>
+            {right ? label("Hospital guide",233,450,46) :
+              label("HydraTrack",233-52*org*(1-move(peel,.48,.3)),450,46)}
+          </g>
+          {!right && org>0 && peel<1 && <g transform={`${tr(388-145*move(peel,.45,.55),450-11*Math.sin(2*Math.PI*peel)+535*peel**2)} rotate(${-3+113*peel**2})`}
+            opacity={move(org,.82,.18)}>
+            {rect(-51,-30,102,64,"#AE7932",13)}{rect(-51,-34,102,64,amber,13)}
+            <g opacity={1-move(peel,.35,.3)}>{label(".org",0,-3,40)}</g>
+          </g>}
+          {sticker>0 && drop<1 && <g opacity={sticker}
+            transform={`${tr(233+(right?-56:40)*drop,538+11*(1-sticker)+452*drop**2)} rotate(${(right?1:-1)*(1.5+156*drop**2)})`}>
+            {rect(-w/2,-34,w,76,right?"#A2A5A5":"#AE7932",38)}
+            {rect(-w/2,-39,w,76,right?"#DFE2E0":amber,38)}
+            {heart(-w/2+50,-1,.53,right?muted:ink)}
+            {label(right?"Few likes":"2.1 million likes",33,-2,38,right?muted:ink)}
+          </g>}
+          {folds.map((p,r) => <g key={r} transform={tr(26,180+133*r)} opacity={p}>
+            {flap(414,113,1-p)}
+          </g>)}
+        </g>;
+      })}
+    </Art>
+  </>;
+}
+const s01_opening: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <SceneFrame><Pair rise={move(f,at("made up"),22)}
+    water={fadeIn(f,at("water"))} bike={move(f,at("bike ride"))}
+    source={fadeIn(f,at("HydraTrack"))} likes={fadeIn(f,at("2.1 million"),9)}
+    org={fadeIn(f,at(".org address"),8)} guide={fadeIn(f,at("hospital guide"))}
+    few={fadeIn(f,at("few likes"),9)} title={fadeIn(f,at("checking health sources"),15)}
+    question={fadeIn(f,at("which post"),12)}/></SceneFrame>;
+};
+const s02_predict_hold: React.FC = () => {
+  return <SceneFrame><Pair/><CountdownRing x={1287} y={915} size={106} strokeWidth={9}/></SceneFrame>;
+};
+const s03_surface_clues: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const hide = 1-move(f,0,15);
+  const start = at("before you trust");
+  const fold = at("find out");
+  return <SceneFrame>
+    <Pair title={hide} question={hide} settle={move(f,0,38)}
+      fall={progress(f,at("likes only count"),49)} peel={progress(f,at(".org address"),55)}
+      turn={move(f,start,48)} folds={rows.map(i=>move(f,fold+i*16,21))}/>
+  </SceneFrame>;
+};
+
+// Shared coordinates for the fold, the hand's pinch point and the later recap.
+const leftX = 112, rightX = 992, pageW = 816;
+const rowTop = (i: number) => 378 + 152*i;
+const flapHeight = 126, liftFrames = 19;
+type Touch = {start: number; side: number; row: number};
+type Point = {x: number; y: number};
+const between = (a: Point,b: Point,t: number) => ({x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t)});
+const rest = {x: rightX+62, y: 1028};
+function reach(f: number, touches: Touch[], ask: number[]) {
+  const ready = {x: 135,y: 765};
+  let from = ready;
+  let released = ask[0];
+  if (f<released) return between({x:-185,y:1290},ready,move(f,5,released-8));
+  for (const {start,side,row} of touches) {
+    const x = (side ? rightX : leftX)+62;
+    const top = rowTop(row);
+    const corner = {x,y:top+flapHeight};
+    if (f<start) {
+      if (row===0 && !side) return between(from,corner,move(f,released,start-released));
+      // Pull down clear of the print before crossing to the next column.
+      const travel = progress(f,released,start-released);
+      const low = top+flapHeight+(side?74:32);
+      const a = {x:from.x,y:low}, b = {x,y:low};
+      if (travel<.32) return between(from,a,move(travel,0,.32));
+      if (travel<.78) return between(a,b,move(travel,.32,.46));
+      return between(b,corner,move(travel,.78,.22));
+    }
+    const hinge = {x,y:top-9};
+    if (f<=start+liftFrames) return between(corner,hinge,move(f,start,liftFrames));
+    from = hinge;
+    released = start+liftFrames;
+  }
+  return between(from,rest,move(f,released,20));
+}
+function Hand({x,y}: Point) {
+  const {mediaSrc} = useScene();
+  // Measured gap between the thumb and finger in the original 1536 x 1024 art.
+  return <Img src={mediaSrc("g71_student_hand_lift.png")!} style={{
+    position:"absolute",width:1536,height:1024,left:x-1346,top:y-166,
+    filter:"saturate(.88) contrast(.9) brightness(1.08) blur(.65px)",
+    transformOrigin:"1346px 166px",transform:"rotate(-42deg) scale(.63)",
+  }}/>;
+}
+type PageState = {
+  right: boolean; lifted: number[]; words: number[]; second: number[];
+  named?: number; ghost?: number; date?: number; gaps?: number[];
+  bump?: number; light?: number; emphasis?: number[];
+};
+function Page({right,lifted,words,second,named=1,ghost=0,date=0,gaps=[],bump=0,light=0,emphasis=[]}: PageState) {
+  const cx=pageW/2;
+  return <g transform={tr(right?rightX:leftX,0)}>
+    <g transform="translate(0 168)">{sheet(pageW,834)}</g>
+    {right ? <>
+      <g opacity={1-Math.min(1,named*2)}>{label("Hospital guide",cx,287,54)}</g>
+      <g opacity={Math.max(0,named*2-1)}>{label(hospital,cx,287,49)}</g>
+    </> : <>
+      {label("HydraTrack",cx,287,58)}
+      <g opacity={ghost}>{heart(644,287,.72,"none","#BC7211")}</g>
+    </>}
+    {rows.map(i=>{
+      const open = lifted[i], line1=words[i], line2=second[i];
+      const bright = emphasis[i]??0;
+      const thin = !right && i!==3;
+      const top = rowTop(i);
+      const a = i===0 ? "No names" : i===1 ? "No funding note" : "One biker’s story";
+      return <g key={i} transform={tr(28,top)}>
+        {open>0 && <>
+          {rect(0,0,760,126,well,6)}
+          {bump>0 && !right && i===3 && flap(760,flapHeight,open)}
+          {thin ? <>
+            <rect x={9} y={9} width={742} height={108} fill="none" stroke="#95A7B4" strokeWidth={3}
+              strokeDasharray="14 12" rx={6}/>
+            <rect x={9} y={9} width={742} height={108} fill="none" stroke={coral} strokeWidth={6}
+              opacity={gaps[i]??0} rx={6} strokeDasharray="17 10"/>
+            <g opacity={line1}>
+              {i===2 && <path d="M174 36q-29 6 -29 37v12h26V59h-10q2 -9 14 -13ZM210 36q-29 6 -29 37v12h26V59h-10q2 -9 14 -13Z"
+                fill="#C8D4DE" transform="translate(-55 3)"/>}
+              {label(a,380+(i===2?28:0),63,46,"#DEE7ED",500)}
+            </g>
+          </> : right ? <>
+            {rect(0,0,760,126,teal,6)}
+            <g opacity={.32*light+.22*bright}>{rect(0,0,760,126,"#C6FFF0",6)}</g>
+            <g opacity={light}>
+              <rect x={3} y={3} width={754} height={120} rx={5} stroke="#D4FFF4" strokeWidth={6} fill="none"/>
+            </g>
+            <g transform={`translate(380 63) scale(${1+.035*bright})`}>
+              <g opacity={line1}>
+                {i===0 && label("Published by hospital",0,-25,42)}
+                {i===1 && label("Public budget",0,0,47)}
+                {i===2 && label("Cites studies",0,-25,42)}
+                {i===3 && label("Reviewed last year",0,0,46)}
+              </g>
+              <g opacity={line2}>
+                {i===0 && label("Reviewed by pediatricians",0,25,42)}
+                {i===2 && label("supporting its advice",0,25,42)}
+              </g>
+            </g>
+          </> : <g transform={`translate(380 ${63-23*bump}) rotate(${-1*bump}) scale(${1+.06*date})`}>
+            {rect(-327,-49,654,98,mint,12)}
+            <rect x={-318} y={-40} width={636} height={80} rx={7} stroke="#42805E" strokeWidth={3} fill="none"/>
+            <g opacity={line1}>{label("Updated this month",0,0,46)}</g>
+          </g>}
+        </>}
+        {!(bump>0 && !right && i===3) && flap(760,flapHeight,open)}
+      </g>;
+    })}
+  </g>;
+}
+const Header = ({index,opacity}: {index: number;opacity: number}) =>
+  <g opacity={opacity}>{label(questions[index],960,102,72,white)}</g>;
+
+const s04_four_checks: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const ask = [at("who runs it"),at("who pays"),at("what evidence"),at("when was it")];
+  const left = [at("no names"),at("no funding"),at("one biker's story"),at("updated this month")];
+  const right = [at("publishes the guide"),at("public budget"),at("cites studies"),at("reviewed last year")];
+  const touches = rows.flatMap(row=>[0,1].map(side=>({side,row,start:(side?right:left)[row]})));
+  const lift = (start: number) => move(f,start,liftFrames);
+  const reveal = (start: number) => fadeIn(f,start+liftFrames-1,10);
+  const current = ask.filter(start=>f>=start).length-1;
+  const name = progress(f,right[0],liftFrames);
+  const detail = [fadeIn(f,at("pediatricians"),13),1,fadeIn(f,at("support its specific"),12),1];
+  return <SceneFrame>
+    <Art>
+      {current>=0 && <Header index={current} opacity={fadeIn(f,ask[current])}/>}
+      <Page right={false} lifted={left.map(lift)} words={left.map(reveal)} second={[]}/>
+      <Page right lifted={right.map(lift)} words={right.map(reveal)} second={detail} named={name}/>
+    </Art>
+    <Hand {...reach(f,touches,ask)}/>
+  </SceneFrame>;
+};
+
+const all = [1,1,1,1];
+const opened = {lifted:all, words:all, second:all};
+const s09_hold_payoff: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const exit = move(f,0,32);
+  const ghost = pulse(f,at("likes caught"),57);
+  const date = pulse(f,at("updated this month"),57);
+  const gaps = at("empty spaces");
+  const bump = pulse(f,at("fresh date"),54);
+  const guide = at("guide");
+  const light = move(f,guide,55);
+  const focus = [pulse(f,at("hospital publishes"),79),pulse(f,at("public funding"),32),pulse(f,at("supporting studies"),40)];
+  return <SceneFrame>
+    <Art>
+      <Header index={3} opacity={1-exit}/>
+      <Page right={false} {...opened} ghost={ghost*.78} date={date} bump={bump}
+        gaps={rows.map(i=>move(f,gaps+i*7,13))}/>
+      <Page right {...opened} light={light} emphasis={focus}/>
+    </Art>
+    {exit<1 && <Hand {...between(rest,{x:-120,y:1320},exit)}/>}
+  </SceneFrame>;
+};
+
+const s10_outside_lookup: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const slide = move(f,at("leave the post"),26);
+  const print = 1-move(slide,0,.23);
+  const open = move(f,at("look the group up"),24);
+  const heading = fadeIn(f,at("reliable outside site"));
+  const query = "HydraTrack.org";
+  const typed = Math.floor(query.length*progress(f,at("site"),41));
+  const results = [at("medical reviews"),at("who runs or pays")];
+  const answers = [at("reviews"),at("pays for")];
+  return <SceneFrame>
+    <Bench pose="lookup"/>
+    <Art>
+      {slide<1 && <g transform={tr(1107+slide*920,220)}>
+        {sheet(500,618,print)}
+        <g opacity={print}>
+        {label("HydraTrack",250,151,60)}
+        <g transform="translate(17 162)">{bikePrint(1,1)}</g>
+        {label("Water Tips for",250,485,49)}
+        {label("a Bike Ride",250,542,49)}
+        </g>
+      </g>}
+      {open>0 && <g transform={tr(921,145+40*(1-open))} opacity={open}>
+        {sheet(874,800)}
+        <g opacity={heading}>{label("Reliable outside site",437,147,59)}</g>
+        <rect x={46} y={234} width={782} height={116} fill={white} stroke="#15796F" strokeWidth={7} rx={58}/>
+        <g transform="translate(118 290)" stroke="#14675F" strokeWidth={9} fill="none">
+          <circle cx={-6} cy={-6} r={24}/><path d="M12 12L32 32"/>
+        </g>
+        <text x={196} y={310} fontSize={52} fontWeight={600} fill={ink}>{query.slice(0,typed)}</text>
+        {results.map((start,i)=><g key={i} transform={tr(46,407+181*i)} opacity={fadeIn(f,start)}>
+          {rect(0,0,782,154,well,10)}
+          <rect x={10} y={10} width={762} height={134} fill="none" rx={7}
+            stroke={coral} strokeWidth={5} strokeDasharray="16 12"/>
+          {label(i?"Who runs or pays":"Medical reviews",391,51,42,white,500)}
+          <g opacity={fadeIn(f,answers[i],12)}>{label(i?"Still unknown":"None found",391,105,46,coral)}</g>
+        </g>)}
+      </g>}
+    </Art>
+  </SceneFrame>;
+};
+
+const s11_close: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const likes = at("likes alone");
+  const cues = [at("who runs"),at("who pays"),at("what evidence"),at("when it was")];
+  const together = move(f,at("clear backing"),20);
+  const fall = progress(f,likes,cues[0]-likes-10);
+  return <SceneFrame>
+    <div style={{opacity:Math.abs(progress(f,0,6)*2-1)}}>
+      <Bench pose={f<3?"lookup":"phone_resting"}/>
+    </div>
+    <Art>
+      <g transform="translate(912 111)" opacity={fadeIn(f,cues[0]-10,10)}>
+        {sheet(888,714)}
+        {label(hospital,444,123,52)}
+        {rows.map(i=>{
+          const lit = Math.max(together,fadeIn(f,cues[i],9)*(1-move(f,cues[i+1]??cues[3]+71,11)));
+          return <g key={i} transform={tr(35,191+i*126)}>
+            {rect(0,0,818,100,"#B4D7CE",5)}
+            <g opacity={lit}>{rect(0,0,818,100,teal,5)}</g>
+            {flap(818,100,1)}
+            <g opacity={fadeIn(f,cues[i])}>{label(questions[i],409,50,48)}</g>
+          </g>;
+        })}
+      </g>
+      {fall<1 && <g transform={`${tr(1356+125*fall,558+392*fall**1.6)} rotate(${-10+64*fall})`} opacity={.83*(1-fall)*fadeIn(f,likes,8)}>
+        {heart(0,0,1.75,amber)}
+      </g>}
+      <g opacity={together}>
+        {label("Clear backing: good reason to trust,",1356,902,46,white)}
+        {label("not a guarantee.",1356,961,46,white)}
+      </g>
+    </Art>
+  </SceneFrame>;
+};
+
+const s12_end_card: React.FC = () => {
+  return <SceneFrame>
+    <EndCard enterAtFrame={-12} initialHeadlineY={445} headlineFontSize={68} headlineMaxWidth={1420}
+      liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0} stripTop={264}
+      hereBadge hereFontSize={41} otherFontSize={37} otherLabelMuted otherRowOpacity={.9}
+      rowPadding="14px 31px 14px 36px" rowGap={14}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_opening,
+  s02_predict_hold,
+  s03_surface_clues,
+  s04_four_checks,
+  s09_hold_payoff,
+  s10_outside_lookup,
+  s11_close,
+  s12_end_card,
+};
