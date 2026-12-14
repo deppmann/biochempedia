@@ -1,0 +1,602 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn, fadeOut,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg="#161B24", white="#F8FAFC", gray="#94A3B8", slate="#334155", pale="#E5E7EB";
+const blue="#3B82F6", teal="#14B8A6", amber="#F59E0B", gold="#EAB308", lavender="#C4B5FD";
+type Art=React.ReactNode;
+const sweep=(f:number,t:number,d=20)=>easeInOutCubic(progress(f,t,d));
+const pulse=(f:number,t:number,d=32)=>Math.sin(Math.PI*progress(f,t,d))**2;
+const on=(f:number,t:number)=>f>=t?1:0;
+const group=(x:number,y:number,art:Art,opacity=1,scale=1,angle=0)=>opacity<=0?null:
+  <g transform={'translate('+x+' '+y+') rotate('+angle+') scale('+scale+')'} opacity={opacity}>{art}</g>;
+const show=(opacity:number,art:Art)=>group(0,0,art,opacity);
+const box=(x:number,y:number,w:number,h:number,fill:string,r=20,edge="none",sw=3)=>
+  <rect x={x} y={y} width={w} height={h} rx={r} fill={fill} stroke={edge} strokeWidth={sw}/>;
+const line=(d:string,color:string,w=7)=>
+  <path d={d} stroke={color} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" fill="none"/>;
+const text=(x:number,y:number,s:string,size:number,color=white,weight=700,anchor="middle")=>
+  <text x={x} y={y} fontSize={size} fontWeight={weight} fill={color} textAnchor={anchor}>{s}</text>;
+const dot=(x:number,y:number,r:number,color:string)=><circle cx={x} cy={y} r={r} fill={color}/>;
+const svg=(art:Art)=><svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}>{art}</svg>;
+const stage=(art:Art,back?:Art,front?:Art)=>
+  <SceneFrame background={bg}>{back}{svg(art)}{front}</SceneFrame>;
+const tag=(s="Made-up study plan")=>text(108,104,s,40,gray,600,"start");
+const tick=(x:number,y:number,r:number,c=teal,ink=bg)=>
+  group(x,y,<>{dot(0,0,40,c)}{line("M-20 0 L-5 15 21 -14",ink,9)}</>,1,r/40);
+const lock=(x:number,y:number,c=lavender,scale=1)=>group(x,y,<>
+  {line("M-19 0 V-18 A19 19 0 0 1 19 -18 V0",c,8)}
+  {box(-32,-6,64,45,c,8)}{dot(0,11,6,bg)}{line("M0 11 V22",bg,5)}
+</>,1,scale);
+const shield=(x:number,y:number,c=teal)=>group(x,y,<>
+  {line("M0 -62 L53 -42 V-5 Q50 39 0 65 Q-50 39 -53 -5 V-42 Z",c,9)}
+  {line("M-24 -2 L-6 17 25 -17",c,10)}
+</>);
+const stamp=(x:number,y:number)=>group(x,y,<>
+  {box(-330,-51,660,102,bg,14,amber,6)}
+  {text(0,16,"Revise before recruiting",50,amber)}
+</>,1,1,-3);
+
+// A reusable, unnumbered crossword and a signature written from left to right.
+function puzzle(x:number,y:number,side:number,filled=false) {
+  const pattern=["...#...","..#....",".....##","#..#..#","##.....","....#..","...#..."];
+  return group(x,y,<>
+    {box(0,0,280,280,white,0,slate,6)}
+    {pattern.map((row,j)=>[...row].map((cell,i)=><g key={j*7+i}>
+      {box(i*40,j*40,40,40,cell==="#"?slate:white,0,slate,3)}
+      {filled && j<3 && cell==="." && box(i*40+6,j*40+6,28,28,"#89BBEB",2)}
+    </g>))}
+  </>,1,side/280);
+}
+const signature=(x:number,y:number,t=1,scale=1)=>group(x,y,<>
+  {line("M-5 24 H212",gray,3)}
+  {t>0 && <path d="M0 9 Q44 -53 38 -23 C35 -3 -7 39 23 14 Q72 -30 72 -9 C72 10 33 33 55 12 L100 -18 Q71 16 93 10 L111 -3 Q105 24 132 2 Q129 22 150 6 L196 0"
+    fill="none" stroke={slate} strokeWidth={6} strokeLinecap="round" pathLength={1} strokeDasharray={t+" 2"}/>}
+</>,1,scale);
+const slip=(x:number,y:number,scale=1,signed=1)=>group(x,y,<>
+  {box(-158,-112,316,224,white,14,"#CBD5E1",4)}
+  {line("M-119 -72 H-12",slate,14)}
+  {line("M-119 -36 H116 M-119 -7 H83",gray,9)}
+  {signature(-111,60,signed)}
+</>,1,scale);
+
+// The desk plates include a different wall color. Only expose their work surfaces.
+const Plate:React.FC<{review?:boolean}>=({review})=>{
+  const {mediaSrc}=useScene();
+  return <div style={{position:"absolute",left:0,top:review?425:798,width:1920,
+    height:review?655:131,overflow:"hidden"}}>
+    <Img src={mediaSrc(review?"irb_desk.png":"lab_desk.png")!}
+      style={{position:"absolute",top:review?-425:-810,left:review?0:-600,
+        width:review?1920:4500,height:1080}}/>
+  </div>;
+};
+const Actor:React.FC<{pose:string;x:number;y:number;h:number;alpha?:number}>=({pose,x,y,h,alpha=1})=>{
+  const {mediaSrc}=useScene();
+  const ratio=pose==="volunteer_a"?1129/1150:pose==="volunteer_b"?1134/1180:
+    pose==="volunteer_c"?1118/1180:1078/1180;
+  return alpha<=0?null:<Img src={mediaSrc("hs1_"+pose+".png")!}
+    style={{position:"absolute",left:x,top:y,width:ratio*h,height:h,opacity:alpha}}/>;
+};
+const deskPaper=(x:number,y:number,t=1)=>group(x,y,<>
+  <path d="M-143 -48 H147 L190 43 H-179 Z" fill={white} stroke="#B3B7BA" strokeWidth={3}/>
+  {signature(-97,8,t,.8)}
+</>);
+const s01_hook_and_topic:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const ten=at("10-minute"), sign=at("signs"), paper=at("permission slip");
+  const safe=at("physical injury"), ask=at("Would you"), title=at("human research ethics");
+  const question=fadeIn(f,ask), clear=fadeOut(f,at("This is about"),10);
+  const center=sweep(f,at("This is about")+10,13), rise=fadeIn(f,title,16);
+  const check=fadeIn(f,paper+7);
+  return stage(<>
+    {show(clear,<>
+      {show(1-question,tag())}
+      {group(1145-37*check,467,<>
+        {box(-219,-266,438,532,white,22)}
+        {puzzle(-179,-225,358)}
+        {show(on(f,ten),text(0,223,"10 minutes",57,bg))}
+      </>)}
+      {group(1601,409+20*(1-check),<>
+        {slip(0,0,1.08,fadeIn(f,paper,15))}
+        {show(check,tick(122,61,42))}
+      </>,fadeIn(f,paper))}
+      {group(1600,638,<>{shield(0,0)}{text(0,124,"No injury expected",42)}</>,fadeIn(f,safe))}
+    </>)}
+    {show(question,text(960,lerp(110,653,center),"Would you approve this plan?",66))}
+    {group(0,(1-rise)*26,text(960,505,"Human Research Ethics",144),rise)}
+  </>,clear>0?<div style={{position:"absolute",inset:0,opacity:clear}}>
+    <Plate/>{svg(deskPaper(564,854,progress(f,sign,30)))}
+    <Actor pose="volunteer_a" x={132} y={149} h={716}/>
+  </div>:null);
+};
+
+const s02_informed_consent_choice:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const stop=at("stopping"), accept=at("accepts"), free=at("without penalty");
+  const raised=sweep(f,stop,8);
+  const hand=sweep(f,accept,32), consent=at("Informed consent");
+  const bar=sweep(f,at("choosing freely"),52);
+  const end=fadeIn(f,at("finish"),7);
+  const slipIn=fadeIn(f,consent+7,16);
+  const sheet=group(833+198*hand,776-119*hand,<>
+    {box(-131,-108,262,216,white,9,"#CBD5E1")}
+    {puzzle(-88,-88,176,true)}
+  </>,1,1,lerp(-7,7,hand));
+  return stage(<>
+    {show(fadeOut(f,consent-8,8),tag("Imagined example"))}
+    {show(fadeIn(f,stop)*fadeOut(f,free,9),text(925,337,"Stop",64))}
+    {show(fadeIn(f,free)*fadeOut(f,consent,9),<>{tick(938,287,45)}{text(938,393,"No penalty",49,teal)}</>)}
+    {show(fadeIn(f,consent),text(510,107,"Informed consent",64,teal))}
+    {show(slipIn,<>
+      {slip(243,977,.4)}
+      {line("M308 977 H"+(308+1420*bar),teal,19)}
+      {show(end,line("M1680 937 L1734 977 1680 1017",teal,17))}
+    </>)}
+    {show(fadeIn(f,at("understanding")),text(954,312,"Understand the study",43))}
+    {show(fadeIn(f,at("choosing freely")),text(954,423,"Free to stop",59,teal))}
+  </>,<>
+    <div style={{position:"absolute",left:0,top:0,width:1920,height:800,overflow:"hidden"}}>
+      <Actor pose="researcher_a" x={1050} y={40} h={975} alpha={fadeIn(f,at("researcher"))}/>
+    </div>
+    <Plate/>{svg(<>{show(1-raised,deskPaper(524,855,0))}{sheet}</>)}
+    <Actor pose="volunteer_a" x={92} y={153} h={727} alpha={1-raised}/>
+    <Actor pose="volunteer_b" x={95} y={153} h={727} alpha={raised}/>
+  </>);
+};
+
+// The blue barrier remains closed. The plan stops beside it, never passing through.
+const gate=(x:number,y:number,scale=1)=>group(x,y,<>
+  {[-1,1].map(k=><g key={k}>
+    {box(k*194-23,-140,46,300,blue,9)}
+    {box(k*194-50,151,100,24,blue,6)}
+  </g>)}
+  {box(-175,-66,350,83,blue,7)}
+  {[-2,-1,0,1,2].map(k=><path key={k} d={'M'+(k*65-28)+' 4 l32 -57 h25 l-32 57 Z'} fill={white}/>)}
+</>,1,scale);
+const seats=(x:number,y:number)=>group(x,y,<>
+  {[-1,0,1].map(k=><g key={k}>{group(k*152,k===0?-20:0,<>
+    {box(-53,-56,106,76,blue,19)}
+    {line("M-56 39 H56 M-35 43 V70 M35 43 V70",blue,14)}
+  </>)}</g>)}
+</>);
+const s03_irb_review:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const before=at("before recruiting"), people=at("Researchers"), flaws=at("flaws");
+  const move=sweep(f,at("Assume"),46), review=at("requires review");
+  const board=at("Institutional Review Board"), short=at("IRB");
+  const shrink=sweep(f,people-28,25), inspect=sweep(f,flaws,58);
+  const slide=sweep(f,review,40), lift=sweep(f,board,14);
+  const cardX=lerp(1329,1330,move)-295*slide;
+  const cardY=lerp(836,533,move);
+  const cardScale=lerp(.51,1.08,move);
+  const checks=[at("risks"),at("consent"),at("privacy")];
+  const protocol=<>
+      {box(-180,-134,360,268,white,13)}
+      {line("M-136 -88 H50",slate,18)}
+      {line("M-136 -43 H137 M-136 -6 H108",gray,11)}
+      {show(fadeIn(f,flaws),<>
+        {text(-87,94,"?",82,slate)}{text(62,94,"?",82,slate)}
+        {group(-87+149*inspect,67,<>
+          <circle cx={0} cy={0} r={50} stroke={amber} strokeWidth={11} fill="none"/>
+          {line("M38 34 L67 64",amber,14)}
+        </>)}
+      </>)}
+</>;
+  return stage(<>
+    {group(960,lerp(536,137,shrink),<>
+      {box(-640,-87,1280,174,blue,24)}
+      {text(0,30,f<before?"Step back":"Before recruiting",94)}
+    </>,fadeOut(f,board-6,6),lerp(1,.7,shrink))}
+    {show(fadeIn(f,people)*(1-move),<>
+      {text(511,338,"Made-up study plan",65)}
+      {group(511,648,protocol,1,1.72)}
+    </>)}
+    {group(cardX,cardY,protocol,fadeIn(f,people),cardScale)}
+    {show(fadeIn(f,at("Assume")+46),text(cardX,cardY+215,"Made-up study plan",44))}
+    {show(fadeIn(f,review),<>
+      {gate(452,555,1.16)}{seats(451,308)}
+    </>)}
+    {show(fadeIn(f,review+28),<>
+      {text(1514,449,"Assumed",44,gray)}
+      {text(1514,525,"Review before",52)}
+      {text(1514,589,"recruiting",52)}
+      {show(fadeIn(f,at("U.S.")),text(1514,668,"U.S. rules",42,gray))}
+    </>)}
+    {show(lift,text(960,133,"Institutional Review Board"+(f>=short?" (IRB)":""),79,blue))}
+    {show(fadeIn(f,at("independent"))*fadeOut(f,at("checks"),6),
+      text(960,921,"Independent review",56,blue))}
+    {checks.map((t,i)=><g key={t}>{group(432+528*i,907,<>
+      {box(-233,-69,466,138,white,25)}
+      {tick(-149,0,36,blue,white)}
+      {text(38,18,["Risks","Consent","Privacy"][i],53,bg)}
+    </>,fadeIn(f,t))}</g>)}
+  </>,<Actor pose="researcher_b" x={842} y={206} h={1020} alpha={fadeIn(f,people)*(1-move)}/>);
+};
+
+const listIcon=(x:number,y:number,scale=1,c=white)=>group(x,y,<>
+  {box(-72,-88,144,176,"none",11,c,7)}
+  {[-46,0,46].map(v=><g key={v}>
+    {dot(-39,v,7,c)}{line("M-16 "+v+" h58",c,9)}
+  </g>)}
+</>,1,scale);
+const clock=(x:number,y:number,r:number)=>group(x,y,<>
+  <circle cx={0} cy={0} r={64} stroke={white} strokeWidth={8} fill="none"/>
+  {line("M0 -42 V0 L30 18",white,9)}
+</>,1,r/64);
+
+type BoardProps={
+  entry?:number; signed?:number; quit?:number; pay?:number; amount?:number; time?:number;
+  list?:number; code?:number; promise?:number; trace?:number; question?:number; choices?:number;
+  zero?:number; first?:number; second?:number; both?:number; compare?:number; revise?:number;
+};
+function reviewBoard({entry=1,signed=1,quit=1,pay=1,amount=1,time=1,list=1,code=1,promise=1,trace=1,
+  question=1,choices=1,zero=0,first=0,second=0,both=0,compare=0,revise=0}:BoardProps) {
+  const cards=[
+    <>
+      {slip(0,-76,.72,signed)}
+      {text(0,90,"Signed slip",56)}
+      {show(quit,text(0,156,"Free to quit",53))}
+    </>,
+    <>
+      {clock(0,-83,74)}
+      {show(amount,text(0,94,"$500",76))}
+      {show(time,text(0,161,"for 10 minutes",49))}
+    </>,
+    <>
+      {listIcon(85,-116,.65)}{lock(165,-116,white,.84)}
+      {show(code,<>{puzzle(-174,-169,106)}{line("M-66 -117 H36",white,7)}</>)}
+      {text(0,8,code?"Code + locked list":"Locked list",48)}
+      {show(promise,text(0,92,"Form promises",43,white,500))}
+      {show(trace,<>{text(0,145,"no one can trace",44)}{text(0,195,"answers",44)}</>)}
+    </>,
+  ];
+  return <>
+    {show(1-revise,<>
+      {tag()}
+      {group(960,107,<>
+        {box(-320,-48,640,96,blue,17)}{text(0,18,"Before recruiting",53)}
+      </>,1,1+.08*(1-entry))}
+    </>)}
+    {show(revise,stamp(960,169))}
+    {show(question*(1-revise),text(960,264,"How many concerns?",72))}
+    {!signed && <>{gate(960,568,1.42)}{seats(960,354)}
+      {text(960,922,"Review board",56,white)}</>}
+    {cards.map((art,i)=>{
+      const a=[signed,progress(pay,.87,.13),progress(list,.87,.13)][i], flag=[0,first,second][i];
+      const shift=i===0?285*(1-progress(pay,0,.87)):0;
+      const cardX=390+570*i+shift+(i<2?285*(1-progress(list,0,.87)):0);
+      return <g key={i}>{group(cardX,521+(1-a)*56,<>
+        {box(-265,-217,530,434,slate,25,"#607086",3)}
+        {show(flag,box(-265,-217,530,434,"none",25,amber,8+8*compare))}
+        {art}
+      </>,a)}</g>;
+    })}
+    {["Zero concerns","One concern","Two concerns"].map((s,i)=>{
+      const selected=i===2&&both>0;
+      return <g key={s}>{group(390+i*570,838,<>
+        {box(-231,-56,462,112,selected?gold:bg,56,selected?gold:white,4)}
+        {text(0,16,s,47,selected?bg:white)}
+      </>,choices*(i===0?1-.42*zero:1))}</g>;
+    })}
+  </>;
+}
+
+const s04_irb_setup:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  return stage(reviewBoard({
+    entry:sweep(f,0,36), signed:fadeIn(f,at("signs"),8),quit:fadeIn(f,at("quit")),
+    pay:sweep(f,at("study pays"),17),amount:on(f,at("$500")),time:on(f,at("10 minutes")),
+    list:sweep(f,at("A locked list"),15),code:on(f,at("coded sheets")),
+    promise:fadeIn(f,at("promises")),trace:fadeIn(f,at("tell")),
+    question:fadeIn(f,at("How many concerns")),choices:fadeIn(f,at("would you flag")),
+  }),<Plate review/>);
+};
+const s05_hold_silent:React.FC=()=>{
+  return stage(reviewBoard({}),<Plate review/>,
+    <CountdownRing x={906} y={913} size={108} strokeWidth={9} color={white} opacity={1}/>);
+};
+const s06_hold_payoff:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const two=at("two");
+  return stage(reviewBoard({
+    zero:fadeIn(f,at("zero")),first:fadeIn(f,at("payment")),second:fadeIn(f,at("privacy")),
+    compare:pulse(f,at("one"),46)+pulse(f,at("both concerns"),33),
+    both:on(f,two),revise:on(f,at("on the cards")),
+  }),<Plate review/>);
+};
+
+// Both ends have the same radius about the pivot. Each pan stays horizontal.
+function balance(tilt:number,money:number,minutes:number) {
+  const dy=tilt*120,dx=Math.sqrt(510*510-dy*dy);
+  return <>
+    {line("M960 385 V758 M813 762 H1107",gray,31)}
+    {line("M"+(960-dx)+" "+(380+dy)+" L"+(960+dx)+" "+(380-dy),white,21)}
+    {dot(960,380,42,slate)}{dot(960,380,22,white)}
+    {[-1,1].map(k=>{
+      const c=k<0&&money?amber:white;
+      return <g key={k}>{group(960+k*dx,380-k*dy,<>
+        {dot(0,0,22,c)}
+        {line("M-259 248 L0 0 259 248",c,6)}
+        <path d="M-267 240 H267 Q240 289 166 289 H-166 Q-240 289 -267 240" fill={c}/>
+        {k<0?show(money,<>
+          {box(-215,94,430,135,amber,22)}
+          {text(0,198,"$500",112,bg)}
+        </>):show(minutes,<>
+          {box(-187,131,374,98,white,13)}
+          {puzzle(-170,148,64)}{text(31,198,"10 minutes",45,bg)}
+        </>)}
+      </>)}</g>;
+    })}
+  </>;
+}
+const s07_undue_influence:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const cash=at("$500"), time=at("10 minutes"), down=at("hard to turn");
+  const tilt=sweep(f,time,43), pressure=at("pressure"), yes=at("yes");
+  // The word aligner transcribes "undue" as "undo".
+  const term=at("undo influence"), push=sweep(f,pressure,yes-pressure);
+  const flag=at("flags");
+  return stage(<>
+    {text(109,104,"Schematic",39,gray,500,"start")}
+    {balance(tilt,on(f,cash),on(f,time))}
+    {show(fadeIn(f,down)*fadeOut(f,pressure,6),text(960,934,"Hard to turn down",68))}
+    {show(fadeIn(f,term),text(960,163,"Undue influence",94,amber))}
+    {show(fadeIn(f,pressure)*fadeOut(f,flag,8),<>
+      {line("M415 920 H"+(560+341*push),amber,18)}
+      {group(560+341*push,920,line("M-45 -43 L0 0 -45 43",amber,17))}
+      {group(680+341*push,920,<>{box(-69,-65,138,130,slate,19)}
+        {line("M-35 -1 L-8 24 39 -28",white,16)}</>)}
+      {show(fadeIn(f,yes),text(1257,948,"Yes",84))}
+    </>)}
+    {show(fadeIn(f,flag),stamp(1485,658))}
+    {show(fadeIn(f,flag+8),text(960,936,"Review amount and payment terms",62,amber))}
+  </>);
+};
+
+const fileSheet=(code:number)=> <>
+  {box(-139,-195,278,390,white,15,"#CBD5E1")}
+  {show(code,text(0,-114,"Code A",55,bg))}
+  {puzzle(-109,-67,218)}
+</>;
+const nameKey=(names:number)=> <>
+  {box(-143,-195,286,390,slate,15,gray,4)}
+  {lock(0,-126)}
+  {show(names,<>
+    {text(0,-22,"Names",45)}
+    {[43,93,143].map(y=><g key={y}>
+      {dot(-94,y,8,y===43?lavender:gray)}
+      {line("M-61 "+y+" H94",y===43?white:gray,13)}
+    </g>)}
+  </>)}
+</>;
+// Shared coordinates keep the left record fixed when the second copy appears.
+function recordPair(key=1,names=1,link=1,staff=0,lit=0,frame=1,secured=1,word=1){
+  return <>
+    {show(word,text(0,-325,"Confidentiality",81,lavender))}
+    {group(-230,0,fileSheet(1))}
+    {group(230,0,nameKey(names),key)}
+    {show(link,<>
+      <path d="M-91 -130 H-7 V43 H87" pathLength={1} strokeDasharray={link+" 2"}
+        stroke={lit>.2?white:lavender} strokeWidth={10+lit*6} fill="none"/>
+      {dot(-91,-130,12,lavender)}{show(on(link,1),dot(87,43,12,lavender))}
+    </>)}
+    {show(frame,<>
+      {box(-407,-242,814,484,"none",32,lavender,8)}
+      {group(-230,-243,<>{dot(0,0,54,bg)}{lock(0,0,lavender,1.06)}</>)}
+      {show(secured,group(230,-243,<>{dot(0,0,54,bg)}{lock(0,0,lavender,1.06)}</>))}
+    </>)}
+    {show(secured,text(0,333,"Protected records and key",51,lavender))}
+    {show(staff,<>
+      {box(-352,269,84,90,lavender,9)}{box(-332,259,44,25,slate,7,lavender)}
+      {line("M-335 318 l17 16 32 -35",bg,7)}
+      {text(58,331,"Authorized staff",55)}
+    </>)}
+  </>;
+}
+const s08_confidentiality:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const open=sweep(f,at("privacy promise"),24), list=at("lock list");
+  const staff=at("authorized staff"), protect=at("Protecting");
+  const align=sweep(f,at("is called"),26), title=at("confidentiality");
+  const chart=recordPair(fadeIn(f,list),fadeIn(f,at("names")),
+    sweep(f,at("links"),50),fadeIn(f,staff)*fadeOut(f,protect,9),pulse(f,at("identify"),37),
+    fadeIn(f,protect),fadeIn(f,at("key")),fadeIn(f,title,7));
+  return stage(<>
+    {group(308*open,0,<>
+      {box(669,279,582,522,slate,24,amber,6)}
+      {listIcon(960,455,1.15)}{text(960,663,"Privacy promise",60)}
+    </>,1-open)}
+    {group(710+250*open-434*align,533,chart,open,1.18-.18*align)}
+  </>);
+};
+const s09_anonymity:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const snap=sweep(f,at("removes"),22), gone=fadeOut(f,at("key"),18);
+  const erase=fadeOut(f,at("no other"),19), center=sweep(f,at("details"),31);
+  const drop=sweep(f,at("unmarked ballots"),40), left=1164+230*center;
+  return stage(<>
+    {group(526,533,recordPair())}
+    {line("M960 132 V937",slate,4)}
+    {show(fadeIn(f,0),<>
+      {group(1624,533,nameKey(1),gone)}
+      {group(left,533-108*center+102*drop,fileSheet(erase))}
+      {show(1-snap,<>
+        {line("M1303 403 h"+(84-68*snap)+" v"+(86-79*snap),lavender,10)}
+        {line("M1481 576 h-"+(94-74*snap)+" v-"+(87-78*snap),lavender,10)}
+      </>)}
+      {show(fadeIn(f,at("unmarked ballots")),<>
+        {box(1096,661,596,133,slate,19,gray,4)}
+        {line("M1195 661 H1593",white,12)}
+        {text(1394,746,"Unmarked ballot",51)}
+      </>)}
+      {show(fadeIn(f,at("Having no")),text(1394,891,f<at("linking key")?"No identifiers":"No identifiers, no key",52,teal))}
+      {show(fadeIn(f,at("anonymity"),7),<>{text(1394,208,"Anonymity",81,lavender)}
+        {line("M1180 235 H1608",teal,7)}</>)}
+    </>)}
+  </>);
+};
+
+// The size of the review and the estimate from its subset occupy distinct beats.
+// Only the estimate controls the bar length. The duration is a source note.
+const s10_tam_evidence:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const doubt=at("do not prove"), year=at("2015"), tam=at("Tam");
+  const studies=at("103"), consent=at("consent"), trials=at("medical trials");
+  const decades=at("three decades"), subset=at("Some studies"), risk=at("risks");
+  const estimate=at("combined estimate"), result=at("67 percent");
+  const fit=sweep(f,year+12,28), chart=fadeIn(f,subset+8,9);
+  const records=fadeOut(f,subset,8);
+  const fill=sweep(f,result,28), scope=at("were medical trials");
+  const byline=(f<year?"":f<tam?"2015":"Tam et al. (2015)")+
+    (f<studies?"":f<consent?" · 103 studies":f<trials?" · 103 consent studies":" · 103 clinical-trial consent studies")+
+    (f<decades?"":" · 3 decades");
+  return stage(<>
+    {box(111,99,1698,896,pale,34)}
+    {group(791-437*fit,455-203*fit,<>
+      {slip(0,0,1.55)}
+      {show(fadeIn(f,doubt),text(385,88,"?",247,bg))}
+    </>,records,1-.54*fit)}
+    {show(fadeIn(f,at("understanding"))*fadeOut(f,year-8,8),text(960,794,"Does signing prove understanding?",70,bg))}
+    {show(records,<>
+      {show(on(f,tam),text(1096,277,"Tam and colleagues",74,slate))}
+      {show(on(f,studies),<>
+        {[-2,-1,0].map(k=><g key={k}>{group(535+k*54,543+k*27,<>
+          {box(-112,-136,224,272,white,14,slate,5)}
+          {line("M-70 -89 H-18 M-70 -26 H70 M-70 23 H70 M-70 72 H47",slate,12)}
+        </>,1,1,k*5)}</g>)}
+        {text(792,525,"103 studies",110,bg,700,"start")}
+        {show(on(f,consent),text(794,625,f<trials?"of consent":"of consent in medical trials",60,slate,600,"start"))}
+      </>)}
+    </>)}
+    {show(on(f,year),<>{line("M202 741 H1718","#B6BFCC",4)}
+      {text(960,813,byline,45,slate,600)}</>)}
+    {show(chart,<>
+      {text(960,228,f<risk?"What did people understand?":f<at("side effects")?"Risks":"Risks and side effects",75,bg)}
+      {box(205,380,1510,210,"#F8FAFC",10,slate,6)}
+      {show(fadeIn(f,at("studies that asked")),text(960,680,"Only studies that checked risks and side effects",47,slate,600))}
+      {show(fadeIn(f,estimate),text(960,336,f<result?"Pooled estimate":"67% pooled estimate",68,bg))}
+      {fill>0 && <>
+        {box(208,383,1504*.67*fill,204,teal,5)}
+        {box(208+1504*.67,383,1504*.33,204,"#F7CD86",5)}
+        {show(fadeIn(f,result+17,10),<>
+          {text(711,509,"Understood",71,bg)}
+          {text(1464,509,"Missed",66,bg)}
+        </>)}
+      </>}
+    </>)}
+    {show(fadeIn(f,scope),<>
+      {box(202,852,1516,104,"none",14,slate,4)}
+      {text(960,922,f<at("short psychology")?"Medical trials":"Medical trials · Short psychology studies may differ",49,bg)}
+    </>)}
+  </>);
+};
+
+const volunteer=<Actor pose="volunteer_c" x={85} y={176} h={706}/>;
+const speech=(x:number,y:number,first:string,second:string,answer=false)=>group(x,y,<>
+  <path d={answer?"M-291 -18 L-341 11 -291 28 Z":"M291 -18 L341 11 291 28 Z"} fill={white}/>
+  {box(-295,-98,590,196,white,32)}
+  {text(0,-15,first,49,bg)}
+  {text(0,51,second,49,bg)}
+</>);
+const s11_explain_back:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const researcher=fadeIn(f,at("researcher")), ask=fadeIn(f,at("who can"));
+  const reply=fadeIn(f,at("staff")), check=fadeIn(f,at("explain key points"));
+  const echo=pulse(f,at("confusion"),33);
+  const returnToDesk=sweep(f,at("Back at the desk"),28);
+  return stage(<>
+    {tag()}
+    {group(371,174,<>
+      {box(-266,-49,532,98,bg,49,teal,4+6*echo)}
+      {text(0,17,"Informed consent",51,teal)}
+    </>,1,1+.025*echo)}
+    {show(ask,speech(1018,287,"Who can match","sheets to names?"))}
+    {show(reply,speech(937,541,"Staff with the","locked list can.",true))}
+    {show(check,tick(950,716,47))}
+  </>,<>
+    <Plate/>
+    {svg(<>
+      {deskPaper(541,851)}
+      {group(1098,852,<>
+        <path d="M-139 -40 H130 L172 42 H-166 Z" fill={white} stroke={gray} strokeWidth={3}/>
+        {line("M-91 -17 H87 M-97 1 H97 M-101 19 H30",gray,7)}
+      </>,researcher)}
+    </>)}
+    {/* Keep her torso behind the desk, with just the pointing hand over the paper. */}
+    <div style={{position:"absolute",left:0,top:0,width:1920,height:798,overflow:"hidden"}}>
+      <Actor pose="researcher_c" x={1100} y={59} h={825} alpha={researcher}/>
+    </div>
+    <div style={{position:"absolute",left:0,top:798,width:1310,height:94,overflow:"hidden"}}>
+      <Actor pose="researcher_c" x={1100} y={59-798} h={825} alpha={researcher}/>
+    </div>
+    <Actor pose="volunteer_c" x={85} y={233} h={650} alpha={fadeIn(f,at("volunteer answers"))}/>
+    {svg(show(fadeOut(f,at("researcher")+7,11),group(1084-420*returnToDesk,469,<>
+      {slip(-151,0,1.26)}{text(218,58,"?",180,teal)}
+      {show(fadeIn(f,at("understanding")),text(0,267,"Understanding",61))}
+    </>)))}
+  </>);
+};
+
+const smallBalance=<>
+  {line("M0 -39 V41 M-30 41 H30 M-55 -16 L55 -35",amber,8)}
+  {[-1,1].map(k=><g key={k}>{group(k*53,-23-k*9,<>
+    {line("M-23 40 L0 0 23 40 Z",amber,5)}
+    <path d="M-23 40 Q0 73 23 40" fill={amber}/>
+  </>)}</g>)}
+</>;
+const ballotKey=<>
+  {box(-5,-3,75,52,"none",6,lavender,6)}{line("M7 -2 H57",lavender,7)}
+  {box(10,-48,45,35,white,4)}
+  <circle cx={-39} cy={-18} r={20} fill="none" stroke={lavender} strokeWidth={8}/>
+  {line("M-39 3 V45 H-24 M-39 25 H-28",lavender,8)}
+</>;
+const said=<>
+  {box(-53,-42,106,75,"none",18,teal,7)}
+  {line("M-23 35 L-32 52 2 35 M-23 -6 L-6 11 25 -20",teal,8)}
+</>;
+const s12_close:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const no=at("No"), shift=sweep(f,at("Before approving"),27);
+  const names=["Reviewed payment terms","Honest privacy promises","Checked understanding"];
+  const cues=[at("reviewed"),at("honest"),at("checked")];
+  return stage(<>
+    {tag()}
+    {show(1-on(f,no),<>
+      {show(fadeIn(f,at("would you")),text(1254,222,"Approve this plan?",78))}
+      {group(1254,517,<>
+        {box(-290,-207,580,414,white,16)}
+        {puzzle(-242,-134,268)}
+        {line("M76 -112 H222 M76 -55 H193 M76 0 H212",gray,12)}
+        {signature(71,89,1,.76)}
+      </>,1,.91+.09*sweep(f,0,53))}
+    </>)}
+    {show(on(f,no),<>
+      {gate(1261,lerp(304,153,shift),lerp(.92,.54,shift))}
+      {group(1261,lerp(591,338,shift),<>
+        {box(-386,-72,772,144,amber,24)}
+        {text(0,25,"No — revise first",80,bg)}
+      </>,1,1-.13*shift)}
+      {cues.map((t,i)=><g key={t}>{group(862,502+i*114,<>
+        {[smallBalance,ballotKey,said][i]}{text(119,17,names[i],53,white,600,"start")}
+      </>,fadeIn(f,t))}</g>)}
+    </>)}
+  </>,<><Plate/>{svg(deskPaper(541,851))}{volunteer}</>);
+};
+const s13_end_card:React.FC=()=>{
+  const {timeline}=useScene();
+  return <SceneFrame background={bg}>
+    <EndCard showLines={false} hereSuffix={" — "+timeline.ladder?.here_tag}
+      accentHex={teal} enterAtFrame={-12} initialHeadlineY={486} headlineFontSize={73}
+      revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0} stripTop={233}
+      otherLabelMuted hereFontSize={58} otherFontSize={49} rowPadding="41px 36px 41px 55px" rowGap={21}/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap={
+  s01_hook_and_topic, s02_informed_consent_choice, s03_irb_review,
+  s04_irb_setup, s05_hold_silent, s06_hold_payoff, s07_undue_influence,
+  s08_confidentiality, s09_anonymity, s10_tam_evidence, s11_explain_back,
+  s12_close, s13_end_card,
+};

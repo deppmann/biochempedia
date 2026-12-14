@@ -1,0 +1,574 @@
+import React from "react";
+import {
+  SceneFrame, CountdownRing, EndCard, Img, useScene, type SceneMap,
+  fadeIn, fadeOut, easeInOutCubic, progress, lerp, COLORS,
+} from "../../engine/src";
+
+const paper = "#EEF1F5", ink = "#1F2937", slate = "#475569", white = "#FFFFFF";
+const blue = "#2563EB", teal = "#0D9488", pine = "#086D65", gold = "#D97706";
+const red = "#DC2626", honey = "#FFF5DA", mint = "#DCF6F1", edge = "#C6D2E0";
+const move = (f:number, start:number, length=20) => easeInOutCubic(progress(f,start,length));
+const shift = (x:number,y:number,k=1) => "translate("+x+" "+y+") scale("+k+")";
+const pulse = (f:number,start:number,length=26) => Math.sin(Math.PI*progress(f,start,length));
+type Slot = {children?:React.ReactNode};
+
+function Stage({children,ring=false}:Slot & {ring?:boolean}) {
+  const {timeline,mediaSrc}=useScene();
+  return <SceneFrame background={paper}>
+    {/* Wait for the same sources used by SVG, including on a seek straight to a cue. */}
+    <div style={{opacity:0,position:"absolute",width:1,height:1,overflow:"hidden"}}>
+      {timeline.mediaFiles.map(file=><Img key={file} src={mediaSrc(file)!} style={{width:1,height:1}}/>)}
+    </div>
+    <svg width={1920} height={1080} viewBox="0 0 1920 1080" strokeLinecap="round" strokeLinejoin="round">
+      {children}
+    </svg>
+    {ring && <CountdownRing x={1412} y={861} size={124} strokeWidth={13} color={blue} trackColor={edge} direction="drain" durationSec={5}/>}
+  </SceneFrame>;
+}
+function text(str:string,x:number,y:number,size=52,color=ink,weight=700) {
+  return <text x={x} y={y+size*.34} fontSize={size} fontWeight={weight} textAnchor="middle" fill={color}>{str}</text>;
+}
+function pill(str:string,x:number,y:number,w:number,fill=white,color=ink,line=edge,size=44,h=82) {
+  return <g>
+    <rect x={x-w/2} y={y-h/2} width={w} height={h} rx={h/2} fill={fill} stroke={line} strokeWidth={4}/>
+    {text(str,x,y,size,color)}
+  </g>;
+}
+function panel(x:number,y:number,w:number,h:number,line=edge,fill=white,r=36) {
+  return <rect x={x} y={y} width={w} height={h} rx={r} fill={fill} stroke={line} strokeWidth={4}/>;
+}
+function check(x:number,y:number,r=37,c=teal) {
+  return <g transform={shift(x,y,r/40)}>
+    <circle r={40} fill={c}/><path d="M-19 0 L-5 14 L21 -15" fill="none" stroke={white} strokeWidth={9}/>
+  </g>;
+}
+function arrow(x:number,y:number,w:number,c=slate,t=1) {
+  return <g opacity={Math.min(1,t*5)} transform={shift(x,y)}>
+    <path d={'M0 0 H'+w*t} fill="none" stroke={c} strokeWidth={12}/>
+    <path transform={shift(w*t,0)} d="M-24 -22 L0 0 L-24 22" stroke={c} strokeWidth={12} fill="none"/>
+  </g>;
+}
+// Trace the shaft and move its arrowhead along the tangent of the same curve.
+function back(x:number,y:number,w:number,h:number,t:number) {
+  const xx=x-w*t*t, yy=y+h*(2*t-t*t);
+  const angle=Math.atan2(h*(1-t),-w*t)*180/Math.PI;
+  return <g opacity={Math.min(t*6,1)}>
+    <path d={'M'+x+' '+y+' Q'+x+' '+(y+h*t)+' '+xx+' '+yy} stroke={red} strokeWidth={15} fill="none"/>
+    <path d="M-34 -28 L0 0 L-34 28" transform={shift(xx,yy)+' rotate('+angle+')'} stroke={red} strokeWidth={15} fill="none"/>
+  </g>;
+}
+
+// Register each transparent sheet by its visible bounds. Poses never stretch.
+const art = {
+  zebrafish_lab:[1920,1080,0,0,1920],
+  zebrafish_tank_bare:[1920,1080,48,196,1184],
+  zebrafish_tank_sheltered:[1920,1080,48,196,1184],
+  hs2_researcher_a:[800,1200,197,13,350],hs2_researcher_b:[800,1200,134,25,433],
+  hs2_vet_a:[800,1200,95,8,478],hs2_vet_b:[800,1200,216,16,355],
+  zebrafish:[2172,724,105,68,1959],songbird_finch:[1536,1024,284,136,938],
+};
+type Asset=keyof typeof art;
+function Art({name,x,y,w,flip=false,opacity=1}:{name:Asset;x:number;y:number;w:number;flip?:boolean;opacity?:number}) {
+  const {mediaSrc}=useScene();
+  const [width,height,l,top,bounds]=art[name],s=w/bounds;
+  return <image href={mediaSrc(name+'.png')} x={-l*s} y={-top*s} width={width*s} height={height*s}
+    transform={'translate('+(flip?x+w:x)+' '+y+') scale('+(flip?-1:1)+' 1)'} opacity={opacity}/>;
+}
+const fish=(x:number,y:number,w:number,flip=false) => <Art name="zebrafish" {...{x,y,w,flip}}/>;
+const bird=(x:number,y:number,w:number,flip=false) => <Art name="songbird_finch" {...{x,y,w,flip}}/>;
+function tank(x:number,y:number,w:number,plant=0,live=false) {
+  return <g transform={shift(x,y,w/1000)}>
+    {plant<1 && <Art name="zebrafish_tank_bare" x={0} y={0} w={1000}/>}
+    {plant>0 && <Art name="zebrafish_tank_sheltered" x={0} y={0} w={1000} opacity={plant}/>}
+    {live && <g>{fish(267,205,211)}{fish(552,295,234,true)}{fish(343,386,199)}</g>}
+  </g>;
+}
+function plan(cx:number,y:number,w:number,plant=0,label="Made-up study plan") {
+  return <g>
+    {panel(cx-w/2,y,w,w*.54+116)}
+    {text(label,cx,y+57,Math.max(38,Math.min(52,w*.073)))}
+    {tank(cx-w*.439,y+100,w*.878,plant)}
+  </g>;
+}
+function notebook(x:number,y:number,k=1,write=1) {
+  return <g transform={shift(x,y,k)}>
+    {panel(-140,-165,287,333,slate,"#E6EEF8",21)}
+    {panel(-150,-174,278,326,slate,white,20)}
+    {[-120,-66,-12,42,96].map(v=><path key={v} d={'M-173 '+v+' h45'} stroke={slate} strokeWidth={13}/>)}
+    {[-99,-45,9].map((v,i)=><path key={v} d={'M-83 '+v+' h'+(164*progress(write,.2*i,.35))} stroke={slate} strokeWidth={10}/>)}
+    <path d="M-75 105 Q-46 38 -40 90 T-6 87 Q-1 60 11 93 L70 80" fill="none" stroke={blue} strokeWidth={8} opacity={progress(write,.7,.3)}/>
+  </g>;
+}
+const s01_hook_and_topic:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const title=at("animal research ethics"),ask=at("Who makes sure");
+  if(f>=title) return <Stage>
+    <rect width={1920} height={1080} fill={COLORS.bg}/>
+    <g transform={shift(0,14*(1-fadeIn(f,title,14)))}>
+      {fish(680,169,560)}
+      {text("Animal Research",960,484,181,white)}
+      {text("Ethics",960,692,205,COLORS.accents.gold)}
+    </g>
+  </Stage>;
+  return <Stage>
+    <Art name="zebrafish_lab" x={0} y={0} w={1920}/>
+    <Art name="hs2_researcher_a" x={324} y={66} w={444}/>
+    {tank(824,302,870,0,true)}
+    <g opacity={fadeIn(f,at("proposed"))*fadeOut(f,ask,7)}>{pill("Made-up study plan",1245,186,576)}</g>
+    <g opacity={fadeIn(f,at("These fish"),6)*fadeOut(f,at("permission"),18)}>{notebook(1716,201,.48)}</g>
+    <g opacity={fadeIn(f,ask+7)}>{pill("Who checks their care?",1245,186,709,white,ink,slate,54,106)}</g>
+  </Stage>;
+};
+
+// Crop the worktop and shaded front directly from the illustrated lab.
+function reviewDesk(name=0,vet=1) {
+  return <g>
+    <svg x={0} y={0} width={1920} height={705} overflow="hidden">
+      <Art name="hs2_vet_b" x={1300} y={64} w={478} opacity={vet}/>
+    </svg>
+    <svg x={0} y={705} width={1920} height={375} overflow="hidden">
+      <Art name="zebrafish_lab" x={-2916} y={-1982} w={5184}/>
+    </svg>
+    <rect y={933} width={1920} height={18} fill={blue}/>
+    <g opacity={name}>
+      {panel(1310,922,420,115,"#194BAB",blue,15)}
+      {text("IACUC",1520,978,73,white)}
+    </g>
+  </g>;
+}
+function deskPlan(cx:number,w:number,revised=false,arrival=1) {
+  const top=lerp(278,799-w*.54-116,arrival);
+  return <g>
+    <ellipse cx={cx} cy={top+w*.54+115} rx={w*.54} ry={17} fill={slate} opacity={.16*progress(arrival,.9,.1)}/>
+    {plan(cx,top,w,revised?1:0,revised?"Revised plan":"Made-up study plan")}
+  </g>;
+}
+function reviewBeat(travel:number,desk:number,sent:number,curve:number,call:number,scope:number,covered:number,certain=0) {
+  const x=lerp(601,915,travel)-190*sent, w=lerp(920,690,travel);
+  return <Stage>
+    <g opacity={scope}>
+      {text("Federal rules",1443,477,75,blue)}
+      <g opacity={certain}>{text("Certain animal studies",1443,577,54)}</g>
+    </g>
+    <g opacity={covered}>{text("Live animals with backbones",960,139,64)}</g>
+    <g opacity={desk}>{reviewDesk()}</g>
+    {deskPlan(x,w,false,travel)}
+    <g opacity={call}>{pill("Consider cover",x,466,458,"#FFF1F1",red,red,46)}</g>
+    {back(1350,555,210,213,curve)}
+  </Stage>;
+}
+const s02a_scope_and_return:React.FC=()=>{
+  const {frame:f,at,durationInFrames:d}=useScene();
+  const visit=at("For covered studies"), table=at("independent"), send=at("changes");
+  return reviewBeat(move(f,visit,at("reviews plans")-visit),fadeIn(f,table,18),
+    move(f,send,d-send+36),move(f,at("require"),d-at("require")+22),fadeIn(f,at("can require")),
+    fadeIn(f,at("rules"))*fadeOut(f,visit),fadeIn(f,at("backbones"))*fadeOut(f,table-10),fadeIn(f,at("certain")));
+};
+const s02b_return_visual_beat:React.FC=()=>{
+  const {frame:f,timeline}=useScene();
+  const prev=timeline.scenes.find(s=>s.id==="s02a_scope_and_return")!;
+  const before=(s:string)=>prev.durationInFrames-Math.round(prev.words.find(([, ,v])=>v.startsWith(s))![0]*timeline.fps);
+  return reviewBeat(1,1,move(f,-before("changes"),before("changes")+36),move(f,-before("require"),before("require")+22),1,0,0);
+};
+const s03_iacuc_checks:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const named=fadeIn(f,at("or",{end:true})), vet=move(f,at("veterinarian"),24);
+  const cards=[at("housing"),at("veterinary care"),at("ways to lower")];
+  return <Stage>
+    {reviewDesk(named)}
+    {deskPlan(725-305*vet,690-62*vet)}
+    <g opacity={fadeIn(f,at("Institutional"))*progress(1-vet,.52,.48)}>
+      {text("Institutional Animal Care",699,122,61,blue)}
+      {text("and Use Committee",699,198,61,blue)}
+    </g>
+    <g opacity={progress(vet,.54,.46)}>{text("Veterinarian",1048,209,54,pine)}</g>
+    {cards.map((a,i)=><g key={i} opacity={fadeIn(f,a)} transform={shift(0,297+i*139+12*(1-fadeIn(f,a)))}>
+      {panel(775,0,497,111,teal,white,28)}{check(832,55,33)}
+      {i===2 ? <g>{text("Lower pain",1063,32,42,pine)}{text("or distress",1063,78,42,pine)}</g>
+        : text(["Housing","Veterinary care"][i],1062,54,45,pine)}
+    </g>)}
+  </Stage>;
+};
+
+// Each shield keeps a fixed illustration and reading order across the examples.
+function shield(x:number,y:number,w:number,on=1) {
+  return <g transform={shift(x,y,w/600)}>
+    <path d="M0 -275 Q121 -222 280 -210 L280 -34 Q280 195 0 299 Q-280 195 -280 -34 L-280 -210 Q-121 -222 0 -275 Z"
+      fill={on?honey:white} stroke={gold} strokeWidth={12}/>
+  </g>;
+}
+function cells(x:number,y:number,k:number) {
+  return <g transform={shift(x,y,k)}>
+    <path d="M-178 -13 v47 a178 73 0 0 0 356 0 v-47" fill="#BDE3E9" stroke={slate} strokeWidth={8}/>
+    <ellipse cx={0} cy={-13} rx={178} ry={73} fill="#E7F8FF" stroke={slate} strokeWidth={8}/>
+    <ellipse cx={0} cy={-6} rx={155} ry={53} fill="#F4C3BA"/>
+    {[[0,1],[-89,-14],[65,-23],[94,13],[-57,23]].map(([u,v],i)=><g key={i}>
+      <ellipse cx={u} cy={v} rx={29} ry={16} fill="#FFF5F2" stroke="#BB6266" strokeWidth={4}/>
+      <ellipse cx={u+5} cy={v-2} rx={10} ry={7} fill="#994758"/>
+    </g>)}
+  </g>;
+}
+function school(x:number,y:number,k:number,t=1) {
+  return <g transform={shift(x,y,k)}>
+    <g opacity={1-t}>
+      {fish(-211,-166,177)}{fish(29,-166,177,true)}
+      {fish(-188,91,160,true)}{fish(33,91,160)}
+    </g>
+    {fish(-206+63*t,-76-23*t,171+51*t)}
+    {fish(30-2*t,-61+45*t,174+32*t,true)}
+    {fish(-138+14*t,14+45*t,182+32*t)}
+  </g>;
+}
+const names=["Replacement","Reduction","Refinement"];
+function preview(i:number,cx:number,cy:number,w:number,on=1) {
+  return <g>
+    {shield(cx,cy,w,on)}
+    <g opacity={on} transform={shift(cx,cy,w/600)}>
+      {i===0?cells(0,-15,1.14):i===1?school(0,-4,1.04):tank(-207,-132,414,1)}
+    </g>
+  </g>;
+}
+function careLink(link:number,result:number) {
+  return <g>
+    <circle cx={427} cy={453} r={181} fill={mint} stroke={teal} strokeWidth={8}/>
+    {fish(300,371,250)}
+    {check(427,534,54)}
+    {text("Humane care",427,734,65,pine)}
+    <g opacity={link}>{text("Can help",960,363,53)}{arrow(695,454,530,slate,link)}</g>
+    <g opacity={result}>
+      <circle cx={1493} cy={453} r={181} fill="#DFEAFE" stroke={blue} strokeWidth={8}/>
+      {[-67,0,67].map(d=><g key={d}>
+        {check(1430,453+d,25,blue)}
+        <path d={'M1484 '+(453+d)+' h94'} stroke={blue} strokeWidth={14}/>
+      </g>)}
+      {text("Reliable results",1493,734,65,blue)}
+    </g>
+  </g>;
+}
+const s04a_russell_burch_and_three_rs:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const intro=at("humane"), row=at("three checks");
+  const icons=[at("non animal",{offsetSec:0.55}),at("how many"),at("ways to lower")];
+  if(f<intro) return <Stage>
+    {plan(560,287,851)}
+    {notebook(1414,464,1.29,move(f,at("surveyed"),53))}
+    <g opacity={fadeIn(f,at("Russell"))}>{text("Russell & Burch",1414,162,59)}</g>
+    <g opacity={fadeIn(f,at("labs"))}>{text("Lab practice review",1414,769,53,slate)}</g>
+  </Stage>;
+  if(f<row) return <Stage>{careLink(move(f,at("helps"),21),fadeIn(f,at("results")))}</Stage>;
+  return <Stage>
+    {plan(960,637,504)}
+    <g opacity={.6+.4*fadeIn(f,row,9)}>
+      {icons.map((a,i)=><g key={i}>{preview(i,407+i*553,381,447,fadeIn(f,a,13))}</g>)}
+    </g>
+    <g opacity={fadeIn(f,at("the three"),9)}>{text("Three Rs (Russell & Burch)",960,107,77)}</g>
+  </Stage>;
+};
+function replacement(dish:number,question:number,name:number,focus=0) {
+  return <Stage>
+    {shield(492,540,793)}
+    {cells(492,475,1.1+.38*dish+.09*focus)}
+    <g opacity={dish}>{text("Lab-grown cells",492,698,56)}</g>
+    {plan(1458,298,699)}
+    <g opacity={question}>
+      <path d="M883 512 H1103" stroke={slate} strokeWidth={6} strokeDasharray="10 15"/>
+      <circle cx={993} cy={512} r={67} fill={white} stroke={slate} strokeWidth={5}/>
+      {text("?",993,511,92)}
+      {text("Can cells answer it?",1458,851,61)}
+    </g>
+    <g opacity={name}>{text(names[0],492,106,76)}</g>
+  </Stage>;
+}
+const s04b_replacement_check:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  return replacement(fadeIn(f,at("lab-grown cells"),14),fadeIn(f,at("answer"),12),0);
+};
+const s04c_replacement_visual_beat:React.FC=()=>{return replacement(1,1,0)};
+const s04d_name_replacement:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  return replacement(1,1,fadeIn(f,at("replacement")),pulse(f,at("non animal"),61));
+};
+
+function reduction(needed:number,proposal:number,count:number,care:number,both:number,focus:number,name:number,enough=0) {
+  const cx=960,w=550+195*progress(focus,.31,.69);
+  return <Stage>
+    {shield(cx,535,w)}
+    {school(cx,535,w/600,count)}
+    <g opacity={1-progress(focus,0,.31)}>
+      {preview(0,381,535,541)}
+      {text(names[0],381,188,59)}
+      <g opacity={needed}>{pill("Live fish needed",381,888,465,white,slate,edge,45)}</g>
+      {preview(2,1539,535,541,care)}
+      <g opacity={proposal}>{pill("Proposed plan",899+344*proposal,160,484,white,ink,edge,54,99)}</g>
+      <g opacity={both}>
+        <path d="M719 272 H657 V844 H719 M1769 272 H1815 V844 H1769" stroke={blue} fill="none" strokeWidth={13}/>
+        {check(1243,856,50,blue)}
+      </g>
+    </g>
+    <g opacity={name}>
+      {text(names[1],cx,104,78,ink)}
+    </g>
+    <g opacity={enough}>{pill("Only as many as needed",cx,971,728,mint,pine,teal,50,91)}</g>
+  </Stage>;
+}
+const s05a_live_fish_and_group_size:React.FC=()=>{
+  const {frame:f,at,durationInFrames:d}=useScene();
+  return reduction(fadeIn(f,at("still needed")),move(f,at("proposes"),23),move(f,at("how many"),52),
+    fadeIn(f,at("care")),fadeIn(f,at("committee"),7),move(f,at("both")+5,d-at("both")-6),0);
+};
+const s05b_reduction_visual_beat:React.FC=()=>{return reduction(1,1,1,1,1,1,0)};
+const s05c_name_reduction:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  return reduction(1,1,1,1,1,1,fadeIn(f,at("reduction")),fadeIn(f,at("as needed")));
+};
+
+function refinement(plant:number,gentle:number,relief:number,name:number,emphasis=0) {
+  return <Stage>
+    <Art name="hs2_vet_b" x={1270} y={110} w={482}/>
+    {shield(696,532,752)}
+    {tank(402,327,588,plant)}
+    <g opacity={plant}>{text("Proposed shelter",696,709,48,pine)}</g>
+    <g opacity={name}>{text(names[2],696,107,76)}</g>
+    <g opacity={gentle}>
+      {panel(124,936,529,86,teal,emphasis?mint:white,43)}
+      <g transform={shift(187,979)}>
+        <path d="M0 15 C-57 -19 -11 -35 0 -12 C12 -35 56 -19 0 15Z" fill={teal}/>
+        <path d="M-29 12 Q0 40 29 12" stroke={pine} strokeWidth={6} fill="none"/>
+      </g>
+      {text("Gentle handling",431,979,45,pine)}
+    </g>
+    <g opacity={relief}>
+      {panel(706,936,486,86,teal,emphasis?mint:white,43)}
+      <path d="M773 956 V1002 M750 979 H796" stroke={teal} strokeWidth={17}/>
+      {text("Pain relief",981,979,45,pine)}
+    </g>
+  </Stage>;
+}
+const s06a_vet_shelter_and_care:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  return refinement(move(f,at("shelter"),21),fadeIn(f,at("Gentle")),fadeIn(f,at("pain relief")),0);
+};
+const s06b_refinement_visual_beat:React.FC=()=>{return refinement(1,1,1,0)};
+const s06c_name_refinement:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  return refinement(1,1,1,fadeIn(f,at("refinement")),fadeIn(f,at("procedures")));
+};
+
+// A single hypothetical tank, two different routes. Neither branch is a verdict.
+function swim(changed:boolean,t:number) {
+  const route=(s:number)=>[213+648*s,changed?672-82*Math.sin(s*Math.PI*3.5):557-19*Math.sin(s*Math.PI*2)];
+  const path=Array.from({length:97},(_,i)=>(i?"L":"M")+route(i/96*t).join(" ")).join(" ");
+  const c=changed?gold:slate;
+  return <g opacity={Math.min(1,t*9)}>
+    <path d={path} stroke={white} strokeWidth={17} fill="none" strokeDasharray={changed?undefined:"25 23"}/>
+    <path d={path} stroke={c} strokeWidth={10} fill="none" strokeDasharray={changed?undefined:"25 23"}/>
+    <circle cx={route(t)[0]} cy={route(t)[1]} r={12} fill={c}/>
+  </g>;
+}
+function possibility(stress:boolean,x:number,y:number,reveal:number) {
+  return <g opacity={reveal} transform={shift(x,y)}>
+    {panel(-246,-95,492,190,edge,white,32)}
+    {stress ? <g fill="none" stroke={slate} strokeWidth={8}>
+      {[-29,0,29].map(u=><path key={u} transform={shift(u,-32)} d="M0 -30 Q-18 -15 0 0 T0 30"/>)}
+    </g> : <g stroke={slate} strokeWidth={7} fill="none">
+      <path d="M-58 -50 h116 M-58 -14 h116"/>
+      <circle cx={-22} cy={-50} r={11} fill={white}/><circle cx={28} cy={-14} r={11} fill={white}/>
+    </g>}
+    {text(stress?"Stress?":"What the team changed?",0,42,39)}
+  </g>;
+}
+const s07_stress_and_behavior:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const usual=move(f,at("these fish"),54),changed=move(f,at("start swimming"),54);
+  const ask=fadeIn(f,at("Could")),team=fadeIn(f,at("what the team")),stress=fadeIn(f,at("stress or")),both=fadeIn(f,at("or both"));
+  const beat=pulse(f,at("Stress can"),36)+pulse(f,at("hard to tell"),29);
+  return <Stage>
+    {text("Hypothetical example",960,113,68)}
+    {tank(128,307,988)}
+    {fish(401,468,170)}
+    <g opacity={fadeOut(f,at("It does not"),20)}>
+      {notebook(1450,414,1)}
+      {text("Russell & Burch review",1450,676,51,slate)}
+      <g opacity={fadeIn(f,at("for stress"))}>{pill("Check for stress",1450,792,461,white,pine,teal,45)}</g>
+    </g>
+    {swim(false,usual)}
+    {swim(true,changed)}
+    <g opacity={Math.min(1,usual*5)}>
+      <path d="M174 938 H300" stroke={slate} strokeWidth={10} strokeDasharray="22 16"/>
+      {text("Usual path",460,938,47,slate)}
+    </g>
+    <g opacity={Math.min(1,changed*5)}>
+      <path d="M661 938 H787" stroke={gold} strokeWidth={10}/>
+      {text("Changed path",976,938,47)}
+    </g>
+    <g opacity={ask}>
+      <path d="M1116 550 H1141 M1261 550 Q1291 550 1291 502 V372 H1318" stroke={slate} strokeWidth={7} fill="none"/>
+      <path opacity={stress} d="M1261 550 Q1291 550 1291 598 V728 H1318" stroke={slate} strokeWidth={7} fill="none"/>
+      <circle cx={1198} cy={550} r={60+12*beat} fill={white} stroke={slate} strokeWidth={6}/>
+      {text("?",1198,550,79+17*beat)}
+    </g>
+    {possibility(false,1566,372,team)}
+    {possibility(true,1566,728,stress)}
+    <g opacity={both}>{pill("Or both?",1566,550,268,white,slate,edge,47)}</g>
+  </Stage>;
+};
+
+// The flock is an exact count, not a data plot. Keep the decision surface
+// identical from the final spoken prompt through the pause and first response.
+function notes(x:number,y:number) {
+  return <g transform={shift(x,y)} fill={slate}>
+    <path d="M-45 30 V-48 L48 -67 V10 H36 V-39 L-33 -24 V30Z"/>
+    <ellipse cx={-58} cy={31} rx={25} ry={18}/><ellipse cx={24} cy={12} rx={25} ry={18}/>
+  </g>;
+}
+function melody(second:number,song:number) {
+  return <g>
+    {[0,1].map(i=><g key={i} opacity={i?progress(second,.84,.16):1} transform={shift(i?1393:960-433*second,531)}>
+      {panel(-389,-285,778,608)}
+      {bird(-339,-51,312,!!i)}{bird(10,-51,312,!!i)}
+      <path d="M-325 205 H325" stroke={slate} strokeWidth={9}/>
+      <g opacity={song}>{notes(0,-145)}</g>
+    </g>)}
+  </g>;
+}
+function forty(cx:number,cy:number,k:number,label:number) {
+  return <g>
+    <g transform={shift(cx,cy,k)}>
+      {panel(-358,-241,716,482)}
+      {Array.from({length:40},(_,i)=><g key={i}>
+        {bird(-327+(i%8)*82,-217+Math.floor(i/8)*73,76,i%8>3)}
+      </g>)}
+    </g>
+    <g opacity={label}>{text("40 birds",cx,cy+193*k,54)}</g>
+  </g>;
+}
+function four(x:number,y:number,w:number) {
+  return <g transform={shift(x,y,w/390)}>
+    {panel(-195,-241,390,482)}
+    {[-143,-5].map((v,i)=><g key={i}>{bird(-159,v,147)}{bird(11,v,147,true)}</g>)}
+    {text("4 birds",0,197,54)}
+  </g>;
+}
+function planning(detail:number) {
+  return <g>
+    {panel(1395,198,418,482)}
+    {text("Planning check",1604,263,46)}
+    {bird(1425,348,68)}{bird(1490,348,68)}
+    {bird(1651,348,68,true)}{bird(1716,348,68,true)}
+    <g opacity={detail}>
+      {text("?",1604,379,78,slate)}
+      {text("Comparison",1604,511,50)}
+      {text("unresolved",1604,573,50)}
+    </g>
+  </g>;
+}
+function decision({large=1,small=1,report=1,detail=1,ask=1,verdict=0,ring=false,arrive=1}:
+  {large?:number;small?:number;report?:number;detail?:number;ask?:number;verdict?:number;ring?:boolean;arrive?:number}) {
+  return <Stage ring={ring}>
+    {text("Made-up study plan",960,111,62)}
+    {forty(960-494*arrive,540-101*arrive,1.49-.49*arrive,large)}
+    {arrow(864,439,69,slate,small)}
+    <g opacity={small}>{four(1162,439,390)}</g>
+    <g opacity={report}>{planning(detail)}</g>
+    <g opacity={ask} transform={shift(0,24*(1-ask))}>
+      {text("Approve the cut?",960,788,79)}
+      <g opacity={1-.48*verdict}>{pill("Yes",761,923,337,white,ink,slate,58,112)}</g>
+      {pill("No",1159,923,337,verdict?COLORS.accents.gold:white,ink,verdict?gold:slate,58,112)}
+    </g>
+  </Stage>;
+}
+const s08_songbird_prompt:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const first=at("40",{offsetSec:0.017}),cut=at("four"),planAt=at("planning check");
+  if(f<first) return <Stage>
+    {text("Made-up study plan",960,111,62)}
+    {melody(move(f,at("two groups"),15),fadeIn(f,at("melody")))}
+  </Stage>;
+  return decision({large:1,arrive:move(f,first,cut-first),small:fadeIn(f,cut,9),
+    report:fadeIn(f,planAt),detail:fadeIn(f,at("too little")),ask:fadeIn(f,at("approve"),11)});
+};
+const s09_songbird_hold:React.FC=()=>{return decision({ring:true})};
+function balance(tooFew:number,reason:number,rule:number,send:number,choose:number) {
+  return <Stage>
+    {text("Approve the cut?",514,161,69)}
+    {pill("No",514,302,336,COLORS.accents.gold,ink,gold,67,124)}
+    <g opacity={reason}>{text("Comparison unresolved",514,449,55)}</g>
+    <g opacity={tooFew}>
+      {panel(1298-1175*rule,692,499+1175*rule,202,edge,white,42)}
+      <g opacity={progress(rule,.96,.04)}>
+        {text("Too many",390,791,55)}
+        {panel(628,698,664,190,teal,choose?mint:"#F0FAF8",28)}
+        {text("Only as many as needed",960,791,49,pine)}
+      </g>
+      {text("Too few",1530,791,55,red)}
+      <path d="M1493 616 H1567 L1530 667Z" fill={red}/>
+    </g>
+    <g opacity={rule}>{text("Reduction",960,972,63)}</g>
+    {four(1530,385-52*send,353-73*send)}
+    <g opacity={progress(send,0,.18)}>
+      {pill("Back to planning",1530,91,458,"#FFF1F1",red,red,43,79)}
+      <path d="M1530 635 C1910 635 1845 250 1732 148" stroke={red} strokeWidth={14}
+        fill="none" pathLength={1} strokeDasharray={send+" 1"}/>
+      <path d="M1737 190 L1732 148 L1775 148" fill="none" stroke={red} strokeWidth={14}
+        opacity={progress(send,.95,.05)}/>
+    </g>
+    <g opacity={choose}>
+      {check(960,546,48)}
+      <path d="M960 611 V666 M935 641 L960 666 L985 641" stroke={teal} strokeWidth={13} fill="none"/>
+    </g>
+  </Stage>;
+}
+const s10_songbird_payoff:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const small=at("too small"),reason=at("without"),rule=at("reduction"),send=at("returns");
+  if(f<small) return decision({verdict:fadeIn(f,at("no"),10)});
+  return balance(fadeIn(f,small,15),fadeIn(f,reason),move(f,rule,16),move(f,send,42),fadeIn(f,at("only as many"),22));
+};
+
+const s11_close:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const rs=at("three rs"),lab=at("animal welfare"),questions=at("ask three");
+  if(f<rs) {
+    const arrive=move(f,at("tank"),at("veterinarian")-at("tank"));
+    return <Stage>
+      {reviewDesk(fadeIn(f,at("independent")),fadeIn(f,at("review"),25))}
+      {deskPlan(601+314*arrive,920-230*arrive,true)}
+      <g opacity={fadeIn(f,at("protect"))}>{check(423,553,72,blue)}</g>
+    </Stage>;
+  }
+  if(f<lab) return <Stage>
+    {text("Three Rs",960,148,88)}
+    {names.map((v,i)=><g key={i}>
+      {preview(i,409+i*551,528,542,fadeIn(f,rs+i*8))}
+      {text(v,409+i*551,903,61)}
+    </g>)}
+  </Stage>;
+  const times=[at("replace"),at("how many"),at("reduce distress")];
+  return <Stage>
+    <Art name="zebrafish_lab" x={-640} y={-112} w={2560}/>
+    <Art name="hs2_researcher_b" x={78} y={278} w={497}/>
+    <Art name="hs2_vet_b" x={1389} y={274} w={432}/>
+    {tank(598,482,776,1,true)}
+    <g opacity={fadeIn(f,questions,14)}>
+      {["Replace?","How many needed?","Reduce distress?"].map((q,i)=>
+        <g key={q}>
+          {panel(145+552*i,107,525,109,gold,f>=times[i]?honey:white,53)}
+          {f<times[i] ? text("?",407+552*i,161,61,slate) : text(q,407+552*i,161,47)}
+        </g>)}
+    </g>
+  </Stage>;
+};
+const s12_end_card:React.FC=()=>{
+  return <SceneFrame>
+    <EndCard accent="teal" dividerAccent="gold" revealStripAtFrame={90} stripFadeFrames={0}
+      enterAtFrame={-12} liftBeforeReveal initialHeadlineY={454} headlineFontSize={65} headlineMaxWidth={1590}
+      stripTop={279} hereFontSize={40} otherFontSize={36} rowGap={15} rowPadding="15px 28px 15px 34px"/>
+  </SceneFrame>;
+};
+export const scenes:SceneMap={
+  s01_hook_and_topic,s02a_scope_and_return,s02b_return_visual_beat,s03_iacuc_checks,
+  s04a_russell_burch_and_three_rs,s04b_replacement_check,s04c_replacement_visual_beat,s04d_name_replacement,
+  s05a_live_fish_and_group_size,s05b_reduction_visual_beat,s05c_name_reduction,
+  s06a_vet_shelter_and_care,s06b_refinement_visual_beat,s06c_name_refinement,
+  s07_stress_and_behavior,s08_songbird_prompt,s09_songbird_hold,s10_songbird_payoff,s11_close,s12_end_card,
+};
