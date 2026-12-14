@@ -1,0 +1,522 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic,
+  fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+type WithChildren<T = {}> = T & {children?:React.ReactNode};
+const BG = "#18202C";
+const WHITE = "#F8FAFC";
+const SLATE = "#94A3B8";
+const TEAL = "#2EC4B6";
+const CORAL = "#F26B5B";
+const ORANGE = "#F59E0B";
+const PANEL = "#222D3D";
+const EDGE = "#465569";
+
+const glide = (f: number, start: number, length: number) =>
+  easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length = 46) =>
+  Math.sin(Math.PI * progress(f, start, length)) ** 2;
+const Canvas: React.FC<WithChildren> = ({children}) => (
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0}}
+    strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+);
+type LabelProps = WithChildren<{
+  x:number; y:number; size?:number; color?:string; alpha?:number; weight?:number;
+  align?:"start"|"middle"|"end";
+}>;
+const Label: React.FC<LabelProps> = ({
+  x,y,size=42,color=WHITE,alpha=1,weight=600,align="middle",children,
+}) => alpha > 0 ? (
+  <text x={x} y={y} opacity={alpha} fill={color} textAnchor={align}
+    dominantBaseline="central" style={{fontSize:size,fontWeight:weight}}>{children}</text>
+) : null;
+
+// The two supplied poses have identical bounds. Crop only the unused slate
+// outside the chair, window and desk. The crop never contains a caption.
+const Desk: React.FC<{morning?:boolean; x:number; y:number; width:number; alpha?:number}> =
+  ({morning=false,x,y,width,alpha=1}) => (
+    <div style={{position:"absolute",left:x,top:y,width,height:width*1.02,
+      borderRadius:36,overflow:"hidden",opacity:alpha}}>
+      <Illustration fullBleed poses={[{src:morning ? "origami_student_pose_b.png" : "origami_student_pose_a.png"}]}
+        width={width*2} height={width*1.125} x={-width*.17} y={-width*.057}/>
+    </div>
+  );
+
+const Week: React.FC<{
+  x:number; bottom:number; width:number; heights:number[]; even?:number;
+}> = ({x,bottom,width,heights,even=0}) => (
+  <g transform={`translate(${x} ${bottom}) scale(${width/516})`}>
+    {heights.map((t,i)=>{
+      const baseH = i<5 ? lerp(74,164,even) : 164;
+      const h = baseH*t;
+      const bx = i*74+(i>=5?18:0);
+      return <g key={i}>
+        <rect x={bx} y={-h} width={54} height={h} rx={8} fill={SLATE}/>
+        {even>0 && <rect x={bx} y={-h} width={54} height={h} rx={8} fill={TEAL} opacity={even}/>}
+      </g>;
+    })}
+    <path d="M-8 14 H524" stroke={EDGE} strokeWidth={5}/>
+  </g>
+);
+
+const s01_origami_question_topic: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const school = at("five school nights");
+  const weekend = at("longer on the weekend");
+  const shift = glide(f,at("After a week"),28);
+  const question = fadeIn(f,at("two long nights"),14);
+  const reset = fadeIn(f,at("focus all"),12);
+  const topic = at("sleep pressure");
+  const title = fadeIn(f,topic,14);
+  const focus = fadeIn(f,at("and steady"),14);
+  const exampleOut = fadeOut(f,at("This is about"),14);
+  const heights = Array.from({length:7},(_,i) =>
+    fadeIn(f,i<5 ? school+7*i : weekend+10*(i-5),15));
+  return <SceneFrame background={BG}>
+    <Desk x={96} y={56} width={830}/>
+    <Canvas>
+      <Label x={511} y={946} size={36} weight={500} color={SLATE} alpha={exampleOut*.9}>Made-up example</Label>
+      <g opacity={exampleOut} transform={`translate(0 ${-130*shift})`}>
+        <Week x={1128} width={516} bottom={610} heights={heights}/>
+      </g>
+      <g opacity={question}>
+        <rect x={984} y={603} width={820} height={180} rx={28} fill={WHITE}/>
+        <Label x={1394} y={657} color={BG} size={61} weight={700}>Do two long nights</Label>
+        <Label x={1394} y={726} alpha={reset} color={BG} size={61} weight={700}>reset focus?</Label>
+      </g>
+      <Label x={1394} y={335} size={106} weight={700} alpha={title}>Sleep Pressure</Label>
+      <Label x={1394} y={457} size={106} weight={700} alpha={focus}>and Focus</Label>
+      <path d={`M1014 550 h${760*glide(f,topic,44)}`} stroke={ORANGE} strokeWidth={7} opacity={title}/>
+    </Canvas>
+  </SceneFrame>;
+};
+
+const s02_sleep_pressure_tank: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const awake = at("awake");
+  const high = at("builds up",{end:true});
+  const name = fadeIn(f,at("sleep pressure"),12);
+  const night = glide(f,at("During sleep"),18);
+  const short = at("short night");
+  const long = at("longer night");
+  const extend = glide(f,long,32);
+  const rise = progress(f,awake,high-awake+12);
+  const fall = progress(f,at("sleep pressure eases"),at("way",{end:true})-at("sleep pressure eases"));
+  const farther = glide(f,long+5,46);
+  // All three levels stay above the tank floor, including after the long night.
+  const level = 810 - 570*rise + 264*fall + 213*farther;
+  const wave = 8*Math.sin(f/14);
+  return <SceneFrame background={BG}>
+    <Canvas>
+      <defs>
+        <clipPath id="vessel"><rect x={788} y={134} width={344} height={812} rx={44}/></clipPath>
+        <linearGradient id="pressure" x1="0" x2="0" y1="0" y2="1">
+          <stop stopColor={ORANGE}/><stop offset="1" stopColor="#DF8109"/>
+        </linearGradient>
+      </defs>
+      <rect x={770} y={116} width={380} height={848} rx={60} fill={PANEL} stroke={SLATE} strokeWidth={8}/>
+      <g clipPath="url(#vessel)">
+        <path d={`M788 ${level} q86 ${wave} 172 0 t172 0 V960 H788Z`} fill="url(#pressure)"/>
+        <path d={`M788 ${level} q86 ${wave} 172 0 t172 0`} fill="none" stroke="#FFCB65" strokeWidth={9}/>
+      </g>
+      <g opacity={1-night} transform="translate(441 451)" stroke={WHITE} strokeWidth={15}>
+        <circle r={85} fill="none"/>
+        {Array.from({length:12},(_,i)=>
+          <path key={i} d="M0 -124 V-154" transform={`rotate(${i*30})`}/>)}
+      </g>
+      <g opacity={night}>
+        <path d="M447 273 A141 141 0 1 0 571 467 A148 148 0 0 1 447 273Z" fill={WHITE}/>
+        <rect x={441-lerp(86,218,extend)} y={619} height={42} width={lerp(172,436,extend)}
+          rx={21} fill={SLATE} opacity={fadeIn(f,short,12)}/>
+        <Label x={441} y={731} size={54} alpha={fadeIn(f,short,12)*fadeOut(f,long,8)}>short night</Label>
+        <Label x={441} y={731} size={54} alpha={fadeIn(f,long+8,9)}>longer night</Label>
+      </g>
+      <g opacity={name}>
+        <path d={`M1178 ${level} h69`} stroke={ORANGE} strokeWidth={6}/>
+        <Label x={1276} y={level} size={68} color={ORANGE} weight={700} align="start">sleep pressure</Label>
+      </g>
+    </Canvas>
+  </SceneFrame>;
+};
+
+// A single running display, reused at the same speed for every trial.
+const Counter: React.FC<{x:number; y:number; elapsed:number}> = ({x,y,elapsed}) => (
+  <g transform={`translate(${x} ${y})`}>
+    <rect x={-269} y={-48} width={538} height={96} rx={20} fill={WHITE} opacity={.08}/>
+    {Array.from({length:15},(_,i)=>{
+      const phase = (elapsed/2.8+15-i)%15;
+      return <rect key={i} x={i*34-250} y={-34} width={24} height={68} rx={6}
+        fill={WHITE} opacity={.32+.68*Math.max(0,1-phase/7)}/>;
+    })}
+  </g>
+);
+
+const s03_sustained_attention_test: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const first = at("appears",{end:true,offsetSec:.13});
+  const quick = at("presses a button");
+  const second = at("steady focus");
+  const repeat = at("one task");
+  const last = at("counter appears and");
+  const late = at("press Each");
+  const term = at("sustained attention");
+  const slip = at("focus slip");
+  const trials = [[first,quick],[second,repeat],[last,late]];
+  const active = trials.find(([start,end])=>f>=start && f<end);
+  const push = Math.max(...trials.map(([,end])=>glide(f,end-3,5)-glide(f,end+10,8)));
+  const error = fadeIn(f,late,6);
+  const trace = progress(f,at("watches"),late-at("watches"));
+  return <SceneFrame background={BG}>
+    <Canvas>
+      <rect x={458} y={93} width={1004} height={460} rx={40} fill={PANEL} stroke={SLATE} strokeWidth={6}/>
+      <rect x={485} y={120} width={950} height={405} rx={22} fill="#0D141F"/>
+      {active && <Counter x={960} y={324} elapsed={f-active[0]}/>}
+      <rect x={744} y={709} width={432} height={54} rx={23} fill={EDGE} stroke={SLATE} strokeWidth={4}/>
+      <rect x={792} y={631+push*49} width={336} height={91-49*push} rx={23}
+        fill={f>=late ? CORAL : TEAL} opacity={.55}/>
+      <rect x={792} y={608+push*49} width={336} height={78} rx={27}
+        fill={push>.55 ? WHITE : f>=late ? CORAL : TEAL}/>
+      <path d={`M382 850 H${545+703*trace}`} stroke={TEAL} strokeWidth={10}/>
+      <circle cx={545+703*trace} cy={850} r={10+10*push} fill={TEAL}/>
+      <Label x={785} y={938} size={58} color={TEAL} alpha={fadeIn(f,term,12)}>sustained attention</Label>
+      <path d="M1268 803 V897" stroke={CORAL} strokeWidth={16+6*pulse(f,slip)} opacity={error}/>
+      <Label x={1313} y={850} size={57} align="start" color={CORAL} alpha={fadeIn(f,slip,10)}>focus slip</Label>
+    </Canvas>
+  </SceneFrame>;
+};
+
+// Shared geometry for both views of the reported result. The dashed arrow
+// connects only two observations. There is no inferred value between them.
+type RecoveryProps = {
+  start:number; end:number; peak:number; after:number; baseline:number;
+  drop:number; gap:number; emphasis:number;
+};
+const Recovery: React.FC<RecoveryProps> = ({start,end,peak,after,baseline,drop,gap,emphasis}) => {
+  const dx = end-start, dy = after-peak;
+  const length = Math.hypot(dx,dy);
+  const angle = Math.atan2(dy,dx)*180/Math.PI;
+  const head = length-32;
+  return <>
+    {drop>0 && <g transform={`translate(${start} ${peak}) rotate(${angle})`}>
+      <path d={`M26 0 H${lerp(26,head,drop)}`} stroke={CORAL} strokeWidth={8} strokeDasharray="17 19"/>
+      <path d={`M${head-20} -15 l20 15 -20 15`} fill="none" stroke={CORAL} strokeWidth={8}
+        opacity={progress(drop,.88,.12)}/>
+    </g>}
+    <circle cx={end} cy={after} r={19} fill={CORAL} stroke={BG} strokeWidth={4} opacity={progress(drop,.88,.12)}/>
+    <g opacity={gap}>
+      <path d={`M${end+9} ${after} h28 V${lerp(after,baseline,gap)} h-28`}
+        strokeWidth={6+4*emphasis} stroke={CORAL} fill="none"/>
+      <Label x={end-10} y={(after+baseline)/2} size={42} align="end" weight={700}
+        alpha={(.86+.14*emphasis)*progress(gap,.3,.7)}>Remaining gap</Label>
+    </g>
+  </>;
+};
+
+type StudyState = {
+  title?:number; timeInBed?:number; total?:number; before?:number; beforeLabel?:number;
+  group?:number; hours?:number; schedule?:number; guide?:number; guidePulse?:number;
+  comparison?:number; comparisonHours?:number; comparisonLine?:number;
+  climb?:number; highPulse?:number; lowPulse?:number; average?:number;
+  both?:number; subtitlePulse?:number; expand?:number; columns?:number;
+  recoveryHours?:number; question?:number; columnsPulse?:number;
+  drop?:number; gap?:number; emphasis?:number; dim?:number; scheduleFocus?:number;
+};
+
+// Keep the labels, dots and guide attached to the same graph through the
+// study, the two choices, the quiet hold, the reveal and the study limit.
+const Study: React.FC<StudyState> = ({
+  title=1,timeInBed=0,total=1,before=1,beforeLabel=1,group=1,hours=1,schedule=1,guide=1,guidePulse=0,
+  comparison=1,comparisonHours=1,comparisonLine=1,climb=1,highPulse=0,lowPulse=0,average=1,
+  both=0,subtitlePulse=0,expand=1,columns=1,recoveryHours=1,question=0,columnsPulse=0,
+  drop=0,gap=0,emphasis=0,dim=0,scheduleFocus=0,
+}) => {
+  const left = 300, right = 1720;
+  const peakX = lerp(right,1290,expand);
+  const baseY = 540, peakY = 238, otherY = 578;
+  const guideEnd = lerp(left,lerp(peakX,right,columns),guide);
+  const plotOpacity = 1-.42*dim;
+  const phaseX = (left+peakX)/2;
+  const phaseY = 772;
+  const yOffset = 115*(1-expand);
+  const climbPath = `M${left} ${baseY} C${left+(peakX-left)*.42} ${baseY-14} ${left+(peakX-left)*.74} 315 ${peakX} ${peakY}`;
+  const tealTrackOpacity = comparison*(1-.52*expand);
+  const gapSpan = lerp(105,266,expand);
+  return <>
+    <g transform={`translate(0 ${yOffset*.47})`}>
+      <g opacity={plotOpacity}>
+        <Label x={106} y={90} align="start" size={56} weight={700} alpha={title}>
+          Boarding-school teen study<tspan opacity={group}>: 56 teens</tspan>
+        </Label>
+        <Label x={108} y={155} align="start" size={38} color={SLATE}>Overall pattern</Label>
+      </g>
+      <Label x={1784} y={154} align="end" size={45} color={WHITE}
+        alpha={average*(.74+.26*subtitlePulse)}>Average focus slips per test</Label>
+    </g>
+    <g transform={`translate(0 ${yOffset})`}>
+      <g opacity={plotOpacity}>
+        <rect x={229} y={196} width={1574} height={540} rx={25} fill="#1D2837" stroke={EDGE} strokeWidth={3}/>
+        <g transform="translate(132 460) rotate(-90)">
+          <Label x={0} y={0} size={44} weight={700}>More focus slips</Label>
+        </g>
+        <path d="M192 675 V236 m-17 21 17-21 17 21" fill="none"
+          stroke={WHITE} strokeWidth={6+5*highPulse}/>
+        <rect x={269} y={213} width={62} height={506} rx={12} fill={SLATE} opacity={before*(.2-.08*group)}/>
+        <path d="M300 215 V716" stroke={SLATE} strokeWidth={3} opacity={before*(.7-.35*group)}/>
+        <g opacity={total*(1-group)}>
+          <Label x={lerp(1016,510,before)} y={lerp(400,344,before)} size={lerp(108,74,before)} weight={700}>56 teens</Label>
+          <Label x={1016} y={534} size={62} alpha={timeInBed}>Time in bed varied</Label>
+          <Label x={350} y={445} size={52} align="start" alpha={progress(before,.78,.22)}>All tested</Label>
+          <Label x={350} y={539} size={48} align="start" alpha={beforeLabel}>Before the short nights</Label>
+        </g>
+        <g opacity={columns}>
+          {[0,1].map(i=><rect key={i} x={peakX+4+i*(right-peakX)/2} y={203}
+            width={Math.max(0,(right-peakX)/2-8)} height={525} rx={9}
+            fill={SLATE} opacity={.14+.12*columnsPulse}/>)}
+        </g>
+        <g opacity={guide}>
+          <path d={`M${left} ${baseY} H${guideEnd}`} stroke={SLATE} strokeDasharray="2 17"
+            strokeWidth={6+3*guidePulse}/>
+          <Label x={lerp(1000,745,expand)} y={baseY-32} size={36} color="#C5D0DF" align="start"
+            alpha={progress(guide,.22,.5)}>5-hour group: before the short nights</Label>
+        </g>
+        <g opacity={group}>
+          <rect x={362} y={210} width={548} height={154} rx={18} fill="#182230"
+            stroke={EDGE} strokeWidth={2.5} opacity={schedule}/>
+          <Label x={388} y={240} size={36} color={SLATE} align="start" weight={600} alpha={schedule}>
+            7-night schedules
+          </Label>
+          <path d="M388 290 H422" stroke={CORAL} strokeWidth={7}/>
+          <circle cx={405} cy={290} r={8} fill={CORAL}/>
+          <Label x={438} y={290} size={38} color={CORAL} align="start" weight={700}>
+            30 teens<tspan opacity={hours}>: 5 hours in bed</tspan>
+          </Label>
+          <g opacity={tealTrackOpacity}>
+            <path d="M388 338 H422" stroke={TEAL} strokeWidth={7}/>
+            <circle cx={405} cy={338} r={8} fill={TEAL}/>
+            <Label x={438} y={338} size={38} color={TEAL} align="start" weight={700}>
+              26 teens<tspan opacity={comparisonHours}>: 9 hours in bed</tspan>
+            </Label>
+          </g>
+        </g>
+        <g opacity={tealTrackOpacity}>
+          <path d={`M${left} ${otherY} H${lerp(left,peakX,comparisonLine)}`}
+            stroke={TEAL} strokeWidth={10+5*both+4*lowPulse}/>
+          <circle cx={left} cy={otherY} r={14} fill={TEAL} stroke={BG} strokeWidth={3}/>
+          <circle cx={peakX} cy={otherY} r={14+6*lowPulse} fill={TEAL} opacity={progress(comparisonLine,.96,.04)}/>
+        </g>
+        <g opacity={group}>
+          <path d={climbPath} pathLength={1} strokeDasharray={`${climb} 2`} stroke={CORAL}
+            strokeWidth={11+5*both} fill="none"/>
+          <circle cx={left} cy={baseY} r={16+5*guidePulse} fill={CORAL} stroke={BG} strokeWidth={3}/>
+          <circle cx={peakX} cy={peakY} r={18+7*highPulse} fill={CORAL} stroke={BG} strokeWidth={3}
+            opacity={progress(climb,.97,.03)}/>
+        </g>
+        {question>0 && <Label x={(peakX+right)/2} y={(peakY+baseY)/2} size={104} weight={700}
+          color={SLATE} alpha={question}>?</Label>}
+        <Recovery start={peakX} end={right} peak={peakY} baseline={baseY} after={368}
+          drop={drop} gap={gap} emphasis={emphasis}/>
+        <g opacity={columns}>
+          <Label x={1323} y={phaseY} align="start" size={38} weight={600}>
+            + 2 nights<tspan opacity={recoveryHours}>: 9 hours in bed</tspan>
+          </Label>
+          <path d="M1290 751 V795" stroke={SLATE} strokeWidth={3}/>
+        </g>
+      </g>
+      <g opacity={schedule*(plotOpacity+(1-plotOpacity)*scheduleFocus)}>
+        <rect x={left} y={741} width={peakX-left-12} height={66} rx={15}
+          stroke={CORAL} strokeWidth={4} fill="#402A30" opacity={scheduleFocus}/>
+        <Label x={phaseX} y={phaseY} size={40} alpha={1-expand}>7 nights</Label>
+        <Label x={phaseX} y={phaseY} size={40} alpha={expand}>7 nights: 5 hours in bed</Label>
+        <path d={`M${left} 774 h${phaseX-left-gapSpan} M${phaseX+gapSpan} 774 H${peakX-18}`}
+          stroke={scheduleFocus>.4 ? CORAL : EDGE} strokeWidth={4}/>
+      </g>
+    </g>
+  </>;
+};
+
+const s04_boarding_school_study: React.FC = () => {
+  const {frame:f,at} = useScene();
+  // The aligner split "fifty-six teens" and "twenty-six teens" into
+  // "50 -16s" and "20 -16s". Use their actual onsets, never the estimates.
+  const study: StudyState = {
+    title:fadeIn(f,at("boarding school"),12),
+    total:fadeIn(f,at("50 -16s"),12),
+    timeInBed:fadeIn(f,at("time in bed"),12)*fadeOut(f,at("First"),16),
+    before:glide(f,at("tested all"),24),
+    beforeLabel:fadeIn(f,at("before the short nights"),12),
+    group:fadeIn(f,at("30 teens got"),10),
+    hours:fadeIn(f,at("five hours"),10),
+    schedule:fadeIn(f,at("seven nights"),12),
+    guide:progress(f,at("That dotted line"),38),
+    guidePulse:pulse(f,at("where those"),64),
+    comparison:fadeIn(f,at("20 -16s"),10),
+    comparisonHours:fadeIn(f,at("nine hours"),10),
+    comparisonLine:progress(f,at("nine hours"),56),
+    climb:progress(f,at("more slow presses"),78),
+    highPulse:pulse(f,at("their line"),62),
+    lowPulse:pulse(f,at("line for the"),58),
+    average:fadeIn(f,at("average number"),15),
+    both:pulse(f,at("very slow presses"),70),
+    subtitlePulse:pulse(f,at("spreading"),95),
+    expand:0,columns:0,recoveryHours:0,
+  };
+  return <SceneFrame background={BG}><Canvas><Study {...study}/></Canvas></SceneFrame>;
+};
+
+const Choices: React.FC<{back?:number; more?:number; answer?:number}> = ({back=1,more=1,answer=0}) => (
+  <>
+    {["Back to start","Still more slips"].map((label,i)=>{
+      const x = i ? 1250 : 670;
+      return <g key={label} opacity={i ? more : back*(1-.55*answer)}>
+        <rect x={x-261} y={824} width={522} height={93} rx={46.5} fill={PANEL} stroke={WHITE} strokeWidth={4}/>
+        {i===1 && <rect x={x-261} y={824} width={522} height={93} rx={46.5} fill="#512E34"
+          stroke={CORAL} strokeWidth={6} opacity={answer}/>}
+        <Label x={x} y={869} size={48} weight={700}>{label}</Label>
+      </g>;
+    })}
+  </>
+);
+
+const s05_recovery_commit_prompt: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <SceneFrame background={BG}>
+    <Canvas>
+      <Study expand={glide(f,at("Next"),48)} columns={fadeIn(f,at("two recovery nights"),18)}
+        recoveryHours={fadeIn(f,at("nine hours"),12)} question={fadeIn(f,at("After those"),18)}/>
+      <Choices back={fadeIn(f,at("back to their"),12)} more={fadeIn(f,at("still making"),12)}/>
+    </Canvas>
+  </SceneFrame>;
+};
+
+const s06_predict_hold: React.FC = () => {
+  return <SceneFrame background={BG}>
+    <Canvas><Study question={1}/><Choices/></Canvas>
+    <CountdownRing x={912} y={929} size={96} strokeWidth={8} color={WHITE} opacity={1} direction="drain"/>
+  </SceneFrame>;
+};
+
+const s07_recovery_reveal: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <SceneFrame background={BG}><Canvas>
+    <Study question={fadeOut(f,0,10)} guidePulse={pulse(f,at("back to start"),65)}
+      columnsPulse={pulse(f,at("watch the line"),145)}
+      drop={glide(f,at("fewer slow presses"),38)}
+      gap={glide(f,at("more very slow"),34)}
+      emphasis={pulse(f,at("before the short nights"),65)}/>
+    <Choices answer={fadeIn(f,at("still more slips"),16)}/>
+  </Canvas></SceneFrame>;
+};
+
+const s08_study_limit: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const group = glide(f,at("whole group"),16);
+  const vary = fadeIn(f,at("Teens vary"),12);
+  const five = at("five hours");
+  const extend = glide(f,five,10);
+  const emphasis = pulse(f,at("cannot show"),72);
+  const width = 768+768*extend;
+  return <SceneFrame background={BG}><Canvas>
+    <Study drop={1} gap={1} dim={glide(f,0,22)} subtitlePulse={pulse(f,at("each line"),92)}
+      scheduleFocus={extend}/>
+    <g opacity={group} transform={`translate(${(1920-width)/2} ${856+22*(1-group)})`}>
+      <rect width={width} height={128} rx={24} fill={PANEL} stroke={SLATE} strokeWidth={4}/>
+      <rect x={4} y={4} width={759} height={120} rx={21} fill={SLATE} opacity={.14*(1-extend)}/>
+      <Label x={384+128*(1-vary)} y={62} size={47} alpha={1-.23*extend}>Group result<tspan opacity={vary}>: teens vary</tspan></Label>
+      <g opacity={progress(extend,.91,.09)}>
+        <path d="M768 19 V109" stroke={SLATE} strokeWidth={3}/>
+        <rect x={773} y={4} width={759} height={120} rx={21} fill={SLATE} opacity={.14+.09*emphasis}/>
+        <Label x={1152} y={62} size={47}>5 hours in bed per night</Label>
+      </g>
+    </g>
+  </Canvas></SceneFrame>;
+};
+
+const s09_close_origami_answer: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const study = at("teen study");
+  const recovery = at("after two");
+  const still = at("Still");
+  const repeated = at("After repeated");
+  const aim = at("Aim");
+  const splitIn = glide(f,study,26);
+  const splitOut = glide(f,aim,24);
+  const split = splitIn*(1-splitOut);
+  const studyPanel = fadeIn(f,recovery,16)*fadeOut(f,aim,14);
+  const storyBright = 1-.48*splitIn*(1-glide(f,repeated,20));
+  const gapBright = glide(f,still,20)*(.75+.25*pulse(f,at("before the short nights"),76));
+  const even = glide(f,at("enough sleep"),24);
+  const steadyLabel = fadeIn(f,at("school nights"),12);
+  const deskX = lerp(96,110,split);
+  const deskY = lerp(66,72,split);
+  const deskW = lerp(780,620,split);
+  const captionX = deskX+deskW/2;
+  const captionY = lerp(908,744,split);
+  const weekX = lerp(1040,186,split);
+  const weekBottom = lerp(595,960,split);
+  const weekW = lerp(560,468,split);
+  return <SceneFrame background={BG}>
+    <Desk morning x={deskX} y={deskY} width={deskW} alpha={storyBright}/>
+    <Canvas>
+      <g opacity={storyBright}>
+        <Label x={captionX} y={captionY} size={36} weight={500} color={SLATE} alpha={.9}>
+          Made-up example
+        </Label>
+        <Week x={weekX} bottom={weekBottom} width={weekW} heights={[1,1,1,1,1,1,1]} even={even}/>
+      </g>
+      <Label x={1320} y={668} size={44} weight={600} color={WHITE} alpha={steadyLabel}>
+        Steady school-night sleep
+      </Label>
+      <path d="M800 96 V980" stroke={SLATE} strokeWidth={4} opacity={studyPanel*.6}/>
+      <g opacity={studyPanel}>
+        <rect x={846} y={132} width={956} height={790} rx={30} fill={PANEL} stroke={EDGE} strokeWidth={4}/>
+        <Label x={908} y={212} size={58} align="start" weight={700}>Teen study</Label>
+        <path d="M918 710 H1730" stroke={gapBright>.3 ? "#CBD5E1" : SLATE}
+          strokeWidth={6+3*gapBright} strokeDasharray="2 17"/>
+        <Label x={918} y={772} align="start" size={42} color={gapBright>.3 ? WHITE : SLATE}>
+          Before the short nights
+        </Label>
+        <Label x={1324} y={376} size={44} weight={700} color={CORAL}>
+          After two recovery nights
+        </Label>
+        <circle cx={1324} cy={445} r={22} fill={CORAL} stroke={BG} strokeWidth={5}/>
+        <path d="M1354 445 h34 V710 h-34" fill="none" stroke={CORAL}
+          strokeWidth={7+4*gapBright} opacity={.85+.15*gapBright}/>
+        <Label x={1418} y={578} size={44} align="start" weight={700} color={WHITE}
+          alpha={.86+.14*gapBright}>
+          Remaining gap
+        </Label>
+      </g>
+    </Canvas>
+  </SceneFrame>;
+};
+
+const s10_end_card: React.FC = () => {
+  const {timeline} = useScene();
+  const ladder = timeline.ladder;
+  // Retain the supplied active sentence. The silent higher rungs are names
+  // only, so their additional study schedules are never introduced here.
+  const strip = ladder && {...ladder, levels:ladder.levels.map(level=>
+    level.label===ladder.here ? level : {...level,line:""})};
+  return <SceneFrame background={BG}>
+    <EndCard ladder={strip} accentHex={TEAL} dividerHex={SLATE} hereBadge hereBadgeSeparator=""
+      enterAtFrame={-12} revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+      headlineFontSize={65} headlineMaxWidth={1470} initialHeadlineY={443}
+      stripTop={280} hereFontSize={42} otherFontSize={40} otherLabelMuted
+      rowPadding="29px 34px 29px 38px" rowGap={18}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_origami_question_topic,
+  s02_sleep_pressure_tank,
+  s03_sustained_attention_test,
+  s04_boarding_school_study,
+  s05_recovery_commit_prompt,
+  s06_predict_hold,
+  s07_recovery_reveal,
+  s08_study_limit,
+  s09_close_origami_answer,
+  s10_end_card,
+};

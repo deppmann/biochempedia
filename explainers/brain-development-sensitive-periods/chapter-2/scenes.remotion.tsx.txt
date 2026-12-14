@@ -1,0 +1,681 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#111827", ink = "#F8FAFC", muted = "#94A3B8", rule = "#37465C";
+const amber = "#F59E0B", teal = "#2DD4BF", sky = "#60A5FA", coral = "#FB7185", violet = "#A78BFA";
+const surface = "#1B2638";
+const move = (f: number, start: number, length = 18) => easeInOutCubic(progress(f, start, length));
+
+function Canvas({children}: {children: React.ReactNode}) {
+  return <svg width={1920} height={1080} style={{position:"absolute", inset:0}}
+    strokeLinecap="round" strokeLinejoin="round" fill="none">{children}</svg>;
+}
+
+// Coordinates denote the optical center of a single line. All sizes are in output pixels.
+function Line({x,y,size=42,color=ink,weight=600,opacity=1,left=false,children}: {
+  x:number; y:number; size?:number; color?:string; weight?:number; opacity?:number;
+  left?:boolean; children:React.ReactNode;
+}) {
+  if (opacity <= 0) return null;
+  return <text x={x} y={y} dy="0.34em" textAnchor={left?"start":"middle"} fill={color}
+    opacity={opacity} fontSize={size} fontWeight={weight}
+    style={{fontVariantNumeric:"tabular-nums",letterSpacing:size>60?"-0.022em":"-0.008em"}}>{children}</text>;
+}
+
+function Trace({d,t,color=ink,width=6}: {d:string;t:number;color?:string;width?:number}) {
+  return t<=0 ? null : <path d={d} pathLength="1" stroke={color} strokeWidth={width}
+    strokeDasharray="1 1" strokeDashoffset={1-t}/>;
+}
+
+const s01_hook_and_topic: React.FC = () => {
+  const {frame:f, at, mediaSrc} = useScene();
+  const question = fadeIn(f,at("can they"),16);
+  const title = f>=at("sensitive periods") ? 1 : 0;
+  const push = move(f,0,at("If a child"));
+  return <SceneFrame background={bg}>
+    <div style={{position:"absolute",inset:0,overflow:"hidden",opacity:1-title}}>
+      <Img src={mediaSrc("book_sharing_pose_a.png")!} style={{
+        position:"absolute",top:0,left:0,width:1920,height:1080,objectFit:"cover",
+        transformOrigin:"28% 80%",transform:`scale(${1+push*.036})`}} />
+      <div style={{position:"absolute",inset:0,opacity:fadeIn(f,at("misses"),30),
+        background:"linear-gradient(110deg,transparent 38%, #111827ea 66%)"}}/>
+    </div>
+    <Canvas>
+      {title===0 ? <g opacity={question}>
+        <Line x={1410} y={342} size={88} weight={700}>Can a child</Line>
+        <Line x={1410} y={448} size={88} weight={700}>still catch up?</Line>
+      </g> : <g opacity={title}>
+        <Line x={960} y={456} size={180} weight={700}>Sensitive Periods</Line>
+        <Line x={960} y={648} size={80} weight={500}>Can a child still catch up?</Line>
+      </g>}
+    </Canvas>
+  </SceneFrame>;
+};
+
+// The same eye is covered in both examples. The bar tracks have no ticks or implied
+// starting percentages. Only the kitten's relative influence changes.
+function Cat({adult,cover}: {adult:boolean;cover:number}) {
+  return <g transform={adult?"scale(1.06 1.04)":"scale(.91)"}>
+    <path fill="#DEC3A0" d="M-83 -13 Q-91 -56 -82 -95 Q-78 -108 -64 -99 L-24 -70 Q0 -77 25 -70 L67 -100 Q82 -108 84 -91 Q91 -60 83 -15 C107 44 57 81 0 81 C-61 81 -106 43 -83 -13Z"/>
+    <path fill="#B67461" d="M-70 -80 L-40 -61 L-69 -37Z M70 -80 L40 -61 L69 -37Z"/>
+    <path fill="#B78D69" d="M-30 -67 L-14 -71 L-15 -42Z M-8 -73 H8 L0 -34Z M30 -67 L14 -71 L15 -42Z"/>
+    <path fill="#FFF0D8" d="M-46 46 Q-42 18 0 18 Q42 18 46 46 Q41 80 0 81 Q-41 80 -46 46"/>
+    {[-1,1].map(k=><g key={k} transform={`scale(${k} 1)`}>
+      <ellipse cx={36} cy={2} rx={adult?10:13} ry={adult?14:17} fill={bg}/>
+      <circle cx={32} cy={-4} r={4} fill={ink}/>
+      <path d="M53 26 L101 18 M54 35 L99 41 M51 43 L87 60" stroke="#F3E6D1" strokeWidth={4}/>
+    </g>)}
+    <path d="M-10 26 Q0 21 10 26 L0 36Z" fill="#85493E"/>
+    <path d="M-15 42 Q-8 47 0 36 Q8 47 15 42" stroke="#754B39" strokeWidth={4}/>
+    <g opacity={cover}>
+      <path d="M-88 -3L-34 0L15 -71" stroke="#526175" strokeWidth={10}/>
+      <path d="M-68 -16 Q-39 -33 -8 -18 Q-4 29 -37 29 Q-67 28 -68 -16Z" fill="#B5C0CF" stroke="#516074" strokeWidth={5}/>
+    </g>
+  </g>;
+}
+
+// Compact left-column cat + qualitative balance row so both Young kitten and
+// Adult cat sit grouped strictly above the left Critical period curve.
+function CatRow({y,adult=false,cover=1,shift=0,labels=1,bars=1,name=1,opacity=1}: {
+  y:number;adult?:boolean;cover?:number;shift?:number;labels?:number;bars?:number;name?:number;opacity?:number
+}) {
+  if (opacity <= 0) return null;
+  return <g transform={`translate(0 ${y})`} opacity={opacity}>
+    <g transform="translate(182 62) scale(.56)"><Cat adult={adult} cover={cover}/></g>
+    <Line x={266} y={24} left size={38} weight={700} opacity={name}>{adult?"Adult cat":"Young kitten"}</Line>
+    <g opacity={bars}>
+      {[false,true].map((open,i)=><g key={i} transform={`translate(266 ${66+i*42})`}>
+        <Line x={0} y={0} left color={open?amber:muted} size={36} weight={600} opacity={open?labels:1}>
+          {open?"Open eye":"Covered eye"}
+        </Line>
+        <rect x={228} y={-14} width={402} height={28} rx={9} fill={rule}/>
+        <rect x={228} y={-14} width={open?206+176*shift:198-144*shift} height={28} rx={9} fill={open?amber:muted}/>
+      </g>)}
+    </g>
+  </g>;
+}
+
+// Both curves share the same axes. The upward arrow is a separate later-response
+// cue, so the sensitive-period curve itself never turns back up.
+function WindowGraph({sensitive=false,axes=1,draw=1,name=1,peak=0,tail=1}: {
+  sensitive?:boolean;axes?:number;draw?:number;name?:number;peak?:number;tail?:number
+}) {
+  const color=sensitive?teal:amber;
+  const path=sensitive
+    ?"M84 400 C122 202 164 134 274 134 C486 134 638 278 790 303"
+    :"M84 400 C107 195 126 134 184 134 C302 134 262 414 414 428 Q540 443 790 443";
+  return <>
+    <Line x={425} y={32} size={58} weight={700} color={color} opacity={name}>
+      {sensitive?"Sensitive period":"Critical period"}
+    </Line>
+    <g opacity={axes}>
+      <path d="M84 95V470H802" stroke={ink} strokeWidth={4}/>
+      <g transform="translate(30 283) rotate(-90)">
+        <Line x={0} y={0} size={36} weight={500}>Response to experience</Line>
+      </g>
+      <Line x={440} y={514} size={38}>Age</Line>
+    </g>
+    <Trace d={path} t={draw} color={color} width={12}/>
+    {sensitive && <path d="M165 178 C192 146 226 134 274 134 Q357 134 437 159"
+      stroke={teal} opacity={peak*.32} strokeWidth={36}/>}
+    {sensitive ? <g opacity={tail}>
+      <path d="M725 427V318 M704 341L725 318L746 341" stroke={teal} strokeWidth={9}
+        transform={`translate(0 ${(1-tail)*18})`}/>
+      <Line x={448} y={390} size={38} color={teal}>Partial later recovery</Line>
+    </g>:<g opacity={tail}>
+      <Line x={582} y={321} size={38} color={amber}>Limited later recovery</Line>
+      <path d="M583 362V418 M565 398L583 418L601 398" stroke={amber} strokeWidth={7}/>
+    </g>}
+  </>;
+}
+
+function LeftCatsPanel({cardY=110,adultOpacity=1,youngProps,adultProps}: {
+  cardY?:number;adultOpacity?:number;
+  youngProps?:{cover?:number;shift?:number;labels?:number;bars?:number;name?:number};
+  adultProps?:{cover?:number;shift?:number;labels?:number;bars?:number;name?:number};
+}) {
+  const cardH = lerp(164, 322, adultOpacity);
+  return <>
+    <Line x={108} y={76} size={36} color={muted} left>Schematic model</Line>
+    <g transform={`translate(0 ${cardY})`}>
+      <rect x={104} y={0} width={824} height={cardH} rx={22} fill={surface} stroke={rule} strokeWidth={3}/>
+      <CatRow y={18} {...youngProps}/>
+      {adultOpacity > 0 && <>
+        <path d="M132 162H900" stroke={rule} strokeWidth={2} opacity={adultOpacity}/>
+        <CatRow y={178} adult opacity={adultOpacity} {...adultProps}/>
+      </>}
+    </g>
+  </>;
+}
+
+const s02_critical_period: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const settle=move(f,at("same cover"),24);
+  const compact=move(f,at("That narrow"),22);
+  const cardY=lerp(280,110,Math.max(settle*.65,compact));
+  return <SceneFrame background={bg}><Canvas>
+    <LeftCatsPanel cardY={cardY}
+      youngProps={{
+        cover:fadeIn(f,at("covered"),14),
+        name:fadeIn(f,at("young kitten")),
+        bars:fadeIn(f,at("vision area")),
+        shift:move(f,at("shifted"),57),
+      }}
+      adultOpacity={fadeIn(f,at("adult cat's"),14)}/>
+    <g transform="translate(106 462)">
+      <WindowGraph axes={fadeIn(f,at("That narrow"),18)} draw={move(f,at("narrow window")+15,68)}
+        name={fadeIn(f,at("critical period"))} tail={fadeIn(f,at("limit"),14)}/>
+    </g>
+  </Canvas></SceneFrame>;
+};
+
+const s03_sensitive_period: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <SceneFrame background={bg}><Canvas>
+    <LeftCatsPanel youngProps={{shift:1}}/>
+    <g transform="translate(106 462)"><WindowGraph/></g>
+    <g transform="translate(989 462)">
+      <WindowGraph sensitive axes={fadeIn(f,0)} draw={move(f,at("windows"),66)}
+        name={fadeIn(f,at("sensitive period"))} peak={fadeIn(f,at("most readily"),20)}
+        tail={fadeIn(f,at("partial recovery"),20)}/>
+    </g>
+  </Canvas></SceneFrame>;
+};
+
+// An infant bodysuit stands for a child throughout both placement diagrams.
+// These are illustrative mixes, never a count of trial participants.
+function Romper({x,y,color,k=1}: {x:number;y:number;color:string;k?:number}) {
+  return <g transform={`translate(${x} ${y}) scale(${k})`}>
+    <path d="M-12 -37Q0 -17 12 -37L28 -31L41 -12L26 -3L21 -10L21 19Q10 21 8 35H-8Q-10 21 -21 19V-10L-26 -3L-41 -12L-28 -31Z"
+      fill={color}/>
+    <path d="M-14 -33Q0 -12 14 -33M-19 14Q-4 16 -3 30H3Q4 16 19 14" stroke={bg} strokeWidth={3} opacity={.48}/>
+  </g>;
+}
+
+function Placement({
+  y=64, poseASrc, card=1, cardLabel=1, childrenRow=1, pocket=1, insetPush=0,
+  agency=1, health=1, sort=1, term=1, family=1, why=1, scores=1,
+}: {
+  y?:number; poseASrc:string; card?:number; cardLabel?:number; childrenRow?:number;
+  pocket?:number; insetPush?:number; agency?:number; health?:number; sort?:number;
+  term?:number; family?:number; why?:number; scores?:number;
+}) {
+  const cardLeft = lerp(942, 852, pocket);
+  const cardWidth = 1204 - cardLeft;
+  const labelX = lerp(1073, 1028, pocket);
+  const insetScale = 1 + insetPush * 0.035;
+  return <g transform={`translate(0 ${y})`}>
+    <defs>
+      <clipPath id="bd-col2-family-inset">
+        <rect x={954} y={22} width={238} height={182} rx={13}/>
+      </clipPath>
+    </defs>
+    <Line x={315} y={32} size={40} opacity={agency}>Agency placement</Line>
+    <g opacity={childrenRow}>
+      {[0,1,2,3,4].map(i=><g key={i}>
+        <Romper x={135+i*90} y={142} color={muted}/>
+        {(i===1||i===3)&&<g opacity={health}>
+          <Romper x={135+i*90} y={142} color={violet}/>
+        </g>}
+      </g>)}
+    </g>
+    <Line x={315} y={244} size={38} color={violet} opacity={health}>Healthier at start</Line>
+    <Trace d="M552 162 Q694 78 836 162" color={coral} t={sort} width={9}/>
+    <path d="M801 168L836 162L827 128" opacity={progress(sort,.8,.2)} stroke={coral} strokeWidth={9}/>
+    <Line x={694} y={48} size={42} weight={700} color={coral} opacity={term}>Selection bias</Line>
+    <g opacity={card}>
+      <rect x={cardLeft} y={10} width={cardWidth} height={206} rx={20}
+        fill={surface} stroke={ink} strokeWidth={3.5}/>
+      {pocket > 0.05 && <rect x={863} y={22} width={82} height={182} rx={13}
+        fill="#142030" opacity={pocket}/>}
+      <g clipPath="url(#bd-col2-family-inset)">
+        <g transform={`translate(1073 113) scale(${insetScale}) translate(-1073 -113)`}>
+          <image href={poseASrc} x={950} y={-4} width={390} height={219.5} preserveAspectRatio="none"/>
+        </g>
+      </g>
+      <rect x={954} y={22} width={238} height={182} rx={13}
+        stroke="#E8D5C0" strokeOpacity={0.35} strokeWidth={2}/>
+      <Line x={labelX} y={252} size={36} opacity={cardLabel}>Adopted into families</Line>
+    </g>
+    {[225,405].map((x,i)=><g key={i} opacity={progress(sort,.03,.15)}>
+      <Romper x={lerp(x,904,sort)} y={lerp(142,74+i*78,sort)-64*Math.sin(sort*Math.PI)} color={violet} k={lerp(0.92,0.72,sort)}/>
+    </g>)}
+    <g opacity={why}>
+      <path d="M1232 36V268" stroke={rule} strokeWidth={4}/>
+      <Line x={1380} y={56} color={violet} size={36} weight={600}>Healthier</Line>
+      <Line x={1380} y={96} color={violet} size={36} weight={600}>at start</Line>
+      <circle cx={1538} cy={76} r={28} fill={ink}/>
+      <Line x={1538} y={76} size={42} color={bg} weight={700}>?</Line>
+      <g opacity={family}>
+        <Line x={1696} y={56} color={ink} size={36} weight={600}>Family</Line>
+        <Line x={1696} y={96} color={ink} size={36} weight={600}>care</Line>
+      </g>
+      <g opacity={scores}>
+        <path d="M1380 128V146H1696V128" stroke={ink} strokeWidth={4}/>
+        <path d="M1538 146V196 M1522 180L1538 196L1554 180" stroke={ink} strokeWidth={5}/>
+        <rect x={1368} y={208} width={340} height={68} rx={16} fill={surface} stroke={ink} strokeWidth={3.5}/>
+        <Line x={1538} y={242} size={40} weight={700} color={ink}>Higher scores</Line>
+      </g>
+    </g>
+  </g>;
+}
+
+const s04_selection_bias: React.FC = () => {
+  const {frame:f,at,mediaSrc}=useScene();
+  const poseASrc = mediaSrc("book_sharing_pose_a.png")!;
+  const panToLeft = move(f, at("ordinary adoption"), 24);
+  const zoomOut = move(f, at("making"), 18);
+  const scale = lerp(lerp(1.55, 1.36, panToLeft), 1, zoomOut);
+  const focusX = lerp(lerp(1073, 648, panToLeft), 960, zoomOut);
+  const focusY = lerp(lerp(458, 470, panToLeft), 482, zoomOut);
+  const targetY = lerp(lerp(500, 500, panToLeft), 482, zoomOut);
+  return <SceneFrame background={bg}>
+    <Img src={poseASrc} style={{position:"absolute",width:1,height:1,opacity:0}}/>
+    <Canvas>
+      <g transform={`translate(960 ${targetY}) scale(${scale}) translate(${-focusX} ${-focusY})`}>
+        <Placement y={332} poseASrc={poseASrc}
+          card={fadeIn(f, 0, 18)}
+          cardLabel={fadeIn(f, at("adoption"), 14)}
+          insetPush={move(f, 0, at("ordinary adoption"))}
+          childrenRow={fadeIn(f, at("ordinary adoption"), 16)}
+          pocket={move(f, at("agencies"), 18)}
+          agency={fadeIn(f, at("agencies"), 14)}
+          health={fadeIn(f, at("healthier"), 14)}
+          sort={move(f, at("children first"), 42)}
+          term={fadeIn(f, at("selection bias"), 14)}
+          why={fadeIn(f, at("unclear"), 14)}
+          family={fadeIn(f, at("family care"), 14)}
+          scores={fadeIn(f, at("higher scores"), 14)}/>
+      </g>
+    </Canvas>
+  </SceneFrame>;
+};
+
+function Chance({x,y,blocked=false}: {x:number;y:number;blocked?:boolean}) {
+  const c=blocked?muted:ink;
+  return <g transform={`translate(${x} ${y}) rotate(-12)`}>
+    <rect x={-56} y={-56} width={112} height={112} rx={22} stroke={c} strokeWidth={7} fill={surface}/>
+    {[-26,26].map(a=>[-26,26].map(b=><circle key={a+"-"+b} cx={a} cy={b} r={9} fill={c}/>))}
+    <circle r={9} fill={c}/>
+    {blocked&&<path d="M-73 -73L73 73" stroke={coral} strokeWidth={13}/>}
+  </g>;
+}
+
+function Cohort({x,y,mix,spacing=81,t=1}: {x:number;y:number;mix:string;spacing?:number;t?:number}) {
+  return <g>{Array.from(mix,(v,i)=><g key={i} opacity={progress(t,.05*i,.6)}>
+    <Romper x={x+(i-(mix.length-1)/2)*spacing-42*(1-t)} y={y} color={v==="a"?violet:muted} k={spacing/90}/>
+  </g>)}</g>;
+}
+
+const s05_bucharest_random_assignment: React.FC = () => {
+  const {frame:f,at,mediaSrc}=useScene();
+  const poseASrc = mediaSrc("book_sharing_pose_a.png")!;
+  const slide=move(f,0,13);
+  const chance=fadeIn(f,at("chance"));
+  const foster=move(f,at("68 were offered"),25);
+  const usual=move(f,at("68 were assigned"),25);
+  const balance=fadeIn(f,at("balance on average"),15);
+  const program=fadeIn(f,at("Chance determined"))*(1-balance);
+  const random=fadeIn(f,at("random assignment"));
+  const year=f>=at("2007"), author=f>=at("Charles Nelson");
+  const study=f>=at("Bucharest");
+  const pool=fadeIn(f,at("136"));
+  const ages=f>=at("6 to"), older=f>=at("31");
+  return <SceneFrame background={bg}>
+    <Img src={poseASrc} style={{position:"absolute",width:1,height:1,opacity:0}}/>
+    <Canvas>
+    <Placement y={lerp(332,64,slide)} poseASrc={poseASrc}/>
+    <path d="M108 379H1806" stroke={rule} strokeWidth={3} opacity={progress(slide,.9,.1)}/>
+    {year&&<Line x={960} y={444} size={52} weight={700}>
+      {author?"Nelson et al. (2007)":"2007"}{study?" · Bucharest Early Intervention Project":""}
+    </Line>}
+    <g opacity={pool}>
+      <rect x={105} y={551} width={530} height={414} rx={25} stroke={rule} strokeWidth={3} fill={surface}/>
+      <Line x={370} y={614} size={50} weight={700}>136 children</Line>
+      {ages&&<Line x={370} y={682} size={40}>{older?"~6–31 months":"~6"}</Line>}
+      <Cohort x={370} y={771} mix="mamam" t={pool}/>
+      <g opacity={fadeIn(f,at("already lived"))}>
+        <Line x={370} y={863} size={38}>Already in institutions</Line>
+        <Line x={370} y={911} size={38}>at enrollment</Line>
+      </g>
+    </g>
+    <g opacity={chance}>
+      <path d="M637 756H848" stroke={ink} strokeWidth={7}/>
+      <Chance x={925} y={756}/>
+      <Line x={925} y={548} size={42} color={ink} weight={700} opacity={random}>Random assignment</Line>
+      <g opacity={program}>
+        <path d="M885 873H965 M948 856L965 873L948 890" stroke={muted} strokeWidth={6}/>
+        <path d="M902 847L945 899" stroke={coral} strokeWidth={8}/>
+        <Line x={930} y={973} size={38}>Chance decides program offer</Line>
+      </g>
+    </g>
+    {[foster,usual].map((t,i)=>{
+      const y=i?908:604, color=i?muted:ink;
+      return <g key={i}>
+        <Trace d={`M998 756H1075Q1110 756 1110 ${i?791:721}V${y}H1244`} t={t} width={7} color={color}/>
+        <path d={`M1224 ${y-20}L1244 ${y}L1224 ${y+20}`} stroke={color} strokeWidth={7} opacity={progress(t,.78,.22)}/>
+        <g opacity={fadeIn(f,i?at("68 were assigned"):at("68 were offered"))}>
+          <rect x={1266} y={y-97} width={540} height={194} rx={20} fill={surface} stroke={color} strokeWidth={4}/>
+          <Line x={1536} y={y-47} color={color} size={44} weight={700}>
+            {i?(f>=at("care as usual")?"68 care as usual":"68"):(f>=at("offered foster")?"68 offered foster care":"68")}
+          </Line>
+          <Cohort x={1536} y={y+36} mix={i?"mmamm":"ammam"} t={t}/>
+        </g>
+      </g>;
+    })}
+    <g opacity={balance}>
+      <path d="M1280 747H1360 M1320 747V777M1303 777H1337 M1291 748L1276 770H1306Z M1349 748L1334 770H1364Z" stroke={ink} strokeWidth={4}/>
+      <Line x={1588} y={757} size={38}>Balanced on average</Line>
+    </g>
+  </Canvas></SceneFrame>;
+};
+
+// One chart throughout the question, silent commitment and answer. The mask has
+// a fixed height unrelated to the hidden values. All score heights start at zero.
+type ChartState = {
+  title?:boolean; heading?:number; score?:number; refLine?:number; refLabel?:number;
+  usual?:number; usualLabel?:number; fosterHeader?:number;
+  earlyBar1?:number; earlyBar2?:number; earlyLabel1?:number; earlyLabel2?:number;
+  late?:number; lateGroupLabel?:number; lateLabel1?:number; lateLabel2?:number;
+  choices?:number[]; focus?:number; expand?:number; explain?:string; subExplain?:string;
+  highlight?:number; values?:boolean[]; uncover?:number; primeRing?:number;
+};
+function Scores({
+  title=true, heading=1, score=1, refLine=1, refLabel=1,
+  usual=1, usualLabel=1, fosterHeader=1,
+  earlyBar1=1, earlyBar2=1, earlyLabel1=1, earlyLabel2=1,
+  late=1, lateGroupLabel=1, lateLabel1=1, lateLabel2=1,
+  choices=[1,1,1], focus=-1, expand=0, explain="", subExplain="",
+  highlight=-1, values=[], uncover=0, primeRing=0,
+}: ChartState) {
+  const base = lerp(568, 886, expand);
+  const y100 = 256;
+  const unit = (base - y100) / 100;
+  const reference = base - 77.1 * unit;
+
+  const usualX = 435;
+  const early1X = 875, early2X = 1075, earlyMid = 975;
+  const late1X = 1440, late2X = 1640, lateMid = 1540;
+  const barW = 160;
+
+  const fillFor = (group: number, activeHex: string, dimHex: string) =>
+    highlight === -1 || highlight === group ? activeHex : dimHex;
+  const barTop = (val: number, scale: number) => base - val * unit * scale;
+
+  const uTop = barTop(77.1, usual);
+  const e1Top = barTop(94.4, earlyBar1);
+  const e2Top = barTop(89.0, earlyBar2);
+  const l1Top = barTop(80.1, uncover);
+  const l2Top = barTop(79.7, uncover);
+
+  return <>
+    {title && <Line x={960} y={lerp(420, 92, heading)} size={lerp(124, 58, heading)} weight={700}>
+      {heading < 1 ? "42 months" : "Test scores at 42 months"}
+    </Line>}
+
+    {/* Right-side grouping header over the four placement-age bars */}
+    <g opacity={fosterHeader}>
+      <Line x={1258} y={158} size={38} weight={600} color={ink}>
+        Offered study foster care, by age at placement
+      </Line>
+      <path d="M795 200V190H1720V200" stroke={rule} strokeWidth={3}/>
+    </g>
+
+    {/* Axes */}
+    <g opacity={heading}>
+      <path d={`M195 216V${base}H1804`} stroke={ink} strokeWidth={5}/>
+      <g transform={`translate(132 ${(216 + base) / 2}) rotate(-90)`}>
+        <Line x={0} y={0} size={38} opacity={score}>Cognitive score</Line>
+      </g>
+    </g>
+
+    {/* 100 (age-expected performance) reference line */}
+    <g opacity={refLine}>
+      <path d={`M195 ${y100}H${lerp(195, 1804, refLine)}`} stroke={ink} strokeWidth={3}
+        strokeDasharray="10 10" opacity={0.82}/>
+      <Line x={215} y={y100 - 24} left size={36} weight={600} color={ink} opacity={refLabel}>
+        100 (age-expected performance)
+      </Line>
+    </g>
+
+    {/* Vertical divider separating original-assignment usual-care bar from placement-age bars */}
+    <path d={`M670 ${y100 + 10}V${base - 14}`} stroke={rule} strokeDasharray="9 15" strokeWidth={3} opacity={fosterHeader}/>
+
+    {/* Left reference bar: Assigned to usual care (77.1) */}
+    <g opacity={Math.min(1, usual * 5)}>
+      <path fill={fillFor(0, muted, "#76859B")}
+        d={`M${usualX - 100} ${base - 3}v${-Math.max(0, 77.1 * unit * usual - 3)}h200V${base - 3}Z`}/>
+      {values[0] && <Line x={usualX} y={uTop + 36} size={40} weight={700} color={bg}>77.1</Line>}
+      <g opacity={usualLabel}>
+        <Line x={usualX} y={base + 34} size={38} weight={700} color={ink}>Assigned to</Line>
+        <Line x={usualX} y={base + 80} size={38} weight={700} color={ink}>usual care</Line>
+      </g>
+    </g>
+
+    {/* Subtle dashed guide line from 77.1 across right bars once later bars uncover */}
+    {uncover > 0 && <path d={`M538 ${reference}H1740`} stroke={muted} strokeWidth={2.5}
+      strokeDasharray="8 12" opacity={progress(uncover, 0.82, 0.18) * 0.72}/>}
+
+    {/* Before 24 months: 0-18 mo (94.4) and 18-24 mo (89.0) */}
+    <g opacity={Math.min(1, Math.max(earlyBar1, earlyBar2) * 5)}>
+      <path fill={fillFor(1, amber, "#B87D10")}
+        d={`M${early1X - barW / 2} ${base - 3}v${-Math.max(0, 94.4 * unit * earlyBar1 - 3)}h${barW}V${base - 3}Z`}/>
+      <path fill={fillFor(1, amber, "#B87D10")}
+        d={`M${early2X - barW / 2} ${base - 3}v${-Math.max(0, 89.0 * unit * earlyBar2 - 3)}h${barW}V${base - 3}Z`}/>
+      {values[1] && <Line x={early1X} y={e1Top + 36} size={40} weight={700} color={bg}>94.4</Line>}
+      {values[2] && <Line x={early2X} y={e2Top + 36} size={40} weight={700} color={bg}>89.0</Line>}
+      <Line x={early1X} y={base + 34} size={36} weight={600} color={ink} opacity={earlyLabel1}>0–18 mo</Line>
+      <Line x={early2X} y={base + 34} size={36} weight={600} color={ink} opacity={earlyLabel2}>18–24 mo</Line>
+      <Line x={earlyMid} y={base + 84} size={38} weight={700} color={amber} opacity={earlyLabel2}>
+        Before 24 months
+      </Line>
+    </g>
+
+    {/* 24 months and older: 24-30 mo (80.1) and 30+ mo (79.7) */}
+    <g opacity={late}>
+      <g opacity={uncover}>
+        <path fill={fillFor(2, sky, "#3F6EA8")}
+          d={`M${late1X - barW / 2} ${base - 3}v${-Math.max(0, 80.1 * unit * uncover - 3)}h${barW}V${base - 3}Z`}/>
+        <path fill={fillFor(2, sky, "#3F6EA8")}
+          d={`M${late2X - barW / 2} ${base - 3}v${-Math.max(0, 79.7 * unit * uncover - 3)}h${barW}V${base - 3}Z`}/>
+        {values[3] && <Line x={late1X} y={l1Top + 36} size={40} weight={700} color={bg}>80.1</Line>}
+        {values[4] && <Line x={late2X} y={l2Top + 36} size={40} weight={700} color={bg}>79.7</Line>}
+      </g>
+      <g opacity={1 - Math.min(1, uncover * 4)}>
+        <rect x={late1X - barW / 2 - 8} y={base - unit * 93} width={376} height={unit * 93 - 4}
+          fill="#192D48" stroke={sky} strokeWidth={5} rx={14}/>
+        <Line x={lateMid} y={base - unit * 46.5} size={126} weight={700} color={ink}>?</Line>
+      </g>
+      <Line x={late1X} y={base + 34} size={36} weight={600} color={ink} opacity={lateLabel1}>24–30 mo</Line>
+      <Line x={late2X} y={base + 34} size={36} weight={600} color={ink} opacity={lateLabel2}>30+ mo</Line>
+      <Line x={lateMid} y={base + 84} size={38} weight={700} color={sky} opacity={lateGroupLabel}>
+        {uncover > 0.2 ? "24 months and older" : "24 months and older: ?"}
+      </Line>
+    </g>
+
+    {/* Three equal-weight pictorial choice chips */}
+    {["Matches usual care","In between","Matches early foster care"].map((label,i)=>{
+      const t=choices[i];
+      if(!t) return null;
+      const selected=focus===i;
+      const color=selected&&i===1?sky:focus<0||selected?ink:muted;
+      return <g key={i} transform={`translate(${108+i*574} ${716+20*(1-t)})`} opacity={t}>
+        <rect width={556} height={114} rx={20} fill={selected?(i===1?"#162B45":rule):surface}
+          stroke={color} strokeWidth={selected?6:3}/>
+        <path d="M24 85H80" stroke={color} strokeWidth={4}/>
+        <rect x={35} y={62-i*19} width={34} height={19+i*19} rx={4} fill={color}/>
+        <Line x={314} y={57} size={37} weight={600} color={color}>{label}</Line>
+      </g>;
+    })}
+
+    {/* Stationary primed ring at the end of s06 before s07 sweep */}
+    {primeRing > 0 && <g opacity={primeRing}>
+      <circle cx={960} cy={919} r={53} stroke={ink} strokeWidth={8} fill="none"/>
+    </g>}
+
+    {explain && <Line x={960} y={890} size={44} weight={600} color={focus===1?sky:ink}>{explain}</Line>}
+    {subExplain && <Line x={960} y={948} size={38} weight={500} color={muted}>{subExplain}</Line>}
+  </>;
+}
+
+const s06_hold_setup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <SceneFrame background={bg}><Canvas>
+    <Scores
+      title={f >= at("42")}
+      heading={move(f, at("researchers compared cognitive"), 32)}
+      score={fadeIn(f, at("cognitive"))}
+      refLine={move(f, at("100"), 28)}
+      refLabel={fadeIn(f, at("age-expected"), 14)}
+      usual={move(f, at("usual care bar"), 42)}
+      usualLabel={fadeIn(f, at("originally assigned"), 14)}
+      fosterHeader={fadeIn(f, at("foster care bars"), 18)}
+      earlyBar1={move(f, at("before age two"), 36)}
+      earlyLabel1={fadeIn(f, at("18 or"), 10)}
+      earlyBar2={move(f, at("18 to 24"), 30)}
+      earlyLabel2={fadeIn(f, at("24 months"), 10)}
+      late={fadeIn(f, at("Others entered"), 16)}
+      lateGroupLabel={fadeIn(f, at("24 to 30"), 12)}
+      lateLabel1={fadeIn(f, at("30 months"), 10)}
+      lateLabel2={fadeIn(f, at("30 months and older"), 10)}
+      choices={[fadeIn(f, at("match usual")), fadeIn(f, at("in between")), fadeIn(f, at("match early"), 10)]}
+      primeRing={fadeIn(f, at("Pick one"), 12)}
+    />
+  </Canvas></SceneFrame>;
+};
+
+const s07_hold_silent: React.FC = () => {
+  return <SceneFrame background={bg}><Canvas><Scores/></Canvas>
+    <CountdownRing x={903} y={862} size={114} color={ink} strokeWidth={8} opacity={1} direction="drain"/>
+  </SceneFrame>;
+};
+
+const s08_payoff_42mo: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const clear = at("Tested children");
+  const chips = 1 - move(f, clear, 10);
+  const focus = f >= at("In between") ? 1 : f >= at("If you picked early") ? 2 : f >= at("usual care") ? 0 : -1;
+  let explain = "";
+  let subExplain = "";
+  if (f >= at("strict age") && f < at("If you picked early")) explain = "A strict age-two cutoff";
+  if (f >= at("same as") && f < at("In between")) explain = "Same as earlier groups";
+  if (f >= at("slightly above") && f < clear) explain = "Slightly above usual care";
+  if (f >= at("These group averages") && f < clear) subExplain = "Cutoff still uncertain";
+  return <SceneFrame background={bg}><Canvas>
+    <Scores
+      choices={[chips, chips, chips]}
+      focus={focus}
+      explain={explain}
+      subExplain={subExplain}
+      expand={move(f, clear + 8, 30)}
+      highlight={f >= at("Groups at") ? 2 : f >= at("Groups placed") ? 1 : f >= clear ? 0 : -1}
+      values={[
+        f >= at("77.1"),
+        f >= at("94.4"),
+        f >= at("89.0"),
+        f >= at("80.1"),
+        f >= at("79.7"),
+      ]}
+      uncover={move(f, at("Both later groups"), 40)}
+    />
+  </Canvas></SceneFrame>;
+};
+
+const s10_duration_confound: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const start=at("Entering younger");
+  const intro=1-move(f,at("decided"),21);
+  const time=move(f,at("more time"),68);
+  const pair=move(f,at("changed together"),28);
+  const limit=fadeIn(f,at("leaving open"),20);
+  return <SceneFrame background={bg}><Canvas>
+    <g transform={`translate(${202+758*intro} ${162+358*intro}) scale(${1+1.65*intro})`}>
+      <Chance x={0} y={0}/>
+    </g>
+    <g opacity={fadeIn(f,at("offered"))}>
+      <path d="M300 160l22 24l48 -58" stroke={ink} strokeWidth={11}/>
+      <Line x={402} y={163} size={44} left>Foster-care offer vs. usual care</Line>
+    </g>
+    <g opacity={fadeIn(f,at("not entry age"))}>
+      <path d="M1140 80V246" stroke={rule} strokeWidth={4}/>
+      <Chance x={1320} y={162} blocked/>
+      <Line x={1460} y={163} left size={48} color={coral}>Entry age</Line>
+    </g>
+    <g opacity={fadeIn(f,start)}>
+      <path d="M108 291H1808" stroke={rule} strokeWidth={3}/>
+      <Line x={112} y={357} left size={38} weight={500} color={muted}>Schematic</Line>
+      <Line x={938} y={357} size={54} weight={700} opacity={fadeIn(f,at("in foster care"))}>
+        Earlier entry = longer foster care
+      </Line>
+      {[227,849].map((x,i)=>{
+        const y=513+177*i, c=i?sky:amber;
+        return <g key={i} opacity={i?fadeIn(f,at("more time")):1}>
+          <Line x={x} y={y-62} size={43} color={c} left>{i?"Entered later":"Entered earlier"}</Line>
+          <rect x={x} y={y-24} width={(1660-x)*time} height={48} fill={c}/>
+          <circle cx={x} cy={y} r={29} fill={bg} stroke={c} strokeWidth={10}/>
+        </g>;
+      })}
+      <path d="M1660 446V757" stroke={ink} strokeWidth={6} strokeDasharray="15 14"
+        opacity={fadeIn(f,at("testing"))}/>
+      {f>=at("42")&&<Line x={1660} y={395} size={47} weight={700}>42 months</Line>}
+    </g>
+    <Line x={619} y={796} color={coral} size={44} opacity={fadeIn(f,at("Entry age and"))}>Entry age</Line>
+    <Line x={1215} y={796} color={coral} size={44} opacity={fadeIn(f,at("time in foster care changed"))}>Time in foster care</Line>
+    <Trace d="M619 841V873H935L960 893L985 873H1215V841" t={pair} color={coral} width={6}/>
+    <Line x={960} y={965} size={56} color={coral} weight={700} opacity={limit}>Age-two cutoff uncertain</Line>
+  </Canvas></SceneFrame>;
+};
+
+const s11_close_answer: React.FC = () => {
+  const {frame:f,at,mediaSrc}=useScene();
+  const split=1-move(f,at("A child"),8);
+  const home=move(f,at("A child")+9,14);
+  const transfer=fadeIn(f,at("ask"),13);
+  const early=fadeIn(f,at("Early timing"),14);
+  const partial=fadeIn(f,at("partial improvement"),22);
+  return <SceneFrame background={bg}>
+    <div style={{position:"absolute",left:0,top:0,width:996,height:1080,
+      opacity:home,overflow:"hidden",maskImage:"linear-gradient(to right, black 94%, transparent)"}}>
+      <Img src={mediaSrc("book_sharing_pose_b.png")!} style={{
+        position:"absolute",width:1660,height:934,left:0,top:73,
+        maskImage:"linear-gradient(transparent,black 5%,black 95%,transparent)"}}/>
+    </div>
+    <Canvas>
+      <Line x={1435} y={132} size={38} color={muted}>Schematic model</Line>
+      <g transform="translate(1011 203)">
+        <WindowGraph sensitive peak={early} tail={partial}/>
+      </g>
+      <g opacity={split}>
+        <Chance x={513} y={295}/>
+        <g opacity={fadeIn(f,at("compared"))}>
+          <path d="M513 382V448H299V524" stroke={ink} strokeWidth={8}/>
+          <path d="M513 448H727V524" stroke={muted} strokeWidth={8}/>
+        </g>
+        <Line x={299} y={596} size={44} weight={700} color={ink} opacity={fadeIn(f,at("foster care offer"))}>Foster-care offer</Line>
+        <Line x={727} y={596} size={44} weight={600} color={muted} opacity={fadeIn(f,at("usual care"))}>Usual care</Line>
+        <Line x={513} y={718} size={38} weight={500} color={muted} opacity={fadeIn(f,at("institutional"))}>
+          After severe institutional deprivation
+        </Line>
+      </g>
+      <Line x={1421} y={850} size={48} weight={700} opacity={transfer}>Ask: can people improve later?</Line>
+    </Canvas>
+  </SceneFrame>;
+};
+
+const s12_end_card: React.FC = () => {
+  return <SceneFrame background={bg}>
+    <EndCard accentHex={teal} revealStripAtFrame={90} stripFadeFrames={0} liftBeforeReveal
+      enterAtFrame={-12} initialHeadlineY={463} headlineFontSize={58} headlineMaxWidth={1240}
+      stripTop={253} rowPadding="16px 26px 16px 34px" rowGap={15}
+      hereFontSize={40} otherFontSize={37} otherLabelMuted/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic, s02_critical_period, s03_sensitive_period, s04_selection_bias,
+  s05_bucharest_random_assignment, s06_hold_setup, s07_hold_silent, s08_payoff_42mo,
+  s10_duration_confound, s11_close_answer, s12_end_card,
+};

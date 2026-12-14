@@ -1,0 +1,660 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn, fadeOut,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#1E293B", white = "#F8FAFC", gold = "#F59E0B", teal = "#2EC4B6";
+const orange = "#F97316", plain = "#CBD5E1", coral = "#F87171";
+const slate = "#64748B", muted = "#94A3B8", panel = "#27354A", rule = "#475970";
+const ink = "#334155";
+const move = (f: number, t: number, d = 20) => easeInOutCubic(progress(f, t, d));
+const pulse = (f: number, t: number, d = 42) => Math.sin(Math.PI * progress(f, t, d)) ** 2;
+const Stage: React.FC<{children?: React.ReactNode}> = ({children}) =>
+  <SceneFrame background={bg}>{children}</SceneFrame>;
+const Layer: React.FC<{children?: React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}>{children}</svg>;
+
+function label(x:number, y:number, text:string, size=48, fill=white, opacity=1, weight=700, left=false) {
+  return <text x={x} y={y} textAnchor={left ? "start" : "middle"} fontWeight={weight}
+    fontSize={size} fill={fill} opacity={opacity}>{text}</text>;
+}
+function box(x:number,y:number,w:number,h:number,fill:string,stroke="none",sw=3,r=28) {
+  return <rect x={x} y={y} width={w} height={h} rx={r} fill={fill} stroke={stroke} strokeWidth={sw}/>;
+}
+
+// Native canvas dimensions followed by the bounds of each visible cutout.
+// The two folders share a file and always get the same scale.
+const crops = {
+  student_thoughtful: [1672,941,249,4,336,936],
+  student_at_spinner: [1672,941,187,6,908,934],
+  survey_clipboard: [1194,1317,151,40,896,1198],
+  two_color_spinner: [1254,1254,210,240,824,834],
+  orange: [1672,941,46,166,524,610],
+  plain: [1672,941,630,166,524,610],
+};
+type ArtName = keyof typeof crops;
+function art(name:ArtName, x:number, y:number, height:number, opacity=1) {
+  return <Cutout name={name} x={x} y={y} height={height} opacity={opacity}/>;
+}
+const Cutout: React.FC<{name:ArtName;x:number;y:number;height:number;opacity:number}> =
+  ({name,x,y,height,opacity}) => {
+    const {mediaSrc} = useScene();
+    if (opacity <= 0) return null;
+    const [w,h,l,t,cw,ch] = crops[name], k = height/ch;
+    const file = name==="orange" || name==="plain" ? "homework_folders" : name;
+    return <div data-safe-check="true" style={{position:"absolute",left:x-cw*k/2,top:y-height/2,
+      width:cw*k,height,opacity,overflow:"hidden"}}>
+      <Img src={mediaSrc(file+".png")!} style={{position:"absolute",left:-l*k,top:-t*k,width:w*k,height:h*k}}/>
+    </div>;
+  };
+
+const s01_question_and_topic: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const topic = at("random assignment"), question = f < topic ? 1 : 0;
+  const line = move(f,at("sorting people"),36);
+  return <Stage>
+    {art("student_thoughtful",337,502,864,question)}
+    {art("survey_clipboard",745,510,502,question*fadeIn(f,at("survey")))}
+    <Layer>
+      <g opacity={question}>
+        {label(1384,462,"Can a huge survey",88)}
+        {label(1384,576,"prove cause?",98,white,fadeIn(f,at("prove")))}
+      </g>
+      <g opacity={1-question}>
+        {label(960,565,"Random Assignment",156)}
+        {box(960-678*line,628,1356*line,14,teal,"none",0,7)}
+      </g>
+    </Layer>
+  </Stage>;
+};
+
+function source(author=1,snapshot=1,year=1) {
+  const text = year > 0
+    ? "CDC 2015 National Youth Risk Behavior Survey (Rasberry et al., 2017); one-time snapshot"
+    : snapshot > 0
+      ? "CDC 2015 National Youth Risk Behavior Survey (Rasberry et al.); one-time snapshot"
+      : "CDC 2015 National Youth Risk Behavior Survey (Rasberry et al.)";
+  return <g opacity={author}>
+    {label(104,996,text,36,muted,1,500,true)}
+  </g>;
+}
+function checks(x:number,y:number,h:number,a:number,b:number) {
+  return <g transform={`translate(${x} ${y}) scale(${h/1172})`}>
+    {[a,b].map((v,i)=><path key={i} d={`M${-130+146*i} 303 l37 34 63 -86`} fill="none"
+      stroke="#496574" strokeWidth={26} strokeLinecap="round" strokeLinejoin="round"
+      opacity={v} strokeDasharray="165 165" strokeDashoffset={165*(1-v)}/>)}
+  </g>;
+}
+function grid(x:number,y:number,dx:number,dy:number,r:number,amount=1) {
+  return Array.from({length:144},(_,i)=><circle key={i} cx={x+(i%24-11.5)*dx} cy={y+(Math.floor(i/24)-2.5)*dy}
+    fill={muted} r={r} opacity={progress(amount*155,i,11)}/>);
+}
+function risingBars(x:number,y:number,scale=1,grow=1,opacity=1) {
+  const heights = [28, 48, 70].map((h, i) => Math.max(4, h * easeInOutCubic(progress(grow * 1.25, i * 0.14, 0.72))));
+  const lineP = easeInOutCubic(progress(grow, 0.25, 0.75));
+  return <g transform={`translate(${x} ${y}) scale(${scale})`} opacity={opacity}>
+    <line x1={-44} y1={36} x2={44} y2={36} stroke={rule} strokeWidth={4} strokeLinecap="round"/>
+    {heights.map((h, i) => (
+      <rect key={i} x={-38 + i * 28} y={34 - h} width={20} height={h} rx={4} fill={gold}/>
+    ))}
+    <g opacity={lineP}>
+      <path d="M-32 -8 L26 -46" fill="none" stroke={gold} strokeWidth={6} strokeLinecap="round"
+        strokeDasharray="1 1" pathLength={1} strokeDashoffset={1 - lineP}/>
+      <path d="M12 -49 L32 -50 L23 -32Z" fill={gold} opacity={progress(lineP, 0.7, 0.3)}/>
+    </g>
+  </g>;
+}
+function pairedLink(x:number,y:number,h=46,opacity=1) {
+  const half = h / 2;
+  return <g transform={`translate(${x} ${y})`} opacity={opacity}>
+    <line x1={0} y1={-half + 10} x2={0} y2={half - 10} stroke={gold} strokeWidth={6} strokeLinecap="round"/>
+    <path d={`M-11 ${-half + 14} L0 ${-half} L11 ${-half + 14}Z`} fill={gold}/>
+    <path d={`M-11 ${half - 14} L0 ${half} L11 ${half - 14}Z`} fill={gold}/>
+  </g>;
+}
+
+const s02_cdc_survey_intro: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const year = at("2015"), health = at("U.S. health"), cdc = at("CDC"), survey = at("survey");
+  const count = at("15,624"), beat3 = at("Students reporting");
+  const higher = at("higher grades"), likely = at("more likely"), daily = at("ate breakfast"), prevWeek = at("week before");
+  const p3 = move(f, beat3, 28);
+  const clipX = lerp(420, 278, p3), clipY = 556, clipH = lerp(570, 456, p3);
+  const gridX = lerp(1245, 738, p3), gridY = 562;
+  const bannerText = f >= survey
+    ? "2015 U.S. health survey (CDC)"
+    : f >= cdc
+      ? "2015 U.S. health (CDC)"
+      : f >= health
+        ? "2015 U.S. health"
+        : "2015";
+  const cardIn = fadeIn(f, higher, 12);
+  const gradesGrow = move(f, higher, 28);
+  const linkIn = fadeIn(f, likely, 12);
+  const breakfastGrow = move(f, daily, 28);
+  return <Stage>
+    {art("survey_clipboard", clipX, clipY, clipH, fadeIn(f, 0, 12))}
+    <Layer>
+      {label(960, 124, bannerText, 58, white, fadeIn(f, year))}
+      {label(960, 198, "Responses from 15,624 high schoolers", 46, white, fadeIn(f, count))}
+      {grid(gridX, gridY, lerp(34, 19, p3), lerp(34, 38, p3), lerp(10, 7, p3), progress(f, count, 88))}
+      {checks(clipX, clipY, clipH, move(f, at("breakfast")), move(f, at("grades")))}
+      <g opacity={cardIn}>
+        {box(1015, 256, 795, 622, panel, gold, 4, 28)}
+        {label(1412, 326, "Pattern in survey", 46, white, linkIn)}
+        <g opacity={fadeIn(f, higher, 10)}>
+          {box(1050, 366, 725, 178, bg, rule, 2, 18)}
+          {risingBars(1132, 464, 1.08, gradesGrow, 1)}
+          {label(1222, 468, "Higher self-reported grades", 40, white, 1, 700, true)}
+        </g>
+        {pairedLink(1132, 578, 52, linkIn)}
+        <line x1={1222} y1={578} x2={1740} y2={578} stroke={gold} strokeWidth={3} strokeDasharray="10 10" opacity={0.55 * linkIn}/>
+        <g opacity={fadeIn(f, daily, 10)}>
+          {box(1050, 612, 725, 224, bg, rule, 2, 18)}
+          {risingBars(1132, 730, 1.08, breakfastGrow, 1)}
+          {label(1222, 712, "Reported daily breakfast", 40, white, 1, 700, true)}
+          {label(1222, 766, "(previous week)", 38, plain, fadeIn(f, prevWeek, 10), 600, true)}
+        </g>
+      </g>
+      {source(fadeIn(f, at("and colleagues")), fadeIn(f, at("one round")), fadeIn(f, at("2017")))}
+    </Layer>
+  </Stage>;
+};
+
+function eye(x:number,y:number,color:string) {
+  return <g transform={`translate(${x} ${y})`}>
+    <path d="M-44 0 Q0 -53 44 0 Q0 53 -44 0Z" stroke={color} strokeWidth={6} fill="none"/>
+    <circle cx={0} cy={0} r={14} fill={color}/>
+  </g>;
+}
+function arrow(d:string,x:number,y:number,angle:number,color:string,a:number) {
+  return <g opacity={a}>
+    <path d={d} fill="none" stroke={color} strokeWidth={9} strokeLinecap="round"
+      strokeDasharray="1 1" pathLength={1} strokeDashoffset={1-a}/>
+    <path transform={`translate(${x} ${y}) rotate(${angle})`} d="M-26 -17 L0 0 -26 17Z"
+      fill={color} opacity={progress(a,.87,.13)}/>
+  </g>;
+}
+const s03_survey_limits: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const noChange = at("not change"), ate = at("ate");
+  const forward = at("breakfast affected grades"), back = at("or grades");
+  const other = at("other factors"), both = at("affected both");
+  const tilesIn = fadeIn(f, ate, 14);
+  return <Stage>
+    <Layer>
+      <g>
+        {box(108, 128, 560, 756, panel, rule, 3, 28)}
+        <g opacity={fadeIn(f, noChange, 12)}>
+          {eye(388, 226, white)}
+          {label(388, 326, "One survey,", 46, white)}
+          {label(388, 384, "no assigned breakfast", 44, white)}
+        </g>
+        {grid(388, 646, 20, 42, 7.5, 1)}
+      </g>
+      <g opacity={tilesIn}>
+        {box(758, 461, 342, 148, white)}{label(929, 554, "Breakfast", 56, bg)}
+        {box(1480, 461, 322, 148, white)}{label(1641, 554, "Grades", 56, bg)}
+      </g>
+      {label(1290, 503, "causes?", 50, muted, fadeIn(f, at("whether")))}
+      {arrow("M1128 550H1432", 1450, 550, 0, muted, move(f, forward, 26))}
+      {arrow("M1641 636 C1641 824 929 824 929 654", 929, 636, -90, coral, move(f, back, 32))}
+      {label(1285, 858, "Which way?", 55, coral, fadeIn(f, at("grades affected")))}
+      <g opacity={fadeIn(f, other)}>
+        <path d="M1044 277 C922 277 932 137 1049 148 C1072 51 1225 48 1280 113 C1344 48 1483 72 1508 143 C1639 117 1656 277 1538 277Z"
+          fill="#492F42" stroke={coral} strokeWidth={4}/>
+        {label(1290, 215, "Possible other factors", 49, white)}
+      </g>
+      {arrow("M1130 297 Q1040 308 942 420", 930, 434, 130, coral, move(f, both, 20))}
+      {arrow("M1450 297 Q1540 308 1629 420", 1641, 434, 50, coral, move(f, both + 6, 20))}
+      {source()}
+    </Layer>
+  </Stage>;
+};
+
+function testTag(opacity=1) {
+  return <g opacity={opacity}>
+    {box(103,66,350,80,panel,muted,3,40)}
+    {label(278,120,"Made-up test",42)}
+  </g>;
+}
+
+const s05_folder_test_setup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const first=fadeIn(f,at("orange folder")),second=fadeIn(f,at("plain folder"));
+  const compare=move(f,at("compared"),24), x=lerp(960,559,compare);
+  const work=fadeIn(f,at("on time"),8);
+  const gather=move(f,at("in one class"),25),classIn=progress(gather,.72,.28),open=move(f,at("Does a bright"),12);
+  return <Stage>
+    <Layer>
+      <g transform={`translate(${lerp(960,278,gather)} ${lerp(530,106,gather)}) scale(${lerp(2.6,1,gather)}) translate(-278 -106)`}>{testTag()}</g>
+      {label(960,lerp(440,248,open),"Same class",80,white,classIn*(work===0?1:0))}
+      <g opacity={classIn*(1-open)}>
+        {Array.from({length:16},(_,i)=><circle key={i} cx={610+i%8*100} cy={565+Math.floor(i/8)*105} r={35} fill={muted}/>)}
+      </g>
+      {label(960,248,"On-time work, same class",80,white,work)}
+      {label(x,990,"Orange folder",62,white,first)}
+      {label(1361,990,"Plain folder",62,white,second)}
+    </Layer>
+    {art("orange",x,596,600,first)}
+    {art("plain",1361,596,600,second)}
+  </Stage>;
+};
+
+// Clean flat house-style vector icons matching two_color_spinner.png line weight and flat fills.
+function folderClipboardIcon(x:number,y:number,h:number,opacity=1) {
+  if (opacity <= 0) return null;
+  return <g transform={`translate(${x} ${y}) scale(${h/200})`} opacity={opacity}>
+    {/* Clipboard board */}
+    <rect x={-66} y={-72} width={132} height={162} rx={15} fill="#C89B6E" stroke={ink} strokeWidth={5}/>
+    {/* Warm ivory sheet */}
+    <rect x={-52} y={-54} width={104} height={130} rx={7} fill="#FEF9EF" stroke="#8A623E" strokeWidth={2.5}/>
+    {/* Metal clip */}
+    <circle cx={0} cy={-80} r={12} fill="#94A3B8" stroke={ink} strokeWidth={4.5}/>
+    <circle cx={0} cy={-80} r={4.5} fill="#FEF9EF"/>
+    <rect x={-30} y={-76} width={60} height={24} rx={8} fill={plain} stroke={ink} strokeWidth={4.5}/>
+    {/* Tiny bright-orange homework folder sketch (no cereal bowl) */}
+    <path d="M-28 -38 h18 l6 7 h32 a4 4 0 0 1 4 4 v30 a4 4 0 0 1 -4 4 h-56 a4 4 0 0 1 -4 -4 v-37 a4 4 0 0 1 4 -4 Z"
+      fill="#EA580C" stroke={ink} strokeWidth={3.5} strokeLinejoin="round"/>
+    <rect x={-32} y={-27} width={64} height={34} rx={4} fill={orange} stroke={ink} strokeWidth={3.5}/>
+    {/* Checklist rows */}
+    {[22, 42, 62].map((ry, i) => (
+      <g key={i}>
+        <rect x={-36} y={ry - 7} width={14} height={14} rx={3} fill="none" stroke={ink} strokeWidth={3}/>
+        {i < 2 && <path d={`M-34 ${ry} l4 4 8 -9`} fill="none" stroke={ink} strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round"/>}
+        <line x1={-12} y1={ry} x2={34} y2={ry} stroke={slate} strokeWidth={5.5} strokeLinecap="round"/>
+      </g>
+    ))}
+  </g>;
+}
+
+function handFolderIcon(x:number,y:number,h:number,opacity=1) {
+  if (opacity <= 0) return null;
+  return <g transform={`translate(${x} ${y}) scale(${h/200})`} opacity={opacity}>
+    {/* Small bright orange homework folder on the left */}
+    <g transform="translate(-38 8) rotate(-6)">
+      <path d="M-46 -48 h22 l8 9 h46 a6 6 0 0 1 6 6 v72 a6 6 0 0 1 -6 6 h-76 a6 6 0 0 1 -6 -6 v-81 a6 6 0 0 1 6 -6 Z"
+        fill="#EA580C" stroke={ink} strokeWidth={4.5} strokeLinejoin="round"/>
+      <rect x={-42} y={-37} width={72} height={18} rx={3} fill="#FEF9EF" stroke={ink} strokeWidth={2.5}/>
+      <rect x={-52} y={-30} width={88} height={78} rx={6} fill={orange} stroke={ink} strokeWidth={4.5}/>
+    </g>
+    {/* Clean flat editorial hand reaching naturally toward the orange folder */}
+    <g transform="translate(36 8) rotate(-18)">
+      {/* Thumb (lower front reach) */}
+      <rect x={-26} y={14} width={44} height={17} rx={8.5} transform="rotate(22 -4 22)"
+        fill="#E0A882" stroke={ink} strokeWidth={4.5}/>
+      {/* Softly curled lower fingers */}
+      <rect x={-16} y={4} width={42} height={15} rx={7.5} fill="#D59A73" stroke={ink} strokeWidth={4.5}/>
+      <rect x={-24} y={-9} width={48} height={15} rx={7.5} fill="#DBA17A" stroke={ink} strokeWidth={4.5}/>
+      {/* Palm */}
+      <rect x={-2} y={-24} width={52} height={46} rx={16} fill="#E0A882" stroke={ink} strokeWidth={4.5}/>
+      {/* Extended index finger reaching cleanly to the orange folder */}
+      <rect x={-48} y={-23} width={60} height={16} rx={8} fill="#E0A882" stroke={ink} strokeWidth={4.5}/>
+      {/* Clean flat slate sleeve cuff */}
+      <rect x={42} y={-25} width={28} height={48} rx={7} fill="#475569" stroke={ink} strokeWidth={4.5}/>
+    </g>
+  </g>;
+}
+
+// Keep the cards identical through the commitment hold. The answer state
+// has its own space below the row, so the viewer can still read each plan.
+const cardX=[376,960,1544];
+type BoardProps = {
+  pos?:number[];iconsOn?:number[];enters?:number[];descriptions?:number[];prompt?:number;hold?:boolean;
+  ringPreview?:number;lift?:number;watch?:number;choose?:number;dimB?:number;badge?:number;
+};
+const Board: React.FC<BoardProps> = ({
+  pos=cardX,iconsOn=[1,1,1],enters=[1,1,1],descriptions=[1,1,1],prompt=1,hold=false,ringPreview=0,lift=0,watch=0,choose=0,dimB=0,badge=0
+}) => {
+  const y=336-178*lift;
+  const cardH=lerp(489,396,lift), iconY=y+lerp(211,177,lift), iconH=lerp(194,144,lift);
+  const descriptionY=y+lerp(385,304,lift);
+  return <>
+    <Layer>
+      {testTag()}
+      {label(960,256,"Which plan tests cause best?",76,white,prompt)}
+      {pos.map((x,i)=>{
+        const dim=[watch,dimB,0][i];
+        const iconOp=iconsOn[i]*enters[i]*(1-.36*dim);
+        return <g key={i} opacity={enters[i]}>
+          {box(x-270,y,540,cardH,white)}
+          <g opacity={dim}>{box(x-270,y,540,cardH,"#A7B6CB")}</g>
+          {i===1 && <g opacity={choose}>{box(x-272,y-2,544,cardH+4,"none",coral,10)}</g>}
+          {label(x,y+79,["Option A","Option B","Option C"][i],57,bg)}
+          {i===0 && folderClipboardIcon(x,iconY,iconH,iconOp)}
+          {i===1 && handFolderIcon(x,iconY,iconH,iconOp)}
+          <g opacity={descriptions[i]}>
+            {label(x,descriptionY,["Survey 5,000","Let students","Two-color spinner"][i],46,bg)}
+            {label(x,descriptionY+56,["students","pick a folder","sorts students"][i],46,bg)}
+          </g>
+        </g>;
+      })}
+      <g opacity={badge} transform={`translate(0 ${cardH-489})`}>
+        {box(153,725,446,96,panel,muted,3,48)}
+        {eye(227,773,plain)}
+        {label(423,788,"Watching only",41,plain)}
+      </g>
+    </Layer>
+    {art("orange",1449,lerp(105,100,lift),lerp(94,86,lift))}
+    {art("plain",1553,lerp(105,100,lift),lerp(94,86,lift))}
+    {art("two_color_spinner",pos[2],iconY,iconH,iconsOn[2]*enters[2])}
+    {ringPreview > 0 && !hold && <CountdownRing x={893} y={865} size={134} strokeWidth={10} durationSec={6}
+      startFrame={99999} direction="drain" color={white} opacity={ringPreview}/>}
+    {hold && <CountdownRing x={893} y={865} size={134} strokeWidth={10} durationSec={6}
+      direction="drain" color={white} opacity={1}/>}
+  </>;
+};
+const s06_options_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const a=fadeIn(f,at("Option A")), b=fadeIn(f,at("Option B")+16),c=fadeIn(f,at("Option C")+16);
+  const addB=move(f,at("Option B"),21),addC=move(f,at("Option C"),21);
+  const offset=292*(2-addB-addC);
+  return <Stage><Board enters={[a,b,c]} pos={[376+offset,1252-292*addC,1544]}
+    iconsOn={[fadeIn(f,at("surveys")),fadeIn(f,at("pick a folder")),fadeIn(f,at("two-color spinner"))]}
+    prompt={fadeIn(f,at("Which plan"))} ringPreview={fadeIn(f,at("Pick A B"),10)}
+    descriptions={[fadeIn(f,at("5,000")),fadeIn(f,at("pick a folder")),fadeIn(f,at("two-color spinner"))]}/>
+  </Stage>;
+};
+const s07_viewer_hold: React.FC = () => {
+  return <Stage><Board hold/></Stage>;
+};
+
+// One symbol per student. A star tracks the same starting difference
+// throughout the self-selection example and the two chance outcomes.
+function dot(x:number,y:number,r:number,star:boolean,opacity=1) {
+  return <g transform={`translate(${x} ${y}) scale(${r/30})`} opacity={opacity}>
+    <circle cx={0} cy={0} r={30} fill={star?white:muted}/>
+    {star && <path d="M0 -24 L6 -8 23 -7 10 4 14 21 0 12 -14 21 -10 4 -23 -7 -6 -8Z" fill={bg}/>}
+  </g>;
+}
+function keyStar(x:number,y:number,opacity=1,size=38) {
+  const r = size * 0.62;
+  return <g opacity={opacity}>{dot(x-175,y-13,r,true)}{label(x+32,y,"Already organized",size,plain)}</g>;
+}
+const s08_payoff_a_and_b: React.FC = () => {
+  const {frame:f,at,durationInFrames}=useScene();
+  const lift=move(f,at("picked A"),20),watch=move(f,at("surveying"),37);
+  const pick=at("picked B"),organized=at("already organized"),sort=at("pick the");
+  const unevenCue=at("Letting"), unevenWord=at("uneven");
+  const dimStart=Math.min(durationInFrames-45, unevenWord); // final ~1.5 s
+  const dimB=move(f,dimStart,24);
+  const lanes=fadeIn(f,pick);
+  const lanesOp=lanes*(1-0.42*dimB);
+  // Separate the two tracks before the dots pass each other, then drop straight down.
+  const split=move(f,sort,7), slide=move(f,sort+7,24);
+  const dropStart=sort+7+24, drop=move(f,dropStart,15);
+  const outlines=fadeIn(f,dropStart+15,8);
+  const badge=fadeIn(f,unevenCue,10);
+  // Strictly centered beneath Option B (x = 676..1244); Option C column (x >= 1274) stays 100% empty.
+  return <Stage>
+    <Board lift={lift} prompt={fadeOut(f,0,9)} watch={watch} badge={fadeIn(f,at("watches"))}
+      choose={fadeIn(f,pick)*(1-dimB)} dimB={dimB}/>
+    <Layer>
+      {keyStar(960,618,fadeIn(f,organized)*(1-0.35*dimB),36)}
+      <g opacity={lanesOp}>
+        {box(676,734,274,180,panel,"none",0,18)}
+        {box(970,734,274,180,panel,"none",0,18)}
+        <g opacity={outlines}>
+          {box(676,734,274,180,"none",orange,4,18)}
+          {box(970,734,274,180,"none",plain,4,18)}
+        </g>
+        {label(813,884,"Orange folder",36,white)}
+        {label(1107,884,"Plain folder",36,white)}
+      </g>
+      {Array.from({length:8},(_,i)=>{
+        const star=i%2===0, k=Math.floor(i/2);
+        const x=lerp(799+i*46,(star?781:1075)+k*43,slide);
+        const y=lerp(684+(star?-22:22)*split,795,drop);
+        return <g key={i}>{dot(x,y,17,star,fadeIn(f,organized)*(1-0.38*dimB))}</g>;
+      })}
+      {/* Coral 'Possible uneven start' badge directly attached beneath Option B's lanes */}
+      <g opacity={badge*(1-0.18*dimB)}>
+        {box(700,932,520,82,"#472D3E",coral,4,22)}
+        {label(960,986,"Possible uneven start",40,coral)}
+      </g>
+    </Layer>
+    {art("orange",721,795,68,lanesOp)}
+    {art("plain",1015,795,68,lanesOp)}
+  </Stage>;
+};
+
+// The supplied spinner has a printed pointer. For the moving close-ups,
+// keep its outer rim and use a pivoting vector face inside it.
+function face(x:number,y:number,h:number,degrees:number,opacity=1) {
+  return <g transform={`translate(${x} ${y}) scale(${h/200})`} opacity={opacity}>
+    <circle cx={0} cy={0} r={94} fill={plain}/>
+    <path d="M0 -94 A94 94 0 0 0 0 94Z" fill={teal}/>
+    <g transform={`rotate(${degrees})`}>
+      <path d="M0 -6 H-54 V-15 L-87 0 -54 15 V6 H0Z" fill={bg}/>
+      <circle cx={0} cy={0} r={15} fill={bg}/>
+    </g>
+  </g>;
+}
+function lock(x:number,y:number,color=teal) {
+  return <g transform={`translate(${x} ${y})`}>
+    <path d="M-16 0V-15 A16 16 0 0 1 16 -15V0" fill="none" stroke={color} strokeWidth={7}/>
+    {box(-27,-6,54,42,color,"none",0,8)}
+    <circle cx={0} cy={13} r={6} fill={bg}/>
+  </g>;
+}
+
+const s09_payoff_c_random_assignment: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const sortCue = at("Sorting"), term = at("random assignment");
+  const balance = at("helps balance"), change = at("Only the folder"), conditions = at("The class");
+  // Strict zero-overlap transition between Beat 1 (student_at_spinner) and Beat 2 (two_color_spinner)
+  // so two spinners are NEVER on screen at the same time.
+  const beat1Op = fadeOut(f, sortCue - 8, 12);
+  const beat2In = fadeIn(f, sortCue + 6, 12);
+  const spinClear = fadeOut(f, change, 14);
+  const spinnerOp = beat2In * spinClear;
+  const emphasis = pulse(f, at("folder color"), 52);
+  const sorted = fadeIn(f, balance, 12);
+  const fixed = fadeIn(f, at("stay the same"), 10);
+  const focus = pulse(f, at("tests whether"), 55);
+  const cx = 960;
+
+  // Spinner angles during Beat 2-3 (each stop lands on the matching lane's half)
+  const stops = [
+    sortCue + 30,
+    term + 12,
+    ...Array.from({length:6}, (_,i) => balance + 10 * i),
+  ];
+  const angle =
+    720 * move(f, sortCue + 6, 26) +
+    540 * move(f, term - 10, 24) +
+    stops.slice(2).reduce((n, stop) => n + 180 * move(f, stop - 9, 9), 0);
+
+  return <Stage>
+    {/* Beat 1: student_at_spinner ALONE (the tabletop spinner is the ONLY spinner on screen) */}
+    {art("student_at_spinner", 745, 588, 790, beat1Op)}
+    {/* Beat 2-4: single flat spinner centered above side-by-side lanes */}
+    {art("two_color_spinner", cx, 336, 224, spinnerOp)}
+    <Layer>
+      {testTag()}
+      {/* Beat 1: text-only FAIR-TEST TEAL Option C header (NO spinner icon) */}
+      <g opacity={fadeIn(f, at("C"), 10) * beat1Op}>
+        {box(506, 66, 1244, 80, "#1B424D", teal, 3, 40)}
+        {label(1128, 120, "Option C: Two-color spinner sorts students", 42, teal)}
+      </g>
+      <g opacity={fadeIn(f, at("equal chance"), 12) * beat1Op}>
+        {label(1485, 512, "Equal chance at", 50, white)}
+        {label(1485, 578, "either folder", 50, white)}
+      </g>
+
+      {/* Beat 2-4 Header */}
+      {label(cx, 134, "Sorting by chance", 60, white, beat2In * fadeOut(f, term - 6, 8))}
+      {label(cx, 136, "Random assignment", 76, teal, fadeIn(f, term, 10))}
+
+      {/* Beat 2-3 Rotating flat spinner face + directional cues linking left teal -> Orange, right gray -> Plain */}
+      {face(cx, 336, 224, angle, spinnerOp)}
+      {arrow("M834 344 Q620 364 560 510", 554, 526, 112, teal, beat2In * spinClear)}
+      {arrow("M1086 344 Q1300 364 1360 510", 1366, 526, 68, plain, beat2In * spinClear)}
+
+      {/* Beat 2-4 Side-by-side folder lanes: LEFT Orange folder, RIGHT Plain folder */}
+      <g opacity={beat2In}>
+        {box(210, 540, 680, 310, panel, orange, 5 + 8 * emphasis, 24)}
+        {label(550, 816, "Orange folder", 48, white)}
+        {box(1030, 540, 680, 310, panel, plain, 5 + 8 * emphasis, 24)}
+        {label(1370, 816, "Plain folder", 48, white)}
+      </g>
+
+      {/* Mixed student dots routing from spinner into balanced mixes in both side-by-side lanes */}
+      {Array.from({length:8}, (_,i) => {
+        const isRight = i % 2 === 1;
+        const j = Math.floor(i / 2);
+        const star = [true, false, false, true, true, false, false, true][i];
+        const enter = beat2In * fadeIn(f, sortCue + 10 + i * 3, 10);
+        const route = move(f, stops[i], i < 2 ? 24 : 18);
+        const startX = isRight ? 1155 + j * 76 : 765 - j * 76;
+        const startY = 232;
+        const endX = isRight ? 1195 + (j % 2) * 140 : 585 + (j % 2) * 140;
+        const endY = 618 + Math.floor(j / 2) * 102;
+        return <g key={i}>{dot(lerp(startX, endX, route), lerp(startY, endY, route), 32, star, enter)}</g>;
+      })}
+
+      {label(cx, 922, "One possible result", 48, white, sorted)}
+      {keyStar(cx, 992, sorted, 38)}
+
+      {/* Beat 4: Only the folder color changes -> Shared-conditions banner across both lanes */}
+      {label(cx, 356, "Only the folder color changes", 58, white,
+        fadeIn(f, change + 12, 10) * fadeOut(f, conditions - 8, 10))}
+      <g opacity={fadeIn(f, conditions, 12)}>
+        {box(210, 224, 1500, 244, "#1B424D", teal, 4 + 6 * focus, 26)}
+        <g opacity={fixed}>{lock(315, 346)}</g>
+        {label(1005, 316, "Same class, work, and directions", 50, white, fadeIn(f, at("directions"), 10))}
+        {label(1005, 404, "Same deadlines and counting period", 48, white, fadeIn(f, at("counting"), 10))}
+      </g>
+    </Layer>
+    {art("orange", 348, 676, 156 + 16 * emphasis, beat2In)}
+    {art("plain", 1572, 676, 156 + 16 * emphasis, beat2In)}
+  </Stage>;
+};
+
+const s10_small_group_limit: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const limit=at("limit"), four=at("four-student"), luck=at("luck"), oneSide=at("one side");
+  const tilt=move(f,luck,28)+0.35*pulse(f,oneSide,22), reveal=fadeIn(f,four,10);
+  const cx=960;
+  return <Stage>
+    {art("two_color_spinner", cx, 214, 224, 0.96)}
+    <Layer>
+      {testTag()}
+      {face(cx, 214, 224,
+        360 * move(f, at("chance sorting"), 56) +
+        360 * move(f, four + 10, Math.max(12, luck - four - 10)) +
+        [1, 2, 3].reduce((n, i) => n + 180 * move(f, luck + 15 * i - 10, 10), 0), 0.98)}
+
+      {/* Coral-bordered Small group limit box cleanly beneath spinner */}
+      {box(180, 396, 1560, 540, panel, coral, 5, 32)}
+      {label(cx, 474, "Small group limit", 60, white, fadeIn(f, limit) * fadeOut(f, four, 4))}
+      {label(cx, 474, "4 students", 60, white, fadeIn(f, four + 4) * fadeOut(f, luck, 4))}
+      {label(cx, 474, "4 students: luck can still tilt", 54, white, fadeIn(f, luck + 4))}
+
+      {/* Clear directional cues routed wide around the box title, linking left teal -> left Orange lane, right gray -> right Plain lane */}
+      {arrow("M846 244 Q535 286 498 510", 495, 526, 100, teal, reveal)}
+      {arrow("M1074 244 Q1385 286 1422 510", 1425, 526, 80, plain, reveal)}
+
+      {/* Side-by-side folder lanes (NEVER stacked vertically) */}
+      <g opacity={reveal}>
+        {box(236, 534, 690, 356, bg, orange, 5 + 5 * Math.min(1, tilt), 22)}
+        {label(581, 852, "Orange folder", 48, white)}
+        {box(994, 534, 690, 356, bg, plain, 5, 22)}
+        {label(1339, 852, "Plain folder", 48, white)}
+        {keyStar(cx, 998, 1, 38)}
+      </g>
+
+      {/* 4 student dots: both star dots land in left Orange lane, both neutral dots in right Plain lane */}
+      {[true, false, true, false].map((star, i) => {
+        const t = move(f, luck + i * 14, 28);
+        const waitX = [598, 718, 1202, 1322][i];
+        const waitY = 214;
+        const endX = star ? (i === 0 ? 570 : 736) : (i === 1 ? 1184 : 1350);
+        const endY = 690;
+        return <g key={i}>{dot(lerp(waitX, endX, t), lerp(waitY, endY, t), 50, star, reveal)}</g>;
+      })}
+    </Layer>
+    {art("orange", 350, 690, 152, reveal)}
+    {art("plain", 1570, 690, 152, reveal)}
+  </Stage>;
+};
+
+const s11_close_answer: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const test = at("To test"), left = lerp(960, 522, move(f, test, 27)), right = 1398;
+  const no = at("No"), pattern = at("spots patterns"), sort = at("use random assignment");
+  const show = fadeIn(f, test + 27, 10), keep = fadeIn(f, at("keep other"), 10);
+  const noFocus = pulse(f, no, 46) + pulse(f, at("without testing"), 40);
+  const patIn = fadeIn(f, at("breakfast"), 12);
+  const patGrow = move(f, at("breakfast"), 34);
+  return <Stage>
+    <Layer>
+      {/* Left panel: Survey shows patterns (replaces deleted s04 split bar with paired amber-gold pattern icon) */}
+      {box(left - 414, 128, 828, 826, panel, rule, 4)}
+      {label(left, 246, "Survey", 68, white, fadeOut(f, pattern, 5))}
+      {label(left, 246, "Survey: shows patterns", 60, white, fadeIn(f, pattern + 5))}
+
+      <g opacity={patIn}>
+        {box(left - 172, 326, 568, 376, bg, gold, 3.5, 22)}
+        {/* Upper paired row */}
+        {risingBars(left - 114, 424, 0.78, patGrow, 1)}
+        {label(left - 58, 412, "Reported daily breakfast", 36, white, 1, 600, true)}
+        {label(left - 58, 456, "(previous week)", 36, plain, 1, 500, true)}
+        {/* Paired amber link */}
+        {pairedLink(left - 114, 514, 42, 1)}
+        <line x1={left - 58} y1={514} x2={left + 370} y2={514} stroke={gold} strokeWidth={2.5} strokeDasharray="8 8" opacity={0.5}/>
+        {/* Lower paired row */}
+        {risingBars(left - 114, 616, 0.78, patGrow, 1)}
+        {label(left - 58, 604, "Higher self-reported", 36, white, 1, 600, true)}
+        {label(left - 58, 648, "grades", 36, white, 1, 600, true)}
+      </g>
+
+      {/* Dim muted-slate 'causes?' link highlighted softly on 'No' */}
+      <g opacity={fadeIn(f, at("causes higher"), 10)}>
+        {box(left - 245, 768, 490, 94, bg, noFocus > 0.05 ? plain : rule, 3 + 4 * noFocus, 24)}
+        {label(left, 832, "causes?", 56, muted, fadeOut(f, no, 5))}
+        {label(left, 832, "causes?   No.", 56, muted, fadeIn(f, no + 5))}
+      </g>
+
+      {/* Right panel: Random assignment */}
+      <g opacity={show}>
+        {box(right - 414, 128, 828, 826, panel, teal, 5)}
+        {label(right, 246, "Random assignment", 66, teal)}
+        {label(right, 712, "Sort by chance", 54, white, fadeIn(f, sort, 10))}
+        {label(right, 792, "Change only folder color", 50, white)}
+        <g opacity={keep}>
+          {lock(1045, 874)}
+          {label(1433, 888, "Same class, directions, and period", 41, white)}
+        </g>
+      </g>
+    </Layer>
+    {art("survey_clipboard", left - 294, 514, 276)}
+    {art("two_color_spinner", right, 452, 188, show)}
+    {art("orange", 1122, 540, 166, show)}
+    {art("plain", 1674, 540, 166, show)}
+    <Layer>
+      {face(right, 452, 188, 900 * move(f, sort, 52), show)}
+      {arrow("M1298 470 Q1246 482 1218 514", 1208, 526, 130, teal, show)}
+      {arrow("M1498 470 Q1550 482 1578 514", 1588, 526, 50, plain, show)}
+      {[true, false, false, true].map((star, i) => {
+        const t = move(f, sort + [0, 14, 22, 8][i], 34), side = i < 2 ? -1 : 1;
+        return <g key={i}>{dot(lerp(right + (i - 1.5) * 60, right + side * 270 + ((i % 2) - 0.5) * 80, t),
+          lerp(306, 360, t), 25, star, show)}</g>;
+      })}
+    </Layer>
+  </Stage>;
+};
+
+const s12_end_card: React.FC = () => {
+  return <Stage><EndCard accentHex={teal} dividerHex={teal} headlineFontSize={64} headlineMaxWidth={1590}
+    initialHeadlineY={460} stripTop={263} enterAtFrame={-12} liftBeforeReveal revealStripAtFrame={90}
+    stripFadeFrames={0} hereFontSize={42} otherFontSize={38} otherLabelMuted
+    rowPadding="20px 28px 20px 34px" rowGap={13}/></Stage>;
+};
+
+export const scenes: SceneMap = {
+  s01_question_and_topic, s02_cdc_survey_intro, s03_survey_limits,
+  s05_folder_test_setup, s06_options_prompt, s07_viewer_hold, s08_payoff_a_and_b,
+  s09_payoff_c_random_assignment, s10_small_group_limit, s11_close_answer, s12_end_card,
+};
