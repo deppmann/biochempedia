@@ -42,8 +42,12 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
-  { date: '2026-12-13', kind: 'media', title: 'Seventy-four new psychology films', prs: [611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 623, 625, 627, 628, 630],
-    text: 'Psychology lessons at grade 7, high school and college have 74 new films, from vision, memory, sleep and stress to motivation, heritability, the nervous system, personality, persuasion and bias between groups. Each film stands alone, and Hex now sits in the corner of the first 39. Six lessons on learning and memory also read more clearly.' },
+  { date: '2026-12-14', kind: 'media', title: '170 new psychology films', prs: [611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 623, 625, 627, 628, 630, 632, 634, 635, 636, 637, 638, 639, 640, 641, 642, 643, 644],
+    text: 'Psychology lessons at grade 7, high school and college have 170 new films, from vision, memory, sleep and stress to language, therapies, research ethics, personality and bias between groups. Each film stands alone, and in one you experience the McGurk effect, where seeing a face speak changes the sound you hear. Hex sits in the corner of the first 39, and six lessons on learning and memory also read more clearly.' },
+  { date: '2026-12-13', kind: 'quality', title: 'Idea checks with a true statement in each', prs: [624, 633],
+    text: 'The “What do you think? Decide before you read” checks in 124 lessons now each include one true statement, so you have to weigh every one. Answers now begin “Most scientists would say no” or “yes”.' },
+  { date: '2026-12-13', kind: 'site', title: 'One status box on each lesson', prs: [624],
+    text: 'The “Under review” note now sits inside the box that shows how far a lesson has been checked, so a phone reader reaches the opening question sooner. The time picker and the list of lesson parts now say Side Hops everywhere, and a link to a lesson with the same title names its level first.' },
   { date: '2026-12-12', kind: 'media', title: 'Three new films in the methods library', prs: [626],
     text: 'Analog-sensitive kinases and autophagic flux each have their own film in the methods library instead of one borrowed from a lesson, and the film on activity-dependent tagging is remade.' },
   { date: '2026-12-11', kind: 'media', title: 'Seven methods films remade, and clearer popular films', prs: [602, 603, 607, 609],
