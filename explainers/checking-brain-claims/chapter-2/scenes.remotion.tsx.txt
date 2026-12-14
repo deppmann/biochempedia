@@ -1,0 +1,542 @@
+import React from "react";
+import {
+  COLORS, FONT, FRAME, CountdownRing, EndCard, Illustration, SceneFrame, useScene,
+  fadeIn, fadeOut, easeInOutCubic, progress, lerp, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#29303C", ink = "#F8FAFC", soft = "#C6D0DE", edge = "#536176";
+const teal = "#2EC4B6", coral = "#F87171", panel = "#333D4C", deep = "#202834";
+const mint = "#203F43", rose = "#482F39";
+const MUTED = COLORS.inkMuted;
+const move = (f:number, start:number, duration=16) => easeInOutCubic(progress(f,start,duration));
+const layer = (...items:React.ReactNode[]) =>
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}>{items}</svg>;
+
+function type(x:number,y:number,value:string,size=46,color=ink,opacity=1,weight=700,anchor="middle"){
+  return <text x={x} y={y} fontSize={size} fontWeight={weight} fill={color}
+    opacity={opacity} textAnchor={anchor}>{value}</text>;
+}
+function box(x:number,y:number,w:number,h:number,fill=panel,line=edge,r=26,sw=3){
+  return <rect x={x} y={y} width={w} height={h} rx={r} fill={fill} stroke={line} strokeWidth={sw}/>;
+}
+function rule(d:string,color=soft,width=5){
+  return <path d={d} stroke={color} fill="none" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round"/>;
+}
+function arrow(x:number,y:number,to:number,color=ink,t=1){
+  const end = lerp(x,to,t);
+  return <g opacity={Math.min(t*4,1)}>
+    {rule(`M${x} ${y}H${end}`,color,7)}
+    {rule(`M${end-19} ${y-17}l19 17 -19 17`,color,7)}
+  </g>;
+}
+function tag(x:number,y:number,w:number,h:number,value:string,c=teal,size=44){
+  return <g>{box(x,y,w,h,c===teal?mint:c===coral?rose:panel,c,h/2)}
+    {type(x+w/2,y+h/2+size*.34,value,size,c)}</g>;
+}
+const question = "Does one paid test settle it?";
+const fine = "14-student test, paid by MagMark";
+
+const s01_hook_topic:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const ad=at("made-up ad"), book=at("magnetic"), helps=at("helps"), name=at("magmark");
+  const paid=at("14-student"), ask=at("Should one"), topic=at("independent replication");
+  const a=f<topic ? 1-.65*move(f,topic-9,9) : 0;
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"g7a_student_pose1.png"}]} x={-101} y={-5}
+      width={1952} height={1098} opacity={a}/>
+    {layer(<g opacity={a*fadeIn(f,ad)}>
+      {box(1070,112,724,668,deep,coral,36,5)}
+      {tag(1272,147,320,70,"Made-up ad",coral,40)}
+      {type(1432,526,f>=name?"MagMark helps you":"Helps you remember",57,ink,fadeIn(f,helps))}
+      {type(1432,600,f>=name?"remember what you read!":"what you read!",50,ink,fadeIn(f,at("remember")))}
+      <g opacity={fadeIn(f,paid,5)}>
+        {rule("M1105 654H1759",edge,3)}
+        {type(1432,727,fine,39,ink)}
+      </g>
+      {type(1432,877,"Does one paid test",59,ink,fadeIn(f,ask))}
+      {type(1432,948,"settle it?",59,ink,fadeIn(f,ask))}
+    </g>)}
+    <Illustration poses={[{src:"magnetic_bookmark_textbook.png"}]} x={1184} y={222}
+      width={496} height={248} opacity={a*fadeIn(f,book)}/>
+    {layer(<g opacity={f>=topic ? .62+.38*fadeIn(f,topic,8) : 0}>
+      {type(960,487,"Independent Replication",136)}
+      {rule(`M${960-698*move(f,topic,32)} 556H${960+698*move(f,topic,32)}`,teal,7)}
+      {type(960,693,question,73,ink,fadeIn(f,topic+9),500)}
+    </g>)}
+  </SceneFrame>;
+};
+
+// The very same seller pays the test bill and stands to sell more bookmarks.
+function sales(f:number,start:number){
+  return <g opacity={fadeIn(f,start)}>
+    {[0,1,2].map(i=><g key={i} transform={`translate(${i*96} ${-i*31})`} opacity={fadeIn(f,start+i*8)}>
+      <path d="M0 0H68V121L34 98 0 121Z" fill={coral}/>
+      {rule("M16 23H52",rose,6)}
+    </g>)}
+    <g opacity={fadeIn(f,start+10)}>{rule("M-3 -34L258 -122M210 -144L258 -122 233 -78",coral,9)}</g>
+  </g>;
+}
+function funding(f:number,paid:number,sell:number,help:number){
+  return <>
+    {tag(160,218,510,114,"Paid by MagMark",ink,50)}
+    <g opacity={fadeIn(f,paid)}>
+      {type(277,480,"Seller",63,coral)}
+      {arrow(412,458,618,coral,move(f,paid,19))}
+      {type(794,480,"Funder",63,coral,fadeIn(f,paid+9))}
+    </g>
+    <g transform="translate(1310 307)">{sales(f,sell)}</g>
+    {type(1440,518,"Sales could rise",54,coral,fadeIn(f,sell+9))}
+    {type(1440,581,"if helpful",50,ink,fadeIn(f,help))}
+  </>;
+}
+const s02_conflict_of_interest:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const paid=at("paid for this test"), sell=at("could sell"), help=at("if the product");
+  const interest=at("conflict of interest"), careful=at("still run"), check=at("Check how");
+  const center=1-move(f,paid-25,25), focus=1+center*(.67+.18*move(f,0,43));
+  return <SceneFrame>{layer(
+    box(102,117,1694,842,panel,edge,38),
+    <g transform={`translate(${415+545*center} ${275+245*center}) scale(${focus}) translate(-415 -275)`}>
+      {funding(f,paid,sell,help)}
+    </g>,
+    <g opacity={fadeIn(f,interest)}>{tag(143,592,788,118,"Conflict of interest",coral,65)}</g>,
+    <g opacity={fadeIn(f,careful)}>{tag(1005,656,742,100,"Careful tests still possible",teal,48)}</g>,
+    type(1376,854,"Check how it was done",50,ink,fadeIn(f,check))
+  )}</SceneFrame>;
+};
+
+// Horizontal score axis. Stack equal scores vertically. The pointer tracks the
+// arithmetic mean of the displayed x coordinates, including mid-flight.
+function scores(y:number,label:string,n:14|100,t:number,highlight:number,small=false){
+  const many=n===100, dx=many?23:42, r=many?9:18;
+  const cols=many?[5,...Array(15).fill(6),5]:[2,3,4,3,2];
+  const dots=cols.flatMap((count,j)=>Array.from({length:count},(_,k)=>({
+    x:845+(j-(cols.length-1)/2)*dx, y:-(k+.5)*dx-6
+  })));
+  // Launch the top dot farthest so the three outliers stay distinct.
+  const points=dots.map((p,i)=>{
+    const k=i-(n-3);
+    return k<0?p:{x:lerp(p.x,1550+50*(many?k:[0,2,1][k]),t),y:lerp(p.y,-28,t)-(many?53:81)*Math.sin(Math.PI*t)};
+  });
+  const mean=points.reduce((s,p)=>s+p.x,0)/n;
+  return <g transform={`translate(0 ${y})`}>
+    {type(128,-44,label,many?45:54,ink,1,700,"start")}
+    {arrow(558,0,1770,soft)}
+    {points.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r={r}
+      fill={i>=n-3&&highlight>0?coral:soft}/>)}
+    {t>0&&<g>
+      {rule("M845 12V69",edge,5)}
+      {rule(`M845 56H${mean}`,small?teal:coral,9)}
+    </g>}
+    <path d={`M${mean} 6l-19 30h38Z`} fill={ink}/>
+    {type(mean,105,"Group average",42)}
+    {small&&type(1520,98,"Smaller shift",47,teal,t)}
+  </g>;
+}
+const s03_small_sample_luck:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const after=at("Just a few"), lucky=at("lucky"), shift=at("high scores");
+  return <SceneFrame>{layer(
+    type(130,147,"Example averages (14 students)",67,ink,1,700,"start"),
+    type(1757,139,"Schematic",38,soft,1,500,"end"),
+    scores(382,"Before",14,0,0),
+    <g opacity={fadeIn(f,after)}>
+      {scores(766,"After",14,move(f,shift,45),f-lucky)}
+      {type(1545,612,"Lucky high scores",43,coral,fadeIn(f,lucky))}
+      {type(960,992,"Lucky scores shift the average",52,coral,fadeIn(f,at("pull")))}
+    </g>
+  )}</SceneFrame>;
+};
+
+// Same outline for both bookmarks. Only the magnetic insert changes.
+function bookmark(x:number,y:number,inactive:boolean,scale=1){
+  return <g transform={`translate(${x} ${y}) scale(${scale})`}>
+    <path d="M-45 -70H45V70L0 47 -45 70Z" fill="#D5ABCE" stroke={ink} strokeWidth={4}/>
+    {rule("M-20 -40V-9A20 20 0 0 0 20 -9V-40",deep,13)}
+    {rule("M-20 -40V-33M20 -40V-33",ink,11)}
+    {inactive&&rule("M-33 26L33 -49",deep,8)}
+  </g>;
+}
+// Pose 2's slate matte has blue at least 15 levels above red. Key it out
+// in sRGB, feathering just the edge from B-R = 9 to 14.
+const student = <>
+  <svg width={0} height={0} style={{position:"absolute"}}>
+    <defs>
+      <filter id="pose2-cutout" colorInterpolationFilters="sRGB">
+        <feColorMatrix type="matrix" values="1 0 0 0 0
+                                             0 1 0 0 0
+                                             0 0 1 0 0
+                                             51 0 -51 2.8 0"/>
+      </filter>
+    </defs>
+  </svg>
+  <div style={{position:"absolute",left:0,top:0,width:420,height:1080,overflow:"hidden",filter:"url(#pose2-cutout)"}}>
+    <Illustration fullBleed poses={[{src:"g7a_student_pose2.png"}]} x={-146}/>
+  </div>
+</>;
+function letter(x:number,y:number,label:string,c=deep){
+  return <g><circle cx={x} cy={y} r={45} fill={c}/>{type(x,y+18,label,54,ink)}</g>;
+}
+function choices(f:number,questionAt:number,stages:number[][]){
+  return <>
+    {type(1053,167,"Which check is stronger, and why?",63,ink,fadeIn(f,questionAt))}
+    {stages.map(([show,who,test,count],i)=>
+      <g key={i} transform={`translate(0 ${296+i*211})`} opacity={fadeIn(f,show)}>
+        {box(458,0,1164,178,ink,ink,24)}
+        {letter(554,89,"ABC"[i])}
+        {i===0?type(1090,110,"200 buyer reviews",57,deep,fadeIn(f,count,5)):
+        <>
+          {type(815,106,i===1?"Seller":"Outside team",47,deep,fadeIn(f,who))}
+          {rule("M1000 24V154","#B6C1CE",3)}
+          {type(1308,72,"Same test and scoring",43,deep,fadeIn(f,test))}
+          {type(1308,132,"100 new students",46,deep,fadeIn(f,count,5))}
+        </>}
+      </g>)}
+  </>;
+}
+const s04_hold_setup:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const mag=at("mag mark"), plain=at("non-magnetic"), compare=at("Compare three"), a=at("Option A");
+  const opening=fadeOut(f,compare,10);
+  // The second "100" starts at the exact end of this unique phrase.
+  const cCount=at("same test and scoring with",{end:true});
+  const ask=at("Which check");
+  return <SceneFrame>{student}{layer(
+    <g opacity={opening}>
+      {type(1112,235,"First test",79)}
+      <g opacity={fadeIn(f,mag)}>{bookmark(778,508,false,2.2)}{type(778,794,"MagMark",60)}</g>
+      <g opacity={fadeIn(f,plain)}>{type(1100,525,"vs.",55,soft)}
+        {bookmark(1433,508,true,2.2)}{type(1433,794,"Nonmagnetic",58)}{type(1433,857,"bookmark",54)}</g>
+    </g>,
+    <g opacity={fadeIn(f,compare+10)*fadeOut(f,ask-9)}>
+      {type(1050,142,"Compare three checks",66)}
+      {type(1050,231,"First test: MagMark vs. nonmagnetic bookmark",43,soft)}
+    </g>,
+    choices(f,ask,[
+      [a,a,a,at("200 buyer")],
+      [at("Option B"),at("seller"),at("scoring"),at("100 new students")],
+      [at("Option C"),at("outside team"),at("same test and scoring",{end:true}),cCount]
+    ])
+  )}</SceneFrame>;
+};
+const s05_hold_ring:React.FC = () => {
+  return <SceneFrame>{student}
+    {layer(choices(0,-20,Array(3).fill([-20,-20,-20,-20])))}
+    <CountdownRing x={1663} y={536} size={149} color={ink} strokeWidth={12} opacity={1} direction="drain"/>
+  </SceneFrame>;
+};
+
+// Shared test diagram. The pool divides by chance. Reading and quiz
+// symbols are deliberately identical across the two branches.
+function sheets(x:number,y:number,t:number){
+  return <g transform={`translate(${x} ${y})`}>
+    {box(-86,-49,72,96,ink,ink,7)}
+    {rule("M-71 -24H-30M-71 -3H-30M-71 18H-45",deep,5)}
+    <g opacity={t}>
+      {box(11,-49,72,96,ink,ink,7)}
+      {rule("M25 -24l7 7 12 -15M25 6l7 7 12 -15M53 -23h15M53 7h15",deep,5)}
+    </g>
+  </g>;
+}
+interface TestCues {
+  start:number; split:number; mag:number; plain:number; read:number; quiz:number; size?:number;
+}
+function testPlan(f:number,c:TestCues){
+  const repeat=c.size!==undefined;
+  const part=move(f,c.split,32), big=repeat?fadeIn(f,c.size!,7):0;
+  const dots=repeat?100:14, pitch=repeat?17:26, cols=repeat?10:7;
+  return <g opacity={fadeIn(f,c.start)}>
+    {box(0,0,1140,590,deep,teal,30,4)}
+    {type(184,73,"Split by chance",39,ink,fadeIn(f,c.split))}
+    {type(183,543,"Schematic",38,soft,1,500)}
+    {repeat&&<g opacity={big}>
+      {type(162,429,"100 new",41)}
+      {type(162,475,"students",41)}
+    </g>}
+    {[0,1].map(i=>{
+      const y=i?366:145, when=i?c.plain:c.mag;
+      return <g key={i}>
+        <g opacity={fadeIn(f,c.split+27,6)}>
+          {rule(`M268 263Q310 263 310 ${i?323:203}V${y}H352`,teal,6)}
+          {rule(`M337 ${y-14}L352 ${y}l-15 14`,teal,6)}
+        </g>
+        <g opacity={fadeIn(f,when)}>
+          {bookmark(678,y,!!i,.88)}
+          {type(606,y+107,i?"Nonmagnetic bookmark":"MagMark (magnet)",38)}
+          {i===1&&type(606,y+156,"Inactive look-alike",38,soft)}
+        </g>
+        <g opacity={fadeIn(f,c.read)}>
+          {arrow(757,y,841,teal,move(f,c.read,14))}
+          {sheets(986,y,fadeIn(f,c.quiz))}
+        </g>
+      </g>;
+    })}
+    {type(979,474,"Same reading",38,ink,fadeIn(f,c.read))}
+    {type(979,522,"+ scored quiz",38,ink,fadeIn(f,c.quiz))}
+    {Array.from({length:dots},(_,i)=>{
+      const row=Math.floor(i/cols), col=i%cols;
+      const poolX=156+(col-(cols-1)/2)*pitch, poolY=258+(row-(dots/cols-1)/2)*pitch;
+      const endX=465+(col-(cols-1)/2)*pitch, endY=(row%2?366:145)+(Math.floor(row/2)-(dots/cols/2-1)/2)*pitch;
+      // The repeat keeps all 100 new students visible as a single pool until the split.
+      return <circle key={i} cx={lerp(poolX,endX,part)} cy={lerp(poolY,endY,part)}
+        r={repeat?6.7:12} fill={soft} opacity={repeat?big:1}/>;
+    })}
+  </g>;
+}
+function dock(i:number,y:number,count:number,good=0,bad=0){
+  return <g transform={`translate(${i?983:114} ${y})`}>
+    {box(0,0,823,158,ink,ink,26)}
+    <g opacity={good}>{i ? box(0,0,823,158,mint,teal,26,4) :
+      <path d="M0 79H823V132Q823 158 797 158H26Q0 158 0 132Z" fill={mint} stroke={teal} strokeWidth={4}/>}
+    </g>
+    <g opacity={bad}>
+      <path d="M0 79V26Q0 0 26 0H797Q823 0 823 26V79Z" fill={rose} stroke={coral} strokeWidth={4}/>
+    </g>
+    {type(411,57,i?"C   Outside team":"B   Seller",50,i?(good>.5?teal:deep):(bad>.5?coral:deep))}
+    {type(411,131,count?"Same test, 100 new students":"Same test and scoring",43,good>.5?ink:deep)}
+  </g>;
+}
+const s06_payoff_a:React.FC = () => {
+  const {frame:f,at}=useScene();
+  // The alignment splits “picked A” as “pick day” immediately after “If you”.
+  const picked=at("If you",{end:true}), reviews=at("200 buyer"), stories=at("personal stories");
+  const wait=move(f,0,21), dim=fadeIn(f,stories);
+  const cues={start:at("reading test"),split:at("by chance"),mag:at("mag mark"),plain:at("non-magnetic"),
+    read:at("same reading"),quiz:at("scored quiz")};
+  return <SceneFrame>{layer(
+    <g transform="translate(111 205)">
+      {box(0,0,500,330,ink,ink,32)}
+      <g opacity={dim}>{box(0,0,500,330,panel,soft,32)}</g>
+      {letter(250,80,"A",f>=picked?deep:edge)}
+      {type(250,210,f>=reviews?"200 buyer":"Buyer",60,dim>.45?ink:deep)}
+      {type(250,276,"reviews",60,dim>.45?ink:deep)}
+      <g opacity={dim}>{tag(0,379,500,90,"Personal stories only",coral,42)}</g>
+    </g>,
+    <g transform="translate(662 196)">{testPlan(f,cues)}</g>,
+    <g opacity={fadeIn(f,at("fair test"),6)}>{tag(1048,73,368,100,"Fair test",teal,62)}</g>,
+    <g opacity={.55+.45*wait}>{[0,1].map(i=><g key={i}>{dock(i,852-57*(1-wait),0)}</g>)}</g>
+  )}</SceneFrame>;
+};
+const s07_payoff_b:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const pick=at("picked B"), high=at("few high scores"), hundred=at("100 new"), seller=at("The seller");
+  const profit=at("profit"), help=at("looks helpful"), conflict=at("conflict of interest");
+  return <SceneFrame>{layer(
+    dock(0,85,f>=hundred?1:0,fadeIn(f,pick,6),fadeIn(f,seller,7)),
+    dock(1,85,f>=hundred?1:0),
+    <g opacity={fadeIn(f,pick)*fadeOut(f,seller,8)}>
+      {type(130,346,"Example averages",56,ink,1,700,"start")}
+      {type(1757,343,"Schematic",38,soft,1,500,"end")}
+      {scores(553,"Small group",14,move(f,high,34),f-high+1)}
+      <g opacity={fadeIn(f,hundred,5)}>
+        {scores(876,"100 new students",100,move(f,hundred+4,27),f-hundred-3,true)}
+      </g>
+    </g>,
+    <g opacity={fadeIn(f,seller+8)}>
+      {type(285,547,"Seller",66,coral)}
+      {arrow(438,523,630,coral,move(f,seller+8,17))}
+      {type(810,547,"Funder",66,coral)}
+      <g transform="translate(1300 521)">{sales(f,profit)}</g>
+      {type(1420,748,"Seller could profit",56,coral,fadeIn(f,profit))}
+      {type(1420,814,"if helpful",51,ink,fadeIn(f,help))}
+      <g opacity={fadeIn(f,conflict)}>{tag(136,674,810,125,"Conflict of interest",coral,68)}</g>
+    </g>
+  )}</SceneFrame>;
+};
+const s08_payoff_c:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const pick=at("pick C"), outside=at("outside team"), money=at("no money");
+  const repeat=at("repeat that"), size=at("100 new students"), split=at("repeats a fair");
+  const term=at("independent replication"), again=at("show up again");
+  const expanded=move(f,outside,28), raise=move(f,repeat,17);
+  return <SceneFrame>{layer(
+    <g opacity={fadeOut(f,pick,15)}>{dock(0,85,0,1,1)}</g>,
+    <g transform={`translate(${-435*expanded} ${305*expanded*(1-raise)})`} opacity={f<money?1:0}>
+      {dock(1,85,0,fadeIn(f,pick))}
+    </g>,
+    <g transform={`translate(0 ${305*(1-raise)})`} opacity={f>=money?1:0}>
+      {tag(410,78,1100,114,"Outside team: no seller money",teal,60)}
+    </g>,
+    <g transform="translate(333 286) scale(1.1)">{testPlan(f,{start:repeat+15,split,mag:at("fair test"),plain:at("fair test"),
+      read:at("scoring"),quiz:at("scoring"),size})}</g>,
+    type(960,261,"Independent replication",62,teal,fadeIn(f,term)),
+    <g opacity={fadeIn(f,at("Seeing the"))}>
+      {type(344,1006,"Claimed result",47)}
+      {arrow(547,990,642,teal,move(f,again,14))}
+      {type(882,1006,"Shows up again?",47,teal,fadeIn(f,again))}
+      <g opacity={fadeIn(f,at("confidence"),6)}>
+        {rule("M1151 989l16 15 30 -36",teal,8)}
+        {type(1491,1006,"If so, more confidence",46)}
+      </g>
+    </g>
+  )}</SceneFrame>;
+};
+
+// Abstract spatial tasks recur in the review. The specific paper task is
+// confined to the first study so it cannot stand for the whole review.
+function spatial(x:number,y:number,s=1){
+  return <g transform={`translate(${x} ${y}) scale(${s})`}>
+    <g transform="rotate(-17)">
+      {box(-61,-48,91,91,"none",soft,4,5)}
+      {rule("M-16 -48V43M-61 -3H30",soft,4)}
+      {box(-58,-45,40,40,soft,"none",1)}
+    </g>
+    <path d="M36 -42L70 10H2Z" fill={ink}/>
+    <circle cx={51} cy={40} r={18} fill={soft}/>
+  </g>;
+}
+function music(x:number,y:number){
+  return <g transform={`translate(${x} ${y})`}>
+    <path d="M-15 35V-44L53 -58V24H43V-33L-5 -23V35Z" fill={ink}/>
+    <ellipse cx={-25} cy={35} rx={20} ry={15} fill={ink}/>
+    <ellipse cx={33} cy={24} rx={20} ry={15} fill={ink}/>
+  </g>;
+}
+const s09_mozart_original:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const higher=at("higher scores"), tasks=at("brief spatial"), mozart=at("Mozart");
+  const headlines=at("Headlines"), claim=at("a claim"), classical=at("classical music");
+  const slide=move(f,headlines,25), x=lerp(565,111,slide);
+  const establish=move(f,at("one study"),22);
+  return <SceneFrame>
+    {layer(<g transform={`translate(${x} 0)`}>
+      {box(0,114,790,846,slate,edge,34,4)}
+      {type(395,lerp(568,216,establish),"Early 1990s",lerp(98,63,establish),soft)}
+      {type(395,328,"Higher scores",80,ink,fadeIn(f,higher))}
+      {type(395,405,"Brief spatial tasks",55,ink,fadeIn(f,tasks))}
+      <g opacity={fadeIn(f,tasks)}>{spatial(642,584,1.24)}
+        {type(277,787,"Example: paper folding",40,soft)}</g>
+      <g opacity={fadeIn(f,mozart)}>
+        {music(159,881)}{type(460,900,"Right after Mozart",51)}
+      </g>
+    </g>)}
+    <Illustration poses={[{src:"paper_folding_puzzle.png"}]} width={468} height={312}
+      x={x+35} y={432} opacity={fadeIn(f,tasks)}/>
+    {layer(
+      arrow(936,510,1078,coral,move(f,headlines+22,23)),
+      <g opacity={fadeIn(f,claim)}>
+        {box(1117,256,680,433,rose,coral,28,4)}
+        {type(1457,363,"Claim",59,coral)}
+        {type(1457,486,"Classical music",70,ink,fadeIn(f,classical))}
+        {type(1457,582,"boosts intelligence",64,ink,fadeIn(f,at("boosts")))}
+      </g>,
+      type(1457,847,"Shows up again?",65,ink,fadeIn(f,at("Did a special")))
+    )}
+  </SceneFrame>;
+};
+function gain(x:number,y:number,other:boolean){
+  return tag(x,y,395,100,other?"Similar small gain":"Small gain",teal,41);
+}
+const s10_mozart_review:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const year=at("In 2010"), combined=at("39 studies");
+  const ref=at("silence"), tasks=at("brief spatial"), mozart=at("Mozart and"), other=at("other music");
+  const gains=at("similar small"), result=at("little evidence");
+  const lift=move(f,at("They compared"),25), branch=move(f,tasks,24);
+  return <SceneFrame>{layer(
+    <g transform={`translate(0 ${327*(1-lift)})`}>
+      {type(960,151,"2010 review",62,ink,fadeIn(f,year))}
+      {type(960-315*move(f,at("combined"),16),248,"Hard to repeat",59)}
+      {arrow(902,230,1014,soft,move(f,combined,13))}
+      {type(1330,248,"39 studies overall",55,ink,fadeIn(f,combined,7))}
+    </g>,
+    <g opacity={fadeIn(f,ref)}>
+      {box(108,463,445,217,ink,ink)}
+      {type(331,550,"Silence or",53,deep)}
+      {type(331,620,"nonmusic activity",45,deep,fadeIn(f,at("non-music")))}
+    </g>,
+    type(971,361,"Brief spatial tasks",46,soft,fadeIn(f,tasks)),
+    <g opacity={branch}>
+      {rule("M578 572H653V454M653 572V691",soft,6)}
+      {[0,1].map(i=><g key={i} transform={`translate(0 ${454+237*i})`}>
+        {arrow(653,0,754,soft,branch)}
+        {spatial(848,0,.8)}
+        {type(945,17,i?"Other music tested":"Mozart",42,ink,fadeIn(f,i?other:mozart),700,"start")}
+        <g opacity={fadeIn(f,gains)}>{gain(1364,-50,!!i)}</g>
+      </g>)}
+    </g>,
+    <g opacity={fadeIn(f,result,12)}>
+      {rule("M1777 403H1802V745H1777M1802 745V862H1668",teal,6)}
+      {box(245,792,1423,141,mint,teal,29,4)}
+      {type(956,883,"Little evidence for a special Mozart boost",59,ink)}
+    </g>
+  )}
+    <div data-safe-check="true" style={{
+      position:"absolute",right:FRAME.safeMarginX,top:970,whiteSpace:"nowrap",
+      fontSize:FONT.size.label,fontWeight:FONT.weight.medium,color:MUTED,opacity:0.78,
+    }}>Pietschnig, Voracek, &amp; Formann (2010)</div>
+  </SceneFrame>;
+};
+const s11_mozart_limit:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const tasks=at("brief spatial tasks"), lasting=at("lasting change"), limit=at("different test");
+  return <SceneFrame>{layer(
+    <g opacity={1-.28*move(f,0,24)}>
+      {type(453,337,"Mozart",52)}
+      {gain(255,385,false)}
+      {type(453,645,"Other music tested",52)}
+      {gain(255,693,true)}
+    </g>,
+    <g opacity={fadeIn(f,tasks)}>
+      {box(849,124,945,332,mint,teal,32,4)}
+      {spatial(995,294,1.24)}
+      {type(1424,270,"Small gains",65,teal)}
+      {type(1424,351,"Brief spatial tasks",56)}
+      {rule("M1700 191l15 15 33 -40",teal,8)}
+    </g>,
+    <g opacity={fadeIn(f,lasting)}>
+      {box(849,492,945,317,rose,coral,32,4)}
+      {rule("M958 613l78 78M1036 613l-78 78",coral,13)}
+      {type(1421,630,"Not shown",65,coral)}
+      {type(1421,710,"Lasting intelligence",55)}
+    </g>,
+    <g opacity={fadeIn(f,limit)}>{tag(916,871,814,111,"Limit: brief spatial tasks",ink,49)}</g>
+  )}</SceneFrame>;
+};
+const s12_close:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const no=at("no"), paid=at("14 student"), settle=at("does not settle");
+  const outside=at("outside team"), same=at("same result"), paidCheck=at("Check who paid");
+  const shift=move(f,outside,24);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"g7a_student_pose3.png"}]} opacity={fadeIn(f,outside+18,14)}
+      x={86} y={79} width={1780} height={1001.25}/>
+    {layer(
+      <g transform={`translate(${490*(1-shift)} 0)`}>
+        {box(109,244,720,585,deep,coral,36,4)}
+        {type(469,399,"MagMark",92,coral)}
+        {type(469,517,fine,39,ink,fadeIn(f,paid,5))}
+        <g opacity={fadeIn(f,no)}>
+          {rule("M163 578H775",edge,3)}
+          {type(469,714,f>=settle?"One paid test: not settled":"No",f>=settle?49:77,coral)}
+        </g>
+      </g>,
+      <g opacity={fadeIn(f,outside+13)}>
+        {box(983,61,801,92,mint,teal,20)}
+        {type(1383,124,"Check who paid",51,teal)}
+      </g>,
+      <g opacity={fadeIn(f,same)}>
+        {box(983,170,801,122,mint,teal,20)}
+        {type(1383,220,"Does a fair outside repeat",44)}
+        {type(1383,269,"get the same result?",44)}
+      </g>,
+      <g opacity={fadeIn(f,at("confidence"))}>{rule("M1704 226l17 17 32 -40",teal,8)}</g>,
+      f>=paidCheck && rule(`M908 112V${112+842*move(f,paidCheck,26)}`,teal,6)
+    )}
+  </SceneFrame>;
+};
+const s13_end_card:React.FC = () => {
+  return <SceneFrame>
+    <EndCard accent="teal" dividerAccent="teal" enterAtFrame={-12}
+      initialHeadlineY={462} headlineFontSize={61} headlineMaxWidth={1350}
+      revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0} stripTop={282}
+      hereFontSize={40} otherFontSize={38} rowGap={18}
+      rowPadding="18px 28px 18px 36px"/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap = {
+  s01_hook_topic, s02_conflict_of_interest, s03_small_sample_luck,
+  s04_hold_setup, s05_hold_ring, s06_payoff_a, s07_payoff_b, s08_payoff_c,
+  s09_mozart_original, s10_mozart_review, s11_mozart_limit, s12_close, s13_end_card,
+};

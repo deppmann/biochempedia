@@ -1,0 +1,457 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, useScene,
+  easeInOutCubic, progress, fadeIn, lerp, type SceneMap,
+} from "../../engine/src";
+
+const paper = "#F8FAFC", slate = "#29303C", ink = "#1E2530", muted = "#64748B";
+const teal = "#14B8A6", amber = "#F59E0B", blue = "#60A5FA", coral = "#EF4444";
+const tablet = "packer_tablet.png", writing = "packer_writing_plan.png";
+const firstBrush = "art_room_first_brush.png", copies = "art_room_classmate_copies.png";
+const move = (f:number, start:number, n=12) => easeInOutCubic(progress(f,start,n));
+const xy = (x:number,y:number) => `translate(${x} ${y})`;
+const Layer: React.FC<{children:React.ReactNode; opacity?:number}> = ({children,opacity=1}) =>
+  opacity <= 0 ? null : <svg width={1920} height={1080} opacity={opacity}
+    style={{position:"absolute",left:0,top:0}}>{children}</svg>;
+
+type LabelProps = {x:number; y:number; size:number; children:React.ReactNode;
+  color?:string; alpha?:number; weight?:number; left?:boolean};
+const Label:React.FC<LabelProps> = ({x,y,size,children,color=paper,alpha=1,weight=700,left}) =>
+  alpha <= 0 ? null : <text x={x} y={y} fontSize={size} fontWeight={weight} fill={color}
+    opacity={alpha} textAnchor={left?"start":"middle"}>{children}</text>;
+
+const Photo:React.FC<{x:number;y:number;w:number;h:number;alpha?:number}> =
+  ({x,y,w,h,alpha=1}) => <Illustration fullBleed poses={[{src:"wet_ocean_rocks.png"}]}
+    x={x} y={y} width={w} height={h} borderRadius={20} fit="cover" opacity={alpha}/>;
+
+const Art:React.FC<{turn?:number; shift?:number; light?:number; title?:number; q?:number; way?:number}> =
+  ({turn,shift=1,light=0,title=1,q=1,way=1}) => {
+  const x=lerp(252,-42,shift), w=lerp(1950,1610,shift);
+  return <>
+    <Illustration fullBleed x={x} y={lerp(-10,92,shift)}
+      width={w} height={w*9/16} crossFadeFrames={9}
+      poses={turn===undefined?[{src:copies}]:[{src:firstBrush},{src:copies,atFrame:turn}]}/>
+    {shift<1 && <div style={{position:"absolute",left:x-1,top:0,width:120,height:1080,
+      opacity:1-shift,background:`linear-gradient(to right, ${slate}, ${slate}00)`}}/>}
+    <Layer>
+      <rect width={1920} height={1080} fill={paper} opacity={light*.055}/>
+      <Label x={1405} y={469} size={118} alpha={title}>Group Norms</Label>
+      <Label x={1405} y={580} size={62} weight={500} alpha={q}>Follow the group,</Label>
+      <Label x={1405} y={658} size={62} weight={500} alpha={way}>or go your own way?</Label>
+    </Layer>
+  </>;
+};
+
+const s01_art_room_and_question:React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <SceneFrame>
+    <Art turn={at("classmate")} light={Math.sin(Math.PI*progress(f,at("no posted"),40))}
+      shift={move(f,at("This is"),20)} title={fadeIn(f,at("group norms"),14)}
+      q={fadeIn(f,at("Follow"))} way={fadeIn(f,at("or go"))}/>
+  </SceneFrame>;
+};
+
+// The same trip header stays attached to the image as the thread opens beneath it.
+type Panel = {x:number;y:number;w:number;h:number;photoH:number};
+const setup:Panel={x:1030,y:155,w:770,h:526,photoH:406};
+const thread:Panel={x:1070,y:90,w:730,h:900,photoH:254};
+const prompt:Panel={x:535,y:100,w:614,h:880,photoH:234};
+function blend(a:Panel,b:Panel,t:number):Panel {
+  return {x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t),w:lerp(a.w,b.w,t),h:lerp(a.h,b.h,t),photoH:lerp(a.photoH,b.photoH,t)};
+}
+const Trip:React.FC<{box:Panel;photo?:number;alpha?:number}> = ({box:{x,y,w,h,photoH},photo=1,alpha=1}) =>
+  alpha<=0 ? null : <>
+    <Layer opacity={alpha}>
+      <rect x={x} y={y} width={w} height={h} rx={36} fill={ink} stroke={muted} strokeWidth={3}/>
+      <Label x={x+w/2} y={y+62} size={48}>Tide-pool trip</Label>
+    </Layer>
+    <Photo x={x+26} y={y+90} w={w-52} h={photoH} alpha={alpha*photo}/>
+  </>;
+
+const Room:React.FC<{scale?:number;top?:number;writeAt?:number;returnAt?:number}> =
+  ({scale=.79,top=80,writeAt,returnAt}) =>
+  <Illustration fullBleed width={1920*scale} height={1080*scale} y={top}
+    poses={writeAt===undefined?[{src:tablet}]:[{src:tablet},{src:writing,atFrame:writeAt},{src:tablet,atFrame:returnAt}]}
+    crossFadeFrames={8}/>;
+
+const Footwear:React.FC<{grip:number;flops:number}> = ({grip,flops}) =>
+  <Layer>
+    <g opacity={grip}>
+      <path d="M725 892 V910 Q725 919 714 919 H628 Q616 919 616 932 V945" stroke={paper} strokeWidth={4} fill="none"/>
+      <Label x={607} y={1001} size={46}>Shoes with good grip</Label>
+    </g>
+    <g opacity={flops}>
+      <path d="M933 879 V910 Q933 919 945 919 H1017 Q1029 919 1029 932 V945" stroke={paper} strokeWidth={4} fill="none"/>
+      <Label x={1029} y={1001} size={46}>Flip-flops</Label>
+    </g>
+  </Layer>;
+
+const s02_tide_pool_setup:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const room=move(f,at("Picture",{offsetSec:-.25}),13);
+  const shoes=fadeIn(f,at("Shoes with",{offsetSec:-.2}),9), flops=fadeIn(f,at("flip-flops"),9);
+  return <SceneFrame>
+    {room<1 && <Art q={1-move(f,0)} way={1-move(f,0)}/>}
+    <div style={{position:"absolute",inset:0,width:1920,height:1080,backgroundColor:slate,opacity:room}}>
+      <Room/>
+      <Layer>
+        <path d="M595 741 H687 L687 755 L694 759 L714 757 V741 H850 L863 841 V898 H595Z"
+          fill="#2D333F" opacity={1-shoes}/>
+        <path d="M829 760 H1050 V889 H852 V829 L829 797Z" fill="#2D333F" opacity={1-flops}/>
+      </Layer>
+      <Trip box={setup} alpha={fadeIn(f,at("tide pool"))} photo={fadeIn(f,at("wet rocks"))}/>
+      <Footwear grip={shoes} flops={flops}/>
+    </div>
+  </SceneFrame>;
+};
+
+// A single repeating glyph reads as a crowd without introducing a numeric counter.
+const Like:React.FC<{x:number;y:number;s?:number;alpha?:number;color?:string}> =
+  ({x,y,s=1,alpha=1,color=amber}) => alpha<=0?null:
+  <g transform={`${xy(x,y)} scale(${s})`} opacity={alpha} fill={color}>
+    <rect x={-19} y={-3} width={7} height={21} rx={2}/>
+    <path d="M-9 -3 Q-2 -9 0 -17 C1 -22 8 -19 7 -12 L6 -5 H15 Q21 -5 19 2 L15 14 Q14 18 9 18 H-5 L-9 16Z"/>
+  </g>;
+
+const Crowd:React.FC<{x:number;y:number;w:number;count:number;cols?:number;scale?:number}> =
+  ({x,y,w,count,cols=12,scale=1}) => <g>
+    {Array.from({length:Math.ceil(count)},(_,i)=>{
+      const t=Math.min(1,count-i);
+      return <Like key={i} x={x+w*((i%cols+.5)/cols)} y={y+Math.floor(i/cols)*49*scale+12*(1-t)}
+        s={scale*(.8+.2*t)} alpha={t}/>;
+    })}
+  </g>;
+
+type Messages = {box:Panel;alpha?:number;count?:number;post?:number;skip?:number;everyone?:number;
+  reply?:number;pack?:number;sand?:number;flipText?:boolean;towelText?:boolean};
+const Posts:React.FC<Messages> = ({box:{x,y,w,photoH},alpha=1,count=24,post=1,skip=1,
+    everyone=1,reply=1,pack=1,sand=1,flipText=true,towelText=true}) => {
+  const size=w>680?44:39;
+  const center=w/2;
+  return <Layer opacity={alpha}>
+    <g transform={xy(x,y+photoH+114)}>
+      <rect x={26} width={w-52} height={274} rx={26} fill={slate} opacity={post}/>
+      <Label x={center} y={66} size={size} alpha={skip}>Skip clunky sneakers,</Label>
+      <Label x={center} y={124} size={size} alpha={everyone}>{flipText?"everyone wears flip-flops!":"everyone wears"}</Label>
+      <Crowd x={43} y={179} w={w-86} scale={.94} count={count}/>
+      <g opacity={reply}>
+        <path d="M40 303 V360 Q40 385 66 385 H80" stroke={muted} strokeWidth={5} fill="none"/>
+        <rect x={82} y={303} width={w-108} height={170} rx={24} fill={slate} stroke={muted} strokeWidth={2}/>
+        <Label x={center+28} y={374} size={39} weight={500} alpha={pack}>{towelText?"Pack a small dry towel":"Pack a small"}</Label>
+        <Label x={center+28} y={425} size={39} weight={500} alpha={sand}>for sandy feet.</Label>
+      </g>
+    </g>
+  </Layer>;
+};
+
+const s03_chat_posts:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const box=blend(setup,thread,move(f,at("Online"),21));
+  const count=6*progress(f,at("likes can"),50)+18*progress(f,at("dozens"),38);
+  return <SceneFrame>
+    <Room/>
+    <Footwear grip={1-move(f,0,8)} flops={1-move(f,0,8)}/>
+    <Trip box={box}/>
+    <Posts box={box} count={count} post={fadeIn(f,at("popular chat"))}
+      skip={fadeIn(f,at("skip"))} everyone={fadeIn(f,at("everyone"))}
+      flipText={f>=at("flip-flops")} towelText={f>=at("dry towel")}
+      reply={fadeIn(f,at("quiet reply"))} pack={fadeIn(f,at("pack"))} sand={fadeIn(f,at("for sandy"))}/>
+  </SceneFrame>;
+};
+
+// Keep the student and tablet together in a close-up once the decision takes the floor.
+const Reader:React.FC<{t?:number;shut?:number}> = ({t=1,shut=0}) =>
+  <div style={{position:"absolute",left:0,top:0,width:lerp(1060,525,t)+27*shut,height:lerp(1080,986,t),
+    overflow:"hidden",WebkitMaskImage:"linear-gradient(to bottom, black 93%, transparent 100%)"}}>
+    <Illustration fullBleed poses={[{src:tablet}]} x={-130*t} y={lerp(80,147,t)}
+      width={lerp(1516.8,1920,t)} height={lerp(853.2,1080,t)}/>
+    {/* Extend the crop as it softens so the fade starts beyond the tablet (x=489). */}
+    {shut>0 && <div style={{position:"absolute",right:0,top:0,width:60*shut,height:"100%",
+      background:`linear-gradient(to right, ${slate}00, ${slate})`}}/>}
+  </div>;
+
+const Choices:React.FC<{show?:number[];active?:number[];question?:number}> =
+  ({show=[1,1,1],active=[0,0,0],question=1}) =>
+  <Layer>
+    <Label x={1495} y={230} size={62} alpha={question}>What comes first?</Label>
+    {["Ask around","Make your own plan","Close the chat"].map((label,i)=>{
+      const color=[amber,teal,muted][i],a=active[i];
+      return <g key={label} opacity={show[i]} transform={xy(1187,305+i*157)}>
+        <rect width={616} height={119} rx={59} fill={ink} stroke={paper} strokeWidth={4}/>
+        <rect width={616} height={119} rx={59} fill={color} stroke={color} strokeWidth={5} opacity={a}/>
+        <Label x={308} y={76} size={49} color={a>.55 && i!==2?ink:paper}>{label}</Label>
+      </g>;
+    })}
+  </Layer>;
+
+const s04a_viewer_prompt:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const t=move(f,at("What"),18), box=blend(thread,prompt,t);
+  return <SceneFrame>
+    <Reader t={t}/><Trip box={box}/><Posts box={box}/>
+    {/* The aligner put the whole pause before "ask" inside that word. */}
+    <Choices question={fadeIn(f,at("comes",{offsetSec:.1}))}
+      show={[fadeIn(f,at("ask",{end:true,offsetSec:-.2}),6),
+        fadeIn(f,at("make your"),8),fadeIn(f,at("close the chat"),8)]}/>
+  </SceneFrame>;
+};
+
+const s04b_viewer_hold:React.FC = () => {
+  return <SceneFrame>
+    <Reader/><Trip box={prompt}/><Posts box={prompt}/><Choices/>
+    <CountdownRing size={148} x={1421} y={808} color={paper} strokeWidth={10} opacity={1}/>
+  </SceneFrame>;
+};
+
+const Check:React.FC<{x:number;y:number;t:number}> = ({x,y,t}) =>
+  t<=0?null:<path transform={xy(x,y)} d="M-20 0 L-6 15 L23 -18" fill="none" stroke={teal}
+    strokeWidth={10} strokeLinecap="round" strokeLinejoin="round" pathLength="1" strokeDasharray="1" strokeDashoffset={1-t}/>;
+
+// The paper keeps its two physical lines throughout. Only the useful reply joins the original plan.
+type PlanProps={x:number;y:number;w:number;alpha?:number;shoe?:number;towel?:number;keep?:number;lift?:number};
+const Plan:React.FC<PlanProps> = ({x,y,w,alpha=1,shoe=0,towel=0,keep=0,lift=0}) =>
+  <Layer opacity={alpha}>
+    <g transform={xy(x,y)}>
+      <rect y={12} width={w} height={244} rx={17} fill={muted}/>
+      <rect width={w} height={244} rx={17} fill={paper}/>
+      {Array.from({length:12},(_,i)=><rect key={i} x={w*(i+1)/13-5} y={-10} width={10} height={33} rx={5} fill={muted}/>)}
+      {[122,211].map(v=><path key={v} d={`M30 ${v} H${w-30}`} stroke={muted} strokeOpacity={.42} strokeWidth={2}/>)}
+      <Check x={59} y={86} t={progress(shoe,.72,.28)}/>
+      <Label x={108} y={101} size={44} left color={ink} alpha={Math.min(1,shoe*1.6)}>{shoe<.27?"Shoes":shoe<.48?"Shoes with":"Shoes with good grip"}</Label>
+      <rect x={95} y={140} width={247} height={63} rx={13} fill={blue} opacity={towel*(.14+.51*keep)}/>
+      <Label x={108} y={187-lift} size={45} left color="#18599D" alpha={Math.min(1,towel*1.5)}>Dry towel</Label>
+      <Check x={59} y={175} t={progress(towel,.68,.32)}/>
+    </g>
+  </Layer>;
+
+const s05_hold_payoff:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const reset=move(f,at("Close"),10), reopen=move(f,at("Make your"),12);
+  const shut=move(f,at("cut off"),12)*(1-reopen);
+  const extra=progress(f,at("more votes"),68)*(1-reset);
+  const block=fadeIn(f,at("new pressure"))*(1-reopen),miss=fadeIn(f,at("miss"))*(1-reopen);
+  const lower=fadeIn(f,at("own thinking"),13);
+  return <SceneFrame>
+    <Reader shut={shut}/>
+    <Trip box={{...prompt,h:880-495*shut}} photo={1-.8*shut}/>
+    <Posts box={prompt} alpha={1-Math.min(1,shut*4)}/>
+    <Layer>
+      <Crowd x={548} y={68} w={590} count={12*extra}/>
+      <Crowd x={548} y={1014} w={590} count={12*extra}/>
+      <g transform={xy(842,666)} opacity={progress(shut,.965,.035)}>
+        <rect x={-210} width={420} height={15} rx={7} fill={muted}/>
+        <path d="M-39 -69 V-98 A39 39 0 0 1 39 -98 V-69" stroke={paper} strokeWidth={11} fill="none"/>
+        <rect x={-60} y={-73} width={120} height={86} rx={17} fill={paper}/>
+        <circle cy={-34} cx={0} r={11} fill={ink}/>
+      </g>
+      <Like x={724} y={778+54*(1-block)} s={2.7} color={muted} alpha={block*progress(shut,.82,.18)}/>
+      <g transform={xy(885,733+54*(1-miss))} opacity={miss*progress(shut,.82,.18)}>
+        <path d="M0 18 Q0 0 20 0 H124 Q144 0 144 18 V69 Q144 87 124 87 H50 L18 110 V87 Q0 87 0 66Z" fill={muted}/>
+        {[40,72,104].map(x=><circle key={x} cx={x} cy={44} r={7} fill={ink}/>)}
+      </g>
+    </Layer>
+    <Choices active={[move(f,at("Ask Around"),8)*(1-reset),reopen,reset*(1-reopen)]}/>
+    <Plan x={1202} y={767} w={586} alpha={lower}/>
+  </SceneFrame>;
+};
+
+// Empty outlines carry no future labels. An ordinal and its action have separate speech cues.
+const ordinals=["First","Second","Third","Fourth"];
+const actions=["Pause","Make your own plan","Name the pull","Weigh now and later"];
+const tracks=[{x:100,w:245},{x:395,w:474},{x:919,w:366},{x:1335,w:464}];
+type RouteProps = {slots?:number[];numbers?:number[];words?:number[];others?:number;focus?:number[];y?:number;alpha?:number};
+const Route:React.FC<RouteProps> = ({slots=[1,1,1,1],numbers=[1,1,1,1],words=numbers,others=1,focus=[],y=59,alpha=1}) =>
+  <Layer opacity={alpha}>
+    {tracks.map(({x,w},i)=>{
+      const a=numbers[i],hi=focus[i]??0;
+      return <g key={x} transform={xy(x,y)} opacity={slots[i]}>
+        {i>0&&<path d="M-39 77 H-13 M-23 66 L-12 77 L-23 88" fill="none" stroke={a>.5?teal:muted}
+          strokeWidth={5} strokeLinecap="round" strokeLinejoin="round"/>}
+        <rect width={w} height={154} rx={22} fill={ink} stroke={muted} strokeWidth={3}/>
+        <rect width={w} height={154} rx={22} fill={teal} fillOpacity={.1+.9*hi} opacity={a} stroke={teal} strokeWidth={4}/>
+        <Label x={w/2} y={i===3?44:57} size={36} color={hi>.5?ink:teal} alpha={a}>{ordinals[i]}</Label>
+        <Label x={w/2} y={i===3?91:115} size={i===0?50:42} color={hi>.5?ink:paper} alpha={words[i]}>{actions[i]}</Label>
+        {i===3&&<Label x={w/2} y={134} size={36} weight={500} color={hi>.5?ink:paper} alpha={others}>You and others</Label>}
+      </g>;
+    })}
+  </Layer>;
+
+const reviewBox:Panel={x:1040,y:252,w:750,h:758,photoH:132};
+const s06_steps_one_and_two:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const build=at("four-step"), first=at("First"), stop=at("pause"), second=at("Second");
+  const down=at("tablet down"), write=at("write"), rocks=at("wet ocean"), grip=at("shoes with");
+  const one=move(f,first), two=move(f,second), clear=move(f,down,9);
+  const zoom=move(f,rocks,20);
+  const incoming=progress(Math.min(f,stop),build,stop-build);
+  return <SceneFrame>
+    <Room scale={.764} top={234} writeAt={down} returnAt={at("notepad first",{end:true,offsetSec:.18})}/>
+    <Route slots={tracks.map((_,i)=>move(f,build+i*10,11))} numbers={[one,two,0,0]}
+      words={[fadeIn(f,stop),fadeIn(f,write),0,0]} others={0} focus={[one*(1-two),two]}/>
+    <Trip box={reviewBox} alpha={1-clear}/><Posts box={reviewBox} alpha={1-clear} count={10+14*incoming}/>
+    <Layer opacity={one*(1-clear)}>
+      {[0,1].map(i=><rect key={i} x={958+i*29} y={378} width={18} height={75} rx={7} fill={paper}/>)}
+    </Layer>
+    <Photo x={1040} y={266} w={750} h={225+163*zoom} alpha={zoom}/>
+    <Plan x={1085-45*zoom} y={545+187*zoom} w={660+90*zoom}
+      alpha={fadeIn(f,write)} shoe={progress(f,grip,38)}/>
+  </SceneFrame>;
+};
+
+const s07_step_three_pull:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const third=fadeIn(f,at("Third")), name=fadeIn(f,at("name"));
+  const lanes=move(f,at("each post"),14);
+  const drop=[move(f,at("flip-flops"),46),move(f,at("dry towel"),54)];
+  const reveal=[fadeIn(f,at("fit in")),fadeIn(f,at("clue"))];
+  return <SceneFrame>
+    <Route numbers={[1,1,third,0]} words={[1,1,name,0]} focus={[0,0,third,0]} others={0}/>
+    {[amber,blue].map((color,i)=>{
+      const x=i?1403:517, t=drop[i], dx=(i?-1:1)*(1-t)*63;
+      const settle=move(f,i?at("useful"):at("fit in"),16);
+      return <Layer key={i}>
+        <g transform={xy(x,583-221*settle)} opacity={lanes}>
+          <rect x={-408} width={816} height={411+141*settle} rx={32} stroke={muted} strokeWidth={4} fill={ink} fillOpacity={.4}/>
+          <rect x={-408} width={816} height={411+141*settle} rx={32} stroke={color} strokeWidth={5} fill={color} fillOpacity={.08} opacity={reveal[i]}/>
+          <Label x={0} y={83+56*settle} color={color} size={64+14*settle} alpha={reveal[i]}>{i?"Clues":"Fit in"}</Label>
+        </g>
+        <g transform={xy(x+dx,lerp(451-143*lanes,707,t)-124*settle)} opacity={i?fadeIn(f,at("look back")):1}>
+          <rect x={-353} width={706} height={235} rx={30} fill={ink} stroke={muted} strokeWidth={3}/>
+          {i===0?<>
+            <Label x={0} y={77} size={48}>Everyone wears flip-flops</Label>
+            <Crowd x={-308} y={133} w={616} count={24}/>
+          </>:<Label x={0} y={134} size={52} weight={500}>Pack a dry towel</Label>}
+        </g>
+      </Layer>;
+    })}
+  </SceneFrame>;
+};
+
+// In the comparison the sandal actually skids, while the tread stays planted.
+const Sandal:React.FC<{t:number}> = ({t}) =>
+  <g transform={xy(lerp(698,790,t),lerp(22,49,t))}>
+    <g transform={`rotate(${16*t})`} stroke={paper} strokeWidth={6} strokeLinecap="round" fill="none">
+      <path d="M-59 10 C-74 10 -74 25 -57 25 H57 Q80 24 82 8 Q74 10 57 10Z" fill={muted}/>
+      <path d="M-29 9 Q-4 -41 24 -22 L51 8 M24 -22 L14 9"/>
+    </g>
+    <path d="M-146 -9 l55 17 M-166 12 l60 17" fill="none" stroke={paper} strokeWidth={5} opacity={t} strokeLinecap="round"/>
+  </g>;
+
+const Sneaker:React.FC = () =>
+  <g transform={xy(745,26)} stroke={paper} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" fill="none">
+    <path d="M-76 9 L-70 -39 Q-40 -16 -18 -42 L23 -13 Q43 -3 64 -3 Q80 -2 80 17 H-74Z" fill={slate}/>
+    <path d="M-74 17 V32 H78 V17 M-56 33 v7 M-31 33 v7 M-6 33 v7 M19 33 v7 M44 33 v7 M66 33 v7 M-1 -28 l-13 16 M17 -16 l-12 15"/>
+    <path d="M-104 52 H104" stroke={teal}/>
+  </g>;
+
+const Towel:React.FC = () => <g stroke={blue} strokeWidth={6} fill={ink} strokeLinejoin="round">
+  <rect x={-63} y={0} width={126} height={35} rx={17}/>
+  <rect x={-63} y={-35} width={126} height={36} rx={16}/>
+  <path d="M20 -33 V-4 M35 -33 V-4 M-45 18 H48" fill="none"/>
+</g>;
+
+const Bus:React.FC = () => <g stroke={paper} strokeWidth={6} fill={ink} strokeLinejoin="round">
+  <path d="M-86 25 V-33 Q-86 -51 -69 -51 H39 Q50 -51 55 -35 L65 -10 L88 -6 V25Z"/>
+  <path d="M-85 -9 H64 M-58 -50 V-10 M-26 -50 V-10 M6 -50 V-10 M34 -50 V-10"/>
+  {[-52,54].map(x=><circle key={x} cx={x} cy={27} r={17}/>)}
+</g>;
+
+const s08_step_four_weigh:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const aside=move(f,at("Fourth"),25);
+  const fourth=fadeIn(f,at("Fourth")),what=fadeIn(f,at("you and others"));
+  const now=fadeIn(f,at("now")),later=fadeIn(f,at("later"));
+  const flip=at("flip-flops"), slip=move(f,at("slip"),15);
+  const shoes=at("shoes"),check=move(f,at("more sense"),12);
+  const towel=at("dry towel"),carry=move(f,at("helps dry"),26),bus=fadeIn(f,at("bus"));
+  const plan=move(f,at("Because"),18),add=progress(f,at("dry towel joins"),38);
+  const rows=[flip,shoes,towel];
+  const dry=fadeIn(f,at("feet"));
+  return <SceneFrame>
+    <Route focus={[0,0,0,fourth]} words={[1,1,1,later]} numbers={[1,1,1,fourth]} others={what}/>
+    <Photo x={lerp(335,1200,aside)} y={lerp(265,332,aside)-60*plan} w={lerp(1250,608,aside)} h={lerp(705,563,aside)-204*plan}/>
+    <Layer>
+      <g transform={xy(100,269)}>
+        <rect width={1056} height={731} rx={34} fill={ink} opacity={fadeIn(f,at("weigh"))}/>
+        <Label x={528} y={84} size={58} alpha={what}>For you and others</Label>
+        <Label x={261} y={179} size={50} alpha={now}>Now</Label>
+        <Label x={528} y={179} size={40} weight={500} alpha={fadeIn(f,at("and later"))}>and</Label>
+        <Label x={793} y={179} size={50} alpha={later}>Later</Label>
+        <path d="M38 209 H1018" stroke={muted} strokeWidth={3} opacity={later}/>
+        {rows.map((cue,i)=>{
+          const a=fadeIn(f,cue),b=move(f,cue+5,13);
+          return <g key={i} transform={xy(0,260+i*164)} opacity={a}>
+            <rect x={31} y={-24} width={455} height={124} rx={22} fill={slate}/>
+            <Label x={258} y={54} size={i===1?41:48} color={i===2?blue:paper}>
+              {["Flip-flops","Shoes with good grip","Dry towel"][i]}
+            </Label>
+            <path d="M511 37 H591 M574 20 L591 37 L574 54" stroke={paper} strokeWidth={6}
+              strokeLinecap="round" fill="none" opacity={b}/>
+            {i===0 && <>
+              <g opacity={b}><Sandal t={slip}/></g>
+              <path d="M123 78 L393 -1" stroke={coral} strokeWidth={10} strokeLinecap="round"
+                pathLength="1" strokeDasharray="1" strokeDashoffset={1-slip} opacity={slip}/>
+              <path d="M913 9 L966 62 M966 9 L913 62" stroke={coral} strokeWidth={11}
+                strokeLinecap="round" opacity={slip}/>
+            </>}
+            {i===1 && <><g opacity={b}><Sneaker/></g><Check x={941} y={37} t={check}/></>}
+            {i===2 && <>
+              <g transform={xy(lerp(661,703,carry),36-26*dry)} opacity={carry}><Towel/></g>
+              <g transform={xy(905,16)} opacity={bus}><Bus/></g>
+              <Label x={802} y={105} size={37} color={blue} alpha={dry}>Dry feet</Label>
+            </>}
+          </g>;
+        })}
+      </g>
+    </Layer>
+    <Plan x={1200} y={736} w={608} alpha={progress(plan,.65,.35)} shoe={1} towel={add} lift={8*(1-add)}/>
+  </SceneFrame>;
+};
+
+const headline={headlineFontSize:62,headlineMaxWidth:1300,initialHeadlineY:464,enterAtFrame:-12};
+const s09_close:React.FC = () => {
+  const {frame:f,at,durationInFrames}=useScene();
+  const pull=move(f,at("Group norms"),24), close=move(f,at("Checking"),57);
+  const example=move(f,at("everyday"),11), fade=move(f,at("steps work"),12);
+  // Clear the illustration completely before bringing the path down to center.
+  const center=move(f,at("steps work",{offsetSec:.42}),16);
+  const recap=move(f,at("Pause"),16);
+  const beats=[at("Pause"),at("make your"),at("keep helpful"),at("weigh")];
+  const focus=beats.map((cue,i)=>move(f,cue,7)*(1-move(f,beats[i+1]??durationInFrames-24,8)));
+  const w=1820-90*pull+102*close;
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"packer_packing.png"}]} width={w} height={w*9/16}
+      y={1060-w*.5625} opacity={1-fade}/>
+    <Plan x={1195} y={521} w={612} shoe={1} towel={1} alpha={1-example}
+      keep={move(f,at("keep a useful"),11)*(1-move(f,at("skip"),12))}/>
+    <Layer opacity={fadeIn(f,at("example"))*(1-recap)}>
+      <Label x={1485-525*center} y={635+35*center} size={55+11*center}>One everyday example</Label>
+    </Layer>
+    <Route y={59+278*center-117*move(f,beats[3]-10,10)} focus={focus} alpha={1-move(f,durationInFrames-29,13)}/>
+    {f>=beats[3]&&<div style={{position:"absolute",inset:0,opacity:fadeIn(f,beats[3],12)}}>
+      <EndCard {...headline} revealStripAtFrame={durationInFrames+40}/>
+    </div>}
+  </SceneFrame>;
+};
+
+const s10_end_card:React.FC = () => {
+  return <SceneFrame>
+    <EndCard {...headline} accentHex={teal} revealStripAtFrame={90} liftBeforeReveal
+      stripFadeFrames={6} stripTop={259} rowGap={15} rowPadding="19px 24px 19px 30px"
+      hereFontSize={38} otherFontSize={38} otherLabelMuted/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap={
+  s01_art_room_and_question,
+  s02_tide_pool_setup,
+  s03_chat_posts,
+  s04a_viewer_prompt,
+  s04b_viewer_hold,
+  s05_hold_payoff,
+  s06_steps_one_and_two,
+  s07_step_three_pull,
+  s08_step_four_weigh,
+  s09_close,
+  s10_end_card,
+};

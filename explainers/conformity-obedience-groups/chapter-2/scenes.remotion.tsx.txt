@@ -1,0 +1,576 @@
+import React from "react";
+import {
+  COLORS, FONT, CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn, lerp,
+  progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#1E293B", panel = "#151D2B", white = "#F8FAFC";
+const muted = "#64748B", pale = "#CBD5E1", orange = "#F97316", teal = "#14B8A6";
+const MUTED = COLORS.inkMuted;
+const move = (f: number, start: number, n = 14) => easeInOutCubic(progress(f, start, n));
+const pulse = (f: number, start: number, n = 30) => Math.sin(Math.PI * progress(f, start, n));
+const appear = (f: number, start: number, n = 10) => fadeIn(f + 1, start, n);
+
+const Layer: React.FC<{children?: React.ReactNode}> = ({children}) => (
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}
+    fill="none" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+);
+
+const T: React.FC<{x?:number;y:number;size?:number;color?:string;op?:number;
+  weight?:number;align?:"start"|"middle"|"end";children?:React.ReactNode}> =
+  ({x=960,y,size=48,color=white,op=1,weight=700,align="middle",children}) =>
+  op <= 0 ? null : <text x={x} y={y} dy=".34em" fontSize={size} fontWeight={weight}
+    textAnchor={align} fill={color} opacity={op}>{children}</text>;
+
+const Credit:React.FC<{children:string;op?:number}> = ({children,op=1}) =>
+  <T x={1730} y={953} align="end" color={MUTED} size={FONT.size.label}
+    weight={FONT.weight.medium} op={.78*op}>{children}</T>;
+
+// Coordinates for each transparent cutout use the same 360 by 450 reference sheet.
+// Floor contact, not canvas center, determines the placement of every pose.
+const bounds = {
+  carrier_a:[166,440], carrier_b:[206,440], helper_waiting:[174,441],
+  helper_a:[164,424], helper_b:[137,441], onlooker_1:[172,440],
+  onlooker_2:[173,439], passerby:[170,441],
+};
+const Person: React.FC<{pose:keyof typeof bounds;x:number;feet:number;k:number;
+  op?:number;shadow?:number;shadowRadius?:number}> = ({pose,x,feet,k,op=1,shadow=x,shadowRadius=72}) => {
+  const {mediaSrc} = useScene();
+  const [cx,sole] = bounds[pose];
+  const reverse = pose==="passerby";
+  if(op<=0) return null;
+  return <div style={{position:"absolute",left:0,top:0,width:1920,height:1080,opacity:op}}>
+    <Layer><ellipse cx={shadow} cy={feet-6*k} rx={shadowRadius*k}
+      ry={10*k} fill="#462811" fillOpacity={.24}/></Layer>
+    <Img src={mediaSrc("hs_"+pose+".png")!} style={{position:"absolute",
+      left:x-(reverse?360-cx:cx)*k,top:feet-sole*k,width:360*k,height:450*k,
+      transform:reverse?"scaleX(-1)":undefined}}/>
+  </div>;
+};
+
+const Steps: React.FC<{x:number;y:number;k:number}> = ({x,y,k}) => {
+  const {mediaSrc} = useScene();
+  return <Img src={mediaSrc("post_office_steps.png")!}
+    style={{position:"absolute",left:x,top:y,width:1920*k,height:1080*k}}/>;
+};
+
+const Wide: React.FC<{close?:boolean;show?:number;zoom?:number;sky?:number}> =
+({close=false,show=1,zoom=1,sky=1}) => {
+  const x=(v:number)=>960+(v-960)*zoom, y=(v:number)=>700+(v-700)*zoom;
+  return <>
+    <Steps x={x(0)} y={y(-356)} k={1.33*zoom}/>
+    {/* Once the middle parcel is in the helper's hands, use the adjoining
+        bare tread from the same plate, aligned to its perspective. */}
+    {close && <div style={{position:"absolute",left:638,top:765,width:179,height:96,overflow:"hidden"}}>
+      <Steps x={-1067} y={-1128} k={1.33}/>
+    </div>}
+    <Sky op={sky}/>
+    <Person pose="passerby" x={x(1282)} feet={y(791)} k={1.20*zoom} op={show}/>
+    <Person pose="onlooker_1" x={x(1498)} feet={y(858)} k={1.35*zoom} op={show}/>
+    <Person pose="onlooker_2" x={x(1706)} feet={y(922)} k={1.47*zoom} op={show}/>
+    {close ? <>
+      <Person pose="carrier_b" x={482} feet={1042} k={1.78} shadow={385}/>
+      <Person pose="helper_b" x={755} feet={1035} k={1.79} shadow={851}/>
+    </> : <>
+      <Person pose="carrier_a" x={x(400)} feet={y(1034)} k={1.69*zoom}/>
+      <Person pose="helper_waiting" x={x(1056)} feet={y(974)} k={1.59*zoom} op={show}/>
+    </>}
+  </>;
+};
+
+const Sky:React.FC<{op:number}> = ({op}) =>
+  <div style={{position:"absolute",left:0,top:0,width:1920,height:360,opacity:op,
+    background:"linear-gradient(180deg, #151D2B 0%, #151D2BF5 57%, #151D2BD9 70%, #151D2B00 100%)"}}/>;
+
+const s01_hook_and_topic:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const question = at("does a bigger crowd"), title = at("bystander effect");
+  const dock = move(f,title,16);
+  return <SceneFrame background={slate}>
+    <Wide show={appear(f,at("several passersby"),20)} zoom={1+.021*move(f,at("When more"),240)}
+      sky={appear(f,at("someone in trouble"),26)}/>
+    <Layer>
+      <T y={116} size={126} op={appear(f,title+11,10)}>Bystander Effect</T>
+      <T y={lerp(148,218,dock)} size={lerp(76,55,dock)} op={appear(f,question,16)}>
+        Does a bigger crowd mean less help?
+      </T>
+    </Layer>
+  </SceneFrame>;
+};
+
+// A headset is the listener symbol. The outline around each headset is a
+// separate booth. Only the bright one represents the student being measured.
+const Listener:React.FC<{x:number;y:number;size:number;other?:boolean;
+  booth?:boolean;focus?:number}> = ({x,y,size,other=false,booth=true,focus=0}) => {
+  const ink=other?muted:white;
+  return <g transform={`translate(${x} ${y}) scale(${size/200})`}>
+    {booth && <>
+      <rect x={-96} y={-96} width={192} height={192} rx={16} fill={panel}
+        stroke={other?muted:pale} strokeWidth={7}/>
+      <rect x={-96} y={-96} width={192} height={192} rx={16}
+        stroke={white} strokeWidth={11} opacity={focus} strokeDasharray="768 768"
+        strokeDashoffset={768*(1-focus)}/>
+    </>}
+    <path d="M-53 20V-3a53 53 0 0 1 106 0V20" stroke={ink} strokeWidth={13}/>
+    {[-56,27].map(u=><rect key={u} x={u} y={2} width={29} height={52} rx={12} fill={ink}/>)}
+  </g>;
+};
+
+const Source:React.FC<{x:number;y:number;size:number;recorded:number}> =
+({x,y,size,recorded}) => <g transform={`translate(${x} ${y}) scale(${size/200})`}>
+  <rect x={-96} y={-96} width={192} height={192} rx={22} fill={panel} stroke={pale} strokeWidth={6}/>
+  <g opacity={1-recorded}>
+    <path d="M-65 -22H-39L-6 -53V53L-39 22H-65Z" fill={white}/>
+    <path d="M17 -24Q40 0 17 24M38 -44Q81 0 38 44" stroke={white} strokeWidth={10}/>
+  </g>
+  <g opacity={recorded}>
+    <path d="M-20 -61L41 -23L-20 15Z" fill={white}/>
+    <path d="M-63 50H63" stroke={pale} strokeWidth={8}/>
+    <circle cx={-24} cy={50} r={13} fill={white}/>
+  </g>
+</g>;
+
+const Wave:React.FC<{x:number;end:number;y:number;draw?:number;phase?:number}> =
+({x,end,y,draw=1,phase=0}) => <g>
+  <path d={`M${x} ${y}h${(end-x)*draw}`} stroke={pale} strokeWidth={4}/>
+  {Array.from({length:29},(_,i)=>{
+    const q=(i+1)/30, h=(.3+.7*Math.abs(Math.sin(i*1.7+phase)))*Math.sin(Math.PI*q)*Math.min(68,(end-x)/5);
+    return q>draw?null:<path key={i} d={`M${lerp(x,end,q)} ${y-h}v${2*h}`} stroke={white} strokeWidth={Math.min(8,(end-x)/48)}/>;
+  })}
+</g>;
+
+const centers=[400,960,1520];
+const conditions=["No other listener","1 other listener","4 other listeners"];
+const Condition:React.FC<{i:number;dock:number;op?:number;active?:number;fadeLabel?:number}> =
+({i,dock,op=1,active=0,fadeLabel=1}) => {
+  const x=centers[i],y=lerp(544,790,dock),s=lerp(142,61,dock);
+  return <g opacity={op}>
+    <Listener x={x-(i===0?0:i===1?.60:1.25)*s} y={y} size={s}/>
+    {i===1 && <Listener x={x+.60*s} y={y} size={s} other/>}
+    {i===2 && [-1,1].flatMap(a=>[-1,1].map(b=>
+      <Listener key={a+":"+b} x={x+(.53+a*.48)*s} y={y+b*.48*s} size={s*.80} other/>))}
+    <g opacity={fadeLabel}>
+      <T x={x} y={lerp(736,878,dock)} size={lerp(46,43,dock)}
+        color={active>.5?white:pale}>{conditions[i]}</T>
+      <path d={`M${x-195} ${lerp(782,919,dock)}h390`} stroke={orange} strokeWidth={7} opacity={active}/>
+    </g>
+  </g>;
+};
+
+const s02_intercom_setup:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const year=appear(f,at("1968")), name=appear(f,at("Darley"));
+  const alone=move(f,at("sat alone"),25), hear=at("heard a speaker");
+  const sound=move(f,hear,51), record=move(f,at("pre recorded"),12);
+  const group=move(f,at("Each student thought"),29);
+  const one=appear(f,at("one or four")),four=appear(f,at("four others"));
+  const shrink=move(f,at("separate intercom"),35);
+  const listenerX=lerp(960,1390,shrink);
+  const playerX=lerp(530,960,group);
+  const old=1-progress(group,0,.28), layout=progress(group,.8,.2);
+  return <SceneFrame background={slate}><Layer>
+    <T y={119} size={55} op={year}>{name?"Darley & Latané (1968)":"1968"}</T>
+    <T x={1784} align="end" y={975} size={38} color={pale}>Schematic</T>
+    <g opacity={old}>
+      <Listener x={listenerX} y={544} size={lerp(442,360,shrink)} focus={alone}/>
+      <T x={1390} y={804} op={shrink*appear(f,at("intercom booths"))}>Intercom booth</T>
+      <g opacity={appear(f,hear)}>
+        <Wave x={714} end={1207} y={544} draw={sound} phase={progress(f,hear,184)*15}/>
+        <T x={530} y={804} op={appear(f,at("call for help"))*(record===0?1:0)}>Speaker calling for help</T>
+      </g>
+    </g>
+    <g opacity={appear(f,hear)}>
+      <Source x={playerX} y={lerp(544,276,group)} size={lerp(350,142,group)} recorded={record}/>
+      <T x={530} y={804} op={record*old}>Prerecorded voices</T>
+      <T x={617} y={276} size={42} op={layout}>Prerecorded voices</T>
+    </g>
+    <g opacity={layout}>
+      <path d="M960 351V403H400V466" stroke={pale} strokeWidth={5}/>
+      <path d="M960 403V466" stroke={pale} strokeWidth={5} opacity={one}/>
+      <path d="M960 403H1520V421" stroke={pale} strokeWidth={5} opacity={four}/>
+      <T x={1318} y={276} size={43}>Believed present</T>
+      <Condition i={0} dock={0} fadeLabel={appear(f,at("only listener"))}/>
+      <Condition i={1} dock={0} op={one}/>
+      <Condition i={2} dock={0} op={four}/>
+    </g>
+  </Layer></SceneFrame>;
+};
+
+// Retain the experimental conditions as the x-axis. The bars share a zero
+// baseline and the same linear scale, with no unspoken tick values.
+const results=[85,62,31];
+const chartTitle="Percent who reported before speaker was cut off";
+const Chart:React.FC<{dock?:number;focus?:number[];rise?:number[];trend?:number;
+  term?:number;title?:string;limit?:number;dim?:number}> =
+({dock=1,focus=[0,0,1],rise=[1,1,1],trend=1,term=1,title=chartTitle,limit=1,dim=0}) =>
+  <>
+    <g opacity={1-dim}>
+      <T y={88} size={57}>{title}</T>
+      {centers.map((x,i)=>{
+        const h=results[i]*5.88*rise[i];
+        return <g key={x}>
+          {h>0 && <>
+            <rect x={x-145} y={728-h} width={290} height={h} rx={Math.min(13,h*.1)} fill={orange}/>
+            <path d={`M${x-145} 728h290v-${Math.min(h/2,16)}h-290Z`} fill={orange}/>
+            <T x={x} y={673-h} size={82}>{results[i]}%</T>
+          </>}
+          <Condition i={i} dock={dock} active={focus[i]*(1-trend)}/>
+        </g>;
+      })}
+      <path d="M137 729H1783" stroke={white} strokeWidth={5} opacity={progress(dock,.987,.013)}/>
+      <g opacity={trend}>
+        <path d="M547 228H680V363H813M1107 363H1240V546H1373"
+          stroke={white} strokeWidth={7} strokeDasharray="455 455" strokeDashoffset={455*(1-trend)}/>
+        <path d="M1348 522L1373 546L1348 570" stroke={white} strokeWidth={7} opacity={trend**5}/>
+      </g>
+      <T x={1500} y={257} size={61} op={term}>Bystander effect</T>
+      <T y={978} size={39} weight={500} color={pale} op={dock}>
+        {limit?"Darley & Latané (1968)  ·  Separate booths, simulated emergency":"Darley & Latané (1968)  ·  Separate booths"}
+      </T>
+    </g>
+  </>;
+
+const s03_intercom_results:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const focus=[at("no other listener"),at("one other listener"),at("four others")];
+  const rise=[at("85 percent"),at("62 percent"),at("31 percent")];
+  const dock=move(f,0,30);
+  const header=f<rise[0]?"Believed present":
+    f<at("before the speaker")?"Percent who reported":chartTitle;
+  return <SceneFrame background={slate}><Layer>
+    <Chart dock={dock} title={header} limit={appear(f,at("emergency"))}
+      focus={focus.map((a,i)=>appear(f,a)*(1-appear(f,focus[i+1]??Infinity)))}
+      rise={rise.map(a=>appear(f,a,26))} trend={move(f,at("That drop"),57)}
+      term={appear(f,at("bystander effect"),14)}/>
+  </Layer></SceneFrame>;
+};
+
+const s04_diffusion_of_responsibility:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const dim=move(f,0,16);
+  const thought=appear(f,at("less responsible"),17), others=appear(f,at("others could act"),14);
+  const label=appear(f,at("possible explanation")), term=appear(f,at("diffusion of responsibility"),16);
+  const boundary=move(f,at("Still"),25), walls=move(f,at("sat alone"),37);
+  const simulated=appear(f,at("simulated emergency"),18);
+  return <SceneFrame background={slate}><Layer>
+    <Chart dim={dim}/>
+    <g opacity={appear(f,13,10)}>
+      <g opacity={thought*(1-progress(boundary,0,.24))}>
+        <rect x={310} y={179} width={1300} height={146} rx={73} fill={white}/>
+        <path d="M508 322L470 373L609 322Z" fill={white}/>
+        <T y={248} size={66} color={panel}>Someone else can report it</T>
+        <T y={422} size={44} color={pale} op={label}>Possible explanation</T>
+        <T y={500} size={65} op={term}>Diffusion of responsibility</T>
+      </g>
+      <Listener x={lerp(430,1400,progress(boundary,.24,.76))} y={lerp(720,528,progress(boundary,.24,.76))} size={lerp(270,338,boundary)} focus={walls}/>
+      {[833,1075,1317,1559].map((x,i)=>
+        <g key={x} opacity={others*(1-progress(boundary,0,.24))}>
+          <Listener x={x} y={720} size={196} other/>
+        </g>)}
+      <g opacity={progress(boundary,.82,.18)}>
+        <Source x={520} y={528} size={338} recorded={1}/>
+        <Wave x={696} end={1224} y={528} draw={boundary} phase={walls*5+simulated*5}/>
+        <rect x={233} y={260} width={1454} height={538} rx={44} stroke={white}
+          strokeDasharray="22 21" strokeWidth={6} opacity={walls}/>
+      </g>
+      <T y={948} size={lerp(42,60,simulated)} color={simulated?white:pale}>
+        Separate booths, simulated emergency
+      </T>
+    </g>
+  </Layer></SceneFrame>;
+};
+
+const s05_fischer_replication:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const date=appear(f,at("2011")), name=appear(f,at("Fisher"));
+  const total=appear(f,at("105")), shift=move(f,at("Other onlookers"),20);
+  const lower=appear(f,at("reduced"),18),avg=appear(f,at("on average"));
+  const credit=at("That pattern held up");
+  const study="Fischer et al. (2011)";
+  const varied=appear(f,at("varied by situation"));
+  return <SceneFrame background={slate}><Layer>
+    <rect x={108} y={77} width={1698} height={926} rx={42} fill={panel} stroke={white} strokeWidth={4}/>
+    <g opacity={1-progress(shift,0,.28)}>
+      {[0,1,2].map(i=><g key={i} transform={`translate(${874+i*23} ${188+i*19})`}>
+        <rect x={0} y={0} width={132} height={164} rx={12} stroke={pale} strokeWidth={5} fill={slate}/>
+        <path d="M26 38H106M26 70H106M26 102H84" stroke={white} strokeWidth={8}/>
+      </g>)}
+    </g>
+    <T y={lerp(508,154,shift)} size={lerp(75,45,shift)} op={date*(1-appear(f,credit-16,8))}>
+      {name?study:"2011"}
+    </T>
+    <Credit op={appear(f,credit-8,8)}>{study}</Credit>
+    <T y={lerp(679,241,shift)} size={lerp(109,68,shift)} op={total}>105 study results</T>
+    <g opacity={progress(shift,.8,.2)}>
+      <T y={340} size={48} op={avg}>Across studies, on average</T>
+      <path d="M960 422V811" stroke={muted} strokeWidth={4}/>
+      <T x={543} y={455} size={46} color={pale}>No other onlookers</T>
+      <T x={1377} y={455} size={46} color={pale}>Other onlookers present</T>
+      <Listener x={543} y={602} size={278} booth={false}/>
+      <Listener x={1160} y={602} size={197} booth={false} other/>
+      <Listener x={1594} y={602} size={197} booth={false} other/>
+      <Listener x={1377} y={602} size={278} booth={false}/>
+      <g opacity={lower}>
+        <T x={543} y={774} size={50}>Higher individual helping</T>
+        <path d={`M1064 ${702+35*lower}v67m-22 -22l22 22 22 -22`} stroke={orange} strokeWidth={11}/>
+        <T x={1410} y={774} size={50} color={orange}>Lower individual helping</T>
+      </g>
+      <T y={923} size={45} weight={500} color={pale} op={varied}>Varies by situation</T>
+    </g>
+  </Layer></SceneFrame>;
+};
+
+// The viewfinder and unfilled sample track stay in the same coordinate system
+// from the first camera clip through the prediction and the result.
+const Viewfinder:React.FC<{dock?:number;clips?:number;cities?:number;open?:number}> =
+({dock=0,clips=1,cities=1,open=0}) => {
+  const y=lerp(419,178,dock), w=lerp(1180,1500,open), h=lerp(126,222,open);
+  return <>
+    <path d="M108 204V71H242 M1648 71H1782V204 M108 876V1009H242 M1782 876V1009H1648"
+      stroke={pale} strokeWidth={7}/>
+    <rect x={960-w/2} y={lerp(y-63,351,open)} width={w} height={h} rx={28} fill={panel} stroke={pale} strokeWidth={5} opacity={clips}/>
+    <T y={open<.94?lerp(y,462,open):281} size={lerp(58,51,open)} op={clips}>
+      {open?"All 219 clips studied":cities?"219 clips studied  ·  3 cities":"219 clips studied"}
+    </T>
+  </>;
+};
+
+// Map markers show the intervening bystander's movement. Only the outer
+// clip receives a check, regardless of the number of markers in the tile.
+const Clip:React.FC<{approach:number;tick:number;count:number}> =
+({approach,tick,count}) => <g>
+  <rect x={325} y={288} width={1270} height={261} rx={26} fill={panel} stroke={muted} strokeWidth={4}/>
+  {[0,1,2,3,4,5].map(i=><g key={i}>
+    <rect x={345} y={308+i*39} width={28} height={22} rx={5} fill={muted}/>
+    <rect x={1547} y={308+i*39} width={28} height={22} rx={5} fill={muted}/>
+  </g>)}
+  <g transform={`translate(${lerp(960,685,count)} 415)`}>
+    {[-1,1].map(sign=><g key={sign} transform={`scale(${sign} 1)`}>
+      <circle cx={130+approach*34} cy={-37} r={41} fill={pale}/>
+      <path d="M83 -37H28M49 -58L28 -37L49 -16" stroke={white} strokeWidth={8} opacity={1-approach}/>
+    </g>)}
+    <circle cx={0} cy={lerp(74,-37,approach)} r={40} fill={tick?teal:white}/>
+    <path d="M0 64V26" stroke={teal} strokeWidth={6} opacity={tick} strokeDasharray="5 10"/>
+  </g>
+  <T x={1160} y={367} size={48} op={count}>Counted once</T>
+  <T x={1160} y={454} size={44} op={tick} weight={500}>A bystander helps</T>
+  <path d="M1390 417l36 36 68 -82" stroke={teal} strokeWidth={19}
+    strokeDasharray="166 166" strokeDashoffset={166*(1-tick)} opacity={tick}/>
+
+</g>;
+
+const Prompt:React.FC<{clips?:number;cities?:number;dock?:number;count?:number;
+  approach?:number;tick?:number;ask?:number;choices?:number[];tens?:number[];hold?:boolean}> =
+({clips=1,cities=1,dock=1,count=1,approach=1,tick=1,ask=1,choices=[1,1,1],tens=[1,1,1],hold=false}) =>
+<>
+  <Layer>
+    <Viewfinder clips={clips} cities={cities} dock={dock}/>
+    <g opacity={1-progress(dock,0,.66)}>
+      <rect x={766} y={566} width={271} height={184} rx={29} stroke={white} strokeWidth={13}/>
+      <path d="M1037 633L1154 576V740L1037 683Z" fill={white}/>
+      <circle cx={835} cy={628} r={20} fill={white}/>
+      <T y={854} size={41} color={pale}>Schematic</T>
+    </g>
+    <g transform={`translate(0 ${154*(1-ask)})`} opacity={progress(dock,.88,.12)}><Clip approach={approach} tick={tick} count={count}/></g>
+    <T x={1645} y={963} size={36} weight={500} color={pale} op={dock}>Schematic</T>
+    <T y={634} size={65} op={progress(ask,.78,.22)}>In how many clips did a bystander help?</T>
+    {[3,5,9].map((n,i)=>{
+      const x=435+525*i;
+      return <g key={i} opacity={choices[i]}>
+        <rect x={x-224} y={723} width={448} height={118} rx={59} fill={panel} stroke={white} strokeWidth={5}/>
+        <T x={x} y={782} size={50}>{tens[i]?`About ${n} in 10`:`About ${n}`}</T>
+      </g>;
+    })}
+    {!hold && <g opacity={choices[0]}>
+      <circle cx={960} cy={942} r={53} stroke="#64748B" strokeWidth={10}/>
+      <circle cx={960} cy={889} r={5} fill={white}/>
+    </g>}
+  </Layer>
+  {hold && <CountdownRing durationSec={6} x={897} y={879} size={126} strokeWidth={10}
+    opacity={1} trackColor={muted} color={white}/>}
+</>;
+
+const s06_street_camera_prompt:React.FC = () => {
+  const {frame:f,at,scene,fps}=useScene();
+  const choices=[at("3 in 10"),at("5 in 10"),at("9 in 10")];
+  // The last '10' has no following word to disambiguate it.
+  const tens=[at("10 about 5"),at("10 or about"),Math.round(scene.words[scene.words.length-1][0]*fps)];
+  return <SceneFrame background={slate}>
+    <Prompt clips={appear(f,at("219"))} cities={appear(f,at("three cities"))}
+      dock={move(f,at("Study staff"),22)} count={move(f,at("counted each clip"),16)}
+      approach={move(f,at("a bystander helped"),19)} tick={move(f,at("helped"),13)}
+      ask={appear(f,at("In how many clips"),17)} choices={choices.map(t=>appear(f,t,7))}
+      tens={tens.map(t=>appear(f,t))}/>
+  </SceneFrame>;
+};
+
+const s07_predict_hold:React.FC = () => {
+  return <SceneFrame background={slate}><Prompt hold/></SceneFrame>;
+};
+
+const Interventions:React.FC<{actions:number[]}> = ({actions}) =>
+  <>
+    {["Calm","Block","Separate"].map((label,i)=>{
+      const x=512+i*448;
+      return <g key={label} opacity={actions[i]}>
+        <g transform={`translate(${x} 782)`} stroke={white} strokeWidth={9}>
+          {i===0?<path d="M-30 57Q-49 33 -68 3Q-76 -21 -56 -14L-33 5V-45Q-33 -65 -14 -55V-64Q-4 -82 6 -64V-52Q20 -67 26 -48V-35Q44 -47 45 -26V16Q45 43 24 57ZM-14 -55V-14M6 -52V-14M26 -35V-10"/>:
+            i===1?<path d="M0 -60V60M-107 0H-26M-53 -28L-26 0L-53 28M107 0H26M53 -28L26 0L53 28"/>:
+            <path d="M-15 0H-98M-60 -38L-98 0L-60 38M15 0H98M60 -38L98 0L60 38"/>}
+        </g>
+        <T x={x} y={913} size={51}>{label}</T>
+      </g>;
+    })}
+  </>;
+
+const StreetResult:React.FC<{open?:number;year?:number;author?:number;fill?:number;
+  place?:string;actions?:number[];status?:number;repeat?:number;emphasis?:number}> =
+({open=1,year=1,author=1,fill=1,place="",actions=[0,0,0],status=1,repeat=1,emphasis=0}) =>
+<Layer>
+  <Viewfinder dock={1} open={open}/>
+  <T y={117} size={57} op={progress(open,.84,.16)}>Percent of studied clips with a bystander helper</T>
+  <T y={201} size={42} color={pale} op={year*progress(open,.8,.2)*(1-progress(status,0,.47))}>{author?"Philpot et al. (2020)":"2020"}</T>
+  {fill>0 && <g>
+    <rect x={222} y={363} width={1476*.91*fill} height={198} rx={18} fill={teal}/>
+    <T x={896} y={462} size={110} color={panel} op={progress(fill,.70,.15)}>About 91%</T>
+    <rect x={222} y={363} width={1476*.91} height={198} rx={18} stroke={white}
+      strokeWidth={12} opacity={emphasis}/>
+  </g>}
+  <g opacity={1-progress(status,0,.47)}>
+    <T y={647} size={50}>{place}</T>
+    <Interventions actions={actions}/>
+  </g>
+  <g opacity={progress(status,.53,.47)}>
+    <T y={668} size={49}>219 clips studied</T>
+    <T y={778} size={55}>Other settings may differ</T>
+    <T y={876} size={49} color={pale} op={repeat}>Exact rate needs a close repeat</T>
+    <Credit>Philpot et al. (2020)</Credit>
+  </g>
+</Layer>;
+
+const s08_philpot_reveal:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const place=f<at("Lancaster")?"":f<at("Amsterdam")?"Lancaster":
+    f<at("Cape Town")?"Lancaster, Amsterdam":"Lancaster, Amsterdam, Cape Town";
+  return <SceneFrame background={slate}>
+    <StreetResult open={move(f,0,22)} year={appear(f,at("2020"))} author={appear(f,at("Philpott"))}
+      fill={appear(f,at("91"),27)} place={place}
+      actions={[at("calm"),at("block"),at("separate")].map(t=>appear(f,t,11))}
+      status={move(f,at("may differ elsewhere"),14)} repeat={appear(f,at("exact rate"),17)}/>
+  </SceneFrame>;
+};
+
+// The same registration is used in both crops. Only the unit being followed
+// changes. The gray-shirted passerby stays on the top step in every pose.
+const Crop:React.FC<{right:boolean;focus:number;reach:number;dim:number}> =
+({right,focus,reach,dim}) =>
+  <div style={{position:"absolute",left:right?965:0,top:0,width:955,height:1080,overflow:"hidden"}}>
+    <div style={{position:"absolute",top:216,width:955,height:864,overflow:"hidden"}}>
+      <Steps x={-192} y={-356-216} k={1.33}/>
+    </div>
+    <Person pose="carrier_a" x={145} feet={1034} k={1.69}/>
+    <Person pose="onlooker_1" x={546} feet={754} k={1.12}/>
+    <Person pose="onlooker_2" x={681} feet={793} k={1.19}/>
+    <Person pose="helper_waiting" x={389} feet={843} k={1.34} op={1-reach} shadow={382} shadowRadius={58}/>
+    <Person pose="helper_a" x={533} feet={1023} k={1.48} op={reach} shadow={579} shadowRadius={126}/>
+    <Layer>
+      <rect x={0} y={216} width={955} height={864} fill={panel} opacity={dim}/>
+    </Layer>
+    <Person pose="passerby" x={850} feet={756} k={1.11}/>
+    <Layer>
+      {right?<rect x={288} y={245} width={644} height={798} rx={28}
+        strokeDasharray="2840 2840" strokeDashoffset={2840*(1-focus)} stroke={teal} strokeWidth={11} opacity={focus}/>:
+        <rect x={761} y={245} width={171} height={534} rx={28} stroke={orange}
+          strokeWidth={11} opacity={focus}/>}
+    </Layer>
+  </div>;
+
+const questions=["Did this person help?","Did any bystander help?"];
+const s09_payoff_and_two_views:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const match=at("you match"), cut=at("If you guessed lower");
+  const compare=at("check what each study counted");
+  const unit=[at("one listener per trial"),at("whether a bystander helped")];
+  const answers=[at("no"),at("yes")];
+  const reach=move(f,at("steps forward"),11);
+  const finish=move(f,at("Extra onlookers"),22);
+  const paired=pulse(f,at("one person hesitate"),39)+pulse(f,at("others may still"),35);
+  if(f<cut) return <SceneFrame background={slate}>
+    <StreetResult emphasis={pulse(f,match,49)}/>
+  </SceneFrame>;
+  return <SceneFrame background={slate}>
+    <Crop right={false} reach={reach} focus={move(f,unit[0],14)}
+      dim={.41*move(f,at("one passerby"),18)*(1-finish)}/>
+    <Crop right reach={reach} focus={move(f,unit[1],27)}
+      dim={.22*move(f,at("same spill"),16)*(1-move(f,at("Another onlooker"),15))}/>
+    <Layer>
+      {[0,1].map(i=>{
+        const x=i?1396:524,color=i?teal:orange;
+        const answer=appear(f,answers[i],9);
+        const ask=appear(f,i?at("group answer"):at("one person answer"));
+        const cue=pulse(f,compare,45)+pulse(f,unit[i],34);
+        return <g key={i}>
+          <T x={x} y={86} color={color} size={49+4*cue}>
+            {i?"Street: any bystander in clip":"Lab: one listener per trial"}
+          </T>
+          <g opacity={ask}>
+            <T x={x-80} y={162} size={47}>{questions[i]}</T>
+            <g opacity={answer}>
+              <rect x={x+210} y={124} width={146} height={76} rx={38} fill={color}
+                stroke={white} strokeWidth={6} strokeOpacity={paired}/>
+              <T x={x+283} y={162} size={53+5*paired} color={panel}>{i?"Yes":"No"}</T>
+            </g>
+          </g>
+        </g>;
+      })}
+    </Layer>
+  </SceneFrame>;
+};
+
+const Take:React.FC<{ladder?:boolean}> = ({ladder=false}) =>
+  <EndCard accentHex={teal} enterAtFrame={-12} initialHeadlineY={455}
+    headlineMaxWidth={1220} headlineFontSize={68} stripTop={269} liftBeforeReveal
+    revealStripAtFrame={ladder?90:10000} stripFadeFrames={0}
+    rowPadding="15px 26px 15px 34px" rowGap={15} hereFontSize={38}
+    otherFontSize={36} otherLabelMuted otherRowOpacity={.91}/>;
+
+const s10_close_and_takehome:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const street=appear(f,at("In these studied street clips"),16);
+  const pool=move(f,at("pools all crowd sizes"),34);
+  const pair=move(f,at("neither count"),19);
+  const end=at("Check whether");
+  const clear=f>=end?1:.53*move(f,end-12,12);
+  return <SceneFrame background={slate}>
+    {clear<1 && <div style={{position:"absolute",left:0,top:0,width:1920,height:1080}}>
+      <Wide close/>
+      <Layer>
+        <rect x={0} y={0} width={1920} height={1080} fill={panel} opacity={.42*pool}/>
+        <rect x={167} y={60} width={1586} height={161} rx={42} stroke={white}
+          strokeWidth={5} opacity={pair}/>
+        <path d="M960 92V189" stroke={white} strokeWidth={5} opacity={street}/>
+        {[orange,teal].map((color,i)=>{
+          const x=i?1329:591;
+          return <g key={i} opacity={i?street:appear(f,at("lab"),14)}>
+            <rect x={x-342} y={84} width={684} height={113} rx={56} fill={panel}
+              stroke={color} strokeWidth={6}/>
+            <T x={x} y={140} size={51} color={color}>{questions[i]}</T>
+          </g>;
+        })}
+        <rect x={0} y={0} width={1920} height={1080} fill={slate} opacity={clear}/>
+      </Layer>
+    </div>}
+    {f>=end && <Take/>}
+  </SceneFrame>;
+};
+
+const s11_end_card:React.FC = () => {
+  return <SceneFrame background={slate}><Take ladder/></SceneFrame>;
+};
+
+export const scenes:SceneMap = {
+  s01_hook_and_topic, s02_intercom_setup, s03_intercom_results,
+  s04_diffusion_of_responsibility, s05_fischer_replication,
+  s06_street_camera_prompt, s07_predict_hold, s08_philpot_reveal,
+  s09_payoff_and_two_views, s10_close_and_takehome, s11_end_card,
+};
